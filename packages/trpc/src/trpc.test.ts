@@ -63,48 +63,55 @@ vi.mock("@repo/db", async () => {
   // its parameters and applied to the fixtures. A parameter-count mismatch
   // means the query shape drifted, which fails loudly instead of silently
   // returning the wrong persona's rows.
-  const from = (table: unknown) => ({
-    where: async (condition: unknown) => {
-      const name = getTableName(table as never);
-      const rows = dbState.rows.get(name) ?? [];
-      const { params } = dialect.sqlToQuery(condition as never);
+  const where = async (table: unknown, condition: unknown) => {
+    const name = getTableName(table as never);
+    const rows = dbState.rows.get(name) ?? [];
+    const { params } = dialect.sqlToQuery(condition as never);
 
-      switch (name) {
-        case "role_assignments":
-          if (params.length !== 1) throw new Error(`Unexpected role_assignments query: ${params.length} params`);
-          return rows.filter((r) => r.userId === params[0]);
-        case "scope_nodes":
-          if (params.length !== 1) throw new Error(`Unexpected scope_nodes query: ${params.length} params`);
-          return rows.filter((r) => r.id === params[0]);
-        case "org_role_permissions":
-          if (params.length !== 1) throw new Error(`Unexpected org_role_permissions query: ${params.length} params`);
-          return rows.filter((r) => r.organizationId === params[0]);
-        case "student_portal_access":
-          if (params.length !== 2) throw new Error(`Unexpected student_portal_access query: ${params.length} params`);
-          return rows.filter((r) => r.userId === params[0] && r.isActive === params[1]);
-        // The student B6 adapter: and(eq(id), eq(organizationId)).
-        case "students":
-          if (params.length !== 2) throw new Error(`Unexpected students query: ${params.length} params`);
-          return rows.filter((r) => r.id === params[0] && r.organizationId === params[1]);
-        // The ADR-029 fact: and(eq(org), eq(user), eq(section), eq(subject),
-        // eq(role)) + isNull(effectiveTo) — five params, the open-row check
-        // applied to the fixtures directly.
-        case "section_teacher_assignments":
-          if (params.length !== 5) throw new Error(`Unexpected section_teacher_assignments query: ${params.length} params`);
-          return rows.filter(
-            (r) =>
-              r.organizationId === params[0] &&
-              r.userId === params[1] &&
-              r.sectionId === params[2] &&
-              r.subjectId === params[3] &&
-              r.role === params[4] &&
-              r.effectiveTo === null,
-          );
-        default:
-          throw new Error(`No query contract for table ${name}`);
-      }
-    },
-  });
+    switch (name) {
+      case "role_assignments":
+        if (params.length !== 1) throw new Error(`Unexpected role_assignments query: ${params.length} params`);
+        return rows.filter((r) => r.userId === params[0]);
+      case "scope_nodes":
+        if (params.length !== 1) throw new Error(`Unexpected scope_nodes query: ${params.length} params`);
+        return rows.filter((r) => r.id === params[0]);
+      case "org_role_permissions":
+        if (params.length !== 1) throw new Error(`Unexpected org_role_permissions query: ${params.length} params`);
+        return rows.filter((r) => r.organizationId === params[0]);
+      case "student_portal_access":
+        if (params.length !== 2) throw new Error(`Unexpected student_portal_access query: ${params.length} params`);
+        return rows.filter((r) => r.userId === params[0] && r.isActive === params[1]);
+      // The student B6 adapter: and(eq(id), eq(organizationId)).
+      case "students":
+        if (params.length !== 2) throw new Error(`Unexpected students query: ${params.length} params`);
+        return rows.filter((r) => r.id === params[0] && r.organizationId === params[1]);
+      // The ADR-029 fact: and(eq(org), eq(staff→user), eq(section), eq(subject),
+      // eq(role), assignmentIsCurrent()) — six params; the current check is
+      // or(isNull(effectiveTo), gt(effectiveTo, today)), so an assignment
+      // ended before today fails the fact. Since the staff-table refactor
+      // the fact joins staff to reach userId; the fake join keeps filtering
+      // the assignment fixtures by their userId field, which the seeders fill.
+      case "section_teacher_assignments":
+        if (params.length !== 6) throw new Error(`Unexpected section_teacher_assignments query: ${params.length} params`);
+        return rows.filter(
+          (r) =>
+            r.organizationId === params[0] &&
+            r.userId === params[1] &&
+            r.sectionId === params[2] &&
+            r.subjectId === params[3] &&
+            r.role === params[4] &&
+            (r.effectiveTo === null || r.effectiveTo > (params[5] as string)),
+        );
+      default:
+        throw new Error(`No query contract for table ${name}`);
+    }
+  };
+  const from = (table: unknown) => {
+    const chain = { where: (condition: unknown) => where(table, condition) };
+    // The staff-assignment fact joins staff to reach the user — the fake
+    // join returns the same filtering chain (the join adds no parameter).
+    return { ...chain, innerJoin: () => chain };
+  };
 
   return {
     db: {
