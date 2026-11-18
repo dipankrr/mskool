@@ -197,6 +197,58 @@ export class ExamConfigService {
    * and `assessmentMode` lock the first time any (class, year, subject)
    * mapped to this type has assessment data — the ADR-032 §1 flag lock.
    */
+  /**
+   * Whether any (class, year, subject) mapped to this type has assessment
+   * data — the fact the ADR-032 §1 flag lock rests on. One definition, two
+   * callers: the update guard and the preset's revive, which must not
+   * overwrite the flags of a type the school's history already uses.
+   */
+  private async typeHasAssessmentData(
+    tx: Parameters<Parameters<typeof db.transaction>[0]>[0] | typeof db,
+    typeId: string,
+    schoolId: string,
+  ): Promise<boolean> {
+    const [used] = await tx
+      .select({ id: studentComponentResults.id })
+      .from(studentComponentResults)
+      .innerJoin(
+        examSubjectSchedules,
+        eq(studentComponentResults.scheduleId, examSubjectSchedules.id),
+      )
+      .innerJoin(
+        classSubjectMappings,
+        and(
+          eq(classSubjectMappings.subjectId, examSubjectSchedules.subjectId),
+          eq(classSubjectMappings.classId, examSubjectSchedules.classId),
+        ),
+      )
+      .where(
+        and(
+          eq(classSubjectMappings.subjectTypeId, typeId),
+          eq(studentComponentResults.schoolId, schoolId),
+        ),
+      )
+      .limit(1);
+    if (used) return true;
+    // Term-grade types never touch the exam pipeline — their data
+    // lives in term_assessments, checked separately.
+    const [termUsed] = await tx
+      .select({ id: termAssessments.id })
+      .from(termAssessments)
+      .innerJoin(
+        classSubjectMappings,
+        eq(termAssessments.mappingId, classSubjectMappings.id),
+      )
+      .where(
+        and(
+          eq(classSubjectMappings.subjectTypeId, typeId),
+          eq(termAssessments.schoolId, schoolId),
+        ),
+      )
+      .limit(1);
+    return termUsed != null;
+  }
+
   async updateSubjectType(scope: DataScope, id: string, input: UpdateSubjectTypeInput) {
     const schoolId = requireSchoolId(scope);
     const touchesFlags =
@@ -205,49 +257,10 @@ export class ExamConfigService {
       input.assessmentMode !== undefined;
 
     return db.transaction(async (tx) => {
-      if (touchesFlags) {
-        const [used] = await tx
-          .select({ id: studentComponentResults.id })
-          .from(studentComponentResults)
-          .innerJoin(
-            examSubjectSchedules,
-            eq(studentComponentResults.scheduleId, examSubjectSchedules.id),
-          )
-          .innerJoin(
-            classSubjectMappings,
-            and(
-              eq(classSubjectMappings.subjectId, examSubjectSchedules.subjectId),
-              eq(classSubjectMappings.classId, examSubjectSchedules.classId),
-            ),
-          )
-          .where(
-            and(
-              eq(classSubjectMappings.subjectTypeId, id),
-              eq(studentComponentResults.schoolId, schoolId),
-            ),
-          )
-          .limit(1);
-        // Term-grade types never touch the exam pipeline — their data
-        // lives in term_assessments, checked separately.
-        const [termUsed] = await tx
-          .select({ id: termAssessments.id })
-          .from(termAssessments)
-          .innerJoin(
-            classSubjectMappings,
-            eq(termAssessments.mappingId, classSubjectMappings.id),
-          )
-          .where(
-            and(
-              eq(classSubjectMappings.subjectTypeId, id),
-              eq(termAssessments.schoolId, schoolId),
-            ),
-          )
-          .limit(1);
-        if (used ?? termUsed) {
-          throw new Error(
-            "This subject type already has assessment data — its result flags and assessment mode are locked. Assign a different type to the class instead.",
-          );
-        }
+      if (touchesFlags && (await this.typeHasAssessmentData(tx, id, schoolId))) {
+        throw new Error(
+          "This subject type already has assessment data — its result flags and assessment mode are locked. Assign a different type to the class instead.",
+        );
       }
 
       const [row] = await tx
@@ -334,9 +347,15 @@ export class ExamConfigService {
       // A deactivated preset row reactivates instead of blocking silently.
       if (existing?.isActive) continue;
       if (existing) {
+        // The flag lock holds on revive too: a retired type whose history
+        // uses its flags comes back with them untouched — the preset's
+        // flags would silently restate every result computed against it.
+        const reviveFlags = await this.typeHasAssessmentData(db, existing.id, schoolId)
+          ? { isActive: true }
+          : { ...p, isActive: true };
         const [revived] = await db
           .update(subjectTypes)
-          .set({ ...p, isActive: true })
+          .set(reviveFlags)
           .where(eq(subjectTypes.id, existing.id))
           .returning();
         if (revived) created.push(revived);
@@ -486,6 +505,12 @@ export class ExamConfigService {
         .from(gradingScales)
         .where(and(eq(gradingScales.id, id), eq(gradingScales.schoolId, schoolId)));
       if (!scale) return null;
+      // A retired scale must not quietly become the default: the compute
+      // grades against the default without checking isActive, so the school
+      // would print grades from a scale its setup screen no longer lists.
+      if (!scale.isActive) {
+        throw new Error("A retired scale cannot be the school default — activate it first.");
+      }
       await tx
         .update(gradingScales)
         .set({ isDefault: false })
@@ -526,6 +551,14 @@ export class ExamConfigService {
     if (!scale) return null;
     if (scale.isLocked && (input.isActive === false)) {
       throw new Error("A locked scale cannot be deactivated — results reference it.");
+    }
+    // The compute grades against the default without checking isActive, so
+    // retiring it would leave every future result ungraded (and the setup
+    // screen listing nothing to fix).
+    if (input.isActive === false && scale.isDefault) {
+      throw new Error(
+        "The school's default scale cannot be retired — make another scale the default first.",
+      );
     }
     const [row] = await db
       .update(gradingScales)
@@ -764,6 +797,17 @@ export class ExamConfigService {
         input.examType === "mock" || input.examType === "test"
           ? false
           : (input.countsTowardTermResult ?? true);
+      // A supplementary/improvement exam redeems a paper of the SAME term —
+      // the FK alone would accept another branch's exam id here.
+      if (input.linkedExamId) {
+        const [linked] = await tx
+          .select({ id: exams.id })
+          .from(exams)
+          .where(and(eq(exams.id, input.linkedExamId), eq(exams.schoolId, schoolId), eq(exams.termId, input.termId)));
+        if (!linked) {
+          throw new Error("The linked exam was not found in this school and term.");
+        }
+      }
       const [exam] = await tx
         .insert(exams)
         .values({ ...input, organizationId: scope.organizationId, schoolId, academicYearId: term.academicYearId, countsTowardTermResult })
@@ -792,6 +836,18 @@ export class ExamConfigService {
       // it restates every existing mark, mock or not.
       const willCount =
         input.countsTowardTermResult ?? exam.countsTowardTermResult;
+      // Create forces mocks and tests out of the term; the same rule holds
+      // on update — a practice paper promoted to counting escapes the
+      // sum-to-100 validation the scheduled transition already ran.
+      if (
+        willCount &&
+        input.countsTowardTermResult === true &&
+        (exam.examType === "mock" || exam.examType === "test")
+      ) {
+        throw new Error(
+          "A mock or class test never counts toward the term result — create a regular exam instead.",
+        );
+      }
       const touchesWeight =
         input.weightageInTerm !== undefined ||
         input.countsTowardTermResult !== undefined;
@@ -816,6 +872,12 @@ export class ExamConfigService {
           throw new Error(
             "This exam already has marks — its weight in the term can no longer change.",
           );
+        }
+        // Marks-free but past scheduling: the scheduled transition validated
+        // the term's counting weights ONCE, and this edit would silently
+        // drift the sum away from 100 — re-validate with the NEW weight now.
+        if (willCount && exam.status !== "draft") {
+          await this.assertTermWeightSum(tx, schoolId, exam.termId, examId, input.weightageInTerm ?? exam.weightageInTerm);
         }
       }
 
@@ -906,28 +968,7 @@ export class ExamConfigService {
         // fails loudly at blueprint time, never hides inside the term
         // maths' renormalization. Non-counting exams (mocks, tests) skip.
         if (exam.countsTowardTermResult) {
-          const termExams = await tx
-            .select({
-              weightageInTerm: exams.weightageInTerm,
-              countsTowardTermResult: exams.countsTowardTermResult,
-            })
-            .from(exams)
-            .where(
-              and(
-                eq(exams.termId, exam.termId),
-                eq(exams.schoolId, schoolId),
-                eq(exams.countsTowardTermResult, true),
-              ),
-            );
-          const sum = termExams.reduce(
-            (acc, e) => acc + toHundredths(e.weightageInTerm),
-            0n,
-          );
-          if (sum !== 10000n) {
-            throw new Error(
-              `Counting exams of this term weigh ${fromHundredths(sum)} — they must sum to exactly 100. Adjust the weightages first.`,
-            );
-          }
+          await this.assertTermWeightSum(tx, schoolId, exam.termId);
         }
       }
 
@@ -936,6 +977,22 @@ export class ExamConfigService {
         if (gaps > 0) {
           throw new Error(
             `${gaps} mark entries are still missing — every student must have every component entered (or marked absent) before verification.`,
+          );
+        }
+      }
+
+      // Locking closes corrections forever — a class with a live revision
+      // window still owes its ledgered marks a recompute and a re-issue, so
+      // the windows must drain (close → re_issued) before the lock lands.
+      if (input.target === "locked") {
+        const [openWindow] = await tx
+          .select({ classId: examClassPublication.classId })
+          .from(examClassPublication)
+          .where(and(eq(examClassPublication.examId, exam.id), eq(examClassPublication.state, "revision_open")))
+          .limit(1);
+        if (openWindow) {
+          throw new Error(
+            "A revision window is still open on this exam — close it (and re-issue the corrected cards) before locking.",
           );
         }
       }
@@ -949,8 +1006,14 @@ export class ExamConfigService {
       // is the moment the advisory must be fresh — the readiness screen and
       // the below-bar list read it from here on. Same transaction: a failed
       // recompute rolls the transition back, never a moved exam with stale
-      // advice.
+      // advice. It is also the moment the blueprint lock stops being a
+      // promise: every paper of the exam locks, so the component save's
+      // isLocked check bites even before the first mark row exists.
       if (input.target === "marks_entry") {
+        await tx
+          .update(examSubjectSchedules)
+          .set({ isLocked: true })
+          .where(eq(examSubjectSchedules.examId, exam.id));
         await examMarksService.recomputeCohortEligibility(
           tx,
           exam.id,
@@ -962,6 +1025,46 @@ export class ExamConfigService {
       }
       return row ?? null;
     });
+  }
+
+  /**
+   * The term's counting exams must weigh exactly 100. Shared by the
+   * scheduled transition and updateExam's post-scheduling weight edit —
+   * otherwise an edit between scheduling and the first mark drifts the sum
+   * and the term maths quietly renormalizes it away.
+   */
+  private async assertTermWeightSum(
+    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+    schoolId: string,
+    termId: string,
+    exceptExamId?: string,
+    replacementWeight?: string,
+  ) {
+    const termExams = await tx
+      .select({ id: exams.id, weightageInTerm: exams.weightageInTerm })
+      .from(exams)
+      .where(
+        and(
+          eq(exams.termId, termId),
+          eq(exams.schoolId, schoolId),
+          eq(exams.countsTowardTermResult, true),
+        ),
+      );
+    const sum = termExams.reduce(
+      (acc, e) =>
+        acc +
+        toHundredths(
+          exceptExamId != null && e.id === exceptExamId && replacementWeight != null
+            ? replacementWeight
+            : e.weightageInTerm,
+        ),
+      0n,
+    );
+    if (sum !== 10000n) {
+      throw new Error(
+        `Counting exams of this term weigh ${fromHundredths(sum)} — they must sum to exactly 100. Adjust the weightages first.`,
+      );
+    }
   }
 
   /**
@@ -1199,8 +1302,13 @@ export class ExamConfigService {
               startTime: s.startTime,
               durationMinutes: s.durationMinutes,
               venue: s.venue ?? null,
-              // Cleared override returns to the not-yet-snapshotted default.
-              passMarks: s.passMarks ?? "0.00",
+              // A payload without passMarks is a DATE-SHEET-ONLY edit — it
+              // must not wipe the derived (or overridden) pass mark back to
+              // the not-yet-snapshotted 0.00, which would pass everyone.
+              // The derived value is recomputed by saveComponents; an
+              // explicit override survives until a new component save
+              // re-derives it while the schedule still sits at 0.00.
+              ...(s.passMarks !== undefined ? { passMarks: s.passMarks } : {}),
             })
             .where(eq(examSubjectSchedules.id, match.id));
         } else {
@@ -1252,6 +1360,12 @@ export class ExamConfigService {
           and(eq(examSubjectSchedules.id, input.id), eq(examSubjectSchedules.schoolId, schoolId)),
         );
       if (!schedule) return null;
+      // The paper-level lock — set for every paper that went through
+      // marks_entry (the transition now writes it) — is the freeze. A
+      // schedule created after entry opened cannot exist through the API
+      // (saveSchedules refuses ENTRY_OPEN states), so a mark-free unlocked
+      // paper here is a late-arriving paper whose parts may still be
+      // arranged; the row-exists check below freezes it at first mark.
       if (schedule.isLocked) {
         throw new Error("This schedule is locked — marks entry has begun.");
       }
@@ -1264,6 +1378,26 @@ export class ExamConfigService {
         throw new Error(
           `Component weightages must sum to exactly 100 (currently ${fromHundredths(weightSum)}).`,
         );
+      }
+
+      // A per-component grading scale must belong to this school — the FK
+      // alone accepts another branch's scale id, and the compute would grade
+      // the class against that school's bands.
+      const scaleIds = [
+        ...new Set(
+          input.components
+            .map((c) => c.gradingScaleId)
+            .filter((id): id is string => id != null),
+        ),
+      ];
+      if (scaleIds.length > 0) {
+        const known = await tx
+          .select({ id: gradingScales.id })
+          .from(gradingScales)
+          .where(and(inArray(gradingScales.id, scaleIds), eq(gradingScales.schoolId, schoolId)));
+        if (known.length !== scaleIds.length) {
+          throw new Error("A grading scale on these parts was not found in this school.");
+        }
       }
 
       const [anyResult] = await tx
