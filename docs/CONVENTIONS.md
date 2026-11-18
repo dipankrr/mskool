@@ -1,6 +1,6 @@
 # Conventions
 
-Naming, Drizzle patterns, and the rationale behind the 12 hard rules in `AGENTS.md`.
+Naming, Drizzle patterns, and the rationale behind the hard rules in `AGENTS.md`.
 A rule you understand is a rule you apply correctly in a case nobody anticipated.
 
 ---

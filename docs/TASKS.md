@@ -1,10 +1,62 @@
 # Tasks
 
-Phased backlog. **Update this file when you finish a chunk** — the next agent starts here.
+Phased backlog. The next agent starts with **Resume here**.
 
 ---
 
 ## ▶ Resume here
+
+What is still open, one line each. Last checked against git and the code on 2026-11-18.
+
+**How to keep this list true:**
+
+- **Git is the record for branches, merges and pushes. Do not write them here.** Check
+  `git status -sb`, `git branch --no-merged main` and `git log origin/main..main` instead.
+- When you finish something, **edit its line here**: delete it, or rewrite what is left.
+  Do not add a new paragraph on top. A new piece of work gets one line.
+- The full record of a chunk (gates, what was walked, file paths) goes in the **Done log**
+  below, newest first, or in its plan under `.kilo/plans/`. Keep it out of this list.
+- Before you call something unbuilt or unmerged, check the code and git. Words in the Done
+  log about branches and pushes were true on the day they were written, and are often stale now.
+
+### To decide or build
+
+- **Fees tab redesign**: mockup `docs/design/mobile/prototype/fees-dashboard.html`. Waiting on the owner's answers to 5 questions. Not built.
+- **Students tab redesign**: mockup `docs/design/mobile/prototype/students-tab.html`. Needs 3 small API additions. Not built.
+- **Timetable**: mockup `docs/design/mobile/prototype/timetable.html` (typed-in grid, clash checks, no rooms). Whether bell times are in scope is still open. There is no screen or backend for it yet.
+- **Family app, the other tabs**: Attendance, Homework, Fees and Exams are unchanged since before the Home rebuild. They need backend that does not exist yet: timetable reads, class diary, exam marks for families, notices.
+- **Attendance, owner decisions**: Holidays tab with filter chips or holidays only; share the absentee list after a save; import a CSV/.ics file instead of paste (a file picker needs a native rebuild).
+- **`ShellBar` on Attendance, Students, Homework and Fees**: waiting on the owner. Each screen has its own header now.
+- **Homework**: push notifications; match and file quiz types.
+- **ID cards**: the web print page should read the server HTML, so there is one renderer.
+- **Landing site (`apps/site`)**: Privacy and Terms pages, a native read of the Hindi and Bengali, self-hosted fonts, a check on a real phone. Its hosting is not written down in `docs/DEPLOYMENT.md`.
+- **API in production**: the API is up on Hostinger with both workers off (see the API deploy entry in the Done log). Still open: a cron entry point so the workers can run there, a production Neon branch and migration run, and a mobile build against `https://api.mskool.in`.
+- **Object storage in production**: bucket and env set-up.
+- **Cleanup**: `apps/mobile/src/screens/more/showcase-card.tsx` is no longer used. It carries an owner edit, so it was left in place.
+
+### Not checked on a device
+
+- **Teacher logins**: Staff Home and More v3 have only been walked as the org admin.
+- **Sidebar and account popup**: never opened on a device. The fix for the sidebar stopping short of the bottom is unconfirmed.
+- **Staff roles**: suspend and lift, paused sign-in, phone change warning, branch move, export share sheet. Test staff "Walk Roles" (8123450011) is still in the dev database.
+- **Fees**: Start billing, held cheques, bounce and refund, most desk sheets.
+- **Attendance calendar**: the session date sheets and the marked-day holiday confirm.
+- **Family Home**: a tick sent to the server from Home, a second child, a real exam paper on the Tomorrow card.
+- **Uploads**: any upload from a phone. Confirm `expo/fetch` sends Content-Length for a `File` body.
+- **Everywhere**: iOS, TalkBack and 1.3x text have not been checked on any recent screen.
+
+### Not run
+
+- `pnpm smoke:authz`: needs an empty database. Not run since the family reads (ADR-061/062) and the calendar (ADR-069) added checks.
+- Web Playwright since the fees overhaul.
+- `check:builders` fails on `public_site.router.ts`'s `publicProcedure`. This failure is old, not a new break.
+
+---
+
+## Done log (newest first)
+
+The full record of each finished chunk. Words about branches, merges and pushes below were
+true on the day each entry was written. Check git for the current state.
 
 **PUBLIC LANDING PAGE (mskool.in) - BUILT ON `feat/landing-site`, 2026-11-16, NOT PUSHED OR MERGED.** ADR-075. `apps/site` is an Astro 6 static site moved from the approved mockup `docs/design/landing/landing-v5.html`: English at `/`, Hindi at `/hi/`, Bengali at `/bn/`, copy in `apps/site/src/i18n`, behaviour in `apps/site/src/scripts/landing.js`. `pnpm --filter @repo/site dev` (port 4321). **Gates:** repo check-types green (10/10), site build green; en and bn pages checked in the browser at phone size. **Open:** WhatsApp number (`apps/site/src/config.ts`), where the demo form sends (it sends nothing yet), Privacy and Terms pages, a native read of the Hindi and Bengali, self-hosted fonts, a share image, hosting, a real phone check. Astro 7 needs Node 22.23.4+; this machine runs 22.14, so the site is on Astro 6.
 

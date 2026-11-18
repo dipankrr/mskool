@@ -15,6 +15,52 @@ deferred to a named later step. Unticked, unclassified rows are the resume
 point — coverage means every user requirement and its necessary API behavior
 is accounted for, not one screen per procedure.
 
+## Mobile implementation contract
+
+Moved here from `AGENTS.md` on 2026-11-18. These are hard rules for any change to
+`apps/mobile`. Before changing it, also read the open list in `docs/TASKS.md` and the
+mobile conventions in `docs/CONVENTIONS.md`. The route parity ledger (§6) and the slice
+order are the source of truth. When a workflow changes status, update the ledger and its
+line in `docs/TASKS.md`.
+
+0. **Check current docs and the relevant skill before implementation.** Read the skill that
+   fits the work (navigation, data fetching, design system, native UI, animation, RN
+   performance, dev builds) before Expo/RN work. Skills guide the workflow; they do not
+   replace version-matched technical documentation. Verify APIs against the pinned SDK and
+   official Expo/React Native/platform docs (docs.expo.dev) or the maintainer docs for the
+   exact library version. Record links, versions and skills used in the slice plan. If a
+   skill, memory or old example conflicts with current docs, resolve and record the
+   conflict before coding. Do not invent APIs or copy unchecked snippets.
+1. **Do not port the web UI.** Build screens with React Native/Expo routes and
+   native interaction patterns. No Next.js page, DOM/shadcn component, CSS
+   layout, responsive-web screenshot implementation, or WebView substitute
+   counts as a mobile feature. Reuse business rules and API contracts only.
+2. **Do not start feature UI from endpoints or web screenshots.** First write
+   the slice's actor/task/context, journey, wireflow, screen states, and
+   acceptance criteria in the mobile slice plan. For the initial shell, get
+   owner review of the three prototype journeys required by this plan
+   before implementing the production shell or shared UI. Later slices follow
+   the reviewed mobile patterns and only reopen design review when their
+   workflow differs materially.
+3. **Every web staff workflow needs a mobile disposition.** Map its actor,
+   permission, entry point, completion, and mobile screen in the route parity
+   ledger. A route with an API but no usable journey is incomplete. No staff
+   route may be called “web-only” without an explicit owner decision.
+4. **Every data screen handles real states.** Initial loading, empty, error
+   and retry, offline, permission denial, submitting, success, app resume,
+   and unsaved work must be designed where relevant. Keep forms keyboard-safe;
+   support platform back/dismiss, touch targets, text scaling, and screen
+   readers. Never show a success state before the server confirms it.
+5. **Show the actual mobile result.** Before marking a UI slice complete,
+   review a rendered screen on a phone-sized layout and do its required device
+   walk. A passing typecheck or a screenshot of a browser-sized page does not
+   prove mobile UX. Use iOS and Android checks at the release gates in the
+   plan.
+
+When a requirement conflicts with this contract or the mobile plan, stop
+before coding and report the conflict with the affected workflow; do not
+silently substitute a web layout.
+
 ## 0. Plan validation and completion rules (2026-10-13)
 
 This plan is the build order for the product's mobile surfaces, not a promise
