@@ -592,6 +592,9 @@ export const examRouter = router({
         z.object({
           publishedClasses: z.number().int(),
           failedClassIds: z.array(z.uuid()),
+          // The worded refusal each failed class returned, so the operator
+          // can fix readiness without reopening every readiness panel.
+          failedClasses: z.array(z.object({ classId: z.uuid(), reason: z.string() })),
         }),
       )
       .mutation(({ ctx, input }) => examResultsService.publishExam(ctx.scope, ctx.userId, input.id)),
@@ -630,9 +633,19 @@ export const examRouter = router({
       gate: "overlap",
     })
       .meta({ openapi: { method: "GET", path: "/exam/students/{id}/cards", tags: ["publication"], summary: "A student's report card versions", protect: true } })
-      .input(z.object({ id: z.uuid() }))
+      .input(
+        z.object({
+          id: z.uuid(),
+          // Version numbers run per card kind (term vs annual — the annual's
+          // termId is null), so an unfiltered read interleaves two histories
+          // under one ordering. Pass a kind to diff within one.
+          kind: z.enum(["term", "annual"]).optional(),
+        }),
+      )
       .output(z.array(publishedReportCardSelectSchema))
-      .query(({ ctx, input }) => examResultsService.listCardVersions(ctx.scope, input.id)),
+      .query(({ ctx, input }) =>
+        examResultsService.listCardVersions(ctx.scope, input.id, input.kind),
+      ),
 
     classSet: staffProcedure("report_card:read", { resolveOwner: resolveExamOwner, gate: "overlap" })
       .meta({ openapi: { method: "GET", path: "/exams/{id}/cards/{classId}", tags: ["publication"], summary: "The class's current cards for the exam's term (id = exam id)", protect: true } })
