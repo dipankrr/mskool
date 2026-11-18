@@ -1,5 +1,6 @@
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { attendanceToDate } from "./attendance-to-date";
+import { refuse } from "./service-error";
 import {
   atSchoolLevel,
   requireSchoolId,
@@ -339,6 +340,14 @@ export class ExamMarksService {
       if (input.examId !== schedule.examId) return null;
       // Same subject: a Maths assignment never writes the Physics paper.
       if (input.subjectId !== schedule.subjectId) return null;
+      // The caller's own scope bounds the write as well: the subject gate
+      // only constrains subject teachers (ADR-029a), so without this a
+      // section- or class-scoped holder of marks:create could reach another
+      // section's cells by naming the pair they DO cover. School-level
+      // scopes pass untouched — the same containment overrideEligibility
+      // applies.
+      if (scope.sectionId && input.sectionId !== scope.sectionId) return null;
+      if (!scope.sectionId && scope.classId && schedule.classId !== scope.classId) return null;
       // A section the paper sits: exact for section papers; any of the
       // class's sections for class-wide papers (entered section by section).
       if (schedule.sectionId) {
@@ -518,9 +527,10 @@ export class ExamMarksService {
    */
   private async bindVerificationBatch(
     tx: DbLike,
-    schoolId: string,
+    scope: DataScope,
     input: VerifyComponentResultsInput,
   ) {
+    const schoolId = requireSchoolId(scope);
     const rows = await tx
       .select()
       .from(studentComponentResults)
@@ -557,6 +567,18 @@ export class ExamMarksService {
     }
     if (input.subjectId !== schedule.subjectId) {
       throw new Error("These entries do not belong to the stated subject.");
+    }
+    // The batch is bound to the stated section — and the stated section must
+    // sit inside the caller's own scope. `marks:verify` is deliberately not
+    // subject-gated (verifiers hold no teaching assignment), so without this
+    // a class- or section-scoped holder could review another class's paper
+    // by claiming a node they do cover in the envelope. School-level scopes
+    // pass untouched.
+    if (scope.sectionId && input.sectionId !== scope.sectionId) {
+      throw refuse("NOT_FOUND", "These entries are outside your sections.");
+    }
+    if (!scope.sectionId && scope.classId && schedule.classId !== scope.classId) {
+      throw refuse("NOT_FOUND", "These entries are outside your classes.");
     }
     if (schedule.sectionId) {
       if (input.sectionId !== schedule.sectionId) {
@@ -618,7 +640,7 @@ export class ExamMarksService {
   ) {
     const schoolId = requireSchoolId(scope);
     return db.transaction(async (tx) => {
-      const inScope = await this.bindVerificationBatch(tx, schoolId, input);
+      const inScope = await this.bindVerificationBatch(tx, scope, input);
       const sealed = inScope.find((r) =>
         ["published", "locked"].includes(r.resultStatus),
       );
@@ -667,7 +689,7 @@ export class ExamMarksService {
   ) {
     const schoolId = requireSchoolId(scope);
     return db.transaction(async (tx) => {
-      const inScope = await this.bindVerificationBatch(tx, schoolId, input);
+      const inScope = await this.bindVerificationBatch(tx, scope, input);
       const sealed = inScope.find((r) =>
         ["published", "locked"].includes(r.resultStatus),
       );
@@ -982,6 +1004,10 @@ export class ExamMarksService {
             studentComponentResults.scheduleId,
             schedules.map((s) => s.id),
           ),
+          // Published rows read as stale without this filter — the flip's
+          // own updatedAt outran the compute (gap 30's backend half: a
+          // published class showed "stale" and "0 verified" forever).
+          sql`${studentComponentResults.resultStatus} NOT IN ('published', 'locked')`,
           sql`${studentComponentResults.updatedAt} > ${studentSubjectResults.computedAt}`,
         ),
       )
