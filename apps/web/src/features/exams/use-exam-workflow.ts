@@ -164,7 +164,10 @@ export function usePublicationActions(examId: string) {
   const refreshAll = async () => {
     await utils.exam.exam.byId.invalidate({ ...scopeArgs(), id: examId });
     await utils.exam.exam.list.invalidate();
-    await utils.exam.eligibility.readiness.invalidate({ ...scopeArgs(), id: examId, classId: "" });
+    // Partial input: no classId, so every readiness query of this exam
+    // matches. The old `classId: ""` wildcard never matched anything (the
+    // input is a uuid), and the readiness panel went stale after publishes.
+    await utils.exam.eligibility.readiness.invalidate({ ...scopeArgs(), id: examId });
   };
 
   const publishClass = trpc.exam.publication.publishClass.useMutation({
@@ -183,6 +186,14 @@ export function usePublicationActions(examId: string) {
             data.failedClassIds.length,
           ),
         );
+        // The worded refusal per failed class — a count alone sends the
+        // operator back to every readiness panel to rediscover it.
+        for (const f of data.failedClasses.slice(0, 4)) {
+          toast.warning(`${f.reason}`);
+        }
+        if (data.failedClasses.length > 4) {
+          toast.warning(`${data.failedClasses.length - 4} more classes failed — see the results page.`);
+        }
       } else {
         toast.success(copy.exams.workflow.examPublished(data.publishedClasses));
       }

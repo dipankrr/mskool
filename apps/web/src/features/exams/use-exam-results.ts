@@ -43,7 +43,13 @@ export function useStudentEntries(examId: string, studentId: string | undefined)
 export function useCardVersions(studentId: string | undefined) {
   const { scopeArgs } = useActiveContext();
   return trpc.exam.cards.versions.useQuery(
-    { ...scopeArgs(), id: studentId ?? "" },
+    {
+      ...scopeArgs(),
+      id: studentId ?? "",
+      // Term cards only: version numbers run per kind, and this dialog diffs
+      // consecutive versions — annual cards would interleave the history.
+      kind: "term",
+    },
     { enabled: Boolean(studentId) },
   );
 }

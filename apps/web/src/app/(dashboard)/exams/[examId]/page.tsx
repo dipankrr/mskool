@@ -614,15 +614,24 @@ export default function ExamDetailPage() {
                 if (allowing === "ALL") {
                   // One reason, every below-bar student: sequential, each
                   // recorded with this user — entry itself stays unblocked.
+                  // A rejection mid-loop must not escape this handler: the
+                  // mutation hook already toasts it, and an unhandled
+                  // promise rejection here closed the dialog while later
+                  // students silently stayed un-overridden.
                   const pending = (readiness.data?.belowBar ?? []).filter((r) => !r.isOverridden);
-                  for (const row of pending) {
-                    await override.mutateAsync({
-                      ...scope,
-                      examId,
-                      studentId: row.studentId,
-                      overrideEligible: true,
-                      reason,
-                    });
+                  try {
+                    for (const row of pending) {
+                      await override.mutateAsync({
+                        ...scope,
+                        examId,
+                        studentId: row.studentId,
+                        overrideEligible: true,
+                        reason,
+                      });
+                    }
+                  } catch {
+                    // The hook's onError has surfaced the failure; keep any
+                    // overrides that landed.
                   }
                 } else {
                   override.mutate({

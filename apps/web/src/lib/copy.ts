@@ -2032,7 +2032,7 @@ export const copy = {
         scheduled: "The blueprint is checked for coverage. Once marks entry opens, the schedule freezes.",
         ongoing: "The exam is marked as in progress.",
         marks_entry: "Subject teachers can begin entering marks. The schedule freezes.",
-        under_verification: "Entry closes for editing; verification of the entered marks begins.",
+        under_verification: "Verification of the entered marks begins. Marks stay editable until each entry is verified — a verified cell locks.",
         back_to_entry: "Verification found corrections — entry reopens for fixes.",
         back_to_draft: "The exam returns to draft; its schedule can be restructured.",
         lock: "The exam locks permanently. This cannot be undone.",
