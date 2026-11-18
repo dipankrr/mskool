@@ -1,5 +1,6 @@
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { attendanceToDate, type AttendanceToDate } from "./attendance-to-date";
+import { refuse } from "./service-error";
 import { requireSchoolId } from "./academic.service";
 import { scopeWhere, type DataScope } from "@repo/authz";
 import type { StudentLatestResultInput, SubmitRevisionInput } from "@repo/contracts";
@@ -1257,7 +1258,30 @@ export class ExamResultsService {
         .where(and(eq(exams.id, examId), eq(exams.schoolId, schoolId)));
       if (!exam) return null;
       if (!["under_verification", "published"].includes(exam.status)) {
-        throw new Error("The exam must be under verification before any class can publish.");
+        throw refuse(
+          "CONFLICT",
+          "The exam must be under verification before any class can publish.",
+        );
+      }
+      // A class mid-correction cannot be re-published: the upsert below
+      // would silently reset the revision window to `published`, and every
+      // ledgered correction of that window — which deferred its recompute
+      // to the close — would never reach the cards.
+      const [publication] = await tx
+        .select({ id: examClassPublication.id, state: examClassPublication.state })
+        .from(examClassPublication)
+        .where(
+          and(
+            eq(examClassPublication.examId, examId),
+            eq(examClassPublication.classId, classId),
+            eq(examClassPublication.schoolId, schoolId),
+          ),
+        );
+      if (publication?.state === "revision_open") {
+        throw refuse(
+          "CONFLICT",
+          "A revision window is open on this class — close it first; corrections inside it are not recomputed yet.",
+        );
       }
 
       const schedules = await tx
@@ -1265,28 +1289,33 @@ export class ExamResultsService {
         .from(examSubjectSchedules)
         .where(and(eq(examSubjectSchedules.examId, examId), eq(examSubjectSchedules.classId, classId)));
 
-      // Entry completeness: every schedule's cohort × components have rows.
-      // ROWS, not distinct students — one entered cell per student still
-      // leaves the class half-entered, and publishing it would silently
-      // score the missing components as zero.
+      // Entry completeness: every CURRENT student's cells exist. Counting
+      // rows of the schedule alone once masked a current student's missing
+      // entries behind a departed student's leftover rows — both passed the
+      // count, and the missing student published as zeros.
       for (const schedule of schedules) {
         const cohort = await this.cohortOf(tx, classId, exam.academicYearId, schedule.sectionId);
+        const cohortIds = cohort.map((c) => c.studentId);
         const [components] = await tx
           .select({ count: sql<number>`count(*)::int` })
           .from(examComponents)
           .where(eq(examComponents.scheduleId, schedule.id));
-        const [entered] = await tx
-          .select({ count: sql<number>`count(*)::int` })
-          .from(studentComponentResults)
-          .where(
-            and(
-              eq(studentComponentResults.scheduleId, schedule.id),
-              sql`${studentComponentResults.resultStatus} <> 'draft'`,
-            ),
-          );
-        const expected = cohort.length * (components?.count ?? 0);
+        const expected = cohortIds.length * (components?.count ?? 0);
+        const [entered] = cohortIds.length
+          ? await tx
+              .select({ count: sql<number>`count(*)::int` })
+              .from(studentComponentResults)
+              .where(
+                and(
+                  eq(studentComponentResults.scheduleId, schedule.id),
+                  inArray(studentComponentResults.studentId, cohortIds),
+                  sql`${studentComponentResults.resultStatus} <> 'draft'`,
+                ),
+              )
+          : [{ count: 0 }];
         if ((components?.count ?? 0) === 0 || (entered?.count ?? 0) < expected) {
-          throw new Error(
+          throw refuse(
+            "CONFLICT",
             "Entry is incomplete for this class — every student needs every component entered (or marked absent).",
           );
         }
@@ -1309,12 +1338,19 @@ export class ExamResultsService {
           .where(
             and(
               inArray(studentComponentResults.scheduleId, scheduleIds),
+              // Published rows are out of the question: the publication flip
+              // itself moves updatedAt past computedAt, and without this
+              // filter a published exam could never be re-published — the
+              // freshness gate read its own stamp as a mark edit. Published
+              // and locked rows cannot be edited through the grid anyway.
+              sql`${studentComponentResults.resultStatus} NOT IN ('published', 'locked')`,
               sql`${studentComponentResults.updatedAt} > ${studentSubjectResults.computedAt}`,
             ),
           )
           .limit(1);
         if (stale) {
-          throw new Error(
+          throw refuse(
+            "CONFLICT",
             "Marks changed after the last compute — recompute the results before publishing.",
           );
         }
@@ -1322,6 +1358,41 @@ export class ExamResultsService {
 
       const cohort = await this.cohortOf(tx, classId, exam.academicYearId, null);
       const cohortIds = cohort.map((c) => c.studentId);
+
+      // Never-computed is not stale: the freshness join above only sees
+      // students WITH subject results, so a paper nobody ever computed
+      // passed every gate and published silently without its results. For
+      // each paper the COMPUTE would cover — the class's exam-mode
+      // mappings, the resolver seam (ADR-032 §12) — every student the
+      // paper's cohort covers must have a computed subject result for it.
+      // A scheduled paper whose subject has no exam-mode mapping is
+      // outside the compute entirely and is not gated here.
+      const mappedSubjectIds = new Set(
+        (await this.resolveSubjectSet(tx, classId, exam.academicYearId)).map((s) => s.subjectId),
+      );
+      for (const schedule of schedules) {
+        if (!mappedSubjectIds.has(schedule.subjectId)) continue;
+        const paperCohort = await this.cohortOf(tx, classId, exam.academicYearId, schedule.sectionId);
+        const paperIds = paperCohort.map((c) => c.studentId);
+        if (paperIds.length === 0) continue;
+        const [have] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(studentSubjectResults)
+          .where(
+            and(
+              eq(studentSubjectResults.examId, examId),
+              eq(studentSubjectResults.subjectId, schedule.subjectId),
+              inArray(studentSubjectResults.studentId, paperIds),
+            ),
+          );
+        const missing = paperIds.length - (have?.count ?? 0);
+        if (missing > 0) {
+          throw refuse(
+            "CONFLICT",
+            `${missing} student${missing === 1 ? " has" : "s have"} no computed result on this paper — run Compute on the class before publishing.`,
+          );
+        }
+      }
 
       if (scheduleIds.length > 0) {
         // Only entered-or-better rows flip: the gate above proved no drafts
@@ -1362,16 +1433,12 @@ export class ExamResultsService {
           ),
         );
 
-      // The term results that exist flip to published in one statement; a
-      // student without one has no card to freeze.
-      const flipped = cohortIds.length
-        ? await tx
-            .update(studentTermResults)
-            .set({ resultStatus: "published", publishedBy: userId, publishedAt: new Date() })
-            .where(and(inArray(studentTermResults.studentId, cohortIds), eq(studentTermResults.termId, termId)))
-            .returning({ studentId: studentTermResults.studentId })
-        : [];
-      const cardStudentIds = [...new Set(flipped.map((r) => r.studentId))];
+      // Every cohort student now provably has a term result; all flip.
+      await tx
+        .update(studentTermResults)
+        .set({ resultStatus: "published", publishedBy: userId, publishedAt: new Date() })
+        .where(and(inArray(studentTermResults.studentId, cohortIds), eq(studentTermResults.termId, termId)));
+      const cardStudentIds = cohortIds;
       const snapshots = await this.assembleSnapshots(tx, cardStudentIds, termId);
       const existingCards = cardStudentIds.length
         ? await tx
@@ -1379,6 +1446,7 @@ export class ExamResultsService {
               id: publishedReportCards.id,
               studentId: publishedReportCards.studentId,
               version: publishedReportCards.version,
+              snapshotData: publishedReportCards.snapshotData,
             })
             .from(publishedReportCards)
             .where(
@@ -1390,15 +1458,25 @@ export class ExamResultsService {
             )
         : [];
       const existingOf = new Map(existingCards.map((c) => [c.studentId, c]));
-      if (existingCards.length > 0) {
+      // The minimal re-issue property the window close already holds: a card
+      // whose frozen data did not move keeps its version. Republishing a
+      // published class (the publish-all button clicked twice) used to bump
+      // every student to an identical "version 2, re-issue".
+      const changedStudents = cardStudentIds.filter(
+        (studentId) => !sameSnapshot(snapshots.get(studentId), existingOf.get(studentId)?.snapshotData),
+      );
+      const supersededIds = changedStudents
+        .map((studentId) => existingOf.get(studentId)?.id)
+        .filter((id): id is string => id != null);
+      if (supersededIds.length > 0) {
         await tx
           .update(publishedReportCards)
           .set({ isCurrent: false })
-          .where(inArray(publishedReportCards.id, existingCards.map((c) => c.id)));
+          .where(inArray(publishedReportCards.id, supersededIds));
       }
       await insertCards(
         tx,
-        cardStudentIds.map((studentId) => {
+        changedStudents.map((studentId) => {
           const existing = existingOf.get(studentId);
           return {
             organizationId: scope.organizationId,
@@ -1708,15 +1786,19 @@ export class ExamResultsService {
     ).map((r) => r.classId);
     let publishedClasses = 0;
     const failedClassIds: string[] = [];
+    // The refusal rides along per class — a count without a reason sends
+    // the operator back to each readiness panel to rediscover it.
+    const failedClasses: { classId: string; reason: string }[] = [];
     for (const classId of classIds) {
       try {
         await this.publishClass(scope, userId, examId, classId);
         publishedClasses += 1;
-      } catch {
+      } catch (e) {
         failedClassIds.push(classId);
+        failedClasses.push({ classId, reason: e instanceof Error ? e.message : "Publication failed." });
       }
     }
-    return { publishedClasses, failedClassIds };
+    return { publishedClasses, failedClassIds, failedClasses };
   }
 
   // -------------------------------------------------------------------------
@@ -1730,6 +1812,18 @@ export class ExamResultsService {
    */
   async openRevisionWindow(scope: DataScope, userId: string, examId: string, classId: string) {
     const schoolId = requireSchoolId(scope);
+    // Locked is terminal — "even corrections are closed". The publication
+    // row still says `published`, so without this check a window could open
+    // on a locked exam and its close would recompute and re-issue cards the
+    // lock was meant to freeze.
+    const [exam] = await db
+      .select({ status: exams.status })
+      .from(exams)
+      .where(and(eq(exams.id, examId), eq(exams.schoolId, schoolId)));
+    if (!exam) return null;
+    if (exam.status === "locked") {
+      throw refuse("CONFLICT", "This exam is locked — corrections are closed.");
+    }
     const [row] = await db
       .update(examClassPublication)
       .set({ state: "revision_open", revisionOpenedBy: userId, revisionOpenedAt: new Date() })
@@ -1815,12 +1909,24 @@ export class ExamResultsService {
   // Reads — staff card versions + the portal (hard rule 8's ONLY door)
   // -------------------------------------------------------------------------
 
-  async listCardVersions(scope: DataScope, studentId: string) {
+  /**
+   * A student's card versions. Version numbers run per KIND — a term card
+   * and the annual card each count from 1 — so an unfiltered read would
+   * interleave the two histories under one ordering, and every consumer
+   * that diffs consecutive versions would cross a kind boundary. Pass a
+   * kind; the default keeps the unfiltered shape for existing callers.
+   */
+  async listCardVersions(scope: DataScope, studentId: string, kind?: "term" | "annual") {
     return db
       .select()
       .from(publishedReportCards)
       .where(
-        and(eq(publishedReportCards.studentId, studentId), scopeWhere(scope, CARD_SCOPE_COLUMNS)),
+        and(
+          eq(publishedReportCards.studentId, studentId),
+          scopeWhere(scope, CARD_SCOPE_COLUMNS),
+          kind === "term" ? sql`${publishedReportCards.termId} IS NOT NULL` : undefined,
+          kind === "annual" ? isNull(publishedReportCards.termId) : undefined,
+        ),
       )
       .orderBy(desc(publishedReportCards.version));
   }
@@ -1893,6 +1999,49 @@ export class ExamResultsService {
       }
       if (result.resultStatus === "locked") {
         throw new Error("This exam is locked — corrections are closed.");
+      }
+
+      // Same value, same grade: nothing to correct. Compared in hundredths —
+      // a retry sending "75" against a stored "75.00" is the same value, and
+      // without this guard the retried submission (the recompute inside can
+      // outlive the caller's timeout) ledgers the same correction twice.
+      const sameMarks =
+        input.revisedMarks == null
+          ? result.marksObtained == null
+          : result.marksObtained != null &&
+            toHundredths(input.revisedMarks) === toHundredths(result.marksObtained);
+      if (sameMarks && (input.revisedGrade ?? null) === result.gradeObtained) {
+        throw refuse(
+          "CONFLICT",
+          "This entry is already recorded at that value — there is nothing to correct.",
+        );
+      }
+      // The grid's floor and ceiling apply to corrections too: the ADR-013
+      // trigger only caps the ceiling, and a negative revision on an exam
+      // that never allowed negative marking would restate the mark the
+      // entry rules refused in the first place.
+      if (input.revisedMarks != null) {
+        const [component] = await tx
+          .select({ maxMarks: examComponents.maxMarks })
+          .from(examComponents)
+          .where(eq(examComponents.id, result.componentId));
+        const [examFloor] = await tx
+          .select({ allowsNegativeMarking: exams.allowsNegativeMarking })
+          .from(exams)
+          .where(eq(exams.id, result.examId));
+        const revised = toHundredths(input.revisedMarks);
+        if (component && revised > toHundredths(component.maxMarks)) {
+          throw refuse(
+            "BAD_REQUEST",
+            `A corrected mark cannot exceed the part's maximum of ${component.maxMarks}.`,
+          );
+        }
+        if (revised < 0n && examFloor && !examFloor.allowsNegativeMarking) {
+          throw refuse(
+            "BAD_REQUEST",
+            "This exam does not allow negative marks — the correction cannot either.",
+          );
+        }
       }
 
       await tx.insert(studentComponentResultRevisions).values({
@@ -2050,11 +2199,14 @@ export class ExamResultsService {
         name: subjects.name,
         finalMarks: studentSubjectResults.finalMarks,
         maxMarks: studentSubjectResults.maxMarks,
+        passMarks: studentSubjectResults.passMarks,
         isPassed: studentSubjectResults.isPassed,
         isAbsent: studentSubjectResults.isAbsent,
         isExempted: studentSubjectResults.isExempted,
+        gradePoint: studentSubjectResults.gradePoint,
         countsTowardResult: studentSubjectResults.countsTowardResult,
         isGradedOnly: studentSubjectResults.isGradedOnly,
+        weightage: exams.weightageInTerm,
         publishedAt: studentSubjectResults.publishedAt,
       })
       .from(studentSubjectResults)
@@ -2068,32 +2220,33 @@ export class ExamResultsService {
         ),
       );
 
-    // Per subject across the term's published exams: marks over max, hundredths.
-    const bySubject = new Map<
-      string,
-      { name: string; total: bigint; max: bigint; isPassed: boolean }
-    >();
+    // The glance is the SAME term-subject derivation the term result used
+    // (ADR-053 §4): one exam-weighted score per subject, not a raw sum over
+    // the exam rows — a raw sum disagrees with the stored term result the
+    // moment the exams' weightages are not equal.
+    type Vote = Parameters<typeof termSubjectScore>[0][number];
+    const votesBySubject = new Map<string, { name: string; votes: Vote[] }>();
     for (const row of subjectRows) {
       if (!row.countsTowardResult || row.isGradedOnly || row.isExempted) continue;
-      const entry = bySubject.get(row.subjectId) ?? {
-        name: row.name,
-        total: 0n,
-        max: 0n,
-        isPassed: true,
-      };
-      entry.total += row.finalMarks != null ? toHundredths(row.finalMarks) : 0n;
-      entry.max += toHundredths(row.maxMarks);
-      entry.isPassed &&= row.isPassed;
-      bySubject.set(row.subjectId, entry);
+      const entry = votesBySubject.get(row.subjectId) ?? { name: row.name, votes: [] };
+      entry.votes.push({
+        marks: row.finalMarks != null ? toHundredths(row.finalMarks) : null,
+        weightage: toHundredths(row.weightage ?? "0.00"),
+        isPassed: row.isPassed,
+        passMark: toHundredths(row.passMarks ?? "0.00"),
+        isExempted: row.isExempted,
+        gradePoint: row.gradePoint != null ? toHundredths(row.gradePoint) : null,
+      });
+      votesBySubject.set(row.subjectId, entry);
     }
-    const glance = [...bySubject]
-      .filter(([, s]) => s.max > 0n)
-      .map(([subjectId, s]) => ({
-        subjectId,
-        name: s.name,
-        hundredths: percentageOf(s.total, s.max),
-        isPassed: s.isPassed,
-      }))
+    const glance = [...votesBySubject]
+      .map(([subjectId, s]) => {
+        const outcome = termSubjectScore(s.votes, { isGradedOnly: false });
+        return outcome.kind === "scored"
+          ? { subjectId, name: s.name, hundredths: outcome.score, isPassed: outcome.isPassed }
+          : null;
+      })
+      .filter((g): g is { subjectId: string; name: string; hundredths: bigint; isPassed: boolean } => g != null)
       .sort((a, b) => (a.hundredths === b.hundredths ? 0 : a.hundredths > b.hundredths ? -1 : 1));
     const toGlance = (s: (typeof glance)[number] | undefined) =>
       s
