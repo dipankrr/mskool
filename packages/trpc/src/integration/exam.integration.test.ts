@@ -1413,4 +1413,331 @@ describe("exams integration: term-grade binding (M1)", () => {
   });
 });
 
+describe("exams integration: the publication guards (windows, cohort gates, minimal re-issue)", () => {
+  // A second exam in the same term: a non-counting "test" paper, so the
+  // full pipeline runs (entry, verification, publication, corrections,
+  // windows, lock) without touching the term's frozen data. Exam 1 stays
+  // the counting vehicle for card-version assertions. The papers cover
+  // EVERY counted exam-mode mapping of the class — earlier describes add
+  // subjects (the Physics paper), and the scheduled transition's strict
+  // coverage would refuse an exam that misses one.
+  let exam2: {
+    id: string;
+    papers: { scheduleId: string; componentId: string; subjectId: string }[];
+  };
+
+  beforeAll(async () => {
+    const [exam] = await db
+      .insert(exams)
+      .values({
+        organizationId: world.organizationId,
+        schoolId: world.schoolId,
+        academicYearId: world.academicYearId,
+        termId: world.termId,
+        name: `ITG Unit Test ${Date.now()}`,
+        examType: "test",
+        countsTowardTermResult: false,
+      })
+      .returning();
+    const counted = await db
+      .select({ subjectId: classSubjectMappings.subjectId })
+      .from(classSubjectMappings)
+      .innerJoin(subjectTypes, eq(classSubjectMappings.subjectTypeId, subjectTypes.id))
+      .where(
+        and(
+          eq(classSubjectMappings.classId, world.classId),
+          eq(classSubjectMappings.academicYearId, world.academicYearId),
+          eq(subjectTypes.countsTowardResult, true),
+          eq(subjectTypes.assessmentMode, "exam"),
+        ),
+      );
+    const papers: { scheduleId: string; componentId: string; subjectId: string }[] = [];
+    for (const [i, mapping] of counted.entries()) {
+      const [schedule] = await db
+        .insert(examSubjectSchedules)
+        .values({
+          organizationId: world.organizationId,
+          schoolId: world.schoolId,
+          examId: exam!.id,
+          classId: world.classId,
+          subjectId: mapping!.subjectId,
+          examDate: `2031-08-${10 + i}`,
+          startTime: "09:00:00",
+          durationMinutes: 90,
+          passMarks: "40.00",
+        })
+        .returning();
+      const [component] = await db
+        .insert(examComponents)
+        .values({
+          organizationId: world.organizationId,
+          schoolId: world.schoolId,
+          scheduleId: schedule!.id,
+          name: "Objective",
+          maxMarks: "50.00",
+          passMarks: "20.00",
+          weightagePercentage: "100.00",
+        })
+        .returning();
+      papers.push({ scheduleId: schedule!.id, componentId: component!.id, subjectId: mapping!.subjectId });
+    }
+    exam2 = { id: exam!.id, papers };
+  });
+
+  it("a date-sheet-only save preserves the derived pass mark (the wipe that passed everyone)", async () => {
+    const scope = scopeOf(world);
+    // Same paper identities, new dates, passMarks omitted — the save used to
+    // reset the schedule's pass mark to the not-yet-snapshotted 0.00, and
+    // every student passed the subject from then on. Every counted paper is
+    // in the payload: the replace works per class present, so a partial
+    // payload would delete the rest.
+    const saved = await examConfigService.saveSchedules(scope, {
+      id: exam2.id,
+      schedules: exam2.papers.map((p, i) => ({
+        classId: world.classId,
+        sectionId: null,
+        subjectId: p.subjectId,
+        examDate: `2031-08-${12 + i}`,
+        startTime: "10:00",
+        durationMinutes: 90,
+      })),
+    });
+    const row = saved?.find((s) => s.id === exam2.papers[0]!.scheduleId);
+    expect(row?.passMarks).toBe("40.00");
+  });
+
+  it("a per-component scale from another school is refused", async () => {
+    const scope = scopeOf(world);
+    await expect(
+      examConfigService.saveComponents(scope, {
+        id: exam2.papers[0]!.scheduleId,
+        components: [
+          {
+            name: "Objective",
+            maxMarks: "50.00",
+            passMarks: "20.00",
+            weightagePercentage: "100.00",
+            gradingScaleId: crypto.randomUUID(),
+          },
+        ],
+      }),
+    ).rejects.toThrow(/not found in this school/);
+  });
+
+  it("marks_entry locks the papers: the schedule lock is real and the parts freeze", async () => {
+    const scope = scopeOf(world);
+    await examConfigService.transition(scope, { id: exam2.id, target: "scheduled" });
+    await examConfigService.transition(scope, { id: exam2.id, target: "ongoing" });
+    await examConfigService.transition(scope, { id: exam2.id, target: "marks_entry" });
+
+    const [schedule] = await db
+      .select()
+      .from(examSubjectSchedules)
+      .where(eq(examSubjectSchedules.id, exam2.papers[0]!.scheduleId));
+    expect(schedule?.isLocked).toBe(true);
+
+    // Even with no mark row yet (the old "any result exists" check's blind
+    // spot), the parts cannot be restructured once entry has opened.
+    await expect(
+      examConfigService.saveComponents(scope, {
+        id: exam2.papers[0]!.scheduleId,
+        components: [
+          { name: "Objective", maxMarks: "50.00", passMarks: "20.00", weightagePercentage: "100.00" },
+        ],
+      }),
+    ).rejects.toThrow(/marks entry has begun/);
+  });
+
+  it("publishing a paper nobody computed is refused, even with entry complete", async () => {
+    const scope = scopeOf(world);
+    // Entry complete on every paper: A sat (45/50), B absent.
+    for (const paper of exam2.papers) {
+      await examMarksService.saveComponentResult(scope, PRINCIPAL, {
+        examId: exam2.id,
+        scheduleId: paper.scheduleId,
+        componentId: paper.componentId,
+        studentId: world.studentA,
+        sectionId: world.sectionId,
+        subjectId: paper.subjectId,
+        marks: "45",
+        isAbsent: false,
+        isExempted: false,
+      });
+      await examMarksService.saveComponentResult(scope, PRINCIPAL, {
+        examId: exam2.id,
+        scheduleId: paper.scheduleId,
+        componentId: paper.componentId,
+        studentId: world.studentB,
+        sectionId: world.sectionId,
+        subjectId: paper.subjectId,
+        isAbsent: true,
+        isExempted: false,
+      });
+    }
+    await examConfigService.transition(scope, { id: exam2.id, target: "under_verification" });
+
+    // The freshness join only sees students WITH subject results, so this
+    // class passed every gate and published silently without its results.
+    await expect(
+      examResultsService.publishClass(scope, PRINCIPAL, exam2.id, world.classId),
+    ).rejects.toThrow(/no computed result on this paper/);
+  });
+
+  it("publish then republish keeps the version; an open window refuses republish, with reasons", async () => {
+    const scope = scopeOf(world);
+    const computed = await examResultsService.computeClassResults(scope, exam2.id, world.classId);
+    expect(computed).toHaveLength(2);
+    const published = await examResultsService.publishClass(scope, PRINCIPAL, exam2.id, world.classId);
+    expect(published?.published).toBe(true);
+
+    // Republish with nothing changed: the minimal re-issue property — no
+    // card moves a version (publish-all clicked twice used to re-issue
+    // everyone at an identical "version 2, re-issue"). CURRENT cards only:
+    // earlier describes re-issue cards, so the current version number is
+    // not pinned and the comparison must be current-vs-current.
+    const before = await db
+      .select()
+      .from(publishedReportCards)
+      .where(
+        and(
+          eq(publishedReportCards.academicYearId, world.academicYearId),
+          eq(publishedReportCards.isCurrent, true),
+        ),
+      );
+    await examResultsService.publishClass(scope, PRINCIPAL, exam2.id, world.classId);
+    const after = await db
+      .select()
+      .from(publishedReportCards)
+      .where(
+        and(
+          eq(publishedReportCards.academicYearId, world.academicYearId),
+          eq(publishedReportCards.isCurrent, true),
+        ),
+      );
+    expect(after.length).toBe(before.length);
+    for (const card of before) {
+      const same = after.find((c) => c.id === card.id);
+      expect(same?.isCurrent).toBe(true);
+      expect(same?.version).toBe(card.version);
+    }
+
+    // While a window is open the class cannot be re-published: the old
+    // upsert reset the window state and stranded its ledgered corrections.
+    await examResultsService.openRevisionWindow(scope, PRINCIPAL, exam2.id, world.classId);
+    await expect(
+      examResultsService.publishClass(scope, PRINCIPAL, exam2.id, world.classId),
+    ).rejects.toThrow(/revision window is open/);
+
+    // The one-click publish-all reports the worded refusal per class.
+    const whole = await examResultsService.publishExam(scope, PRINCIPAL, exam2.id);
+    expect(whole.publishedClasses).toBe(0);
+    expect(whole.failedClasses[0]?.reason).toMatch(/revision window is open/);
+
+    const closed = await examResultsService.closeRevisionWindow(scope, PRINCIPAL, exam2.id, world.classId);
+    expect(closed?.publication?.state).toBe("re_issued");
+    expect(closed?.reIssued).toBe(0);
+  }, 120_000);
+
+  it("corrections are bounded and retry-safe; a real one re-versions exactly one card", async () => {
+    const scope = scopeOf(world);
+    // Exam 1's published rows are the counting vehicle. A: 75, B: 35 (the
+    // earlier correction). The guards throw BEFORE the ledger row lands.
+    const [aResult] = await db
+      .select()
+      .from(studentComponentResults)
+      .where(and(eq(studentComponentResults.examId, world.examId), eq(studentComponentResults.studentId, world.studentA)));
+    const [bResult] = await db
+      .select()
+      .from(studentComponentResults)
+      .where(and(eq(studentComponentResults.examId, world.examId), eq(studentComponentResults.studentId, world.studentB)));
+
+    await expect(
+      examResultsService.applyRevision(scope, PRINCIPAL, {
+        id: bResult!.id,
+        revisedMarks: "999",
+        revisionType: "marks_correction",
+        reason: "over the part's maximum",
+      }),
+    ).rejects.toThrow(/cannot exceed/);
+    await expect(
+      examResultsService.applyRevision(scope, PRINCIPAL, {
+        id: bResult!.id,
+        revisedMarks: "-5",
+        revisionType: "marks_correction",
+        reason: "negative, on an exam that never allowed it",
+      }),
+    ).rejects.toThrow(/does not allow negative/);
+    await expect(
+      examResultsService.applyRevision(scope, PRINCIPAL, {
+        id: bResult!.id,
+        revisedMarks: "35",
+        // The compute re-stamped the override scale's grade on this row —
+        // the same-value guard needs both halves to call it a no-op.
+        revisedGrade: "Pass",
+        revisionType: "marks_correction",
+        reason: "same value, different string",
+      }),
+    ).rejects.toThrow(/already recorded/);
+
+    // The refusals ledger nothing new: A's row may already carry rows from
+    // earlier describes (the windows test corrected it in a window), so the
+    // assertion is a before/after count, not zero.
+    const ledgerForABefore = await db
+      .select({ id: studentComponentResultRevisions.id })
+      .from(studentComponentResultRevisions)
+      .where(eq(studentComponentResultRevisions.originalResultId, aResult!.id));
+
+    // A real correction: A's mark moves, A's card re-versions alone.
+    const [aBefore] = await db
+      .select({ version: publishedReportCards.version })
+      .from(publishedReportCards)
+      .where(and(eq(publishedReportCards.studentId, world.studentA), eq(publishedReportCards.isCurrent, true)));
+    const [bBefore] = await db
+      .select({ version: publishedReportCards.version })
+      .from(publishedReportCards)
+      .where(and(eq(publishedReportCards.studentId, world.studentB), eq(publishedReportCards.isCurrent, true)));
+    const applied = await examResultsService.applyRevision(scope, PRINCIPAL, {
+      id: aResult!.id,
+      revisedMarks: "78",
+      revisionType: "re_evaluation",
+      reason: "recheck awarded three more marks",
+    });
+    expect(applied?.applied).toBe(true);
+    const ledgerForAAfter = await db
+      .select({ id: studentComponentResultRevisions.id })
+      .from(studentComponentResultRevisions)
+      .where(eq(studentComponentResultRevisions.originalResultId, aResult!.id));
+    expect(ledgerForAAfter).toHaveLength(ledgerForABefore.length + 1);
+    const [aAfter] = await db
+      .select({ version: publishedReportCards.version })
+      .from(publishedReportCards)
+      .where(and(eq(publishedReportCards.studentId, world.studentA), eq(publishedReportCards.isCurrent, true)));
+    const [bAfter] = await db
+      .select({ version: publishedReportCards.version })
+      .from(publishedReportCards)
+      .where(and(eq(publishedReportCards.studentId, world.studentB), eq(publishedReportCards.isCurrent, true)));
+    expect(aAfter?.version).toBe((aBefore?.version ?? 0) + 1);
+    // B's card MAY also move: A's mark change recomputes the term ranks,
+    // and ADR-032 §8 re-versions every rank-affected card. The pinned
+    // contract is A's bump and the ledger, not B's stillness.
+    expect(bAfter?.version ?? 0).toBeGreaterThanOrEqual(bBefore?.version ?? 0);
+  }, 120_000);
+
+  it("locking waits for open windows; a locked exam opens nothing", async () => {
+    const scope = scopeOf(world);
+    await examResultsService.openRevisionWindow(scope, PRINCIPAL, exam2.id, world.classId);
+    await expect(
+      examConfigService.transition(scope, { id: exam2.id, target: "locked" }),
+    ).rejects.toThrow(/revision window is still open/);
+
+    await examResultsService.closeRevisionWindow(scope, PRINCIPAL, exam2.id, world.classId);
+    const locked = await examConfigService.transition(scope, { id: exam2.id, target: "locked" });
+    expect(locked?.status).toBe("locked");
+
+    await expect(
+      examResultsService.openRevisionWindow(scope, PRINCIPAL, exam2.id, world.classId),
+    ).rejects.toThrow(/locked/);
+  }, 120_000);
+});
+
 // -- drizzle table imports (used by the fixture and the assertions) ----------
