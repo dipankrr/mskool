@@ -1615,13 +1615,14 @@ sheet's discards ride FormSheet's guard.
 
 ## Backend gaps added during the design (no changes made)
 
-21. `applyRevision` does not check `revisedMarks` against the component max — the client
-    validates as in entry; the server's over-max refusal has no friendly wording (gap 8's family).
+21. CLOSED 2026-11-19 (backend hardening): `applyRevision` now refuses a corrected mark
+    over the component max, below zero on an exam without negative marking, and a
+    same-value re-submission (retry-safe — the ledger no longer records a no-op twice).
 22. `revisionImpactSchema` (contracts) is served by NO route — the rank-move impact
     preview ADR-032 §8 imagined does not exist for any client; the web confirms without
     it and so does mobile. Worth one read endpoint someday.
-23. `publishExam` returns `failedClassIds` without reasons; the client links each failed
-    class's results screen where readiness explains.
+23. CLOSED 2026-11-19 (backend hardening): `publishExam` returns `failedClasses:
+    [{ classId, reason }]` beside `failedClassIds`; the web toasts the worded refusals.
 24. `cards.classSet` cohorts on ALL enrollments (no status filter) — the list shows
     "No card" rows for leavers; acceptable, but the read could filter.
 25. `results.table`'s subject list is exam-wide; the class screen intersects it with the
@@ -1688,10 +1689,10 @@ the Entrance Test era).
     for 17 students); publish ≈ 60 s, window close ≈ 100 s. Needs server-side
     batching; the client leash is a bandage, and even 120 s raced the compute once
     (the false-failure-while-successful case was hit twice).
-30. Post-publish readiness is misleading: published rows are not counted as verified
-    ("Entered 63 of 63 · 0 verified") and the stale banner says "Compute again before
-    publishing" on a class that is already published (where the server refuses
-    recompute). The readiness read needs post-publish semantics.
+30. CLOSED 2026-11-19 (backend half): the readiness and publish freshness checks now
+    exclude published/locked rows — the publication flip's own updatedAt outran the
+    compute, so a published class read "stale" forever (and could never be re-published).
+    The UI's post-publish masking of the readiness strip can stay or go.
 
 **Not walked (recorded, do not claim):** the vice-principal split (correct without
 publish), the read-only teacher, the offline act failure, 1.3× text, TalkBack, iOS.
@@ -2532,8 +2533,9 @@ verdict-in-words, blocker wording.
 47. Web portal and print have no annual reader; 7G-3 must add it before any V2 publish.
 48. `results.computeFinal` has no tests today; the retired path leaves none behind.
 49. A published annual card cannot be corrected (D-G7) - needs its own window design.
-50. `schedules.save` wipes derived pass marks when `passMarks` is omitted (the existing
-    TASKS finding) - unrelated to 7G, still open.
+50. CLOSED 2026-11-19 (backend hardening): a `schedules.save` payload that omits
+    `passMarks` is now a date-sheet-only edit — the derived (or overridden) pass mark is
+    preserved; only an explicit value changes it.
 
 ---
 
@@ -2600,7 +2602,8 @@ and Generate overwrites them.
 47. **No staff print set for annual cards** (the web print page is per exam); the portal prints its own card.
 48. **Term-grade areas have no annual representation** — they stay on the term cards, as they are out of the term result.
 49. **A published annual card cannot be corrected** (D-G7); readiness says "predates a correction" and the cards stay frozen.
-50. `schedules.save` wipes derived pass marks when `passMarks` is omitted (existing finding), still open.
+50. CLOSED 2026-11-19 (backend hardening): see the note at the first 50 above — omitted
+    `passMarks` now preserves the stored value.
 51. **Publish (term) and window close still loop per student** (gap 29 measured ~60 s and ~100 s). Only the class compute
     was made set-based; `publishClass` / `closeRevisionWindow` / `assembleSnapshot` are unchanged and are the next candidates.
 52. `annual.generate` / `publishClass` return no per-student reasons when they refuse; the class screen shows the
