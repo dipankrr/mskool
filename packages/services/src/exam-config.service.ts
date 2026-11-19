@@ -690,10 +690,13 @@ export class ExamConfigService {
     if (rows.length === 0) return [];
     // Hub progress: scheduled vs published classes per exam, batched.
     const ids = rows.map((e) => e.id);
+    // One row per paper: the list shows each exam's dates, classes and
+    // paper count without a read per exam.
     const scheduled = await db
-      .selectDistinct({
+      .select({
         examId: examSubjectSchedules.examId,
         classId: examSubjectSchedules.classId,
+        examDate: examSubjectSchedules.examDate,
       })
       .from(examSubjectSchedules)
       .where(inArray(examSubjectSchedules.examId, ids));
@@ -714,16 +717,23 @@ export class ExamConfigService {
         ),
       );
     const termById = new Map(termRows.map((t) => [t.id, t.name]));
-    return rows.map((exam) => ({
-      ...exam,
-      termName: termById.get(exam.termId) ?? "",
-      scheduledClasses: new Set(
-        scheduled.filter((s) => s.examId === exam.id).map((s) => s.classId),
-      ).size,
-      publishedClasses: new Set(
-        published.filter((p) => p.examId === exam.id).map((p) => p.classId),
-      ).size,
-    }));
+    return rows.map((exam) => {
+      const papers = scheduled.filter((s) => s.examId === exam.id);
+      const dates = papers.map((s) => s.examDate).sort();
+      const classIds = [...new Set(papers.map((s) => s.classId))];
+      return {
+        ...exam,
+        termName: termById.get(exam.termId) ?? "",
+        scheduledClasses: classIds.length,
+        scheduledClassIds: classIds,
+        paperCount: papers.length,
+        firstDate: dates[0] ?? null,
+        lastDate: dates[dates.length - 1] ?? null,
+        publishedClasses: new Set(
+          published.filter((p) => p.examId === exam.id).map((p) => p.classId),
+        ).size,
+      };
+    });
   }
 
   /** One exam with its schedules and each schedule's components — the detail screen's shape. */

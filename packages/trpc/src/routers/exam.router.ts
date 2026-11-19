@@ -247,6 +247,10 @@ export const examRouter = router({
           examSelectSchema.extend({
             termName: z.string(),
             scheduledClasses: z.number().int(),
+            scheduledClassIds: z.array(z.uuid()),
+            paperCount: z.number().int(),
+            firstDate: z.string().nullable(),
+            lastDate: z.string().nullable(),
             publishedClasses: z.number().int(),
           }),
         ),
