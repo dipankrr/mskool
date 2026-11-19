@@ -1,4 +1,8 @@
 import {
+  MARKING_PRESETS,
+  layDates,
+  sameParts,
+  shiftDates,
   checkComponents,
   collapsibleSubject,
   createExamPayload,
@@ -559,5 +563,44 @@ describe("subjectShape and subjectOrder", () => {
         draft({ subjectId: "a", sectionId: "y" }),
       ]),
     ).toEqual(["b", "a"]);
+  });
+});
+
+describe("Papers revamp helpers", () => {
+  it("shifts copied dates to a new first day, keeping school-day gaps", () => {
+    // Mon 2 Mar, Wed 4 Mar, Sat 7 Mar, Mon 9 Mar 2026 → from Mon 1 Mar 2027.
+    expect(shiftDates(["2026-03-02", "2026-03-04", "2026-03-07", "2026-03-09"], "2027-03-01")).toEqual([
+      "2027-03-01",
+      "2027-03-03",
+      "2027-03-06",
+      "2027-03-08",
+    ]);
+  });
+
+  it("copies without dates when the first day is cleared", () => {
+    expect(shiftDates(["2026-03-02"], null)).toEqual([""]);
+  });
+
+  it("never lands a shifted paper on a Sunday", () => {
+    // A Sunday first day moves to Monday.
+    expect(shiftDates(["2026-03-02", "2026-03-03"], "2027-02-28")).toEqual(["2027-03-01", "2027-03-02"]);
+  });
+
+  it("lays dates one a day, every other day, or skipping Saturdays", () => {
+    expect(layDates(3, "2026-03-05", "everyDay")).toEqual(["2026-03-05", "2026-03-06", "2026-03-07"]);
+    expect(layDates(3, "2026-03-05", "everyOtherDay")).toEqual(["2026-03-05", "2026-03-07", "2026-03-10"]);
+    expect(layDates(3, "2026-03-05", "skipSaturdays")).toEqual(["2026-03-05", "2026-03-06", "2026-03-09"]);
+  });
+
+  it("has presets whose weights add up to 100", () => {
+    for (const preset of MARKING_PRESETS) {
+      expect(preset.parts.reduce((sum, part) => sum + Number(part.weightagePercentage), 0)).toBe(100);
+    }
+  });
+
+  it("compares parts by what a save would send", () => {
+    const parts = MARKING_PRESETS[1]!.parts;
+    expect(sameParts(parts, parts.map((part) => ({ ...part, maxMarks: `${part.maxMarks}.00` })))).toBe(true);
+    expect(sameParts(parts, MARKING_PRESETS[2]!.parts)).toBe(false);
   });
 });

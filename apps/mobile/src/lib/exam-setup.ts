@@ -531,3 +531,113 @@ export function paperAddChoices(rows: readonly PartitionRow[]): {
     canAddSections: !classWide,
   };
 }
+
+// ---------------------------------------------------------------------------
+// The Papers revamp: marking presets, copied dates, Fill dates
+// ---------------------------------------------------------------------------
+
+export type MarkingPreset = { key: string; label: string; parts: PartCopy[] };
+
+/** The three common shapes Start fresh and "Mark all subjects" offer. */
+export const MARKING_PRESETS: readonly MarkingPreset[] = [
+  {
+    key: "theory100",
+    label: "Theory 100",
+    parts: [{ name: "Theory", maxMarks: "100", passMarks: "33", weightagePercentage: "100", isMandatoryPass: true, sequenceNumber: 1 }],
+  },
+  {
+    key: "theory80internal20",
+    label: "Theory 80 + Internal 20",
+    parts: [
+      { name: "Theory", maxMarks: "80", passMarks: "26", weightagePercentage: "80", isMandatoryPass: false, sequenceNumber: 1 },
+      { name: "Internal", maxMarks: "20", passMarks: "7", weightagePercentage: "20", isMandatoryPass: false, sequenceNumber: 2 },
+    ],
+  },
+  {
+    key: "theory70practical30",
+    label: "Theory 70 + Practical 30",
+    parts: [
+      { name: "Theory", maxMarks: "70", passMarks: "23", weightagePercentage: "70", isMandatoryPass: false, sequenceNumber: 1 },
+      { name: "Practical", maxMarks: "30", passMarks: "10", weightagePercentage: "30", isMandatoryPass: false, sequenceNumber: 2 },
+    ],
+  },
+];
+
+function isoAdd(iso: string, days: number): string {
+  const d = new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function weekday(iso: string): number {
+  return new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))).getDay();
+}
+
+/** School days (not Sunday) from `from` to `to`; `to` before `from` counts back. */
+function schoolDaysBetween(from: string, to: string): number {
+  let n = 0;
+  let day = from;
+  const step = to >= from ? 1 : -1;
+  while (day !== to) {
+    day = isoAdd(day, step);
+    if (weekday(day) !== 0) n += step;
+  }
+  return n;
+}
+
+/** `start` moved on by `n` school days (Sundays skipped); a Sunday start moves to Monday first. */
+function addSchoolDays(start: string, n: number): string {
+  let day = start;
+  while (weekday(day) === 0) day = isoAdd(day, 1);
+  let left = n;
+  while (left > 0) {
+    day = isoAdd(day, 1);
+    if (weekday(day) !== 0) left -= 1;
+  }
+  return day;
+}
+
+/**
+ * Copied papers keep their order and their gaps, counted in school days, from
+ * a new first day. `null` for the first day copies without dates (every
+ * result is empty), which the Papers screen then asks to fill.
+ */
+export function shiftDates(dates: readonly string[], newFirst: string | null): string[] {
+  if (!newFirst || dates.length === 0) return dates.map(() => "");
+  const first = [...dates].sort()[0]!;
+  return dates.map((date) => addSchoolDays(newFirst, Math.max(0, schoolDaysBetween(first, date.slice(0, 10)))));
+}
+
+export type DateRhythm = "everyDay" | "everyOtherDay" | "skipSaturdays";
+
+/** Fill dates: one paper a day in order from `from`, never on a Sunday. */
+export function layDates(count: number, from: string, rhythm: DateRhythm): string[] {
+  const ok = (iso: string) => weekday(iso) !== 0 && !(rhythm === "skipSaturdays" && weekday(iso) === 6);
+  const out: string[] = [];
+  let day = from;
+  while (!ok(day)) day = isoAdd(day, 1);
+  while (out.length < count) {
+    out.push(day);
+    const gap = rhythm === "everyOtherDay" ? 2 : 1;
+    for (let moved = 0; moved < gap; ) {
+      day = isoAdd(day, 1);
+      if (ok(day)) moved += 1;
+    }
+  }
+  return out;
+}
+
+/** Parts compared the way a save would: names, numbers, must-pass. */
+export function sameParts(a: readonly PartCopy[] | null, b: readonly PartCopy[] | null): boolean {
+  const sig = (parts: readonly PartCopy[] | null) =>
+    JSON.stringify(
+      (parts ?? []).map((part) => [
+        part.name.trim(),
+        Number(part.maxMarks),
+        Number(part.passMarks),
+        Number(part.weightagePercentage),
+        part.isMandatoryPass,
+      ]),
+    );
+  return sig(a) === sig(b);
+}
