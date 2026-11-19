@@ -3523,3 +3523,36 @@ Date: 2026-11-16. Status: accepted (owner: "implement it, keep it the same as th
 5. Astro 6.4, because Astro 7 needs Node 22.23.4 or newer and the dev machine runs 22.14.
 
 **Consequences.** `pnpm dev` and `pnpm check-types` now include the site. The root `package.json` gains a `pnpm.packageExtensions` entry so `@napi-rs/wasm-runtime` gets its `@emnapi` packages, which the Astro type checker needs under this repo's short store paths. Adding Astro moved a few shared tools up a patch version in the lockfile (lightningcss, postcss, yaml); the repo type check stays green. Fonts still load from Fontshare and Google. The demo form sends nothing and the WhatsApp links stay inert until `src/config.ts` has a number. No hosting is chosen yet.
+
+## ADR-076 - The mobile exam screens: one list in More, a first view per role, one Papers screen
+
+**Context.** The staff app had a separate exam list beside More › Exams, an exam screen of tall
+paper cards that was the same for every role, and a papers setup split into a section lens, a
+sheet and a separate parts screen. Schools hold 2 to 4 exams a session, about 10 at most. The
+owner reviewed `docs/design/mobile/prototype/exams-revamp.html` (v1) and `exams-revamp-v2.html`
+(v2) on 2026-11-19 and asked for v2, with v1's simple list in More › Exams.
+
+**Decision.**
+1. More › Exams is the only exam list: hero, Needs you, then every exam of the session behind
+   All / Open / Upcoming / Published chips, then Results & rules. `/exams` only forwards there.
+2. The exam screen opens on the view for the caller's job: Papers (the date sheet) before marks
+   entry; Overview ("holding it up", with each paper's teacher) for the office during entry; To
+   verify for reviewers; My papers for teachers; Results from verification; and Whole exam, a
+   subject × section grid, for everyone. Edit, Papers & marking, eligibility and back steps live
+   in the ⋮ menu; the footer holds the one next step.
+3. One read feeds the grid and the holding list: `exam.exam.progress`, a row per paper per section
+   counted in students (every part entered / verified), teacher names only with
+   `teacher_assignment:read`. `exam.list` gains first and last paper date, class ids and paper count.
+4. Papers is one date-ordered list per class. Each paper opens one sheet with Schedule (day,
+   start, length, venue, sections) and Marking (parts, totals, must-pass) tabs. Weights follow max
+   marks and stay hidden, unless a paper's stored weights already differ, which keeps the column.
+5. An empty exam starts by copying an earlier exam (this or last session; dates shifted to a new
+   first day in school days, or left empty) or by Start fresh (classes → subjects → one marking).
+   Both build drafts on the device and save through the existing `schedules.save` and
+   `components.save`; there is no `exam.copyFrom`, because a paper's date is required and
+   "copy without dates" must stay a draft until Fill dates gives each one a day.
+
+**Consequences.** Copy is not one transaction: the schedule batch is atomic, then each paper's
+parts are a call of their own (as setup already was). Starting verification is disabled while
+any paper is open, matching the server's rule that every entry must be in. Results are still
+computed from the class screen; computing on its own after verification was not built.

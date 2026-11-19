@@ -1,0 +1,778 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exams Revamp</title>
+<style>
+/* ============================================================
+   Exams revamp (2026-11-19). Mockup only, no app code.
+   Tokens from apps/mobile/src/theme and the More v3 area look
+   (exams hue #C4520A -> #F2934A). Phones are 360 wide.
+   Numbers add up: Half-yearly has 42 section papers
+   (Class 6: 6 subjects x 2 sections, Class 7: 6 x 2, Class 8: 6 x 3);
+   31 complete, 11 left = Class 6: 2, Class 7: 3, Class 8: 6.
+   ============================================================ */
+@font-face { font-family: Clash; font-weight: 400; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Regular.ttf); }
+@font-face { font-family: Clash; font-weight: 500; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Medium.ttf); }
+@font-face { font-family: Clash; font-weight: 600; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Semibold.ttf); }
+@font-face { font-family: Clash; font-weight: 700; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Bold.ttf); }
+:root {
+  --canvas: #F2F3F7; --surface: #FFFFFF; --ink: #101828; --muted: #5D6674;
+  --hair: rgba(16,24,40,.08); --line: rgba(16,24,40,.16);
+  --accent: #0F7A44; --deep: #0B6B3A; --tint: #E8F5EE;
+  --field: #ECEEF3; --chev: #98A2B3; --grab: #D5DAE2; --scrim: rgba(16,24,40,.45);
+  --amb: #B54708; --amb-t: #FFFAEB; --red: #B42318; --red-t: #FEF3F2;
+  --slate: #475467; --slate-t: #F2F4F7;
+  --ex: #C4520A; --ex1: #F2934A; --ex-t: #FFF0E3;
+  --shadow: 0 1px 2px rgba(16,24,40,.05);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { color-scheme: light; }
+body { background: #DADBD6; color: var(--ink); font-family: Clash, system-ui, sans-serif; font-size: 15px; padding: 32px 16px 64px; }
+svg { display: block; flex: none; }
+.i { width: 20px; height: 20px; } .i-s { width: 16px; height: 16px; } .i-xs { width: 13px; height: 13px; }
+
+/* ---------- page ---------- */
+.wrap { max-width: 1180px; margin: 0 auto; }
+.intro h1 { font-size: 30px; font-weight: 700; letter-spacing: -.6px; }
+.intro p { margin-top: 6px; color: #3C4450; max-width: 800px; line-height: 1.5; }
+.h2 { margin: 48px 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -.4px; }
+.h2sub { color: #3C4450; max-width: 800px; line-height: 1.5; margin-bottom: 18px; font-size: 14.5px; }
+.frames { display: flex; flex-wrap: wrap; gap: 36px 24px; align-items: flex-start; }
+figure { width: 360px; max-width: 100%; }
+figcaption { margin-top: 12px; font-size: 13px; color: #3C4450; line-height: 1.5; }
+figcaption b { font-weight: 600; color: var(--ink); }
+figcaption em { font-style: normal; color: var(--amb); font-weight: 600; }
+.notes { display: flex; flex-direction: column; gap: 10px; max-width: 800px; }
+.notes div { background: rgba(255,255,255,.6); border-radius: 14px; padding: 12px 16px; font-size: 14px; line-height: 1.5; color: #3C4450; }
+.notes b { color: var(--ink); font-weight: 600; }
+.notes .n { display: inline-flex; width: 22px; height: 22px; border-radius: 999px; background: var(--amb-t); color: var(--amb); font-size: 12px; font-weight: 700; align-items: center; justify-content: center; margin-right: 6px; }
+.notes .rec { color: var(--deep); font-weight: 600; }
+.notes code { font-size: 12.5px; background: rgba(16,24,40,.06); padding: 1px 5px; border-radius: 5px; }
+
+/* ---------- phone ---------- */
+.phone { position: relative; width: 360px; max-width: 100%; min-height: 760px; background: var(--canvas); border-radius: 32px; overflow: hidden; box-shadow: 0 0 0 1px rgba(16,24,40,.1), 0 14px 34px rgba(16,24,40,.12); padding-bottom: 28px; }
+.phone.foot { padding-bottom: 100px; }
+.status { height: 32px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; }
+.status i { width: 40px; height: 8px; border-radius: 999px; background: var(--ink); opacity: .75; }
+.px { padding: 0 16px; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.grow { flex: 1; min-width: 0; }
+.clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tnum { font-variant-numeric: tabular-nums; }
+.mut { color: var(--muted); } .amb { color: var(--amb); } .grn { color: var(--deep); } .red { color: var(--red); }
+.card { background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); overflow: hidden; }
+
+/* title rows */
+.top { display: flex; align-items: center; gap: 8px; padding: 6px 16px 4px; }
+.ib { width: 40px; height: 40px; border-radius: 999px; background: var(--surface); display: flex; align-items: center; justify-content: center; color: var(--ink); flex: none; }
+.ib.t { background: transparent; }
+.title { padding: 6px 16px 14px; }
+.title h2 { font-size: 26px; font-weight: 700; letter-spacing: -.6px; line-height: 1.1; }
+.title .m { margin-top: 4px; font-size: 13px; color: var(--muted); }
+.sbtn { height: 40px; padding: 0 14px; border-radius: 999px; background: var(--tint); color: var(--deep); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; flex: none; }
+
+/* More v3 area bar */
+.abar { display: flex; gap: 18px; padding: 4px 20px 0; border-bottom: 1px solid var(--hair); background: var(--canvas); }
+.abar span { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--muted); padding: 10px 0 11px; white-space: nowrap; }
+.abar span.on { color: var(--ex); box-shadow: inset 0 -2.5px 0 var(--ex); }
+
+/* hero */
+.hero { position: relative; overflow: hidden; border-radius: 24px; padding: 18px; color: #fff; background: linear-gradient(135deg, var(--ex) 0%, var(--ex1) 100%); }
+.hero::before { content: ""; position: absolute; right: -60px; top: -70px; width: 200px; height: 200px; border-radius: 999px; background: rgba(255,255,255,.12); }
+.hero > * { position: relative; }
+.kick { font-size: 11.5px; font-weight: 600; letter-spacing: .7px; text-transform: uppercase; opacity: .8; }
+.hero h3 { margin-top: 4px; font-size: 24px; font-weight: 700; letter-spacing: -.6px; line-height: 1.1; }
+.hero .sub { margin-top: 4px; font-size: 13.5px; opacity: .9; }
+.hrow { display: flex; align-items: center; gap: 14px; }
+.ring { position: relative; width: 76px; height: 76px; flex: none; }
+.ring svg { width: 76px; height: 76px; transform: rotate(-90deg); }
+.ring b { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; }
+.ring b small { font-size: 10px; font-weight: 500; opacity: .85; }
+.hbtns { margin-top: 16px; display: flex; gap: 8px; }
+.hb { height: 42px; padding: 0 16px; border-radius: 999px; background: #fff; color: var(--ex); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: 1; }
+.hb.ghost { background: rgba(255,255,255,.18); color: #fff; box-shadow: inset 0 0 0 1px rgba(255,255,255,.32); }
+
+/* section heads */
+.sec { margin: 22px 4px 10px; display: flex; align-items: center; gap: 8px; }
+.sec .t2 { font-size: 18px; font-weight: 700; letter-spacing: -.4px; }
+.sec .n { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--amb); color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.sec .link { margin-left: auto; color: var(--deep); font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 4px; }
+.lbl { font-size: 12px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+
+/* rows */
+.row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 58px; }
+.row + .row { border-top: 1px solid var(--hair); }
+.row .ic { width: 36px; height: 36px; border-radius: 12px; display: flex; align-items: center; justify-content: center; flex: none; background: var(--ex-t); color: var(--ex); }
+.row .ic.amb { background: var(--amb-t); color: var(--amb); }
+.row .ic.sl { background: var(--slate-t); color: var(--slate); }
+.row .ic.ok { background: var(--tint); color: var(--deep); }
+.row b { display: block; font-size: 15px; font-weight: 600; letter-spacing: -.1px; }
+.row .m { display: block; margin-top: 1px; font-size: 13px; color: var(--muted); }
+.row .m em { font-style: normal; font-weight: 600; }
+.row > svg.chev { color: var(--chev); }
+.go { height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; flex: none; background: var(--ex-t); color: var(--ex); }
+.go.ok { background: var(--tint); color: var(--deep); }
+.go.amb { background: var(--amb-t); color: var(--amb); }
+.pill { height: 24px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; flex: none; }
+.p-ok { background: var(--tint); color: var(--deep); } .p-amb { background: var(--amb-t); color: var(--amb); } .p-sl { background: var(--slate-t); color: var(--slate); } .p-ex { background: var(--ex-t); color: var(--ex); } .p-red { background: var(--red-t); color: var(--red); }
+.bar { height: 5px; border-radius: 99px; background: var(--field); overflow: hidden; margin-top: 7px; }
+.bar i { display: block; height: 100%; border-radius: 99px; background: var(--ex); }
+.bar.ok i { background: var(--accent); }
+
+/* chips */
+.chips { display: flex; gap: 8px; overflow: hidden; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 13px; border-radius: 999px; background: var(--surface); border: 1px solid var(--hair); font-size: 14px; font-weight: 500; white-space: nowrap; color: var(--ink); flex: none; }
+.chip em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.chip.on em { color: rgba(255,255,255,.7); }
+.chip.add { color: var(--deep); border-style: dashed; border-color: rgba(15,122,68,.4); }
+
+/* exam list rows: the list is now the bottom half of More › Exams */
+.ex { padding: 14px; display: flex; gap: 12px; align-items: flex-start; }
+.ex + .ex { border-top: 1px solid var(--hair); }
+.ex .cal { width: 44px; flex: none; border-radius: 12px; background: var(--slate-t); text-align: center; padding: 6px 0 5px; }
+.ex .cal small { display: block; font-size: 10.5px; font-weight: 600; text-transform: uppercase; color: var(--muted); letter-spacing: .4px; }
+.ex .cal b { display: block; font-size: 17px; font-weight: 700; line-height: 1.1; }
+.ex .cal.live { background: var(--ex-t); } .ex .cal.live small, .ex .cal.live b { color: var(--ex); }
+.ex .t { display: flex; align-items: center; gap: 8px; }
+.ex .t b { font-size: 15.5px; font-weight: 600; flex: 1; min-width: 0; }
+.ex .m { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.ex .m2 { font-size: 12.5px; margin-top: 6px; display: flex; justify-content: space-between; }
+
+/* segmented role switch on the exam screen */
+.seg { display: flex; background: var(--field); border-radius: 999px; padding: 3px; gap: 2px; }
+.seg span { flex: 1; height: 34px; border-radius: 999px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.seg span em { font-style: normal; font-size: 11.5px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: rgba(16,24,40,.08); display: inline-flex; align-items: center; justify-content: center; }
+.seg span.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(16,24,40,.1); }
+.seg span.on em { background: var(--amb); color: #fff; }
+
+/* stage line: the seven stages shrunk to one strip under the title */
+.stage { display: flex; align-items: center; gap: 10px; padding: 0 16px 14px; }
+.dots { display: flex; gap: 4px; }
+.dots i { width: 12px; height: 5px; border-radius: 99px; background: var(--grab); }
+.dots i.d { background: rgba(196,82,10,.35); } .dots i.c { background: var(--ex); width: 22px; }
+.stage span { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.stage b { font-weight: 600; color: var(--ex); }
+
+/* status block on the overview */
+.state { padding: 16px; }
+.state .big { font-size: 30px; font-weight: 700; letter-spacing: -.6px; line-height: 1; font-variant-numeric: tabular-nums; }
+.state .big small { font-size: 16px; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+.cls { display: flex; gap: 6px; margin-top: 14px; }
+.cls div { flex: 1; }
+.cls b { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 600; }
+.cls b span { color: var(--muted); font-weight: 500; }
+
+/* subject x section grid */
+.gridt { width: 100%; border-collapse: collapse; }
+.gridt th { font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; padding: 10px 6px 6px; text-align: center; }
+.gridt th:first-child { text-align: left; padding-left: 14px; }
+.gridt td { padding: 4px; border-top: 1px solid var(--hair); }
+.gridt td:first-child { padding: 10px 6px 10px 14px; font-size: 14px; font-weight: 600; width: 40%; }
+.gridt td:first-child small { display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.cell { height: 38px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.cell small { font-size: 10px; font-weight: 500; opacity: .85; }
+.c-done { background: var(--tint); color: var(--deep); }
+.c-part { background: var(--amb-t); color: var(--amb); box-shadow: inset 0 0 0 1px rgba(181,71,8,.2); }
+.c-none { background: var(--slate-t); color: var(--slate); }
+.c-ver { background: #EAF2FF; color: #1D58B8; }
+.c-na { background: repeating-linear-gradient(135deg, var(--field) 0 4px, #F6F7FA 4px 8px); color: var(--chev); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 14px 12px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--hair); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; }
+
+/* teacher's own paper rows */
+.mp { padding: 13px 14px; }
+.mp + .mp { border-top: 1px solid var(--hair); }
+.mp .t { display: flex; align-items: center; gap: 10px; }
+.mp .t b { font-size: 15px; font-weight: 600; flex: 1; }
+.mp .m { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+/* footer button */
+.foot-bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 16px 18px; background: linear-gradient(to top, var(--canvas) 70%, rgba(242,243,247,0)); }
+.foot-bar .hint { font-size: 12.5px; color: var(--muted); text-align: center; margin-bottom: 8px; }
+.cta { height: 52px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.cta.dark { background: var(--ink); }
+.cta.ghost { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+
+/* notice */
+.note { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 16px; font-size: 13.5px; line-height: 1.4; }
+.note b { font-weight: 600; display: block; }
+.note.amb { background: var(--amb-t); color: var(--amb); }
+.note.grn { background: var(--tint); color: var(--deep); }
+.note.sl { background: var(--surface); color: var(--slate); }
+
+/* setup: start choices */
+.start { padding: 16px; display: flex; gap: 12px; align-items: flex-start; }
+.start + .start { border-top: 1px solid var(--hair); }
+.start .ic { width: 40px; height: 40px; border-radius: 13px; display: flex; align-items: center; justify-content: center; flex: none; background: var(--slate-t); color: var(--slate); }
+.start.rec .ic { background: var(--ex-t); color: var(--ex); }
+.start b { font-size: 15.5px; font-weight: 600; display: block; }
+.start .m { font-size: 13px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+.start .tag { margin-top: 8px; }
+
+/* sheets */
+.sheetwrap { position: absolute; inset: 0; background: var(--scrim); display: flex; flex-direction: column; justify-content: flex-end; }
+.sheet { background: var(--surface); border-radius: 26px 26px 0 0; padding: 8px 16px 18px; }
+.grabber { width: 40px; height: 5px; border-radius: 99px; background: var(--grab); margin: 2px auto 12px; }
+.sheet h4 { font-size: 20px; font-weight: 700; letter-spacing: -.4px; }
+.sheet .m { font-size: 13px; color: var(--muted); margin-top: 3px; }
+.opt { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--hair); }
+.opt b { display: block; font-size: 15px; font-weight: 600; }
+.opt .m { margin-top: 1px; }
+.radio { width: 22px; height: 22px; border-radius: 99px; border: 2px solid var(--line); flex: none; }
+.radio.on { border: 7px solid var(--accent); }
+.tick { width: 22px; height: 22px; border-radius: 7px; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; flex: none; }
+.tick.off { background: transparent; box-shadow: inset 0 0 0 2px var(--line); }
+.field { height: 48px; border-radius: 12px; background: var(--field); display: flex; align-items: center; padding: 0 14px; gap: 10px; font-size: 15.5px; }
+.flbl { font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
+.mini { display: flex; gap: 6px; flex-wrap: wrap; }
+.mini span { height: 34px; padding: 0 12px; border-radius: 999px; background: var(--field); font-size: 13.5px; font-weight: 600; display: inline-flex; align-items: center; color: var(--slate); }
+.mini span.on { background: var(--ink); color: #fff; }
+
+/* date sheet */
+.tabs2 { display: flex; gap: 0; margin: 0 16px; border-bottom: 1px solid var(--hair); }
+.tabs2 span { flex: 1; text-align: center; padding: 10px 0 11px; font-size: 14.5px; font-weight: 600; color: var(--muted); }
+.tabs2 span.on { color: var(--ink); box-shadow: inset 0 -2.5px 0 var(--ink); }
+.tabs2 span em { font-style: normal; color: var(--amb); }
+.day { display: flex; gap: 12px; padding: 12px 14px; align-items: flex-start; }
+.day + .day { border-top: 1px solid var(--hair); }
+.day .d { width: 44px; flex: none; text-align: center; }
+.day .d small { display: block; font-size: 10.5px; font-weight: 600; text-transform: uppercase; color: var(--muted); }
+.day .d b { display: block; font-size: 19px; font-weight: 700; line-height: 1.1; }
+.day .d.off b, .day .d.off small { color: var(--chev); }
+.day b.s { font-size: 15px; font-weight: 600; display: block; }
+.day .m { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.exc { margin-top: 7px; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 8px; background: var(--ex-t); color: var(--ex); font-size: 12.5px; font-weight: 600; }
+.gap { padding: 9px 14px; font-size: 12.5px; color: var(--chev); display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--hair); }
+.gap::before, .gap::after { content: ""; height: 1px; background: var(--hair); flex: 1; }
+.unset { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
+.unset b { font-size: 15px; font-weight: 600; }
+
+/* marking scheme rows */
+.sch { padding: 13px 14px; display: flex; gap: 12px; align-items: center; }
+.sch + .sch { border-top: 1px solid var(--hair); }
+.sch b { display: block; font-size: 15px; font-weight: 600; }
+.sch .parts { display: flex; height: 6px; border-radius: 99px; overflow: hidden; gap: 2px; margin-top: 8px; }
+.sch .parts i { background: var(--ex); } .sch .parts i + i { background: var(--ex1); } .sch .parts i + i + i { background: #F9C59C; }
+.sch .m { font-size: 13px; color: var(--muted); margin-top: 5px; }
+.sch .tot { text-align: right; flex: none; }
+.sch .tot b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.sch .tot span { font-size: 12px; color: var(--muted); }
+.preset { padding: 14px; }
+.preset .mini { margin-top: 10px; }
+
+/* parts table in sheet */
+.pt { width: 100%; border-collapse: collapse; margin-top: 12px; }
+.pt th { font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; text-align: left; padding: 0 4px 6px; }
+.pt td { padding: 4px; }
+.pt .f { height: 44px; border-radius: 10px; background: var(--field); display: flex; align-items: center; padding: 0 10px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.pt .f.on { background: var(--surface); box-shadow: inset 0 0 0 2px var(--accent); }
+.pt .x { width: 30px; height: 30px; border-radius: 99px; display: flex; align-items: center; justify-content: center; color: var(--chev); }
+.ptot { display: flex; justify-content: space-between; padding: 12px 4px 0; margin-top: 6px; border-top: 1px solid var(--hair); font-size: 14px; }
+.ptot b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.addp { margin-top: 10px; height: 40px; border-radius: 12px; border: 1.5px dashed rgba(15,122,68,.4); color: var(--deep); font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.sw { width: 40px; height: 24px; border-radius: 99px; background: var(--accent); position: relative; flex: none; }
+.sw::after { content: ""; position: absolute; right: 3px; top: 3px; width: 18px; height: 18px; border-radius: 99px; background: #fff; }
+.sw.off { background: var(--grab); } .sw.off::after { right: auto; left: 3px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="19" r="1.8" fill="currentColor"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="marks" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9h6M9 13h6M9 17h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="verify" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.2l2.4 2.4 4.6-4.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M5 4.5h10a3 3 0 013 3V20H8a3 3 0 01-3-3V4.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M5 17a3 3 0 013-3h10" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="blank" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2.5"/></symbol>
+    <symbol id="cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="16.3" r="1.3" fill="currentColor"/></symbol>
+    <symbol id="grade" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9L12 3.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="split" viewBox="0 0 24 24"><path d="M6 4v6a4 4 0 004 4h8M14 10l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <div class="intro">
+    <h1>Exams revamp</h1>
+    <p>Mockup only, nothing built. Three pieces: the exam list moves into <b>More › Exams</b> (the separate list screen goes), the screen one exam opens to gets a <b>first view per role</b>, and <b>Papers &amp; components</b> becomes two clear jobs, a date sheet and a marking scheme, that can start from <b>a copy of an earlier exam</b>. Sample school: Classes 6–8, Half-yearly running, Annual Exam being set up.</p>
+  </div>
+
+  <!-- ===================================================== A -->
+  <div class="h2">A · More › Exams is the exam list</div>
+  <p class="h2sub">Hero and Needs you stay on top, as you asked. The list follows with filter chips. A school has around 10 exams, so every exam fits in place: there's no "See all" and no second screen. Each row now says <b>when</b> the exam is, <b>which classes</b> it covers and, while marks are open, <b>how far along</b> it is.</p>
+  <div class="frames">
+
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="abar"><span>Overview</span><span class="on">Exams</span><span>Academics</span><span>Staff</span><span>School</span></div>
+        <div class="px" style="padding-top:14px">
+          <div class="hero">
+            <div class="hrow">
+              <div class="grow">
+                <div class="kick">Running now · Term 1</div>
+                <h3>Half-yearly</h3>
+                <div class="sub">Marks close Fri 22 Nov</div>
+              </div>
+              <div class="ring" data-pct="74"><b>74%<small>31 of 42</small></b></div>
+            </div>
+            <div class="hbtns"><span class="hb">Open exam</span></div>
+          </div>
+
+          <div class="sec"><span class="t2">Needs you</span><span class="n">2</span></div>
+          <div class="card">
+            <div class="row"><span class="ic amb"><svg class="i"><use href="#alert"/></svg></span><div class="grow"><b>11 papers still open</b><span class="m">Half-yearly · marks close Friday</span></div><span class="go amb">See</span></div>
+            <div class="row"><span class="ic sl"><svg class="i"><use href="#cal"/></svg></span><div class="grow"><b>Annual Exam has no papers</b><span class="m">Copy last year's, or start fresh</span></div><span class="go">Set up</span></div>
+          </div>
+
+          <div class="sec"><span class="t2">This session</span><span class="link"><svg class="i-s"><use href="#plus"/></svg>New exam</span></div>
+          <div class="chips" style="margin-bottom:10px">
+            <span class="chip on">All <em>5</em></span><span class="chip">Open <em>1</em></span><span class="chip">Upcoming <em>2</em></span><span class="chip">Published <em>2</em></span>
+          </div>
+          <div class="card">
+            <div class="ex"><div class="cal live"><small>Nov</small><b>14</b></div><div class="grow">
+              <div class="t"><b class="clip">Half-yearly</b><span class="pill p-ex">Marks entry</span></div>
+              <div class="m">14–22 Nov · Classes 6, 7, 8</div>
+              <div class="bar"><i style="width:74%"></i></div>
+              <div class="m2"><span class="mut">31 of 42 papers complete</span><span class="amb">closes Fri</span></div>
+            </div></div>
+            <div class="ex"><div class="cal"><small>Jan</small><b>12</b></div><div class="grow">
+              <div class="t"><b class="clip">Unit Test 3</b><span class="pill p-sl">Scheduled</span></div>
+              <div class="m">12–14 Jan · Classes 6, 7, 8 · 9 papers</div>
+            </div></div>
+            <div class="ex"><div class="cal"><small>Mar</small><b>2</b></div><div class="grow">
+              <div class="t"><b class="clip">Annual Exam</b><span class="pill p-sl">Draft</span></div>
+              <div class="m">From 2 Mar · no papers yet</div>
+            </div></div>
+            <div class="ex"><div class="cal"><small>Sep</small><b>16</b></div><div class="grow">
+              <div class="t"><b class="clip">Term 1 Exam</b><span class="pill p-ok">Published</span></div>
+              <div class="m">16–24 Sep · 3 of 3 classes published</div>
+            </div></div>
+            <div class="ex"><div class="cal"><small>Aug</small><b>5</b></div><div class="grow">
+              <div class="t"><b class="clip">Unit Test 2</b><span class="pill p-ok">Published</span></div>
+              <div class="m">5–7 Aug · 3 of 3 classes published</div>
+            </div></div>
+          </div>
+
+          <div class="sec"><span class="t2">Results &amp; rules</span></div>
+          <div class="card">
+            <div class="row"><span class="ic"><svg class="i"><use href="#grade"/></svg></span><div class="grow"><b>Term grades</b><span class="m">Co-scholastic grades per term</span></div><svg class="i chev"><use href="#chev"/></svg></div>
+            <div class="row"><span class="ic"><svg class="i"><use href="#marks"/></svg></span><div class="grow"><b>Final results</b><span class="m">The year's annual result</span></div><svg class="i chev"><use href="#chev"/></svg></div>
+            <div class="row"><span class="ic"><svg class="i"><use href="#gear"/></svg></span><div class="grow"><b>Grading rules</b><span class="m">Scales, pass criteria, annual rules</span></div><svg class="i chev"><use href="#chev"/></svg></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Admin.</b> "New exam" sits on the list's own heading. The four "Go to" tiles become three rows at the end: they open setup screens you visit a few times a year, so they don't need to sit above the exams. The gear-button tools sheet on the old list screen is gone, because the same things are here.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="abar"><span>Overview</span><span class="on">Exams</span><span>Teaching</span></div>
+        <div class="px" style="padding-top:14px">
+          <div class="hero">
+            <div class="hrow">
+              <div class="grow">
+                <div class="kick">Your papers · Half-yearly</div>
+                <h3>1 of 3 entered</h3>
+                <div class="sub">Marks close Fri 22 Nov</div>
+              </div>
+              <div class="ring" data-pct="33"><b>1/3<small>papers</small></b></div>
+            </div>
+            <div class="hbtns"><span class="hb"><svg class="i-s"><use href="#marks"/></svg>Continue · Science 7-B</span></div>
+          </div>
+
+          <div class="sec"><span class="t2">Needs you</span><span class="n">2</span></div>
+          <div class="card">
+            <div class="row"><span class="ic"><svg class="i"><use href="#marks"/></svg></span><div class="grow"><b>Science · 7-B</b><span class="m"><em class="amb">22 left</em> · 18 of 40 entered</span></div><span class="go">Enter</span></div>
+            <div class="row"><span class="ic"><svg class="i"><use href="#marks"/></svg></span><div class="grow"><b>Science · 8-A</b><span class="m">Not started · 36 students</span></div><span class="go">Enter</span></div>
+          </div>
+
+          <div class="sec"><span class="t2">This session</span></div>
+          <div class="chips" style="margin-bottom:10px">
+            <span class="chip">All <em>5</em></span><span class="chip on">Open <em>1</em></span><span class="chip">Upcoming <em>2</em></span><span class="chip">Published <em>2</em></span>
+          </div>
+          <div class="card">
+            <div class="ex"><div class="cal live"><small>Nov</small><b>14</b></div><div class="grow">
+              <div class="t"><b class="clip">Half-yearly</b><span class="pill p-ex">Marks entry</span></div>
+              <div class="m">14–22 Nov · you have 3 papers</div>
+              <div class="bar"><i style="width:33%"></i></div>
+              <div class="m2"><span class="mut">1 of your 3 done</span><span class="amb">closes Fri</span></div>
+            </div></div>
+          </div>
+
+          <div class="sec"><span class="t2">Results</span></div>
+          <div class="card">
+            <div class="row"><span class="ic"><svg class="i"><use href="#grade"/></svg></span><div class="grow"><b>Term grades</b><span class="m">7-A as class teacher</span></div><svg class="i chev"><use href="#chev"/></svg></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Teacher.</b> The same screen counts only <b>their</b> papers: the hero, the progress on each row and Needs you. There's no "New exam" and no rules. Here the chips are on Open, and they'd remember the last pick. On a fresh visit they start on All, because with about 10 exams nothing needs hiding.</figcaption>
+    </figure>
+  </div>
+
+  <!-- ===================================================== B -->
+  <div class="h2">B · One exam: a first view for each role</div>
+  <p class="h2sub">Tapping an exam opens the view for your job. Someone with two jobs (a principal who also teaches, or a teacher who also verifies) gets a small switch at the top, showing only the views they have. The seven-stage card shrinks to one line under the title, and the footer button is the only place that says what the next step is. The old tall paper cards become a <b>subject × section grid</b> that anyone can open as "Whole exam".</p>
+  <div class="frames">
+
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="grow"></span><span class="ib"><svg class="i"><use href="#dots"/></svg></span></div>
+        <div class="title"><h2>Half-yearly</h2><div class="m">Term 1 · 14–22 Nov · counts 40% of term</div></div>
+        <div class="stage"><div class="dots"><i class="d"></i><i class="d"></i><i class="d"></i><i class="c"></i><i></i><i></i><i></i></div><span><b>Marks entry</b> · closes Fri 22 Nov</span></div>
+        <div class="px stack">
+          <div class="seg"><span class="on">Overview</span><span>Whole exam</span></div>
+          <div class="card state">
+            <div class="lbl">Papers complete</div>
+            <div class="big" style="margin-top:6px">31 <small>of 42</small></div>
+            <div class="cls">
+              <div><b>Class 6 <span>10/12</span></b><div class="bar ok"><i style="width:83%"></i></div></div>
+              <div><b>Class 7 <span>9/12</span></b><div class="bar ok"><i style="width:75%"></i></div></div>
+              <div><b>Class 8 <span>12/18</span></b><div class="bar ok"><i style="width:67%"></i></div></div>
+            </div>
+          </div>
+
+          <div class="sec" style="margin:10px 4px 0"><span class="t2">Holding it up</span><span class="n">11</span></div>
+          <div class="card">
+            <div class="row"><span class="ic sl"><svg class="i"><use href="#marks"/></svg></span><div class="grow"><b>Social Science · 7-A, 7-B</b><span class="m">Not started · Mr. Iyer</span></div><svg class="i chev"><use href="#chev"/></svg></div>
+            <div class="row"><span class="ic sl"><svg class="i"><use href="#marks"/></svg></span><div class="grow"><b>Sanskrit · 6-A</b><span class="m">Not started · Ms. Joshi</span></div><svg class="i chev"><use href="#chev"/></svg></div>
+            <div class="row"><span class="ic amb"><svg class="i"><use href="#marks"/></svg></span><div class="grow"><b>Science · 7-B</b><span class="m"><em class="amb">22 left</em> · Ms. Rao</span></div><svg class="i chev"><use href="#chev"/></svg></div>
+            <div class="row"><span class="ic amb"><svg class="i"><use href="#marks"/></svg></span><div class="grow"><b>Hindi · 6-B</b><span class="m"><em class="amb">11 left</em> · Mr. Verma</span></div><svg class="i chev"><use href="#chev"/></svg></div>
+            <div class="row" style="justify-content:center;min-height:46px"><span class="grn" style="font-size:14px;font-weight:600">6 more in Class 8</span></div>
+          </div>
+        </div>
+        <div class="foot-bar"><div class="hint">You can start verification now; open papers stay open for entry.</div><div class="cta">Start verification</div></div>
+      </div>
+      <figcaption><b>Principal / admin, marks entry.</b> It opens on "what's holding this exam up": unfinished papers, each with <b>who</b> owes it, worst first. A paper that's the same for both sections shows as one row ("7-A, 7-B"). "Edit exam", eligibility and lock move into the ⋮ menu, so the header has no green pills competing with the footer. <em>Open:</em> does starting verification really allow unfinished papers? The line above the button needs to match what the server does.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="grow"></span><span class="ib"><svg class="i"><use href="#dots"/></svg></span></div>
+        <div class="title"><h2>Half-yearly</h2><div class="m">Term 1 · 14–22 Nov · counts 40% of term</div></div>
+        <div class="stage"><div class="dots"><i class="d"></i><i class="d"></i><i class="d"></i><i class="c"></i><i></i><i></i><i></i></div><span><b>Marks entry</b> · closes Fri 22 Nov</span></div>
+        <div class="px stack">
+          <div class="seg"><span>Overview</span><span class="on">Whole exam</span></div>
+          <div class="chips"><span class="chip">Class 6 <em>10/12</em></span><span class="chip on">Class 7 <em>9/12</em></span><span class="chip">Class 8 <em>12/18</em></span></div>
+          <div class="card">
+            <table class="gridt" id="grid7"></table>
+            <div class="legend"><span><i class="c-done"></i>Complete</span><span><i class="c-part"></i>Partly entered</span><span><i class="c-none"></i>Not started</span><span><i class="c-na"></i>Doesn't sit</span></div>
+          </div>
+          <div class="note sl"><svg class="i-s" style="margin-top:2px"><use href="#pen"/></svg><div>Dates, marks and parts live in <b class="grn" style="display:inline">Papers &amp; marking</b>. Read-only from marks entry.</div></div>
+        </div>
+      </div>
+      <figcaption><b>Whole exam: the grid.</b> One class at a time, subjects down the side, sections across. Each cell is one section's paper with its own count, and tapping it opens that marks grid. Science shows why this beats cards: 7-A is done and 7-B is half done, and you see both at a glance. A Class 8 with 3 sections still fits on a 360 phone; past 4 sections the columns would scroll. Papers &amp; marking (section C) is reached from the note here and from ⋮.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="grow"></span></div>
+        <div class="title"><h2>Half-yearly</h2><div class="m">Term 1 · 14–22 Nov</div></div>
+        <div class="stage"><div class="dots"><i class="d"></i><i class="d"></i><i class="d"></i><i class="c"></i><i></i><i></i><i></i></div><span><b>Marks entry</b> · closes Fri 22 Nov</span></div>
+        <div class="px stack">
+          <div class="seg"><span class="on">My papers <em>2</em></span><span>Whole exam</span></div>
+          <div class="card" style="padding:16px">
+            <div class="lbl">Continue</div>
+            <div style="display:flex;align-items:flex-end;gap:12px;margin-top:6px">
+              <div class="grow"><div style="font-size:22px;font-weight:700;letter-spacing:-.4px">Science · 7-B</div><div class="mut" style="font-size:13.5px;margin-top:2px">Theory 70 + Practical 30 · Mon 18 Nov</div></div>
+            </div>
+            <div class="bar" style="height:7px;margin-top:12px"><i style="width:45%"></i></div>
+            <div class="m2" style="display:flex;justify-content:space-between;font-size:13px;margin-top:6px"><span class="mut">18 of 40 entered</span><span class="amb" style="font-weight:600">22 left</span></div>
+          </div>
+          <div class="card">
+            <div class="mp"><div class="t"><b>Science · 8-A</b><span class="pill p-sl">Not started</span></div><div class="m">36 students · Wed 20 Nov · out of 100</div></div>
+            <div class="mp"><div class="t"><b>Science · 7-A</b><span class="pill p-ok"><svg class="i-xs"><use href="#check"/></svg>Done</span></div><div class="m">38 of 38 · 2 absent marked</div></div>
+          </div>
+          <div class="note sl" style="font-size:13px"><svg class="i-s" style="margin-top:2px"><use href="#lock"/></svg><div>Marks close <b style="display:inline">Fri 22 Nov</b>. After that only the exam office can reopen a paper.</div></div>
+        </div>
+        <div class="foot-bar"><div class="cta"><svg class="i"><use href="#marks"/></svg>Enter marks · Science 7-B</div></div>
+      </div>
+      <figcaption><b>Teacher.</b> The first view is only their papers: the one to continue on top, the rest below, done ones last. The footer goes straight into the marks grid, so "where was I?" is one tap. Their only switch is to "Whole exam", the same grid as the admin's but read-only. There is no stage button, no ⋮ and no results.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="grow"></span></div>
+        <div class="title"><h2>Half-yearly</h2><div class="m">Term 1 · 14–22 Nov</div></div>
+        <div class="stage"><div class="dots"><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="c"></i><i></i><i></i></div><span><b>Under verification</b></span></div>
+        <div class="px stack">
+          <div class="seg"><span class="on">To verify <em>5</em></span><span>My papers</span><span>Whole exam</span></div>
+          <div class="card state">
+            <div class="lbl">Marks verified</div>
+            <div class="big" style="margin-top:6px">1,318 <small>of 1,596</small></div>
+            <div class="bar ok" style="height:7px;margin-top:12px"><i style="width:83%"></i></div>
+          </div>
+          <div class="card">
+            <div class="row"><span class="ic amb"><svg class="i"><use href="#verify"/></svg></span><div class="grow"><b>Maths · 7-A</b><span class="m"><em class="amb">38 to verify</em> · Ms. Nair</span></div><span class="go amb">Verify</span></div>
+            <div class="row"><span class="ic amb"><svg class="i"><use href="#verify"/></svg></span><div class="grow"><b>Maths · 7-B</b><span class="m"><em class="amb">40 to verify</em> · Ms. Nair</span></div><span class="go amb">Verify</span></div>
+            <div class="row"><span class="ic amb"><svg class="i"><use href="#verify"/></svg></span><div class="grow"><b>English · 8-C</b><span class="m"><em class="amb">12 to verify</em> · 2 marks queried</span></div><span class="go amb">Verify</span></div>
+            <div class="row" style="justify-content:center;min-height:46px"><span class="grn" style="font-size:14px;font-weight:600">2 more</span></div>
+          </div>
+          <div class="sec" style="margin:8px 4px 0"><span class="t2">Verified</span><span class="link mut" style="color:var(--muted)">37 papers<svg class="i-s"><use href="#down"/></svg></span></div>
+        </div>
+        <div class="foot-bar"><div class="cta"><svg class="i"><use href="#verify"/></svg>Verify next · Maths 7-A</div></div>
+      </div>
+      <figcaption><b>Reviewer (a teacher who can also verify).</b> They get three views and open on "To verify". The list is only papers with marks waiting, most first; verified papers fold away. This one also teaches, so "My papers" is there too. A reviewer during marks entry sees the same list, holding whatever is already entered.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="grow"></span><span class="ib"><svg class="i"><use href="#dots"/></svg></span></div>
+        <div class="title"><h2>Half-yearly</h2><div class="m">Term 1 · 14–22 Nov</div></div>
+        <div class="stage"><div class="dots"><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="c"></i><i></i><i></i></div><span><b>Results</b> · 1 of 3 classes published</span></div>
+        <div class="px stack">
+          <div class="seg"><span class="on">Results</span><span>Whole exam</span></div>
+          <div class="card">
+            <div class="row"><span class="ic ok"><svg class="i"><use href="#check"/></svg></span><div class="grow"><b>Class 8</b><span class="m">Published 26 Nov · 112 cards</span></div><svg class="i chev"><use href="#chev"/></svg></div>
+            <div class="row"><span class="ic"><svg class="i"><use href="#grade"/></svg></span><div class="grow"><b>Class 6</b><span class="m"><em class="grn">Ready</em> · all verified, results worked out</span></div><span class="go ok">Preview</span></div>
+            <div class="row"><span class="ic amb"><svg class="i"><use href="#alert"/></svg></span><div class="grow"><b>Class 7</b><span class="m"><em class="amb">2 papers not verified</em> · Maths 7-A, 7-B</span></div><svg class="i chev"><use href="#chev"/></svg></div>
+          </div>
+          <div class="note sl" style="font-size:13px"><svg class="i-s" style="margin-top:2px"><use href="#info"/></svg><div>Families see a class's cards the moment it's published. To change a mark after that, open a correction window from the class.</div></div>
+        </div>
+        <div class="foot-bar"><div class="hint">Class 7 waits for its verification</div><div class="cta">Publish Class 6</div></div>
+      </div>
+      <figcaption><b>Principal, results.</b> Publishing stops being split between the class rows and the ⋮ menu: one row per class saying what it's waiting for, and a footer that publishes <b>what's ready</b> ("Publish Class 6", or "Publish 2 ready classes"). "Work out results" happens on its own when verification finishes, so it's never a separate button to remember. <em>Open:</em> today compute is a manual step; worth checking with you.</figcaption>
+    </figure>
+  </div>
+
+  <!-- ===================================================== C -->
+  <div class="h2">C · Papers &amp; marking, starting from a copy</div>
+  <p class="h2sub">Today one paper is set up in three places (row, sheet, separate parts screen), and its parts can't be edited until the first save. Here there's one screen with two tabs. <b>Dates</b> covers when each paper is. <b>Marking</b> covers max, pass and parts for each subject. Both tabs edit the same papers, either can come first, and there's one Save. An empty exam opens on a <b>start choice</b> with copying as the default.</p>
+  <div class="frames">
+
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><span class="ib t"><svg class="i"><use href="#back"/></svg></span></div>
+        <div class="title"><h2>Papers &amp; marking</h2><div class="m">Annual Exam · draft</div></div>
+        <div class="px stack">
+          <div style="font-size:18px;font-weight:700;letter-spacing:-.3px;margin:4px 4px 0">How do you want to start?</div>
+          <div class="card">
+            <div class="start rec"><span class="ic"><svg class="i"><use href="#copy"/></svg></span><div class="grow"><b>Copy an earlier exam</b><div class="m">Classes, subjects, max and pass marks, parts, and section differences. Pick new dates after.</div><div class="tag"><span class="pill p-ex">Suggested: Annual Exam 2025-26</span></div></div><svg class="i chev" style="color:var(--chev);margin-top:10px"><use href="#chev"/></svg></div>
+            <div class="start"><span class="ic"><svg class="i"><use href="#book"/></svg></span><div class="grow"><b>From the curriculum</b><div class="m">Every subject each class studies, Theory 100 / pass 33. Pick the classes next.</div></div><svg class="i chev" style="color:var(--chev);margin-top:10px"><use href="#chev"/></svg></div>
+            <div class="start"><span class="ic"><svg class="i"><use href="#blank"/></svg></span><div class="grow"><b>Start empty</b><div class="m">Add classes and subjects one by one.</div></div><svg class="i chev" style="color:var(--chev);margin-top:10px"><use href="#chev"/></svg></div>
+          </div>
+          <div class="note sl" style="font-size:13px"><svg class="i-s" style="margin-top:2px"><use href="#info"/></svg><div>Whatever you start from, everything stays editable until marks entry opens.</div></div>
+        </div>
+      </div>
+      <figcaption><b>Empty exam.</b> This replaces "No papers yet". It suggests the exam of the same kind from last session first (Annual → last Annual), then the most recent exam this session. "From the curriculum" is today's "Add class" generation, made a first-class choice.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><span class="ib t"><svg class="i"><use href="#back"/></svg></span></div>
+        <div class="title"><h2>Papers &amp; marking</h2><div class="m">Annual Exam · draft</div></div>
+        <div class="sheetwrap" style="top:0">
+          <div class="sheet">
+            <div class="grabber"></div>
+            <h4>Copy from</h4>
+            <div class="m">Copies the structure, not the marks.</div>
+            <div style="margin-top:10px">
+              <div class="opt"><span class="radio on"></span><div class="grow"><b>Annual Exam · 2025-26</b><div class="m">Last session · Classes 6–8 · 18 subjects</div></div></div>
+              <div class="opt"><span class="radio"></span><div class="grow"><b>Half-yearly</b><div class="m">Nov · Classes 6–8 · 18 subjects</div></div></div>
+              <div class="opt"><span class="radio"></span><div class="grow"><b>Term 1 Exam</b><div class="m">Sep · Classes 6–8 · 18 subjects</div></div></div>
+              <div class="opt"><span class="radio"></span><div class="grow"><b>Unit Test 2</b><div class="m">Aug · Classes 6–8 · 9 subjects</div></div></div>
+            </div>
+            <div class="flbl">First paper on</div>
+            <div class="field"><svg class="i mut"><use href="#cal"/></svg><span class="grow">Mon 2 Mar 2026</span><svg class="i-s mut"><use href="#down"/></svg></div>
+            <div class="m" style="margin-top:6px">Keeps the old order and the gaps between papers, Sundays skipped. Or leave dates empty.</div>
+            <div class="opt" style="margin-top:10px"><div class="grow"><b>Fill dates from the old sheet</b></div><span class="sw"></span></div>
+            <div class="cta" style="margin-top:12px">Copy 3 classes · 18 subjects</div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Copy sheet.</b> One choice, plus one optional date. Dates come across <b>shifted</b> to the new first day, keeping the old order and gaps, because a date sheet usually repeats its rhythm. Switch it off to leave dates empty. A class or subject the old exam had but the school no longer teaches is skipped, and the next screen says so. Copying takes one server call that copies everything or nothing.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="grow"></span><span class="ib"><svg class="i"><use href="#dots"/></svg></span></div>
+        <div class="title" style="padding-bottom:8px"><h2>Papers &amp; marking</h2><div class="m">Annual Exam · draft</div></div>
+        <div class="px" style="margin-bottom:10px"><div class="note grn"><svg class="i-s" style="margin-top:2px"><use href="#copy"/></svg><div><b>Copied from Annual Exam 2025-26</b>Check the dates against holidays. Skipped: Computer (Class 8 no longer has it).</div></div></div>
+        <div class="tabs2"><span class="on">Dates</span><span>Marking</span></div>
+        <div class="px stack" style="padding-top:12px">
+          <div class="chips"><span class="chip">Class 6</span><span class="chip on">Class 7</span><span class="chip">Class 8</span><span class="chip add">+ Class</span></div>
+          <div class="card">
+            <div class="day"><div class="d"><small>Mon</small><b>2</b></div><div class="grow"><b class="s">English</b><div class="m">9:00 am · 3 h</div></div></div>
+            <div class="day"><div class="d"><small>Wed</small><b>4</b></div><div class="grow"><b class="s">Mathematics</b><div class="m">9:00 am · 3 h</div></div></div>
+            <div class="day"><div class="d"><small>Thu</small><b>5</b></div><div class="grow"><b class="s">Hindi</b><div class="m">9:00 am · 3 h</div></div></div>
+            <div class="day"><div class="d"><small>Sat</small><b>7</b></div><div class="grow"><b class="s">Science</b><div class="m">9:00 am · 3 h · Lab block</div><span class="exc"><svg class="i-xs"><use href="#split"/></svg>7-B on Mon 9 · 11:00 am</span></div></div>
+            <div class="day"><div class="d"><small>Mon</small><b>9</b></div><div class="grow"><b class="s">Social Science</b><div class="m">9:00 am · 3 h</div></div></div>
+            <div class="day"><div class="d"><small>Wed</small><b>11</b></div><div class="grow"><b class="s">Sanskrit</b><div class="m">9:00 am · 2 h</div></div></div>
+          </div>
+          <div class="note sl" style="font-size:13px"><svg class="i-s" style="margin-top:2px"><use href="#copy"/></svg><div>Same dates for Class 6 and 8? <b class="grn" style="display:inline">Use Class 7's dates</b></div></div>
+        </div>
+        <div class="foot-bar"><div class="cta">Save</div></div>
+      </div>
+      <figcaption><b>Dates tab.</b> A class's papers read as a date sheet in day order, not as a subject list. A section that sits a paper on another day shows as <b>one orange line on that paper</b> ("7-B on Mon 9"). That replaces the All / A / B lens and its "Differs by section / Same as all / Not sat" tags. "+ Class" is still a chip but drawn dashed, so it reads as an action. "Use Class 7's dates" copies a date sheet across classes that sit together.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="tabs2" style="margin-top:56px"><span class="on">Dates</span><span>Marking</span></div>
+        <div class="sheetwrap" style="top:0">
+          <div class="sheet">
+            <div class="grabber"></div>
+            <h4>Science · Class 7</h4>
+            <div class="flbl" style="margin-top:12px">Date</div>
+            <div class="mini"><span>Thu 5</span><span>Fri 6</span><span class="on">Sat 7</span><span>Mon 9</span><span>Tue 10</span></div>
+            <div style="display:flex;gap:10px">
+              <div class="grow"><div class="flbl">Starts</div><div class="field">9:00 am</div></div>
+              <div class="grow"><div class="flbl">Venue</div><div class="field">Lab block</div></div>
+            </div>
+            <div class="flbl">Length</div>
+            <div class="mini"><span>1 h</span><span>1½ h</span><span>2 h</span><span>2½ h</span><span class="on">3 h</span></div>
+            <div style="margin-top:16px;border-top:1px solid var(--hair)">
+              <div class="opt" style="border-top:0"><div class="grow"><b>7-A</b><div class="m">Same as above</div></div><span class="pill p-sl">Same</span></div>
+              <div class="opt"><div class="grow"><b>7-B</b><div class="m"><span class="amb" style="font-weight:600">Mon 9 Mar · 11:00 am</span> · 3 h · Lab block</div></div><span class="go amb">Change</span></div>
+            </div>
+            <div class="m" style="margin-top:4px">A section can also skip this paper: Change › Doesn't sit.</div>
+            <div class="cta" style="margin-top:14px">Done</div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>One paper's dates.</b> Days come as chips from the exam's range (week-day plus date, never <code>2026-03-07</code>), and length is a set of common choices instead of typed minutes. The sections are listed under the main settings, each "Same" until changed. Splitting a section off is just changing that row, with no split/merge mode to learn.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="grow"></span><span class="ib"><svg class="i"><use href="#dots"/></svg></span></div>
+        <div class="title" style="padding-bottom:8px"><h2>Papers &amp; marking</h2><div class="m">Annual Exam · draft</div></div>
+        <div class="tabs2"><span>Dates</span><span class="on">Marking</span></div>
+        <div class="px stack" style="padding-top:12px">
+          <div class="chips"><span class="chip">Class 6</span><span class="chip on">Class 7</span><span class="chip">Class 8</span><span class="chip add">+ Class</span></div>
+          <div class="card preset">
+            <div style="font-size:14px;font-weight:600">Set every subject in Class 7 to</div>
+            <div class="mini"><span>Theory 100</span><span class="on">80 + Internal 20</span><span>70 + Practical 30</span></div>
+          </div>
+          <div class="card">
+            <div class="sch"><div class="grow"><b>English</b><div class="parts"><i style="flex:80"></i><i style="flex:20"></i></div><div class="m">Theory 80 · Internal 20</div></div><div class="tot"><b>100</b><br><span>pass 33</span></div></div>
+            <div class="sch"><div class="grow"><b>Hindi</b><div class="parts"><i style="flex:80"></i><i style="flex:20"></i></div><div class="m">Theory 80 · Internal 20</div></div><div class="tot"><b>100</b><br><span>pass 33</span></div></div>
+            <div class="sch"><div class="grow"><b>Mathematics</b><div class="parts"><i style="flex:80"></i><i style="flex:20"></i></div><div class="m">Theory 80 · Internal 20</div></div><div class="tot"><b>100</b><br><span>pass 33</span></div></div>
+            <div class="sch"><div class="grow"><b>Science</b><div class="parts"><i style="flex:70"></i><i style="flex:30"></i></div><div class="m">Theory 70 · Practical 30 · <span class="amb">must pass Theory</span></div></div><div class="tot"><b>100</b><br><span>pass 33</span></div></div>
+            <div class="sch"><div class="grow"><b>Social Science</b><div class="parts"><i style="flex:80"></i><i style="flex:20"></i></div><div class="m">Theory 80 · Internal 20</div></div><div class="tot"><b>100</b><br><span>pass 33</span></div></div>
+            <div class="sch"><div class="grow"><b>Sanskrit</b><div class="parts"><i style="flex:100"></i></div><div class="m">Theory</div></div><div class="tot"><b>50</b><br><span>pass 17</span></div></div>
+          </div>
+          <div class="note sl" style="font-size:13px"><svg class="i-s" style="margin-top:2px"><use href="#copy"/></svg><div>Same marking for Class 6 and 8? <b class="grn" style="display:inline">Use Class 7's marking</b></div></div>
+        </div>
+        <div class="foot-bar"><div class="cta">Save</div></div>
+      </div>
+      <figcaption><b>Marking tab.</b> Each subject shows its whole scheme at once: a bar for its parts, the parts in words, and the total and pass on the right. A school that marks every subject the same way sets it in one tap with the presets; "Use Class 7's marking" does the same across classes. Parts are editable before the first save; today they aren't.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="tabs2" style="margin-top:56px"><span>Dates</span><span class="on">Marking</span></div>
+        <div class="sheetwrap" style="top:0">
+          <div class="sheet">
+            <div class="grabber"></div>
+            <h4>Science · Class 7</h4>
+            <div class="m">Same for 7-A and 7-B</div>
+            <table class="pt">
+              <tr><th style="width:44%">Part</th><th>Max</th><th>Pass</th><th></th></tr>
+              <tr><td><div class="f">Theory</div></td><td><div class="f on">70</div></td><td><div class="f">23</div></td><td><span class="x"><svg class="i-s"><use href="#x"/></svg></span></td></tr>
+              <tr><td><div class="f">Practical</div></td><td><div class="f">30</div></td><td><div class="f">10</div></td><td><span class="x"><svg class="i-s"><use href="#x"/></svg></span></td></tr>
+            </table>
+            <div class="addp"><svg class="i-s"><use href="#plus"/></svg>Add part</div>
+            <div class="ptot"><span>Out of</span><b>100</b></div>
+            <div class="ptot" style="border:0;padding-top:6px"><span>Pass mark for the paper</span><b>33</b></div>
+            <div class="opt" style="margin-top:10px"><div class="grow"><b>Must pass Theory on its own</b><div class="m">Failing Theory fails Science, whatever the total</div></div><span class="sw"></span></div>
+            <div class="opt"><div class="grow"><b>Must pass Practical on its own</b></div><span class="sw off"></span></div>
+            <div class="cta" style="margin-top:12px">Done</div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Parts of one subject</b>, as a small table in a sheet instead of a full screen of four big fields per part. The total is the sum of the maxes. <b>Weight % is gone from view</b>: it follows each part's share of the total (70/30), which is what almost every school means. <em>Open:</em> keep a hidden "custom weights" option for the rare school that weighs differently from the marks?</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><span class="ib t"><svg class="i"><use href="#back"/></svg></span></div>
+        <div class="title" style="padding-bottom:8px"><h2>Papers &amp; marking</h2><div class="m">Half-yearly · marks entry</div></div>
+        <div class="px" style="margin-bottom:10px"><div class="note amb"><svg class="i-s" style="margin-top:2px"><use href="#lock"/></svg><div><b>Locked while marks are entered</b>Changing a paper now would change marks already given. Move the exam back to Scheduled to edit.</div></div></div>
+        <div class="tabs2"><span>Dates</span><span class="on">Marking</span></div>
+        <div class="px stack" style="padding-top:12px">
+          <div class="chips"><span class="chip">Class 6</span><span class="chip on">Class 7</span><span class="chip">Class 8</span></div>
+          <div class="card">
+            <div class="sch"><div class="grow"><b>English</b><div class="parts"><i style="flex:80"></i><i style="flex:20"></i></div><div class="m">Theory 80 · Internal 20</div></div><div class="tot"><b>100</b><br><span>pass 33</span></div></div>
+            <div class="sch"><div class="grow"><b>Science</b><div class="parts"><i style="flex:70"></i><i style="flex:30"></i></div><div class="m">Theory 70 · Practical 30</div></div><div class="tot"><b>100</b><br><span>pass 33</span></div></div>
+            <div class="sch"><div class="grow"><b>Sanskrit</b><div class="parts"><i style="flex:100"></i></div><div class="m">Theory</div></div><div class="tot"><b>50</b><br><span>pass 17</span></div></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Locked.</b> The same two tabs, read-only: no Save, no presets, rows don't open editors. This also fixes today's bug where the parts screen still offers "Save parts" during marks entry. The lock line says what to do instead of only "blueprint is frozen".</figcaption>
+    </figure>
+  </div>
+
+  <!-- ===================================================== notes -->
+  <div class="h2">What's mine to confirm with you</div>
+  <div class="notes">
+    <div><span class="n">1</span><b>Dates / Marking split.</b> You didn't answer this one; it's drawn here as my proposal. The alternative is today's one list with a better paper sheet. <span class="rec">I'd keep the split: the two jobs are usually done at different times by different people (the date sheet goes to families early; the marking comes from subject heads).</span></div>
+    <div><span class="n">2</span><b>Weight % hidden.</b> Weight would follow max marks. Today it's a free field that has to add up to 100. Keep an escape hatch for custom weights or not?</div>
+    <div><span class="n">3</span><b>Copied dates shift to the new first day</b>, keeping order and gaps, with a switch to leave them empty. Shifting is only really right if it knows school holidays; if the attendance calendar's holidays can be read here, the copy could skip them too (to check).</div>
+    <div><span class="n">4</span><b>Results compute on its own</b> when verification finishes, instead of a manual "Compute" button. That's a backend change (today compute is a separate call), so it's here as a question, not a plan.</div>
+    <div><span class="n">5</span><b>"Start verification" with open papers.</b> The overview's footer line has to say what the server actually allows when papers are unfinished. I'll check before building.</div>
+    <div><span class="n">6</span><b>Backend this needs.</b> (a) one <code>exam.copyFrom</code> call that copies classes, subjects, section splits, parts and optionally shifted dates in one transaction. (b) <code>exam.list</code> to return paper progress for open exams. (c) one read for the whole exam's paper progress with each paper's teacher (the overview and the grid), instead of today's per-class readiness plus per-paper counts. Web can use (a) too.</div>
+    <div><span class="n">7</span><b>Bugs found on the way,</b> independent of the redesign: the parts header prints pass marks as "Out of"; the parts editor ignores the exam's freeze. Small enough to fix now, ahead of the rest.</div>
+  </div>
+</div>
+
+<svg width="0" height="0" style="position:absolute"><defs><symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="7.8" r="1.3" fill="currentColor"/></symbol></defs></svg>
+
+<script>
+// Rings on the heroes.
+document.querySelectorAll('.ring').forEach(function (el) {
+  var pct = Number(el.dataset.pct), r = 31, c = 2 * Math.PI * r;
+  el.insertAdjacentHTML('afterbegin',
+    '<svg viewBox="0 0 76 76"><circle cx="38" cy="38" r="' + r + '" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="8"/>' +
+    '<circle cx="38" cy="38" r="' + r + '" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + (c * pct / 100) + ' ' + c + '"/></svg>');
+});
+
+// Class 7's grid: 6 subjects x sections A, B. 9 of 12 complete.
+var G7 = [
+  ['English', 'Theory 80 + Int 20', ['done', 38], ['done', 40]],
+  ['Hindi', 'Theory 80 + Int 20', ['done', 38], ['done', 40]],
+  ['Mathematics', 'Theory 80 + Int 20', ['done', 38], ['done', 40]],
+  ['Science', 'Theory 70 + Prac 30', ['done', 38], ['part', 18, 40]],
+  ['Social Science', 'Theory 80 + Int 20', ['none', 38], ['none', 40]],
+  ['Sanskrit', 'Theory · out of 50', ['done', 38], ['done', 40]]
+];
+function cell(c) {
+  if (c[0] === 'done') return '<div class="cell c-done">✓ ' + c[1] + '</div>';
+  if (c[0] === 'part') return '<div class="cell c-part">' + c[1] + '/' + c[2] + '<small>' + (c[2] - c[1]) + ' left</small></div>';
+  if (c[0] === 'na') return '<div class="cell c-na">—</div>';
+  return '<div class="cell c-none">0/' + c[1] + '<small>not started</small></div>';
+}
+var t = document.getElementById('grid7');
+t.innerHTML = '<tr><th>Subject</th><th>7-A</th><th>7-B</th></tr>' + G7.map(function (r) {
+  return '<tr><td>' + r[0] + '<small>' + r[1] + '</small></td><td>' + cell(r[2]) + '</td><td>' + cell(r[3]) + '</td></tr>';
+}).join('');
+</script>
+</body>
+</html>
