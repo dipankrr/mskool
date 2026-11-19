@@ -5,6 +5,7 @@ import { useMe } from "../../hooks/use-me";
 import { usePermissions } from "../../hooks/use-permissions";
 import { isAssignmentConstrained } from "../../lib/exams";
 import type { TeachingPair } from "../../lib/exams";
+import { todayIso } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 
 /**
@@ -201,4 +202,43 @@ export function useMyPairs(classIds: readonly string[]): {
   const pending =
     sections.isPending || staffing.some((query) => query.isPending);
   return { pairs, pending };
+}
+
+/**
+ * Marks progress for the whole exam in one read: a row per paper per section,
+ * counted in students (`exam.exam.progress`). Teacher names come back only
+ * for callers who may read staffing.
+ */
+export function useExamProgress(examId: string | null, enabled = true) {
+  const scope = useExamScope();
+  return trpc.exam.exam.progress.useQuery(
+    {
+      organizationId: scope.organizationId ?? "",
+      ...(scope.schoolId ? { schoolId: scope.schoolId } : {}),
+      id: examId ?? "",
+    },
+    {
+      enabled: enabled && scope.ready && scope.canRead && Boolean(scope.organizationId) && Boolean(examId),
+      staleTime: THIRTY_SECONDS,
+    },
+  );
+}
+
+/**
+ * The caller's own papers in exams open for marks, with how many students
+ * each has entered (`home.myPapers`, shared with Home's cache).
+ */
+export function useMyOpenPapers(enabled = true) {
+  const scope = useExamScope();
+  return trpc.home.myPapers.useQuery(
+    {
+      organizationId: scope.organizationId ?? "",
+      schoolId: scope.schoolId ?? "",
+      date: todayIso(),
+    },
+    {
+      enabled: enabled && scope.ready && scope.canEnter && Boolean(scope.organizationId && scope.schoolId),
+      staleTime: 60_000,
+    },
+  );
 }

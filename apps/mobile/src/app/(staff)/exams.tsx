@@ -1,6 +1,14 @@
-import { ExamsListScreen } from "../../screens/exams";
+import { useEffect } from "react";
 
-/** The session's exams — thin route; the body lives in `screens/exams/`. */
+import { openMoreArea } from "../../screens/more/open-area";
+
+/**
+ * The old exam list. Exams now live in More › Exams, so this route only
+ * forwards there, for links and bookmarks that still point here.
+ */
 export default function ExamsRoute() {
-  return <ExamsListScreen />;
+  useEffect(() => {
+    openMoreArea("exams");
+  }, []);
+  return null;
 }

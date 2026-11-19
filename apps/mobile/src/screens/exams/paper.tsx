@@ -126,9 +126,11 @@ function saveCell(c: SaveContext, input: SaveInput) {
  * read-only with the honest reason instead of inputs that would refuse.
  */
 export function PaperScreen() {
-  const { examId = "", scheduleId = "" } = useLocalSearchParams<{
+  const { examId = "", scheduleId = "", sectionId: linkedSection } = useLocalSearchParams<{
     examId: string;
     scheduleId: string;
+    /** A link that names the section (a grid cell, a Needs you row) opens on it. */
+    sectionId?: string;
   }>();
   const scope = useExamScope();
   const detail = useExamDetail(examId);
@@ -140,7 +142,7 @@ export function PaperScreen() {
   const exam = detail.data?.exam ?? null;
   const { pairs } = useMyPairs(paper ? [paper.classId] : []);
 
-  const [pickedSection, setPickedSection] = useState<string | null>(null);
+  const [pickedSection, setPickedSection] = useState<string | null>(linkedSection ?? null);
   const [sectionSheetOpen, setSectionSheetOpen] = useState(false);
   const [componentId, setComponentId] = useState<string | null>(null);
   const [filter, setFilter] = useState<{

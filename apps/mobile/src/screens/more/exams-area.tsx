@@ -1,57 +1,67 @@
-import { StyleSheet, View } from "react-native";
+import { useState } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 
 import { ErrorCard } from "../../components/error-card";
 import { Skeleton } from "../../components/skeleton";
 import { StatusPill } from "../../components/status-pill";
 import { ThemedText } from "../../components/themed-text";
-import { useActiveContext } from "../../hooks/use-active-context";
-import { isEntryOpen, sortExams } from "../../lib/exams";
-import { todayIso } from "../../lib/format";
-import { trpc } from "../../lib/trpc";
+import { examCopy as c } from "../../lib/exam-copy";
+import { countBySegment, isEntryOpen, matchesSegment, sortExams } from "../../lib/exams";
+import type { ExamSegment } from "../../lib/exams";
+import { classesLine, completeCount, dayTile, holdingUp, shortRange } from "../../lib/exam-view";
 import { colors } from "../../theme/brand-admin";
-import { spacing } from "../../theme/tokens";
+import { radius, spacing } from "../../theme/tokens";
+import { ChipRow } from "../exams/chip-row";
 import { stageLabel, stageTone } from "../exams/meta";
-import { useExamList, useExamScope } from "../exams/use-exam-data";
+import type { ExamListRow } from "../exams/types";
+import {
+  useClassSubjectNames,
+  useExamList,
+  useExamProgress,
+  useExamScope,
+  useMyOpenPapers,
+} from "../exams/use-exam-data";
 import { AREAS } from "./areas";
-import { Head, Hero, HeroButtons, Panel, Ring, Row, Shortcuts, caution, neutral } from "./parts";
-import type { Hue, Shortcut } from "./parts";
+import { Head, Hero, HeroButtons, Panel, Ring, Row, caution, neutral } from "./parts";
+import type { Hue } from "./parts";
 
 const look = AREAS.exams;
 const hue: Hue = { fg: look.h0, bg: look.tint };
 
-/** The session's exams by where they are; the bar under the hero. */
-const STAGES = [
-  { key: "draft", label: "Draft", color: "#D0D5DD", match: ["draft"] },
-  { key: "scheduled", label: "Scheduled", color: "#7EA6E8", match: ["scheduled", "ongoing"] },
-  { key: "marks", label: "Marks", color: look.h0, match: ["marks_entry"] },
-  { key: "review", label: "Review", color: "#E8A43A", match: ["under_verification"] },
-  { key: "published", label: "Published", color: colors.accent, match: ["published", "locked"] },
-] as const;
-
-const OPEN_LIST = 8;
+/** The chip picked last, kept while the app runs. A fresh start shows All. */
+let lastSegment: ExamSegment = "all";
 
 /**
- * Exams in More: the exam that is running leads, with the caller's own
- * papers as a ring when they have any; then the session's exams by stage,
- * what waits on the caller, four doors, and the list.
+ * Exams in More: the session's exam list lives here (there is no second list
+ * screen). The running exam leads as the hero, then what waits on the caller,
+ * then every exam of the session behind filter chips, then the few setup
+ * doors. A school has about ten exams, so the list is never cut short.
+ *
+ * A teacher sees the same screen counted from their side: the hero and the
+ * Needs you rows are their own papers.
  */
 export function ExamsArea() {
   const scope = useExamScope();
   const list = useExamList();
-  const { organizationId, schoolId } = useActiveContext();
-  const today = todayIso();
-  const papers = trpc.home.myPapers.useQuery(
-    { organizationId: organizationId ?? "", schoolId: schoolId ?? "", date: today },
-    { enabled: Boolean(organizationId && schoolId) && scope.canEnter, staleTime: 60_000 },
-  );
+  const names = useClassSubjectNames();
+  const papers = useMyOpenPapers();
+  const [segment, setSegment] = useState<ExamSegment>(lastSegment);
+
+  const rows = sortExams(list.data ?? []);
+  const open = rows.filter((row) => isEntryOpen(row.status));
+  const lead = open[0] ?? rows.find((row) => row.status === "scheduled" || row.status === "ongoing") ?? null;
+  const leadOpen = lead !== null && isEntryOpen(lead.status);
+  // The office counts the whole exam; a teacher counts their own papers.
+  const office = scope.canUpdate;
+  const progress = useExamProgress(lead?.id ?? null, leadOpen && office);
 
   if (list.isPending && scope.addressable) {
     return (
-      <View style={styles.loading}>
-        <Skeleton height={180} />
+      <View style={styles.loading} testID="more-exams-loading">
+        <Skeleton height={170} />
         <Skeleton height={90} />
-        <Skeleton height={160} />
+        <Skeleton height={220} />
       </View>
     );
   }
@@ -59,167 +69,359 @@ export function ExamsArea() {
     return <ErrorCard cause={list.error} onRetry={() => void list.refetch()} testID="more-exams-error" />;
   }
 
-  const rows = sortExams(list.data ?? []);
-  const open = rows.filter((row) => isEntryOpen(row.status));
-  const lead = open[0] ?? rows.find((row) => row.status === "scheduled" || row.status === "ongoing") ?? null;
-  const mine = (papers.data?.open ?? []).filter((paper) => !lead || paper.examId === lead.id);
-  const myTotal = mine.reduce((n, paper) => n + paper.students, 0);
-  const myDone = mine.reduce((n, paper) => n + paper.entered, 0);
-  const myLeft = mine.filter((paper) => paper.entered < paper.students);
+  const myOpen = papers.data?.open ?? [];
+  const mineIn = (examId: string) => myOpen.filter((paper) => paper.examId === examId);
+  const leadMine = lead ? mineIn(lead.id) : [];
+  const myLeft = myOpen.filter((paper) => paper.entered < paper.students);
+  const leadComplete = progress.data ? completeCount(progress.data.rows) : null;
+  const leadHolding = progress.data ? holdingUp(progress.data.rows) : [];
+
   const openHub = (examId: string) => router.push({ pathname: "/exams/[examId]", params: { examId } });
+  const openPaper = (examId: string, scheduleId: string, sectionId: string) =>
+    router.push({ pathname: "/exams/[examId]/paper/[scheduleId]", params: { examId, scheduleId, sectionId } });
+  const openSetup = (examId: string) => router.push({ pathname: "/exams/[examId]/setup", params: { examId } });
 
-  const shortcuts: Shortcut[] = [
-    scope.canCreate ? { key: "create", label: "Create an exam", icon: "add", hue, add: true, onPress: () => router.push("/exams/exam-form") } : null,
-    { key: "term-grades", label: "Term grades", icon: "star", hue, onPress: () => router.push("/exams/term-grades") },
-    scope.canUpdate ? { key: "final", label: "Final results", icon: "grade", hue, onPress: () => router.push("/exams/final") } : null,
-    scope.canCreate || scope.canUpdate ? { key: "rules", label: "Rules", icon: "settings", hue, onPress: () => router.push("/exams/setup") } : null,
-    { key: "all", label: "All exams", icon: "exams", hue, onPress: () => router.push("/exams") },
-  ].filter((item): item is Shortcut => item !== null);
+  const classNames = (row: ExamListRow) =>
+    [...row.scheduledClassIds]
+      .sort((a, b) => names.classOrder(a) - names.classOrder(b))
+      .map((id) => names.className(id))
+      .filter((name): name is string => Boolean(name));
 
-  const needs = [
-    ...myLeft.slice(0, 3).map((paper) => ({
+  // ---- hero -----------------------------------------------------------------
+  const continuePaper = leadMine.find((paper) => paper.entered < paper.students) ?? null;
+  const leadMineDone = leadMine.filter((paper) => paper.entered >= paper.students).length;
+  const teacherHero = leadOpen && !office && leadMine.length > 0;
+
+  const hero = lead ? (
+    <Hero
+      h0={look.h0}
+      h1={look.h1}
+      kicker={
+        teacherHero
+          ? c.area.yourPapers(lead.name)
+          : `${leadOpen ? c.area.runningNow : c.area.comingUp} · ${lead.termName}`
+      }
+      title={teacherHero ? c.area.ofEntered(leadMineDone, leadMine.length) : lead.name}
+      sub={
+        teacherHero
+          ? stageLabel(lead.status)
+          : [stageLabel(lead.status), shortRange(lead.firstDate, lead.lastDate)].filter(Boolean).join(" · ")
+      }
+      aside={
+        teacherHero ? (
+          <Ring value={Math.round((leadMineDone / leadMine.length) * 100)} label={c.area.papersWord} />
+        ) : leadComplete && leadComplete.total > 0 ? (
+          <Ring
+            value={Math.round((leadComplete.done / leadComplete.total) * 100)}
+            label={c.area.ofPapers(leadComplete.done, leadComplete.total)}
+          />
+        ) : null
+      }
+      testID="more-exams-hero"
+    >
+      <HeroButtons
+        ink={look.h0}
+        buttons={[
+          continuePaper
+            ? {
+                key: "continue",
+                label: c.area.continuePaper(`${continuePaper.subjectName} ${continuePaper.className}-${continuePaper.sectionName}`),
+                icon: "marks",
+                onPress: () => openPaper(continuePaper.examId, continuePaper.scheduleId, continuePaper.sectionId),
+              }
+            : { key: "open", label: c.area.openExam, icon: "exams", onPress: () => openHub(lead.id) },
+        ]}
+      />
+    </Hero>
+  ) : (
+    <Hero
+      h0={look.h0}
+      h1={look.h1}
+      kicker={c.area.thisSession}
+      title={rows.length > 0 ? c.area.noneRunning : c.area.noExams}
+      sub={rows.length > 0 ? c.area.countThisSession(rows.length) : c.area.createFirstSub}
+      testID="more-exams-hero"
+    >
+      {scope.canCreate ? (
+        <HeroButtons
+          ink={look.h0}
+          buttons={[{ key: "create", label: c.area.createExam, icon: "add", onPress: () => router.push("/exams/exam-form") }]}
+        />
+      ) : null}
+    </Hero>
+  );
+
+  // ---- needs you ------------------------------------------------------------
+  const needs: {
+    key: string;
+    icon: "marks" | "checkCircle" | "edit" | "exams";
+    hue: Hue;
+    title: string;
+    meta: string;
+    action: { label: string; onPress: () => void };
+  }[] = [];
+  if (office && lead && leadOpen && leadHolding.length > 0) {
+    needs.push({
+      key: "holding",
+      icon: "exams",
+      hue: caution,
+      title: c.area.papersOpen(leadHolding.length),
+      meta: c.area.papersOpenMeta(lead.name, leadHolding.reduce((n, h) => n + h.left, 0)),
+      action: { label: c.area.see, onPress: () => openHub(lead.id) },
+    });
+  }
+  for (const paper of myLeft.slice(0, 3)) {
+    needs.push({
       key: `paper-${paper.scheduleId}-${paper.sectionId}`,
-      icon: "marks" as const,
+      icon: "marks",
       hue,
       title: `${paper.subjectName} · ${paper.className}-${paper.sectionName}`,
-      meta: `${paper.examName} · ${paper.entered} of ${paper.students} entered`,
-      action: { label: "Enter", onPress: () => openHub(paper.examId) },
-    })),
-    ...(scope.canVerify
-      ? rows
-          .filter((row) => row.status === "under_verification")
-          .map((row) => ({
-            key: `verify-${row.id}`,
-            icon: "checkCircle" as const,
-            hue: caution,
-            title: `Verify ${row.name}`,
-            meta: `${row.termName} · marks are in, waiting for you`,
-            action: { label: "Verify", onPress: () => openHub(row.id) },
-          }))
-      : []),
-    ...(scope.canUpdate && rows.some((row) => row.status === "draft")
-      ? [
-          {
-            key: "drafts",
-            icon: "edit" as const,
-            hue: neutral,
-            title: (() => {
-              const n = rows.filter((row) => row.status === "draft").length;
-              return n === 1 ? "1 exam still in draft" : `${n} exams still in draft`;
-            })(),
-            meta: "Set dates and papers to schedule them",
-            action: { label: "Open", onPress: () => router.push("/exams") },
-          },
-        ]
-      : []),
+      meta:
+        paper.entered === 0
+          ? c.area.notStarted(paper.examName, paper.students)
+          : c.area.leftOf(paper.examName, paper.students - paper.entered, paper.entered, paper.students),
+      action: { label: c.area.enter, onPress: () => openPaper(paper.examId, paper.scheduleId, paper.sectionId) },
+    });
+  }
+  if (scope.canVerify) {
+    for (const row of rows.filter((exam) => exam.status === "under_verification")) {
+      needs.push({
+        key: `verify-${row.id}`,
+        icon: "checkCircle",
+        hue: caution,
+        title: c.area.verify(row.name),
+        meta: c.area.verifyMeta(row.termName),
+        action: { label: c.area.verifyAction, onPress: () => openHub(row.id) },
+      });
+    }
+  }
+  if (office) {
+    for (const row of rows.filter((exam) => exam.status === "draft")) {
+      needs.push(
+        row.paperCount === 0
+          ? {
+              key: `draft-${row.id}`,
+              icon: "edit",
+              hue: neutral,
+              title: c.area.noPapers(row.name),
+              meta: c.area.noPapersMeta,
+              action: { label: c.area.setUp, onPress: () => openSetup(row.id) },
+            }
+          : {
+              key: `draft-${row.id}`,
+              icon: "edit",
+              hue: neutral,
+              title: c.area.stillDraft(row.name),
+              meta: c.area.stillDraftMeta(row.paperCount),
+              action: { label: c.area.open, onPress: () => openHub(row.id) },
+            },
+      );
+    }
+  }
+
+  // ---- the list -------------------------------------------------------------
+  const counts = countBySegment(rows);
+  const visible = rows.filter((row) => matchesSegment(row.status, segment));
+  const chips = [
+    { value: "all" as const, label: c.area.chips.all(counts.all), testID: "more-exams-chip-all" },
+    { value: "open" as const, label: c.area.chips.open(counts.open), testID: "more-exams-chip-open" },
+    { value: "upcoming" as const, label: c.area.chips.upcoming(counts.upcoming), testID: "more-exams-chip-upcoming" },
+    { value: "published" as const, label: c.area.chips.published(counts.published), testID: "more-exams-chip-published" },
   ];
+
+  const rowMeta = (row: ExamListRow): string => {
+    const range = shortRange(row.firstDate, row.lastDate);
+    if (row.paperCount === 0) return c.area.metaNoPapers;
+    const mine = mineIn(row.id);
+    if (!office && isEntryOpen(row.status) && mine.length > 0) {
+      return [range, c.area.youHave(mine.length)].filter(Boolean).join(" · ");
+    }
+    if (row.status === "published" || row.status === "locked") {
+      return [range, c.area.publishedOf(row.publishedClasses, row.scheduledClasses)].filter(Boolean).join(" · ");
+    }
+    return [range, classesLine(classNames(row)), row.status === "draft" || row.status === "scheduled" ? c.area.paperCount(row.paperCount) : null]
+      .filter(Boolean)
+      .join(" · ");
+  };
+
+  const rowBar = (row: ExamListRow): { pct: number; left: string; right: string | null } | null => {
+    if (!isEntryOpen(row.status)) return null;
+    if (!office) {
+      const mine = mineIn(row.id);
+      if (mine.length === 0) return null;
+      const done = mine.filter((paper) => paper.entered >= paper.students).length;
+      return { pct: done / mine.length, left: c.area.yourDone(done, mine.length), right: null };
+    }
+    if (row.id !== lead?.id || !leadComplete || leadComplete.total === 0) return null;
+    return {
+      pct: leadComplete.done / leadComplete.total,
+      left: c.area.papersComplete(leadComplete.done, leadComplete.total),
+      right: leadComplete.done < leadComplete.total ? c.area.leftCount(leadComplete.total - leadComplete.done) : null,
+    };
+  };
 
   return (
     <View>
-      {lead ? (
-        <Hero
-          h0={look.h0}
-          h1={look.h1}
-          kicker={`${isEntryOpen(lead.status) ? "Running now" : "Coming up"} · ${lead.termName}`}
-          title={lead.name}
-          sub={
-            open.length > 1
-              ? `${stageLabel(lead.status)} · ${open.length - 1} more open for marks`
-              : stageLabel(lead.status)
-          }
-          aside={mine.length > 0 && myTotal > 0 ? <Ring value={Math.round((myDone / myTotal) * 100)} label="your papers" /> : null}
-          testID="more-exams-hero"
-        >
-          <HeroButtons
-            ink={look.h0}
-            buttons={[
-              { key: "open", label: myLeft.length > 0 ? "Enter marks" : "Open exam", icon: myLeft.length > 0 ? "marks" : "exams", onPress: () => openHub(lead.id) },
-              { key: "all", label: "All exams", ghost: true, onPress: () => router.push("/exams") },
-            ]}
-          />
-        </Hero>
-      ) : (
-        <Hero
-          h0={look.h0}
-          h1={look.h1}
-          kicker="This session"
-          title={rows.length > 0 ? "No exam is running" : "No exams yet"}
-          sub={rows.length > 0 ? `${rows.length} this session` : "Create the first exam of the session"}
-          testID="more-exams-hero"
-        >
-          {scope.canCreate ? (
-            <HeroButtons ink={look.h0} buttons={[{ key: "create", label: "Create an exam", icon: "add", onPress: () => router.push("/exams/exam-form") }]} />
-          ) : null}
-        </Hero>
-      )}
-
-      {rows.length > 0 ? (
-        <>
-          <Head title="This session" link={{ label: `${rows.length} exams`, onPress: () => router.push("/exams") }} />
-          <Panel>
-            <View style={styles.stages}>
-              <View style={styles.stageBar}>
-                {STAGES.map((stage) => {
-                  const n = rows.filter((row) => (stage.match as readonly string[]).includes(row.status)).length;
-                  return n > 0 ? <View key={stage.key} style={[styles.stageSeg, { flex: n, backgroundColor: stage.color }]} /> : null;
-                })}
-              </View>
-              <View style={styles.stageLabels}>
-                {STAGES.map((stage) => {
-                  const n = rows.filter((row) => (stage.match as readonly string[]).includes(row.status)).length;
-                  return (
-                    <View key={stage.key} style={styles.stageLabel} accessible accessibilityLabel={`${n} ${stage.label}`}>
-                      <View style={styles.stageCount}>
-                        <View style={[styles.stageDot, { backgroundColor: stage.color }]} />
-                        <ThemedText variant="name">{n}</ThemedText>
-                      </View>
-                      <ThemedText variant="caption" color={colors.muted} numberOfLines={1}>
-                        {stage.label}
-                      </ThemedText>
-                    </View>
-                  );
-                })}
-              </View>
-            </View>
-          </Panel>
-        </>
-      ) : null}
+      {hero}
 
       {needs.length > 0 ? (
         <>
-          <Head title="Needs you" count={needs.length} />
-          <Panel>
-            {needs.map((need, index) => (
-              <Row key={need.key} first={index === 0} icon={need.icon} hue={need.hue} title={need.title} meta={need.meta} action={need.action} />
-            ))}
-          </Panel>
-        </>
-      ) : null}
-
-      <Head title="Go to" />
-      <Shortcuts items={shortcuts} />
-
-      {rows.length > 0 ? (
-        <>
-          <Head title="All exams" link={rows.length > OPEN_LIST ? { label: "See all", onPress: () => router.push("/exams") } : null} />
-          <Panel>
-            {rows.slice(0, OPEN_LIST).map((row, index) => (
+          <Head title={c.area.needsYou} count={needs.length} />
+          <Panel testID="more-exams-needs">
+            {needs.slice(0, 5).map((need, index) => (
               <Row
-                key={row.id}
+                key={need.key}
                 first={index === 0}
-                icon="exams"
-                hue={isEntryOpen(row.status) ? hue : neutral}
-                title={row.name}
-                meta={row.termName}
-                trailing={<StatusPill label={stageLabel(row.status)} tone={stageTone(row.status)} />}
-                onPress={() => openHub(row.id)}
-                testID={`more-exam-${row.id}`}
+                icon={need.icon}
+                hue={need.hue}
+                title={need.title}
+                meta={need.meta}
+                action={need.action}
               />
             ))}
           </Panel>
         </>
       ) : null}
+
+      {rows.length > 0 ? (
+        <>
+          <Head
+            title={c.area.thisSession}
+            link={scope.canCreate ? { label: c.area.newExam, onPress: () => router.push("/exams/exam-form") } : null}
+          />
+          <View style={styles.chips}>
+            <ChipRow
+              label={c.area.chipsLabel}
+              value={segment}
+              options={chips}
+              onChange={(next) => {
+                lastSegment = next;
+                setSegment(next);
+              }}
+            />
+          </View>
+          <Panel testID="more-exams-list">
+            {visible.length === 0 ? (
+              <View style={styles.emptySegment}>
+                <ThemedText variant="meta" color={colors.muted}>
+                  {c.area.segmentEmpty}
+                </ThemedText>
+              </View>
+            ) : (
+              visible.map((row, index) => (
+                <ExamListItem
+                  key={row.id}
+                  first={index === 0}
+                  row={row}
+                  live={isEntryOpen(row.status)}
+                  meta={rowMeta(row)}
+                  bar={rowBar(row)}
+                  onPress={() => openHub(row.id)}
+                />
+              ))
+            )}
+          </Panel>
+        </>
+      ) : null}
+
+      <Head title={office ? c.area.resultsRules : c.area.results} />
+      <Panel>
+        <Row
+          first
+          icon="star"
+          hue={hue}
+          title={c.area.termGrades}
+          meta={c.area.termGradesMeta}
+          onPress={() => router.push("/exams/term-grades")}
+          testID="more-exams-term-grades"
+        />
+        {scope.canUpdate ? (
+          <Row
+            icon="grade"
+            hue={hue}
+            title={c.area.finalResults}
+            meta={c.area.finalResultsMeta}
+            onPress={() => router.push("/exams/final")}
+            testID="more-exams-final"
+          />
+        ) : null}
+        {scope.canCreate || scope.canUpdate ? (
+          <Row
+            icon="settings"
+            hue={hue}
+            title={c.area.rules}
+            meta={c.area.rulesMeta}
+            onPress={() => router.push("/exams/setup")}
+            testID="more-exams-rules"
+          />
+        ) : null}
+      </Panel>
     </View>
+  );
+}
+
+/** One exam in the list: a date tile, the name and stage, one line, a bar while marks are open. */
+function ExamListItem({
+  row,
+  first,
+  live,
+  meta,
+  bar,
+  onPress,
+}: {
+  row: ExamListRow;
+  first: boolean;
+  live: boolean;
+  meta: string;
+  bar: { pct: number; left: string; right: string | null } | null;
+  onPress: () => void;
+}) {
+  const tile = dayTile(row.firstDate);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${row.name}, ${stageLabel(row.status)}, ${meta}${bar ? `, ${bar.left}` : ""}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.item, first ? null : styles.itemRule, pressed ? styles.pressed : null]}
+      testID={`more-exam-${row.id}`}
+    >
+      <View style={[styles.tile, live ? { backgroundColor: look.h0 } : null, !tile ? styles.tileEmpty : null]}>
+        <ThemedText variant="caption" color={live ? colors.onAccent : colors.muted} maxFontSizeMultiplier={1.2}>
+          {tile ? tile.month : "—"}
+        </ThemedText>
+        <ThemedText variant="name" color={live ? colors.onAccent : undefined} maxFontSizeMultiplier={1.2}>
+          {tile ? tile.day : "?"}
+        </ThemedText>
+      </View>
+      <View style={styles.grow}>
+        <View style={styles.titleLine}>
+          <ThemedText variant="bodyStrong" numberOfLines={1} style={styles.shrink}>
+            {row.name}
+          </ThemedText>
+          <StatusPill label={stageLabel(row.status)} tone={stageTone(row.status)} />
+        </View>
+        <ThemedText variant="meta" color={colors.muted} numberOfLines={2}>
+          {meta}
+        </ThemedText>
+        {bar ? (
+          <>
+            <View style={styles.track}>
+              <View style={[styles.fill, { width: `${Math.round(bar.pct * 100)}%` }]} />
+            </View>
+            <View style={styles.barLine}>
+              <ThemedText variant="caption" color={colors.muted}>
+                {bar.left}
+              </ThemedText>
+              {bar.right ? (
+                <ThemedText variant="caption" color={colors.tone.caution.fg}>
+                  {bar.right}
+                </ThemedText>
+              ) : null}
+            </View>
+          </>
+        ) : null}
+      </View>
+    </Pressable>
   );
 }
 
@@ -227,33 +429,65 @@ const styles = StyleSheet.create({
   loading: {
     gap: spacing.md,
   },
-  stages: {
-    padding: spacing.lg - 2,
+  chips: {
+    marginBottom: spacing.md,
   },
-  stageBar: {
+  emptySegment: {
+    padding: spacing.lg,
+    alignItems: "center",
+  },
+  item: {
     flexDirection: "row",
-    gap: spacing.xs,
-    height: 10,
+    alignItems: "flex-start",
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg - 2,
+    paddingVertical: spacing.md,
   },
-  stageSeg: {
-    borderRadius: 5,
+  itemRule: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.hairline,
   },
-  stageLabels: {
-    flexDirection: "row",
-    marginTop: spacing.md,
-    gap: spacing.xs,
+  pressed: {
+    backgroundColor: colors.field,
   },
-  stageLabel: {
+  tile: {
+    width: 46,
+    minHeight: 50,
+    borderRadius: radius.md,
+    backgroundColor: look.tint,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: spacing.xs,
+  },
+  tileEmpty: {
+    backgroundColor: colors.field,
+  },
+  grow: {
     flex: 1,
+    gap: 3,
   },
-  stageCount: {
+  shrink: {
+    flexShrink: 1,
+  },
+  titleLine: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: spacing.sm,
   },
-  stageDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+  track: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.field,
+    overflow: "hidden",
+    marginTop: spacing.xs,
+  },
+  fill: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: look.h0,
+  },
+  barLine: {
+    flexDirection: "row",
+    justifyContent: "space-between",
   },
 });

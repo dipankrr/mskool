@@ -1,340 +1,674 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import { router } from "expo-router";
+import { Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { AppIcon } from "../../components/app-icon";
 import { CapsuleButton } from "../../components/capsule-button";
+import { DateField } from "../../components/date-field";
 import { FormField } from "../../components/form-field";
 import { FormSheet } from "../../components/form-sheet";
 import { SegmentBar } from "../../components/segment-bar";
 import { SwitchRow } from "../../components/switch-row";
 import { ThemedText } from "../../components/themed-text";
-import { copy } from "../../lib/copy";
-import { samePaper } from "../../lib/exam-setup";
+import { TimeField } from "../../components/time-field";
+import { examCopy } from "../../lib/exam-copy";
+import { checkComponents, sameParts } from "../../lib/exam-setup";
 import type { PaperDraft, PartCopy } from "../../lib/exam-setup";
+import { dayLabel, durationLabel, outOf, partsPass, plainNumber, weightsFromMax } from "../../lib/exam-view";
+import { formatClock } from "../../lib/format";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
+import { AREAS } from "../more/areas";
+
+const look = AREAS.exams;
+const c = examCopy.sheet;
 
 export type SheetSection = { id: string; name: string };
+export type SheetTab = "schedule" | "marking";
 
-type Mode = "all" | "per";
+const START_TIMES = ["09:00", "09:30", "11:00", "14:00"] as const;
+const LENGTHS = [60, 90, 120, 150, 180] as const;
+
+const sitting = (row: PaperDraft) => [row.examDate, row.startTime, row.durationMinutes, row.venue.trim()].join("|");
 
 /**
- * One subject's paper(s) in a class, edited in one sheet. A class-wide paper
- * is one set of fields; "Different per section" shows a card per section —
- * date, time, minutes, venue, pass marks — plus a switch for the sections
- * that do not sit the subject at all. Switching shape never loses work: a
- * split copies the paper (parts included) into every section, a merge keeps
- * one section's settings for the class.
+ * One subject's paper in one class, in a sheet with two tabs. Schedule holds
+ * the day, start, length and venue, and below them the sections, each "Same"
+ * until changed (a section almost always differs by date). Marking holds the
+ * parts table with headings, the totals and one must-pass switch per part.
+ *
+ * The sheet opens on the tab that was tapped. A problem on the tab you are
+ * not on puts a dot on its label, and Done takes you there instead of
+ * closing. Schedule edits apply as you make them (Save on the screen sends
+ * them); the parts apply on Done, once they check out.
  */
 export function PaperSheet({
-  subjectName,
-  examId,
+  title,
   rows,
   classSections,
-  focusSectionId,
-  scheduleIdOf,
-  partsCountOf,
-  partsOf,
-  onPatch,
-  onSplit,
-  onMerge,
+  initialTab,
+  parts,
+  weightsShown,
+  onPatchBase,
+  onPatchSection,
   onSits,
+  onParts,
+  onRemove,
   onClose,
 }: {
-  subjectName: string;
-  examId: string;
+  title: string;
   /** This subject's rows in the class: one class-wide row, or section rows. */
   rows: readonly PaperDraft[];
   classSections: readonly SheetSection[];
-  /** The section the sheet opens on (the lens it was opened from). */
-  focusSectionId: string | null;
-  /** The server row's id — present once the papers batch has been saved. */
-  scheduleIdOf: (row: PaperDraft) => string | null;
-  partsCountOf: (row: PaperDraft) => number | null;
-  partsOf: (row: PaperDraft) => readonly PartCopy[] | null;
-  onPatch: (sectionId: string | null, patch: Partial<PaperDraft>) => void;
-  onSplit: () => void;
-  onMerge: (keepSectionId: string) => void;
+  initialTab: SheetTab;
+  /** The parts the paper has now (or will get). */
+  parts: readonly PartCopy[];
+  /** Show the weight column: the stored weights don't follow max marks. */
+  weightsShown: boolean;
+  onPatchBase: (patch: Partial<PaperDraft>) => void;
+  onPatchSection: (sectionId: string, patch: Partial<PaperDraft>) => void;
   onSits: (sectionId: string, sits: boolean) => void;
+  onParts: (parts: PartCopy[], passMarks: string | null) => void;
+  onRemove: () => void;
   onClose: () => void;
 }) {
-  const mode: Mode = rows.some((row) => row.sectionId === null) ? "all" : "per";
-  const canSplit = classSections.length >= 2;
-  const [openId, setOpenId] = useState<string | null>(
-    focusSectionId ?? rows[0]?.sectionId ?? null,
-  );
-
-  if (rows.length === 0) return null;
+  const [tab, setTab] = useState<SheetTab>(initialTab);
+  const [draft, setDraft] = useState<PartCopy[]>(() => parts.map((part, index) => ({ ...part, sequenceNumber: index + 1 })));
+  const [showWeights] = useState(weightsShown);
+  const [otherTime, setOtherTime] = useState(false);
+  const [changing, setChanging] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const classWide = rows.find((row) => row.sectionId === null) ?? null;
-  const firstSectionRow = rows.find((row) => row.sectionId !== null) ?? null;
-  const firstSection = classSections.find(
-    (section) => section.id === firstSectionRow?.sectionId,
-  );
+  const ordered = [...rows].sort((a, b) => `${a.examDate || "0"}${a.startTime}`.localeCompare(`${b.examDate || "0"}${b.startTime}`));
+  const base = classWide ?? ordered[0] ?? null;
+  const [pass, setPass] = useState<string>(base?.passMarks ?? "");
+  if (!base) return null;
 
-  const openParts = (scheduleId: string) => {
-    onClose();
-    router.push({
-      pathname: "/exams/[examId]/setup/[scheduleId]",
-      params: { examId, scheduleId },
-    });
+  // ---- what is wrong where ---------------------------------------------------
+  const scheduleProblem = rows.some((row) => !row.examDate) ? c.needsDay : null;
+  const partsCheck = checkComponents(draft);
+  const weightSum = draft.reduce((sum, part) => sum + (Number(part.weightagePercentage) || 0), 0);
+  const markingProblem =
+    draft.length === 0
+      ? c.needsPart
+      : !partsCheck.ok
+        ? partsCheck.reason === "passOverMax"
+          ? c.passOverMax(draft[partsCheck.row]?.name || c.partWord)
+          : partsCheck.reason === "emptyName"
+            ? c.emptyName
+            : c.badNumber
+        : showWeights && Math.abs(weightSum - 100) > 0.01
+          ? c.weightsOff(plainNumber(weightSum))
+          : null;
+
+  const finalParts = (): PartCopy[] => {
+    const weights = showWeights ? draft.map((part) => part.weightagePercentage) : weightsFromMax(draft.map((part) => part.maxMarks));
+    return draft.map((part, index) => ({ ...part, name: part.name.trim(), weightagePercentage: weights[index]!, sequenceNumber: index + 1 }));
   };
 
-  const classWideScheduleId = classWide ? scheduleIdOf(classWide) : null;
+  const done = () => {
+    if (markingProblem) {
+      setTab("marking");
+      setError(markingProblem);
+      return;
+    }
+    if (scheduleProblem) {
+      setTab("schedule");
+      setError(scheduleProblem);
+      return;
+    }
+    const next = finalParts();
+    const passValue = pass.trim() === "" ? null : pass.trim();
+    if (!sameParts(next, parts.map((part) => ({ ...part }))) || passValue !== (base.passMarks ?? null)) {
+      onParts(next, passValue);
+    }
+    onClose();
+  };
+
+  const setPart = (index: number, patch: Partial<PartCopy>) => {
+    setError(null);
+    setDraft((current) => current.map((part, at) => (at === index ? { ...part, ...patch } : part)));
+  };
+
+  const total = outOf(draft);
+  const sub = [dayLabel(base.examDate) ?? c.noDay, total > 0 ? c.outOf(plainNumber(total)) : null].filter(Boolean).join(" · ");
+
+  const scheduleLabel = tab === "marking" && scheduleProblem ? `${c.tabs.schedule} •` : c.tabs.schedule;
+  const markingLabel = tab === "schedule" && markingProblem ? `${c.tabs.marking} •` : c.tabs.marking;
+
+  // ---- sections ---------------------------------------------------------------
+  const sectionState = (sectionId: string): { kind: "same" | "own" | "notSat"; row: PaperDraft | null } => {
+    if (classWide) return { kind: "same", row: classWide };
+    const row = rows.find((candidate) => candidate.sectionId === sectionId) ?? null;
+    if (!row) return { kind: "notSat", row: null };
+    return { kind: sitting(row) === sitting(base) ? "same" : "own", row };
+  };
 
   return (
     <FormSheet
-      title={subjectName}
+      title={title}
       onClose={onClose}
       testIDPrefix="paper-sheet"
-      footer={
-        <>
-          {mode === "all" ? (
-            classWideScheduleId ? (
-              <CapsuleButton
-                title={copy.exams.setup.editParts}
-                onPress={() => openParts(classWideScheduleId)}
-                testID="paper-sheet-parts"
-              />
-            ) : (
-              <ThemedText variant="meta" color={colors.muted}>
-                {classWide?.partsFrom
-                  ? copy.exams.setup.partsCopied
-                  : copy.exams.setup.partsAfterSave}
-              </ThemedText>
-            )
-          ) : null}
-          <CapsuleButton
-            title={copy.exams.paper.sheet.doneAction}
-            variant="secondary"
-            size="compact"
-            onPress={onClose}
-            testID="paper-sheet-done"
-          />
-        </>
-      }
+      footer={<CapsuleButton title={c.done} onPress={done} testID="paper-sheet-done" style={styles.cta} />}
     >
-      {canSplit ? (
-        <View style={styles.applies}>
-          <ThemedText variant="caption">{copy.exams.setup.appliesTo}</ThemedText>
-          <SegmentBar
-            label={copy.exams.setup.appliesTo}
-            value={mode}
-            options={[
-              {
-                value: "all",
-                label: copy.exams.setup.appliesAll,
-                testID: "paper-sheet-applies-all",
-              },
-              {
-                value: "per",
-                label: copy.exams.setup.appliesPer,
-                testID: "paper-sheet-applies-per",
-              },
-            ]}
-            onChange={(next) => {
-              if (next === mode) return;
-              if (next === "per") {
-                onSplit();
-                setOpenId(focusSectionId ?? classSections[0]?.id ?? null);
-              } else if (firstSectionRow?.sectionId) {
-                onMerge(firstSectionRow.sectionId);
-              }
-            }}
-          />
-          <ThemedText variant="meta" color={colors.muted}>
-            {mode === "all"
-              ? copy.exams.setup.splitHelp
-              : copy.exams.setup.mergeHelp(
-                  copy.exams.hub.section(firstSection?.name ?? ""),
-                )}
-          </ThemedText>
-        </View>
+      <View style={styles.headLine}>
+        <ThemedText variant="meta" color={colors.muted} style={styles.grow}>
+          {sub}
+        </ThemedText>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={c.remove}
+          onPress={onRemove}
+          hitSlop={8}
+          style={({ pressed }) => [styles.remove, pressed ? styles.pressed : null]}
+          testID="paper-sheet-remove"
+        >
+          <AppIcon name="trash" size={16} color={colors.tone.critical.fg} />
+        </Pressable>
+      </View>
+
+      <SegmentBar
+        label={c.tabsLabel}
+        value={tab}
+        options={[
+          {
+            value: "schedule",
+            label: scheduleLabel,
+            accessibilityLabel: scheduleProblem ? c.tabNeedsYou(c.tabs.schedule) : c.tabs.schedule,
+            testID: "paper-sheet-tab-schedule",
+          },
+          {
+            value: "marking",
+            label: markingLabel,
+            accessibilityLabel: markingProblem ? c.tabNeedsYou(c.tabs.marking) : c.tabs.marking,
+            testID: "paper-sheet-tab-marking",
+          },
+        ]}
+        onChange={(next) => {
+          setError(null);
+          setTab(next);
+        }}
+      />
+
+      {error ? (
+        <ThemedText variant="meta" color={colors.tone.critical.fg} testID="paper-sheet-error">
+          {error}
+        </ThemedText>
       ) : null}
 
-      {mode === "all" && classWide ? (
-        <PaperFields
-          row={classWide}
-          onChange={(patch) => onPatch(null, patch)}
-          testPrefix="paper-sheet"
-        />
-      ) : (
-        classSections.map((section) => {
-          const row = rows.find((candidate) => candidate.sectionId === section.id) ?? null;
-          const sectionLabel = copy.exams.hub.section(section.name);
-          const open = row !== null && openId === section.id;
-          const scheduleId = row ? scheduleIdOf(row) : null;
-          const partsCount = row ? partsCountOf(row) : null;
-          const same =
-            row && firstSectionRow && row !== firstSectionRow
-              ? samePaper(row, firstSectionRow, partsOf)
-              : false;
-          const summary = row
-            ? same && firstSection
-              ? copy.exams.setup.sameAs(copy.exams.hub.section(firstSection.name))
-              : [row.examDate, row.startTime, `${row.durationMinutes} min`].join(" · ")
-            : copy.exams.setup.notSat;
-          return (
-            <View
-              key={section.id}
-              style={styles.card}
-              testID={`paper-sheet-section-${section.id}`}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: open }}
-                accessibilityLabel={`${sectionLabel}, ${summary}`}
-                disabled={row === null}
-                onPress={() => setOpenId(open ? null : section.id)}
-                style={styles.cardHead}
-                testID={`paper-sheet-section-head-${section.id}`}
-              >
-                <View style={styles.cardTitle}>
-                  <ThemedText variant="bodyStrong">{sectionLabel}</ThemedText>
-                  <ThemedText variant="meta" color={colors.muted} numberOfLines={1}>
-                    {summary}
-                  </ThemedText>
-                </View>
-                {row ? (
-                  <AppIcon
-                    name={open ? "chevronDown" : "chevronRight"}
-                    size={16}
-                    color={colors.chevron}
-                  />
-                ) : null}
-              </Pressable>
-
-              {open && row ? (
-                <PaperFields
-                  row={row}
-                  onChange={(patch) => onPatch(section.id, patch)}
-                  testPrefix={`paper-sheet-${section.id}`}
+      {tab === "schedule" ? (
+        <View style={styles.stack}>
+          <DateField
+            label={c.day}
+            value={base.examDate || null}
+            onChange={(next) => {
+              setError(null);
+              onPatchBase({ examDate: next });
+            }}
+            testID="paper-sheet-day"
+          />
+          <View>
+            <ThemedText variant="caption" style={styles.label}>
+              {c.starts}
+            </ThemedText>
+            <View style={styles.chips}>
+              {START_TIMES.map((time) => (
+                <Mini
+                  key={time}
+                  label={formatClock(time)}
+                  on={!otherTime && base.startTime === time}
+                  onPress={() => {
+                    setOtherTime(false);
+                    onPatchBase({ startTime: time });
+                  }}
+                  testID={`paper-sheet-start-${time}`}
                 />
-              ) : null}
-              {open && row ? (
-                scheduleId ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${copy.exams.setup.editParts}: ${copy.exams.setup.parts(partsCount ?? 0)}`}
-                    onPress={() => openParts(scheduleId)}
-                    style={styles.partsLink}
-                    testID={`paper-sheet-parts-${section.id}`}
-                  >
-                    <ThemedText variant="meta" color={colors.accentDeep}>
-                      {copy.exams.setup.parts(partsCount ?? 0)}
-                    </ThemedText>
-                    <AppIcon name="chevronRight" size={14} color={colors.accentDeep} />
-                  </Pressable>
-                ) : (
-                  <ThemedText variant="meta" color={colors.muted}>
-                    {row.partsFrom
-                      ? copy.exams.setup.partsCopied
-                      : copy.exams.setup.partsAfterSave}
-                  </ThemedText>
-                )
-              ) : null}
-
-              <SwitchRow
-                label={copy.exams.setup.sitsLabel}
-                value={row !== null}
-                onChange={(sits) => onSits(section.id, sits)}
-                disabled={row !== null && rows.length === 1}
-                help={
-                  row !== null && rows.length === 1
-                    ? copy.exams.setup.sitsLast
-                    : undefined
+              ))}
+              <Mini
+                label={
+                  !otherTime && !START_TIMES.includes(base.startTime as (typeof START_TIMES)[number])
+                    ? formatClock(base.startTime)
+                    : c.other
                 }
-                testID={`paper-sheet-sits-${section.id}`}
+                on={otherTime || !START_TIMES.includes(base.startTime as (typeof START_TIMES)[number])}
+                onPress={() => setOtherTime(true)}
+                testID="paper-sheet-start-other"
               />
             </View>
-          );
-        })
+            {otherTime ? (
+              <View style={styles.inlineField}>
+                <TimeField label={c.startTime} value={base.startTime} onChange={(next) => onPatchBase({ startTime: next })} testID="paper-sheet-time" />
+              </View>
+            ) : null}
+          </View>
+          <View>
+            <ThemedText variant="caption" style={styles.label}>
+              {c.length}
+            </ThemedText>
+            <View style={styles.chips}>
+              {LENGTHS.map((minutes) => (
+                <Mini
+                  key={minutes}
+                  label={durationLabel(minutes)}
+                  on={base.durationMinutes === minutes}
+                  onPress={() => onPatchBase({ durationMinutes: minutes })}
+                  testID={`paper-sheet-length-${minutes}`}
+                />
+              ))}
+              {!LENGTHS.includes(base.durationMinutes as (typeof LENGTHS)[number]) ? (
+                <Mini label={durationLabel(base.durationMinutes)} on onPress={() => undefined} testID="paper-sheet-length-other" />
+              ) : null}
+            </View>
+          </View>
+          <FormField
+            label={c.venue}
+            value={base.venue}
+            onChangeText={(next) => onPatchBase({ venue: next })}
+            placeholder={c.venuePlaceholder}
+            testID="paper-sheet-venue"
+          />
+
+          {classSections.length >= 2 ? (
+            <View style={styles.block}>
+              <ThemedText variant="caption" color={colors.muted}>
+                {c.sections}
+              </ThemedText>
+              {classSections.map((section) => {
+                const state = sectionState(section.id);
+                const open = changing === section.id;
+                return (
+                  <View key={section.id} style={styles.sectionRow} testID={`paper-sheet-section-${section.id}`}>
+                    <View style={styles.sectionLine}>
+                      <View style={styles.grow}>
+                        <ThemedText variant="bodyStrong" color={state.kind === "notSat" ? colors.muted : undefined}>
+                          {section.name}
+                        </ThemedText>
+                        <ThemedText
+                          variant="meta"
+                          color={state.kind === "own" ? colors.tone.caution.fg : colors.muted}
+                        >
+                          {state.kind === "notSat"
+                            ? c.notSat
+                            : state.kind === "same"
+                              ? c.sameAsAbove
+                              : `${dayLabel(state.row!.examDate) ?? c.noDay} · ${formatClock(state.row!.startTime)} · ${durationLabel(state.row!.durationMinutes)}`}
+                        </ThemedText>
+                      </View>
+                      {state.kind === "notSat" ? (
+                        <SmallButton label={c.addBack} onPress={() => onSits(section.id, true)} testID={`paper-sheet-sits-${section.id}`} />
+                      ) : (
+                        <>
+                          <SmallButton
+                            label={open ? c.close : c.change}
+                            onPress={() => setChanging(open ? null : section.id)}
+                            testID={`paper-sheet-change-${section.id}`}
+                          />
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={c.doesntSit(section.name)}
+                            onPress={() => {
+                              setChanging(null);
+                              onSits(section.id, false);
+                            }}
+                            hitSlop={6}
+                            style={styles.x}
+                            testID={`paper-sheet-unsit-${section.id}`}
+                          >
+                            <AppIcon name="close" size={14} color={colors.muted} />
+                          </Pressable>
+                        </>
+                      )}
+                    </View>
+                    {open && state.row ? (
+                      <View style={styles.sectionEdit}>
+                        <DateField
+                          label={c.sectionDay(section.name)}
+                          value={state.row.examDate || null}
+                          onChange={(next) => onPatchSection(section.id, { examDate: next })}
+                          testID={`paper-sheet-section-day-${section.id}`}
+                        />
+                        <TimeField
+                          label={c.sectionStarts(section.name)}
+                          value={state.row.startTime}
+                          onChange={(next) => onPatchSection(section.id, { startTime: next })}
+                          testID={`paper-sheet-section-time-${section.id}`}
+                        />
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <View style={styles.stack}>
+          <View style={styles.table}>
+            <View style={styles.tableHead}>
+              <ThemedText variant="caption" color={colors.muted} style={styles.colName}>
+                {c.part}
+              </ThemedText>
+              <ThemedText variant="caption" color={colors.muted} style={styles.colNum}>
+                {c.max}
+              </ThemedText>
+              <ThemedText variant="caption" color={colors.muted} style={styles.colNum}>
+                {c.pass}
+              </ThemedText>
+              {showWeights ? (
+                <ThemedText variant="caption" color={colors.muted} style={styles.colNum}>
+                  {c.weight}
+                </ThemedText>
+              ) : null}
+              <View style={styles.colX} />
+            </View>
+            {draft.map((part, index) => (
+              <View key={index} style={styles.tableRow} testID={`paper-sheet-part-${index}`}>
+                <Cell
+                  value={part.name}
+                  onChange={(next) => setPart(index, { name: next })}
+                  label={c.partName(index + 1)}
+                  style={styles.colName}
+                  testID={`paper-sheet-part-name-${index}`}
+                />
+                <Cell
+                  value={plainNumber(part.maxMarks)}
+                  onChange={(next) => setPart(index, { maxMarks: next.replace(/[^0-9.]/g, "") })}
+                  label={c.partMax(part.name)}
+                  numeric
+                  style={styles.colNum}
+                  testID={`paper-sheet-part-max-${index}`}
+                />
+                <Cell
+                  value={plainNumber(part.passMarks)}
+                  onChange={(next) => setPart(index, { passMarks: next.replace(/[^0-9.]/g, "") })}
+                  label={c.partPass(part.name)}
+                  numeric
+                  style={styles.colNum}
+                  testID={`paper-sheet-part-pass-${index}`}
+                />
+                {showWeights ? (
+                  <Cell
+                    value={plainNumber(part.weightagePercentage)}
+                    onChange={(next) => setPart(index, { weightagePercentage: next.replace(/[^0-9.]/g, "") })}
+                    label={c.partWeight(part.name)}
+                    numeric
+                    style={styles.colNum}
+                    testID={`paper-sheet-part-weight-${index}`}
+                  />
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={c.removePart(part.name || c.partWord)}
+                  disabled={draft.length === 1}
+                  onPress={() => setDraft((current) => current.filter((_, at) => at !== index))}
+                  style={styles.colX}
+                  hitSlop={6}
+                  testID={`paper-sheet-part-remove-${index}`}
+                >
+                  <AppIcon name="close" size={14} color={draft.length === 1 ? colors.hairline : colors.muted} />
+                </Pressable>
+              </View>
+            ))}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              setDraft((current) => [
+                ...current,
+                { name: "", maxMarks: "20", passMarks: "7", weightagePercentage: "0", isMandatoryPass: false, sequenceNumber: current.length + 1 },
+              ])
+            }
+            style={({ pressed }) => [styles.addPart, pressed ? styles.pressed : null]}
+            testID="paper-sheet-add-part"
+          >
+            <AppIcon name="add" size={16} color={look.h0} />
+            <ThemedText variant="bodyStrong" color={look.h0}>
+              {c.addPart}
+            </ThemedText>
+          </Pressable>
+          <View style={styles.total}>
+            <ThemedText variant="body">{c.outOfLabel}</ThemedText>
+            <ThemedText variant="bodyStrong">{plainNumber(total)}</ThemedText>
+          </View>
+          <View style={styles.totalPlain}>
+            <ThemedText variant="body">{c.paperPass}</ThemedText>
+            <ThemedText variant="bodyStrong">{plainNumber(partsPass(draft))}</ThemedText>
+          </View>
+          <FormField
+            label={c.passOverride}
+            value={pass}
+            onChangeText={(next) => setPass(next.replace(/[^0-9.]/g, ""))}
+            placeholder={c.passOverridePlaceholder}
+            help={c.passOverrideHelp}
+            keyboardType="decimal-pad"
+            testID="paper-sheet-pass-override"
+          />
+          {draft.length > 1 ? (
+            <View style={styles.block}>
+              <ThemedText variant="caption" color={colors.muted}>
+                {c.mustPass}
+              </ThemedText>
+              {draft.map((part, index) => (
+                <SwitchRow
+                  key={index}
+                  label={part.name || c.partWord}
+                  value={part.isMandatoryPass}
+                  onChange={(next) => setPart(index, { isMandatoryPass: next })}
+                  help={part.isMandatoryPass ? c.mustPassHelp(part.name || c.partWord) : undefined}
+                  testID={`paper-sheet-must-${index}`}
+                />
+              ))}
+            </View>
+          ) : null}
+          {rows.length > 1 || (classWide && classSections.length > 1) ? (
+            <ThemedText variant="meta" color={colors.muted}>
+              {c.sameMarking(classSections.map((section) => section.name).join(" and "))}
+            </ThemedText>
+          ) : null}
+        </View>
       )}
     </FormSheet>
   );
 }
 
-/** The five timing fields of one paper. */
-function PaperFields({
-  row,
+function Mini({ label, on, onPress, testID }: { label: string; on: boolean; onPress: () => void; testID: string }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.mini, on ? styles.miniOn : null, pressed ? styles.pressed : null]}
+      testID={testID}
+    >
+      <ThemedText variant="meta" color={on ? look.h0 : colors.ink}>
+        {label}
+      </ThemedText>
+    </Pressable>
+  );
+}
+
+function SmallButton({ label, onPress, testID }: { label: string; onPress: () => void; testID: string }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.small, pressed ? styles.pressed : null]}
+      testID={testID}
+    >
+      <ThemedText variant="caption" color={look.h0}>
+        {label}
+      </ThemedText>
+    </Pressable>
+  );
+}
+
+function Cell({
+  value,
   onChange,
-  testPrefix,
+  label,
+  numeric,
+  style,
+  testID,
 }: {
-  row: PaperDraft;
-  onChange: (patch: Partial<PaperDraft>) => void;
-  testPrefix: string;
+  value: string;
+  onChange: (next: string) => void;
+  label: string;
+  numeric?: boolean;
+  style: object;
+  testID: string;
 }) {
   return (
-    <>
-      <FormField
-        label={copy.exams.setup.dateLabel}
-        value={row.examDate}
-        onChangeText={(next) => onChange({ examDate: next })}
-        placeholder="YYYY-MM-DD"
-        testID={`${testPrefix}-date`}
+    <View style={style}>
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        accessibilityLabel={label}
+        keyboardType={numeric ? "decimal-pad" : "default"}
+        style={[styles.cell, numeric ? styles.cellNum : null]}
+        selectTextOnFocus
+        testID={testID}
       />
-      <FormField
-        label={copy.exams.setup.timeLabel}
-        value={row.startTime}
-        onChangeText={(next) => onChange({ startTime: next })}
-        placeholder="09:30"
-        testID={`${testPrefix}-time`}
-      />
-      <FormField
-        label={copy.exams.setup.durationLabel}
-        value={String(row.durationMinutes)}
-        onChangeText={(next) => onChange({ durationMinutes: Number(next) || 0 })}
-        keyboardType="number-pad"
-        testID={`${testPrefix}-duration`}
-      />
-      <FormField
-        label={copy.exams.setup.venueLabel}
-        value={row.venue}
-        onChangeText={(next) => onChange({ venue: next })}
-        placeholder={copy.exams.setup.venuePlaceholder}
-        testID={`${testPrefix}-venue`}
-      />
-      <FormField
-        label={copy.exams.setup.passLabel}
-        value={row.passMarks ?? ""}
-        onChangeText={(next) => onChange({ passMarks: next.trim() === "" ? null : next.trim() })}
-        help={copy.exams.setup.passHelp}
-        keyboardType="numbers-and-punctuation"
-        testID={`${testPrefix}-pass`}
-      />
-    </>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  applies: {
-    gap: spacing.xs,
-    marginBottom: spacing.sm,
+  grow: {
+    flex: 1,
   },
-  card: {
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.xs,
+  cta: {
+    alignSelf: "stretch",
+  },
+  headLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    marginTop: -spacing.xs,
+  },
+  remove: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.tone.critical.bg,
+  },
+  pressed: {
+    opacity: 0.7,
+  },
+  stack: {
+    gap: spacing.md,
+  },
+  label: {
+    marginBottom: spacing.xs,
+  },
+  chips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+  },
+  inlineField: {
     marginTop: spacing.sm,
   },
-  cardHead: {
+  mini: {
+    paddingHorizontal: spacing.md,
+    minHeight: 38,
+    justifyContent: "center",
+    borderRadius: radius.full,
+    backgroundColor: colors.field,
+    borderWidth: 1,
+    borderColor: colors.field,
+  },
+  miniOn: {
+    backgroundColor: look.tint,
+    borderColor: look.h0,
+  },
+  block: {
+    gap: spacing.xs,
+    paddingTop: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.hairline,
+  },
+  sectionRow: {
+    paddingVertical: spacing.xs,
+  },
+  sectionLine: {
     flexDirection: "row",
     alignItems: "center",
-    minHeight: 56,
     gap: spacing.sm,
+    minHeight: 44,
   },
-  cardTitle: {
-    flex: 1,
-    gap: spacing.xxs,
+  sectionEdit: {
+    gap: spacing.sm,
+    paddingTop: spacing.sm,
   },
-  partsLink: {
+  small: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 2,
+    borderRadius: radius.full,
+    backgroundColor: look.tint,
+  },
+  x: {
+    width: 32,
+    height: 32,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  table: {
+    gap: spacing.xs,
+  },
+  tableHead: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
-    gap: spacing.xxs,
+    gap: spacing.xs,
+  },
+  tableRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  colName: {
+    flex: 2.2,
+  },
+  colNum: {
+    flex: 1,
+  },
+  colX: {
+    width: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cell: {
     minHeight: 44,
+    borderRadius: radius.sm,
+    backgroundColor: colors.field,
+    paddingHorizontal: spacing.sm,
+    fontSize: 15,
+    color: colors.ink,
+  },
+  cellNum: {
+    textAlign: "center",
+  },
+  addPart: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.xs,
+    minHeight: 44,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: colors.hairline,
+  },
+  total: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingTop: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.hairline,
+  },
+  totalPlain: {
+    flexDirection: "row",
+    justifyContent: "space-between",
   },
 });

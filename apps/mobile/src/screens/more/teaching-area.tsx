@@ -6,6 +6,7 @@ import { usePermissions } from "../../hooks/use-permissions";
 import { todayIso } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { groupMyTeaching, teachingLine } from "../staff/teaching-logic";
+import { openMoreArea } from "./open-area";
 import { AREAS } from "./areas";
 import { Head, Hero, Panel, Row, Shortcuts } from "./parts";
 import type { Hue, Shortcut } from "./parts";
@@ -38,7 +39,7 @@ export function TeachingArea() {
   const day = new Map((attendance.data?.sections ?? []).map((section) => [section.sectionId, section]));
 
   const shortcuts: Shortcut[] = [
-    has("marks:create") ? { key: "marks", label: "Enter marks", icon: "marks", hue, add: true, onPress: () => router.push("/exams") } : null,
+    has("marks:create") ? { key: "marks", label: "Enter marks", icon: "marks", hue, add: true, onPress: () => openMoreArea("exams") } : null,
     has("homework:create") ? { key: "homework", label: "Give homework", icon: "homework", hue, add: true, onPress: () => router.push("/homework/give") } : null,
     has("attendance:create") ? { key: "mark", label: "Mark attendance", icon: "attendance", hue, add: true, onPress: () => router.navigate("/attendance") } : null,
     has("teacher_assignment:read") ? { key: "teaching", label: "Who teaches what", icon: "school", hue, onPress: () => router.push("/teaching") } : null,

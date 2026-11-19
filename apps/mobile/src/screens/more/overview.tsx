@@ -18,6 +18,7 @@ import { firstName, greetingFor, istHour, percent } from "../staff-home/home-log
 import { useHomeData } from "../staff-home/use-home-data";
 import { staffCounts } from "../staff/staff-list-logic";
 import { teachingLine } from "../staff/teaching-logic";
+import { openMoreArea } from "./open-area";
 import { AREAS } from "./areas";
 import type { AreaKey } from "./areas";
 import { Head, Hero, HeroStats, Panel, Row, Shortcuts, caution, neutral } from "./parts";
@@ -352,7 +353,7 @@ function useShortcuts(): Shortcut[] {
     { key: "admit", label: "Admit a student", icon: "students", hue: hueOf("overview"), add: true, can: has("student:create"), onPress: () => router.push("/admit-student") },
     { key: "add-class", label: "Add a class", icon: "stack", hue: hueOf("academics"), add: true, can: has("class:create"), onPress: () => router.push({ pathname: "/class-section", params: { create: "1" } } as Href) },
     { key: "assign", label: "Assign a teacher", icon: "school", hue: hueOf("staff"), add: true, can: has("teacher_assignment:create"), onPress: () => router.push("/teaching") },
-    { key: "marks", label: "Enter marks", icon: "marks", hue: hueOf("exams"), add: true, can: has("marks:create"), onPress: () => router.push("/exams") },
+    { key: "marks", label: "Enter marks", icon: "marks", hue: hueOf("exams"), add: true, can: has("marks:create"), onPress: () => openMoreArea("exams") },
     { key: "homework", label: "Give homework", icon: "homework", hue: hueOf("academics"), add: true, can: has("homework:create"), onPress: () => router.push("/homework/give") },
     { key: "mark", label: "Mark attendance", icon: "attendance", hue: hueOf("overview"), add: true, can: has("attendance:create"), onPress: () => router.navigate("/attendance") },
   ];

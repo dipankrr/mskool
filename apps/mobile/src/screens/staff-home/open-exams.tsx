@@ -8,6 +8,7 @@ import { isEntryOpen, sortExams } from "../../lib/exams";
 import { colors } from "../../theme/brand-admin";
 import { stageLabel } from "../exams/meta";
 import { useExamList, useExamScope } from "../exams/use-exam-data";
+import { openMoreArea } from "../more/open-area";
 import { AreaIcon, HomeCard, Pill, SectionHead, homeStyles } from "./ui";
 
 /**
@@ -30,7 +31,7 @@ export function OpenExamsCard() {
 
   return (
     <View testID="home-open-exams">
-      <SectionHead title={copy.home.exams} area="exams" icon="exams" link={copy.home.examsLink} onLink={() => router.push("/exams")} />
+      <SectionHead title={copy.home.exams} area="exams" icon="exams" link={copy.home.examsLink} onLink={() => openMoreArea("exams")} />
       <HomeCard padless>
         {open.map((row, index) => (
           <View key={row.id}>

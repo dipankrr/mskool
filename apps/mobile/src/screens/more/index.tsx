@@ -11,6 +11,7 @@ import Animated, {
   useSharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useLocalSearchParams } from "expo-router";
 
 import { useHideTabBarOnScroll, useTabBarSpace } from "../../components/tab-bar";
 import { useActiveContext } from "../../hooks/use-active-context";
@@ -23,6 +24,7 @@ import { AreaBar, BAR_FULL, BAR_SLIM } from "./area-bar";
 import { AREAS, areasFor } from "./areas";
 import type { AreaKey } from "./areas";
 import { ExamsArea } from "./exams-area";
+import { moreMemory } from "./open-area";
 import { OverviewArea } from "./overview";
 import { SchoolArea } from "./school-area";
 import { StaffArea } from "./staff-area";
@@ -34,11 +36,6 @@ import { TeachingArea } from "./teaching-area";
  */
 const SLIM_OVER = BAR_FULL - BAR_SLIM;
 
-/**
- * Kept for the life of the app, so coming back to More lands on the area you
- * left; a fresh start opens on Overview.
- */
-let lastArea: AreaKey = "overview";
 
 /**
  * More (v3, `prototype/more-v3.html`): the areas that have no bottom tab,
@@ -61,7 +58,16 @@ export function MoreScreen() {
     { enabled: Boolean(organizationId && schoolId) && running, staleTime: 60_000 },
   );
   const areas = areasFor(has, (mine.data?.length ?? 0) > 0);
-  const [area, setArea] = useState<AreaKey>(() => lastArea);
+  const [area, setArea] = useState<AreaKey>(() => moreMemory.area);
+  // A link from elsewhere (`openMoreArea`) names the area to land on; `at`
+  // changes on every link so the same area can be asked for twice.
+  const params = useLocalSearchParams<{ area?: string; at?: string }>();
+  const ask = params.area ? `${params.area}|${params.at ?? ""}` : null;
+  const [seenAsk, setSeenAsk] = useState<string | null>(null);
+  if (ask && ask !== seenAsk) {
+    setSeenAsk(ask);
+    if ((params.area as string) in AREAS) setArea(params.area as AreaKey);
+  }
   const shown: AreaKey = areas.includes(area) ? area : "overview";
 
   // 0 (full) to 1 (slim), following the finger: the bar shrinks over the
@@ -74,7 +80,7 @@ export function MoreScreen() {
   }, [shown, slim]);
 
   const choose = (next: AreaKey) => {
-    lastArea = next;
+    moreMemory.area = next;
     setArea(next);
   };
 

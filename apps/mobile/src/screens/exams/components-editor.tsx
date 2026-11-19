@@ -14,7 +14,8 @@ import { ThemedText } from "../../components/themed-text";
 import { useUnsavedChanges } from "../../hooks/use-unsaved-changes";
 import { copy } from "../../lib/copy";
 import { errorMessage } from "../../lib/errors";
-import { displayMarks } from "../../lib/exams";
+import { displayMarks, isEntryOpen } from "../../lib/exams";
+import { outOf, plainNumber } from "../../lib/exam-view";
 import { checkComponents, weightSum, DEFAULT_COMPONENT } from "../../lib/exam-setup";
 import type { ComponentDraft } from "../../lib/exam-setup";
 import { colors } from "../../theme/brand-admin";
@@ -52,7 +53,15 @@ export function ComponentsEditorScreen() {
     () => detail.data?.schedules.find((row) => row.id === scheduleId) ?? null,
     [detail.data, scheduleId],
   );
-  const frozen = schedule ? schedule.isLocked : false;
+  // The same freeze as the Papers screen: from the stage, not only the
+  // paper's lock flag, so the editor never offers Save during marks entry.
+  const status = detail.data?.exam.status ?? "draft";
+  const frozen =
+    (schedule ? schedule.isLocked : false) ||
+    isEntryOpen(status) ||
+    status === "ongoing" ||
+    status === "published" ||
+    status === "locked";
   const subjectName = schedule
     ? (names.subjectName(schedule.subjectId) ?? copy.exams.hub.classChipsLabel)
     : copy.exams.hub.classChipsLabel;
@@ -124,7 +133,7 @@ export function ComponentsEditorScreen() {
       title={copy.exams.components.title(subjectName)}
       meta={
         schedule
-          ? `${copy.exams.hub.outOf(schedule.passMarks)} · ${copy.exams.setup.dateLabel} ${schedule.examDate.slice(0, 10)}`
+          ? `${copy.exams.hub.outOf(plainNumber(outOf(schedule.components)))} · ${copy.exams.setup.dateLabel} ${schedule.examDate.slice(0, 10)}`
           : undefined
       }
       backAccessibilityLabel={copy.common.back}
