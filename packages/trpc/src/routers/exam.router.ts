@@ -43,6 +43,7 @@ import {
   updateSubjectTypeSchema,
   verifyComponentResultsInput,
   entryGridOutputSchema,
+  examProgressOutputSchema,
   classResultsOutputSchema,
   studentLatestResultInput,
   studentLatestResultSchema,
@@ -264,6 +265,16 @@ export const examRouter = router({
         }).nullable(),
       )
       .query(({ ctx, input }) => examConfigService.getExamById(ctx.scope, input.id)),
+
+    // Counts per paper per section for the whole exam, in one read. Teacher
+    // names ride along only for callers who may read staffing.
+    progress: staffProcedure("exam:read", { resolveOwner: resolveExamOwner, gate: "overlap" })
+      .meta({ openapi: { method: "GET", path: "/exams/{id}/progress", tags: ["exams"], summary: "Marks progress per paper per section", protect: true } })
+      .input(z.object({ id: z.uuid() }))
+      .output(examProgressOutputSchema.nullable())
+      .query(({ ctx, input }) =>
+        examMarksService.progress(ctx.scope, input.id, ctx.can("teacher_assignment:read")),
+      ),
 
     create: staffProcedure("exam:create")
       .meta({ openapi: { method: "POST", path: "/exams", tags: ["exams"], summary: "Create an exam", protect: true } })

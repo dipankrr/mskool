@@ -407,6 +407,25 @@ export const verifyComponentResultsInput = z.object({
 export type VerifyComponentResultsInput = z.infer<typeof verifyComponentResultsInput>;
 
 /**
+ * The whole-exam progress read: one row per paper per section that sits it.
+ * Counts are students (every part entered / every part verified), not cells.
+ * `sectionId` null = the class's students who have no section yet.
+ */
+export const examProgressOutputSchema = z.object({
+  rows: z.array(
+    z.object({
+      scheduleId: z.uuid(),
+      sectionId: z.uuid().nullable(),
+      students: z.number().int(),
+      entered: z.number().int(),
+      verified: z.number().int(),
+      teacher: z.string().nullable(),
+    }),
+  ),
+});
+export type ExamProgress = z.infer<typeof examProgressOutputSchema>;
+
+/**
  * The entry grid read (S3): components + roster + existing entries in one
  * shape, so the screen never stitches three calls client-side. `updatedAt`
  * serializes to string in transit — the wire types derive from the router,

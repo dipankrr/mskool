@@ -1,3 +1,4 @@
+import { assignmentIsCurrent } from "./assignment-access.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { attendanceToDate } from "./attendance-to-date";
 import {
@@ -23,7 +24,9 @@ import {
   examSubjectSchedules,
   exams,
   passCriteria,
+  sectionTeacherAssignments,
   sections,
+  staff,
   studentComponentResults,
   students,
   subjectTypes,
@@ -1027,6 +1030,185 @@ export class ExamMarksService {
       staleCompute: stale != null,
       belowBar,
     };
+  }
+
+  /**
+   * THE WHOLE-EXAM PROGRESS READ (the mobile exam screen's grid). One row per
+   * paper per section that sits it: a class-wide paper gives one row for each
+   * section with enrolled students (plus a `null` row for students with no
+   * section yet), a section paper gives its own section's row.
+   *
+   * Counts are STUDENTS, not cells: `entered` = students with every part
+   * entered (or marked absent/exempt), `verified` = students with every part
+   * verified or later. The grid answers "how far is 7-B's Science", which is
+   * a count of children, and a cell count would read 80/80 as 40 students
+   * only for two-part papers.
+   *
+   * `teacher` is the section's current subject teacher for that subject, and
+   * only when the caller may read staffing (`withTeachers`); otherwise null.
+   * Counts carry no marks, so the read sits on exam:read like readiness.
+   */
+  async progress(scope: DataScope, examId: string, withTeachers: boolean) {
+    const schoolId = requireSchoolId(scope);
+    const [exam] = await db
+      .select({ id: exams.id, academicYearId: exams.academicYearId })
+      .from(exams)
+      .where(and(eq(exams.id, examId), eq(exams.schoolId, schoolId)));
+    if (!exam) return null;
+
+    const schedules = await db
+      .select({
+        id: examSubjectSchedules.id,
+        classId: examSubjectSchedules.classId,
+        sectionId: examSubjectSchedules.sectionId,
+        subjectId: examSubjectSchedules.subjectId,
+      })
+      .from(examSubjectSchedules)
+      .where(
+        and(
+          eq(examSubjectSchedules.examId, examId),
+          eq(examSubjectSchedules.schoolId, schoolId),
+        ),
+      );
+    if (schedules.length === 0) return { rows: [] };
+
+    const scheduleIds = schedules.map((row) => row.id);
+    const classIds = [...new Set(schedules.map((row) => row.classId))];
+
+    const [componentRows, cohortRows, studentRows] = await Promise.all([
+      db
+        .select({
+          scheduleId: examComponents.scheduleId,
+          n: sql<number>`count(*)::int`,
+        })
+        .from(examComponents)
+        .where(inArray(examComponents.scheduleId, scheduleIds))
+        .groupBy(examComponents.scheduleId),
+      db
+        .select({
+          classId: studentEnrollments.classId,
+          sectionId: studentEnrollments.sectionId,
+          n: sql<number>`count(*)::int`,
+        })
+        .from(studentEnrollments)
+        .where(
+          and(
+            eq(studentEnrollments.academicYearId, exam.academicYearId),
+            inArray(studentEnrollments.classId, classIds),
+            inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
+          ),
+        )
+        .groupBy(studentEnrollments.classId, studentEnrollments.sectionId),
+      // Per student per paper: how many parts are entered, how many verified.
+      db
+        .select({
+          scheduleId: studentComponentResults.scheduleId,
+          sectionId: studentEnrollments.sectionId,
+          entered: sql<number>`count(*) FILTER (WHERE ${studentComponentResults.resultStatus} <> 'draft')::int`,
+          verified: sql<number>`count(*) FILTER (WHERE ${studentComponentResults.resultStatus} IN ('verified', 'published', 'locked'))::int`,
+        })
+        .from(studentComponentResults)
+        .innerJoin(
+          studentEnrollments,
+          and(
+            eq(studentEnrollments.studentId, studentComponentResults.studentId),
+            eq(studentEnrollments.academicYearId, exam.academicYearId),
+            inArray(studentEnrollments.classId, classIds),
+            inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
+          ),
+        )
+        .where(
+          and(
+            eq(studentComponentResults.examId, examId),
+            eq(studentComponentResults.schoolId, schoolId),
+            inArray(studentComponentResults.scheduleId, scheduleIds),
+          ),
+        )
+        .groupBy(
+          studentComponentResults.scheduleId,
+          studentEnrollments.sectionId,
+          studentComponentResults.studentId,
+        ),
+    ]);
+
+    const parts = new Map(componentRows.map((row) => [row.scheduleId, row.n]));
+    const key = (scheduleId: string, sectionId: string | null) =>
+      `${scheduleId}|${sectionId ?? ""}`;
+    const entered = new Map<string, number>();
+    const verified = new Map<string, number>();
+    for (const row of studentRows) {
+      const need = parts.get(row.scheduleId) ?? 0;
+      if (need === 0) continue;
+      const k = key(row.scheduleId, row.sectionId);
+      if (row.entered >= need) entered.set(k, (entered.get(k) ?? 0) + 1);
+      if (row.verified >= need) verified.set(k, (verified.get(k) ?? 0) + 1);
+    }
+
+    const teachers = new Map<string, string>();
+    if (withTeachers) {
+      const sectionIds = [
+        ...new Set(cohortRows.map((row) => row.sectionId).filter((id): id is string => id !== null)),
+      ];
+      if (sectionIds.length > 0) {
+        const rows = await db
+          .select({
+            sectionId: sectionTeacherAssignments.sectionId,
+            subjectId: sectionTeacherAssignments.subjectId,
+            firstName: staff.firstName,
+            lastName: staff.lastName,
+          })
+          .from(sectionTeacherAssignments)
+          .innerJoin(staff, eq(sectionTeacherAssignments.staffId, staff.id))
+          .where(
+            and(
+              eq(sectionTeacherAssignments.schoolId, schoolId),
+              inArray(sectionTeacherAssignments.sectionId, sectionIds),
+              eq(sectionTeacherAssignments.role, "subject_teacher"),
+              assignmentIsCurrent(),
+            ),
+          )
+          .orderBy(asc(sectionTeacherAssignments.createdAt));
+        for (const row of rows) {
+          if (!row.subjectId) continue;
+          const k = `${row.sectionId}|${row.subjectId}`;
+          if (!teachers.has(k)) teachers.set(k, `${row.firstName} ${row.lastName}`.trim());
+        }
+      }
+    }
+
+    const rows: {
+      scheduleId: string;
+      sectionId: string | null;
+      students: number;
+      entered: number;
+      verified: number;
+      teacher: string | null;
+    }[] = [];
+    for (const schedule of schedules) {
+      const cohorts = cohortRows.filter(
+        (row) =>
+          row.classId === schedule.classId &&
+          (schedule.sectionId === null || row.sectionId === schedule.sectionId),
+      );
+      // A section paper whose section has nobody enrolled still gets its row.
+      if (schedule.sectionId !== null && cohorts.length === 0) {
+        cohorts.push({ classId: schedule.classId, sectionId: schedule.sectionId, n: 0 });
+      }
+      for (const cohort of cohorts) {
+        const k = key(schedule.id, cohort.sectionId);
+        rows.push({
+          scheduleId: schedule.id,
+          sectionId: cohort.sectionId,
+          students: cohort.n,
+          entered: entered.get(k) ?? 0,
+          verified: verified.get(k) ?? 0,
+          teacher: cohort.sectionId
+            ? (teachers.get(`${cohort.sectionId}|${schedule.subjectId}`) ?? null)
+            : null,
+        });
+      }
+    }
+    return { rows };
   }
 
   // -------------------------------------------------------------------------

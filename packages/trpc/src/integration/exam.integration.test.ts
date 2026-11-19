@@ -546,6 +546,30 @@ describe("exams integration: the autosave cell", () => {
     );
     expect(foreign).toBeNull();
   });
+
+  it("progress counts students per paper per section, and a foreign scope sees nothing", async () => {
+    const out = await examMarksService.progress(scopeOf(world), world.examId, true);
+    expect(out).not.toBeNull();
+    const row = out!.rows.find(
+      (r) => r.scheduleId === world.scheduleId && r.sectionId === world.sectionId,
+    );
+    // The class-wide paper splits by the section its students sit in; A has a
+    // mark and B is absent, so both count as entered. Nobody teaches it here.
+    expect(row).toMatchObject({ students: 2, entered: 2, teacher: null });
+    expect(row!.verified).toBeLessThanOrEqual(row!.entered);
+
+    const foreign = await examMarksService.progress(
+      {
+        organizationId: crypto.randomUUID(),
+        schoolId: crypto.randomUUID(),
+        classId: null,
+        sectionId: null,
+      },
+      world.examId,
+      true,
+    );
+    expect(foreign).toBeNull();
+  });
 });
 
 describe("exams integration: compute, publish, and the frozen photographs", () => {
