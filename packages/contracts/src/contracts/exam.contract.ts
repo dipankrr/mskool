@@ -266,8 +266,10 @@ export const examScheduleInput = createInsertSchema(examSubjectSchedules, {
   durationMinutes: z.number().int().min(5).max(600),
   venue: z.string().max(150).optional(),
   // Optional: the service derives the weighted default from the components;
-  // a school override (the ">=50/100 total" rule) lands here.
-  passMarks: marksString.optional(),
+  // a school override (the ">=50/100 total" rule) lands here. Three meanings:
+  // a value = the override; null = no override (the weighted default from
+  // the paper's parts); omitted = leave the stored pass mark alone.
+  passMarks: marksString.nullable().optional(),
 })
   .omit({
     id: true,

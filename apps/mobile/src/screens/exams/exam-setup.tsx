@@ -489,7 +489,9 @@ export function ExamSetupScreen() {
         startTime: row.startTime,
         durationMinutes: row.durationMinutes,
         ...(row.venue.trim() ? { venue: row.venue.trim() } : {}),
-        ...(row.passMarks ? { passMarks: row.passMarks } : {}),
+        // An empty field means "no override": null asks the server for the
+        // parts' weighted default (omitting it would keep an old override).
+        passMarks: row.passMarks ? row.passMarks : null,
       })),
     );
     const invalid = schedules.some(

@@ -1433,12 +1433,17 @@ export class ExamResultsService {
           ),
         );
 
-      // Every cohort student now provably has a term result; all flip.
-      await tx
-        .update(studentTermResults)
-        .set({ resultStatus: "published", publishedBy: userId, publishedAt: new Date() })
-        .where(and(inArray(studentTermResults.studentId, cohortIds), eq(studentTermResults.termId, termId)));
-      const cardStudentIds = cohortIds;
+      // The term results that exist flip to published in one statement; a
+      // student without one (excused from everything, say) has no card to
+      // freeze — the gates above prove subject results, not term results.
+      const flipped = cohortIds.length
+        ? await tx
+            .update(studentTermResults)
+            .set({ resultStatus: "published", publishedBy: userId, publishedAt: new Date() })
+            .where(and(inArray(studentTermResults.studentId, cohortIds), eq(studentTermResults.termId, termId)))
+            .returning({ studentId: studentTermResults.studentId })
+        : [];
+      const cardStudentIds = [...new Set(flipped.map((r) => r.studentId))];
       const snapshots = await this.assembleSnapshots(tx, cardStudentIds, termId);
       const existingCards = cardStudentIds.length
         ? await tx
@@ -2010,7 +2015,12 @@ export class ExamResultsService {
           ? result.marksObtained == null
           : result.marksObtained != null &&
             toHundredths(input.revisedMarks) === toHundredths(result.marksObtained);
-      if (sameMarks && (input.revisedGrade ?? null) === result.gradeObtained) {
+      // The grade counts only when the caller sent one: on a marks paper the
+      // compute stamps the grade, and a marks-only correction carries none,
+      // so comparing it would never find the retry.
+      const sameGrade =
+        input.revisedGrade === undefined || (input.revisedGrade ?? null) === result.gradeObtained;
+      if (sameMarks && sameGrade) {
         throw refuse(
           "CONFLICT",
           "This entry is already recorded at that value — there is nothing to correct.",
@@ -2216,6 +2226,9 @@ export class ExamResultsService {
         and(
           eq(studentSubjectResults.studentId, input.studentId),
           eq(exams.termId, latest.termId),
+          // The term result counts only counting exams; mocks and class
+          // tests stay out of the glance too, or a failed mock fails it.
+          eq(exams.countsTowardTermResult, true),
           inArray(studentSubjectResults.resultStatus, ["published", "locked"]),
         ),
       );

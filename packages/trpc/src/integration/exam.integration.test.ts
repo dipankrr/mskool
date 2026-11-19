@@ -1334,6 +1334,56 @@ describe("exams integration: exam-edit guards (counting flip, negative floor)", 
       }),
     ).rejects.toThrow(/negative marking/);
   });
+
+  it("rebalances two scheduled exams' weights in two edits; marks entry refuses a sum off 100", async () => {
+    const scope = scopeOf(world);
+    // A term of its own, so the shared term's weights stay untouched.
+    const [term] = await db
+      .insert(terms)
+      .values({
+        organizationId: world.organizationId,
+        schoolId: world.schoolId,
+        academicYearId: world.academicYearId,
+        name: `ITG Weights ${Date.now()}`,
+        sequenceNumber: 90,
+        startDate: "2031-10-01",
+        endDate: "2031-12-31",
+      })
+      .returning();
+    const make = async (name: string, status: "scheduled" | "ongoing") => {
+      const [row] = await db
+        .insert(exams)
+        .values({
+          organizationId: world.organizationId,
+          schoolId: world.schoolId,
+          academicYearId: world.academicYearId,
+          termId: term!.id,
+          name,
+          examType: "regular",
+          countsTowardTermResult: true,
+          weightageInTerm: "50.00",
+          // Status set directly: the transitions' coverage rules are not
+          // this test's question.
+          status,
+        })
+        .returning();
+      return row!;
+    };
+    const a = await make(`ITG Weight A ${Date.now()}`, "ongoing");
+    const b = await make(`ITG Weight B ${Date.now()}`, "scheduled");
+
+    // 50/50 → 60/40: the first edit leaves the sum at 110 for a moment.
+    await examConfigService.updateExam(scope, a.id, { weightageInTerm: "60.00" });
+    await expect(
+      examConfigService.transition(scope, { id: a.id, target: "marks_entry" }),
+    ).rejects.toThrow(/sum to exactly 100/);
+    await examConfigService.updateExam(scope, b.id, { weightageInTerm: "40.00" });
+    const rows = await db
+      .select({ w: exams.weightageInTerm })
+      .from(exams)
+      .where(eq(exams.termId, term!.id));
+    expect(rows.map((r) => r.w).sort()).toEqual(["40.00", "60.00"]);
+  });
 });
 
 describe("exams integration: term-grade binding (M1)", () => {
@@ -1506,6 +1556,28 @@ describe("exams integration: the publication guards (windows, cohort gates, mini
     expect(row?.passMarks).toBe("40.00");
   });
 
+  it("an override can be set, and cleared back to the parts' weighted default", async () => {
+    const scope = scopeOf(world);
+    const save = (passMarks: string | null) =>
+      examConfigService.saveSchedules(scope, {
+        id: exam2.id,
+        schedules: exam2.papers.map((p, i) => ({
+          classId: world.classId,
+          sectionId: null,
+          subjectId: p.subjectId,
+          examDate: `2031-08-${12 + i}`,
+          startTime: "10:00",
+          durationMinutes: 90,
+          passMarks,
+        })),
+      });
+    const overridden = await save("45.00");
+    expect(overridden?.find((s) => s.id === exam2.papers[0]!.scheduleId)?.passMarks).toBe("45.00");
+    // Cleared: the part is 20 of 50 at 100% weight, so the default is 40.
+    const cleared = await save(null);
+    expect(cleared?.find((s) => s.id === exam2.papers[0]!.scheduleId)?.passMarks).toBe("40.00");
+  });
+
   it("a per-component scale from another school is refused", async () => {
     const scope = scopeOf(world);
     await expect(
@@ -1676,6 +1748,15 @@ describe("exams integration: the publication guards (windows, cohort gates, mini
         revisedGrade: "Pass",
         revisionType: "marks_correction",
         reason: "same value, different string",
+      }),
+    ).rejects.toThrow(/already recorded/);
+    // A marks-only retry carries no grade; it is the same no-op.
+    await expect(
+      examResultsService.applyRevision(scope, PRINCIPAL, {
+        id: bResult!.id,
+        revisedMarks: "35.00",
+        revisionType: "marks_correction",
+        reason: "a retried marks-only correction",
       }),
     ).rejects.toThrow(/already recorded/);
 

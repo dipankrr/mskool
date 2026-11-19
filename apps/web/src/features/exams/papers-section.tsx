@@ -267,7 +267,9 @@ export function PapersSection({
     const payload = draftRows.map((r) => ({
       ...r,
       venue: r.venue || undefined,
-      passMarks: r.passMarks || undefined,
+      // Empty = no override: null asks the server for the parts' weighted
+      // default (omitting it would keep an old override).
+      passMarks: r.passMarks || null,
     }));
     const parsed = saveExamSchedulesInput.safeParse({ id: examId, schedules: payload });
     if (!parsed.success) {

@@ -873,10 +873,12 @@ export class ExamConfigService {
             "This exam already has marks — its weight in the term can no longer change.",
           );
         }
-        // Marks-free but past scheduling: the scheduled transition validated
-        // the term's counting weights ONCE, and this edit would silently
-        // drift the sum away from 100 — re-validate with the NEW weight now.
-        if (willCount && exam.status !== "draft") {
+        // Marks-free but entry already open: the term maths can run from
+        // here on, so the sum must stay 100 with the NEW weight. Scheduled
+        // and ongoing exams are NOT checked per edit — rebalancing two of
+        // them (50/50 → 60/40) takes two edits, and the first would always
+        // be refused; the marks_entry transition re-checks the sum instead.
+        if (willCount && (exam.status === "marks_entry" || exam.status === "under_verification")) {
           await this.assertTermWeightSum(tx, schoolId, exam.termId, examId, input.weightageInTerm ?? exam.weightageInTerm);
         }
       }
@@ -970,6 +972,14 @@ export class ExamConfigService {
         if (exam.countsTowardTermResult) {
           await this.assertTermWeightSum(tx, schoolId, exam.termId);
         }
+      }
+
+      // Weights may be rebalanced freely while exams are scheduled or
+      // ongoing (updateExam does not check per edit then), so the sum is
+      // checked again the moment marks entry opens — before any term maths
+      // can run on this exam.
+      if (input.target === "marks_entry" && exam.status === "ongoing" && exam.countsTowardTermResult) {
+        await this.assertTermWeightSum(tx, schoolId, exam.termId);
       }
 
       if (input.target === "under_verification") {
@@ -1294,7 +1304,17 @@ export class ExamConfigService {
       }
       for (const s of input.schedules) {
         const match = existingByKey.get(keyOf(s.classId, s.subjectId, s.sectionId));
+        const { passMarks, ...rest } = s;
         if (match) {
+          // passMarks: a value is the school's override; null clears it back
+          // to the weighted default of the paper's parts, derived HERE (the
+          // old reset to 0.00 waited for a component save that a date-sheet
+          // edit never makes, and 0.00 passes everyone — ledger gap 50);
+          // omitted leaves the stored pass mark alone.
+          const nextPassMarks =
+            passMarks === undefined
+              ? undefined
+              : passMarks ?? (await this.derivedPassMark(tx, match.id));
           await tx
             .update(examSubjectSchedules)
             .set({
@@ -1302,18 +1322,15 @@ export class ExamConfigService {
               startTime: s.startTime,
               durationMinutes: s.durationMinutes,
               venue: s.venue ?? null,
-              // A payload without passMarks is a DATE-SHEET-ONLY edit — it
-              // must not wipe the derived (or overridden) pass mark back to
-              // the not-yet-snapshotted 0.00, which would pass everyone.
-              // The derived value is recomputed by saveComponents; an
-              // explicit override survives until a new component save
-              // re-derives it while the schedule still sits at 0.00.
-              ...(s.passMarks !== undefined ? { passMarks: s.passMarks } : {}),
+              ...(nextPassMarks !== undefined ? { passMarks: nextPassMarks } : {}),
             })
             .where(eq(examSubjectSchedules.id, match.id));
         } else {
+          // A new paper has no parts yet: no override = the not-yet-
+          // snapshotted 0.00 the first component save derives from.
           await tx.insert(examSubjectSchedules).values({
-            ...s,
+            ...rest,
+            ...(passMarks != null ? { passMarks } : {}),
             organizationId: scope.organizationId,
             schoolId,
             examId: input.id,
@@ -1431,22 +1448,42 @@ export class ExamConfigService {
       // carries the not-yet-snapshotted default. An explicit school override
       // is the school's word and is never recomputed behind its back.
       if (schedule.passMarks === "0.00") {
-        const snapshot = fromHundredths(
-          weightedDefaultPassMark(
-            rows.map((c) => ({
-              marks: toHundredths(c.passMarks),
-              maxMarks: toHundredths(c.maxMarks),
-              weightagePercentage: toHundredths(c.weightagePercentage),
-            })),
-          ),
-        );
         await tx
           .update(examSubjectSchedules)
-          .set({ passMarks: snapshot })
+          .set({ passMarks: await this.derivedPassMark(tx, input.id) })
           .where(eq(examSubjectSchedules.id, input.id));
       }
       return rows;
     });
+  }
+
+  /**
+   * The paper's default pass mark from its parts: Σ(passᵢ/maxᵢ × weightᵢ).
+   * A paper with no parts yet answers the not-yet-snapshotted "0.00", which
+   * the first component save replaces.
+   */
+  private async derivedPassMark(
+    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+    scheduleId: string,
+  ): Promise<string> {
+    const parts = await tx
+      .select({
+        passMarks: examComponents.passMarks,
+        maxMarks: examComponents.maxMarks,
+        weightagePercentage: examComponents.weightagePercentage,
+      })
+      .from(examComponents)
+      .where(eq(examComponents.scheduleId, scheduleId));
+    if (parts.length === 0) return "0.00";
+    return fromHundredths(
+      weightedDefaultPassMark(
+        parts.map((c) => ({
+          marks: toHundredths(c.passMarks),
+          maxMarks: toHundredths(c.maxMarks),
+          weightagePercentage: toHundredths(c.weightagePercentage),
+        })),
+      ),
+    );
   }
 
   // -------------------------------------------------------------------------
