@@ -46,6 +46,7 @@ export const marksCopy = {
   checkedHint: (n: number, of: number) => `${n} of ${of} checked · tap a mark to fix it first`,
   checkRest: (n: number) => `Check the other ${n}`,
   allChecked: "Every mark here is checked",
+  enterRest: "The rest can be checked once they are entered",
   lockTitle: "Checked marks are locked",
   lockBody: "Checked marks are locked so they can't change by accident. Unlock one to fix it; it will need checking again.",
   unlockTitle: (name: string, value: string) => `${name} · ${value}`,
@@ -441,8 +442,8 @@ export function MarksList({
       </View>
     ) : null;
 
-  const footer = pad ? null : showTicks ? (
-    <FootBar hint={restCount > 0 ? marksCopy.checkedHint(checkedCount, progress.total) : marksCopy.allChecked}>
+  const footer = pad ? null : showTicks && (restCount > 0 || checkedCount > 0) ? (
+    <FootBar hint={restCount > 0 ? marksCopy.checkedHint(checkedCount, progress.total) : checkedCount >= progress.total ? marksCopy.allChecked : marksCopy.enterRest}>
       <Cta title={marksCopy.checkRest(restCount)} tone="blue" disabled={restCount === 0} onPress={onVerifyRest} testID="paper-check-rest" />
     </FootBar>
   ) : (
