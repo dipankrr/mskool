@@ -27,6 +27,8 @@ import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, radius, spacing } from "../../theme/tokens";
 import { useClassSubjectNames, useExamList, useExamScope, useExamSections } from "../exams/use-exam-data";
+import { docRows, type PrintDoc } from "./doc-rows";
+import { IdCardsPrint } from "./id-cards";
 import { ContextBar, FilterChips, ListBar, PrintFooter, PrintHeader, StudentRow, styles as ps } from "./parts";
 import {
   DocSheet,
@@ -35,7 +37,6 @@ import {
   PickSheet,
   PrintAdmitSheet,
   StudentDuesSheet,
-  type DocRow,
   type Who,
 } from "./sheets";
 
@@ -59,7 +60,13 @@ const ALL = "all";
  *
  * Built to the approved mockup, docs/design/mobile/prototype/print-admit-cards.html.
  */
-export function PrintScreen({ examId: initialExamId }: { examId?: string }) {
+export function PrintScreen({ examId, doc: initialDoc }: { examId?: string; doc?: PrintDoc }) {
+  const [doc, setDoc] = useState<PrintDoc>(initialDoc ?? "admit");
+  if (doc === "id") return <IdCardsPrint onSwitch={setDoc} />;
+  return <AdmitPrint examId={examId} onSwitch={setDoc} />;
+}
+
+function AdmitPrint({ examId: initialExamId, onSwitch }: { examId?: string; onSwitch: (doc: PrintDoc) => void }) {
   const insets = useSafeAreaInsets();
   const scope = useExamScope();
   const { has } = usePermissions();
@@ -244,31 +251,9 @@ export function PrintScreen({ examId: initialExamId }: { examId?: string }) {
       <PrintHeader docName={c.docs.admit} onBack={() => router.back()} onDoc={() => setSheet({ kind: "doc" })} />
       {body}
       {footer}
-      {sheet?.kind === "doc" ? <DocSheet rows={docRows()} current="admit" onClose={() => setSheet(null)} /> : null}
+      {sheet?.kind === "doc" ? <DocSheet rows={docRows({ has, closeSheet: () => setSheet(null), onSwitch })} current="admit" onClose={() => setSheet(null)} /> : null}
     </SafeAreaView>
   );
-
-  function docRows(): DocRow[] {
-    const close = (go: () => void) => () => {
-      setSheet(null);
-      go();
-    };
-    const out: DocRow[] = [
-      { key: "admit", label: c.docs.admit, meta: c.docs.admitMeta, icon: "admitCard", hue: colors.area.exams, group: "students", onPress: () => setSheet(null) },
-    ];
-    if (has("id_card:print")) {
-      out.push({ key: "id", label: c.docs.idCards, meta: c.docs.idCardsMeta, icon: "profileCard", hue: { fg: "#1D58B8", bg: "#EAF2FF" }, group: "students", onPress: close(() => router.push("/students")) });
-    }
-    out.push({ key: "report", label: c.docs.reportCards, meta: c.docs.reportCardsMeta, icon: "reportCard", hue: colors.tone.neutral, group: "students", later: true });
-    if (has("fee_report:read")) {
-      out.push(
-        { key: "notices", label: c.docs.notices, meta: c.docs.noticesMeta, icon: "dueNotice", hue: colors.tone.caution, group: "fees", onPress: close(() => router.push("/fees")) },
-        { key: "owes", label: c.docs.whoOwes, meta: c.docs.whoOwesMeta, icon: "ledger", hue: colors.tone.caution, group: "fees", onPress: close(() => router.push("/fees")) },
-        { key: "nodues", label: c.docs.noDues, meta: c.docs.noDuesMeta, icon: "grade", hue: colors.tone.positive, group: "fees", onPress: close(() => router.push("/fees")) },
-      );
-    }
-    return out;
-  }
 
   if (exams.isError) {
     return frame(<View style={styles.pad}><ErrorCard cause={exams.error} onRetry={() => void exams.refetch()} testID="print-exams-error" /></View>);

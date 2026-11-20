@@ -132,6 +132,25 @@ export const printCopy = {
     orPrint: "Or print",
     dueOn: (day: string) => `due ${day}`,
   },
+  /** ID cards on the same screen: class | section, filtered by photo. */
+  id: {
+    hasPhoto: "Photo",
+    noPhoto: "No photo",
+    meta: (students: number, noPhoto: number) =>
+      [plural(students, "student", "students"), noPhoto > 0 ? `${noPhoto} without a photo` : "all with photos"].join(" · "),
+    roll: "Roll number",
+    printAll: (n: number) => `Print ${plural(n, "ID card", "ID cards")}`,
+    forClass: (klass: string) => `For ${klass}`,
+    forSelected: (n: number, klass: string) => `${n} selected in ${klass}`,
+    forPhotoOnly: (klass: string) => `Students with a photo in ${klass}`,
+    forNoPhoto: (klass: string) => `Students without a photo in ${klass}`,
+    forOne: (name: string) => `${name}'s card`,
+    printOne: (name: string) => `Print ${name}'s ID card`,
+    tooMany: (limit: number) => `Tick up to ${limit} at a time`,
+    noClasses: "No classes to print for",
+    noClassesBody: "ID cards print by class and section. Set up classes and sections for this session first.",
+    addPhotos: "Add photos",
+  },
   notReady: {
     title: (klass: string) => `No papers for ${klass} yet`,
     body: "The timetable on the card needs the class's papers. Add them in the exam, or print the cards without a timetable.",

@@ -51,7 +51,7 @@ const ASSET_MAX_PX = 1200;
 
 export class IdCardPrintService {
   async summary(scope: DataScope, list: IdCardPrintList): Promise<IdCardPrintSummary> {
-    const matched = await studentService.listRosterIds([scope], list, MATCH_CAP);
+    const matched = only(await studentService.listRosterIds([scope], list, MATCH_CAP), list.studentIds);
     const printable = await this.printable(scope, list.academicYearId, matched);
     return {
       matched: matched.length,
@@ -64,7 +64,10 @@ export class IdCardPrintService {
   async document(scope: DataScope, input: IdCardDocumentInput): Promise<IdCardDocument> {
     const template = await this.template(scope, input.templateId);
 
-    const matched = await studentService.listRosterIds([scope], input.list, MATCH_CAP);
+    const matched = only(
+      await studentService.listRosterIds([scope], input.list, MATCH_CAP),
+      input.list.studentIds,
+    );
     const printable = await this.printable(scope, input.list.academicYearId, matched);
     if (printable.length === 0) {
       throw refuse(
@@ -253,6 +256,13 @@ function oneClassName(cards: { className: string; sectionName: string | null }[]
     cards.map((card) => (card.sectionName ? `${card.className}-${card.sectionName}` : card.className)),
   );
   return names.size === 1 ? [...names][0]! : null;
+}
+
+/** The list's matches, narrowed to the ticked ids when there are any. Order stays the list's. */
+function only(matched: string[], ticked: string[] | undefined): string[] {
+  if (!ticked) return matched;
+  const keep = new Set(ticked);
+  return matched.filter((id) => keep.has(id));
 }
 
 async function inBatches<T, R>(items: T[], size: number, run: (item: T) => Promise<R>): Promise<R[]> {

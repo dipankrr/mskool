@@ -57,7 +57,7 @@ export function PrintHeader({ docName, onBack, onDoc }: { docName: string; onBac
   );
 }
 
-// ---- the picker bar: exam | class | section --------------------------------
+// ---- the picker bar: exam | class | section (ID cards: class | section) ------
 
 export function ContextBar({
   examName,
@@ -70,8 +70,9 @@ export function ContextBar({
   meta,
   metaWarn,
 }: {
-  examName: string;
-  onExam: () => void;
+  /** Left out for documents not tied to an exam: the bar is class | section. */
+  examName?: string;
+  onExam?: () => void;
   className: string;
   sectionName: string;
   locked: boolean;
@@ -80,9 +81,12 @@ export function ContextBar({
   meta: string;
   metaWarn?: string | null;
 }) {
+  // Without an exam the class cell leads the bar and takes the room.
+  const first = examName === undefined;
   return (
     <View>
       <View style={styles.ctx}>
+        {examName !== undefined ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${c.ctx.exam}: ${examName}`}
@@ -97,8 +101,9 @@ export function ContextBar({
             {examName}
           </ThemedText>
         </Pressable>
+        ) : null}
         {locked ? (
-          <View style={[styles.cs, styles.csRule]} accessibilityLabel={`${c.ctx.klass} ${className} ${sectionName}`}>
+          <View style={[styles.cs, first ? styles.csWide : styles.csRule]} accessibilityLabel={`${c.ctx.klass} ${className} ${sectionName}`}>
             <ThemedText style={styles.csSmall} maxFontSizeMultiplier={1.2}>
               {c.ctx.yourClass}
             </ThemedText>
@@ -113,7 +118,7 @@ export function ContextBar({
               accessibilityRole="button"
               accessibilityLabel={`${c.ctx.klass} ${className}`}
               onPress={onClass}
-              style={({ pressed }) => [styles.cs, styles.csRule, pressed ? styles.pressedFill : null]}
+              style={({ pressed }) => [styles.cs, first ? styles.csWide : styles.csRule, pressed ? styles.pressedFill : null]}
               testID="print-class"
             >
               <ThemedText style={styles.csSmall} maxFontSizeMultiplier={1.2}>
@@ -315,6 +320,7 @@ export function StudentRow({
   first,
   onTick,
   onPrint,
+  printLabel,
   testID,
 }: {
   name: string;
@@ -326,6 +332,8 @@ export function StudentRow({
   first: boolean;
   onTick: () => void;
   onPrint: () => void;
+  /** The print icon's label; the admit card's by default. */
+  printLabel?: string;
   testID: string;
 }) {
   return (
@@ -350,7 +358,7 @@ export function StudentRow({
       {due ? <DuePill label={due} /> : null}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={c.list.printOne(name)}
+        accessibilityLabel={printLabel ?? c.list.printOne(name)}
         onPress={onPrint}
         hitSlop={4}
         style={({ pressed }) => [styles.pb, selected ? styles.pbSel : null, pressed ? styles.pressedDark : null]}
@@ -511,6 +519,7 @@ export const styles = StyleSheet.create({
   csExam: { flex: 1, minWidth: 0, paddingLeft: 6, gap: spacing.sm },
   csRule: { borderLeftWidth: 1, borderLeftColor: "rgba(16, 24, 40, 0.16)", marginVertical: 0 },
   csLast: {},
+  csWide: { flex: 1, minWidth: 0, paddingLeft: 14 },
   fi: { width: 32, height: 32, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: exHue.bg },
   csText: { fontFamily: fontFamily.semibold, fontSize: fontSize.body, color: ink, flexShrink: 1 },
   csSmall: { fontFamily: fontFamily.medium, fontSize: fontSize.caption, color: colors.muted },

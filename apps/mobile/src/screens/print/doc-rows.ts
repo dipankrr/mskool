@@ -1,0 +1,41 @@
+import { router } from "expo-router";
+
+import { printCopy as c } from "../../lib/print-copy";
+import { colors } from "../../theme/brand-admin";
+import type { DocRow } from "./sheets";
+
+export type PrintDoc = "admit" | "id";
+
+/**
+ * The "What to print" menu (ADR-077). Admit cards and ID cards print on this
+ * screen; the fee documents open the screens that already print them.
+ */
+export function docRows({
+  has,
+  closeSheet,
+  onSwitch,
+}: {
+  has: (permission: string) => boolean;
+  closeSheet: () => void;
+  onSwitch: (doc: PrintDoc) => void;
+}): DocRow[] {
+  const go = (run: () => void) => () => {
+    closeSheet();
+    run();
+  };
+  const out: DocRow[] = [
+    { key: "admit", label: c.docs.admit, meta: c.docs.admitMeta, icon: "admitCard", hue: colors.area.exams, group: "students", onPress: go(() => onSwitch("admit")) },
+  ];
+  if (has("id_card:print")) {
+    out.push({ key: "id", label: c.docs.idCards, meta: c.docs.idCardsMeta, icon: "profileCard", hue: { fg: "#1D58B8", bg: "#EAF2FF" }, group: "students", onPress: go(() => onSwitch("id")) });
+  }
+  out.push({ key: "report", label: c.docs.reportCards, meta: c.docs.reportCardsMeta, icon: "reportCard", hue: colors.tone.neutral, group: "students", later: true });
+  if (has("fee_report:read")) {
+    out.push(
+      { key: "notices", label: c.docs.notices, meta: c.docs.noticesMeta, icon: "dueNotice", hue: colors.tone.caution, group: "fees", onPress: go(() => router.push("/fees")) },
+      { key: "owes", label: c.docs.whoOwes, meta: c.docs.whoOwesMeta, icon: "ledger", hue: colors.tone.caution, group: "fees", onPress: go(() => router.push("/fees")) },
+      { key: "nodues", label: c.docs.noDues, meta: c.docs.noDuesMeta, icon: "grade", hue: colors.tone.positive, group: "fees", onPress: go(() => router.push("/fees")) },
+    );
+  }
+  return out;
+}

@@ -325,7 +325,13 @@ export const ID_CARD_MARGIN_DEFAULT_MM = 8;
  * What the Students list is showing: its view, search, filters and sort, without its
  * paging. The server finds every match, not only the pages the phone has loaded.
  */
-export const idCardPrintListSchema = studentRosterInput.omit({ limit: true, cursor: true });
+export const idCardPrintListSchema = studentRosterInput.omit({ limit: true, cursor: true }).extend({
+  /**
+   * Only these of the list's matches: the Print screen's ticked rows (ADR-077). At
+   * most one PDF's worth, so the query stays a short enough GET.
+   */
+  studentIds: z.array(z.uuid()).min(1).max(ID_CARD_PRINT_LIMIT).optional(),
+});
 export type IdCardPrintList = z.infer<typeof idCardPrintListSchema>;
 
 /**

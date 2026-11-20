@@ -46,11 +46,14 @@ export function IdCardPrintSheet({
   organizationId,
   schoolId,
   list,
+  forWho,
   onClose,
 }: {
   organizationId: string;
   schoolId: string;
   list: PrintList;
+  /** The line under the count; the Students list's own wording when left out. */
+  forWho?: string;
   onClose: () => void;
 }) {
   const utils = trpc.useUtils();
@@ -160,7 +163,7 @@ export function IdCardPrintSheet({
             {words.count(printable)}
           </ThemedText>
           <ThemedText variant="meta" color={colors.muted}>
-            {words.fromList}
+            {forWho ?? words.fromList}
           </ThemedText>
         </View>
 
