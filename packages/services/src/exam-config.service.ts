@@ -868,6 +868,15 @@ export class ExamConfigService {
           "A mock or class test never counts toward the term result — create a regular exam instead.",
         );
       }
+      // ADR-078: the checking switch is about how Results open, so it stays
+      // changeable until they do; after that it would rewrite the past.
+      if (
+        input.checkMarks !== undefined &&
+        input.checkMarks !== exam.checkMarks &&
+        ["under_verification", "published", "locked"].includes(exam.status)
+      ) {
+        throw new Error("Checking can't change once results are open.");
+      }
       const touchesWeight =
         input.weightageInTerm !== undefined ||
         input.countsTowardTermResult !== undefined;

@@ -705,6 +705,11 @@ const SERVICE_TRANSLATIONS: ServiceTranslation[] = [
       "Some marks are still missing — every student needs every part entered (or marked absent) before results.",
   },
   {
+    match: /checking can't change once results are open/i,
+    code: "BAD_REQUEST",
+    message: "Checking can't change once results are open.",
+  },
+  {
     // ADR-078: an exam with checking on opens Results only when all is checked.
     match: /marks are not checked yet/i,
     code: "BAD_REQUEST",

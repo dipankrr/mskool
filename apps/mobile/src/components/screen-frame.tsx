@@ -12,7 +12,7 @@ import type { ReactNode, Ref } from "react";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 
 import { colors } from "../theme/brand-admin";
-import { gutter, radius, spacing } from "../theme/tokens";
+import { fontSize, gutter, radius, spacing } from "../theme/tokens";
 import { AppIcon } from "./app-icon";
 import type { AppIconName } from "./app-icon";
 import { useTabBarSpace } from "./tab-bar";
@@ -67,6 +67,7 @@ export function ScreenFrame({
   secondaryAction,
   utilityActions,
   titleInTopRow = false,
+  compactTitle = false,
   overflowAction,
   stickyHeader,
   footer,
@@ -94,6 +95,8 @@ export function ScreenFrame({
    * of the actions, instead of under them.
    */
   titleInTopRow?: boolean;
+  /** A 20px title (the exam screens after setup, ADR-078); others keep 30px. */
+  compactTitle?: boolean;
   /** A three-dots menu: always the rightmost control, after `action`. */
   overflowAction?: HeaderAction;
   /** Runs edge to edge under the title and stays put while the body scrolls. */
@@ -131,7 +134,7 @@ export function ScreenFrame({
   const inlineTitle = titleInTopRow;
   const titleBlock = (
     <View style={inlineTitle ? styles.inlineHead : styles.head}>
-      <ThemedText variant="title" testID={titleTestID} numberOfLines={inlineTitle ? 1 : undefined}>
+      <ThemedText variant="title" style={compactTitle ? styles.compactTitle : null} testID={titleTestID} numberOfLines={inlineTitle ? 1 : undefined}>
         {title}
       </ThemedText>
       {meta ? (
@@ -292,6 +295,10 @@ export function HeaderActionButton({ action }: { action: HeaderAction }) {
 }
 
 const styles = StyleSheet.create({
+  compactTitle: {
+    fontSize: fontSize.title,
+    letterSpacing: -0.4,
+  },
   safe: {
     flex: 1,
     backgroundColor: colors.canvas,

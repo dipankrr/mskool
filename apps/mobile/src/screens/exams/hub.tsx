@@ -1,61 +1,64 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Switch, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 
 import { AppIcon } from "../../components/app-icon";
-import { CapsuleButton } from "../../components/capsule-button";
 import { ChoiceSheet } from "../../components/choice-sheet";
 import { ConfirmSheet } from "../../components/confirm-sheet";
 import { EmptyState } from "../../components/empty-state";
 import { ErrorCard } from "../../components/error-card";
-import { Notice } from "../../components/notice";
 import { ScreenFrame } from "../../components/screen-frame";
-import { SegmentBar } from "../../components/segment-bar";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
 import { examCopy } from "../../lib/exam-copy";
-import { isEntryOpen, isResultsStage, stageMoves } from "../../lib/exams";
-import type { StageMove } from "../../lib/exams";
-import { isoOf, publicationState } from "../../lib/exam-results";
-import type { PublicationRow } from "../../lib/exam-results";
+import { stageMoves } from "../../lib/exams";
+import { toFriendlyError } from "../../lib/errors";
+import { stageCopy as t } from "../../lib/exam-stage-copy";
 import {
-  completeCount,
-  dayLabel,
-  holdingUp,
-  outOf,
-  partTags,
-  placedOnly,
-  partsPass,
-  plainNumber,
-  shortRange,
-  subjectCards,
-  timeLine,
-  toVerify,
-} from "../../lib/exam-view";
+  byDay,
+  isWritten,
+  isoDay,
+  paperReady,
+  paperState,
+  paperWaitingCheck,
+  ruleProblem,
+  stageBeads,
+  studentOutcome,
+  tally,
+} from "../../lib/exam-stage";
+import type { StageKey } from "../../lib/exam-stage";
+import { asSnapshot, isoOf, publicationState } from "../../lib/exam-results";
+import type { PublicationRow } from "../../lib/exam-results";
+import { dayLabel, dayTile, placedOnly, plainNumber, shortRange } from "../../lib/exam-view";
 import type { ProgressRow } from "../../lib/exam-view";
+import { printDocument, shareDocument } from "../../lib/fee-print";
 import { formatClock, formatTimestampDate } from "../../lib/format";
+import { reportCardsDocument } from "../../lib/report-card-html";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
-import { radius, spacing } from "../../theme/tokens";
-import { ChipRow } from "./chip-row";
-import {
-  CountCard,
-  ListRow,
-  MoreRow,
-  ProgressGrid,
-  SectionHead,
-  StageLine,
-  StartChoices,
-  Surface,
-  useCut,
-} from "./hub-views";
-import type { GridSubject } from "./hub-views";
-import { transitionConsequence, transitionLabel, transitionTitle, stageLabel } from "./meta";
+import { fontFamily, fontSize, spacing } from "../../theme/tokens";
+import { transitionConsequence, transitionLabel, transitionTitle } from "./meta";
 import { ExamSetupScreen } from "./exam-setup";
-import { pal } from "./palette";
-import { PaperListCard } from "./paper-list-card";
+import {
+  Beads,
+  Cta,
+  ExamSheet,
+  FootBar,
+  Go,
+  NowCard,
+  Note,
+  Row,
+  SecHead,
+  SumBox,
+  XCard,
+  ink,
+  useToast,
+} from "./stage-ui";
+import type { Bead } from "./stage-ui";
+import { ClassCard, DateTile, PapersBlock, TeacherPapers } from "./stage-views";
+import type { ClassBar, ClassCardData, GridClass, MyPaper } from "./stage-views";
 import type { ExamPaper } from "./types";
 import { useResultActions, usePublications } from "./use-results";
 import {
@@ -68,34 +71,23 @@ import {
   useMyOpenPapers,
 } from "./use-exam-data";
 
-const c = examCopy.hub;
+const BEAD_ICON: Record<StageKey, Bead["icon"]> = {
+  papers: "subject",
+  examDays: "calendar",
+  marks: "edit",
+  results: "grade",
+  published: "share",
+};
 
-type View_ = "overview" | "verify" | "mine" | "results" | "grid" | "papers";
-
-/** The publication line under a class's row in Results. */
-function publicationLine(pub: PublicationRow | null): { text: string; tone: "positive" | "caution" | "neutral" } {
-  const state = publicationState(pub ?? undefined);
-  if (!pub || !state) return { text: copy.exams.hub.resultsNotPublished, tone: "neutral" };
-  if (state === "revision_open")
-    return { text: copy.exams.publication.windowOpenSince(formatTimestampDate(isoOf(pub.revisionOpenedAt))), tone: "caution" };
-  if (state === "re_issued")
-    return { text: copy.exams.publication.reIssuedOn(formatTimestampDate(isoOf(pub.reIssuedAt ?? pub.publishedAt))), tone: "positive" };
-  return { text: copy.exams.publication.publishedOn(formatTimestampDate(isoOf(pub.publishedAt))), tone: "positive" };
-}
+type Sheet = null | "options" | "settings" | "remind" | "publish" | "back" | "correctPick";
 
 /**
- * One exam. It opens on the view for the caller's job, and someone with two
- * jobs gets a switch with only the views they have:
- *
- *   - before marks entry, everyone reads the date sheet ("Papers");
- *   - the office, during marks entry: "Overview", what is holding it up;
- *   - a reviewer: "To verify", the papers with marks waiting;
- *   - a teacher: "My papers", the one to continue on top;
- *   - from verification on: "Results", one row per class;
- *   - and for all: "Whole exam", the subject × section grid.
- *
- * Every move goes through the server, which stays the referee: a refused
- * transition comes back in its own words inside the confirm sheet.
+ * One exam (ADR-078, mockup `exams-marks-to-publish.html`). Draft and
+ * scheduled exams are the Papers screen. After that, one screen per stage:
+ * Exam days, Marks, then Results (which carries the published classes too).
+ * The office sees the stage, what needs them and every paper; a teacher who
+ * cannot run the exam sees only their own papers. Every move goes through the
+ * server, and every answer is a toast that leaves.
  */
 export function ExamHubScreen() {
   const { examId = "" } = useLocalSearchParams<{ examId: string }>();
@@ -106,915 +98,1056 @@ export function ExamHubScreen() {
   const sections = useExamSections();
   const utils = trpc.useUtils();
   const move = trpc.exam.exam.transition.useMutation();
+  const update = trpc.exam.exam.update.useMutation();
+  const defaults = trpc.exam.defaults.get.useQuery(
+    { organizationId: scope.organizationId ?? "", ...(scope.schoolId ? { schoolId: scope.schoolId } : {}) },
+    { enabled: scope.ready && Boolean(scope.organizationId && scope.schoolId), staleTime: 60_000 },
+  );
   const results = useResultActions(examId);
+  const toast = useToast();
 
-  const [picked, setPicked] = useState<View_ | null>(null);
-  const [gridClass, setGridClass] = useState<string | null>(null);
-  const [paperClass, setPaperClass] = useState<string | null>(null);
-  const [pending, setPending] = useState<StageMove | null>(null);
-  const [optionsOpen, setOptionsOpen] = useState(false);
-  const [moved, setMoved] = useState<string | null>(null);
-  const [publishAllOpen, setPublishAllOpen] = useState(false);
-  const [publishOut, setPublishOut] = useState<{ published: number; failed: string[] } | null>(null);
+  const [sheet, setSheet] = useState<Sheet>(null);
+  const [pendingMove, setPendingMove] = useState<ReturnType<typeof stageMoves>["overflow"][number] | null>(null);
+  const [busyClass, setBusyClass] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
 
   const exam = detail.data?.exam ?? null;
   const papers = useMemo(() => detail.data?.schedules ?? [], [detail.data]);
   const listRow = list.data?.find((row) => row.id === examId) ?? null;
-
   const status = exam?.status ?? "draft";
-  const entryOpen = isEntryOpen(status);
-  const resultsStage = isResultsStage(status);
-  const preEntry = !entryOpen && !resultsStage;
-  const resultsOpen = status === "under_verification" || resultsStage;
+  const check = exam?.checkMarks ?? false;
+  const preEntry = status === "draft" || status === "scheduled";
+  const resultsOpen = status === "under_verification" || status === "published" || status === "locked";
+  const office = scope.canUpdate || scope.canPublish;
 
-  const progress = useExamProgress(examId, Boolean(exam) && !preEntry);
-  const myPapers = useMyOpenPapers(Boolean(exam) && entryOpen);
+  const progress = useExamProgress(examId, Boolean(exam) && !preEntry && status !== "ongoing");
+  const myPapers = useMyOpenPapers(Boolean(exam) && !preEntry);
   const publications = usePublications(examId, resultsOpen);
+  const today = isoDay(new Date());
 
-  const rows: ProgressRow[] = progress.data?.rows ?? [];
-  const mine = (myPapers.data?.open ?? []).filter((paper) => paper.examId === examId);
   const paperById = useMemo(() => new Map(papers.map((paper) => [paper.id, paper])), [papers]);
-
   const classIds = useMemo(
     () =>
       [...new Set(papers.map((paper) => paper.classId))].sort(
-        (a, b) =>
-          names.classOrder(a) - names.classOrder(b) ||
-          (names.className(a) ?? "").localeCompare(names.className(b) ?? ""),
+        (a, b) => names.classOrder(a) - names.classOrder(b) || (names.className(a) ?? "").localeCompare(names.className(b) ?? ""),
       ),
     [papers, names],
   );
-  const sectionName = (id: string | null) =>
-    id ? (sections.data?.find((row) => row.id === id)?.name ?? "") : c.noSection;
-  const classSectionLabel = (classId: string, sectionId: string | null) => {
-    const klass = (names.className(classId) ?? "").replace(/^Class\s+/i, "");
-    return sectionId ? `${klass}-${sectionName(sectionId)}` : `${names.className(classId) ?? ""} · ${c.noSectionShort}`;
-  };
+  const short = (classId: string) => (names.className(classId) ?? "").replace(/^Class\s+/i, "");
+  const sectionName = (id: string | null) => (id ? (sections.data?.find((row) => row.id === id)?.name ?? "") : "");
+  const sectionLabel = (classId: string, sectionId: string | null) =>
+    sectionId ? `${short(classId)}-${sectionName(sectionId)}` : (names.className(classId) ?? "");
   const subjectOf = (paper: ExamPaper | undefined) => (paper ? (names.subjectName(paper.subjectId) ?? "") : "");
+  const written = (scheduleId: string) => {
+    const paper = paperById.get(scheduleId);
+    return paper ? isWritten(paper.examDate, today) : true;
+  };
 
-  // ---- which views this caller has, in the order they open -----------------
-  const views: { value: View_; label: string }[] = [];
-  if (preEntry) {
-    views.push({ value: "papers", label: c.views.papers });
-  } else {
-    if (status === "marks_entry" && scope.canUpdate) views.push({ value: "overview", label: c.views.overview });
-    const waiting = toVerify(rows);
-    if (scope.canVerify && entryOpen) views.push({ value: "verify", label: c.views.verify(waiting.length) });
-    if (status === "under_verification" && (scope.canUpdate || scope.canPublish)) views.push({ value: "results", label: c.views.results });
-    if (entryOpen && mine.length > 0) views.push({ value: "mine", label: c.views.mine(mine.length) });
-    if (resultsStage) views.push({ value: "results", label: c.views.results });
-    views.push({ value: "grid", label: c.views.grid });
-  }
-  const view: View_ = picked && views.some((v) => v.value === picked) ? picked : (views[0]?.value ?? "grid");
+  // -- per-class results (Results stage) ---------------------------------------
+  const scopeArgs = { organizationId: scope.organizationId ?? "", ...(scope.schoolId ? { schoolId: scope.schoolId } : {}) };
+  const tables = trpc.useQueries((q) =>
+    classIds.map((classId) =>
+      q.exam.results.table({ ...scopeArgs, id: examId, classId }, { enabled: resultsOpen && office && scope.ready, staleTime: 30_000 }),
+    ),
+  );
+  const readiness = trpc.useQueries((q) =>
+    classIds.map((classId) =>
+      q.exam.eligibility.readiness(
+        { ...scopeArgs, id: examId, classId },
+        { enabled: status === "under_verification" && office && scope.ready, staleTime: 30_000 },
+      ),
+    ),
+  );
 
+  // -- what the stage counts ---------------------------------------------------
+  const rows: ProgressRow[] = progress.data?.rows ?? [];
+  const sectioned = new Set((sections.data ?? []).map((row) => row.classId));
+  const placed = placedOnly(rows, sectioned).filter((row) => row.students > 0);
+  const countRows = status === "marks_entry" ? placed.filter((row) => written(row.scheduleId)) : placed;
+  const readyRows = countRows.filter((row) => paperReady(row, check));
+  const waitingRows = check ? countRows.filter(paperWaitingCheck) : [];
+  const enteredOnly = waitingRows.length;
+  const missingRows = countRows.filter((row) => row.entered < row.students);
+  const unwritten = papers.filter((paper) => !isWritten(paper.examDate, today));
+  const days = byDay(papers);
+  const daysDone = days.filter((day) => day.date <= today).length;
+  const writtenPapers = papers.filter((paper) => isWritten(paper.examDate, today)).length;
+  const mine = (myPapers.data?.open ?? []).filter((paper) => paper.examId === examId);
+  const pubs: PublicationRow[] = publications.data ?? [];
+  const pubOf = (classId: string) => pubs.find((row) => row.classId === classId) ?? null;
+  const publishedIds = classIds.filter((id) => {
+    const state = publicationState(pubOf(id) ?? undefined);
+    return state !== null;
+  });
+
+  // -- class summaries for Results -----------------------------------------------
+  const summaries: (ClassCardData & { failRule: number; ruleNeeded: number | null; ruleCounted: number; checked: number; papers: number; computedAt: string | null })[] =
+    classIds.map((classId, index) => {
+      const table = tables[index]?.data ?? null;
+      const ready = readiness[index]?.data ?? null;
+      const pub = pubOf(classId);
+      const pubState = publicationState(pub ?? undefined);
+      const subjectsByStudent = new Map<string, NonNullable<typeof table>["subjectResults"]>();
+      for (const row of table?.subjectResults ?? []) {
+        const listFor = subjectsByStudent.get(row.studentId);
+        if (listFor) listFor.push(row);
+        else subjectsByStudent.set(row.studentId, [row]);
+      }
+      const termBy = new Map((table?.termResults ?? []).map((row) => [row.studentId, row]));
+      const outcomes = (table?.roster ?? []).map((student) =>
+        studentOutcome(termBy.get(student.studentId) ?? null, subjectsByStudent.get(student.studentId) ?? []),
+      );
+      const computed = (table?.termResults.length ?? 0) > 0;
+      const counted = [...new Set((table?.subjectResults ?? []).filter((row) => row.countsTowardResult).map((row) => row.subjectId))];
+      const problem = computed ? ruleProblem((table?.termResults ?? []).map((row) => row.passPolicySnapshot), counted) : null;
+      const failRule = outcomes.filter((o) => o.kind === "fail" && o.reason.kind === "rule").length;
+      const below = ready?.belowBar.filter((row) => !row.isOverridden).length ?? 0;
+      const stale = ready?.staleCompute ?? false;
+      const sectionNames = [...new Set((table?.roster ?? []).map((row) => row.sectionName).filter((n): n is string => Boolean(n)))]
+        .sort()
+        .map((n) => `${short(classId)}-${n}`);
+      const classRows = placed.filter((row) => paperById.get(row.scheduleId)?.classId === classId);
+      const computedAt = (table?.termResults ?? []).reduce<string | null>((latest, row) => {
+        const at = isoOf(row.computedAt);
+        if (!at) return latest;
+        return !latest || at > latest ? at : latest;
+      }, null);
+      let state: ClassCardData["state"];
+      if (pubState === "revision_open") state = "correction";
+      else if (pubState) state = "published";
+      else if (!computed) state = "none";
+      else if (stale) state = "stale";
+      else if (problem) state = "check";
+      else state = "ready";
+      const warn: ClassCardData["warn"] =
+        state === "published" || state === "correction"
+          ? null
+          : problem
+            ? {
+                tone: "fail",
+                text: problem.kind === "needsMore" ? t.results.ruleNeedsMore(problem.needed, problem.counted) : t.results.ruleMissing,
+                action: { label: t.results.fixRule, onPress: () => router.push("/exams/setup/pass-criteria") },
+              }
+            : stale
+              ? { tone: "wait", text: t.results.stale }
+              : below > 0
+                ? { tone: "wait", text: t.results.attendance(below) }
+                : null;
+      return {
+        classId,
+        name: names.className(classId) ?? "",
+        state,
+        publishedOn: pub ? formatTimestampDate(isoOf(pub.reIssuedAt ?? pub.publishedAt)) : null,
+        tally: computed ? tally(outcomes) : null,
+        avg: table?.classAverage ? plainNumber(table.classAverage) : null,
+        warn,
+        cards: table?.roster.length ?? 0,
+        sections: sectionNames,
+        busy: busyClass === classId,
+        failRule,
+        ruleNeeded: problem?.kind === "needsMore" ? problem.needed : null,
+        ruleCounted: problem?.kind === "needsMore" ? problem.counted : counted.length,
+        checked: classRows.filter((row) => row.verified >= row.students).length,
+        papers: classRows.length,
+        computedAt,
+      };
+    });
+  const readyClasses = summaries.filter((row) => row.state === "ready");
+  const needsLook = summaries.filter((row) => row.state === "check");
+
+  // -- beads ----------------------------------------------------------------------
+  const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
+  const beadStates = stageBeads({
+    status,
+    unwritten: unwritten.length > 0,
+    examDaysPct: pct(writtenPapers, papers.length),
+    marksPct: pct(readyRows.length, countRows.length),
+    resultsPct: pct(readyClasses.length + publishedIds.length, classIds.length),
+    publishedPct: pct(publishedIds.length, classIds.length),
+    anyPublished: status === "under_verification" && publishedIds.length > 0,
+  });
+  const beads: Bead[] = beadStates.map((bead) => ({
+    kind: bead.kind,
+    pct: bead.pct,
+    icon: BEAD_ICON[bead.key],
+    label:
+      bead.key === "examDays" && bead.kind === "nowIndigo" && status === "marks_entry"
+        ? t.beads.daysLeft(days.length - daysDone)
+        : bead.key === "examDays" && bead.kind === "nowIndigo"
+          ? t.beads.dayOf(Math.max(1, daysDone), days.length)
+          : bead.key === "published" && bead.kind === "now"
+            ? t.beads.publishedOf(publishedIds.length, classIds.length)
+            : t.beads[bead.key],
+  }));
+
+  // -- navigation helpers ------------------------------------------------------------
   const openPaper = (scheduleId: string, sectionId: string | null) =>
     router.push({
       pathname: "/exams/[examId]/paper/[scheduleId]",
       params: sectionId ? { examId, scheduleId, sectionId } : { examId, scheduleId },
     });
-  const openSetup = (start?: "copy" | "fresh") =>
-    router.push({ pathname: "/exams/[examId]/setup", params: start ? { examId, start } : { examId } });
+  const openClass = (classId: string, correct = false) =>
+    router.push({ pathname: "/exams/[examId]/class/[classId]", params: correct ? { examId, classId, correct: "1" } : { examId, classId } });
 
-  // ---- the stage move -------------------------------------------------------
-  const moves = exam ? stageMoves(exam.status) : { primary: null, overflow: [] };
-  const confirm = () => {
-    if (!pending || !scope.organizationId) return;
+  const invalidateExam = () =>
+    Promise.all([utils.exam.exam.byId.invalidate(), utils.exam.exam.list.invalidate(), utils.exam.exam.progress.invalidate()]);
+
+  const goTo = (target: "ongoing" | "marks_entry" | "under_verification", done: string) => {
+    if (!scope.organizationId) return;
     move.mutate(
+      { ...scopeArgs, id: examId, target },
       {
-        organizationId: scope.organizationId,
-        ...(scope.schoolId ? { schoolId: scope.schoolId } : {}),
-        id: examId,
-        target: pending.target,
-      },
-      {
-        onSuccess: async (_data, variables) => {
-          await Promise.all([utils.exam.exam.byId.invalidate(), utils.exam.exam.list.invalidate(), utils.exam.exam.progress.invalidate()]);
-          setMoved(copy.exams.hub.moved(stageLabel(variables.target)));
-          setPending(null);
-          setPicked(null);
+        onSuccess: async () => {
+          await invalidateExam();
+          toast.show(done);
         },
+        onError: (cause) => Alert.alert(toFriendlyError(cause).message),
       },
     );
   };
 
-  // The ⋮ menu: edit, papers, eligibility, back steps, the lock, publish all.
-  const sheetOptions = [
-    ...(scope.canUpdate && exam && !resultsStage
-      ? [{ id: "edit", label: copy.exams.hub.editExam, detail: copy.exams.hub.editExamHint }]
-      : []),
-    ...(scope.canUpdate && exam && !resultsStage && !preEntry
-      ? [{ id: "papers", label: c.papersMarking, detail: c.papersMarkingDetail }]
-      : []),
-    ...(scope.canUpdate && entryOpen
-      ? [{ id: "eligibility", label: copy.exams.hub.optionEligibility, detail: copy.exams.hub.optionEligibilityDetail }]
-      : []),
-    ...(scope.canUpdate
-      ? moves.overflow.map((option) => ({
-          id: option.key,
-          label: transitionLabel(option.key),
-          detail: transitionConsequence(option.key),
-        }))
-      : []),
-    ...(scope.canPublish && resultsOpen
-      ? [{ id: "publishAll", label: copy.exams.publication.publishAll, detail: copy.exams.publication.publishAllBody }]
-      : []),
-  ];
+  const recalc = async (classId: string) => {
+    if (!exam) return;
+    setBusyClass(classId);
+    try {
+      await results.compute(classId);
+      await results.computeRanks(exam.termId);
+      await utils.exam.eligibility.readiness.invalidate();
+      toast.show(`${names.className(classId) ?? ""} results updated`);
+    } catch (cause) {
+      Alert.alert(toFriendlyError(cause).message);
+    } finally {
+      setBusyClass(null);
+    }
+  };
 
+  const cardsDoc = async (classId: string) => {
+    const set = await utils.exam.cards.classSet.fetch({ ...scopeArgs, id: examId, classId });
+    const cards = (set?.cards ?? []).filter((row) => row.isCurrent).map((row) => asSnapshot(row.snapshotData)).filter((c) => c !== null);
+    const file = `${(exam?.name ?? "Report cards").replace(/[^\w-]+/g, "-")}-${short(classId)}.pdf`;
+    return reportCardsDocument(cards, file);
+  };
+  const printCards = async (classId: string) => {
+    try {
+      await printDocument(await cardsDoc(classId));
+    } catch (cause) {
+      Alert.alert(toFriendlyError(cause).message);
+    }
+  };
+  const shareCards = async (classId: string) => {
+    try {
+      await shareDocument(await cardsDoc(classId), names.className(classId) ?? "");
+    } catch (cause) {
+      Alert.alert(toFriendlyError(cause).message);
+    }
+  };
+
+  // -- the header meta -----------------------------------------------------------------
   const meta = exam
-    ? [
-        listRow?.termName,
-        shortRange(listRow?.firstDate, listRow?.lastDate),
-        exam.countsTowardTermResult
-          ? c.countsPct(plainNumber(exam.weightageInTerm))
-          : copy.exams.hub.notCounted,
-      ]
-        .filter(Boolean)
-        .join(" · ")
+    ? !office && !preEntry
+      ? t.meta.teacher(mine.length)
+      : [listRow?.termName, shortRange(listRow?.firstDate, listRow?.lastDate), exam.countsTowardTermResult ? t.meta.counts(plainNumber(exam.weightageInTerm)) : t.meta.notCounted]
+          .filter(Boolean)
+          .join(" · ")
     : null;
 
+  const options = [
+    ...(scope.canUpdate && exam ? [{ id: "settings", label: t.options.settings, detail: t.options.settingsDetail }] : []),
+    ...(scope.canUpdate && exam && !preEntry && !resultsOpen ? [{ id: "papers", label: examCopy.hub.papersMarking, detail: examCopy.hub.papersMarkingDetail }] : []),
+    ...(scope.canUpdate && (status === "marks_entry" || status === "under_verification")
+      ? [{ id: "eligibility", label: copy.exams.hub.optionEligibility, detail: copy.exams.hub.optionEligibilityDetail }]
+      : []),
+    ...(scope.canUpdate && status === "under_verification" ? [{ id: "back", label: t.options.back, detail: t.options.backDetail }] : []),
+    ...(scope.canUpdate
+      ? overflowMoves(status).map((option) => ({ id: option.key, label: transitionLabel(option.key), detail: transitionConsequence(option.key) }))
+      : []),
+  ];
   const overflowAction =
-    exam && sheetOptions.length > 0
+    exam && options.length > 0
       ? {
           label: copy.exams.hub.moreOptions,
           icon: "moreVertical" as const,
           iconOnly: true,
-          onPress: () => setOptionsOpen(true),
+          onPress: () => setSheet("options"),
           accessibilityHint: copy.exams.hub.optionsHint,
           testID: "exam-hub-options",
         }
       : undefined;
 
   const frame = (children: ReactNode, footer?: ReactNode) => (
-    <ScreenFrame
-      title={exam?.name ?? copy.exams.title}
-      meta={meta}
-      backAccessibilityLabel={copy.common.back}
-      backTestID="exam-hub-back"
-      titleTestID="exam-hub-title"
-      overflowAction={overflowAction}
-      footer={footer}
-      footerVariant="bar"
-      onRefresh={() => {
-        void detail.refetch();
-        void progress.refetch();
-        void myPapers.refetch();
-        void utils.exam.marks.entry.invalidate();
-      }}
-      refreshing={detail.isRefetching || progress.isRefetching}
-    >
-      {children}
-    </ScreenFrame>
+    <View style={styles.flex}>
+      <ScreenFrame
+        title={exam?.name ?? copy.exams.title}
+        meta={meta}
+        titleInTopRow
+        compactTitle
+        backAccessibilityLabel={copy.common.back}
+        backTestID="exam-hub-back"
+        titleTestID="exam-hub-title"
+        overflowAction={overflowAction}
+        footer={footer}
+        footerVariant="bar"
+        onRefresh={() => {
+          void detail.refetch();
+          void progress.refetch();
+          void myPapers.refetch();
+          void publications.refetch();
+          for (const q of tables) void q.refetch();
+          for (const q of readiness) void q.refetch();
+        }}
+        refreshing={detail.isRefetching || progress.isRefetching}
+      >
+        {children}
+      </ScreenFrame>
+      {toast.node}
+    </View>
   );
 
   if (!scope.canRead) {
-    return frame(
-      <EmptyState icon="lock" title={copy.exams.deniedTitle} message={copy.exams.deniedBody} testID="exam-hub-denied" />,
-    );
+    return frame(<EmptyState icon="lock" title={copy.exams.deniedTitle} message={copy.exams.deniedBody} testID="exam-hub-denied" />);
   }
   if (!scope.ready || detail.isPending) {
     return frame(
       <View style={styles.body} testID="exam-hub-loading">
-        <Skeleton height={24} />
-        <Skeleton height={44} />
+        <Skeleton height={60} />
         <Skeleton height={140} />
         <Skeleton height={220} />
       </View>,
     );
   }
-  if (detail.isError) {
-    return frame(<ErrorCard cause={detail.error} onRetry={() => void detail.refetch()} testID="exam-hub-error" />);
-  }
-  if (!detail.data || !exam) {
-    return frame(<EmptyState icon="exams" title={copy.exams.gone} message={copy.exams.goneBody} testID="exam-hub-gone" />);
-  }
+  if (detail.isError) return frame(<ErrorCard cause={detail.error} onRetry={() => void detail.refetch()} testID="exam-hub-error" />);
+  if (!detail.data || !exam) return frame(<EmptyState icon="exams" title={copy.exams.gone} message={copy.exams.goneBody} testID="exam-hub-gone" />);
 
-  // ---- per-view content -----------------------------------------------------
-  // Students enrolled in a class without a section still sit its class-wide
-  // papers, so their marks still block verification. They are not a section:
-  // they never get a grid column or count as a "paper", they ride along as a
-  // "+2 with no section" note and one line asking to place them.
-  const classHasSections = (classId: string) => (sections.data ?? []).some((row) => row.classId === classId);
-  const classOfRow = (row: ProgressRow) => paperById.get(row.scheduleId)?.classId ?? "";
-  const unplaced = (row: ProgressRow) => row.sectionId === null && classHasSections(classOfRow(row));
-  const placedRows = placedOnly(rows, new Set((sections.data ?? []).map((row) => row.classId)));
-  const unplacedLeft = (scheduleId: string) => {
-    const row = rows.find((candidate) => candidate.scheduleId === scheduleId && candidate.sectionId === null);
-    return row && unplaced(row) ? row.students - row.entered : 0;
-  };
-  const unplacedIn = (classId: string) =>
-    Math.max(0, ...rows.filter((row) => unplaced(row) && classOfRow(row) === classId).map((row) => row.students));
-
-  const holding = holdingUp(rows);
-  const unplacedOpen = classIds.filter((classId) =>
-    rows.some((row) => unplaced(row) && classOfRow(row) === classId && row.entered < row.students),
-  );
-  const complete = completeCount(placedRows);
-  const perClass = classIds.map((classId) => {
-    const own = placedRows.filter((row) => paperById.get(row.scheduleId)?.classId === classId);
-    const count = completeCount(own);
-    return { key: classId, name: names.className(classId) ?? "", done: count.done, total: count.total };
-  });
-  const waiting = toVerify(rows);
-  const verifiedPapers = placedRows.filter((row) => row.students > 0 && row.verified >= row.students).length;
-
-  const holdTitle = (scheduleId: string, sectionIds: (string | null)[]) => {
-    const paper = paperById.get(scheduleId);
-    if (!paper) return "";
-    const real = sectionIds.filter((id) => id !== null || !classHasSections(paper.classId));
-    if (real.length === 0) return `${subjectOf(paper)} · ${names.className(paper.classId) ?? ""}`;
-    return `${subjectOf(paper)} · ${real.map((id) => (id ? classSectionLabel(paper.classId, id) : (names.className(paper.classId) ?? ""))).join(", ")}`;
-  };
-
-  const stageDetail =
-    status === "marks_entry" && complete.total > 0
-      ? c.stageComplete(complete.done, complete.total)
-      : resultsOpen && classIds.length > 0
-        ? c.stagePublished((publications.data ?? []).length, classIds.length)
-        : preEntry && papers.length > 0
-          ? c.paperCount(papers.length)
-          : null;
-
-  const progressLoading = !preEntry && progress.isPending;
-
-  const overview = (
-    <>
-      <CountCard label={c.papersComplete} done={complete.done} total={complete.total} classes={perClass} testID="exam-hub-complete" />
-      {holding.length > 0 ? (
-        <HoldingList
-          items={holding.map((hold) => ({
-            key: hold.scheduleId,
-            title: holdTitle(hold.scheduleId, hold.sectionIds),
-            meta: [
-              hold.started
-                ? c.leftCount(hold.left - unplacedLeft(hold.scheduleId))
-                : c.notStartedCount(hold.left - unplacedLeft(hold.scheduleId)),
-              hold.teachers.length > 0 ? hold.teachers.join(", ") : null,
-            ]
-              .filter(Boolean)
-              .join(" · "),
-            caution: false,
-            open: () => openPaper(hold.scheduleId, hold.sectionIds[0] ?? null),
-          }))}
-        />
-      ) : complete.total > 0 ? (
-        <Notice tone="positive" icon="checkCircle" title={c.allIn} message={c.allInBody} testID="exam-hub-all-in" />
-      ) : null}
-      {unplacedOpen.map((classId) => (
-        <UnplacedNote key={classId} count={unplacedIn(classId)} className={names.className(classId) ?? ""} />
-      ))}
-    </>
-  );
-
-  const verifyView = (
-    <>
-      <CountCard
-        label={c.marksVerified}
-        done={rows.reduce((n, row) => n + row.verified, 0)}
-        total={rows.reduce((n, row) => n + row.students, 0)}
-        tone="positive"
-        testID="exam-hub-verified"
-      />
-      {waiting.length > 0 ? (
-        <VerifyList
-          items={waiting.map((row) => {
-            const paper = paperById.get(row.scheduleId);
-            return {
-              key: `${row.scheduleId}-${row.sectionId ?? ""}`,
-              title: paper ? `${subjectOf(paper)} · ${classSectionLabel(paper.classId, row.sectionId)}` : "",
-              meta: [c.toVerifyCount(row.waiting), row.teacher].filter(Boolean).join(" · "),
-              open: () => openPaper(row.scheduleId, row.sectionId),
-            };
-          })}
-        />
-      ) : (
-        <Notice tone="positive" icon="checkCircle" title={c.nothingToVerify} message={c.nothingToVerifyBody} testID="exam-hub-verify-empty" />
-      )}
-      {verifiedPapers > 0 ? <SectionHead title={c.verifiedHead} right={c.paperCount(verifiedPapers)} /> : null}
-    </>
-  );
-
-  const mineSorted = [...mine].sort(
-    (a, b) =>
-      Number(a.entered >= a.students) - Number(b.entered >= b.students) ||
-      Number(b.entered > 0) - Number(a.entered > 0) ||
-      a.examDate.localeCompare(b.examDate),
-  );
-  const next = mineSorted.find((paper) => paper.entered < paper.students) ?? null;
-  const mineView = (
-    <>
-      {next ? (
-        <Surface pad testID="exam-hub-continue">
-          <ThemedText variant="caption" color={colors.muted}>
-            {next.entered > 0 ? c.continueLabel : c.startLabel}
-          </ThemedText>
-          <ThemedText variant="title" style={styles.continueTitle}>
-            {`${next.subjectName} · ${next.className.replace(/^Class\s+/i, "")}-${next.sectionName}`}
-          </ThemedText>
-          <ThemedText variant="meta" color={colors.muted}>
-            {paperLine(paperById.get(next.scheduleId), next.examDate)}
-          </ThemedText>
-          <View style={styles.continueBar}>
-            <View style={[styles.continueFill, { width: `${Math.round((next.entered / Math.max(1, next.students)) * 100)}%` }]} />
-          </View>
-          <View style={styles.spread}>
-            <ThemedText variant="meta" color={colors.muted}>
-              {c.enteredOf(next.entered, next.students)}
-            </ThemedText>
-            <ThemedText variant="meta" color={colors.tone.caution.fg}>
-              {c.leftCount(next.students - next.entered)}
-            </ThemedText>
-          </View>
-        </Surface>
-      ) : (
-        <Notice tone="positive" icon="checkCircle" title={c.allMineDone} testID="exam-hub-mine-done" />
-      )}
-      <Surface>
-        {mineSorted
-          .filter((paper) => paper !== next)
-          .map((paper, index) => {
-            const done = paper.entered >= paper.students;
-            return (
-              <ListRow
-                key={`${paper.scheduleId}-${paper.sectionId}`}
-                first={index === 0}
-                title={`${paper.subjectName} · ${paper.className.replace(/^Class\s+/i, "")}-${paper.sectionName}`}
-                meta={done ? c.enteredOf(paper.entered, paper.students) : paperLine(paperById.get(paper.scheduleId), paper.examDate, paper.students)}
-                pill={
-                  done
-                    ? { label: c.done, tone: "positive" }
-                    : paper.entered > 0
-                      ? { label: c.leftCount(paper.students - paper.entered), tone: "caution" }
-                      : { label: c.notStarted, tone: "neutral" }
-                }
-                onPress={() => openPaper(paper.scheduleId, paper.sectionId)}
-                testID={`exam-hub-mine-${paper.scheduleId}-${paper.sectionId}`}
-              />
-            );
-          })}
-      </Surface>
-    </>
-  );
-
-  // Whole exam: one class at a time, subjects down, sections across.
-  const activeGrid = gridClass && classIds.includes(gridClass) ? gridClass : (classIds[0] ?? null);
-  const gridColumns = (() => {
-    if (!activeGrid) return [];
-    const classSections = (sections.data ?? [])
-      .filter((row) => row.classId === activeGrid)
-      .sort((a, b) => a.name.localeCompare(b.name));
-    // A class with no sections at all is one column; otherwise only real sections.
-    if (classSections.length === 0) return [{ key: "all", label: names.className(activeGrid) ?? "", id: null as string | null }];
-    return classSections.map((row) => ({ key: row.id, label: classSectionLabel(activeGrid, row.id), id: row.id as string | null }));
-  })();
-  const gridSubjects: GridSubject[] = (() => {
-    if (!activeGrid) return [];
-    const classPapers = papers.filter((paper) => paper.classId === activeGrid);
-    const subjectIds = [...new Set(classPapers.map((paper) => paper.subjectId))].sort((a, b) =>
-      (names.subjectName(a) ?? "").localeCompare(names.subjectName(b) ?? ""),
-    );
-    return subjectIds.map((subjectId) => {
-      const own = classPapers.filter((paper) => paper.subjectId === subjectId);
-      const first = own[0];
-      return {
-        subjectId,
-        name: names.subjectName(subjectId) ?? "",
-        marking: first ? markingShort(first) : null,
-        cells: gridColumns.map((col) => {
-          const paper = own.find((p) => p.sectionId === col.id) ?? own.find((p) => p.sectionId === null);
-          if (!paper) return null;
-          return rows.find((row) => row.scheduleId === paper.id && row.sectionId === col.id) ?? null;
-        }),
-      };
-    });
-  })();
-  const gridView = (
-    <>
-      {classIds.length > 1 ? (
-        <ChipRow
-          label={copy.exams.hub.classChipsLabel}
-          value={activeGrid ?? ""}
-          options={classIds.map((id) => {
-            const count = perClass.find((row) => row.key === id);
-            return {
-              value: id,
-              label: count && count.total > 0 ? `${names.className(id) ?? ""} ${count.done}/${count.total}` : (names.className(id) ?? ""),
-              testID: `exam-grid-class-${id}`,
-            };
-          })}
-          onChange={setGridClass}
-        />
-      ) : null}
-      {gridSubjects.length > 0 ? (
-        <ProgressGrid columns={gridColumns} subjects={gridSubjects} onOpen={(row) => openPaper(row.scheduleId, row.sectionId)} />
-      ) : (
-        <EmptyState icon="exams" title={copy.exams.hub.noPapersTitle} message={copy.exams.hub.noPapersBody} testID="exam-hub-no-papers" />
-      )}
-      {activeGrid && unplacedIn(activeGrid) > 0 ? (
-        <UnplacedNote count={unplacedIn(activeGrid)} className={names.className(activeGrid) ?? ""} />
-      ) : null}
-      {scope.canUpdate && !resultsStage ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => openSetup()}
-          style={({ pressed }) => [styles.note, pressed ? styles.pressed : null]}
-          testID="exam-hub-papers-link"
-        >
-          <AppIcon name="edit" size={16} color={colors.muted} />
-          <ThemedText variant="meta" color={colors.muted} style={styles.grow}>
-            {entryOpen ? c.papersReadOnly : c.papersEditable}
-          </ThemedText>
-          <AppIcon name="chevronRight" size={14} color={colors.muted} />
-        </Pressable>
-      ) : null}
-    </>
-  );
-
-  const resultsView = (
-    <>
-      <Surface testID="exam-hub-results">
-        {classIds.map((classId, index) => {
-          const pub = (publications.data ?? []).find((row) => row.classId === classId) ?? null;
-          const line = publicationLine(pub);
-          const count = perClass.find((row) => row.key === classId);
-          const verifying = !pub && status === "under_verification" && count && count.total > 0;
-          return (
-            <ListRow
-              key={classId}
-              first={index === 0}
-              title={names.className(classId) ?? ""}
-              meta={verifying ? `${line.text} · ${c.verifiedOf(perClassVerified(classId), count.total)}` : line.text}
-              pill={pub ? { label: c.publishedPill, tone: "positive" } : null}
-              action={pub ? null : c.openClass}
-              onPress={() =>
-                router.push({ pathname: "/exams/[examId]/class/[classId]", params: { examId, classId } })
-              }
-              testID={`exam-hub-results-row-${classId}`}
-            />
-          );
-        })}
-      </Surface>
-      <View style={styles.note}>
-        <AppIcon name="info" size={16} color={colors.muted} />
-        <ThemedText variant="meta" color={colors.muted} style={styles.grow}>
-          {c.resultsNote}
-        </ThemedText>
-      </View>
-    </>
-  );
-  function perClassVerified(classId: string) {
-    return rows.filter(
-      (row) => paperById.get(row.scheduleId)?.classId === classId && row.students > 0 && row.verified >= row.students,
-    ).length;
-  }
-
-  // Before marks entry: the date sheet, one class at a time.
-  const activePaperClass = paperClass && classIds.includes(paperClass) ? paperClass : (classIds[0] ?? null);
-  const paperCardsFor = (classId: string) =>
-    subjectCards(
-      papers
-        .filter((paper) => paper.classId === classId)
-        .map((paper) => ({ ...paper, examDate: paper.examDate.slice(0, 10) })),
-      {
-        classSectionIds: (sections.data ?? []).filter((row) => row.classId === classId).map((row) => row.id),
-        sectionName: (id) => classSectionLabel(classId, id),
-        subjectName: (id) => names.subjectName(id) ?? "",
-        clock: formatClock,
-      },
-    );
-  const papersView =
-    papers.length === 0 ? (
-      scope.canUpdate ? (
-        <StartChoices onCopy={() => openSetup("copy")} onFresh={() => openSetup("fresh")} />
-      ) : (
-        <EmptyState icon="exams" title={copy.exams.hub.noPapersTitle} message={copy.exams.hub.noPapersBody} testID="exam-hub-no-papers" />
-      )
-    ) : (
-      <>
-        {classIds.length > 1 ? (
-          <ChipRow
-            label={copy.exams.hub.classChipsLabel}
-            value={activePaperClass ?? ""}
-            options={classIds.map((id) => ({ value: id, label: names.className(id) ?? "", testID: `exam-papers-class-${id}` }))}
-            onChange={setPaperClass}
-          />
-        ) : null}
-        <Surface testID="exam-hub-papers">
-          {activePaperClass
-            ? paperCardsFor(activePaperClass).map((card, index) => {
-                const paper = card.base as unknown as ExamPaper;
-                return (
-                  <PaperListCard
-                    key={card.subjectId}
-                    first={index === 0}
-                    subject={names.subjectName(card.subjectId) ?? ""}
-                    examDate={card.base.examDate}
-                    outOf={paper.components.length > 0 ? plainNumber(outOf(paper.components)) : null}
-                    timeLine={timeLine(card.base, formatClock)}
-                    tags={partTags(paper.components)}
-                    passLabel={paper.components.length > 0 ? c.pass(passOf(paper)) : null}
-                    exception={card.exception}
-                    onSchedule={scope.canUpdate ? () => openSetup() : undefined}
-                    onMarking={scope.canUpdate ? () => openSetup() : undefined}
-                    testID={`exam-hub-paper-${card.subjectId}`}
-                  />
-                );
-              })
-            : null}
-        </Surface>
-        {scope.canUpdate ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => openSetup()}
-            style={({ pressed }) => [styles.note, pressed ? styles.pressed : null]}
-            testID="exam-hub-papers-link"
-          >
-            <AppIcon name="edit" size={16} color={colors.muted} />
-            <ThemedText variant="meta" color={colors.muted} style={styles.grow}>
-              {c.papersEditable}
-            </ThemedText>
-            <AppIcon name="chevronRight" size={14} color={colors.muted} />
-          </Pressable>
-        ) : null}
-      </>
-    );
-
-  // ---- the footer: the one next step for this view ---------------------------
-  const primary = moves.primary;
-  let footer: ReactNode = undefined;
-  if (view === "mine" && next) {
-    footer = (
-      <CapsuleButton
-        title={c.enterMarks(`${next.subjectName} ${next.className.replace(/^Class\s+/i, "")}-${next.sectionName}`)}
-        onPress={() => openPaper(next.scheduleId, next.sectionId)}
-        testID="exam-hub-continue-cta"
-        style={styles.cta}
-      />
-    );
-  } else if (view === "verify" && waiting[0]) {
-    const first = waiting[0];
-    const paper = paperById.get(first.scheduleId);
-    footer = (
-      <CapsuleButton
-        title={c.verifyNext(paper ? `${subjectOf(paper)} ${classSectionLabel(paper.classId, first.sectionId)}` : "")}
-        onPress={() => openPaper(first.scheduleId, first.sectionId)}
-        testID="exam-hub-verify-cta"
-        style={styles.cta}
-      />
-    );
-  } else if (view === "results" && scope.canPublish && resultsOpen && !resultsStage) {
-    footer = (
-      <CapsuleButton
-        title={copy.exams.publication.publishAll}
-        variant="secondary"
-        onPress={() => {
-          results.mutations.publishExam.reset();
-          setPublishAllOpen(true);
-        }}
-        testID="exam-hub-publish-all"
-        style={styles.cta}
-      />
-    );
-  } else if (scope.canUpdate && primary && (view === "overview" || view === "papers")) {
-    // Verification needs every paper in; say so rather than offer a refusal.
-    const blocked = primary.target === "under_verification" && progress.data !== undefined && holding.length > 0;
-    const empty = view === "papers" && papers.length === 0;
-    footer = (
-      <View style={styles.footer}>
-        {blocked ? (
-          <ThemedText variant="meta" color={colors.muted} style={styles.hint}>
-            {complete.total - complete.done > 0
-              ? c.verifyBlocked(complete.total - complete.done)
-              : c.verifyBlockedUnplaced}
-          </ThemedText>
-        ) : null}
-        <CapsuleButton
-          title={transitionLabel(primary.key)}
-          disabled={blocked || empty}
-          onPress={() => {
-            move.reset();
-            setPending(primary);
-          }}
-          testID="exam-hub-primary"
-          style={styles.cta}
-        />
-      </View>
-    );
-  }
-
+  // ---- sheets (shared by every stage) ---------------------------------------------------
   const sheets = (
     <>
-      {pending ? (
+      <ChoiceSheet
+        visible={sheet === "options"}
+        title={copy.exams.hub.optionsTitle}
+        options={options}
+        currentId=""
+        onSelect={(id) => {
+          setSheet(null);
+          if (id === "settings") setSheet("settings");
+          else if (id === "papers") router.push({ pathname: "/exams/[examId]/setup", params: { examId } });
+          else if (id === "eligibility") router.push({ pathname: "/exams/[examId]/eligibility", params: { examId } });
+          else if (id === "back") setSheet("back");
+          else {
+            const choice = overflowMoves(status).find((option) => option.key === id);
+            if (choice) {
+              move.reset();
+              setPendingMove(choice);
+            }
+          }
+        }}
+        onDismiss={() => setSheet(null)}
+        testIDPrefix="exam-option"
+      />
+      {pendingMove ? (
         <ConfirmSheet
-          title={transitionTitle(pending.key)}
-          body={transitionConsequence(pending.key)}
-          confirmLabel={transitionLabel(pending.key)}
+          title={transitionTitle(pendingMove.key)}
+          body={transitionConsequence(pendingMove.key)}
+          confirmLabel={transitionLabel(pendingMove.key)}
           keepLabel={copy.exams.hub.keep}
-          tone={pending.destructive ? "destructive" : "default"}
+          tone={pendingMove.destructive ? "destructive" : "default"}
           submitting={move.isPending}
           error={move.error}
-          onConfirm={confirm}
-          onClose={() => setPending(null)}
+          onConfirm={() =>
+            move.mutate(
+              { ...scopeArgs, id: examId, target: pendingMove.target },
+              {
+                onSuccess: async () => {
+                  await invalidateExam();
+                  setPendingMove(null);
+                  toast.show(transitionLabel(pendingMove.key));
+                },
+              },
+            )
+          }
+          onClose={() => setPendingMove(null)}
           testIDPrefix="exam-transition"
         />
       ) : null}
-
-      {publishAllOpen ? (
-        <ConfirmSheet
-          title={copy.exams.publication.publishAllTitle}
-          body={copy.exams.publication.publishAllBody}
-          confirmLabel={copy.exams.publication.publishAll}
-          keepLabel={copy.exams.publication.publishKeep}
-          submitting={results.mutations.publishExam.isPending}
-          error={results.mutations.publishExam.error}
-          onConfirm={() => {
-            void results
-              .publishExam()
-              .then((out) => {
-                setPublishAllOpen(false);
-                setPublishOut({ published: out.publishedClasses, failed: out.failedClassIds });
-              })
-              .catch(() => {
-                // The sheet keeps the server's refusal wording inline.
-              });
+      {sheet === "settings" ? (
+        <ExamSheet title={t.settings.title} meta={[exam.name, listRow?.termName].filter(Boolean).join(" · ")} onClose={() => setSheet(null)} testID="exam-settings">
+          <View style={styles.opts}>
+            <SettingRow
+              title={t.settings.name}
+              meta={exam.name}
+              onPress={() => {
+                setSheet(null);
+                router.push({ pathname: "/exams/exam-form", params: { examId } });
+              }}
+            />
+            <SettingRow
+              title={t.settings.counts}
+              meta={exam.countsTowardTermResult ? t.settings.countsMeta(plainNumber(exam.weightageInTerm), listRow?.termName ?? "") : t.settings.notCounted}
+              onPress={() => {
+                setSheet(null);
+                router.push({ pathname: "/exams/exam-form", params: { examId } });
+              }}
+            />
+            <View style={[styles.opt, styles.rule]}>
+              <View style={styles.grow}>
+                <ThemedText style={styles.optTitle}>{t.settings.check}</ThemedText>
+                <ThemedText style={styles.optMeta}>{resultsOpen ? t.settings.locked : t.settings.checkMeta}</ThemedText>
+              </View>
+              <Switch
+                value={check}
+                disabled={resultsOpen || update.isPending}
+                onValueChange={(next) =>
+                  update.mutate(
+                    { ...scopeArgs, id: examId, data: { checkMarks: next } },
+                    {
+                      onSuccess: async () => {
+                        await invalidateExam();
+                        toast.show(t.settings.saved(next));
+                      },
+                      onError: (cause) => Alert.alert(toFriendlyError(cause).message),
+                    },
+                  )
+                }
+                trackColor={{ true: colors.accent, false: colors.grabber }}
+                thumbColor={colors.surface}
+                testID="exam-settings-check"
+              />
+            </View>
+            <SettingRow
+              title={t.settings.passRule}
+              meta={t.settings.passRuleMeta}
+              onPress={() => {
+                setSheet(null);
+                router.push("/exams/setup/pass-criteria");
+              }}
+            />
+          </View>
+          <Note
+            tone="white"
+            plain
+            body={[defaults.data ? t.settings.noteDefault(defaults.data.checkMarksDefault) : null, t.settings.note].filter(Boolean).join(" ")}
+          />
+        </ExamSheet>
+      ) : null}
+      {sheet === "back" ? (
+        <ExamSheet
+          title={t.back.title}
+          meta={t.back.meta}
+          onClose={() => setSheet(null)}
+          testID="exam-back"
+          buttons={
+            <>
+              <Cta
+                title={t.back.confirm}
+                tone="dark"
+                busy={move.isPending}
+                onPress={() => {
+                  setSheet(null);
+                  goTo("marks_entry", t.back.done);
+                }}
+                testID="exam-back-confirm"
+              />
+              <Cta title={t.back.keep} tone="ghost" onPress={() => setSheet(null)} />
+            </>
+          }
+        >
+          <SumBox
+            rows={[
+              ...(publishedIds.length > 0
+                ? [{ icon: "check" as const, tone: "act" as const, label: t.back.stayPublished(t.results.sections(publishedIds.map((id) => names.className(id) ?? ""))) }]
+                : []),
+              { icon: "marks", tone: "wait", label: t.back.editAgain },
+              { icon: "checkCircle", tone: "blue", label: t.back.checkedStay },
+              { icon: "refresh", tone: "muted", label: t.back.update },
+            ]}
+          />
+        </ExamSheet>
+      ) : null}
+      {sheet === "remind" ? (
+        <ExamSheet title={t.remindSheet.title} meta={t.remindSheet.meta} onClose={() => setSheet(null)} testID="exam-remind">
+          <View style={styles.sheetList}>
+            {missingRows.map((row, index) => {
+              const paper = paperById.get(row.scheduleId);
+              return (
+                <Row
+                  key={`${row.scheduleId}-${row.sectionId ?? ""}`}
+                  first={index === 0}
+                  title={paper ? `${sectionLabel(paper.classId, row.sectionId)} · ${subjectOf(paper)}` : ""}
+                  meta={[row.teacher, paper ? dayLabel(paper.examDate.slice(0, 10)) : null].filter(Boolean).join(" · ")}
+                  right={<ThemedText style={styles.leftCount}>{t.remindSheet.row(row.students - row.entered)}</ThemedText>}
+                  onPress={() => {
+                    setSheet(null);
+                    openPaper(row.scheduleId, row.sectionId);
+                  }}
+                />
+              );
+            })}
+          </View>
+        </ExamSheet>
+      ) : null}
+      {sheet === "correctPick" ? (
+        <ChoiceSheet
+          visible
+          title={t.results.correct}
+          options={publishedIds.map((id) => ({ id, label: names.className(id) ?? "" }))}
+          currentId=""
+          onSelect={(id) => {
+            setSheet(null);
+            openClass(id, true);
           }}
-          onClose={() => setPublishAllOpen(false)}
-          testIDPrefix="exam-publish-all"
+          onDismiss={() => setSheet(null)}
+          testIDPrefix="exam-correct-class"
         />
       ) : null}
-
-      <ChoiceSheet
-        visible={optionsOpen}
-        title={copy.exams.hub.optionsTitle}
-        options={sheetOptions}
-        currentId=""
-        onSelect={(id) => {
-          setOptionsOpen(false);
-          if (id === "edit") {
-            router.push({ pathname: "/exams/exam-form", params: { examId } });
-            return;
-          }
-          if (id === "papers") {
-            openSetup();
-            return;
-          }
-          if (id === "eligibility") {
-            router.push({ pathname: "/exams/[examId]/eligibility", params: { examId } });
-            return;
-          }
-          if (id === "publishAll") {
-            results.mutations.publishExam.reset();
-            setPublishAllOpen(true);
-            return;
-          }
-          const choice = moves.overflow.find((option) => option.key === id);
-          if (choice) {
-            move.reset();
-            setPending(choice);
-          }
-        }}
-        onDismiss={() => setOptionsOpen(false)}
-        testIDPrefix="exam-option"
-      />
+      {sheet === "publish" ? (
+        <PublishSheet
+          classes={readyClasses}
+          busy={publishing}
+          onClose={() => setSheet(null)}
+          onPublish={async () => {
+            setPublishing(true);
+            const ok: string[] = [];
+            const failed: string[] = [];
+            let cards = 0;
+            for (const row of readyClasses) {
+              try {
+                await results.publishClass(row.classId);
+                ok.push(row.name);
+                cards += row.cards;
+              } catch {
+                failed.push(row.name);
+              }
+            }
+            setPublishing(false);
+            setSheet(null);
+            if (ok.length > 0) toast.show(t.publish.done(ok.join(", "), cards));
+            if (failed.length > 0) Alert.alert(t.publish.failed(failed.join(", ")));
+          }}
+        />
+      ) : null}
     </>
   );
 
-  // Draft and scheduled: the exam screen IS the Papers screen, editable in
-  // place, with Save while there are changes and the next step once saved.
-  if (preEntry && scope.canUpdate && (status === "draft" || status === "scheduled")) {
+  // Draft and scheduled: the exam screen IS the Papers screen.
+  if (preEntry && scope.canUpdate) {
     return (
       <ExamSetupScreen
         embedded={{
           title: exam.name,
           meta,
-          header: (
-            <View style={styles.body}>
-              <StageLine status={status} detail={stageDetail} />
-              {moved ? <Notice tone="positive" title={moved} icon="checkCircle" testID="exam-hub-moved" /> : null}
-            </View>
-          ),
+          header: <Beads beads={beads} testID="exam-beads" />,
           overflowAction,
-          nextStep: footer,
+          nextStep: (() => {
+            const primary = stageMoves(status).primary;
+            if (!primary) return undefined;
+            return (
+              <FootBar>
+                <Cta
+                  title={transitionLabel(primary.key)}
+                  disabled={papers.length === 0}
+                  onPress={() => {
+                    move.reset();
+                    setPendingMove(primary);
+                  }}
+                  testID="exam-hub-primary"
+                />
+              </FootBar>
+            );
+          })(),
           extras: sheets,
         }}
       />
     );
   }
 
+  // ---- a teacher who does not run the exam: their own papers (F3) ---------------------------
+  if (!office) {
+    const myRows: MyPaper[] = mine.map((paper) => {
+      const row = rows.find((r) => r.scheduleId === paper.scheduleId && r.sectionId === paper.sectionId);
+      const label = `${paper.className.replace(/^Class\s+/i, "")}-${paper.sectionName} · ${paper.subjectName}`;
+      const checked = Boolean(row && row.students > 0 && row.verified >= row.students);
+      const state: MyPaper["state"] = checked
+        ? "checked"
+        : paper.entered >= paper.students
+          ? "entered"
+          : paper.entered > 0
+            ? "partial"
+            : "notStarted";
+      const metaLine =
+        state === "checked"
+          ? t.teacher.checkedBy
+          : state === "entered"
+            ? check
+              ? t.teacher.enteredWaiting(paper.students)
+              : t.teacher.enteredAll(paper.students)
+            : state === "partial"
+              ? t.teacher.left(paper.entered, paper.students)
+              : t.teacher.notStartedMeta(dayLabel(paper.examDate.slice(0, 10)));
+      return { key: `${paper.scheduleId}-${paper.sectionId}`, label, meta: metaLine, state, onPress: () => openPaper(paper.scheduleId, paper.sectionId) };
+    });
+    const entered = myRows.filter((row) => row.state === "entered" || row.state === "checked").length;
+    const waitingOne = check ? myRows.find((row) => row.state === "entered") : undefined;
+    return frame(
+      <View style={styles.body}>
+        {myRows.length === 0 ? (
+          <EmptyState icon="exams" title={t.teacher.nothing} testID="exam-mine-empty" />
+        ) : (
+          <>
+            <NowCard
+              label={t.teacher.yourPapers}
+              big={String(entered)}
+              of={t.teacher.enteredOf(entered, myRows.length)}
+              segments={[{ value: entered, color: colors.accent }]}
+              total={myRows.length}
+              testID="exam-mine-now"
+            />
+            <TeacherPapers papers={myRows} note={waitingOne ? t.teacher.note(waitingOne.label.split(" · ")[0] ?? "") : null} />
+          </>
+        )}
+        {sheets}
+      </View>,
+    );
+  }
+
+  // ---- Exam days (F4) -----------------------------------------------------------------------
+  if (status === "ongoing") {
+    const todayGroup = days.find((day) => day.date === today) ?? null;
+    const next = days.filter((day) => day.date > today).slice(0, 3);
+    const last = days[days.length - 1]?.date ?? null;
+    const dayRow = (day: { date: string; papers: ExamPaper[] }, mode: "today" | "next", first: boolean) => {
+      const tile = dayTile(day.date);
+      const subjects = [...new Set(day.papers.map((p) => subjectOf(p)))].join(", ");
+      const classes = [...new Set(day.papers.map((p) => p.classId))].sort((a, b) => names.classOrder(a) - names.classOrder(b));
+      const classText =
+        classes.length > 2
+          ? `Classes ${short(classes[0]!)}–${short(classes[classes.length - 1]!)}`
+          : `Classes ${classes.map(short).join(", ")}`;
+      const first0 = day.papers[0];
+      const time = first0 ? `${formatClock(first0.startTime.slice(0, 5))}` : null;
+      const metaLine = [classText, day.date === last && mode === "next" ? t.days.last : time, mode === "today" ? t.days.sections(day.papers.length) : null]
+        .filter(Boolean)
+        .join(" · ");
+      return (
+        <View key={day.date} style={[styles.dayRow, first ? null : styles.rule]} testID={`exam-day-${day.date}`}>
+          {tile ? <DateTile weekday={tile.weekday} day={tile.day} mode={mode} /> : null}
+          <View style={styles.grow}>
+            <ThemedText style={styles.dayTitle}>{subjects}</ThemedText>
+            <ThemedText style={styles.dayMeta}>{metaLine}</ThemedText>
+          </View>
+        </View>
+      );
+    };
+    return frame(
+      <View style={styles.body}>
+        <Beads beads={beads} testID="exam-beads" />
+        <NowCard
+          label={t.days.dayOf(Math.max(1, daysDone), days.length)}
+          big={String(writtenPapers)}
+          of={t.days.writtenOf(papers.length)}
+          segments={[{ value: writtenPapers, color: ink.indigo }]}
+          total={papers.length}
+          testID="exam-days-now"
+        />
+        <SecHead title={t.days.today(dayLabel(today) ?? "")} />
+        {todayGroup ? <XCard>{dayRow(todayGroup, "today", true)}</XCard> : <Note tone="white" body={t.days.nothingToday} />}
+        {next.length > 0 ? (
+          <>
+            <SecHead title={t.days.next} right={t.days.allDates} onRight={() => router.push({ pathname: "/exams/[examId]/setup", params: { examId } })} />
+            <XCard>{next.map((day, index) => dayRow(day, "next", index === 0))}</XCard>
+          </>
+        ) : null}
+        {sheets}
+      </View>,
+      scope.canUpdate ? (
+        <FootBar hint={t.days.hint}>
+          <Cta title={t.days.openMarks} busy={move.isPending} onPress={() => goTo("marks_entry", t.moved.marks)} testID="exam-open-marks" />
+        </FootBar>
+      ) : undefined,
+    );
+  }
+
+  // ---- Marks (A1, A2, F4b) ---------------------------------------------------------------------
+  const bars: ClassBar[] = classIds.map((classId) => {
+    const own = countRows.filter((row) => paperById.get(row.scheduleId)?.classId === classId);
+    const done = own.filter((row) => paperReady(row, check)).length;
+    const waiting = check ? own.filter(paperWaitingCheck).length : 0;
+    return {
+      classId,
+      name: names.className(classId) ?? "",
+      ready: done,
+      total: own.length,
+      segments: check
+        ? [
+            { value: done, color: ink.blue },
+            { value: waiting, color: ink.mint },
+          ]
+        : [{ value: done, color: colors.accent }],
+    };
+  });
+  const grids = new Map<string, GridClass>();
+  for (const classId of classIds) {
+    // Columns are the sections that actually sit this class's papers (an exam
+    // from an earlier session has that session's sections), else the list.
+    const sittingIds = [
+      ...new Set(placed.filter((r) => paperById.get(r.scheduleId)?.classId === classId).map((r) => r.sectionId)),
+    ];
+    const listed = (sections.data ?? []).filter((row) => row.classId === classId).map((row) => row.id as string | null);
+    const colIds = (sittingIds.length > 0 ? sittingIds : listed).sort((a, b) => sectionName(a).localeCompare(sectionName(b)));
+    const columns =
+      colIds.length === 0
+        ? [{ key: "all", label: names.className(classId) ?? "", id: null as string | null }]
+        : colIds.map((id) => {
+            const students = placed.find((r) => r.sectionId === id)?.students;
+            const name = id ? sectionName(id) : "";
+            const head = id ? (name ? `${short(classId)}-${name}` : short(classId)) : (names.className(classId) ?? "");
+            return { key: id ?? "all", label: students ? `${head} · ${students}` : head, id };
+          });
+    const classPapers = papers.filter((paper) => paper.classId === classId);
+    const subjectIds = [...new Set(classPapers.map((paper) => paper.subjectId))].sort((a, b) =>
+      (names.subjectName(a) ?? "").localeCompare(names.subjectName(b) ?? ""),
+    );
+    grids.set(classId, {
+      classId,
+      columns,
+      subjects: subjectIds.map((subjectId) => {
+        const own = classPapers.filter((paper) => paper.subjectId === subjectId);
+        let teacher: string | null = null;
+        const cells = columns.map((col) => {
+          const paper = own.find((p) => p.sectionId === col.id) ?? own.find((p) => p.sectionId === null);
+          if (!paper) return null;
+          const row = rows.find((r) => r.scheduleId === paper.id && r.sectionId === col.id);
+          if (!row) return null;
+          teacher = teacher ?? row.teacher ?? null;
+          const isWrittenNow = isWritten(paper.examDate, today);
+          const st = paperState(row, { checkMarks: check, written: isWrittenNow });
+          const tile = dayTile(paper.examDate.slice(0, 10));
+          const label =
+            st === "checked"
+              ? check
+                ? t.marks.tags.checked
+                : t.marks.tags.entered
+              : st === "entered"
+                ? t.marks.tags.entered
+                : st === "partial"
+                  ? t.marks.tags.partial(row.entered, row.students)
+                  : st === "notWritten"
+                    ? t.marks.tags.exam(tile ? `${tile.day} ${tile.month}` : "")
+                    : t.marks.tags.notStarted;
+          const tone =
+            st === "checked" ? (check ? "blue" : "act") : st === "entered" ? "act" : st === "partial" ? "wait" : st === "notWritten" ? "indigo" : "quiet";
+          return {
+            key: `${paper.id}-${col.key}`,
+            label,
+            tone: tone as "blue" | "act" | "wait" | "indigo" | "quiet",
+            onPress: st === "notWritten" ? undefined : () => openPaper(paper.id, col.id),
+          };
+        });
+        return { key: subjectId, name: names.subjectName(subjectId) ?? "", teacher, cells };
+      }),
+    });
+  }
+
+  if (status === "marks_entry") {
+    const total = countRows.length;
+    const teachers = new Set(missingRows.map((row) => row.teacher).filter(Boolean));
+    const oldest = missingRows
+      .map((row) => paperById.get(row.scheduleId)?.examDate.slice(0, 10) ?? "")
+      .filter(Boolean)
+      .sort()[0];
+    const yours = mine
+      .filter((paper) => paper.entered < paper.students && isWritten(paper.examDate, today))
+      .sort((a, b) => a.examDate.localeCompare(b.examDate))[0];
+    const nextUnwritten = byDay(unwritten)[0] ?? null;
+    const allReady = total > 0 && readyRows.length === total && unwritten.length === 0;
+    const needs = [
+      check && scope.canVerify && waitingRows.length > 0 ? "check" : null,
+      missingRows.length > 0 ? "missing" : null,
+      yours ? "yours" : null,
+    ].filter(Boolean).length;
+    const nextTile = nextUnwritten ? dayTile(nextUnwritten.date) : null;
+    const nextSubject = nextUnwritten ? [...new Set(nextUnwritten.papers.map((p) => subjectOf(p)))].join(", ") : "";
+    const hint = allReady
+      ? null
+      : nextUnwritten && nextTile
+        ? t.marks.waitWritten(nextSubject, `${nextTile.weekday} ${nextTile.day}`, total - readyRows.length)
+        : t.marks.toGo(total - readyRows.length);
+    return frame(
+      <View style={styles.body}>
+        <Beads beads={beads} testID="exam-beads" />
+        <NowCard
+          label={check ? t.marks.readyLabel : t.marks.enteredLabel}
+          big={String(readyRows.length)}
+          of={unwritten.length > 0 ? t.marks.writtenOf(total) : check ? t.marks.readyOf(total) : t.marks.enteredOf(total)}
+          segments={check ? [{ value: readyRows.length, color: ink.blue }, { value: enteredOnly, color: ink.mint }] : [{ value: readyRows.length, color: colors.accent }]}
+          total={total}
+          keys={
+            check
+              ? [
+                  { color: ink.blue, label: t.marks.keyChecked(readyRows.length) },
+                  { color: ink.mint, label: t.marks.keyEntered(enteredOnly) },
+                  { color: colors.grabber, label: t.marks.keyMissing(total - readyRows.length - enteredOnly) },
+                ]
+              : undefined
+          }
+          testID="exam-marks-now"
+        />
+        {nextUnwritten && nextTile ? (
+          <XCard>
+            <View style={styles.dayRow}>
+              <DateTile weekday={nextTile.weekday} day={nextTile.day} mode="next" />
+              <View style={styles.grow}>
+                <ThemedText style={styles.dayTitle}>{t.marks.stillToWrite(nextSubject)}</ThemedText>
+                <ThemedText style={styles.dayMeta}>
+                  {t.marks.stillToWriteMeta(
+                    (() => {
+                      const ids = [...new Set(unwritten.map((p) => p.classId))].sort((a, b) => names.classOrder(a) - names.classOrder(b));
+                      return ids.length > 2 ? `Classes ${short(ids[0]!)}–${short(ids[ids.length - 1]!)}` : `Classes ${ids.map(short).join(", ")}`;
+                    })(),
+                    unwritten.length,
+                  )}
+                </ThemedText>
+              </View>
+            </View>
+          </XCard>
+        ) : null}
+        {allReady ? (
+          <Note
+            tone="act"
+            icon="check"
+            title={check ? t.marks.allCheckedTitle : t.marks.allInTitle}
+            body={check ? t.marks.allCheckedBody : t.marks.allInBody}
+            testID="exam-all-in"
+          />
+        ) : null}
+        {needs > 0 ? (
+          <>
+            <SecHead title={t.marks.needsYou} count={needs} />
+            <XCard>
+              {[
+                check && scope.canVerify && waitingRows[0] ? (
+                  <Row
+                    key="check"
+                    icon="checkCircle"
+                    tone="blue"
+                    title={t.marks.checkPapers(waitingRows.length)}
+                    meta={t.marks.checkMeta}
+                    onPress={() => openPaper(waitingRows[0]!.scheduleId, waitingRows[0]!.sectionId)}
+                    right={<Go label={t.marks.check} tone="blue" onPress={() => openPaper(waitingRows[0]!.scheduleId, waitingRows[0]!.sectionId)} />}
+                    testID="exam-needs-check"
+                  />
+                ) : null,
+                missingRows.length > 0 ? (
+                  <Row
+                    key="missing"
+                    icon="comments"
+                    tone="wait"
+                    title={t.marks.notEntered(missingRows.length, unwritten.length > 0)}
+                    meta={t.marks.notEnteredMeta(teachers.size, oldest ? (dayLabel(oldest)?.split(" ").slice(1).join(" ") ?? null) : null)}
+                    onPress={() => setSheet("remind")}
+                    right={<Go label={t.marks.remind} tone="wait" onPress={() => setSheet("remind")} />}
+                    testID="exam-needs-remind"
+                  />
+                ) : null,
+                yours ? (
+                  <Row
+                    key="yours"
+                    icon="edit"
+                    tone="act"
+                    title={t.marks.yourPaper(`${yours.className.replace(/^Class\s+/i, "")}-${yours.sectionName} ${yours.subjectName}`)}
+                    meta={t.marks.yourPaperMeta(yours.entered, yours.students)}
+                    onPress={() => openPaper(yours.scheduleId, yours.sectionId)}
+                    right={<Go label={t.marks.enter} onPress={() => openPaper(yours.scheduleId, yours.sectionId)} />}
+                    testID="exam-needs-yours"
+                  />
+                ) : null,
+              ].filter(Boolean)}
+            </XCard>
+          </>
+        ) : null}
+        <PapersBlock bars={bars} grids={grids} check={check} allLabel={`${readyRows.length}/${total}`} />
+        {sheets}
+      </View>,
+      scope.canUpdate ? (
+        <FootBar hint={hint}>
+          <Cta
+            title={t.marks.toResults}
+            disabled={!allReady}
+            busy={move.isPending}
+            onPress={() => goTo("under_verification", t.moved.results)}
+            testID="exam-go-results"
+          />
+        </FootBar>
+      ) : undefined,
+    );
+  }
+
+  // ---- Results and published (C1, D2) -------------------------------------------------------------
+  const loadingResults = tables.some((q) => q.isPending && q.fetchStatus !== "idle");
+  const latest = summaries.reduce<string | null>((acc, row) => (row.computedAt && (!acc || row.computedAt > acc) ? row.computedAt : acc), null);
+  const ordered = [
+    ...summaries.filter((row) => row.state !== "published"),
+    ...summaries.filter((row) => row.state === "published"),
+  ];
+  const publishedFirst = status !== "under_verification" || publishedIds.length > 0;
+  const shown = publishedFirst
+    ? [...summaries.filter((row) => row.state === "published" || row.state === "correction"), ...summaries.filter((row) => row.state !== "published" && row.state !== "correction")]
+    : ordered;
+  const footer =
+    scope.canPublish && status === "under_verification" ? (
+      <FootBar
+        hint={
+          needsLook.length === 1
+            ? t.results.waits(needsLook[0]!.name)
+            : needsLook.length > 1
+              ? t.results.waitsMany(needsLook.length)
+              : null
+        }
+      >
+        <Cta
+          title={readyClasses.length > 0 ? t.results.publishReady(readyClasses.length) : t.results.nothingReady}
+          tone="dark"
+          disabled={readyClasses.length === 0}
+          onPress={() => setSheet("publish")}
+          testID="exam-publish-ready"
+        />
+      </FootBar>
+    ) : undefined;
   return frame(
     <View style={styles.body}>
-      <StageLine status={status} detail={stageDetail} />
-      {moved ? <Notice tone="positive" title={moved} icon="checkCircle" testID="exam-hub-moved" /> : null}
-      {views.length > 1 ? (
-        <SegmentBar
-          label={c.viewsLabel}
-          value={view}
-          options={views.map((v) => ({ value: v.value, label: v.label, testID: `exam-hub-view-${v.value}` }))}
-          onChange={setPicked}
-        />
-      ) : null}
-
-      {progressLoading && view !== "papers" && view !== "mine" ? (
-        <View style={styles.body}>
-          <Skeleton height={140} />
-          <Skeleton height={200} />
-        </View>
-      ) : progress.isError && view !== "papers" && view !== "mine" ? (
-        <ErrorCard cause={progress.error} onRetry={() => void progress.refetch()} testID="exam-hub-progress-error" />
-      ) : view === "overview" ? (
-        overview
-      ) : view === "verify" ? (
-        verifyView
-      ) : view === "mine" ? (
-        mineView
-      ) : view === "results" ? (
-        resultsView
-      ) : view === "papers" ? (
-        papersView
+      <Beads beads={beads} testID="exam-beads" />
+      {loadingResults ? (
+        <Skeleton height={220} />
       ) : (
-        gridView
-      )}
-
-      {publishOut ? (
-        <>
-          <Notice
-            tone="positive"
-            title={copy.exams.publication.publishAllDone(publishOut.published)}
-            icon="checkCircle"
-            testID="exam-hub-publish-all-done"
-          />
-          {publishOut.failed.length > 0 ? (
-            <Notice
-              tone="caution"
-              title={copy.exams.publication.publishAllFailed(publishOut.failed.map((id) => names.className(id) ?? id).join(", "))}
-              icon="info"
-              testID="exam-hub-publish-all-failed"
+        <XCard testID="exam-results">
+          {shown.map((row, index) => (
+            <ClassCard
+              key={row.classId}
+              data={row}
+              first={index === 0}
+              onOpen={() => openClass(row.classId)}
+              onRecalc={() => void recalc(row.classId)}
+              onCards={() => router.push({ pathname: "/exams/[examId]/class/[classId]/cards", params: { examId, classId: row.classId } })}
+              onPrint={() => void printCards(row.classId)}
+              onPdf={() => void shareCards(row.classId)}
             />
-          ) : null}
-        </>
+          ))}
+        </XCard>
+      )}
+      {publishedIds.length > 0 && scope.canPublish ? (
+        <XCard>
+          <Row
+            first
+            icon="edit"
+            tone="quiet"
+            title={t.results.correct}
+            meta={t.results.correctMeta}
+            onPress={() => (publishedIds.length === 1 ? openClass(publishedIds[0]!, true) : setSheet("correctPick"))}
+            right={<AppIcon name="chevronRight" size={18} color={colors.chevron} />}
+            testID="exam-correct"
+          />
+        </XCard>
       ) : null}
-
+      {status === "under_verification" && latest ? (
+        <Note tone="white" body={t.results.workedOut(formatTimestampDate(latest), placed.length)} />
+      ) : null}
       {sheets}
     </View>,
     footer,
   );
 }
 
-/** Students in a class with no section: their marks still count; place them. */
-function UnplacedNote({ count, className }: { count: number; className: string }) {
+/** The back moves and the lock (the forward move is the footer's; Back to Marks has its own sheet). */
+function overflowMoves(status: string) {
+  return stageMoves(status).overflow.filter((option) => option.target !== "marks_entry");
+}
+
+function SettingRow({ title, meta, onPress }: { title: string; meta: string; onPress: () => void }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={() => router.push("/students")}
-      style={({ pressed }) => [styles.unplaced, pressed ? styles.pressed : null]}
-      testID="exam-hub-unplaced"
-    >
-      <AppIcon name="personAdd" size={16} color={colors.tone.caution.fg} />
-      <ThemedText variant="meta" style={styles.grow}>
-        {examCopy.hub.unplacedNote(count, className)}
-      </ThemedText>
-      <ThemedText variant="caption" color={colors.tone.caution.fg}>
-        {examCopy.hub.placeThem}
-      </ThemedText>
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [styles.opt, styles.rule, pressed ? styles.pressed : null]}>
+      <View style={styles.grow}>
+        <ThemedText style={styles.optTitle}>{title}</ThemedText>
+        <ThemedText style={styles.optMeta}>{meta}</ThemedText>
+      </View>
+      <AppIcon name="chevronRight" size={18} color={colors.chevron} />
     </Pressable>
   );
 }
 
-/** `Theory 70 + Prac 30` / `Theory · out of 50` — the grid's second line. */
-function markingShort(paper: ExamPaper): string | null {
-  const parts = paper.components;
-  if (parts.length === 0) return null;
-  if (parts.length === 1) return `${parts[0]!.name} · ${examCopy.hub.outOfShort(plainNumber(parts[0]!.maxMarks))}`;
-  return parts.map((part) => `${part.name.length > 8 ? part.name.slice(0, 4) : part.name} ${plainNumber(part.maxMarks)}`).join(" + ");
-}
-
-/** The paper's pass mark: the override if set, else its parts' passes added up. */
-function passOf(paper: ExamPaper): string {
-  const override = Number(paper.passMarks);
-  const parts = partsPass(paper.components);
-  const total = outOf(paper.components);
-  // The stored pass mark is on the 0-100 scale; show it in the paper's own marks.
-  if (Number.isFinite(override) && override > 0 && total > 0) {
-    const raw = Math.round(((override * total) / 100) * 100) / 100;
-    return plainNumber(raw);
-  }
-  return plainNumber(parts);
-}
-
-/** `Theory 70 + Practical 30 · Mon 18 Nov` or `36 students · Wed 20 Nov · out of 100`. */
-function paperLine(paper: ExamPaper | undefined, examDate: string, students?: number): string {
-  const day = dayLabel(examDate);
-  if (!paper) return day ?? "";
-  if (students !== undefined) {
-    return [examCopy.hub.studentsCount(students), day, paper.components.length > 0 ? examCopy.hub.outOfShort(plainNumber(outOf(paper.components))) : null]
-      .filter(Boolean)
-      .join(" · ");
-  }
-  const marking = paper.components.map((part) => `${part.name} ${plainNumber(part.maxMarks)}`).join(" + ");
-  return [marking || null, day].filter(Boolean).join(" · ");
-}
-
-function HoldingList({
-  items,
+function PublishSheet({
+  classes,
+  busy,
+  onClose,
+  onPublish,
 }: {
-  items: { key: string; title: string; meta: string; caution: boolean; open: () => void }[];
+  classes: (ClassCardData & { failRule: number; ruleNeeded: number | null; ruleCounted: number; checked: number; papers: number })[];
+  busy: boolean;
+  onClose: () => void;
+  onPublish: () => void;
 }) {
-  const cut = useCut(items, 5);
-  return (
-    <>
-      <SectionHead title={examCopy.hub.holdingUp} count={items.length} />
-      <Surface testID="exam-hub-holding">
-        {cut.shown.map((item, index) => (
-          <ListRow
-            key={item.key}
-            first={index === 0}
-            title={item.title}
-            meta={item.meta}
-            metaTone={item.caution ? "caution" : "muted"}
-            onPress={item.open}
-            testID={`exam-hub-hold-${item.key}`}
-          />
-        ))}
-        {cut.hidden > 0 ? <MoreRow count={cut.hidden} onPress={cut.expand} /> : null}
-      </Surface>
-    </>
+  const sum = classes.reduce(
+    (acc, row) => ({
+      pass: acc.pass + (row.tally?.pass ?? 0),
+      comp: acc.comp + (row.tally?.compartment ?? 0),
+      fail: acc.fail + (row.tally?.fail ?? 0),
+      total: acc.total + (row.tally?.total ?? 0),
+      checked: acc.checked + row.checked,
+      papers: acc.papers + row.papers,
+      failRule: acc.failRule + row.failRule,
+    }),
+    { pass: 0, comp: 0, fail: 0, total: 0, checked: 0, papers: 0, failRule: 0 },
   );
-}
-
-function VerifyList({ items }: { items: { key: string; title: string; meta: string; open: () => void }[] }) {
-  const cut = useCut(items, 5);
+  const ruleRow = classes.find((row) => row.ruleNeeded !== null);
+  const one = classes.length === 1 ? classes[0]! : null;
   return (
-    <Surface testID="exam-hub-verify">
-      {cut.shown.map((item, index) => (
-        <ListRow
-          key={item.key}
-          first={index === 0}
-          title={item.title}
-          meta={item.meta}
-          metaTone="caution"
-          action={examCopy.hub.verifyAction}
-          actionTone="wait"
-          onPress={item.open}
-          testID={`exam-hub-verify-${item.key}`}
-        />
-      ))}
-      {cut.hidden > 0 ? <MoreRow count={cut.hidden} onPress={cut.expand} /> : null}
-    </Surface>
+    <ExamSheet
+      title={one ? t.publish.titleOne(one.name) : t.publish.titleMany(classes.length)}
+      meta={t.publish.meta(sum.total)}
+      onClose={onClose}
+      testID="exam-publish"
+      buttons={
+        sum.failRule > 0 && ruleRow ? (
+          <>
+            <Cta title={t.publish.fixFirst} onPress={() => { onClose(); router.push("/exams/setup/pass-criteria"); }} />
+            <Cta title={t.publish.anyway} tone="ghostFail" busy={busy} onPress={onPublish} />
+          </>
+        ) : (
+          <>
+            <Cta title={one ? t.publish.publishOne(one.name) : t.publish.publish} tone="dark" busy={busy} onPress={onPublish} testID="exam-publish-confirm" />
+            <Cta title={t.publish.cancel} tone="ghost" onPress={onClose} />
+          </>
+        )
+      }
+    >
+      <SumBox
+        rows={[
+          { icon: "check", tone: "act", label: t.publish.pass, value: String(sum.pass) },
+          ...(sum.comp > 0 ? [{ icon: "swap" as const, tone: "plum" as const, label: t.publish.compartment, value: String(sum.comp), valueTone: "plum" as const }] : []),
+          { icon: "close", tone: "fail", label: t.publish.fail, value: String(sum.fail), valueTone: "fail" },
+          { icon: "checkCircle", tone: "blue", label: t.publish.checked, value: `${sum.checked} of ${sum.papers}` },
+        ]}
+      />
+      {sum.failRule > 0 && ruleRow?.ruleNeeded ? (
+        <View style={styles.sheetGap}>
+          <Note tone="fail" icon="filter" title={t.publish.ruleWarn(sum.failRule, sum.total)} body={t.publish.ruleWarnBody(ruleRow.ruleNeeded, ruleRow.ruleCounted)} />
+        </View>
+      ) : null}
+    </ExamSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  body: {
-    gap: spacing.md,
-  },
-  grow: {
-    flex: 1,
-  },
-  cta: {
-    alignSelf: "stretch",
-  },
-  footer: {
-    gap: spacing.sm,
-  },
-  hint: {
-    textAlign: "center",
-  },
-  unplaced: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.tone.caution.bg,
-  },
-  note: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.xs,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.sm,
-  },
-  pressed: {
-    backgroundColor: colors.field,
-  },
-  continueTitle: {
-    marginTop: spacing.xs,
-  },
-  continueBar: {
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: colors.field,
-    overflow: "hidden",
-    marginTop: spacing.md,
-  },
-  continueFill: {
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: pal.act.solid,
-  },
-  spread: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginTop: spacing.xs,
-  },
+  flex: { flex: 1 },
+  body: { gap: spacing.md },
+  grow: { flex: 1, minWidth: 0 },
+  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+  pressed: { backgroundColor: colors.field },
+  opts: { marginTop: spacing.md },
+  opt: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: 13 },
+  optTitle: { fontSize: fontSize.body, fontFamily: fontFamily.semibold, color: colors.ink },
+  optMeta: { fontSize: fontSize.fine, color: colors.muted, marginTop: 2, lineHeight: 18 },
+  sheetList: { marginTop: spacing.md, marginHorizontal: -spacing.lg },
+  sheetGap: { marginTop: spacing.md },
+  leftCount: { fontSize: fontSize.fine, fontFamily: fontFamily.semibold, color: colors.tone.caution.fg },
+  dayRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: 11, paddingHorizontal: 14, minHeight: 56 },
+  dayTitle: { fontSize: fontSize.body, fontFamily: fontFamily.semibold, color: colors.ink },
+  dayMeta: { fontSize: fontSize.fine, color: colors.muted, marginTop: 1 },
 });

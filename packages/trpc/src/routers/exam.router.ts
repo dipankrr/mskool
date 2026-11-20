@@ -256,7 +256,6 @@ export const examRouter = router({
   /** ADR-078: school defaults for new exams (the checking switch). */
   defaults: router({
     get: staffProcedure("exam:read")
-      .input(z.object({}))
       .output(z.object({ checkMarksDefault: z.boolean() }))
       .query(({ ctx }) => examConfigService.examDefaults(ctx.scope)),
     setCheckMarks: staffProcedure("exam:create")
