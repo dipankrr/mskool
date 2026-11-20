@@ -3560,3 +3560,39 @@ owner reviewed `docs/design/mobile/prototype/exams-revamp.html` (v1) and `exams-
 parts are a call of their own (as setup already was). Starting verification is disabled while
 any paper is open, matching the server's rule that every entry must be in. Results are still
 computed from the class screen; computing on its own after verification was not built.
+
+## ADR-077 - Admit cards print from one Print screen, and fee dues are a choice made at print time
+
+**Context.** Schools hand out exam admit cards and many hold them back from students who owe
+fees, or send a due notice with them. The owner reviewed
+`docs/design/mobile/prototype/print-admit-cards.html` over several rounds on 2026-11-20 and asked
+for it to be built exactly as drawn, with the entry on More › Exams for now.
+
+**Decision.**
+1. One Print screen on the phone (`/print`). Its title is a menu of document types: admit cards
+   here; ID cards, due notices, the who-owes list and no-dues certificates open the screens that
+   already print them; report cards are shown as "Later".
+2. Admit cards are for one exam, one class and one section (or all sections, for staff who can
+   address the class). A class teacher addresses their own section, so the scope is the node they
+   name and nothing wider.
+3. Nothing about dues is stored. `exam.admitCards.list` works out each student's dues on every
+   read: open dues falling due on or before a day, plus open previous-session dues. The day is the
+   class's first paper by default; the phone can switch to today or any day and remembers it per
+   exam. A parent who pays at the counter is clear on the next read; there is no hold or release.
+4. Who prints and what students with dues get are chosen on each print: Everyone / Clear only /
+   Dues only / Selected, and Card + notice (one sheet: card on top, notice below) / Amount on the
+   card / Card only / Notice only / Hold. Everyone + Hold gives the same pages as Clear only; the
+   owner accepted the two ways. Layout (2 or 1 per A4) and an exam-timetable switch are phone
+   choices remembered per branch.
+5. Fee visibility follows the caller's grants: amounts with `fee_report:read`, a yes/no with
+   `fee_payment:read`, nothing otherwise. Notices and the amount line need amounts; the server
+   refuses them without it. Printing the cards needs `exam:read`; no new permission.
+6. The server draws the pages (ADR-059's pattern): `exam.admitCards.document` returns HTML the
+   phone turns into a PDF. It is a mutation only because a ticked list of ids does not fit a GET.
+   The page plan (`planAdmitCards`) lives in `@repo/contracts/admit-plan`, plain TypeScript the
+   phone runs to count cards, notices and sheets, so the count and the pages always agree.
+
+**Consequences.** An accountant without `exam:read` cannot print admit cards. Instruction lines
+and the dues wording are fixed text for now; a per-exam setting for them was proposed and not
+built. Seat numbers are not printed; the card uses the class roll number. Printing to a real
+printer, iOS and a teacher-only login were not walked.

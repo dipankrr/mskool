@@ -33,6 +33,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **API in production**: the API is up on Hostinger with both workers off (see the API deploy entry in the Done log). Still open: a cron entry point so the workers can run there, a production Neon branch and migration run, and a mobile build against `https://api.mskool.in`.
 - **Object storage in production**: bucket and env set-up.
 - **Exam screens revamp (ADR-076)**: owner review fixes done 2026-11-20 (no-section column, draft exam = Papers, colours). Not yet walked: any Save from Papers (copy, Start fresh, Fill dates, Mark all, Same as, the sheet's parts), the Results view, a teacher-only login, iOS. Results still computed by hand from the class screen.
+- **Admit cards and Print (ADR-077)**: built 2026-11-20 from `docs/design/mobile/prototype/print-admit-cards.html`; walked on the emulator as admin (list, Print sheet, dues day, one student, exam picker, menu, Android print preview of card + notice with UPI QR). Not walked: Collect then back (the paid message), a teacher-only login, an "All sections" print, a real printer, iOS. Instruction text per exam and seat numbers not built.
 - **Cleanup**: `apps/mobile/src/screens/more/showcase-card.tsx` is no longer used. It carries an owner edit, so it was left in place.
 
 ### Not checked on a device

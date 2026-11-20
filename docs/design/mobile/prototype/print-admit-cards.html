@@ -1,0 +1,934 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Print and Admit Cards</title>
+<style>
+/* ============================================================
+   Print screen + admit cards (2026-11-20). Mockup only, no app code.
+   Tokens from apps/mobile/src/theme, same family as exams-revamp-v2.
+   Phones are 360 wide.
+   Numbers add up: Half-yearly 2026, Class 8 A has 38 students.
+   5 have dues = 1,500 + 3,200 + 750 + 4,500 + 1,200 = 11,150. 33 clear.
+   Everyone, 2 per A4, notice with card: 33 clear cards pair up
+   (17 sheets) + 5 card-and-notice sheets = 22 sheets.
+   ============================================================ */
+@font-face { font-family: Clash; font-weight: 400; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Regular.ttf); }
+@font-face { font-family: Clash; font-weight: 500; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Medium.ttf); }
+@font-face { font-family: Clash; font-weight: 600; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Semibold.ttf); }
+@font-face { font-family: Clash; font-weight: 700; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Bold.ttf); }
+:root {
+  --canvas: #F2F3F7; --surface: #FFFFFF; --ink: #101828; --muted: #5D6674;
+  --hair: rgba(16,24,40,.08); --line: rgba(16,24,40,.16);
+  --accent: #0F7A44; --deep: #0B6B3A; --tint: #E8F5EE;
+  --field: #ECEEF3; --chev: #98A2B3; --grab: #D5DAE2; --scrim: rgba(16,24,40,.45);
+  --amb: #B54708; --amb-t: #FFFAEB; --amb-l: rgba(181,71,8,.22); --red: #B42318; --red-t: #FEF3F2;
+  --slate: #475467; --slate-t: #F2F4F7;
+  --ex: #C4520A; --ex-t: #FFF0E3;
+  --id: #1D58B8; --id-t: #EAF2FF;
+  --shadow: 0 1px 2px rgba(16,24,40,.05);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { color-scheme: light; }
+body { background: #DADBD6; color: var(--ink); font-family: Clash, system-ui, sans-serif; font-size: 15px; padding: 32px 16px 64px; }
+svg { display: block; flex: none; }
+.i { width: 20px; height: 20px; } .i-s { width: 16px; height: 16px; } .i-xs { width: 13px; height: 13px; } .i-l { width: 22px; height: 22px; }
+
+/* ---------- page ---------- */
+.wrap { max-width: 1180px; margin: 0 auto; }
+.intro h1 { font-size: 30px; font-weight: 700; letter-spacing: -.6px; }
+.intro p { margin-top: 6px; color: #3C4450; max-width: 820px; line-height: 1.5; }
+.h2 { margin: 52px 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -.4px; }
+.h2sub { color: #3C4450; max-width: 820px; line-height: 1.5; margin-bottom: 18px; font-size: 14.5px; }
+.frames { display: flex; flex-wrap: wrap; gap: 36px 24px; align-items: flex-start; }
+figure { width: 360px; max-width: 100%; }
+figure.wide { width: auto; }
+figcaption { margin-top: 12px; font-size: 13px; color: #3C4450; line-height: 1.5; max-width: 360px; }
+figcaption b { font-weight: 600; color: var(--ink); }
+.notes { display: flex; flex-direction: column; gap: 10px; max-width: 820px; }
+.notes div { background: rgba(255,255,255,.6); border-radius: 14px; padding: 12px 16px; font-size: 14px; line-height: 1.5; color: #3C4450; }
+.notes b { color: var(--ink); font-weight: 600; }
+.notes .n { display: inline-flex; width: 22px; height: 22px; border-radius: 999px; background: var(--amb-t); color: var(--amb); font-size: 12px; font-weight: 700; align-items: center; justify-content: center; margin-right: 6px; }
+.notes .ok { background: var(--tint); color: var(--deep); }
+.notes code { font-size: 12.5px; background: rgba(16,24,40,.06); padding: 1px 5px; border-radius: 5px; }
+
+/* ---------- phone ---------- */
+.phone { position: relative; width: 360px; max-width: 100%; height: 780px; background: var(--canvas); border-radius: 32px; overflow: hidden; box-shadow: 0 0 0 1px rgba(16,24,40,.1), 0 14px 34px rgba(16,24,40,.12); }
+.status { height: 32px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; }
+.status i { width: 40px; height: 8px; border-radius: 999px; background: var(--ink); opacity: .75; }
+.px { padding: 0 16px; }
+.grow { flex: 1; min-width: 0; }
+.clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tnum { font-variant-numeric: tabular-nums; }
+.mut { color: var(--muted); } .amb { color: var(--amb); } .grn { color: var(--deep); }
+.card { background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); overflow: hidden; }
+
+/* header: the document type IS the title, so the screen reads "Print › Admit cards" */
+.top { display: flex; align-items: center; gap: 8px; padding: 6px 12px 0; }
+.ib { width: 40px; height: 40px; border-radius: 999px; background: var(--surface); display: flex; align-items: center; justify-content: center; color: var(--ink); flex: none; }
+.ib.t { background: transparent; }
+.doc { padding: 4px 16px 14px; }
+.doc .k { font-size: 12px; font-weight: 600; letter-spacing: .7px; text-transform: uppercase; color: var(--muted); }
+.doc .t { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; }
+.doc .t h2 { font-size: 28px; font-weight: 700; letter-spacing: -.7px; line-height: 1.1; }
+.doc .t .dd { width: 28px; height: 28px; border-radius: 999px; background: var(--field); display: flex; align-items: center; justify-content: center; color: var(--ink); }
+
+/* one-row header: back · Print · [document ⌄] */
+.hd { display: flex; align-items: center; gap: 4px; padding: 8px 16px 12px 8px; }
+.hk { font-size: 22px; font-weight: 700; letter-spacing: -.5px; margin-right: 8px; }
+.dpk { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px 0 14px; border-radius: 999px; background: var(--surface); box-shadow: 0 0 0 1px var(--hair), var(--shadow); font-size: 16px; font-weight: 600; letter-spacing: -.2px; min-width: 0; white-space: nowrap; }
+.dpk svg { color: var(--muted); }
+/* picker bar: exam | class | section in one rounded bar, each part opens its own sheet */
+.ctx { margin: 0 16px; height: 46px; display: flex; background: var(--surface); border-radius: 14px; box-shadow: 0 0 0 1px var(--hair), var(--shadow); }
+.cs { display: flex; align-items: center; gap: 5px; padding: 0 11px; font-size: 14.5px; font-weight: 600; white-space: nowrap; position: relative; }
+.cs + .cs::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--line); }
+.cs small { font-size: 12px; font-weight: 500; color: var(--muted); }
+.cs.ex { flex: 1; min-width: 0; padding-left: 6px; gap: 8px; }
+.cs .fi { width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: var(--ex-t); color: var(--ex); flex: none; }
+.cs .lk { color: var(--muted); }
+.ctxm { padding: 6px 20px 0; font-size: 12.5px; color: var(--muted); }
+/* summary = filter: three chips */
+.fseg { display: flex; gap: 6px; margin: 12px 16px 0; }
+.fseg span { height: 36px; padding: 0 12px; border-radius: 999px; background: var(--surface); box-shadow: 0 0 0 1px var(--hair); display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.fseg em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fseg i { width: 7px; height: 7px; border-radius: 99px; background: var(--accent); }
+.fseg .d i { background: var(--amb); }
+.fseg .d b { font-weight: 600; color: var(--amb); font-variant-numeric: tabular-nums; }
+.fseg .on { background: var(--ink); color: #fff; box-shadow: none; }
+.fseg .on em { color: rgba(255,255,255,.7); }
+.fseg .d.on { background: var(--amb-t); color: var(--amb); box-shadow: inset 0 0 0 1.5px var(--amb); }
+.fseg .d.on em { color: var(--amb); }
+.fbar { display: flex; gap: 3px; height: 6px; margin: 10px 18px 0; }
+.fbar i { border-radius: 99px; background: var(--accent); }
+.fbar i.d { background: repeating-linear-gradient(135deg, var(--amb) 0 3px, #D97A2B 3px 6px); }
+.fbar i.idc { background: var(--id); }
+.fbar i.np { background: repeating-linear-gradient(135deg, #98A2B3 0 3px, #C9CED8 3px 6px); }
+.dsel { color: var(--ink) !important; }
+.dsel b { font-weight: 600; text-decoration: underline dotted; text-underline-offset: 3px; }
+/* compact pickers: exam · class · section in one row */
+.flt { display: flex; gap: 6px; padding: 0 16px; }
+.fc { height: 44px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--hair); display: flex; align-items: center; gap: 6px; padding: 0 10px; font-size: 14.5px; font-weight: 600; white-space: nowrap; flex: none; }
+.fc small { font-size: 12px; font-weight: 500; color: var(--muted); }
+.fc > svg { color: var(--muted); }
+.fc.ex { flex: 1; min-width: 0; padding-left: 5px; }
+.fc .fi { width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: var(--ex-t); color: var(--ex); flex: none; }
+.fc.lk { background: transparent; }
+.fmeta { padding: 7px 20px 0; font-size: 12.5px; color: var(--muted); }
+/* the "what for" block: exam + class + section */
+.src { margin: 0 16px; }
+.exrow { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.exrow .ic { width: 40px; height: 40px; border-radius: 13px; display: flex; align-items: center; justify-content: center; flex: none; background: var(--ex-t); color: var(--ex); }
+.exrow b { display: block; font-size: 15.5px; font-weight: 600; letter-spacing: -.1px; }
+.exrow .m { display: block; font-size: 13px; color: var(--muted); margin-top: 1px; }
+.exrow > svg.chev { color: var(--chev); }
+.pick { display: flex; gap: 8px; padding: 0 14px 14px; }
+.pk { flex: 1; height: 44px; border-radius: 12px; background: var(--field); display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 14.5px; font-weight: 600; }
+.pk small { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; display: block; line-height: 1; margin-bottom: 2px; }
+.pk div { flex: 1; min-width: 0; line-height: 1.15; }
+.pk svg { color: var(--muted); }
+
+/* summary: one sentence + a split bar, tappable halves act as the filter */
+.sum { margin: 12px 16px 0; padding: 14px; }
+.sum .l1 { display: flex; align-items: baseline; gap: 8px; }
+.sum .big { font-size: 26px; font-weight: 700; letter-spacing: -.6px; line-height: 1; }
+.sum .big small { font-size: 14px; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+.split { display: flex; gap: 3px; height: 8px; margin-top: 12px; }
+.split i { border-radius: 99px; background: var(--accent); }
+.split i.d { background: repeating-linear-gradient(135deg, var(--amb) 0 3px, #D97A2B 3px 6px); }
+.leg { display: flex; gap: 8px; margin-top: 12px; }
+.lg { flex: 1; border-radius: 12px; padding: 8px 10px; background: var(--canvas); }
+.lg b { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; }
+.lg b i { width: 8px; height: 8px; border-radius: 99px; background: var(--accent); }
+.lg.d b i { background: var(--amb); }
+.lg span { display: block; font-size: 12.5px; color: var(--muted); margin-top: 1px; }
+.lg.on { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--ink); }
+.lg.d.on { box-shadow: inset 0 0 0 1.5px var(--amb); background: var(--amb-t); }
+.lg.d.on b, .lg.d.on span { color: var(--amb); }
+
+/* list toolbar */
+.bar2 { display: flex; align-items: center; gap: 10px; padding: 12px 18px 7px; font-size: 13.5px; }
+.bar2 .lbl { font-size: 12px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+.bar2 .sa { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.bar2 .r { margin-left: auto; color: var(--muted); display: flex; align-items: center; gap: 4px; }
+
+/* student rows */
+.list { margin: 0 16px; }
+.st { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; min-height: 50px; }
+.st + .st { border-top: 1px solid var(--hair); }
+.st.sel { background: #F3FAF6; }
+.box { width: 20px; height: 20px; border-radius: 7px; box-shadow: inset 0 0 0 2px var(--line); flex: none; display: flex; align-items: center; justify-content: center; color: #fff; }
+.box.on { background: var(--accent); box-shadow: none; }
+.box.part { background: var(--accent); box-shadow: none; }
+.av { width: 34px; height: 34px; border-radius: 999px; flex: none; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; color: #fff; position: relative; }
+.av.nophoto { background: var(--field) !important; color: var(--muted); box-shadow: inset 0 0 0 1.5px dashed var(--line); }
+.av .rn { position: absolute; right: -5px; bottom: -4px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 99px; background: var(--surface); color: var(--ink); font-size: 9.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1.5px var(--canvas), 0 1px 2px rgba(16,24,40,.15); }
+.st .nm { font-size: 15px; font-weight: 600; letter-spacing: -.2px; line-height: 1.25; }
+.st .m { font-size: 12px; color: var(--muted); margin-top: 0; }
+.due { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 999px; background: var(--amb-t); color: var(--amb); font-size: 12.5px; font-weight: 600; box-shadow: inset 0 0 0 1px var(--amb-l); white-space: nowrap; }
+.due.nop { background: var(--slate-t); color: var(--slate); box-shadow: none; }
+.pb { width: 34px; height: 34px; border-radius: 999px; display: flex; align-items: center; justify-content: center; color: var(--ink); flex: none; background: var(--canvas); }
+.st.sel .pb { background: var(--surface); }
+
+/* footer */
+.foot { position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 16px 18px; background: linear-gradient(to top, var(--canvas) 72%, rgba(242,243,247,0)); z-index: 4; }
+.cta { height: 54px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 9px; box-shadow: 0 8px 20px rgba(16,24,40,.22); }
+.cta em { font-style: normal; font-weight: 500; opacity: .65; font-size: 14px; }
+.cta.off { background: #C9CED8; box-shadow: none; }
+.cta.grn { background: var(--accent); }
+.cta.ghost { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.foot.solid { background: var(--canvas); padding-top: 12px; box-shadow: 0 -1px 0 var(--hair); }
+.selbar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 0 4px; font-size: 13.5px; }
+.selbar b { font-weight: 600; }
+.selbar .x { margin-left: auto; color: var(--deep); font-weight: 600; }
+
+/* sheets */
+.scrim { position: absolute; inset: 0; background: var(--scrim); z-index: 7; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface); border-radius: 26px 26px 0 0; z-index: 8; padding: 8px 16px 18px; }
+.grab { width: 40px; height: 5px; border-radius: 99px; background: var(--grab); margin: 0 auto 14px; }
+.sheet h4 { font-size: 21px; font-weight: 700; letter-spacing: -.5px; }
+.sheet .sm { font-size: 13px; color: var(--muted); margin-top: 3px; }
+.slbl { font-size: 12px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); margin: 14px 0 8px; display: flex; align-items: center; gap: 6px; }
+.slbl em { font-style: normal; color: var(--amb); }
+/* "who" tiles: 2x2, count is the hero */
+.who { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.wt { border-radius: 14px; padding: 9px 12px; background: var(--canvas); position: relative; }
+.wt b { display: block; font-size: 22px; font-weight: 700; letter-spacing: -.5px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.wt span { display: block; font-size: 13px; font-weight: 600; margin-top: 2px; }
+.wt small { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; line-height: 1.3; }
+.wt.on { background: var(--ink); color: #fff; }
+.wt.on small { color: rgba(255,255,255,.7); }
+.wt.on::after { content: ""; position: absolute; right: 10px; top: 10px; width: 18px; height: 18px; border-radius: 99px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%23101828' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat; }
+.wt.dis { opacity: .45; }
+.wt .dot { display: inline-block; width: 7px; height: 7px; border-radius: 99px; margin-right: 5px; vertical-align: 1px; }
+/* dues treatment: radio rows with a tiny paper thumbnail so the choice is visual */
+.tr { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; }
+.tr + .tr { margin-top: 4px; }
+.tr.on { background: var(--amb-t); box-shadow: inset 0 0 0 1.5px var(--amb-l); }
+.tr b { display: block; font-size: 14.5px; font-weight: 600; }
+.tr .m { display: block; font-size: 12.5px; color: var(--muted); margin-top: 1px; line-height: 1.35; }
+.radio { width: 22px; height: 22px; border-radius: 99px; box-shadow: inset 0 0 0 2px var(--line); flex: none; }
+.radio.on { box-shadow: inset 0 0 0 7px var(--amb); }
+.radio.g.on { box-shadow: inset 0 0 0 7px var(--accent); }
+.thumb { width: 30px; height: 40px; border-radius: 4px; background: #fff; box-shadow: 0 0 0 1px var(--line); flex: none; padding: 3px; display: flex; flex-direction: column; gap: 2px; }
+.thumb i { display: block; height: 3px; border-radius: 2px; background: #CBD2DC; }
+.thumb i.s { width: 60%; }
+.thumb .th { flex: 1; border-radius: 2px; display: flex; flex-direction: column; gap: 2px; padding: 2px; background: #F4F6F9; }
+.thumb .th.n { background: var(--amb-t); box-shadow: inset 0 0 0 1px var(--amb-l); }
+.thumb .band { display: block; flex: none; height: 5px; border-radius: 1px; background: var(--amb); opacity: .8; }
+.opts2 { display: flex; gap: 8px; }
+.o2 { flex: 1; height: 52px; border-radius: 14px; background: var(--canvas); display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 0 12px; column-gap: 6px; }
+.o2 small { grid-column: 1; font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; line-height: 1; align-self: end; }
+.o2 b { grid-column: 1; font-size: 15px; font-weight: 600; align-self: start; margin-top: 3px; }
+.o2 svg { grid-column: 2; grid-row: 1 / 3; color: var(--muted); }
+.who3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.who3 .wt b { font-size: 20px; }
+.who3 .wt.on::after { width: 16px; height: 16px; right: 8px; top: 8px; background-size: 10px; }
+.dg { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.dg.four { grid-template-columns: repeat(4, 1fr); }
+.dt5 { border-radius: 12px; background: var(--canvas); padding: 9px 3px 8px; text-align: center; font-size: 11.5px; font-weight: 600; line-height: 1.2; color: var(--ink); }
+.dt5 .thumb { margin: 0 auto 7px; width: 32px; height: 44px; }
+.dt5.on { background: var(--amb-t); color: var(--amb); box-shadow: inset 0 0 0 1.5px var(--amb); }
+.thumb .th.blank { background: transparent; box-shadow: inset 0 0 0 1px dashed var(--line); outline: 1px dashed #C9CED8; outline-offset: -1px; }
+.thumb.held { background: repeating-linear-gradient(135deg, #fff 0 4px, #F2F4F7 4px 8px); align-items: center; justify-content: center; color: var(--chev); }
+.dnote { margin-top: 8px; padding: 9px 12px; border-radius: 12px; background: var(--amb-t); color: var(--amb); font-size: 12.5px; line-height: 1.4; }
+.dnote b { font-weight: 600; }
+.dnote.grn { background: var(--tint); color: var(--deep); }
+.swr { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 8px 12px; border-radius: 14px; background: var(--canvas); }
+.swr b { display: block; font-size: 14.5px; font-weight: 600; }
+.swr .m { display: block; font-size: 12px; color: var(--muted); }
+.dopt { display: flex; align-items: center; gap: 12px; padding: 12px 10px; border-radius: 14px; }
+.dopt + .dopt { margin-top: 2px; }
+.dopt.on { background: var(--tint); }
+.dopt b { display: block; font-size: 15px; font-weight: 600; }
+.dopt .m { display: block; font-size: 12.5px; color: var(--muted); margin-top: 1px; }
+.dn { text-align: right; font-size: 12.5px; color: var(--amb); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dn b { display: block; font-size: 17px; line-height: 1.1; }
+.segp { display: flex; background: var(--field); border-radius: 999px; padding: 3px; gap: 2px; }
+.segp span { flex: 1; height: 36px; border-radius: 999px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.segp span.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(16,24,40,.1); }
+.out { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 12px 14px; border-radius: 14px; background: var(--canvas); font-size: 13.5px; }
+.out b { font-weight: 600; }
+.out .sheets { margin-left: auto; text-align: right; font-size: 12.5px; color: var(--muted); }
+.out .sheets b { display: block; font-size: 15px; color: var(--ink); }
+.btns { display: flex; gap: 8px; margin-top: 12px; }
+.btns .cta { flex: 1; box-shadow: none; }
+.btns .cta.ghost { flex: 0 0 auto; padding: 0 18px; box-shadow: inset 0 0 0 1px var(--line); }
+.toggle { width: 44px; height: 26px; border-radius: 99px; background: var(--accent); position: relative; flex: none; }
+.toggle::after { content: ""; position: absolute; right: 3px; top: 3px; width: 20px; height: 20px; border-radius: 99px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.toggle.off { background: var(--grab); } .toggle.off::after { right: auto; left: 3px; }
+.trow { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--amb-t); }
+.trow b { display: block; font-size: 14.5px; font-weight: 600; color: var(--amb); }
+.trow .m { display: block; font-size: 12.5px; color: var(--amb); opacity: .85; margin-top: 1px; }
+
+/* doc-type sheet */
+.dt { display: flex; align-items: center; gap: 12px; padding: 11px 4px; }
+.dt + .dt { border-top: 1px solid var(--hair); }
+.dt .ic { width: 42px; height: 42px; border-radius: 13px; display: flex; align-items: center; justify-content: center; flex: none; }
+.dt b { display: block; font-size: 15.5px; font-weight: 600; }
+.dt .m { display: block; font-size: 12.5px; color: var(--muted); margin-top: 1px; }
+.dt.on { background: var(--canvas); border-radius: 14px; padding: 11px 10px; margin: 0 -6px; }
+.dt.on + .dt { border-top-color: transparent; }
+.dt.soon { opacity: .5; }
+.tag { height: 22px; padding: 0 8px; border-radius: 99px; font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; background: var(--slate-t); color: var(--slate); flex: none; }
+.ok-ic { width: 22px; height: 22px; border-radius: 99px; background: var(--ink); color: #fff; display: flex; align-items: center; justify-content: center; flex: none; }
+.glbl { font-size: 11.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); margin: 14px 4px 4px; }
+
+/* exam picker */
+.xe { display: flex; gap: 12px; align-items: center; padding: 12px 4px; }
+.xe + .xe { border-top: 1px solid var(--hair); }
+.xe .cal { width: 46px; flex: none; border-radius: 12px; background: var(--slate-t); text-align: center; padding: 6px 0 5px; }
+.xe .cal small { display: block; font-size: 10.5px; font-weight: 600; text-transform: uppercase; color: var(--muted); letter-spacing: .4px; }
+.xe .cal b { display: block; font-size: 17px; font-weight: 700; line-height: 1.1; }
+.xe .cal.live { background: var(--ex-t); } .xe .cal.live small, .xe .cal.live b { color: var(--ex); }
+.xe b.n { display: block; font-size: 15.5px; font-weight: 600; }
+.xe .m { font-size: 12.5px; color: var(--muted); margin-top: 2px; display: flex; align-items: center; gap: 5px; }
+.xe.on { background: var(--canvas); border-radius: 14px; padding: 12px 10px; margin: 0 -6px; }
+.xe.on + .xe { border-top-color: transparent; }
+.xe.dim { opacity: .5; }
+
+/* single-student sheet */
+.who1 { display: flex; align-items: center; gap: 12px; }
+.brk { background: var(--canvas); border-radius: 14px; padding: 4px 14px; margin-top: 14px; }
+.brk div { display: flex; justify-content: space-between; padding: 9px 0; font-size: 14.5px; }
+.brk div + div { border-top: 1px solid var(--hair); }
+.brk div b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.brk .tot { font-weight: 600; }
+.act { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 4px 2px; }
+.act + .act { border-top: 1px solid var(--hair); }
+.act .dot { width: 38px; height: 38px; border-radius: 12px; background: var(--field); display: flex; align-items: center; justify-content: center; color: var(--ink); flex: none; }
+.act b { display: block; font-size: 15px; font-weight: 600; }
+.act .grow > span { display: block; font-size: 12.5px; color: var(--muted); margin-top: 1px; }
+.act > svg { color: var(--chev); }
+
+/* states */
+.blk { margin: 14px 16px 0; padding: 22px 18px; text-align: center; }
+.blk .ill { width: 64px; height: 64px; border-radius: 22px; margin: 0 auto 12px; display: flex; align-items: center; justify-content: center; background: var(--amb-t); color: var(--amb); }
+.blk h5 { font-size: 18px; font-weight: 700; letter-spacing: -.3px; }
+.blk p { font-size: 13.5px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
+.miss { text-align: left; margin-top: 14px; border-radius: 14px; background: var(--canvas); }
+.miss div { display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-size: 14px; }
+.miss div + div { border-top: 1px solid var(--hair); }
+.miss b { font-weight: 600; }
+.miss span { margin-left: auto; font-size: 12.5px; color: var(--amb); font-weight: 600; }
+.sk { background: var(--field); border-radius: 6px; height: 12px; }
+.toast { position: absolute; left: 16px; right: 16px; bottom: 92px; z-index: 6; background: var(--ink); color: #fff; border-radius: 16px; padding: 12px 14px; display: flex; gap: 10px; align-items: center; font-size: 13.5px; box-shadow: 0 8px 22px rgba(16,24,40,.25); }
+.toast b { font-weight: 600; }
+.toast .u { margin-left: auto; color: #8FE3B5; font-weight: 600; }
+
+/* ---------- paper ---------- */
+.papers { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+.a4 { width: 520px; max-width: 100%; aspect-ratio: 210 / 297; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 12px 30px rgba(16,24,40,.14); display: flex; flex-direction: column; font-family: "Segoe UI", Arial, sans-serif; color: #111; }
+.half { flex: 1; padding: 12px 20px 9px; display: flex; flex-direction: column; position: relative; }
+.half + .half { border-top: 1px dashed #9AA3AF; }
+.half + .half::before { content: "✂"; position: absolute; top: -9px; left: 14px; background: #fff; padding: 0 4px; font-size: 12px; color: #9AA3AF; }
+.ph { display: flex; align-items: center; gap: 10px; padding-bottom: 7px; border-bottom: 1.5px solid #111; }
+.logo { width: 34px; height: 34px; border-radius: 99px; border: 1.5px solid #111; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; flex: none; }
+.ph .sn { font-size: 14px; font-weight: 800; letter-spacing: .2px; text-transform: uppercase; }
+.ph .sa { font-size: 8.5px; color: #444; margin-top: 1px; }
+.ph .dt2 { margin-left: auto; text-align: right; }
+.ph .dt2 b { display: block; font-size: 12px; font-weight: 800; letter-spacing: 1.5px; padding: 3px 8px; border: 1.5px solid #111; border-radius: 3px; }
+.ph .dt2 span { display: block; font-size: 8.5px; margin-top: 3px; color: #333; }
+.pbody { display: flex; gap: 12px; margin-top: 9px; }
+.photo { width: 62px; height: 76px; border: 1px solid #111; flex: none; background: linear-gradient(160deg, #D9DEE6, #B8C1CE); position: relative; overflow: hidden; }
+.photo::before { content: ""; position: absolute; left: 50%; top: 16px; width: 26px; height: 26px; margin-left: -13px; border-radius: 99px; background: #8E99A8; }
+.photo::after { content: ""; position: absolute; left: 50%; bottom: -14px; width: 50px; height: 34px; margin-left: -25px; border-radius: 50% 50% 0 0; background: #8E99A8; }
+.kv { flex: 1; display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 3px 8px; font-size: 9.5px; align-content: start; }
+.kv span { color: #555; }
+.kv b { font-weight: 700; }
+.kv .nm2 { grid-column: 2 / 5; font-size: 12px; }
+.qr { width: 46px; height: 46px; flex: none; background:
+  conic-gradient(from 90deg at 2px 2px, #111 25%, transparent 0) 0 0/6px 6px; opacity: .85; outline: 1px solid #111; outline-offset: 2px; }
+table.tt { width: 100%; border-collapse: collapse; margin-top: 9px; font-size: 9px; }
+table.tt th { text-align: left; font-weight: 700; padding: 3px 5px; border: 1px solid #111; background: #EEE; font-size: 8.5px; text-transform: uppercase; letter-spacing: .3px; }
+table.tt td { padding: 3px 5px; border: 1px solid #111; font-variant-numeric: tabular-nums; }
+.inst { margin-top: 7px; font-size: 8.3px; color: #333; line-height: 1.4; }
+.sig { margin-top: auto; display: flex; justify-content: space-between; padding-top: 8px; font-size: 8.5px; }
+.sig div { width: 120px; text-align: center; border-top: 1px solid #111; padding-top: 2px; }
+.duebox { margin-top: 8px; border: 1.5px solid #111; border-left-width: 5px; padding: 5px 8px; font-size: 9.5px; display: flex; align-items: center; gap: 8px; }
+.duebox b { font-weight: 800; font-size: 11px; }
+.ntitle { text-align: center; margin-top: 9px; font-size: 13px; font-weight: 800; letter-spacing: 1px; }
+.nbody { font-size: 9.5px; line-height: 1.5; margin-top: 7px; }
+.nrow { display: flex; gap: 14px; margin-top: 8px; align-items: flex-start; }
+table.dt3 { flex: 1; border-collapse: collapse; font-size: 9.5px; }
+table.dt3 td { padding: 3px 6px; border-bottom: 1px solid #ccc; }
+table.dt3 td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+table.dt3 tr.tot td { border-top: 1.5px solid #111; border-bottom: none; font-weight: 800; font-size: 11px; }
+.upi { width: 88px; text-align: center; font-size: 8px; color: #333; }
+.upi .qr { width: 70px; height: 70px; margin: 0 auto 4px; }
+.lab { margin-top: 12px; font-size: 13px; color: #3C4450; max-width: 520px; line-height: 1.5; }
+.lab b { color: var(--ink); font-weight: 600; }
+/* admit card v2: the exam name is the loudest line after the student's name */
+.ach { display: flex; align-items: center; gap: 10px; }
+.ach .logo { width: 36px; height: 36px; }
+.ach .sn { font-size: 15px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; line-height: 1.1; }
+.ach .sa { font-size: 8.3px; color: #444; margin-top: 2px; }
+.ach .ses { margin-left: auto; text-align: right; font-size: 8.3px; color: #333; line-height: 1.35; }
+.ach .ses b { display: block; font-size: 10px; color: #111; }
+.band { margin-top: 7px; background: #111; color: #fff; display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 5px; }
+.band .ad { background: #fff; color: #111; font-size: 8.5px; font-weight: 800; letter-spacing: 2px; padding: 3px 6px 3px 8px; flex: none; }
+.band .xn { font-size: 15.5px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; flex: 1; white-space: nowrap; }
+.band .xd { font-size: 9px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; white-space: nowrap; }
+.acst { display: flex; gap: 11px; margin-top: 8px; align-items: stretch; }
+.acst .photo { width: 58px; height: 70px; }
+.acst .who2 { flex: 1; min-width: 0; }
+.acst .nm3 { font-size: 16px; font-weight: 800; letter-spacing: .3px; text-transform: uppercase; line-height: 1.1; }
+.acst .cl { font-size: 10.5px; font-weight: 700; margin-top: 3px; }
+.acst .kv2 { display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; font-size: 9px; margin-top: 5px; }
+.acst .kv2 span { color: #555; }
+.acst .kv2 b { font-weight: 700; }
+.roll { width: 66px; border: 2px solid #111; display: flex; flex-direction: column; align-items: center; justify-content: center; flex: none; }
+.roll small { font-size: 7.5px; font-weight: 800; letter-spacing: 1.2px; }
+.roll b { font-size: 30px; font-weight: 800; line-height: 1; margin-top: 2px; }
+table.tt2 { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 8.8px; }
+table.tt2 th { text-align: left; font-weight: 800; padding: 2.5px 5px; border-bottom: 1.5px solid #111; border-top: 1.5px solid #111; font-size: 7.5px; text-transform: uppercase; letter-spacing: .6px; }
+table.tt2 td { padding: 2px 5px; border-bottom: 1px solid #BBB; font-variant-numeric: tabular-nums; }
+table.tt2 td.sg { width: 72px; border-left: 1px solid #BBB; }
+table.tt2 td b { font-weight: 700; }
+.subs { margin-top: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.subs div { border: 1px solid #111; height: 34px; padding: 3px 5px; font-size: 9px; font-weight: 700; display: flex; flex-direction: column; justify-content: space-between; }
+.subs div span { font-size: 7px; font-weight: 500; color: #666; }
+.nott { margin-top: 7px; font-size: 9px; border: 1px dashed #777; padding: 4px 7px; }
+.inst2 { margin-top: 6px; font-size: 7.9px; color: #333; line-height: 1.4; columns: 2; column-gap: 14px; padding-left: 10px; }
+.inst2 li { break-inside: avoid; }
+.sig2 { margin-top: auto; display: flex; align-items: flex-end; justify-content: space-between; padding-top: 6px; font-size: 8.3px; }
+.sig2 > div { width: 118px; text-align: center; border-top: 1px solid #111; padding-top: 2px; }
+.sig2 .qrw { width: auto; border: none; display: flex; align-items: center; gap: 5px; font-size: 7px; color: #555; text-align: left; line-height: 1.3; }
+.sig2 .qr { width: 30px; height: 30px; outline-offset: 1px; }
+.zoom { width: 520px; max-width: 100%; aspect-ratio: 210 / 148.5; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 12px 30px rgba(16,24,40,.14); display: flex; font-family: "Segoe UI", Arial, sans-serif; color: #111; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="M5.5 12.5l4.2 4.2L18.5 8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="minus" viewBox="0 0 24 24"><path d="M7 12h10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="print" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M7 8V3.8h10V8"/><rect x="3" y="8" width="18" height="9" rx="2.5"/><path d="M7 14h10v6.2H7z" fill="var(--surface, #fff)"/><circle cx="17.3" cy="11" r=".6" fill="currentColor"/></g></symbol>
+    <symbol id="share" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3.5M7.5 8L12 3.5 16.5 8"/><path d="M5 12.5v6A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5v-6"/></g></symbol>
+    <symbol id="admit" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.7" cy="10.5" r="2.2"/><path d="M5.8 16.3c.6-1.7 1.6-2.5 2.9-2.5s2.3.8 2.9 2.5M14 9.5h4M14 13h4"/></g></symbol>
+    <symbol id="idc" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><rect x="5" y="2.8" width="14" height="18.4" rx="3"/><path d="M10 2.8v2.4h4V2.8"/><circle cx="12" cy="11" r="2.4"/><path d="M8.6 17c.6-1.7 1.8-2.5 3.4-2.5s2.8.8 3.4 2.5"/></g></symbol>
+    <symbol id="notice" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9.5 12h6M9.5 15.5h4"/><path d="M9.5 8.5h2.5"/></g></symbol>
+    <symbol id="listi" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.6" cy="6.5" r="1" fill="currentColor"/><circle cx="4.6" cy="12" r="1" fill="currentColor"/><circle cx="4.6" cy="17.5" r="1" fill="currentColor"/></g></symbol>
+    <symbol id="award" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><circle cx="12" cy="9" r="5.5"/><path d="M8.8 13.5L7.5 21l4.5-2.4 4.5 2.4-1.3-7.5"/><path d="M9.8 9l1.5 1.5 3-3"/></g></symbol>
+    <symbol id="report" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 16v-3M12 16V9M16 16v-5"/></g></symbol>
+    <symbol id="cal" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></g></symbol>
+    <symbol id="alert" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5L2.8 19.5h18.4z"/><path d="M12 10v4.2"/><circle cx="12" cy="17" r=".5" fill="currentColor"/></g></symbol>
+    <symbol id="rupee" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.5h10M7 9h10M10 4.5c3.2 0 4.8 1.6 4.8 4.5S13 13.5 9.8 13.5H7L15 20"/></g></symbol>
+    <symbol id="camoff" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M9.5 5h5l1.5 2h3a2 2 0 0 1 2 2v8.5M17.5 20H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.5"/><path d="M10.2 10.3a3 3 0 0 0 4 4"/></g></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></g></symbol>
+    <symbol id="sort" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5v14M4 16l3 3 3-3M17 19V5M14 8l3-3 3 3"/></g></symbol>
+    <symbol id="hand" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15h3.5l4 1.5h4a1.5 1.5 0 0 0 0-3H11"/><path d="M6.5 20H3v-8h3.5zM14.5 13.5l4.3-2.2a1.6 1.6 0 0 1 1.7 2.6L15 18.7a3 3 0 0 1-2 .8H6.5"/><circle cx="15" cy="6" r="2.8"/></g></symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <div class="intro">
+    <h1>Print screen and admit cards</h1>
+    <p>One Print screen for every printed document. The type of document is the title, and choosing another type changes the filters below it. Admit cards come first. Each one is drawn for one exam, one class and one section. A student who owes fees is marked in the list, and you decide how to handle them each time you print. Nothing is held or saved, so once a parent pays, that student's next card prints like any other.</p>
+  </div>
+
+  <!-- ============================== MAIN ============================== -->
+  <h2 class="h2">1 · The main path</h2>
+  <p class="h2sub">Choose the exam, class and section, check the list, then press Print. The amber marks are the only colour that matters here. Everything else is neutral, so the five students with dues stand out among the 38.</p>
+  <div class="frames">
+
+    <!-- F1 list -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="hd"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="hk">Print</span><span class="dpk">Admit cards<svg class="i-s"><use href="#down"/></svg></span></div>
+        <div data-ctx="hy"></div>
+        <div data-fseg="main"></div>
+        <div class="bar2"><span class="sa"><span class="box"></span>Select all</span><span class="r dsel">Dues as on <b>14 Dec</b><svg class="i-xs"><use href="#down"/></svg></span></div>
+        <div class="card list" data-rows="main"></div>
+        <div class="foot"><div class="cta"><svg class="i"><use href="#print"/></svg>Print 38 admit cards</div></div>
+      </div>
+      <figcaption><b>The list.</b> The header is one row: back, Print, and the document type. Exam, class and section are one row of pickers, with the exam's dates in a line below so you know it's the right one. The three chips under it are both the summary and the filter. Rows are 50px tall, so about nine students fit on a phone screen. The roll number sits on the photo, because cards are handed out in roll order. "Dues as on 14 Dec" can be tapped to change the day.</figcaption>
+    </figure>
+
+    <!-- F2 filtered dues -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="hd"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="hk">Print</span><span class="dpk">Admit cards<svg class="i-s"><use href="#down"/></svg></span></div>
+        <div data-ctx="hy"></div>
+        <div data-fseg="dues"></div>
+        <div class="bar2"><span class="sa"><span class="box"></span>Select these 5</span><span class="r dsel">Dues as on <b>14 Dec</b><svg class="i-xs"><use href="#down"/></svg></span></div>
+        <div class="card list" data-rows="dues"></div>
+        <div class="foot"><div class="cta"><svg class="i"><use href="#print"/></svg>Print 5 admit cards</div></div>
+      </div>
+      <figcaption><b>Only students with dues.</b> Tap All to see everyone again. A fee counts if it falls due by the "Dues as on" day, which is the first paper by default. This view is how the accountant works through the list before exam week.</figcaption>
+    </figure>
+
+    <!-- F3 selection -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="hd"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="hk">Print</span><span class="dpk">Admit cards<svg class="i-s"><use href="#down"/></svg></span></div>
+        <div data-ctx="hy"></div>
+        <div data-fseg="main"></div>
+        <div class="bar2"><span class="sa"><span class="box part"><svg class="i-xs"><use href="#minus"/></svg></span>3 selected</span><span class="r dsel">Dues as on <b>14 Dec</b><svg class="i-xs"><use href="#down"/></svg></span></div>
+        <div class="card list" data-rows="sel"></div>
+        <div class="foot solid">
+          <div class="selbar"><b>3 selected</b><span class="mut">· 1 has dues</span><span class="x">Clear</span></div>
+          <div class="cta"><svg class="i"><use href="#print"/></svg>Print 3 selected</div>
+        </div>
+      </div>
+      <figcaption><b>Picking a few by hand.</b> Ticking any box turns the button into "Print 3 selected" and shows how many of them have dues. This covers the late admission, the lost card and the student who just paid.</figcaption>
+    </figure>
+  </div>
+
+  <!-- ============================== SHEET ============================== -->
+  <h2 class="h2">2 · The Print sheet: who, and what the students with dues get</h2>
+  <p class="h2sub">Two separate questions. <b>Who</b> is in the stack. <b>For the students with dues</b>, what prints for them: five small pictures of the paper, one tap each. "Print who paid" from your sketch is Everyone + Hold. Then the paper, and a count of cards, notices and sheets before anything prints.</p>
+  <div class="frames">
+
+    <!-- F4 sheet: everyone + card and notice -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="hd"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="hk">Print</span><span class="dpk">Admit cards<svg class="i-s"><use href="#down"/></svg></span></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <h4>Print admit cards</h4>
+          <div class="sm">Half-yearly 2026 · Class 8 A · dues as on 14 Dec</div>
+
+          <div class="slbl">Who</div>
+          <div class="who3">
+            <div class="wt on"><b>38</b><span>Everyone</span></div>
+            <div class="wt"><b>33</b><span><i class="dot" style="background:var(--accent)"></i>Clear only</span></div>
+            <div class="wt"><b>5</b><span><i class="dot" style="background:var(--amb)"></i>Dues only</span></div>
+          </div>
+
+          <div class="slbl">For the <em>5 with dues</em></div>
+          <div class="dg" data-dg="cn"></div>
+          <div class="dnote"><b>One sheet each:</b> the card on the top half, the notice with the amount on the bottom half. Cut along the line.</div>
+
+          <div class="slbl">Paper</div>
+          <div class="segp"><span class="on">2 cards per A4</span><span>1 per A4</span></div>
+          <div class="swr"><span class="grow"><b>Exam timetable</b><span class="m">6 papers with date, time and room</span></span><span class="toggle"></span></div>
+
+          <div class="out">
+            <span><b>38 cards</b> + <b class="amb">5 notices</b></span>
+            <span class="sheets"><b class="tnum">22 sheets</b>A4, one side</span>
+          </div>
+          <div class="btns">
+            <div class="cta ghost"><svg class="i"><use href="#share"/></svg></div>
+            <div class="cta"><svg class="i"><use href="#print"/></svg>Print</div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Default: everyone, card + notice.</b> Who: Everyone, Clear only, Dues only. "Card + notice" is one card per student, not two. The notice prints on the bottom half of the same sheet. The line under the pictures says what the chosen one does. Timetable is a switch again and Layout is back to the two-way control. The phone remembers all of this for each school.</figcaption>
+    </figure>
+
+    <!-- F5 sheet: notice only -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="hd"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="hk">Print</span><span class="dpk">Admit cards<svg class="i-s"><use href="#down"/></svg></span></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <h4>Print admit cards</h4>
+          <div class="sm">Half-yearly 2026 · Class 8 A · dues as on 14 Dec</div>
+
+          <div class="slbl">Who</div>
+          <div class="who3">
+            <div class="wt"><b>38</b><span>Everyone</span></div>
+            <div class="wt on"><b>33</b><span><i class="dot" style="background:#7BE0A8"></i>Clear only</span></div>
+            <div class="wt"><b>5</b><span><i class="dot" style="background:var(--amb)"></i>Dues only</span></div>
+          </div>
+
+          <div class="slbl">The <em>5 held back</em></div>
+          <div class="trow">
+            <span class="grow"><b>Also print their due notices</b><span class="m">Each notice says the admit card is waiting at the office until the fees are paid.</span></span>
+            <span class="toggle"></span>
+          </div>
+
+          <div class="slbl">Paper</div>
+          <div class="segp"><span class="on">2 cards per A4</span><span>1 per A4</span></div>
+          <div class="swr"><span class="grow"><b>Exam timetable</b><span class="m">6 papers with date, time and room</span></span><span class="toggle"></span></div>
+
+          <div class="out">
+            <span><b>33 cards</b> + <b class="amb">5 notices</b></span>
+            <span class="sheets"><b class="tnum">20 sheets</b>5 cards held</span>
+          </div>
+          <div class="btns">
+            <div class="cta ghost"><svg class="i"><use href="#share"/></svg></div>
+            <div class="cta"><svg class="i"><use href="#print"/></svg>Print</div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Clear only ("Print who paid").</b> The dues pictures give way to one switch: also print notices for the held students? Notices go after the cards, so the cards stay in roll order. 33 cards fill 17 sheets and 5 notices fill 3 more, so 20. Switch off: 17. Everyone + Hold gives the same pages; both ways stay, as agreed. The <b>Selected</b> tile appears only when rows are ticked, and then the Who row has four tiles.</figcaption>
+    </figure>
+
+    <!-- F6 dues date -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="hd"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="hk">Print</span><span class="dpk">Admit cards<svg class="i-s"><use href="#down"/></svg></span></div>
+        <div data-ctx="hy"></div>
+        <div data-fseg="main"></div>
+        <div class="bar2"><span class="sa"><span class="box"></span>Select all</span><span class="r dsel">Dues as on <b>14 Dec</b><svg class="i-xs"><use href="#down"/></svg></span></div>
+        <div class="card list" data-rows="main"></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <h4>Count dues up to</h4>
+          <div class="sm">Only fees that fall due by this day mark a student</div>
+          <div style="margin-top:12px">
+            <div class="dopt on"><span class="radio g on"></span><span class="grow"><b>When the exam starts</b><span class="m">Mon 14 Dec · first paper</span></span><span class="dn"><b>5</b>₹11,150</span></div>
+            <div class="dopt"><span class="radio g"></span><span class="grow"><b>Today</b><span class="m">Fri 20 Nov · only fees already late</span></span><span class="dn"><b>4</b>₹7,400</span></div>
+            <div class="dopt"><span class="radio g"></span><span class="grow"><b>Another day</b><span class="m">Pick from the calendar</span></span><svg class="i" style="color:var(--chev)"><use href="#cal"/></svg></div>
+          </div>
+          <div class="dnote grn" style="margin-top:14px">The notices and the amount on cards use the same day, so the paper always matches the list.</div>
+        </div>
+      </div>
+      <figcaption><b>"Dues as on" can be changed.</b> Tap it in the list header. Each choice shows how many students it marks and how much, so you can see the difference before choosing. "When the exam starts" stays the default, because December's fee falls due before the first paper. The phone remembers the choice for that exam.</figcaption>
+    </figure>
+
+    <!-- F6b single student -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="hd"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="hk">Print</span><span class="dpk">Admit cards<svg class="i-s"><use href="#down"/></svg></span></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="who1">
+            <span class="av" style="background:#6E59C9;width:42px;height:42px">AG<span class="rn">1</span></span>
+            <span class="grow"><h4 style="font-size:19px">Aarav Gupta</h4><div class="sm">Class 8 A · Adm 2019/041</div></span>
+            <span class="due tnum">₹1,500 due</span>
+          </div>
+          <div class="brk">
+            <div><span>November tuition</span><b>₹750</b></div>
+            <div><span>December tuition <span class="mut">· due 10 Dec</span></span><b>₹750</b></div>
+            <div class="tot"><span>Due as on 14 Dec</span><b>₹1,500</b></div>
+          </div>
+          <div class="act" style="margin-top:8px"><span class="dot" style="background:var(--tint);color:var(--deep)"><svg class="i"><use href="#rupee"/></svg></span><span class="grow"><b>Collect ₹1,500</b><span>Then the card prints clear</span></span><svg class="i"><use href="#chev"/></svg></div>
+          <div class="slbl" style="margin-top:10px">Or print</div>
+          <div class="dg" data-dg="none"></div>
+        </div>
+      </div>
+      <figcaption><b>One student with dues.</b> A parent is at the desk, so collecting comes first. Below are the same five pictures as the Print sheet (Hold is left out, because you tapped print on purpose). Tapping one goes straight to the phone's print screen. A student with no dues skips this sheet.</figcaption>
+    </figure>
+  </div>
+
+  <!-- ============================== DYNAMIC ============================== -->
+  <h2 class="h2">3 · One Print screen for every document</h2>
+  <p class="h2sub">The title is a menu. Each type of document brings its own filters and its own print sheet, and the list, summary and footer stay where they are. The menu shows only what this person is allowed to print. Every document already exists except admit cards; this screen just puts them in one place.</p>
+  <div class="frames">
+
+    <!-- F7 doc picker -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="hd"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="hk">Print</span><span class="dpk">Admit cards<svg class="i-s"><use href="#down"/></svg></span></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <h4>What to print</h4>
+          <div class="glbl">Students</div>
+          <div class="dt on"><span class="ic" style="background:var(--ex-t);color:var(--ex)"><svg class="i-l"><use href="#admit"/></svg></span><span class="grow"><b>Admit cards</b><span class="m">For one exam · by class and section</span></span><span class="ok-ic"><svg class="i-xs"><use href="#check"/></svg></span></div>
+          <div class="dt"><span class="ic" style="background:var(--id-t);color:var(--id)"><svg class="i-l"><use href="#idc"/></svg></span><span class="grow"><b>ID cards</b><span class="m">By class and section · your card design</span></span></div>
+          <div class="dt soon"><span class="ic" style="background:var(--slate-t);color:var(--slate)"><svg class="i-l"><use href="#report"/></svg></span><span class="grow"><b>Report cards</b><span class="m">After results are published</span></span><span class="tag">Later</span></div>
+          <div class="glbl">Fees</div>
+          <div class="dt"><span class="ic" style="background:var(--amb-t);color:var(--amb)"><svg class="i-l"><use href="#notice"/></svg></span><span class="grow"><b>Due notices</b><span class="m">One per student who owes</span></span></div>
+          <div class="dt"><span class="ic" style="background:var(--amb-t);color:var(--amb)"><svg class="i-l"><use href="#listi"/></svg></span><span class="grow"><b>Who owes list</b><span class="m">One page per class, for the office</span></span></div>
+          <div class="dt"><span class="ic" style="background:var(--tint);color:var(--deep)"><svg class="i-l"><use href="#award"/></svg></span><span class="grow"><b>No-dues certificates</b><span class="m">For students who owe nothing</span></span></div>
+        </div>
+      </div>
+      <figcaption><b>Tap the title.</b> Documents are grouped by who they are about. Each colour belongs to a document type, not to the area of the app, so the menu doesn't turn one colour. Report cards are greyed out until they are built. Receipts and statements stay on the student's fee page, because they are about one payment.</figcaption>
+    </figure>
+
+    <!-- F8 ID cards -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="hd"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="hk">Print</span><span class="dpk">ID cards<svg class="i-s"><use href="#down"/></svg></span></div>
+        <div data-ctx="id"></div>
+        <div data-fseg="id"></div>
+        <div class="bar2"><span class="sa"><span class="box"></span>Select all</span><span class="r"><svg class="i-xs"><use href="#sort"/></svg>Roll number</span></div>
+        <div class="card list" data-rows="id"></div>
+        <div class="foot"><div class="cta"><svg class="i"><use href="#print"/></svg>Print 38 ID cards</div></div>
+      </div>
+      <figcaption><b>The same screen with ID cards.</b> The top card now holds the card design instead of the exam. The summary splits on photos instead of dues. Rows, selection and the footer work the same way, so there is only one pattern to learn. The print button by the Students list can open this screen with the class already chosen.</figcaption>
+    </figure>
+
+    <!-- F9 exam picker -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="hd"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="hk">Print</span><span class="dpk">Admit cards<svg class="i-s"><use href="#down"/></svg></span></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <h4>Which exam</h4>
+          <div class="sm">2026-27 · nearest first</div>
+          <div style="margin-top:10px">
+            <div class="xe"><span class="cal"><small>Dec</small><b>2</b></span><span class="grow"><b class="n">Unit test 2</b><span class="m"><svg class="i-xs amb"><use href="#alert"/></svg><span class="amb">2 papers in Class 8 have no date</span></span></span></div>
+            <div class="xe on"><span class="cal live"><small>Dec</small><b>14</b></span><span class="grow"><b class="n">Half-yearly 2026</b><span class="m">Term 1 · 14 to 22 Dec · 6 papers</span></span><span class="ok-ic"><svg class="i-xs"><use href="#check"/></svg></span></div>
+            <div class="xe dim"><span class="cal"><small>Mar</small><b>—</b></span><span class="grow"><b class="n">Annual 2027</b><span class="m">Term 2 · no papers yet</span></span></div>
+            <div class="glbl" style="margin-top:12px">Already held</div>
+            <div class="xe"><span class="cal"><small>Oct</small><b>8</b></span><span class="grow"><b class="n">Unit test 1</b><span class="m">Term 1 · 8 to 10 Oct · results out</span></span></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Choosing the exam.</b> Upcoming exams come first, nearest first. The exam's date block says when it starts. An exam with missing paper dates can still be chosen, but it says what is missing first. Past exams sit lower down for reprints.</figcaption>
+    </figure>
+  </div>
+
+  <!-- ============================== STATES ============================== -->
+  <h2 class="h2">4 · Other states</h2>
+  <p class="h2sub">What happens when the papers aren't ready, for a teacher who can't see fees, while the list loads, and after a payment.</p>
+  <div class="frames">
+
+    <!-- F10 not ready -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="hd"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="hk">Print</span><span class="dpk">Admit cards<svg class="i-s"><use href="#down"/></svg></span></div>
+        <div data-ctx="ut"></div>
+        <div class="card blk">
+          <div class="ill"><svg style="width:30px;height:30px"><use href="#cal"/></svg></div>
+          <h5>2 papers have no date yet</h5>
+          <p>The timetable on the card needs a date and time for every paper. Fill them in, or print the cards without a timetable.</p>
+          <div class="miss">
+            <div><b>Science</b><span>No date</span></div>
+            <div><b>Hindi</b><span>No date or time</span></div>
+          </div>
+          <div class="cta ghost" style="margin-top:14px;height:46px;font-size:15px;box-shadow:inset 0 0 0 1px var(--line)"><svg class="i"><use href="#print"/></svg>Print without the timetable</div>
+        </div>
+        <div class="foot"><div class="cta grn"><svg class="i"><use href="#cal"/></svg>Fill dates</div></div>
+      </div>
+      <figcaption><b>Papers not ready.</b> The screen says which papers are missing. "Fill dates" opens the exam's date sheet, which is already built in the exams revamp. "Print without the timetable" is the print-anyway route: it opens the usual Print sheet with Timetable set to Hidden. Staff who can't edit exams see only the print-anyway button.</figcaption>
+    </figure>
+
+    <!-- F11 teacher no fee access -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="hd"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="hk">Print</span><span class="dpk">Admit cards<svg class="i-s"><use href="#down"/></svg></span></div>
+        <div data-ctx="teacher"></div>
+        <div data-fseg="teacher"></div>
+        <div class="bar2"><span class="sa"><span class="box"></span>Select all</span><span class="r">Dues as on 14 Dec</span></div>
+        <div class="card list" data-rows="teacher"></div>
+        <div class="foot"><div class="cta"><svg class="i"><use href="#print"/></svg>Print 38 admit cards</div></div>
+      </div>
+      <figcaption><b>A class teacher who can't see fees.</b> They see that a student has dues, but not how much. The class is fixed to the class they teach. In their print sheet, "Amount on the card" is hidden, and the notice option prints the notice without opening the amount on screen. <b>This is still your question 5.</b></figcaption>
+    </figure>
+
+    <!-- F12 loading + paid toast -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="hd"><span class="ib t"><svg class="i"><use href="#back"/></svg></span><span class="hk">Print</span><span class="dpk">Admit cards<svg class="i-s"><use href="#down"/></svg></span></div>
+        <div data-ctx="hy"></div>
+        <div data-fseg="paid"></div>
+        <div class="bar2"><span class="sa"><span class="box"></span>Select all</span><span class="r dsel">Dues as on <b>14 Dec</b><svg class="i-xs"><use href="#down"/></svg></span></div>
+        <div class="card list" data-rows="paid"></div>
+        <div class="toast"><svg class="i" style="color:#8FE3B5"><use href="#check"/></svg><span><b>Aarav paid ₹1,500.</b> Card is clear now.</span><span class="u">Print</span></div>
+        <div class="foot"><div class="cta"><svg class="i"><use href="#print"/></svg>Print 38 admit cards</div></div>
+      </div>
+      <figcaption><b>Back from Collect.</b> The list refreshes: Aarav's row is clear, and the totals drop to 4 students and ₹9,650. A short message offers to print his card right away. Nothing was saved or released by hand; the dues are simply worked out again.</figcaption>
+    </figure>
+  </div>
+
+  <!-- ============================== PAPER ============================== -->
+  <h2 class="h2">5 · What comes out of the printer</h2>
+  <p class="h2sub">Drawn on the server like the fee PDFs and ID cards, so a fix to the layout needs no app update. Black and white safe: nothing depends on colour, because most school printers are mono lasers. Half A4 is cut along the dashed line.</p>
+  <div class="papers">
+    <figure class="wide">
+      <div class="a4">
+        <div class="half" data-card="clear"></div>
+        <div class="half" data-card="clear2"></div>
+      </div>
+      <div class="lab"><b>A clear sheet, 2 per A4.</b> The order of importance: the exam name on a black band you can't miss, then the student's name, then a large roll number box the invigilator matches to the seat. After that come the student's own papers, each with a box for the invigilator's signature. The instructions are the school's, typed once for each exam. The QR lets staff check a card at the hall door.</div>
+    </figure>
+    <figure class="wide">
+      <div class="a4">
+        <div class="half" data-card="aarav"></div>
+        <div class="half" data-notice="1"></div>
+      </div>
+      <div class="lab"><b>Card + due notice on one sheet.</b> The card on top is identical to a clear card, so the exam hall sees nothing. The bottom half is the existing due notice, now naming the exam: what is owed by month, the total, and the UPI QR if the school set one up. The office cuts the sheet and hands the notice to the parent.</div>
+    </figure>
+    <figure class="wide">
+      <div class="zoom"><div class="half" data-card="amount" style="flex:1"></div></div>
+      <div class="lab"><b>Amount on the card.</b> One boxed line under the student's name, so the card stays the same height. The thick left border and bold amount keep it visible in black and white. The wording is the school's own, typed once per exam, and has a sensible default.</div>
+    </figure>
+    <figure class="wide">
+      <div class="zoom"><div class="half" data-card="nott" style="flex:1"></div></div>
+      <div class="lab"><b>Timetable switched off.</b> For schools that put the timetable on the notice board, or papers that don't have dates yet. The exam name and month stay. The timetable is replaced by one box per subject for the invigilator to sign, so the card is still checked at every paper.</div>
+    </figure>
+  </div>
+
+  <!-- ============================== NOTES ============================== -->
+  <h2 class="h2">Decisions and what is still open</h2>
+  <div class="notes">
+    <div><span class="n ok">✓</span><b>Agreed:</b> one Print screen that changes with the document type (title menu); admit cards are for one exam; one Print button opens a sheet; who to print and how to handle dues are chosen each time; the amount on the card is one of the options; attendance doesn't hold a card; the student app comes later.</div>
+    <div><span class="n">1</span><b>What counts as dues (I picked a default; it's your call).</b> Fees that fell due on or before the "Dues as on" day, which is the first paper by default and can be changed to today or any day. Previous years' dues are included. The amounts are worked out the same way as the due notices so the two never disagree. No minimum amount for now: a school with a minimum, like ignoring under ₹100, would need one more setting.</div>
+    <div><span class="n">2</span><b>Who sees the amount (frame F11, your question 5).</b> Shown: staff who can see fees get the ₹ amount, everyone else just sees "Dues". Still open: should a teacher without fee access be able to print due notices at all?</div>
+    <div><span class="n">3</span><b>Seat numbers.</b> Not in the mockup. The card uses the class roll number. Adding a seat number for each exam would need a new column and a screen to fill it in.</div>
+    <div><span class="n">4</span><b>Where you get to Print.</b> Proposed: More › Print; an "Admit cards" button on the exam screen that opens Print with that exam chosen; the Students list print icon opens Print › ID cards. The fee dashboard's print sheet stays as it is for now.</div>
+    <div><span class="n">✱</span><b>Timetable on or off (your question, proposed).</b> A "Timetable: Shown / Hidden" choice in the Print sheet, remembered on the phone for each school. "Print without the timetable" on the not-ready screen is the print-anyway route. When hidden, the card keeps the exam name and month and gets one invigilator box per subject. Another option would be a per-exam setting on the server, so every phone agrees. I chose the phone for now because it needs nothing stored.</div>
+    <div><span class="n">5</span><b>New school settings for each exam:</b> the instruction lines and the wording of the dues line. Both default to sensible text, so nobody has to fill them in before printing.</div>
+    <div><span class="n">6</span><b>How it's built (for later):</b> one new <code>admitCard.document</code> route that returns HTML, the same pattern as <code>idCard.document</code>, plus a <code>print</code> list read that returns the students with a <code>dues</code> amount (or just a yes/no) depending on the viewer's fee access. Nothing new is stored except the per-exam text.</div>
+  </div>
+</div>
+
+<script>
+// ---------- data: Class 8 A, roll order. 38 total, 5 with dues. ----------
+const S = [
+  { r: 1, n: "Aarav Gupta", a: "2019/041", c: "#6E59C9", d: 1500 },
+  { r: 2, n: "Aditi Sharma", a: "2019/044", c: "#C2417A" },
+  { r: 3, n: "Arjun Mehta", a: "2020/012", c: "#2F7FB8", np: 1 },
+  { r: 4, n: "Ayaan Khan", a: "2019/058", c: "#2E8B6A" },
+  { r: 5, n: "Diya Paul", a: "2021/003", c: "#B8642F", np: 1 },
+  { r: 6, n: "Ishita Roy", a: "2019/061", c: "#8A4FB5", d: 3200 },
+  { r: 7, n: "Kabir Sen", a: "2019/070", c: "#3E6FB0", d: 750 },
+  { r: 8, n: "Krish Patel", a: "2020/027", c: "#3C8C4F" },
+  { r: 9, n: "Meera Nair", a: "2019/077", c: "#B5476A", d: 4500, prev: 1 },
+  { r: 30, n: "Rohan Das", a: "2019/112", c: "#596FA8", d: 1200 },
+];
+const ini = (n) => n.split(" ").map((w) => w[0]).join("");
+const rs = (v) => "₹" + v.toLocaleString("en-IN");
+const icon = (id, cls = "i") => `<svg class="${cls}"><use href="#${id}"/></svg>`;
+
+function row(s, o = {}) {
+  const sel = o.sel?.includes(s.r);
+  let right = "";
+  if (o.mode === "id") right = "";
+  else if (s.d && !(o.paid && s.r === 1)) right = o.hideAmt ? `<span class="due">Dues</span>` : `<span class="due tnum">${rs(s.d)}</span>`;
+  const meta = o.mode === "dues" && s.prev ? `${s.a} · incl. last year` : o.mode === "id" && s.np ? `Adm ${s.a} · <span style="color:var(--slate);font-weight:600">No photo</span>` : `Adm ${s.a}`;
+  const av = o.mode === "id" && s.np
+    ? `<span class="av nophoto">${icon("camoff","i-s")}<span class="rn">${s.r}</span></span>`
+    : `<span class="av" style="background:${s.c}">${ini(s.n)}<span class="rn">${s.r}</span></span>`;
+  return `<div class="st${sel ? " sel" : ""}">
+    <span class="box${sel ? " on" : ""}">${sel ? icon("check","i-xs") : ""}</span>
+    ${av}
+    <span class="grow"><div class="nm clip">${s.n}</div><div class="m">${meta}</div></span>
+    ${right}
+    <span class="pb">${icon("print","i-s")}</span>
+  </div>`;
+}
+const fill = (key, list, o) => document.querySelectorAll(`[data-rows="${key}"]`).forEach((el) => (el.innerHTML = list.map((s) => row(s, o)).join("")));
+const first = S.slice(0, 9);
+fill("main", first, {});
+fill("dues", S.filter((s) => s.d), { mode: "dues" });
+fill("sel", first, { sel: [1, 3, 5] });
+fill("id", first, { mode: "id" });
+fill("teacher", first, { hideAmt: true });
+fill("paid", first, { paid: true });
+
+// ---------- picker bar + filter chips ----------
+const CTX = {
+  hy: { ex: "Half-yearly 2026", m: "Term 1 · 14 to 22 Dec · 6 papers" },
+  ut: { ex: "Unit test 2", m: 'Term 1 · from 2 Dec · 4 papers · <span class="amb">2 without a date</span>' },
+  id: { ex: "School card 2026", m: "Your default design · front and back", id: 1 },
+  teacher: { ex: "Half-yearly 2026", m: "Term 1 · 14 to 22 Dec · 6 papers", lock: 1 },
+};
+document.querySelectorAll("[data-ctx]").forEach((el) => {
+  const c = CTX[el.dataset.ctx];
+  const fi = c.id ? `<span class="fi" style="background:var(--id-t);color:var(--id)">${icon("idc","i-s")}</span>` : `<span class="fi">${icon("cal","i-s")}</span>`;
+  const tail = c.lock
+    ? `<span class="cs"><small>Class</small>8 A${icon("lock","i-xs lk")}</span>`
+    : `<span class="cs"><small>Class</small>8</span><span class="cs"><small>Sec</small>A</span>`;
+  el.outerHTML = `<div class="ctx"><span class="cs ex">${fi}<span class="clip">${c.ex}</span></span>${tail}</div><div class="ctxm">${c.m}</div>`;
+});
+const SEG = {
+  main: [["All", 38, "on"], ["Clear", 33, "c"], ["Dues", 5, "d", "₹11,150"]],
+  dues: [["All", 38], ["Clear", 33, "c"], ["Dues", 5, "d on", "₹11,150"]],
+  teacher: [["All", 38, "on"], ["Clear", 33, "c"], ["Dues", 5, "d"]],
+  paid: [["All", 38, "on"], ["Clear", 34, "c"], ["Dues", 4, "d", "₹9,650"]],
+  id: [["All", 38, "on"], ["Photo", 36, "c"], ["No photo", 2, "np"]],
+};
+document.querySelectorAll("[data-fseg]").forEach((el) => {
+  const [, c, d] = SEG[el.dataset.fseg];
+  const dimC = d[2].includes("on") ? ' style="opacity:.25"' : "";
+  const isId = el.dataset.fseg === "id";
+  const bar = `<div class="fbar"><i class="${isId ? "idc" : ""}"${dimC} data-f="${c[1]}"></i><i class="${isId ? "np" : "d"}" data-f="${d[1]}"></i></div>`;
+  el.outerHTML = `<div class="fseg">${SEG[el.dataset.fseg].map(([t, n, k = "", amt]) => `<span class="${k}">${k.includes("c") || k.includes("d") ? "<i></i>" : k === "np" ? '<i style="background:var(--chev)"></i>' : ""}${t} <em>${n}</em>${amt ? ` <b>· ${amt}</b>` : ""}</span>`).join("")}</div>${bar}`;
+});
+document.querySelectorAll(".fbar i").forEach((i) => (i.style.flex = i.dataset.f));
+// ---------- the five dues pictures ----------
+const TH = {
+  cn: ["Card + notice", '<span class="th"><i></i><i class="s"></i></span><span class="th n"><i></i><i class="s"></i></span>'],
+  amt: ["Amount on card", '<span class="th"><i></i><span class="band"></span><i class="s"></i></span><span class="th blank"></span>'],
+  card: ["Card only", '<span class="th"><i></i><i class="s"></i></span><span class="th blank"></span>'],
+  no: ["Notice only", '<span class="th n"><i></i><i class="s"></i></span><span class="th blank"></span>'],
+  hold: ["Hold", "held"],
+};
+document.querySelectorAll("[data-dg]").forEach((el) => {
+  const keys = el.dataset.dg === "none" ? ["cn", "amt", "card", "no"] : ["cn", "amt", "card", "no", "hold"];
+  if (keys.length === 4) el.classList.add("four");
+  el.innerHTML = keys.map((k) => {
+    const [label, inner] = TH[k];
+    const th = inner === "held" ? `<span class="thumb held">${icon("lock","i-s")}</span>` : `<span class="thumb">${inner}</span>`;
+    return `<div class="dt5${el.dataset.dg === k ? " on" : ""}">${th}${label}</div>`;
+  }).join("");
+});
+
+// ---------- paper ----------
+const papers = [
+  ["Mon", "14 Dec", "English", "10:00 – 1:00", "Room 12"],
+  ["Wed", "16 Dec", "Mathematics", "10:00 – 1:00", "Room 12"],
+  ["Thu", "17 Dec", "Science", "10:00 – 1:00", "Room 12"],
+  ["Sat", "19 Dec", "Social Science", "10:00 – 12:30", "Room 12"],
+  ["Mon", "21 Dec", "Hindi", "10:00 – 12:30", "Room 14"],
+  ["Tue", "22 Dec", "Bengali", "10:00 – 12:30", "Room 14"],
+];
+const head = (t, sub) => `<div class="ph"><span class="logo">SPS</span><span><div class="sn">Sunrise Public School</div><div class="sa">12 Lake Road, Siliguri · Affiliated to CBSE</div></span><span class="dt2"><b>${t}</b><span>${sub}</span></span></div>`;
+function card(s, o = {}) {
+  const tt = o.noTT
+    ? `<div class="nott"><b>Dates and times</b> will be announced by the school. Each invigilator signs the box for their paper.</div>
+       <div class="subs">${["English","Mathematics","Science","Social Science","Hindi","Bengali"].map((n) => `<div>${n}<span>Invigilator</span></div>`).join("")}</div>`
+    : `<table class="tt2"><tr><th>Date</th><th>Day</th><th>Subject</th><th>Time</th><th>Room</th><th>Invigilator</th></tr>
+  ${papers.map((p) => `<tr><td>${p[1]}</td><td>${p[0]}</td><td><b>${p[2]}</b></td><td>${p[3]}</td><td>${p[4]}</td><td class="sg"></td></tr>`).join("")}</table>`;
+  return `<div class="ach"><span class="logo">SPS</span><span><div class="sn">Sunrise Public School</div><div class="sa">12 Lake Road, Siliguri · Affiliated to CBSE</div></span><span class="ses"><b>Session 2026-27</b>Term 1</span></div>
+  <div class="band"><span class="ad">ADMIT CARD</span><span class="xn">Half-yearly Examination</span><span class="xd">${o.noTT ? "December 2026" : "14 – 22 Dec 2026"}</span></div>
+  <div class="acst">
+    <div class="photo"></div>
+    <div class="who2">
+      <div class="nm3">${s.n}</div>
+      <div class="cl">Class 8 · Section A</div>
+      ${o.amount
+        ? `<div class="kv2" style="grid-template-columns:auto 1fr auto 1fr"><span>Adm. no.</span><b>${s.a}</b><span>Parent</span><b>${s.p}</b></div>
+           <div class="duebox" style="margin-top:5px"><b>Fees due ₹1,500</b><span>as on 14 Dec. Please clear it at the office.</span></div>`
+        : `<div class="kv2"><span>Adm. no.</span><b>${s.a}</b><span>Parent</span><b>${s.p}</b></div>`}
+    </div>
+    <div class="roll"><small>ROLL NO.</small><b>${s.r}</b></div>
+  </div>
+  ${tt}
+  <ol class="inst2"><li>Reach 20 minutes before each paper.</li><li>Bring this card to every paper.</li><li>No phones or calculators in the hall.</li><li>Write only your roll number on the answer sheet.</li></ol>
+  <div class="sig2"><div>Class teacher</div><div class="qrw"><span class="qr"></span>Staff can scan<br>to check the card</div><div>Principal</div></div>`;
+}
+const P = {
+  clear: { ...S[1], p: "Rakesh Sharma" },
+  clear2: { ...S[2], p: "Sunita Mehta" },
+  aarav: { ...S[0], p: "Vikram Gupta" },
+  amount: { ...S[0], p: "Vikram Gupta" },
+  nott: { ...S[3], p: "Imran Khan" },
+};
+document.querySelectorAll("[data-card]").forEach((el) => (el.innerHTML = card(P[el.dataset.card], { amount: el.dataset.card === "amount", noTT: el.dataset.card === "nott" })));
+document.querySelectorAll("[data-notice]").forEach((el) => (el.innerHTML = `${head("DUE NOTICE", "Issued 1 Dec 2026")}
+  <div class="nbody">To the parent of <b>Aarav Gupta</b>, Class 8 A, Roll 1 (Adm. 2019/041)<br>
+  The following fees are due before the <b>Half-yearly Examination</b>, which starts on <b>14 Dec 2026</b>. Please pay at the school office or by UPI.</div>
+  <div class="nrow">
+    <table class="dt3">
+      <tr><td>November tuition</td><td>₹750</td></tr>
+      <tr><td>December tuition (due 10 Dec)</td><td>₹750</td></tr>
+      <tr class="tot"><td>Total due</td><td>₹1,500</td></tr>
+    </table>
+    <div class="upi"><div class="qr"></div>Scan to pay ₹1,500<br>sunriseps@sbi</div>
+  </div>
+  <div class="nbody" style="margin-top:10px;color:#444">Already paid? Please ignore this notice. For questions about the amount, call the accounts office.</div>
+  <div class="sig"><div>Accounts office</div><div>Principal</div></div>`));
+</script>
+</body>
+</html>
