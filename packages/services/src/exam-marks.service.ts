@@ -1178,6 +1178,7 @@ export class ExamMarksService {
 
     const rows: {
       scheduleId: string;
+      classId: string;
       sectionId: string | null;
       students: number;
       entered: number;
@@ -1198,6 +1199,7 @@ export class ExamMarksService {
         const k = key(schedule.id, cohort.sectionId);
         rows.push({
           scheduleId: schedule.id,
+          classId: schedule.classId,
           sectionId: cohort.sectionId,
           students: cohort.n,
           entered: entered.get(k) ?? 0,

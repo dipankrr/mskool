@@ -415,6 +415,7 @@ export const examProgressOutputSchema = z.object({
   rows: z.array(
     z.object({
       scheduleId: z.uuid(),
+      classId: z.uuid(),
       sectionId: z.uuid().nullable(),
       students: z.number().int(),
       entered: z.number().int(),
