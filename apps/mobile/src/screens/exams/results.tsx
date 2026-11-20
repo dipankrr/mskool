@@ -572,6 +572,15 @@ function StudentSheet({
       : o.kind === "compartment"
         ? { tone: "plum" as const, icon: "swap" as const, title: r.verdictComp }
         : { tone: "act" as const, icon: "check" as const, title: r.verdictPass };
+  // Subject results are stored on the weighted scale (often /100); show the
+  // paper's own "out of" (a Physics paper out of 50 reads /50, owner walk).
+  const onPaper = (s: { subjectId: string; finalMarks: string | null; maxMarks: string }) => {
+    const paper = components.find((p) => p.subjectId === s.subjectId);
+    const own = paper ? paper.components.reduce((sum, c) => sum + Number(c.maxMarks), 0) : 0;
+    const stored = Number(s.maxMarks);
+    if (!own || !stored || own === stored) return { value: n(s.finalMarks), max: stored };
+    return { value: Math.round(((n(s.finalMarks) * own) / stored) * 100) / 100, max: own };
+  };
   const parts = (subjectId: string) => {
     const paper = components.find((p) => p.subjectId === subjectId);
     if (!paper || paper.components.length < 2) return null;
@@ -604,8 +613,8 @@ function StudentSheet({
                 {p ? <ThemedText style={styles.subParts}>{p}</ThemedText> : null}
               </View>
               <ThemedText style={[styles.subMarks, !s.isPassed && !s.isAbsent && !s.isExempted ? { color: colors.tone.critical.fg } : null]}>
-                {s.finalMarks != null ? marks(s.finalMarks) : "–"}
-                <ThemedText style={styles.subMax}>{`/${marks(s.maxMarks)}`}</ThemedText>
+                {s.finalMarks != null ? marks(String(onPaper(s).value)) : "–"}
+                <ThemedText style={styles.subMax}>{`/${marks(String(onPaper(s).max))}`}</ThemedText>
               </ThemedText>
               <Tag label={tag.label} tone={tag.tone} />
             </View>
