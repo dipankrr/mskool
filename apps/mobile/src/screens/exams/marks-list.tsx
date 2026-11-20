@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { FlatList, Pressable, StyleSheet, View } from "react-native";
+import { FlatList, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
 
@@ -57,6 +57,9 @@ export const marksCopy = {
   exemptMeta: (subject: string, part: string, max: string, many: boolean) =>
     many ? `${subject} · ${part} (${max}). The other parts keep their marks.` : `${subject} (${max}).`,
   why: "Why",
+  note: "Note",
+  noteHint: " (optional, staff only)",
+  notePlaceholder: "e.g. certificate from the doctor",
   reasons: { medical: "Medical", disability: "Disability", board_approved: "Board approved", other: "Other" } as Record<ExemptionType, string>,
   exemptNote: "How an exempt part counts follows your school's rule (left out of the total, or counted as zero). The card shows it as exempt.",
   markExempt: "Mark exempt",
@@ -132,6 +135,7 @@ export function MarksList({
   const [unlocking, setUnlocking] = useState(false);
   const [exemptFor, setExemptFor] = useState<{ studentId: string; componentId: string } | null>(null);
   const [reason, setReason] = useState<ExemptionType>("medical");
+  const [note, setNote] = useState("");
   const typed = useRef(false);
 
   const many = columns.length > 1;
@@ -542,7 +546,8 @@ export function MarksList({
               <Cta
                 title={marksCopy.markExempt}
                 onPress={() => {
-                  draft.setExempt(exemptFor.studentId, exemptFor.componentId, true, reason);
+                  draft.setExempt(exemptFor.studentId, exemptFor.componentId, true, reason, note.trim() || null);
+                  setNote("");
                   setExemptFor(null);
                   moveNext(exemptFor);
                 }}
@@ -567,6 +572,19 @@ export function MarksList({
               </Pressable>
             ))}
           </View>
+          <ThemedText style={styles.flbl}>
+            {marksCopy.note}
+            <ThemedText style={styles.flblSoft}>{marksCopy.noteHint}</ThemedText>
+          </ThemedText>
+          <TextInput
+            value={note}
+            onChangeText={setNote}
+            maxLength={200}
+            placeholder={marksCopy.notePlaceholder}
+            placeholderTextColor={colors.chevron}
+            style={styles.field}
+            testID="paper-exempt-note"
+          />
           <View style={styles.exNote}>
             <Note tone="indigo" icon="info" body={marksCopy.exemptNote} />
           </View>
@@ -689,4 +707,6 @@ const styles = StyleSheet.create({
   reasonOn: { backgroundColor: colors.ink },
   reasonText: { fontSize: fontSize.small, fontFamily: fontFamily.semibold, color: colors.tone.neutral.fg },
   exNote: { marginTop: 14 },
+  flblSoft: { fontFamily: fontFamily.regular, color: colors.muted },
+  field: { marginTop: spacing.sm, height: 46, borderRadius: 12, backgroundColor: colors.field, paddingHorizontal: 14, fontSize: fontSize.small, fontFamily: fontFamily.regular, color: colors.ink },
 });

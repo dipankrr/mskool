@@ -768,8 +768,10 @@ export class ExamConfigService {
           .orderBy(asc(examComponents.sequenceNumber))
       : [];
 
+    const [term] = await db.select({ name: terms.name }).from(terms).where(eq(terms.id, exam.termId));
     return {
       exam,
+      termName: term?.name ?? null,
       schedules: schedules.map((s) => ({
         ...s,
         components: components.filter((c) => c.scheduleId === s.id),

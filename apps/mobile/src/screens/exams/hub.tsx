@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { Alert, Pressable, StyleSheet, Switch, View } from "react-native";
+import { Alert, Pressable, Share, StyleSheet, Switch, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 
 import { AppIcon } from "../../components/app-icon";
@@ -342,11 +342,13 @@ export function ExamHubScreen() {
     }
   };
 
+  // Dates from the exam's own papers when the session list does not hold it.
+  const paperDates = papers.map((p) => p.examDate.slice(0, 10)).sort();
   // -- the header meta -----------------------------------------------------------------
   const meta = exam
     ? !office && !preEntry
       ? t.meta.teacher(mine.length)
-      : [listRow?.termName, shortRange(listRow?.firstDate, listRow?.lastDate), exam.countsTowardTermResult ? t.meta.counts(plainNumber(exam.weightageInTerm)) : t.meta.notCounted]
+      : [listRow?.termName ?? detail.data?.termName, shortRange(listRow?.firstDate ?? paperDates[0], listRow?.lastDate ?? paperDates[paperDates.length - 1]), exam.countsTowardTermResult ? t.meta.counts(plainNumber(exam.weightageInTerm)) : t.meta.notCounted]
           .filter(Boolean)
           .join(" · ")
     : null;
@@ -565,7 +567,28 @@ export function ExamHubScreen() {
         </ExamSheet>
       ) : null}
       {sheet === "remind" ? (
-        <ExamSheet title={t.remindSheet.title} meta={t.remindSheet.meta} onClose={() => setSheet(null)} testID="exam-remind">
+        <ExamSheet
+          title={t.remindSheet.title}
+          meta={t.remindSheet.meta}
+          onClose={() => setSheet(null)}
+          testID="exam-remind"
+          buttons={
+            <Cta
+              title={t.remindSheet.send}
+              icon="share"
+              tone="act"
+              onPress={() => {
+                const lines = missingRows.map((row) => {
+                  const paper = paperById.get(row.scheduleId);
+                  const label = paper ? sectionLabel(paper.classId, row.sectionId) + " " + subjectOf(paper) : "";
+                  return "• " + label + (row.teacher ? " (" + row.teacher + ")" : "") + ": " + t.remindSheet.row(row.students - row.entered);
+                });
+                void Share.share({ message: t.remindSheet.message(exam.name, lines.join("\n")) });
+              }}
+              testID="exam-remind-send"
+            />
+          }
+        >
           <View style={styles.sheetList}>
             {missingRows.map((row, index) => {
               const paper = paperById.get(row.scheduleId);

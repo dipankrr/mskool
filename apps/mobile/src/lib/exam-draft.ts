@@ -51,6 +51,8 @@ export type Cell = {
   absent: boolean;
   exempt: boolean;
   exemptionType: ExemptionType | null;
+  /** Staff-only note on an exemption; sent with the save. */
+  exemptionNote?: string | null;
   base: CellBase;
   phase: "idle" | "saving" | "failed";
   problem: CellProblem | null;
@@ -70,6 +72,7 @@ export type SaveInput = {
   isAbsent: boolean;
   isExempted: boolean;
   exemptionType: ExemptionType | null;
+  exemptionNote?: string | null;
   expectedUpdatedAt?: string;
 };
 
@@ -505,6 +508,7 @@ export class PaperDraft {
     componentId: string,
     exempt: boolean,
     type: ExemptionType | null,
+    note: string | null = null,
   ): void {
     const cell = this.ensure(studentId, componentId);
     if (isLockedStatus(cell.base.status)) return;
@@ -515,6 +519,7 @@ export class PaperDraft {
       absent: false,
       exempt,
       exemptionType: exempt ? type : null,
+      exemptionNote: exempt ? note : null,
       problem: null,
     });
     this.commit(studentId, componentId);
@@ -667,6 +672,7 @@ export class PaperDraft {
       isAbsent: cell.absent,
       isExempted: cell.exempt,
       exemptionType: cell.exempt ? cell.exemptionType : null,
+      exemptionNote: cell.exempt ? (cell.exemptionNote ?? null) : null,
       ...(cell.base.updatedAt ? { expectedUpdatedAt: cell.base.updatedAt } : {}),
     };
   }

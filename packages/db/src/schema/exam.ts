@@ -607,6 +607,9 @@ export const studentComponentResults = pgTable(
     isAbsent: boolean().notNull().default(false),
     isExempted: boolean().notNull().default(false),
     exemptionType: componentExemptionTypeEnum(),
+    // ADR-078: an optional staff-only note on an exemption ("certificate from
+    // Dr. Bose"). Never printed on a card.
+    exemptionNote: varchar({ length: 200 }),
 
     resultStatus: componentResultStatusEnum().notNull().default("draft"),
 

@@ -98,6 +98,12 @@ const r = {
   cardsChangeMeta: "Recalculated and re-issued together",
   reissue: (n: number) => `Re-issue ${n} ${n === 1 ? "card" : "cards"}`,
   close: "Close corrections",
+  discard: "Discard",
+  discardTitle: "Discard these corrections?",
+  discardBody: "Each changed mark goes back to what was published, and families keep the cards they have.",
+  keepChanges: "Keep them",
+  discardReason: "Correction discarded",
+  discarded: "Corrections discarded",
   by: (type: string, who: string | null) => [type, who ? `by ${who}` : null].filter(Boolean).join(" · "),
   correctHint: "Tap a student, then Fix a mark, to correct a published mark.",
   reissued: (n: number) => `${n} ${n === 1 ? "card" : "cards"} re-issued`,
@@ -120,6 +126,7 @@ export function ClassResultsScreen() {
   const results = useResultActions(examId);
   const utils = trpc.useUtils();
   const toast = useToast();
+  const correction = useCorrection(examId);
 
   const [section, setSection] = useState<string>("all");
   const [filter, setFilter] = useState<Filter>("all");
@@ -260,6 +267,49 @@ export function ClassResultsScreen() {
       </FootBar>
     ) : windowOpen && scope.canPublish ? (
       <FootBar>
+        <Cta
+          title={r.discard}
+          tone="ghost"
+          busy={busy}
+          onPress={() => {
+            Alert.alert(r.discardTitle, r.discardBody, [
+              { text: r.keepChanges, style: "cancel" },
+              {
+                text: r.discard,
+                style: "destructive",
+                onPress: async () => {
+                  setBusy(true);
+                  try {
+                    // Put each changed mark back to what was published (the
+                    // oldest change in the window holds it), through the same
+                    // recorded path, then close the window.
+                    const firstById = new Map<string, NonNullable<typeof pending.data>[number]>();
+                    for (const change of [...(pending.data ?? [])].reverse()) {
+                      if (!firstById.has(change.componentResultId)) firstById.set(change.componentResultId, change);
+                    }
+                    for (const change of firstById.values()) {
+                      await correction.apply({
+                        componentResultId: change.componentResultId,
+                        revisedMarks: change.previousMarks,
+                        revisedGrade: change.previousGrade,
+                        revisionType: "other",
+                        reason: r.discardReason,
+                      });
+                    }
+                    await results.closeWindow(classId);
+                    toast.show(r.discarded);
+                  } catch (cause) {
+                    Alert.alert(toFriendlyError(cause).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                },
+              },
+            ]);
+          }}
+          style={styles.discard}
+          testID="results-discard"
+        />
         <Cta
           title={(pending.data?.length ?? 0) > 0 ? r.reissue(new Set((pending.data ?? []).map((p) => p.studentId)).size) : r.close}
           tone="dark"
@@ -750,6 +800,7 @@ function CorrectionSheet({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  discard: { flexGrow: 0 },
   body: { gap: spacing.md },
   grow: { flex: 1, minWidth: 0 },
   rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },

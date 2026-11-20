@@ -108,6 +108,7 @@ function saveCell(c: SaveContext, input: SaveInput) {
     isAbsent: input.isAbsent,
     isExempted: input.isExempted,
     exemptionType: input.exemptionType,
+    exemptionNote: input.exemptionNote ?? null,
     ...(input.expectedUpdatedAt
       ? { expectedUpdatedAt: input.expectedUpdatedAt }
       : {}),

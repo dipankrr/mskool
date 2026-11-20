@@ -289,6 +289,7 @@ export const examRouter = router({
       .output(
         z.object({
           exam: examSelectSchema,
+          termName: z.string().nullable(),
           schedules: z.array(
             examScheduleSelectSchema.extend({ components: z.array(examComponentSelectSchema) }),
           ),
@@ -664,6 +665,7 @@ export const examRouter = router({
         z.array(
           z.object({
             id: z.uuid(),
+            componentResultId: z.uuid(),
             studentId: z.uuid(),
             firstName: z.string(),
             lastName: z.string(),

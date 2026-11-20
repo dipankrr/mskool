@@ -1,0 +1,1 @@
+ALTER TABLE "student_component_results" ADD COLUMN "exemption_note" varchar(200);

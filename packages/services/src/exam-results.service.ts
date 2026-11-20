@@ -1571,6 +1571,7 @@ export class ExamResultsService {
     return db
       .select({
         id: studentComponentResultRevisions.id,
+        componentResultId: studentComponentResultRevisions.originalResultId,
         studentId: studentComponentResults.studentId,
         firstName: studentsTable.firstName,
         lastName: studentsTable.lastName,

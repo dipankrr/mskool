@@ -64,7 +64,11 @@ export const stageCopy = {
   },
   remindSheet: {
     title: "Papers not entered",
-    meta: "Who still has marks to enter. Reminders aren't sent from the app yet; tap a paper to open it.",
+    meta: "Who still has marks to enter. Send the list to the teachers, or tap a paper to open it.",
+    send: "Send reminder",
+    message: (exam: string, lines: string) => `Marks still to enter for ${exam}:
+${lines}
+Please enter them in mskool.`,
     close: "Close",
     row: (left: number) => `${left} left`,
   },

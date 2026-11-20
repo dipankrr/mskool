@@ -435,6 +435,13 @@
       "when": 1795203115552,
       "tag": "0061_exam_check_marks",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1795206289816,
+      "tag": "0062_exemption_note",
+      "breakpoints": true
     }
   ]
 }

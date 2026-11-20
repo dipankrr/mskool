@@ -383,6 +383,7 @@ export const saveComponentResultInput = z
     isAbsent: z.boolean().optional().default(false),
     isExempted: z.boolean().optional().default(false),
     exemptionType: z.enum(["medical", "disability", "board_approved", "other"]).nullable().optional(),
+    exemptionNote: z.string().max(200).nullable().optional(),
     expectedUpdatedAt: z.string().optional(),
   })
   .refine((v) => !v.isExempted || v.exemptionType != null, {
