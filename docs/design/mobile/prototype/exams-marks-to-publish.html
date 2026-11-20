@@ -1,0 +1,1120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marks to Publish</title>
+<style>
+/* ============================================================
+   Exams: Marks -> Results -> Published (2026-11-20). Mockup only.
+   Follows exams-revamp-v2.html (setup) and its owner review:
+   colour by meaning, not the Exams orange everywhere.
+     act / done  green     waiting  amber     fail  red
+     dates       indigo    checked  blue      quiet slate
+   Stages stay manual (owner, 2026-11-20).
+   One exam all the way through: Half-yearly 2026, Classes 6-8.
+     Class 6: 6-A 31 + 6-B 31 = 62 students, 6 subjects
+     Class 7: 7-A 30 + 7-B 28 = 58 students, 6 subjects
+     Class 8: 8-A 30 + 8-B 29 + 8-C 29 = 88 students, 6 subjects
+     42 section papers in all.
+   ============================================================ */
+@font-face { font-family: Clash; font-weight: 400; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Regular.ttf); }
+@font-face { font-family: Clash; font-weight: 500; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Medium.ttf); }
+@font-face { font-family: Clash; font-weight: 600; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Semibold.ttf); }
+@font-face { font-family: Clash; font-weight: 700; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Bold.ttf); }
+:root {
+  --canvas: #F2F3F7; --surface: #FFFFFF; --ink: #101828; --muted: #5D6674;
+  --hair: rgba(16,24,40,.08); --line: rgba(16,24,40,.16);
+  --accent: #0F7A44; --deep: #0B6B3A; --tint: #E8F5EE;
+  --field: #ECEEF3; --chev: #98A2B3; --grab: #D5DAE2; --scrim: rgba(16,24,40,.45);
+  --amb: #B54708; --amb-t: #FFFAEB; --red: #B42318; --red-t: #FEF3F2;
+  --slate: #475467; --slate-t: #F2F4F7;
+  --blue: #1D63C7; --blue-t: #E8F1FD;
+  --ind: #4F46E5; --ind-t: #EEEDFD;
+  --ex: #C4520A; --ex-t: #FFF0E3;
+  --shadow: 0 1px 2px rgba(16,24,40,.05);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { color-scheme: light; }
+body { background: #DADBD6; color: var(--ink); font-family: Clash, system-ui, sans-serif; font-size: 15px; padding: 32px 16px 64px; }
+svg { display: block; flex: none; }
+.i { width: 20px; height: 20px; } .i-s { width: 16px; height: 16px; } .i-xs { width: 13px; height: 13px; }
+
+/* ---------- page ---------- */
+.wrap { max-width: 1180px; margin: 0 auto; }
+.intro h1 { font-size: 30px; font-weight: 700; letter-spacing: -.6px; }
+.intro p { margin-top: 6px; color: #3C4450; max-width: 820px; line-height: 1.5; }
+.h2 { margin: 52px 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -.4px; }
+.h2sub { color: #3C4450; max-width: 820px; line-height: 1.5; margin-bottom: 18px; font-size: 14.5px; }
+.frames { display: flex; flex-wrap: wrap; gap: 36px 24px; align-items: flex-start; }
+figure { width: 360px; max-width: 100%; }
+figcaption { margin-top: 12px; font-size: 13px; color: #3C4450; line-height: 1.5; }
+figcaption b { font-weight: 600; color: var(--ink); }
+figcaption em { font-style: normal; color: var(--amb); font-weight: 600; }
+.notes { display: flex; flex-direction: column; gap: 10px; max-width: 820px; }
+.notes div { background: rgba(255,255,255,.6); border-radius: 14px; padding: 12px 16px; font-size: 14px; line-height: 1.5; color: #3C4450; }
+.notes b { color: var(--ink); font-weight: 600; }
+.notes .n { display: inline-flex; width: 22px; height: 22px; border-radius: 999px; background: var(--amb-t); color: var(--amb); font-size: 12px; font-weight: 700; align-items: center; justify-content: center; margin-right: 6px; }
+.notes .rec { color: var(--deep); font-weight: 600; }
+.notes code { font-size: 12.5px; background: rgba(16,24,40,.06); padding: 1px 5px; border-radius: 5px; }
+.flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0 4px; }
+.flow span { background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 13.5px; font-weight: 600; }
+.flow span.x { background: transparent; color: var(--chev); padding: 0; }
+.flow span.opt { background: var(--blue-t); color: var(--blue); }
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 820px; margin-top: 14px; }
+.cmp div { background: rgba(255,255,255,.6); border-radius: 14px; padding: 12px 16px; font-size: 13.5px; line-height: 1.5; color: #3C4450; }
+.cmp b { display: block; color: var(--ink); margin-bottom: 4px; }
+
+/* ---------- phone ---------- */
+.phone { position: relative; width: 360px; max-width: 100%; min-height: 760px; background: var(--canvas); border-radius: 32px; overflow: hidden; box-shadow: 0 0 0 1px rgba(16,24,40,.1), 0 14px 34px rgba(16,24,40,.12); padding-bottom: 28px; }
+.phone.foot { padding-bottom: 104px; }
+.status { height: 32px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; }
+.status i { width: 40px; height: 8px; border-radius: 999px; background: var(--ink); opacity: .75; }
+.px { padding: 0 16px; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.grow { flex: 1; min-width: 0; }
+.clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tnum { font-variant-numeric: tabular-nums; }
+.mut { color: var(--muted); } .amb { color: var(--amb); } .grn { color: var(--deep); } .red { color: var(--red); } .blu { color: var(--blue); }
+.card { background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); overflow: hidden; }
+
+.top { display: flex; align-items: center; gap: 8px; padding: 6px 16px 4px; }
+.ib { width: 40px; height: 40px; border-radius: 999px; background: var(--surface); display: flex; align-items: center; justify-content: center; color: var(--ink); flex: none; }
+.ib.t { background: transparent; }
+.title { padding: 4px 16px 10px; }
+.title h2 { font-size: 24px; font-weight: 700; letter-spacing: -.6px; line-height: 1.1; }
+.title .m { margin-top: 4px; font-size: 13px; color: var(--muted); }
+/* owner review: the heading sits in the back button's row, the meta line under it */
+.top + .title { margin-top: -46px; padding: 0 60px 12px 60px; min-height: 46px; }
+.top + .title h2 { font-size: 20px; letter-spacing: -.4px; line-height: 40px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top + .title .m { margin-top: -4px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* stage line: five stages people see */
+.stage { padding: 0 16px 14px; }
+.steps { display: flex; gap: 4px; }
+.steps i { flex: 1; height: 4px; border-radius: 99px; background: var(--grab); }
+.steps i.d { background: var(--accent); opacity: .45; } .steps i.c { background: var(--accent); }
+.stage .lab { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; font-weight: 600; color: var(--chev); letter-spacing: .1px; }
+.stage .lab span.c { color: var(--deep); }
+.stage .lab span.d { color: var(--muted); }
+
+/* section heads */
+.sec { margin: 20px 4px 9px; display: flex; align-items: center; gap: 8px; }
+.sec .t2 { font-size: 16.5px; font-weight: 700; letter-spacing: -.3px; }
+.sec .n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--amb); color: #fff; font-size: 11.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.sec .link { margin-left: auto; color: var(--deep); font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 3px; }
+.lbl { font-size: 11.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+
+/* rows */
+.row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; min-height: 56px; }
+.row + .row { border-top: 1px solid var(--hair); }
+.row .ic { width: 34px; height: 34px; border-radius: 11px; display: flex; align-items: center; justify-content: center; flex: none; }
+.ic.amb { background: var(--amb-t); color: var(--amb); } .ic.sl { background: var(--slate-t); color: var(--slate); }
+.ic.ok { background: var(--tint); color: var(--deep); } .ic.blu { background: var(--blue-t); color: var(--blue); }
+.ic.red { background: var(--red-t); color: var(--red); } .ic.ind { background: var(--ind-t); color: var(--ind); }
+.row b { display: block; font-size: 14.5px; font-weight: 600; letter-spacing: -.1px; }
+.row .m { display: block; margin-top: 1px; font-size: 12.5px; color: var(--muted); }
+.row > svg.chev { color: var(--chev); }
+/* owner review: buttons must not look like big tags.
+   Buttons: 34px, white, outlined, with an arrow or icon -> "press me".
+   Tags: 20px, square-ish corners, tinted, no border -> "this is a state". */
+.go { height: 34px; padding: 0 12px 0 14px; border-radius: 999px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; flex: none; background: #fff; color: var(--deep); box-shadow: inset 0 0 0 1.5px rgba(15,122,68,.45), 0 1px 2px rgba(16,24,40,.06); }
+.go::after { content: ""; width: 6px; height: 6px; border-right: 2px solid currentColor; border-top: 2px solid currentColor; transform: rotate(45deg); margin-left: 3px; margin-right: 2px; }
+.go.amb { color: var(--amb); box-shadow: inset 0 0 0 1.5px rgba(181,71,8,.4), 0 1px 2px rgba(16,24,40,.06); }
+.go.blu { color: var(--blue); box-shadow: inset 0 0 0 1.5px rgba(29,99,199,.4), 0 1px 2px rgba(16,24,40,.06); }
+.go.sl { color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line), 0 1px 2px rgba(16,24,40,.06); }
+.go.sl::after { display: none; }
+.pill { height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; flex: none; letter-spacing: .1px; }
+.p-ok { background: var(--tint); color: var(--deep); } .p-amb { background: var(--amb-t); color: var(--amb); } .p-sl { background: var(--slate-t); color: var(--slate); }
+.p-red { background: var(--red-t); color: var(--red); } .p-blu { background: var(--blue-t); color: var(--blue); }
+.bar { height: 5px; border-radius: 99px; background: var(--field); overflow: hidden; display: flex; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.bar i.chk { background: var(--blue); } .bar i.ent { background: #8CC9A8; } .bar i.amb { background: #F5B76B; }
+
+/* status card at the top of each stage */
+.now { padding: 16px; }
+.now .k { display: flex; align-items: baseline; gap: 6px; }
+.now .k b { font-size: 32px; font-weight: 700; letter-spacing: -.8px; line-height: 1; font-variant-numeric: tabular-nums; }
+.now .k span { font-size: 14px; color: var(--muted); font-weight: 500; }
+.now .bar { margin-top: 12px; height: 7px; }
+.now .key { display: flex; gap: 14px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.now .key span { display: inline-flex; align-items: center; gap: 5px; }
+.now .key i { width: 9px; height: 9px; border-radius: 3px; }
+
+/* per-class strip */
+.cl { padding: 12px 14px; }
+.cl + .cl { border-top: 1px solid var(--hair); }
+.cl .t { display: flex; align-items: center; gap: 8px; }
+.cl .t b { font-size: 14.5px; font-weight: 600; flex: 1; }
+.cl .t span { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cl .bar { margin-top: 8px; }
+
+/* segmented picker (sections) */
+.seg { display: flex; background: var(--field); border-radius: 999px; padding: 3px; gap: 2px; }
+.seg span { flex: 1; height: 34px; border-radius: 999px; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 13.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.seg span em { font-style: normal; font-size: 11.5px; font-weight: 500; color: var(--chev); }
+.seg span.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(16,24,40,.1); }
+
+/* ---------- B. beads with stage rings ---------- */
+.bd { padding: 2px 16px 14px; }
+.bd .track { display: flex; align-items: center; }
+.bd .track .ln { flex: 1; height: 2px; background: var(--grab); margin: 0 3px; }
+.bd .track .ln.d { background: var(--accent); }
+.bd .track .ln.half { background: linear-gradient(90deg, var(--accent) 50%, var(--grab) 50%); }
+.bead { width: 38px; height: 38px; border-radius: 99px; display: flex; align-items: center; justify-content: center; flex: none; position: relative; background: var(--surface); color: var(--chev); box-shadow: inset 0 0 0 1.5px var(--grab); }
+.bead.d { background: var(--accent); color: #fff; box-shadow: none; }
+.bead.c { color: var(--deep); box-shadow: none; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--tint) 0); }
+.bead.c::before { content: ""; position: absolute; inset: 4px; border-radius: 99px; background: var(--surface); }
+.bead.c.ind { color: var(--ind); background: conic-gradient(var(--ind) calc(var(--p) * 1%), var(--ind-t) 0); }
+.bead svg { position: relative; }
+.bd .names { display: flex; justify-content: space-between; margin-top: 8px; }
+.bd .names span { width: 62px; text-align: center; font-size: 10.5px; font-weight: 500; color: var(--chev); margin: 0 -12px; }
+.bd .names span.c { color: var(--deep); font-weight: 700; }
+.bd .names span.ci { color: var(--ind); font-weight: 700; }
+.bd .names span.d { color: var(--muted); }
+.bd .say { margin-top: 12px; display: flex; align-items: baseline; gap: 6px; font-size: 13px; color: var(--muted); }
+.bd .say b { font-size: 15px; color: var(--ink); font-weight: 600; }
+
+
+/* chips */
+.chips { display: flex; gap: 6px; overflow: hidden; }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--hair); font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--ink); flex: none; }
+.chip em { font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.chip.on em { color: rgba(255,255,255,.7); }
+.chip.red em { color: var(--red); }
+
+/* notice */
+.note { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 16px; font-size: 13px; line-height: 1.4; }
+.note b { font-weight: 600; display: block; font-size: 13.5px; }
+.note.amb { background: var(--amb-t); color: var(--amb); }
+.note.red { background: var(--red-t); color: var(--red); }
+.note.grn { background: var(--tint); color: var(--deep); }
+.note.blu { background: var(--blue-t); color: var(--blue); }
+.note.sl { background: var(--surface); color: var(--slate); }
+.note .act { margin-top: 8px; display: flex; gap: 8px; }
+.note .act span { height: 30px; padding: 0 12px; border-radius: 999px; background: #fff; font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; }
+
+/* footer */
+.foot-bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 16px 18px; background: linear-gradient(to top, var(--canvas) 72%, rgba(242,243,247,0)); }
+.foot-bar .hint { font-size: 12.5px; color: var(--muted); text-align: center; margin-bottom: 8px; }
+.foot-bar .two { display: flex; gap: 8px; }
+.cta { height: 52px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 15.5px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1; }
+.cta.dark { background: var(--ink); }
+.cta.off { background: var(--grab); color: var(--muted); }
+.cta.ghost { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); flex: none; padding: 0 18px; }
+
+/* toast (replaces banners that never cleared) */
+.toast { position: absolute; left: 16px; right: 16px; top: 44px; background: var(--ink); color: #fff; border-radius: 16px; padding: 12px 14px; display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 500; box-shadow: 0 10px 24px rgba(16,24,40,.25); z-index: 3; }
+.toast .u { margin-left: auto; color: #8FE0B5; font-weight: 600; }
+
+/* ---------- marks entry ---------- */
+.ehead { display: flex; align-items: center; gap: 10px; padding: 0 16px 10px; }
+.ehead .bar { flex: 1; height: 6px; }
+.ehead span { font-size: 12.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mk { display: flex; align-items: center; gap: 10px; padding: 0 12px 0 14px; height: 48px; }
+.mk + .mk { border-top: 1px solid var(--hair); }
+.mk .r { width: 22px; font-size: 12.5px; color: var(--chev); font-weight: 600; font-variant-numeric: tabular-nums; }
+.mk .nm { flex: 1; min-width: 0; font-size: 14.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk .nm small { font-size: 11.5px; color: var(--muted); font-weight: 500; margin-left: 4px; }
+.mk .v { width: 58px; height: 34px; border-radius: 10px; background: var(--field); display: flex; align-items: center; justify-content: flex-end; padding: 0 10px; font-size: 15.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mk .v.low { color: var(--red); }
+.mk .v.ab { color: var(--slate); font-size: 13px; }
+.mk .v.empty { color: var(--chev); }
+.mk.cur { background: #F3FAF6; }
+.mk.cur .v { background: #fff; box-shadow: inset 0 0 0 2px var(--accent); }
+.mk .st { width: 20px; display: flex; justify-content: center; }
+.mk .dot { width: 8px; height: 8px; border-radius: 99px; }
+.mk .tk { width: 22px; height: 22px; border-radius: 7px; display: flex; align-items: center; justify-content: center; flex: none; }
+.tk.on { background: var(--blue); color: #fff; }
+.tk.off { box-shadow: inset 0 0 0 2px var(--line); }
+.mk .ch { font-size: 11px; font-weight: 600; color: var(--amb); background: var(--amb-t); border-radius: 6px; padding: 2px 6px; margin-left: 6px; }
+.cols { display: flex; padding: 9px 12px 7px 14px; font-size: 11px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; color: var(--muted); gap: 10px; border-bottom: 1px solid var(--hair); }
+.cols .c1 { width: 22px; } .cols .c2 { flex: 1; } .cols .c3 { width: 58px; text-align: right; } .cols .c4 { width: 22px; }
+
+/* number pad */
+.pad { position: absolute; left: 0; right: 0; bottom: 0; background: #E4E7EC; padding: 8px 8px 16px; border-radius: 20px 20px 0 0; }
+.pad .who { display: flex; align-items: center; gap: 8px; padding: 4px 8px 10px; font-size: 13px; }
+.pad .who b { font-weight: 600; font-size: 14px; }
+.pad .who .out { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+.keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.keys span { height: 44px; border-radius: 10px; background: #fff; display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 600; box-shadow: 0 1px 0 rgba(16,24,40,.12); }
+.keys span.f { background: #D0D5DD; font-size: 13.5px; }
+.keys span.ab { background: var(--slate-t); color: var(--slate); font-size: 13.5px; }
+.keys span.nx { background: var(--accent); color: #fff; font-size: 14.5px; grid-row: span 2; height: auto; }
+
+/* ---------- results ---------- */
+.rc { padding: 14px; }
+.rc + .rc { border-top: 1px solid var(--hair); }
+.rc .t { display: flex; align-items: center; gap: 8px; }
+.rc .t b { font-size: 16px; font-weight: 700; letter-spacing: -.2px; flex: 1; }
+.rc .sp { display: flex; height: 8px; border-radius: 99px; overflow: hidden; gap: 2px; margin-top: 10px; }
+.rc .sp i { display: block; height: 100%; }
+.sp .ps { background: var(--accent); } .sp .fl { background: #F97066; } .sp .ab { background: var(--grab); }
+.rc .nums { display: flex; gap: 14px; margin-top: 8px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rc .nums b { color: var(--ink); font-weight: 600; font-size: 13px; }
+.rc .nums .fl b { color: var(--red); }
+.rc .warn { margin-top: 10px; display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; line-height: 1.4; padding: 9px 10px; border-radius: 12px; }
+.rc .warn.amb { background: var(--amb-t); color: var(--amb); }
+.rc .warn.red { background: var(--red-t); color: var(--red); }
+.rc .warn u { text-decoration: none; font-weight: 600; margin-left: auto; white-space: nowrap; padding-left: 8px; }
+.rc .acts { display: flex; gap: 8px; margin-top: 12px; }
+
+/* summary facts */
+.facts { display: grid; grid-template-columns: repeat(4, 1fr); }
+.facts div { padding: 12px 10px; }
+.facts div + div { border-left: 1px solid var(--hair); }
+.facts b { display: block; font-size: 19px; font-weight: 700; letter-spacing: -.3px; font-variant-numeric: tabular-nums; }
+.facts span { font-size: 11px; color: var(--muted); font-weight: 500; }
+.facts .r b { color: var(--red); } .facts .g b { color: var(--deep); }
+
+/* student result rows */
+.sr { display: flex; align-items: center; gap: 10px; padding: 9px 14px; min-height: 54px; }
+.sr + .sr { border-top: 1px solid var(--hair); }
+.sr .rk { width: 26px; height: 26px; border-radius: 8px; background: var(--slate-t); color: var(--slate); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none; font-variant-numeric: tabular-nums; }
+.sr .rk.top { background: #FEF6E0; color: #93630B; }
+.sr .nm { flex: 1; min-width: 0; }
+.sr .nm b { display: block; font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sr .nm span { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sr .nm span.why { color: var(--red); }
+.sr .sc { text-align: right; flex: none; }
+.sr .sc b { display: block; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sr .sc span { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sr .g { width: 30px; text-align: center; font-size: 13px; font-weight: 700; flex: none; }
+
+/* subject rows in a student sheet */
+.sub { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
+.sub + .sub { border-top: 1px solid var(--hair); }
+.sub b { flex: 1; font-size: 14.5px; font-weight: 600; }
+.sub b small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 500; margin-top: 1px; }
+.sub .s { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sub .s small { font-size: 12px; color: var(--muted); font-weight: 500; }
+
+/* ---------- section F additions ---------- */
+/* entry with parts: one column per part, total on the right */
+.mk .pv { width: 46px; height: 34px; border-radius: 10px; background: var(--field); display: flex; align-items: center; justify-content: flex-end; padding: 0 8px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mk .pv.on { background: #fff; box-shadow: inset 0 0 0 2px var(--accent); }
+.mk .pv.empty { color: var(--chev); }
+.mk .pv.ex { color: var(--ind); background: var(--ind-t); font-size: 11.5px; justify-content: center; padding: 0; }
+.mk .tot { width: 40px; text-align: right; font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mk .tot.mut { color: var(--chev); font-weight: 600; }
+.cols .p { width: 46px; text-align: right; } .cols .tt { width: 40px; text-align: right; }
+.ptabs { display: flex; gap: 6px; padding: 0 8px 8px; }
+.ptabs span { flex: 1; height: 32px; border-radius: 9px; background: #D0D5DD; display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 600; color: var(--slate); }
+.ptabs span.on { background: #fff; color: var(--ink); box-shadow: 0 1px 0 rgba(16,24,40,.12); }
+/* reason chips */
+.rs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.rs span { height: 36px; padding: 0 13px; border-radius: 999px; background: var(--field); font-size: 13.5px; font-weight: 600; display: inline-flex; align-items: center; color: var(--slate); }
+.rs span.on { background: var(--ink); color: #fff; }
+.flbl { font-size: 13px; font-weight: 600; margin: 14px 0 0; }
+.field { margin-top: 8px; height: 46px; border-radius: 12px; background: var(--field); display: flex; align-items: center; padding: 0 14px; font-size: 14.5px; color: var(--muted); }
+.tickrow { display: flex; align-items: center; gap: 10px; padding: 10px 0; font-size: 14px; }
+.tickrow + .tickrow { border-top: 1px solid var(--hair); }
+.tickrow span.r { margin-left: auto; font-size: 12.5px; color: var(--muted); }
+.box { width: 22px; height: 22px; border-radius: 7px; display: flex; align-items: center; justify-content: center; flex: none; }
+.box.on { background: var(--accent); color: #fff; } .box.off { box-shadow: inset 0 0 0 2px var(--line); }
+/* exam days: date tiles in indigo */
+.dt { width: 44px; flex: none; text-align: center; border-radius: 12px; padding: 6px 0 5px; background: var(--ind-t); color: var(--ind); }
+.dt small { display: block; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
+.dt b { display: block; font-size: 17px; font-weight: 700; line-height: 1.1; }
+.dt.past { background: var(--slate-t); color: var(--chev); }
+.dt.today { background: var(--ind); color: #fff; }
+/* old -> new mark */
+.chg { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.chg div { flex: 1; border-radius: 14px; padding: 10px 12px; }
+.chg .o { background: var(--slate-t); }
+.chg .n { background: #fff; box-shadow: inset 0 0 0 2px var(--accent); }
+.chg small { display: block; font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.chg b { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.chg .o b { color: var(--muted); text-decoration: line-through; }
+/* pending correction lines */
+.cx { display: flex; align-items: center; gap: 10px; padding: 10px 14px; font-size: 13.5px; }
+.cx + .cx { border-top: 1px solid var(--hair); }
+.cx b { font-weight: 600; }
+.cx .from { color: var(--muted); text-decoration: line-through; font-variant-numeric: tabular-nums; }
+.cx .to { font-weight: 700; font-variant-numeric: tabular-nums; }
+.p-ind { background: var(--ind-t); color: var(--ind); }
+.p-cmp { background: #FDF2FA; color: #9E3C8E; }
+
+/* sheets */
+.sheetwrap { position: absolute; inset: 0; background: var(--scrim); display: flex; flex-direction: column; justify-content: flex-end; z-index: 2; }
+.sheet { background: var(--surface); border-radius: 26px 26px 0 0; padding: 8px 16px 18px; }
+.grabber { width: 40px; height: 5px; border-radius: 99px; background: var(--grab); margin: 2px auto 12px; }
+.sheet h4 { font-size: 20px; font-weight: 700; letter-spacing: -.4px; }
+.sheet .m { font-size: 13px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+.sumbox { margin-top: 14px; border-radius: 16px; background: var(--slate-t); padding: 4px 14px; }
+.sumbox div { display: flex; align-items: center; gap: 10px; padding: 9px 0; font-size: 14px; }
+.sumbox div + div { border-top: 1px solid var(--hair); }
+.sumbox div span { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sbtns { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.sbtns .cta { flex: none; }
+.sw { width: 42px; height: 26px; border-radius: 99px; background: var(--accent); position: relative; flex: none; }
+.sw::after { content: ""; position: absolute; right: 3px; top: 3px; width: 20px; height: 20px; border-radius: 99px; background: #fff; }
+.sw.off { background: var(--grab); } .sw.off::after { right: auto; left: 3px; }
+.opt { display: flex; align-items: center; gap: 12px; padding: 13px 0; border-top: 1px solid var(--hair); }
+.opt b { display: block; font-size: 15px; font-weight: 600; }
+.opt .m { margin-top: 2px; }
+
+/* report card preview */
+.rcard { margin: 0 16px; background: #fff; border-radius: 20px; box-shadow: var(--shadow); padding: 16px; }
+.rcard .sch { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--hair); }
+.rcard .logo { width: 36px; height: 36px; border-radius: 10px; background: var(--ink); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+.rcard .sch b { display: block; font-size: 14px; font-weight: 600; }
+.rcard .sch span { font-size: 12px; color: var(--muted); }
+.rcard .who { padding: 12px 0 6px; }
+.rcard .who b { font-size: 18px; font-weight: 700; letter-spacing: -.3px; }
+.rcard .who span { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.rtab { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13.5px; }
+.rtab th { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); text-align: right; padding: 6px 0; }
+.rtab th:first-child { text-align: left; }
+.rtab td { padding: 8px 0; border-top: 1px solid var(--hair); text-align: right; font-variant-numeric: tabular-nums; }
+.rtab td:first-child { text-align: left; font-weight: 500; }
+.rtot { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 12px; border-radius: 14px; background: var(--tint); }
+.rtot b { font-size: 20px; font-weight: 700; letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
+.rtot span { font-size: 12.5px; color: var(--deep); }
+.rtot .pill { margin-left: auto; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="19" r="1.8" fill="currentColor"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="marks" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9h6M9 13h6M9 17h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="verify" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.2l2.4 2.4 4.6-4.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="16.3" r="1.3" fill="currentColor"/></symbol>
+    <symbol id="bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15L6 16z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M10 20.5a2 2 0 004 0" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="share" viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 12v6a2 2 0 002 2h10a2 2 0 002-2v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="print" viewBox="0 0 24 24"><path d="M7 9V4h10v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><rect x="4" y="9" width="16" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 14h10v6H7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="card" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h8M8 13h8M8 17h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="rule" viewBox="0 0 24 24"><path d="M4 7h10M4 12h16M4 17h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="18" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="15" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="undo" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 12h10a6 6 0 010 12h-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" transform="translate(0 -4)"/></symbol>
+<symbol id="papers" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9h6M9 13h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="chart" viewBox="0 0 24 24"><path d="M5 19V11M12 19V5M19 19v-6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+<symbol id="send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2.5-6.5L4 12z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <div class="intro">
+    <h1>Exams: Marks → Results → Published</h1>
+    <p>Mockup for the stretch after setup (2026-11-20). It follows the owner's emulator walk of SECT-TEST, where Verify → Publish took 7 actions on 4 screens, showed 15 of 19 students "Fail" with no reason, left banners that contradicted the stage, and opened an old report card. One exam all the way through: <b>Half-yearly 2026</b>, Classes 6–8, 42 section papers. Stages stay manual (owner's call).</p>
+    <div class="flow">
+      <span>Papers</span><span class="x">→</span><span>Exam days</span><span class="x">→</span><span>Marks</span><span class="x">→</span><span class="opt">Check (if on)</span><span class="x">→</span><span>Results</span><span class="x">→</span><span>Published</span>
+    </div>
+    <div class="cmp">
+      <div><b>Today</b>Start verification → confirm → Results tab → open class → Compute → Publish → confirm. Repeat per class. Two kinds of "verify". Old banners stay.</div>
+      <div><b>Here</b>Go to results → open a class (or not) → Publish. Results are always computed. Checking lives inside each paper and can be switched off per exam. Messages go away on their own.</div>
+    </div>
+  </div>
+
+  <!-- ===================================================== A. MARKS STAGE -->
+  <h3 class="h2">A · Marks stage: one screen, one next step</h3>
+  <p class="h2sub">The four tabs (Overview, To verify, My papers, Whole exam) become one scroll. On top, how far marks are; then what needs this person; then each class. The footer is the next stage and says why it is not ready yet.</p>
+  <div class="frames">
+
+    <!-- A1: marks stage, checking on -->
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div><div class="ib"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="title"><h2>Half-yearly 2026</h2><div class="m">Term 1 · 3–12 Nov · counts 40% of the term</div></div>
+        <div class="bd">
+          <div class="track"><span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln d"></span><span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln half"></span><span class="bead c" style="--p:57"><svg class="i-s"><use href="#pen"/></svg></span><span class="ln"></span><span class="bead"><svg class="i-s"><use href="#chart"/></svg></span><span class="ln"></span><span class="bead"><svg class="i-s"><use href="#send"/></svg></span></div>
+          <div class="names"><span class="d">Papers</span><span class="d">Exam days</span><span class="c">Marks</span><span class="">Results</span><span class="">Published</span></div>
+        </div>
+        <div class="px stack">
+          <div class="card now">
+            <div class="lbl">Papers ready</div>
+            <div class="k" style="margin-top:6px"><b>24</b><span>of 42 entered and checked</span></div>
+            <div class="bar"><i class="chk" style="width:57%"></i><i class="ent" style="width:17%"></i></div>
+            <div class="key"><span><i style="background:var(--blue)"></i>Checked 24</span><span><i style="background:#8CC9A8"></i>Entered 7</span><span><i style="background:var(--grab)"></i>Missing 11</span></div>
+          </div>
+        </div>
+        <div class="px">
+          <div class="sec"><span class="t2">Needs you</span><span class="n">3</span></div>
+          <div class="card">
+            <div class="row"><div class="ic blu"><svg class="i"><use href="#verify"/></svg></div><div class="grow"><b>Check 7 papers</b><span class="m">Entered, waiting for a second look</span></div><span class="go blu">Check</span></div>
+            <div class="row"><div class="ic amb"><svg class="i"><use href="#bell"/></svg></div><div class="grow"><b>11 papers not entered</b><span class="m">5 teachers · oldest from 4 Nov</span></div><span class="go amb">Remind</span></div>
+            <div class="row"><div class="ic ok"><svg class="i"><use href="#marks"/></svg></div><div class="grow"><b>Your paper: 7-B Maths</b><span class="m">18 of 28 entered</span></div><span class="go">Enter</span></div>
+          </div>
+          <div class="sec"><span class="t2">Papers</span></div>
+          <div class="chips" style="margin-bottom:10px"><span class="chip on">All <em>24/42</em></span><span class="chip">Class 6 <em>10/12</em></span><span class="chip">Class 7 <em>6/12</em></span><span class="chip">Class 8 <em>8/18</em></span></div>
+          <div class="card">
+            <div class="cl"><div class="t"><b>Class 6</b><span>10 of 12 ready</span></div><div class="bar"><i class="chk" style="width:83%"></i><i class="ent" style="width:0%"></i></div></div>
+            <div class="cl"><div class="t"><b>Class 7</b><span>6 of 12 ready</span></div><div class="bar"><i class="chk" style="width:50%"></i><i class="ent" style="width:25%"></i></div></div>
+            <div class="cl"><div class="t"><b>Class 8</b><span>8 of 18 ready</span></div><div class="bar"><i class="chk" style="width:44%"></i><i class="ent" style="width:22%"></i></div></div>
+          </div>
+        </div>
+        <div class="foot-bar"><div class="hint">18 papers to go before results</div><div class="cta off">Go to results</div></div>
+      </div>
+      <figcaption><b>Marks, with checking on.</b> One count that means "ready" (entered and checked); the bar shows what is only entered. "Needs you" holds the three things a principal can act on. <em>No Start verification step:</em> a paper is ready once checked, and the footer opens results when all 42 are.</figcaption>
+    </figure>
+
+    <!-- A2: marks stage, checking off, all in -->
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="toast"><svg class="i-s"><use href="#check"/></svg>8-C Science saved · all papers in<span class="u">View</span></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div><div class="ib"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="title"><h2>Unit test 2</h2><div class="m">Term 1 · 18 Nov · doesn't count</div></div>
+        <div class="bd">
+          <div class="track"><span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln d"></span><span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln half"></span><span class="bead c" style="--p:100"><svg class="i-s"><use href="#pen"/></svg></span><span class="ln"></span><span class="bead"><svg class="i-s"><use href="#chart"/></svg></span><span class="ln"></span><span class="bead"><svg class="i-s"><use href="#send"/></svg></span></div>
+          <div class="names"><span class="d">Papers</span><span class="d">Exam days</span><span class="c">Marks</span><span class="">Results</span><span class="">Published</span></div>
+        </div>
+        <div class="px stack">
+          <div class="card now">
+            <div class="lbl">Papers entered</div>
+            <div class="k" style="margin-top:6px"><b>42</b><span>of 42</span></div>
+            <div class="bar"><i style="width:100%"></i></div>
+          </div>
+          <div class="note grn"><svg class="i"><use href="#check"/></svg><div><b>Every mark is in</b>This exam skips checking. Results are worked out when you open them.</div></div>
+        </div>
+        <div class="px">
+          <div class="sec"><span class="t2">Papers</span></div>
+          <div class="chips" style="margin-bottom:10px"><span class="chip on">All <em>42/42</em></span><span class="chip">Class 6 <em>12/12</em></span><span class="chip">Class 7 <em>12/12</em></span><span class="chip">Class 8 <em>18/18</em></span></div>
+          <div class="card">
+            <div class="cl"><div class="t"><b>Class 6</b><span>12 of 12</span></div><div class="bar"><i style="width:100%"></i></div></div>
+            <div class="cl"><div class="t"><b>Class 7</b><span>12 of 12</span></div><div class="bar"><i style="width:100%"></i></div></div>
+            <div class="cl"><div class="t"><b>Class 8</b><span>18 of 18</span></div><div class="bar"><i style="width:100%"></i></div></div>
+          </div>
+        </div>
+        <div class="foot-bar"><div class="cta">Go to results</div></div>
+      </div>
+      <figcaption><b>Marks, with checking off.</b> No blue anywhere, no "verified" counts, no Check rows. The footer goes straight to Results. The dark toast is how every action reports now: it shows for a few seconds and leaves, so "Exam moved to…" and "Published 0 classes" never pile up again.</figcaption>
+    </figure>
+
+    <!-- A3: grid, inline on the main screen -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div><div class="ib"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="title"><h2>Half-yearly 2026</h2><div class="m">Marks · 24 of 42 ready</div></div>
+        <div class="px" style="padding-top:4px">
+          <div class="note sl" style="padding:8px 12px;font-size:12px;margin-bottom:6px;background:transparent"><svg class="i-s"><use href="#chev"/></svg><div>Same screen as A1, scrolled down to Papers</div></div>
+          <div class="sec" style="margin-top:6px"><span class="t2">Papers</span></div>
+          <div class="chips" style="margin-bottom:10px"><span class="chip">All <em>24/42</em></span><span class="chip">Class 6 <em>10/12</em></span><span class="chip on">Class 7 <em>6/12</em></span><span class="chip">Class 8 <em>8/18</em></span></div>
+        </div>
+        <div class="px">
+          <div class="card">
+            <div class="cols" style="padding-left:14px"><span style="flex:1">Subject</span><span style="width:84px;text-align:center">7-A · 30</span><span style="width:84px;text-align:center">7-B · 28</span></div>
+            <div class="row" style="gap:6px;min-height:52px"><div class="grow"><b>English</b><span class="m">R. Sen</span></div><span class="pill p-blu" style="width:84px;justify-content:center">Checked</span><span class="pill p-blu" style="width:84px;justify-content:center">Checked</span></div>
+            <div class="row" style="gap:6px;min-height:52px"><div class="grow"><b>Hindi</b><span class="m">A. Rao</span></div><span class="pill p-blu" style="width:84px;justify-content:center">Checked</span><span class="pill p-ok" style="width:84px;justify-content:center">Entered</span></div>
+            <div class="row" style="gap:6px;min-height:52px"><div class="grow"><b>Maths</b><span class="m">You · 7-B</span></div><span class="pill p-blu" style="width:84px;justify-content:center">Checked</span><span class="pill p-amb" style="width:84px;justify-content:center">18 of 28</span></div>
+            <div class="row" style="gap:6px;min-height:52px"><div class="grow"><b>Science</b><span class="m">K. Das</span></div><span class="pill p-ok" style="width:84px;justify-content:center">Entered</span><span class="pill p-sl" style="width:84px;justify-content:center">Not started</span></div>
+            <div class="row" style="gap:6px;min-height:52px"><div class="grow"><b>Social</b><span class="m">P. Nair</span></div><span class="pill p-blu" style="width:84px;justify-content:center">Checked</span><span class="pill p-ok" style="width:84px;justify-content:center">Entered</span></div>
+            <div class="row" style="gap:6px;min-height:52px"><div class="grow"><b>Computer</b><span class="m">M. Iyer</span></div><span class="pill p-blu" style="width:84px;justify-content:center">Checked</span><span class="pill p-sl" style="width:84px;justify-content:center">Not started</span></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>The grid lives on the main screen</b> (owner review). The Papers block has pills: <b>All</b> shows one bar per class (A1), a class pill swaps in that class's subject × section grid, no separate screen. Words instead of "✓15": Checked (blue), Entered (green), "18 of 28" (amber), Not started (grey). The teacher's name sits under the subject so you know whom to remind; tap a paper to open its marks.</figcaption>
+    </figure>
+  </div>
+
+  <!-- ===================================================== B. ONE PAPER -->
+  <h3 class="h2">B · One paper: enter fast, check in place</h3>
+  <p class="h2sub">Today each student is a 150px card (7 per screen) behind a 12-second skeleton, the title says "Class 6" for 6-A, and Enter and Review are separate tabs. Here it is one list of 48px rows with a number pad, and checking is a tick column on the same list.</p>
+  <div class="frames">
+
+    <!-- B1: entering -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div><div class="ib t"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="title" style="padding-bottom:8px"><h2>7-B · Maths</h2><div class="m">Half-yearly 2026 · out of 80 · pass 27</div></div>
+        <div class="ehead"><div class="bar"><i style="width:64%"></i></div><span>18 of 28</span></div>
+        <div class="px">
+          <div class="card">
+            <div class="cols"><span class="c1">#</span><span class="c2">Student</span><span class="c3">Marks</span></div>
+            <div class="mk"><span class="r">14</span><span class="nm">Kabir Joshi</span><span class="v">61</span></div>
+            <div class="mk"><span class="r">15</span><span class="nm">Lavanya Pillai</span><span class="v">72</span></div>
+            <div class="mk"><span class="r">16</span><span class="nm">Mohit Rana</span><span class="v low">19</span></div>
+            <div class="mk"><span class="r">17</span><span class="nm">Naina Kapoor</span><span class="v ab">Absent</span></div>
+            <div class="mk"><span class="r">18</span><span class="nm">Om Prakash</span><span class="v">55</span></div>
+            <div class="mk cur"><span class="r">19</span><span class="nm">Pari Sethi</span><span class="v">4_</span></div>
+            <div class="mk"><span class="r">20</span><span class="nm">Qasim Ali</span><span class="v empty">–</span></div>
+          </div>
+        </div>
+        <div class="pad">
+          <div class="who"><b>Pari Sethi</b><span class="mut">roll 19</span><span class="out">out of 80 · saved as you go</span></div>
+          <div class="keys">
+            <span>1</span><span>2</span><span>3</span><span class="f">⌫</span>
+            <span>4</span><span>5</span><span>6</span><span class="nx">Next</span>
+            <span>7</span><span>8</span><span>9</span>
+            <span class="ab">Absent</span><span>0</span><span class="f">.5</span><span class="f">Exempt</span>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Entering.</b> The title names the section. Rows are 48px, so a teacher sees the students around the one being typed. Our own number pad: one tap for Absent, Next jumps to the next empty mark, 19 shows red because it is under the pass mark. "Saved as you go" replaces the footer banner.</figcaption>
+    </figure>
+
+    <!-- B2: checking -->
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div><div class="ib t"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="title" style="padding-bottom:8px"><h2>7-A · Science</h2><div class="m">Entered by K. Das · out of 80 · pass 27</div></div>
+        <div class="px" style="margin-bottom:10px"><div class="chips"><span class="chip on">All <em>30</em></span><span class="chip">To check <em>27</em></span><span class="chip red">Below pass <em>3</em></span><span class="chip">Absent <em>1</em></span></div></div>
+        <div class="px">
+          <div class="card">
+            <div class="cols"><span class="c1">#</span><span class="c2">Student</span><span class="c3">Marks</span><span class="c4"></span></div>
+            <div class="mk"><span class="r">1</span><span class="nm">Aarav Mehta</span><span class="v">64</span><span class="tk on"><svg class="i-xs"><use href="#check"/></svg></span></div>
+            <div class="mk"><span class="r">2</span><span class="nm">Bhavya Rao</span><span class="v">58</span><span class="tk on"><svg class="i-xs"><use href="#check"/></svg></span></div>
+            <div class="mk"><span class="r">3</span><span class="nm">Chirag Das <span class="ch">changed</span></span><span class="v">47</span><span class="tk off"></span></div>
+            <div class="mk"><span class="r">4</span><span class="nm">Divya Nair</span><span class="v low">22</span><span class="tk off"></span></div>
+            <div class="mk"><span class="r">5</span><span class="nm">Esha Iyer</span><span class="v">71</span><span class="tk off"></span></div>
+            <div class="mk"><span class="r">6</span><span class="nm">Farhan Ali</span><span class="v ab">Absent</span><span class="tk off"></span></div>
+            <div class="mk"><span class="r">7</span><span class="nm">Gauri Menon</span><span class="v">66</span><span class="tk off"></span></div>
+            <div class="mk"><span class="r">8</span><span class="nm">Harsh Kulkarni</span><span class="v">69</span><span class="tk off"></span></div>
+          </div>
+        </div>
+        <div class="foot-bar"><div class="hint">2 of 30 checked · tap a mark to fix it first</div><div class="cta" style="background:var(--blue)">Check the other 28</div></div>
+      </div>
+      <figcaption><b>Checking, on the same list.</b> Only when checking is on for the exam and the person may check. A tick per row, one button for the rest, and a mark that changed after it was checked comes back unticked with an amber "changed" tag. The checker can fix a mark right here; there is no separate Review tab.</figcaption>
+    </figure>
+
+    <!-- B3: locked -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div><div class="ib t"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="title" style="padding-bottom:8px"><h2>6-A · English</h2><div class="m">Half-yearly 2026 · out of 80 · pass 27</div></div>
+        <div class="px stack">
+          <div class="note blu"><svg class="i"><use href="#lock"/></svg><div><b>Checked by R. Sen on 14 Nov</b>Checked marks are locked so they can't change by accident. Unlock one to fix it; it will need checking again.</div></div>
+          <div class="card">
+            <div class="cols"><span class="c1">#</span><span class="c2">Student</span><span class="c3">Marks</span><span class="c4"></span></div>
+            <div class="mk"><span class="r">1</span><span class="nm">Ananya Bose</span><span class="v">66</span><span class="st"><svg class="i-s blu"><use href="#lock"/></svg></span></div>
+            <div class="mk"><span class="r">2</span><span class="nm">Arjun Pal</span><span class="v">59</span><span class="st"><svg class="i-s blu"><use href="#lock"/></svg></span></div>
+            <div class="mk"><span class="r">3</span><span class="nm">Diya Ghosh</span><span class="v">73</span><span class="st"><svg class="i-s blu"><use href="#lock"/></svg></span></div>
+            <div class="mk"><span class="r">4</span><span class="nm">Ishaan Roy</span><span class="v">48</span><span class="st"><svg class="i-s blu"><use href="#lock"/></svg></span></div>
+          </div>
+        </div>
+        <div class="sheetwrap" style="top:auto;height:330px;background:transparent">
+          <div class="sheet" style="box-shadow:0 -10px 30px rgba(16,24,40,.15)">
+            <div class="grabber"></div>
+            <h4>Ishaan Roy · 48</h4>
+            <div class="m">Checked by R. Sen. Unlocking puts this mark back to "entered" until someone checks it again.</div>
+            <div class="sbtns"><div class="cta"><svg class="i-s"><use href="#undo"/></svg>Unlock and fix</div><div class="cta ghost" style="flex:none">Keep it</div></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Locked, and saying why.</b> Today 15 rows show a grey lock in Marks entry and the way out ("Tap a student to reopen") is on the other tab. Here the lock says who checked and when, and tapping a row offers Unlock right there.</figcaption>
+    </figure>
+  </div>
+
+  <!-- ===================================================== C. RESULTS -->
+  <h3 class="h2">C · Results: computed for you, with reasons</h3>
+  <p class="h2sub">No Compute button: results are worked out whenever marks change and are shown as soon as Results opens. Each class says whether it is ready and what looks wrong. A fail always says why.</p>
+  <div class="frames">
+
+    <!-- C1: results stage -->
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div><div class="ib"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="title"><h2>Half-yearly 2026</h2><div class="m">Term 1 · 3–12 Nov · counts 40% of the term</div></div>
+        <div class="bd">
+          <div class="track"><span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln d"></span><span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln d"></span><span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln half"></span><span class="bead c" style="--p:67"><svg class="i-s"><use href="#chart"/></svg></span><span class="ln"></span><span class="bead"><svg class="i-s"><use href="#send"/></svg></span></div>
+          <div class="names"><span class="d">Papers</span><span class="d">Exam days</span><span class="d">Marks</span><span class="c">Results</span><span class="">Published</span></div>
+        </div>
+        <div class="px">
+          <div class="card">
+            <div class="rc">
+              <div class="t"><b>Class 6</b><span class="pill p-ok">Ready</span></div>
+              <div class="sp"><i class="ps" style="width:87%"></i><i class="fl" style="width:10%"></i><i class="ab" style="width:3%"></i></div>
+              <div class="nums"><span><b>54</b> pass</span><span class="fl"><b>6</b> fail</span><span><b>2</b> absent</span><span style="margin-left:auto">avg 68%</span></div>
+            </div>
+            <div class="rc">
+              <div class="t"><b>Class 7</b><span class="pill p-red">Check this</span></div>
+              <div class="sp"><i class="ps" style="width:24%"></i><i class="fl" style="width:76%"></i></div>
+              <div class="nums"><span><b>14</b> pass</span><span class="fl"><b>44</b> fail</span><span style="margin-left:auto">avg 71%</span></div>
+              <div class="warn red"><svg class="i-s"><use href="#rule"/></svg><span>The pass rule needs 5 subjects passed, but only 4 subjects count here.</span><u>Fix rule</u></div>
+            </div>
+            <div class="rc">
+              <div class="t"><b>Class 8</b><span class="pill p-ok">Ready</span></div>
+              <div class="sp"><i class="ps" style="width:91%"></i><i style="width:3.4%;background:#E9A3D9"></i><i class="fl" style="width:3.4%"></i><i class="ab" style="width:2.2%"></i></div>
+              <div class="nums"><span><b>80</b> pass</span><span><b style="color:#9E3C8E">3</b> comp.</span><span class="fl"><b>3</b> fail</span><span><b>2</b> absent</span><span style="margin-left:auto">avg 64%</span></div>
+              <div class="warn amb"><svg class="i-s"><use href="#alert"/></svg><span>12 students are below 75% attendance. It's advisory; they still get cards.</span></div>
+            </div>
+          </div>
+          <div class="note sl" style="margin-top:12px"><svg class="i"><use href="#alert"/></svg><div>Worked out 2 min ago from 42 papers. Opens with the newest numbers; nothing to press.</div></div>
+        </div>
+        <div class="foot-bar"><div class="hint">Class 7 waits until you look at its rule</div><div class="cta dark">Publish 2 ready classes</div></div>
+      </div>
+      <figcaption><b>Results.</b> One card per class: a pass/fail/absent bar, counts in students (never "42 entries"), and at most one line on what looks wrong, with its fix. The footer publishes the ready classes and says what it leaves out. The SECT-TEST problem (everyone failing under a 5-subject rule) is the red card here.</figcaption>
+    </figure>
+
+    <!-- C2: class results -->
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div><div class="ib t"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="title"><h2>Class 6 results</h2><div class="m">Half-yearly 2026 · 62 students</div></div>
+        <div class="px stack">
+          <div class="seg"><span class="on">All sections</span><span>6-A <em>31</em></span><span>6-B <em>31</em></span></div>
+          <div class="card facts">
+            <div class="g"><b>54</b><span>pass</span></div>
+            <div class="r"><b>6</b><span>fail</span></div>
+            <div><b>2</b><span>absent</span></div>
+            <div><b>68%</b><span>average</span></div>
+          </div>
+          <div class="chips"><span class="chip on">Everyone <em>62</em></span><span class="chip red">Fail <em>6</em></span><span class="chip">Absent <em>2</em></span><span class="chip">Grace <em>0</em></span></div>
+          <div class="lbl" style="margin:2px 4px -4px">Rank in class · best first</div>
+          <div class="card">
+            <div class="sr"><span class="rk top">1</span><div class="nm"><b>Manav Shah</b><span>6-B · roll 2</span></div><div class="sc"><b>412</b><span>86%</span></div><span class="g grn">A1</span></div>
+            <div class="sr"><span class="rk top">2</span><div class="nm"><b>Lakshmi Pillai</b><span>6-A · roll 1</span></div><div class="sc"><b>405</b><span>84%</span></div><span class="g grn">A2</span></div>
+            <div class="sr"><span class="rk top">3</span><div class="nm"><b>Jai Malhotra</b><span>6-A · roll 11</span></div><div class="sc"><b>398</b><span>83%</span></div><span class="g grn">A2</span></div>
+            <div class="sr"><span class="rk">4</span><div class="nm"><b>Ishita Banerjee</b><span>6-A · roll 10</span></div><div class="sc"><b>390</b><span>81%</span></div><span class="g grn">A2</span></div>
+            <div class="sr"><span class="rk">–</span><div class="nm"><b>Kavya Reddy</b><span>Absent for Science · 6-A</span></div><div class="sc"><b>301</b><span>63%</span></div><span class="g mut">B2</span></div>
+            <div class="sr"><span class="rk">57</span><div class="nm"><b>Rohan Gupta</b><span class="why">Failed Maths (19/80) and Science</span></div><div class="sc"><b>176</b><span>37%</span></div><span class="g red">E</span></div>
+            <div class="sr"><span class="rk">58</span><div class="nm"><b>Sneha Kulkarni</b><span class="why">Failed Science (22/80)</span></div><div class="sc"><b>171</b><span>36%</span></div><span class="g red">E</span></div>
+          </div>
+        </div>
+        <div class="foot-bar"><div class="cta dark">Publish Class 6</div></div>
+      </div>
+      <figcaption><b>A class.</b> The section picker comes first (owner review), starting on All sections; the four numbers and the list follow it. The old "Rank" chip was a sort order sitting among filters, so it's gone: the list is always best first, and the label says which rank it is (in class on All, in section on 6-A). Numbers sort as numbers, so no more 1, 10, 11, 2. Rows are 54px. The grade sits on the right; a fail replaces the second line with its reason in red. An absent student keeps their score and says which paper they missed.</figcaption>
+    </figure>
+
+    <!-- C3: student sheet -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div></div>
+        <div class="title"><h2>Class 6 results</h2></div>
+        <div class="sheetwrap">
+          <div class="sheet">
+            <div class="grabber"></div>
+            <h4>Rohan Gupta</h4>
+            <div class="m">6-A · roll 16 · rank 57 of 62</div>
+            <div class="note red" style="margin-top:12px"><svg class="i"><use href="#x"/></svg><div><b>Fails this exam</b>Needs every subject at 27 or more (pass rule for Class 6). Below it in Maths and Science.</div></div>
+            <div style="margin-top:8px">
+              <div class="sub"><b>English<small>Theory 60 + Oral 20</small></b><span class="s">38<small>/80</small></span><span class="pill p-ok">Pass</span></div>
+              <div class="sub"><b>Hindi</b><span class="s">35<small>/80</small></span><span class="pill p-ok">Pass</span></div>
+              <div class="sub"><b>Maths</b><span class="s red">19<small>/80</small></span><span class="pill p-red">Fail</span></div>
+              <div class="sub"><b>Science<small>Theory 50 + Practical 30</small></b><span class="s red">24<small>/80</small></span><span class="pill p-red">Fail</span></div>
+              <div class="sub"><b>Social</b><span class="s">30<small>/80</small></span><span class="pill p-ok">Pass</span></div><div class="sub"><b>Computer</b><span class="s">30<small>/80</small></span><span class="pill p-ok">Pass</span></div>
+            </div>
+            <div class="sbtns" style="flex-direction:row"><div class="cta ghost" style="flex:1"><svg class="i-s"><use href="#pen"/></svg>Fix a mark</div><div class="cta ghost" style="flex:1"><svg class="i-s"><use href="#card"/></svg>Preview card</div></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>One student.</b> The verdict and its reason come first, in words. Each subject shows its real "out of" (a paper out of 50 shows /50; today SECT-TEST showed Physics out of 50 as /100) and how it was made up. "Fix a mark" goes to the paper with that student selected; "Preview card" shows the card that this exam will produce.</figcaption>
+    </figure>
+  </div>
+
+  <!-- ===================================================== D. PUBLISH -->
+  <h3 class="h2">D · Publish and after</h3>
+  <p class="h2sub">The confirm sheet says what families will see and repeats any warning. After publishing, the exam shows what went out and how to hand it over; corrections are there but quiet.</p>
+  <div class="frames">
+
+    <!-- D1: publish sheet with warning -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="title" style="padding-top:50px"><h2>Half-yearly 2026</h2></div>
+        <div class="sheetwrap">
+          <div class="sheet">
+            <div class="grabber"></div>
+            <h4>Publish Class 7?</h4>
+            <div class="m">58 families see their child's card and result in the app right away.</div>
+            <div class="sumbox">
+              <div><svg class="i-s grn"><use href="#check"/></svg>Pass<span>14</span></div>
+              <div><svg class="i-s red"><use href="#x"/></svg>Fail<span class="red">44</span></div>
+              <div><svg class="i-s blu"><use href="#verify"/></svg>Papers checked<span>12 of 12</span></div>
+            </div>
+            <div class="note red" style="margin-top:12px"><svg class="i"><use href="#rule"/></svg><div><b>44 of 58 fail because of the pass rule</b>It needs 5 subjects passed; this exam counts 4. Most of these students passed every subject.</div></div>
+            <div class="sbtns">
+              <div class="cta">Fix the rule first</div>
+              <div class="cta ghost" style="color:var(--red)">Publish anyway</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Publish, with a warning.</b> Counts in students and families, and the same warning the Results card showed. The safe choice is the green button; publishing anyway is still possible (warn, don't block, as recommended). Without a warning the sheet is just the summary and one dark Publish button.</figcaption>
+    </figure>
+
+    <!-- D2: published -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="toast"><svg class="i-s"><use href="#check"/></svg>Class 6 published · 62 cards out</div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div><div class="ib"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="title"><h2>Half-yearly 2026</h2><div class="m">Term 1 · 3–12 Nov · counts 40% of the term</div></div>
+        <div class="bd">
+          <div class="track"><span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln d"></span><span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln d"></span><span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln d"></span><span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln half"></span><span class="bead c" style="--p:66"><svg class="i-s"><use href="#send"/></svg></span></div>
+          <div class="names"><span class="d">Papers</span><span class="d">Exam days</span><span class="d">Marks</span><span class="d">Results</span><span class="c">2 of 3</span></div>
+        </div>
+        <div class="px">
+          <div class="card">
+            <div class="rc">
+              <div class="t"><b>Class 6</b><span class="pill p-ok">Published 20 Nov</span></div>
+              <div class="nums"><span><b>62</b> cards</span><span>6-A and 6-B</span></div>
+              <div class="acts"><span class="go sl"><svg class="i-s"><use href="#card"/></svg>Cards</span><span class="go sl"><svg class="i-s"><use href="#print"/></svg>Print all</span><span class="go sl"><svg class="i-s"><use href="#share"/></svg>PDF</span></div>
+            </div>
+            <div class="rc">
+              <div class="t"><b>Class 8</b><span class="pill p-ok">Published 20 Nov</span></div>
+              <div class="nums"><span><b>88</b> cards</span><span>8-A, 8-B and 8-C</span></div>
+              <div class="acts"><span class="go sl"><svg class="i-s"><use href="#card"/></svg>Cards</span><span class="go sl"><svg class="i-s"><use href="#print"/></svg>Print all</span><span class="go sl"><svg class="i-s"><use href="#share"/></svg>PDF</span></div>
+            </div>
+            <div class="rc">
+              <div class="t"><b>Class 7</b><span class="pill p-amb">Not published</span></div>
+              <div class="nums"><span>Waiting on the pass rule</span></div>
+              <div class="acts"><span class="go">Open results</span></div>
+            </div>
+          </div>
+          <div class="card" style="margin-top:12px">
+            <div class="row"><div class="ic sl"><svg class="i"><use href="#pen"/></svg></div><div class="grow"><b>Correct a published mark</b><span class="m">Opens a recorded correction for one class</span></div><svg class="i chev"><use href="#chev"/></svg></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Published.</b> The stage moves to Published only once every class is out; here it stays on Results with "2 of 3 published", and Class 7 is the one card still asking for something. Each published class offers its cards, print and PDF. (A "families opened" count was dropped for now, owner 2026-11-21.) Corrections are a quiet row, not the first button.</figcaption>
+    </figure>
+
+    <!-- D3: report card -->
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div><div class="ib t"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="title" style="padding-bottom:12px"><h2>Manav Shah</h2><div class="m">Half-yearly 2026 card · rank 1 of 62</div></div>
+        <div class="rcard">
+          <div class="sch"><div class="logo">D</div><div><b>Demo Public School</b><span>Half-yearly 2026 · Term 1</span></div></div>
+          <div class="who"><b>Manav Shah</b><span>Class 6-B · roll 2 · WALK-013</span></div>
+          <table class="rtab">
+            <tr><th>Subject</th><th>Marks</th><th>Grade</th></tr>
+            <tr><td>English</td><td>71/80</td><td>A1</td></tr>
+            <tr><td>Hindi</td><td>66/80</td><td>A2</td></tr>
+            <tr><td>Maths</td><td>74/80</td><td>A1</td></tr>
+            <tr><td>Science</td><td>69/80</td><td>A1</td></tr>
+            <tr><td>Social</td><td>63/80</td><td>A2</td></tr>
+            <tr><td>Computer</td><td>69/80</td><td>A1</td></tr>
+          </table>
+          <div class="rtot"><div><b>412/480</b><br><span>86% · A1 · rank 1 in class</span></div><span class="pill p-ok">Pass</span></div>
+        </div>
+        <div class="foot-bar"><div class="two"><div class="cta ghost" style="flex:1"><svg class="i-s"><use href="#print"/></svg>Print</div><div class="cta" style="flex:1"><svg class="i-s"><use href="#share"/></svg>Share PDF</div></div></div>
+      </div>
+      <figcaption><b>The card, from this exam.</b> Opened from Half-yearly it shows the Half-yearly card, not whatever card was last marked current for the student (today it showed an October card with Maths 5/100). It says pass or fail. Version history appears only after a correction, as a "Corrected on…" line, not as three "Current" rows.</figcaption>
+    </figure>
+  </div>
+
+  <!-- ===================================================== E. SWITCH -->
+  <h3 class="h2">E · The checking switch</h3>
+  <p class="h2sub">Per exam, with a school default. Off is the default for most schools; a board exam or the final can turn it on.</p>
+  <div class="frames">
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="title" style="padding-top:50px"><h2>Half-yearly 2026</h2></div>
+        <div class="sheetwrap">
+          <div class="sheet">
+            <div class="grabber"></div>
+            <h4>Exam settings</h4>
+            <div class="m">Half-yearly 2026 · Term 1</div>
+            <div style="margin-top:12px">
+              <div class="opt"><div class="grow"><b>Name</b><span class="m">Half-yearly 2026</span></div><svg class="i chev" style="color:var(--chev)"><use href="#chev"/></svg></div>
+              <div class="opt"><div class="grow"><b>Counts toward the term</b><span class="m">40% of Term 1</span></div><svg class="i chev" style="color:var(--chev)"><use href="#chev"/></svg></div>
+              <div class="opt"><div class="grow"><b>Check marks before results</b><span class="m">A second person ticks each paper. Results open only when every paper is checked.</span></div><span class="sw"></span></div>
+              <div class="opt"><div class="grow"><b>Pass rule</b><span class="m">Every subject at 33% · school default</span></div><svg class="i chev" style="color:var(--chev)"><use href="#chev"/></svg></div>
+            </div>
+            <div class="note sl" style="margin-top:8px;padding:10px 0"><svg class="i"><use href="#alert"/></svg><div>Your school's default is off. Turning it off during Marks keeps every tick already given; it just stops asking.</div></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Exam settings.</b> The switch sits with the other exam choices in the ⋮ menu, and the pass rule this exam uses is visible right next to it, so a rule the exam can't meet is caught before marks.</figcaption>
+    </figure>
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div></div>
+        <div class="title"><h2>Exams setup</h2><div class="m">Defaults for new exams · 2026-27</div></div>
+        <div class="px">
+          <div class="card">
+            <div class="row" style="min-height:72px"><div class="ic blu"><svg class="i"><use href="#verify"/></svg></div><div class="grow"><b>Check marks before results</b><span class="m">New exams start with this. Each exam can change it.</span></div><span class="sw off"></span></div>
+            <div class="row"><div class="ic sl"><svg class="i"><use href="#rule"/></svg></div><div class="grow"><b>Pass rules</b><span class="m">2 rules · Class 9–10 has its own</span></div><svg class="i chev"><use href="#chev"/></svg></div>
+            <div class="row"><div class="ic sl"><svg class="i"><use href="#card"/></svg></div><div class="grow"><b>Grading scales</b><span class="m">CBSE 9-point</span></div><svg class="i chev"><use href="#chev"/></svg></div>
+          </div>
+          <div class="note sl" style="margin-top:12px"><svg class="i"><use href="#alert"/></svg><div>Who can check: anyone with the "Check marks" permission, including the person who entered the paper.</div></div>
+        </div>
+      </div>
+      <figcaption><b>School default.</b> In Exams setup with the other defaults. The note says who can check, including the teacher who entered it (owner, 2026-11-21: permission decides, no extra rule).</figcaption>
+    </figure>
+  </div>
+
+  <!-- ===================================================== F. SCENARIOS -->
+  <h3 class="h2">F · The cases that break simple screens</h3>
+  <p class="h2sub">Seven things the app and server already handle that sections A–E skipped: papers with parts, exemptions, a teacher's own view, exam days, going back, corrections after publishing, and results that aren't just pass or fail.</p>
+  <div class="frames">
+
+    <!-- F1: parts entry -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div><div class="ib t"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="title" style="padding-bottom:8px"><h2>7-A · Science</h2><div class="m">Theory 50 + Practical 30 = 80 · pass 27</div></div>
+        <div class="ehead"><div class="bar"><i style="width:23%"></i></div><span>7 of 30</span></div>
+        <div class="px">
+          <div class="card">
+            <div class="cols"><span class="c1">#</span><span class="c2">Student</span><span class="p">Th 50</span><span class="p">Pr 30</span><span class="tt">Total</span></div>
+            <div class="mk"><span class="r">5</span><span class="nm">Esha Iyer</span><span class="pv">45</span><span class="pv">26</span><span class="tot">71</span></div>
+            <div class="mk"><span class="r">6</span><span class="nm">Farhan Ali</span><span class="pv ab" style="font-size:12px;color:var(--slate);justify-content:center;padding:0">Abs</span><span class="pv ab" style="font-size:12px;color:var(--slate);justify-content:center;padding:0">Abs</span><span class="tot mut">–</span></div>
+            <div class="mk cur"><span class="r">7</span><span class="nm">Gauri Menon</span><span class="pv">40</span><span class="pv on">2_</span><span class="tot mut">40</span></div>
+            <div class="mk"><span class="r">8</span><span class="nm">Harsh Kulkarni</span><span class="pv empty">–</span><span class="pv empty">–</span><span class="tot mut"></span></div>
+            <div class="mk"><span class="r">9</span><span class="nm">Ira Saxena</span><span class="pv">38</span><span class="pv ex">Exempt</span><span class="tot">38<small class="mut" style="font-weight:500">/50</small></span></div>
+          </div>
+        </div>
+        <div class="pad">
+          <div class="ptabs"><span>Theory · 50</span><span class="on">Practical · 30</span></div>
+          <div class="keys">
+            <span>1</span><span>2</span><span>3</span><span class="f">⌫</span>
+            <span>4</span><span>5</span><span>6</span><span class="nx">Next</span>
+            <span>7</span><span>8</span><span>9</span>
+            <span class="ab">Absent</span><span>0</span><span class="f">.5</span><span class="f">Exempt</span>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>A paper with parts.</b> One column per part with its "out of" in the header, and the total worked out on the right. The pad has a part switch on top; Next goes Theory → Practical → next student, or the teacher can switch to "Practical" and run down the whole class (practical marks often come in a day later). Absent can be per part.</figcaption>
+    </figure>
+
+    <!-- F2: exempt sheet -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="title" style="padding-top:50px"><h2>7-A · Science</h2></div>
+        <div class="sheetwrap">
+          <div class="sheet">
+            <div class="grabber"></div>
+            <h4>Exempt Ira Saxena?</h4>
+            <div class="m">Science · Practical (30). She keeps her Theory mark.</div>
+            <div class="flbl">Why</div>
+            <div class="rs"><span class="on">Medical</span><span>Disability</span><span>Board approved</span><span>Other</span></div>
+            <div class="flbl">Note <span class="mut" style="font-weight:500">(optional, staff only)</span></div>
+            <div class="field">Wrist fracture · certificate from Dr. Bose</div>
+            <div class="note ind" style="margin-top:14px;background:var(--ind-t);color:var(--ind)"><svg class="i"><use href="#alert"/></svg><div><b>Science counts out of 50 for her</b>Your school leaves exempt parts out of the total. Her card shows "Practical: exempt".</div></div>
+            <div class="sbtns"><div class="cta">Mark exempt</div><div class="cta ghost">Cancel</div></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Exempt, with a reason.</b> The server already records medical, disability, board approved or other; today's screen hides that. The sheet says what the exemption does to her total in plain words, which depends on a school setting (left out of the total, or counted as zero). Indigo marks exemptions so they don't read as absent (grey) or failing (red).</figcaption>
+    </figure>
+
+    <!-- F3: teacher view -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div></div>
+        <div class="title"><h2>Half-yearly 2026</h2><div class="m">Marks entry open · 4 papers yours</div></div>
+        <div class="px stack">
+          <div class="card now">
+            <div class="lbl">Your papers</div>
+            <div class="k" style="margin-top:6px"><b>2</b><span>of 4 entered</span></div>
+            <div class="bar"><i style="width:50%"></i></div>
+          </div>
+        </div>
+        <div class="px">
+          <div class="sec"><span class="t2">To enter</span><span class="n">2</span></div>
+          <div class="card">
+            <div class="row"><div class="ic amb"><svg class="i"><use href="#marks"/></svg></div><div class="grow"><b>8-B · Science</b><span class="m">12 of 29 · Theory done, Practical left</span></div><span class="go">Continue</span></div>
+            <div class="row"><div class="ic sl"><svg class="i"><use href="#marks"/></svg></div><div class="grow"><b>7-B · Science</b><span class="m">Not started · exam was on 7 Nov</span></div><span class="go">Start</span></div>
+          </div>
+          <div class="sec"><span class="t2">Done</span></div>
+          <div class="card">
+            <div class="row"><div class="ic ok"><svg class="i"><use href="#check"/></svg></div><div class="grow"><b>7-A · Science</b><span class="m">Entered 30 of 30 · waiting for a check</span></div><span class="pill p-ok">Entered</span></div>
+            <div class="row"><div class="ic blu"><svg class="i"><use href="#lock"/></svg></div><div class="grow"><b>8-A · Science</b><span class="m">Checked by R. Sen on 14 Nov</span></div><span class="pill p-blu">Checked</span></div>
+          </div>
+          <div class="note sl" style="margin-top:12px"><svg class="i"><use href="#alert"/></svg><div>You can still change 7-A until someone checks it. After that, ask the office to unlock a mark.</div></div>
+        </div>
+      </div>
+      <figcaption><b>A teacher's own view (K. Das).</b> Only their papers, split into To enter and Done, with what is left in words ("Theory done, Practical left"). No whole-exam counts, no Results, no stage strip they can't act on. The note says what they can still change.</figcaption>
+    </figure>
+
+    <!-- F4: exam days -->
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div><div class="ib"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="title"><h2>Half-yearly 2026</h2><div class="m">Term 1 · 3–12 Nov · counts 40% of the term</div></div>
+        <div class="bd">
+          <div class="track"><span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln half"></span><span class="bead c ind" style="--p:43"><svg class="i-s"><use href="#cal"/></svg></span><span class="ln"></span><span class="bead"><svg class="i-s"><use href="#pen"/></svg></span><span class="ln"></span><span class="bead"><svg class="i-s"><use href="#chart"/></svg></span><span class="ln"></span><span class="bead"><svg class="i-s"><use href="#send"/></svg></span></div>
+          <div class="names"><span class="d">Papers</span><span class="ci">Day 4 of 7</span><span class="">Marks</span><span class="">Results</span><span class="">Published</span></div>
+        </div>
+        <div class="px">
+          <div class="card now">
+            <div class="lbl">Day 4 of 7</div>
+            <div class="k" style="margin-top:6px"><b>18</b><span>of 42 papers written</span></div>
+            <div class="bar"><i style="width:43%;background:var(--ind)"></i></div>
+          </div>
+          <div class="sec"><span class="t2">Today · Thu 6 Nov</span></div>
+          <div class="card">
+            <div class="row"><div class="dt today"><small>Thu</small><b>6</b></div><div class="grow"><b>Maths</b><span class="m">Classes 6, 7, 8 · 9:30–12:30 · 7 sections</span></div></div>
+          </div>
+          <div class="sec"><span class="t2">Next</span><span class="link">All dates <svg class="i-s"><use href="#chev"/></svg></span></div>
+          <div class="card">
+            <div class="row"><div class="dt"><small>Fri</small><b>7</b></div><div class="grow"><b>Science</b><span class="m">Classes 6, 7, 8 · 9:30–12:30</span></div></div>
+            <div class="row"><div class="dt"><small>Mon</small><b>10</b></div><div class="grow"><b>Social</b><span class="m">Classes 6, 7, 8 · 9:30–12:30</span></div></div>
+            <div class="row"><div class="dt"><small>Wed</small><b>12</b></div><div class="grow"><b>Computer</b><span class="m">Classes 6–8 · last paper</span></div></div>
+          </div>
+        </div>
+        <div class="foot-bar"><div class="hint">You can open it now: teachers enter the papers already written</div><div class="cta">Open marks entry</div></div>
+      </div>
+      <figcaption><b>Exam days.</b> What is on today, what comes next (indigo date tiles), and how far the timetable has got. Stages are manual, so the footer offers "Open marks entry" (owner's wording) at any point; the hint explains why opening early is fine. The next frame is what it looks like once opened early.</figcaption>
+    </figure>
+
+    <!-- F4b: marks open while exam days still run -->
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div><div class="ib"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="title"><h2>Half-yearly 2026</h2><div class="m">Term 1 · 3–12 Nov · counts 40% of the term</div></div>
+        <div class="bd">
+          <div class="track"><span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln half"></span><span class="bead c ind" style="--p:86"><svg class="i-s"><use href="#cal"/></svg></span><span class="ln"></span><span class="bead c" style="--p:34"><svg class="i-s"><use href="#pen"/></svg></span><span class="ln"></span><span class="bead"><svg class="i-s"><use href="#chart"/></svg></span><span class="ln"></span><span class="bead"><svg class="i-s"><use href="#send"/></svg></span></div>
+          <div class="names"><span class="d">Papers</span><span class="ci">1 day left</span><span class="c">Marks</span><span class="">Results</span><span class="">Published</span></div>
+        </div>
+        <div class="px stack">
+          <div class="card now">
+            <div class="lbl">Papers ready</div>
+            <div class="k" style="margin-top:6px"><b>12</b><span>of 35 written so far</span></div>
+            <div class="bar"><i class="chk" style="width:24%"></i><i class="ent" style="width:10%"></i></div>
+            <div class="key"><span><i style="background:var(--blue)"></i>Checked 12</span><span><i style="background:#8CC9A8"></i>Entered 5</span><span><i style="background:var(--grab)"></i>Missing 18</span></div>
+          </div>
+          <div class="card">
+            <div class="row"><div class="dt"><small>Wed</small><b>12</b></div><div class="grow"><b>Still to write: Computer</b><span class="m">Classes 6–8 · 7 papers · marks after the exam</span></div></div>
+          </div>
+        </div>
+        <div class="px">
+          <div class="sec"><span class="t2">Needs you</span><span class="n">2</span></div>
+          <div class="card">
+            <div class="row"><div class="ic blu"><svg class="i"><use href="#verify"/></svg></div><div class="grow"><b>Check 5 papers</b><span class="m">Entered, waiting for a second look</span></div><span class="go blu">Check</span></div>
+            <div class="row"><div class="ic amb"><svg class="i"><use href="#bell"/></svg></div><div class="grow"><b>18 written papers not entered</b><span class="m">Oldest: English, written 3 Nov</span></div><span class="go amb">Remind</span></div>
+          </div>
+          <div class="sec"><span class="t2">Papers</span></div>
+          <div class="chips" style="margin-bottom:10px"><span class="chip">All <em>12/35</em></span><span class="chip">Class 6 <em>5/10</em></span><span class="chip on">Class 7 <em>3/10</em></span><span class="chip">Class 8 <em>4/15</em></span></div>
+          <div class="card">
+            <div class="cols" style="padding-left:14px"><span style="flex:1">Subject</span><span style="width:84px;text-align:center">7-A · 30</span><span style="width:84px;text-align:center">7-B · 28</span></div>
+            <div class="row" style="gap:6px;min-height:50px"><div class="grow"><b>Social</b><span class="m">P. Nair · written 10 Nov</span></div><span class="pill p-ok" style="width:84px;justify-content:center">Entered</span><span class="pill p-sl" style="width:84px;justify-content:center">Not started</span></div>
+            <div class="row" style="gap:6px;min-height:50px"><div class="grow"><b>Computer</b><span class="m">M. Iyer</span></div><span class="pill p-ind" style="width:84px;justify-content:center">Exam 12 Nov</span><span class="pill p-ind" style="width:84px;justify-content:center">Exam 12 Nov</span></div>
+          </div>
+        </div>
+        <div class="foot-bar"><div class="hint">Results wait for Computer (Wed 12) and 18 more papers</div><div class="cta off">Go to results</div></div>
+      </div>
+      <figcaption><b>Marks open while exam days still run.</b> The exam is in Marks (that's the stage the server knows), but the strip keeps Exam days lit in indigo with "1 day left", and a date card says what is still to be written. Counts are out of the 35 papers already written, not 42, so nobody is chased for an exam that hasn't happened. Unwritten papers show their date in indigo in the grid, not "Not started", and teachers can't enter them until that day.</figcaption>
+    </figure>
+
+    <!-- F5: back to marks -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="title" style="padding-top:50px"><h2>Half-yearly 2026</h2></div>
+        <div class="sheetwrap">
+          <div class="sheet">
+            <div class="grabber"></div>
+            <h4>Back to Marks?</h4>
+            <div class="m">For a missing student or a paper that needs re-entering. To fix one mark you don't need this: open the student and tap "Fix a mark".</div>
+            <div class="sumbox">
+              <div><svg class="i-s grn"><use href="#check"/></svg>Classes 6 and 8 stay published</div>
+              <div><svg class="i-s amb"><use href="#marks"/></svg>Teachers can edit Class 7 again</div>
+              <div><svg class="i-s blu"><use href="#verify"/></svg>Checked papers stay checked</div>
+              <div><svg class="i-s mut"><use href="#undo"/></svg>Results update as marks change</div>
+            </div>
+            <div class="sbtns"><div class="cta dark">Back to Marks</div><div class="cta ghost">Stay on Results</div></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Going back.</b> From the ⋮ menu on Results. The sheet first points to the smaller fix (one mark from the student sheet), then lists exactly what changes. Today's version only says "Move this exam back?".</figcaption>
+    </figure>
+
+    <!-- F6a: correction sheet -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="title" style="padding-top:50px"><h2>Class 6 results</h2></div>
+        <div class="sheetwrap">
+          <div class="sheet">
+            <div class="grabber"></div>
+            <h4>Correct Rohan Gupta's Maths</h4>
+            <div class="m">6-A · published 20 Nov · out of 80</div>
+            <div class="chg">
+              <div class="o"><small>Published</small><b>19</b></div>
+              <svg class="i mut"><use href="#chev"/></svg>
+              <div class="n"><small>Correct mark</small><b>29</b></div>
+            </div>
+            <div class="flbl">Why</div>
+            <div class="rs"><span class="on">Wrong total</span><span>Re-evaluation</span><span>Typing mistake</span><span>Other</span></div>
+            <div class="note grn" style="margin-top:14px"><svg class="i"><use href="#check"/></svg><div><b>He now passes Maths</b>Still fails Science, so the result stays Fail. Rank 57 → 56.</div></div>
+            <div class="sbtns"><div class="cta">Add correction</div><div class="cta ghost">Cancel</div></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Correcting a published mark.</b> Opened from "Correct a published mark" or a student. Old and new side by side, a reason (the server's four kinds, in plain words), and what the change does to the result before saving. Nothing reaches families yet.</figcaption>
+    </figure>
+
+    <!-- F6b: correction open -->
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div><div class="ib t"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="title"><h2>Class 6 results</h2><div class="m">Published 20 Nov · correction open</div></div>
+        <div class="px stack">
+          <div class="note amb"><svg class="i"><use href="#pen"/></svg><div><b>2 corrections waiting</b>Families still see the published cards. Re-issue to send the corrected ones.</div></div>
+          <div class="card">
+            <div class="cx"><div class="grow"><b>Rohan Gupta</b> · Maths<br><span class="mut" style="font-size:12px">Wrong total · by you</span></div><span class="from">19</span><svg class="i-s mut"><use href="#chev"/></svg><span class="to">29</span></div>
+            <div class="cx"><div class="grow"><b>Kavya Reddy</b> · Science<br><span class="mut" style="font-size:12px">Re-evaluation · by R. Sen</span></div><span class="from">Absent</span><svg class="i-s mut"><use href="#chev"/></svg><span class="to">41</span></div>
+          </div>
+          <div class="card">
+            <div class="row"><div class="ic sl"><svg class="i"><use href="#card"/></svg></div><div class="grow"><b>2 cards change</b><span class="m">Kavya's rank moves into the list (now 34)</span></div><span class="go sl">Preview</span></div>
+          </div>
+        </div>
+        <div class="foot-bar"><div class="two"><div class="cta ghost">Discard</div><div class="cta dark">Re-issue 2 cards</div></div></div>
+      </div>
+      <figcaption><b>Correction open.</b> Today this is a bare "Open correction window" button. Here the class shows each pending change (old → new, reason, who), which cards change, and one button to re-issue. A re-issued card carries "Corrected on 22 Nov" for families.</figcaption>
+    </figure>
+
+    <!-- F7: results that aren't just pass/fail -->
+    <figure>
+      <div class="phone foot">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib t"><svg class="i"><use href="#back"/></svg></div><div class="grow"></div><div class="ib t"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="title"><h2>Class 8 results</h2><div class="m">88 students · Maths must be passed</div></div>
+        <div class="px stack">
+          <div class="card facts">
+            <div class="g"><b>80</b><span>pass</span></div>
+            <div style="color:#9E3C8E"><b style="color:#9E3C8E">3</b><span>compartment</span></div>
+            <div class="r"><b>3</b><span>fail</span></div>
+            <div><b>2</b><span>absent</span></div>
+          </div>
+          <div class="chips"><span class="chip">Everyone <em>88</em></span><span class="chip on">Needs a look <em>10</em></span><span class="chip">Grace <em>2</em></span></div>
+          <div class="card">
+            <div class="sr"><span class="rk">71</span><div class="nm"><b>Vivek Jain</b><span>Passed with 3 grace in Science (24 + 3)</span></div><div class="sc"><b>243</b><span>51%</span></div><span class="pill p-ind" style="width:56px;justify-content:center">Grace</span></div>
+            <div class="sr"><span class="rk">79</span><div class="nm"><b>Sanya Arora</b><span style="color:#9E3C8E">Compartment in Social (21/80)</span></div><div class="sc"><b>229</b><span>48%</span></div><span class="pill p-cmp" style="width:56px;justify-content:center">Comp.</span></div>
+            <div class="sr"><span class="rk">82</span><div class="nm"><b>Rahul Verma</b><span style="color:#9E3C8E">Compartment in Hindi and Social</span></div><div class="sc"><b>211</b><span>44%</span></div><span class="pill p-cmp" style="width:56px;justify-content:center">Comp.</span></div>
+            <div class="sr"><span class="rk">85</span><div class="nm"><b>Neha Joshi</b><span class="why">Failed 3 subjects (only 2 can be re-sat)</span></div><div class="sc"><b>190</b><span>40%</span></div><span class="pill p-red" style="width:56px;justify-content:center">Fail</span></div>
+            <div class="sr"><span class="rk">–</span><div class="nm"><b>Tanvi Shah</b><span class="why">Absent for Maths, which must be passed</span></div><div class="sc"><b>298</b><span>62%</span></div><span class="pill p-red" style="width:56px;justify-content:center">Fail</span></div>
+            <div class="sr"><span class="rk">–</span><div class="nm"><b>Yash Mehra</b><span>Absent for Computer · not a must-pass</span></div><div class="sc"><b>301</b><span>63%</span></div><span class="pill p-sl" style="width:56px;justify-content:center">Absent</span></div>
+          </div>
+        </div>
+        <div class="foot-bar"><div class="cta dark">Publish Class 8</div></div>
+      </div>
+      <figcaption><b>Results that aren't just pass or fail.</b> Compartment (purple) is its own outcome with the subjects named; grace says how much and where; "absent" splits into a fail (missed a must-pass paper) and a plain absence. A "Needs a look" filter gathers every row that isn't a clean pass, so a principal reads 10 rows, not 88.</figcaption>
+    </figure>
+  </div>
+
+  <!-- ===================================================== NOTES -->
+  <h3 class="h2">Open questions and what it needs</h3>
+  <div class="notes">
+    <div><span class="n">1</span><b>Pass rule the exam can't meet:</b> warn or block? Shown here as a red card on Results and a red note on Publish with "Fix the rule first" as the main button, and "Publish anyway" still there. <span class="rec">Recommended: warn, as drawn.</span> It should also be checked when papers are set up, which v2's setup screen doesn't do yet.</div>
+    <div><span class="n">2</span><b>Results computed by the app.</b> Server work: compute a class whenever its marks change (or when Results opens, if that is cheaper), and refuse to publish stale results by recomputing first instead of failing. Removes the Compute button and the "Publish all" failure that only said "see what it is missing".</div>
+    <div><span class="n">3</span><b>Checking switch.</b> One column on the exam plus a school default. With it off, "Go to results" moves the exam to Results (today's <code>under_verification</code>) without asking for ticks; publish already accepts marks that aren't verified. Who may check is decided by the permission alone, including the teacher who entered the paper (owner, 2026-11-21).</div>
+    <div><span class="n">4</span><b>Stages stay manual</b> (owner, 2026-11-20). The footer always names the next stage and why it is not ready; the four role tabs go away. Teachers who only enter marks see just their papers.</div>
+    <div><span class="n">5</span><b>Bugs found on the walk, separate from this design:</b> report card opened from an exam shows another exam's card (<code>card-view.tsx:48</code> picks the first current version across all exams); banners never clear and contradict the stage; students sorted as text (1, 10, 11, 2). These can be fixed before the redesign.</div>
+    <div><span class="n">6</span><b>Exempt parts (F2).</b> The server has a school-year setting for this, <code>exemptRenormalizes</code>, and it is <b>off</b> by default, meaning an exempt part counts like a zero. F2 draws a school that turned it on ("out of 50 for her"). With it off, the sheet must say "Practical counts as 0 for her", which is harsh. Worth deciding whether new schools should start with it on.</div>
+    <div><span class="n">7</span><b>Corrections (F6).</b> These match the server's correction flow: open the class for corrections, record each change with a reason, then close it to recompute and re-issue the cards. What is new is the screen showing the pending changes and what each one does before re-issue. "Discard" means closing the correction with no changes; the server needs to allow that.</div>
+    <div><span class="n">8</span><b>Compartment and grace (F7).</b> The pass rules already allow both. The results list needs the computed outcome per student (pass, pass with grace, compartment in which subjects, fail and why). Check whether exam results return the compartment subjects or only <code>subjectsFailed</code>; the "why" lines are built from that.</div>
+    <div><span class="n">9</span><b>Settled 2026-11-21:</b> no "families opened" count and no Undo after publish for now; the beads carry no text line; a pass rule the exam can't meet warns, never blocks. Print all / PDF reuse the Print screen (ADR-077); the number pad is our own, not the phone keyboard.</div>
+  </div>
+</div>
+</body>
+</html>

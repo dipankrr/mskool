@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Switch, View } from "react-native";
 import type { ReactNode } from "react";
 import { router } from "expo-router";
 
@@ -21,6 +21,9 @@ import { colors } from "../../../theme/brand-admin";
 import { spacing } from "../../../theme/tokens";
 import { useAnnualPolicies } from "../annual/use-annual";
 import { useExamScope } from "../use-exam-data";
+import { toFriendlyError } from "../../../lib/errors";
+import { trpc } from "../../../lib/trpc";
+import { Note } from "../stage-ui";
 import {
   useGradingScalesAdmin,
   usePassCriteriaAdmin,
@@ -130,6 +133,8 @@ export function GradingHubScreen() {
         message={copy.exams.grading.intro}
         testID="grading-intro"
       />
+
+      <CheckDefault />
 
       <Card padless testID="grading-destinations">
         <HubRow
@@ -276,6 +281,8 @@ function HubSkeleton() {
 }
 
 const styles = StyleSheet.create({
+  checkRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.lg, minHeight: 72 },
+  checkText: { flex: 1, gap: 2 },
   body: {
     gap: spacing.lg,
   },
@@ -302,3 +309,41 @@ const styles = StyleSheet.create({
     gap: spacing.xxs,
   },
 });
+
+/**
+ * ADR-078, mockup E2: the school's default for "Check marks before results".
+ * New exams start with it; each exam can change it in its settings.
+ */
+function CheckDefault() {
+  const scope = useExamScope();
+  const utils = trpc.useUtils();
+  const args = { organizationId: scope.organizationId ?? "", ...(scope.schoolId ? { schoolId: scope.schoolId } : {}) };
+  const read = trpc.exam.defaults.get.useQuery(args, { enabled: scope.ready && Boolean(scope.organizationId && scope.schoolId) });
+  const write = trpc.exam.defaults.setCheckMarks.useMutation({
+    onSuccess: () => void utils.exam.defaults.get.invalidate(),
+    onError: (cause) => Alert.alert(toFriendlyError(cause).message),
+  });
+  const on = write.isPending ? Boolean(write.variables?.enabled) : (read.data?.checkMarksDefault ?? false);
+  return (
+    <>
+      <Card padless testID="grading-check-default">
+        <View style={styles.checkRow}>
+          <IconTile name="checkCircle" tone="neutral" />
+          <View style={styles.checkText}>
+            <ThemedText variant="bodyStrong">Check marks before results</ThemedText>
+            <ThemedText variant="meta">New exams start with this. Each exam can change it.</ThemedText>
+          </View>
+          <Switch
+            value={on}
+            disabled={!scope.canCreate || read.isPending || write.isPending}
+            onValueChange={(enabled) => write.mutate({ ...args, enabled })}
+            trackColor={{ true: colors.accent, false: colors.grabber }}
+            thumbColor={colors.surface}
+            testID="grading-check-default-switch"
+          />
+        </View>
+      </Card>
+      <Note tone="white" body="Who can check: anyone with the Check marks permission, including the person who entered the paper." />
+    </>
+  );
+}

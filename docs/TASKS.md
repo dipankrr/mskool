@@ -21,6 +21,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ### To decide or build
 
+- **Exams after setup (ADR-078)**: Marks → Results → Published built from `exams-marks-to-publish.html` with the bead stage track. Not walked: a full save from the number pad, checking ticks with checking on, publish from the new sheet, a correction re-issue, iOS, a teacher-only login. Results still need Recalculate; background calculation and hosting the API near the database are open.
 - **Fees tab redesign**: mockup `docs/design/mobile/prototype/fees-dashboard.html`. Waiting on the owner's answers to 5 questions. Not built.
 - **Students tab redesign**: mockup `docs/design/mobile/prototype/students-tab.html`. Needs 3 small API additions. Not built.
 - **Timetable**: mockup `docs/design/mobile/prototype/timetable.html` (typed-in grid, clash checks, no rooms). Whether bell times are in scope is still open. There is no screen or backend for it yet.

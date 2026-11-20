@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exam Stage Lab</title>
+<style>
+/* ============================================================
+   Exam stage indicator: a lab (2026-11-20). Mockup only.
+   One question: how does the exam screen say where the exam is
+   in Papers -> Exam days -> Marks -> Results -> Published,
+   how far along the current stage is, and what comes next,
+   including the overlap (marks opened before the last paper)
+   and a part-published exam.
+   Same exam as exams-marks-to-publish.html: Half-yearly 2026,
+   42 papers. Three states per concept:
+     S1  Marks, 24 of 42 ready (checking on)
+     S2  Exam days not over (1 day left) + Marks open, 12 of 35
+     S3  Results, 2 of 3 classes published
+   ============================================================ */
+@font-face { font-family: Clash; font-weight: 400; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Regular.ttf); }
+@font-face { font-family: Clash; font-weight: 500; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Medium.ttf); }
+@font-face { font-family: Clash; font-weight: 600; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Semibold.ttf); }
+@font-face { font-family: Clash; font-weight: 700; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Bold.ttf); }
+:root {
+  --canvas: #F2F3F7; --surface: #FFFFFF; --ink: #101828; --muted: #5D6674;
+  --hair: rgba(16,24,40,.08); --line: rgba(16,24,40,.16);
+  --accent: #0F7A44; --deep: #0B6B3A; --tint: #E8F5EE; --mint: #8CC9A8;
+  --field: #ECEEF3; --chev: #98A2B3; --grab: #D5DAE2; --scrim: rgba(16,24,40,.45);
+  --amb: #B54708; --amb-t: #FFFAEB;
+  --blue: #1D63C7; --blue-t: #E8F1FD;
+  --ind: #4F46E5; --ind-t: #EEEDFD;
+  --shadow: 0 1px 2px rgba(16,24,40,.05);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { color-scheme: light; }
+body { background: #DADBD6; color: var(--ink); font-family: Clash, system-ui, sans-serif; font-size: 15px; padding: 32px 16px 64px; }
+svg { display: block; flex: none; }
+.i { width: 20px; height: 20px; } .i-s { width: 16px; height: 16px; } .i-xs { width: 12px; height: 12px; }
+
+.wrap { max-width: 1200px; margin: 0 auto; }
+.intro h1 { font-size: 30px; font-weight: 700; letter-spacing: -.6px; }
+.intro p { margin-top: 6px; color: #3C4450; max-width: 840px; line-height: 1.5; }
+.need { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; max-width: 900px; margin-top: 16px; }
+.need div { background: rgba(255,255,255,.6); border-radius: 14px; padding: 12px 14px; font-size: 13px; line-height: 1.45; color: #3C4450; }
+.need b { display: block; color: var(--ink); font-size: 14px; margin-bottom: 3px; }
+.concept { margin-top: 56px; }
+.concept h2 { font-size: 22px; font-weight: 700; letter-spacing: -.4px; display: flex; align-items: center; gap: 10px; }
+.concept h2 .tag { font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 6px; background: #fff; color: var(--muted); letter-spacing: 0; }
+.concept h2 .tag.pick { background: var(--accent); color: #fff; }
+.concept .why { margin-top: 6px; color: #3C4450; max-width: 840px; line-height: 1.5; font-size: 14.5px; }
+.concept .ref { margin-top: 4px; font-size: 13px; color: var(--muted); }
+.row3 { display: flex; flex-wrap: wrap; gap: 24px; margin-top: 18px; align-items: flex-start; }
+figure { width: 360px; max-width: 100%; }
+figcaption { margin-top: 10px; font-size: 12.5px; color: #3C4450; line-height: 1.45; }
+figcaption b { color: var(--ink); font-weight: 600; }
+.pc { display: flex; gap: 10px; max-width: 840px; margin-top: 14px; }
+.pc div { flex: 1; background: rgba(255,255,255,.55); border-radius: 12px; padding: 10px 14px; font-size: 13px; line-height: 1.45; color: #3C4450; }
+.pc b { color: var(--ink); }
+
+/* phone crop: just the top of the exam screen */
+.phone { position: relative; width: 360px; max-width: 100%; background: var(--canvas); border-radius: 32px; overflow: hidden; box-shadow: 0 0 0 1px rgba(16,24,40,.1), 0 14px 34px rgba(16,24,40,.12); }
+.phone.crop { height: 330px; border-radius: 32px 32px 18px 18px; }
+.phone.crop::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: linear-gradient(to top, var(--canvas), rgba(242,243,247,0)); }
+.phone.full { min-height: 760px; padding-bottom: 104px; }
+.status { height: 32px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; }
+.status i { width: 40px; height: 8px; border-radius: 999px; background: var(--ink); opacity: .75; }
+.top { display: flex; align-items: center; gap: 8px; padding: 4px 16px 12px; }
+.ib { width: 40px; height: 40px; border-radius: 999px; display: flex; align-items: center; justify-content: center; flex: none; }
+.ib.w { background: var(--surface); }
+.tt { flex: 1; min-width: 0; }
+.tt h3 { font-size: 20px; font-weight: 700; letter-spacing: -.4px; line-height: 1.15; }
+.tt .m { font-size: 12.5px; color: var(--muted); margin-top: 1px; }
+.px { padding: 0 16px; }
+.card { background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); }
+.lbl { font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+.mut { color: var(--muted); }
+.ghost-rows { padding: 12px 16px 0; display: flex; flex-direction: column; gap: 10px; }
+.ghost-rows i { display: block; height: 52px; border-radius: 16px; background: rgba(255,255,255,.7); }
+
+/* ---------- A. ticked rail ---------- */
+.ra { padding: 0 16px 14px; }
+.ra .segs { display: flex; gap: 4px; }
+.ra .segs i { flex: 1; height: 5px; border-radius: 99px; background: var(--grab); position: relative; overflow: hidden; }
+.ra .segs i.d { background: var(--mint); }
+.ra .segs i u { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 99px; }
+.ra .labs { display: flex; gap: 4px; margin-top: 7px; }
+.ra .labs span { flex: 1; font-size: 11px; font-weight: 500; color: var(--chev); display: flex; align-items: center; gap: 3px; white-space: nowrap; }
+.ra .labs span.d { color: var(--muted); }
+.ra .labs span.d::before { content: "✓"; color: var(--accent); font-weight: 700; font-size: 10.5px; }
+.ra .labs span.c { color: var(--deep); font-weight: 700; }
+
+/* ---------- B. beads with stage rings ---------- */
+.bd { padding: 2px 16px 14px; }
+.bd .track { display: flex; align-items: center; }
+.bd .track .ln { flex: 1; height: 2px; background: var(--grab); margin: 0 3px; }
+.bd .track .ln.d { background: var(--accent); }
+.bd .track .ln.half { background: linear-gradient(90deg, var(--accent) 50%, var(--grab) 50%); }
+.bead { width: 38px; height: 38px; border-radius: 99px; display: flex; align-items: center; justify-content: center; flex: none; position: relative; background: var(--surface); color: var(--chev); box-shadow: inset 0 0 0 1.5px var(--grab); }
+.bead.d { background: var(--accent); color: #fff; box-shadow: none; }
+.bead.c { color: var(--deep); box-shadow: none; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--tint) 0); }
+.bead.c::before { content: ""; position: absolute; inset: 4px; border-radius: 99px; background: var(--surface); }
+.bead.c.ind { color: var(--ind); background: conic-gradient(var(--ind) calc(var(--p) * 1%), var(--ind-t) 0); }
+.bead svg { position: relative; }
+.bd .names { display: flex; justify-content: space-between; margin-top: 8px; }
+.bd .names span { width: 62px; text-align: center; font-size: 10.5px; font-weight: 500; color: var(--chev); margin: 0 -12px; }
+.bd .names span.c { color: var(--deep); font-weight: 700; }
+.bd .names span.ci { color: var(--ind); font-weight: 700; }
+.bd .names span.d { color: var(--muted); }
+.bd .say { margin-top: 12px; display: flex; align-items: baseline; gap: 6px; font-size: 13px; color: var(--muted); }
+.bd .say b { font-size: 15px; color: var(--ink); font-weight: 600; }
+
+/* ---------- C. time rail ---------- */
+.tr { margin: 0 16px 14px; padding: 12px 14px 10px; }
+.tr .axis { position: relative; height: 74px; }
+.tr .lane { position: absolute; left: 0; right: 0; height: 18px; }
+.tr .bar { position: absolute; height: 18px; border-radius: 6px; font-size: 10.5px; font-weight: 600; display: flex; align-items: center; padding: 0 6px; white-space: nowrap; overflow: hidden; }
+.tr .bar.done { background: var(--tint); color: var(--deep); }
+.tr .bar.ind { background: var(--ind-t); color: var(--ind); }
+.tr .bar.ind.live { background: linear-gradient(90deg, var(--ind-t) 82%, transparent 82%); box-shadow: inset 0 0 0 1px rgba(79,70,229,.25); }
+.tr .bar.grn { background: var(--accent); color: #fff; }
+.tr .bar.open { background: repeating-linear-gradient(90deg, rgba(15,122,68,.18) 0 5px, transparent 5px 9px); color: var(--deep); }
+.tr .bar.fut { background: transparent; box-shadow: inset 0 0 0 1.5px dashed var(--grab); color: var(--chev); border: 1.5px dashed var(--grab); }
+.tr .today { position: absolute; top: -4px; bottom: -2px; width: 2px; background: var(--ink); border-radius: 2px; }
+.tr .today b { position: absolute; top: -16px; left: 50%; transform: translateX(-50%); font-size: 10px; font-weight: 700; white-space: nowrap; background: var(--ink); color: #fff; padding: 1px 5px; border-radius: 4px; }
+.tr .ticks { display: flex; justify-content: space-between; font-size: 10px; color: var(--chev); margin-top: 6px; font-weight: 500; }
+.tr .pin { position: absolute; width: 12px; height: 12px; border-radius: 99px; box-shadow: inset 0 0 0 2px var(--grab); background: #fff; top: 3px; }
+
+/* ---------- D. journey card ---------- */
+.jc { margin: 0 16px; border-radius: 22px; background: var(--ink); color: #fff; padding: 14px 16px 12px; position: relative; overflow: hidden; }
+.jc::before { content: ""; position: absolute; right: -50px; top: -60px; width: 180px; height: 180px; border-radius: 99px; background: radial-gradient(circle, rgba(15,122,68,.55), rgba(15,122,68,0) 70%); }
+.jc.ind::before { background: radial-gradient(circle, rgba(79,70,229,.55), rgba(79,70,229,0) 70%); }
+.jc > * { position: relative; }
+.jc .k { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: .7px; text-transform: uppercase; color: rgba(255,255,255,.65); }
+.jc .k .dot { width: 7px; height: 7px; border-radius: 99px; background: #4ADE80; box-shadow: 0 0 0 4px rgba(74,222,128,.18); }
+.jc .k .dot.ind { background: #A5B4FC; box-shadow: 0 0 0 4px rgba(165,180,252,.2); }
+.jc .big { margin-top: 8px; display: flex; align-items: baseline; gap: 7px; }
+.jc .big b { font-size: 34px; font-weight: 700; letter-spacing: -1px; line-height: 1; font-variant-numeric: tabular-nums; }
+.jc .big span { font-size: 14px; color: rgba(255,255,255,.75); }
+.jc .meter { display: flex; height: 6px; border-radius: 99px; background: rgba(255,255,255,.14); margin-top: 12px; overflow: hidden; }
+.jc .meter i { display: block; height: 100%; }
+.jc .mini { display: flex; align-items: center; gap: 5px; margin-top: 14px; }
+.jc .mini i { height: 6px; border-radius: 99px; background: rgba(255,255,255,.18); width: 18px; }
+.jc .mini i.d { background: rgba(255,255,255,.55); }
+.jc .mini i.c { width: auto; height: 22px; padding: 0 9px; border-radius: 99px; background: #fff; color: var(--ink); font-size: 11.5px; font-weight: 700; font-style: normal; display: inline-flex; align-items: center; gap: 4px; }
+.jc .mini i.ci { width: auto; height: 22px; padding: 0 9px; border-radius: 99px; background: rgba(165,180,252,.22); color: #C7D2FE; font-size: 11.5px; font-weight: 600; font-style: normal; display: inline-flex; align-items: center; }
+.jc .mini .tl { margin-left: auto; font-size: 12px; font-weight: 600; color: rgba(255,255,255,.8); display: inline-flex; align-items: center; gap: 2px; }
+.jc .next { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.12); font-size: 12.5px; color: rgba(255,255,255,.75); display: flex; gap: 6px; }
+.jc .next b { color: #fff; font-weight: 600; }
+
+/* vertical timeline (sheet) */
+.sheetwrap { position: absolute; inset: 0; background: var(--scrim); display: flex; flex-direction: column; justify-content: flex-end; z-index: 3; }
+.sheet { background: var(--surface); border-radius: 26px 26px 0 0; padding: 8px 16px 18px; }
+.grabber { width: 40px; height: 5px; border-radius: 99px; background: var(--grab); margin: 2px auto 12px; }
+.sheet h4 { font-size: 19px; font-weight: 700; letter-spacing: -.4px; }
+.tl2 { margin-top: 12px; }
+.st { display: flex; gap: 12px; }
+.st .rail { width: 26px; display: flex; flex-direction: column; align-items: center; flex: none; }
+.st .rail .n { width: 26px; height: 26px; border-radius: 99px; display: flex; align-items: center; justify-content: center; flex: none; background: var(--field); color: var(--chev); font-size: 11.5px; font-weight: 700; }
+.st .rail .n.d { background: var(--accent); color: #fff; }
+.st .rail .n.c { background: #fff; color: var(--deep); box-shadow: inset 0 0 0 2.5px var(--accent); }
+.st .rail .n.ci { background: #fff; color: var(--ind); box-shadow: inset 0 0 0 2.5px var(--ind); }
+.st .rail .v { flex: 1; width: 2px; background: var(--grab); margin: 3px 0; min-height: 14px; }
+.st .rail .v.d { background: var(--accent); }
+.st .body { flex: 1; padding: 2px 0 14px; }
+.st .body b { font-size: 14.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.st .body .m { font-size: 12.5px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+.st .body .when { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--muted); }
+.st .body .act { margin-top: 8px; display: inline-flex; height: 30px; padding: 0 12px; border-radius: 99px; font-size: 12.5px; font-weight: 600; align-items: center; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); }
+.st.fut .body b { color: var(--muted); }
+.tagm { height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; background: var(--tint); color: var(--deep); }
+.tagm.ind { background: var(--ind-t); color: var(--ind); }
+
+/* ---------- E. stage pill ---------- */
+.sp { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px 0 8px; border-radius: 99px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair), var(--shadow); font-size: 13px; font-weight: 600; }
+.sp .ring { width: 16px; height: 16px; border-radius: 99px; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--tint) 0); position: relative; }
+.sp .ring::after { content: ""; position: absolute; inset: 3px; border-radius: 99px; background: #fff; }
+.sp .ring.ind { background: conic-gradient(var(--ind) calc(var(--p) * 1%), var(--ind-t) 0); }
+.sp .of { color: var(--muted); font-weight: 500; }
+.sp + .sp { margin-left: 6px; }
+
+/* scorecard */
+.score { margin-top: 18px; width: 100%; max-width: 900px; border-collapse: separate; border-spacing: 0; background: rgba(255,255,255,.6); border-radius: 16px; overflow: hidden; font-size: 13.5px; }
+.score th, .score td { padding: 10px 12px; text-align: center; border-bottom: 1px solid var(--hair); }
+.score th { font-size: 12px; font-weight: 600; color: var(--muted); }
+.score td:first-child, .score th:first-child { text-align: left; font-weight: 600; }
+.score tr:last-child td { border-bottom: 0; }
+.g { color: var(--deep); font-weight: 700; } .o { color: var(--amb); font-weight: 700; } .x { color: #B42318; font-weight: 700; }
+
+/* in-context full screen bits */
+.sec { margin: 20px 4px 9px; display: flex; align-items: center; gap: 8px; }
+.sec .t2 { font-size: 16.5px; font-weight: 700; letter-spacing: -.3px; }
+.sec .n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--amb); color: #fff; font-size: 11.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.rowx { display: flex; align-items: center; gap: 12px; padding: 11px 14px; min-height: 56px; }
+.rowx + .rowx { border-top: 1px solid var(--hair); }
+.rowx .ic { width: 34px; height: 34px; border-radius: 11px; display: flex; align-items: center; justify-content: center; flex: none; }
+.rowx b { display: block; font-size: 14.5px; font-weight: 600; }
+.rowx .m { display: block; margin-top: 1px; font-size: 12.5px; color: var(--muted); }
+.go { height: 34px; padding: 0 12px 0 14px; border-radius: 999px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; flex: none; background: #fff; color: var(--deep); box-shadow: inset 0 0 0 1.5px rgba(15,122,68,.45); }
+.go.blu { color: var(--blue); box-shadow: inset 0 0 0 1.5px rgba(29,99,199,.4); }
+.go.amb { color: var(--amb); box-shadow: inset 0 0 0 1.5px rgba(181,71,8,.4); }
+.chips { display: flex; gap: 6px; overflow: hidden; margin-bottom: 10px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--hair); font-size: 13px; font-weight: 600; white-space: nowrap; flex: none; }
+.chip em { font-style: normal; font-size: 11.5px; color: var(--muted); }
+.chip.on { background: var(--ink); color: #fff; border-color: var(--ink); } .chip.on em { color: rgba(255,255,255,.7); }
+.cl { padding: 12px 14px; } .cl + .cl { border-top: 1px solid var(--hair); }
+.cl .t { display: flex; font-size: 14px; } .cl .t b { flex: 1; font-weight: 600; } .cl .t span { font-size: 12.5px; color: var(--muted); }
+.barx { height: 5px; border-radius: 99px; background: var(--field); overflow: hidden; display: flex; margin-top: 8px; }
+.barx i { display: block; height: 100%; }
+.foot-bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 16px 18px; background: linear-gradient(to top, var(--canvas) 72%, rgba(242,243,247,0)); }
+.foot-bar .hint { font-size: 12.5px; color: var(--muted); text-align: center; margin-bottom: 8px; }
+.cta { height: 52px; border-radius: 999px; background: var(--grab); color: var(--muted); font-size: 15.5px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="19" r="1.8" fill="currentColor"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="papers" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9h6M9 13h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="chart" viewBox="0 0 24 24"><path d="M5 19V11M12 19V5M19 19v-6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+    <symbol id="send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2.5-6.5L4 12z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="verify" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.2l2.4 2.4 4.6-4.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15L6 16z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M10 20.5a2 2 0 004 0" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <div class="intro">
+    <h1>Exam stage: a lab</h1>
+    <p>One small piece of the exam screen, tried five ways. The strip in <code>exams-marks-to-publish.html</code> has tiny grey labels, finished and upcoming stages look alike, five labels barely fit at 360 wide, and the overlap (marks opened before the last paper) needed a special case. Every concept below is shown in the same three states, then scored. Nothing here touches the other screens.</p>
+    <div class="need">
+      <div><b>Where are we?</b>Which of the five stages, at a glance, from across the room.</div>
+      <div><b>How far in it?</b>24 of 42 ready means more than "Marks".</div>
+      <div><b>What's next?</b>The next stage and what it waits for.</div>
+      <div><b>The odd cases</b>Exam days + Marks at once; Results with some classes published.</div>
+    </div>
+  </div>
+
+  <!-- ======================= A. TICKED RAIL ======================= -->
+  <section class="concept">
+    <h2>A · Ticked rail <span class="tag">the safe fix</span></h2>
+    <p class="why">Today's strip, made readable: finished stages get a ✓, the current one is bold green and its segment fills with progress, upcoming stays grey.</p>
+    <p class="ref">Pattern: Material horizontal stepper; checkout steps in shopping apps.</p>
+    <div class="row3">
+      <figure><div class="phone crop">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · 3–12 Nov · 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="ra">
+          <div class="segs"><i class="d"></i><i class="d"></i><i><u style="width:57%"></u></i><i></i><i></i></div>
+          <div class="labs"><span class="d">Papers</span><span class="d">Exam days</span><span class="c">Marks</span><span>Results</span><span>Published</span></div>
+        </div>
+        <div class="px"><div class="card" style="padding:14px 16px"><div class="lbl">Papers ready</div><div style="font-size:28px;font-weight:700;margin-top:4px">24 <span style="font-size:13.5px;font-weight:500;color:var(--muted)">of 42</span></div></div></div>
+      </div><figcaption><b>S1 · Marks.</b> Readable, but the progress lives twice: in the segment and in the card below.</figcaption></figure>
+
+      <figure><div class="phone crop">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · 3–12 Nov · 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="ra">
+          <div class="segs"><i class="d"></i><i><u style="width:86%;background:var(--ind)"></u></i><i><u style="width:34%"></u></i><i></i><i></i></div>
+          <div class="labs"><span class="d">Papers</span><span class="c" style="color:var(--ind)">Exam days</span><span class="c">Marks</span><span>Results</span><span>Published</span></div>
+        </div>
+        <div class="px"><div class="card" style="padding:14px 16px"><div class="lbl">Papers ready</div><div style="font-size:28px;font-weight:700;margin-top:4px">12 <span style="font-size:13.5px;font-weight:500;color:var(--muted)">of 35 written</span></div></div></div>
+      </div><figcaption><b>S2 · Overlap.</b> Two bold labels, two filling segments. Works, but you have to know the trick.</figcaption></figure>
+
+      <figure><div class="phone crop">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · 3–12 Nov · 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="ra">
+          <div class="segs"><i class="d"></i><i class="d"></i><i class="d"></i><i><u style="width:100%"></u></i><i><u style="width:66%"></u></i></div>
+          <div class="labs"><span class="d">Papers</span><span class="d">Exam days</span><span class="d">Marks</span><span class="c">Results</span><span class="c" style="font-weight:600">2 of 3 out</span></div>
+        </div>
+        <div class="px"><div class="card" style="padding:14px 16px"><div class="lbl">Classes published</div><div style="font-size:28px;font-weight:700;margin-top:4px">2 <span style="font-size:13.5px;font-weight:500;color:var(--muted)">of 3</span></div></div></div>
+      </div><figcaption><b>S3 · Part published.</b> The last label has to change its own text to say "2 of 3 out". Labels at 11px stay small.</figcaption></figure>
+    </div>
+    <div class="pc"><div><b>Good:</b> smallest change, whole journey visible, cheap to build.</div><div><b>Weak:</b> still 11px labels at 360 wide; progress shown twice; next step not said.</div></div>
+  </section>
+
+  <!-- ======================= B. BEADS ======================= -->
+  <section class="concept">
+    <h2>B · Beads <span class="tag pick">chosen</span></h2>
+    <p class="why">Five icon beads on a line. Done beads are solid green with a tick; the current bead's ring fills with that stage's progress. Only the current stage is named large, under the track, with "next".</p>
+    <p class="ref">Pattern: delivery tracking (order placed → packed → out for delivery), activity rings.</p>
+    <div class="row3">
+      <figure><div class="phone crop">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · 3–12 Nov · 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="bd">
+          <div class="track">
+            <span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln d"></span>
+            <span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln d"></span>
+            <span class="bead c" style="--p:57"><svg class="i-s"><use href="#pen"/></svg></span><span class="ln"></span>
+            <span class="bead"><svg class="i-s"><use href="#chart"/></svg></span><span class="ln"></span>
+            <span class="bead"><svg class="i-s"><use href="#send"/></svg></span>
+          </div>
+          <div class="names"><span class="d">Papers</span><span class="d">Exam days</span><span class="c">Marks</span><span>Results</span><span>Published</span></div>
+          <div class="say"><b>24 of 42 papers ready</b><span>· next, Results</span></div>
+        </div>
+      </div><figcaption><b>S1.</b> Readable from a distance; the ring says "about half" without numbers.</figcaption></figure>
+
+      <figure><div class="phone crop">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · 3–12 Nov · 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="bd">
+          <div class="track">
+            <span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln d"></span>
+            <span class="bead c ind" style="--p:86"><svg class="i-s"><use href="#cal"/></svg></span><span class="ln half"></span>
+            <span class="bead c" style="--p:34"><svg class="i-s"><use href="#pen"/></svg></span><span class="ln"></span>
+            <span class="bead"><svg class="i-s"><use href="#chart"/></svg></span><span class="ln"></span>
+            <span class="bead"><svg class="i-s"><use href="#send"/></svg></span>
+          </div>
+          <div class="names"><span class="d">Papers</span><span class="ci">1 day left</span><span class="c">Marks</span><span>Results</span><span>Published</span></div>
+          <div class="say"><b>12 of 35 written papers ready</b></div>
+        </div>
+      </div><figcaption><b>S2.</b> Two live rings side by side read naturally as "both going on".</figcaption></figure>
+
+      <figure><div class="phone crop">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · 3–12 Nov · 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="bd">
+          <div class="track">
+            <span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln d"></span>
+            <span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln d"></span>
+            <span class="bead d"><svg class="i-s"><use href="#check"/></svg></span><span class="ln d"></span>
+            <span class="bead c" style="--p:100"><svg class="i-s"><use href="#chart"/></svg></span><span class="ln half"></span>
+            <span class="bead c" style="--p:66"><svg class="i-s"><use href="#send"/></svg></span>
+          </div>
+          <div class="names"><span class="d">Papers</span><span class="d">Exam days</span><span class="d">Marks</span><span class="c">Results</span><span class="c">2 of 3</span></div>
+          <div class="say"><b>2 of 3 classes published</b><span>· Class 7 waiting</span></div>
+        </div>
+      </div><figcaption><b>S3.</b> Published's ring two-thirds full says it without words.</figcaption></figure>
+    </div>
+    <div class="pc"><div><b>Good:</b> strongest at a glance; overlap and partial states come free from the rings; friendly, a bit of the "not an ERP" feel.</div><div><b>Weak:</b> ~120px tall; icons need learning; still sits on top of a separate progress card.</div></div>
+  </section>
+
+  <!-- ======================= C. TIME RAIL ======================= -->
+  <section class="concept">
+    <h2>C · Time rail <span class="tag">stages on a calendar</span></h2>
+    <p class="why">The stages laid on real dates with a "Today" line. Exam days is a bar from 3 to 12 Nov; Marks starts the day it was opened. Overlap is just two bars that overlap.</p>
+    <p class="ref">Pattern: Gantt strip, project timelines, flight progress.</p>
+    <div class="row3">
+      <figure><div class="phone crop">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · counts 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="card tr">
+          <div class="axis" style="margin-top:14px">
+            <div class="lane" style="top:0"><div class="bar ind" style="left:6%;width:47%">Exam days</div></div>
+            <div class="lane" style="top:26px"><div class="bar grn" style="left:55%;width:22%">Marks 24/42</div><div class="bar open" style="left:77%;width:10%"></div></div>
+            <div class="lane" style="top:52px"><div class="bar fut" style="left:87%;width:13%;height:18px">Results</div></div>
+            <div class="today" style="left:77%"><b>Today</b></div>
+          </div>
+          <div class="ticks"><span>1 Nov</span><span>12 Nov</span><span>20 Nov</span></div>
+        </div>
+      </div><figcaption><b>S1.</b> Shows how long marks have been open (since 13 Nov), which nothing else does.</figcaption></figure>
+
+      <figure><div class="phone crop">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · counts 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="card tr">
+          <div class="axis" style="margin-top:14px">
+            <div class="lane" style="top:0"><div class="bar ind live" style="left:6%;width:58%">Exam days · 1 left</div></div>
+            <div class="lane" style="top:26px"><div class="bar grn" style="left:30%;width:25%">Marks 12/35</div><div class="bar open" style="left:55%;width:30%"></div></div>
+            <div class="lane" style="top:52px"><div class="bar fut" style="left:87%;width:13%;height:18px">Results</div></div>
+            <div class="today" style="left:55%"><b>Today</b></div>
+          </div>
+          <div class="ticks"><span>1 Nov</span><span>12 Nov</span><span>20 Nov</span></div>
+        </div>
+      </div><figcaption><b>S2.</b> The overlap needs no special case at all: it's visible.</figcaption></figure>
+
+      <figure><div class="phone crop">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · counts 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="card tr">
+          <div class="axis" style="margin-top:14px">
+            <div class="lane" style="top:0"><div class="bar ind" style="left:6%;width:47%">Exam days</div></div>
+            <div class="lane" style="top:26px"><div class="bar done" style="left:30%;width:48%">Marks</div></div>
+            <div class="lane" style="top:52px"><div class="bar grn" style="left:78%;width:14%">Results</div><div class="bar done" style="left:92%;width:8%">2/3</div></div>
+            <div class="today" style="left:92%"><b>Today</b></div>
+          </div>
+          <div class="ticks"><span>1 Nov</span><span>12 Nov</span><span>20 Nov</span></div>
+        </div>
+      </div><figcaption><b>S3.</b> Labels get cramped near "today", where the action is.</figcaption></figure>
+    </div>
+    <div class="pc"><div><b>Good:</b> honest about time; overlap free; spots a stalled stage ("Marks open for a week").</div><div><b>Weak:</b> squeezes the present into the right edge; dates matter less than "what now"; hardest to read and to build.</div></div>
+  </section>
+
+  <!-- ======================= D. JOURNEY CARD ======================= -->
+  <section class="concept">
+    <h2>D · Journey card <span class="tag">runner-up</span></h2>
+    <p class="why">The stage stops being a strip above a progress card: it <b>becomes</b> the card. One dark card at the top says the stage, how far it is, a small track of the five stages with the current one named in a white capsule, and what comes next. Tapping "Timeline" opens the whole journey with dates and who moved it. The next action stays in the footer button.</p>
+    <p class="ref">Pattern: ride-hailing and food-delivery status cards (one live card, a small track, details on tap); Apple's Live Activities.</p>
+    <div class="row3">
+      <figure><div class="phone crop">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · 3–12 Nov · 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="jc">
+          <div class="k"><span class="dot"></span>Marks · step 3 of 5</div>
+          <div class="big"><b>24</b><span>of 42 papers ready</span></div>
+          <div class="meter"><i style="width:57%;background:#4ADE80"></i><i style="width:17%;background:rgba(74,222,128,.4)"></i></div>
+          <div class="mini"><i class="d"></i><i class="d"></i><i class="c">Marks</i><i></i><i></i><span class="tl">Timeline<svg class="i-xs"><use href="#chev"/></svg></span></div>
+          <div class="next">Next <b>Results</b> · when all 42 are checked</div>
+        </div>
+      </div><figcaption><b>S1.</b> Stage, progress and next in one block. Replaces the strip and the "Papers ready" card, so the screen is shorter, not taller.</figcaption></figure>
+
+      <figure><div class="phone crop">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · 3–12 Nov · 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="jc">
+          <div class="k"><span class="dot"></span>Marks · step 3 of 5</div>
+          <div class="big"><b>12</b><span>of 35 written papers ready</span></div>
+          <div class="meter"><i style="width:34%;background:#4ADE80"></i><i style="width:14%;background:rgba(74,222,128,.4)"></i></div>
+          <div class="mini"><i class="d"></i><i class="ci">Exams · 1 day left</i><i class="c">Marks</i><i></i><i></i></div>
+          <div class="next">Still to write <b>Computer</b> · Wed 12 Nov</div>
+        </div>
+      </div><figcaption><b>S2.</b> The overlap is one extra capsule in the track (indigo, "1 day left"), and the bottom line names what is still to be written.</figcaption></figure>
+
+      <figure><div class="phone crop">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · 3–12 Nov · 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="jc">
+          <div class="k"><span class="dot"></span>Results · step 4 of 5</div>
+          <div class="big"><b>2</b><span>of 3 classes published</span></div>
+          <div class="meter"><i style="width:66%;background:#4ADE80"></i></div>
+          <div class="mini"><i class="d"></i><i class="d"></i><i class="d"></i><i class="c">Results</i><i></i><span class="tl">Timeline<svg class="i-xs"><use href="#chev"/></svg></span></div>
+          <div class="next">Waiting <b>Class 7</b> · pass rule to check</div>
+        </div>
+      </div><figcaption><b>S3.</b> The headline number changes with the stage (papers → classes). The bottom line always names the one thing in the way.</figcaption></figure>
+
+      <figure><div class="phone crop" style="height:560px">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="sheetwrap">
+          <div class="sheet">
+            <div class="grabber"></div>
+            <h4>Half-yearly 2026 timeline</h4>
+            <div class="tl2">
+              <div class="st"><div class="rail"><span class="n d"><svg class="i-xs"><use href="#check"/></svg></span><span class="v d"></span></div><div class="body"><b>Papers set<span class="when">1 Nov</span></b><div class="m">42 papers · by you</div></div></div>
+              <div class="st"><div class="rail"><span class="n d"><svg class="i-xs"><use href="#check"/></svg></span><span class="v d"></span></div><div class="body"><b>Exam days<span class="when">3–12 Nov</span></b><div class="m">7 days · all papers written</div></div></div>
+              <div class="st"><div class="rail"><span class="n c">3</span><span class="v"></span></div><div class="body"><b>Marks <span class="tagm">Now</span><span class="when">since 13 Nov</span></b><div class="m">24 of 42 ready · opened by R. Sen</div></div></div>
+              <div class="st fut"><div class="rail"><span class="n">4</span><span class="v"></span></div><div class="body"><b>Results</b><div class="m">When every paper is entered and checked</div></div></div>
+              <div class="st fut"><div class="rail"><span class="n">5</span></div><div class="body"><b>Published</b><div class="m">Class by class; families see cards</div></div></div>
+            </div>
+          </div>
+        </div>
+      </div><figcaption><b>Timeline (tap).</b> The full journey, vertical so labels are big: dates and who moved it. On Results it would also hold "Back to Marks" (the one backward step the server allows), kept out of the main screen.</figcaption></figure>
+    </div>
+    <div class="pc"><div><b>Good:</b> answers all four needs in one place; removes a block instead of adding one; overlap and partial states are just text; dark card gives the screen one clear anchor (like the More hero).</div><div><b>Weak:</b> the five-stage overview is small until tapped; a dark block on every exam screen is a strong look (could be tinted instead).</div></div>
+  </section>
+
+  <!-- ======================= E. STAGE PILL ======================= -->
+  <section class="concept">
+    <h2>E · Stage pill <span class="tag">the minimal one</span></h2>
+    <p class="why">A small pill under the title with a progress ring: "Marks · 3 of 5". Tap it for the same timeline sheet as D. Everything else is left to the screen's own cards.</p>
+    <p class="ref">Pattern: GitHub PR state badge, Linear issue status.</p>
+    <div class="row3">
+      <figure><div class="phone crop">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · 3–12 Nov · 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="px" style="margin:-2px 0 12px"><span class="sp"><span class="ring" style="--p:57"></span>Marks<span class="of">· 3 of 5</span><svg class="i-xs mut"><use href="#down"/></svg></span></div>
+        <div class="px"><div class="card" style="padding:14px 16px"><div class="lbl">Papers ready</div><div style="font-size:28px;font-weight:700;margin-top:4px">24 <span style="font-size:13.5px;font-weight:500;color:var(--muted)">of 42</span></div></div></div>
+      </div><figcaption><b>S1.</b> Takes one line. Says almost nothing about what's before or after.</figcaption></figure>
+      <figure><div class="phone crop">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · 3–12 Nov · 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="px" style="margin:-2px 0 12px"><span class="sp"><span class="ring ind" style="--p:86"></span>Exam days<span class="of">· 1 left</span></span><span class="sp"><span class="ring" style="--p:34"></span>Marks</span></div>
+        <div class="px"><div class="card" style="padding:14px 16px"><div class="lbl">Papers ready</div><div style="font-size:28px;font-weight:700;margin-top:4px">12 <span style="font-size:13.5px;font-weight:500;color:var(--muted)">of 35 written</span></div></div></div>
+      </div><figcaption><b>S2.</b> Two pills. Fine.</figcaption></figure>
+      <figure><div class="phone crop">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · 3–12 Nov · 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="px" style="margin:-2px 0 12px"><span class="sp"><span class="ring" style="--p:66"></span>Results<span class="of">· 2 of 3 published</span><svg class="i-xs mut"><use href="#down"/></svg></span></div>
+        <div class="px"><div class="card" style="padding:14px 16px"><div class="lbl">Classes published</div><div style="font-size:28px;font-weight:700;margin-top:4px">2 <span style="font-size:13.5px;font-weight:500;color:var(--muted)">of 3</span></div></div></div>
+      </div><figcaption><b>S3.</b> The pill and the card repeat each other.</figcaption></figure>
+    </div>
+    <div class="pc"><div><b>Good:</b> tiny; good for the teacher view (F3), where the journey hardly matters.</div><div><b>Weak:</b> a principal loses the journey; feels like an admin tool, not the "premium" bar the owner set.</div></div>
+  </section>
+
+  <!-- ======================= SCORE ======================= -->
+  <section class="concept">
+    <h2>Scorecard</h2>
+    <table class="score">
+      <tr><th></th><th>A · Rail</th><th>B · Beads</th><th>C · Time</th><th>D · Journey card</th><th>E · Pill</th></tr>
+      <tr><td>Where are we, at a glance</td><td class="o">ok</td><td class="g">best</td><td class="o">ok</td><td class="g">good</td><td class="o">ok</td></tr>
+      <tr><td>How far in this stage</td><td class="o">small</td><td class="g">ring</td><td class="x">no</td><td class="g">big number</td><td class="o">tiny ring</td></tr>
+      <tr><td>What's next / what blocks</td><td class="x">no</td><td class="o">one line</td><td class="x">no</td><td class="g">always</td><td class="x">no</td></tr>
+      <tr><td>Overlap (Exam days + Marks)</td><td class="o">trick</td><td class="g">two rings</td><td class="g">free</td><td class="g">one capsule</td><td class="g">two pills</td></tr>
+      <tr><td>Part published</td><td class="o">relabel</td><td class="g">ring</td><td class="o">cramped</td><td class="g">headline</td><td class="g">text</td></tr>
+      <tr><td>Height at the top of the screen</td><td class="g">~40 + card</td><td class="o">~120 + card</td><td class="x">~130 + card</td><td class="g">~190, no card</td><td class="g">~40 + card</td></tr>
+      <tr><td>Build cost</td><td class="g">low</td><td class="o">medium</td><td class="x">high</td><td class="o">medium</td><td class="g">low</td></tr>
+    </table>
+    <p class="why" style="margin-top:14px"><b>Owner chose B, beads (2026-11-21).</b> My earlier pick was D, the journey card, with E's pill for the teacher-only view. D is the only one that answers "what's next" without the footer, and it removes the separate progress card, so the exam screen gets shorter. B is the runner-up: if the dark card feels too heavy, B's beads can sit inside a white card with D's headline and "next" line.</p>
+  </section>
+
+  <!-- ======================= IN CONTEXT ======================= -->
+  <section class="concept">
+    <h2>D in context</h2>
+    <p class="why">A1 from the main mockup with the strip and the "Papers ready" card replaced by the journey card. Everything below it is unchanged.</p>
+    <div class="row3">
+      <figure><div class="phone full">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top"><div class="ib"><svg class="i"><use href="#back"/></svg></div><div class="tt"><h3>Half-yearly 2026</h3><div class="m">Term 1 · 3–12 Nov · 40% of the term</div></div><div class="ib w"><svg class="i"><use href="#dots"/></svg></div></div>
+        <div class="jc">
+          <div class="k"><span class="dot"></span>Marks · step 3 of 5</div>
+          <div class="big"><b>24</b><span>of 42 papers ready</span></div>
+          <div class="meter"><i style="width:57%;background:#4ADE80"></i><i style="width:17%;background:rgba(74,222,128,.4)"></i></div>
+          <div class="mini"><i class="d"></i><i class="d"></i><i class="c">Marks</i><i></i><i></i><span class="tl">Timeline<svg class="i-xs"><use href="#chev"/></svg></span></div>
+          <div class="next">Next <b>Results</b> · when all 42 are checked</div>
+        </div>
+        <div class="px">
+          <div class="sec"><span class="t2">Needs you</span><span class="n">3</span></div>
+          <div class="card">
+            <div class="rowx"><div class="ic" style="background:var(--blue-t);color:var(--blue)"><svg class="i"><use href="#verify"/></svg></div><div style="flex:1"><b>Check 7 papers</b><span class="m">Entered, waiting for a second look</span></div><span class="go blu">Check ›</span></div>
+            <div class="rowx"><div class="ic" style="background:var(--amb-t);color:var(--amb)"><svg class="i"><use href="#bell"/></svg></div><div style="flex:1"><b>11 papers not entered</b><span class="m">5 teachers · oldest from 4 Nov</span></div><span class="go amb">Remind ›</span></div>
+            <div class="rowx"><div class="ic" style="background:var(--tint);color:var(--deep)"><svg class="i"><use href="#pen"/></svg></div><div style="flex:1"><b>Your paper: 7-B Maths</b><span class="m">18 of 28 entered</span></div><span class="go">Enter ›</span></div>
+          </div>
+          <div class="sec"><span class="t2">Papers</span></div>
+          <div class="chips"><span class="chip on">All <em>24/42</em></span><span class="chip">Class 6 <em>10/12</em></span><span class="chip">Class 7 <em>6/12</em></span><span class="chip">Class 8</span></div>
+          <div class="card">
+            <div class="cl"><div class="t"><b>Class 6</b><span>10 of 12 ready</span></div><div class="barx"><i style="width:83%;background:var(--blue)"></i></div></div>
+            <div class="cl"><div class="t"><b>Class 7</b><span>6 of 12 ready</span></div><div class="barx"><i style="width:50%;background:var(--blue)"></i><i style="width:25%;background:var(--mint)"></i></div></div>
+            <div class="cl"><div class="t"><b>Class 8</b><span>8 of 18 ready</span></div><div class="barx"><i style="width:44%;background:var(--blue)"></i><i style="width:22%;background:var(--mint)"></i></div></div>
+          </div>
+        </div>
+        <div class="foot-bar"><div class="hint">18 papers to go before results</div><div class="cta">Go to results</div></div>
+      </div><figcaption><b>Exam screen with D.</b> Compare with A1 in the main mockup: one block fewer above "Needs you", and the top of the screen now reads as a single status.</figcaption></figure>
+    </div>
+  </section>
+</div>
+</body>
+</html>

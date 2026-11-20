@@ -3596,3 +3596,45 @@ for it to be built exactly as drawn, with the entry on More › Exams for now.
 and the dues wording are fixed text for now; a per-exam setting for them was proposed and not
 built. Seat numbers are not printed; the card uses the class roll number. Printing to a real
 printer, iOS and a teacher-only login were not walked.
+
+## ADR-078 - After setup, the exam screen runs Marks, Results and Published on one screen
+
+**Context.** On 2026-11-20 the owner walked SECT-TEST from Marks entry to Publish on the emulator.
+It took 7 actions on 4 screens, showed 15 of 19 students "Fail" with no reason (a pass rule asking
+for 5 subjects on a 2-subject exam), left banners that contradicted the stage, sorted rolls as text
+and opened another term's report card. The owner approved
+`docs/design/mobile/prototype/exams-marks-to-publish.html` (sections A-F, decisions recorded in its
+notes) and chose the bead track from `exam-stage-lab.html`. Build it exactly as drawn.
+
+**Decision.**
+1. People see five stages: Papers, Exam days, Marks, Results, Published. They map to the stored
+   states (draft/scheduled, ongoing, marks_entry, under_verification, published/locked). Stages
+   stay manual. Marks entry can be opened before the last paper; the screen then counts written
+   papers only and shows what is still to be written.
+2. The stage is shown as five beads: done beads are solid with a tick, the current bead's ring
+   fills with that stage's progress, an overlap (Exam days + Marks) lights two rings. No text line
+   under the beads; the progress card below says the numbers.
+3. Checking is a per-exam switch, `exams.check_marks`, defaulting from `schools.check_marks_default`
+   (off). With it on, Results opens only when every entered mark is verified; with it off, only
+   entry has to be complete. Anyone with the verify permission may check, including the teacher
+   who entered the paper. Checking happens on the paper's own list, not in a separate stage.
+4. One exam screen per role: the office gets the stage, "Needs you", and Papers (an All pill with
+   one bar per class, a pill per class with the subject × section grid). A teacher who cannot
+   update the exam sees only their own papers. Messages after an action are toasts that leave.
+5. Results: one card per class with pass / compartment / fail / absent counts, and at most one
+   warning with its fix. A fail always says why (failed subjects with marks, a must-pass subject,
+   or a pass rule the exam cannot meet). A rule the exam cannot meet warns and never blocks. The
+   class list has a section picker first and is always best first by rank.
+6. Results are not yet computed in the background. Each class says whether its results are
+   current; out of date shows Recalculate on that card, which runs compute and ranks together.
+   A background sweeper and moving the API next to the database are a later decision.
+7. Publish shows a summary in students and repeats any warning; "Fix the rule first" is the main
+   button when one exists. Published classes offer Cards, Print all and PDF. Corrections show
+   each pending change before re-issue. No "families opened" count and no undo for now.
+8. Class results return each student's section, failed subjects, attendance and the pass policy
+   snapshot so the phone can say why, and recognise compartment and grace.
+
+**Consequences.** Existing exams start with checking off, so their Results open on complete entry
+as before the verify stage existed. Roll numbers sort as numbers everywhere they are listed. The
+report card opened from an exam shows that exam's term. Remind sends nothing yet: it lists who
+has papers left.
