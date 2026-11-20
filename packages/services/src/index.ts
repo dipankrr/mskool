@@ -110,6 +110,8 @@ export {
 export * from "./idcard.service";
 // Printing ID cards from the phone: the Students list in, finished HTML out.
 export * from "./id-card-print.service";
+// Admit cards for one exam, class and section, with the fee-dues choices (ADR-077).
+export * from "./admit-card.service";
 
 // Homework: give, check, the student side. ADR-039, rebuilt by ADR-064.
 export * from "./homework.service";

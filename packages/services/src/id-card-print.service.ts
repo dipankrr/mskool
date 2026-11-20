@@ -200,7 +200,7 @@ export class IdCardPrintService {
    * A stored image, shrunk to print size, as a data URI. Embedding means the PDF never
    * waits on a link. Photos become JPEG; template images keep transparency as PNG.
    */
-  private async dataUri(
+  async dataUri(
     organizationId: string,
     objectId: string,
     kind: "photo" | "asset",

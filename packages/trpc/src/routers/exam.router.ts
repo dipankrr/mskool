@@ -54,8 +54,16 @@ import {
   portalExamDetailInputSchema,
   portalExamDetailSchema,
   portalExamListSchema,
+  admitCardDocumentInput,
+  admitCardDocumentSchema,
+  admitCardListInput,
+  admitCardListSchema,
+  admitStudentDuesInput,
+  admitStudentDuesSchema,
+  type AdmitFeeVisibility,
 } from "@repo/contracts";
 import {
+  admitCardService,
   portalExamScheduleService,
   examAnnualService,
   examConfigService,
@@ -73,7 +81,14 @@ import {
   studentProcedure,
   type OwnerResolver,
 } from "../trpc";
-import { loadScopeNode } from "@repo/authz";
+import { loadScopeNode, type Permission } from "@repo/authz";
+
+/** How much of the fee picture an admit-card caller sees (ADR-077). */
+function admitFees(can: (p: Permission) => boolean): AdmitFeeVisibility {
+  if (can("fee_report:read")) return "amounts";
+  if (can("fee_payment:read")) return "flag";
+  return "none";
+}
 
 /**
  * EXAMS — Phase 5 (ADR-032). Namespaced `exam.*` for the staff side and
@@ -637,6 +652,31 @@ export const examRouter = router({
       .mutation(({ ctx, input }) =>
         examResultsService.applyRevision(ctx.scope, ctx.userId, input),
       ),
+  }),
+
+  // Admit cards (ADR-077): addressed at the class or the section, so a class
+  // teacher prints their own section. Fee amounts follow the caller's fee grants.
+  admitCards: router({
+    list: staffProcedure("exam:read")
+      .meta({ openapi: { method: "GET", path: "/exams/{examId}/admit-cards", tags: ["exams"], summary: "Students of one class or section for admit cards, with dues as of a day", protect: true } })
+      .input(admitCardListInput.extend({ schoolId: z.uuid(), classId: z.uuid(), sectionId: z.uuid().optional() }))
+      .output(admitCardListSchema)
+      .query(({ ctx, input }) =>
+        admitCardService.list(ctx.scope, { examId: input.examId, duesAsOf: input.duesAsOf }, admitFees(ctx.can)),
+      ),
+
+    studentDues: staffProcedure("fee_report:read", { resolveOwner: resolveStudentOwner, gate: "overlap" })
+      .meta({ openapi: { method: "GET", path: "/exam/students/{id}/admit-dues", tags: ["exams"], summary: "One student's dues by line as of a day", protect: true } })
+      .input(admitStudentDuesInput)
+      .output(admitStudentDuesSchema)
+      .query(({ ctx, input }) => admitCardService.studentDues(ctx.scope, input)),
+
+    // A mutation only for the transport: a ticked list of 500 ids does not fit a
+    // GET line. Printing writes nothing.
+    document: staffProcedure("exam:read")
+      .input(admitCardDocumentInput.extend({ schoolId: z.uuid(), classId: z.uuid(), sectionId: z.uuid().optional() }))
+      .output(admitCardDocumentSchema)
+      .mutation(({ ctx, input }) => admitCardService.document(ctx.scope, input, admitFees(ctx.can))),
   }),
 
   cards: router({

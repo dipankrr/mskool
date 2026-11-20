@@ -59,6 +59,9 @@ export * from "./contracts/fees.contract";
 // publication + the versioned snapshot. Phase 5 (ADR-032).
 export * from "./contracts/exam.contract";
 
+// Admit cards: the Print screen's list read, the document and the shared page plan (ADR-077).
+export * from "./contracts/admit_card.contract";
+
 // The annual result: the saved policy, readiness / table / generate / publish
 // shapes, and the annual card (snapshot version 2). ADR-053.
 export * from "./contracts/exam-annual.contract";
