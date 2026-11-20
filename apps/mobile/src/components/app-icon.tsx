@@ -98,6 +98,10 @@ const iconMap = {
   warningCircle: { ios: "exclamationmark.circle.fill", android: "error" },
   share: { ios: "square.and.arrow.up", android: "share" },
   print: { ios: "printer", android: "print" },
+  /** The Print screen's document types (ADR-077). */
+  admitCard: { ios: "person.text.rectangle", android: "assignment-ind" },
+  reportCard: { ios: "chart.bar.doc.horizontal", android: "insert-chart" },
+  dueNotice: { ios: "doc.badge.clock", android: "request-quote" },
   /** Exams — the assessment domain. */
   exams: { ios: "list.clipboard.fill", android: "assignment" },
   marks: { ios: "square.and.pencil", android: "edit-note" },

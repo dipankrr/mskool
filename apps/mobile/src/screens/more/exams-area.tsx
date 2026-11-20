@@ -7,6 +7,7 @@ import { Skeleton } from "../../components/skeleton";
 import { StatusPill } from "../../components/status-pill";
 import { ThemedText } from "../../components/themed-text";
 import { examCopy as c } from "../../lib/exam-copy";
+import { printCopy } from "../../lib/print-copy";
 import { countBySegment, isEntryOpen, matchesSegment, sortExams } from "../../lib/exams";
 import type { ExamSegment } from "../../lib/exams";
 import { classesLine, completeCount, dayTile, holdingUp, placedOnly, shortRange } from "../../lib/exam-view";
@@ -325,6 +326,21 @@ export function ExamsArea() {
           </Panel>
         </>
       ) : null}
+
+      <Head title={printCopy.title} />
+      <Panel>
+        <Row
+          first
+          icon="admitCard"
+          hue={{ fg: look.h0, bg: look.tint }}
+          title={printCopy.docs.admit}
+          meta={printCopy.entryMeta}
+          onPress={() =>
+            router.push(lead ? { pathname: "/print", params: { examId: lead.id } } : "/print")
+          }
+          testID="more-exams-print"
+        />
+      </Panel>
 
       <Head title={office ? c.area.resultsRules : c.area.results} />
       <Panel>
