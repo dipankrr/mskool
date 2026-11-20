@@ -428,10 +428,12 @@ export function ExamHubScreen() {
         currentId=""
         onSelect={(id) => {
           setSheet(null);
-          if (id === "settings") setSheet("settings");
+          // Android cannot show a new modal while the menu is still closing.
+          const later = (next: Sheet) => setTimeout(() => setSheet(next), 350);
+          if (id === "settings") later("settings");
           else if (id === "papers") router.push({ pathname: "/exams/[examId]/setup", params: { examId } });
           else if (id === "eligibility") router.push({ pathname: "/exams/[examId]/eligibility", params: { examId } });
-          else if (id === "back") setSheet("back");
+          else if (id === "back") later("back");
           else {
             const choice = overflowMoves(status).find((option) => option.key === id);
             if (choice) {
@@ -440,7 +442,7 @@ export function ExamHubScreen() {
             }
           }
         }}
-        onDismiss={() => setSheet(null)}
+        onDismiss={() => setSheet((current) => (current === "options" ? null : current))}
         testIDPrefix="exam-option"
       />
       {pendingMove ? (
