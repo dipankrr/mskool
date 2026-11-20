@@ -4,9 +4,8 @@ import { ThemedText } from "../../components/themed-text";
 import { dayTile } from "../../lib/exam-view";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
-import { AREAS } from "../more/areas";
 
-const look = AREAS.exams;
+import { pal } from "./palette";
 
 /**
  * One paper in a date-ordered list (the Papers screen, and the exam screen
@@ -56,10 +55,10 @@ export function PaperListCard({
         onPress={onSchedule}
         style={({ pressed }) => [styles.tile, tile ? null : styles.tileEmpty, pressed ? styles.pressed : null]}
       >
-        <ThemedText variant="caption" color={colors.muted} maxFontSizeMultiplier={1.2}>
+        <ThemedText variant="tab" color={tile ? pal.date.fg : colors.muted} maxFontSizeMultiplier={1.2}>
           {tile ? tile.weekday : "—"}
         </ThemedText>
-        <ThemedText variant="name" color={tile ? undefined : colors.muted} maxFontSizeMultiplier={1.2}>
+        <ThemedText variant="name" color={tile ? pal.date.fg : colors.muted} maxFontSizeMultiplier={1.2}>
           {tile ? tile.day : "?"}
         </ThemedText>
       </Pressable>
@@ -92,21 +91,21 @@ export function PaperListCard({
         >
           {tags.map((tag) => (
             <View key={tag.label} style={[styles.tag, tag.must ? styles.tagMust : null]}>
-              <ThemedText variant="caption" color={tag.must ? look.h0 : colors.muted} numberOfLines={1}>
+              <ThemedText variant="tab" color={tag.must ? pal.wait.fg : colors.tone.neutral.fg} numberOfLines={1}>
                 {tag.label}
               </ThemedText>
             </View>
           ))}
           {passLabel ? (
             <View style={styles.tag}>
-              <ThemedText variant="caption" color={colors.muted}>
+              <ThemedText variant="tab" color={colors.muted}>
                 {passLabel}
               </ThemedText>
             </View>
           ) : null}
         </Pressable>
         {exception ? (
-          <ThemedText variant="caption" color={colors.tone.caution.fg} numberOfLines={2}>
+          <ThemedText variant="meta" color={colors.tone.caution.fg} numberOfLines={2}>
             {exception}
           </ThemedText>
         ) : null}
@@ -128,10 +127,10 @@ const styles = StyleSheet.create({
     borderTopColor: colors.hairline,
   },
   tile: {
-    width: 46,
-    minHeight: 52,
+    width: 44,
+    minHeight: 48,
     borderRadius: radius.md,
-    backgroundColor: look.tint,
+    backgroundColor: pal.date.bg,
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: spacing.xs,
@@ -180,6 +179,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.field,
   },
   tagMust: {
-    backgroundColor: look.tint,
+    backgroundColor: pal.wait.bg,
   },
 });

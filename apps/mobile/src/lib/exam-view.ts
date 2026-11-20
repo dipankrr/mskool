@@ -69,6 +69,7 @@ export function classesLine(names: readonly string[]): string | null {
 
 export type ProgressRow = {
   scheduleId: string;
+  classId: string;
   sectionId: string | null;
   students: number;
   entered: number;
@@ -278,4 +279,17 @@ export function subjectCards<T extends SittingLike>(
     (a, b) =>
       order(a.base).localeCompare(order(b.base)) || args.subjectName(a.subjectId).localeCompare(args.subjectName(b.subjectId)),
   );
+}
+
+/**
+ * Rows for students with no section, in a class that has sections, are not a
+ * paper of their own: they never count as "papers complete" or get a grid
+ * column (their marks still block verification; the screens say so apart).
+ * A class with no sections at all keeps its one row.
+ */
+export function placedOnly<T extends { classId: string; sectionId: string | null }>(
+  rows: readonly T[],
+  sectionedClassIds: ReadonlySet<string>,
+): T[] {
+  return rows.filter((row) => row.sectionId !== null || !sectionedClassIds.has(row.classId));
 }

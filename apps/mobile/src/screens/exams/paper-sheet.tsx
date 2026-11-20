@@ -17,9 +17,8 @@ import { dayLabel, durationLabel, outOf, partsPass, plainNumber, weightsFromMax 
 import { formatClock } from "../../lib/format";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
-import { AREAS } from "../more/areas";
 
-const look = AREAS.exams;
+import { pal } from "./palette";
 const c = examCopy.sheet;
 
 export type SheetSection = { id: string; name: string };
@@ -421,8 +420,8 @@ export function PaperSheet({
             style={({ pressed }) => [styles.addPart, pressed ? styles.pressed : null]}
             testID="paper-sheet-add-part"
           >
-            <AppIcon name="add" size={16} color={look.h0} />
-            <ThemedText variant="bodyStrong" color={look.h0}>
+            <AppIcon name="add" size={16} color={pal.act.fg} />
+            <ThemedText variant="bodyStrong" color={pal.act.fg}>
               {c.addPart}
             </ThemedText>
           </Pressable>
@@ -480,7 +479,7 @@ function Mini({ label, on, onPress, testID }: { label: string; on: boolean; onPr
       style={({ pressed }) => [styles.mini, on ? styles.miniOn : null, pressed ? styles.pressed : null]}
       testID={testID}
     >
-      <ThemedText variant="meta" color={on ? look.h0 : colors.ink}>
+      <ThemedText variant="meta" color={on ? pal.act.fg : colors.ink}>
         {label}
       </ThemedText>
     </Pressable>
@@ -495,7 +494,7 @@ function SmallButton({ label, onPress, testID }: { label: string; onPress: () =>
       style={({ pressed }) => [styles.small, pressed ? styles.pressed : null]}
       testID={testID}
     >
-      <ThemedText variant="caption" color={look.h0}>
+      <ThemedText variant="caption" color={pal.act.fg}>
         {label}
       </ThemedText>
     </Pressable>
@@ -580,8 +579,8 @@ const styles = StyleSheet.create({
     borderColor: colors.field,
   },
   miniOn: {
-    backgroundColor: look.tint,
-    borderColor: look.h0,
+    backgroundColor: pal.act.bg,
+    borderColor: pal.act.fg,
   },
   block: {
     gap: spacing.xs,
@@ -606,7 +605,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs + 2,
     borderRadius: radius.full,
-    backgroundColor: look.tint,
+    backgroundColor: pal.act.bg,
   },
   x: {
     width: 32,

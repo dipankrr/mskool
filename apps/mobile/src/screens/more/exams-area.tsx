@@ -9,10 +9,11 @@ import { ThemedText } from "../../components/themed-text";
 import { examCopy as c } from "../../lib/exam-copy";
 import { countBySegment, isEntryOpen, matchesSegment, sortExams } from "../../lib/exams";
 import type { ExamSegment } from "../../lib/exams";
-import { classesLine, completeCount, dayTile, holdingUp, shortRange } from "../../lib/exam-view";
+import { classesLine, completeCount, dayTile, holdingUp, placedOnly, shortRange } from "../../lib/exam-view";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
 import { ChipRow } from "../exams/chip-row";
+import { pal } from "../exams/palette";
 import { stageLabel, stageTone } from "../exams/meta";
 import type { ExamListRow } from "../exams/types";
 import {
@@ -20,6 +21,7 @@ import {
   useExamList,
   useExamProgress,
   useExamScope,
+  useExamSections,
   useMyOpenPapers,
 } from "../exams/use-exam-data";
 import { AREAS } from "./areas";
@@ -27,7 +29,6 @@ import { Head, Hero, HeroButtons, Panel, Ring, Row, caution, neutral } from "./p
 import type { Hue } from "./parts";
 
 const look = AREAS.exams;
-const hue: Hue = { fg: look.h0, bg: look.tint };
 
 /** The chip picked last, kept while the app runs. A fresh start shows All. */
 let lastSegment: ExamSegment = "all";
@@ -55,6 +56,7 @@ export function ExamsArea() {
   // The office counts the whole exam; a teacher counts their own papers.
   const office = scope.canUpdate;
   const progress = useExamProgress(lead?.id ?? null, leadOpen && office);
+  const sections = useExamSections(leadOpen && office);
 
   if (list.isPending && scope.addressable) {
     return (
@@ -73,13 +75,13 @@ export function ExamsArea() {
   const mineIn = (examId: string) => myOpen.filter((paper) => paper.examId === examId);
   const leadMine = lead ? mineIn(lead.id) : [];
   const myLeft = myOpen.filter((paper) => paper.entered < paper.students);
-  const leadComplete = progress.data ? completeCount(progress.data.rows) : null;
+  const sectioned = new Set((sections.data ?? []).map((row) => row.classId));
+  const leadComplete = progress.data ? completeCount(placedOnly(progress.data.rows, sectioned)) : null;
   const leadHolding = progress.data ? holdingUp(progress.data.rows) : [];
 
   const openHub = (examId: string) => router.push({ pathname: "/exams/[examId]", params: { examId } });
   const openPaper = (examId: string, scheduleId: string, sectionId: string) =>
     router.push({ pathname: "/exams/[examId]/paper/[scheduleId]", params: { examId, scheduleId, sectionId } });
-  const openSetup = (examId: string) => router.push({ pathname: "/exams/[examId]/setup", params: { examId } });
 
   const classNames = (row: ExamListRow) =>
     [...row.scheduledClassIds]
@@ -125,7 +127,7 @@ export function ExamsArea() {
           continuePaper
             ? {
                 key: "continue",
-                label: c.area.continuePaper(`${continuePaper.subjectName} ${continuePaper.className}-${continuePaper.sectionName}`),
+                label: c.area.continuePaper(`${continuePaper.subjectName} ${continuePaper.className.replace(/^Class\s+/i, "")}-${continuePaper.sectionName}`),
                 icon: "marks",
                 onPress: () => openPaper(continuePaper.examId, continuePaper.scheduleId, continuePaper.sectionId),
               }
@@ -174,8 +176,8 @@ export function ExamsArea() {
     needs.push({
       key: `paper-${paper.scheduleId}-${paper.sectionId}`,
       icon: "marks",
-      hue,
-      title: `${paper.subjectName} · ${paper.className}-${paper.sectionName}`,
+      hue: { fg: pal.act.fg, bg: pal.act.bg },
+      title: `${paper.subjectName} · ${paper.className.replace(/^Class\s+/i, "")}-${paper.sectionName}`,
       meta:
         paper.entered === 0
           ? c.area.notStarted(paper.examName, paper.students)
@@ -205,7 +207,7 @@ export function ExamsArea() {
               hue: neutral,
               title: c.area.noPapers(row.name),
               meta: c.area.noPapersMeta,
-              action: { label: c.area.setUp, onPress: () => openSetup(row.id) },
+              action: { label: c.area.setUp, onPress: () => openHub(row.id) },
             }
           : {
               key: `draft-${row.id}`,
@@ -329,7 +331,7 @@ export function ExamsArea() {
         <Row
           first
           icon="star"
-          hue={hue}
+          hue={{ fg: colors.area.homework.fg, bg: colors.area.homework.bg }}
           title={c.area.termGrades}
           meta={c.area.termGradesMeta}
           onPress={() => router.push("/exams/term-grades")}
@@ -338,7 +340,7 @@ export function ExamsArea() {
         {scope.canUpdate ? (
           <Row
             icon="grade"
-            hue={hue}
+            hue={{ fg: pal.done.fg, bg: pal.done.bg }}
             title={c.area.finalResults}
             meta={c.area.finalResultsMeta}
             onPress={() => router.push("/exams/final")}
@@ -348,7 +350,7 @@ export function ExamsArea() {
         {scope.canCreate || scope.canUpdate ? (
           <Row
             icon="settings"
-            hue={hue}
+            hue={neutral}
             title={c.area.rules}
             meta={c.area.rulesMeta}
             onPress={() => router.push("/exams/setup")}
@@ -385,11 +387,11 @@ function ExamListItem({
       style={({ pressed }) => [styles.item, first ? null : styles.itemRule, pressed ? styles.pressed : null]}
       testID={`more-exam-${row.id}`}
     >
-      <View style={[styles.tile, live ? { backgroundColor: look.h0 } : null, !tile ? styles.tileEmpty : null]}>
-        <ThemedText variant="caption" color={live ? colors.onAccent : colors.muted} maxFontSizeMultiplier={1.2}>
+      <View style={[styles.tile, live ? { backgroundColor: pal.done.bg } : null, !tile ? styles.tileEmpty : null]}>
+        <ThemedText variant="tab" color={live ? pal.done.fg : tile ? pal.date.fg : colors.muted} maxFontSizeMultiplier={1.2}>
           {tile ? tile.month : "—"}
         </ThemedText>
-        <ThemedText variant="name" color={live ? colors.onAccent : undefined} maxFontSizeMultiplier={1.2}>
+        <ThemedText variant="name" color={live ? pal.done.fg : tile ? pal.date.fg : colors.muted} maxFontSizeMultiplier={1.2}>
           {tile ? tile.day : "?"}
         </ThemedText>
       </View>
@@ -454,7 +456,7 @@ const styles = StyleSheet.create({
     width: 46,
     minHeight: 50,
     borderRadius: radius.md,
-    backgroundColor: look.tint,
+    backgroundColor: pal.date.bg,
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: spacing.xs,
@@ -484,7 +486,7 @@ const styles = StyleSheet.create({
   fill: {
     height: 6,
     borderRadius: 3,
-    backgroundColor: look.h0,
+    backgroundColor: pal.done.fg,
   },
   barLine: {
     flexDirection: "row",

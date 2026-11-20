@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
+import { AppIcon } from "../../components/app-icon";
 import { StatusPill } from "../../components/status-pill";
 import { ThemedText } from "../../components/themed-text";
 import { examCopy } from "../../lib/exam-copy";
@@ -10,10 +11,9 @@ import { cellState } from "../../lib/exam-view";
 import type { ProgressRow } from "../../lib/exam-view";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
-import { AREAS } from "../more/areas";
 import { stageLabel } from "./meta";
 
-const look = AREAS.exams;
+import { pal } from "./palette";
 const c = examCopy.hub;
 
 /** The seven stages as dots, the current one lit, with its word beside them. */
@@ -70,10 +70,10 @@ export function CountCard({
   tone?: "accent" | "positive";
   testID?: string;
 }) {
-  const fill = tone === "positive" ? colors.tone.positive.fg : look.h0;
+  const fill = tone === "positive" ? pal.done.fg : pal.act.solid;
   return (
     <Surface pad testID={testID}>
-      <ThemedText variant="caption" color={colors.muted}>
+      <ThemedText variant="tab" color={colors.muted}>
         {label}
       </ThemedText>
       <ThemedText variant="title" style={styles.big}>
@@ -105,7 +105,7 @@ export function CountCard({
   );
 }
 
-export function Bar({ pct, color = look.h0 }: { pct: number; color?: string }) {
+export function Bar({ pct, color = pal.done.fg }: { pct: number; color?: string }) {
   return (
     <View style={styles.track}>
       <View style={[styles.fill, { width: `${Math.round(Math.min(1, Math.max(0, pct)) * 100)}%`, backgroundColor: color }]} />
@@ -119,6 +119,7 @@ export function ListRow({
   meta,
   metaTone,
   action,
+  actionTone = "act",
   pill,
   first,
   onPress,
@@ -128,6 +129,8 @@ export function ListRow({
   meta: string | null;
   metaTone?: "caution" | "muted";
   action?: string | null;
+  /** Amber for an act that clears a wait (Verify), green otherwise. */
+  actionTone?: "act" | "wait";
   pill?: { label: string; tone: "neutral" | "positive" | "caution" } | null;
   first: boolean;
   onPress?: () => void;
@@ -158,8 +161,8 @@ export function ListRow({
       </View>
       {pill ? <StatusPill label={pill.label} tone={pill.tone} /> : null}
       {action ? (
-        <View style={styles.go}>
-          <ThemedText variant="caption" color={look.h0}>
+        <View style={[styles.go, { backgroundColor: pal[actionTone].bg }]}>
+          <ThemedText variant="caption" color={pal[actionTone].fg}>
             {action}
           </ThemedText>
         </View>
@@ -177,7 +180,7 @@ export function MoreRow({ count, onPress }: { count: number; onPress: () => void
       style={({ pressed }) => [styles.more, styles.rule, pressed ? styles.pressed : null]}
       testID="exam-hub-more"
     >
-      <ThemedText variant="bodyStrong" color={look.h0}>
+      <ThemedText variant="bodyStrong" color={pal.act.fg}>
         {c.more(count)}
       </ThemedText>
     </Pressable>
@@ -237,11 +240,11 @@ export function ProgressGrid({
   const table = (
     <View style={scroll ? { width: 118 + columns.length * 76 } : styles.gridFull}>
       <View style={styles.gridHead}>
-        <ThemedText variant="caption" color={colors.muted} style={styles.gridSubject}>
+        <ThemedText variant="tab" color={colors.muted} style={styles.gridSubject}>
           {c.gridSubject}
         </ThemedText>
         {columns.map((column) => (
-          <ThemedText key={column.key} variant="caption" color={colors.muted} style={styles.gridCol} numberOfLines={1}>
+          <ThemedText key={column.key} variant="tab" color={colors.muted} style={styles.gridCol} numberOfLines={1}>
             {column.label}
           </ThemedText>
         ))}
@@ -253,7 +256,7 @@ export function ProgressGrid({
               {subject.name}
             </ThemedText>
             {subject.marking ? (
-              <ThemedText variant="caption" color={colors.muted} numberOfLines={1}>
+              <ThemedText variant="tab" color={colors.muted} numberOfLines={1}>
                 {subject.marking}
               </ThemedText>
             ) : null}
@@ -283,7 +286,7 @@ export function ProgressGrid({
         ].map((item) => (
           <View key={item.key} style={styles.legendItem}>
             <View style={[styles.legendSwatch, item.style]} />
-            <ThemedText variant="caption" color={colors.muted}>
+            <ThemedText variant="tab" color={colors.muted}>
               {item.label}
             </ThemedText>
           </View>
@@ -334,7 +337,7 @@ function GridCell({ cell, label, onOpen }: { cell: ProgressRow | null; label: st
           {text}
         </ThemedText>
         {sub ? (
-          <ThemedText variant="caption" color={colors.muted} style={styles.cellSub} numberOfLines={1}>
+          <ThemedText variant="tab" color={colors.muted} style={styles.cellSub} numberOfLines={1}>
             {sub}
           </ThemedText>
         ) : null}
@@ -343,7 +346,87 @@ function GridCell({ cell, label, onOpen }: { cell: ProgressRow | null; label: st
   );
 }
 
+/** The two starts for an exam with no papers: copy (blue) or fresh (purple). */
+export function StartChoices({ onCopy, onFresh }: { onCopy: () => void; onFresh: () => void }) {
+  return (
+    <View style={styles.starts}>
+      <ThemedText variant="name" style={styles.startsTitle}>
+        {examCopy.setup.howStart}
+      </ThemedText>
+      <Surface testID="exam-start-choices">
+        <StartRow icon="copySession" hue={pal.copy} title={examCopy.setup.copyTitle} body={examCopy.setup.copyBody} first onPress={onCopy} testID="exam-start-copy" />
+        <StartRow icon="add" hue={pal.fresh} title={examCopy.setup.freshTitle} body={examCopy.setup.freshBody} onPress={onFresh} testID="exam-start-fresh" />
+      </Surface>
+      <ThemedText variant="meta" color={colors.muted} style={styles.startsNote}>
+        {examCopy.setup.editableNote}
+      </ThemedText>
+    </View>
+  );
+}
+
+function StartRow({
+  icon,
+  hue,
+  title,
+  body,
+  first,
+  onPress,
+  testID,
+}: {
+  icon: "copySession" | "add";
+  hue: { fg: string; bg: string };
+  title: string;
+  body: string;
+  first?: boolean;
+  onPress: () => void;
+  testID: string;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${body}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.startRow, first ? null : styles.rule, pressed ? styles.pressed : null]}
+      testID={testID}
+    >
+      <View style={[styles.startIcon, { backgroundColor: hue.bg }]}>
+        <AppIcon name={icon} size={20} color={hue.fg} />
+      </View>
+      <View style={styles.grow}>
+        <ThemedText variant="bodyStrong">{title}</ThemedText>
+        <ThemedText variant="meta" color={colors.muted}>
+          {body}
+        </ThemedText>
+      </View>
+      <AppIcon name="chevronRight" size={16} color={colors.chevron} />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  starts: {
+    gap: spacing.sm,
+  },
+  startsTitle: {
+    marginHorizontal: spacing.xs,
+  },
+  startsNote: {
+    marginHorizontal: spacing.xs,
+  },
+  startRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg - 2,
+    paddingVertical: spacing.md,
+  },
+  startIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   grow: {
     flex: 1,
   },
@@ -363,11 +446,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.hairline,
   },
   dotDone: {
-    backgroundColor: look.h1,
+    backgroundColor: pal.done.fg,
   },
   dotNow: {
     width: 18,
-    backgroundColor: look.h0,
+    backgroundColor: colors.ink,
   },
   surface: {
     backgroundColor: colors.surface,
@@ -426,7 +509,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs + 2,
     borderRadius: radius.full,
-    backgroundColor: look.tint,
+    backgroundColor: pal.act.bg,
   },
   more: {
     alignItems: "center",
@@ -479,7 +562,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   cell: {
-    minHeight: 42,
+    minHeight: 38,
     borderRadius: radius.sm,
     alignItems: "center",
     justifyContent: "center",
@@ -497,8 +580,6 @@ const styles = StyleSheet.create({
   },
   cellNone: {
     backgroundColor: colors.field,
-    borderWidth: 1,
-    borderColor: colors.hairline,
   },
   cellNa: {
     backgroundColor: colors.canvas,
@@ -506,7 +587,8 @@ const styles = StyleSheet.create({
   legend: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: spacing.md,
+    columnGap: spacing.md,
+    rowGap: spacing.xs,
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.md,
   },
@@ -516,8 +598,8 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   legendSwatch: {
-    width: 12,
-    height: 12,
+    width: 10,
+    height: 10,
     borderRadius: 3,
   },
 });

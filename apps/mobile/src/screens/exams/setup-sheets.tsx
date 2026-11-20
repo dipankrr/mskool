@@ -14,9 +14,8 @@ import type { DateRhythm, MarkingPreset } from "../../lib/exam-setup";
 import { dayTile } from "../../lib/exam-view";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
-import { AREAS } from "../more/areas";
 
-const look = AREAS.exams;
+import { pal } from "./palette";
 const c = examCopy.tools;
 
 // ---------------------------------------------------------------------------
@@ -104,7 +103,7 @@ export function FillDatesSheet({
             style={[styles.mini, rhythm === value ? styles.miniOn : null]}
             testID={`fill-dates-${value}`}
           >
-            <ThemedText variant="meta" color={rhythm === value ? look.h0 : colors.ink}>
+            <ThemedText variant="meta" color={rhythm === value ? pal.act.fg : colors.ink}>
               {label}
             </ThemedText>
           </Pressable>
@@ -121,7 +120,7 @@ export function FillDatesSheet({
               <ThemedText variant="bodyStrong" style={styles.grow} numberOfLines={1}>
                 {nameOf(id)}
               </ThemedText>
-              <ThemedText variant="meta" color={look.h0}>
+              <ThemedText variant="meta" color={pal.date.fg}>
                 {tile ? `${tile.weekday} ${tile.day} ${tile.month}` : "—"}
               </ThemedText>
               <Pressable
@@ -245,7 +244,7 @@ export function CopySheet({
       <DateField label={c.firstOn} value={first} onChange={setFirst} help={c.firstOnHelp} testID="copy-sheet-first" />
       {first ? (
         <Pressable accessibilityRole="button" onPress={() => setFirst(null)} style={styles.clear} testID="copy-sheet-clear">
-          <ThemedText variant="caption" color={look.h0}>
+          <ThemedText variant="caption" color={pal.act.fg}>
             {c.clearDate}
           </ThemedText>
         </Pressable>
@@ -419,8 +418,8 @@ const styles = StyleSheet.create({
     borderColor: colors.field,
   },
   miniOn: {
-    backgroundColor: look.tint,
-    borderColor: look.h0,
+    backgroundColor: pal.act.bg,
+    borderColor: pal.act.fg,
   },
   order: {
     borderRadius: radius.md,
@@ -468,13 +467,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   radioOn: {
-    borderColor: look.h0,
+    borderColor: pal.act.fg,
   },
   radioDot: {
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: look.h0,
+    backgroundColor: pal.act.fg,
   },
   clear: {
     alignSelf: "flex-start",
@@ -494,8 +493,8 @@ const styles = StyleSheet.create({
     borderColor: colors.hairline,
   },
   presetOn: {
-    borderColor: look.h0,
-    backgroundColor: look.tint,
+    borderColor: pal.act.fg,
+    backgroundColor: pal.act.bg,
   },
   split: {
     flexDirection: "row",
@@ -505,6 +504,6 @@ const styles = StyleSheet.create({
   },
   splitPart: {
     borderRadius: 3,
-    backgroundColor: look.h0,
+    backgroundColor: pal.act.solid,
   },
 });

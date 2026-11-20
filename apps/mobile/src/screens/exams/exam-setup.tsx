@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 
@@ -38,11 +38,10 @@ import { formatClock } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
-import { AREAS } from "../more/areas";
 import { ChipRow } from "./chip-row";
 import { FreshClasses, FreshMarking, FreshSubjects } from "./fresh-steps";
 import type { FreshSubject } from "./fresh-steps";
-import { StartChoices } from "./hub";
+import { StartChoices } from "./hub-views";
 import { PaperListCard } from "./paper-list-card";
 import { PaperSheet } from "./paper-sheet";
 import type { SheetTab } from "./paper-sheet";
@@ -52,7 +51,7 @@ import { useSetupActions, useSubjectTypes } from "./use-setup";
 import { useClassSubjectNames, useExamDetail, useExamList, useExamScope, useExamSections } from "./use-exam-data";
 import { useActiveContext } from "../../hooks/use-active-context";
 
-const look = AREAS.exams;
+import { pal } from "./palette";
 const c = examCopy.papers;
 const ADD_CLASS_CHIP = "__add_class__";
 const START_TIME = "09:00";
@@ -77,7 +76,22 @@ type Mode = { kind: "list" } | { kind: "fresh"; step: 1 | 2 | 3 };
  * From marks entry the screen is read-only: no tools, no Save, cards don't
  * open. The server freezes the papers then; this only stops offering edits.
  */
-export function ExamSetupScreen() {
+/**
+ * What the exam screen hands over when a draft or scheduled exam opens: the
+ * exam's own title, stage line, menu, next step and sheets. Papers is then
+ * the exam screen itself; Save shows while there are changes, the next step
+ * once everything is saved.
+ */
+export type EmbeddedExam = {
+  title: string;
+  meta: string | null;
+  header: ReactNode;
+  overflowAction?: ComponentProps<typeof ScreenFrame>["overflowAction"];
+  nextStep: ReactNode;
+  extras: ReactNode;
+};
+
+export function ExamSetupScreen({ embedded }: { embedded?: EmbeddedExam } = {}) {
   const { examId = "", start } = useLocalSearchParams<{ examId: string; start?: "copy" | "fresh" }>();
   const scope = useExamScope();
   const { years } = useActiveContext();
@@ -691,20 +705,41 @@ export function ExamSetupScreen() {
   };
 
   // ---- frame ---------------------------------------------------------------
-  const frame = (children: ReactNode, footer?: ReactNode, title: string = c.title) => (
-    <ScreenFrame
-      title={title}
-      meta={exam ? [exam.name, frozen ? c.readOnly : null].filter(Boolean).join(" · ") : undefined}
-      backAccessibilityLabel={copy.common.back}
-      backTestID="exam-setup-back"
-      titleTestID="exam-setup-title"
-      onRefresh={mode.kind === "list" ? () => void detail.refetch() : undefined}
-      refreshing={detail.isRefetching}
-      footer={footer}
-    >
-      {children}
-    </ScreenFrame>
-  );
+  const frame = (children: ReactNode, footer?: ReactNode, title: string = c.title) => {
+    // Embedded in the exam screen, the list wears the exam's title and menu;
+    // the Start fresh steps keep their own title and no exam header.
+    const asExam = embedded !== undefined && title === c.title;
+    return (
+      <ScreenFrame
+        title={asExam ? embedded.title : title}
+        meta={
+          asExam
+            ? (embedded.meta ?? undefined)
+            : exam
+              ? [exam.name, frozen ? c.readOnly : null].filter(Boolean).join(" · ")
+              : undefined
+        }
+        backAccessibilityLabel={copy.common.back}
+        backTestID={asExam ? "exam-hub-back" : "exam-setup-back"}
+        titleTestID={asExam ? "exam-hub-title" : "exam-setup-title"}
+        overflowAction={asExam ? embedded.overflowAction : undefined}
+        onRefresh={mode.kind === "list" ? () => void detail.refetch() : undefined}
+        refreshing={detail.isRefetching}
+        footer={footer}
+        footerVariant="bar"
+      >
+        {asExam ? (
+          <View style={styles.embedded}>
+            {embedded.header}
+            {children}
+          </View>
+        ) : (
+          children
+        )}
+        {asExam ? embedded.extras : null}
+      </ScreenFrame>
+    );
+  };
 
   if (!scope.canUpdate) {
     return frame(<EmptyState icon="lock" title={copy.exams.deniedTitle} message={copy.exams.deniedBody} testID="exam-setup-denied" />);
@@ -806,7 +841,9 @@ export function ExamSetupScreen() {
   const missingSubjects = new Set(classMissing.map((row) => row.subjectId)).size;
 
   const footer =
-    !frozen && classIds.length > 0 ? (
+    embedded && !dirty && !saving ? (
+      embedded.nextStep
+    ) : !frozen && classIds.length > 0 ? (
       <CapsuleButton
         title={saving ? copy.exams.setup.saving : missingDates > 0 ? c.saveNeedsDates(missingDates) : c.save}
         onPress={() => void save()}
@@ -876,7 +913,7 @@ export function ExamSetupScreen() {
           {!frozen && missingSubjects > 0 ? (
             <View style={styles.fillCard} testID="exam-setup-fill-card">
               <View style={styles.fillIcon}>
-                <AppIcon name="calendar" size={20} color={look.h0} />
+                <AppIcon name="calendar" size={20} color={pal.date.fg} />
               </View>
               <View style={styles.grow}>
                 <ThemedText variant="bodyStrong">{c.needADate(missingSubjects)}</ThemedText>
@@ -925,8 +962,8 @@ export function ExamSetupScreen() {
                 style={({ pressed }) => [styles.addRow, cards.length > 0 ? styles.rule : null, pressed ? styles.pressed : null]}
                 testID={`exam-setup-add-paper-${activeId}`}
               >
-                <AppIcon name="add" size={16} color={look.h0} />
-                <ThemedText variant="bodyStrong" color={look.h0}>
+                <AppIcon name="add" size={16} color={pal.act.fg} />
+                <ThemedText variant="bodyStrong" color={pal.act.fg}>
                   {copy.exams.setup.addPaper}
                 </ThemedText>
               </Pressable>
@@ -1075,7 +1112,7 @@ function Tool({ label, icon, onPress, testID }: { label: string; icon: "rubric" 
       style={({ pressed }) => [styles.tool, pressed ? styles.pressed : null]}
       testID={testID}
     >
-      <AppIcon name={icon} size={15} color={look.h0} />
+      <AppIcon name={icon} size={15} color={pal.act.fg} />
       <ThemedText variant="caption" color={colors.ink} numberOfLines={1}>
         {label}
       </ThemedText>
@@ -1084,6 +1121,9 @@ function Tool({ label, icon, onPress, testID }: { label: string; icon: "rubric" 
 }
 
 const styles = StyleSheet.create({
+  embedded: {
+    gap: spacing.md,
+  },
   body: {
     gap: spacing.md,
     paddingBottom: spacing.lg,
@@ -1141,7 +1181,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 13,
-    backgroundColor: look.tint,
+    backgroundColor: pal.date.bg,
     alignItems: "center",
     justifyContent: "center",
   },

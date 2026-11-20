@@ -26,6 +26,7 @@ import {
   holdingUp,
   outOf,
   partTags,
+  placedOnly,
   partsPass,
   plainNumber,
   shortRange,
@@ -38,7 +39,6 @@ import { formatClock, formatTimestampDate } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
-import { AREAS } from "../more/areas";
 import { ChipRow } from "./chip-row";
 import {
   CountCard,
@@ -47,11 +47,14 @@ import {
   ProgressGrid,
   SectionHead,
   StageLine,
+  StartChoices,
   Surface,
   useCut,
 } from "./hub-views";
 import type { GridSubject } from "./hub-views";
 import { transitionConsequence, transitionLabel, transitionTitle, stageLabel } from "./meta";
+import { ExamSetupScreen } from "./exam-setup";
+import { pal } from "./palette";
 import { PaperListCard } from "./paper-list-card";
 import type { ExamPaper } from "./types";
 import { useResultActions, usePublications } from "./use-results";
@@ -66,7 +69,6 @@ import {
 } from "./use-exam-data";
 
 const c = examCopy.hub;
-const look = AREAS.exams;
 
 type View_ = "overview" | "verify" | "mine" | "results" | "grid" | "papers";
 
@@ -146,7 +148,7 @@ export function ExamHubScreen() {
     id ? (sections.data?.find((row) => row.id === id)?.name ?? "") : c.noSection;
   const classSectionLabel = (classId: string, sectionId: string | null) => {
     const klass = (names.className(classId) ?? "").replace(/^Class\s+/i, "");
-    return sectionId ? `${klass}-${sectionName(sectionId)}` : `${names.className(classId) ?? ""} · ${c.noSection}`;
+    return sectionId ? `${klass}-${sectionName(sectionId)}` : `${names.className(classId) ?? ""} · ${c.noSectionShort}`;
   };
   const subjectOf = (paper: ExamPaper | undefined) => (paper ? (names.subjectName(paper.subjectId) ?? "") : "");
 
@@ -230,6 +232,18 @@ export function ExamHubScreen() {
         .join(" · ")
     : null;
 
+  const overflowAction =
+    exam && sheetOptions.length > 0
+      ? {
+          label: copy.exams.hub.moreOptions,
+          icon: "moreVertical" as const,
+          iconOnly: true,
+          onPress: () => setOptionsOpen(true),
+          accessibilityHint: copy.exams.hub.optionsHint,
+          testID: "exam-hub-options",
+        }
+      : undefined;
+
   const frame = (children: ReactNode, footer?: ReactNode) => (
     <ScreenFrame
       title={exam?.name ?? copy.exams.title}
@@ -237,18 +251,7 @@ export function ExamHubScreen() {
       backAccessibilityLabel={copy.common.back}
       backTestID="exam-hub-back"
       titleTestID="exam-hub-title"
-      overflowAction={
-        exam && sheetOptions.length > 0
-          ? {
-              label: copy.exams.hub.moreOptions,
-              icon: "moreVertical",
-              iconOnly: true,
-              onPress: () => setOptionsOpen(true),
-              accessibilityHint: copy.exams.hub.optionsHint,
-              testID: "exam-hub-options",
-            }
-          : undefined
-      }
+      overflowAction={overflowAction}
       footer={footer}
       footerVariant="bar"
       onRefresh={() => {
@@ -286,20 +289,40 @@ export function ExamHubScreen() {
   }
 
   // ---- per-view content -----------------------------------------------------
+  // Students enrolled in a class without a section still sit its class-wide
+  // papers, so their marks still block verification. They are not a section:
+  // they never get a grid column or count as a "paper", they ride along as a
+  // "+2 with no section" note and one line asking to place them.
+  const classHasSections = (classId: string) => (sections.data ?? []).some((row) => row.classId === classId);
+  const classOfRow = (row: ProgressRow) => paperById.get(row.scheduleId)?.classId ?? "";
+  const unplaced = (row: ProgressRow) => row.sectionId === null && classHasSections(classOfRow(row));
+  const placedRows = placedOnly(rows, new Set((sections.data ?? []).map((row) => row.classId)));
+  const unplacedLeft = (scheduleId: string) => {
+    const row = rows.find((candidate) => candidate.scheduleId === scheduleId && candidate.sectionId === null);
+    return row && unplaced(row) ? row.students - row.entered : 0;
+  };
+  const unplacedIn = (classId: string) =>
+    Math.max(0, ...rows.filter((row) => unplaced(row) && classOfRow(row) === classId).map((row) => row.students));
+
   const holding = holdingUp(rows);
-  const complete = completeCount(rows);
+  const unplacedOpen = classIds.filter((classId) =>
+    rows.some((row) => unplaced(row) && classOfRow(row) === classId && row.entered < row.students),
+  );
+  const complete = completeCount(placedRows);
   const perClass = classIds.map((classId) => {
-    const own = rows.filter((row) => paperById.get(row.scheduleId)?.classId === classId);
+    const own = placedRows.filter((row) => paperById.get(row.scheduleId)?.classId === classId);
     const count = completeCount(own);
     return { key: classId, name: names.className(classId) ?? "", done: count.done, total: count.total };
   });
   const waiting = toVerify(rows);
-  const verifiedPapers = rows.filter((row) => row.students > 0 && row.verified >= row.students).length;
+  const verifiedPapers = placedRows.filter((row) => row.students > 0 && row.verified >= row.students).length;
 
   const holdTitle = (scheduleId: string, sectionIds: (string | null)[]) => {
     const paper = paperById.get(scheduleId);
     if (!paper) return "";
-    return `${subjectOf(paper)} · ${sectionIds.map((id) => classSectionLabel(paper.classId, id)).join(", ")}`;
+    const real = sectionIds.filter((id) => id !== null || !classHasSections(paper.classId));
+    if (real.length === 0) return `${subjectOf(paper)} · ${names.className(paper.classId) ?? ""}`;
+    return `${subjectOf(paper)} · ${real.map((id) => (id ? classSectionLabel(paper.classId, id) : (names.className(paper.classId) ?? ""))).join(", ")}`;
   };
 
   const stageDetail =
@@ -322,18 +345,23 @@ export function ExamHubScreen() {
             key: hold.scheduleId,
             title: holdTitle(hold.scheduleId, hold.sectionIds),
             meta: [
-              hold.started ? c.leftCount(hold.left) : c.notStartedCount(hold.left),
+              hold.started
+                ? c.leftCount(hold.left - unplacedLeft(hold.scheduleId))
+                : c.notStartedCount(hold.left - unplacedLeft(hold.scheduleId)),
               hold.teachers.length > 0 ? hold.teachers.join(", ") : null,
             ]
               .filter(Boolean)
               .join(" · "),
-            caution: !hold.started,
+            caution: false,
             open: () => openPaper(hold.scheduleId, hold.sectionIds[0] ?? null),
           }))}
         />
       ) : complete.total > 0 ? (
         <Notice tone="positive" icon="checkCircle" title={c.allIn} message={c.allInBody} testID="exam-hub-all-in" />
       ) : null}
+      {unplacedOpen.map((classId) => (
+        <UnplacedNote key={classId} count={unplacedIn(classId)} className={names.className(classId) ?? ""} />
+      ))}
     </>
   );
 
@@ -434,10 +462,9 @@ export function ExamHubScreen() {
     const classSections = (sections.data ?? [])
       .filter((row) => row.classId === activeGrid)
       .sort((a, b) => a.name.localeCompare(b.name));
-    const cols = classSections.map((row) => ({ key: row.id, label: classSectionLabel(activeGrid, row.id), id: row.id as string | null }));
-    const unsectioned = rows.some((row) => row.sectionId === null && paperById.get(row.scheduleId)?.classId === activeGrid);
-    if (unsectioned) cols.push({ key: "none", label: c.noSection, id: null });
-    return cols;
+    // A class with no sections at all is one column; otherwise only real sections.
+    if (classSections.length === 0) return [{ key: "all", label: names.className(activeGrid) ?? "", id: null as string | null }];
+    return classSections.map((row) => ({ key: row.id, label: classSectionLabel(activeGrid, row.id), id: row.id as string | null }));
   })();
   const gridSubjects: GridSubject[] = (() => {
     if (!activeGrid) return [];
@@ -482,6 +509,9 @@ export function ExamHubScreen() {
       ) : (
         <EmptyState icon="exams" title={copy.exams.hub.noPapersTitle} message={copy.exams.hub.noPapersBody} testID="exam-hub-no-papers" />
       )}
+      {activeGrid && unplacedIn(activeGrid) > 0 ? (
+        <UnplacedNote count={unplacedIn(activeGrid)} className={names.className(activeGrid) ?? ""} />
+      ) : null}
       {scope.canUpdate && !resultsStage ? (
         <Pressable
           accessibilityRole="button"
@@ -652,7 +682,9 @@ export function ExamHubScreen() {
       <View style={styles.footer}>
         {blocked ? (
           <ThemedText variant="meta" color={colors.muted} style={styles.hint}>
-            {c.verifyBlocked(complete.total - complete.done)}
+            {complete.total - complete.done > 0
+              ? c.verifyBlocked(complete.total - complete.done)
+              : c.verifyBlockedUnplaced}
           </ThemedText>
         ) : null}
         <CapsuleButton
@@ -669,59 +701,8 @@ export function ExamHubScreen() {
     );
   }
 
-  return frame(
-    <View style={styles.body}>
-      <StageLine status={status} detail={stageDetail} />
-      {moved ? <Notice tone="positive" title={moved} icon="checkCircle" testID="exam-hub-moved" /> : null}
-      {views.length > 1 ? (
-        <SegmentBar
-          label={c.viewsLabel}
-          value={view}
-          options={views.map((v) => ({ value: v.value, label: v.label, testID: `exam-hub-view-${v.value}` }))}
-          onChange={setPicked}
-        />
-      ) : null}
-
-      {progressLoading && view !== "papers" && view !== "mine" ? (
-        <View style={styles.body}>
-          <Skeleton height={140} />
-          <Skeleton height={200} />
-        </View>
-      ) : progress.isError && view !== "papers" && view !== "mine" ? (
-        <ErrorCard cause={progress.error} onRetry={() => void progress.refetch()} testID="exam-hub-progress-error" />
-      ) : view === "overview" ? (
-        overview
-      ) : view === "verify" ? (
-        verifyView
-      ) : view === "mine" ? (
-        mineView
-      ) : view === "results" ? (
-        resultsView
-      ) : view === "papers" ? (
-        papersView
-      ) : (
-        gridView
-      )}
-
-      {publishOut ? (
-        <>
-          <Notice
-            tone="positive"
-            title={copy.exams.publication.publishAllDone(publishOut.published)}
-            icon="checkCircle"
-            testID="exam-hub-publish-all-done"
-          />
-          {publishOut.failed.length > 0 ? (
-            <Notice
-              tone="caution"
-              title={copy.exams.publication.publishAllFailed(publishOut.failed.map((id) => names.className(id) ?? id).join(", "))}
-              icon="info"
-              testID="exam-hub-publish-all-failed"
-            />
-          ) : null}
-        </>
-      ) : null}
-
+  const sheets = (
+    <>
       {pending ? (
         <ConfirmSheet
           title={transitionTitle(pending.key)}
@@ -794,8 +775,107 @@ export function ExamHubScreen() {
         onDismiss={() => setOptionsOpen(false)}
         testIDPrefix="exam-option"
       />
+    </>
+  );
+
+  // Draft and scheduled: the exam screen IS the Papers screen, editable in
+  // place, with Save while there are changes and the next step once saved.
+  if (preEntry && scope.canUpdate && (status === "draft" || status === "scheduled")) {
+    return (
+      <ExamSetupScreen
+        embedded={{
+          title: exam.name,
+          meta,
+          header: (
+            <View style={styles.body}>
+              <StageLine status={status} detail={stageDetail} />
+              {moved ? <Notice tone="positive" title={moved} icon="checkCircle" testID="exam-hub-moved" /> : null}
+            </View>
+          ),
+          overflowAction,
+          nextStep: footer,
+          extras: sheets,
+        }}
+      />
+    );
+  }
+
+  return frame(
+    <View style={styles.body}>
+      <StageLine status={status} detail={stageDetail} />
+      {moved ? <Notice tone="positive" title={moved} icon="checkCircle" testID="exam-hub-moved" /> : null}
+      {views.length > 1 ? (
+        <SegmentBar
+          label={c.viewsLabel}
+          value={view}
+          options={views.map((v) => ({ value: v.value, label: v.label, testID: `exam-hub-view-${v.value}` }))}
+          onChange={setPicked}
+        />
+      ) : null}
+
+      {progressLoading && view !== "papers" && view !== "mine" ? (
+        <View style={styles.body}>
+          <Skeleton height={140} />
+          <Skeleton height={200} />
+        </View>
+      ) : progress.isError && view !== "papers" && view !== "mine" ? (
+        <ErrorCard cause={progress.error} onRetry={() => void progress.refetch()} testID="exam-hub-progress-error" />
+      ) : view === "overview" ? (
+        overview
+      ) : view === "verify" ? (
+        verifyView
+      ) : view === "mine" ? (
+        mineView
+      ) : view === "results" ? (
+        resultsView
+      ) : view === "papers" ? (
+        papersView
+      ) : (
+        gridView
+      )}
+
+      {publishOut ? (
+        <>
+          <Notice
+            tone="positive"
+            title={copy.exams.publication.publishAllDone(publishOut.published)}
+            icon="checkCircle"
+            testID="exam-hub-publish-all-done"
+          />
+          {publishOut.failed.length > 0 ? (
+            <Notice
+              tone="caution"
+              title={copy.exams.publication.publishAllFailed(publishOut.failed.map((id) => names.className(id) ?? id).join(", "))}
+              icon="info"
+              testID="exam-hub-publish-all-failed"
+            />
+          ) : null}
+        </>
+      ) : null}
+
+      {sheets}
     </View>,
     footer,
+  );
+}
+
+/** Students in a class with no section: their marks still count; place them. */
+function UnplacedNote({ count, className }: { count: number; className: string }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => router.push("/students")}
+      style={({ pressed }) => [styles.unplaced, pressed ? styles.pressed : null]}
+      testID="exam-hub-unplaced"
+    >
+      <AppIcon name="personAdd" size={16} color={colors.tone.caution.fg} />
+      <ThemedText variant="meta" style={styles.grow}>
+        {examCopy.hub.unplacedNote(count, className)}
+      </ThemedText>
+      <ThemedText variant="caption" color={colors.tone.caution.fg}>
+        {examCopy.hub.placeThem}
+      </ThemedText>
+    </Pressable>
   );
 }
 
@@ -872,70 +952,13 @@ function VerifyList({ items }: { items: { key: string; title: string; meta: stri
           meta={item.meta}
           metaTone="caution"
           action={examCopy.hub.verifyAction}
+          actionTone="wait"
           onPress={item.open}
           testID={`exam-hub-verify-${item.key}`}
         />
       ))}
       {cut.hidden > 0 ? <MoreRow count={cut.hidden} onPress={cut.expand} /> : null}
     </Surface>
-  );
-}
-
-/** The two starts for an exam with no papers. */
-export function StartChoices({ onCopy, onFresh }: { onCopy: () => void; onFresh: () => void }) {
-  return (
-    <View style={styles.starts}>
-      <ThemedText variant="name" style={styles.startsTitle}>
-        {examCopy.setup.howStart}
-      </ThemedText>
-      <Surface testID="exam-start-choices">
-        <StartRow icon="copySession" title={examCopy.setup.copyTitle} body={examCopy.setup.copyBody} recommended onPress={onCopy} testID="exam-start-copy" />
-        <StartRow icon="add" title={examCopy.setup.freshTitle} body={examCopy.setup.freshBody} onPress={onFresh} testID="exam-start-fresh" />
-      </Surface>
-      <View style={styles.note}>
-        <AppIcon name="info" size={16} color={colors.muted} />
-        <ThemedText variant="meta" color={colors.muted} style={styles.grow}>
-          {examCopy.setup.editableNote}
-        </ThemedText>
-      </View>
-    </View>
-  );
-}
-
-function StartRow({
-  icon,
-  title,
-  body,
-  recommended,
-  onPress,
-  testID,
-}: {
-  icon: "copySession" | "add";
-  title: string;
-  body: string;
-  recommended?: boolean;
-  onPress: () => void;
-  testID: string;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${title}. ${body}`}
-      onPress={onPress}
-      style={({ pressed }) => [styles.startRow, recommended ? null : styles.startRule, pressed ? styles.pressed : null]}
-      testID={testID}
-    >
-      <View style={[styles.startIcon, recommended ? { backgroundColor: look.h0 } : null]}>
-        <AppIcon name={icon} size={20} color={recommended ? colors.onAccent : look.h0} />
-      </View>
-      <View style={styles.grow}>
-        <ThemedText variant="bodyStrong">{title}</ThemedText>
-        <ThemedText variant="meta" color={colors.muted}>
-          {body}
-        </ThemedText>
-      </View>
-      <AppIcon name="chevronRight" size={16} color={colors.chevron} />
-    </Pressable>
   );
 }
 
@@ -954,6 +977,14 @@ const styles = StyleSheet.create({
   },
   hint: {
     textAlign: "center",
+  },
+  unplaced: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.tone.caution.bg,
   },
   note: {
     flexDirection: "row",
@@ -979,35 +1010,11 @@ const styles = StyleSheet.create({
   continueFill: {
     height: 7,
     borderRadius: 4,
-    backgroundColor: look.h0,
+    backgroundColor: pal.act.solid,
   },
   spread: {
     flexDirection: "row",
     justifyContent: "space-between",
     marginTop: spacing.xs,
-  },
-  starts: {
-    gap: spacing.md,
-  },
-  startsTitle: {
-    marginHorizontal: spacing.xs,
-  },
-  startRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    padding: spacing.lg - 2,
-  },
-  startRule: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
-  },
-  startIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: look.tint,
-    alignItems: "center",
-    justifyContent: "center",
   },
 });

@@ -5,11 +5,10 @@ import { ThemedText } from "../../components/themed-text";
 import { examCopy } from "../../lib/exam-copy";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
-import { AREAS } from "../more/areas";
 import { ChipRow } from "./chip-row";
 import { PresetList } from "./setup-sheets";
 
-const look = AREAS.exams;
+import { pal } from "./palette";
 const c = examCopy.fresh;
 
 /** The three dots over the steps. */
@@ -74,12 +73,12 @@ export function FreshClasses({
       </View>
       <View style={styles.links}>
         <Pressable accessibilityRole="button" onPress={onAll} style={styles.link} testID="fresh-all">
-          <ThemedText variant="caption" color={look.h0}>
+          <ThemedText variant="caption" color={pal.act.fg}>
             {c.selectAll}
           </ThemedText>
         </Pressable>
         <Pressable accessibilityRole="button" onPress={onClear} style={styles.link} testID="fresh-clear">
-          <ThemedText variant="caption" color={look.h0}>
+          <ThemedText variant="caption" color={pal.act.fg}>
             {c.clear}
           </ThemedText>
         </Pressable>
@@ -219,7 +218,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.hairline,
   },
   stepOn: {
-    backgroundColor: look.h0,
+    backgroundColor: pal.act.solid,
   },
   question: {
     gap: spacing.xs,
@@ -257,8 +256,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   boxOn: {
-    backgroundColor: look.h0,
-    borderColor: look.h0,
+    backgroundColor: pal.act.solid,
+    borderColor: pal.act.solid,
   },
   boxOff: {
     borderColor: colors.hairline,
