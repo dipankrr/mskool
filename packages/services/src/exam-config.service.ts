@@ -28,6 +28,7 @@ import {
   examSubjectSchedules,
   exams,
   gradingScaleBands,
+  schools,
   gradingScales,
   passCriteria,
   studentComponentResults,
@@ -818,9 +819,18 @@ export class ExamConfigService {
           throw new Error("The linked exam was not found in this school and term.");
         }
       }
+      // ADR-078: checking follows the school's default unless the caller says.
+      let checkMarks = input.checkMarks;
+      if (checkMarks === undefined) {
+        const [school] = await tx
+          .select({ on: schools.checkMarksDefault })
+          .from(schools)
+          .where(eq(schools.id, schoolId));
+        checkMarks = school?.on ?? false;
+      }
       const [exam] = await tx
         .insert(exams)
-        .values({ ...input, organizationId: scope.organizationId, schoolId, academicYearId: term.academicYearId, countsTowardTermResult })
+        .values({ ...input, organizationId: scope.organizationId, schoolId, academicYearId: term.academicYearId, countsTowardTermResult, checkMarks })
         .returning();
       return exam ?? null;
     });
@@ -996,8 +1006,18 @@ export class ExamConfigService {
         const gaps = await this.findEntryGaps(tx, exam.id, exam.academicYearId);
         if (gaps > 0) {
           throw new Error(
-            `${gaps} mark entries are still missing — every student must have every component entered (or marked absent) before verification.`,
+            `${gaps} mark entries are still missing — every student must have every component entered (or marked absent) before results.`,
           );
+        }
+        // ADR-078: an exam that asks for checking opens Results only when
+        // every entered mark is verified.
+        if (exam.checkMarks) {
+          const unchecked = await this.findEntryGaps(tx, exam.id, exam.academicYearId, true);
+          if (unchecked > 0) {
+            throw new Error(
+              `${unchecked} marks are not checked yet — this exam asks for every mark to be checked before results.`,
+            );
+          }
         }
       }
 
@@ -1139,10 +1159,32 @@ export class ExamConfigService {
    * — section NULL means all sections of the class) missing a component
    * result row, plus rows still in draft.
    */
+  /** ADR-078: the school's default for new exams' checking switch. */
+  async examDefaults(scope: DataScope) {
+    const schoolId = requireSchoolId(scope);
+    const [row] = await db
+      .select({ checkMarksDefault: schools.checkMarksDefault })
+      .from(schools)
+      .where(and(eq(schools.id, schoolId), eq(schools.organizationId, scope.organizationId)));
+    return { checkMarksDefault: row?.checkMarksDefault ?? false };
+  }
+
+  async setCheckMarksDefault(scope: DataScope, enabled: boolean) {
+    const schoolId = requireSchoolId(scope);
+    const [row] = await db
+      .update(schools)
+      .set({ checkMarksDefault: enabled })
+      .where(and(eq(schools.id, schoolId), eq(schools.organizationId, scope.organizationId)))
+      .returning({ checkMarksDefault: schools.checkMarksDefault });
+    return { checkMarksDefault: row?.checkMarksDefault ?? false };
+  }
+
   private async findEntryGaps(
     tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
     examId: string,
     academicYearId: string,
+    /** Count only checked (verified or later) rows as done. */
+    checkedOnly = false,
   ): Promise<number> {
     const schedules = await tx
       .select({
@@ -1176,7 +1218,9 @@ export class ExamConfigService {
         .where(
           and(
             eq(studentComponentResults.scheduleId, schedule.id),
-            sql`${studentComponentResults.resultStatus} <> 'draft'`,
+            checkedOnly
+              ? sql`${studentComponentResults.resultStatus} IN ('verified', 'published', 'locked')`
+              : sql`${studentComponentResults.resultStatus} <> 'draft'`,
           ),
         );
       const [components] = await tx

@@ -1569,9 +1569,13 @@ export class ExamResultsService {
         admissionNumber: studentsTable.admissionNumber,
         firstName: studentsTable.firstName,
         lastName: studentsTable.lastName,
+        // ADR-078: the class results screen picks a section first.
+        sectionId: studentEnrollments.sectionId,
+        sectionName: sections.name,
       })
       .from(studentEnrollments)
       .innerJoin(studentsTable, eq(studentEnrollments.studentId, studentsTable.id))
+      .leftJoin(sections, eq(studentEnrollments.sectionId, sections.id))
       .where(
         and(
           eq(studentEnrollments.academicYearId, exam.academicYearId),
@@ -1634,6 +1638,12 @@ export class ExamResultsService {
             rankInClass: studentTermResults.rankInClass,
             resultStatus: studentTermResults.resultStatus,
             publishedAt: studentTermResults.publishedAt,
+            // ADR-078: what the phone needs to say WHY a result is what it
+            // is (failed subjects, must-pass, an unmeetable rule, compartment).
+            subjectsFailed: studentTermResults.subjectsFailed,
+            attendancePercentage: studentTermResults.attendancePercentage,
+            passPolicySnapshot: studentTermResults.passPolicySnapshot,
+            computedAt: studentTermResults.computedAt,
           })
           .from(studentTermResults)
           .where(

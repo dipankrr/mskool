@@ -702,7 +702,13 @@ const SERVICE_TRANSLATIONS: ServiceTranslation[] = [
     match: /mark entries are still missing/i,
     code: "BAD_REQUEST",
     message:
-      "Some marks are still missing — every student needs every part entered (or marked absent) before verification.",
+      "Some marks are still missing — every student needs every part entered (or marked absent) before results.",
+  },
+  {
+    // ADR-078: an exam with checking on opens Results only when all is checked.
+    match: /marks are not checked yet/i,
+    code: "BAD_REQUEST",
+    message: "Some marks are not checked yet — this exam asks for every mark to be checked before results.",
   },
   {
     match: /unentered entry cannot be verified/i,

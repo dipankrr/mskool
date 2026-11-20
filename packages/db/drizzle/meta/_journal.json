@@ -428,6 +428,13 @@
       "when": 1794830423796,
       "tag": "0060_staff_one_record_per_login",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1795203115552,
+      "tag": "0061_exam_check_marks",
+      "breakpoints": true
     }
   ]
 }

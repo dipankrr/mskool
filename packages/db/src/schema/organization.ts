@@ -118,6 +118,10 @@ export const schools = pgTable(
     // teacher slot and its gap warnings disappear.
     classTeachersEnabled: boolean().notNull().default(false),
 
+    // ADR-078: whether new exams ask for a second person to check marks
+    // before Results open. Off by default; each exam can change it.
+    checkMarksDefault: boolean().notNull().default(false),
+
     isActive: boolean().notNull().default(true),
 
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),

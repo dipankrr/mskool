@@ -502,6 +502,8 @@ export const classResultsOutputSchema = z.object({
       admissionNumber: z.string(),
       firstName: z.string(),
       lastName: z.string(),
+      sectionId: z.uuid().nullable(),
+      sectionName: z.string().nullable(),
     }),
   ),
   subjects: z.array(z.object({ id: z.uuid(), name: z.string() })),
@@ -534,6 +536,11 @@ export const classResultsOutputSchema = z.object({
       rankInClass: z.number().int().nullable(),
       resultStatus: z.string(),
       publishedAt: z.date().nullable(),
+      subjectsFailed: z.array(z.uuid()),
+      attendancePercentage: marksString.nullable(),
+      /** The pass rule the result was computed under (ADR-032 §10); jsonb, read by the phone. */
+      passPolicySnapshot: z.unknown(),
+      computedAt: z.date(),
     }),
   ),
   stats: z.array(

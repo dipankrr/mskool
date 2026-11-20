@@ -42,7 +42,7 @@ export function CardViewScreen() {
   const scope = useExamScope();
   const detail = useExamDetail(examId);
   const versions = useCardVersions(studentId);
-  const termId = detail.data?.termId ?? null;
+  const termId = detail.data?.exam.termId ?? null;
 
   // Cards are kept per term, not per exam: a student has one history per
   // term plus the annual one. Opened from an exam, the screen shows THAT

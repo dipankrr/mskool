@@ -335,6 +335,11 @@ export const exams = pgTable(
 
     allowsNegativeMarking: boolean().notNull().default(false),
 
+    // ADR-078: with this on, Results open only when every entered mark is
+    // verified; off, complete entry is enough. Copied from the school's
+    // checkMarksDefault when the exam is created.
+    checkMarks: boolean().notNull().default(false),
+
     status: examStatusEnum().notNull().default("draft"),
 
     createdBy: text().references(() => user.id),

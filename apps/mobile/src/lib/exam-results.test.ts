@@ -24,6 +24,8 @@ function table(overrides?: Partial<ClassResults>): ClassResults {
         admissionNumber: "A1",
         firstName: "Aarav",
         lastName: "Mehta",
+        sectionId: null,
+        sectionName: null,
       },
       {
         studentId: "s2",
@@ -31,6 +33,8 @@ function table(overrides?: Partial<ClassResults>): ClassResults {
         admissionNumber: "A2",
         firstName: "Bhavya",
         lastName: "Rao",
+        sectionId: null,
+        sectionName: null,
       },
       {
         studentId: "s3",
@@ -38,6 +42,8 @@ function table(overrides?: Partial<ClassResults>): ClassResults {
         admissionNumber: "A3",
         firstName: "Chirag",
         lastName: "Das",
+        sectionId: null,
+        sectionName: null,
       },
       {
         studentId: "s4",
@@ -45,6 +51,8 @@ function table(overrides?: Partial<ClassResults>): ClassResults {
         admissionNumber: "A4",
         firstName: "Divya",
         lastName: "Nair",
+        sectionId: null,
+        sectionName: null,
       },
       {
         studentId: "s5",
@@ -52,6 +60,8 @@ function table(overrides?: Partial<ClassResults>): ClassResults {
         admissionNumber: "A5",
         firstName: "Esha",
         lastName: "Iyer",
+        sectionId: null,
+        sectionName: null,
       },
     ],
     subjects: [{ id: "sub1", name: "Mathematics" }],
@@ -98,6 +108,10 @@ function termOf(
     rankInSection: null,
     rankInClass: null,
     resultStatus: "provisional",
+    subjectsFailed: [],
+    attendancePercentage: null,
+    passPolicySnapshot: null,
+    computedAt: "2026-11-20T00:00:00.000Z",
     publishedAt: null,
     ...overrides,
   };

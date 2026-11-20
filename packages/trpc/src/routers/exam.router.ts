@@ -253,6 +253,18 @@ export const examRouter = router({
       .mutation(({ ctx, input }) => examConfigService.updatePassCriteria(ctx.scope, input.id, input.data)),
   }),
 
+  /** ADR-078: school defaults for new exams (the checking switch). */
+  defaults: router({
+    get: staffProcedure("exam:read")
+      .input(z.object({}))
+      .output(z.object({ checkMarksDefault: z.boolean() }))
+      .query(({ ctx }) => examConfigService.examDefaults(ctx.scope)),
+    setCheckMarks: staffProcedure("exam:create")
+      .input(z.object({ enabled: z.boolean() }))
+      .output(z.object({ checkMarksDefault: z.boolean() }))
+      .mutation(({ ctx, input }) => examConfigService.setCheckMarksDefault(ctx.scope, input.enabled)),
+  }),
+
   exam: router({
     list: staffListProcedure("exam:read")
       .meta({ openapi: { method: "GET", path: "/exams", tags: ["exams"], summary: "List exams", protect: true } })
