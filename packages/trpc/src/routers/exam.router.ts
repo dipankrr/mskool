@@ -656,6 +656,33 @@ export const examRouter = router({
         examResultsService.closeRevisionWindow(ctx.scope, ctx.userId, input.id, input.classId),
       ),
 
+    /** ADR-078: corrections waiting in a class's open window. */
+    pendingRevisions: staffProcedure("exam:read", { resolveOwner: resolveExamOwner, gate: "overlap" })
+      .meta({ openapi: { method: "GET", path: "/exams/{id}/revision-window/{classId}/changes", tags: ["publication"], summary: "Corrections waiting in a class's open correction window", protect: true } })
+      .input(z.object({ id: z.uuid(), classId: z.uuid() }))
+      .output(
+        z.array(
+          z.object({
+            id: z.uuid(),
+            studentId: z.uuid(),
+            firstName: z.string(),
+            lastName: z.string(),
+            subjectName: z.string(),
+            componentName: z.string(),
+            previousMarks: z.string().nullable(),
+            revisedMarks: z.string().nullable(),
+            previousGrade: z.string().nullable(),
+            revisedGrade: z.string().nullable(),
+            previousStatus: z.string(),
+            revisionType: z.string(),
+            reason: z.string(),
+            byName: z.string().nullable(),
+            revisedAt: z.date(),
+          }),
+        ),
+      )
+      .query(({ ctx, input }) => examResultsService.pendingRevisions(ctx.scope, input.id, input.classId)),
+
     applyRevision: staffProcedure("marks:publish", { resolveOwner: resolveComponentResultOwner })
       .meta({ openapi: { method: "POST", path: "/exam/marks/revisions", tags: ["publication"], summary: "Apply a post-publication correction (ledger first)", protect: true } })
       .input(submitRevisionInput)

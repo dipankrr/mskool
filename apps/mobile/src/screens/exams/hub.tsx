@@ -1072,7 +1072,7 @@ function SettingRow({ title, meta, onPress }: { title: string; meta: string; onP
   );
 }
 
-function PublishSheet({
+export function PublishSheet({
   classes,
   busy,
   onClose,

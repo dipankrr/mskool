@@ -32,6 +32,7 @@ import {
   sections,
   subjects,
   students as studentsTable,
+  user as userTable,
 } from "@repo/db/schema";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
@@ -1549,6 +1550,60 @@ export class ExamResultsService {
    * a photograph of the last compute (the stale flag is the readiness
    * panel's job, not repeated here).
    */
+  /**
+   * ADR-078: the corrections recorded in a class's open correction window,
+   * newest first, so the phone can show each change before the re-issue.
+   * Empty when no window is open.
+   */
+  async pendingRevisions(scope: DataScope, examId: string, classId: string) {
+    const schoolId = requireSchoolId(scope);
+    const [publication] = await db
+      .select({ state: examClassPublication.state, openedAt: examClassPublication.revisionOpenedAt })
+      .from(examClassPublication)
+      .where(
+        and(
+          eq(examClassPublication.examId, examId),
+          eq(examClassPublication.classId, classId),
+          eq(examClassPublication.schoolId, schoolId),
+        ),
+      );
+    if (!publication || publication.state !== "revision_open" || !publication.openedAt) return [];
+    return db
+      .select({
+        id: studentComponentResultRevisions.id,
+        studentId: studentComponentResults.studentId,
+        firstName: studentsTable.firstName,
+        lastName: studentsTable.lastName,
+        subjectName: subjects.name,
+        componentName: examComponents.name,
+        previousMarks: studentComponentResultRevisions.previousMarks,
+        revisedMarks: studentComponentResultRevisions.revisedMarks,
+        previousGrade: studentComponentResultRevisions.previousGrade,
+        revisedGrade: studentComponentResultRevisions.revisedGrade,
+        previousStatus: studentComponentResultRevisions.previousStatus,
+        revisionType: studentComponentResultRevisions.revisionType,
+        reason: studentComponentResultRevisions.reason,
+        byName: userTable.name,
+        revisedAt: studentComponentResultRevisions.revisedAt,
+      })
+      .from(studentComponentResultRevisions)
+      .innerJoin(studentComponentResults, eq(studentComponentResultRevisions.originalResultId, studentComponentResults.id))
+      .innerJoin(examSubjectSchedules, eq(studentComponentResults.scheduleId, examSubjectSchedules.id))
+      .innerJoin(subjects, eq(examSubjectSchedules.subjectId, subjects.id))
+      .innerJoin(examComponents, eq(studentComponentResults.componentId, examComponents.id))
+      .innerJoin(studentsTable, eq(studentComponentResults.studentId, studentsTable.id))
+      .leftJoin(userTable, eq(studentComponentResultRevisions.requestedBy, userTable.id))
+      .where(
+        and(
+          eq(studentComponentResultRevisions.schoolId, schoolId),
+          eq(studentComponentResults.examId, examId),
+          eq(examSubjectSchedules.classId, classId),
+          sql`${studentComponentResultRevisions.revisedAt} >= ${publication.openedAt}`,
+        ),
+      )
+      .orderBy(desc(studentComponentResultRevisions.revisedAt));
+  }
+
   async classResults(scope: DataScope, examId: string, classId: string) {
     const schoolId = requireSchoolId(scope);
     const [exam] = await db

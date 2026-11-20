@@ -1,572 +1,796 @@
 import { useMemo, useState } from "react";
-import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 
-import { CapsuleButton } from "../../components/capsule-button";
-import { Card } from "../../components/card";
 import { EmptyState } from "../../components/empty-state";
 import { ErrorCard } from "../../components/error-card";
-import { LinkRow } from "../../components/link-row";
-import { Notice } from "../../components/notice";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
-import { StatusMeter } from "../../components/status-meter";
 import { ThemedText } from "../../components/themed-text";
-import { ConfirmSheet } from "../../components/confirm-sheet";
 import { copy } from "../../lib/copy";
-import { errorMessage } from "../../lib/errors";
-import { formatTimestampDate } from "../../lib/format";
-import {
-  isoOf,
-  matchesResultFilter,
-  publicationState,
-  resultRows,
-} from "../../lib/exam-results";
-import type { PublicationRow, ResultFilter } from "../../lib/exam-results";
+import { toFriendlyError } from "../../lib/errors";
+import { checkCorrection, isoOf, publicationState } from "../../lib/exam-results";
+import type { PublicationRow, RevisionType } from "../../lib/exam-results";
+import { readPolicy, studentOutcome, tally } from "../../lib/exam-stage";
+import type { Outcome } from "../../lib/exam-stage";
+import { plainNumber } from "../../lib/exam-view";
+import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
-import { spacing } from "../../theme/tokens";
-import { stageLabel } from "./meta";
-import { ChipRow } from "./chip-row";
-import type { Chip } from "./chip-row";
-import { ResultRow } from "./result-row";
-import {
-  useClassResults,
-  usePublications,
-  useResultActions,
-} from "./use-results";
+import { fontFamily, fontSize, spacing } from "../../theme/tokens";
+import { PublishSheet } from "./hub";
+import { Cta, ExamSheet, FootBar, Note, Picker, Pills, Tag, XCard, ink, useToast } from "./stage-ui";
+import type { ClassCardData } from "./stage-views";
+import { useClassResults, useCorrection, usePublications, useResultActions, useStudentEntries } from "./use-results";
 import { useClassSubjectNames, useExamDetail, useExamScope } from "./use-exam-data";
 import { useClassReadiness } from "./use-review-counts";
 
-const FILTERS: readonly {
-  value: ResultFilter;
-  labelKey: keyof typeof copy.exams.results.filters;
-}[] = [
-  { value: "all", labelKey: "all" },
-  { value: "failed", labelKey: "failed" },
-  { value: "attention", labelKey: "attention" },
-  { value: "absent", labelKey: "absent" },
-];
-
 /**
- * One class's results, publication and corrections (chunk 7C) — the
- * principal's decision surface, one decision per screen: compute first, then
- * publish, then (after publication) correct through the ledger. The screen
- * wears two shapes keyed to that journey: before publication it is the
- * readiness strip plus one compute act (results and ranks in that order);
- * after, the publication card and the report cards lead and the ranked list
- * becomes reference. Post-publish the readiness read is not asked for at all
- * (gap 30 — it would report "0 verified" and stale on a published class). The
- * list is a photograph of the last compute; the stale banner says when to
- * re-take it. A teacher gets the same screen with every act hidden, and
- * nothing here is optimistic — publish and the window buttons seal only after
- * the server answers.
+ * One class's results (ADR-078, mockup C2, C3, F6, F7): the section picker
+ * first, four numbers, then everyone best first with the reason under every
+ * result that isn't a clean pass. A student opens a sheet with the verdict in
+ * words and each subject's real "out of". Before publishing the footer
+ * publishes (or recalculates when marks changed); after, a mark is corrected
+ * here and the changed cards are re-issued in one go.
  */
+
+const r = {
+  title: (name: string) => `${name} results`,
+  meta: (exam: string, n: number) => `${exam} · ${n} students`,
+  allSections: "All sections",
+  pass: "pass",
+  fail: "fail",
+  comp: "compartment",
+  absent: "absent",
+  average: "average",
+  everyone: "Everyone",
+  needsLook: "Needs a look",
+  failF: "Fail",
+  absentF: "Absent",
+  grace: "Grace",
+  rankClass: "Rank in class · best first",
+  rankSection: "Rank in section · best first",
+  roll: (section: string | null, roll: string | null) => [section, roll ? `roll ${roll}` : null].filter(Boolean).join(" · "),
+  failedSubjects: (list: string) => `Failed ${list}`,
+  mustAbsent: (subject: string) => `Absent for ${subject}, which must be passed`,
+  mustFail: (subject: string) => `Failed ${subject}, which must be passed`,
+  rule: (needed: number, counted: number) => `Pass rule needs ${needed} subjects; ${counted} count here`,
+  tooMany: (failed: number, cap: number) => `Failed ${failed} subjects (only ${cap} can be re-sat)`,
+  compartment: (list: string) => `Compartment in ${list}`,
+  graceLine: (grace: number, subject: string, before: number) => `Passed with ${grace} grace in ${subject} (${before} + ${grace})`,
+  absentFor: (list: string) => `Absent for ${list}`,
+  notComputed: "Results aren't worked out yet",
+  notComputedBody: "Recalculate to work them out from the marks.",
+  stale: "Marks changed after the last calculation",
+  staleBody: "Recalculate before publishing so the cards show the newest marks.",
+  recalc: "Recalculate",
+  publish: (name: string) => `Publish ${name}`,
+  tagPass: "Pass",
+  tagFail: "Fail",
+  tagComp: "Comp.",
+  tagAbsent: "Absent",
+  tagExempt: "Exempt",
+  tagGrace: "Grace",
+  // student sheet
+  sheetMeta: (section: string | null, roll: string | null, rank: number | null, of: number) =>
+    [section, roll ? `roll ${roll}` : null, rank ? `rank ${rank} of ${of}` : null].filter(Boolean).join(" · "),
+  verdictPass: "Passes this exam",
+  verdictFail: "Fails this exam",
+  verdictComp: "Compartment",
+  verdictPassBody: "Every counted subject is at or above its pass mark.",
+  fixMark: "Fix a mark",
+  preview: "Preview card",
+  // corrections
+  correctTitle: (name: string, subject: string) => `Correct ${name}'s ${subject}`,
+  correctMeta: (section: string | null, published: string | null, max: string) =>
+    [section, published ? `published ${published}` : null, `out of ${max}`].filter(Boolean).join(" · "),
+  published: "Published",
+  correctMark: "Correct mark",
+  why: "Why",
+  reasons: { marks_correction: "Wrong total", re_evaluation: "Re-evaluation", data_entry_error: "Typing mistake", other: "Other" } as Record<RevisionType, string>,
+  addCorrection: "Add correction",
+  cancel: "Cancel",
+  part: "Part",
+  effect: (passes: boolean, subject: string) => (passes ? `Passes ${subject} with this mark` : `Still below the pass mark in ${subject}`),
+  effectBody: "Nothing reaches families until you re-issue the card.",
+  waiting: (n: number) => `${n} ${n === 1 ? "correction" : "corrections"} waiting`,
+  waitingBody: "Families still see the published cards. Re-issue to send the corrected ones.",
+  cardsChange: (n: number) => `${n} ${n === 1 ? "card changes" : "cards change"}`,
+  cardsChangeMeta: "Recalculated and re-issued together",
+  reissue: (n: number) => `Re-issue ${n} ${n === 1 ? "card" : "cards"}`,
+  close: "Close corrections",
+  by: (type: string, who: string | null) => [type, who ? `by ${who}` : null].filter(Boolean).join(" · "),
+  correctHint: "Tap a student, then Fix a mark, to correct a published mark.",
+  reissued: (n: number) => `${n} ${n === 1 ? "card" : "cards"} re-issued`,
+  added: "Correction added · re-issue to send it",
+};
+
+const n = (v: string | null | undefined) => (v == null ? 0 : Number(v));
+const marks = (v: string | null | undefined) => (v == null ? "–" : plainNumber(v));
+
+type Filter = "all" | "look" | "fail" | "absent" | "grace";
+
 export function ClassResultsScreen() {
-  const { examId = "", classId = "" } = useLocalSearchParams<{
-    examId: string;
-    classId: string;
-  }>();
+  const { examId = "", classId = "", correct } = useLocalSearchParams<{ examId: string; classId: string; correct?: string }>();
   const scope = useExamScope();
   const detail = useExamDetail(examId);
   const names = useClassSubjectNames();
   const table = useClassResults(examId, classId);
   const publications = usePublications(examId);
-  const publication = useMemo(() => {
-    const row = (publications.data ?? []).find(
-      (candidate: PublicationRow) => candidate.classId === classId,
-    );
-    return { row, state: publicationState(row) };
-  }, [publications.data, classId]);
-  // Published, re-issued or mid-window, the readiness read has no post-publish
-  // semantics (gap 30 — it reports "0 verified" and stale), so the screen
-  // stops asking for it and leads with the publication card instead. Until
-  // the publication read answers, the shape is unknown: neither the publish
-  // CTA nor the readiness strip may flash for a class that is already out.
-  const publicationKnown = !publications.isPending;
-  const isPublished = publication.state !== null;
-  const readiness = useClassReadiness(examId, classId, publicationKnown && !isPublished);
-  const actions = useResultActions(examId);
+  const readiness = useClassReadiness(examId, classId, true);
+  const results = useResultActions(examId);
+  const utils = trpc.useUtils();
+  const toast = useToast();
 
-  const [filter, setFilter] = useState<ResultFilter>("all");
-  const [banner, setBanner] = useState<{
-    tone: "positive" | "caution";
-    text: string;
-  } | null>(null);
-  const [actError, setActError] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<
-    "publish" | "openWindow" | "closeWindow" | null
-  >(null);
+  const [section, setSection] = useState<string>("all");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [sheetFor, setSheetFor] = useState<string | null>(null);
+  const [correctFor, setCorrectFor] = useState<string | null>(null);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const exam = detail.data?.exam ?? null;
-  const rows = useMemo(() => (table.data ? resultRows(table.data) : []), [table.data]);
-  const counts = useMemo(() => {
-    const map = new Map<ResultFilter, number>();
-    for (const key of FILTERS) {
-      map.set(
-        key.value,
-        key.value === "all"
-          ? rows.length
-          : rows.filter((row) => matchesResultFilter(row, key.value)).length,
-      );
-    }
-    return map;
-  }, [rows]);
-  const visible = useMemo(
-    () => rows.filter((row) => matchesResultFilter(row, filter)),
-    [rows, filter],
+  const data = table.data ?? null;
+  const className = names.className(classId) ?? "";
+  const short = className.replace(/^Class\s+/i, "");
+  const pub: PublicationRow | null = (publications.data ?? []).find((row) => row.classId === classId) ?? null;
+  const pubState = publicationState(pub ?? undefined);
+  const published = pubState !== null;
+  const windowOpen = pubState === "revision_open";
+  const pending = trpc.exam.publication.pendingRevisions.useQuery(
+    { organizationId: scope.organizationId ?? "", ...(scope.schoolId ? { schoolId: scope.schoolId } : {}), id: examId, classId },
+    { enabled: windowOpen && scope.ready, staleTime: 5_000 },
   );
 
-  const className = names.className(classId) ?? copy.exams.hub.classChipsLabel;
-  const windowOpen = publication.state === "revision_open";
-  const computing =
-    actions.mutations.compute.isPending ||
-    actions.mutations.computeRanks.isPending;
+  const subjectName = (id: string) => data?.subjects.find((s) => s.id === id)?.name ?? names.subjectName(id) ?? "";
+  const rows = useMemo(() => {
+    if (!data) return [];
+    const bySubject = new Map<string, typeof data.subjectResults>();
+    for (const row of data.subjectResults) {
+      const list = bySubject.get(row.studentId);
+      if (list) list.push(row);
+      else bySubject.set(row.studentId, [row]);
+    }
+    const termBy = new Map(data.termResults.map((row) => [row.studentId, row]));
+    return data.roster.map((student) => {
+      const term = termBy.get(student.studentId) ?? null;
+      const subjects = bySubject.get(student.studentId) ?? [];
+      return { student, term, subjects, outcome: studentOutcome(term, subjects) };
+    });
+  }, [data]);
 
-  /** Compute, then ranks — one decision instead of two, in the right order. */
-  const runCompute = () => {
-    setBanner(null);
-    setActError(null);
-    void actions
-      .compute(classId)
-      .then((computed) => {
-        const line = copy.exams.results.computed(computed?.length ?? 0);
-        if (!exam?.termId) {
-          setBanner({ tone: "positive", text: line });
-          return;
-        }
-        void actions
-          .computeRanks(exam.termId)
-          .then((ranks) =>
-            setBanner({
-              tone: "positive",
-              text: `${line} ${copy.exams.results.ranksComputed(ranks.updated)}`,
-            }),
-          )
-          .catch(() =>
-            setBanner({
-              tone: "caution",
-              text: `${line} ${copy.exams.results.ranksFailed}`,
-            }),
-          );
-      })
-      .catch((error: unknown) => setActError(errorMessage(error)));
+  const sections = [...new Set(rows.map((row) => row.student.sectionName).filter((v): v is string => Boolean(v)))].sort();
+  const inSection = rows.filter((row) => section === "all" || row.student.sectionName === section);
+  const t = tally(inSection.map((row) => row.outcome));
+  const graceCount = inSection.filter((row) => row.outcome.kind === "grace").length;
+  const lookCount = inSection.filter((row) => row.outcome.kind !== "pass" && row.outcome.kind !== "none").length;
+  const avg = (() => {
+    const pcts = inSection.map((row) => row.term?.percentage).filter((p): p is string => p != null).map(Number);
+    return pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : null;
+  })();
+  const rank = (row: (typeof rows)[number]) => (section === "all" ? row.term?.rankInClass : row.term?.rankInSection) ?? null;
+  const listed = inSection
+    .filter((row) =>
+      filter === "all"
+        ? true
+        : filter === "look"
+          ? row.outcome.kind !== "pass" && row.outcome.kind !== "none"
+          : filter === "fail"
+            ? row.outcome.kind === "fail"
+            : filter === "absent"
+              ? row.outcome.kind === "absent" || (row.outcome.kind === "fail" && row.outcome.reason.kind === "mustPassAbsent")
+              : row.outcome.kind === "grace",
+    )
+    .sort((a, b) => (rank(a) ?? 9999) - (rank(b) ?? 9999) || n(b.term?.percentage) - n(a.term?.percentage));
+
+  const reasonOf = (o: Outcome, subjects: (typeof rows)[number]["subjects"]): { text: string; tone: "fail" | "plum" | "muted" } | null => {
+    const markOf = (id: string) => {
+      const s = subjects.find((x) => x.subjectId === id);
+      return s && s.finalMarks != null ? ` (${marks(s.finalMarks)}/${marks(s.maxMarks)})` : "";
+    };
+    if (o.kind === "fail") {
+      const reason = o.reason;
+      if (reason.kind === "subjects") {
+        const list = reason.subjectIds.map((id, i) => `${subjectName(id)}${i === 0 ? markOf(id) : ""}`);
+        return { text: r.failedSubjects(list.join(" and ")), tone: "fail" };
+      }
+      if (reason.kind === "mustPassAbsent") return { text: r.mustAbsent(subjectName(reason.subjectId)), tone: "fail" };
+      if (reason.kind === "mustPass") return { text: r.mustFail(subjectName(reason.subjectId)), tone: "fail" };
+      if (reason.kind === "tooMany") return { text: r.tooMany(reason.failed, reason.cap), tone: "fail" };
+      return { text: r.rule(reason.needed, reason.counted), tone: "fail" };
+    }
+    if (o.kind === "compartment") {
+      const list = o.subjectIds.map((id, i) => `${subjectName(id)}${o.subjectIds.length === 1 && i === 0 ? markOf(id) : ""}`);
+      return { text: r.compartment(list.join(" and ")), tone: "plum" };
+    }
+    if (o.kind === "grace") return { text: r.graceLine(o.grace, subjectName(o.subjectId), o.before), tone: "muted" };
+    if (o.kind === "absent") return { text: r.absentFor(o.subjectIds.map(subjectName).join(", ")), tone: "muted" };
+    return null;
   };
 
-  const frame = (children: ReactNode, footer?: ReactNode) => (
-    <ScreenFrame
-      title={className}
-      meta={
-        exam ? [exam.name, stageLabel(exam.status)].filter(Boolean).join(" · ") : undefined
-      }
-      backAccessibilityLabel={copy.common.back}
-      backTestID="exam-results-back"
-      titleTestID="exam-results-title"
-      onRefresh={() => void table.refetch()}
-      refreshing={table.isRefetching}
-      footer={footer}
-    >
-      {children}
-    </ScreenFrame>
+  const stale = readiness.data?.staleCompute ?? false;
+  const computed = (data?.termResults.length ?? 0) > 0;
+  const policy = readPolicy(data?.termResults[0]?.passPolicySnapshot);
+  const counted = [...new Set((data?.subjectResults ?? []).filter((s) => s.countsTowardResult).map((s) => s.subjectId))];
+  const failRule = rows.filter((row) => row.outcome.kind === "fail" && row.outcome.reason.kind === "rule").length;
+  const ruleNeeded = policy?.minSubjectsToPass != null && policy.minSubjectsToPass > counted.length ? policy.minSubjectsToPass : null;
+
+  const recalc = async () => {
+    if (!exam) return;
+    setBusy(true);
+    try {
+      await results.compute(classId);
+      await results.computeRanks(exam.termId);
+      await utils.exam.eligibility.readiness.invalidate();
+      toast.show(`${className} results updated`);
+    } catch (cause) {
+      Alert.alert(toFriendlyError(cause).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cardData: ClassCardData & { failRule: number; ruleNeeded: number | null; ruleCounted: number; checked: number; papers: number } = {
+    classId,
+    name: className,
+    state: "ready",
+    publishedOn: null,
+    tally: tally(rows.map((row) => row.outcome)),
+    avg: null,
+    warn: null,
+    cards: rows.length,
+    sections,
+    busy: false,
+    failRule,
+    ruleNeeded,
+    ruleCounted: counted.length,
+    checked: readiness.data ? (readiness.data.verifiedEntries >= readiness.data.expectedEntries ? 1 : 0) : 0,
+    papers: 1,
+  };
+
+  const sheetRow = sheetFor ? rows.find((row) => row.student.studentId === sheetFor) ?? null : null;
+
+  const footer =
+    !published && scope.canPublish && exam?.status === "under_verification" ? (
+      <FootBar hint={stale ? r.staleBody : null}>
+        {stale || !computed ? (
+          <Cta title={r.recalc} icon="refresh" busy={busy} onPress={() => void recalc()} testID="results-recalc" />
+        ) : (
+          <Cta title={r.publish(className)} tone="dark" onPress={() => setPublishOpen(true)} testID="results-publish" />
+        )}
+      </FootBar>
+    ) : windowOpen && scope.canPublish ? (
+      <FootBar>
+        <Cta
+          title={(pending.data?.length ?? 0) > 0 ? r.reissue(new Set((pending.data ?? []).map((p) => p.studentId)).size) : r.close}
+          tone="dark"
+          busy={busy}
+          onPress={async () => {
+            setBusy(true);
+            try {
+              const out = await results.closeWindow(classId);
+              toast.show(r.reissued(out?.reIssued ?? 0));
+            } catch (cause) {
+              Alert.alert(toFriendlyError(cause).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+          testID="results-reissue"
+        />
+      </FootBar>
+    ) : undefined;
+
+  const frame = (body: React.ReactNode) => (
+    <View style={styles.flex}>
+      <ScreenFrame
+        title={r.title(className)}
+        meta={exam ? r.meta(exam.name, rows.length) : null}
+        titleInTopRow
+        compactTitle
+        backAccessibilityLabel={copy.common.back}
+        backTestID="results-back"
+        titleTestID="results-title"
+        footer={footer}
+        footerVariant="bar"
+        onRefresh={() => {
+          void table.refetch();
+          void readiness.refetch();
+          void publications.refetch();
+        }}
+        refreshing={table.isRefetching}
+      >
+        {body}
+      </ScreenFrame>
+      {toast.node}
+    </View>
   );
 
-  if (!scope.canRead) {
+  if (!scope.canRead) return frame(<EmptyState icon="lock" title={copy.exams.deniedTitle} message={copy.exams.deniedBody} />);
+  if (table.isPending || detail.isPending) {
     return frame(
-      <EmptyState
-        icon="lock"
-        title={copy.exams.deniedTitle}
-        message={copy.exams.deniedBody}
-        testID="exam-results-denied"
-      />,
-    );
-  }
-
-  if (!scope.ready || table.isPending) {
-    return frame(
-      <View style={styles.body} testID="exam-results-loading">
-        <Skeleton height={120} />
+      <View style={styles.body}>
         <Skeleton height={44} />
-        <Skeleton height={64} />
-        <Skeleton height={64} />
-        <Skeleton height={64} />
+        <Skeleton height={70} />
+        <Skeleton height={300} />
       </View>,
     );
   }
-
-  if (table.isError) {
-    return frame(
-      <ErrorCard
-        cause={table.error}
-        onRetry={() => void table.refetch()}
-        testID="exam-results-error"
-      />,
-    );
-  }
-
-  if (!table.data) {
-    return frame(
-      <EmptyState
-        icon="exams"
-        title={copy.exams.gone}
-        message={copy.exams.goneBody}
-        testID="exam-results-gone"
-      />,
-    );
-  }
-
-  const chips: readonly Chip<ResultFilter>[] = FILTERS.map((entry) => ({
-    value: entry.value,
-    label: `${copy.exams.results.filters[entry.labelKey]} ${counts.get(entry.value) ?? 0}`,
-    testID: `result-filter-${entry.value}`,
-  }));
-
-  const publishFooter =
-    scope.canPublish && publicationKnown && !isPublished ? (
-    <CapsuleButton
-      title={copy.exams.publication.publish}
-      onPress={() => {
-        actions.mutations.publishClass.reset();
-        setBanner(null);
-        setActError(null);
-        setConfirm("publish");
-      }}
-      loading={actions.pending}
-      disabled={actions.pending}
-      testID="exam-results-publish"
-      style={styles.cta}
-    />
-  ) : undefined;
+  if (table.isError) return frame(<ErrorCard cause={table.error} onRetry={() => void table.refetch()} />);
+  if (!data) return frame(<EmptyState icon="exams" title={copy.exams.gone} message={copy.exams.goneBody} />);
 
   return frame(
     <View style={styles.body}>
-      {banner ? (
-        <Notice
-          tone={banner.tone}
-          title={banner.text}
-          icon={banner.tone === "positive" ? "checkCircle" : "info"}
-          testID="exam-results-banner"
-        />
-      ) : null}
-      {actError ? (
-        <Notice
-          tone="critical"
-          title={copy.exams.results.computeFailed}
-          message={actError}
-          icon="info"
-          testID="exam-results-act-error"
-        />
-      ) : null}
-
-      {computing ? (
-        <Notice
-          tone="neutral"
-          title={copy.exams.results.computingTitle}
-          message={copy.exams.results.computingBody}
-          icon="info"
-          testID="exam-results-computing"
-        />
-      ) : null}
-
-      {isPublished && publication.row ? (
+      {windowOpen ? (
         <>
-          <Card testID="exam-results-publication">
-            <ThemedText variant="bodyStrong">
-              {windowOpen
-                ? copy.exams.publication.windowOpenSince(
-                    formatTimestampDate(isoOf(publication.row.revisionOpenedAt)),
-                  )
-                : publication.state === "re_issued"
-                  ? copy.exams.publication.reIssuedOn(
-                      formatTimestampDate(
-                        isoOf(publication.row.reIssuedAt ?? publication.row.publishedAt),
-                      ),
-                    )
-                  : copy.exams.publication.publishedOn(
-                      formatTimestampDate(isoOf(publication.row.publishedAt)),
-                    )}
-            </ThemedText>
-            {scope.canCorrect ? (
-              <View style={styles.windowActions}>
-                <CapsuleButton
-                  title={
-                    windowOpen
-                      ? copy.exams.publication.windowCloseAction
-                      : copy.exams.publication.windowOpenAction
-                  }
-                  variant={windowOpen ? "destructive" : "secondary"}
-                  size="compact"
-                  onPress={() => {
-                    actions.mutations.openWindow.reset();
-                    actions.mutations.closeWindow.reset();
-                    setBanner(null);
-                    setConfirm(windowOpen ? "closeWindow" : "openWindow");
-                  }}
-                  loading={actions.pending}
-                  disabled={actions.pending}
-                  testID={
-                    windowOpen ? "exam-results-close-window" : "exam-results-open-window"
-                  }
-                />
-              </View>
-            ) : null}
-          </Card>
-
-          {scope.canReadCards ? (
-            <Card padless testID="exam-results-cards-row">
-              <LinkRow
-                title={copy.exams.cards.row}
-                detail={copy.exams.publication.publishedOn(
-                  formatTimestampDate(isoOf(publication.row.publishedAt)),
-                )}
-                icon="grade"
-                onPress={() =>
-                  router.push({
-                    pathname: "/exams/[examId]/class/[classId]/cards",
-                    params: { examId, classId },
-                  })
-                }
-                first
-                testID="exam-results-cards"
-              />
-            </Card>
-          ) : null}
-        </>
-      ) : publicationKnown ? (
-        <>
-          <Card testID="exam-results-readiness">
-            <ThemedText variant="meta" color={colors.muted}>
-              {copy.exams.results.readinessTitle}
-            </ThemedText>
-            {readiness.isPending ? null : readiness.data ? (
-              <>
-                <ThemedText variant="bodyStrong">
-                  {[
-                    copy.exams.results.enteredOf(
-                      readiness.data.enteredEntries,
-                      readiness.data.expectedEntries,
-                    ),
-                    copy.exams.results.verifiedOf(readiness.data.verifiedEntries),
-                  ].join(" · ")}
-                </ThemedText>
-                <StatusMeter
-                  segments={[
-                    {
-                      key: "verified",
-                      value: readiness.data.verifiedEntries,
-                      tone: "positive",
-                    },
-                    {
-                      key: "toVerify",
-                      value: Math.max(
-                        0,
-                        readiness.data.enteredEntries - readiness.data.verifiedEntries,
-                      ),
-                      tone: "positive",
-                      opacity: 0.35,
-                    },
-                    {
-                      key: "missing",
-                      value: Math.max(
-                        0,
-                        readiness.data.expectedEntries - readiness.data.enteredEntries,
-                      ),
-                      tone: "neutral",
-                      opacity: 0.2,
-                    },
-                  ]}
-                  style={styles.meter}
-                  testID="exam-results-readiness-meter"
-                />
-                {readiness.data.belowBar.length > 0 ? (
-                  <ThemedText variant="meta" color={colors.tone.caution.fg}>
-                    {copy.exams.results.belowBar(readiness.data.belowBar.length)}
+          <Note tone="wait" icon="edit" title={r.waiting(pending.data?.length ?? 0)} body={r.waitingBody} testID="results-window" />
+          {(pending.data ?? []).length > 0 ? (
+            <XCard>
+              {(pending.data ?? []).map((change, index) => (
+                <View key={change.id} style={[styles.cx, index > 0 ? styles.rule : null]}>
+                  <View style={styles.grow}>
+                    <ThemedText style={styles.cxName}>
+                      {`${change.firstName} ${change.lastName}`.trim()}
+                      <ThemedText style={styles.cxSub}>{` · ${change.subjectName}`}</ThemedText>
+                    </ThemedText>
+                    <ThemedText style={styles.cxMeta}>{r.by(r.reasons[change.revisionType as RevisionType] ?? change.revisionType, change.byName)}</ThemedText>
+                  </View>
+                  <ThemedText style={styles.cxFrom}>
+                    {change.previousStatus === "draft" ? "–" : change.previousMarks == null ? (change.previousGrade ?? "Absent") : marks(change.previousMarks)}
                   </ThemedText>
-                ) : null}
-                {readiness.data.staleCompute ? (
-                  <Notice
-                    tone="caution"
-                    title={copy.exams.results.staleTitle}
-                    message={copy.exams.results.staleBody}
-                    icon="info"
-                    testID="exam-results-stale"
-                  />
-                ) : null}
-              </>
-            ) : (
-              <ThemedText variant="body">{copy.exams.results.loadError}</ThemedText>
-            )}
-          </Card>
-
-          {scope.canUpdate ? (
-            <View style={styles.actions}>
-              <CapsuleButton
-                title={copy.exams.results.computeAll}
-                variant="secondary"
-                onPress={runCompute}
-                loading={actions.pending}
-                disabled={actions.pending}
-                testID="exam-results-compute"
-              />
-            </View>
+                  <ThemedText style={styles.cxArrow}>›</ThemedText>
+                  <ThemedText style={styles.cxTo}>{change.revisedMarks == null ? (change.revisedGrade ?? "Absent") : marks(change.revisedMarks)}</ThemedText>
+                </View>
+              ))}
+            </XCard>
           ) : null}
         </>
       ) : null}
 
-      {rows.length === 0 ? (
-        <EmptyState
-          icon="exams"
-          title={copy.exams.results.nothingTitle}
-          message={copy.exams.results.nothingBody}
-          testID="exam-results-empty"
-        />
-      ) : (
-        <View>
-          <ChipRow
-            label={copy.exams.results.filterLabel}
-            value={filter}
-            options={chips}
-            onChange={setFilter}
-          />
-          <View style={styles.rows}>
-            {visible.map((row) => (
-              <ResultRow
-                key={row.student.studentId}
-                row={row}
-                onOpen={(studentId) =>
-                  router.push({
-                    pathname: "/exams/[examId]/class/[classId]/student/[studentId]",
-                    params: { examId, classId, studentId },
-                  })
-                }
-              />
-            ))}
-            {visible.length === 0 ? (
-              <EmptyState
-                icon="exams"
-                title={copy.exams.results.filterEmptyTitle}
-                message={copy.exams.results.filterEmptyBody}
-                testID="exam-results-filter-empty"
-              />
-            ) : null}
-          </View>
-        </View>
-      )}
+      {!computed ? (
+        <Note tone="wait" icon="info" title={r.notComputed} body={r.notComputedBody} />
+      ) : stale && !published ? (
+        <Note tone="wait" icon="info" title={r.stale} body={r.staleBody} testID="results-stale" />
+      ) : null}
 
-      {confirm === "publish" ? (
-        <ConfirmSheet
-          title={copy.exams.publication.publishTitle}
-          body={[
-            copy.exams.publication.publishBody(
-              readiness.data?.enteredEntries ?? 0,
-              readiness.data?.expectedEntries ?? 0,
-              readiness.data?.verifiedEntries ?? 0,
-            ),
-            copy.exams.publication.publishConsequence,
-          ].join("\n\n")}
-          confirmLabel={copy.exams.publication.publish}
-          keepLabel={copy.exams.publication.publishKeep}
-          submitting={actions.mutations.publishClass.isPending}
-          error={actions.mutations.publishClass.error}
-          onConfirm={() => {
-            void actions
-              .publishClass(classId)
-              .then(() => {
-                setConfirm(null);
-                setBanner({ tone: "positive", text: copy.exams.publication.published });
-              })
-              .catch(() => {
-                // The sheet keeps the server's refusal wording inline.
-              });
-          }}
-          onClose={() => setConfirm(null)}
-          testIDPrefix="exam-publish"
+      {sections.length > 1 ? (
+        <Picker
+          value={section}
+          onChange={setSection}
+          options={[
+            { value: "all", label: r.allSections },
+            ...sections.map((name) => ({ value: name, label: `${short}-${name}`, count: String(rows.filter((row) => row.student.sectionName === name).length) })),
+          ]}
+          testIDPrefix="results-section"
         />
       ) : null}
 
-      {confirm === "openWindow" || confirm === "closeWindow" ? (
-        <ConfirmSheet
-          title={
-            confirm === "openWindow"
-              ? copy.exams.publication.windowOpenTitle
-              : copy.exams.publication.windowCloseTitle
-          }
-          body={
-            confirm === "openWindow"
-              ? copy.exams.publication.windowOpenBody
-              : copy.exams.publication.windowCloseBody
-          }
-          confirmLabel={
-            confirm === "openWindow"
-              ? copy.exams.publication.windowOpenAction
-              : copy.exams.publication.windowCloseAction
-          }
-          keepLabel={copy.exams.publication.publishKeep}
-          tone={confirm === "closeWindow" ? "destructive" : "default"}
-          submitting={actions.pending}
-          error={
-            confirm === "openWindow"
-              ? actions.mutations.openWindow.error
-              : actions.mutations.closeWindow.error
-          }
-          onConfirm={() => {
-            if (confirm === "openWindow") {
-              void actions
-                .openWindow(classId)
-                .then((result) => {
-                  setConfirm(null);
-                  setBanner({
-                    tone: result ? "positive" : "caution",
-                    text: result
-                      ? copy.exams.publication.windowOpened
-                      : copy.exams.publication.windowNull,
-                  });
-                })
-                .catch(() => {
-                  // The sheet keeps the server's refusal wording inline.
-                });
-            } else {
-              void actions
-                .closeWindow(classId)
-                .then((result) => {
-                  setConfirm(null);
-                  setBanner({
-                    tone: "positive",
-                    text: copy.exams.publication.windowClosed(
-                      result && "reIssued" in result ? result.reIssued : 0,
-                    ),
-                  });
-                })
-                .catch(() => {
-                  // The sheet keeps the server's refusal wording inline.
-                });
+      <XCard style={styles.facts}>
+        <Fact value={String(t.pass)} label={r.pass} tone="act" />
+        {t.compartment > 0 ? <Fact value={String(t.compartment)} label={r.comp} tone="plum" /> : null}
+        <Fact value={String(t.fail)} label={r.fail} tone="fail" />
+        <Fact value={String(t.absent)} label={r.absent} />
+        {t.compartment === 0 ? <Fact value={avg != null ? `${avg}%` : "–"} label={r.average} /> : null}
+      </XCard>
+
+      <Pills
+        value={filter}
+        onChange={setFilter}
+        options={[
+          { value: "all", label: r.everyone, count: String(inSection.length) },
+          ...(lookCount > 0 && (t.compartment > 0 || graceCount > 0) ? [{ value: "look" as const, label: r.needsLook, count: String(lookCount) }] : []),
+          { value: "fail", label: r.failF, count: String(t.fail), tone: "fail" as const },
+          { value: "absent", label: r.absentF, count: String(t.absent) },
+          ...(graceCount > 0 ? [{ value: "grace" as const, label: r.grace, count: String(graceCount) }] : []),
+        ]}
+        testIDPrefix="results-filter"
+      />
+      <ThemedText style={styles.lbl}>{section === "all" ? r.rankClass : r.rankSection}</ThemedText>
+      <XCard testID="results-list">
+        {listed.map((row, index) => {
+          const rk = rank(row);
+          const reason = reasonOf(row.outcome, row.subjects);
+          const o = row.outcome;
+          const grade = row.term?.grade ?? null;
+          const tag =
+            o.kind === "compartment"
+              ? { label: r.tagComp, tone: "plum" as const }
+              : o.kind === "grace"
+                ? { label: r.tagGrace, tone: "indigo" as const }
+                : null;
+          return (
+            <Pressable
+              key={row.student.studentId}
+              onPress={() => setSheetFor(row.student.studentId)}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.sr, index > 0 ? styles.rule : null, pressed ? styles.pressed : null]}
+              testID={`results-row-${row.student.studentId}`}
+            >
+              <View style={[styles.rk, rk !== null && rk <= 3 ? styles.rkTop : null]}>
+                <ThemedText style={[styles.rkText, rk !== null && rk <= 3 ? { color: "#93630B" } : null]}>{rk ?? "–"}</ThemedText>
+              </View>
+              <View style={styles.grow}>
+                <ThemedText style={styles.srName} numberOfLines={1}>{`${row.student.firstName} ${row.student.lastName}`.trim()}</ThemedText>
+                <ThemedText
+                  style={[styles.srLine, reason?.tone === "fail" ? { color: colors.tone.critical.fg } : reason?.tone === "plum" ? { color: ink.plum } : null]}
+                  numberOfLines={1}
+                >
+                  {reason ? reason.text : r.roll(row.student.sectionName ? `${short}-${row.student.sectionName}` : null, row.student.rollNumber)}
+                </ThemedText>
+              </View>
+              <View style={styles.sc}>
+                <ThemedText style={styles.scB}>{row.term?.totalMarks != null ? marks(row.term.totalMarks) : "–"}</ThemedText>
+                <ThemedText style={styles.scS}>{row.term?.percentage != null ? `${Math.round(n(row.term.percentage))}%` : ""}</ThemedText>
+              </View>
+              {tag ? (
+                <Tag label={tag.label} tone={tag.tone} width={52} />
+              ) : (
+                <ThemedText
+                  style={[
+                    styles.grade,
+                    { color: o.kind === "fail" ? colors.tone.critical.fg : o.kind === "absent" ? colors.muted : colors.accentDeep },
+                  ]}
+                >
+                  {grade ?? (o.kind === "fail" ? r.tagFail : "")}
+                </ThemedText>
+              )}
+            </Pressable>
+          );
+        })}
+      </XCard>
+      {published && !windowOpen && scope.canPublish && correct ? <Note tone="white" body={r.correctHint} /> : null}
+
+      {sheetRow ? (
+        <StudentSheet
+          row={sheetRow}
+          rank={rank(sheetRow)}
+          of={rows.length}
+          sectionLabel={sheetRow.student.sectionName ? `${short}-${sheetRow.student.sectionName}` : null}
+          subjectName={subjectName}
+          components={(detail.data?.schedules ?? []).filter((p) => p.classId === classId)}
+          reason={reasonOf(sheetRow.outcome, sheetRow.subjects)}
+          onClose={() => setSheetFor(null)}
+          onFix={() => {
+            const id = sheetRow.student.studentId;
+            setSheetFor(null);
+            if (published && scope.canPublish) setCorrectFor(id);
+            else {
+              const paper = (detail.data?.schedules ?? []).find((p) => p.classId === classId);
+              if (paper) router.push({ pathname: "/exams/[examId]/paper/[scheduleId]", params: { examId, scheduleId: paper.id } });
             }
           }}
-          onClose={() => setConfirm(null)}
-          testIDPrefix="exam-window"
+          onPreview={() => {
+            const id = sheetRow.student.studentId;
+            setSheetFor(null);
+            router.push({ pathname: "/exams/[examId]/class/[classId]/card/[studentId]", params: { examId, classId, studentId: id } });
+          }}
+          canPreview={published}
+        />
+      ) : null}
+
+      {correctFor ? (
+        <CorrectionSheet
+          examId={examId}
+          studentId={correctFor}
+          name={(() => {
+            const s = rows.find((row) => row.student.studentId === correctFor)?.student;
+            return s ? `${s.firstName} ${s.lastName}`.trim() : "";
+          })()}
+          sectionLabel={(() => {
+            const s = rows.find((row) => row.student.studentId === correctFor)?.student;
+            return s?.sectionName ? `${short}-${s.sectionName}` : null;
+          })()}
+          publishedOn={pub ? (isoOf(pub.publishedAt)?.slice(0, 10) ?? null) : null}
+          subjectName={subjectName}
+          components={(detail.data?.schedules ?? []).filter((p) => p.classId === classId)}
+          ensureWindow={async () => {
+            if (!windowOpen) await results.openWindow(classId);
+          }}
+          onDone={() => {
+            setCorrectFor(null);
+            void pending.refetch();
+            toast.show(r.added);
+          }}
+          onClose={() => setCorrectFor(null)}
+        />
+      ) : null}
+
+      {publishOpen ? (
+        <PublishSheet
+          classes={[cardData]}
+          busy={busy}
+          onClose={() => setPublishOpen(false)}
+          onPublish={async () => {
+            setBusy(true);
+            try {
+              await results.publishClass(classId);
+              setPublishOpen(false);
+              toast.show(`${className} published · ${rows.length} cards out`);
+            } catch (cause) {
+              Alert.alert(toFriendlyError(cause).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
         />
       ) : null}
     </View>,
-    publishFooter,
+  );
+}
+
+function Fact({ value, label, tone }: { value: string; label: string; tone?: "act" | "fail" | "plum" }) {
+  return (
+    <View style={styles.fact}>
+      <ThemedText
+        style={[
+          styles.factV,
+          tone === "act" ? { color: colors.accentDeep } : tone === "fail" ? { color: colors.tone.critical.fg } : tone === "plum" ? { color: ink.plum } : null,
+        ]}
+      >
+        {value}
+      </ThemedText>
+      <ThemedText style={styles.factL}>{label}</ThemedText>
+    </View>
+  );
+}
+
+type ResultRowData = {
+  student: { studentId: string; firstName: string; lastName: string; rollNumber: string | null; sectionName: string | null };
+  term: { isPassed: boolean; totalMarks: string | null; maxMarks: string | null; percentage: string | null; grade: string | null } | null;
+  subjects: { subjectId: string; finalMarks: string | null; maxMarks: string; isPassed: boolean; isAbsent: boolean; isExempted: boolean; countsTowardResult: boolean }[];
+  outcome: Outcome;
+};
+
+function StudentSheet({
+  row,
+  rank,
+  of,
+  sectionLabel,
+  subjectName,
+  components,
+  reason,
+  onClose,
+  onFix,
+  onPreview,
+  canPreview,
+}: {
+  row: ResultRowData;
+  rank: number | null;
+  of: number;
+  sectionLabel: string | null;
+  subjectName: (id: string) => string;
+  components: { subjectId: string; components: { name: string; maxMarks: string }[] }[];
+  reason: { text: string; tone: string } | null;
+  onClose: () => void;
+  onFix: () => void;
+  onPreview: () => void;
+  canPreview: boolean;
+}) {
+  const o = row.outcome;
+  const verdict =
+    o.kind === "fail"
+      ? { tone: "fail" as const, icon: "close" as const, title: r.verdictFail }
+      : o.kind === "compartment"
+        ? { tone: "plum" as const, icon: "swap" as const, title: r.verdictComp }
+        : { tone: "act" as const, icon: "check" as const, title: r.verdictPass };
+  const parts = (subjectId: string) => {
+    const paper = components.find((p) => p.subjectId === subjectId);
+    if (!paper || paper.components.length < 2) return null;
+    return paper.components.map((c) => `${c.name} ${plainNumber(c.maxMarks)}`).join(" + ");
+  };
+  return (
+    <ExamSheet
+      title={`${row.student.firstName} ${row.student.lastName}`.trim()}
+      meta={r.sheetMeta(sectionLabel, row.student.rollNumber, rank, of)}
+      onClose={onClose}
+      testID="results-student"
+      buttons={
+        <View style={styles.twoBtns}>
+          <Cta title={r.fixMark} tone="ghost" icon="edit" onPress={onFix} style={styles.flex} testID="results-fix" />
+          {canPreview ? <Cta title={r.preview} tone="ghost" icon="reportCard" onPress={onPreview} style={styles.flex} testID="results-preview" /> : null}
+        </View>
+      }
+    >
+      <View style={styles.sheetGap}>
+        <Note tone={verdict.tone} icon={verdict.icon} title={verdict.title} body={reason?.text ?? r.verdictPassBody} />
+      </View>
+      <View style={styles.subs}>
+        {row.subjects.map((s, index) => {
+          const tag = s.isAbsent ? { label: r.tagAbsent, tone: "quiet" as const } : s.isExempted ? { label: r.tagExempt, tone: "indigo" as const } : s.isPassed ? { label: r.tagPass, tone: "act" as const } : { label: r.tagFail, tone: "fail" as const };
+          const p = parts(s.subjectId);
+          return (
+            <View key={s.subjectId} style={[styles.sub, index > 0 ? styles.rule : null]}>
+              <View style={styles.grow}>
+                <ThemedText style={styles.subName}>{subjectName(s.subjectId)}</ThemedText>
+                {p ? <ThemedText style={styles.subParts}>{p}</ThemedText> : null}
+              </View>
+              <ThemedText style={[styles.subMarks, !s.isPassed && !s.isAbsent && !s.isExempted ? { color: colors.tone.critical.fg } : null]}>
+                {s.finalMarks != null ? marks(s.finalMarks) : "–"}
+                <ThemedText style={styles.subMax}>{`/${marks(s.maxMarks)}`}</ThemedText>
+              </ThemedText>
+              <Tag label={tag.label} tone={tag.tone} />
+            </View>
+          );
+        })}
+      </View>
+    </ExamSheet>
+  );
+}
+
+function CorrectionSheet({
+  examId,
+  studentId,
+  name,
+  sectionLabel,
+  publishedOn,
+  subjectName,
+  components,
+  ensureWindow,
+  onDone,
+  onClose,
+}: {
+  examId: string;
+  studentId: string;
+  name: string;
+  sectionLabel: string | null;
+  publishedOn: string | null;
+  subjectName: (id: string) => string;
+  components: { subjectId: string; components: { id: string; passMarks: string }[] }[];
+  ensureWindow: () => Promise<void>;
+  onDone: () => void;
+  onClose: () => void;
+}) {
+  const entries = useStudentEntries(examId, studentId);
+  const { apply, pending } = useCorrection(examId);
+  const list = entries.data ?? [];
+  const [entryId, setEntryId] = useState<string | null>(null);
+  const entry = list.find((e) => e.id === entryId) ?? list[0] ?? null;
+  const [text, setText] = useState("");
+  const [type, setType] = useState<RevisionType>("marks_correction");
+  const [problem, setProblem] = useState<string | null>(null);
+  const pass = (() => {
+    if (!entry) return null;
+    const paper = components.find((p) => p.subjectId === entry.subjectId);
+    const comp = paper?.components.find((c) => c.id === entry.componentId);
+    return comp ? Number(comp.passMarks) : null;
+  })();
+  const typed = text.trim() === "" ? null : Number(text);
+  const submit = async () => {
+    if (!entry) return;
+    const verdict = checkCorrection({ max: Number(entry.maxMarks), gradedOnly: false, text, revisionType: type, reason: r.reasons[type] });
+    if (!verdict.ok) {
+      setProblem(verdict.reason === "range" ? `Enter a mark from 0 to ${plainNumber(entry.maxMarks)}.` : "Enter the correct mark.");
+      return;
+    }
+    setProblem(null);
+    try {
+      await ensureWindow();
+      await apply({ componentResultId: entry.id, revisedMarks: verdict.revisedMarks, revisedGrade: verdict.revisedGrade, revisionType: type, reason: r.reasons[type] });
+      onDone();
+    } catch (cause) {
+      setProblem(toFriendlyError(cause).message);
+    }
+  };
+  const subject = entry ? subjectName(entry.subjectId) : "";
+  return (
+    <ExamSheet
+      title={r.correctTitle(name, subject)}
+      meta={entry ? r.correctMeta(sectionLabel, publishedOn, plainNumber(entry.maxMarks)) : null}
+      onClose={onClose}
+      testID="results-correct"
+      buttons={
+        <>
+          <Cta title={r.addCorrection} busy={pending} disabled={!entry || text.trim() === ""} onPress={() => void submit()} testID="results-correct-add" />
+          <Cta title={r.cancel} tone="ghost" onPress={onClose} />
+        </>
+      }
+    >
+      {list.length > 1 ? (
+        <View style={styles.sheetGap}>
+          <Pills
+            value={entry?.id ?? ""}
+            onChange={(id) => {
+              setEntryId(id);
+              setText("");
+            }}
+            options={list.map((e) => ({ value: e.id, label: `${subjectName(e.subjectId)} · ${e.component}` }))}
+          />
+        </View>
+      ) : null}
+      <View style={styles.chg}>
+        <View style={[styles.chgBox, styles.chgOld]}>
+          <ThemedText style={styles.chgL}>{r.published}</ThemedText>
+          <ThemedText style={[styles.chgV, styles.chgVOld]}>
+            {entry ? (entry.isAbsent ? "Absent" : entry.marksObtained == null ? "–" : marks(entry.marksObtained)) : "–"}
+          </ThemedText>
+        </View>
+        <ThemedText style={styles.cxArrow}>›</ThemedText>
+        <View style={[styles.chgBox, styles.chgNew]}>
+          <ThemedText style={styles.chgL}>{r.correctMark}</ThemedText>
+          <TextInput
+            value={text}
+            onChangeText={(v) => setText(v.replace(/[^0-9.]/g, ""))}
+            keyboardType="decimal-pad"
+            style={styles.chgInput}
+            placeholder="–"
+            placeholderTextColor={colors.chevron}
+            testID="results-correct-input"
+          />
+        </View>
+      </View>
+      <ThemedText style={styles.flbl}>{r.why}</ThemedText>
+      <View style={styles.reasons}>
+        {(Object.keys(r.reasons) as RevisionType[]).map((key) => (
+          <Pressable key={key} onPress={() => setType(key)} style={[styles.reason, type === key ? styles.reasonOn : null]} accessibilityRole="radio" accessibilityState={{ selected: type === key }}>
+            <ThemedText style={[styles.reasonText, type === key ? { color: colors.onAccent } : null]}>{r.reasons[key]}</ThemedText>
+          </Pressable>
+        ))}
+      </View>
+      {typed !== null && pass !== null && Number.isFinite(typed) ? (
+        <View style={styles.sheetGap}>
+          <Note tone={typed >= pass ? "act" : "wait"} icon={typed >= pass ? "check" : "info"} title={r.effect(typed >= pass, subject)} body={r.effectBody} />
+        </View>
+      ) : null}
+      {problem ? (
+        <View style={styles.sheetGap}>
+          <Note tone="fail" icon="warning" body={problem} />
+        </View>
+      ) : null}
+    </ExamSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  body: {
-    gap: spacing.md,
-  },
-  meter: {
-    marginVertical: spacing.sm,
-  },
-  actions: {
-    gap: spacing.sm,
-  },
-  rows: {
-    marginTop: spacing.sm,
-  },
-  windowActions: {
-    marginTop: spacing.sm,
-  },
-  cta: {
-    alignSelf: "stretch",
-  },
+  flex: { flex: 1 },
+  body: { gap: spacing.md },
+  grow: { flex: 1, minWidth: 0 },
+  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+  pressed: { backgroundColor: colors.field },
+  facts: { flexDirection: "row" },
+  fact: { flex: 1, paddingVertical: spacing.md, paddingHorizontal: 10, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.hairline },
+  factV: { fontSize: fontSize.title, fontFamily: fontFamily.bold, letterSpacing: -0.3, color: colors.ink, fontVariant: ["tabular-nums"] },
+  factL: { fontSize: fontSize.micro, fontFamily: fontFamily.medium, color: colors.muted },
+  lbl: { fontSize: fontSize.micro, fontFamily: fontFamily.semibold, letterSpacing: 0.6, textTransform: "uppercase", color: colors.muted, marginHorizontal: 4, marginBottom: -4 },
+  sr: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9, paddingHorizontal: 14, minHeight: 54 },
+  rk: { width: 26, height: 26, borderRadius: 8, backgroundColor: colors.tone.neutral.bg, alignItems: "center", justifyContent: "center" },
+  rkTop: { backgroundColor: "#FEF6E0" },
+  rkText: { fontSize: fontSize.caption, fontFamily: fontFamily.bold, color: colors.tone.neutral.fg, fontVariant: ["tabular-nums"] },
+  srName: { fontSize: fontSize.body, fontFamily: fontFamily.semibold, color: colors.ink },
+  srLine: { fontSize: fontSize.caption, color: colors.muted, marginTop: 1 },
+  sc: { alignItems: "flex-end" },
+  scB: { fontSize: fontSize.body, fontFamily: fontFamily.bold, color: colors.ink, fontVariant: ["tabular-nums"] },
+  scS: { fontSize: fontSize.caption, color: colors.muted, fontVariant: ["tabular-nums"] },
+  grade: { width: 32, textAlign: "center", fontSize: fontSize.fine, fontFamily: fontFamily.bold },
+
+  cx: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 14 },
+  cxName: { fontSize: fontSize.small, fontFamily: fontFamily.semibold, color: colors.ink },
+  cxSub: { fontSize: fontSize.small, fontFamily: fontFamily.regular, color: colors.ink },
+  cxMeta: { fontSize: fontSize.caption, color: colors.muted },
+  cxFrom: { fontSize: fontSize.small, color: colors.muted, textDecorationLine: "line-through", fontVariant: ["tabular-nums"] },
+  cxArrow: { fontSize: fontSize.callout, color: colors.muted },
+  cxTo: { fontSize: fontSize.small, fontFamily: fontFamily.bold, color: colors.ink, fontVariant: ["tabular-nums"] },
+
+  sheetGap: { marginTop: spacing.md },
+  twoBtns: { flexDirection: "row", gap: spacing.sm },
+  subs: { marginTop: spacing.sm },
+  sub: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },
+  subName: { fontSize: fontSize.body, fontFamily: fontFamily.semibold, color: colors.ink },
+  subParts: { fontSize: fontSize.caption, color: colors.muted, marginTop: 1 },
+  subMarks: { fontSize: fontSize.body, fontFamily: fontFamily.semibold, color: colors.ink, fontVariant: ["tabular-nums"] },
+  subMax: { fontSize: fontSize.caption, fontFamily: fontFamily.medium, color: colors.muted },
+
+  chg: { flexDirection: "row", alignItems: "center", gap: spacing.md, marginTop: 14 },
+  chgBox: { flex: 1, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 12 },
+  chgOld: { backgroundColor: colors.tone.neutral.bg },
+  chgNew: { backgroundColor: colors.surface, borderWidth: 2, borderColor: colors.accent },
+  chgL: { fontSize: fontSize.micro, fontFamily: fontFamily.semibold, textTransform: "uppercase", letterSpacing: 0.4, color: colors.muted },
+  chgV: { fontSize: fontSize.title, fontFamily: fontFamily.bold, fontVariant: ["tabular-nums"] },
+  chgVOld: { color: colors.muted, textDecorationLine: "line-through" },
+  chgInput: { fontSize: fontSize.title, fontFamily: fontFamily.bold, color: colors.ink, padding: 0, margin: 0 },
+  flbl: { fontSize: fontSize.fine, fontFamily: fontFamily.semibold, color: colors.ink, marginTop: 14 },
+  reasons: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: spacing.sm },
+  reason: { height: 36, paddingHorizontal: 13, borderRadius: 999, backgroundColor: colors.field, justifyContent: "center" },
+  reasonOn: { backgroundColor: colors.ink },
+  reasonText: { fontSize: fontSize.small, fontFamily: fontFamily.semibold, color: colors.tone.neutral.fg },
 });
+
+
