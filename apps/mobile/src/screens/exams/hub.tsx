@@ -237,7 +237,7 @@ export function ExamHubScreen() {
         classId,
         name: names.className(classId) ?? "",
         state,
-        publishedOn: pub ? formatTimestampDate(isoOf(pub.reIssuedAt ?? pub.publishedAt)) : null,
+        publishedOn: pub ? shortRange(isoOf(pub.reIssuedAt ?? pub.publishedAt)?.slice(0, 10), null) : null,
         tally: computed ? tally(outcomes) : null,
         avg: table?.classAverage ? plainNumber(table.classAverage) : null,
         warn,
@@ -758,7 +758,7 @@ export function ExamHubScreen() {
         {sheets}
       </View>,
       scope.canUpdate ? (
-        <FootBar hint={t.days.hint}>
+        <FootBar hint={unwritten.length === 0 ? t.days.allWritten : t.days.hint}>
           <Cta title={t.days.openMarks} busy={move.isPending} onPress={() => goTo("marks_entry", t.moved.marks)} testID="exam-open-marks" />
         </FootBar>
       ) : undefined,

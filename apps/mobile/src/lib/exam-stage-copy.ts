@@ -78,6 +78,7 @@ export const stageCopy = {
     sections: (n: number) => plural(n, "section", "sections"),
     last: "last paper",
     hint: "You can open it now: teachers enter the papers already written",
+    allWritten: "Every paper is written",
     openMarks: "Open marks entry",
     nothingToday: "No paper today",
   },

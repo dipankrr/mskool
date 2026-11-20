@@ -38,8 +38,10 @@ import {
   cellKey,
   isLockedStatus,
   reopenItems,
+  staleItems,
   studentsMatching,
   summarizePaper,
+  verifyBatch,
 } from "../../lib/exam-draft";
 import type { PaperFilter, SaveInput } from "../../lib/exam-draft";
 import { toFriendlyError } from "../../lib/errors";
@@ -57,6 +59,8 @@ import { radius, spacing } from "../../theme/tokens";
 import { ChipRow } from "./chip-row";
 import type { Chip } from "./chip-row";
 import { EntryRow, MARKS_ACCESSORY_ID } from "./entry-row";
+import { LockNote, MarksList, marksCopy } from "./marks-list";
+import type { MarksFilter } from "./marks-list";
 import type { EntryComponent } from "./entry-row";
 import { ReviewPanel } from "./review-panel";
 import { StudentSheet } from "./student-sheet";
@@ -152,6 +156,7 @@ export function PaperScreen() {
   const [focusId, setFocusId] = useState<string | null>(null);
   const [sheetIndex, setSheetIndex] = useState<number | null>(null);
   const [pickedMode, setPickedMode] = useState<"enter" | "review" | null>(null);
+  const [marksFilter, setMarksFilter] = useState<MarksFilter>("all");
   // Anything the grid cache already held when this screen mounted (the hub warms
   // it for reviewers) is older than the screen: only a read that STARTED after
   // mounting may load the draft, or a value that moved in between would be
@@ -754,6 +759,152 @@ export function PaperScreen() {
     );
 
   const sheetOpen = sheetIndex !== null;
+
+  // ---- ADR-078: marks papers use the drawn list; grade-only papers keep the old one.
+  if (!data.isGradedOnly) {
+    const checkMode = reviewAvailable && Boolean(exam?.checkMarks) && scope.canVerify;
+    const scopeStudents = checkMode && reviewScope.state === "ready" ? reviewScope.students : roster;
+    const scopeIds = scopeStudents.map((row) => row.studentId);
+    const isLockedCell = (studentId: string, compId: string) => {
+      const cell = draft.get(cellKey(studentId, compId));
+      return Boolean(cell && isLockedStatus(cell.base.status));
+    };
+    const fullyIn = (studentId: string) =>
+      componentIds.every((compId) => {
+        const cell = draft.get(cellKey(studentId, compId));
+        return Boolean(cell && cell.base.status !== "draft");
+      });
+    const fullyChecked = (studentId: string) => componentIds.every((compId) => isLockedCell(studentId, compId));
+    const enteredCount = scopeIds.filter(fullyIn).length;
+    const checkedCount = scopeIds.filter(fullyChecked).length;
+    const rest = verifyBatch(draft, scopeIds, componentIds, version);
+    const anyLocked = scopeIds.some((id) => componentIds.some((compId) => isLockedCell(id, compId)));
+    const belowIds = active ? studentsMatching(draft, scopeIds, active.id, active.pass, "below") : new Set<string>();
+    const absentIds = active ? studentsMatching(draft, scopeIds, active.id, active.pass, "absent") : new Set<string>();
+    const missingIds = active ? studentsMatching(draft, scopeIds, active.id, active.pass, "missing") : new Set<string>();
+    const toCheckIds = new Set(scopeIds.filter((id) => fullyIn(id) && !fullyChecked(id)));
+    const listed = scopeStudents.filter((row) =>
+      marksFilter === "all"
+        ? true
+        : marksFilter === "toCheck"
+          ? toCheckIds.has(row.studentId)
+          : marksFilter === "below"
+            ? belowIds.has(row.studentId)
+            : marksFilter === "absent"
+              ? absentIds.has(row.studentId)
+              : missingIds.has(row.studentId),
+    );
+    const guardedVerify = async (studentIds: string[]) => {
+      if (!paper) return;
+      const batch = verifyBatch(draft, studentIds, componentIds, version);
+      if (batch.items.length === 0) return;
+      try {
+        const entries = await refetchEntries();
+        draft.sync(entries);
+        if (staleItems(batch.items, entries).length > 0) {
+          Alert.alert(marksCopy.staleTitle, marksCopy.staleBody);
+          return;
+        }
+        // A batch is addressed to one section: group by each student's own.
+        const bySection = new Map<string, string[]>();
+        for (const item of batch.items) {
+          const cell = draft.all().find((c) => c.key === item.key);
+          const studentId = cell?.studentId ?? "";
+          const sectionId = paper.sectionId ?? reviewScope.sectionOf(studentId) ?? reviewScope.sectionId;
+          if (!sectionId) continue;
+          const list = bySection.get(sectionId) ?? [];
+          list.push(item.rowId);
+          bySection.set(sectionId, list);
+        }
+        for (const [sectionId, rowIds] of bySection) {
+          await reviewActions.verify({ rowIds, sectionId, subjectId: paper.subjectId });
+        }
+      } catch (cause) {
+        Alert.alert(toFriendlyError(cause).message);
+      }
+    };
+    const sectionShort = sectionLabel(effectiveSection);
+    const classShort = klass.replace(/^Class\s+/i, "");
+    const listTitle = [sectionShort ? classShort + "-" + sectionShort : klass, subject].filter(Boolean).join(" · ");
+    const saveLine =
+      status.failed > 0
+        ? { tone: "failed" as const, text: marksCopy.unsaved(status.failed), onRetry: () => draft.retryAll() }
+        : status.saving > 0
+          ? { tone: "busy" as const, text: marksCopy.saving }
+          : status.typing > 0
+            ? { tone: "busy" as const, text: marksCopy.typing }
+            : { tone: "ok" as const, text: marksCopy.saved };
+    return (
+      <>
+        <MarksList
+          title={listTitle}
+          meta={meta}
+          notes={
+            <>
+              {!open ? (
+                <Notice tone="neutral" icon="info" title={copy.exams.paper.notOpenTitle} message={copy.exams.paper.notOpenBody} testID="paper-not-open" />
+              ) : denied ? (
+                <Notice
+                  tone="neutral"
+                  icon="lock"
+                  title={data.canEnterReason === "not-assigned" ? copy.exams.paper.notAssignedTitle : copy.exams.paper.noPermissionTitle}
+                  message={data.canEnterReason === "not-assigned" ? copy.exams.paper.notAssignedBody : copy.exams.paper.noPermissionBody}
+                  testID="paper-denied"
+                />
+              ) : null}
+              {sectionNode}
+              {anyLocked && !checkMode ? <LockNote /> : null}
+            </>
+          }
+          draft={draft}
+          version={version}
+          roster={listed}
+          columns={components.map((c) => ({ id: c.id, name: c.name, max: c.max, pass: c.pass }))}
+          editable={editable}
+          showTicks={checkMode}
+          canUnlock={reviewAvailable}
+          progress={{ done: checkMode ? checkedCount : enteredCount, total: scopeIds.length }}
+          filterCounts={
+            checkMode
+              ? { all: scopeIds.length, toCheck: toCheckIds.size, below: belowIds.size, absent: absentIds.size }
+              : scopeIds.length > 0
+                ? { all: scopeIds.length, missing: missingIds.size, absent: absentIds.size, below: belowIds.size }
+                : {}
+          }
+          filter={marksFilter}
+          onFilter={setMarksFilter}
+          onVerifyStudent={(id) => void guardedVerify([id])}
+          onVerifyRest={() => void guardedVerify(scopeIds)}
+          checkedCount={checkedCount}
+          restCount={rest.students}
+          onUnlock={async (id) => {
+            try {
+              await reopenStudent(id);
+            } catch (cause) {
+              Alert.alert(toFriendlyError(cause).message);
+            }
+          }}
+          saveLine={saveLine}
+          subjectName={subject}
+          listRef={listRef}
+          onRefresh={() => void grid.refetch()}
+          refreshing={grid.isRefetching && !grid.isPlaceholderData}
+        />
+        <ChoiceSheet
+          visible={sectionSheetOpen}
+          title={copy.exams.paper.sectionSheetTitle}
+          options={sectionOptions.map((row) => ({ id: row.id, label: row.name }))}
+          currentId={effectiveSection ?? ""}
+          onSelect={(id) => {
+            setSectionSheetOpen(false);
+            setPickedSection(id);
+          }}
+          onDismiss={() => setSectionSheetOpen(false)}
+          testIDPrefix="paper-section-option"
+        />
+      </>
+    );
+  }
 
   return (
     <>
