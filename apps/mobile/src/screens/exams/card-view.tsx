@@ -23,7 +23,7 @@ import { formatTimestampDate } from "../../lib/format";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
 import { useCardVersions } from "./use-results";
-import { useExamScope } from "./use-exam-data";
+import { useExamDetail, useExamScope } from "./use-exam-data";
 
 /**
  * One student's report card, rendered natively from the published snapshot
@@ -38,19 +38,24 @@ export function CardViewScreen() {
     classId: string;
     studentId: string;
   }>();
-  void examId;
   void classId;
   const scope = useExamScope();
+  const detail = useExamDetail(examId);
   const versions = useCardVersions(studentId);
+  const termId = detail.data?.termId ?? null;
 
+  // Cards are kept per term, not per exam: a student has one history per
+  // term plus the annual one. Opened from an exam, the screen shows THAT
+  // exam's term only. Picking "the first current row" across every term once
+  // showed an October card on a November exam (owner walk, 2026-11-20).
   const parsed = useMemo(() => {
-    const rows = versions.data ?? [];
-    const current = rows.find((row) => row.isCurrent) ?? rows[0] ?? null;
+    const rows = (versions.data ?? []).filter((row) => termId !== null && row.termId === termId);
+    const current = rows.find((row) => row.isCurrent) ?? null;
     return {
       rows: [...rows].sort((a, b) => b.version - a.version),
       current: current ? { row: current, card: asSnapshot(current.snapshotData) } : null,
     };
-  }, [versions.data]);
+  }, [versions.data, termId]);
 
   const frame = (children: ReactNode) => (
     <ScreenFrame
@@ -81,7 +86,7 @@ export function CardViewScreen() {
     );
   }
 
-  if (versions.isPending) {
+  if (versions.isPending || detail.isPending) {
     return frame(
       <View style={styles.body} testID="exam-card-loading">
         <Skeleton height={200} />

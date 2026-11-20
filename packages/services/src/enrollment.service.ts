@@ -1,3 +1,4 @@
+import { byRoll } from "./roll-order";
 import { atSchoolLevel } from "./academic.service";
 import { ENROLLED_STATUSES, todayInIst, type LeftStatus } from "./enrollment-status";
 import { feesBillingService } from "./fees-billing.service";
@@ -256,7 +257,7 @@ export class EnrollmentService {
           scopeWhere(scopes, ENROLLMENT_SCOPE_COLUMNS),
         ),
       )
-      .orderBy(asc(studentEnrollments.rollNumber), asc(studentEnrollments.id));
+      .orderBy(...byRoll(studentEnrollments.rollNumber), asc(studentEnrollments.id));
 
     return rows.map((r) => ({ enrollment: r.enrollment, student: r.student }));
   }

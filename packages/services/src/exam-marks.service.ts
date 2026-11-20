@@ -1,3 +1,4 @@
+import { byRoll } from "./roll-order";
 import { assignmentIsCurrent } from "./assignment-access.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { attendanceToDate } from "./attendance-to-date";
@@ -837,7 +838,7 @@ export class ExamMarksService {
           inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
         ),
       )
-      .orderBy(asc(studentEnrollments.rollNumber), asc(students.lastName), asc(students.firstName));
+      .orderBy(...byRoll(studentEnrollments.rollNumber), asc(students.lastName), asc(students.firstName));
 
     const entries = roster.length
       ? await db

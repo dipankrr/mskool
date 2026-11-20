@@ -1,3 +1,4 @@
+import { byRoll } from "./roll-order";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { attendanceToDate, type AttendanceToDate } from "./attendance-to-date";
 import { refuse } from "./service-error";
@@ -1578,7 +1579,7 @@ export class ExamResultsService {
           inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
         ),
       )
-      .orderBy(asc(studentEnrollments.rollNumber), asc(studentsTable.lastName), asc(studentsTable.firstName));
+      .orderBy(...byRoll(studentEnrollments.rollNumber), asc(studentsTable.lastName), asc(studentsTable.firstName));
     const studentIds = roster.map((r) => r.studentId);
 
     const subjectIds = (
