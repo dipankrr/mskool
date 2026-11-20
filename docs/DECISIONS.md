@@ -3539,7 +3539,11 @@ owner reviewed `docs/design/mobile/prototype/exams-revamp.html` (v1) and `exams-
    entry; Overview ("holding it up", with each paper's teacher) for the office during entry; To
    verify for reviewers; My papers for teachers; Results from verification; and Whole exam, a
    subject × section grid, for everyone. Edit, Papers & marking, eligibility and back steps live
-   in the ⋮ menu; the footer holds the one next step.
+   in the ⋮ menu; the footer holds the one next step. A draft or scheduled exam opens as the
+   Papers screen itself (owner review, 2026-11-20): editable in place, Save while there are
+   changes, the next step once saved. Students with no section are never a grid column or a
+   "paper"; one line asks to place them, and their marks still block verification. Inside the
+   screens the Exams orange is not used: green for acts, amber for waits, indigo for dates.
 3. One read feeds the grid and the holding list: `exam.exam.progress`, a row per paper per section
    counted in students (every part entered / verified), teacher names only with
    `teacher_assignment:read`. `exam.list` gains first and last paper date, class ids and paper count.

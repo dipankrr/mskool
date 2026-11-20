@@ -32,7 +32,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **Landing site (`apps/site`)**: Privacy and Terms pages, a native read of the Hindi and Bengali, self-hosted fonts, a check on a real phone. Its hosting is not written down in `docs/DEPLOYMENT.md`.
 - **API in production**: the API is up on Hostinger with both workers off (see the API deploy entry in the Done log). Still open: a cron entry point so the workers can run there, a production Neon branch and migration run, and a mobile build against `https://api.mskool.in`.
 - **Object storage in production**: bucket and env set-up.
-- **Exam screens revamp (ADR-076)**: not yet walked: any Save from Papers (copy, Start fresh, Fill dates, Mark all, Same as, the sheet's parts), the Results view, a teacher-only login, iOS. Results still computed by hand from the class screen.
+- **Exam screens revamp (ADR-076)**: owner review fixes done 2026-11-20 (no-section column, draft exam = Papers, colours). Not yet walked: any Save from Papers (copy, Start fresh, Fill dates, Mark all, Same as, the sheet's parts), the Results view, a teacher-only login, iOS. Results still computed by hand from the class screen.
 - **Cleanup**: `apps/mobile/src/screens/more/showcase-card.tsx` is no longer used. It carries an owner edit, so it was left in place.
 
 ### Not checked on a device
