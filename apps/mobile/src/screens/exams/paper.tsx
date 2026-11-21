@@ -860,7 +860,9 @@ export function PaperScreen() {
                   testID="paper-denied"
                 />
               ) : null}
-              {sectionNode}
+              {/* The mockup names the section in the title; the card only
+                  appears when there is a choice to make. */}
+              {sectionNeeded || noSectionToEnter || sectionOptions.length > 1 ? sectionNode : null}
               {anyLocked && !checkMode ? <LockNote /> : null}
             </>
           }
