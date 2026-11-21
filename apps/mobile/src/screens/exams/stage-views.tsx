@@ -35,7 +35,7 @@ export type GridCell = {
 export type GridClass = {
   classId: string;
   columns: { key: string; label: string }[];
-  subjects: { key: string; name: string; teacher: string | null; cells: GridCell[] }[];
+  subjects: { key: string; name: string; teacher: { you: boolean; others: string[] }; cells: GridCell[] }[];
 };
 
 export function PapersBlock({
@@ -102,9 +102,12 @@ export function PaperGrid({ grid }: { grid: GridClass }) {
             <ThemedText style={styles.gridName} numberOfLines={1}>
               {subject.name}
             </ThemedText>
-            {subject.teacher ? (
+            {subject.teacher.you || subject.teacher.others.length > 0 ? (
               <ThemedText style={styles.gridMeta} numberOfLines={1}>
-                {subject.teacher}
+                {subject.teacher.you ? <ThemedText style={styles.you}>{` ${t.marks.you} `}</ThemedText> : null}
+                {subject.teacher.you && subject.teacher.others.length > 0 ? " " : ""}
+                {subject.teacher.others.slice(0, subject.teacher.you ? 1 : 2).join(", ")}
+                {subject.teacher.others.length > (subject.teacher.you ? 1 : 2) ? ` +${subject.teacher.others.length - (subject.teacher.you ? 1 : 2)}` : ""}
               </ThemedText>
             ) : null}
           </View>
@@ -371,6 +374,8 @@ const styles = StyleSheet.create({
   gridRow: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 52, paddingVertical: 8, paddingLeft: 14, paddingRight: 12 },
   gridName: { fontSize: fontSize.body, fontFamily: fontFamily.semibold, color: colors.ink },
   gridMeta: { fontSize: fontSize.fine, color: colors.muted, marginTop: 1 },
+  // Inline so the row keeps its height: a tinted word, not a block tag.
+  you: { fontSize: fontSize.fine, fontFamily: fontFamily.semibold, color: colors.accentDeep, backgroundColor: colors.tone.positive.bg, borderRadius: 4 },
 
   dt: { width: 44, borderRadius: 12, paddingTop: 6, paddingBottom: 5, alignItems: "center", backgroundColor: ink.indigoTint },
   dtToday: { backgroundColor: ink.indigo },

@@ -1148,6 +1148,7 @@ export class ExamMarksService {
     }
 
     const teachers = new Map<string, string>();
+    const allTeachers = new Map<string, { firstName: string; userId: string | null }[]>();
     if (withTeachers) {
       const sectionIds = [
         ...new Set(cohortRows.map((row) => row.sectionId).filter((id): id is string => id !== null)),
@@ -1159,6 +1160,7 @@ export class ExamMarksService {
             subjectId: sectionTeacherAssignments.subjectId,
             firstName: staff.firstName,
             lastName: staff.lastName,
+            userId: staff.userId,
           })
           .from(sectionTeacherAssignments)
           .innerJoin(staff, eq(sectionTeacherAssignments.staffId, staff.id))
@@ -1175,6 +1177,9 @@ export class ExamMarksService {
           if (!row.subjectId) continue;
           const k = `${row.sectionId}|${row.subjectId}`;
           if (!teachers.has(k)) teachers.set(k, `${row.firstName} ${row.lastName}`.trim());
+          const list = allTeachers.get(k) ?? [];
+          if (!list.some((t) => t.userId !== null && t.userId === row.userId)) list.push({ firstName: row.firstName, userId: row.userId });
+          allTeachers.set(k, list);
         }
       }
     }
@@ -1187,6 +1192,7 @@ export class ExamMarksService {
       entered: number;
       verified: number;
       teacher: string | null;
+      teachers: { firstName: string; userId: string | null }[];
     }[] = [];
     for (const schedule of schedules) {
       const cohorts = cohortRows.filter(
@@ -1210,6 +1216,9 @@ export class ExamMarksService {
           teacher: cohort.sectionId
             ? (teachers.get(`${cohort.sectionId}|${schedule.subjectId}`) ?? null)
             : null,
+          teachers: cohort.sectionId
+            ? (allTeachers.get(`${cohort.sectionId}|${schedule.subjectId}`) ?? [])
+            : [],
         });
       }
     }

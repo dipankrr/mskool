@@ -422,6 +422,8 @@ export const examProgressOutputSchema = z.object({
       entered: z.number().int(),
       verified: z.number().int(),
       teacher: z.string().nullable(),
+      /** Every current subject teacher of this section and subject, first assigned first. */
+      teachers: z.array(z.object({ firstName: z.string(), userId: z.string().nullable() })),
     }),
   ),
 });

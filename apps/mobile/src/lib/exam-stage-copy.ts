@@ -51,6 +51,7 @@ export const stageCopy = {
     classReady: (done: number, of: number, check: boolean) => (check ? `${done} of ${of} ready` : `${done} of ${of}`),
     subject: "Subject",
     noSection: "No section",
+    you: "You",
     toResults: "Go to results",
     toGo: (n: number) => `${plural(n, "paper", "papers")} to go before results`,
     waitWritten: (subject: string, day: string, n: number) =>

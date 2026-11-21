@@ -35,6 +35,7 @@ import type { ProgressRow } from "../../lib/exam-view";
 import { printDocument, shareDocument } from "../../lib/fee-print";
 import { formatClock, formatReadableDate } from "../../lib/format";
 import { reportCardsDocument } from "../../lib/report-card-html";
+import { authClient } from "../../lib/auth";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, spacing } from "../../theme/tokens";
@@ -105,6 +106,7 @@ function agoLabel(iso: string | null): string {
 export function ExamHubScreen() {
   const { examId = "" } = useLocalSearchParams<{ examId: string }>();
   const scope = useExamScope();
+  const myUserId = authClient.useSession().data?.user?.id ?? null;
   const detail = useExamDetail(examId);
   const list = useExamList();
   const names = useClassSubjectNames();
@@ -866,13 +868,15 @@ export function ExamHubScreen() {
       columns,
       subjects: subjectIds.map((subjectId) => {
         const own = classPapers.filter((paper) => paper.subjectId === subjectId);
-        let teacher: string | null = null;
+        const who: { firstName: string; userId: string | null }[] = [];
         const cells = columns.map((col) => {
           const paper = own.find((p) => p.sectionId === col.id) ?? own.find((p) => p.sectionId === null);
           if (!paper) return null;
           const row = rows.find((r) => r.scheduleId === paper.id && r.sectionId === col.id);
           if (!row) return null;
-          teacher = teacher ?? row.teacher ?? null;
+          for (const tch of row.teachers ?? []) {
+            if (!who.some((w) => (w.userId && w.userId === tch.userId) || w.firstName === tch.firstName)) who.push(tch);
+          }
           const isWrittenNow = isWritten(paper.examDate, today);
           const st = paperState(row, { checkMarks: check, written: isWrittenNow });
           const tile = dayTile(paper.examDate.slice(0, 10));
@@ -897,14 +901,16 @@ export function ExamHubScreen() {
             onPress: st === "notWritten" ? undefined : () => openPaper(paper.id, col.id),
           };
         });
-        return { key: subjectId, name: names.subjectName(subjectId) ?? "", teacher, cells };
+        const isMe = who.some((w) => w.userId !== null && w.userId === myUserId);
+        const others = who.filter((w) => !(w.userId !== null && w.userId === myUserId)).map((w) => w.firstName);
+        return { key: subjectId, name: names.subjectName(subjectId) ?? "", teacher: { you: isMe, others }, cells };
       }),
     });
   }
 
   if (status === "marks_entry") {
     const total = countRows.length;
-    const teachers = new Set(missingRows.map((row) => row.teacher).filter(Boolean));
+    const teachers = new Set(missingRows.flatMap((row) => (row.teachers ?? []).map((tch) => tch.userId ?? tch.firstName)));
     const oldest = missingRows
       .map((row) => paperById.get(row.scheduleId)?.examDate.slice(0, 10) ?? "")
       .filter(Boolean)

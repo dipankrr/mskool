@@ -75,6 +75,8 @@ export type ProgressRow = {
   entered: number;
   verified: number;
   teacher: string | null;
+  /** Every current subject teacher of the section and subject. */
+  teachers?: { firstName: string; userId: string | null }[];
 };
 
 export type CellState = "done" | "part" | "none" | "empty";
