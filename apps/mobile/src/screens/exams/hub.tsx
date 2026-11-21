@@ -31,7 +31,7 @@ import {
 import type { StageKey } from "../../lib/exam-stage";
 import { asSnapshot, isoOf, publicationState } from "../../lib/exam-results";
 import type { PublicationRow } from "../../lib/exam-results";
-import { dayLabel, dayTile, placedOnly, plainNumber, shortRange } from "../../lib/exam-view";
+import { dayLabel, dayTile, plainNumber, shortRange } from "../../lib/exam-view";
 import type { ProgressRow } from "../../lib/exam-view";
 import { printDocument, shareDocument } from "../../lib/fee-print";
 import { formatClock, formatReadableDate } from "../../lib/format";
@@ -189,7 +189,9 @@ export function ExamHubScreen() {
   // -- what the stage counts ---------------------------------------------------
   const rows: ProgressRow[] = progress.data?.rows ?? [];
   const sectioned = new Set((sections.data ?? []).map((row) => row.classId));
-  const placed = placedOnly(rows, sectioned).filter((row) => row.students > 0);
+  // Students with no section still sit a class-wide paper and the server waits
+  // for their marks, so their row counts too (it was dropped in sectioned classes).
+  const placed = rows.filter((row) => row.students > 0 && (row.sectionId !== null || !sectioned.has(row.classId) || paperById.get(row.scheduleId)?.sectionId === null));
   const countRows = status === "marks_entry" ? placed.filter((row) => written(row.scheduleId)) : placed;
   const readyRows = countRows.filter((row) => paperReady(row, check));
   const waitingRows = check ? countRows.filter(paperWaitingCheck) : [];
@@ -850,9 +852,9 @@ export function ExamHubScreen() {
       colIds.length === 0
         ? [{ key: "all", label: names.className(classId) ?? "", id: null as string | null }]
         : colIds.map((id) => {
-            const students = placed.find((r) => r.sectionId === id)?.students;
+            const students = placed.find((r) => r.sectionId === id && paperById.get(r.scheduleId)?.classId === classId)?.students;
             const name = id ? sectionName(id) : "";
-            const head = id ? (name ? `${short(classId)}-${name}` : short(classId)) : (names.className(classId) ?? "");
+            const head = id ? (name ? `${short(classId)}-${name}` : short(classId)) : sectioned.has(classId) ? t.marks.noSection : (names.className(classId) ?? "");
             return { key: id ?? "all", label: students ? `${head} · ${students}` : head, id };
           });
     const classPapers = papers.filter((paper) => paper.classId === classId);
