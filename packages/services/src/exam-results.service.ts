@@ -380,7 +380,10 @@ export class ExamResultsService {
 
         // Grace across the exam's failing counted subjects (ADR-032 §10).
         const counted = outcomes.filter((s) => s.countsTowardResult && !s.isGradedOnly);
-        const failing = counted.filter((s) => !s.isPassed);
+        // Grace tops up a near miss on a paper the student wrote; it never
+        // stands in for a paper they missed (an absent paper got 5 grace
+        // marks and read "passed with grace").
+        const failing = counted.filter((s) => !s.isPassed && !s.isAbsent && !s.isExempted);
         const allocations =
           criteria?.graceMarksAllowed && failing.length > 0
             ? applyGrace(
