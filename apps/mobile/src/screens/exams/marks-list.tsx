@@ -352,6 +352,9 @@ export function MarksList({
                 commitFocus();
                 typed.current = false;
                 setFocus({ studentId: item.studentId, componentId: col.id });
+                // Keep the row being typed above the pad (it opens over the
+                // lower half of the list).
+                setTimeout(() => listRef.current?.scrollToIndex({ index, viewPosition: 0.3, animated: true }), 50);
               }}
               style={[
                 many ? styles.pv : styles.v,
