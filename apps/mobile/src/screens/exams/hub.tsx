@@ -34,7 +34,7 @@ import type { PublicationRow } from "../../lib/exam-results";
 import { dayLabel, dayTile, placedOnly, plainNumber, shortRange } from "../../lib/exam-view";
 import type { ProgressRow } from "../../lib/exam-view";
 import { printDocument, shareDocument } from "../../lib/fee-print";
-import { formatClock, formatTimestampDate } from "../../lib/format";
+import { formatClock, formatReadableDate } from "../../lib/format";
 import { reportCardsDocument } from "../../lib/report-card-html";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
@@ -89,6 +89,19 @@ type Sheet = null | "options" | "settings" | "remind" | "publish" | "back" | "co
  * cannot run the exam sees only their own papers. Every move goes through the
  * server, and every answer is a toast that leaves.
  */
+/** "just now", "12 min ago", "today at 10:40", else "2 Nov 2026". */
+function agoLabel(iso: string | null): string {
+  if (!iso) return "";
+  const at = new Date(iso);
+  const mins = Math.round((Date.now() - at.getTime()) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  if (at.toDateString() === new Date().toDateString()) {
+    return `today at ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+  }
+  return formatReadableDate(iso.slice(0, 10));
+}
+
 export function ExamHubScreen() {
   const { examId = "" } = useLocalSearchParams<{ examId: string }>();
   const scope = useExamScope();
@@ -211,7 +224,9 @@ export function ExamHubScreen() {
       const outcomes = (table?.roster ?? []).map((student) =>
         studentOutcome(termBy.get(student.studentId) ?? null, subjectsByStudent.get(student.studentId) ?? []),
       );
-      const computed = (table?.termResults.length ?? 0) > 0;
+      // Term rows are shared by every exam of the term; only this exam's own
+      // subject rows say it was worked out.
+      const computed = (table?.subjectResults.length ?? 0) > 0 && (table?.termResults.length ?? 0) > 0;
       const counted = [...new Set((table?.subjectResults ?? []).filter((row) => row.countsTowardResult).map((row) => row.subjectId))];
       const problem = computed ? ruleProblem((table?.termResults ?? []).map((row) => row.passPolicySnapshot), counted) : null;
       const failRule = outcomes.filter((o) => o.kind === "fail" && o.reason.kind === "rule").length;
@@ -1021,7 +1036,7 @@ export function ExamHubScreen() {
 
   // ---- Results and published (C1, D2) -------------------------------------------------------------
   const loadingResults = tables.some((q) => q.isPending && q.fetchStatus !== "idle");
-  const latest = summaries.reduce<string | null>((acc, row) => (row.computedAt && (!acc || row.computedAt > acc) ? row.computedAt : acc), null);
+  const latest = summaries.reduce<string | null>((acc, row) => (row.state !== "none" && row.computedAt && (!acc || row.computedAt > acc) ? row.computedAt : acc), null);
   const ordered = [
     ...summaries.filter((row) => row.state !== "published"),
     ...summaries.filter((row) => row.state === "published"),
@@ -1086,7 +1101,7 @@ export function ExamHubScreen() {
         </XCard>
       ) : null}
       {status === "under_verification" && latest ? (
-        <Note tone="white" body={t.results.workedOut(formatTimestampDate(latest), placed.length)} />
+        <Note tone="white" body={t.results.workedOut(agoLabel(latest), placed.length)} />
       ) : null}
       {sheets}
     </View>,

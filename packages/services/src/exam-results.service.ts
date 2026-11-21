@@ -34,7 +34,7 @@ import {
   students as studentsTable,
   user as userTable,
 } from "@repo/db/schema";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import {
   loadCohort,
   loadDefaultScale,
@@ -1599,7 +1599,7 @@ export class ExamResultsService {
           eq(studentComponentResultRevisions.schoolId, schoolId),
           eq(studentComponentResults.examId, examId),
           eq(examSubjectSchedules.classId, classId),
-          sql`${studentComponentResultRevisions.revisedAt} >= ${publication.openedAt}`,
+          gte(studentComponentResultRevisions.revisedAt, publication.openedAt),
         ),
       )
       .orderBy(desc(studentComponentResultRevisions.revisedAt));

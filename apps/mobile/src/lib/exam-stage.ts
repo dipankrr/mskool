@@ -177,7 +177,7 @@ export function studentOutcome(term: TermLike | null, subjects: SubjectLike[]): 
   const counted = subjects.filter((s) => s.countsTowardResult && !s.isExempted);
   const absent = counted.filter((s) => s.isAbsent).map((s) => s.subjectId);
   if (term.isPassed) {
-    const graced = counted.find((s) => num(s.graceMarksApplied) > 0);
+    const graced = counted.find((s) => num(s.graceMarksApplied) > 0 && !s.isAbsent && !s.isExempted);
     if (graced) {
       const grace = num(graced.graceMarksApplied);
       return { kind: "grace", subjectId: graced.subjectId, grace, before: num(graced.finalMarks) - grace };

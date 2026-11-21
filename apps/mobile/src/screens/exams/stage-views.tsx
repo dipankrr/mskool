@@ -182,13 +182,13 @@ export function ClassCard({
     data.state === "published"
       ? { label: data.publishedOn ? t.results.published(data.publishedOn) : t.results.ready, tone: "act" as Tone }
       : data.state === "correction"
-        ? { label: t.results.notPublished, tone: "wait" as Tone }
+        ? { label: t.results.correctionOpen, tone: "wait" as Tone }
         : data.state === "ready"
           ? { label: t.results.ready, tone: "act" as Tone }
           : data.state === "check"
             ? { label: t.results.checkThis, tone: "fail" as Tone }
             : data.state === "stale" || data.state === "none"
-              ? { label: data.busy ? t.results.updating : t.results.recalc, tone: "wait" as Tone }
+              ? { label: data.busy ? t.results.updating : data.state === "none" ? t.results.notWorked : t.results.changed, tone: "wait" as Tone }
               : { label: t.results.notPublished, tone: "wait" as Tone };
   const tl = data.tally;
   const published = data.state === "published" || data.state === "correction";
@@ -269,7 +269,7 @@ export function ClassCard({
       ) : null}
       {(data.state === "stale" || data.state === "none") && !data.busy ? (
         <View style={styles.acts}>
-          <Go label={t.results.recalc} tone="wait" icon="refresh" onPress={onRecalc} testID={`exam-recalc-${data.classId}`} />
+          <Go label={data.state === "none" ? t.results.workOut : t.results.recalc} tone="wait" icon="refresh" onPress={onRecalc} testID={`exam-recalc-${data.classId}`} />
         </View>
       ) : null}
       {data.state === "waiting" || data.state === "correction" ? (

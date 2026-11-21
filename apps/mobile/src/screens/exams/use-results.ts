@@ -113,6 +113,8 @@ export function useResultActions(examId: string) {
       utils.exam.exam.byId.invalidate({ ...scopeArgs, id: examId }),
       utils.exam.cards.classSet.invalidate({ ...scopeArgs, id: examId }),
       utils.exam.marks.studentEntries.invalidate({ ...scopeArgs, id: examId }),
+      // A window that opens or closes starts a new list of changes.
+      utils.exam.publication.pendingRevisions.invalidate(),
     ]);
   };
 
@@ -179,6 +181,7 @@ export function useCorrection(examId: string) {
         }),
         utils.exam.cards.versions.invalidate(),
         utils.exam.publication.list.invalidate(),
+        utils.exam.publication.pendingRevisions.invalidate(),
         utils.exam.eligibility.readiness.invalidate(),
       ]),
   });

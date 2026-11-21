@@ -14,6 +14,7 @@ import type { PublicationRow, RevisionType } from "../../lib/exam-results";
 import { readPolicy, studentOutcome, tally } from "../../lib/exam-stage";
 import type { Outcome } from "../../lib/exam-stage";
 import { plainNumber } from "../../lib/exam-view";
+import { formatReadableDate } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, spacing } from "../../theme/tokens";
@@ -529,7 +530,7 @@ export function ClassResultsScreen() {
             const s = rows.find((row) => row.student.studentId === correctFor)?.student;
             return s?.sectionName ? `${short}-${s.sectionName}` : null;
           })()}
-          publishedOn={pub ? (isoOf(pub.publishedAt)?.slice(0, 10) ?? null) : null}
+          publishedOn={pub ? formatReadableDate(isoOf(pub.publishedAt)?.slice(0, 10)).replace(/ \d{4}$/, "") : null}
           subjectName={subjectName}
           components={(detail.data?.schedules ?? []).filter((p) => p.classId === classId)}
           ensureWindow={async () => {
@@ -663,8 +664,8 @@ function StudentSheet({
                 {p ? <ThemedText style={styles.subParts}>{p}</ThemedText> : null}
               </View>
               <ThemedText style={[styles.subMarks, !s.isPassed && !s.isAbsent && !s.isExempted ? { color: colors.tone.critical.fg } : null]}>
-                {s.finalMarks != null ? marks(String(onPaper(s).value)) : "–"}
-                <ThemedText style={styles.subMax}>{`/${marks(String(onPaper(s).max))}`}</ThemedText>
+                {s.finalMarks != null && !s.isAbsent && !s.isExempted ? marks(String(onPaper(s).value)) : "–"}
+                {s.isAbsent || s.isExempted ? null : <ThemedText style={styles.subMax}>{`/${marks(String(onPaper(s).max))}`}</ThemedText>}
               </ThemedText>
               <Tag label={tag.label} tone={tag.tone} />
             </View>
