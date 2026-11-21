@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
+import { toFriendlyError } from "../../lib/errors";
 import Svg, { Circle } from "react-native-svg";
 
 import { AppIcon } from "../../components/app-icon";
@@ -892,3 +893,11 @@ const styles = StyleSheet.create({
   toastText: { flex: 1, fontSize: fontSize.small, fontFamily: fontFamily.medium, color: colors.onAccent },
   toastAction: { fontSize: fontSize.small, fontFamily: fontFamily.semibold, color: "#8FE0B5" },
 });
+
+/**
+ * A failed action, said in full. Android's alert shows its title on one
+ * line, so the server's sentence goes in the body under a short title.
+ */
+export function alertError(cause: unknown) {
+  Alert.alert("That didn't go through", toFriendlyError(cause).message);
+}

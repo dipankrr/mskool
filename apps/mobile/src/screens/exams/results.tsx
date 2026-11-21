@@ -19,7 +19,7 @@ import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, spacing } from "../../theme/tokens";
 import { PublishSheet } from "./hub";
-import { Cta, ExamSheet, FootBar, Note, Picker, Pills, Tag, XCard, ink, useToast } from "./stage-ui";
+import { Cta, ExamSheet, FootBar, Note, Picker, Pills, Tag, XCard, ink, useToast, alertError } from "./stage-ui";
 import type { ClassCardData } from "./stage-views";
 import { useClassResults, useCorrection, usePublications, useResultActions, useStudentEntries } from "./use-results";
 import { useClassSubjectNames, useExamDetail, useExamScope } from "./use-exam-data";
@@ -231,7 +231,7 @@ export function ClassResultsScreen() {
       await utils.exam.eligibility.readiness.invalidate();
       toast.show(`${className} results updated`);
     } catch (cause) {
-      Alert.alert(toFriendlyError(cause).message);
+      alertError(cause);
     } finally {
       setBusy(false);
     }
@@ -300,7 +300,7 @@ export function ClassResultsScreen() {
                     await results.closeWindow(classId);
                     toast.show(r.discarded);
                   } catch (cause) {
-                    Alert.alert(toFriendlyError(cause).message);
+                    alertError(cause);
                   } finally {
                     setBusy(false);
                   }
@@ -321,7 +321,7 @@ export function ClassResultsScreen() {
               const out = await results.closeWindow(classId);
               toast.show(r.reissued(out?.reIssued ?? 0));
             } catch (cause) {
-              Alert.alert(toFriendlyError(cause).message);
+              alertError(cause);
             } finally {
               setBusy(false);
             }
@@ -557,7 +557,7 @@ export function ClassResultsScreen() {
               setPublishOpen(false);
               toast.show(`${className} published · ${rows.length} cards out`);
             } catch (cause) {
-              Alert.alert(toFriendlyError(cause).message);
+              alertError(cause);
             } finally {
               setBusy(false);
             }

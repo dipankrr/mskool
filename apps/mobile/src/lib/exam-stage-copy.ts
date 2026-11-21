@@ -30,7 +30,7 @@ export const stageCopy = {
     keyEntered: (n: number) => `Entered ${n}`,
     keyMissing: (n: number) => `Missing ${n}`,
     allInTitle: "Every mark is in",
-    allInBody: "This exam skips checking. Results are worked out when you open them.",
+    allInBody: "This exam skips checking. Go to results, then work them out for each class.",
     allCheckedTitle: "Every paper is checked",
     allCheckedBody: "Results can open now.",
     stillToWrite: (subject: string) => `Still to write: ${subject}`,

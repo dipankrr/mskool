@@ -60,6 +60,7 @@ import { ChipRow } from "./chip-row";
 import type { Chip } from "./chip-row";
 import { EntryRow, MARKS_ACCESSORY_ID } from "./entry-row";
 import { LockNote, MarksList, marksCopy } from "./marks-list";
+import { alertError } from "./stage-ui";
 import type { MarksFilter } from "./marks-list";
 import type { EntryComponent } from "./entry-row";
 import { ReviewPanel } from "./review-panel";
@@ -828,7 +829,7 @@ export function PaperScreen() {
           await reviewActions.verify({ rowIds, sectionId, subjectId: paper.subjectId });
         }
       } catch (cause) {
-        Alert.alert(toFriendlyError(cause).message);
+        alertError(cause);
       }
     };
     const sectionShort = sectionLabel(effectiveSection);
@@ -891,7 +892,7 @@ export function PaperScreen() {
             try {
               await reopenStudent(id);
             } catch (cause) {
-              Alert.alert(toFriendlyError(cause).message);
+              alertError(cause);
             }
           }}
           saveLine={saveLine}

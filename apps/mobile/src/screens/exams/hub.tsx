@@ -14,7 +14,6 @@ import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
 import { examCopy } from "../../lib/exam-copy";
 import { stageMoves } from "../../lib/exams";
-import { toFriendlyError } from "../../lib/errors";
 import { stageCopy as t } from "../../lib/exam-stage-copy";
 import {
   byDay,
@@ -55,6 +54,7 @@ import {
   XCard,
   ink,
   useToast,
+  alertError,
 } from "./stage-ui";
 import type { Bead } from "./stage-ui";
 import { ClassCard, DateTile, PapersBlock, TeacherPapers } from "./stage-views";
@@ -332,7 +332,7 @@ export function ExamHubScreen() {
           await invalidateExam();
           toast.show(done);
         },
-        onError: (cause) => Alert.alert(toFriendlyError(cause).message),
+        onError: (cause) => alertError(cause),
       },
     );
   };
@@ -346,7 +346,7 @@ export function ExamHubScreen() {
       await utils.exam.eligibility.readiness.invalidate();
       toast.show(`${names.className(classId) ?? ""} results updated`);
     } catch (cause) {
-      Alert.alert(toFriendlyError(cause).message);
+      alertError(cause);
     } finally {
       setBusyClass(null);
     }
@@ -362,14 +362,14 @@ export function ExamHubScreen() {
     try {
       await printDocument(await cardsDoc(classId));
     } catch (cause) {
-      Alert.alert(toFriendlyError(cause).message);
+      alertError(cause);
     }
   };
   const shareCards = async (classId: string) => {
     try {
       await shareDocument(await cardsDoc(classId), names.className(classId) ?? "");
     } catch (cause) {
-      Alert.alert(toFriendlyError(cause).message);
+      alertError(cause);
     }
   };
 
@@ -538,7 +538,7 @@ export function ExamHubScreen() {
                         await invalidateExam();
                         toast.show(t.settings.saved(next));
                       },
-                      onError: (cause) => Alert.alert(toFriendlyError(cause).message),
+                      onError: (cause) => alertError(cause),
                     },
                   )
                 }

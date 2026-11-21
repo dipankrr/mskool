@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 
 import { EmptyState } from "../../components/empty-state";
@@ -9,14 +9,13 @@ import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
-import { toFriendlyError } from "../../lib/errors";
 import { asSnapshot, isoOf } from "../../lib/exam-results";
 import { shortRange } from "../../lib/exam-view";
 import { printDocument, shareDocument } from "../../lib/fee-print";
 import { reportCardsDocument } from "../../lib/report-card-html";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, spacing } from "../../theme/tokens";
-import { Cta, FootBar, Tag, XCard } from "./stage-ui";
+import { Cta, FootBar, Tag, XCard, alertError } from "./stage-ui";
 import { useCardVersions } from "./use-results";
 import { useExamDetail, useExamScope } from "./use-exam-data";
 
@@ -80,7 +79,7 @@ export function CardViewScreen() {
       if (kind === "print") await printDocument(doc);
       else await shareDocument(doc, card.student.name);
     } catch (cause) {
-      Alert.alert(toFriendlyError(cause).message);
+      alertError(cause);
     } finally {
       setBusy(null);
     }
