@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 
@@ -644,7 +644,7 @@ export function ExamSheet({
 }) {
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <View style={styles.sheetWrap}>
+      <KeyboardAvoidingView style={styles.sheetWrap} behavior={Platform.OS === "ios" ? "padding" : "height"}>
         <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close" />
         <View style={styles.sheet} testID={testID}>
           <View style={styles.grabber} />
@@ -655,7 +655,7 @@ export function ExamSheet({
           </ScrollView>
           {buttons ? <View style={styles.sheetButtons}>{buttons}</View> : null}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
