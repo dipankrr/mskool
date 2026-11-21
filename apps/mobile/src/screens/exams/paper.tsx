@@ -140,7 +140,7 @@ export function PaperScreen() {
   const scope = useExamScope();
   const detail = useExamDetail(examId);
   const names = useClassSubjectNames();
-  const sectionsQuery = useExamSections();
+  const sectionsQuery = useExamSections(true, detail.data?.exam.academicYearId);
   const utils = trpc.useUtils();
 
   const paper = detail.data?.schedules.find((row) => row.id === scheduleId) ?? null;
@@ -175,7 +175,13 @@ export function PaperScreen() {
   const onlySection = sectionOptions.length === 1 ? (sectionOptions[0]?.id ?? null) : null;
   // A section paper IS its section; a class-wide one needs the teacher's pick
   // (or the single section they may enter for).
-  const advisorySection = paper?.sectionId ?? pickedSection ?? onlySection;
+  // A linked or picked section that isn't one of this paper's (another year's
+  // "6-A", say) is ignored once the options are known.
+  const pickedValid =
+    pickedSection && (!sectionsQuery.data || sectionOptions.some((s) => s.id === pickedSection))
+      ? pickedSection
+      : null;
+  const advisorySection = paper?.sectionId ?? pickedValid ?? onlySection;
 
   // -- the grid ----------------------------------------------------------------
   const entryInput = {
@@ -357,6 +363,7 @@ export function PaperScreen() {
     roster: fullRoster,
     effectiveSection,
     sectionCount: sectionOptions.length,
+    yearId: exam?.academicYearId,
   });
   const reviewActions = useReviewActions(draft);
   const componentIds = components.map((c) => c.id);

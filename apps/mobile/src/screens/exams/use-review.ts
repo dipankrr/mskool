@@ -44,11 +44,12 @@ export function useReviewScope(args: {
   roster: RosterStudent[];
   effectiveSection: string | null;
   sectionCount: number;
+  yearId?: string | null;
 }): ReviewScope {
   const { enabled, paper, roster, effectiveSection, sectionCount } = args;
   const classWide = Boolean(paper) && !paper?.sectionId;
   const needsPartition = enabled && classWide && sectionCount > 1;
-  const enrollments = useSectionByStudent(paper?.classId ?? null, needsPartition);
+  const enrollments = useSectionByStudent(paper?.classId ?? null, needsPartition, args.yearId);
 
   const sectionId = paper?.sectionId ?? effectiveSection;
 

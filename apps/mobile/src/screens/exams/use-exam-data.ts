@@ -118,14 +118,19 @@ export function useClassSubjectNames() {
   };
 }
 
-/** The running session's sections the caller can see (scope-clipped). */
-export function useExamSections(enabled = true) {
+/**
+ * Sections the caller can see (scope-clipped), of the given year or else the
+ * running session. Sections belong to a year, so an exam's screens pass the
+ * exam's own year: a class has a different "6-A" each year, and naming last
+ * year's one makes the server refuse every save.
+ */
+export function useExamSections(enabled = true, yearId?: string | null) {
   const scope = useExamScope();
   return trpc.academic.section.list.useQuery(
     {
       schoolId: scope.schoolId ?? "",
       organizationId: scope.organizationId ?? "",
-      academicYearId: scope.academicYear?.id ?? "",
+      academicYearId: yearId ?? scope.academicYear?.id ?? "",
     },
     {
       enabled: enabled && scope.addressable && scope.canReadSections,

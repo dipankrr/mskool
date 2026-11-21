@@ -227,6 +227,7 @@ export class HomeService {
         examId: exams.id,
         examName: exams.name,
         status: exams.status,
+        academicYearId: exams.academicYearId,
         classId: examSubjectSchedules.classId,
         sectionId: examSubjectSchedules.sectionId,
         subjectId: examSubjectSchedules.subjectId,
@@ -256,6 +257,10 @@ export class HomeService {
     for (const examId of examIds) {
       const rows = schedules.filter((s) => s.examId === examId);
       for (const pair of pairs) {
+        // Sections belong to a year: last year's 6-A assignment is not this
+        // exam's paper (classes are shared across years, so the class match
+        // alone would count the wrong year's students).
+        if (rows[0] && rows[0].academicYearId !== pair.academicYearId) continue;
         const paper = paperFor(pair, rows);
         if (!paper) continue;
         if ((OPEN_EXAM as readonly string[]).includes(paper.status)) {

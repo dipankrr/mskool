@@ -99,7 +99,7 @@ export function ExamSetupScreen({ embedded }: { embedded?: EmbeddedExam } = {}) 
   const list = useExamList();
   const names = useClassSubjectNames();
   const types = useSubjectTypes();
-  const sections = useExamSections();
+  const sections = useExamSections(true, detail.data?.exam.academicYearId);
   const actions = useSetupActions(examId);
   const utils = trpc.useUtils();
 

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { FlatList, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -39,6 +39,8 @@ export const marksCopy = {
   exempt: "Exempt",
   changed: "changed",
   savedAsYouGo: "saved as you go",
+  overMax: (max: string) => `More than ${max}. Check the mark.`,
+  notNumber: "That isn't a mark. Type a number.",
   outOf: (max: string) => `out of ${max}`,
   roll: (r: string) => `roll ${r}`,
   next: "Next",
@@ -48,7 +50,7 @@ export const marksCopy = {
   allChecked: "Every mark here is checked",
   enterRest: "The rest can be checked once they are entered",
   lockTitle: "Checked marks are locked",
-  lockBody: "Checked marks are locked so they can't change by accident. Unlock one to fix it; it will need checking again.",
+  lockBody: "So they can't change by accident. Tap one to unlock and fix it; it will need checking again.",
   unlockTitle: (name: string, value: string) => `${name} · ${value}`,
   unlockBody: "Unlocking puts this mark back to \"entered\" until someone checks it again.",
   unlockNoRight: "Ask someone who can check marks to unlock it.",
@@ -204,6 +206,16 @@ export function MarksList({
     if (focus) draft.commit(focus.studentId, focus.componentId);
   };
 
+  // Keystrokes after the first don't bump the draft's global version (the cell
+  // was already dirty), so follow the focused student's cells directly; without
+  // this the box kept showing the first digit while later ones were stored.
+  const focusId = focus?.studentId ?? null;
+  const subscribeFocus = useCallback(
+    (cb: () => void) => (focusId ? draft.subscribeStudent(focusId, cb) : () => undefined),
+    [draft, focusId],
+  );
+  const focusSig = useSyncExternalStore(subscribeFocus, () => (focusId ? draft.studentSignature(focusId) : ""));
+
   const press = (key: PadKeyName) => {
     if (!focus) return;
     const cell = cellOf(focus.studentId, focus.componentId);
@@ -300,6 +312,8 @@ export function MarksList({
     </View>
   );
 
+  const listHasLock = roster.some((r) => columns.some((c) => locked(cellOf(r.studentId, c.id))));
+
   const renderRow = ({ item, index }: { item: RosterStudent; index: number }) => {
     const anyLocked = columns.some((c) => locked(cellOf(item.studentId, c.id)));
     const allLocked = columns.every((c) => locked(cellOf(item.studentId, c.id)));
@@ -323,7 +337,7 @@ export function MarksList({
           const s = shown(cell);
           const isLocked = locked(cell);
           const on = current && focus?.componentId === col.id;
-          const below = cell && s.kind === "value" && isBelowPass(cell, col.pass);
+          const below = cell && s.kind === "value" && !(on && typed.current) && isBelowPass(cell, col.pass);
           return (
             <Pressable
               key={col.id}
@@ -343,6 +357,7 @@ export function MarksList({
                 many ? styles.pv : styles.v,
                 on ? styles.vOn : null,
                 s.kind === "exempt" ? styles.vExempt : null,
+                s.kind === "absent" ? styles.vAbsentBox : null,
               ]}
               testID={`paper-cell-${item.studentId}-${col.id}`}
             >
@@ -388,6 +403,8 @@ export function MarksList({
           <View style={styles.cTick}>
             <AppIcon name="lock" size={15} color={ink.blue} />
           </View>
+        ) : listHasLock ? (
+          <View style={styles.cTick} />
         ) : null}
       </View>
     );
@@ -419,7 +436,15 @@ export function MarksList({
         <View style={styles.who}>
           <ThemedText style={styles.whoName} numberOfLines={1}>{`${focusStudent.firstName} ${focusStudent.lastName}`.trim()}</ThemedText>
           {focusStudent.rollNumber ? <ThemedText style={styles.whoRoll}>{marksCopy.roll(focusStudent.rollNumber)}</ThemedText> : null}
-          <ThemedText style={styles.whoOut}>{`${marksCopy.outOf(displayMarks(focusCol.max))} · ${marksCopy.savedAsYouGo}`}</ThemedText>
+          {(() => {
+            const p = cellOf(focus.studentId, focus.componentId)?.problem;
+            const text = !p ? null : p.kind === "range" ? marksCopy.overMax(displayMarks(focusCol.max)) : p.kind === "server" || p.kind === "conflict" ? p.message : marksCopy.notNumber;
+            return text ? (
+              <ThemedText style={[styles.whoOut, { color: colors.tone.caution.fg }]} numberOfLines={2}>{text}</ThemedText>
+            ) : (
+              <ThemedText style={styles.whoOut}>{`${marksCopy.outOf(displayMarks(focusCol.max))} · ${marksCopy.savedAsYouGo}`}</ThemedText>
+            );
+          })()}
         </View>
         <View style={styles.keys}>
           <View style={styles.keyGrid}>
@@ -442,9 +467,9 @@ export function MarksList({
       </View>
     ) : null;
 
-  const footer = pad ? null : showTicks && (restCount > 0 || checkedCount > 0) ? (
-    <FootBar hint={restCount > 0 ? marksCopy.checkedHint(checkedCount, progress.total) : checkedCount >= progress.total ? marksCopy.allChecked : marksCopy.enterRest}>
-      <Cta title={marksCopy.checkRest(restCount)} tone="blue" disabled={restCount === 0} onPress={onVerifyRest} testID="paper-check-rest" />
+  const footer = pad ? null : showTicks && saveLine.tone !== "failed" && restCount > 0 ? (
+    <FootBar hint={marksCopy.checkedHint(checkedCount, progress.total)}>
+      <Cta title={marksCopy.checkRest(restCount)} tone="blue" onPress={onVerifyRest} testID="paper-check-rest" />
     </FootBar>
   ) : (
     <View style={styles.saveLine}>
@@ -454,7 +479,7 @@ export function MarksList({
         color={saveLine.tone === "failed" ? colors.tone.caution.fg : colors.accentDeep}
       />
       <ThemedText style={[styles.saveText, saveLine.tone === "failed" ? { color: colors.tone.caution.fg } : null]} testID="paper-save-status">
-        {saveLine.text}
+        {showTicks && saveLine.tone === "ok" && progress.total > 0 && checkedCount >= progress.total ? marksCopy.allChecked : saveLine.text}
       </ThemedText>
       {saveLine.onRetry ? (
         <Pressable onPress={saveLine.onRetry} hitSlop={8}>
@@ -471,7 +496,7 @@ export function MarksList({
         data={roster}
         keyExtractor={(row) => row.studentId}
         renderItem={renderRow}
-        extraData={[version, focus, columnMode]}
+        extraData={[version, focus, columnMode, focusSig]}
         ListHeaderComponent={header}
         ListEmptyComponent={
           <View style={[styles.mk, styles.cardBottom]}>
@@ -669,6 +694,7 @@ const styles = StyleSheet.create({
   vOn: { backgroundColor: colors.surface, borderWidth: 2, borderColor: colors.accent },
   vExempt: { backgroundColor: ink.indigoTint, alignItems: "center", paddingHorizontal: 0 },
   vText: { fontSize: fontSize.body, fontFamily: fontFamily.semibold, color: colors.ink, fontVariant: ["tabular-nums"] },
+  vAbsentBox: { alignItems: "center", paddingHorizontal: 0 },
   vAbsent: { fontSize: fontSize.fine, color: colors.tone.neutral.fg },
   vExemptText: { fontSize: fontSize.caption, color: ink.indigo },
   tot: { width: 40, textAlign: "right", fontSize: fontSize.small, fontFamily: fontFamily.bold, color: colors.ink, fontVariant: ["tabular-nums"] },
@@ -685,7 +711,7 @@ const styles = StyleSheet.create({
   who: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.sm, paddingTop: 4, paddingBottom: 10 },
   whoName: { fontSize: fontSize.small, fontFamily: fontFamily.semibold, color: colors.ink, flexShrink: 1 },
   whoRoll: { fontSize: fontSize.fine, color: colors.muted },
-  whoOut: { marginLeft: "auto", fontSize: fontSize.fine, color: colors.muted },
+  whoOut: { marginLeft: "auto", flexShrink: 1, textAlign: "right", fontSize: fontSize.fine, color: colors.muted },
   keys: { flexDirection: "row", gap: 6 },
   keyGrid: { flex: 3, gap: 6 },
   keyCol: { flex: 1, gap: 6 },

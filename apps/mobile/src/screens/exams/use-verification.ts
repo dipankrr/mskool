@@ -45,6 +45,7 @@ export function useVerifyMutations() {
 export function useSectionByStudent(
   classId: string | null,
   enabled: boolean,
+  yearId?: string | null,
 ): {
   sectionByStudent: ReadonlyMap<string, string | null> | null;
   pending: boolean;
@@ -57,7 +58,7 @@ export function useSectionByStudent(
     {
       schoolId: scope.schoolId ?? "",
       organizationId: scope.organizationId ?? "",
-      academicYearId: scope.academicYear?.id ?? "",
+      academicYearId: yearId ?? scope.academicYear?.id ?? "",
       classId: classId ?? undefined,
     },
     {

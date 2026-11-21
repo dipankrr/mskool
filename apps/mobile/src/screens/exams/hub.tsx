@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Alert, Pressable, Share, StyleSheet, Switch, View } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 
 import { AppIcon } from "../../components/app-icon";
 import { ChoiceSheet } from "../../components/choice-sheet";
@@ -95,7 +95,7 @@ export function ExamHubScreen() {
   const detail = useExamDetail(examId);
   const list = useExamList();
   const names = useClassSubjectNames();
-  const sections = useExamSections();
+  const sections = useExamSections(true, detail.data?.exam.academicYearId);
   const utils = trpc.useUtils();
   const move = trpc.exam.exam.transition.useMutation();
   const update = trpc.exam.exam.update.useMutation();
@@ -124,6 +124,20 @@ export function ExamHubScreen() {
   const myPapers = useMyOpenPapers(Boolean(exam) && !preEntry);
   const publications = usePublications(examId, resultsOpen);
   const today = isoDay(new Date());
+  // Coming back from a paper (marks entered or checked there) re-reads the
+  // counts, so the hub never shows the numbers from before the visit.
+  const seenFocus = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!seenFocus.current) {
+        seenFocus.current = true;
+        return;
+      }
+      void progress.refetch();
+      void myPapers.refetch();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []),
+  );
 
   const paperById = useMemo(() => new Map(papers.map((paper) => [paper.id, paper])), [papers]);
   const classIds = useMemo(
