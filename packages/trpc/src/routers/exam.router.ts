@@ -45,6 +45,8 @@ import {
   entryGridOutputSchema,
   examProgressOutputSchema,
   classResultsOutputSchema,
+  classResultV2Input,
+  classResultV2OutputSchema,
   studentLatestResultInput,
   studentLatestResultSchema,
   publicationRowSchema,
@@ -69,6 +71,7 @@ import {
   examConfigService,
   examMarksService,
   examResultsService,
+  resultsV2Service,
 } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -156,6 +159,15 @@ const resolvePassCriteriaOwner: OwnerResolver = async (organizationId, id) => {
 };
 
 export const examRouter = router({
+  // ADR-079: one class's exam, term or final result, worked out when opened.
+  resultsV2: router({
+    class: staffProcedure("exam:read")
+      .meta({ openapi: { method: "POST", path: "/exam/results-v2/class", tags: ["results"], summary: "One class's exam, term or final result (worked out when opened)", protect: true } })
+      .input(classResultV2Input)
+      .output(classResultV2OutputSchema)
+      .query(({ ctx, input }) => resultsV2Service.classResult(ctx.scope, input)),
+  }),
+
   subjectTypes: router({
     list: staffListProcedure("exam:read")
       .meta({ openapi: { method: "GET", path: "/exam/subject-types", tags: ["exams"], summary: "List the school's subject types", protect: true } })

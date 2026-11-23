@@ -825,3 +825,77 @@ export const saveTermAssessmentInput = z.object({
   teacherRemarks: z.string().max(500).optional(),
 });
 export type SaveTermAssessmentInput = z.infer<typeof saveTermAssessmentInput>;
+
+// ---------------------------------------------------------------------------
+// Results v2 (ADR-079): one class's exam, term or final result, worked out
+// when opened. Numbers are decimal strings ("72.50").
+// ---------------------------------------------------------------------------
+
+export const resultTargetSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("exam"), examId: z.uuid() }),
+  z.object({ kind: z.literal("term"), termId: z.uuid() }),
+  z.object({ kind: z.literal("final") }),
+]);
+
+export const classResultV2Input = z.object({
+  academicYearId: z.uuid(),
+  classId: z.uuid(),
+  target: resultTargetSchema,
+});
+
+const ranksSchema = z.object({ class: z.number().nullable(), section: z.number().nullable(), stream: z.number().nullable() });
+
+export const classResultV2OutputSchema = z.object({
+  result: z.object({ id: z.string(), label: z.string(), isDefault: z.boolean(), choice: z.string(), confirmed: z.boolean() }),
+  subjects: z.array(
+    z.object({
+      subjectId: z.uuid(),
+      name: z.string(),
+      counts: z.boolean(),
+      marks: z.enum(["number", "grade"]),
+      combinedOf: z.array(z.uuid()),
+      partOf: z.uuid().nullable(),
+    }),
+  ),
+  students: z.array(
+    z.object({
+      studentId: z.uuid(),
+      firstName: z.string(),
+      lastName: z.string(),
+      admissionNumber: z.string(),
+      rollNumber: z.string().nullable(),
+      sectionId: z.uuid().nullable(),
+      sectionName: z.string().nullable(),
+      total: z.string().nullable(),
+      fullMarks: z.string().nullable(),
+      percent: z.string().nullable(),
+      grade: z.string().nullable(),
+      passed: z.boolean().nullable(),
+      outcome: z
+        .enum(["promoted", "passed", "promoted_needs_support", "re_exam", "compartment", "not_promoted", "not_promoted_attendance"])
+        .nullable(),
+      reasons: z.array(z.string()),
+      failedSubjects: z.array(z.uuid()),
+      ranks: ranksSchema,
+      incomplete: z.boolean(),
+      attendancePercent: z.string().nullable(),
+      subjects: z.array(
+        z.object({
+          subjectId: z.uuid(),
+          marks: z.string().nullable(),
+          fullMarks: z.string().nullable(),
+          percent: z.string().nullable(),
+          passPercent: z.string().nullable(),
+          grade: z.string().nullable(),
+          passed: z.boolean().nullable(),
+          graceMarks: z.string(),
+          adjustmentMarks: z.string(),
+          failedParts: z.array(z.string()),
+          counts: z.boolean(),
+          incomplete: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+});
+export type ClassResultV2Output = z.infer<typeof classResultV2OutputSchema>;
