@@ -41,6 +41,9 @@ export function useExamScope() {
     canReadSubjects: has("subject:read"),
     canReadSections: has("section:read"),
     canReadStaffing: has("teacher_assignment:read"),
+    // ADR-079: who takes which subject, and stream.
+    canReadEnrolment: has("enrollment:read"),
+    canEditEnrolment: has("enrollment:update"),
   };
 }
 
