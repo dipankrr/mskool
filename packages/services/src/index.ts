@@ -76,6 +76,12 @@ export * from "./exam-config.service";
 export * from "./exam-marks.service";
 export * from "./exam-results.service";
 export * from "./exam-annual.service";
+// Results v2 (ADR-079): the pure engine, the loader and the class result read.
+export * from "./results-v2.service";
+export { computeResult, linesForChoice } from "./result-engine";
+export type * from "./result-engine";
+export { loadSubjectsTaken, subjectsTaken } from "./subject-lookup";
+export type { ResultTarget } from "./result-loader";
 export * from "./service-error";
 
 // Portal access: the family login's credential lifecycle (ADR-007) —
