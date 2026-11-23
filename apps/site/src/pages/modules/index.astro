@@ -1,0 +1,58 @@
+---
+import PageShell from "../../components/PageShell.astro";
+import CtaBand from "../../components/CtaBand.astro";
+import { CATEGORIES, MODULES, inCat } from "../../modules";
+import { SITE_URL } from "../../config";
+
+const live = MODULES.filter((m) => m.status === "live").length;
+const soon = MODULES.length - live;
+const CAT_ICON: Record<string, string> = { students: "student", attendance: "user-check", academics: "exam", finance: "currency-inr", apps: "device-mobile" };
+const jsonLd = [
+  {
+    "@context": "https://schema.org", "@type": "ItemList", name: "mSkool modules",
+    itemListElement: MODULES.map((m, i) => ({ "@type": "ListItem", position: i + 1, name: m.name, url: `${SITE_URL}/modules/${m.slug}/` })),
+  },
+  { "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: [
+    { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
+    { "@type": "ListItem", position: 2, name: "Modules", item: `${SITE_URL}/modules/` },
+  ] },
+];
+---
+<PageShell path="modules/" current="modules" jsonLd={jsonLd}
+  title="School management modules: fees, attendance, exams and more | mSkool"
+  description={`All ${MODULES.length} mSkool modules for Indian schools: admissions, attendance, fees, exams, report cards, homework, ID cards, the family app and more. ${live} live today.`}>
+  <section class="pg-hero" id="top">
+    <div class="wrap">
+      <p class="eyebrow rv">Modules</p>
+      <h1 class="display rv">Everything a school runs on.</h1>
+      <p class="lede rv">One app for staff, one for families, and the office on the web. Pick any module to see what it does.</p>
+      <div class="mx-stats rv"><span class="spill live">{live} live today</span><span class="spill soon">{soon} coming soon</span></div>
+      <nav class="jump rv" aria-label="Jump to a group">
+        {CATEGORIES.map((c) => <a href={`#${c.id}`} style={`--cc:${c.color};--cbg:${c.bg}`}><i class={`ph-fill ph-${CAT_ICON[c.id]}`}></i>{c.name}</a>)}
+      </nav>
+    </div>
+  </section>
+
+  {CATEGORIES.map((c) => (
+    <section class="mx-cat" id={c.id} style={`--cc:${c.color};--cbg:${c.bg}`}>
+      <div class="wrap">
+        <header class="rv"><h2>{c.name}</h2><p>{c.blurb}</p></header>
+        <div class="mgrid">
+          {inCat(c.id).map((m) => (
+            <a class:list={["mcard", "rv", m.status]} href={`/modules/${m.slug}/`}>
+              <span class="ic"><i class={`ph ph-${m.icon}`}></i></span>
+              <span>
+                <b>{m.name}</b>
+                <span class="s">{m.short}</span>
+                {m.status === "soon" && <span class="spill soon">Coming soon</span>}
+              </span>
+              <i class="ph-bold ph-caret-right go"></i>
+            </a>
+          ))}
+        </div>
+      </div>
+    </section>
+  ))}
+
+  <CtaBand title="Start with what you need." text="Every plan has the office basics. Add teachers and parents when you're ready. We set it up with you and bring your students in from Excel." />
+</PageShell>

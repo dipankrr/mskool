@@ -1,0 +1,34 @@
+---
+// Support page. App Store needs a support URL with a way to contact us; Play Store needs a
+// contact email. Payment gateways ask for a contact page with an address.
+import LegalPage from "../components/LegalPage.astro";
+import Fill from "../components/Fill.astro";
+import { COMPANY, whatsappHref } from "../config";
+const C = COMPANY;
+---
+<LegalPage path="support/" title="Support and contact | mSkool" eyebrow="Help" heading="Support"
+  description="Get help with mSkool: WhatsApp, email, support hours, and answers to common questions about the staff and family apps."
+  intro="A real person answers. Most questions are sorted the same day.">
+  <div class="help-grid">
+    <a href={whatsappHref("Hi mSkool, I need help with ")} target="_blank" rel="noopener"><i class="ph-fill ph-whatsapp-logo" style="background:#E7F7EE;color:#128C4A"></i><b>WhatsApp</b><span>Fastest. Send a screenshot if you can.</span></a>
+    <a href={`mailto:${C.supportEmail}`}><i class="ph-fill ph-envelope-simple" style="background:#E8F1FD;color:#1D63C7"></i><b>Email</b><span>{C.supportEmail}</span></a>
+    <div><i class="ph-fill ph-clock" style="background:#FFF0E3;color:#C4520A"></i><b>Hours</b><span>{C.hours}</span></div>
+  </div>
+
+  <h2>Parents and students</h2>
+  <p>For questions about your child's fees, marks or attendance, contact the school: they enter and manage that information. For trouble signing in or using the family app, message us.</p>
+
+  <h2>Common questions</h2>
+  <h3>I can't sign in</h3>
+  <p>Use the phone number the school has for you. If the code doesn't arrive in a minute, check the number with the school office, then tap Resend.</p>
+  <h3>I see the wrong child, or not all my children</h3>
+  <p>The school links children to your phone number. Ask the office to check each child's parent phone number.</p>
+  <h3>Which phones does mSkool work on?</h3>
+  <p>Android phones and iPhones with a recent version of the operating system, and any computer with Chrome, Edge or Safari for the office web app.</p>
+  <h3>How do I delete my account?</h3>
+  <p>See <a href="/delete-account/">Delete an account</a>.</p>
+
+  <h2>Company details</h2>
+  <p><Fill v={C.legalName} label="legal name" /><br /><Fill v={C.address} label="registered address" /><br />Email: <a href={`mailto:${C.supportEmail}`}>{C.supportEmail}</a><br />Grievance Officer: <Fill v={C.grievanceName} label="Grievance Officer's name" />, <a href={`mailto:${C.grievanceEmail}`}>{C.grievanceEmail}</a></p>
+  <p>See also: <a href="/privacy/">Privacy policy</a>, <a href="/terms/">Terms of service</a>, <a href="/refund-policy/">Refunds and cancellation</a>.</p>
+</LegalPage>

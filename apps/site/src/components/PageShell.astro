@@ -1,0 +1,30 @@
+---
+// Frame for the English-only content pages: head, nav, footer, WhatsApp button.
+import Layout from "../layouts/Layout.astro";
+import Nav from "./Nav.astro";
+import Footer from "./Footer.astro";
+import FloatingActions from "./FloatingActions.astro";
+import { DICTS } from "../i18n";
+import "../styles/pages.css";
+interface Props {
+  title: string;
+  description: string;
+  /** Path without the leading slash, ending in "/", e.g. "modules/fees/". */
+  path: string;
+  current?: "modules" | "pricing";
+  /** Structured data (schema.org) objects for search engines. */
+  jsonLd?: object[];
+}
+const { title, description, path, current, jsonLd = [] } = Astro.props;
+const d = DICTS.en;
+---
+<Layout lang="en" path={path} alternates={false} title={title} description={description}>
+  {jsonLd.map((j) => <script type="application/ld+json" set:html={JSON.stringify(j)} />)}
+  <Nav d={d} lang="en" current={current} englishOnly />
+  <main class="pg"><slot /></main>
+  <Footer d={d} lang="en" away />
+  <FloatingActions d={d} />
+  <script>
+    import "../scripts/page.js";
+  </script>
+</Layout>

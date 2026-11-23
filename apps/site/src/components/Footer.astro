@@ -1,16 +1,45 @@
 ---
 import type { Dict } from "../i18n/en";
 import { PATH, type Lang } from "../i18n";
+import { MODULES } from "../modules";
 interface Props { d: Dict; lang: Lang; /** True on pages other than the landing page, so section links go back to it. */ away?: boolean }
 const { d, lang, away = false } = Astro.props;
 const { t } = d;
 const h = (id: string) => (away ? PATH[lang] : "") + "#" + id;
+// A short pick of live modules for the footer (search engines follow these links).
+const picks = ["fees", "student-attendance", "exams", "admissions", "family-app", "homework"].map((s) => MODULES.find((m) => m.slug === s)!);
 ---
 <footer class="foot">
   <div class="wrap">
     <div class="word" aria-hidden="true">m<b>S</b>kool</div>
+    <div class="cols">
+      <nav aria-label="Product">
+        <b>Product</b>
+        <a href="/modules/">{t["nav.modules"]}</a>
+        <a href="/pricing/">{t["nav.pricing"]}</a>
+        <a href={h("family")}>{t["f.family"]}</a>
+        <a href={h("roles")}>{t["f.roles"]}</a>
+        <a href={h("ask")}>{t["f.ask"]}</a>
+      </nav>
+      <nav aria-label="Modules">
+        <b>Modules</b>
+        {picks.map((m) => <a href={`/modules/${m.slug}/`}>{m.name}</a>)}
+      </nav>
+      <nav aria-label="Help">
+        <b>Help</b>
+        <a href="/support/">Support</a>
+        <a href="/delete-account/">Delete an account</a>
+        <a href={h("apply")}>{t["cta"]}</a>
+      </nav>
+      <nav aria-label="Legal">
+        <b>Legal</b>
+        <a href="/privacy/">{t["f.privacy"]}</a>
+        <a href="/terms/">{t["f.terms"]}</a>
+        <a href="/refund-policy/">Refunds and cancellation</a>
+      </nav>
+    </div>
     <div class="row">
-      <nav><a href={h("day")}>{t["f.day"]}</a><a href={h("tools")}>{t["f.tools"]}</a><a href={h("family")}>{t["f.family"]}</a><a href={h("roles")}>{t["f.roles"]}</a><a href="/pricing/">{t["nav.pricing"]}</a><a href={h("ask")}>{t["f.ask"]}</a><a href="#">{t["f.privacy"]}</a><a href="#">{t["f.terms"]}</a></nav>
+      <span>© {new Date().getFullYear()} mSkool</span>
       <span>{t["ft.plat"]}</span>
     </div>
   </div>

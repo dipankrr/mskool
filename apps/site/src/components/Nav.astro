@@ -3,10 +3,12 @@ import type { Dict } from "../i18n/en";
 import { LANGS, LANG_LABEL, PATH, type Lang } from "../i18n";
 interface Props {
   d: Dict; lang: Lang;
-  /** Set on the pricing page: marks the link and hides the language switch (pricing is English only). */
-  pricing?: boolean;
+  /** Which top link is the current page. */
+  current?: "modules" | "pricing";
+  /** English-only pages hide the language switch. */
+  englishOnly?: boolean;
 }
-const { d, lang, pricing = false } = Astro.props;
+const { d, lang, current, englishOnly = false } = Astro.props;
 const { t } = d;
 ---
 <span id="topSentinel" style="position:absolute;top:0;height:24px;width:1px"></span>
@@ -14,8 +16,9 @@ const { t } = d;
   <div class="bar">
     <a class="brand" href={PATH[lang]} aria-label="mSkool home"><img src="/brand/app-icon.svg" alt="" width="38" height="38"><span>m<b>S</b>kool</span></a>
     <span class="sp"></span>
-    <a class="nl" href="/pricing/" aria-current={pricing ? "page" : undefined}>{t["nav.pricing"]}</a>
-    {!pricing && <nav class="lang" aria-label={t["nav.lang"]}>
+    <a class:list={["nl", { "nl-wide": !englishOnly }]} href="/modules/" aria-current={current === "modules" ? "page" : undefined}>{t["nav.modules"]}</a>
+    <a class="nl" href="/pricing/" aria-current={current === "pricing" ? "page" : undefined}>{t["nav.pricing"]}</a>
+    {!englishOnly && <nav class="lang" aria-label={t["nav.lang"]}>
       {LANGS.map((l) => (
         <a href={PATH[l]} hreflang={l} lang={l} aria-current={l === lang ? "page" : undefined}>{LANG_LABEL[l]}</a>
       ))}

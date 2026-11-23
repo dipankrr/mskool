@@ -1,0 +1,34 @@
+---
+import LegalPage from "../components/LegalPage.astro";
+import { COMPANY } from "../config";
+import { TRIAL_DAYS } from "../pricing";
+const C = COMPANY;
+---
+<LegalPage path="refund-policy/" title="Refund and cancellation policy | mSkool" eyebrow="Legal" heading="Refunds and cancellation"
+  description="How cancelling mSkool works, when you get a refund, and how long refunds take."
+  intro="Simple rules: try it free, cancel when you like, and get your money back if you change your mind early.">
+  <h2>Free trial</h2>
+  <p>Every school starts with a {TRIAL_DAYS}-day free trial. Nothing is charged, so there is nothing to refund. If you don't pick a plan, the account pauses at the end of the trial and you can still export your data.</p>
+
+  <h2>Cancelling</h2>
+  <p>A school can cancel at any time by messaging us on WhatsApp or writing to <a href={`mailto:${C.supportEmail}`}>{C.supportEmail}</a> from the owner's or principal's registered number or email. The service keeps running until the end of the period already paid for. There are no cancellation fees.</p>
+
+  <h2>Refunds</h2>
+  <table>
+    <tr><th>Situation</th><th>Refund</th></tr>
+    <tr><td>Yearly plan, cancelled within 14 days of the first paid invoice</td><td>Full refund</td></tr>
+    <tr><td>Yearly plan, cancelled later</td><td>Unused whole months refunded, minus the discount the yearly price gave</td></tr>
+    <tr><td>Monthly plan</td><td>No refund for a month that has started; the plan simply doesn't renew</td></tr>
+    <tr><td>Paid twice by mistake, or charged in error</td><td>Full refund of the extra amount</td></tr>
+    <tr><td>Fewer students than billed</td><td>Settled at renewal, as a credit or refund</td></tr>
+  </table>
+
+  <h2>How refunds are paid</h2>
+  <p>Refunds go back to the account the payment came from, by bank transfer or UPI, within 7 working days of being approved. GST is adjusted with a credit note.</p>
+
+  <h2>Fees parents pay the school</h2>
+  <p>School fees that parents pay to the school are between the parent and the school, even when they are recorded in mSkool. For a refund of school fees, contact the school.</p>
+
+  <h2>Questions</h2>
+  <p>Write to <a href={`mailto:${C.supportEmail}`}>{C.supportEmail}</a> or see <a href="/support/">Support</a>.</p>
+</LegalPage>

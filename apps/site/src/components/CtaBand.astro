@@ -1,0 +1,21 @@
+---
+import { whatsappHref } from "../config";
+import { TRIAL_DAYS } from "../pricing";
+interface Props { title?: string; text?: string; wa?: string }
+const {
+  title = `Try it free for ${TRIAL_DAYS} days.`,
+  text = "No card, no contract. We set it up with you on a call and bring your students in from Excel.",
+  wa = "Hi mSkool, I'd like to start the free trial.",
+} = Astro.props;
+---
+<section class="island apply2 pg-cta" id="apply">
+  <div class="wrap">
+    <img class="peek" src="/brand/mascot.svg" alt="" />
+    <h2 class="display rv">{title}</h2>
+    <p class="lede rv">{text}</p>
+    <div class="cta-row rv">
+      <a class="btn wa" href={whatsappHref(wa)} target="_blank" rel="noopener"><span>Message us on WhatsApp</span><span class="arr"><i class="ph-fill ph-whatsapp-logo"></i></span></a>
+      <a class="link" href="/pricing/">See pricing</a>
+    </div>
+  </div>
+</section>

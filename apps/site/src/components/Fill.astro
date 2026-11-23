@@ -1,0 +1,6 @@
+---
+// Shows a company detail from config, or a red marker when it hasn't been filled in yet.
+interface Props { v: string; label: string }
+const { v, label } = Astro.props;
+---
+{v ? <Fragment>{v}</Fragment> : <span class="todo">[{label} to be added]</span>}

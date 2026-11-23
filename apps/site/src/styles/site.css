@@ -658,3 +658,14 @@ body::before{content:"";position:fixed;inset:0;background:url(/brand/doodles.svg
 .nav .nl:hover{background:rgba(16,24,40,.06)}
 .nav .nl[aria-current=page]{background:#fff;box-shadow:0 2px 8px -3px rgba(16,24,40,.3)}
 @media(max-width:379px){.nav .nl{padding:0 8px;font-size:14px}.brand{font-size:20px}.brand img{width:34px;height:34px}}
+
+/* footer columns */
+.foot .cols{display:grid;grid-template-columns:1fr 1fr;gap:28px 20px;margin-top:40px}
+@media(min-width:760px){.foot .cols{grid-template-columns:repeat(4,1fr)}}
+.foot .cols nav{display:flex;flex-direction:column;gap:10px;font-size:15px;color:var(--muted)}
+.foot .cols b{font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--ink);margin-bottom:2px}
+.foot .cols a{text-decoration:none}
+.foot .cols a:hover{color:var(--ink)}
+.foot .row{border-top:1px solid var(--line);padding-top:22px;margin-top:36px}
+/* nav: Modules hides on narrow phones when the language switch is also there */
+@media(max-width:479px){.nav .nl-wide{display:none}}

@@ -1,0 +1,116 @@
+---
+import LegalPage from "../components/LegalPage.astro";
+import Fill from "../components/Fill.astro";
+import { COMPANY } from "../config";
+const C = COMPANY;
+const toc: [string, string][] = [
+  ["who", "Who we are"], ["role", "Schools and mSkool"], ["collect", "What we collect"], ["use", "How we use it"],
+  ["children", "Children's data"], ["share", "Who we share it with"], ["security", "Storage and security"],
+  ["retention", "How long we keep it"], ["rights", "Your rights"], ["delete", "Deleting an account"],
+  ["grievance", "Grievance Officer"], ["changes", "Changes"], ["contact", "Contact"],
+];
+---
+<LegalPage path="privacy/" title="Privacy policy | mSkool" eyebrow="Legal" heading="Privacy policy"
+  description="How mSkool collects, uses, shares and protects school, student and family data, and the rights you have under India's DPDP Act 2023."
+  intro="What we collect, why, who sees it, and how to get it changed or deleted. Written to be read, not just agreed to."
+  toc={toc}>
+  <p class="note"><b>In short:</b> your school decides what student and family data goes into mSkool, and owns it. We use it only to run the service for your school. We don't sell it, we don't show ads, and we don't track children.</p>
+
+  <h2 id="who">Who we are</h2>
+  <p>mSkool is school management software made up of the mSkool staff app, the mSkool family app (for parents and students), the office web app and the website mskool.in (together, "the service"). It is provided by <Fill v={C.legalName} label="legal name" />, <Fill v={C.address} label="registered address" /> ("mSkool", "we", "us").</p>
+  <p>This policy applies to the website, the apps and the service. It is published under the Information Technology Act, 2000, the Information Technology (Reasonable Security Practices and Procedures and Sensitive Personal Data or Information) Rules, 2011, and the Digital Personal Data Protection Act, 2023 ("DPDP Act").</p>
+
+  <h2 id="role">Schools and mSkool</h2>
+  <p>A school (or the trust or company that runs it) signs up for mSkool and enters its own students, families and staff. For that data:</p>
+  <ul>
+    <li><b>The school</b> decides what is collected and why. Under the DPDP Act the school is the Data Fiduciary.</li>
+    <li><b>mSkool</b> stores and processes it only on the school's instructions, to provide the service. We act as the school's Data Processor.</li>
+  </ul>
+  <p>So if you are a parent, student or staff member and have a question about your data at a school, ask the school first. We will help the school answer it. For data we hold about our own customers (for example the school owner's contact details and invoices), mSkool is the Data Fiduciary.</p>
+
+  <h2 id="collect">What we collect</h2>
+  <h3>Entered by the school</h3>
+  <ul>
+    <li><b>Students:</b> name, admission number, class and section, date of birth, gender, photo, address, and status (studying, left, passed out).</li>
+    <li><b>Parents and guardians:</b> names, relationship, phone numbers and email.</li>
+    <li><b>School records:</b> attendance, homework, quiz answers, exam marks and results, fee plans, payments, receipts and dues, and notices.</li>
+    <li><b>Staff:</b> name, phone, email, role, classes and subjects, and staff attendance.</li>
+  </ul>
+  <h3>When you use the apps</h3>
+  <ul>
+    <li><b>Sign-in:</b> your phone number or email, and a one-time code we send to it.</li>
+    <li><b>Device and usage:</b> device model, operating system, app version, IP address, time of sign-in, and crash and error reports, to keep the apps working and secure.</li>
+    <li><b>Camera and photos:</b> only when you choose to take or pick a photo (for example a student's photo). We never access the camera or gallery in the background.</li>
+  </ul>
+  <p>We do not collect your contacts, precise location, microphone recordings or advertising ID.</p>
+  <h3>On the website</h3>
+  <p>The demo form on mskool.in does not send anything to our servers: it opens WhatsApp with your details filled in, and you choose whether to send. The website uses no advertising or tracking cookies. Fonts are loaded from Google Fonts and Fontshare, which receive your IP address as part of loading them.</p>
+
+  <h2 id="use">How we use it</h2>
+  <ul>
+    <li>To run the service for the school: registers, fees, exams, homework, notices, the family app and the rest.</li>
+    <li>To sign you in, keep accounts secure and stop misuse.</li>
+    <li>To support the school: answer questions, import data, fix problems.</li>
+    <li>To bill the school and keep accounts as tax law requires.</li>
+    <li>To improve the service, using usage and error information. We look at patterns, not at individual students.</li>
+  </ul>
+  <p>We do not sell personal data, use it for advertising, or build profiles of students or parents for anyone else.</p>
+
+  <h2 id="children">Children's data</h2>
+  <p>Most students are under 18. Under the DPDP Act the school must obtain verifiable consent from a parent or guardian before processing a child's data, and mSkool supports the school in doing so. Students use the family app through their parent's login.</p>
+  <p>We do not track children's behaviour, monitor them for advertising, or show advertising to anyone. Children's data is used only to provide the school's service.</p>
+
+  <h2 id="share">Who we share it with</h2>
+  <p>Inside a school, people see data according to the role the school gives them. Teachers see their own classes; parents see only their own children.</p>
+  <p>Outside the school, we share data only with service providers who help us run mSkool, under contracts that limit them to that purpose:</p>
+  <table>
+    <tr><th>What they do</th><th>Examples</th></tr>
+    <tr><td>Hosting and servers</td><td>Cloud hosting for the API and web app</td></tr>
+    <tr><td>Database and caching</td><td>Managed PostgreSQL and Redis</td></tr>
+    <tr><td>File storage</td><td>Photos and PDFs on cloud object storage</td></tr>
+    <tr><td>Sign-in codes</td><td>SMS and email delivery providers</td></tr>
+    <tr><td>App delivery</td><td>Google Play and the Apple App Store</td></tr>
+  </table>
+  <p>Some providers may store data outside India, with safeguards required by Indian law. We may also disclose data when the law requires it, for example to a court or government authority with a valid order.</p>
+
+  <h2 id="security">Storage and security</h2>
+  <ul>
+    <li>Data travels encrypted (HTTPS/TLS) between the apps and our servers.</li>
+    <li>Access is limited by role inside each school, and each school's data is kept separate from every other school's.</li>
+    <li>Our own access to school data is limited to staff who need it for support, and only when the school asks or to fix a problem.</li>
+    <li>We keep backups so data can be recovered after a failure.</li>
+  </ul>
+  <p>No system is perfectly secure. If a breach affects personal data, we will inform the affected schools and the Data Protection Board of India as the DPDP Act requires.</p>
+
+  <h2 id="retention">How long we keep it</h2>
+  <ul>
+    <li><b>While the school uses mSkool:</b> for as long as the school keeps it. The school can delete records at any time.</li>
+    <li><b>When a school leaves:</b> the school can export its data for 90 days. After that we delete it. Backups are overwritten within a further 30 days.</li>
+    <li><b>Invoices and payment records</b> for our customers are kept for as long as tax law requires.</li>
+    <li><b>Sign-in and error logs</b> are kept for up to 180 days.</li>
+  </ul>
+
+  <h2 id="rights">Your rights</h2>
+  <p>Under the DPDP Act you can ask to:</p>
+  <ul>
+    <li>know what personal data is held about you and how it is used;</li>
+    <li>correct or complete it;</li>
+    <li>erase it, where it is no longer needed or you withdraw consent;</li>
+    <li>nominate someone to use these rights for you if you die or cannot act; and</li>
+    <li>have a complaint heard by our Grievance Officer, and then by the Data Protection Board of India.</li>
+  </ul>
+  <p>For data your school entered, the school handles these requests and we help it. Write to <a href={`mailto:${C.privacyEmail}`}>{C.privacyEmail}</a> for anything else. We reply within 30 days.</p>
+
+  <h2 id="delete">Deleting an account</h2>
+  <p>See <a href="/delete-account/">Delete an account</a> for how to delete your mSkool login from the app or by message, what is deleted and what the school keeps.</p>
+
+  <h2 id="grievance">Grievance Officer</h2>
+  <p>Name: <Fill v={C.grievanceName} label="Grievance Officer's name" /><br />Email: <a href={`mailto:${C.grievanceEmail}`}>{C.grievanceEmail}</a><br />Address: <Fill v={C.address} label="registered address" /></p>
+  <p>We acknowledge complaints within 24 hours and resolve them within 15 days.</p>
+
+  <h2 id="changes">Changes</h2>
+  <p>If we change this policy in a way that matters, we will tell schools by email or in the app before it takes effect. The date at the top shows the latest version.</p>
+
+  <h2 id="contact">Contact</h2>
+  <p>Privacy questions: <a href={`mailto:${C.privacyEmail}`}>{C.privacyEmail}</a>. Anything else: <a href="/support/">Support</a>.</p>
+</LegalPage>

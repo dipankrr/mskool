@@ -1,0 +1,35 @@
+---
+// Account deletion page. Google Play requires a public web link that explains how to request
+// deletion and what is deleted or kept; Apple requires deletion to also be possible in the app.
+import LegalPage from "../components/LegalPage.astro";
+import { COMPANY, whatsappHref } from "../config";
+const C = COMPANY;
+---
+<LegalPage path="delete-account/" title="Delete your mSkool account | mSkool" eyebrow="Help" heading="Delete an account"
+  description="How to delete your mSkool staff or family app account, what gets deleted, what the school keeps, and how long it takes."
+  intro="For the mSkool staff app and the mSkool family app. Your request is free and doesn't need a reason.">
+  <!-- When the apps get an in-app "Delete account" button (Apple requires one), add its steps here. -->
+  <h2>How to ask</h2>
+  <p>Send a message from the phone number or email you sign in with, saying "Delete my mSkool account", and the name of the school:</p>
+  <ul>
+    <li>WhatsApp: <a href={whatsappHref("Delete my mSkool account. School: ")} target="_blank" rel="noopener">message us on WhatsApp</a></li>
+    <li>Email: <a href={`mailto:${C.privacyEmail}?subject=Delete%20my%20mSkool%20account`}>{C.privacyEmail}</a></li>
+  </ul>
+  <p>We may ask you to confirm with a one-time code so that nobody else can delete your account.</p>
+
+  <h2>What is deleted</h2>
+  <ul>
+    <li>Your login: the phone number or email you sign in with, and your sessions on every device.</li>
+    <li>Your profile details that are not part of the school's records, and your app settings.</li>
+    <li>Sign-in and device logs linked to you, within 180 days.</li>
+  </ul>
+
+  <h2>What the school keeps</h2>
+  <p>A school must keep some records, such as a student's admission, attendance, results and fee payments, or a staff member's employment records. Those belong to the school, not to the app login, so deleting your login does not delete them. To have them changed or removed, ask the school. Payment and invoice records are kept as long as tax law requires.</p>
+
+  <h2>For a whole school</h2>
+  <p>A school owner can ask us to delete the school's entire account. The school gets 90 days to export its data first, then everything is deleted. Backups are overwritten within a further 30 days.</p>
+
+  <h2>How long it takes</h2>
+  <p>Logins are deleted within 7 days of the request. We confirm by message when it's done.</p>
+</LegalPage>

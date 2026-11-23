@@ -1,0 +1,103 @@
+---
+import PageShell from "../../components/PageShell.astro";
+import CtaBand from "../../components/CtaBand.astro";
+import { MODULES, bySlug, catOf, type Module } from "../../modules";
+import { SITE_URL, whatsappHref } from "../../config";
+
+export function getStaticPaths() {
+  return MODULES.map((m) => ({ params: { slug: m.slug }, props: { m } }));
+}
+interface Props { m: Module }
+const { m } = Astro.props;
+const c = catOf(m.cat);
+const soon = m.status === "soon";
+const related = m.related.map(bySlug).filter((r): r is Module => !!r);
+const url = `${SITE_URL}/modules/${m.slug}/`;
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const title = `${cap(m.keyword)}: ${m.name} | mSkool`;
+const description = (m.intro.length > 155 ? m.intro.slice(0, 152).replace(/\s\S*$/, "") + "…" : m.intro);
+const waText = soon ? `Hi mSkool, I'm interested in ${m.name} when it's ready.` : `Hi mSkool, I'd like a demo of ${m.name}.`;
+const ROLE_ICON = (r: string) =>
+  /parent/i.test(r) ? "users" : /student/i.test(r) ? "student" : /owner|trust/i.test(r) ? "crown-simple" : /principal/i.test(r) ? "chalkboard-teacher" : /teacher/i.test(r) ? "chalkboard" : /account/i.test(r) ? "calculator" : "user";
+
+const jsonLd: object[] = [
+  { "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: [
+    { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
+    { "@type": "ListItem", position: 2, name: "Modules", item: `${SITE_URL}/modules/` },
+    { "@type": "ListItem", position: 3, name: m.name, item: url },
+  ] },
+];
+if (m.faqs.length) jsonLd.push({
+  "@context": "https://schema.org", "@type": "FAQPage",
+  mainEntity: m.faqs.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })),
+});
+---
+<PageShell path={`modules/${m.slug}/`} current="modules" jsonLd={jsonLd} title={title} description={description}>
+  <section class="pg-hero md-hero" id="top" style={`--cc:${c.color};--cbg:${c.bg}`}>
+    <div class="wrap">
+      <div>
+        <nav class="crumbs rv" aria-label="Breadcrumb"><a href="/modules/">Modules</a><i class="ph-bold ph-caret-right"></i><a href={`/modules/#${c.id}`}>{c.name}</a></nav>
+        <div class="tags rv"><span class="cat">{m.name}</span>{soon ? <span class="spill soon">Coming soon</span> : <span class="spill live">Live</span>}</div>
+        <h1 class="display rv">{m.headline}</h1>
+        <p class="lede rv">{m.intro}</p>
+        <div class="cta rv">
+          <a class="btn wa" href={whatsappHref(waText)} target="_blank" rel="noopener"><span>{soon ? "Tell me when it's ready" : "Book a demo"}</span><span class="arr"><i class="ph-fill ph-whatsapp-logo"></i></span></a>
+          <a class="link" href="/pricing/">See pricing</a>
+        </div>
+      </div>
+      <aside class:list={["mod-card", "rv", { soon }]} aria-label={`${m.name} in three steps`}>
+        <img class="bookie" src="/brand/mascot.svg" alt="" />
+        <span class="big"><i class={`ph-fill ph-${m.icon}`}></i></span>
+        <h2>{m.name}</h2>
+        <p>{m.short}</p>
+        <ol>{m.steps.map(([b, s]) => <li><div><b>{b}</b><span>{s}</span></div></li>)}</ol>
+      </aside>
+    </div>
+  </section>
+
+  <section class="sec" style={`--cc:${c.color};--cbg:${c.bg}`}>
+    <div class="wrap">
+      <h2 class="display rv">{soon ? "What it will do" : "What you can do"}</h2>
+      <ul class="mfeat">
+        {m.features.map(([b, s]) => <li class="rv"><i class="ph-bold ph-check"></i><div><b>{b}</b><span>{s}</span></div></li>)}
+      </ul>
+      {soon && <p class="soon-note rv"><i class="ph-fill ph-hourglass-medium"></i><span>{m.name} is planned and not in the app yet. Message us and we'll tell you when it's ready, and what your school needs from it shapes how we build it.</span></p>}
+    </div>
+  </section>
+
+  <section class="sec" style={`--cc:${c.color};--cbg:${c.bg}`}>
+    <div class="wrap">
+      <h2 class="display rv">Who uses it</h2>
+      <div class="mroles rv">{m.roles.map((r) => <span><i class={`ph-fill ph-${ROLE_ICON(r)}`}></i>{r}</span>)}</div>
+    </div>
+  </section>
+
+  {m.faqs.length > 0 && (
+    <section class="sec">
+      <div class="wrap">
+        <h2 class="display rv">Questions</h2>
+        <div class="faq rv">{m.faqs.map(([q, a]) => <details><summary>{q}<i class="ph-bold ph-plus"></i></summary><p>{a}</p></details>)}</div>
+      </div>
+    </section>
+  )}
+
+  {related.length > 0 && (
+    <section class="sec">
+      <div class="wrap">
+        <h2 class="display rv">Works well with</h2>
+        <div class="mgrid" style="margin-top:24px">
+          {related.map((r) => { const rc = catOf(r.cat); return (
+            <a class:list={["mcard", "rv", r.status]} href={`/modules/${r.slug}/`} style={`--cc:${rc.color};--cbg:${rc.bg}`}>
+              <span class="ic"><i class={`ph ph-${r.icon}`}></i></span>
+              <span><b>{r.name}</b><span class="s">{r.short}</span>{r.status === "soon" && <span class="spill soon">Coming soon</span>}</span>
+              <i class="ph-bold ph-caret-right go"></i>
+            </a>
+          ); })}
+        </div>
+        <p style="margin-top:20px"><a class="link" href="/modules/">See all modules</a></p>
+      </div>
+    </section>
+  )}
+
+  <CtaBand wa={waText} />
+</PageShell>

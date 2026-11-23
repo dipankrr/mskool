@@ -1,0 +1,30 @@
+---
+// Frame for legal and help pages: headline, contents list, and a white prose card.
+import PageShell from "./PageShell.astro";
+import { COMPANY } from "../config";
+interface Props {
+  title: string;        // <title>
+  description: string;
+  path: string;         // e.g. "privacy/"
+  eyebrow: string;
+  heading: string;      // h1
+  intro?: string;
+  toc?: [string, string][]; // [anchor id, label]
+}
+const { title, description, path, eyebrow, heading, intro, toc = [] } = Astro.props;
+const updated = new Date(COMPANY.legalUpdated + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
+---
+<PageShell title={title} description={description} path={path}>
+  <section class="pg-hero" id="top">
+    <div class="wrap">
+      <p class="eyebrow">{eyebrow}</p>
+      <h1 class="display">{heading}</h1>
+      {intro && <p class="lede">{intro}</p>}
+      <p class="updated">Last updated {updated}</p>
+    </div>
+  </section>
+  <div class="wrap legal-wrap">
+    {toc.length > 0 ? <nav class="toc" aria-label="On this page"><b>On this page</b>{toc.map(([id, l]) => <a href={`#${id}`}>{l}</a>)}</nav> : <span></span>}
+    <article class="prose"><slot /></article>
+  </div>
+</PageShell>
