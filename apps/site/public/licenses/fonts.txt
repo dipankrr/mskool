@@ -1,0 +1,5 @@
+Fonts served by mskool.in
+
+- Anek Bangla, Anek Devanagari, IBM Plex Mono, Kalam: SIL Open Font License 1.1 (OFL-Anek.txt shows the licence text).
+- Clash Grotesk: Indian Type Foundry Free Font License (fontshare.com).
+- Phosphor Icons: MIT License (phosphoricons.com).

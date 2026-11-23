@@ -1,10 +1,19 @@
 ---
-import "@phosphor-icons/web/regular";
-import "@phosphor-icons/web/fill";
-import "@phosphor-icons/web/bold";
+// Only the icons the site uses (scripts/icons.mjs), not the full 1,530-icon Phosphor set.
+// All fonts are served by the site itself (no Fontshare or Google requests): scripts/latin-fonts.mjs.
+import "../styles/latin-fonts.css";
+import "../styles/icons.css";
+// Trimmed, self-hosted Anek Bangla and Devanagari (scripts/indic-fonts.mjs). Only downloaded on
+// pages that show Bengali or Hindi text.
+import "../styles/indic-fonts.css";
 import "../styles/site.css";
 import { LANGS, PATH, type Lang } from "../i18n";
 import { SITE_URL } from "../config";
+// Hero headline fonts, preloaded. Imported so the URL carries the build's content hash.
+import clashUrl from "../fonts/ClashGrotesk-600.woff2?url";
+import bnDisplayUrl from "../fonts/AnekBangla-display.woff2?url";
+import hiDisplayUrl from "../fonts/AnekDevanagari-display.woff2?url";
+const HERO_FONT: Record<Lang, string> = { en: clashUrl, bn: bnDisplayUrl, hi: hiDisplayUrl };
 
 interface Props {
   lang: Lang; title: string; description: string;
@@ -40,11 +49,8 @@ const OG_LOCALE: Record<Lang, string> = { en: "en_IN", hi: "hi_IN", bn: "bn_IN" 
     <meta property="og:image:alt" content="mSkool: retire the register. School management on one phone." />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/brand/app-icon.svg" type="image/svg+xml" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="preconnect" href="https://api.fontshare.com" crossorigin />
-    <link href="https://api.fontshare.com/v2/css?f[]=clash-grotesk@400,500,600,700&display=swap" rel="stylesheet" />
-    <link href="https://fonts.googleapis.com/css2?family=Anek+Devanagari:wdth,wght@75..125,400..800&family=Anek+Bangla:wdth,wght@75..125,400..800&family=Kalam:wght@400;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    {/* The hero headline is the largest thing on screen: fetch its font early. */}
+    <link rel="preload" as="font" type="font/woff2" href={HERO_FONT[lang]} crossorigin />
   </head>
   <body>
     <slot />
