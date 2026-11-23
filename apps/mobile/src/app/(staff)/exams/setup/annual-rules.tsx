@@ -1,6 +1,6 @@
-import { AnnualRulesScreen } from "../../../../screens/exams/annual/rules";
+import { ResultSetupScreen } from "../../../../screens/exams/results-setup/result-setup";
 
-/** Annual rules (7G): how a year's terms become the year's result. */
-export default function ExamAnnualRulesRoute() {
-  return <AnnualRulesScreen />;
+/** How each term and the final result are made (ADR-079). */
+export default function ExamResultSetupRoute() {
+  return <ResultSetupScreen />;
 }
