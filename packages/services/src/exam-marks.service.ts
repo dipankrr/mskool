@@ -1,4 +1,5 @@
 import { byRoll } from "./roll-order";
+import { loadSubjectsTaken } from "./subject-lookup";
 import { assignmentIsCurrent } from "./assignment-access.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { attendanceToDate } from "./attendance-to-date";
@@ -782,8 +783,9 @@ export class ExamMarksService {
           eq(classSubjectMappings.subjectId, schedule.subjectId),
         ),
       );
-    const isGradedOnly = mapping?.mode === "exam" && mapping?.gradedOnly === true;
-    if (isGradedOnly) {
+    // ADR-079: a term-grade subject is a grade too; its hidden entry already has its "Grade" part.
+    const isGradedOnly = (mapping?.mode === "exam" && mapping?.gradedOnly === true) || mapping?.mode === "term_grade";
+    if (isGradedOnly && mapping?.mode === "exam") {
       await db
         .insert(examComponents)
         .values({
@@ -820,7 +822,7 @@ export class ExamMarksService {
     // (active enrollments in the paper's class), narrowed to the section
     // when the paper is section-scoped. NULL-section papers sit the whole
     // class — including students whose section is not yet assigned.
-    const roster = await db
+    const enrolled = await db
       .select({
         studentId: studentEnrollments.studentId,
         rollNumber: studentEnrollments.rollNumber,
@@ -841,6 +843,9 @@ export class ExamMarksService {
         ),
       )
       .orderBy(...byRoll(studentEnrollments.rollNumber), asc(students.lastName), asc(students.firstName));
+    // ADR-079: only the students who take this subject (class list ± their exceptions).
+    const taken = await loadSubjectsTaken(db, { schoolId, classId: schedule.classId, academicYearId: exam.academicYearId, studentIds: enrolled.map((r) => r.studentId) });
+    const roster = enrolled.filter((r) => taken.get(r.studentId)?.has(schedule.subjectId));
 
     const entries = roster.length
       ? await db
@@ -853,6 +858,8 @@ export class ExamMarksService {
             gradeObtained: studentComponentResults.gradeObtained,
             isAbsent: studentComponentResults.isAbsent,
             isExempted: studentComponentResults.isExempted,
+            isMedical: studentComponentResults.isMedical,
+            remark: studentComponentResults.remark,
             updatedAt: studentComponentResults.updatedAt,
           })
           .from(studentComponentResults)

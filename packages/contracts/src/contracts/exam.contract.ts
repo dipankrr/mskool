@@ -486,6 +486,8 @@ export const entryGridOutputSchema = z.object({
       gradeObtained: z.string().nullable(),
       isAbsent: z.boolean(),
       isExempted: z.boolean(),
+      isMedical: z.boolean(),
+      remark: z.string().nullable(),
       updatedAt: z.date(),
     }),
   ),
