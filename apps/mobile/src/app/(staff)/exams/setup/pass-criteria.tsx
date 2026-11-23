@@ -1,6 +1,6 @@
-import { PassCriteriaScreen } from "../../../../screens/exams/grading/pass-criteria";
+import { PassRulesScreen } from "../../../../screens/exams/results-setup/pass-rules";
 
-/** Pass criteria (7F): what passing a year means, one rule per scope. */
-export default function ExamPassCriteriaRoute() {
-  return <PassCriteriaScreen />;
+/** Pass rules (ADR-079): named rules and which one each class uses. */
+export default function ExamPassRulesRoute() {
+  return <PassRulesScreen />;
 }

@@ -1,0 +1,44 @@
+import { emptyRuleForm, formOf, parseRuleForm, ruleLines } from "./pass-rules";
+import type { PassRule } from "./pass-rules";
+
+const icse: PassRule = {
+  id: "r1",
+  name: "ICSE Class 9",
+  subjectPassPercent: "33.00",
+  minSubjects: 5,
+  mustPassSubjectIds: ["eng"],
+  failingGrades: [],
+  overallPercentMin: null,
+  grace: { perSubject: "5.00", total: "10.00" },
+  absentFailsPaper: true,
+  exemptLeavesFullMarks: true,
+  isActive: true,
+};
+
+describe("pass rules", () => {
+  it("reads a rule in plain lines", () => {
+    expect(ruleLines(icse, (id) => (id === "eng" ? "English" : null))).toEqual([
+      "Pass a subject at 33%",
+      "Pass at least 5 subjects",
+      "Must pass English",
+      "Grace up to 5 a subject, 10 in all",
+    ]);
+  });
+
+  it("round-trips a saved rule through the form", () => {
+    const parsed = parseRuleForm(formOf(icse));
+    expect(parsed).toEqual({ ok: true, value: { ...icse, id: undefined, isActive: undefined, subjectPassPercent: "33", grace: { perSubject: "5", total: "10" } } as never });
+  });
+
+  it("refuses a nameless rule, a bad percent, a count of zero and grace above its total", () => {
+    const form = { ...emptyRuleForm(), subjectPassPercent: "133", everySubject: false, minSubjects: "0", graceOn: true, gracePerSubject: "5", graceTotal: "3" };
+    const parsed = parseRuleForm(form);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(Object.keys(parsed.errors).sort()).toEqual(["grace", "minSubjects", "name", "subjectPassPercent"]);
+  });
+
+  it("failing grades are split, upper-cased and de-duplicated", () => {
+    const parsed = parseRuleForm({ ...emptyRuleForm(), name: "Grades", failingGrades: "e, e2 E" });
+    expect(parsed.ok && parsed.value.failingGrades).toEqual(["E", "E2"]);
+  });
+});

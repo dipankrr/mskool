@@ -126,6 +126,15 @@ export class ResultSetupService {
 
   // ---- Class defaults -----------------------------------------------------
 
+  /** The year's defaults: the school's (classId null) and each class's. One query. */
+  async listClassDefaults(scope: DataScope, academicYearId: string) {
+    const schoolId = requireSchoolId(scope);
+    return db
+      .select({ classId: classResultDefaults.classId, passRuleId: classResultDefaults.passRuleId, gradingScaleId: classResultDefaults.gradingScaleId })
+      .from(classResultDefaults)
+      .where(and(eq(classResultDefaults.schoolId, schoolId), eq(classResultDefaults.academicYearId, academicYearId)));
+  }
+
   async saveClassDefaults(scope: DataScope, userId: string, input: SaveClassResultDefaultsInput) {
     const schoolId = requireSchoolId(scope);
     return db.transaction(async (tx) => {

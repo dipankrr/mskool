@@ -114,6 +114,10 @@ export const resultSetupOutputSchema = z
   .nullable();
 export type ResultSetupOutput = z.infer<typeof resultSetupOutputSchema>;
 
+export const classResultDefaultsListSchema = z.array(
+  z.object({ classId: z.uuid().nullable(), passRuleId: z.uuid().nullable(), gradingScaleId: z.uuid().nullable() }),
+);
+
 export const classResultDefaultsOutputSchema = z.object({
   id: z.uuid(),
   passRuleId: z.uuid().nullable(),

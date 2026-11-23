@@ -67,6 +67,7 @@ import {
   studentSubjectsOutputSchema,
   subjectPartOutputSchema,
   resultSetupOutputSchema,
+  classResultDefaultsListSchema,
   classResultDefaultsOutputSchema,
   passRulePresetSchema,
   resultSetupKeySchema,
@@ -212,6 +213,12 @@ export const examRouter = router({
       .input(saveResultSetupInput)
       .output(z.object({ id: z.uuid() }))
       .mutation(({ ctx, input }) => resultSetupService.saveSetup(ctx.scope, ctx.userId, input)),
+
+    defaults: staffProcedure("exam:read")
+      .meta({ openapi: { method: "GET", path: "/exam/results-v2/defaults", tags: ["results"], summary: "The year's default pass rule and scale, school-wide and per class", protect: true } })
+      .input(z.object({ academicYearId: z.uuid() }))
+      .output(classResultDefaultsListSchema)
+      .query(({ ctx, input }) => resultSetupService.listClassDefaults(ctx.scope, input.academicYearId)),
 
     saveDefaults: staffProcedure("exam:update")
       .meta({ openapi: { method: "PUT", path: "/exam/results-v2/defaults", tags: ["results"], summary: "A class's (or the school's) default pass rule and grading scale", protect: true } })
