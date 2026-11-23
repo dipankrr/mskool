@@ -47,6 +47,10 @@ import {
   classResultsOutputSchema,
   classResultV2Input,
   passRuleOutputSchema,
+  publishResultInput,
+  publishResultOutputSchema,
+  correctMarkInput,
+  unlockExamInput,
   saveMarksBatchInput,
   saveMarksBatchOutputSchema,
   classSubjectSetupInput,
@@ -94,6 +98,7 @@ import {
   resultSetupService,
   classSubjectSetupService,
   marksBatchService,
+  resultsPublishService,
 } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -246,6 +251,28 @@ export const examRouter = router({
       .input(setStudentStreamInput)
       .output(z.object({ changed: z.number() }))
       .mutation(({ ctx, input }) => classSubjectSetupService.setStudentStream(ctx.scope, input)),
+
+    // Publish freezes cards; publishing again with a reason is the re-issue.
+    publish: staffProcedure("exam:publish")
+      .meta({ openapi: { method: "POST", path: "/exam/results-v2/publish", tags: ["results"], summary: "Publish (or re-issue) one class's exam, term or final result", protect: true } })
+      .input(publishResultInput)
+      .output(publishResultOutputSchema)
+      .mutation(({ ctx, input }) => resultsPublishService.publish(ctx.scope, ctx.userId, input)),
+    correctMark: staffProcedure("marks:publish")
+      .meta({ openapi: { method: "POST", path: "/exam/results-v2/correct", tags: ["results"], summary: "Correct a published mark (ledger first); re-issue sends the cards", protect: true } })
+      .input(correctMarkInput)
+      .output(z.object({ componentResultId: z.uuid() }))
+      .mutation(({ ctx, input }) => resultsPublishService.correctMark(ctx.scope, ctx.userId, input)),
+    lock: staffProcedure("exam:publish", { resolveOwner: resolveExamOwner })
+      .meta({ openapi: { method: "POST", path: "/exam/results-v2/lock/{id}", tags: ["results"], summary: "Lock a published exam", protect: true } })
+      .input(z.object({ id: z.uuid() }))
+      .output(z.object({ status: z.literal("locked") }))
+      .mutation(({ ctx, input }) => resultsPublishService.lock(ctx.scope, ctx.userId, input.id)),
+    unlock: staffProcedure("exam:publish", { resolveOwner: resolveExamOwner })
+      .meta({ openapi: { method: "POST", path: "/exam/results-v2/unlock/{id}", tags: ["results"], summary: "Unlock a locked exam, with a reason", protect: true } })
+      .input(unlockExamInput)
+      .output(z.object({ status: z.literal("published") }))
+      .mutation(({ ctx, input }) => resultsPublishService.unlock(ctx.scope, ctx.userId, input.id, input.reason)),
 
     passRules: router({
       list: staffProcedure("exam:read")

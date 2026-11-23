@@ -258,3 +258,39 @@ export const saveMarksBatchOutputSchema = z.object({
   failed: z.array(z.object({ studentId: z.uuid(), componentId: z.uuid(), reason: z.string() })),
 });
 export type SaveMarksBatchOutput = z.infer<typeof saveMarksBatchOutputSchema>;
+
+// ---------------------------------------------------------------------------
+// Publish, re-issue, correct, lock (rules page §6)
+// ---------------------------------------------------------------------------
+
+const resultTarget = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("exam"), examId: z.uuid() }),
+  z.object({ kind: z.literal("term"), termId: z.uuid() }),
+  z.object({ kind: z.literal("final") }),
+]);
+
+export const publishResultInput = z.object({
+  academicYearId: z.uuid(),
+  classId: z.uuid(),
+  target: resultTarget,
+  digest: z.string().min(8).max(64),
+  confirmDefault: z.boolean().optional(),
+  reason: z.string().trim().min(3).max(500).nullable().optional(),
+});
+export type PublishResultInput = z.infer<typeof publishResultInput>;
+export const publishResultOutputSchema = z.object({ issued: z.number(), unchanged: z.number() });
+
+export const correctMarkInput = z.object({
+  componentResultId: z.uuid(),
+  marks: z.string().regex(/^-?\d{1,4}(\.\d{1,2})?$/).nullable(),
+  grade: z.string().trim().max(10).nullable(),
+  isAbsent: z.boolean(),
+  isMedical: z.boolean(),
+  isExempted: z.boolean(),
+  exemptionType: z.enum(["medical", "disability", "board_approved", "other"]).nullable(),
+  reason: z.string().trim().min(3).max(500),
+  revisionType: z.enum(["marks_correction", "re_evaluation", "data_entry_error", "other"]),
+});
+export type CorrectMarkInput = z.infer<typeof correctMarkInput>;
+
+export const unlockExamInput = z.object({ id: z.uuid(), reason: z.string().trim().min(3).max(500) });

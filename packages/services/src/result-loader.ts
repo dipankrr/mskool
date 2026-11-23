@@ -76,6 +76,8 @@ export interface LoadedClass {
     subjects: { subjectId: string; name: string; counts: boolean; marks: "number" | "grade"; combinedOf: string[]; partOf: string | null; sequence: number }[];
     roster: { studentId: string; firstName: string; lastName: string; admissionNumber: string; rollNumber: string | null; sectionId: string | null; sectionName: string | null }[];
     setups: Map<string, { isDefault: boolean; choice: string; confirmed: boolean; label: string }>;
+    /** How many sources a default could pick from: a default over 2 or more needs the one-tap confirm. */
+    defaultCandidates: Map<string, number>;
   };
 }
 
@@ -289,6 +291,7 @@ export async function loadClassResults(
   const thisOrder = classRows.find((c) => c.id === classId)?.numericOrder ?? null;
   const results = new Map<string, ResultDef>();
   const setupMeta = new Map<string, { isDefault: boolean; choice: string; confirmed: boolean; label: string }>();
+  const defaultCandidates = new Map<string, number>();
 
   const build = (id: string, kind: ResultDef["kind"], setup: (typeof setups)[number] | null, fallback: { method: ResultDef["method"]; lines: LineDef[]; choice: string }, label: string) => {
     const shape = setup
@@ -338,6 +341,7 @@ export async function loadClassResults(
       ? { ...linesForChoice({ kind: "one_only", source: { exam: last.id } }), choice: "one_only" }
       : { method: "add_up" as const, lines: [], choice: "one_only" };
     build(`term:${t.id}`, "term", pick("term", (s) => s.termId === t.id), fallback, t.name);
+    defaultCandidates.set(`term:${t.id}`, counting.length);
   }
   const lastTerm = termRows[termRows.length - 1];
   build(
@@ -348,6 +352,7 @@ export async function loadClassResults(
     "Final result",
   );
 
+  defaultCandidates.set("final", termRows.length);
   const targetId = resultIdOf(input.target);
   if (!results.has(targetId)) throw new Error("That result isn't part of this class's year.");
 
@@ -446,6 +451,7 @@ export async function loadClassResults(
       })),
       roster: roster.map((r) => ({ studentId: r.studentId, firstName: r.firstName, lastName: r.lastName, admissionNumber: r.admissionNumber, rollNumber: r.rollNumber, sectionId: r.sectionId, sectionName: r.sectionName })),
       setups: setupMeta,
+      defaultCandidates,
     },
   };
 }

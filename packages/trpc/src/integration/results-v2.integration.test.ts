@@ -20,6 +20,7 @@ import {
   organizations,
   schools,
   sections,
+  publishedReportCards,
   studentComponentResults,
   studentEnrollments,
   studentSubjectExceptionEvents,
@@ -29,8 +30,8 @@ import {
   terms,
   user,
 } from "@repo/db/schema";
-import { classSubjectSetupService, marksBatchService, resultSetupService, resultsV2Service } from "@repo/services";
-import { eq } from "drizzle-orm";
+import { classSubjectSetupService, marksBatchService, resultSetupService, resultsPublishService, resultsV2Service } from "@repo/services";
+import { and, eq } from "drizzle-orm";
 
 const RUN = `rv2-itg-${Date.now()}`;
 const USER = `u-${RUN}`;
@@ -267,5 +268,58 @@ describe("batch marks save", () => {
     await expect(
       marksBatchService.saveBatch(scope, USER, { examId: ids.hy!, scheduleId: "00000000-0000-4000-8000-000000000000", sectionId: ids.section!, subjectId: ids.English!, cells: [{ componentId: "00000000-0000-4000-8000-000000000000", studentId: ids.Riya!, isAbsent: false, isExempted: false, isMedical: false }] }),
     ).rejects.toThrow("That paper was not found.");
+  });
+});
+
+describe("publish, re-issue, correct, lock", () => {
+  it("publishes only on a matching digest, re-issues only changed cards, and locks", async () => {
+    const base = { organizationId: scope.organizationId, schoolId: scope.schoolId! };
+    const [exam] = await db.insert(exams).values({ ...base, academicYearId: ids.year!, termId: ids.term!, name: "Publish test", status: "under_verification", createdBy: USER }).returning();
+    const [paper] = await db.insert(examSubjectSchedules).values({ ...base, examId: exam!.id, classId: ids.klass!, subjectId: ids.English!, examDate: "2038-09-25", startTime: "09:00:00", durationMinutes: 60, passMarks: "33.00" }).returning();
+    const [part] = await db.insert(examComponents).values({ ...base, scheduleId: paper!.id, name: "Written", maxMarks: "100.00", passMarks: "33.00", weightagePercentage: "100.00" }).returning();
+    const [riyaMark] = await db.insert(studentComponentResults).values([
+      { ...base, studentId: ids.Riya!, examId: exam!.id, scheduleId: paper!.id, componentId: part!.id, marksObtained: "70.00", resultStatus: "entered" },
+      { ...base, studentId: ids.Arun!, examId: exam!.id, scheduleId: paper!.id, componentId: part!.id, marksObtained: "20.00", resultStatus: "entered" },
+    ]).returning();
+    const target = { kind: "exam" as const, examId: exam!.id };
+    const view = () => resultsV2Service.classResult(scope, { academicYearId: ids.year!, classId: ids.klass!, target });
+    const publish = (digest: string, reason?: string) => resultsPublishService.publish(scope, USER, { academicYearId: ids.year!, classId: ids.klass!, target, digest, reason: reason ?? null });
+
+    const v1 = await view();
+    expect(v1.publication.published).toBe(false);
+    await expect(publish("not-the-digest")).rejects.toThrow("Marks or the rules changed after you opened this.");
+    expect(await publish(v1.digest)).toEqual({ issued: 2, unchanged: 0 });
+    const frozen = await db.select().from(studentComponentResults).where(eq(studentComponentResults.componentId, part!.id));
+    expect(frozen.every((r) => r.resultStatus === "published")).toBe(true);
+
+    // Nothing changed: publishing again issues nothing.
+    const v2 = await view();
+    expect([v2.publication.published, v2.publication.cardsDiffer]).toEqual([true, 0]);
+    expect(await publish(v2.digest)).toEqual({ issued: 0, unchanged: 2 });
+
+    // A correction: the ledger, then one card differs, then re-issue makes version 2 for Riya only.
+    await resultsPublishService.correctMark(scope, USER, { componentResultId: riyaMark!.id, marks: "75.00", grade: null, isAbsent: false, isMedical: false, isExempted: false, exemptionType: null, reason: "Totalled wrong", revisionType: "marks_correction" });
+    const v3 = await view();
+    expect(v3.publication.cardsDiffer).toBe(1);
+    expect(v3.students.find((s) => s.studentId === ids.Riya)!.cardDiffers).toBe(true);
+    expect(await publish(v3.digest, "Totalled wrong")).toEqual({ issued: 1, unchanged: 1 });
+    const cards = await db.select().from(publishedReportCards).where(and(eq(publishedReportCards.examId, exam!.id), eq(publishedReportCards.studentId, ids.Riya!)));
+    expect(cards.map((c) => [c.version, c.isCurrent, c.revisionReason]).sort()).toEqual([[1, false, null], [2, true, "Totalled wrong"]]);
+
+    // Lock closes corrections; unlock needs a reason and opens them again.
+    await db.update(exams).set({ status: "published" }).where(eq(exams.id, exam!.id));
+    await resultsPublishService.lock(scope, USER, exam!.id);
+    const fix = { componentResultId: riyaMark!.id, marks: "76.00", grade: null, isAbsent: false, isMedical: false, isExempted: false, exemptionType: null, reason: "Again", revisionType: "marks_correction" as const };
+    await expect(resultsPublishService.correctMark(scope, USER, fix)).rejects.toThrow("This exam is locked.");
+    await resultsPublishService.unlock(scope, USER, exam!.id, "Found a mistake while issuing a TC");
+    await expect(resultsPublishService.correctMark(scope, USER, fix)).resolves.toEqual({ componentResultId: riyaMark!.id });
+    // Slow only from a laptop: every query inside a publish transaction is a full round trip.
+  }, 240_000);
+
+  it("a term can't publish before the exams it uses", async () => {
+    const v = await resultsV2Service.classResult(scope, { academicYearId: ids.year!, classId: ids.klass!, target: { kind: "term", termId: ids.term! } });
+    await expect(
+      resultsPublishService.publish(scope, USER, { academicYearId: ids.year!, classId: ids.klass!, target: { kind: "term", termId: ids.term! }, digest: v.digest, confirmDefault: true }),
+    ).rejects.toThrow(/Publish every exam this result uses first|marks missing/);
   });
 });

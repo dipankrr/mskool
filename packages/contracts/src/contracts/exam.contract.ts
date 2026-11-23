@@ -847,6 +847,8 @@ const ranksSchema = z.object({ class: z.number().nullable(), section: z.number()
 
 export const classResultV2OutputSchema = z.object({
   result: z.object({ id: z.string(), label: z.string(), isDefault: z.boolean(), choice: z.string(), confirmed: z.boolean() }),
+  digest: z.string(),
+  publication: z.object({ published: z.boolean(), cardsDiffer: z.number(), lastPublishedAt: z.date().nullable() }),
   subjects: z.array(
     z.object({
       subjectId: z.uuid(),
@@ -879,6 +881,8 @@ export const classResultV2OutputSchema = z.object({
       ranks: ranksSchema,
       incomplete: z.boolean(),
       attendancePercent: z.string().nullable(),
+      digest: z.string(),
+      cardDiffers: z.boolean(),
       subjects: z.array(
         z.object({
           subjectId: z.uuid(),
