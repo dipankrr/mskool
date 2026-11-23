@@ -113,7 +113,22 @@ const t = {
 type RevisionType = keyof typeof t.reasons;
 const num = (v: string | null | undefined) => (v == null ? "–" : plainNumber(v));
 
-export function ResultsV2Screen({ academicYearId, classId, className, target, label }: { academicYearId: string; classId: string; className: string; target: ResultTargetParam; label: string }) {
+export function ResultsV2Screen({
+  academicYearId,
+  classId,
+  className,
+  target,
+  label,
+  examStatus,
+}: {
+  academicYearId: string;
+  classId: string;
+  className: string;
+  target: ResultTargetParam;
+  label: string;
+  /** An exam's own status, for lock / unlock (the whole exam, every class). */
+  examStatus?: string;
+}) {
   const scope = useExamScope();
   const utils = trpc.useUtils();
   const toast = useToast();
@@ -123,6 +138,9 @@ export function ResultsV2Screen({ academicYearId, classId, className, target, la
     { enabled: scope.ready && Boolean(scope.organizationId) && Boolean(academicYearId) && Boolean(classId), staleTime: 5_000 },
   );
   const publishM = trpc.exam.resultsV2.publish.useMutation();
+  const lockM = trpc.exam.resultsV2.lock.useMutation();
+  const unlockM = trpc.exam.resultsV2.unlock.useMutation();
+  const [unlockOpen, setUnlockOpen] = useState(false);
 
   const [section, setSection] = useState("all");
   const [filter, setFilter] = useState<"all" | "fail" | "missing" | "differ">("all");
@@ -175,6 +193,24 @@ export function ResultsV2Screen({ academicYearId, classId, className, target, la
     return null;
   };
 
+  const locked = examStatus === "locked";
+  const doLock = () => {
+    if (target.kind !== "exam") return;
+    Alert.alert("Lock this exam?", "Every class's marks and cards are frozen. Unlocking later needs a reason, and is recorded.", [
+      { text: t.cancel, style: "cancel" },
+      {
+        text: "Lock",
+        onPress: () =>
+          void lockM
+            .mutateAsync({ ...base, id: target.examId })
+            .then(async () => {
+              toast.show("Exam locked");
+              await Promise.all([refresh(), utils.exam.exam.byId.invalidate()]);
+            })
+            .catch(alertError),
+      },
+    ]);
+  };
   const refresh = async () => {
     await utils.exam.resultsV2.class.invalidate();
     await utils.exam.publication.list.invalidate().catch(() => undefined);
@@ -201,13 +237,21 @@ export function ResultsV2Screen({ academicYearId, classId, className, target, la
     }
   };
 
-  const footer = !scope.canPublish || !data ? undefined : !published ? (
+  const footer = !scope.canPublish || !data ? undefined : locked ? (
+    <FootBar hint="Locked: marks and cards are frozen">
+      <Cta title="Unlock" tone="ghost" icon="lock" onPress={() => setUnlockOpen(true)} testID="rv2-unlock" />
+    </FootBar>
+  ) : !published ? (
     <FootBar hint={counts.missing > 0 ? `${counts.missing} ${counts.missing === 1 ? "student has" : "students have"} marks missing` : null}>
       <Cta title={t.publish} tone="dark" disabled={counts.missing > 0} onPress={() => setPublishOpen(true)} testID="rv2-publish" />
     </FootBar>
   ) : differ > 0 ? (
     <FootBar>
       <Cta title={t.reissue(differ)} tone="dark" onPress={() => setReissueOpen(true)} testID="rv2-reissue" />
+    </FootBar>
+  ) : target.kind === "exam" && examStatus === "published" ? (
+    <FootBar hint="Published. Lock it once every class is done.">
+      <Cta title="Lock exam" tone="ghost" icon="lock" busy={lockM.isPending} onPress={doLock} testID="rv2-lock" />
     </FootBar>
   ) : undefined;
 
@@ -416,6 +460,23 @@ export function ResultsV2Screen({ academicYearId, classId, className, target, la
             );
           })()
         : null}
+
+      {unlockOpen && target.kind === "exam" ? (
+        <UnlockSheet
+          busy={unlockM.isPending}
+          onClose={() => setUnlockOpen(false)}
+          onSend={(reason) =>
+            void unlockM
+              .mutateAsync({ ...base, id: target.examId, reason })
+              .then(async () => {
+                setUnlockOpen(false);
+                toast.show("Exam unlocked");
+                await Promise.all([refresh(), utils.exam.exam.byId.invalidate()]);
+              })
+              .catch(alertError)
+          }
+        />
+      ) : null}
 
       {reissueOpen ? <ReissueSheet n={differ} busy={publishM.isPending} onClose={() => setReissueOpen(false)} onSend={(reason) => void doPublish({ reason })} /> : null}
     </View>,
@@ -638,6 +699,27 @@ function CorrectionSheet({ examId, student, subjectName, onClose, onDone }: { ex
   );
 }
 
+function UnlockSheet({ busy, onClose, onSend }: { busy: boolean; onClose: () => void; onSend: (reason: string) => void }) {
+  const [reason, setReason] = useState("");
+  return (
+    <ExamSheet
+      title="Unlock this exam"
+      meta="Marks can be corrected again. The reason is recorded."
+      onClose={onClose}
+      testID="rv2-unlock-sheet"
+      buttons={
+        <>
+          <Cta title="Unlock" tone="dark" busy={busy} disabled={reason.trim().length < 3} onPress={() => onSend(reason.trim())} testID="rv2-unlock-go" />
+          <Cta title={t.cancel} tone="ghost" onPress={onClose} />
+        </>
+      }
+    >
+      <ThemedText style={styles.flbl}>Why</ThemedText>
+      <TextInput value={reason} onChangeText={setReason} placeholder="e.g. Re-evaluation of Maths papers" placeholderTextColor={colors.chevron} style={styles.reasonInput} maxLength={500} testID="rv2-unlock-reason" />
+    </ExamSheet>
+  );
+}
+
 function ReissueSheet({ n, busy, onClose, onSend }: { n: number; busy: boolean; onClose: () => void; onSend: (reason: string) => void }) {
   const [reason, setReason] = useState("");
   return (
@@ -738,6 +820,7 @@ export function ExamClassResultsV2() {
       className={names.className(classId) ?? "Class"}
       target={{ kind: "exam", examId }}
       label={exam.name}
+      examStatus={exam.status}
     />
   );
 }
