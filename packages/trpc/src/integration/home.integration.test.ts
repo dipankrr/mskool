@@ -12,6 +12,8 @@ import { beforeAll, describe, expect, it } from "vitest";
  * FIXTURE ISOLATION: the shared authz world (read-only here).
  */
 import { db } from "@repo/db";
+import { examComponents, examSubjectSchedules, exams } from "@repo/db/schema";
+import { eq } from "drizzle-orm";
 import { appRouter } from "../router";
 import { buildWorld, type IntegrationWorld } from "./world";
 
@@ -103,6 +105,40 @@ describe("staff Home reads (ADR-072)", () => {
       date: TODAY,
     });
     expect(foreign).toEqual({ open: [], upcoming: [] });
+  });
+
+  it("myPapers: the class teacher gets her section's term grades from the exam that carries them", async () => {
+    // ADR-079: a hidden, date-less entry per term-grade subject. Made here and
+    // removed after; no mark is ever typed in it.
+    const tenant = { organizationId: w.orgAId, schoolId: w.schoolA1Id };
+    const [exam] = await db
+      .insert(exams)
+      .values({ ...tenant, academicYearId: w.currentYearAId, termId: w.termA1T1Id, name: `ITG term grades ${Date.now()}`, status: "marks_entry", carriesTermGrades: true, createdBy: w.users.teacherC6 })
+      .returning();
+    try {
+      const [entry] = await db
+        .insert(examSubjectSchedules)
+        .values({ ...tenant, examId: exam!.id, classId: w.class6Id, subjectId: w.subjectA1PhysicsId, examDate: "2025-09-30", startTime: "00:00:00", durationMinutes: 0, passMarks: "0.00", isTermGrade: true })
+        .returning();
+      await db.insert(examComponents).values({ ...tenant, scheduleId: entry!.id, name: "Grade", maxMarks: "100.00", passMarks: "0.00", weightagePercentage: "100.00" });
+
+      const mine = await makeCaller(w.users.teacherC6)("home.myPapers", { ...tenant, date: TODAY });
+      const term = mine.open.filter((p: { examId: string }) => p.examId === exam!.id);
+      expect(term.map((p: { sectionId: string; scheduleId: string }) => [p.sectionId, p.scheduleId])).toEqual([[w.section6aId, entry!.id]]);
+      // Never listed as an upcoming exam day.
+      expect(mine.upcoming.some((u: { examName: string }) => u.examName === exam!.name)).toBe(false);
+
+      // A teacher assigned that subject gets it for her own section only:
+      // this one teaches 6-A Maths and 6-B Physics, so 6-B and never 6-A.
+      const other = await makeCaller(w.users.subjectS6A)("home.myPapers", { ...tenant, date: TODAY });
+      const hers = other.open.filter((p: { examId: string }) => p.examId === exam!.id).map((p: { sectionId: string }) => p.sectionId);
+      expect(hers).toEqual([w.section6bId]);
+    } finally {
+      const ids = (await db.select({ id: examSubjectSchedules.id }).from(examSubjectSchedules).where(eq(examSubjectSchedules.examId, exam!.id))).map((r) => r.id);
+      for (const id of ids) await db.delete(examComponents).where(eq(examComponents.scheduleId, id));
+      await db.delete(examSubjectSchedules).where(eq(examSubjectSchedules.examId, exam!.id));
+      await db.delete(exams).where(eq(exams.id, exam!.id));
+    }
   });
 
   it("org: the org admin sees every branch, the branch principal only hers", async () => {

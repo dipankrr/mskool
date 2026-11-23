@@ -17,6 +17,8 @@ import {
   examComponents,
   examSubjectSchedules,
   exams,
+  gradingScaleBands,
+  gradingScales,
   organizations,
   schools,
   sections,
@@ -262,6 +264,21 @@ describe("batch marks save", () => {
     expect(kept.saved[0]!.remark).toBe("Fever");
     const cleared = await call([cell(ids.Arun!, { isMedical: true, remark: null })]);
     expect(cleared.saved[0]!.remark).toBeNull();
+
+    // A typed grade must be on the subject's scale (here the school default):
+    // any case is taken as the scale's own label, a made-up one is refused.
+    let [scale] = await db.select().from(gradingScales).where(and(eq(gradingScales.schoolId, scope.schoolId!), eq(gradingScales.isDefault, true)));
+    if (!scale) {
+      [scale] = await db.insert(gradingScales).values({ organizationId: scope.organizationId, schoolId: scope.schoolId!, name: `ITG scale ${Date.now()}`, isDefault: true }).returning();
+      await db.insert(gradingScaleBands).values([
+        { organizationId: scope.organizationId, schoolId: scope.schoolId!, gradingScaleId: scale!.id, minMarks: "50.00", maxMarks: "100.00", gradeLabel: "A", sequenceNumber: 1 },
+        { organizationId: scope.organizationId, schoolId: scope.schoolId!, gradingScaleId: scale!.id, minMarks: "0.00", maxMarks: "49.99", gradeLabel: "B", sequenceNumber: 2 },
+      ]);
+    }
+    const [band] = await db.select().from(gradingScaleBands).where(eq(gradingScaleBands.gradingScaleId, scale!.id)).limit(1);
+    const graded = await call([cell(ids.Arun!, { grade: band!.gradeLabel.toLowerCase() }), cell(ids.Riya!, { grade: "A1B2" })]);
+    expect(graded.saved.map((r) => [r.studentId, r.gradeObtained])).toEqual([[ids.Arun, band!.gradeLabel]]);
+    expect(graded.failed[0]!.reason).toMatch(/^That grade isn't on this subject's scale. Use one of: /);
 
     // A checked mark can't be changed by the batch.
     await db.update(studentComponentResults).set({ resultStatus: "verified" }).where(eq(studentComponentResults.componentId, part!.id));

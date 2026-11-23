@@ -192,7 +192,7 @@ export class HomeService {
    * session's login, and only counts come back.
    */
   async myPapers(userId: string, input: HomeMyPapersInput): Promise<HomeMyPapers> {
-    const pairs = await db
+    const subjectPairs = db
       .select({
         sectionId: sections.id,
         sectionName: sections.name,
@@ -216,6 +216,56 @@ export class HomeService {
         ),
       )
       .orderBy(asc(classes.numericOrder), asc(sections.name), asc(subjects.name));
+    // ADR-079: the class teacher types her section's term grades (Discipline
+    // etc.) in the exam that carries them, so those entries are her papers too.
+    const homeroom = db
+      .select({
+        sectionId: sections.id,
+        sectionName: sections.name,
+        classId: sections.classId,
+        className: classes.name,
+        academicYearId: sections.academicYearId,
+      })
+      .from(STA)
+      .innerJoin(staff, eq(STA.staffId, staff.id))
+      .innerJoin(sections, eq(STA.sectionId, sections.id))
+      .innerJoin(classes, eq(sections.classId, classes.id))
+      .where(
+        and(
+          eq(STA.organizationId, input.organizationId),
+          eq(STA.schoolId, input.schoolId),
+          eq(staff.userId, userId),
+          eq(STA.role, "class_teacher"),
+          assignmentIsCurrent(),
+        ),
+      );
+    const [subjectRows, homeroomRows] = await Promise.all([subjectPairs, homeroom]);
+    const pairs = [...subjectRows];
+    if (homeroomRows.length > 0) {
+      const termRows = await db
+        .select({ classId: examSubjectSchedules.classId, subjectId: subjects.id, subjectName: subjects.name })
+        .from(examSubjectSchedules)
+        .innerJoin(exams, eq(examSubjectSchedules.examId, exams.id))
+        .innerJoin(subjects, eq(examSubjectSchedules.subjectId, subjects.id))
+        .where(
+          and(
+            eq(exams.organizationId, input.organizationId),
+            eq(exams.schoolId, input.schoolId),
+            inArray(exams.status, [...OPEN_EXAM]),
+            inArray(examSubjectSchedules.classId, [...new Set(homeroomRows.map((h) => h.classId))]),
+            eq(examSubjectSchedules.isTermGrade, true),
+          ),
+        );
+      const have = new Set(pairs.map((p) => `${p.sectionId}|${p.subjectId}`));
+      for (const h of homeroomRows) {
+        for (const t of termRows) {
+          const key = `${h.sectionId}|${t.subjectId}`;
+          if (t.classId !== h.classId || have.has(key)) continue;
+          have.add(key);
+          pairs.push({ ...h, subjectId: t.subjectId, subjectName: t.subjectName });
+        }
+      }
+    }
 
     if (pairs.length === 0) return { open: [], upcoming: [] };
 
@@ -232,6 +282,7 @@ export class HomeService {
         sectionId: examSubjectSchedules.sectionId,
         subjectId: examSubjectSchedules.subjectId,
         examDate: examSubjectSchedules.examDate,
+        isTermGrade: examSubjectSchedules.isTermGrade,
       })
       .from(examSubjectSchedules)
       .innerJoin(exams, eq(examSubjectSchedules.examId, exams.id))
@@ -242,7 +293,6 @@ export class HomeService {
           inArray(exams.status, [...new Set([...OPEN_EXAM, ...UPCOMING_EXAM])]),
           inArray(examSubjectSchedules.subjectId, subjectIds),
           inArray(examSubjectSchedules.classId, classIds),
-          eq(examSubjectSchedules.isTermGrade, false),
         ),
       )
       .orderBy(asc(examSubjectSchedules.examDate));
@@ -266,7 +316,7 @@ export class HomeService {
         if (!paper) continue;
         if ((OPEN_EXAM as readonly string[]).includes(paper.status)) {
           openPapers.push({ pair, paper });
-        } else if (paper.examDate >= input.date && paper.examDate <= addDays(input.date, 30)) {
+        } else if (!paper.isTermGrade && paper.examDate >= input.date && paper.examDate <= addDays(input.date, 30)) {
           upcoming.push({
             examName: paper.examName,
             examDate: paper.examDate,

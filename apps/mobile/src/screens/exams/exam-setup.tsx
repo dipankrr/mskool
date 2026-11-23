@@ -477,6 +477,8 @@ export function ExamSetupScreen({ embedded }: { embedded?: EmbeddedExam } = {}) 
         id: sourceId,
       });
       if (!source) throw new Error(c.copyGone);
+      // The hidden term-grade entries are made by the toggle, never copied as papers.
+      source.schedules = source.schedules.filter((row) => !row.isTermGrade);
       const sourceYear = source.exam.academicYearId;
       const sourceSections =
         sourceYear === scope.academicYear?.id

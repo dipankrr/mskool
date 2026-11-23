@@ -152,7 +152,10 @@ export function PaperScreen() {
   const sectionsQuery = useExamSections(true, detail.data?.exam.academicYearId);
   const utils = trpc.useUtils();
 
-  const paper = detail.data?.schedules.find((row) => row.id === scheduleId) ?? null;
+  const paper =
+    detail.data?.schedules.find((row) => row.id === scheduleId) ??
+    detail.data?.termGrades.find((row) => row.id === scheduleId) ??
+    null;
   const exam = detail.data?.exam ?? null;
   const { pairs } = useMyPairs(paper ? [paper.classId] : []);
 
@@ -519,7 +522,9 @@ export function PaperScreen() {
   // arrives as 35); a teacher reads the paper's own scale, so sum the raw ones.
   const totalPass = components.reduce((sum, c) => sum + c.pass, 0);
   const meta =
-    exam && data
+    exam && data && paper?.isTermGrade
+      ? copy.exams.paper.termGradeMeta(exam.name)
+      : exam && data
       ? copy.exams.paper.meta(
           exam.name,
           displayMarks(String(totalMax)),

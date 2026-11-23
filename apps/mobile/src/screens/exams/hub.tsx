@@ -128,6 +128,9 @@ export function ExamHubScreen() {
 
   const exam = detail.data?.exam ?? null;
   const papers = useMemo(() => detail.data?.schedules ?? [], [detail.data]);
+  // Term grades carried by this exam (ADR-079): typed in the marks grid like a
+  // paper, but they have no exam day, so they are open from the start.
+  const termGrades = useMemo(() => detail.data?.termGrades ?? [], [detail.data]);
   const listRow = list.data?.find((row) => row.id === examId) ?? null;
   const status = exam?.status ?? "draft";
   const check = exam?.checkMarks ?? false;
@@ -154,7 +157,7 @@ export function ExamHubScreen() {
     }, []),
   );
 
-  const paperById = useMemo(() => new Map(papers.map((paper) => [paper.id, paper])), [papers]);
+  const paperById = useMemo(() => new Map([...papers, ...termGrades].map((paper) => [paper.id, paper])), [papers, termGrades]);
   const classIds = useMemo(
     () =>
       [...new Set(papers.map((paper) => paper.classId))].sort(
@@ -859,7 +862,7 @@ export function ExamHubScreen() {
             const head = id ? (name ? `${short(classId)}-${name}` : short(classId)) : sectioned.has(classId) ? t.marks.noSection : (names.className(classId) ?? "");
             return { key: id ?? "all", label: students ? `${head} · ${students}` : head, id };
           });
-    const classPapers = papers.filter((paper) => paper.classId === classId);
+    const classPapers = [...papers, ...termGrades].filter((paper) => paper.classId === classId);
     const subjectIds = [...new Set(classPapers.map((paper) => paper.subjectId))].sort((a, b) =>
       (names.subjectName(a) ?? "").localeCompare(names.subjectName(b) ?? ""),
     );
@@ -877,7 +880,7 @@ export function ExamHubScreen() {
           for (const tch of row.teachers ?? []) {
             if (!who.some((w) => (w.userId && w.userId === tch.userId) || w.firstName === tch.firstName)) who.push(tch);
           }
-          const isWrittenNow = isWritten(paper.examDate, today);
+          const isWrittenNow = paper.isTermGrade || isWritten(paper.examDate, today);
           const st = paperState(row, { checkMarks: check, written: isWrittenNow });
           const tile = dayTile(paper.examDate.slice(0, 10));
           const label =
@@ -912,7 +915,10 @@ export function ExamHubScreen() {
     const total = countRows.length;
     const teachers = new Set(missingRows.flatMap((row) => (row.teachers ?? []).map((tch) => tch.userId ?? tch.firstName)));
     const oldest = missingRows
-      .map((row) => paperById.get(row.scheduleId)?.examDate.slice(0, 10) ?? "")
+      .map((row) => {
+        const paper = paperById.get(row.scheduleId);
+        return paper && !paper.isTermGrade ? paper.examDate.slice(0, 10) : "";
+      })
       .filter(Boolean)
       .sort()[0];
     const yours = mine

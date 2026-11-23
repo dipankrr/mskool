@@ -1,8 +1,21 @@
 import type { DataScope } from "@repo/authz";
 import type { SaveMarksBatchInput, SaveMarksBatchOutput } from "@repo/contracts";
 import { db } from "@repo/db";
-import { examComponents, examSubjectSchedules, exams, sections, studentComponentResults, studentEnrollments } from "@repo/db/schema";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import {
+  classResultDefaults,
+  classSubjectMappings,
+  classSubjectResultSettings,
+  examComponents,
+  examSubjectSchedules,
+  exams,
+  gradingScaleBands,
+  gradingScales,
+  sections,
+  studentComponentResults,
+  studentEnrollments,
+} from "@repo/db/schema";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import type { Tx } from "./exam-shared";
 import { requireSchoolId } from "./academic.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { toHundredths } from "./exams-maths";
@@ -65,6 +78,11 @@ export class MarksBatchService {
           .for("update"),
       ]);
       if (section.length === 0) throw refuse("NOT_FOUND", "That section is not in this class.");
+      // A typed grade must be one on this subject's scale. Read only when a
+      // grade is in the batch; null when the school has no scale to check by.
+      const allowedGrades = input.cells.some((c) => c.grade?.trim())
+        ? await gradeLabelsFor(tx, schoolId, paper.academicYearId, paper.classId, paper.subjectId)
+        : null;
 
       const maxOf = new Map(components.map((c) => [c.id, toHundredths(c.maxMarks)]));
       const enrolment = new Map(enrolled.map((e) => [e.studentId, e]));
@@ -97,7 +115,12 @@ export class MarksBatchService {
           if (v < 0n && !paper.allowsNegativeMarking) { fail("This exam doesn't allow negative marks."); continue; }
           if (v > maxOf.get(c.componentId)!) { fail("More than the full marks."); continue; }
         }
-        const grade = absent || c.isExempted ? null : c.grade?.trim() || null;
+        let grade = absent || c.isExempted ? null : c.grade?.trim() || null;
+        if (grade !== null && allowedGrades) {
+          const match = allowedGrades.find((g) => g.toUpperCase() === grade!.toUpperCase());
+          if (!match) { fail(`That grade isn't on this subject's scale. Use one of: ${allowedGrades.join(", ")}.`); continue; }
+          grade = match;
+        }
         const hasValue = marks !== null || grade !== null || absent || c.isExempted;
         rows.push({
           organizationId: scope.organizationId,
@@ -171,3 +194,37 @@ export class MarksBatchService {
 }
 
 export const marksBatchService = new MarksBatchService();
+
+/**
+ * The grade labels a subject may be typed with: the subject's own scale, else
+ * the class's result default, else the school's, else the school's default
+ * scale. Three queries in one wave. Null when there is no scale at all.
+ */
+async function gradeLabelsFor(tx: Tx, schoolId: string, academicYearId: string, classId: string, subjectId: string): Promise<string[] | null> {
+  const [own, defaults, scales] = await Promise.all([
+    tx
+      .select({ scaleId: classSubjectResultSettings.gradingScaleId })
+      .from(classSubjectMappings)
+      .innerJoin(classSubjectResultSettings, eq(classSubjectResultSettings.mappingId, classSubjectMappings.id))
+      .where(and(eq(classSubjectMappings.schoolId, schoolId), eq(classSubjectMappings.academicYearId, academicYearId), eq(classSubjectMappings.classId, classId), eq(classSubjectMappings.subjectId, subjectId))),
+    tx
+      .select({ classId: classResultDefaults.classId, scaleId: classResultDefaults.gradingScaleId })
+      .from(classResultDefaults)
+      .where(and(eq(classResultDefaults.schoolId, schoolId), eq(classResultDefaults.academicYearId, academicYearId), or(eq(classResultDefaults.classId, classId), isNull(classResultDefaults.classId)))),
+    tx
+      .select({ scaleId: gradingScales.id, isDefault: gradingScales.isDefault, label: gradingScaleBands.gradeLabel })
+      .from(gradingScales)
+      .innerJoin(gradingScaleBands, eq(gradingScaleBands.gradingScaleId, gradingScales.id))
+      .where(eq(gradingScales.schoolId, schoolId))
+      .orderBy(gradingScaleBands.sequenceNumber),
+  ]);
+  const scaleId =
+    own.find((o) => o.scaleId)?.scaleId ??
+    defaults.find((d) => d.classId === classId)?.scaleId ??
+    defaults.find((d) => d.classId === null)?.scaleId ??
+    scales.find((s) => s.isDefault)?.scaleId ??
+    null;
+  if (!scaleId) return null;
+  const labels = scales.filter((s) => s.scaleId === scaleId).map((s) => s.label);
+  return labels.length ? [...new Set(labels)] : null;
+}

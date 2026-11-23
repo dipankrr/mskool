@@ -72,6 +72,19 @@ export function useExamDetail(examId: string) {
     {
       enabled: scope.ready && scope.canRead && Boolean(scope.organizationId) && Boolean(examId),
       staleTime: THIRTY_SECONDS,
+      // ADR-079: an exam that carries the term's grades holds one hidden,
+      // date-less entry per term-grade subject. Every screen reads `schedules`
+      // as the date sheet (days, admit cards, the setup editor that saves it
+      // back), so those entries are split off into `termGrades` and only the
+      // screens that want them read them.
+      select: (data) =>
+        data
+          ? {
+              ...data,
+              schedules: data.schedules.filter((row) => !row.isTermGrade),
+              termGrades: data.schedules.filter((row) => row.isTermGrade),
+            }
+          : data,
     },
   );
 }

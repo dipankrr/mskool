@@ -701,7 +701,8 @@ export class ExamConfigService {
         examDate: examSubjectSchedules.examDate,
       })
       .from(examSubjectSchedules)
-      .where(inArray(examSubjectSchedules.examId, ids));
+      // ADR-079: hidden term-grade entries are not papers on the date sheet.
+      .where(and(inArray(examSubjectSchedules.examId, ids), eq(examSubjectSchedules.isTermGrade, false)));
     const published = await db
       .selectDistinct({
         examId: examClassPublication.examId,

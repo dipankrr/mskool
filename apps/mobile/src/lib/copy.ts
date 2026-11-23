@@ -4261,6 +4261,8 @@ export const copy = {
       },
     },
     paper: {
+      /** ADR-079: a term grade typed in the exam that carries it. */
+      termGradeMeta: (exam: string) => `${exam} · term grade, typed with this exam`,
       meta: (exam: string, total: string, pass: string) =>
         `${exam} · out of ${total} · pass ${pass}`,
       sectionLabel: "Section",
