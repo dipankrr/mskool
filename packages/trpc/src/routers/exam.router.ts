@@ -47,6 +47,8 @@ import {
   classResultsOutputSchema,
   classResultV2Input,
   passRuleOutputSchema,
+  saveMarksBatchInput,
+  saveMarksBatchOutputSchema,
   classSubjectSetupInput,
   classSubjectSetupOutputSchema,
   saveCombinedSubjectInput,
@@ -91,6 +93,7 @@ import {
   resultsV2Service,
   resultSetupService,
   classSubjectSetupService,
+  marksBatchService,
 } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -565,6 +568,13 @@ export const examRouter = router({
       .query(({ ctx, input }) =>
         examMarksService.listStudentEntries(ctx.scope, input.id, input.studentId),
       ),
+
+    // ADR-079: the cells typed in the last moment, one call, a fixed number of queries.
+    saveBatch: staffProcedure("marks:create", { subjectGate: true })
+      .meta({ openapi: { method: "PUT", path: "/exam/marks/batch", tags: ["marks"], summary: "Save several marks cells of one paper and section", protect: true } })
+      .input(saveMarksBatchInput)
+      .output(saveMarksBatchOutputSchema)
+      .mutation(({ ctx, input }) => marksBatchService.saveBatch(ctx.scope, ctx.userId, input)),
 
     save: staffProcedure("marks:create", { subjectGate: true })
       .meta({ openapi: { method: "PUT", path: "/exam/marks", tags: ["marks"], summary: "Autosave one marks cell", protect: true } })

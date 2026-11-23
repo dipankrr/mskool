@@ -205,3 +205,56 @@ export const studentSubjectsOutputSchema = z.object({
   noOptionalPicked: z.number(),
 });
 export type StudentSubjectsOutput = z.infer<typeof studentSubjectsOutputSchema>;
+
+// ---------------------------------------------------------------------------
+// Batch marks save (rules page §13): the cells typed in the last moment, one call
+// ---------------------------------------------------------------------------
+
+export const marksCellInput = z
+  .object({
+    componentId: z.uuid(),
+    studentId: z.uuid(),
+    marks: z.string().regex(/^-?\d{1,4}(\.\d{1,2})?$/).nullable().optional(),
+    grade: z.string().trim().max(10).nullable().optional(),
+    isAbsent: z.boolean().default(false),
+    isExempted: z.boolean().default(false),
+    /** Absent for a medical reason: zero until a medical retest. Implies absent. */
+    isMedical: z.boolean().default(false),
+    exemptionType: z.enum(["medical", "disability", "board_approved", "other"]).nullable().optional(),
+    exemptionNote: z.string().max(200).nullable().optional(),
+    remark: z.string().trim().max(500).nullable().optional(),
+    expectedUpdatedAt: z.string().optional(),
+  })
+  .refine((v) => !v.isExempted || v.exemptionType != null, { message: "An exemption needs its type.", path: ["exemptionType"] });
+
+export const saveMarksBatchInput = z.object({
+  examId: z.uuid(),
+  scheduleId: z.uuid(),
+  // The grid's section + the paper's subject: the subject gate answers the
+  // assignment fact on this pair, and every cell must belong to it.
+  sectionId: z.uuid(),
+  subjectId: z.uuid(),
+  cells: z.array(marksCellInput).min(1).max(300),
+});
+export type SaveMarksBatchInput = z.infer<typeof saveMarksBatchInput>;
+
+export const saveMarksBatchOutputSchema = z.object({
+  saved: z.array(
+    z.object({
+      id: z.uuid(),
+      studentId: z.uuid(),
+      componentId: z.uuid(),
+      resultStatus: z.string(),
+      marksObtained: z.string().nullable(),
+      gradeObtained: z.string().nullable(),
+      isAbsent: z.boolean(),
+      isExempted: z.boolean(),
+      isMedical: z.boolean(),
+      remark: z.string().nullable(),
+      updatedAt: z.date(),
+    }),
+  ),
+  /** Cells not saved, each with its reason. The rest of the batch is saved. */
+  failed: z.array(z.object({ studentId: z.uuid(), componentId: z.uuid(), reason: z.string() })),
+});
+export type SaveMarksBatchOutput = z.infer<typeof saveMarksBatchOutputSchema>;

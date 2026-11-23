@@ -29,7 +29,7 @@ import {
   terms,
   user,
 } from "@repo/db/schema";
-import { classSubjectSetupService, resultSetupService, resultsV2Service } from "@repo/services";
+import { classSubjectSetupService, marksBatchService, resultSetupService, resultsV2Service } from "@repo/services";
 import { eq } from "drizzle-orm";
 
 const RUN = `rv2-itg-${Date.now()}`;
@@ -117,7 +117,7 @@ beforeAll(async () => {
     ]);
 
     scope = { organizationId: org!.id, schoolId: school!.id, classId: null, sectionId: null };
-    Object.assign(ids, { year: year!.id, term: term!.id, klass: klass!.id, ut: ut!.id, hy: hy!.id });
+    Object.assign(ids, { year: year!.id, term: term!.id, klass: klass!.id, ut: ut!.id, hy: hy!.id, section: sec!.id });
   });
 });
 
@@ -231,5 +231,41 @@ describe("results v2 integration", () => {
         display: "full_marks", rankBy: "percent", rankTies: "competition", showRank: true, passRuleId: null, noPassFail: false, final: null,
       }),
     ).rejects.toThrow("The weights add up to 90, not 100.");
+  });
+});
+
+describe("batch marks save", () => {
+  it("saves good cells, refuses each bad one with its reason, in one call", async () => {
+    const [exam] = await db.insert(exams).values({ organizationId: scope.organizationId, schoolId: scope.schoolId!, academicYearId: ids.year!, termId: ids.term!, name: "Batch test", status: "marks_entry", createdBy: USER }).returning();
+    const [paper] = await db.insert(examSubjectSchedules).values({ organizationId: scope.organizationId, schoolId: scope.schoolId!, examId: exam!.id, classId: ids.klass!, subjectId: ids.English!, examDate: "2038-09-20", startTime: "09:00:00", durationMinutes: 60, passMarks: "16.50" }).returning();
+    const [part] = await db.insert(examComponents).values({ organizationId: scope.organizationId, schoolId: scope.schoolId!, scheduleId: paper!.id, name: "Written", maxMarks: "50.00", passMarks: "16.50", weightagePercentage: "100.00" }).returning();
+    const call = (cells: Parameters<typeof marksBatchService.saveBatch>[2]["cells"]) =>
+      marksBatchService.saveBatch(scope, USER, { examId: exam!.id, scheduleId: paper!.id, sectionId: ids.section!, subjectId: ids.English!, cells });
+    const cell = (studentId: string, o: Record<string, unknown>) => ({ componentId: part!.id, studentId, isAbsent: false, isExempted: false, isMedical: false, ...o });
+
+    const first = await call([cell(ids.Riya!, { marks: "45" }), cell(ids.Arun!, { marks: "60" })]);
+    expect(first.saved.map((s) => [s.studentId, s.marksObtained, s.resultStatus])).toEqual([[ids.Riya, "45.00", "entered"]]);
+    expect(first.failed).toEqual([{ studentId: ids.Arun, componentId: part!.id, reason: "More than the full marks." }]);
+
+    // Medical implies absent and clears the mark; a stale cell is refused.
+    const second = await call([
+      cell(ids.Arun!, { isMedical: true, marks: "10", remark: "Fever" }),
+      cell(ids.Riya!, { marks: "46", expectedUpdatedAt: new Date(0).toISOString() }),
+    ]);
+    expect(second.saved).toHaveLength(1);
+    expect(second.saved[0]).toMatchObject({ studentId: ids.Arun, isAbsent: true, isMedical: true, marksObtained: null, remark: "Fever" });
+    expect(second.failed[0]!.reason).toBe("Someone else changed this mark. Refresh and type it again.");
+
+    // A checked mark can't be changed by the batch.
+    await db.update(studentComponentResults).set({ resultStatus: "verified" }).where(eq(studentComponentResults.componentId, part!.id));
+    const third = await call([cell(ids.Riya!, { marks: "47" })]);
+    expect(third.saved).toHaveLength(0);
+    expect(third.failed[0]!.reason).toBe("This mark is checked. Uncheck it to change it.");
+  });
+
+  it("refuses a section that doesn't match the paper", async () => {
+    await expect(
+      marksBatchService.saveBatch(scope, USER, { examId: ids.hy!, scheduleId: "00000000-0000-4000-8000-000000000000", sectionId: ids.section!, subjectId: ids.English!, cells: [{ componentId: "00000000-0000-4000-8000-000000000000", studentId: ids.Riya!, isAbsent: false, isExempted: false, isMedical: false }] }),
+    ).rejects.toThrow("That paper was not found.");
   });
 });

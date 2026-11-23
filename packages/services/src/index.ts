@@ -80,6 +80,7 @@ export * from "./exam-annual.service";
 export * from "./results-v2.service";
 export * from "./result-setup.service";
 export * from "./class-subject-setup.service";
+export * from "./marks-batch.service";
 export { computeResult, linesForChoice } from "./result-engine";
 export type * from "./result-engine";
 export { loadSubjectsTaken, subjectsTaken } from "./subject-lookup";
