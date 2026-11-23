@@ -362,7 +362,13 @@ function TypeSheet({
     key: K,
     value: SubjectTypeDraft[K],
   ) => {
-    setDraft((current) => ({ ...current, [key]: value }));
+    setDraft((current) => {
+      const next = { ...current, [key]: value };
+      // ADR-079: a term grade is a grade, and a grade never counts in the total.
+      if (next.assessmentMode === "term_grade") next.isGradedOnly = true;
+      if (next.isGradedOnly) next.countsTowardResult = false;
+      return next;
+    });
   };
 
   const submit = () => {
@@ -530,7 +536,8 @@ function TypeSheet({
             label={copy.exams.grading.types.countsLabel}
             value={draft.countsTowardResult}
             onChange={(next) => set("countsTowardResult", next)}
-            help={copy.exams.grading.types.countsHelp}
+            help={draft.isGradedOnly ? "A grade can't be added into marks, so it never counts in the total." : copy.exams.grading.types.countsHelp}
+            disabled={draft.isGradedOnly}
             testID="subject-type-counts"
           />
 
@@ -538,7 +545,8 @@ function TypeSheet({
             label={copy.exams.grading.types.gradedLabel}
             value={draft.isGradedOnly}
             onChange={(next) => set("isGradedOnly", next)}
-            help={copy.exams.grading.types.gradedHelp}
+            help={draft.assessmentMode === "term_grade" ? "Term grades are always a grade." : copy.exams.grading.types.gradedHelp}
+            disabled={draft.assessmentMode === "term_grade"}
             testID="subject-type-graded"
           />
 

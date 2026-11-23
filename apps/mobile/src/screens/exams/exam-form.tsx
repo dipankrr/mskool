@@ -11,7 +11,6 @@ import { Notice } from "../../components/notice";
 import { ScreenFrame } from "../../components/screen-frame";
 import { SelectField } from "../../components/select-field";
 import { Skeleton } from "../../components/skeleton";
-import { Slider } from "../../components/slider";
 import { SwitchRow } from "../../components/switch-row";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
@@ -21,11 +20,11 @@ import {
   editFrozenFields,
   effectiveCountsTowardTerm,
   requiresLinkedExam,
-  weightHeadroom,
 } from "../../lib/exam-setup";
+import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
-import { useExamDetail, useExamList, useExamScope } from "./use-exam-data";
+import { useExamDetail, useExamScope } from "./use-exam-data";
 import {
   useExamFormActions,
   useExamTerms,
@@ -52,7 +51,8 @@ export function ExamFormScreen() {
   const linked = useLinkedExamOptions(editing ? (examId ?? "") : null);
   const actions = useExamFormActions(examId ?? null);
 
-  const list = useExamList();
+  const utils = trpc.useUtils();
+  const termGradesMutation = trpc.exam.resultsV2.setCarriesTermGrades.useMutation();
   const exam = detail.data?.exam ?? null;
   const frozen = useMemo(
     () => (exam ? editFrozenFields(exam) : null),
@@ -62,8 +62,9 @@ export function ExamFormScreen() {
   const [name, setName] = useState("");
   const [termId, setTermId] = useState<string | null>(null);
   const [examType, setExamType] = useState<string>("regular");
-  const [weight, setWeight] = useState("");
   const [counted, setCounted] = useState(true);
+  // ADR-079: the term's grades (Discipline etc.) are typed with this exam.
+  const [termGrades, setTermGrades] = useState(false);
   const [negative, setNegative] = useState(false);
   const [linkedExamId, setLinkedExamId] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -74,8 +75,8 @@ export function ExamFormScreen() {
     setSeeded(true);
     setName(exam.name);
     setExamType(exam.examType);
-    setWeight(String(Number(exam.weightageInTerm)));
     setCounted(exam.countsTowardTermResult);
+    setTermGrades(exam.carriesTermGrades);
     setNegative(exam.allowsNegativeMarking);
   }
 
@@ -152,26 +153,6 @@ export function ExamFormScreen() {
    */
   const practice = examType === "mock" || examType === "test";
 
-  /**
-   * The weight slider's ceiling is the term's free headroom: 100 minus what
-   * the term's other counting exams already hold, so a full term pins the
-   * thumb at 0 and a half-used term stops it at 50. The exam being edited does
-   * not consume its own weight — it is replacing it. An unmoved create rests
-   * on the headroom itself ("everything left" is the common case); once the
-   * teacher slides, the value clamps if the term or the list shifts under it.
-   */
-  const termForWeight = editing ? (exam?.termId ?? null) : termId;
-  const headroom = weightHeadroom(
-    list.data ?? [],
-    termForWeight,
-    editing ? examId : null,
-  );
-  const parsedWeight = Number(weight);
-  const weightNum = Math.min(
-    Number.isFinite(parsedWeight) && weight.trim() !== "" ? parsedWeight : headroom,
-    headroom,
-  );
-
   const save = () => {
     setProblem(null);
     if (name.trim() === "") return setProblem(copy.exams.form.needName);
@@ -182,18 +163,12 @@ export function ExamFormScreen() {
       }
       if (!linkedExamId) return setProblem(copy.exams.form.needLinked);
     }
-    if (!practice && countedValue && weightNum < 1) {
-      // The slider cannot exceed the headroom, and a counted exam cannot sit
-      // at zero — a full term has nothing left to give this one.
-      return setProblem(
-        headroom === 0 ? copy.exams.form.weightNone : copy.exams.form.weightNeeded,
-      );
-    }
     const payload = createExamPayload({
       name,
       termId: termId ?? "",
       examType,
-      weightageInTerm: practice || !countedValue ? "" : String(weightNum),
+      // ADR-079: weights are set in "How results are made", not per exam.
+      weightageInTerm: "",
       countsTowardTermResult: counted,
       allowsNegativeMarking: negative,
       linkedExamId: linkedExamId,
@@ -201,9 +176,6 @@ export function ExamFormScreen() {
     const run = editing
       ? actions.update({
           name: payload.name as string,
-          ...(frozen?.weightage || practice || !countedValue
-            ? {}
-            : { weightageInTerm: payload.weightageInTerm }),
           ...(frozen?.countsTowardTerm || practice
             ? {}
             : { countsTowardTermResult: payload.countsTowardTermResult }),
@@ -212,8 +184,21 @@ export function ExamFormScreen() {
             : { allowsNegativeMarking: payload.allowsNegativeMarking }),
         })
       : actions.create(payload);
+    const carries = !needsLinked && termGrades;
     void run
-      .then((row) => {
+      .then(async (row) => {
+        const id = editing ? (examId ?? "") : row && typeof row === "object" && "id" in row ? (row as { id: string }).id : null;
+        if (id && carries !== (exam?.carriesTermGrades ?? false)) {
+          try {
+            await termGradesMutation.mutateAsync({ organizationId: scope.organizationId ?? "", ...(scope.schoolId ? { schoolId: scope.schoolId } : {}), id, on: carries });
+            await utils.exam.exam.byId.invalidate();
+          } catch (cause) {
+            // The exam saved; the term grades didn't. Say so and stay.
+            setProblem(errorMessage(cause));
+            if (!editing) router.replace({ pathname: "/exams/exam-form", params: { examId: id } });
+            return;
+          }
+        }
         if (editing) {
           router.back();
         } else if (row && typeof row === "object" && "id" in row) {
@@ -327,52 +312,6 @@ export function ExamFormScreen() {
         </ThemedText>
       ) : (
         <>
-          {frozen?.weightage ? (
-            <FormField
-              label={copy.exams.form.weightLabel}
-              value={weight}
-              onChangeText={() => {}}
-              editable={false}
-              suffix="%"
-              testID="exam-form-weight"
-            />
-          ) : !countedValue ? (
-            <ThemedText
-              variant="meta"
-              color={colors.muted}
-              testID="exam-form-weight-not-counted"
-            >
-              {copy.exams.form.weightNotCounted}
-            </ThemedText>
-          ) : (
-            <View>
-              <View style={styles.weightHead}>
-                <ThemedText variant="bodyStrong">
-                  {copy.exams.form.weightLabel}
-                </ThemedText>
-                <ThemedText variant="name" testID="exam-form-weight-value">
-                  {weightNum}%
-                </ThemedText>
-              </View>
-              <Slider
-                value={weightNum}
-                max={headroom}
-                onChange={(next) => setWeight(String(next))}
-                accessibilityLabel={copy.exams.form.weightLabel}
-                testID="exam-form-weight"
-              />
-              <ThemedText
-                variant="meta"
-                color={headroom === 0 ? colors.tone.caution.fg : colors.muted}
-                testID="exam-form-weight-caption"
-              >
-                {headroom === 0
-                  ? copy.exams.form.weightNone
-                  : copy.exams.form.weightAvailable(headroom)}
-              </ThemedText>
-            </View>
-          )}
-
           <SwitchRow
             label={copy.exams.form.countedLabel}
             value={countedValue}
@@ -383,6 +322,16 @@ export function ExamFormScreen() {
         </>
       )}
 
+      {!needsLinked ? (
+        <SwitchRow
+          label="Term grades go with this exam"
+          help="Discipline, Neatness and other term grades are typed in this exam's marks entry, by the class teacher."
+          value={termGrades}
+          onChange={setTermGrades}
+          disabled={termGradesMutation.isPending}
+          testID="exam-form-term-grades"
+        />
+      ) : null}
       <SwitchRow
         label={copy.exams.form.negativeLabel}
         value={negative}

@@ -4,6 +4,7 @@ import {
   requireSchoolId,
   yearVisibilityWhere,
 } from "./academic.service";
+import { refuse } from "./service-error";
 import { examMarksService } from "./exam-marks.service";
 import { scopeWhere, type DataScope } from "@repo/authz";
 import { fromHundredths, toHundredths, weightedDefaultPassMark, describeSchedulePartitionViolations, findSchedulePartitionViolations } from "./exams-maths";
@@ -183,6 +184,7 @@ export class ExamConfigService {
 
   async createSubjectType(scope: DataScope, input: CreateSubjectTypeInput) {
     const schoolId = requireSchoolId(scope);
+    impossibleTypeFlags(input);
     return db
       .insert(subjectTypes)
       .values({
@@ -265,6 +267,10 @@ export class ExamConfigService {
         );
       }
 
+      if (touchesFlags) {
+        const [before] = await tx.select().from(subjectTypes).where(and(eq(subjectTypes.id, id), eq(subjectTypes.schoolId, schoolId)));
+        if (before) impossibleTypeFlags({ ...before, ...input });
+      }
       const [row] = await tx
         .update(subjectTypes)
         .set(input.isActive === false ? { ...input, isDefault: false } : input)
@@ -1625,3 +1631,12 @@ export class ExamConfigService {
 }
 
 export const examConfigService = new ExamConfigService();
+
+/**
+ * ADR-079 (rules page §2.1): a term grade is a grade, and a grade can't be
+ * added into marks, so neither counts in the total. Refused in words.
+ */
+function impossibleTypeFlags(t: { assessmentMode?: string | null; isGradedOnly?: boolean | null; countsTowardResult?: boolean | null }) {
+  if (t.assessmentMode === "term_grade" && t.isGradedOnly === false) throw refuse("BAD_REQUEST", "Term grades are always a grade, not marks.");
+  if (t.isGradedOnly && t.countsTowardResult) throw refuse("BAD_REQUEST", "A grade can't count in the total. Turn off 'counts' or use marks.");
+}

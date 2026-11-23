@@ -4786,7 +4786,7 @@ export const copy = {
       weightNotCounted: "Not counted in the term — no weight applies.",
       countedLabel: "Counts toward the term result",
       practiceNote:
-        "Mocks and class tests stay out of the term result: there is no weight to set and nothing to count.",
+        "Mocks and class tests stay out of the term result unless the term's setup picks them.",
       negativeLabel: "Allow negative marks",
       negativeHelp:
         "Wrong answers can carry negative marks, e.g. objective papers.",
