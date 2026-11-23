@@ -909,6 +909,7 @@ export const classResultV2OutputSchema = z.object({
           failedParts: z.array(z.string()),
           counts: z.boolean(),
           incomplete: z.boolean(),
+          absent: z.boolean(),
         }),
       ),
     }),

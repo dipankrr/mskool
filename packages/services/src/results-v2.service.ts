@@ -72,6 +72,7 @@ export interface ClassResultView {
       failedParts: string[];
       counts: boolean;
       incomplete: boolean;
+      absent: boolean;
     }[];
   }[];
 }
@@ -163,6 +164,7 @@ export class ResultsV2Service {
           failedParts: x.failedParts,
           counts: x.counts,
           incomplete: x.incomplete,
+          absent: x.absent,
         })),
       };
       const digest = hash(row);

@@ -443,7 +443,9 @@ function StudentSheet({
           ].filter(Boolean);
           const tag = x.incomplete
             ? { label: "Missing", tone: "wait" as const }
-            : x.passed === null
+            : x.absent
+              ? { label: "Absent", tone: "quiet" as const }
+              : x.passed === null
               ? null
               : x.passed
                 ? { label: "Pass", tone: "act" as const }

@@ -171,6 +171,8 @@ export interface SubjectOutcome {
   failedParts: string[];
   counts: boolean;
   incomplete: boolean;
+  /** Absent for every part it sat (shown as Absent, not just Fail). */
+  absent: boolean;
 }
 
 /** Why a student did not pass, for the screen to put in words. */
@@ -225,6 +227,7 @@ interface Perf {
   /** Exam-level: a must-pass part of the paper failed. */
   paperPartFailed: string[];
   fullMarks: bigint;
+  absent: boolean;
 }
 
 const pctOf = (got: bigint, max: bigint) => (max === 0n ? 0n : mulDivHalfUp(got, HUNDRED, max));
@@ -249,17 +252,20 @@ function sittingPerf(sitting: Sitting, partFilter: string[] | null, rule: PassRu
   let incomplete = false;
   const paperPartFailed: string[] = [];
   let any = false;
+  let absentAll = true;
   for (const part of sitting.parts) {
     if (partFilter && !partFilter.includes(part.partId)) continue;
     const cell = cells.get(part.partId);
     if (cell?.kind === "grade") {
       grade = cell.grade;
       any = true;
+      absentAll = false;
       continue;
     }
     const s = cellScore(cell);
     if (s.exempt && exemptLeaves) continue;
     any = true;
+    if (!s.absent) absentAll = false;
     incomplete ||= s.incomplete;
     const partPass = part.passMarks ?? 0n;
     parts.set(part.partId, { got: s.got, max: part.maxMarks, pass: partPass });
@@ -274,7 +280,7 @@ function sittingPerf(sitting: Sitting, partFilter: string[] | null, rule: PassRu
   // Supplementary capped at pass: the subject total can't go past its pass line.
   const capped = sitting.overlays?.some((o) => o.kind === "supplementary" && o.capAtPass);
   if (capped && got > pass) got = pass;
-  return { got, max, pass, parts, grade, incomplete, paperPartFailed, fullMarks: max };
+  return { got, max, pass, parts, grade, incomplete, paperPartFailed, fullMarks: max, absent: absentAll };
 }
 
 /** Medical replaces medical cells; supplementary replaces; improvement keeps the better total. */
@@ -462,7 +468,8 @@ class Engine {
       const g = grace.get(subjectId) ?? 0n;
       if (percent !== null) percent += g;
       if (rule) {
-        if (subject.marks === "grade") passed = d.perf.grade === null ? false : !rule.failingGrades.includes(d.perf.grade);
+        // A grade not typed yet is not a fail; an absent one fails like any absent paper.
+        if (subject.marks === "grade") passed = d.perf.grade === null ? (d.perf.incomplete ? null : false) : !rule.failingGrades.includes(d.perf.grade);
         else passed = percent! >= d.passPercent! && d.failedParts.length === 0;
       }
       const fullMarks = def.display === "percent" ? HUNDRED : d.perf.fullMarks;
@@ -481,6 +488,7 @@ class Engine {
         failedParts: d.failedParts,
         counts,
         incomplete: d.perf.incomplete,
+        absent: d.perf.absent,
       });
     }
 
@@ -596,6 +604,7 @@ function exportPerf(perf: Map<string, Perf>, outcomes: SubjectOutcome[]): Map<st
       incomplete: p.incomplete,
       paperPartFailed: [],
       fullMarks: p.fullMarks,
+      absent: p.absent,
     });
   }
   return out;
@@ -625,6 +634,7 @@ function addUp(list: Perf[]): Perf {
     parts,
     grade: lastGrade(list),
     incomplete: list.some((p) => p.incomplete),
+    absent: list.length > 0 && list.every((p) => p.absent),
     paperPartFailed: list.flatMap((p) => p.paperPartFailed),
     fullMarks: list.reduce((a, p) => a + p.fullMarks, 0n),
   };
@@ -657,6 +667,7 @@ function weighted(lines: { perf: Perf; weight: bigint }[]): Perf {
     parts,
     grade: lastGrade(lines.map((l) => l.perf)),
     incomplete: lines.some((l) => l.perf.incomplete),
+    absent: lines.length > 0 && lines.every((l) => l.perf.absent),
     paperPartFailed: lines.flatMap((l) => l.perf.paperPartFailed),
     fullMarks: autoFullMarks(lines.map((l) => l.perf.fullMarks)),
   };
