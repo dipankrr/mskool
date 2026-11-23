@@ -1367,6 +1367,9 @@ export const publishedReportCards = pgTable(
       .references(() => academicYears.id),
     // NULL = the annual card.
     termId: uuid().references(() => terms.id),
+    // ADR-079: an exam's own card (a class test published on its own). Set =
+    // an exam card, and term_id is NULL; both NULL = the year's final card.
+    examId: uuid().references(() => exams.id),
 
     version: integer().notNull().default(1),
     isCurrent: boolean().notNull().default(true),
@@ -1390,13 +1393,20 @@ export const publishedReportCards = pgTable(
     // partial indexes again, because term_id NULLs are distinct.
     uniqueIndex("published_report_cards_annual_version_uq")
       .on(t.studentId, t.academicYearId, t.version)
-      .where(sql`term_id IS NULL`),
+      .where(sql`term_id IS NULL AND exam_id IS NULL`),
+    uniqueIndex("published_report_cards_exam_version_uq")
+      .on(t.studentId, t.examId, t.version)
+      .where(sql`exam_id IS NOT NULL`),
+    uniqueIndex("published_report_cards_exam_current_uq")
+      .on(t.studentId, t.examId)
+      .where(sql`is_current = true AND exam_id IS NOT NULL`),
     uniqueIndex("published_report_cards_term_version_uq")
       .on(t.studentId, t.academicYearId, t.termId, t.version)
       .where(sql`term_id IS NOT NULL`),
     uniqueIndex("published_report_cards_annual_current_uq")
       .on(t.studentId, t.academicYearId)
-      .where(sql`is_current = true AND term_id IS NULL`),
+      .where(sql`is_current = true AND term_id IS NULL AND exam_id IS NULL`),
+    check("published_report_cards_one_key", sql`term_id IS NULL OR exam_id IS NULL`),
     uniqueIndex("published_report_cards_term_current_uq")
       .on(t.studentId, t.academicYearId, t.termId)
       .where(sql`is_current = true AND term_id IS NOT NULL`),

@@ -1835,7 +1835,7 @@ export class ExamResultsService {
           eq(publishedReportCards.academicYearId, exam.academicYearId),
           exam.termId
             ? eq(publishedReportCards.termId, exam.termId)
-            : isNull(publishedReportCards.termId),
+            : and(isNull(publishedReportCards.termId), isNull(publishedReportCards.examId)),
           inArray(publishedReportCards.studentId, studentIds),
           eq(publishedReportCards.isCurrent, true),
         ),
@@ -2000,7 +2000,7 @@ export class ExamResultsService {
           eq(publishedReportCards.studentId, studentId),
           scopeWhere(scope, CARD_SCOPE_COLUMNS),
           kind === "term" ? sql`${publishedReportCards.termId} IS NOT NULL` : undefined,
-          kind === "annual" ? isNull(publishedReportCards.termId) : undefined,
+          kind === "annual" ? and(isNull(publishedReportCards.termId), isNull(publishedReportCards.examId)) : undefined,
         ),
       )
       .orderBy(desc(publishedReportCards.version));

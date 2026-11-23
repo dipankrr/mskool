@@ -37,7 +37,7 @@ import {
   terms,
   students as studentsTable,
 } from "@repo/db/schema";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { atSchoolLevel, requireSchoolId } from "./academic.service";
 import {
   computeAnnual,
@@ -1467,6 +1467,8 @@ export class ExamAnnualService {
           eq(publishedReportCards.academicYearId, academicYearId),
           eq(publishedReportCards.isCurrent, true),
           sql`${publishedReportCards.termId} IS NULL`,
+          // ADR-079: exam cards also have no term; the final has neither.
+          isNull(publishedReportCards.examId),
           eq(publishedReportCards.schoolId, schoolId),
         ),
       );
@@ -1521,6 +1523,8 @@ export class ExamAnnualService {
               eq(publishedReportCards.academicYearId, academicYearId),
               eq(publishedReportCards.isCurrent, true),
               sql`${publishedReportCards.termId} IS NULL`,
+          // ADR-079: exam cards also have no term; the final has neither.
+          isNull(publishedReportCards.examId),
             ),
           );
         if (existing) {
