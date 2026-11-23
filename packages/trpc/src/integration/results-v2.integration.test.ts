@@ -431,6 +431,20 @@ describe("papers link parts; a subject turned optional keeps its students", () =
     });
     const rows = await db.select().from(examComponents).where(eq(examComponents.scheduleId, paper!.id));
     expect(rows.every((r) => r.partId !== null)).toBe(true);
+
+    // A part added to the subject after the paper exists links to it too.
+    await db.update(examComponents).set({ name: "Internal", partId: null }).where(and(eq(examComponents.scheduleId, paper!.id), eq(examComponents.name, "Practical")));
+    const parts = await classSubjectSetupService.classSubjects(scope, { academicYearId: ids.year!, classId: ids.klass! });
+    const bio = parts.find((m) => m.mappingId === ids["Biology:m"])!;
+    await classSubjectSetupService.saveParts(scope, USER, {
+      mappingId: ids["Biology:m"]!,
+      parts: [
+        ...bio.parts.map((x) => ({ id: x.id, name: x.name, defaultMaxMarks: x.defaultMaxMarks, defaultPassPercent: x.defaultPassPercent, mustPassOnOwn: x.mustPassOnOwn, gradingScaleId: null })),
+        { name: "internal", defaultMaxMarks: "10", defaultPassPercent: "33", mustPassOnOwn: false, gradingScaleId: null },
+      ],
+    });
+    const [internal] = await db.select().from(examComponents).where(and(eq(examComponents.scheduleId, paper!.id), eq(examComponents.name, "Internal")));
+    expect(internal!.partId).not.toBeNull();
   }, 60_000);
 
   it("turning a subject optional ticks every current student", async () => {

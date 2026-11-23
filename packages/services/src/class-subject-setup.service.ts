@@ -122,6 +122,17 @@ export class ClassSubjectSetupService {
         await tx.insert(subjectParts).values(fresh.map(({ p, i }) => ({ organizationId: scope.organizationId, schoolId, mappingId: input.mappingId, createdBy: userId, ...values(p, i) })));
       }
       for (const r of renamed) await tx.update(examComponents).set({ name: r.name }).where(eq(examComponents.partId, r.id));
+      // Papers made before the part existed link to it by name, so a later
+      // rename follows them too. One statement, this subject's papers only.
+      await tx.execute(sql`
+        UPDATE exam_components c SET part_id = p.id
+        FROM subject_parts p, class_subject_mappings m, exam_subject_schedules s, exams e
+        WHERE p.mapping_id = ${input.mappingId} AND p.is_active
+          AND m.id = p.mapping_id
+          AND s.id = c.schedule_id AND s.class_id = m.class_id AND s.subject_id = m.subject_id
+          AND e.id = s.exam_id AND e.academic_year_id = m.academic_year_id
+          AND c.part_id IS NULL
+          AND lower(trim(p.name)) = lower(trim(c.name))`);
       return tx.select().from(subjectParts).where(and(eq(subjectParts.mappingId, input.mappingId), eq(subjectParts.isActive, true))).orderBy(asc(subjectParts.sequence));
     });
   }

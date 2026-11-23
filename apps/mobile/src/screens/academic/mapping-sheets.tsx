@@ -249,7 +249,10 @@ export function EditMappingSheet({
   canUpdate,
   canEnd,
   onSaved,
+  onOpenResults,
 }: {
+  /** ADR-079: the subject's parts, combining and grade scale, in their own sheet. */
+  onOpenResults?: () => void;
   row: MappingRow | null;
   onClose: () => void;
   organizationId: string;
@@ -420,6 +423,18 @@ export function EditMappingSheet({
         testID="mapping-sequence"
       />
 
+      {onOpenResults ? (
+        <CapsuleButton
+          title="Parts, combining and grade scale"
+          icon="chevronRight"
+          variant="secondary"
+          size="compact"
+          onPress={onOpenResults}
+          disabled={update.isPending || ending}
+          testID="mapping-results"
+          style={styles.retire}
+        />
+      ) : null}
       {row && canEnd ? (
         <Notice
           tone="caution"

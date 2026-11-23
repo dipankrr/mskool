@@ -26,6 +26,7 @@ import { AcademicListFrame } from "./list-frame";
 import { MapToClassesSheet } from "./map-classes-sheet";
 import { BulkMapSheet, EditMappingSheet } from "./mapping-sheets";
 import { SubjectSheet } from "./subject-sheet";
+import { SubjectResultsSheet } from "../exams/results-setup/subject-results-sheet";
 
 type SubjectRow = inferRouterOutputs<AppRouter>["subject"]["list"][number];
 
@@ -85,6 +86,7 @@ export function SubjectMappingScreen() {
     | { kind: "subject"; row: SubjectRow | null }
     | { kind: "bulk" }
     | { kind: "mapping"; id: string }
+    | { kind: "results"; id: string; classId: string; academicYearId: string }
     | { kind: "classes"; row: SubjectRow }
     | null
     // The sidebar's "Add a subject" lands here with the sheet already open.
@@ -404,6 +406,19 @@ export function SubjectMappingScreen() {
           canUpdate={has("subject:update")}
           canEnd={has("subject:delete")}
           onSaved={savedAndClosed}
+          onOpenResults={
+            editing && has("subject:update")
+              ? () => setSheet({ kind: "results", id: editing.id, classId: editing.classId, academicYearId: editing.academicYearId })
+              : undefined
+          }
+        />
+      ) : null}
+      {sheet?.kind === "results" ? (
+        <SubjectResultsSheet
+          mappingId={sheet.id}
+          classId={sheet.classId}
+          academicYearId={sheet.academicYearId}
+          onClose={() => setSheet(null)}
         />
       ) : null}
     </AcademicListFrame>
