@@ -113,7 +113,8 @@ export class MarksBatchService {
           isExempted: c.isExempted,
           exemptionType: c.isExempted ? (c.exemptionType ?? null) : null,
           exemptionNote: c.isExempted ? c.exemptionNote?.trim() || null : null,
-          remark: c.remark?.trim() || null,
+          // A cell sent without a remark keeps the one already saved.
+          remark: c.remark === undefined ? (was?.remark ?? null) : c.remark?.trim() || null,
           resultStatus: hasValue ? "entered" : "draft",
           enteredBy: userId,
           enteredAt: now,

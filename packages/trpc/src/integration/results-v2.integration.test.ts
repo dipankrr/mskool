@@ -257,6 +257,12 @@ describe("batch marks save", () => {
     expect(second.saved[0]).toMatchObject({ studentId: ids.Arun, isAbsent: true, isMedical: true, marksObtained: null, remark: "Fever" });
     expect(second.failed[0]!.reason).toBe("Someone else changed this mark. Refresh and type it again.");
 
+    // A cell sent without a remark keeps the saved one; null clears it.
+    const kept = await call([cell(ids.Arun!, { isMedical: true })]);
+    expect(kept.saved[0]!.remark).toBe("Fever");
+    const cleared = await call([cell(ids.Arun!, { isMedical: true, remark: null })]);
+    expect(cleared.saved[0]!.remark).toBeNull();
+
     // A checked mark can't be changed by the batch.
     await db.update(studentComponentResults).set({ resultStatus: "verified" }).where(eq(studentComponentResults.componentId, part!.id));
     const third = await call([cell(ids.Riya!, { marks: "47" })]);
