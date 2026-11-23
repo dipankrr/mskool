@@ -44,6 +44,8 @@ export function useExamScope() {
     // ADR-079: who takes which subject, and stream.
     canReadEnrolment: has("enrollment:read"),
     canEditEnrolment: has("enrollment:update"),
+    // ADR-079: withhold or release a result.
+    canHold: has("report_card:publish"),
   };
 }
 

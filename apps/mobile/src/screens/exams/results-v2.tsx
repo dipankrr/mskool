@@ -18,6 +18,8 @@ import { fontFamily, fontSize, spacing } from "../../theme/tokens";
 import { Cta, ExamSheet, FootBar, Note, Picker, Pills, Tag, XCard, ink, useToast, alertError } from "./stage-ui";
 import { useClassSubjectNames, useExamDetail, useExamScope } from "./use-exam-data";
 import { useStudentEntries } from "./use-results";
+import { NoteSheet } from "./results-v2-notes";
+import type { NoteKind } from "./results-v2-notes";
 
 /**
  * RESULTS v2 (ADR-079, docs/design/mobile/07-exams-results-v2.md M1): one
@@ -128,6 +130,7 @@ export function ResultsV2Screen({ academicYearId, classId, className, target, la
   const [correctFor, setCorrectFor] = useState<string | null>(null);
   const [publishOpen, setPublishOpen] = useState(false);
   const [reissueOpen, setReissueOpen] = useState(false);
+  const [noteFor, setNoteFor] = useState<{ kind: NoteKind; studentId: string } | null>(null);
 
   const data = query.data ?? null;
   const short = className.replace(/^Class\s+/i, "");
@@ -338,6 +341,16 @@ export function ResultsV2Screen({ academicYearId, classId, className, target, la
           subjectName={subjectName}
           reasons={sheet.reasons.map((r) => words(sheet, r))}
           canFix={target.kind === "exam" && (scope.canEnter || scope.canCorrect)}
+          actions={[
+            ...(scope.canEnter ? [{ kind: "remark" as const, label: sheet.remark ? "Edit remark" : "Add remark" }] : []),
+            ...(scope.canHold ? [sheet.heldReason ? { kind: "release" as const, label: "Release result" } : { kind: "hold" as const, label: "Withhold" }] : []),
+            ...(scope.canCorrect ? [{ kind: "adjust" as const, label: "Adjust a mark" }] : []),
+          ]}
+          onAction={(kind) => {
+            const id = sheet.studentId;
+            setSheetFor(null);
+            setNoteFor({ kind, studentId: id });
+          }}
           onClose={() => setSheetFor(null)}
           onFix={() => {
             const id = sheet.studentId;
@@ -381,6 +394,29 @@ export function ResultsV2Screen({ academicYearId, classId, className, target, la
         </ExamSheet>
       ) : null}
 
+      {noteFor
+        ? (() => {
+            const who = students.find((s) => s.studentId === noteFor.studentId);
+            if (!who) return null;
+            return (
+              <NoteSheet
+                kind={noteFor.kind}
+                k={{ ...base, academicYearId, classId, target }}
+                studentId={who.studentId}
+                name={`${who.firstName} ${who.lastName}`.trim()}
+                remark={who.remark}
+                subjects={who.subjects.filter((x) => x.counts).map((x) => ({ subjectId: x.subjectId, name: subjectName(x.subjectId) }))}
+                onClose={() => setNoteFor(null)}
+                onDone={async (message) => {
+                  setNoteFor(null);
+                  toast.show(message);
+                  await refresh();
+                }}
+              />
+            );
+          })()
+        : null}
+
       {reissueOpen ? <ReissueSheet n={differ} busy={publishM.isPending} onClose={() => setReissueOpen(false)} onSend={(reason) => void doPublish({ reason })} /> : null}
     </View>,
   );
@@ -403,9 +439,13 @@ function StudentSheet({
   subjectName,
   reasons,
   canFix,
+  actions,
+  onAction,
   onClose,
   onFix,
 }: {
+  actions: { kind: NoteKind; label: string }[];
+  onAction: (kind: NoteKind) => void;
   s: Student;
   rank: number | null;
   of: number;
@@ -428,8 +468,28 @@ function StudentSheet({
       meta={t.sheetMeta(sectionLabel, s.rollNumber, rank, of)}
       onClose={onClose}
       testID="rv2-student"
-      buttons={canFix ? <Cta title={t.fix} tone="ghost" icon="edit" onPress={onFix} testID="rv2-fix" /> : undefined}
+      buttons={
+        canFix || actions.length > 0 ? (
+          <>
+            {canFix ? <Cta title={t.fix} tone="ghost" icon="edit" onPress={onFix} testID="rv2-fix" /> : null}
+            {actions.length > 0 ? (
+              <View style={styles.actions}>
+                {actions.map((a) => (
+                  <Pressable key={a.kind} onPress={() => onAction(a.kind)} accessibilityRole="button" style={({ pressed }) => [styles.action, pressed ? styles.pressed : null]} testID={`rv2-action-${a.kind}`}>
+                    <ThemedText style={styles.actionText}>{a.label}</ThemedText>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+          </>
+        ) : undefined
+      }
     >
+      {s.heldReason ? (
+        <View style={styles.sheetGap}>
+          <Note tone="quiet" icon="lock" title="Result withheld" body={s.heldReason} />
+        </View>
+      ) : null}
       <View style={styles.sheetGap}>
         <Note tone={verdict.tone} icon={verdict.icon} title={verdict.title} body={reasons.join(". ") || (s.passed === null ? undefined : t.passBody)} />
       </View>
@@ -630,6 +690,9 @@ const styles = StyleSheet.create({
   scS: { fontSize: fontSize.caption, color: colors.muted, fontVariant: ["tabular-nums"] },
   grade: { width: 40, textAlign: "center", fontSize: fontSize.fine, fontFamily: fontFamily.bold },
   sheetGap: { marginTop: spacing.md },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  action: { height: 40, paddingHorizontal: 14, borderRadius: 999, backgroundColor: colors.field, justifyContent: "center" },
+  actionText: { fontSize: fontSize.small, fontFamily: fontFamily.semibold, color: colors.ink },
   subs: { marginTop: spacing.sm },
   sub: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },
   subName: { fontSize: fontSize.body, fontFamily: fontFamily.semibold, color: colors.ink },
