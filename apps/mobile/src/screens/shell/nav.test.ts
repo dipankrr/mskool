@@ -130,7 +130,7 @@ describe("searchNav", () => {
 
   it("lists every sub-line of an item matched by name", () => {
     const found = searchNav(groups, "exam").map((match) => match.key);
-    expect(found).toEqual(expect.arrayContaining(["exams-all", "exams-create", "exams-term-grades"]));
+    expect(found).toEqual(expect.arrayContaining(["exams-all", "exams-create", "exams-final"]));
   });
 
   it("finds an item that opens directly", () => {

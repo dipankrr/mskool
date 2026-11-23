@@ -199,8 +199,8 @@ export function buildNav(has: Has): NavGroup[] {
             { key: "exams-create", label: n.createExam, href: "/exams/exam-form", action: true, can: has("exam:create") },
             // Marks belong to a paper: the exam list is where one is picked.
             { key: "exams-enter-marks", label: n.enterMarks, href: "/exams", action: true, can: has("marks:create") },
-            { key: "exams-term-grades", label: n.termGrades, href: "/exams/term-grades", can: true },
-            { key: "exams-final", label: n.finalResults, href: "/exams/final", can: has("exam:update") },
+            { key: "exams-final", label: n.finalResults, href: "/exams/final", can: true },
+            { key: "exams-student-subjects", label: "Student subjects", href: "/exams/setup/student-subjects", can: canExamSetup },
             { key: "exams-setup", label: n.examSetup, href: "/exams/setup", can: canExamSetup },
             { key: "exams-scales", label: n.gradingScales, href: "/exams/setup/grading-scales", can: canExamSetup },
             { key: "exams-pass-criteria", label: n.passCriteria, href: "/exams/setup/pass-criteria", can: canExamSetup },

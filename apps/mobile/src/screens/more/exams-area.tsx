@@ -344,25 +344,16 @@ export function ExamsArea() {
 
       <Head title={office ? c.area.resultsRules : c.area.results} />
       <Panel>
+        {/* ADR-079: term grades are typed in the exam that carries them. */}
         <Row
           first
-          icon="star"
-          hue={{ fg: colors.area.homework.fg, bg: colors.area.homework.bg }}
-          title={c.area.termGrades}
-          meta={c.area.termGradesMeta}
-          onPress={() => router.push("/exams/term-grades")}
-          testID="more-exams-term-grades"
+          icon="grade"
+          hue={{ fg: pal.done.fg, bg: pal.done.bg }}
+          title="Term & final results"
+          meta="Each term and the year, per class"
+          onPress={() => router.push("/exams/final")}
+          testID="more-exams-term-final"
         />
-        {scope.canUpdate ? (
-          <Row
-            icon="grade"
-            hue={{ fg: pal.done.fg, bg: pal.done.bg }}
-            title={c.area.finalResults}
-            meta={c.area.finalResultsMeta}
-            onPress={() => router.push("/exams/final")}
-            testID="more-exams-final"
-          />
-        ) : null}
         {scope.canCreate || scope.canUpdate ? (
           <Row
             icon="settings"
