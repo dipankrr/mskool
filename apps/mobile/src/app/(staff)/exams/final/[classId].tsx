@@ -1,6 +1,6 @@
-import { ClassAnnualScreen } from "../../../../screens/exams/annual/class-annual";
+import { TermFinalClassResults } from "../../../../screens/exams/results-v2-terms";
 
-/** One class's year: readiness, generate, review, publish. */
+/** One class's term (?termId=) or final result, v2 (ADR-079). */
 export default function ExamFinalClassRoute() {
-  return <ClassAnnualScreen />;
+  return <TermFinalClassResults />;
 }

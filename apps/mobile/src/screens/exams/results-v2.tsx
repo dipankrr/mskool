@@ -67,7 +67,7 @@ const t = {
     not_promoted_attendance: "Attendance",
   } as Record<NonNullable<Student["outcome"]>, string>,
   defaultTitle: "Uses the default",
-  defaultBody: (kind: string) => `This result is the last ${kind === "final" ? "term" : "exam"} only. Change it in Exams → Setup → Results, or confirm it when you publish.`,
+  defaultBody: (kind: string) => `This result is the last ${kind === "final" ? "term" : "exam"} only. Change it in Exams → Setup → How results are made, or confirm it when you publish.`,
   differTitle: (n: number) => `${n} ${n === 1 ? "card differs" : "cards differ"} from what families have`,
   differBody: "A mark, a remark or a rule changed after publishing. Finish all corrections first: each re-issue updates every card whose rank moved.",
   published: (n: number) => `Published · ${n} cards`,
@@ -191,7 +191,7 @@ export function ResultsV2Screen({ academicYearId, classId, className, target, la
       const message = toFriendlyError(cause).message;
       if (/uses the default/.test(message) && !extra.confirmDefault) {
         Alert.alert(t.confirmTitle, message, [
-          { text: t.change, style: "cancel", onPress: () => router.push("/exams/setup") },
+          { text: t.change, style: "cancel", onPress: () => router.push("/exams/setup/annual-rules") },
           { text: t.confirm, onPress: () => void doPublish({ ...extra, confirmDefault: true }) },
         ]);
         return;
