@@ -1,4 +1,4 @@
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { AppIcon } from "../../components/app-icon";
@@ -167,6 +167,21 @@ function StudentBody({
 
   const allAbsent = cells.length > 0 && cells.every((cell) => cell.absent);
   const allExempt = cells.length > 0 && cells.every((cell) => cell.exempt);
+  const allMedical = allAbsent && cells.every((cell) => cell.medical);
+  // One remark per subject: it rides on the paper's first part.
+  const remarkCell = cells[0] ?? null;
+  const [remarkText, setRemarkText] = useState<string | null>(null);
+  const remarkShown = remarkText ?? remarkCell?.remark ?? "";
+  // Done, close or the next student can unmount this before the field blurs:
+  // whatever was typed is saved on the way out, never dropped.
+  const pendingRemark = useRef<{ text: string; componentId: string } | null>(null);
+  useEffect(
+    () => () => {
+      const p = pendingRemark.current;
+      if (p) draft.setRemark(studentId, p.componentId, p.text);
+    },
+    [draft, studentId],
+  );
   const anyLocked = cells.some((cell) => isLockedStatus(cell.base.status));
   const canEdit = editable && !anyLocked;
   const verified = cells.some((cell) => cell.base.status === "verified");
@@ -333,6 +348,19 @@ function StudentBody({
             disabled={allExempt}
             testID="student-sheet-absent"
           />
+          {allAbsent ? (
+            <SwitchRow
+              label={copy.exams.paper.sheet.medical}
+              help={copy.exams.paper.sheet.medicalHelp}
+              value={allMedical}
+              onChange={(next) => {
+                for (const component of components) {
+                  draft.setAbsent(studentId, component.id, true, next);
+                }
+              }}
+              testID="student-sheet-medical"
+            />
+          ) : null}
           <SwitchRow
             label={copy.exams.paper.sheet.exempt}
             value={exemptOpen || allExempt}
@@ -372,6 +400,41 @@ function StudentBody({
             </>
           ) : null}
         </>
+      ) : null}
+
+      {remarkCell && (canEdit || remarkCell.remark) ? (
+        <View style={styles.remark}>
+          <ThemedText variant="bodyStrong">{copy.exams.paper.sheet.remark}</ThemedText>
+          <TextInput
+            testID="student-sheet-remark"
+            value={remarkShown}
+            editable={canEdit}
+            onChangeText={(text) => {
+              setRemarkText(text);
+              pendingRemark.current = { text, componentId: remarkCell.componentId };
+            }}
+            onBlur={() => {
+              if (remarkText === null) return;
+              draft.setRemark(studentId, remarkCell.componentId, remarkText);
+              pendingRemark.current = null;
+              setRemarkText(null);
+            }}
+            placeholder={copy.exams.paper.sheet.remarkPlaceholder}
+            placeholderTextColor={colors.chevron}
+            maxLength={500}
+            multiline
+            maxFontSizeMultiplier={1.3}
+            accessibilityLabel={copy.exams.paper.sheet.remark}
+            style={styles.remarkInput}
+          />
+          {remarkCell.phase === "saving" && remarkCell.remark !== remarkCell.base.remark ? (
+            <ThemedText variant="meta">{copy.exams.paper.sheet.remarkSaving}</ThemedText>
+          ) : remarkCell.phase === "failed" && remarkCell.remark !== remarkCell.base.remark ? (
+            <ThemedText variant="meta" color={colors.tone.critical.fg}>
+              {copy.exams.paper.sheet.remarkFailed}
+            </ThemedText>
+          ) : null}
+        </View>
       ) : null}
     </View>
   );
@@ -427,6 +490,21 @@ const styles = StyleSheet.create({
     fontSize: fontSize.callout,
     fontVariant: ["tabular-nums"],
     color: colors.ink,
+  },
+  remark: {
+    marginTop: spacing.sm,
+    gap: spacing.xs,
+  },
+  remarkInput: {
+    minHeight: 72,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.sm,
+    backgroundColor: colors.field,
+    fontFamily: fontFamily.regular,
+    fontSize: fontSize.callout,
+    color: colors.ink,
+    textAlignVertical: "top",
   },
   problem: {
     width: "100%",

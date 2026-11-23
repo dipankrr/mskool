@@ -4355,6 +4355,12 @@ export const copy = {
         previous: "Previous student",
         next: "Next student",
         absent: "Absent",
+        medical: "Medical reason",
+        medicalHelp: "Counts as absent until a medical retest is typed.",
+        remark: "Remark for the report card",
+        remarkPlaceholder: "Optional, e.g. Neat and careful work",
+        remarkSaving: "Saving remark…",
+        remarkFailed: "The remark wasn't saved.",
         exempt: "Exempted",
         exemptType: "Exemption type",
         exemptTypeNote:

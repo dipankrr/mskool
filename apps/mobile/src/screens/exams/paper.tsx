@@ -45,6 +45,7 @@ import {
 } from "../../lib/exam-draft";
 import type { PaperFilter, SaveInput } from "../../lib/exam-draft";
 import { toFriendlyError } from "../../lib/errors";
+import { CellRefused, createMarksBatcher } from "../../lib/marks-batcher";
 import {
   canReview,
   displayMarks,
@@ -87,33 +88,40 @@ type SaveContext = {
 };
 
 /**
- * The one write the screen makes. The context is the screen's CURRENT section
- * and paper, captured when the screen rebinds the draft — the store outlives
- * any single render and must never save against a stale section.
+ * The one write the screen makes: cells typed in the last moment go together
+ * in one `saveBatch` call (ADR-079), each settling with its own row or reason.
+ * A batcher is made per section and paper, so a cell queued under one section
+ * is never sent under another.
  */
-function saveCell(c: SaveContext, input: SaveInput) {
+function makeSaver(c: SaveContext) {
   if (!c.organizationId || !c.sectionId || !c.subjectId) {
-    return Promise.reject(new Error("no-section"));
+    return (_: SaveInput) => Promise.reject(new Error("no-section"));
   }
-  return c.client.exam.marks.save.mutate({
-    organizationId: c.organizationId,
-    ...(c.schoolId ? { schoolId: c.schoolId } : {}),
-    sectionId: c.sectionId,
-    subjectId: c.subjectId,
-    examId: c.examId,
-    scheduleId: c.scheduleId,
-    componentId: input.componentId,
-    studentId: input.studentId,
-    marks: input.marks,
-    grade: input.grade,
-    isAbsent: input.isAbsent,
-    isExempted: input.isExempted,
-    exemptionType: input.exemptionType,
-    exemptionNote: input.exemptionNote ?? null,
-    ...(input.expectedUpdatedAt
-      ? { expectedUpdatedAt: input.expectedUpdatedAt }
-      : {}),
-  });
+  const { organizationId, schoolId, sectionId, subjectId } = c;
+  const batcher = createMarksBatcher((cells) =>
+    c.client.exam.marks.saveBatch.mutate({
+      organizationId,
+      ...(schoolId ? { schoolId } : {}),
+      sectionId,
+      subjectId,
+      examId: c.examId,
+      scheduleId: c.scheduleId,
+      cells: cells.map((input) => ({
+        componentId: input.componentId,
+        studentId: input.studentId,
+        marks: input.marks,
+        grade: input.grade,
+        isAbsent: input.isAbsent,
+        isExempted: input.isExempted,
+        isMedical: input.isMedical,
+        remark: input.remark,
+        exemptionType: input.exemptionType,
+        exemptionNote: input.exemptionNote ?? null,
+        ...(input.expectedUpdatedAt ? { expectedUpdatedAt: input.expectedUpdatedAt } : {}),
+      })),
+    }),
+  );
+  return batcher.save;
 }
 
 /**
@@ -219,7 +227,10 @@ export function PaperScreen() {
         // Rebound from the effect below on every render, so the store always
         // saves against the section and paper the screen holds right now.
         save: () => Promise.reject(new Error("not-ready")),
+        // Saves are batched underneath, so many cells may be in flight at once.
+        maxParallel: 100,
         describeError: (cause) => {
+          if (cause instanceof CellRefused) return { message: cause.message, conflict: cause.conflict };
           const friendly = toFriendlyError(cause);
           return {
             message: friendly.message,
@@ -228,18 +239,23 @@ export function PaperScreen() {
         },
       }),
   );
+  const saveSubjectId = data?.subjectId ?? paper?.subjectId ?? null;
+  const saver = useMemo(
+    () =>
+      makeSaver({
+        organizationId: scope.organizationId,
+        schoolId: scope.schoolId,
+        examId,
+        scheduleId,
+        sectionId: effectiveSection,
+        subjectId: saveSubjectId,
+        client: utils.client,
+      }),
+    [scope.organizationId, scope.schoolId, examId, scheduleId, effectiveSection, saveSubjectId, utils.client],
+  );
   useEffect(() => {
-    const context: SaveContext = {
-      organizationId: scope.organizationId,
-      schoolId: scope.schoolId,
-      examId,
-      scheduleId,
-      sectionId: effectiveSection,
-      subjectId: data?.subjectId ?? paper?.subjectId ?? null,
-      client: utils.client,
-    };
     draft.bind({
-      save: (input) => saveCell(context, input),
+      save: saver,
       // Any conflict (stale cell, entry closed, row locked) means the server
       // knows something the screen doesn't: re-read, merge, keep typed work.
       onConflict: () => void grid.refetch(),
@@ -900,7 +916,26 @@ export function PaperScreen() {
           listRef={listRef}
           onRefresh={() => void grid.refetch()}
           refreshing={grid.isRefetching && !grid.isPlaceholderData}
+          onOpenStudent={(id) => {
+            const index = roster.findIndex((row) => row.studentId === id);
+            if (index !== -1) setSheetIndex(index);
+          }}
         />
+        {sheetOpen && sheetIndex !== null ? (
+          <StudentSheet
+            draft={draft}
+            students={roster}
+            index={sheetIndex}
+            components={components}
+            graded={data.isGradedOnly}
+            editable={editable}
+            canVerify={scope.canVerify}
+            canReopen={reviewAvailable}
+            onReopen={reopenStudent}
+            onIndexChange={setSheetIndex}
+            onClose={() => setSheetIndex(null)}
+          />
+        ) : null}
         <ChoiceSheet
           visible={sectionSheetOpen}
           title={copy.exams.paper.sectionSheetTitle}

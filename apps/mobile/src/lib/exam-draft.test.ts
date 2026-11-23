@@ -85,6 +85,39 @@ function setup(
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 describe("PaperDraft", () => {
+  it("Medical is absent with a reason: sent as both, cleared by typing a mark", async () => {
+    const save = jest.fn().mockResolvedValue(result({ marksObtained: null, isAbsent: true, isMedical: true }));
+    const { draft } = setup(save);
+    draft.sync([entry()]);
+    draft.setAbsent(STUDENT, THEORY, true, true);
+    expect(save.mock.calls[0]?.[0]).toMatchObject({ isAbsent: true, isMedical: true, marks: null });
+    await flush();
+    const cell = draft.get(`${STUDENT}:${THEORY}`);
+    expect([cell?.absent, cell?.medical, draft.unsaved().length]).toEqual([true, true, 0]);
+    draft.setText(STUDENT, THEORY, "12");
+    expect(draft.get(`${STUDENT}:${THEORY}`)?.medical).toBe(false);
+  });
+
+  it("a subject remark saves on its own and keeps the mark; the echo settles it", async () => {
+    const save = jest.fn().mockResolvedValue(result({ marksObtained: "15.00", remark: "Neat work" }));
+    const { draft } = setup(save);
+    draft.sync([entry()]);
+    draft.setRemark(STUDENT, THEORY, "  Neat work ");
+    expect(save.mock.calls[0]?.[0]).toMatchObject({ marks: "15", remark: "Neat work" });
+    await flush();
+    expect(draft.unsaved()).toHaveLength(0);
+    // The same remark again is no change: nothing is sent.
+    draft.setRemark(STUDENT, THEORY, "Neat work");
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("a remark from the server loads onto the cell and is not unsaved", () => {
+    const { draft } = setup(jest.fn());
+    draft.sync([entry({ remark: "Good", isMedical: false })]);
+    expect(draft.get(`${STUDENT}:${THEORY}`)?.remark).toBe("Good");
+    expect(draft.unsaved()).toHaveLength(0);
+  });
+
   it("adopts the server's value for a clean cell and shows it without zeros", () => {
     const { draft } = setup(jest.fn());
     draft.sync([entry()]);

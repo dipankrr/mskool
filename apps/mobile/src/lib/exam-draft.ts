@@ -33,6 +33,10 @@ export type CellBase = {
   grade: string | null;
   absent: boolean;
   exempt: boolean;
+  /** Absent for a medical reason (implies absent). */
+  medical: boolean;
+  /** The subject teacher's remark on this cell, shown on the report card. */
+  remark: string | null;
   /** Round-tripped verbatim as `expectedUpdatedAt` (never reformatted). */
   updatedAt: string | null;
 };
@@ -50,6 +54,9 @@ export type Cell = {
   text: string;
   absent: boolean;
   exempt: boolean;
+  /** Only meaningful with `absent`. */
+  medical: boolean;
+  remark: string | null;
   exemptionType: ExemptionType | null;
   /** Staff-only note on an exemption; sent with the save. */
   exemptionNote?: string | null;
@@ -71,6 +78,8 @@ export type SaveInput = {
   grade: string | null;
   isAbsent: boolean;
   isExempted: boolean;
+  isMedical: boolean;
+  remark: string | null;
   exemptionType: ExemptionType | null;
   exemptionNote?: string | null;
   expectedUpdatedAt?: string;
@@ -83,6 +92,8 @@ export type SaveResult = {
   gradeObtained: string | null;
   isAbsent: boolean;
   isExempted: boolean;
+  isMedical?: boolean;
+  remark?: string | null;
   /** ISO string at runtime; the contract types it `Date`. */
   updatedAt: string | Date;
 };
@@ -96,6 +107,8 @@ export type ServerEntry = {
   gradeObtained: string | null;
   isAbsent: boolean;
   isExempted: boolean;
+  isMedical?: boolean;
+  remark?: string | null;
   updatedAt: string | Date;
 };
 
@@ -132,6 +145,8 @@ const BLANK_BASE: CellBase = {
   grade: null,
   absent: false,
   exempt: false,
+  medical: false,
+  remark: null,
   updatedAt: null,
 };
 
@@ -173,6 +188,8 @@ function baseOf(entry: ServerEntry | SaveResult): CellBase {
     grade: entry.gradeObtained,
     absent: entry.isAbsent,
     exempt: entry.isExempted,
+    medical: entry.isMedical ?? false,
+    remark: entry.remark ?? null,
     updatedAt: toIsoVerbatim(entry.updatedAt),
   };
 }
@@ -260,6 +277,8 @@ export class PaperDraft {
           key,
           cell.text,
           cell.absent ? 1 : 0,
+          cell.medical ? 1 : 0,
+          cell.remark ?? "",
           cell.exempt ? 1 : 0,
           cell.phase,
           cell.problem ? cell.problem.kind : "",
@@ -442,6 +461,8 @@ export class PaperDraft {
       text: this.rules.isGradedOnly ? (base.grade ?? "") : displayMarks(base.marks),
       absent: base.absent,
       exempt: base.exempt,
+      medical: base.medical,
+      remark: base.remark,
       exemptionType: null,
       base,
       phase: "idle",
@@ -462,6 +483,8 @@ export class PaperDraft {
       prev.problem !== next.problem ||
       prev.absent !== next.absent ||
       prev.exempt !== next.exempt ||
+      prev.medical !== next.medical ||
+      prev.remark !== next.remark ||
       prev.base !== next.base ||
       this.isDirty(prev) !== this.isDirty(next);
     this.publish(key, structural);
@@ -479,6 +502,7 @@ export class PaperDraft {
       ...cell,
       text,
       absent: typed ? false : cell.absent,
+      medical: typed ? false : cell.medical,
       exempt: typed ? false : cell.exempt,
       exemptionType: typed ? null : cell.exemptionType,
       // A fresh keystroke retires the old complaint; a failed save stays
@@ -487,14 +511,15 @@ export class PaperDraft {
     });
   }
 
-  /** The AB chip: set/clear absent and commit at once. */
-  setAbsent(studentId: string, componentId: string, absent: boolean): void {
+  /** The AB chip: set/clear absent (or absent for a medical reason) and commit at once. */
+  setAbsent(studentId: string, componentId: string, absent: boolean, medical = false): void {
     const cell = this.ensure(studentId, componentId);
     if (isLockedStatus(cell.base.status)) return;
     this.replace(cell.key, {
       ...cell,
       text: absent ? "" : cell.text,
       absent,
+      medical: absent ? medical : false,
       exempt: absent ? false : cell.exempt,
       exemptionType: absent ? null : cell.exemptionType,
       problem: null,
@@ -517,11 +542,22 @@ export class PaperDraft {
       ...cell,
       text: "",
       absent: false,
+      medical: false,
       exempt,
       exemptionType: exempt ? type : null,
       exemptionNote: exempt ? note : null,
       problem: null,
     });
+    this.commit(studentId, componentId);
+  }
+
+  /** The subject remark: saved on its own, whatever the cell holds. Blank clears it. */
+  setRemark(studentId: string, componentId: string, remark: string | null): void {
+    const cell = this.ensure(studentId, componentId);
+    if (isLockedStatus(cell.base.status)) return;
+    const next = remark?.trim() ? remark.trim() : null;
+    if (next === cell.remark) return;
+    this.replace(cell.key, { ...cell, remark: next, problem: null });
     this.commit(studentId, componentId);
   }
 
@@ -671,6 +707,8 @@ export class PaperDraft {
       grade: withValue && graded ? normalizeGrade(cell.text) : null,
       isAbsent: cell.absent,
       isExempted: cell.exempt,
+      isMedical: cell.absent && cell.medical,
+      remark: cell.remark,
       exemptionType: cell.exempt ? cell.exemptionType : null,
       exemptionNote: cell.exempt ? (cell.exemptionNote ?? null) : null,
       ...(cell.base.updatedAt ? { expectedUpdatedAt: cell.base.updatedAt } : {}),
@@ -1049,7 +1087,7 @@ function checkMarksValue(
 function signatureOf(cell: Cell, rules: PaperRules): string {
   const value = cell.absent || cell.exempt ? "" : textValue(cell.text, rules);
   const exempt = cell.exempt ? (cell.exemptionType ?? "?") : "";
-  return `${value}|${cell.absent ? 1 : 0}|${cell.exempt ? 1 : 0}|${exempt}`;
+  return `${value}|${cell.absent ? 1 : 0}|${cell.exempt ? 1 : 0}|${exempt}|${cell.absent && cell.medical ? 1 : 0}|${cell.remark ?? ""}`;
 }
 
 function baseSignature(base: CellBase, rules: PaperRules): string {
@@ -1061,7 +1099,7 @@ function baseSignature(base: CellBase, rules: PaperRules): string {
         : displayMarks(base.marks);
   // The grid never says WHICH exemption an exempt row carries, so an exempt
   // base and an exempt cell with no type picked compare equal ("?").
-  return `${value}|${base.absent ? 1 : 0}|${base.exempt ? 1 : 0}|${base.exempt ? "?" : ""}`;
+  return `${value}|${base.absent ? 1 : 0}|${base.exempt ? 1 : 0}|${base.exempt ? "?" : ""}|${base.absent && base.medical ? 1 : 0}|${base.remark ?? ""}`;
 }
 
 function textValue(text: string, rules: PaperRules): string {
@@ -1074,6 +1112,8 @@ function sameCell(a: Cell, b: Cell): boolean {
     a.text === b.text &&
     a.absent === b.absent &&
     a.exempt === b.exempt &&
+    a.medical === b.medical &&
+    a.remark === b.remark &&
     a.base.updatedAt === b.base.updatedAt &&
     a.base.status === b.base.status &&
     a.base.rowId === b.base.rowId &&

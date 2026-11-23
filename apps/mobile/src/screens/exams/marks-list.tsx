@@ -36,6 +36,10 @@ export const marksCopy = {
   total: "Total",
   absentShort: "Abs",
   absent: "Absent",
+  medicalShort: "Med",
+  medical: "Medical",
+  remarkTag: "Remark added",
+  openStudentHint: "Opens Medical, exemption and remark for this student",
   exempt: "Exempt",
   changed: "changed",
   savedAsYouGo: "saved as you go",
@@ -104,6 +108,7 @@ export function MarksList({
   listRef,
   onRefresh,
   refreshing,
+  onOpenStudent,
 }: {
   title: string;
   meta: string | null;
@@ -129,6 +134,8 @@ export function MarksList({
   listRef: React.RefObject<FlatList<RosterStudent> | null>;
   onRefresh: () => void;
   refreshing: boolean;
+  /** Tapping a name opens the student's sheet: Medical, exemption, remark. */
+  onOpenStudent?: (studentId: string) => void;
 }) {
   void version;
   const insets = useSafeAreaInsets();
@@ -146,6 +153,7 @@ export function MarksList({
   const locked = (cell: Cell | undefined) => Boolean(cell && isLockedStatus(cell.base.status));
   const shown = (cell: Cell | undefined) => {
     if (!cell) return { text: "–", kind: "empty" as const };
+    if (cell.absent && cell.medical) return { text: many ? marksCopy.medicalShort : marksCopy.medical, kind: "absent" as const };
     if (cell.absent) return { text: many ? marksCopy.absentShort : marksCopy.absent, kind: "absent" as const };
     if (cell.exempt) return { text: marksCopy.exempt, kind: "exempt" as const };
     if (cell.text.trim() === "") return { text: "–", kind: "empty" as const };
@@ -324,14 +332,25 @@ export function MarksList({
     });
     const current = focus?.studentId === item.studentId;
     const total = studentTotal(item.studentId);
+    const hasRemark = Boolean(cellOf(item.studentId, columns[0]?.id ?? "")?.remark);
     const last = index === roster.length - 1;
     return (
       <View style={[styles.mk, current ? styles.mkCur : null, index > 0 ? styles.rule : null, last ? styles.cardBottom : null]} testID={`paper-row-${item.studentId}`}>
         <ThemedText style={styles.roll}>{item.rollNumber ?? "–"}</ThemedText>
-        <ThemedText style={styles.name} numberOfLines={1}>
-          {`${item.firstName} ${item.lastName}`.trim()}
-          {changed ? <ThemedText style={styles.changed}>{`  ${marksCopy.changed}`}</ThemedText> : null}
-        </ThemedText>
+        <Pressable
+          style={styles.nameHit}
+          disabled={!onOpenStudent}
+          onPress={() => onOpenStudent?.(item.studentId)}
+          accessibilityRole="button"
+          accessibilityHint={marksCopy.openStudentHint}
+          testID={`paper-name-${item.studentId}`}
+        >
+          <ThemedText style={styles.name} numberOfLines={1}>
+            {`${item.firstName} ${item.lastName}`.trim()}
+            {changed ? <ThemedText style={styles.changed}>{`  ${marksCopy.changed}`}</ThemedText> : null}
+          </ThemedText>
+          {hasRemark ? <ThemedText style={styles.remarkTag} numberOfLines={1}>{marksCopy.remarkTag}</ThemedText> : null}
+        </Pressable>
         {columns.map((col) => {
           const cell = cellOf(item.studentId, col.id);
           const s = shown(cell);
@@ -690,7 +709,9 @@ const styles = StyleSheet.create({
   mk: { flexDirection: "row", alignItems: "center", gap: 10, height: ROW, paddingLeft: 14, paddingRight: 12, backgroundColor: colors.surface },
   mkCur: { backgroundColor: "#F3FAF6" },
   roll: { width: 22, fontSize: fontSize.fine, fontFamily: fontFamily.semibold, color: colors.chevron, fontVariant: ["tabular-nums"] },
-  name: { flex: 1, minWidth: 0, fontSize: fontSize.body, fontFamily: fontFamily.medium, color: colors.ink },
+  nameHit: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: "center" },
+  name: { minWidth: 0, fontSize: fontSize.body, fontFamily: fontFamily.medium, color: colors.ink },
+  remarkTag: { fontSize: fontSize.micro, fontFamily: fontFamily.medium, color: colors.muted },
   changed: { fontSize: fontSize.micro, fontFamily: fontFamily.semibold, color: colors.tone.caution.fg },
   v: { width: 58, height: 34, borderRadius: 10, backgroundColor: colors.field, alignItems: "flex-end", justifyContent: "center", paddingHorizontal: 10 },
   pv: { width: 46, height: 34, borderRadius: 10, backgroundColor: colors.field, alignItems: "flex-end", justifyContent: "center", paddingHorizontal: 8 },
