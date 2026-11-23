@@ -21,7 +21,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ### To decide or build
 
-- **Results v2 (ADR-079)**: rules in `docs/design/exam-result-rules.md`; build order in its section 17. Done: the pure engine and its tests. Next: schema, the lookup, services, screens.
+- **Results v2 (ADR-079)**: rules in `docs/design/exam-result-rules.md`; build order in its section 17. Done: pure engine + board tests, additive schema (0063, applied to dev), loader + subject lookup, read API `exam.resultsV2.class`. Next: setup writes (result setup, pass rules, parts, combined, student subjects), batch marks save + term grades, publish/corrections/holds/remarks/unlock, then the mobile screens; old result tables and `term_assessments` go last.
 - **Exams after setup (ADR-078)**: Marks → Results → Published built from `exams-marks-to-publish.html` with the bead stage track. Not walked: a full save from the number pad, checking ticks with checking on, publish from the new sheet, a correction re-issue, iOS, a teacher-only login. Results still need Recalculate; background calculation and hosting the API near the database are open.
 - **Fees tab redesign**: mockup `docs/design/mobile/prototype/fees-dashboard.html`. Waiting on the owner's answers to 5 questions. Not built.
 - **Students tab redesign**: mockup `docs/design/mobile/prototype/students-tab.html`. Needs 3 small API additions. Not built.
