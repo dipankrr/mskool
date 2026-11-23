@@ -192,6 +192,14 @@ export function GradingHubScreen() {
           onPress={year ? () => router.push("/exams/setup/annual-rules") : undefined}
           testID="grading-annual-rules"
         />
+        <HubRow
+          title="Student subjects"
+          meta="Who takes which optional subject, and stream"
+          detail="Tick optional subjects per student or for many at once."
+          icon="subject"
+          onPress={year ? () => router.push("/exams/setup/student-subjects") : undefined}
+          testID="grading-student-subjects"
+        />
       </Card>
     </View>,
   );
