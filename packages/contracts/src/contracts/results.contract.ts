@@ -1,0 +1,121 @@
+import { z } from "zod";
+
+/**
+ * RESULTS v2 setup (ADR-079, docs/design/exam-result-rules.md): named pass
+ * rules, the class defaults, and how a term or final result is made. Numbers
+ * are decimal strings; percentages 0-100.
+ */
+
+const percent = z.string().regex(/^\d{1,3}(\.\d{1,2})?$/, "A percentage like 33 or 33.5");
+const marks = z.string().regex(/^-?\d{1,4}(\.\d{1,2})?$/, "Marks like 5 or 2.5");
+
+// ---------------------------------------------------------------------------
+// Named pass rules
+// ---------------------------------------------------------------------------
+
+export const passRuleFields = z.object({
+  name: z.string().trim().min(1).max(100),
+  subjectPassPercent: percent.nullable(),
+  minSubjects: z.number().int().min(1).max(30).nullable(),
+  mustPassSubjectIds: z.array(z.uuid()).max(30),
+  failingGrades: z.array(z.string().trim().min(1).max(10)).max(20),
+  overallPercentMin: percent.nullable(),
+  grace: z.object({ perSubject: marks, total: marks }).nullable(),
+  absentFailsPaper: z.boolean(),
+  exemptLeavesFullMarks: z.boolean(),
+});
+
+export const savePassRuleInput = passRuleFields.extend({ id: z.uuid().optional() });
+export type SavePassRuleInput = z.infer<typeof savePassRuleInput>;
+
+export const passRuleOutputSchema = passRuleFields.extend({ id: z.uuid(), isActive: z.boolean() });
+export type PassRuleOutput = z.infer<typeof passRuleOutputSchema>;
+
+export const passRulePresetSchema = z.enum(["simple_33", "icse_9", "isc_11", "cbse_9_11"]);
+
+// ---------------------------------------------------------------------------
+// Class defaults (school default when classId is null)
+// ---------------------------------------------------------------------------
+
+export const saveClassResultDefaultsInput = z.object({
+  academicYearId: z.uuid(),
+  forClassId: z.uuid().nullable(),
+  passRuleId: z.uuid().nullable(),
+  gradingScaleId: z.uuid().nullable(),
+});
+export type SaveClassResultDefaultsInput = z.infer<typeof saveClassResultDefaultsInput>;
+
+// ---------------------------------------------------------------------------
+// How a result is made
+// ---------------------------------------------------------------------------
+
+export const resultSourceSchema = z.union([z.object({ examId: z.uuid() }), z.object({ termId: z.uuid() })]);
+export type ResultSourceInput = z.infer<typeof resultSourceSchema>;
+
+export const resultLineInput = z.object({
+  sources: z.array(resultSourceSchema).min(1).max(12),
+  best: z.number().int().min(1).nullable(),
+  partNames: z.array(z.string().trim().min(1).max(100)).max(10).nullable(),
+  weight: percent.nullable(),
+  mustPass: z.boolean(),
+});
+export type ResultLineInput = z.infer<typeof resultLineInput>;
+
+export const resultChoiceSchema = z.enum(["weighted", "average", "add_up", "one_only", "best_n", "custom"]);
+
+export const resultSetupKeySchema = z.object({
+  academicYearId: z.uuid(),
+  forClassId: z.uuid().nullable(),
+  kind: z.enum(["exam", "term", "final"]),
+  termId: z.uuid().nullable(),
+  examId: z.uuid().nullable(),
+});
+export type ResultSetupKey = z.infer<typeof resultSetupKeySchema>;
+
+export const saveResultSetupInput = resultSetupKeySchema.extend({
+  choice: resultChoiceSchema,
+  /** The lines as the school chose them. For the five plain choices the app sends one line per source (best_n: one line). */
+  lines: z.array(resultLineInput).max(20),
+  display: z.enum(["full_marks", "percent"]),
+  rankBy: z.enum(["percent", "total", "grade_point"]),
+  rankTies: z.enum(["competition", "dense"]),
+  showRank: z.boolean(),
+  passRuleId: z.uuid().nullable(),
+  noPassFail: z.boolean(),
+  final: z
+    .object({
+      whenFailed: z.enum(["not_promoted", "compartment", "re_exam", "promote_anyway"]),
+      compartmentMaxSubjects: z.number().int().min(1).max(10).nullable(),
+      minAttendancePercent: percent.nullable(),
+    })
+    .nullable(),
+  /** Records the one-tap confirm of a default on its first publish. */
+  confirm: z.boolean().optional(),
+});
+export type SaveResultSetupInput = z.infer<typeof saveResultSetupInput>;
+
+export const resultSetupOutputSchema = z
+  .object({
+    id: z.uuid(),
+    choice: resultChoiceSchema,
+    method: z.enum(["weighted", "add_up"]),
+    display: z.enum(["full_marks", "percent"]),
+    rankBy: z.enum(["percent", "total", "grade_point"]),
+    rankTies: z.enum(["competition", "dense"]),
+    showRank: z.boolean(),
+    passRuleId: z.uuid().nullable(),
+    noPassFail: z.boolean(),
+    whenFailed: z.enum(["not_promoted", "compartment", "re_exam", "promote_anyway"]).nullable(),
+    compartmentMaxSubjects: z.number().nullable(),
+    minAttendancePercent: z.string().nullable(),
+    confirmed: z.boolean(),
+    lines: z.array(resultLineInput),
+  })
+  .nullable();
+export type ResultSetupOutput = z.infer<typeof resultSetupOutputSchema>;
+
+export const classResultDefaultsOutputSchema = z.object({
+  id: z.uuid(),
+  passRuleId: z.uuid().nullable(),
+  gradingScaleId: z.uuid().nullable(),
+});

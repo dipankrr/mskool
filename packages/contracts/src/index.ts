@@ -93,3 +93,6 @@ export * from "./contracts/portal.contract";
 
 // Staff Home's own reads (ADR-072).
 export * from "./contracts/home.contract";
+
+// Results v2 setup (ADR-079): named pass rules, class defaults, result setups.
+export * from "./contracts/results.contract";

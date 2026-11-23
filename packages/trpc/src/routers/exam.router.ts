@@ -46,6 +46,14 @@ import {
   examProgressOutputSchema,
   classResultsOutputSchema,
   classResultV2Input,
+  passRuleOutputSchema,
+  resultSetupOutputSchema,
+  classResultDefaultsOutputSchema,
+  passRulePresetSchema,
+  resultSetupKeySchema,
+  saveClassResultDefaultsInput,
+  savePassRuleInput,
+  saveResultSetupInput,
   classResultV2OutputSchema,
   studentLatestResultInput,
   studentLatestResultSchema,
@@ -72,6 +80,7 @@ import {
   examMarksService,
   examResultsService,
   resultsV2Service,
+  resultSetupService,
 } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -166,6 +175,48 @@ export const examRouter = router({
       .input(classResultV2Input)
       .output(classResultV2OutputSchema)
       .query(({ ctx, input }) => resultsV2Service.classResult(ctx.scope, input)),
+
+    // How a term or final result is made, and the class defaults.
+    setup: staffProcedure("exam:read")
+      .meta({ openapi: { method: "POST", path: "/exam/results-v2/setup", tags: ["results"], summary: "A result's saved setup, or null when it uses the default", protect: true } })
+      .input(resultSetupKeySchema)
+      .output(resultSetupOutputSchema)
+      .query(({ ctx, input }) => resultSetupService.getSetup(ctx.scope, input)),
+
+    saveSetup: staffProcedure("exam:update")
+      .meta({ openapi: { method: "PUT", path: "/exam/results-v2/setup", tags: ["results"], summary: "Save how a term or final result is made", protect: true } })
+      .input(saveResultSetupInput)
+      .output(z.object({ id: z.uuid() }))
+      .mutation(({ ctx, input }) => resultSetupService.saveSetup(ctx.scope, ctx.userId, input)),
+
+    saveDefaults: staffProcedure("exam:update")
+      .meta({ openapi: { method: "PUT", path: "/exam/results-v2/defaults", tags: ["results"], summary: "A class's (or the school's) default pass rule and grading scale", protect: true } })
+      .input(saveClassResultDefaultsInput)
+      .output(classResultDefaultsOutputSchema)
+      .mutation(({ ctx, input }) => resultSetupService.saveClassDefaults(ctx.scope, ctx.userId, input)),
+
+    passRules: router({
+      list: staffProcedure("exam:read")
+        .meta({ openapi: { method: "GET", path: "/exam/pass-rules", tags: ["results"], summary: "The school's named pass rules", protect: true } })
+        .input(z.object({}))
+        .output(z.array(passRuleOutputSchema))
+        .query(({ ctx }) => resultSetupService.listPassRules(ctx.scope)),
+      save: staffProcedure("exam:update")
+        .meta({ openapi: { method: "PUT", path: "/exam/pass-rules", tags: ["results"], summary: "Create or edit a named pass rule", protect: true } })
+        .input(savePassRuleInput)
+        .output(passRuleOutputSchema)
+        .mutation(({ ctx, input }) => resultSetupService.savePassRule(ctx.scope, ctx.userId, input)),
+      deactivate: staffProcedure("exam:update")
+        .meta({ openapi: { method: "POST", path: "/exam/pass-rules/{id}/deactivate", tags: ["results"], summary: "Retire a pass rule", protect: true } })
+        .input(z.object({ id: z.uuid() }))
+        .output(z.object({ id: z.uuid() }))
+        .mutation(({ ctx, input }) => resultSetupService.deactivatePassRule(ctx.scope, input.id)),
+      applyPreset: staffProcedure("exam:update")
+        .meta({ openapi: { method: "POST", path: "/exam/pass-rules/preset", tags: ["results"], summary: "Add a ready-made pass rule", protect: true } })
+        .input(z.object({ preset: passRulePresetSchema }))
+        .output(passRuleOutputSchema)
+        .mutation(({ ctx, input }) => resultSetupService.applyPassRulePreset(ctx.scope, ctx.userId, input.preset)),
+    }),
   }),
 
   subjectTypes: router({
