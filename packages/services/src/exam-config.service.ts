@@ -1507,6 +1507,19 @@ export class ExamConfigService {
           sequenceNumber: c.sequenceNumber ?? i,
         })),
       );
+      // ADR-079: each part links to the class subject's part of the same name, so a
+      // rename follows and "Theory over the year" finds it. One statement.
+      await tx.execute(sql`
+        UPDATE exam_components c SET part_id = p.id
+        FROM subject_parts p
+        JOIN class_subject_mappings m ON m.id = p.mapping_id
+        JOIN exams e ON e.id = ${schedule.examId}
+        WHERE c.schedule_id = ${input.id}
+          AND p.is_active
+          AND m.class_id = ${schedule.classId}
+          AND m.subject_id = ${schedule.subjectId}
+          AND m.academic_year_id = e.academic_year_id
+          AND lower(trim(p.name)) = lower(trim(c.name))`);
       // Same as saveSchedules: read back through tx, not db — the borrowed
       // second connection cannot see uncommitted rows.
       const rows = await tx

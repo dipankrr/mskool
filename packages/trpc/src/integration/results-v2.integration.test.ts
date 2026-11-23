@@ -30,7 +30,7 @@ import {
   terms,
   user,
 } from "@repo/db/schema";
-import { admitCardService, classSubjectSetupService, marksBatchService, resultNotesService, resultSetupService, resultsPublishService, resultsV2Service, setCarriesTermGrades } from "@repo/services";
+import { admitCardService, assignmentService, classSubjectSetupService, examConfigService, marksBatchService, resultNotesService, resultSetupService, resultsPublishService, resultsV2Service, setCarriesTermGrades } from "@repo/services";
 import { and, eq } from "drizzle-orm";
 
 const RUN = `rv2-itg-${Date.now()}`;
@@ -385,4 +385,37 @@ describe("term grades go with an exam", () => {
     // The toggle can't go off once a grade is typed.
     await expect(setCarriesTermGrades(scope, { examId: ids.hy!, on: false })).rejects.toThrow("Term grades were already typed in this exam.");
   }, 120_000);
+});
+
+describe("papers link parts; a subject turned optional keeps its students", () => {
+  it("links a paper's parts to the subject's parts by name", async () => {
+    await classSubjectSetupService.saveParts(scope, USER, {
+      mappingId: ids["Biology:m"]!,
+      parts: [
+        { name: "Theory", defaultMaxMarks: "70", defaultPassPercent: "33", mustPassOnOwn: true, gradingScaleId: null },
+        { name: "Practical", defaultMaxMarks: "30", defaultPassPercent: "33", mustPassOnOwn: true, gradingScaleId: null },
+      ],
+    });
+    const base = { organizationId: scope.organizationId, schoolId: scope.schoolId! };
+    const [exam] = await db.insert(exams).values({ ...base, academicYearId: ids.year!, termId: ids.term!, name: "Parts test", createdBy: USER }).returning();
+    const [paper] = await db.insert(examSubjectSchedules).values({ ...base, examId: exam!.id, classId: ids.klass!, subjectId: ids.Biology!, examDate: "2038-09-28", startTime: "09:00:00", durationMinutes: 60 }).returning();
+    await examConfigService.saveComponents(scope, {
+      id: paper!.id,
+      components: [
+        { name: "theory", maxMarks: "70.00", passMarks: "23.10", weightagePercentage: "70.00", isMandatoryPass: true },
+        { name: "Practical", maxMarks: "30.00", passMarks: "9.90", weightagePercentage: "30.00", isMandatoryPass: true },
+      ],
+    });
+    const rows = await db.select().from(examComponents).where(eq(examComponents.scheduleId, paper!.id));
+    expect(rows.every((r) => r.partId !== null)).toBe(true);
+  }, 60_000);
+
+  it("turning a subject optional ticks every current student", async () => {
+    await assignmentService.updateClassSubjectMapping(scope, ids["Biology:m"]!, { isElective: true });
+    const choices = await classSubjectSetupService.studentSubjects(scope, { academicYearId: ids.year!, classId: ids.klass! });
+    for (const s of choices.students) expect(s.takes).toContain(ids["Biology:m"]);
+    await assignmentService.updateClassSubjectMapping(scope, ids["Biology:m"]!, { isElective: false });
+    const after = await classSubjectSetupService.studentSubjects(scope, { academicYearId: ids.year!, classId: ids.klass! });
+    for (const s of after.students) expect(s.takes).toContain(ids["Biology:m"]);
+  }, 60_000);
 });

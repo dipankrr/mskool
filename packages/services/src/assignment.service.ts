@@ -14,6 +14,9 @@ import {
   schools,
   sections,
   staff as staffTable,
+  studentEnrollments,
+  studentSubjectExceptionEvents,
+  studentSubjectExceptions,
   subjects,
   subjectTypes,
   termAssessments,
@@ -21,6 +24,7 @@ import {
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
 import { ServiceRefusal } from "./service-error";
+import { ENROLLED_STATUSES } from "./enrollment-status";
 import {
   assignmentAccessService,
   assignmentIsCurrent,
@@ -278,17 +282,31 @@ export class AssignmentService {
       }
     }
 
-    const [mapping] = await db
-      .update(classSubjectMappings)
-      .set(input)
-      .where(
-        and(
-          eq(classSubjectMappings.id, mappingId),
-          scopeWhere(atSchoolLevel(scope), MAPPING_SCOPE_COLUMNS),
-        ),
-      )
-      .returning();
-    return mapping ?? null;
+    return db.transaction(async (tx) => {
+      const where = and(eq(classSubjectMappings.id, mappingId), scopeWhere(atSchoolLevel(scope), MAPPING_SCOPE_COLUMNS));
+      const [before] = await tx.select({ isElective: classSubjectMappings.isElective }).from(classSubjectMappings).where(where).for("update");
+      const [mapping] = await tx.update(classSubjectMappings).set(input).where(where).returning();
+      if (!mapping || !before || input.isElective === undefined || input.isElective === before.isElective) return mapping ?? null;
+      // ADR-079: who takes a subject is the class list plus exceptions. Turning a
+      // subject optional ticks every current student, so nobody silently drops
+      // out of its marks sheet; turning it compulsory retires the ticks.
+      const tenant = { organizationId: mapping.organizationId, schoolId: mapping.schoolId };
+      await tx
+        .update(studentSubjectExceptions)
+        .set({ isActive: false })
+        .where(and(eq(studentSubjectExceptions.mappingId, mapping.id), eq(studentSubjectExceptions.isActive, true)));
+      if (mapping.isElective) {
+        const enrolled = await tx
+          .select({ studentId: studentEnrollments.studentId })
+          .from(studentEnrollments)
+          .where(and(eq(studentEnrollments.schoolId, mapping.schoolId), eq(studentEnrollments.classId, mapping.classId), eq(studentEnrollments.academicYearId, mapping.academicYearId), inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES])));
+        if (enrolled.length) {
+          await tx.insert(studentSubjectExceptions).values(enrolled.map((e) => ({ ...tenant, academicYearId: mapping.academicYearId, studentId: e.studentId, mappingId: mapping.id, takes: true })));
+          await tx.insert(studentSubjectExceptionEvents).values(enrolled.map((e) => ({ ...tenant, studentId: e.studentId, mappingId: mapping.id, takes: true, action: "set" as const })));
+        }
+      }
+      return mapping;
+    });
   }
 
   /**
