@@ -340,6 +340,10 @@ export const exams = pgTable(
     // checkMarksDefault when the exam is created.
     checkMarks: boolean().notNull().default(false),
 
+    // ADR-079: "Term grades go with this exam". The class's term-grade subjects
+    // are entered in this exam's marks entry and block its publish until done.
+    carriesTermGrades: boolean().notNull().default(false),
+
     status: examStatusEnum().notNull().default("draft"),
 
     createdBy: text().references(() => user.id),
@@ -441,6 +445,55 @@ export const examSubjectSchedules = pgTable(
  * implicit "Overall" component — the grade lands in `gradeObtained`, and
  * the whole entry/verify/publish machinery works unchanged.
  */
+/**
+ * ADR-079: the named parts of a class subject (Theory, Practical, Internal).
+ * Every class subject has at least one ("Written"). A paper's components
+ * reference a part and copy its numbers; "must pass on its own" is checked
+ * over a whole term or final result. Deactivate, never delete (hard rule 2).
+ */
+export const subjectParts = pgTable(
+  "subject_parts",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    organizationId: uuid()
+      .notNull()
+      .references(() => organizations.id),
+    schoolId: uuid()
+      .notNull()
+      .references(() => schools.id),
+    mappingId: uuid()
+      .notNull()
+      .references(() => classSubjectMappings.id),
+
+    name: varchar({ length: 100 }).notNull(),
+    sequence: smallint().notNull().default(0),
+    defaultMaxMarks: numeric({ precision: 6, scale: 2 }),
+    defaultPassPercent: numeric({ precision: 5, scale: 2 }).notNull().default("33.00"),
+    mustPassOnOwn: boolean().notNull().default(false),
+    // NULL = the class subject's scale, then the class's, then the school's.
+    gradingScaleId: uuid().references(() => gradingScales.id),
+
+    isActive: boolean().notNull().default(true),
+    createdBy: text().references(() => user.id),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    uniqueIndex("subject_parts_mapping_name_uq")
+      .on(t.mappingId, t.name)
+      .where(sql`is_active = true`),
+    index("subject_parts_mapping_idx").on(t.mappingId),
+    index("subject_parts_org_idx").on(t.organizationId),
+    check(
+      "subject_parts_pass_range",
+      sql`default_pass_percent >= 0 AND default_pass_percent <= 100`,
+    ),
+  ],
+);
+
 export const examComponents = pgTable(
   "exam_components",
   {
@@ -471,6 +524,11 @@ export const examComponents = pgTable(
     // default scale. A used scale locks via the ADR-013 trigger.
     gradingScaleId: uuid().references(() => gradingScales.id),
 
+    // ADR-079: the subject part this component is (NULL on rows made before
+    // parts existed), and the part's own date when it differs from the paper's.
+    partId: uuid().references(() => subjectParts.id),
+    partDate: date(),
+
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true })
       .notNull()
@@ -478,6 +536,7 @@ export const examComponents = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
+    index("exam_components_part_idx").on(t.partId),
     uniqueIndex("exam_components_schedule_name_uq").on(t.scheduleId, t.name),
     index("exam_components_schedule_idx").on(t.scheduleId),
     index("exam_components_scale_idx").on(t.gradingScaleId),
@@ -610,6 +669,11 @@ export const studentComponentResults = pgTable(
     // ADR-078: an optional staff-only note on an exemption ("certificate from
     // Dr. Bose"). Never printed on a card.
     exemptionNote: varchar({ length: 200 }),
+    // ADR-079: absent for a medical reason. Scores zero until a medical retest
+    // replaces it. Always also is_absent.
+    isMedical: boolean().notNull().default(false),
+    // ADR-079: the subject remark ("Weak in algebra"), shown on the subject row.
+    remark: varchar({ length: 500 }),
 
     resultStatus: componentResultStatusEnum().notNull().default("draft"),
 
@@ -647,6 +711,7 @@ export const studentComponentResults = pgTable(
       "student_component_results_value_present",
       sql`result_status = 'draft' OR is_absent OR is_exempted OR marks_obtained IS NOT NULL OR grade_obtained IS NOT NULL`,
     ),
+    check("student_component_results_medical_is_absent", sql`NOT is_medical OR is_absent`),
     check(
       "student_component_results_exemption_typed",
       sql`NOT is_exempted OR exemption_type IS NOT NULL`,

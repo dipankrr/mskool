@@ -29,6 +29,10 @@ export * from "./fees";
 // computed chain; published cards. Phase 5 (ADR-032).
 export * from "./exam";
 
+// Results v2 (ADR-079): result setups, named pass rules, student subject
+// exceptions and per-student notes on a result. Nothing computed is stored.
+export * from "./results";
+
 // Storage: metadata for files kept in S3-compatible buckets (ADR-063) and the
 // student photo that points at one.
 export * from "./storage";
