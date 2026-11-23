@@ -79,6 +79,7 @@ export * from "./exam-annual.service";
 // Results v2 (ADR-079): the pure engine, the loader and the class result read.
 export * from "./results-v2.service";
 export * from "./result-setup.service";
+export * from "./class-subject-setup.service";
 export { computeResult, linesForChoice } from "./result-engine";
 export type * from "./result-engine";
 export { loadSubjectsTaken, subjectsTaken } from "./subject-lookup";

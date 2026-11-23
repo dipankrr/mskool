@@ -47,6 +47,15 @@ import {
   classResultsOutputSchema,
   classResultV2Input,
   passRuleOutputSchema,
+  classSubjectSetupInput,
+  classSubjectSetupOutputSchema,
+  saveCombinedSubjectInput,
+  saveSubjectPartsInput,
+  saveSubjectScaleInput,
+  setStudentStreamInput,
+  setStudentSubjectsInput,
+  studentSubjectsOutputSchema,
+  subjectPartOutputSchema,
   resultSetupOutputSchema,
   classResultDefaultsOutputSchema,
   passRulePresetSchema,
@@ -81,6 +90,7 @@ import {
   examResultsService,
   resultsV2Service,
   resultSetupService,
+  classSubjectSetupService,
 } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -194,6 +204,45 @@ export const examRouter = router({
       .input(saveClassResultDefaultsInput)
       .output(classResultDefaultsOutputSchema)
       .mutation(({ ctx, input }) => resultSetupService.saveClassDefaults(ctx.scope, ctx.userId, input)),
+
+    // Class subject setup: parts, combined subjects, the subject's scale.
+    classSubjects: staffProcedure("subject:read")
+      .meta({ openapi: { method: "POST", path: "/exam/results-v2/class-subjects", tags: ["results"], summary: "A class's subjects with their parts and result settings", protect: true } })
+      .input(classSubjectSetupInput)
+      .output(classSubjectSetupOutputSchema)
+      .query(({ ctx, input }) => classSubjectSetupService.classSubjects(ctx.scope, input)),
+    saveParts: staffProcedure("subject:update")
+      .meta({ openapi: { method: "PUT", path: "/exam/results-v2/parts", tags: ["results"], summary: "Replace a class subject's parts", protect: true } })
+      .input(saveSubjectPartsInput)
+      .output(z.array(subjectPartOutputSchema))
+      .mutation(({ ctx, input }) => classSubjectSetupService.saveParts(ctx.scope, ctx.userId, input)),
+    saveCombined: staffProcedure("subject:update")
+      .meta({ openapi: { method: "PUT", path: "/exam/results-v2/combined", tags: ["results"], summary: "Make a class subject combined from others, or not", protect: true } })
+      .input(saveCombinedSubjectInput)
+      .output(z.object({ mappingId: z.uuid() }))
+      .mutation(({ ctx, input }) => classSubjectSetupService.saveCombined(ctx.scope, ctx.userId, input)),
+    saveSubjectScale: staffProcedure("subject:update")
+      .meta({ openapi: { method: "PUT", path: "/exam/results-v2/subject-scale", tags: ["results"], summary: "A class subject's grading scale", protect: true } })
+      .input(saveSubjectScaleInput)
+      .output(z.object({ mappingId: z.uuid() }))
+      .mutation(({ ctx, input }) => classSubjectSetupService.saveSubjectScale(ctx.scope, ctx.userId, input)),
+
+    // Who takes which subject, and stream.
+    studentSubjects: staffProcedure("enrollment:read")
+      .meta({ openapi: { method: "POST", path: "/exam/results-v2/student-subjects", tags: ["results"], summary: "What each student of a class takes", protect: true } })
+      .input(classSubjectSetupInput)
+      .output(studentSubjectsOutputSchema)
+      .query(({ ctx, input }) => classSubjectSetupService.studentSubjects(ctx.scope, input)),
+    setStudentSubjects: staffProcedure("enrollment:update")
+      .meta({ openapi: { method: "PUT", path: "/exam/results-v2/student-subjects", tags: ["results"], summary: "Tick or untick subjects for one or many students", protect: true } })
+      .input(setStudentSubjectsInput)
+      .output(z.object({ changed: z.number() }))
+      .mutation(({ ctx, input }) => classSubjectSetupService.setStudentSubjects(ctx.scope, ctx.userId, input)),
+    setStudentStream: staffProcedure("enrollment:update")
+      .meta({ openapi: { method: "PUT", path: "/exam/results-v2/student-stream", tags: ["results"], summary: "A student's own stream (null follows the section)", protect: true } })
+      .input(setStudentStreamInput)
+      .output(z.object({ changed: z.number() }))
+      .mutation(({ ctx, input }) => classSubjectSetupService.setStudentStream(ctx.scope, input)),
 
     passRules: router({
       list: staffProcedure("exam:read")

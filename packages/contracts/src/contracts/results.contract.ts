@@ -119,3 +119,89 @@ export const classResultDefaultsOutputSchema = z.object({
   passRuleId: z.uuid().nullable(),
   gradingScaleId: z.uuid().nullable(),
 });
+
+// ---------------------------------------------------------------------------
+// Class subject setup: parts, combined subjects, the subject's scale
+// ---------------------------------------------------------------------------
+
+export const subjectPartInput = z.object({
+  id: z.uuid().optional(),
+  name: z.string().trim().min(1).max(100),
+  defaultMaxMarks: marks.nullable(),
+  defaultPassPercent: percent,
+  mustPassOnOwn: z.boolean(),
+  gradingScaleId: z.uuid().nullable(),
+});
+export const saveSubjectPartsInput = z.object({
+  mappingId: z.uuid(),
+  parts: z.array(subjectPartInput).min(1).max(10),
+});
+export type SaveSubjectPartsInput = z.infer<typeof saveSubjectPartsInput>;
+
+export const subjectPartOutputSchema = subjectPartInput.extend({ id: z.uuid(), sequence: z.number() });
+
+export const saveCombinedSubjectInput = z.object({
+  mappingId: z.uuid(),
+  /** null = not a combined subject any more; its members become normal subjects. */
+  combine: z.object({ method: z.enum(["average", "add_up"]), memberMappingIds: z.array(z.uuid()).min(2).max(10) }).nullable(),
+});
+export type SaveCombinedSubjectInput = z.infer<typeof saveCombinedSubjectInput>;
+
+export const saveSubjectScaleInput = z.object({ mappingId: z.uuid(), gradingScaleId: z.uuid().nullable() });
+
+export const classSubjectSetupInput = z.object({ academicYearId: z.uuid(), classId: z.uuid() });
+
+export const classSubjectSetupOutputSchema = z.array(
+  z.object({
+    mappingId: z.uuid(),
+    subjectId: z.uuid(),
+    name: z.string(),
+    isElective: z.boolean(),
+    subjectTypeId: z.uuid().nullable(),
+    combineMethod: z.enum(["average", "add_up"]).nullable(),
+    combinedIntoMappingId: z.uuid().nullable(),
+    gradingScaleId: z.uuid().nullable(),
+    parts: z.array(subjectPartOutputSchema),
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Who takes which subject, and stream
+// ---------------------------------------------------------------------------
+
+export const setStudentSubjectsInput = z.object({
+  academicYearId: z.uuid(),
+  classId: z.uuid(),
+  /** takes true/false. The server stores only what differs from the class list. */
+  changes: z.array(z.object({ studentId: z.uuid(), mappingId: z.uuid(), takes: z.boolean() })).min(1).max(5000),
+});
+export type SetStudentSubjectsInput = z.infer<typeof setStudentSubjectsInput>;
+
+export const setStudentStreamInput = z.object({
+  academicYearId: z.uuid(),
+  classId: z.uuid(),
+  studentIds: z.array(z.uuid()).min(1).max(1000),
+  /** null = follow the section's stream. */
+  stream: z.string().trim().min(1).max(50).nullable(),
+});
+export type SetStudentStreamInput = z.infer<typeof setStudentStreamInput>;
+
+export const studentSubjectsOutputSchema = z.object({
+  subjects: z.array(z.object({ mappingId: z.uuid(), subjectId: z.uuid(), name: z.string(), isElective: z.boolean() })),
+  students: z.array(
+    z.object({
+      studentId: z.uuid(),
+      firstName: z.string(),
+      lastName: z.string(),
+      rollNumber: z.string().nullable(),
+      sectionId: z.uuid().nullable(),
+      sectionName: z.string().nullable(),
+      ownStream: z.string().nullable(),
+      sectionStream: z.string().nullable(),
+      takes: z.array(z.uuid()),
+    }),
+  ),
+  /** Students with no optional subject picked, when the class has optional subjects. */
+  noOptionalPicked: z.number(),
+});
+export type StudentSubjectsOutput = z.infer<typeof studentSubjectsOutputSchema>;
