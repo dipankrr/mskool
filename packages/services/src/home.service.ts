@@ -242,6 +242,7 @@ export class HomeService {
           inArray(exams.status, [...new Set([...OPEN_EXAM, ...UPCOMING_EXAM])]),
           inArray(examSubjectSchedules.subjectId, subjectIds),
           inArray(examSubjectSchedules.classId, classIds),
+          eq(examSubjectSchedules.isTermGrade, false),
         ),
       )
       .orderBy(asc(examSubjectSchedules.examDate));

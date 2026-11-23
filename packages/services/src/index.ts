@@ -83,6 +83,7 @@ export * from "./class-subject-setup.service";
 export * from "./marks-batch.service";
 export * from "./results-publish.service";
 export * from "./result-notes.service";
+export { setCarriesTermGrades } from "./term-grade-entries";
 export { computeResult, linesForChoice } from "./result-engine";
 export type * from "./result-engine";
 export { loadSubjectsTaken, subjectsTaken } from "./subject-lookup";

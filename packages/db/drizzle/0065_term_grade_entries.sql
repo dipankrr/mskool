@@ -1,0 +1,1 @@
+ALTER TABLE "exam_subject_schedules" ADD COLUMN "is_term_grade" boolean DEFAULT false NOT NULL;

@@ -412,6 +412,10 @@ export const examSubjectSchedules = pgTable(
     passMarks: numeric({ precision: 6, scale: 2 }).notNull().default("0.00"),
 
     isLocked: boolean().notNull().default(false),
+    // ADR-079: a hidden, date-less entry for a term-grade subject, made when the
+    // exam carries the term's grades. Shown in marks entry; never on the Papers
+    // list, admit cards or date sheets. examDate holds the term's last day.
+    isTermGrade: boolean().notNull().default(false),
 
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true })

@@ -104,6 +104,7 @@ import {
   marksBatchService,
   resultsPublishService,
   resultNotesService,
+  setCarriesTermGrades,
 } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -300,6 +301,13 @@ export const examRouter = router({
       .input(setAdjustmentInput)
       .output(z.object({ active: z.boolean() }))
       .mutation(({ ctx, input }) => resultNotesService.setAdjustment(ctx.scope, ctx.userId, input)),
+
+    // "Term grades go with this exam".
+    setCarriesTermGrades: staffProcedure("exam:update", { resolveOwner: resolveExamOwner })
+      .meta({ openapi: { method: "PUT", path: "/exam/results-v2/term-grades/{id}", tags: ["results"], summary: "Whether this exam carries the term's grades", protect: true } })
+      .input(z.object({ id: z.uuid(), on: z.boolean() }))
+      .output(z.object({ created: z.number() }))
+      .mutation(({ ctx, input }) => setCarriesTermGrades(ctx.scope, { examId: input.id, on: input.on })),
 
     passRules: router({
       list: staffProcedure("exam:read")

@@ -499,3 +499,19 @@ describe("properties", () => {
     fc.assert(fc.property(fc.integer({ min: 0, max: 100 }), fc.integer({ min: 0, max: 100 }), (a, b) => pct(a, b) === pct(a, b)), { numRuns: 50 });
   });
 });
+
+describe("a line for some subjects only", () => {
+  it("brings a term grade from the exam that carries it without pulling that exam's marks into the term", () => {
+    const t = result("t", "term", {
+      method: "add_up",
+      lines: [
+        { sources: [{ exam: "hy" }], best: null, parts: null, weight: null, mustPass: false },
+        { sources: [{ exam: "ut" }], best: null, parts: null, weight: null, mustPass: false, subjects: ["disc"] },
+      ],
+    });
+    const s = student("a", ["m", "disc"], { ut: { m: paper(10), disc: sit([["g", 0, 0]], { g: G("A") }) }, hy: { m: paper(80) } });
+    const r = run([t], [subj("m"), subj("disc", { counts: false, marks: "grade" })], [s], "t")[0]!;
+    expect(sub(r, "m").percent).toBe(h(80));
+    expect(sub(r, "disc").grade).toBe("A");
+  });
+});

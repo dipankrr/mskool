@@ -129,6 +129,7 @@ export class AdmitCardService {
         and(
           eq(examSubjectSchedules.examId, examId),
           eq(examSubjectSchedules.classId, classId),
+          eq(examSubjectSchedules.isTermGrade, false),
           sectionId
             ? or(isNull(examSubjectSchedules.sectionId), eq(examSubjectSchedules.sectionId, sectionId))
             : undefined,

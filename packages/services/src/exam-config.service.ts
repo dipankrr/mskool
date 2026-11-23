@@ -39,6 +39,7 @@ import {
   terms,
 } from "@repo/db/schema";
 import { and, asc, eq, inArray, sql, type AnyColumn } from "drizzle-orm";
+import { ensureTermGradeEntries } from "./term-grade-entries";
 
 /**
  * EXAM CONFIG + BLUEPRINT + LIFECYCLE — B4a of Phase 5 (ADR-032).
@@ -1323,6 +1324,8 @@ export class ExamConfigService {
           and(
             eq(examSubjectSchedules.examId, input.id),
             inArray(examSubjectSchedules.classId, classIds),
+            // ADR-079: the hidden term-grade entries are not part of the date sheet.
+            eq(examSubjectSchedules.isTermGrade, false),
           ),
         );
       const [anyResult] = existing.length
@@ -1402,6 +1405,9 @@ export class ExamConfigService {
           });
         }
       }
+      // ADR-079: classes added to an exam that carries term grades get their hidden entries.
+      if (exam.carriesTermGrades) await ensureTermGradeEntries(tx, scope.organizationId, schoolId, input.id);
+
       // Read back through the TRANSACTION's connection: a db.select() here
       // would borrow a second pool connection that cannot see this
       // transaction's uncommitted rows — the save looked like it returned

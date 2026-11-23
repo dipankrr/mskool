@@ -94,6 +94,7 @@ async function loadPapers(child: PortalChild, examIds?: string[]) {
       and(
         eq(examSubjectSchedules.schoolId, child.schoolId),
         eq(examSubjectSchedules.classId, child.classId),
+        eq(examSubjectSchedules.isTermGrade, false),
         child.sectionId
           ? or(
               isNull(examSubjectSchedules.sectionId),

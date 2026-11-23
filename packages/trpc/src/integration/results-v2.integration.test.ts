@@ -30,7 +30,7 @@ import {
   terms,
   user,
 } from "@repo/db/schema";
-import { classSubjectSetupService, marksBatchService, resultNotesService, resultSetupService, resultsPublishService, resultsV2Service } from "@repo/services";
+import { admitCardService, classSubjectSetupService, marksBatchService, resultNotesService, resultSetupService, resultsPublishService, resultsV2Service, setCarriesTermGrades } from "@repo/services";
 import { and, eq } from "drizzle-orm";
 
 const RUN = `rv2-itg-${Date.now()}`;
@@ -346,5 +346,43 @@ describe("remarks, holds, adjustments", () => {
     expect(who(v, ids.Riya!).subjects.find((s) => s.subjectId === ids.English)).toMatchObject({ marks: "82.00", adjustmentMarks: "2.00" });
     await resultNotesService.setAdjustment(scope, USER, { ...key, studentId: ids.Riya!, subjectId: ids.English!, marks: null, reason: "Removed" });
     expect(who(await view(), ids.Riya!).subjects.find((s) => s.subjectId === ids.English)!.marks).toBe("80.00");
+  }, 120_000);
+});
+
+describe("term grades go with an exam", () => {
+  it("adds hidden entries, takes grades through marks entry, shows them on the term, and stays off the date sheet", async () => {
+    const base = { organizationId: scope.organizationId, schoolId: scope.schoolId! };
+    const [tgType] = await db.insert(subjectTypes).values({ ...base, name: "Term grade", countsTowardResult: false, isGradedOnly: true, assessmentMode: "term_grade" }).returning();
+    const [disc] = await db.insert(subjects).values({ ...base, name: `Discipline ${RUN}` }).returning();
+    await db.insert(classSubjectMappings).values({ ...base, academicYearId: ids.year!, classId: ids.klass!, subjectId: disc!.id, subjectTypeId: tgType!.id });
+
+    // The half-yearly carries the term grades (it has papers for the class already).
+    expect(await setCarriesTermGrades(scope, { examId: ids.hy!, on: true })).toEqual({ created: 1 });
+    expect(await setCarriesTermGrades(scope, { examId: ids.hy!, on: true })).toEqual({ created: 0 });
+    const [hidden] = await db.select().from(examSubjectSchedules).where(and(eq(examSubjectSchedules.examId, ids.hy!), eq(examSubjectSchedules.subjectId, disc!.id)));
+    expect(hidden!.isTermGrade).toBe(true);
+    const [gradePart] = await db.select().from(examComponents).where(eq(examComponents.scheduleId, hidden!.id));
+
+    await db.update(exams).set({ status: "marks_entry" }).where(eq(exams.id, ids.hy!));
+    const saved = await marksBatchService.saveBatch(scope, USER, {
+      examId: ids.hy!, scheduleId: hidden!.id, sectionId: ids.section!, subjectId: disc!.id,
+      cells: [{ componentId: gradePart!.id, studentId: ids.Riya!, grade: "A", isAbsent: false, isExempted: false, isMedical: false }],
+    });
+    expect(saved.failed).toEqual([]);
+
+    const term = await resultsV2Service.classResult(scope, { academicYearId: ids.year!, classId: ids.klass!, target: { kind: "term", termId: ids.term! } });
+    const riya = term.students.find((s) => s.studentId === ids.Riya)!;
+    expect(riya.subjects.find((s) => s.subjectId === disc!.id)).toMatchObject({ grade: "A", counts: false });
+    // Arun's grade isn't typed yet: his term result says so.
+    expect(term.students.find((s) => s.studentId === ids.Arun)!.incomplete).toBe(true);
+
+    // Not on the admit card's date sheet.
+    // The admit card's own paper read (private), called directly to check its filter.
+    const card = (await (admitCardService as unknown as { papers: (e: string, c: string, s: string | null) => Promise<{ subjectName: string }[]> }).papers(ids.hy!, ids.klass!, null));
+    expect(card.length).toBeGreaterThan(0);
+    expect(card.some((p) => p.subjectName.startsWith("Discipline"))).toBe(false);
+
+    // The toggle can't go off once a grade is typed.
+    await expect(setCarriesTermGrades(scope, { examId: ids.hy!, on: false })).rejects.toThrow("Term grades were already typed in this exam.");
   }, 120_000);
 });

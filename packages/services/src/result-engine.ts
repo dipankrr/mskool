@@ -106,6 +106,8 @@ export interface LineDef {
   weight: bigint | null;
   /** The student must have passed each source's own result. */
   mustPass: boolean;
+  /** Only these subjects take part in this line (term grades from the exam that carries them). Null = all. */
+  subjects?: string[] | null;
 }
 
 export type WhenFailed =
@@ -369,6 +371,7 @@ class Engine {
     type LineValue = { perf: Perf; weight: bigint };
     const lines: LineValue[] = [];
     for (const line of def.lines) {
+      if (line.subjects && !line.subjects.includes(subjectId)) continue;
       const avail = line.sources
         .map((src) => this.sourcePerf(student, src, subjectId, line.parts, rule, stack))
         .filter((p): p is Perf => p !== null);

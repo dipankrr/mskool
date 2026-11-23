@@ -98,6 +98,7 @@ export async function loadClassResults(
         sequence: classSubjectMappings.sequenceNumber,
         countsTowardResult: subjectTypes.countsTowardResult,
         isGradedOnly: subjectTypes.isGradedOnly,
+        assessmentMode: subjectTypes.assessmentMode,
         hasType: subjectTypes.id,
         combineMethod: classSubjectResultSettings.combineMethod,
         combinedIntoMappingId: classSubjectResultSettings.combinedIntoMappingId,
@@ -224,8 +225,9 @@ export async function loadClassResults(
   const partsByMapping = new Map<string, typeof parts>();
   for (const p of parts) partsByMapping.set(p.mappingId, [...(partsByMapping.get(p.mappingId) ?? []), p]);
   const typed = mappings.filter((m) => m.hasType !== null);
+  const isTermGradeSubject = (m: (typeof mappings)[number]) => m.assessmentMode === "term_grade";
   const subjectDefs: SubjectDef[] = typed.map((m) => {
-    const graded = !!m.isGradedOnly;
+    const graded = !!m.isGradedOnly || isTermGradeSubject(m);
     const own = partsByMapping.get(m.mappingId) ?? [];
     const members = typed.filter((x) => x.combinedIntoMappingId === m.mappingId).map((x) => x.subjectId);
     return {
@@ -334,6 +336,7 @@ export async function loadClassResults(
   for (const e of classExams) {
     build(`exam:${e.id}`, "exam", pick("exam", (s) => s.examId === e.id), { ...linesForChoice({ kind: "one_only", source: { exam: e.id } }), choice: "one_only" }, e.name);
   }
+  const termGradeSubjects = typed.filter(isTermGradeSubject).map((m) => m.subjectId);
   for (const t of termRows) {
     const counting = countingInTerm(t.id);
     const last = counting[counting.length - 1];
@@ -342,6 +345,11 @@ export async function loadClassResults(
       : { method: "add_up" as const, lines: [], choice: "one_only" };
     build(`term:${t.id}`, "term", pick("term", (s) => s.termId === t.id), fallback, t.name);
     defaultCandidates.set(`term:${t.id}`, counting.length);
+    // Term grades come from the exams that carry them, latest last; that line touches only those subjects.
+    const carrying = classExams.filter((e) => e.termId === t.id && e.carriesTermGrades);
+    if (termGradeSubjects.length && carrying.length) {
+      results.get(`term:${t.id}`)!.lines.push({ sources: carrying.map((e) => ({ exam: e.id })), best: null, parts: null, weight: null, mustPass: false, subjects: termGradeSubjects });
+    }
   }
   const lastTerm = termRows[termRows.length - 1];
   build(
@@ -443,8 +451,8 @@ export async function loadClassResults(
       subjects: typed.map((m) => ({
         subjectId: m.subjectId,
         name: m.name,
-        counts: !!m.countsTowardResult && !m.isGradedOnly && !m.combinedIntoMappingId,
-        marks: m.isGradedOnly ? "grade" : "number",
+        counts: !!m.countsTowardResult && !m.isGradedOnly && !isTermGradeSubject(m) && !m.combinedIntoMappingId,
+        marks: m.isGradedOnly || isTermGradeSubject(m) ? "grade" : "number",
         combinedOf: typed.filter((x) => x.combinedIntoMappingId === m.mappingId).map((x) => x.subjectId),
         partOf: m.combinedIntoMappingId ? bySubjectMapping.get(m.combinedIntoMappingId)?.subjectId ?? null : null,
         sequence: m.sequence,
