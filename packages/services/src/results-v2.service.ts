@@ -9,6 +9,7 @@ import type { DbLike } from "./exam-shared";
 import { fromHundredths, toHundredths } from "./exams-maths";
 import { computeResult, type StudentOutcome } from "./result-engine";
 import { loadClassResults, type LoadedClass, type ResultTarget } from "./result-loader";
+import { resultNotesService } from "./result-notes.service";
 
 /**
  * RESULTS v2 (ADR-079): one class's exam, term or final result, worked out
@@ -51,6 +52,10 @@ export interface ClassResultView {
     ranks: StudentOutcome["ranks"];
     incomplete: boolean;
     attendancePercent: string | null;
+    /** The class teacher's remark; part of the card. */
+    remark: string | null;
+    /** Set while the result is withheld from the family; not part of the card. */
+    heldReason: string | null;
     digest: string;
     /** Published, and this student's live result no longer matches their card. */
     cardDiffers: boolean;
@@ -87,7 +92,7 @@ export class ResultsV2Service {
     const loaded: LoadedClass = await loadClassResults(exec, { schoolId, academicYearId: input.academicYearId, classId: input.classId, target: input.target });
     const studentIds = loaded.input.students.map((x) => x.studentId);
 
-    const [figures, cards] = await Promise.all([
+    const [figures, cards, notes] = await Promise.all([
       input.target.kind === "final" && studentIds.length
         ? attendanceToDate(exec, { schoolId, academicYearId: input.academicYearId, studentIds })
         : Promise.resolve(new Map<string, { percentage: string }>()),
@@ -105,6 +110,7 @@ export class ResultsV2Service {
               ),
             )
         : Promise.resolve([] as { studentId: string; version: number; snapshotData: unknown; publishedAt: Date }[]),
+      resultNotesService.forResult(exec, schoolId, input.academicYearId, input.target, studentIds),
     ]);
 
     // The final needs the year's attendance.
@@ -134,6 +140,7 @@ export class ResultsV2Service {
         ranks: o.ranks,
         incomplete: o.incomplete,
         attendancePercent: attendance.get(r.studentId) ?? null,
+        remark: notes.remarks.get(r.studentId) ?? null,
         subjects: o.subjects.map((x) => ({
           subjectId: x.subjectId,
           marks: s(x.marks),
@@ -152,7 +159,7 @@ export class ResultsV2Service {
       const digest = hash(row);
       const card = cardOf.get(r.studentId);
       const cardDigest = (card?.snapshotData as { digest?: string } | undefined)?.digest;
-      return { ...row, digest, cardDiffers: !!card && cardDigest !== digest };
+      return { ...row, heldReason: notes.holds.get(r.studentId) ?? null, digest, cardDiffers: !!card && cardDigest !== digest };
     });
 
     const view: ClassResultView = {

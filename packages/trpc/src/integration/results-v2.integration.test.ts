@@ -30,7 +30,7 @@ import {
   terms,
   user,
 } from "@repo/db/schema";
-import { classSubjectSetupService, marksBatchService, resultSetupService, resultsPublishService, resultsV2Service } from "@repo/services";
+import { classSubjectSetupService, marksBatchService, resultNotesService, resultSetupService, resultsPublishService, resultsV2Service } from "@repo/services";
 import { and, eq } from "drizzle-orm";
 
 const RUN = `rv2-itg-${Date.now()}`;
@@ -322,4 +322,29 @@ describe("publish, re-issue, correct, lock", () => {
       resultsPublishService.publish(scope, USER, { academicYearId: ids.year!, classId: ids.klass!, target: { kind: "term", termId: ids.term! }, digest: v.digest, confirmDefault: true }),
     ).rejects.toThrow(/Publish every exam this result uses first|marks missing/);
   });
+});
+
+describe("remarks, holds, adjustments", () => {
+  it("shows a remark, a hold until released, and an adjustment with its reason", async () => {
+    const target = { kind: "exam" as const, examId: ids.hy! };
+    const key = { academicYearId: ids.year!, classId: ids.klass!, target };
+    const view = () => resultsV2Service.classResult(scope, key);
+    const who = (v: Awaited<ReturnType<typeof view>>, id: string) => v.students.find((s) => s.studentId === id)!;
+
+    await resultNotesService.saveRemarks(scope, USER, { ...key, remarks: [{ studentId: ids.Riya!, remark: "Good progress" }, { studentId: ids.Arun!, remark: "Needs practice" }] });
+    await resultNotesService.saveRemarks(scope, USER, { ...key, remarks: [{ studentId: ids.Arun!, remark: null }] });
+    let v = await view();
+    expect([who(v, ids.Riya!).remark, who(v, ids.Arun!).remark]).toEqual(["Good progress", null]);
+
+    await resultNotesService.hold(scope, USER, { ...key, studentIds: [ids.Arun!], reason: "Library books not returned" });
+    expect(who(await view(), ids.Arun!).heldReason).toBe("Library books not returned");
+    await resultNotesService.release(scope, USER, { ...key, studentIds: [ids.Arun!] });
+    expect(who(await view(), ids.Arun!).heldReason).toBeNull();
+
+    await resultNotesService.setAdjustment(scope, USER, { ...key, studentId: ids.Riya!, subjectId: ids.English!, marks: "2", reason: "Sports quota" });
+    v = await view();
+    expect(who(v, ids.Riya!).subjects.find((s) => s.subjectId === ids.English)).toMatchObject({ marks: "82.00", adjustmentMarks: "2.00" });
+    await resultNotesService.setAdjustment(scope, USER, { ...key, studentId: ids.Riya!, subjectId: ids.English!, marks: null, reason: "Removed" });
+    expect(who(await view(), ids.Riya!).subjects.find((s) => s.subjectId === ids.English)!.marks).toBe("80.00");
+  }, 120_000);
 });

@@ -47,6 +47,10 @@ import {
   classResultsOutputSchema,
   classResultV2Input,
   passRuleOutputSchema,
+  saveResultRemarksInput,
+  holdResultInput,
+  releaseResultInput,
+  setAdjustmentInput,
   publishResultInput,
   publishResultOutputSchema,
   correctMarkInput,
@@ -99,6 +103,7 @@ import {
   classSubjectSetupService,
   marksBatchService,
   resultsPublishService,
+  resultNotesService,
 } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -273,6 +278,28 @@ export const examRouter = router({
       .input(unlockExamInput)
       .output(z.object({ status: z.literal("published") }))
       .mutation(({ ctx, input }) => resultsPublishService.unlock(ctx.scope, ctx.userId, input.id, input.reason)),
+
+    // Per-student notes on a result.
+    saveRemarks: staffProcedure("marks:create")
+      .meta({ openapi: { method: "PUT", path: "/exam/results-v2/remarks", tags: ["results"], summary: "Class teacher remarks for many students of one result", protect: true } })
+      .input(saveResultRemarksInput)
+      .output(z.object({ saved: z.number(), cleared: z.number() }))
+      .mutation(({ ctx, input }) => resultNotesService.saveRemarks(ctx.scope, ctx.userId, input)),
+    hold: staffProcedure("report_card:publish")
+      .meta({ openapi: { method: "POST", path: "/exam/results-v2/hold", tags: ["results"], summary: "Withhold students' result from their families", protect: true } })
+      .input(holdResultInput)
+      .output(z.object({ held: z.number(), alreadyHeld: z.number() }))
+      .mutation(({ ctx, input }) => resultNotesService.hold(ctx.scope, ctx.userId, input)),
+    release: staffProcedure("report_card:publish")
+      .meta({ openapi: { method: "POST", path: "/exam/results-v2/release", tags: ["results"], summary: "Release withheld results", protect: true } })
+      .input(releaseResultInput)
+      .output(z.object({ released: z.number() }))
+      .mutation(({ ctx, input }) => resultNotesService.release(ctx.scope, ctx.userId, input)),
+    setAdjustment: staffProcedure("marks:publish")
+      .meta({ openapi: { method: "PUT", path: "/exam/results-v2/adjustment", tags: ["results"], summary: "Add or remove marks on one subject of a result, with a reason", protect: true } })
+      .input(setAdjustmentInput)
+      .output(z.object({ active: z.boolean() }))
+      .mutation(({ ctx, input }) => resultNotesService.setAdjustment(ctx.scope, ctx.userId, input)),
 
     passRules: router({
       list: staffProcedure("exam:read")

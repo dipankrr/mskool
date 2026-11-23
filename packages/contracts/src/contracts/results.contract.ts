@@ -294,3 +294,37 @@ export const correctMarkInput = z.object({
 export type CorrectMarkInput = z.infer<typeof correctMarkInput>;
 
 export const unlockExamInput = z.object({ id: z.uuid(), reason: z.string().trim().min(3).max(500) });
+
+// ---------------------------------------------------------------------------
+// Per-student notes on a result: remarks, holds, adjustments
+// ---------------------------------------------------------------------------
+
+export const saveResultRemarksInput = z.object({
+  academicYearId: z.uuid(),
+  classId: z.uuid(),
+  target: resultTarget,
+  /** null clears the remark. */
+  remarks: z.array(z.object({ studentId: z.uuid(), remark: z.string().trim().min(1).max(1000).nullable() })).min(1).max(500),
+});
+export type SaveResultRemarksInput = z.infer<typeof saveResultRemarksInput>;
+
+export const holdResultInput = z.object({
+  academicYearId: z.uuid(),
+  classId: z.uuid(),
+  target: resultTarget,
+  studentIds: z.array(z.uuid()).min(1).max(500),
+  reason: z.string().trim().min(3).max(500),
+});
+export const releaseResultInput = holdResultInput.omit({ reason: true });
+
+export const setAdjustmentInput = z.object({
+  academicYearId: z.uuid(),
+  classId: z.uuid(),
+  target: resultTarget,
+  studentId: z.uuid(),
+  subjectId: z.uuid(),
+  /** Marks on the subject's full marks; null removes the adjustment. */
+  marks: z.string().regex(/^-?\d{1,4}(\.\d{1,2})?$/).nullable(),
+  reason: z.string().trim().min(3).max(500),
+});
+export type SetAdjustmentInput = z.infer<typeof setAdjustmentInput>;

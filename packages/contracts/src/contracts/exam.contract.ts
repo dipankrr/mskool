@@ -881,6 +881,8 @@ export const classResultV2OutputSchema = z.object({
       ranks: ranksSchema,
       incomplete: z.boolean(),
       attendancePercent: z.string().nullable(),
+      remark: z.string().nullable(),
+      heldReason: z.string().nullable(),
       digest: z.string(),
       cardDiffers: z.boolean(),
       subjects: z.array(
