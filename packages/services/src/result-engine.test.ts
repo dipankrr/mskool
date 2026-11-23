@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as fc from "fast-check";
 import {
   computeResult,
   linesForChoice,
@@ -446,5 +447,55 @@ describe("ranks", () => {
   it("dense ties 1, 2, 2, 3", () => {
     const rows = run([examResult("e", { rank: { by: "percent", ties: "dense" } })], [subj("m")], people, "exam:e");
     expect(rows.map((x) => x.ranks.class)).toEqual([1, 2, 2, 3]);
+  });
+});
+
+describe("more board cases", () => {
+  it("KVS 6-8 term as one exam with six parts: 75 pass", () => {
+    const ids = ["pt", "sea", "nb", "div", "mdp", "te"];
+    const s = student("a", ["m"], {
+      e: { m: sit([["pt", 40], ["sea", 5], ["nb", 5], ["div", 10], ["mdp", 10], ["te", 60]], { pt: M(12), sea: M(4), nb: M(5), div: M(9), mdp: M(9), te: M(45) }) },
+    });
+    // PT 40 marks count as 10: one part line per piece, weighted by its share.
+    const line = (part: string, weight: number): LineDef => ({ sources: [{ exam: "e" }], best: null, parts: [part], weight: h(weight), mustPass: false });
+    const t = result("t", "term", { method: "weighted", lines: [line("pt", 10), line("sea", 5), line("nb", 5), line("div", 10), line("mdp", 10), line("te", 60)] });
+    const m = sub(run([t], [subj("m", { parts: ids.map((partId) => ({ partId, mustPassOnOwn: false })) })], [s], "t")[0]!, "m");
+    expect(m.percent).toBe(h(75));
+    expect(m.passed).toBe(true);
+  });
+
+  it("ICSE Science from three members 80 / 60 / 40 averages to 60", () => {
+    const subjects = [subj("sci", { combine: { members: ["p", "c", "b"], method: "average" } }), subj("p", { partOf: "sci" }), subj("c", { partOf: "sci" }), subj("b", { partOf: "sci" })];
+    const s = student("a", ["p", "c", "b"], { e: { p: paper(80), c: paper(60), b: paper(40) } });
+    const r = run([examResult("e")], subjects, [s], "exam:e")[0]!;
+    expect(sub(r, "sci").percent).toBe(h(60));
+    expect([r.total, r.fullMarks]).toEqual([h(60), h(100)]);
+  });
+
+  it("combined by add up: 80 + 60 + 40 of 300 is 60%", () => {
+    const subjects = [subj("sci", { combine: { members: ["p", "c", "b"], method: "add_up" } }), subj("p", { partOf: "sci" }), subj("c", { partOf: "sci" }), subj("b", { partOf: "sci" })];
+    const s = student("a", ["p", "c", "b"], { e: { p: paper(80), c: paper(60), b: paper(40) } });
+    const sci = sub(run([examResult("e")], subjects, [s], "exam:e")[0]!, "sci");
+    expect([sci.marks, sci.fullMarks, sci.percent]).toEqual([h(180), h(300), h(60)]);
+  });
+});
+
+describe("properties", () => {
+  const t = result("t", "term", { kind: "weighted", weights: [{ source: { exam: "a" }, weight: h(30) }, { source: { exam: "b" }, weight: h(70) }] });
+  const pct = (a: number, b: number) => sub(run([t], [subj("m")], [student("x", ["m"], { a: { m: paper(a) }, b: { m: paper(b) } })], "t")[0]!, "m").percent!;
+
+  it("a higher mark never lowers the result, and it stays within 0-100", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 100 }), fc.integer({ min: 0, max: 99 }), (a, b) => {
+        const lo = pct(a, b);
+        const hi = pct(a, b + 1);
+        return hi >= lo && lo >= 0n && hi <= h(100);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("the same input always gives the same output", () => {
+    fc.assert(fc.property(fc.integer({ min: 0, max: 100 }), fc.integer({ min: 0, max: 100 }), (a, b) => pct(a, b) === pct(a, b)), { numRuns: 50 });
   });
 });
