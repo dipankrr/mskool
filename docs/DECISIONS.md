@@ -3638,3 +3638,45 @@ notes) and chose the bead track from `exam-stage-lab.html`. Build it exactly as 
 as before the verify stage existed. Roll numbers sort as numbers everywhere they are listed. The
 report card opened from an exam shows that exam's term. Remind sends nothing yet: it lists who
 has papers left.
+
+## ADR-079 - Results v2: one result engine for exam, term and final results
+
+**Context.** On 2026-11-22/23 the owner and the agent checked today's result chain against real
+board rules (KVS 2025-26, ICSE 2027, ISC 2027). It got 6 of 13 board cases right. It can give
+wrong totals, fails a 75-scoring student over one weak test, can't express best-of tests, theory
+and practical passing over the year, combined subjects (ICSE Science), optional subjects, no
+detention, attendance in promotion or a failing grade. Stored results go stale and need
+Recalculate. After a long discussion the owner agreed `docs/design/exam-result-rules.md`, which
+is the full rule set; this ADR records the architectural choices only.
+
+**Decision.**
+1. One pure engine (`packages/services/src/result-engine.ts`) works out exam, term and final
+   results from marks when they are opened. Stored computed results stop being the source; the
+   published report card stays the frozen copy, and corrections still make new versions.
+2. Weightage moves off the exam onto the term or final result's setup. A setup is a list of
+   lines (sources, best N, part filter, weight, must-pass), built from five choices: Weighted,
+   Average, Add up, One only, Best N. School default plus class override, saved only when changed.
+   Defaults: a term is its last exam, a final its last term, shown and confirmed on first publish.
+3. Parts (Theory, Practical, Internal) belong to the class subject; papers reference them and copy
+   their numbers. Must-pass parts are checked over the whole result, not per exam.
+4. Combined subjects are a link from a member's class subject to the combined one, combined per
+   source. Only the combined subject counts.
+5. Who takes which subject is class subjects plus per-student exceptions both ways, behind one
+   lookup that every screen uses. Stream is the section's, with a per-student override.
+6. Pass rules are named and reusable; a class has a default and each result picks one or none.
+   Promotion is not a separate rule: final passed = promoted, plus the final's "when failed" and
+   minimum attendance settings.
+7. Subject types have three settings (entered in papers or once per term, number or grade, counts
+   or not). "Pass only" is dropped; must-pass lives in the pass rule. Term grades move into the
+   normal marks table, carried by an exam ("Term grades go with this exam"); `term_assessments`
+   goes.
+8. Unlocking a locked exam is allowed with a reason, by `exam:publish`.
+9. Writes are one call per user action with a fixed number of queries; tests count them.
+
+**Supersedes** the parts of ADR-031, ADR-032, ADR-053 and ADR-055 that put weightage on the exam,
+pass rules on one form per class (and a copy on the annual policy), term pass as "every exam
+passed", the term-grade table, and stored results as the source.
+
+**Consequences.** Schema changes are additive first, so the current screens keep working while the
+new ones are built; the old result tables and `term_assessments` are removed once nothing reads
+them. There is no real school data yet, so nothing needs migrating.
