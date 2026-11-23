@@ -306,6 +306,22 @@ describe("pass ladder", () => {
     expect(sub(r("E", false), "supw").passed).toBe(false);
   });
 
+  it("a grade subject typed in marks takes its grade from the scale, not a fail", () => {
+    const e = examResult("e", { passRule: rule({ failingGrades: ["E"] }) });
+    const s = student("a", ["m", "supw"], { e: { m: paper(80), supw: paper(90) } });
+    const scale = [
+      { minMarks: h(0), maxMarks: h(32.99), gradeLabel: "E", gradePoint: null },
+      { minMarks: h(33), maxMarks: h(100), gradeLabel: "A", gradePoint: null },
+    ];
+    const r = run([e], [subj("m"), subj("supw", { counts: false, marks: "grade", scale })], [s], "exam:e")[0]!;
+    expect(sub(r, "supw").grade).toBe("A");
+    expect(sub(r, "supw").passed).toBe(true);
+    expect(r.passed).toBe(true);
+    // No scale to read the marks by: no verdict, never a fail.
+    const bare = run([e], [subj("m"), subj("supw", { counts: false, marks: "grade" })], [s], "exam:e")[0]!;
+    expect(sub(bare, "supw").passed).toBeNull();
+  });
+
   it("overall percentage minimum", () => {
     const e = examResult("e", { passRule: rule({ overallPercentMin: h(40) }) });
     const s = student("a", ["a", "b"], { e: { a: paper(35), b: paper(40) } });

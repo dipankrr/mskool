@@ -467,9 +467,16 @@ class Engine {
       let percent = d.percent;
       const g = grace.get(subjectId) ?? 0n;
       if (percent !== null) percent += g;
+      // A grade subject typed in marks (older entries) takes its grade from the scale.
+      // With no scale to read them by, those marks give no verdict rather than a fail.
+      const typedMarks = d.perf.max > 0n && !d.perf.incomplete && !d.perf.absent && d.perf.grade === null;
+      const gradeOnly =
+        subject.marks !== "grade"
+          ? null
+          : d.perf.grade ?? (typedMarks ? gradeFor(pctOf(d.perf.got, d.perf.max), scaleOf(subjectId) ?? [])?.gradeLabel ?? null : null);
       if (rule) {
         // A grade not typed yet is not a fail; an absent one fails like any absent paper.
-        if (subject.marks === "grade") passed = d.perf.grade === null ? (d.perf.incomplete ? null : false) : !rule.failingGrades.includes(d.perf.grade);
+        if (subject.marks === "grade") passed = gradeOnly === null ? (d.perf.incomplete || typedMarks ? null : false) : !rule.failingGrades.includes(gradeOnly);
         else passed = percent! >= d.passPercent! && d.failedParts.length === 0;
       }
       const fullMarks = def.display === "percent" ? HUNDRED : d.perf.fullMarks;
@@ -480,7 +487,7 @@ class Engine {
         marks: percent === null ? null : mulDivHalfUp(percent, fullMarks, HUNDRED),
         fullMarks: percent === null ? null : fullMarks,
         passPercent: d.passPercent,
-        grade: subject.marks === "grade" ? d.perf.grade : graded?.gradeLabel ?? null,
+        grade: subject.marks === "grade" ? gradeOnly : graded?.gradeLabel ?? null,
         gradePoint: graded?.gradePoint ?? null,
         passed,
         graceMarks: g === 0n ? 0n : mulDivHalfUp(g, d.perf.fullMarks, HUNDRED),
