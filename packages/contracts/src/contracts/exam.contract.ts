@@ -878,7 +878,15 @@ export const classResultV2OutputSchema = z.object({
       outcome: z
         .enum(["promoted", "passed", "promoted_needs_support", "re_exam", "compartment", "not_promoted", "not_promoted_attendance"])
         .nullable(),
-      reasons: z.array(z.string()),
+      reasons: z.array(
+        z.discriminatedUnion("kind", [
+          z.object({ kind: z.literal("subjects"), passed: z.number(), of: z.number(), need: z.number() }),
+          z.object({ kind: z.literal("must_pass"), subjectId: z.uuid() }),
+          z.object({ kind: z.literal("overall"), min: z.string() }),
+          z.object({ kind: z.literal("must_pass_source"), resultId: z.string() }),
+          z.object({ kind: z.literal("attendance"), min: z.string() }),
+        ]),
+      ),
       failedSubjects: z.array(z.uuid()),
       ranks: ranksSchema,
       incomplete: z.boolean(),

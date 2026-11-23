@@ -173,6 +173,14 @@ export interface SubjectOutcome {
   incomplete: boolean;
 }
 
+/** Why a student did not pass, for the screen to put in words. */
+export type FailReason =
+  | { kind: "subjects"; passed: number; of: number; need: number }
+  | { kind: "must_pass"; subjectId: string }
+  | { kind: "overall"; min: bigint }
+  | { kind: "must_pass_source"; resultId: string }
+  | { kind: "attendance"; min: bigint };
+
 export type FinalOutcome =
   | "promoted"
   | "passed"
@@ -192,8 +200,8 @@ export interface StudentOutcome {
   gradePoint: bigint | null;
   passed: boolean | null;
   failedSubjects: string[];
-  /** Why the student failed, in plain words, for the Results screen. */
-  reasons: string[];
+  /** Why the student failed; empty when they passed. */
+  reasons: FailReason[];
   outcome: FinalOutcome | null;
   ranks: { class: number | null; section: number | null; stream: number | null };
   incomplete: boolean;
@@ -494,23 +502,23 @@ class Engine {
     // Student pass.
     let passed: boolean | null = null;
     const failedSubjects = outcomes.filter((o) => o.passed === false && (o.counts || rule?.mustPassSubjectIds.includes(o.subjectId))).map((o) => o.subjectId);
-    const reasons: string[] = [];
+    const reasons: FailReason[] = [];
     if (rule) {
       const countedOutcomes = outcomes.filter((o) => o.counts);
       const passedCount = countedOutcomes.filter((o) => o.passed).length;
       const need = rule.minSubjects ?? countedOutcomes.length;
-      if (passedCount < need) reasons.push(`passed ${passedCount} of ${countedOutcomes.length} subjects, needs ${need}`);
+      if (passedCount < need) reasons.push({ kind: "subjects", passed: passedCount, of: countedOutcomes.length, need });
       for (const id of rule.mustPassSubjectIds) {
         const o = outcomes.find((x) => x.subjectId === id);
-        if (o && o.passed === false) reasons.push(`must pass ${id}`);
+        if (o && o.passed === false) reasons.push({ kind: "must_pass", subjectId: id });
       }
-      if (rule.overallPercentMin !== null && (percent ?? 0n) < rule.overallPercentMin) reasons.push("overall percentage below the minimum");
+      if (rule.overallPercentMin !== null && (percent ?? 0n) < rule.overallPercentMin) reasons.push({ kind: "overall", min: rule.overallPercentMin });
       for (const line of def.lines) {
         if (!line.mustPass) continue;
         for (const src of line.sources) {
           const childId = "result" in src ? src.result : this.examResultId(src.exam);
           if (!childId) continue;
-          if (this.studentIn(childId, student, stack).passed === false) reasons.push(`must pass ${childId}`);
+          if (this.studentIn(childId, student, stack).passed === false) reasons.push({ kind: "must_pass_source", resultId: childId });
         }
       }
       passed = reasons.length === 0;
@@ -523,13 +531,13 @@ class Engine {
       const shortAttendance = f.minAttendance !== null && student.attendancePercent != null && student.attendancePercent < f.minAttendance && !student.attendanceOverride;
       if (shortAttendance) {
         outcome = "not_promoted_attendance";
-        reasons.push("attendance below the minimum");
+        reasons.push({ kind: "attendance", min: f.minAttendance! });
       } else if (passed !== false) outcome = f.lastClass ? "passed" : "promoted";
       else if (f.whenFailed.kind === "promote_anyway") outcome = "promoted_needs_support";
       else if (f.whenFailed.kind === "re_exam") outcome = "re_exam";
       else if (f.whenFailed.kind === "compartment") {
         // Compartment only when the failure is subjects alone, and few enough of them.
-        const onlySubjects = reasons.every((r) => r.startsWith("passed ") || r.startsWith("must pass "));
+        const onlySubjects = reasons.every((r) => r.kind === "subjects" || r.kind === "must_pass");
         outcome = onlySubjects && failedSubjects.length <= f.whenFailed.maxSubjects ? "compartment" : "not_promoted";
       } else outcome = "not_promoted";
     }

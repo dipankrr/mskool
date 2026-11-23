@@ -7,7 +7,7 @@ import { requireSchoolId } from "./academic.service";
 import { attendanceToDate } from "./attendance-to-date";
 import type { DbLike } from "./exam-shared";
 import { fromHundredths, toHundredths } from "./exams-maths";
-import { computeResult, type StudentOutcome } from "./result-engine";
+import { computeResult, type FailReason, type StudentOutcome } from "./result-engine";
 import { loadClassResults, type LoadedClass, type ResultTarget } from "./result-loader";
 import { resultNotesService } from "./result-notes.service";
 
@@ -47,7 +47,7 @@ export interface ClassResultView {
     grade: string | null;
     passed: boolean | null;
     outcome: StudentOutcome["outcome"];
-    reasons: string[];
+    reasons: ReasonView[];
     failedSubjects: string[];
     ranks: StudentOutcome["ranks"];
     incomplete: boolean;
@@ -75,6 +75,15 @@ export interface ClassResultView {
     }[];
   }[];
 }
+
+export type ReasonView =
+  | { kind: "subjects"; passed: number; of: number; need: number }
+  | { kind: "must_pass"; subjectId: string }
+  | { kind: "overall"; min: string }
+  | { kind: "must_pass_source"; resultId: string }
+  | { kind: "attendance"; min: string };
+const reasonView = (r: FailReason): ReasonView =>
+  r.kind === "overall" || r.kind === "attendance" ? { kind: r.kind, min: fromHundredths(r.min) } : r;
 
 const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 32);
 
@@ -135,7 +144,7 @@ export class ResultsV2Service {
         grade: o.grade,
         passed: o.passed,
         outcome: o.outcome,
-        reasons: o.reasons,
+        reasons: o.reasons.map(reasonView),
         failedSubjects: o.failedSubjects,
         ranks: o.ranks,
         incomplete: o.incomplete,
