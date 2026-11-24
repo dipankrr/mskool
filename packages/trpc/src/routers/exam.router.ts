@@ -74,6 +74,7 @@ import {
   saveClassResultDefaultsInput,
   savePassRuleInput,
   saveResultSetupInput,
+  classCardsV2OutputSchema,
   classResultV2OutputSchema,
   studentLatestResultInput,
   studentLatestResultSchema,
@@ -201,6 +202,13 @@ export const examRouter = router({
       .input(classResultV2Input)
       .output(classResultV2OutputSchema)
       .query(({ ctx, input }) => resultsV2Service.classResult(ctx.scope, input)),
+
+    // The class's current cards for one result, to print (frozen snapshots, never the live result).
+    cards: staffProcedure("report_card:read", { gate: "overlap" })
+      .meta({ openapi: { method: "POST", path: "/exam/results-v2/cards", tags: ["results"], summary: "One class's current cards for a result, to print", protect: true } })
+      .input(classResultV2Input)
+      .output(classCardsV2OutputSchema)
+      .query(({ ctx, input }) => resultsPublishService.currentCards(ctx.scope, input)),
 
     // How a term or final result is made, and the class defaults.
     setup: staffProcedure("exam:read")

@@ -16,6 +16,8 @@ import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, spacing } from "../../theme/tokens";
 import { Cta, ExamSheet, FootBar, Note, Picker, Pills, Tag, XCard, ink, useToast, alertError } from "./stage-ui";
+import { printDocument } from "../../lib/fee-print";
+import { isCardSnapshotV2, reportCardsV2Document } from "../../lib/report-card-v2-html";
 import { useClassSubjectNames, useExamDetail, useExamScope } from "./use-exam-data";
 import { useStudentEntries } from "./use-results";
 import { NoteSheet } from "./results-v2-notes";
@@ -142,6 +144,31 @@ export function ResultsV2Screen({
   const lockM = trpc.exam.resultsV2.lock.useMutation();
   const unlockM = trpc.exam.resultsV2.unlock.useMutation();
   const [unlockOpen, setUnlockOpen] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  // Prints the frozen cards (what families have), never the live result: one student or the class.
+  const printCards = async (studentId?: string) => {
+    setPrinting(true);
+    try {
+      const out = await utils.exam.resultsV2.cards.fetch({ ...base, academicYearId, classId, target });
+      const cards = out.cards
+        .filter((c) => !studentId || c.studentId === studentId)
+        .flatMap((c) => (isCardSnapshotV2(c.snapshot) ? [{ snapshot: c.snapshot, version: c.version, publishedAt: c.publishedAt }] : []))
+        .sort(
+          (a, b) =>
+            (a.snapshot.student.sectionName ?? "").localeCompare(b.snapshot.student.sectionName ?? "") ||
+            Number(a.snapshot.student.rollNumber ?? 0) - Number(b.snapshot.student.rollNumber ?? 0),
+        );
+      if (cards.length === 0) {
+        Alert.alert("No cards yet", "Publish this result first: cards print as families see them.");
+        return;
+      }
+      await printDocument(reportCardsV2Document(cards, out.schoolName, out.className, `${label} ${className}`.replace(/[^\w -]+/g, "").trim()));
+    } catch (cause) {
+      alertError(cause);
+    } finally {
+      setPrinting(false);
+    }
+  };
 
   const [section, setSection] = useState("all");
   const [filter, setFilter] = useState<"all" | "fail" | "missing" | "differ">("all");
@@ -240,6 +267,7 @@ export function ResultsV2Screen({
 
   const footer = !scope.canPublish || !data ? undefined : locked ? (
     <FootBar hint="Locked: marks and cards are frozen">
+      <Cta title="Print cards" tone="dark" busy={printing} onPress={() => void printCards()} testID="rv2-print" />
       <Cta title="Unlock" tone="ghost" icon="lock" onPress={() => setUnlockOpen(true)} testID="rv2-unlock" />
     </FootBar>
   ) : !published ? (
@@ -252,9 +280,14 @@ export function ResultsV2Screen({
     </FootBar>
   ) : target.kind === "exam" && examStatus === "published" ? (
     <FootBar hint="Published. Lock it once every class is done.">
+      <Cta title="Print cards" tone="dark" busy={printing} onPress={() => void printCards()} testID="rv2-print" />
       <Cta title="Lock exam" tone="ghost" icon="lock" busy={lockM.isPending} onPress={doLock} testID="rv2-lock" />
     </FootBar>
-  ) : undefined;
+  ) : (
+    <FootBar hint="Published: these are the cards families have.">
+      <Cta title="Print cards" tone="dark" busy={printing} onPress={() => void printCards()} testID="rv2-print" />
+    </FootBar>
+  );
 
   const frame = (body: React.ReactNode) => (
     <View style={styles.flex}>
@@ -390,9 +423,11 @@ export function ResultsV2Screen({
             ...(scope.canEnter ? [{ kind: "remark" as const, label: sheet.remark ? "Edit remark" : "Add remark" }] : []),
             ...(scope.canHold ? [sheet.heldReason ? { kind: "release" as const, label: "Release result" } : { kind: "hold" as const, label: "Withhold" }] : []),
             ...(scope.canCorrect ? [{ kind: "adjust" as const, label: "Adjust a mark" }] : []),
+            ...(published && !sheet.cardDiffers ? [{ kind: "print" as const, label: "Print card" }] : []),
           ]}
           onAction={(kind) => {
             const id = sheet.studentId;
+            if (kind === "print") return void printCards(id);
             setSheetFor(null);
             setNoteFor({ kind, studentId: id });
           }}
@@ -506,8 +541,8 @@ function StudentSheet({
   onClose,
   onFix,
 }: {
-  actions: { kind: NoteKind; label: string }[];
-  onAction: (kind: NoteKind) => void;
+  actions: { kind: NoteKind | "print"; label: string }[];
+  onAction: (kind: NoteKind | "print") => void;
   s: Student;
   rank: number | null;
   of: number;

@@ -2,6 +2,7 @@ import type { DataScope } from "@repo/authz";
 import { db } from "@repo/db";
 import {
   authzAuditLog,
+  classes,
   examClassPublication,
   examLockEvents,
   examSubjectSchedules,
@@ -10,8 +11,10 @@ import {
   resultSetupLineSources,
   resultSetupLines,
   resultSetups,
+  schools,
   studentComponentResultRevisions,
   studentComponentResults,
+  studentEnrollments,
 } from "@repo/db/schema";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { requireSchoolId } from "./academic.service";
@@ -61,6 +64,47 @@ const keyColumns = (t: ResultTarget) => ({
 });
 
 export class ResultsPublishService {
+  /**
+   * The class's current v2 cards for one result, for printing: the frozen
+   * snapshots families see (hard rule 8), never the live result. Three queries.
+   */
+  async currentCards(scope: DataScope, input: { academicYearId: string; classId: string; target: ResultTarget }) {
+    const schoolId = requireSchoolId(scope);
+    const t = input.target;
+    const [names] = await db
+      .select({ schoolName: schools.name, className: classes.name })
+      .from(classes)
+      .innerJoin(schools, eq(schools.id, classes.schoolId))
+      .where(and(eq(classes.id, input.classId), eq(classes.schoolId, schoolId)));
+    if (!names) throw refuse("NOT_FOUND", "That class isn't in this school.");
+    const inClass = db
+      .select({ id: studentEnrollments.studentId })
+      .from(studentEnrollments)
+      .where(and(eq(studentEnrollments.schoolId, schoolId), eq(studentEnrollments.academicYearId, input.academicYearId), eq(studentEnrollments.classId, input.classId)));
+    const rows = await db
+      .select()
+      .from(publishedReportCards)
+      .where(
+        and(
+          eq(publishedReportCards.schoolId, schoolId),
+          eq(publishedReportCards.academicYearId, input.academicYearId),
+          eq(publishedReportCards.isCurrent, true),
+          eq(publishedReportCards.snapshotVersion, 2),
+          inArray(publishedReportCards.studentId, inClass),
+          t.kind === "exam"
+            ? eq(publishedReportCards.examId, t.examId)
+            : t.kind === "term"
+              ? eq(publishedReportCards.termId, t.termId)
+              : sql`${publishedReportCards.termId} IS NULL AND ${publishedReportCards.examId} IS NULL`,
+        ),
+      );
+    return {
+      schoolName: names.schoolName,
+      className: names.className,
+      cards: rows.map((r) => ({ studentId: r.studentId, version: r.version, publishedAt: r.publishedAt.toISOString(), revisionReason: r.revisionReason, snapshot: r.snapshotData })),
+    };
+  }
+
   async publish(scope: DataScope, userId: string, input: PublishInput) {
     const schoolId = requireSchoolId(scope);
     const first = await resultsV2Service.build(scope, input);

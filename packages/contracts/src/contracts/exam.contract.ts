@@ -839,6 +839,14 @@ export const resultTargetSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("final") }),
 ]);
 
+/** The class's current v2 cards for one result (ADR-079): the frozen snapshots families see, for printing. */
+export const classCardsV2OutputSchema = z.object({
+  schoolName: z.string(),
+  className: z.string(),
+  cards: z.array(z.object({ studentId: z.uuid(), version: z.number().int(), publishedAt: z.string(), revisionReason: z.string().nullable(), snapshot: z.unknown() })),
+});
+export type ClassCardsV2Output = z.infer<typeof classCardsV2OutputSchema>;
+
 export const classResultV2Input = z.object({
   academicYearId: z.uuid(),
   classId: z.uuid(),
