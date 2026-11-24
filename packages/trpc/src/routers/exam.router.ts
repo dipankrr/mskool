@@ -195,7 +195,8 @@ const resolvePassCriteriaOwner: OwnerResolver = async (organizationId, id) => {
 export const examRouter = router({
   // ADR-079: one class's exam, term or final result, worked out when opened.
   resultsV2: router({
-    class: staffProcedure("exam:read")
+    // A teacher scoped to one section reads her class's result, as the old results did (ADR-028 overlap).
+    class: staffProcedure("exam:read", { gate: "overlap" })
       .meta({ openapi: { method: "POST", path: "/exam/results-v2/class", tags: ["results"], summary: "One class's exam, term or final result (worked out when opened)", protect: true } })
       .input(classResultV2Input)
       .output(classResultV2OutputSchema)

@@ -141,6 +141,15 @@ describe("staff Home reads (ADR-072)", () => {
     }
   });
 
+  it("results v2: a section-scoped subject teacher and the class teacher read their class's result; another class and org are refused", async () => {
+    const input = (classId: string) => ({ organizationId: w.orgAId, schoolId: w.schoolA1Id, academicYearId: w.currentYearAId, classId, target: { kind: "final" } });
+    expect(await code(makeCaller(w.users.subjectS6A)("exam.resultsV2.class", input(w.class6Id)))).toBe("OK");
+    expect(await code(makeCaller(w.users.teacherC6)("exam.resultsV2.class", input(w.class6Id)))).toBe("OK");
+    // Class 7: no grant reaches it.
+    expect(await code(makeCaller(w.users.subjectS6A)("exam.resultsV2.class", input(w.class7Id)))).not.toBe("OK");
+    expect(await code(makeCaller(w.users.adminB)("exam.resultsV2.class", input(w.class6Id)))).toBe("FORBIDDEN");
+  }, 120_000);
+
   it("org: the org admin sees every branch, the branch principal only hers", async () => {
     const all = await makeCaller(w.users.adminA)("home.org", { organizationId: w.orgAId, date: TODAY });
     const allIds = all.branches.map((b: { schoolId: string }) => b.schoolId);
