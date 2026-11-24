@@ -94,6 +94,16 @@ describe("result loader", () => {
     expect(r.meta.setups.get("term:t1")!.isDefault).toBe(true);
   });
 
+  it("defaults the final to the class's last term with an exam, not the year's last term", async () => {
+    const w = world(2);
+    // A later term this class sits nothing in (another class's test term).
+    w.terms.push({ id: "t9", name: "Other classes' term", sequenceNumber: 9 });
+    const f = fakeDb(w);
+    const r = await loadClassResults(f.exec, { schoolId: "s", academicYearId: "y", classId: "c6", target: { kind: "final" } });
+    expect(r.input.results.get("final")!.lines[0]!.sources).toEqual([{ result: "term:t1" }]);
+    expect(r.meta.defaultCandidates.get("final")).toBe(1);
+  });
+
   it("a section without the paper and a late joiner are not sources, not zeros", async () => {
     const r = await load(4);
     const [st0, st1, st2] = r.input.students;

@@ -351,7 +351,8 @@ export async function loadClassResults(
       results.get(`term:${t.id}`)!.lines.push({ sources: carrying.map((e) => ({ exam: e.id })), best: null, parts: null, weight: null, mustPass: false, subjects: termGradeSubjects });
     }
   }
-  const lastTerm = termRows[termRows.length - 1];
+  // The default final is the class's last term with an exam that counts, not the year's last term.
+  const lastTerm = [...termRows].reverse().find((t) => countingInTerm(t.id).length > 0) ?? termRows[termRows.length - 1];
   build(
     "final",
     "final",
@@ -360,7 +361,7 @@ export async function loadClassResults(
     "Final result",
   );
 
-  defaultCandidates.set("final", termRows.length);
+  defaultCandidates.set("final", termRows.filter((t) => countingInTerm(t.id).length > 0).length);
   const targetId = resultIdOf(input.target);
   if (!results.has(targetId)) throw new Error("That result isn't part of this class's year.");
 

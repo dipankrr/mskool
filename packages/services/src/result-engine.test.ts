@@ -184,6 +184,8 @@ describe("worked example C: Class 11 Physics, theory and practical pass on their
     });
     const r = run([final], [physics], [s], "final")[0]!;
     expect(sub(r, "phy").percent).toBe(h(50.95));
+    // Shown as 50.95 / 100, not on the Theory paper's 70.
+    expect([sub(r, "phy").marks, sub(r, "phy").fullMarks]).toEqual([h(50.95), h(100)]);
     expect(sub(r, "phy").passed).toBe(true);
     expect(r.outcome).toBe("promoted");
   });

@@ -676,7 +676,8 @@ function weighted(lines: { perf: Perf; weight: bigint }[]): Perf {
     incomplete: lines.some((l) => l.perf.incomplete),
     absent: lines.length > 0 && lines.every((l) => l.perf.absent),
     paperPartFailed: lines.flatMap((l) => l.perf.paperPartFailed),
-    fullMarks: autoFullMarks(lines.map((l) => l.perf.fullMarks)),
+    // Lines that are slices of a subject (Class 11: PT Theory 14 … Annual Practical 30) are out of 100, not the biggest slice.
+    fullMarks: lines.some((l) => [...partIds].some((id) => !l.perf.parts.has(id))) ? HUNDRED : autoFullMarks(lines.map((l) => l.perf.fullMarks)),
   };
 }
 
