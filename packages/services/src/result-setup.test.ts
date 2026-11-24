@@ -38,6 +38,16 @@ describe("checkSetup", () => {
     expect(checkSetup(base({ choice: "weighted", lines: [line(E1, "20"), line(E2)] }))).toContain("Every source needs its weight.");
   });
 
+  it("lines for some subjects add up to 100 on their own (Class 11 sciences vs the rest)", () => {
+    const PHY = "44444444-4444-4444-8444-444444444444";
+    const part = (examId: string, p: string, weight: string) => ({ ...line(examId, weight), partNames: [p], subjectIds: [PHY] });
+    const sci = [part(E1, "Theory", "14"), part(E2, "Theory", "21"), part(E3, "Theory", "35"), part(E3, "Practical", "30")];
+    const rest = [line(E1, "14"), line(E2, "21"), line(E3, "65")];
+    expect(checkSetup(base({ choice: "custom", lines: [...sci, ...rest] }))).toEqual([]);
+    expect(checkSetup(base({ choice: "custom", lines: [...sci, line(E1, "14"), line(E3, "65")] }))).toEqual(["The weights for every other subject add up to 79, not 100."]);
+    expect(checkSetup(base({ choice: "weighted", lines: [{ ...line(E1, "20"), subjectIds: [PHY] }, line(E2, "80")] }))).toContain("Only Lines can be limited to some subjects.");
+  });
+
   it("average and add up have no weights", () => {
     expect(checkSetup(base({ choice: "average", lines: [line(E1), line(E2)] }))).toEqual([]);
     expect(checkSetup(base({ choice: "add_up", lines: [line(E1, "50"), line(E2, "50")] }))).toContain("'Add up' has no weights.");

@@ -22,7 +22,7 @@ import { buildSetup, formOf, setupSentence } from "../../../lib/result-setup-for
 import type { Choice, CustomLine, SavedSetup, SetupForm, TargetKind, WhenFailed } from "../../../lib/result-setup-form";
 import { trpc } from "../../../lib/trpc";
 import { colors } from "../../../theme/brand-admin";
-import { radius, spacing, touch } from "../../../theme/tokens";
+import { fontFamily, fontSize, radius, spacing, touch } from "../../../theme/tokens";
 import { SectionHead } from "../grading/ui";
 import { usePassRules, useSetupActions, useSetupArgs, useSetupClasses, useSetupExams, useSetupTerms } from "./use-results-setup";
 
@@ -62,6 +62,9 @@ const t = {
   addLine: "Add line",
   part: "Part (optional)",
   partHelp: "Theory, Practical. Blank for the whole subject.",
+  lineFor: "For",
+  lineForOthers: "Every subject no other line picks. Tap subjects to limit this line to them.",
+  lineForSome: (n: number) => `Only ${n === 1 ? "this subject" : `these ${n} subjects`}. Their lines add up to 100 on their own.`,
   weight: "Weight",
   mustPassLine: "Must pass this line",
   removeLine: "Remove line",
@@ -218,6 +221,9 @@ function SetupEditor({
   const actions = useSetupActions();
   const key = { academicYearId: yearId, forClassId: classId, kind, termId, examId: null };
   const saved = trpc.exam.resultsV2.setup.useQuery({ ...args, ...key }, { enabled: Boolean(yearId), staleTime: 30_000 });
+  // A line can be for some subjects only (Class 11 sciences); that needs one class.
+  const classSubjects = trpc.exam.resultsV2.classSubjects.useQuery({ ...args, academicYearId: yearId, classId: classId ?? "" }, { enabled: Boolean(yearId && classId && args.organizationId), staleTime: 60_000 });
+  const lineSubjects = (classSubjects.data ?? []).filter((s) => !s.combinedIntoMappingId).map((s) => ({ id: s.subjectId, name: s.name }));
   const ids = sources.map((s) => s.id);
   const [form, setForm] = useState<SetupForm | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -321,7 +327,7 @@ function SetupEditor({
           {shown.choice === "best_n" ? <FormField label={t.bestN} value={shown.best} onChangeText={(v) => edit({ best: v })} keyboardType="number-pad" editable={canEdit} testID="result-setup-best" /> : null}
         </View>
       ) : (
-        <CustomLines lines={shown.custom} sources={lineSources} canEdit={canEdit} onChange={(custom) => edit({ custom })} />
+        <CustomLines lines={shown.custom} sources={lineSources} subjects={lineSubjects} canEdit={canEdit} onChange={(custom) => edit({ custom })} />
       )}
 
       <SelectField label={t.passRule} valueLabel={ruleLabel} placeholder={t.classDefault} options={ruleOptions} currentId={shown.rule} onSelect={(id) => edit({ rule: id })} disabled={!canEdit} testID="result-setup-rule" />
@@ -345,7 +351,7 @@ function SetupEditor({
   );
 }
 
-function CustomLines({ lines, sources, canEdit, onChange }: { lines: CustomLine[]; sources: { id: string; name: string }[]; canEdit: boolean; onChange: (next: CustomLine[]) => void }) {
+function CustomLines({ lines, sources, subjects, canEdit, onChange }: { lines: CustomLine[]; sources: { id: string; name: string }[]; subjects: { id: string; name: string }[]; canEdit: boolean; onChange: (next: CustomLine[]) => void }) {
   const patch = (key: string, p: Partial<CustomLine>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...p } : l)));
   return (
     <View style={styles.gapSm}>
@@ -355,6 +361,31 @@ function CustomLines({ lines, sources, canEdit, onChange }: { lines: CustomLine[
           <View style={styles.gapSm}>
             <SelectField label={`Line ${i + 1}`} valueLabel={sources.find((s) => s.id === l.sourceId)?.name ?? null} placeholder="Pick" options={sources.map((s) => ({ id: s.id, label: s.name }))} currentId={l.sourceId} onSelect={(id) => patch(l.key, { sourceId: id })} disabled={!canEdit} testID={`result-setup-line-source-${i}`} />
             <FormField label={t.part} value={l.part} onChangeText={(v) => patch(l.key, { part: v })} help={t.partHelp} editable={canEdit} testID={`result-setup-line-part-${i}`} />
+            {subjects.length > 0 ? (
+              <View style={styles.gapXs}>
+                <ThemedText variant="bodyStrong">{t.lineFor}</ThemedText>
+                <View style={styles.chips}>
+                  {subjects.map((s) => {
+                    const on = l.subjectIds?.includes(s.id) ?? false;
+                    const next = on ? (l.subjectIds ?? []).filter((x) => x !== s.id) : [...(l.subjectIds ?? []), s.id];
+                    return (
+                      <Pressable
+                        key={s.id}
+                        onPress={() => patch(l.key, { subjectIds: next.length ? next : null })}
+                        disabled={!canEdit}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: on }}
+                        style={[styles.chip, on ? styles.chipOn : null]}
+                        testID={`result-setup-line-subject-${i}-${s.id}`}
+                      >
+                        <ThemedText style={[styles.chipText, on ? styles.chipTextOn : null]}>{s.name}</ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <ThemedText variant="meta">{l.subjectIds?.length ? t.lineForSome(l.subjectIds.length) : t.lineForOthers}</ThemedText>
+              </View>
+            ) : null}
             <FormField label={t.weight} value={l.weight} onChangeText={(v) => patch(l.key, { weight: v })} keyboardType="decimal-pad" suffix="%" editable={canEdit} testID={`result-setup-line-weight-${i}`} />
             <SwitchRow label={t.mustPassLine} value={l.mustPass} onChange={(v) => patch(l.key, { mustPass: v })} disabled={!canEdit} testID={`result-setup-line-must-${i}`} />
             {lines.length > 1 && canEdit ? <CapsuleButton title={t.removeLine} variant="secondary" size="compact" onPress={() => onChange(lines.filter((x) => x.key !== l.key))} style={styles.start} testID={`result-setup-line-remove-${i}`} /> : null}
@@ -382,4 +413,10 @@ const styles = StyleSheet.create({
   radio: { borderRadius: radius.full },
   weight: { paddingBottom: spacing.sm },
   start: { alignSelf: "flex-start" },
+  gapXs: { gap: spacing.xs },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  chip: { minHeight: 36, paddingHorizontal: 13, borderRadius: radius.full, backgroundColor: colors.field, justifyContent: "center" },
+  chipOn: { backgroundColor: colors.ink },
+  chipText: { fontSize: fontSize.small, fontFamily: fontFamily.semibold, color: colors.tone.neutral.fg },
+  chipTextOn: { color: colors.surface },
 });

@@ -56,6 +56,8 @@ export const resultLineInput = z.object({
   sources: z.array(resultSourceSchema).min(1).max(12),
   best: z.number().int().min(1).nullable(),
   partNames: z.array(z.string().trim().min(1).max(100)).max(10).nullable(),
+  /** Only these subjects use the line; null = every subject no other line names. */
+  subjectIds: z.array(z.uuid()).min(1).max(30).nullable().optional(),
   weight: percent.nullable(),
   mustPass: z.boolean(),
 });

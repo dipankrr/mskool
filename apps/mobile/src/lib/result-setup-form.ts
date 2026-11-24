@@ -11,7 +11,7 @@ export type WhenFailed = "not_promoted" | "compartment" | "re_exam" | "promote_a
 export type TargetKind = "term" | "final";
 
 export type Source = { examId: string } | { termId: string };
-export type Line = { sources: Source[]; best: number | null; partNames: string[] | null; weight: string | null; mustPass: boolean };
+export type Line = { sources: Source[]; best: number | null; partNames: string[] | null; subjectIds?: string[] | null; weight: string | null; mustPass: boolean };
 
 export type SavedSetup = {
   choice: Choice;
@@ -27,7 +27,8 @@ export type SavedSetup = {
   lines: Line[];
 };
 
-export type CustomLine = { key: string; sourceId: string; part: string; weight: string; mustPass: boolean };
+/** `subjectIds`: only these subjects use the line; null = every subject no other line names. */
+export type CustomLine = { key: string; sourceId: string; part: string; weight: string; mustPass: boolean; subjectIds?: string[] | null };
 
 export type SetupForm = {
   choice: Choice;
@@ -79,7 +80,7 @@ export function formOf(saved: SavedSetup | null, sourceIds: string[]): SetupForm
     best: saved.choice === "best_n" ? String(saved.lines[0]?.best ?? "") : "",
     custom: plain
       ? []
-      : saved.lines.map((l, i) => ({ key: `l${i}`, sourceId: l.sources[0] ? idOf(l.sources[0]) : "", part: l.partNames?.[0] ?? "", weight: strip(l.weight), mustPass: l.mustPass })),
+      : saved.lines.map((l, i) => ({ key: `l${i}`, sourceId: l.sources[0] ? idOf(l.sources[0]) : "", part: l.partNames?.[0] ?? "", weight: strip(l.weight), mustPass: l.mustPass, subjectIds: l.subjectIds ?? null })),
     display: saved.display,
     showRank: saved.showRank,
     rankTies: saved.rankTies,
@@ -140,10 +141,19 @@ export function buildSetup(form: SetupForm, kind: TargetKind, examIds: ReadonlyS
       const anyWeight = form.custom.some((l) => l.weight.trim());
       if (anyWeight && form.custom.some((l) => !PERCENT.test(l.weight.trim()))) return { ok: false, problem: "Give every line a weight, or none." };
       if (anyWeight) {
-        const sum = form.custom.reduce((a, l) => a + Math.round(Number(l.weight) * 100), 0);
-        if (sum !== 10000) return { ok: false, problem: `The weights add up to ${sum / 100}, not 100.` };
+        // Each group of subjects adds up to 100 on its own (the sciences' part lines, every other subject's lines).
+        const groups = new Map<string, number>();
+        for (const l of form.custom) {
+          const k = l.subjectIds?.length ? [...l.subjectIds].sort().join(",") : "*";
+          groups.set(k, (groups.get(k) ?? 0) + Math.round(Number(l.weight) * 100));
+        }
+        for (const [k, sum] of groups) {
+          if (sum === 10000) continue;
+          const who = groups.size === 1 ? "" : k === "*" ? " for every other subject" : " for the picked subjects";
+          return { ok: false, problem: `The weights${who} add up to ${sum / 100}, not 100.` };
+        }
       }
-      lines = form.custom.map((l) => ({ sources: [src(l.sourceId)], best: null, partNames: l.part.trim() ? [l.part.trim()] : null, weight: anyWeight ? l.weight.trim() : null, mustPass: l.mustPass }));
+      lines = form.custom.map((l) => ({ sources: [src(l.sourceId)], best: null, partNames: l.part.trim() ? [l.part.trim()] : null, weight: anyWeight ? l.weight.trim() : null, mustPass: l.mustPass, subjectIds: l.subjectIds?.length ? l.subjectIds : null }));
       break;
     }
   }

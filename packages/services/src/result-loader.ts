@@ -305,9 +305,17 @@ export async function loadClassResults(
             parts: l.partNames ? l.partNames.map(partKey) : null,
             weight: l.weight ? toHundredths(l.weight) : null,
             mustPass: l.mustPass,
+            subjects: l.subjectIds?.length ? l.subjectIds : null,
           })),
         }
       : fallback;
+    // A line for no particular subjects is for every subject no other line names (Class 11:
+    // the sciences use their Theory/Practical lines, English and Maths the plain ones).
+    const named = new Set(shape.lines.flatMap((l) => l.subjects ?? []));
+    if (named.size > 0) {
+      const others = typed.map((m) => m.subjectId).filter((s) => !named.has(s));
+      shape.lines = shape.lines.map((l) => (l.subjects ? l : { ...l, subjects: others }));
+    }
     const passRule = setup?.noPassFail ? null : (setup?.passRuleId && rulesById.get(setup.passRuleId)) || classRule;
     const whenFailed: WhenFailed =
       setup?.whenFailed === "compartment"

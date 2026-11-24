@@ -330,6 +330,9 @@ export const resultSetupLines = pgTable(
     best: smallint(),
     // Part NAMES ("Theory"), matched case-insensitively across subjects. NULL = all parts.
     partNames: varchar({ length: 100 }).array(),
+    // Only these subjects use this line (Class 11: the Theory/Practical lines for the sciences).
+    // NULL = every subject that no other line of this setup names.
+    subjectIds: uuid().array(),
     mustPass: boolean().notNull().default(false),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },

@@ -209,6 +209,7 @@ export class ResultSetupService {
       lines: lines.map((l) => ({
         best: l.best,
         partNames: l.partNames,
+        subjectIds: l.subjectIds ?? null,
         weight: l.weight,
         mustPass: l.mustPass,
         sources: sources.filter((s) => s.source.lineId === l.id).map((s) => (s.source.examId ? { examId: s.source.examId } : { termId: s.source.termId! })),
@@ -292,7 +293,7 @@ export class ResultSetupService {
       const tenant = { organizationId: scope.organizationId, schoolId };
       const lineRows = await tx
         .insert(resultSetupLines)
-        .values(input.lines.map((l, i) => ({ ...tenant, setupId, sequence: i, weight: l.weight, best: l.best, partNames: l.partNames, mustPass: l.mustPass })))
+        .values(input.lines.map((l, i) => ({ ...tenant, setupId, sequence: i, weight: l.weight, best: l.best, partNames: l.partNames, subjectIds: l.subjectIds ?? null, mustPass: l.mustPass })))
         .returning({ id: resultSetupLines.id, sequence: resultSetupLines.sequence });
       const idOf = new Map(lineRows.map((r) => [r.sequence, r.id]));
       await tx.insert(resultSetupLineSources).values(

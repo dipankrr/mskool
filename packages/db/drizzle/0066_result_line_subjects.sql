@@ -1,0 +1,1 @@
+ALTER TABLE "result_setup_lines" ADD COLUMN "subject_ids" uuid[];

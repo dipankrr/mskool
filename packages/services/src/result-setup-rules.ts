@@ -30,7 +30,7 @@ export function checkSetup(input: SaveResultSetupInput): string[] {
   // The same exam may sit on two lines only for different parts (Class 11: Annual Theory, Annual Practical).
   const keys = lines.flatMap((l) => {
     const parts = l.partNames ? [...l.partNames].map((p) => p.toLowerCase()).sort().join("+") : "*";
-    return l.sources.map((s) => `${"examId" in s ? `e:${s.examId}` : `t:${s.termId}`}|${parts}`);
+    return l.sources.map((s) => `${"examId" in s ? `e:${s.examId}` : `t:${s.termId}`}|${parts}|${subjectsKey(l)}`);
   });
   if (new Set(keys).size !== keys.length) problems.push("The same exam or term is picked twice.");
 
@@ -56,9 +56,16 @@ export function checkSetup(input: SaveResultSetupInput): string[] {
       break;
   }
   if (weighted.length > 0 && weighted.length === lines.length) {
-    const sum = weighted.reduce((a, l) => a + toHundredths(l.weight!), 0n);
-    if (sum !== 10000n) problems.push(`The weights add up to ${Number(sum) / 100}, not 100.`);
+    // Each group of subjects (a line's own subjects, or "every other subject") adds up to 100 on its own.
+    const groups = new Map<string, bigint>();
+    for (const l of weighted) groups.set(subjectsKey(l), (groups.get(subjectsKey(l)) ?? 0n) + toHundredths(l.weight!));
+    for (const [key, sum] of groups) {
+      if (sum === 10000n) continue;
+      const who = groups.size === 1 ? "" : key === "*" ? " for every other subject" : " for the picked subjects";
+      problems.push(`The weights${who} add up to ${Number(sum) / 100}, not 100.`);
+    }
   }
+  if (choice !== "custom" && lines.some((l) => l.subjectIds?.length)) problems.push("Only Lines can be limited to some subjects.");
   for (const l of lines) if (l.best !== null && choice !== "best_n" && choice !== "custom") problems.push("Best of N is only for 'Best N'.");
   return problems;
 }
@@ -77,3 +84,8 @@ export const PASS_RULE_PRESETS: Record<"simple_33" | "icse_9" | "isc_11" | "cbse
   cbse_9_11: { name: "CBSE Class 9 / 11", subjectPassPercent: "33", minSubjects: null, failingGrades: [], overallPercentMin: "33", grace: null, absentFailsPaper: true, exemptLeavesFullMarks: true },
 };
 
+
+/** The subjects a line is for, as a key: "*" for every subject no other line names. */
+function subjectsKey(l: { subjectIds?: string[] | null }): string {
+  return l.subjectIds?.length ? [...l.subjectIds].sort().join(",") : "*";
+}

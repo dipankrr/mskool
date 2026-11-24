@@ -104,6 +104,23 @@ describe("result loader", () => {
     expect(r.meta.defaultCandidates.get("final")).toBe(1);
   });
 
+  it("a line for no subject in particular goes to every subject no other line names", async () => {
+    const w = world(2);
+    w.class_subject_mappings.push({ ...w.class_subject_mappings[0]!, mappingId: "m2", subjectId: "eng", name: "English" });
+    const setup = { id: "su", kind: "term", termId: "t1", examId: null, classId: "c6", method: "weighted", choice: "custom", display: "full_marks", rankBy: "percent", rankTies: "competition", showRank: true, passRuleId: null, noPassFail: false, whenFailed: null, compartmentMaxSubjects: null, minAttendancePercent: null, confirmedAt: null };
+    (w as Record<string, unknown[]>).result_setups = [setup];
+    (w as Record<string, unknown[]>).result_setup_lines = [
+      { id: "l1", setupId: "su", sequence: 0, weight: "100.00", best: null, partNames: null, subjectIds: ["maths"], mustPass: false },
+      { id: "l2", setupId: "su", sequence: 1, weight: "100.00", best: null, partNames: null, subjectIds: null, mustPass: false },
+    ];
+    (w as Record<string, unknown[]>).result_setup_line_sources = [
+      { source: { lineId: "l1", examId: "hy", termId: null } },
+      { source: { lineId: "l2", examId: "ut", termId: null } },
+    ];
+    const r = await loadClassResults(fakeDb(w).exec, { schoolId: "s", academicYearId: "y", classId: "c6", target: { kind: "term", termId: "t1" } });
+    expect(r.input.results.get("term:t1")!.lines.map((l) => l.subjects)).toEqual([["maths"], ["eng"]]);
+  });
+
   it("a section without the paper and a late joiner are not sources, not zeros", async () => {
     const r = await load(4);
     const [st0, st1, st2] = r.input.students;
