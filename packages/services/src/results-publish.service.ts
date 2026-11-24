@@ -1,4 +1,4 @@
-import type { DataScope } from "@repo/authz";
+import { scopeWhere, type DataScope } from "@repo/authz";
 import { db } from "@repo/db";
 import {
   authzAuditLog,
@@ -6,6 +6,7 @@ import {
   examClassPublication,
   examLockEvents,
   examSubjectSchedules,
+  gradingScales,
   exams,
   publishedReportCards,
   resultSetupLineSources,
@@ -105,6 +106,71 @@ export class ResultsPublishService {
     };
   }
 
+  /**
+   * The student's newest published v2 card this year, for the profile tile:
+   * read from the frozen cards (hard rule 8), compared with the card before it.
+   * Null when nothing is published yet or the student is outside the caller's scope. Two queries.
+   */
+  async studentLatest(scopes: DataScope[], input: { academicYearId: string; studentId: string }) {
+    // The enrolment carries the scope: a section teacher reads only her own children; anything else is null.
+    const [enrolment] = await db
+      .select({ classId: studentEnrollments.classId, schoolId: studentEnrollments.schoolId })
+      .from(studentEnrollments)
+      .where(
+        and(
+          eq(studentEnrollments.studentId, input.studentId),
+          eq(studentEnrollments.academicYearId, input.academicYearId),
+          scopeWhere(scopes, { organizationId: studentEnrollments.organizationId, schoolId: studentEnrollments.schoolId, classId: studentEnrollments.classId, sectionId: studentEnrollments.sectionId }),
+        ),
+      )
+      .limit(1);
+    if (!enrolment) return null;
+    const schoolId = enrolment.schoolId;
+    const rows = await db
+      .select()
+      .from(publishedReportCards)
+      .where(
+        and(
+          eq(publishedReportCards.schoolId, schoolId),
+          eq(publishedReportCards.academicYearId, input.academicYearId),
+          eq(publishedReportCards.studentId, input.studentId),
+          eq(publishedReportCards.isCurrent, true),
+          eq(publishedReportCards.snapshotVersion, 2),
+        ),
+      )
+      .orderBy(sql`${publishedReportCards.publishedAt} DESC`)
+      .limit(2);
+    const [latest, previous] = rows;
+    if (!latest) return null;
+    type Snap = {
+      result: { label: string };
+      subjects: { subjectId: string; name: string; counts: boolean }[];
+      student: { percent: string | null; grade: string | null; passed: boolean | null; subjects: { subjectId: string; percent: string | null; passed: boolean | null; counts: boolean }[] };
+    };
+    const snap = latest.snapshotData as Snap;
+    const prev = previous ? (previous.snapshotData as Snap) : null;
+    const nameOf = new Map(snap.subjects.map((s) => [s.subjectId, s.name]));
+    const counted = snap.student.subjects.filter((s) => s.counts && s.percent !== null);
+    const glance = (s: (typeof counted)[number] | undefined) => (s ? { subjectId: s.subjectId, name: nameOf.get(s.subjectId) ?? "", percent: s.percent!, isPassed: s.passed !== false } : null);
+    const sorted = [...counted].sort((a, b) => Number(b.percent) - Number(a.percent));
+    const failed = snap.student.subjects.filter((s) => s.counts && s.passed === false);
+    return {
+      resultKind: latest.examId ? ("exam" as const) : latest.termId ? ("term" as const) : ("final" as const),
+      termId: latest.termId,
+      termName: snap.result.label,
+      percentage: snap.student.percent,
+      grade: snap.student.grade,
+      isPassed: snap.student.passed !== false,
+      subjectsFailedCount: failed.length,
+      previousPercentage: prev?.student.percent ?? null,
+      best: glance(sorted[0]),
+      weakest: sorted.length > 1 ? glance(sorted[sorted.length - 1]) : null,
+      failedSubjects: failed.map((s) => nameOf.get(s.subjectId) ?? ""),
+      examId: latest.examId,
+      classId: enrolment.classId,
+    };
+  }
+
   async publish(scope: DataScope, userId: string, input: PublishInput) {
     const schoolId = requireSchoolId(scope);
     const first = await resultsV2Service.build(scope, input);
@@ -151,6 +217,20 @@ export class ResultsPublishService {
           .insert(examClassPublication)
           .values({ organizationId: scope.organizationId, schoolId, examId: exam.id, classId: input.classId, state: "published", publishedBy: userId })
           .onConflictDoUpdate({ target: [examClassPublication.examId, examClassPublication.classId], set: { state: "published", reIssuedBy: userId, reIssuedAt: new Date() } });
+        // The last class published moves the exam to Published (then it can be locked).
+        if (exam.status !== "published") {
+          const [left] = await tx
+            .select({ n: sql<number>`count(distinct ${examSubjectSchedules.classId})::int` })
+            .from(examSubjectSchedules)
+            .where(
+              and(
+                eq(examSubjectSchedules.examId, exam.id),
+                eq(examSubjectSchedules.isTermGrade, false),
+                sql`${examSubjectSchedules.classId} NOT IN (SELECT ${examClassPublication.classId} FROM ${examClassPublication} WHERE ${examClassPublication.examId} = ${exam.id})`,
+              ),
+            );
+          if (left && left.n === 0) await tx.update(exams).set({ status: "published" }).where(eq(exams.id, exam.id));
+        }
       } else {
         if (sourceExams.length) {
           const done = await tx
@@ -177,6 +257,9 @@ export class ResultsPublishService {
       const again = await resultsV2Service.build(scope, input, tx);
       if (again.view.digest !== input.digest) throw refuse("CONFLICT", "Marks changed while publishing. Look again, then publish.");
       const written = await this.writeCards(tx, scope, schoolId, userId, input, again.view, again.cards, input.reason ?? null);
+      // A scale that published results read keeps its bands (a new scale is made instead).
+      const scaleIds = again.loaded.meta.scaleIds;
+      if (written.issued > 0 && scaleIds.length) await tx.update(gradingScales).set({ isLocked: true }).where(and(inArray(gradingScales.id, scaleIds), eq(gradingScales.isLocked, false)));
 
       // An exam that IS its term (the term's only counting exam) publishes the term card too.
       if (input.target.kind === "exam") {

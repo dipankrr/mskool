@@ -11,13 +11,11 @@ import { scopeWhere, type DataScope } from "@repo/authz";
 import type {
   OverrideEligibilityInput,
   SaveComponentResultInput,
-  SaveTermAssessmentInput,
   VerifyComponentResultsInput,
 } from "@repo/contracts";
 import { db } from "@repo/db";
 import {
   studentEnrollments as studentEnrollmentsSection,
-  studentSubjectResults,
   studentEnrollments,
   classSubjectMappings,
   examClassPublication,
@@ -32,7 +30,6 @@ import {
   studentComponentResults,
   students,
   subjectTypes,
-  termAssessments,
   terms,
 } from "@repo/db/schema";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -980,30 +977,6 @@ export class ExamMarksService {
       verifiedEntries += entryCounts?.verified ?? 0;
     }
 
-    const [stale] = await db
-      .select({ id: studentComponentResults.id })
-      .from(studentComponentResults)
-      .innerJoin(
-        studentSubjectResults,
-        and(
-          eq(studentComponentResults.studentId, studentSubjectResults.studentId),
-          eq(studentComponentResults.examId, studentSubjectResults.examId),
-        ),
-      )
-      .where(
-        and(
-          inArray(
-            studentComponentResults.scheduleId,
-            schedules.map((s) => s.id),
-          ),
-          // Published rows read as stale without this filter — the flip's
-          // own updatedAt outran the compute (gap 30's backend half: a
-          // published class showed "stale" and "0 verified" forever).
-          sql`${studentComponentResults.resultStatus} NOT IN ('published', 'locked')`,
-          sql`${studentComponentResults.updatedAt} > ${studentSubjectResults.computedAt}`,
-        ),
-      )
-      .limit(1);
 
     // Below-bar, scoped to THIS class: eligibility rows carry no class, so
     // join the year's enrollment — a sibling class's below-bar students
@@ -1037,7 +1010,8 @@ export class ExamMarksService {
       expectedEntries,
       enteredEntries,
       verifiedEntries,
-      staleCompute: stale != null,
+      // ADR-079: results are worked out when opened, so nothing is ever stale.
+      staleCompute: false,
       belowBar,
     };
   }
@@ -1230,115 +1204,6 @@ export class ExamMarksService {
       }
     }
     return { rows };
-  }
-
-  // -------------------------------------------------------------------------
-  // Term assessments — the term_grade pipeline (areas; never the math)
-  // -------------------------------------------------------------------------
-
-  async listTermAssessments(scopes: DataScope[], termId: string) {
-    return db
-      .select()
-      .from(termAssessments)
-      .where(
-        and(
-          eq(termAssessments.termId, termId),
-          scopeWhere(scopes.map(atSchoolLevel), {
-            organizationId: termAssessments.organizationId,
-            schoolId: termAssessments.schoolId,
-          }),
-        ),
-      );
-  }
-
-  async saveTermAssessment(scope: DataScope, userId: string, input: SaveTermAssessmentInput) {
-    const schoolId = requireSchoolId(scope);
-    return db.transaction(async (tx) => {
-      // The mapping, bound to THIS school — a foreign mapping id is a miss,
-      // the same four-way binding saveComponentResult answers (M1).
-      const [mapping] = await tx
-        .select({
-          mode: subjectTypes.assessmentMode,
-          name: subjectTypes.name,
-          classId: classSubjectMappings.classId,
-          subjectId: classSubjectMappings.subjectId,
-        })
-        .from(classSubjectMappings)
-        .innerJoin(subjectTypes, eq(classSubjectMappings.subjectTypeId, subjectTypes.id))
-        .where(
-          and(
-            eq(classSubjectMappings.id, input.mappingId),
-            eq(classSubjectMappings.schoolId, schoolId),
-            eq(classSubjectMappings.organizationId, scope.organizationId),
-          ),
-        );
-      if (!mapping) return null;
-      // The mapping's type must be term_grade — exam-mode subjects cannot be
-      // assessed here even by a direct call.
-      if (mapping.mode !== "term_grade") {
-        throw new Error(
-          `"${mapping.name}" is an exam-assessed subject — its grades come from marks, not term-end entry.`,
-        );
-      }
-      // The router's gate pair must name THIS mapping: a sectionId/subjectId
-      // from another paper never writes here.
-      if (input.subjectId !== mapping.subjectId) return null;
-      const [section] = await tx
-        .select({ id: sections.id })
-        .from(sections)
-        .where(
-          and(
-            eq(sections.id, input.sectionId),
-            eq(sections.classId, mapping.classId),
-            eq(sections.schoolId, schoolId),
-          ),
-        );
-      if (!section) return null;
-      // The term belongs to this school...
-      const [term] = await tx
-        .select({ academicYearId: terms.academicYearId })
-        .from(terms)
-        .where(and(eq(terms.id, input.termId), eq(terms.schoolId, schoolId)));
-      if (!term) return null;
-      // ...and the student is enrolled in it this year at this school.
-      const [enrollment] = await tx
-        .select({ id: studentEnrollments.id })
-        .from(studentEnrollments)
-        .where(
-          and(
-            eq(studentEnrollments.studentId, input.studentId),
-            eq(studentEnrollments.academicYearId, term.academicYearId),
-            eq(studentEnrollments.schoolId, schoolId),
-            inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
-          ),
-        );
-      if (!enrollment) return null;
-
-      const [row] = await tx
-        .insert(termAssessments)
-        .values({
-          organizationId: scope.organizationId,
-          schoolId,
-          studentId: input.studentId,
-          termId: input.termId,
-          mappingId: input.mappingId,
-          grade: input.grade,
-          descriptor: input.descriptor ?? null,
-          teacherRemarks: input.teacherRemarks ?? null,
-          enteredBy: userId,
-        })
-        .onConflictDoUpdate({
-          target: [termAssessments.studentId, termAssessments.termId, termAssessments.mappingId],
-          set: {
-            grade: input.grade,
-            descriptor: input.descriptor ?? null,
-            teacherRemarks: input.teacherRemarks ?? null,
-            enteredBy: userId,
-          },
-        })
-        .returning();
-      return row ?? null;
-    });
   }
 
   // -------------------------------------------------------------------------

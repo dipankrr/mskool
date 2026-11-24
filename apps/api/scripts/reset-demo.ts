@@ -82,18 +82,11 @@ import {
   exams,
   gradingScaleBands,
   gradingScales,
-  annualResultPolicies,
-  annualResultPolicyTerms,
   passCriteria,
   publishedReportCards,
   studentComponentResultRevisions,
   studentComponentResults,
-  studentFinalResults,
-  studentFinalSubjectResults,
-  studentSubjectResults,
-  studentTermResults,
   subjectTypes,
-  termAssessments,
 } from "@repo/db/schema";
 // Homework/assignment domain — added after the reset was written. Child-first:
 // answers/submissions before student assignments before assignment definitions
@@ -297,27 +290,12 @@ async function main() {
       db.delete(studentComponentResultRevisions).where(inArray(studentComponentResultRevisions.organizationId, orgIds)).returning());
     await wipe("student_component_results", () =>
       db.delete(studentComponentResults).where(inArray(studentComponentResults.organizationId, orgIds)).returning());
-    await wipe("student_subject_results", () =>
-      db.delete(studentSubjectResults).where(inArray(studentSubjectResults.organizationId, orgIds)).returning());
-    await wipe("student_final_subject_results", () =>
-      db.delete(studentFinalSubjectResults).where(inArray(studentFinalSubjectResults.organizationId, orgIds)).returning());
-    await wipe("student_final_results", () =>
-      db.delete(studentFinalResults).where(inArray(studentFinalResults.organizationId, orgIds)).returning());
-    await wipe("student_term_results", () =>
-      db.delete(studentTermResults).where(inArray(studentTermResults.organizationId, orgIds)).returning());
-    await wipe("term_assessments", () =>
-      db.delete(termAssessments).where(inArray(termAssessments.organizationId, orgIds)).returning());
     await wipe("published_report_cards", () =>
       db.delete(publishedReportCards).where(inArray(publishedReportCards.organizationId, orgIds)).returning());
     await wipe("report_card_templates", () =>
       db.delete(reportCardTemplates).where(inArray(reportCardTemplates.organizationId, orgIds)).returning());
     await wipe("exam_class_publication", () =>
       db.delete(examClassPublication).where(inArray(examClassPublication.organizationId, orgIds)).returning());
-    // The annual policies: final results (above) reference them, so they go after.
-    await wipe("annual_result_policy_terms", () =>
-      db.delete(annualResultPolicyTerms).where(inArray(annualResultPolicyTerms.organizationId, orgIds)).returning());
-    await wipe("annual_result_policies", () =>
-      db.delete(annualResultPolicies).where(inArray(annualResultPolicies.organizationId, orgIds)).returning());
     await wipe("pass_criteria", () =>
       db.delete(passCriteria).where(inArray(passCriteria.organizationId, orgIds)).returning());
     await wipe("exam_eligibility", () =>

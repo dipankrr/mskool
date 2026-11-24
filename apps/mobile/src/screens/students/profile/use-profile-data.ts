@@ -12,7 +12,7 @@ import type { HistoryRow } from "./profile-logic";
 
 type Outputs = inferRouterOutputs<AppRouter>;
 export type FeeSummary = Outputs["fees"]["dashboard"]["student"];
-export type LatestResult = NonNullable<Outputs["exam"]["results"]["studentLatest"]>;
+export type LatestResult = NonNullable<Outputs["exam"]["resultsV2"]["studentLatest"]>;
 export type RecentHomework = Outputs["homework"]["studentRecent"];
 export type { SummaryRow };
 export type PortalLink = Outputs["portalAccess"]["status"][number];
@@ -94,7 +94,7 @@ export function useProfileData(input: {
     { schoolId: schoolId ?? "", organizationId: org, academicYearId: yearId, studentId },
     { enabled: base && can.fees && Boolean(yearId) },
   );
-  const results = trpc.exam.results.studentLatest.useQuery(
+  const results = trpc.exam.resultsV2.studentLatest.useQuery(
     { schoolId: schoolId ?? "", organizationId: org, academicYearId: yearId, studentId },
     { enabled: base && can.results && Boolean(yearId), staleTime: 5 * 60_000 },
   );

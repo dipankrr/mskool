@@ -22,19 +22,14 @@ import {
   paperReady,
   paperState,
   paperWaitingCheck,
-  ruleProblem,
   stageBeads,
-  studentOutcome,
-  tally,
 } from "../../lib/exam-stage";
 import type { StageKey } from "../../lib/exam-stage";
-import { asSnapshot, isoOf, publicationState } from "../../lib/exam-results";
-import type { PublicationRow } from "../../lib/exam-results";
 import { dayLabel, dayTile, plainNumber, shortRange } from "../../lib/exam-view";
 import type { ProgressRow } from "../../lib/exam-view";
 import { printDocument, shareDocument } from "../../lib/fee-print";
 import { formatClock, formatReadableDate } from "../../lib/format";
-import { reportCardsDocument } from "../../lib/report-card-html";
+import { isCardSnapshotV2, reportCardsV2Document } from "../../lib/report-card-v2-html";
 import { authClient } from "../../lib/auth";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
@@ -61,7 +56,6 @@ import type { Bead } from "./stage-ui";
 import { ClassCard, DateTile, PapersBlock, TeacherPapers } from "./stage-views";
 import type { ClassBar, ClassCardData, GridClass, MyPaper } from "./stage-views";
 import type { ExamPaper } from "./types";
-import { useResultActions, usePublications } from "./use-results";
 import {
   useClassSubjectNames,
   useExamDetail,
@@ -118,12 +112,11 @@ export function ExamHubScreen() {
     { organizationId: scope.organizationId ?? "", ...(scope.schoolId ? { schoolId: scope.schoolId } : {}) },
     { enabled: scope.ready && Boolean(scope.organizationId && scope.schoolId), staleTime: 60_000 },
   );
-  const results = useResultActions(examId);
+  const publishV2 = trpc.exam.resultsV2.publish.useMutation();
   const toast = useToast();
 
   const [sheet, setSheet] = useState<Sheet>(null);
   const [pendingMove, setPendingMove] = useState<ReturnType<typeof stageMoves>["overflow"][number] | null>(null);
-  const [busyClass, setBusyClass] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
 
   const exam = detail.data?.exam ?? null;
@@ -140,7 +133,6 @@ export function ExamHubScreen() {
 
   const progress = useExamProgress(examId, Boolean(exam) && !preEntry && status !== "ongoing");
   const myPapers = useMyOpenPapers(Boolean(exam) && !preEntry);
-  const publications = usePublications(examId, resultsOpen);
   const today = isoDay(new Date());
   // Coming back from a paper (marks entered or checked there) re-reads the
   // counts, so the hub never shows the numbers from before the visit.
@@ -177,9 +169,15 @@ export function ExamHubScreen() {
 
   // -- per-class results (Results stage) ---------------------------------------
   const scopeArgs = { organizationId: scope.organizationId ?? "", ...(scope.schoolId ? { schoolId: scope.schoolId } : {}) };
+  // ADR-079: each class's exam result, worked out when opened (the same read the
+  // class's Results screen uses, so opening a class is instant).
+  const yearId = exam?.academicYearId ?? "";
   const tables = trpc.useQueries((q) =>
     classIds.map((classId) =>
-      q.exam.results.table({ ...scopeArgs, id: examId, classId }, { enabled: resultsOpen && office && scope.ready, staleTime: 30_000 }),
+      q.exam.resultsV2.class(
+        { ...scopeArgs, academicYearId: yearId, classId, target: { kind: "exam", examId } },
+        { enabled: resultsOpen && office && scope.ready && Boolean(yearId), staleTime: 30_000 },
+      ),
     ),
   );
   const readiness = trpc.useQueries((q) =>
@@ -207,85 +205,63 @@ export function ExamHubScreen() {
   const daysDone = days.filter((day) => day.date <= today).length;
   const writtenPapers = papers.filter((paper) => isWritten(paper.examDate, today)).length;
   const mine = (myPapers.data?.open ?? []).filter((paper) => paper.examId === examId);
-  const pubs: PublicationRow[] = publications.data ?? [];
-  const pubOf = (classId: string) => pubs.find((row) => row.classId === classId) ?? null;
-  const publishedIds = classIds.filter((id) => {
-    const state = publicationState(pubOf(id) ?? undefined);
-    return state !== null;
-  });
+  const viewOf = (classId: string) => tables[classIds.indexOf(classId)]?.data ?? null;
+  const publishedIds = classIds.filter((id) => viewOf(id)?.publication.published ?? false);
 
-  // -- class summaries for Results -----------------------------------------------
+  // -- class summaries for Results (ADR-079: from each class's v2 result) ------------
   const summaries: (ClassCardData & { failRule: number; ruleNeeded: number | null; ruleCounted: number; checked: number; papers: number; computedAt: string | null })[] =
     classIds.map((classId, index) => {
-      const table = tables[index]?.data ?? null;
+      const view = tables[index]?.data ?? null;
       const ready = readiness[index]?.data ?? null;
-      const pub = pubOf(classId);
-      const pubState = publicationState(pub ?? undefined);
-      const subjectsByStudent = new Map<string, NonNullable<typeof table>["subjectResults"]>();
-      for (const row of table?.subjectResults ?? []) {
-        const listFor = subjectsByStudent.get(row.studentId);
-        if (listFor) listFor.push(row);
-        else subjectsByStudent.set(row.studentId, [row]);
-      }
-      const termBy = new Map((table?.termResults ?? []).map((row) => [row.studentId, row]));
-      const outcomes = (table?.roster ?? []).map((student) =>
-        studentOutcome(termBy.get(student.studentId) ?? null, subjectsByStudent.get(student.studentId) ?? []),
-      );
-      // Term rows are shared by every exam of the term; only this exam's own
-      // subject rows say it was worked out.
-      const computed = (table?.subjectResults.length ?? 0) > 0 && (table?.termResults.length ?? 0) > 0;
-      const counted = [...new Set((table?.subjectResults ?? []).filter((row) => row.countsTowardResult).map((row) => row.subjectId))];
-      const problem = computed ? ruleProblem((table?.termResults ?? []).map((row) => row.passPolicySnapshot), counted) : null;
-      const failRule = outcomes.filter((o) => o.kind === "fail" && o.reason.kind === "rule").length;
+      const students = view?.students ?? [];
+      const missing = students.filter((s) => s.incomplete).length;
+      const published = view?.publication.published ?? false;
+      const differ = view?.publication.cardsDiffer ?? 0;
       const below = ready?.belowBar.filter((row) => !row.isOverridden).length ?? 0;
-      const stale = ready?.staleCompute ?? false;
-      const sectionNames = [...new Set((table?.roster ?? []).map((row) => row.sectionName).filter((n): n is string => Boolean(n)))]
-        .sort()
-        .map((n) => `${short(classId)}-${n}`);
+      const failRule = students.filter((s) => s.passed === false && s.reasons.some((r) => r.kind === "subjects")).length;
       const classRows = placed.filter((row) => paperById.get(row.scheduleId)?.classId === classId);
-      const computedAt = (table?.termResults ?? []).reduce<string | null>((latest, row) => {
-        const at = isoOf(row.computedAt);
-        if (!at) return latest;
-        return !latest || at > latest ? at : latest;
-      }, null);
+      const percents = students.map((s) => (s.percent === null ? null : Number(s.percent))).filter((n): n is number => n !== null);
       let state: ClassCardData["state"];
-      if (pubState === "revision_open") state = "correction";
-      else if (pubState) state = "published";
-      else if (!computed) state = "none";
-      else if (stale) state = "stale";
-      else if (problem) state = "check";
+      if (!view) state = "none";
+      else if (published) state = differ > 0 ? "correction" : "published";
+      else if (missing > 0) state = "waiting";
       else state = "ready";
       const warn: ClassCardData["warn"] =
-        state === "published" || state === "correction"
+        state === "published"
           ? null
-          : problem
-            ? {
-                tone: "fail",
-                text: problem.kind === "needsMore" ? t.results.ruleNeedsMore(problem.needed, problem.counted) : t.results.ruleMissing,
-                action: { label: t.results.fixRule, onPress: () => router.push("/exams/setup/pass-criteria") },
-              }
-            : stale
-              ? { tone: "wait", text: t.results.stale }
+          : state === "correction"
+            ? { tone: "wait", text: `${differ} ${differ === 1 ? "card differs" : "cards differ"} from what families have` }
+            : missing > 0
+              ? { tone: "wait", text: `${missing} ${missing === 1 ? "student has" : "students have"} marks missing` }
               : below > 0
                 ? { tone: "wait", text: t.results.attendance(below) }
                 : null;
+      const lastPublished = view?.publication.lastPublishedAt ? new Date(view.publication.lastPublishedAt).toISOString() : null;
       return {
         classId,
         name: names.className(classId) ?? "",
         state,
-        publishedOn: pub ? shortRange(isoOf(pub.reIssuedAt ?? pub.publishedAt)?.slice(0, 10), null) : null,
-        tally: computed ? tally(outcomes) : null,
-        avg: table?.classAverage ? plainNumber(table.classAverage) : null,
+        publishedOn: lastPublished ? shortRange(lastPublished.slice(0, 10), null) : null,
+        tally: view
+          ? {
+              pass: students.filter((s) => s.passed === true).length,
+              compartment: students.filter((s) => s.outcome === "compartment").length,
+              fail: students.filter((s) => s.passed === false && s.outcome !== "compartment").length,
+              absent: 0,
+              total: students.length,
+            }
+          : null,
+        avg: percents.length ? plainNumber((percents.reduce((a, b) => a + b, 0) / percents.length).toFixed(2)) : null,
         warn,
-        cards: table?.roster.length ?? 0,
-        sections: sectionNames,
-        busy: busyClass === classId,
+        cards: students.length,
+        sections: [...new Set(students.map((s) => s.sectionName).filter((n): n is string => Boolean(n)))].sort().map((n) => `${short(classId)}-${n}`),
+        busy: false,
         failRule,
-        ruleNeeded: problem?.kind === "needsMore" ? problem.needed : null,
-        ruleCounted: problem?.kind === "needsMore" ? problem.counted : counted.length,
+        ruleNeeded: null,
+        ruleCounted: 0,
         checked: classRows.filter((row) => row.verified >= row.students).length,
         papers: classRows.length,
-        computedAt,
+        computedAt: null,
       };
     });
   const readyClasses = summaries.filter((row) => row.state === "ready");
@@ -342,26 +318,17 @@ export function ExamHubScreen() {
     );
   };
 
+  // v2 results are worked out when opened: re-reading is the recalculation.
   const recalc = async (classId: string) => {
-    if (!exam) return;
-    setBusyClass(classId);
-    try {
-      await results.compute(classId);
-      await results.computeRanks(exam.termId);
-      await utils.exam.eligibility.readiness.invalidate();
-      toast.show(`${names.className(classId) ?? ""} results updated`);
-    } catch (cause) {
-      alertError(cause);
-    } finally {
-      setBusyClass(null);
-    }
+    await tables[classIds.indexOf(classId)]?.refetch();
   };
 
+  // Prints the frozen v2 cards families have, never the live result.
   const cardsDoc = async (classId: string) => {
-    const set = await utils.exam.cards.classSet.fetch({ ...scopeArgs, id: examId, classId });
-    const cards = (set?.cards ?? []).filter((row) => row.isCurrent).map((row) => asSnapshot(row.snapshotData)).filter((c) => c !== null);
-    const file = `${(exam?.name ?? "Report cards").replace(/[^\w-]+/g, "-")}-${short(classId)}.pdf`;
-    return reportCardsDocument(cards, file);
+    const set = await utils.exam.resultsV2.cards.fetch({ ...scopeArgs, academicYearId: yearId, classId, target: { kind: "exam", examId } });
+    const cards = set.cards.flatMap((c) => (isCardSnapshotV2(c.snapshot) ? [{ snapshot: c.snapshot, version: c.version, publishedAt: c.publishedAt }] : []));
+    const file = `${(exam?.name ?? "Report cards").replace(/[^\w-]+/g, "-")}-${short(classId)}`;
+    return reportCardsV2Document(cards, set.schoolName, set.className, file);
   };
   const printCards = async (classId: string) => {
     try {
@@ -429,7 +396,7 @@ export function ExamHubScreen() {
           void detail.refetch();
           void progress.refetch();
           void myPapers.refetch();
-          void publications.refetch();
+
           for (const q of tables) void q.refetch();
           for (const q of readiness) void q.refetch();
         }}
@@ -671,13 +638,16 @@ export function ExamHubScreen() {
             let cards = 0;
             for (const row of readyClasses) {
               try {
-                await results.publishClass(row.classId);
+                const view = viewOf(row.classId);
+                if (!view) throw new Error("not loaded");
+                await publishV2.mutateAsync({ ...scopeArgs, academicYearId: yearId, classId: row.classId, target: { kind: "exam", examId }, digest: view.digest });
                 ok.push(row.name);
                 cards += row.cards;
               } catch {
                 failed.push(row.name);
               }
             }
+            await Promise.all([...tables.map((q) => q.refetch()), utils.exam.exam.byId.invalidate(), utils.exam.exam.list.invalidate()]);
             setPublishing(false);
             setSheet(null);
             if (ok.length > 0) toast.show(t.publish.done(ok.join(", "), cards));
@@ -1093,7 +1063,7 @@ export function ExamHubScreen() {
               first={index === 0}
               onOpen={() => openClass(row.classId)}
               onRecalc={() => void recalc(row.classId)}
-              onCards={() => router.push({ pathname: "/exams/[examId]/class/[classId]/cards", params: { examId, classId: row.classId } })}
+              onCards={() => openClass(row.classId)}
               onPrint={() => void printCards(row.classId)}
               onPdf={() => void shareCards(row.classId)}
             />

@@ -19,7 +19,6 @@ import {
   studentSubjectExceptions,
   subjects,
   subjectTypes,
-  termAssessments,
 } from "@repo/db/schema";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
@@ -337,17 +336,6 @@ export class AssignmentService {
           ),
         );
       if (!mapping) return null;
-
-      const [entry] = await tx
-        .select({ id: termAssessments.id })
-        .from(termAssessments)
-        .where(eq(termAssessments.mappingId, mappingId))
-        .limit(1);
-      if (entry) {
-        throw new Error(
-          `"${mapping.subjectName}" has term-grade entries for this class — removing the mapping would orphan them. End its entries first.`,
-        );
-      }
 
       const [paper] = await tx
         .select({ id: examSubjectSchedules.id })

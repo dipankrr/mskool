@@ -265,3 +265,12 @@ export function useMyOpenPapers(enabled = true) {
     },
   );
 }
+
+/** One student's component entries in an exam (marks read; the v2 correction sheet). */
+export function useStudentEntries(examId: string, studentId: string | null, enabled = true) {
+  const scope = useExamScope();
+  return trpc.exam.marks.studentEntries.useQuery(
+    { organizationId: scope.organizationId ?? "", ...(scope.schoolId ? { schoolId: scope.schoolId } : {}), id: examId, studentId: studentId ?? "" },
+    { enabled: enabled && scope.ready && Boolean(scope.organizationId) && Boolean(studentId), staleTime: 10_000 },
+  );
+}

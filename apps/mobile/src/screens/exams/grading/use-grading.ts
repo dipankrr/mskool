@@ -91,7 +91,6 @@ export function useSubjectTypeActions() {
     await Promise.all([
       utils.exam.subjectTypes.list.invalidate(),
       utils.assignment.subjectMapping.list.invalidate(),
-      utils.exam.termGrades.list.invalidate(),
     ]);
   };
 

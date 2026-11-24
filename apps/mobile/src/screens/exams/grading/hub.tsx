@@ -13,20 +13,16 @@ import { ScreenFrame } from "../../../components/screen-frame";
 import { Skeleton } from "../../../components/skeleton";
 import { ThemedText } from "../../../components/themed-text";
 import { useBranchMeta } from "../../../hooks/use-active-context";
-import { annualCopy } from "../../../lib/annual-copy";
-import { policyCounts } from "../../../lib/annual";
 import { copy } from "../../../lib/copy";
-import { criteriaCounts } from "../../../lib/pass-criteria";
 import { colors } from "../../../theme/brand-admin";
 import { spacing } from "../../../theme/tokens";
-import { useAnnualPolicies } from "../annual/use-annual";
 import { useExamScope } from "../use-exam-data";
+import { usePassRules } from "../results-setup/use-results-setup";
 import { toFriendlyError } from "../../../lib/errors";
 import { trpc } from "../../../lib/trpc";
 import { Note } from "../stage-ui";
 import {
   useGradingScalesAdmin,
-  usePassCriteriaAdmin,
   useSubjectTypesAdmin,
 } from "./use-grading";
 
@@ -45,33 +41,34 @@ export function GradingHubScreen() {
 
   const types = useSubjectTypesAdmin();
   const scales = useGradingScalesAdmin();
-  const criteria = usePassCriteriaAdmin();
-  const annual = useAnnualPolicies();
+  const rules = usePassRules();
+  const activeRules = (rules.data ?? []).filter((r) => r.isActive).length;
+
 
   const typeRows = types.data ?? [];
   const scaleRows = scales.data ?? [];
-  const criteriaRows = criteria.data ?? [];
+
 
   const inUse = typeRows.filter((row) => row.hasAssessmentData).length;
   const defaultScale =
     scaleRows.find((row) => row.isDefault)?.name ?? null;
-  const counts = criteriaCounts(criteriaRows);
-  const annualCounts = policyCounts(annual.data ?? []);
+
+
 
   const year = scope.academicYear;
   const meta = branchName;
   const pending =
     types.isPending ||
     scales.isPending ||
-    (Boolean(year) && (criteria.isPending || annual.isPending));
-  const failure = types.error ?? scales.error ?? criteria.error ?? annual.error ?? null;
+    (Boolean(year) && rules.isPending);
+  const failure = types.error ?? scales.error ?? rules.error ?? null;
 
   const refetchAll = () => {
     void types.refetch();
     void scales.refetch();
     if (year) {
-      void criteria.refetch();
-      void annual.refetch();
+      void rules.refetch();
+
     }
   };
 
@@ -84,7 +81,7 @@ export function GradingHubScreen() {
       titleTestID="grading-title"
       onRefresh={scope.canRead && scope.addressable ? refetchAll : undefined}
       refreshing={
-        types.isRefetching || scales.isRefetching || criteria.isRefetching
+        types.isRefetching || scales.isRefetching || rules.isRefetching
       }
     >
       {children}
@@ -162,15 +159,7 @@ export function GradingHubScreen() {
         />
         <HubRow
           title={copy.exams.grading.hub.criteria}
-          meta={
-            year
-              ? copy.exams.grading.hub.criteriaMeta(
-                  year.name,
-                  counts.defaults,
-                  counts.classes,
-                )
-              : copy.exams.grading.hub.criteriaNoSession
-          }
+          meta={year ? ruleCount(activeRules) : copy.exams.grading.hub.criteriaNoSession}
           detail={copy.exams.grading.hub.criteriaDetail}
           icon="checkCircle"
           onPress={
@@ -179,15 +168,9 @@ export function GradingHubScreen() {
           testID="grading-criteria"
         />
         <HubRow
-          title={annualCopy.setup.rowTitle}
-          meta={
-            year
-              ? annualCounts.defaults + annualCounts.classes === 0
-                ? annualCopy.setup.rowNone
-                : annualCopy.setup.rowMeta(year.name, annualCounts.defaults, annualCounts.classes)
-              : copy.exams.grading.hub.criteriaNoSession
-          }
-          detail={annualCopy.setup.rowDetail}
+          title="How results are made"
+          meta={year ? "Each term and the final, per class" : copy.exams.grading.hub.criteriaNoSession}
+          detail="Which exams make a term, which terms make the final, and what happens when a student fails."
           icon="exams"
           onPress={year ? () => router.push("/exams/setup/annual-rules") : undefined}
           testID="grading-annual-rules"
@@ -355,3 +338,5 @@ function CheckDefault() {
     </>
   );
 }
+
+const ruleCount = (n: number) => (n === 0 ? "No rule yet" : `${n} ${n === 1 ? "rule" : "rules"}`);

@@ -292,14 +292,13 @@ export function StudentDetailScreen() {
     router.push({ pathname: "/portal-access", params: { studentId: student.id } });
   const openAttendance =
     attendance && enrollment?.sectionId ? () => setSheet("attendance") : undefined;
-  const openResult =
-    result?.examId && result.classId
-      ? () =>
-          router.push({
-            pathname: "/exams/[examId]/class/[classId]/student/[studentId]",
-            params: { examId: result.examId!, classId: result.classId!, studentId: student.id },
-          })
-      : undefined;
+  // Opens the class's result the card came from (ADR-079): the exam's, the term's or the final.
+  const openResult = result?.classId
+    ? () =>
+        result.resultKind === "exam" && result.examId
+          ? router.push({ pathname: "/exams/[examId]/class/[classId]", params: { examId: result.examId, classId: result.classId! } })
+          : router.push({ pathname: "/exams/final/[classId]", params: { classId: result.classId!, ...(result.termId ? { termId: result.termId } : {}) } })
+    : undefined;
 
   async function rejoinStudent() {
     if (!organizationId || !student) return;

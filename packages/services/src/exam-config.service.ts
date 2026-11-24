@@ -36,7 +36,6 @@ import {
   studentEnrollments,
   subjectTypes,
   subjects,
-  termAssessments,
   terms,
 } from "@repo/db/schema";
 import { and, asc, eq, inArray, sql, type AnyColumn } from "drizzle-orm";
@@ -150,19 +149,8 @@ export class ExamConfigService {
           studentComponentResults.schoolId,
         ),
       );
-    const viaTerms = await db
-      .selectDistinct({ typeId: classSubjectMappings.subjectTypeId })
-      .from(termAssessments)
-      .innerJoin(
-        classSubjectMappings,
-        eq(termAssessments.mappingId, classSubjectMappings.id),
-      )
-      .where(
-        tenantFilter(termAssessments.organizationId, termAssessments.schoolId),
-      );
-    const locked = new Set(
-      [...viaExams, ...viaTerms].map((r) => r.typeId),
-    );
+    // ADR-079: term grades are marks on the carrying exam's hidden entries, so viaExams covers them.
+    const locked = new Set(viaExams.map((r) => r.typeId));
     return rows.map((row) => ({
       ...row,
       hasAssessmentData: locked.has(row.id),
@@ -233,24 +221,8 @@ export class ExamConfigService {
         ),
       )
       .limit(1);
-    if (used) return true;
-    // Term-grade types never touch the exam pipeline — their data
-    // lives in term_assessments, checked separately.
-    const [termUsed] = await tx
-      .select({ id: termAssessments.id })
-      .from(termAssessments)
-      .innerJoin(
-        classSubjectMappings,
-        eq(termAssessments.mappingId, classSubjectMappings.id),
-      )
-      .where(
-        and(
-          eq(classSubjectMappings.subjectTypeId, typeId),
-          eq(termAssessments.schoolId, schoolId),
-        ),
-      )
-      .limit(1);
-    return termUsed != null;
+    // ADR-079: term grades are marks on hidden exam entries, so the check above covers them.
+    return used != null;
   }
 
   async updateSubjectType(scope: DataScope, id: string, input: UpdateSubjectTypeInput) {

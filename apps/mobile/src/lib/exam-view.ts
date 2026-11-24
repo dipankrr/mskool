@@ -295,3 +295,9 @@ export function placedOnly<T extends { classId: string; sectionId: string | null
 ): T[] {
   return rows.filter((row) => row.sectionId !== null || !sectionedClassIds.has(row.classId));
 }
+
+/** A date the server sent as a string or a Date, as an ISO string. */
+export function isoOf(value: string | Date | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  return typeof value === "string" ? value : value.toISOString();
+}

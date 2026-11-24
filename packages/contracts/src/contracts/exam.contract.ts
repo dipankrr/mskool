@@ -12,7 +12,6 @@ import {
   studentComponentResultRevisions,
   studentComponentResults,
   subjectTypes,
-  termAssessments,
 } from "@repo/db/schema";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -582,7 +581,9 @@ const subjectGlanceSchema = z.object({
 
 export const studentLatestResultSchema = z
   .object({
-    termId: z.uuid(),
+    /** What the card is for (ADR-079): an exam, a term or the final. */
+    resultKind: z.enum(["exam", "term", "final"]),
+    termId: z.uuid().nullable(),
     termName: z.string(),
     percentage: marksString.nullable(),
     grade: z.string().nullable(),
@@ -806,27 +807,6 @@ export const reportCardSnapshotV1 = z.object({
 });
 export type ReportCardSnapshotV1 = z.infer<typeof reportCardSnapshotV1>;
 
-// ---------------------------------------------------------------------------
-// Term assessments — grades for term_grade subjects (areas)
-// ---------------------------------------------------------------------------
-
-export const termAssessmentSelectSchema = createSelectSchema(termAssessments);
-export type TermAssessment = z.infer<typeof termAssessmentSelectSchema>;
-
-export const saveTermAssessmentInput = z.object({
-  studentId: z.uuid(),
-  termId: z.uuid(),
-  mappingId: z.uuid(),
-  // The subject gate's pair (ADR-029): entry is authorized by section +
-  // subject, not by the mapping row alone — the same fact check the marks
-  // grid answers.
-  sectionId: z.uuid(),
-  subjectId: z.uuid(),
-  grade: z.string().min(1).max(10),
-  descriptor: z.string().max(100).optional(),
-  teacherRemarks: z.string().max(500).optional(),
-});
-export type SaveTermAssessmentInput = z.infer<typeof saveTermAssessmentInput>;
 
 // ---------------------------------------------------------------------------
 // Results v2 (ADR-079): one class's exam, term or final result, worked out

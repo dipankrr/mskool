@@ -18,8 +18,8 @@ import { fontFamily, fontSize, spacing } from "../../theme/tokens";
 import { Cta, ExamSheet, FootBar, Note, Picker, Pills, Tag, XCard, ink, useToast, alertError } from "./stage-ui";
 import { printDocument } from "../../lib/fee-print";
 import { isCardSnapshotV2, reportCardsV2Document } from "../../lib/report-card-v2-html";
-import { useClassSubjectNames, useExamDetail, useExamScope } from "./use-exam-data";
-import { useStudentEntries } from "./use-results";
+import { useClassSubjectNames, useExamDetail, useExamScope, useStudentEntries } from "./use-exam-data";
+
 import { NoteSheet } from "./results-v2-notes";
 import type { NoteKind } from "./results-v2-notes";
 
@@ -241,7 +241,7 @@ export function ResultsV2Screen({
   };
   const refresh = async () => {
     await utils.exam.resultsV2.class.invalidate();
-    await utils.exam.publication.list.invalidate().catch(() => undefined);
+
   };
   const doPublish = async (extra: { confirmDefault?: boolean; reason?: string }) => {
     if (!data) return;

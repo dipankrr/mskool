@@ -32,7 +32,7 @@ import {
   terms,
   user,
 } from "@repo/db/schema";
-import { marksBatchService, resultSetupService, resultsPublishService, resultsV2Service } from "@repo/services";
+import { examConfigService, marksBatchService, resultSetupService, resultsPublishService, resultsV2Service } from "@repo/services";
 import { and, eq } from "drizzle-orm";
 
 const RUN = `rv2-dry-${Date.now()}`;
@@ -116,7 +116,8 @@ describe("results v2 dry run: one class, one year", () => {
   it("runs the year end to end and every number matches the hand working", async () => {
     // ---- Setup, as the admin does it once a year.
     const rule = await resultSetupService.applyPassRulePreset(scope, USER, "simple_33");
-    await resultSetupService.saveClassDefaults(scope, USER, { academicYearId: ids.year!, forClassId: null, passRuleId: rule.id, gradingScaleId: null });
+    const scale = await examConfigService.createGradingScale(scope, { name: `Dry scale ${RUN}`, isDefault: false, bands: [{ minMarks: "0", maxMarks: "100", gradeLabel: "P" }] });
+    await resultSetupService.saveClassDefaults(scope, USER, { academicYearId: ids.year!, forClassId: null, passRuleId: rule.id, gradingScaleId: scale!.id });
     const common = { forClassId: null, examId: null, display: "full_marks" as const, rankBy: "percent" as const, rankTies: "competition" as const, showRank: true, passRuleId: null, noPassFail: false };
     for (const [term, ut, ex] of [["t1", "ut1", "hy"], ["t2", "ut2", "an"]] as const) {
       await resultSetupService.saveSetup(scope, USER, {
@@ -166,6 +167,8 @@ describe("results v2 dry run: one class, one year", () => {
 
     // ---- Publish Term 1: its exams, then the term (5 cards each).
     expect(await publish({ kind: "exam", examId: ids.ut1! })).toEqual({ issued: 5, unchanged: 0 });
+    // Publishing locks the scale the results read: its bands can no longer change.
+    await expect(examConfigService.replaceGradingScaleBands(scope, scale!.id, { bands: [{ minMarks: "0", maxMarks: "100", gradeLabel: "Z" }] })).rejects.toThrow(/locked/);
     expect(await publish({ kind: "exam", examId: ids.hy! })).toEqual({ issued: 5, unchanged: 0 });
     expect(await publish({ kind: "term", termId: ids.t1! })).toEqual({ issued: 5, unchanged: 0 });
 
@@ -207,7 +210,8 @@ describe("results v2 dry run: one class, one year", () => {
     expect(await publish({ kind: "final" })).toEqual({ issued: 5, unchanged: 0 });
 
     // ---- Lock the Annual: corrections closed until unlocked with a reason.
-    await db.update(exams).set({ status: "published" }).where(eq(exams.id, ids.an!));
+    // Publishing the last class moved the Annual to Published by itself.
+    expect((await db.select({ status: exams.status }).from(exams).where(eq(exams.id, ids.an!)))[0]!.status).toBe("published");
     await resultsPublishService.lock(scope, USER, ids.an!);
     const [cMaths] = await db.select().from(studentComponentResults).where(and(eq(studentComponentResults.studentId, ids.C!), eq(studentComponentResults.componentId, papers["an:Maths"]!.component)));
     const fix = { componentResultId: cMaths!.id, marks: "25.00", grade: null, isAbsent: false, isMedical: false, isExempted: false, exemptionType: null, reason: "Re-check", revisionType: "re_evaluation" as const };

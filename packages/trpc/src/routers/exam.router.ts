@@ -1,23 +1,9 @@
 import {
-  annualCardOutputSchema,
-  annualClassInput,
-  annualGenerateOutputSchema,
-  annualOverviewInput,
-  annualOverviewOutputSchema,
-  annualPolicyOutputSchema,
-  annualPublishOutputSchema,
-  annualReadinessOutputSchema,
-  annualStudentInput,
-  annualTableOutputSchema,
-  deleteAnnualPolicyInput,
-  listAnnualPoliciesInput,
-  saveAnnualPolicyInput,
   componentResultSelectSchema,
   createExamSchema,
   createGradingScaleSchema,
   createPassCriteriaSchema,
   createSubjectTypeSchema,
-  examClassPublicationSelectSchema,
   examComponentSelectSchema,
   examEligibilitySelectSchema,
   examScheduleSelectSchema,
@@ -28,23 +14,16 @@ import {
   overrideEligibilityInput,
   passCriteriaSelectSchema,
   publishedReportCardSelectSchema,
-  publishClassInput,
-  publishExamInput,
-  revisionWindowInput,
   saveComponentResultInput,
   saveExamComponentsInput,
   saveExamSchedulesInput,
-  saveTermAssessmentInput,
   subjectTypeSelectSchema,
-  submitRevisionInput,
-  termAssessmentSelectSchema,
   updateExamSchema,
   updatePassCriteriaSchema,
   updateSubjectTypeSchema,
   verifyComponentResultsInput,
   entryGridOutputSchema,
   examProgressOutputSchema,
-  classResultsOutputSchema,
   classResultV2Input,
   passRuleOutputSchema,
   saveResultRemarksInput,
@@ -78,9 +57,7 @@ import {
   classResultV2OutputSchema,
   studentLatestResultInput,
   studentLatestResultSchema,
-  publicationRowSchema,
   studentEntriesOutputSchema,
-  classSetOutputSchema,
   portalChildInputSchema,
   portalExamDetailInputSchema,
   portalExamDetailSchema,
@@ -96,10 +73,8 @@ import {
 import {
   admitCardService,
   portalExamScheduleService,
-  examAnnualService,
   examConfigService,
   examMarksService,
-  examResultsService,
   resultsV2Service,
   resultSetupService,
   classSubjectSetupService,
@@ -107,6 +82,7 @@ import {
   resultsPublishService,
   resultNotesService,
   setCarriesTermGrades,
+  portalResultsService,
 } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -202,6 +178,14 @@ export const examRouter = router({
       .input(classResultV2Input)
       .output(classResultV2OutputSchema)
       .query(({ ctx, input }) => resultsV2Service.classResult(ctx.scope, input)),
+
+    // One student's newest published card (profile tile). A list procedure: the enrolment
+    // carries the scope, so a section teacher reads only her own children; anything else is null.
+    studentLatest: staffListProcedure("exam:read")
+      .meta({ openapi: { method: "GET", path: "/exam/results-v2/students/{studentId}/latest", tags: ["results"], summary: "One student's newest published result card", protect: true } })
+      .input(studentLatestResultInput)
+      .output(studentLatestResultSchema)
+      .query(({ ctx, input }) => resultsPublishService.studentLatest(ctx.scopes, input)),
 
     // The class's current cards for one result, to print (frozen snapshots, never the live result).
     cards: staffProcedure("report_card:read", { gate: "overlap" })
@@ -700,200 +684,6 @@ export const examRouter = router({
       ),
   }),
 
-  results: router({
-    table: staffProcedure("exam:read", { resolveOwner: resolveExamOwner, gate: "overlap" })
-      .meta({ openapi: { method: "GET", path: "/exams/{id}/results/{classId}", tags: ["results"], summary: "One class's results table (id = exam id)", protect: true } })
-      .input(z.object({ id: z.uuid(), classId: z.uuid() }))
-      .output(classResultsOutputSchema)
-      .query(({ ctx, input }) =>
-        examResultsService.classResults(ctx.scope, input.id, input.classId),
-      ),
-
-    compute: staffProcedure("exam:update", { resolveOwner: resolveExamOwner })
-      .meta({ openapi: { method: "POST", path: "/exams/{id}/results/compute", tags: ["results"], summary: "Compute one class's results", protect: true } })
-      .input(z.object({ id: z.uuid(), classId: z.uuid() }))
-      .output(z.array(z.object({ studentId: z.uuid() })).nullable())
-      .mutation(({ ctx, input }) =>
-        examResultsService.computeClassResults(ctx.scope, input.id, input.classId),
-      ),
-
-    // Permissive list procedure: the student's enrollment that year carries the
-    // scope (school, class, section) inside the service, so a section teacher reads
-    // only their own children and anything else is null, never a 403.
-    studentLatest: staffListProcedure("exam:read")
-      .meta({ openapi: { method: "GET", path: "/exam/results/students/{studentId}/latest", tags: ["results"], summary: "One student's latest published term result", protect: true } })
-      .input(studentLatestResultInput)
-      .output(studentLatestResultSchema)
-      .query(({ ctx, input }) => examResultsService.studentLatest(ctx.scopes, input)),
-
-    // No resolveOwner: a term/year is not a scope node and the builder only
-    // reads input.id. Tenancy lives in the services (both filter term/year
-    // rows by the caller's school), so a foreign id computes nothing and
-    // returns empty — never another branch's rows.
-    computeTermRanks: staffProcedure("exam:update")
-      .meta({ openapi: { method: "POST", path: "/exam/terms/{termId}/ranks", tags: ["results"], summary: "Compute one term's ranks", protect: true } })
-      .input(z.object({ termId: z.uuid() }))
-      .output(z.object({ updated: z.number().int() }))
-      .mutation(({ ctx, input }) => examResultsService.computeTermRanks(ctx.scope, input.termId)),
-  }),
-
-  // THE ANNUAL RESULT (ADR-053). Class-scoped: the year, the class and the
-  // caller's school are checked in the service (a term/year/class is not a
-  // scope node, the same stance as computeTermRanks). Publishing is the
-  // school-level act `exam:publish`; the policy is configuration
-  // (`exam:create`), generating is a compute (`exam:update`).
-  annual: router({
-    policies: router({
-      list: staffListProcedure("exam:read")
-        .meta({ openapi: { method: "GET", path: "/exam/annual/policies", tags: ["annual"], summary: "One year's annual result policies", protect: true } })
-        .input(listAnnualPoliciesInput)
-        .output(z.array(annualPolicyOutputSchema))
-        .query(({ ctx, input }) => examAnnualService.listPolicies(ctx.scopes, input.academicYearId)),
-
-      save: staffProcedure("exam:create")
-        .meta({ openapi: { method: "PUT", path: "/exam/annual/policies", tags: ["annual"], summary: "Create or edit an annual result policy", protect: true } })
-        .input(saveAnnualPolicyInput)
-        .output(annualPolicyOutputSchema)
-        .mutation(({ ctx, input }) => examAnnualService.savePolicy(ctx.scope, ctx.userId, input)),
-
-      delete: staffProcedure("exam:update")
-        .meta({ openapi: { method: "DELETE", path: "/exam/annual/policies/{id}", tags: ["annual"], summary: "Delete an unused annual result policy", protect: true } })
-        .input(deleteAnnualPolicyInput)
-        .output(z.object({ deleted: z.boolean() }))
-        .mutation(async ({ ctx, input }) => ({
-          deleted: await examAnnualService.deletePolicy(ctx.scope, input.id),
-        })),
-    }),
-
-    overview: staffListProcedure("exam:read")
-      .meta({ openapi: { method: "GET", path: "/exam/annual/overview", tags: ["annual"], summary: "Which classes have a generated year", protect: true } })
-      .input(annualOverviewInput)
-      .output(annualOverviewOutputSchema)
-      .query(({ ctx, input }) => examAnnualService.overview(ctx.scopes, input.academicYearId)),
-
-    readiness: staffProcedure("exam:read")
-      .meta({ openapi: { method: "GET", path: "/exam/annual/readiness", tags: ["annual"], summary: "Can this class's year be generated and published?", protect: true } })
-      .input(annualClassInput)
-      .output(annualReadinessOutputSchema.nullable())
-      .query(({ ctx, input }) =>
-        examAnnualService.readiness(ctx.scope, input.academicYearId, input.classId),
-      ),
-
-    generate: staffProcedure("exam:update")
-      .meta({ openapi: { method: "POST", path: "/exam/annual/generate", tags: ["annual"], summary: "Generate one class's annual results (a draft)", protect: true } })
-      .input(annualClassInput)
-      .output(annualGenerateOutputSchema.nullable())
-      .mutation(({ ctx, input }) =>
-        examAnnualService.generate(ctx.scope, input.academicYearId, input.classId),
-      ),
-
-    table: staffProcedure("exam:read")
-      .meta({ openapi: { method: "GET", path: "/exam/annual/table", tags: ["annual"], summary: "One class's annual results", protect: true } })
-      .input(annualClassInput)
-      .output(annualTableOutputSchema.nullable())
-      .query(({ ctx, input }) =>
-        examAnnualService.table(ctx.scope, input.academicYearId, input.classId),
-      ),
-
-    card: staffProcedure("report_card:read")
-      .meta({ openapi: { method: "GET", path: "/exam/annual/card", tags: ["annual"], summary: "One student's annual card (draft preview or published)", protect: true } })
-      .input(annualStudentInput)
-      .output(annualCardOutputSchema)
-      .query(({ ctx, input }) =>
-        examAnnualService.card(ctx.scope, input.academicYearId, input.classId, input.studentId),
-      ),
-
-    publishClass: staffProcedure("exam:publish")
-      .meta({ openapi: { method: "POST", path: "/exam/annual/publish", tags: ["annual"], summary: "Publish one class's annual cards", protect: true } })
-      .input(annualClassInput)
-      .output(annualPublishOutputSchema.nullable())
-      .mutation(({ ctx, input }) =>
-        examAnnualService.publishClass(ctx.scope, ctx.userId, input.academicYearId, input.classId),
-      ),
-  }),
-
-  publication: router({
-    list: staffProcedure("exam:read", { resolveOwner: resolveExamOwner, gate: "overlap" })
-      .meta({ openapi: { method: "GET", path: "/exams/{id}/publications", tags: ["publication"], summary: "The exam's per-class publication records (id = exam id)", protect: true } })
-      .input(z.object({ id: z.uuid() }))
-      .output(z.array(publicationRowSchema).nullable())
-      .query(({ ctx, input }) => examResultsService.listPublications(ctx.scope, input.id)),
-
-    publishClass: staffProcedure("exam:publish", { resolveOwner: resolveExamOwner })
-      .meta({ openapi: { method: "POST", path: "/exams/{id}/publish-class", tags: ["publication"], summary: "Publish one class's results", protect: true } })
-      .input(publishClassInput)
-      .output(z.object({ examId: z.uuid(), classId: z.uuid(), published: z.boolean() }).nullable())
-      .mutation(({ ctx, input }) =>
-        examResultsService.publishClass(ctx.scope, ctx.userId, input.id, input.classId),
-      ),
-
-    publishExam: staffProcedure("exam:publish", { resolveOwner: resolveExamOwner })
-      .meta({ openapi: { method: "POST", path: "/exams/{id}/publish", tags: ["publication"], summary: "Publish every class of the exam", protect: true } })
-      .input(publishExamInput)
-      .output(
-        z.object({
-          publishedClasses: z.number().int(),
-          failedClassIds: z.array(z.uuid()),
-          // The worded refusal each failed class returned, so the operator
-          // can fix readiness without reopening every readiness panel.
-          failedClasses: z.array(z.object({ classId: z.uuid(), reason: z.string() })),
-        }),
-      )
-      .mutation(({ ctx, input }) => examResultsService.publishExam(ctx.scope, ctx.userId, input.id)),
-
-    openRevisionWindow: staffProcedure("marks:publish", { resolveOwner: resolveExamOwner })
-      .meta({ openapi: { method: "POST", path: "/exams/{id}/revision-window/open", tags: ["publication"], summary: "Open a correction window for one class", protect: true } })
-      .input(revisionWindowInput)
-      .output(examClassPublicationSelectSchema.nullable())
-      .mutation(({ ctx, input }) =>
-        examResultsService.openRevisionWindow(ctx.scope, ctx.userId, input.id, input.classId),
-      ),
-
-    closeRevisionWindow: staffProcedure("marks:publish", { resolveOwner: resolveExamOwner })
-      .meta({ openapi: { method: "POST", path: "/exams/{id}/revision-window/close", tags: ["publication"], summary: "Close the window: recompute and re-issue affected cards", protect: true } })
-      .input(revisionWindowInput)
-      .output(z.object({ reIssued: z.number().int() }).nullable())
-      .mutation(({ ctx, input }) =>
-        examResultsService.closeRevisionWindow(ctx.scope, ctx.userId, input.id, input.classId),
-      ),
-
-    /** ADR-078: corrections waiting in a class's open window. */
-    pendingRevisions: staffProcedure("exam:read", { resolveOwner: resolveExamOwner, gate: "overlap" })
-      .meta({ openapi: { method: "GET", path: "/exams/{id}/revision-window/{classId}/changes", tags: ["publication"], summary: "Corrections waiting in a class's open correction window", protect: true } })
-      .input(z.object({ id: z.uuid(), classId: z.uuid() }))
-      .output(
-        z.array(
-          z.object({
-            id: z.uuid(),
-            componentResultId: z.uuid(),
-            studentId: z.uuid(),
-            firstName: z.string(),
-            lastName: z.string(),
-            subjectName: z.string(),
-            componentName: z.string(),
-            previousMarks: z.string().nullable(),
-            revisedMarks: z.string().nullable(),
-            previousGrade: z.string().nullable(),
-            revisedGrade: z.string().nullable(),
-            previousStatus: z.string(),
-            revisionType: z.string(),
-            reason: z.string(),
-            byName: z.string().nullable(),
-            revisedAt: z.date(),
-          }),
-        ),
-      )
-      .query(({ ctx, input }) => examResultsService.pendingRevisions(ctx.scope, input.id, input.classId)),
-
-    applyRevision: staffProcedure("marks:publish", { resolveOwner: resolveComponentResultOwner })
-      .meta({ openapi: { method: "POST", path: "/exam/marks/revisions", tags: ["publication"], summary: "Apply a post-publication correction (ledger first)", protect: true } })
-      .input(submitRevisionInput)
-      .output(z.object({ componentResultId: z.uuid(), applied: z.boolean() }).nullable())
-      .mutation(({ ctx, input }) =>
-        examResultsService.applyRevision(ctx.scope, ctx.userId, input),
-      ),
-  }),
-
   // Admit cards (ADR-077): addressed at the class or the section, so a class
   // teacher prints their own section. Fee amounts follow the caller's fee grants.
   admitCards: router({
@@ -919,58 +709,6 @@ export const examRouter = router({
       .mutation(({ ctx, input }) => admitCardService.document(ctx.scope, input, admitFees(ctx.can))),
   }),
 
-  cards: router({
-    // B6 like student.byId: a student is not a scope node, so the owning
-    // branch comes from the resolver and the gate asks overlap (ADR-028).
-    // A cross-tenant id and a nonexistent one are the same NOT_FOUND.
-    versions: staffProcedure("report_card:read", {
-      resolveOwner: resolveStudentOwner,
-      gate: "overlap",
-    })
-      .meta({ openapi: { method: "GET", path: "/exam/students/{id}/cards", tags: ["publication"], summary: "A student's report card versions", protect: true } })
-      .input(
-        z.object({
-          id: z.uuid(),
-          // Version numbers run per card kind (term vs annual — the annual's
-          // termId is null), so an unfiltered read interleaves two histories
-          // under one ordering. Pass a kind to diff within one.
-          kind: z.enum(["term", "annual"]).optional(),
-        }),
-      )
-      .output(z.array(publishedReportCardSelectSchema))
-      .query(({ ctx, input }) =>
-        examResultsService.listCardVersions(ctx.scope, input.id, input.kind),
-      ),
-
-    classSet: staffProcedure("report_card:read", { resolveOwner: resolveExamOwner, gate: "overlap" })
-      .meta({ openapi: { method: "GET", path: "/exams/{id}/cards/{classId}", tags: ["publication"], summary: "The class's current cards for the exam's term (id = exam id)", protect: true } })
-      .input(z.object({ id: z.uuid(), classId: z.uuid() }))
-      .output(classSetOutputSchema)
-      .query(({ ctx, input }) =>
-        examResultsService.listClassCards(ctx.scope, input.id, input.classId),
-      ),
-  }),
-
-  // The term_grade pipeline: areas and graded subjects that never sit a
-  // paper. Entry is a subject-content write, so it rides the same gate
-  // pair as the marks grid (ADR-029/029a) — the input carries sectionId +
-  // subjectId for the fact check; the service verifies the mapping's type
-  // really is term_grade.
-  termGrades: router({
-    list: staffListProcedure("exam:read")
-      .meta({ openapi: { method: "GET", path: "/exam/term-grades", tags: ["exams"], summary: "One term's term-grade entries", protect: true } })
-      .input(z.object({ termId: z.uuid() }))
-      .output(z.array(termAssessmentSelectSchema))
-      .query(({ ctx, input }) => examMarksService.listTermAssessments(ctx.scopes, input.termId)),
-
-    save: staffProcedure("marks:create", { subjectGate: true })
-      .meta({ openapi: { method: "PUT", path: "/exam/term-grades", tags: ["exams"], summary: "Save one student's term grade for one subject", protect: true } })
-      .input(saveTermAssessmentInput)
-      .output(termAssessmentSelectSchema.nullable())
-      .mutation(({ ctx, input }) =>
-        examMarksService.saveTermAssessment(ctx.scope, ctx.userId, input),
-      ),
-  }),
 });
 
 /**
@@ -1001,13 +739,13 @@ export const portalExamRouter = router({
       .input(z.object({ academicYearId: z.uuid().optional() }))
       .output(z.array(publishedReportCardSelectSchema))
       .query(({ ctx, input }) =>
-        examResultsService.listOwnedCards(ctx.studentIds, input.academicYearId),
+        portalResultsService.listOwnedCards(ctx.studentIds, input.academicYearId),
       ),
 
     card: studentProcedure
       .meta({ openapi: { method: "GET", path: "/portal/exam/results/{cardId}", tags: ["portal"], summary: "One published report card", protect: true } })
       .input(z.object({ cardId: z.uuid() }))
       .output(publishedReportCardSelectSchema.nullable())
-      .query(({ ctx, input }) => examResultsService.getOwnedCard(ctx.studentIds, input.cardId)),
+      .query(({ ctx, input }) => portalResultsService.getOwnedCard(ctx.studentIds, input.cardId)),
   }),
 });

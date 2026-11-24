@@ -62,7 +62,8 @@ import {
   enrollmentService,
   examConfigService,
   examMarksService,
-  examResultsService,
+  resultsPublishService,
+  resultsV2Service,
   feesBillingService,
   feesCollectionService,
   feesService,
@@ -1056,10 +1057,11 @@ async function seedExamWorld(params: {
     }
     await examConfigService.transition(scope, { id: examId, target: "under_verification" });
 
-    await examResultsService.computeClassResults(scope, examId, classId);
-    await examResultsService.computeTermRanks(scope, termId);
-    await examResultsService.publishClass(scope, actorUserId, examId, classId);
-    console.log("  ~ exam published for the class (cards v1 issued)");
+    // ADR-079: worked out when opened, then published (cards frozen).
+    const target = { kind: "exam" as const, examId };
+    const view = await resultsV2Service.classResult(scope, { academicYearId, classId, target });
+    await resultsPublishService.publish(scope, actorUserId, { academicYearId, classId, target, digest: view.digest, reason: null });
+    console.log("  ~ exam published for the class (v2 cards issued)");
   }
 
   // A SECOND exam, deliberately left open at marks_entry: the smoke's

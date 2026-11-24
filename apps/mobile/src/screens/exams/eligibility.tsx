@@ -15,7 +15,7 @@ import { ThemedText } from "../../components/themed-text";
 import { trpc } from "../../lib/trpc";
 import { copy } from "../../lib/copy";
 import { errorMessage } from "../../lib/errors";
-import { isoOf } from "../../lib/exam-results";
+import { isoOf } from "../../lib/exam-view";
 import { fullName } from "../../lib/exams";
 import { colors } from "../../theme/brand-admin";
 import type { Tone } from "../../theme/brand-admin";

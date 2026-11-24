@@ -78,6 +78,8 @@ export interface LoadedClass {
     setups: Map<string, { isDefault: boolean; choice: string; confirmed: boolean; label: string }>;
     /** How many sources a default could pick from: a default over 2 or more needs the one-tap confirm. */
     defaultCandidates: Map<string, number>;
+    /** The grading scales this class's results read: publishing locks their bands. */
+    scaleIds: string[];
   };
 }
 
@@ -469,6 +471,7 @@ export async function loadClassResults(
       roster: roster.map((r) => ({ studentId: r.studentId, firstName: r.firstName, lastName: r.lastName, admissionNumber: r.admissionNumber, rollNumber: r.rollNumber, sectionId: r.sectionId, sectionName: r.sectionName })),
       setups: setupMeta,
       defaultCandidates,
+      scaleIds: [...new Set([defaultScaleId, ...typed.map((m) => m.gradingScaleId)].filter((id): id is string => Boolean(id)))],
     },
   };
 }

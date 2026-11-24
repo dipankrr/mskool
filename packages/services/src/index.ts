@@ -74,8 +74,7 @@ export * from "./exams-maths";
 // publication engine. Phase 4 (B4).
 export * from "./exam-config.service";
 export * from "./exam-marks.service";
-export * from "./exam-results.service";
-export * from "./exam-annual.service";
+export * from "./portal-results.service";
 // Results v2 (ADR-079): the pure engine, the loader and the class result read.
 export * from "./results-v2.service";
 export * from "./result-setup.service";
