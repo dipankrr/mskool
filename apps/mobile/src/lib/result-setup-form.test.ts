@@ -49,6 +49,20 @@ describe("result setup form", () => {
     expect(buildSetup(form, "term")).toMatchObject({ ok: true, value: { lines: [{ partNames: ["Theory"], weight: "70", mustPass: true }, { partNames: ["Practical"], weight: "30" }] } });
   });
 
+  it("a final's lines can name an exam's part (Class 11) next to a term", () => {
+    const form = {
+      ...formOf(null, []),
+      choice: "custom" as const,
+      whenFailed: "compartment" as const,
+      compartmentMax: "1",
+      custom: [
+        { key: "a", sourceId: "pt1", part: "Theory", weight: "35", mustPass: false },
+        { key: "b", sourceId: "t2", part: "", weight: "65", mustPass: false },
+      ],
+    };
+    expect(buildSetup(form, "final", new Set(["pt1"]))).toMatchObject({ ok: true, value: { lines: [{ sources: [{ examId: "pt1" }] }, { sources: [{ termId: "t2" }] }] } });
+  });
+
   it("round-trips a saved weighted setup with its rule choice", () => {
     const saved: SavedSetup = {
       choice: "weighted",

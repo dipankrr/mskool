@@ -137,10 +137,24 @@ export function ResultSetupScreen() {
 
   const classRows = [...(classes.data ?? [])].sort((a, b) => a.numericOrder - b.numericOrder || a.name.localeCompare(b.name));
   const segValue = current.kind === "final" ? "final" : (current.termId ?? "");
+  // Only what this class sits (every exam for "Every class"), in date order. The default is
+  // what the server falls back to: the class's last counting exam in the term, or for the
+  // final its last term with such an exam (result-loader).
+  const classExams = (exams.data ?? [])
+    .filter((e) => !classId || e.scheduledClassIds.includes(classId))
+    .sort((a, b) => (a.firstDate ?? "9999").localeCompare(b.firstDate ?? "9999"));
+  const counts = (e: (typeof classExams)[number]) => e.countsTowardTermResult && e.examType !== "mock" && e.examType !== "supplementary" && e.examType !== "improvement";
+  const termsWithExams = termRows.filter((r) => classExams.some((e) => e.termId === r.id && counts(e)));
   const sources =
     current.kind === "term"
-      ? (exams.data ?? []).filter((e) => e.termId === current.termId).map((e) => ({ id: e.id, name: e.name, date: e.firstDate ?? "" })).sort((a, b) => a.date.localeCompare(b.date))
-      : termRows.map((r) => ({ id: r.id, name: r.name, date: "" }));
+      ? classExams.filter((e) => e.termId === current.termId).map((e) => ({ id: e.id, name: e.name }))
+      : (classId ? termsWithExams : termRows).map((r) => ({ id: r.id, name: r.name }));
+  const defaultId =
+    current.kind === "term" ? (classExams.filter((e) => e.termId === current.termId && counts(e)).at(-1)?.id ?? null) : (sources.at(-1)?.id ?? null);
+  // On a final, a line may also be one exam's part (Class 11: PT 1 Theory, Annual Practical).
+  const termName = new Map(termRows.map((r) => [r.id, r.name]));
+  const lineSources = current.kind === "final" ? [...sources, ...classExams.map((e) => ({ id: e.id, name: `${e.name} (${termName.get(e.termId) ?? "exam"})` }))] : sources;
+  const examIds = new Set(current.kind === "final" ? classExams.map((e) => e.id) : []);
 
   return frame(
     <View style={styles.body}>
@@ -167,6 +181,9 @@ export function ResultSetupScreen() {
         termId={current.termId}
         classId={classId}
         sources={sources}
+        defaultId={defaultId}
+        lineSources={lineSources}
+        examIds={examIds}
         rules={(rules.data ?? []).filter((r) => r.isActive).map((r) => ({ id: r.id, name: r.name }))}
         canEdit={scope.canUpdate}
       />
@@ -180,6 +197,9 @@ function SetupEditor({
   termId,
   classId,
   sources,
+  defaultId,
+  lineSources,
+  examIds,
   rules,
   canEdit,
 }: {
@@ -188,6 +208,9 @@ function SetupEditor({
   termId: string | null;
   classId: string | null;
   sources: { id: string; name: string }[];
+  defaultId: string | null;
+  lineSources: { id: string; name: string }[];
+  examIds: ReadonlySet<string>;
   rules: { id: string; name: string }[];
   canEdit: boolean;
 }) {
@@ -205,8 +228,10 @@ function SetupEditor({
 
   if (saved.isPending) return <Skeleton height={260} />;
   if (saved.isError) return <ErrorCard cause={saved.error} onRetry={() => void saved.refetch()} testID="result-setup-read-error" />;
-  const shown = form ?? formOf((saved.data as SavedSetup | null) ?? null, ids);
-  const nameOf = (id: string) => sources.find((s) => s.id === id)?.name ?? "?";
+  const shown = form ?? formOf((saved.data as SavedSetup | null) ?? null, defaultId ? [defaultId] : []);
+  // Moving off a default nobody chose starts clean: the default exam stays ticked otherwise and is easy to save by mistake.
+  const untouchedDefault = !saved.data && !dirty;
+  const nameOf = (id: string) => lineSources.find((s) => s.id === id)?.name ?? "?";
   const edit = (patch: Partial<SetupForm>) => {
     setForm({ ...shown, ...patch });
     setDirty(true);
@@ -221,7 +246,7 @@ function SetupEditor({
   };
 
   const save = async () => {
-    const built = buildSetup(shown, kind);
+    const built = buildSetup(shown, kind, examIds);
     if (!built.ok) {
       setProblem(built.problem);
       return;
@@ -258,7 +283,7 @@ function SetupEditor({
         label={t.choice}
         value={shown.choice}
         options={choiceOptions}
-        onChange={(c) => edit({ choice: c, picked: c === "one_only" ? shown.picked.slice(-1) : shown.picked, custom: c === "custom" && shown.custom.length === 0 ? [{ key: "l0", sourceId: ids[ids.length - 1] ?? "", part: "", weight: "", mustPass: false }] : shown.custom })}
+        onChange={(c) => edit({ choice: c, picked: c === "one_only" ? shown.picked.slice(-1) : untouchedDefault ? [] : shown.picked, custom: c === "custom" && shown.custom.length === 0 ? [{ key: "l0", sourceId: ids[ids.length - 1] ?? "", part: "", weight: "", mustPass: false }] : shown.custom })}
         help={t.choiceHelp[shown.choice]}
         testIDPrefix="result-setup-choice"
       />
@@ -296,7 +321,7 @@ function SetupEditor({
           {shown.choice === "best_n" ? <FormField label={t.bestN} value={shown.best} onChangeText={(v) => edit({ best: v })} keyboardType="number-pad" editable={canEdit} testID="result-setup-best" /> : null}
         </View>
       ) : (
-        <CustomLines lines={shown.custom} sources={sources} canEdit={canEdit} onChange={(custom) => edit({ custom })} />
+        <CustomLines lines={shown.custom} sources={lineSources} canEdit={canEdit} onChange={(custom) => edit({ custom })} />
       )}
 
       <SelectField label={t.passRule} valueLabel={ruleLabel} placeholder={t.classDefault} options={ruleOptions} currentId={shown.rule} onSelect={(id) => edit({ rule: id })} disabled={!canEdit} testID="result-setup-rule" />

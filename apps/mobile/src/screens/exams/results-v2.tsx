@@ -92,6 +92,7 @@ const t = {
   verdictFail: "Doesn't pass",
   verdictNone: "No pass or fail for this result",
   passBody: "Every subject that counts is at or above its pass line.",
+  passDespite: (names: string) => `Passes the rule even though ${names} is below its pass line.`,
   grace: (g: string) => `+${plainNumber(g)} grace`,
   adjust: (a: string) => `${Number(a) > 0 ? "+" : ""}${plainNumber(a)} adjusted`,
   partFailed: (parts: string) => `${parts} below its pass mark`,
@@ -517,6 +518,8 @@ function StudentSheet({
   onClose: () => void;
   onFix: () => void;
 }) {
+  // Counted subjects below their line on a student who still passes (e.g. ICSE: 5 of 6 is enough).
+  const belowLine = s.passed ? s.subjects.filter((x) => x.counts && x.passed === false).map((x) => subjectName(x.subjectId)) : [];
   const verdict =
     s.passed === null
       ? { tone: "quiet" as const, icon: "info" as const, title: t.verdictNone }
@@ -552,7 +555,7 @@ function StudentSheet({
         </View>
       ) : null}
       <View style={styles.sheetGap}>
-        <Note tone={verdict.tone} icon={verdict.icon} title={verdict.title} body={reasons.join(". ") || (s.passed === null ? undefined : t.passBody)} />
+        <Note tone={verdict.tone} icon={verdict.icon} title={verdict.title} body={reasons.join(". ") || (s.passed === null ? undefined : belowLine.length ? t.passDespite(belowLine.join(", ")) : t.passBody)} />
       </View>
       <View style={styles.subs}>
         {s.subjects.map((x, index) => {

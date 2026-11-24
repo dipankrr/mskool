@@ -105,8 +105,9 @@ export type BuiltSetup = {
 };
 
 /** The form as the server's input, or what is wrong in words. */
-export function buildSetup(form: SetupForm, kind: TargetKind): { ok: true; value: BuiltSetup } | { ok: false; problem: string } {
-  const src = (id: string): Source => (kind === "term" ? { examId: id } : { termId: id });
+/** `examIds`: on a final, a Lines source that is an exam (Class 11: Annual Theory) rather than a term. */
+export function buildSetup(form: SetupForm, kind: TargetKind, examIds: ReadonlySet<string> = new Set()): { ok: true; value: BuiltSetup } | { ok: false; problem: string } {
+  const src = (id: string): Source => (kind === "term" || examIds.has(id) ? { examId: id } : { termId: id });
   const line = (ids: string[], weight: string | null, best: number | null = null): Line => ({ sources: ids.map(src), best, partNames: null, weight, mustPass: false });
   let lines: Line[];
   switch (form.choice) {
