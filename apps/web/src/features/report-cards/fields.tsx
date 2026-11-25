@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { ChevronDownIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -92,11 +93,16 @@ export function ColorField({ label, value, onChange, allowNone }: { label: strin
   );
 }
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+/** A titled group that folds; `folded` starts it closed. */
+export function Section({ title, children, folded = false }: { title: string; children: ReactNode; folded?: boolean }) {
+  const [open, setOpen] = useState(!folded);
   return (
     <div className="flex flex-col gap-2 border-b pb-3 last:border-b-0">
-      <h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
-      {children}
+      <button type="button" className="flex items-center justify-between text-left" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
+        <ChevronDownIcon className={cn("text-muted-foreground size-4 transition-transform", open ? "" : "-rotate-90")} />
+      </button>
+      {open ? children : null}
     </div>
   );
 }

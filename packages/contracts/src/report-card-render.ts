@@ -474,11 +474,15 @@ function drawLeaf(block: ReportCardLeafBlock, input: RenderInput, design: Report
 }
 
 function drawBlock(block: ReportCardBlock, input: RenderInput, design: ReportCardDesign, d: (t: string) => string): Drawn {
-  if (block.type !== "row") return drawLeaf(block, input, design, d);
+  // `data-block` lets the editor find each block on the page (it has no effect on print).
+  if (block.type !== "row") {
+    const leaf = drawLeaf(block, input, design, d);
+    return { ...leaf, html: `<div data-block="${esc(block.id)}">${leaf.html}</div>` };
+  }
   const kids = block.children.map((k) => drawLeaf(k, input, design, d));
   const n = kids.length;
   return {
-    html: `<div class="row" style="gap:${block.gapMm}mm">${kids.map((k) => `<div class="col">${k.html}</div>`).join("")}</div>`,
+    html: `<div class="row" data-block="${esc(block.id)}" style="gap:${block.gapMm}mm">${kids.map((k, i) => `<div class="col" data-block="${esc(block.children[i]!.id)}" data-row="${esc(block.id)}">${k.html}</div>`).join("")}</div>`,
     heightMm: (pt, w) => Math.max(...kids.map((k) => k.heightMm(pt, (w - block.gapMm * (n - 1)) / n))) + 2,
     tooMany: kids.some((k) => k.tooMany),
   };

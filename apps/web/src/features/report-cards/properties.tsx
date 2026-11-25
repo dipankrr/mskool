@@ -51,7 +51,7 @@ function UploadButton({ label, onFile }: { label: string; onFile: (file: File) =
 // Elements
 // ---------------------------------------------------------------------------
 
-export function ElementProperties({ el, onChange, onRemove, upload, onImage }: { el: ReportCardElement; onChange: (patch: Partial<ReportCardElement>) => void; onRemove: () => void; upload: Upload; onImage: (id: string, url: string) => void }) {
+export function ElementProperties({ el, onChange, upload, onImage }: { el: ReportCardElement; onChange: (patch: Partial<ReportCardElement>) => void; upload: Upload; onImage: (id: string, url: string) => void }) {
   return (
     <div className="flex flex-col gap-3">
       <Section title={RC.elementTitle[el.type]}>
@@ -102,7 +102,7 @@ export function ElementProperties({ el, onChange, onRemove, upload, onImage }: {
           </>
         ) : null}
       </Section>
-      <Section title={RC.position}>
+      <Section title={RC.position} folded>
         <div className="grid grid-cols-2 gap-x-3 gap-y-2">
           <NumberField label="X" value={el.x} suffix="mm" onChange={(x) => onChange({ x })} />
           <NumberField label="Y" value={el.y} suffix="mm" onChange={(y) => onChange({ y })} />
@@ -110,10 +110,6 @@ export function ElementProperties({ el, onChange, onRemove, upload, onImage }: {
           <NumberField label={RC.height} value={el.h} suffix="mm" onChange={(h) => onChange({ h })} />
         </div>
       </Section>
-      <Button type="button" variant="outline" className="text-destructive" onClick={onRemove}>
-        <Trash2Icon data-icon="inline-start" />
-        {RC.remove}
-      </Button>
     </div>
   );
 }
@@ -184,7 +180,7 @@ function ColumnsEditor({ columns, onChange }: { columns: ReportCardColumn[]; onC
   );
 }
 
-export function BlockProperties({ block, onChange, onRemove }: { block: ReportCardBlock | ReportCardLeafBlock; onChange: (patch: Partial<ReportCardLeafBlock> | Partial<ReportCardBlock>) => void; onRemove: () => void }) {
+export function BlockProperties({ block, onChange }: { block: ReportCardBlock | ReportCardLeafBlock; onChange: (patch: Partial<ReportCardLeafBlock> | Partial<ReportCardBlock>) => void }) {
   return (
     <div className="flex flex-col gap-3">
       <Section title={RC.blockTitle[block.type]}>
@@ -270,7 +266,7 @@ export function BlockProperties({ block, onChange, onRemove }: { block: ReportCa
               </>
             ) : null}
           </Section>
-          <Section title={RC.lookTitle}>
+          <Section title={RC.lookTitle} folded>
             <Choice label={RC.borders} value={block.borders} options={RC.borderStyles} onChange={(borders) => onChange({ borders })} />
             <ColorField label={RC.headingFill} value={block.headerFill ?? null} allowNone onChange={(headerFill) => onChange({ headerFill })} />
             <Row label={RC.textSize}>
@@ -290,10 +286,6 @@ export function BlockProperties({ block, onChange, onRemove }: { block: ReportCa
         </>
       ) : null}
 
-      <Button type="button" variant="outline" className="text-destructive" onClick={onRemove}>
-        <Trash2Icon data-icon="inline-start" />
-        {RC.removeBlock}
-      </Button>
     </div>
   );
 }

@@ -1,21 +1,44 @@
 "use client";
 
-import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, Columns2Icon, ImageIcon, MinusIcon, PlusIcon, Redo2Icon, SettingsIcon, SquareIcon, TypeIcon, Undo2Icon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowLeftIcon,
+  ArrowUpIcon,
+  CheckCircle2Icon,
+  Columns2Icon,
+  CopyIcon,
+  EyeIcon,
+  FileTextIcon,
+  ImageIcon,
+  LayersIcon,
+  MinusIcon,
+  PlusIcon,
+  Redo2Icon,
+  SettingsIcon,
+  SquareIcon,
+  Trash2Icon,
+  TriangleAlertIcon,
+  TypeIcon,
+  Undo2Icon,
+  UserSquareIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
-import type { ReportCardBlock, ReportCardDesign, ReportCardElement, SaveReportCardTemplateInput } from "@repo/contracts";
+import type { ReportCardBlock, ReportCardDesign, ReportCardElement, ReportCardField, SaveReportCardTemplateInput } from "@repo/contracts";
 import { paperSize, renderReportCards, type RenderInput } from "@repo/contracts/report-card-render";
 
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useClasses } from "@/features/classes/use-classes";
 import { useExams, useTerms } from "@/features/exams/use-exam-workflow";
 import { useActiveContext } from "@/features/session/active-context";
@@ -36,6 +59,7 @@ import {
   moveBlock,
   newBlock,
   newElement,
+  newId,
   removeBackPage,
   removeBlock,
   removeElement,
@@ -61,13 +85,24 @@ type Target = { kind: "exam"; examId: string } | { kind: "term"; termId: string 
 const targetValue = (t: Target) => (t.kind === "exam" ? `exam:${t.examId}` : t.kind === "term" ? `term:${t.termId}` : "final");
 const targetFrom = (v: string): Target => (v.startsWith("exam:") ? { kind: "exam", examId: v.slice(5) } : v.startsWith("term:") ? { kind: "term", termId: v.slice(5) } : { kind: "final" });
 
-const ELEMENT_ICONS = { text: TypeIcon, image: ImageIcon, line: MinusIcon, box: SquareIcon } as const;
+type Panel = "add" | "layers" | "preview" | "paper";
+const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+
+/** Text fields offered first in Add; every field is in the inspector's list. */
+const QUICK_FIELDS: ReportCardField[] = ["schoolName", "studentName", "classSection", "rollNumber", "admissionNumber", "resultName", "session", "dateOfBirth", "fatherName", "motherName", "issueDate", "custom"];
+
+const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
 
 /**
- * THE REPORT CARD EDITOR (ADR-080) — web only. Left: what to preview with and
- * the page's outline (header and footer elements, body blocks). Middle: the
- * page as it prints. Right: the selected thing's settings. Every change goes
- * on an undo stack; Save writes the whole design.
+ * THE REPORT CARD EDITOR (ADR-080), full screen on the web.
+ * - Top: back, name, undo/redo, zoom, whether the page fits every card, save.
+ * - Left rail: Add (fields, images, lines, boxes, blocks), Layers (what's on
+ *   the page, in order), Preview (whose card it's drawn with), Paper (size,
+ *   margins, fonts, digits).
+ * - Middle: the page as it prints. Click anything on it; drag and resize the
+ *   header and footer; double-click text to type.
+ * - Right: the selected thing's settings.
+ * Keys: Delete, Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y, Ctrl+D duplicates, arrows nudge (Shift = 5 mm), Esc.
  */
 export function ReportCardEditor({ initial, images: initialImages }: { initial: Draft; images: Record<string, string> }) {
   const router = useRouter();
@@ -78,42 +113,59 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
   const [future, setFuture] = useState<ReportCardDesign[]>([]);
   const [dirty, setDirty] = useState(!initial.id);
   const [page, setPage] = useState(0);
-  const [selection, setSelection] = useState<Selection>({ kind: "style" });
+  const [selection, setSelection] = useState<Selection>({ kind: "page", page: 0 });
   const [images, setImages] = useState(initialImages);
   const [settingsOpen, setSettingsOpen] = useState(!initial.id);
+  const [panel, setPanel] = useState<Panel>(initial.id ? "layers" : "add");
+  const [zoom, setZoom] = useState<"fit" | number>("fit");
+  const [fitScale, setFitScale] = useState(1);
+  const [addTo, setAddTo] = useState<Zone>("header");
   const save = useSaveDesign();
   const upload = useUploadDesignImage();
   const design = draft.design;
 
   // ---- Edits with undo
+  const designRef = useRef(design);
+  useEffect(() => {
+    designRef.current = design;
+  }, [design]);
   const begin = useCallback(() => {
-    setPast((p) => [...p.slice(-80), draft.design]);
+    setPast((p) => [...p.slice(-80), designRef.current]);
     setFuture([]);
-  }, [draft.design]);
+  }, []);
   const setDesign = useCallback((next: ReportCardDesign, withUndo = true) => {
     if (withUndo) {
-      setPast((p) => [...p.slice(-80), draft.design]);
+      setPast((p) => [...p.slice(-80), designRef.current]);
       setFuture([]);
     }
+    designRef.current = next;
     setDraft((d) => ({ ...d, design: next }));
     setDirty(true);
-  }, [draft.design]);
-  const undo = () => {
-    const prev = past[past.length - 1];
-    if (!prev) return;
-    setFuture((f) => [draft.design, ...f]);
-    setPast((p) => p.slice(0, -1));
-    setDraft((d) => ({ ...d, design: prev }));
-    setDirty(true);
-  };
-  const redo = () => {
-    const next = future[0];
-    if (!next) return;
-    setPast((p) => [...p, draft.design]);
-    setFuture((f) => f.slice(1));
-    setDraft((d) => ({ ...d, design: next }));
-    setDirty(true);
-  };
+  }, []);
+  const undo = useCallback(() => {
+    setPast((p) => {
+      const prev = p[p.length - 1];
+      if (!prev) return p;
+      const cur = designRef.current;
+      setFuture((f) => [cur, ...f]);
+      designRef.current = prev;
+      setDraft((d) => ({ ...d, design: prev }));
+      setDirty(true);
+      return p.slice(0, -1);
+    });
+  }, []);
+  const redo = useCallback(() => {
+    setFuture((f) => {
+      const next = f[0];
+      if (!next) return f;
+      const cur = designRef.current;
+      setPast((p) => [...p, cur]);
+      designRef.current = next;
+      setDraft((d) => ({ ...d, design: next }));
+      setDirty(true);
+      return f.slice(1);
+    });
+  }, []);
 
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
@@ -141,30 +193,34 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
     () => (exams.data ?? []).filter((e) => !classId || ((e as { scheduledClassIds?: string[] }).scheduledClassIds ?? []).includes(classId)),
     [exams.data, classId],
   );
-
-  // The fit check over every card of the class (or the sample), at the design's own sizes.
   const fit = useMemo(() => {
     const all = inputs.length ? inputs : input ? [input] : [];
     if (all.length === 0) return null;
-    const out = renderReportCards(design, all, { images });
-    return { out, count: all.length };
+    return { out: renderReportCards(design, all, { images }), count: all.length };
   }, [design, inputs, input, images]);
-  const worst = () => {
-    const most = [...inputs].sort((a, b) => b.main.card.subjects.length - a.main.card.subjects.length)[0];
-    if (most) setStudentId(most.student.studentId);
-  };
 
-  // ---- Selection helpers
+  // ---- Selection
   const { widthMm } = paperSize(design);
   const zoneWidth = widthMm - design.paper.margins.left - design.paper.margins.right;
   const p = design.pages[page] ?? design.pages[0]!;
   const selElement = selection?.kind === "element" ? findElement(design, selection) : null;
   const selBlock = selection?.kind === "block" ? findBlock(design, selection) : null;
 
-  const addEl = (zone: Zone, type: ReportCardElement["type"]) => {
-    const el = newElement(type, zoneWidth);
-    setDesign(addElement(design, page, zone, el));
-    setSelection({ kind: "element", page, zone, id: el.id });
+  const addEl = (el: ReportCardElement) => {
+    // Lands centred, below anything already in the zone.
+    const bottom = Math.max(0, ...p[addTo].elements.map((e) => e.y + e.h));
+    const placed = { ...el, x: Math.max(0, Math.round((zoneWidth - el.w) / 2)), y: Math.min(bottom + 1, Math.max(0, p[addTo].heightMm - el.h)) } as ReportCardElement;
+    setDesign(addElement(design, page, addTo, placed));
+    setSelection({ kind: "element", page, zone: addTo, id: placed.id });
+  };
+  const addField = (field: ReportCardField) => {
+    const el = newElement("text", zoneWidth) as Extract<ReportCardElement, { type: "text" }>;
+    const big = field === "schoolName";
+    addEl({ ...el, field, text: field === "custom" ? "Your text" : "", w: big ? 120 : 70, h: big ? 9 : 6, sizePt: big ? 16 : 10, bold: big || field === "studentName", align: big ? "center" : "left" });
+  };
+  const addImage = (source: "logo" | "photo" | "upload") => {
+    const el = newElement("image", zoneWidth) as Extract<ReportCardElement, { type: "image" }>;
+    addEl({ ...el, source, ...(source === "photo" ? { w: 25, h: 30, fit: "cover" as const } : source === "upload" ? { w: 40, h: 15 } : {}) });
   };
   const addBl = (type: LeafType) => {
     const b = newBlock(type);
@@ -173,12 +229,70 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
   };
   const addSide = (rowOf: string, type: LeafType) => {
     const b = newBlock(type);
-    setDesign(addBeside(design, page, rowOf, b));
-    const after = addBeside(design, page, rowOf, b).pages[page]!.body.find((x) => x.type === "row" && x.children.some((c) => c.id === b.id));
-    if (after) setSelection({ kind: "block", page, id: after.id, childId: b.id });
+    const next = addBeside(design, page, rowOf, b);
+    setDesign(next);
+    const row = next.pages[page]!.body.find((x) => x.type === "row" && x.children.some((c) => c.id === b.id));
+    if (row) setSelection({ kind: "block", page, id: row.id, childId: b.id });
   };
 
+  const removeSelected = useCallback(() => {
+    if (selection?.kind === "element") {
+      setDesign(removeElement(designRef.current, selection.page, selection.zone, selection.id));
+      setSelection({ kind: "page", page: selection.page });
+    } else if (selection?.kind === "block") {
+      setDesign(removeBlock(designRef.current, selection));
+      setSelection({ kind: "page", page: selection.page });
+    }
+  }, [selection, setDesign]);
+  const duplicateSelected = useCallback(() => {
+    if (selection?.kind !== "element") return;
+    const el = findElement(designRef.current, selection);
+    if (!el) return;
+    const copy = { ...el, id: newId(el.type), x: el.x + 3, y: el.y + 3 } as ReportCardElement;
+    setDesign(addElement(designRef.current, selection.page, selection.zone, copy));
+    setSelection({ ...selection, id: copy.id });
+  }, [selection, setDesign]);
+
+  // ---- Keys
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e.target) || settingsOpen) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if (mod && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        redo();
+      } else if (mod && e.key.toLowerCase() === "d" && canEdit) {
+        e.preventDefault();
+        duplicateSelected();
+      } else if ((e.key === "Delete" || e.key === "Backspace") && canEdit) {
+        if (selection?.kind === "element" || selection?.kind === "block") {
+          e.preventDefault();
+          removeSelected();
+        }
+      } else if (e.key === "Escape") {
+        setSelection({ kind: "page", page });
+      } else if (selection?.kind === "element" && canEdit && e.key.startsWith("Arrow")) {
+        const el = findElement(designRef.current, selection);
+        if (!el) return;
+        e.preventDefault();
+        const step = e.shiftKey ? 5 : 0.5;
+        const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key] ?? [0, 0];
+        setDesign(updateElement(designRef.current, selection.page, selection.zone, el.id, { x: Math.max(0, el.x + d[0]!), y: Math.max(0, el.y + d[1]!) }));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selection, page, canEdit, settingsOpen, undo, redo, removeSelected, duplicateSelected, setDesign]);
+
   const onSave = async () => {
+    if (!draft.name.trim()) {
+      setSettingsOpen(true);
+      return;
+    }
     const out = await save.submit({ ...draft });
     if (!out) return;
     setDirty(false);
@@ -189,129 +303,162 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
     }
   };
 
-  const overflowText = (() => {
+  const fitStatus = (() => {
     if (!fit) return null;
     const bad = fit.out.overflow;
-    if (bad.length === 0) return { ok: true, text: RC.fitsAll(fit.count) };
-    const firstId = bad[0]!.studentId;
-    const who = (inputs.find((i) => i.student.studentId === firstId) ?? input)?.student.name ?? "";
+    if (bad.length === 0) return { ok: true, short: fit.count === 1 ? RC.fitsShort : RC.fitsAllShort(fit.count), long: RC.fitsAll(fit.count) };
+    const who = (inputs.find((i) => i.student.studentId === bad[0]!.studentId) ?? input)?.student.name ?? "";
     const n = new Set(bad.map((b) => b.studentId)).size;
-    return { ok: false, text: RC.overflow(n, fit.count, who, bad[0]!.neededMm, bad[0]!.availableMm) };
+    return { ok: false, short: RC.overflowShort(n), long: RC.overflow(n, fit.count, who, bad[0]!.neededMm, bad[0]!.availableMm) };
   })();
+  const shownScale = zoom === "fit" ? fitScale : zoom;
+  const stepZoom = (dir: 1 | -1) => {
+    const next = dir > 0 ? ZOOMS.find((z) => z > shownScale + 0.01) : [...ZOOMS].reverse().find((z) => z < shownScale - 0.01);
+    setZoom(next ?? (dir > 0 ? ZOOMS[ZOOMS.length - 1]! : ZOOMS[0]!));
+  };
+
+  const inspectorTitle =
+    selection?.kind === "element" && selElement
+      ? RC.elementTitle[selElement.type]
+      : selection?.kind === "block" && selBlock
+        ? RC.blockTitle[selBlock.type as keyof typeof RC.blockTitle]
+        : selection?.kind === "style"
+          ? RC.paperAndText
+          : page === 0
+            ? RC.frontPage
+            : RC.backPage;
 
   return (
-    <div className="flex flex-col gap-3">
-      {/* Top bar */}
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="bg-background fixed inset-0 z-40 flex flex-col">
+      {/* ---- Top bar */}
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b px-2">
         <Link href="/exams/report-cards" className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}>
           <ArrowLeftIcon data-icon="inline-start" />
           {RC.back}
         </Link>
-        <h1 className="min-w-0 truncate text-lg font-semibold">{draft.name || RC.untitled}</h1>
+        <button type="button" className="hover:bg-muted max-w-64 truncate rounded px-2 py-1 text-sm font-semibold" onClick={() => setSettingsOpen(true)}>
+          {draft.name || RC.untitled}
+        </button>
         {draft.isDefault ? <Badge variant="secondary">{RC.defaultBadge}</Badge> : null}
-        {dirty ? <span className="text-muted-foreground text-xs">{RC.unsaved}</span> : null}
-        <div className="ms-auto flex items-center gap-1">
-          <Button variant="ghost" size="icon-sm" aria-label={RC.undo} disabled={!past.length} onClick={undo}>
+        <span className="text-muted-foreground text-xs">{dirty ? RC.unsaved : draft.id ? RC.allSaved : ""}</span>
+
+        <div className="mx-auto flex items-center gap-1">
+          <IconButton label={`${RC.undo} (Ctrl+Z)`} onClick={undo} disabled={!past.length}>
             <Undo2Icon />
-          </Button>
-          <Button variant="ghost" size="icon-sm" aria-label={RC.redo} disabled={!future.length} onClick={redo}>
+          </IconButton>
+          <IconButton label={`${RC.redo} (Ctrl+Y)`} onClick={redo} disabled={!future.length}>
             <Redo2Icon />
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
-            <SettingsIcon data-icon="inline-start" />
-            {RC.settings}
-          </Button>
-          {canEdit ? (
-            <Button size="sm" disabled={save.pending || (!dirty && Boolean(draft.id))} onClick={onSave}>
-              {RC.save}
-            </Button>
-          ) : null}
+          </IconButton>
+          <span className="bg-border mx-1 h-5 w-px" />
+          <IconButton label={RC.zoomOut} onClick={() => stepZoom(-1)}>
+            <ZoomOutIcon />
+          </IconButton>
+          <button type="button" className="hover:bg-muted w-16 rounded py-1 text-center text-xs tabular-nums" onClick={() => setZoom(zoom === "fit" ? 1 : "fit")} title={RC.zoomToggle}>
+            {zoom === "fit" ? RC.fit : `${Math.round(shownScale * 100)}%`}
+          </button>
+          <IconButton label={RC.zoomIn} onClick={() => stepZoom(1)}>
+            <ZoomInIcon />
+          </IconButton>
         </div>
-      </div>
 
-      <div className="grid gap-3 lg:grid-cols-[260px_minmax(0,1fr)_300px]">
-        {/* Left: preview pickers and the outline */}
-        <aside className="flex flex-col gap-3 text-sm">
-          <div className="flex flex-col gap-2 rounded-lg border p-3">
-            <h3 className="text-xs font-semibold tracking-wide uppercase">{RC.previewTitle}</h3>
-            <select aria-label={RC.pickClass} className="border-input bg-background h-8 rounded-md border px-2" value={classId} onChange={(e) => { setClassId(e.target.value); setStudentId(""); }}>
-              <option value="">{RC.sampleStudent}</option>
-              {(classes.data ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <select aria-label={RC.pickResult} className="border-input bg-background h-8 rounded-md border px-2" value={targetValue(target)} onChange={(e) => setTarget(targetFrom(e.target.value))}>
-              <option value="final">{RC.final}</option>
-              {(terms.data ?? []).map((t) => (
-                <option key={t.id} value={`term:${t.id}`}>
-                  {t.name}
-                </option>
-              ))}
-              {classExams.map((x) => (
-                <option key={x.id} value={`exam:${x.id}`}>
-                  {x.name}
-                </option>
-              ))}
-            </select>
-            {classId ? (
-              <div className="flex gap-1">
-                <select aria-label={RC.pickStudent} className="border-input bg-background h-8 min-w-0 flex-1 rounded-md border px-2" value={input?.student.studentId ?? ""} onChange={(e) => setStudentId(e.target.value)}>
-                  {inputs.map((i) => (
-                    <option key={i.student.studentId} value={i.student.studentId}>
-                      {i.student.rollNumber ? `${i.student.rollNumber}. ` : ""}
-                      {i.student.name}
-                    </option>
-                  ))}
-                </select>
-                <Button variant="outline" size="sm" disabled={!inputs.length} onClick={worst}>
-                  {RC.worstCase}
-                </Button>
-              </div>
-            ) : null}
-            {preview.error ? <p className="text-destructive text-xs">{errorMessage(preview.error)}</p> : null}
-            {classId && preview.data && inputs.length === 0 ? <p className="text-muted-foreground text-xs">{RC.noCards}</p> : null}
-            {overflowText ? <p className={cn("text-xs", overflowText.ok ? "text-emerald-700 dark:text-emerald-400" : "text-destructive")}>{overflowText.text}</p> : null}
-            {fit && input ? <p className="text-muted-foreground text-xs">{RC.textAt(fit.out.sizes[input.student.studentId] ?? design.style.baseSizePt)}</p> : null}
-          </div>
+        {fitStatus ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span className={cn("flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium", fitStatus.ok ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-destructive/10 text-destructive")}>
+                  {fitStatus.ok ? <CheckCircle2Icon className="size-3.5" /> : <TriangleAlertIcon className="size-3.5" />}
+                  {fitStatus.short}
+                </span>
+              }
+            />
+            <TooltipContent className="max-w-xs">{fitStatus.long}</TooltipContent>
+          </Tooltip>
+        ) : null}
+        <Button variant="ghost" size="sm" onClick={() => setSettingsOpen(true)}>
+          <SettingsIcon data-icon="inline-start" />
+          {RC.settings}
+        </Button>
+        {canEdit ? (
+          <Button size="sm" disabled={save.pending || (!dirty && Boolean(draft.id))} onClick={onSave}>
+            {RC.save}
+          </Button>
+        ) : null}
+      </header>
 
-          <div className="flex gap-1">
-            {design.pages.map((_, i) => (
-              <Button key={i} size="sm" variant={page === i ? "default" : "outline"} onClick={() => { setPage(i); setSelection({ kind: "page", page: i }); }}>
-                {RC.pages[i]}
-              </Button>
-            ))}
-            <Button size="sm" variant={selection?.kind === "style" ? "default" : "ghost"} className="ms-auto" onClick={() => setSelection({ kind: "style" })}>
-              {RC.paperAndText}
-            </Button>
-          </div>
+      <div className="flex min-h-0 flex-1">
+        {/* ---- Rail */}
+        <nav className="flex w-16 shrink-0 flex-col items-center gap-1 border-r py-2" aria-label={RC.panels}>
+          {(
+            [
+              ["add", PlusIcon, RC.addTab],
+              ["layers", LayersIcon, RC.layersTab],
+              ["preview", EyeIcon, RC.previewTab],
+              ["paper", FileTextIcon, RC.paperTab],
+            ] as const
+          ).map(([key, Icon, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={panel === key}
+              className={cn("flex w-14 flex-col items-center gap-0.5 rounded-md py-1.5 text-[10px]", panel === key ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted")}
+              onClick={() => {
+                setPanel(key);
+                if (key === "paper") setSelection({ kind: "style" });
+              }}
+            >
+              <Icon className="size-5" />
+              {label}
+            </button>
+          ))}
+        </nav>
 
-          {(["header", "body", "footer"] as const).map((zone) =>
-            zone === "body" ? (
-              <div key={zone} className="rounded-lg border p-2">
-                <div className="mb-1 flex items-center justify-between">
-                  <button type="button" className="text-xs font-semibold tracking-wide uppercase" onClick={() => setSelection({ kind: "page", page })}>
-                    {RC.body}
+        {/* ---- Panel */}
+        <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-r p-3 text-sm">
+          {panel === "add" ? (
+            <div className="flex flex-col gap-4">
+              <div className="bg-muted flex rounded-md p-0.5 text-xs">
+                {(["header", "footer"] as const).map((z) => (
+                  <button key={z} type="button" className={cn("flex-1 rounded py-1", addTo === z ? "bg-background font-medium shadow-sm" : "text-muted-foreground")} onClick={() => setAddTo(z)}>
+                    {RC.addTo(z === "header" ? RC.header : RC.footer)}
                   </button>
-                  {canEdit ? (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger render={<Button size="sm" variant="ghost"><PlusIcon data-icon="inline-start" />{RC.addBlock}</Button>} />
-                      <DropdownMenuContent align="end">
-                        {BLOCK_TYPES.map((t) => (
-                          <DropdownMenuItem key={t} onClick={() => addBl(t)}>
-                            <div className="flex flex-col">
-                              <span>{RC.blockTitle[t]}</span>
-                              <span className="text-muted-foreground text-xs">{RC.blockHint[t]}</span>
-                            </div>
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  ) : null}
+                ))}
+              </div>
+              <PanelGroup title={RC.fieldsGroup}>
+                <div className="grid grid-cols-2 gap-1">
+                  {QUICK_FIELDS.map((f) => (
+                    <AddTile key={f} icon={<TypeIcon />} label={f === "custom" ? RC.ownText : (RC.fieldsShort[f] ?? RC.fields[f])} onClick={() => addField(f)} disabled={!canEdit} />
+                  ))}
                 </div>
-                {p.body.length === 0 ? <p className="text-muted-foreground px-1 py-2 text-xs">{RC.emptyBody}</p> : null}
-                <ul className="flex flex-col gap-1">
+              </PanelGroup>
+              <PanelGroup title={RC.picturesGroup}>
+                <div className="grid grid-cols-2 gap-1">
+                  <AddTile icon={<ImageIcon />} label={RC.logoTile} onClick={() => addImage("logo")} disabled={!canEdit} />
+                  <AddTile icon={<UserSquareIcon />} label={RC.photoTile} onClick={() => addImage("photo")} disabled={!canEdit} />
+                  <AddTile icon={<ImageIcon />} label={RC.signatureTile} onClick={() => addImage("upload")} disabled={!canEdit} />
+                  <AddTile icon={<MinusIcon />} label={RC.elementTitle.line} onClick={() => addEl(newElement("line", zoneWidth))} disabled={!canEdit} />
+                  <AddTile icon={<SquareIcon />} label={RC.elementTitle.box} onClick={() => addEl(newElement("box", zoneWidth))} disabled={!canEdit} />
+                </div>
+              </PanelGroup>
+              <PanelGroup title={RC.blocksGroup} hint={RC.blocksHint}>
+                <div className="flex flex-col gap-1">
+                  {BLOCK_TYPES.map((t) => (
+                    <button key={t} type="button" disabled={!canEdit} className="hover:bg-muted flex flex-col rounded-md border px-2.5 py-1.5 text-left disabled:opacity-50" onClick={() => addBl(t)}>
+                      <span className="font-medium">{RC.blockTitle[t]}</span>
+                      <span className="text-muted-foreground text-xs">{RC.blockHint[t]}</span>
+                    </button>
+                  ))}
+                </div>
+              </PanelGroup>
+            </div>
+          ) : null}
+
+          {panel === "layers" ? (
+            <div className="flex flex-col gap-3">
+              <LayerZone title={RC.header} items={p.header.elements} zone="header" page={page} selection={selection} onSelect={setSelection} />
+              <div>
+                <h3 className="text-muted-foreground mb-1 text-xs font-semibold tracking-wide uppercase">{RC.body}</h3>
+                {p.body.length === 0 ? <p className="text-muted-foreground text-xs">{RC.emptyBody}</p> : null}
+                <ul className="flex flex-col gap-0.5">
                   {p.body.map((b, i) => (
                     <BlockItem
                       key={b.id}
@@ -327,45 +474,86 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
                   ))}
                 </ul>
               </div>
-            ) : (
-              <div key={zone} className="rounded-lg border p-2">
-                <div className="mb-1 flex items-center justify-between">
-                  <button type="button" className="text-xs font-semibold tracking-wide uppercase" onClick={() => setSelection({ kind: "page", page })}>
-                    {zone === "header" ? RC.header : RC.footer}
-                  </button>
-                  {canEdit ? (
-                    <div className="flex">
-                      {(["text", "image", "line", "box"] as const).map((t) => {
-                        const Icon = ELEMENT_ICONS[t];
-                        return (
-                          <Button key={t} size="icon-sm" variant="ghost" aria-label={`${RC.addElement} ${RC.elementTitle[t]}`} onClick={() => addEl(zone, t)}>
-                            <Icon />
-                          </Button>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                </div>
-                {p[zone].elements.length === 0 ? <p className="text-muted-foreground px-1 text-xs">{RC.emptyZone}</p> : null}
-                <ul className="flex max-h-48 flex-col gap-0.5 overflow-auto">
-                  {p[zone].elements.map((el) => {
-                    const on = selection?.kind === "element" && selection.zone === zone && selection.id === el.id;
-                    return (
-                      <li key={el.id}>
-                        <button type="button" className={cn("w-full truncate rounded px-2 py-1 text-left", on ? "bg-primary text-primary-foreground" : "hover:bg-muted")} onClick={() => setSelection({ kind: "element", page, zone, id: el.id })}>
-                          {el.type === "text" ? (el.field === "custom" ? el.text || RC.text : RC.fields[el.field]) : el.type === "image" ? RC.imageSources.find((s) => s.value === el.source)?.label : RC.elementTitle[el.type]}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ),
-          )}
+              <LayerZone title={RC.footer} items={p.footer.elements} zone="footer" page={page} selection={selection} onSelect={setSelection} />
+            </div>
+          ) : null}
+
+          {panel === "preview" ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-muted-foreground text-xs">{RC.previewHint}</p>
+              <label className="flex flex-col gap-1">
+                <span className="text-muted-foreground text-xs">{RC.pickClass}</span>
+                <select
+                  className="border-input bg-background h-8 rounded-md border px-2"
+                  value={classId}
+                  onChange={(e) => {
+                    setClassId(e.target.value);
+                    setStudentId("");
+                  }}
+                >
+                  <option value="">{RC.sampleStudent}</option>
+                  {(classes.data ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-muted-foreground text-xs">{RC.pickResult}</span>
+                <select className="border-input bg-background h-8 rounded-md border px-2" value={targetValue(target)} onChange={(e) => setTarget(targetFrom(e.target.value))}>
+                  <option value="final">{RC.final}</option>
+                  {(terms.data ?? []).map((t) => (
+                    <option key={t.id} value={`term:${t.id}`}>
+                      {t.name}
+                    </option>
+                  ))}
+                  {classExams.map((x) => (
+                    <option key={x.id} value={`exam:${x.id}`}>
+                      {x.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {classId ? (
+                <>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-muted-foreground text-xs">{RC.pickStudent}</span>
+                    <select className="border-input bg-background h-8 rounded-md border px-2" value={input?.student.studentId ?? ""} onChange={(e) => setStudentId(e.target.value)}>
+                      {inputs.map((i) => (
+                        <option key={i.student.studentId} value={i.student.studentId}>
+                          {i.student.rollNumber ? `${i.student.rollNumber}. ` : ""}
+                          {i.student.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!inputs.length}
+                    onClick={() => {
+                      const most = [...inputs].sort((a, b) => b.main.card.subjects.length - a.main.card.subjects.length)[0];
+                      if (most) setStudentId(most.student.studentId);
+                    }}
+                  >
+                    {RC.worstCase}
+                  </Button>
+                </>
+              ) : null}
+              {preview.isFetching ? <p className="text-muted-foreground text-xs">…</p> : null}
+              {preview.error ? <p className="text-destructive text-xs">{errorMessage(preview.error)}</p> : null}
+              {classId && preview.data && inputs.length === 0 ? <p className="text-muted-foreground text-xs">{RC.noCards}</p> : null}
+              {fitStatus ? <p className={cn("text-xs", fitStatus.ok ? "text-emerald-700 dark:text-emerald-400" : "text-destructive")}>{fitStatus.long}</p> : null}
+              {fit && input ? <p className="text-muted-foreground text-xs">{RC.textAt(fit.out.sizes[input.student.studentId] ?? design.style.baseSizePt)}</p> : null}
+            </div>
+          ) : null}
+
+          {panel === "paper" ? <StyleProperties design={design} onChange={(d) => setDesign(d)} /> : null}
         </aside>
 
-        {/* Middle: the page */}
-        <main className="min-w-0">
+        {/* ---- Canvas */}
+        <main className="bg-muted/70 relative min-w-0 flex-1">
           {input ? (
             <DesignCanvas
               design={design}
@@ -373,92 +561,180 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
               input={input}
               images={images}
               selection={selection}
-              onSelect={setSelection}
+              zoom={zoom}
+              onFitScale={setFitScale}
+              onSelect={(s) => {
+                setSelection(s);
+                if (s?.kind === "element" || s?.kind === "block") setPanel((cur) => (cur === "paper" ? "layers" : cur));
+              }}
               onBeginChange={begin}
-              onMoveElement={(zone, id, box) => setDesign(updateElement(design, page, zone, id, box), false)}
+              onMoveElement={(zone, id, box) => setDesign(updateElement(designRef.current, page, zone, id, box), false)}
+              onEditText={(zone, id, text) => setDesign(updateElement(designRef.current, page, zone, id, { text }))}
             />
           ) : (
-            <div className="bg-muted/60 text-muted-foreground flex min-h-[60vh] items-center justify-center rounded-lg p-6 text-sm">{preview.isLoading ? "…" : RC.noCards}</div>
+            <div className="text-muted-foreground flex h-full items-center justify-center text-sm">{preview.isLoading ? "…" : RC.noCards}</div>
           )}
+          {/* Sides */}
+          <div className="bg-background absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border p-1 shadow-sm">
+            {design.pages.map((_, i) => (
+              <button
+                key={i}
+                type="button"
+                className={cn("rounded-full px-3 py-1 text-xs", page === i ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
+                onClick={() => {
+                  setPage(i);
+                  setSelection({ kind: "page", page: i });
+                }}
+              >
+                {RC.pages[i]}
+              </button>
+            ))}
+            {canEdit && design.pages.length < 2 ? (
+              <button
+                type="button"
+                className="text-muted-foreground hover:bg-muted rounded-full px-3 py-1 text-xs"
+                onClick={() => {
+                  setDesign(addBackPage(design));
+                  setPage(1);
+                  setSelection({ kind: "page", page: 1 });
+                }}
+              >
+                + {RC.pages[1]}
+              </button>
+            ) : null}
+          </div>
         </main>
 
-        {/* Right: settings for what's selected */}
-        <aside className={cn("flex flex-col gap-3", !canEdit && "pointer-events-none opacity-70")}>
-          {selection?.kind === "element" && selElement ? (
-            <ElementProperties
-              el={selElement}
-              upload={upload}
-              onImage={(id, url) => setImages((m) => ({ ...m, [id]: url }))}
-              onChange={(patch) => setDesign(updateElement(design, selection.page, selection.zone, selection.id, patch))}
-              onRemove={() => {
-                setDesign(removeElement(design, selection.page, selection.zone, selection.id));
-                setSelection({ kind: "page", page });
-              }}
-            />
-          ) : selection?.kind === "block" && selBlock ? (
-            <BlockProperties
-              block={selBlock}
-              onChange={(patch) => setDesign(updateBlock(design, selection, patch))}
-              onRemove={() => {
-                setDesign(removeBlock(design, selection));
-                setSelection({ kind: "page", page });
-              }}
-            />
-          ) : selection?.kind === "style" ? (
-            <StyleProperties design={design} onChange={(d) => setDesign(d)} />
-          ) : (
-            <PageProperties
-              design={design}
-              page={page}
-              images={images}
-              upload={upload}
-              onImage={(id, url) => setImages((m) => ({ ...m, [id]: url }))}
-              onPage={(patch) => setDesign(updatePage(design, page, patch))}
-              onAddBack={() => {
-                setDesign(addBackPage(design));
-                setPage(1);
-                setSelection({ kind: "page", page: 1 });
-              }}
-              onPaper={(size) => setDesign(updatePage({ ...design, paper: { ...design.paper, size: "custom", orientation: "portrait", ...size } }, page, { backgroundFit: "fill" }))}
-              onRemoveBack={() => {
-                setDesign(removeBackPage(design));
-                setPage(0);
-                setSelection({ kind: "page", page: 0 });
-              }}
-            />
-          )}
+        {/* ---- Inspector */}
+        <aside className={cn("flex w-80 shrink-0 flex-col border-l", !canEdit && "pointer-events-none opacity-70")}>
+          <div className="flex h-11 shrink-0 items-center gap-1 border-b px-3">
+            <h2 className="flex-1 truncate text-sm font-semibold">{inspectorTitle}</h2>
+            {selection?.kind === "element" ? (
+              <IconButton label={`${RC.duplicate} (Ctrl+D)`} onClick={duplicateSelected}>
+                <CopyIcon />
+              </IconButton>
+            ) : null}
+            {selection?.kind === "element" || selection?.kind === "block" ? (
+              <IconButton label={`${RC.remove} (Delete)`} onClick={removeSelected}>
+                <Trash2Icon />
+              </IconButton>
+            ) : null}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            {selection?.kind === "element" && selElement ? (
+              <ElementProperties
+                el={selElement}
+                upload={upload}
+                onImage={(id, url) => setImages((m) => ({ ...m, [id]: url }))}
+                onChange={(patch) => setDesign(updateElement(design, selection.page, selection.zone, selection.id, patch))}
+              />
+            ) : selection?.kind === "block" && selBlock ? (
+              <BlockProperties block={selBlock} onChange={(patch) => setDesign(updateBlock(design, selection, patch))} />
+            ) : selection?.kind === "style" ? (
+              <StyleProperties design={design} onChange={(d) => setDesign(d)} />
+            ) : (
+              <PageProperties
+                design={design}
+                page={page}
+                images={images}
+                upload={upload}
+                onImage={(id, url) => setImages((m) => ({ ...m, [id]: url }))}
+                onPage={(patch) => setDesign(updatePage(design, page, patch))}
+                onPaper={(size) => setDesign(updatePage({ ...design, paper: { ...design.paper, size: "custom", orientation: "portrait", ...size } }, page, { backgroundFit: "fill" }))}
+                onAddBack={() => {
+                  setDesign(addBackPage(design));
+                  setPage(1);
+                  setSelection({ kind: "page", page: 1 });
+                }}
+                onRemoveBack={() => {
+                  setDesign(removeBackPage(design));
+                  setPage(0);
+                  setSelection({ kind: "page", page: 0 });
+                }}
+              />
+            )}
+          </div>
         </aside>
       </div>
 
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} draft={draft} onChange={(patch) => { setDraft((d) => ({ ...d, ...patch })); setDirty(true); }} classes={classes.data ?? []} />
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        draft={draft}
+        onChange={(patch) => {
+          setDraft((d) => ({ ...d, ...patch }));
+          setDirty(true);
+        }}
+        classes={classes.data ?? []}
+      />
     </div>
   );
 }
 
-function BlockItem({
-  block,
-  selection,
-  first,
-  last,
-  canEdit,
-  onSelect,
-  onMove,
-  onAddBeside,
-}: {
-  block: ReportCardBlock;
-  selection: Selection;
-  first: boolean;
-  last: boolean;
-  canEdit: boolean;
-  onSelect: (childId?: string) => void;
-  onMove: (by: -1 | 1) => void;
-  onAddBeside: (t: LeafType) => void;
-}) {
+function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} onClick={onClick}>
+            {children}
+          </Button>
+        }
+      />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function PanelGroup({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-1.5">
+      <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">{title}</h3>
+      {hint ? <p className="text-muted-foreground -mt-1 text-xs">{hint}</p> : null}
+      {children}
+    </section>
+  );
+}
+
+function AddTile({ icon, label, onClick, disabled }: { icon: ReactNode; label: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" disabled={disabled} onClick={onClick} className="hover:bg-muted flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-xs disabled:opacity-50 [&_svg]:size-3.5 [&_svg]:shrink-0">
+      {icon}
+      <span className="truncate">{label}</span>
+    </button>
+  );
+}
+
+function LayerZone({ title, items, zone, page, selection, onSelect }: { title: string; items: ReportCardElement[]; zone: Zone; page: number; selection: Selection; onSelect: (s: Selection) => void }) {
+  return (
+    <div>
+      <h3 className="text-muted-foreground mb-1 text-xs font-semibold tracking-wide uppercase">{title}</h3>
+      {items.length === 0 ? <p className="text-muted-foreground text-xs">{RC.emptyZone}</p> : null}
+      <ul className="flex flex-col gap-0.5">
+        {items.map((el) => {
+          const on = selection?.kind === "element" && selection.zone === zone && selection.id === el.id;
+          const Icon = el.type === "text" ? TypeIcon : el.type === "image" ? ImageIcon : el.type === "line" ? MinusIcon : SquareIcon;
+          return (
+            <li key={el.id}>
+              <button type="button" className={cn("flex w-full items-center gap-2 truncate rounded px-2 py-1 text-left", on ? "bg-primary text-primary-foreground" : "hover:bg-muted")} onClick={() => onSelect({ kind: "element", page, zone, id: el.id })}>
+                <Icon className="size-3.5 shrink-0 opacity-70" />
+                <span className="truncate">{el.type === "text" ? (el.field === "custom" ? el.text || RC.text : RC.fields[el.field]) : el.type === "image" ? RC.imageSources.find((s) => s.value === el.source)?.label : RC.elementTitle[el.type]}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function BlockItem({ block, selection, first, last, canEdit, onSelect, onMove, onAddBeside }: { block: ReportCardBlock; selection: Selection; first: boolean; last: boolean; canEdit: boolean; onSelect: (childId?: string) => void; onMove: (by: -1 | 1) => void; onAddBeside: (t: LeafType) => void }) {
+  const [beside, setBeside] = useState(false);
   const on = (childId?: string) => selection?.kind === "block" && selection.id === block.id && selection.childId === childId;
   const name = (b: { type: string; title?: string }) => (b.title ? `${RC.blockTitle[b.type as LeafType]}: ${b.title}` : RC.blockTitle[b.type as LeafType]);
   return (
     <li className="flex flex-col gap-0.5">
-      <div className="flex items-center gap-0.5">
+      <div className="group flex items-center gap-0.5">
         <button type="button" className={cn("min-w-0 flex-1 truncate rounded px-2 py-1 text-left", on() ? "bg-primary text-primary-foreground" : "hover:bg-muted")} onClick={() => onSelect()}>
           {block.type === "row" ? (
             <span className="flex items-center gap-1">
@@ -470,7 +746,7 @@ function BlockItem({
           )}
         </button>
         {canEdit ? (
-          <>
+          <span className="flex opacity-0 group-hover:opacity-100 focus-within:opacity-100">
             <Button size="icon-sm" variant="ghost" aria-label={RC.up} disabled={first} onClick={() => onMove(-1)}>
               <ArrowUpIcon />
             </Button>
@@ -478,20 +754,31 @@ function BlockItem({
               <ArrowDownIcon />
             </Button>
             {block.type !== "row" || block.children.length < 3 ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={RC.addBeside}><Columns2Icon /></Button>} />
-                <DropdownMenuContent align="end">
-                  {BLOCK_TYPES.filter((t) => t !== "spacer").map((t) => (
-                    <DropdownMenuItem key={t} onClick={() => onAddBeside(t)}>
-                      {RC.addBeside}: {RC.blockTitle[t]}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <Button size="icon-sm" variant="ghost" aria-label={RC.addBeside} onClick={() => setBeside((v) => !v)}>
+                <Columns2Icon />
+              </Button>
             ) : null}
-          </>
+          </span>
         ) : null}
       </div>
+      {beside ? (
+        <div className="ms-2 flex flex-wrap gap-1 rounded-md border p-1.5">
+          <span className="text-muted-foreground w-full text-xs">{RC.addBeside}</span>
+          {BLOCK_TYPES.filter((t) => t !== "spacer").map((t) => (
+            <button
+              key={t}
+              type="button"
+              className="hover:bg-muted rounded border px-1.5 py-0.5 text-xs"
+              onClick={() => {
+                onAddBeside(t);
+                setBeside(false);
+              }}
+            >
+              {RC.blockTitle[t]}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {block.type === "row" ? (
         <ul className="ms-4 flex flex-col gap-0.5 border-s ps-1">
           {block.children.map((c) => (
@@ -531,25 +818,19 @@ function SettingsDialog({ open, onOpenChange, draft, onChange, classes }: { open
             <div className="flex gap-4">
               {(["exam", "term", "final"] as const).map((k) => (
                 <label key={k} className="flex items-center gap-2">
-                  <Checkbox
-                    checked={draft.resultKinds.includes(k)}
-                    onCheckedChange={(v) => onChange({ resultKinds: (["exam", "term", "final"] as const).filter((x) => (x === k ? v : draft.resultKinds.includes(x))) })}
-                  />
+                  <Checkbox checked={draft.resultKinds.includes(k)} onCheckedChange={(v) => onChange({ resultKinds: (["exam", "term", "final"] as const).filter((x) => (x === k ? v : draft.resultKinds.includes(x))) })} />
                   {RC.kinds[k]}
                 </label>
               ))}
             </div>
-            <span className="text-muted-foreground text-xs">{RC.classesHint.replace("class", "result")}</span>
+            <span className="text-muted-foreground text-xs">{RC.kindsHint}</span>
           </div>
           <div className="flex flex-col gap-1">
             <span>{RC.classesTitle}</span>
             <div className="grid max-h-48 grid-cols-2 gap-1.5 overflow-auto rounded-md border p-2">
               {classes.map((c) => (
                 <label key={c.id} className="flex items-center gap-2">
-                  <Checkbox
-                    checked={draft.applicableClassIds.includes(c.id)}
-                    onCheckedChange={(v) => onChange({ applicableClassIds: v ? [...draft.applicableClassIds, c.id] : draft.applicableClassIds.filter((x) => x !== c.id) })}
-                  />
+                  <Checkbox checked={draft.applicableClassIds.includes(c.id)} onCheckedChange={(v) => onChange({ applicableClassIds: v ? [...draft.applicableClassIds, c.id] : draft.applicableClassIds.filter((x) => x !== c.id) })} />
                   {c.name}
                 </label>
               ))}
@@ -559,7 +840,7 @@ function SettingsDialog({ open, onOpenChange, draft, onChange, classes }: { open
         </div>
         <DialogFooter>
           <Button onClick={() => onOpenChange(false)} disabled={!draft.name.trim()}>
-            OK
+            {RC.done}
           </Button>
         </DialogFooter>
       </DialogContent>
