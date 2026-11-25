@@ -1,6 +1,31 @@
 "use client";
 
-import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, Trash2Icon } from "lucide-react";
+import {
+  AlignCenterIcon,
+  AlignCenterHorizontalIcon,
+  AlignCenterVerticalIcon,
+  AlignEndHorizontalIcon,
+  AlignEndVerticalIcon,
+  AlignHorizontalSpaceAroundIcon,
+  AlignLeftIcon,
+  AlignRightIcon,
+  AlignStartHorizontalIcon,
+  AlignStartVerticalIcon,
+  AlignVerticalSpaceAroundIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  BoldIcon,
+  BringToFrontIcon,
+  CopyIcon,
+  GripVerticalIcon,
+  ItalicIcon,
+  LockIcon,
+  MinusIcon,
+  PlusIcon,
+  SendToBackIcon,
+  Trash2Icon,
+  UnlockIcon,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { ReportCardDesign, ReportCardElement, ReportCardLeafBlock } from "@repo/contracts";
@@ -9,7 +34,7 @@ import { paperSize, renderReportCards, type RenderInput } from "@repo/contracts/
 import { cn } from "@/lib/utils";
 
 import { RC } from "./copy";
-import { MM_PX, round, type Selection, type Zone } from "./design-state";
+import { MM_PX, round, type Align, type Selection, type Zone } from "./design-state";
 
 /**
  * THE PAGE (ADR-080): the active page drawn by the same renderer that prints,
@@ -63,7 +88,17 @@ type Props = {
   onColumnLabel: (sel: BlockSel, index: number, label: string) => void;
   onMoveBlockTo: (id: string, to: number) => void;
   onBlockAction: (sel: BlockSel, action: "up" | "down" | "delete") => void;
+  /** Other elements picked with Shift-click, in the selected element's zone. */
+  multi: string[];
+  onToggleMulti: (zone: Zone, id: string) => void;
+  onPatchElement: (zone: Zone, id: string, patch: Partial<ReportCardElement>) => void;
+  onElementAction: (zone: Zone, id: string, action: ElementAction) => void;
+  onAlign: (zone: Zone, ids: string[], how: Align) => void;
 };
+
+export type ElementAction = "duplicate" | "delete" | "forward" | "backward";
+type MenuBody = { kind: "element"; zone: Zone; el: ReportCardElement } | { kind: "block"; sel: BlockSel; top: boolean };
+type Menu = { x: number; y: number } & MenuBody;
 
 export function DesignCanvas(props: Props) {
   const { design, page, input, images, selection, zoom, canEdit, onFitScale, onSelect, onBeginChange, onMoveElement, onEditText } = props;
@@ -82,6 +117,22 @@ export function DesignCanvas(props: Props) {
   const [colDrag, setColDrag] = useState<ColDrag | null>(null);
   const [press, setPress] = useState<BlockPress | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", close);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", close);
+    };
+  }, [menu]);
+  const openMenu = (e: React.MouseEvent, m: MenuBody) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({ ...m, x: e.clientX, y: e.clientY });
+  };
 
   const { widthMm, heightMm } = paperSize(design);
   const p = design.pages[page]!;
@@ -288,11 +339,16 @@ export function DesignCanvas(props: Props) {
 
   const handle = (zone: Zone, el: ReportCardElement) => {
     const selected = selection?.kind === "element" && selection.zone === zone && selection.id === el.id;
+    const inMulti = selection?.kind === "element" && selection.zone === zone && props.multi.includes(el.id);
     const start = (mode: Mode) => (e: React.PointerEvent) => {
       if (e.button !== 0) return;
       e.stopPropagation();
+      if (e.shiftKey && selection?.kind === "element" && selection.zone === zone && selection.id !== el.id) {
+        props.onToggleMulti(zone, el.id);
+        return;
+      }
       onSelect({ kind: "element", page, zone, id: el.id });
-      if (!canEdit) return;
+      if (!canEdit || el.locked) return;
       (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
       onBeginChange();
       setDrag({ zone, id: el.id, mode, startX: e.clientX, startY: e.clientY, box: { x: el.x, y: el.y, w: el.w, h: el.h } });
@@ -304,15 +360,27 @@ export function DesignCanvas(props: Props) {
         key={`${zone}-${el.id}`}
         role="button"
         aria-label={el.type === "text" ? `Text: ${el.field === "custom" ? el.text : el.field}` : el.type}
-        title={el.type === "text" ? RC.hoverText : RC.hoverElement}
-        className={cn("group absolute cursor-move rounded-[2px] ring-sky-500/70 hover:ring-1", selected && "ring-2 ring-sky-500 hover:ring-2")}
+        title={el.locked ? RC.lockedHint : el.type === "text" ? RC.hoverText : RC.hoverElement}
+        className={cn("group absolute rounded-[2px] ring-sky-500/70 hover:ring-1", el.locked ? "cursor-pointer" : "cursor-move", selected && "ring-2 ring-sky-500 hover:ring-2", inMulti && "ring-2 ring-sky-400 ring-offset-1")}
         style={{ left: px(left), top: px(top), width: Math.max(px(el.w), 8), height: Math.max(px(el.h), 8) }}
+        onPointerEnter={() => setHover(`el:${el.id}`)}
+        onPointerLeave={() => setHover((h) => (h === `el:${el.id}` ? null : h))}
         onPointerDown={start("move")}
+        onContextMenu={(e) => {
+          onSelect({ kind: "element", page, zone, id: el.id });
+          if (canEdit) openMenu(e, { kind: "element", zone, el });
+        }}
         onDoubleClick={() => {
           if (el.type === "text" && canEdit) setEditing({ zone, id: el.id, text: el.text });
         }}
       >
-        {selected && canEdit ? (
+        {el.locked && (selected || hover === `el:${el.id}`) ? <LockIcon className="absolute -top-2 -left-2 size-3.5 rounded-full bg-sky-500 p-0.5 text-white" /> : null}
+        {drag?.id === el.id && drag.zone === zone ? (
+          <span className="pointer-events-none absolute -bottom-5 left-0 rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap text-white tabular-nums">
+            {drag.mode === "move" ? `x ${el.x} · y ${el.y} mm` : `${el.w} × ${el.h} mm`}
+          </span>
+        ) : null}
+        {selected && canEdit && !el.locked ? (
           <>
             <span className="absolute top-1/2 -right-1.5 h-4 w-2 -translate-y-1/2 cursor-ew-resize rounded-sm border border-white bg-sky-500" onPointerDown={start("e")} />
             <span className="absolute -bottom-1.5 left-1/2 h-2 w-4 -translate-x-1/2 cursor-ns-resize rounded-sm border border-white bg-sky-500" onPointerDown={start("s")} />
@@ -343,8 +411,155 @@ export function DesignCanvas(props: Props) {
   // Tables whose columns are shown: the hovered one and the selected one.
   const liveTables = [...new Set([hover, selectedBlock].filter((x): x is string => !!x && leafOf(x)?.type === "marks"))];
 
+  // ---- The bar over a picked element: text styling, order, lock — or, with several picked, aligning them.
+  function elementBar() {
+    if (selection?.kind !== "element" || !canEdit) return null;
+    const zone = selection.zone;
+    const el = p[zone].elements.find((e) => e.id === selection.id);
+    if (!el) return null;
+    const ids = [el.id, ...props.multi];
+    const group = p[zone].elements.filter((e) => ids.includes(e.id));
+    const top = Math.min(...group.map((e) => e.y));
+    const left = Math.min(...group.map((e) => e.x));
+    const set = (patch: Partial<ReportCardElement>) => props.onPatchElement(zone, el.id, patch);
+    const bar = (children: React.ReactNode) => (
+      <div
+        className="bg-background absolute z-30 flex items-center gap-0.5 rounded-lg border p-0.5 shadow-md"
+        style={{ left: px(m.left + left), top: Math.max(4, px(zoneTop(zone) + top) - 34) }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        {children}
+      </div>
+    );
+    if (group.length > 1) {
+      const a = (how: Align, label: string, Icon: typeof AlignLeftIcon) => (
+        <MiniButton key={how} label={label} onClick={() => props.onAlign(zone, ids, how)}>
+          <Icon />
+        </MiniButton>
+      );
+      return bar(
+        <>
+          <span className="text-muted-foreground px-1.5 text-[11px]">{RC.picked(group.length)}</span>
+          <Sep />
+          {a("left", RC.alignLeft, AlignStartVerticalIcon)}
+          {a("hcenter", RC.alignHCenter, AlignCenterVerticalIcon)}
+          {a("right", RC.alignRight, AlignEndVerticalIcon)}
+          <Sep />
+          {a("top", RC.alignTop, AlignStartHorizontalIcon)}
+          {a("vmiddle", RC.alignVMiddle, AlignCenterHorizontalIcon)}
+          {a("bottom", RC.alignBottom, AlignEndHorizontalIcon)}
+          {group.length > 2 ? (
+            <>
+              <Sep />
+              {a("spreadX", RC.spreadX, AlignHorizontalSpaceAroundIcon)}
+              {a("spreadY", RC.spreadY, AlignVerticalSpaceAroundIcon)}
+            </>
+          ) : null}
+        </>,
+      );
+    }
+    return bar(
+      <>
+        {el.type === "text" ? (
+          <>
+            <MiniButton label={RC.smaller} onClick={() => set({ sizePt: Math.max(4, el.sizePt - 1) })}>
+              <MinusIcon />
+            </MiniButton>
+            <span className="w-7 text-center text-[11px] tabular-nums">{el.sizePt}</span>
+            <MiniButton label={RC.bigger} onClick={() => set({ sizePt: Math.min(48, el.sizePt + 1) })}>
+              <PlusIcon />
+            </MiniButton>
+            <Sep />
+            <MiniButton label={RC.bold} pressed={el.bold} onClick={() => set({ bold: !el.bold })}>
+              <BoldIcon />
+            </MiniButton>
+            <MiniButton label={RC.italic} pressed={el.italic} onClick={() => set({ italic: !el.italic })}>
+              <ItalicIcon />
+            </MiniButton>
+            <Sep />
+            {(
+              [
+                ["left", AlignLeftIcon],
+                ["center", AlignCenterIcon],
+                ["right", AlignRightIcon],
+              ] as const
+            ).map(([v, Icon]) => (
+              <MiniButton key={v} label={RC.alignTo(v)} pressed={el.align === v} onClick={() => set({ align: v })}>
+                <Icon />
+              </MiniButton>
+            ))}
+            <Sep />
+          </>
+        ) : null}
+        {el.type !== "image" ? (
+          <label title={RC.colour} className="hover:bg-muted flex size-6 cursor-pointer items-center justify-center rounded">
+            <span className="size-3.5 rounded-full border" style={{ background: el.color ?? design.style.text }} />
+            <input type="color" className="sr-only" value={el.color ?? design.style.text} onChange={(e) => set({ color: e.target.value })} />
+          </label>
+        ) : null}
+        <MiniButton label={RC.duplicate} onClick={() => props.onElementAction(zone, el.id, "duplicate")}>
+          <CopyIcon />
+        </MiniButton>
+        <MiniButton label={el.locked ? RC.unlock : RC.lock} pressed={!!el.locked} onClick={() => set({ locked: !el.locked })}>
+          {el.locked ? <LockIcon /> : <UnlockIcon />}
+        </MiniButton>
+        <MiniButton label={RC.remove} danger onClick={() => props.onElementAction(zone, el.id, "delete")}>
+          <Trash2Icon />
+        </MiniButton>
+      </>,
+    );
+  }
+
+  const contextMenu = menu ? (
+    <div
+      className="bg-popover text-popover-foreground fixed z-50 w-48 rounded-lg border p-1 shadow-lg"
+      style={{ left: Math.min(menu.x, (typeof window === "undefined" ? 2000 : window.innerWidth) - 200), top: menu.y }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={() => setMenu(null)}
+    >
+      {menu.kind === "element" ? (
+        <>
+          <MenuItem label={RC.duplicate} keys="Ctrl+D" onClick={() => props.onElementAction(menu.zone, menu.el.id, "duplicate")}>
+            <CopyIcon />
+          </MenuItem>
+          <MenuItem label={RC.bringForward} onClick={() => props.onElementAction(menu.zone, menu.el.id, "forward")}>
+            <BringToFrontIcon />
+          </MenuItem>
+          <MenuItem label={RC.sendBackward} onClick={() => props.onElementAction(menu.zone, menu.el.id, "backward")}>
+            <SendToBackIcon />
+          </MenuItem>
+          <MenuItem label={menu.el.locked ? RC.unlock : RC.lock} onClick={() => props.onPatchElement(menu.zone, menu.el.id, { locked: !menu.el.locked })}>
+            {menu.el.locked ? <UnlockIcon /> : <LockIcon />}
+          </MenuItem>
+          <div className="bg-border my-1 h-px" />
+          <MenuItem label={RC.remove} keys="Del" danger onClick={() => props.onElementAction(menu.zone, menu.el.id, "delete")}>
+            <Trash2Icon />
+          </MenuItem>
+        </>
+      ) : (
+        <>
+          {menu.top ? (
+            <>
+              <MenuItem label={RC.up} onClick={() => props.onBlockAction(menu.sel, "up")}>
+                <ArrowUpIcon />
+              </MenuItem>
+              <MenuItem label={RC.down} onClick={() => props.onBlockAction(menu.sel, "down")}>
+                <ArrowDownIcon />
+              </MenuItem>
+              <div className="bg-border my-1 h-px" />
+            </>
+          ) : null}
+          <MenuItem label={RC.remove} keys="Del" danger onClick={() => props.onBlockAction(menu.sel, "delete")}>
+            <Trash2Icon />
+          </MenuItem>
+        </>
+      )}
+    </div>
+  ) : null;
+
   return (
     <div ref={stage} className="relative h-full w-full overflow-auto" onPointerDown={() => onSelect({ kind: "page", page })}>
+      {contextMenu}
       <div className="flex min-h-full min-w-full items-start justify-center p-8">
         <div
           ref={sheet}
@@ -389,6 +604,10 @@ export function DesignCanvas(props: Props) {
                 style={{ left: b.x * scale, top: b.y * scale, width: b.w * scale, height: Math.max(b.h * scale, 6) }}
                 onPointerEnter={() => setHover(b.id)}
                 onPointerLeave={() => setHover((h) => (h === b.id ? null : h))}
+                onContextMenu={(e) => {
+                  onSelect(blockSelOf(b));
+                  if (canEdit) openMenu(e, { kind: "block", sel: blockSelOf(b), top: !b.row });
+                }}
                 onPointerDown={(e) => {
                   if (e.button !== 0) return;
                   e.stopPropagation();
@@ -530,6 +749,8 @@ export function DesignCanvas(props: Props) {
           {p.header.elements.map((el) => handle("header", el))}
           {p.footer.elements.map((el) => handle("footer", el))}
 
+          {selection?.kind === "element" && !drag && !editing ? elementBar() : null}
+
           {/* Snap guides */}
           {guides
             ? [
@@ -591,13 +812,33 @@ export function DesignCanvas(props: Props) {
   );
 }
 
-function MiniButton({ label, onClick, danger, children }: { label: string; onClick: () => void; danger?: boolean; children: React.ReactNode }) {
+function MenuItem({ label, keys, onClick, danger, children }: { label: string; keys?: string; onClick: () => void; danger?: boolean; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      className={cn("flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs [&_svg]:size-3.5", danger ? "text-destructive hover:bg-destructive/10" : "hover:bg-muted")}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={onClick}
+    >
+      {children}
+      <span className="flex-1">{label}</span>
+      {keys ? <span className="text-muted-foreground">{keys}</span> : null}
+    </button>
+  );
+}
+
+function Sep() {
+  return <span className="bg-border mx-0.5 h-4 w-px" />;
+}
+
+function MiniButton({ label, onClick, danger, pressed, children }: { label: string; onClick: () => void; danger?: boolean; pressed?: boolean; children: React.ReactNode }) {
   return (
     <button
       type="button"
       title={label}
       aria-label={label}
-      className={cn("text-muted-foreground flex size-6 items-center justify-center first:rounded-l-md last:rounded-r-md [&_svg]:size-3.5", danger ? "hover:bg-destructive/10 hover:text-destructive" : "hover:bg-muted hover:text-foreground")}
+      aria-pressed={pressed}
+      className={cn("text-muted-foreground flex size-6 items-center justify-center rounded [&_svg]:size-3.5", pressed && "bg-primary/10 text-primary", danger ? "hover:bg-destructive/10 hover:text-destructive" : "hover:bg-muted hover:text-foreground")}
       onClick={onClick}
     >
       {children}

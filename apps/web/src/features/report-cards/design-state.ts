@@ -70,6 +70,57 @@ export function newElement(type: ReportCardElement["type"], zoneWidthMm: number)
   }
 }
 
+/** Draw order within a zone: later is on top. */
+export function reorderElement(design: ReportCardDesign, page: number, zone: Zone, id: string, by: -1 | 1): ReportCardDesign {
+  return mapPage(design, page, (p) => {
+    const list = [...p[zone].elements];
+    const i = list.findIndex((e) => e.id === id);
+    const j = i + by;
+    if (i < 0 || j < 0 || j >= list.length) return p;
+    [list[i], list[j]] = [list[j]!, list[i]!];
+    return { ...p, [zone]: { ...p[zone], elements: list } };
+  });
+}
+
+export type Align = "left" | "hcenter" | "right" | "top" | "vmiddle" | "bottom" | "spreadX" | "spreadY";
+
+/** Lines several elements up on the first one's edge (or spreads them evenly between the outer two). */
+export function alignElements(design: ReportCardDesign, page: number, zone: Zone, ids: string[], how: Align): ReportCardDesign {
+  const els = elementsOf(design, page, zone).filter((e) => ids.includes(e.id) && !e.locked);
+  if (els.length < 2) return design;
+  const minX = Math.min(...els.map((e) => e.x));
+  const maxR = Math.max(...els.map((e) => e.x + e.w));
+  const minY = Math.min(...els.map((e) => e.y));
+  const maxB = Math.max(...els.map((e) => e.y + e.h));
+  const at = new Map<string, Partial<ReportCardElement>>();
+  if (how === "spreadX" || how === "spreadY") {
+    const horiz = how === "spreadX";
+    const sorted = [...els].sort((a, b) => (horiz ? a.x - b.x : a.y - b.y));
+    const total = sorted.reduce((n, e) => n + (horiz ? e.w : e.h), 0);
+    const gap = ((horiz ? maxR - minX : maxB - minY) - total) / (sorted.length - 1);
+    let cur = horiz ? minX : minY;
+    for (const e of sorted) {
+      at.set(e.id, horiz ? { x: round(cur) } : { y: round(cur) });
+      cur += (horiz ? e.w : e.h) + gap;
+    }
+  } else {
+    for (const e of els) {
+      const patch =
+        how === "left" ? { x: minX }
+        : how === "right" ? { x: round(maxR - e.w) }
+        : how === "hcenter" ? { x: round((minX + maxR) / 2 - e.w / 2) }
+        : how === "top" ? { y: minY }
+        : how === "bottom" ? { y: round(maxB - e.h) }
+        : { y: round((minY + maxB) / 2 - e.h / 2) };
+      at.set(e.id, patch);
+    }
+  }
+  return mapPage(design, page, (p) => ({
+    ...p,
+    [zone]: { ...p[zone], elements: p[zone].elements.map((e) => (at.has(e.id) ? ({ ...e, ...at.get(e.id) } as ReportCardElement) : e)) },
+  }));
+}
+
 // ---- Blocks
 
 export function findBlock(design: ReportCardDesign, sel: Extract<Selection, { kind: "block" }>): ReportCardBlock | ReportCardLeafBlock | null {

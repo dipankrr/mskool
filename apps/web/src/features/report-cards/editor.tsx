@@ -60,7 +60,9 @@ import {
   findBlock,
   findElement,
   moveBlock,
+  alignElements,
   moveBlockTo,
+  reorderElement,
   moveColumn,
   newBlock,
   newElement,
@@ -128,6 +130,12 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
   const [zoom, setZoom] = useState<"fit" | number>("fit");
   const [fitScale, setFitScale] = useState(1);
   const [addTo, setAddTo] = useState<Zone>("header");
+  const [multi, setMulti] = useState<string[]>([]);
+  // Shift-picked elements belong to the one selection; any other pick clears them.
+  const select = useCallback((s: Selection) => {
+    setSelection(s);
+    setMulti([]);
+  }, []);
   const save = useSaveDesign();
   const upload = useUploadDesignImage();
   const design = draft.design;
@@ -174,6 +182,40 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
       return f.slice(1);
     });
   }, []);
+
+  const draftKey = `rc-draft:${initial.id ?? "new"}`;
+  const [found, setFound] = useState<{ design: ReportCardDesign; at: number } | null>(null);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (!raw) return;
+      const kept = JSON.parse(raw) as { design: ReportCardDesign; at: number };
+      if (JSON.stringify(kept.design) !== JSON.stringify(initial.design)) setFound(kept);
+      else localStorage.removeItem(draftKey);
+    } catch {
+      /* no storage: nothing to offer */
+    }
+    // Once, on open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!dirty || found) return;
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(draftKey, JSON.stringify({ design, at: Date.now() }));
+      } catch {
+        /* full or blocked: the warning on leaving still stands */
+      }
+    }, 800);
+    return () => clearTimeout(t);
+  }, [design, dirty, found, draftKey]);
+  const forgetDraft = () => {
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {
+      /* nothing kept */
+    }
+  };
 
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
@@ -287,17 +329,21 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
       } else if (e.key === "Escape") {
         setSelection({ kind: "page", page });
       } else if (selection?.kind === "element" && canEdit && e.key.startsWith("Arrow")) {
-        const el = findElement(designRef.current, selection);
-        if (!el) return;
         e.preventDefault();
         const step = e.shiftKey ? 5 : 0.5;
         const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key] ?? [0, 0];
-        setDesign(updateElement(designRef.current, selection.page, selection.zone, el.id, { x: Math.max(0, el.x + d[0]!), y: Math.max(0, el.y + d[1]!) }));
+        let next = designRef.current;
+        for (const id of [selection.id, ...multi]) {
+          const el = next.pages[selection.page]?.[selection.zone].elements.find((x) => x.id === id);
+          if (!el || el.locked) continue;
+          next = updateElement(next, selection.page, selection.zone, id, { x: Math.max(0, el.x + d[0]!), y: Math.max(0, el.y + d[1]!) });
+        }
+        setDesign(next);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selection, page, canEdit, settingsOpen, undo, redo, removeSelected, duplicateSelected, setDesign]);
+  }, [selection, multi, page, canEdit, settingsOpen, undo, redo, removeSelected, duplicateSelected, setDesign]);
 
   const onSave = async () => {
     if (!draft.name.trim()) {
@@ -307,6 +353,7 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
     const out = await save.submit({ ...draft });
     if (!out) return;
     setDirty(false);
+    forgetDraft();
     toast.success(RC.saved);
     if (!draft.id) {
       setDraft((d) => ({ ...d, id: out.id }));
@@ -368,7 +415,13 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
     <div className="bg-background fixed inset-0 z-40 flex flex-col">
       {/* ---- Top bar */}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-2">
-        <Link href="/exams/report-cards" className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}>
+        <Link
+          href="/exams/report-cards"
+          className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+          onClick={(e) => {
+            if (dirty && canEdit && !window.confirm(RC.leaveConfirm)) e.preventDefault();
+          }}
+        >
           <ArrowLeftIcon data-icon="inline-start" />
           {RC.back}
         </Link>
@@ -626,7 +679,7 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
               canEdit={canEdit}
               onFitScale={setFitScale}
               onSelect={(s) => {
-                setSelection(s);
+                select(s);
                 if (s?.kind === "element" || s?.kind === "block") setPanel((cur) => (cur === "paper" ? "layers" : cur));
               }}
               onBeginChange={begin}
@@ -635,6 +688,23 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
               onColumnWidths={(sel, sub, cols) => setDesign(setColumnWidths(designRef.current, sel, sub, cols), false)}
               onColumnLabel={(sel, index, label) => setDesign(updateColumn(designRef.current, sel, index, { label }))}
               onMoveBlockTo={(id, to) => setDesign(moveBlockTo(designRef.current, page, id, to), false)}
+              multi={multi}
+              onToggleMulti={(_zone, id) => setMulti((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]))}
+              onPatchElement={(zone, id, patch) => setDesign(updateElement(designRef.current, page, zone, id, patch))}
+              onAlign={(zone, ids, how) => setDesign(alignElements(designRef.current, page, zone, ids, how))}
+              onElementAction={(zone, id, action) => {
+                const d = designRef.current;
+                if (action === "delete") {
+                  setDesign(removeElement(d, page, zone, id));
+                  select({ kind: "page", page });
+                } else if (action === "duplicate") {
+                  const el = d.pages[page]?.[zone].elements.find((x) => x.id === id);
+                  if (!el) return;
+                  const copy = { ...el, id: newId(el.type), x: el.x + 3, y: el.y + 3, locked: undefined } as ReportCardElement;
+                  setDesign(addElement(d, page, zone, copy));
+                  select({ kind: "element", page, zone, id: copy.id });
+                } else setDesign(reorderElement(d, page, zone, id, action === "forward" ? 1 : -1));
+              }}
               onBlockAction={(sel, action) => {
                 if (action === "delete") {
                   setDesign(removeBlock(designRef.current, sel));
@@ -645,6 +715,32 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
           ) : (
             <div className="text-muted-foreground flex h-full items-center justify-center text-sm">{preview.isLoading ? "…" : RC.noCards}</div>
           )}
+          {found ? (
+            <div className="bg-background absolute top-3 right-3 z-20 flex max-w-sm flex-col gap-2 rounded-lg border p-3 text-xs shadow-md">
+              <p>{RC.draftFound(new Date(found.at).toLocaleString())}</p>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setDesign(found.design);
+                    setFound(null);
+                  }}
+                >
+                  {RC.restore}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    forgetDraft();
+                    setFound(null);
+                  }}
+                >
+                  {RC.discard}
+                </Button>
+              </div>
+            </div>
+          ) : null}
           {input && inputs.length > 1 ? (
             <div className="bg-background/95 absolute top-3 left-3 flex items-center gap-0.5 rounded-full border p-0.5 text-xs shadow-sm">
               <IconButton label={RC.prevStudent} onClick={() => stepStudent(-1)}>

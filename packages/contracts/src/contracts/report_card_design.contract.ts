@@ -91,7 +91,8 @@ export const REPORT_CARD_FIELDS = [
 export const reportCardFieldSchema = z.enum(REPORT_CARD_FIELDS);
 export type ReportCardField = z.infer<typeof reportCardFieldSchema>;
 
-const box = { id, x: mm, y: mm, w: mm, h: mm };
+/** `locked`: the editor won't move or resize it by hand (a border, the logo). */
+const box = { id, x: mm, y: mm, w: mm, h: mm, locked: z.boolean().optional() };
 const textStyle = {
   sizePt: z.number().min(4).max(48).default(10),
   bold: z.boolean().default(false),
