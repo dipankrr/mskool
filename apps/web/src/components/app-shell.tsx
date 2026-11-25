@@ -350,12 +350,6 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
          */
         subItems: [
           {
-            href: "/exams/grades",
-            label: copy.nav.termGrades,
-            icon: NotebookPenIcon,
-            permission: "exam:read",
-          },
-          {
             href: "/exams/setup",
             label: copy.nav.examSetup,
             icon: Settings2Icon,

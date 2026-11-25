@@ -40,7 +40,6 @@ import {
   useEligibilityActions,
   useExamDetail,
   useExamWorkflowMutations,
-  usePublicationActions,
   useReadiness,
   useTerms,
 } from "@/features/exams/use-exam-workflow";
@@ -59,9 +58,9 @@ import { trpc } from "@/lib/trpc/client";
  * part); the page is the legs: draft/scheduled lead with the class chips
  * and their papers (created from each class's subjects by "Add classes",
  * not hand-added), marks entry onward leads with entry links and the
- * Results & publication card — which exists ONLY from entry onward, since
- * a draft has nothing to publish. ONE solid button is the stage's next
- * action; back-moves and secondary links live in the overflow menu.
+ * readiness card. ONE solid button is the stage's next action; back-moves
+ * live in the overflow menu. Results and publishing are on the phone app
+ * (ADR-079); web has no results screens.
  *
  * The server remains the referee: every transition and publish re-checks
  * its preconditions, and a refusal arrives with its own wording.
@@ -137,14 +136,11 @@ export default function ExamDetailPage() {
 
   const { transition, update, saveComponents } = useExamWorkflowMutations();
   const { recompute, override } = useEligibilityActions(examId);
-  const { publishClass, publishExam } = usePublicationActions(examId);
 
   const [activeClassId, setActiveClassId] = useState<string | null>(null);
   const [componentsFor, setComponentsFor] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [transitionTarget, setTransitionTarget] = useState<string | null>(null);
-  const [publishClassId, setPublishClassId] = useState<string | null>(null);
-  const [publishAllConfirm, setPublishAllConfirm] = useState(false);
   const [allowing, setAllowing] = useState<string | null>(null);
   const [allowReason, setAllowReason] = useState("");
 
@@ -236,28 +232,9 @@ export default function ExamDetailPage() {
   const forwardTargets = allowedTargets.filter((t) => order(t) > order(exam.status));
   const backTargets = allowedTargets.filter((t) => order(t) < order(exam.status));
   const primaryTransition = forwardTargets[0];
-  const resultsLink = entryOpen || exam.status === "published" || exam.status === "locked";
-  const primaryIsResults = !primaryTransition && resultsLink;
 
   const allowingStudent = studentNameById.get(allowing ?? "");
   const publication = copy.exams.workflow.publication;
-
-  // The publish confirm's consequence carries the live checklist — the
-  // pre-publication state is part of the consequence, not a separate
-  // panel to decode first.
-  const publishConsequence = () => {
-    const parts: string[] = [];
-    if (readiness.data) {
-      parts.push(
-        `${publication.entries}: ${readiness.data.enteredEntries}/${readiness.data.expectedEntries}`,
-      );
-      parts.push(`${publication.verified}: ${readiness.data.verifiedEntries}`);
-      const below = readiness.data.belowBar.filter((r) => !r.isOverridden).length;
-      if (below > 0) parts.push(publication.belowCount(below));
-    }
-    parts.push(publication.publishedNote);
-    return parts.join(" · ");
-  };
 
   return (
     <>
@@ -279,7 +256,7 @@ export default function ExamDetailPage() {
       <ExamLifecycleTrack status={exam.status} />
 
       {/* ONE solid next action; back-moves and links in the overflow. */}
-      {has("exam:update") || primaryIsResults ? (
+      {has("exam:update") ? (
         <div className="flex flex-wrap items-center gap-2">
           {primaryTransition && has("exam:update") ? (
             <Button
@@ -289,14 +266,7 @@ export default function ExamDetailPage() {
               {transitionCopy(exam.status, primaryTransition).label}
             </Button>
           ) : null}
-          {primaryIsResults ? (
-            <Link href={`/exams/${examId}/results`} className={cn(buttonVariants())}>
-              {publication.viewResults}
-            </Link>
-          ) : null}
-          {has("exam:update") ||
-          (resultsLink && !primaryIsResults) ||
-          (exam.status === "published" && has("exam:update")) ? (
+          {has("exam:update") ? (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -310,11 +280,6 @@ export default function ExamDetailPage() {
                 {has("exam:update") ? (
                   <DropdownMenuItem onClick={() => setEditOpen(true)}>
                     {copy.exams.workflow.editExam}
-                  </DropdownMenuItem>
-                ) : null}
-                {resultsLink && !primaryIsResults ? (
-                  <DropdownMenuItem render={<Link href={`/exams/${examId}/results`} />}>
-                    {publication.viewResults}
                   </DropdownMenuItem>
                 ) : null}
                 {has("exam:update")
@@ -376,9 +341,6 @@ export default function ExamDetailPage() {
                   </Badge>
                   <Badge variant="outline">
                     {publication.verified}: {readiness.data.verifiedEntries}
-                  </Badge>
-                  <Badge variant={readiness.data.staleCompute ? "destructive" : "secondary"}>
-                    {readiness.data.staleCompute ? publication.stale : publication.fresh}
                   </Badge>
                   {has("exam:update") ? (
                     <Button
@@ -447,23 +409,7 @@ export default function ExamDetailPage() {
                   </div>
                 ) : null}
 
-                {has("exam:publish") ? (
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      disabled={publishClass.isPending}
-                      onClick={() => setPublishClassId(activeClassId)}
-                    >
-                      {publication.publishClass}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      disabled={publishExam.isPending}
-                      onClick={() => setPublishAllConfirm(true)}
-                    >
-                      {publication.publishAll}
-                    </Button>
-                  </div>
-                ) : null}
+                <p className="text-muted-foreground text-sm">{publication.onPhone}</p>
               </>
             ) : null}
           </CardContent>
@@ -531,41 +477,6 @@ export default function ExamDetailPage() {
             target: transitionTarget as ExamTransitionInput["target"],
           });
           setTransitionTarget(null);
-        }}
-      />
-
-      <ConfirmDialog
-        open={Boolean(publishClassId)}
-        onOpenChange={(open) => {
-          if (!open) setPublishClassId(null);
-        }}
-        title={publication.publishClass}
-        consequence={publishConsequence()}
-        confirmLabel={publication.publishClass}
-        pending={publishClass.isPending}
-        onConfirm={() => {
-          if (!publishClassId) return;
-          const scope = writeScope();
-          if (!scope) return;
-          publishClass.mutate({ ...scope, id: examId, classId: publishClassId });
-          setPublishClassId(null);
-        }}
-      />
-
-      <ConfirmDialog
-        open={publishAllConfirm}
-        onOpenChange={(open) => {
-          if (!open) setPublishAllConfirm(false);
-        }}
-        title={publication.publishAll}
-        consequence={publishConsequence()}
-        confirmLabel={publication.publishAll}
-        pending={publishExam.isPending}
-        onConfirm={() => {
-          const scope = writeScope();
-          if (!scope) return;
-          publishExam.mutate({ ...scope, id: examId });
-          setPublishAllConfirm(false);
         }}
       />
 

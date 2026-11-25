@@ -1841,6 +1841,8 @@ export const copy = {
       emptyTitle: "No results published yet",
       emptyBody: "When the school publishes results, they appear here — complete, official, and printable.",
       loadFailed: "This card could not be loaded.",
+      comingTitle: "Report cards are coming here soon",
+      comingBody: "Your school publishes results on the app. Ask the school office for a printed card until then.",
     },
     reports: {
       title: "Attendance Reports",
@@ -2052,9 +2054,9 @@ export const copy = {
           ? "Window closed — 1 card re-issued."
           : `Window closed — ${reIssued} cards re-issued.`,
       publication: {
-        title: "Results & publication",
-        subtitle:
-          "Compute the results, review them, then publish. Parents see results only once published.",
+        title: "Readiness",
+        subtitle: "How far marks entry has got, and who is below the attendance bar.",
+        onPhone: "Results and publishing are on the mskool phone app: Exams › this exam › Results.",
         entries: "Marks entered",
         verified: "Verified",
         stale: "Marks changed since the last compute — compute on the results page before publishing.",
