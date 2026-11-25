@@ -424,6 +424,21 @@ export class AcademicService {
         );
 
       if (!target) return null;
+      const [targetRow] = await tx
+        .select({ status: academicYears.status, startDate: academicYears.startDate })
+        .from(academicYears)
+        .where(eq(academicYears.id, academicYearId));
+      if (targetRow?.status === "closed") {
+        throw refuse("CONFLICT", "This session is closed. Reopen it before making it current.");
+      }
+      const [outgoing] = await tx
+        .select({
+          id: academicYears.id,
+          status: academicYears.status,
+          startDate: academicYears.startDate,
+        })
+        .from(academicYears)
+        .where(and(eq(academicYears.schoolId, schoolId), eq(academicYears.isCurrent, true)));
 
       await tx
         .update(academicYears)
@@ -435,11 +450,21 @@ export class AcademicService {
           ),
         );
 
+      // Fee rules R22: the running session is active. The one it replaces is
+      // closing when it is older (its fees can still be collected) and back to
+      // upcoming when it is newer (it was made current too early).
       const [academicYear] = await tx
         .update(academicYears)
-        .set({ isCurrent: true })
+        .set({ isCurrent: true, status: "active" })
         .where(eq(academicYears.id, academicYearId))
         .returning();
+      if (outgoing && outgoing.id !== academicYearId && outgoing.status !== "closed") {
+        const older = targetRow && outgoing.startDate < targetRow.startDate;
+        await tx
+          .update(academicYears)
+          .set({ status: older ? "closing" : "upcoming" })
+          .where(eq(academicYears.id, outgoing.id));
+      }
 
       return academicYear ?? null;
     });

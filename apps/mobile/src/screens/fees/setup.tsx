@@ -15,6 +15,7 @@ import { IconTile } from "../../components/icon-tile";
 import { Notice } from "../../components/notice";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
+import { SwitchRow } from "../../components/switch-row";
 import { ThemedText } from "../../components/themed-text";
 import {
   useBranchMeta,
@@ -548,6 +549,9 @@ function MonthsSheet({
     (["1", "10", "15", "31"].includes(startDue) ? startDue : "1") as DueChoice,
   );
   const [error, setError] = useState<unknown>(null);
+  // Decision 12: new months and due day reach the fees already set up, for
+  // months nobody has been billed for yet.
+  const [applyToFees, setApplyToFees] = useState(true);
   const save = trpc.fees.settings.setSession.useMutation();
   const utils = trpc.useUtils();
 
@@ -561,9 +565,13 @@ function MonthsSheet({
         data: {
           chargedMonths: months.map((month) => month.key).filter((key) => picked.has(key)),
           dueDay: Number(dueDay),
+          applyToFees,
         },
       });
-      await utils.fees.settings.getSession.invalidate();
+      await Promise.all([
+        utils.fees.settings.getSession.invalidate(),
+        utils.fees.structure.invalidate(),
+      ]);
       onDone();
     } catch (cause) {
       setError(cause);
@@ -630,6 +638,14 @@ function MonthsSheet({
         ]}
         onChange={setDueDay}
         testIDPrefix="fee-due-day"
+      />
+
+      <SwitchRow
+        label={words.applyToFeesLabel}
+        value={applyToFees}
+        onChange={setApplyToFees}
+        help={words.applyToFeesHelp}
+        testID="fee-months-apply"
       />
 
       {error ? (

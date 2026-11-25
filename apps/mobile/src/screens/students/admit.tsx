@@ -164,6 +164,7 @@ function AdmitFlow({
   const [form, setForm] = useState<StudentForm>(initial);
   const [family, setFamily] = useState<FamilyForm>(emptyFamilyForm);
   const [classId, setClassId] = useState<string | null>(null);
+  const [newAdmission, setNewAdmission] = useState<boolean | null>(null);
   const [sectionId, setSectionId] = useState<string | null>(null);
   const [photo, setPhoto] = useState<PickedImage | null>(null);
 
@@ -392,6 +393,7 @@ function AdmitFlow({
             { studentId: student.id, academicYearId: academicYear.id },
           ),
           ...(form.admissionDate ? { enrollmentDate: form.admissionDate } : {}),
+          ...(newAdmission === null ? {} : { isNewAdmission: newAdmission }),
         },
       });
     }
@@ -512,6 +514,8 @@ function AdmitFlow({
       }}
       onClass={chooseClass}
       onSection={setSectionId}
+      newAdmission={newAdmission}
+      onNewAdmission={setNewAdmission}
     />
   );
   const familyStep = (

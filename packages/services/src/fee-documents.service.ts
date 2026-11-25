@@ -44,8 +44,10 @@ import {
   academicYears,
   classes,
   feeHeads,
+  feePayments,
   feePrintSettings,
   feeRefunds,
+  financialTransactions,
   schools,
   sections,
   studentEnrollments,
@@ -263,6 +265,8 @@ export class FeeDocumentsService {
     scope: DataScope,
     paymentId: string,
     layout: FeeReceiptLayout | undefined,
+    /** The family's copy leaves out staff remarks (decision 7). */
+    opts: { forFamily?: boolean } = {},
   ): Promise<FeeDocument | null> {
     const detail = await feesCollectionService.getPaymentDetail(scope, paymentId);
     if (!detail) return null;
@@ -327,7 +331,7 @@ export class FeeDocumentsService {
       reference: payment.transactionReference,
       bankName: payment.bankName,
       chequeDate: payment.chequeDate,
-      remarks: payment.remarks,
+      remarks: opts.forFamily ? null : payment.remarks,
       status: payment.paymentStatus,
       refunded: refunds?.total ?? "0.00",
     };
@@ -486,6 +490,30 @@ export class FeeDocumentsService {
           scopeWhere([atSchoolLevel(scope)], REFUND_SCOPE),
         ),
       );
+    // Reversals pay money back too, but write no refund row: read them from
+    // the ledger, on the day they happened (fee rules R21).
+    const reversalRows = await db
+      .select({
+        amount: financialTransactions.amount,
+        description: financialTransactions.description,
+        mode: feePayments.paymentMode,
+        firstName: students.firstName,
+        middleName: students.middleName,
+        lastName: students.lastName,
+      })
+      .from(financialTransactions)
+      .innerJoin(feePayments, eq(feePayments.id, financialTransactions.referenceId))
+      .innerJoin(students, eq(students.id, financialTransactions.studentId))
+      .where(
+        and(
+          eq(financialTransactions.schoolId, requireSchoolId(scope)),
+          eq(financialTransactions.academicYearId, input.academicYearId),
+          eq(financialTransactions.transactionType, "fee_refund"),
+          eq(financialTransactions.referenceTable, "fee_payments"),
+          eq(financialTransactions.transactionDate, input.date),
+          eq(feePayments.paymentStatus, "reversed"),
+        ),
+      );
     const identity = await this.identity(scope, await this.getPrintSettings(scope));
     const rows: DayBookPayment[] = payments
       .filter((row) => row.paymentDate === input.date)
@@ -501,12 +529,20 @@ export class FeeDocumentsService {
     return renderDayBook(identity, {
       date: input.date,
       payments: rows,
-      refunds: refundRows.map((row) => ({
-        studentName: [row.firstName, row.middleName, row.lastName].filter(Boolean).join(" "),
-        modeLabel: MODE_LABEL[row.mode] ?? row.mode,
-        amount: row.amount,
-        reason: row.reason,
-      })),
+      refunds: [
+        ...refundRows.map((row) => ({
+          studentName: [row.firstName, row.middleName, row.lastName].filter(Boolean).join(" "),
+          modeLabel: MODE_LABEL[row.mode] ?? row.mode,
+          amount: row.amount,
+          reason: row.reason,
+        })),
+        ...reversalRows.map((row) => ({
+          studentName: [row.firstName, row.middleName, row.lastName].filter(Boolean).join(" "),
+          modeLabel: MODE_LABEL[row.mode] ?? row.mode,
+          amount: row.amount,
+          reason: `Reversed: ${row.description ?? ""}`,
+        })),
+      ],
     });
   }
 

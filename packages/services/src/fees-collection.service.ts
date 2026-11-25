@@ -1,5 +1,6 @@
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
 import { assertSessionOpen, feesBillingService } from "./fees-billing.service";
+import { feesSessionService } from "./fees-session.service";
 import { refuse } from "./service-error";
 import { atSchoolLevel, requireSchoolId, yearVisibilityWhere } from "./academic.service";
 import {
@@ -490,7 +491,10 @@ export class FeesCollectionService {
           ),
         );
       if (existing) {
-        if (existing.studentId !== input.studentId) {
+        if (
+          existing.studentId !== input.studentId ||
+          toCents(existing.amount) !== toCents(input.amount)
+        ) {
           throw refuse("CONFLICT", "This payment reference was already used for a different payment.");
         }
         return { due: null, payment: existing };
@@ -613,6 +617,17 @@ export class FeesCollectionService {
       }
       await assertSessionOpen(tx, input.academicYearId);
 
+      // The installments, ROW-LOCKED IN DETERMINISTIC ID ORDER, then the
+      // carried-forward balances the same way — every path takes installment
+      // locks before opening-balance locks, so the order is global.
+      const priced = await this.lockAndPrice(tx, scope, schoolId, input);
+      const lateFeeCents = priced.lateFeeCents;
+      await this.lockOpeningBalances(tx, schoolId, input, openingAllocations);
+      assertMoneyDate("The payment date", input.paymentDate, session);
+
+      // Claimed last, just before the insert (#11): the counter row is the one
+      // lock every cashier of the school shares, so it is held for as short a
+      // time as possible. Lock order stays global: dues, previous dues, counter.
       // The receipt sequence: row-locked (created on first use) so two
       // concurrent cashiers serialize. The unique index on
       // fee_payments(school, receipt) is the backstop, not the mechanism.
@@ -652,13 +667,6 @@ export class FeesCollectionService {
       const sessionCode = session.startDate.slice(2, 7).replace("-", "");
       const receiptNumber = `${seq.prefix}-${sessionCode}-${String(nextNumber).padStart(5, "0")}`;
 
-      // The installments, ROW-LOCKED IN DETERMINISTIC ID ORDER, then the
-      // carried-forward balances the same way — every path takes installment
-      // locks before opening-balance locks, so the order is global.
-      const priced = await this.lockAndPrice(tx, scope, schoolId, input);
-      const lateFeeCents = priced.lateFeeCents;
-      await this.lockOpeningBalances(tx, schoolId, input, openingAllocations);
-      assertMoneyDate("The payment date", input.paymentDate, session);
 
       // S1 (F4): the persisted mode is the wire mode unless the webhook's
       // system path overrides it internally. recordGatewayPayment inherits
@@ -1124,9 +1132,15 @@ export class FeesCollectionService {
    * greedily in this order, so replaying their SUM reproduces every earlier
    * walk exactly — the answer does not depend on how the refunds were split.
    */
+  /**
+   * What a payment still holds on each line after refunds. `"cash"` takes every
+   * refund off (what can still be refunded or reversed); `"dues"` takes off only
+   * refunds that reopened dues, so it is what the payment still has on them.
+   */
   private async heldLines(
     tx: Tx,
     payment: { id: string; schoolId: string; academicYearId: string; receiptNumber: string },
+    which: "cash" | "dues" = "cash",
   ): Promise<HeldLine[]> {
     const allocations = await tx
       .select({
@@ -1167,7 +1181,12 @@ export class FeesCollectionService {
     const prior = await tx
       .select({ refundAmount: feeRefunds.refundAmount })
       .from(feeRefunds)
-      .where(eq(feeRefunds.originalPaymentId, payment.id));
+      .where(
+        and(
+          eq(feeRefunds.originalPaymentId, payment.id),
+          which === "dues" ? eq(feeRefunds.reopensDues, true) : undefined,
+        ),
+      );
     takeFromLines(
       lines,
       prior.reduce((acc, r) => acc + toCents(r.refundAmount), 0n),
@@ -1283,9 +1302,19 @@ export class FeesCollectionService {
         );
       }
       await this.undoPaymentOnDues(tx, payment);
+      const onDues = await this.heldLines(tx, payment, "dues");
       await this.reopenLines(
         tx,
-        lines.map((l) => ({ line: l, cents: l.heldCents })),
+        onDues.map((l) => ({ line: l, cents: l.heldCents })),
+      );
+      // A closed session's receipt: what is owed again goes to the running
+      // session as previous dues linked to it (decision 11).
+      await feesSessionService.owedAgainAfterClose(
+        tx,
+        payment,
+        onDues.reduce((acc, l) => acc + l.heldCents, 0n),
+        opts.to === "bounced" ? "Cheque bounced" : opts.to === "reversed" ? "Payment reversed" : "Payment cancelled",
+        actorId,
       );
 
       const [updated] = await tx
@@ -1544,10 +1573,33 @@ export class FeesCollectionService {
         );
       }
 
-      // Take the refund back off the lines in the same deterministic order
-      // the earlier refunds used (gap 16): installments by due date, then
-      // carried-forward portions.
-      await this.reopenLines(tx, takeFromLines(lines, refundCents));
+      const [session] = await tx
+        .select({ status: academicYears.status })
+        .from(academicYears)
+        .where(eq(academicYears.id, payment.academicYearId));
+      const closed = session?.status === "closed";
+      const reopensDues = input.reopensDues ?? true;
+      if (!reopensDues && !closed) {
+        throw refuse(
+          "BAD_REQUEST",
+          "\"Money back only\" is for a closed session. In an open session the dues it came off are owed again; cancel or waive them if they shouldn't be.",
+        );
+      }
+      if (reopensDues) {
+        // Take the refund back off the lines in the same deterministic order
+        // the earlier refunds used (gap 16): installments by due date, then
+        // carried-forward portions.
+        const onDues = await this.heldLines(tx, payment, "dues");
+        const takes = takeFromLines(onDues, refundCents);
+        await this.reopenLines(tx, takes);
+        await feesSessionService.owedAgainAfterClose(
+          tx,
+          payment,
+          takes.reduce((acc, t) => acc + t.cents, 0n),
+          "Refunded and owed again",
+          actorId,
+        );
+      }
 
       const [refund] = await tx
         .insert(feeRefunds)
@@ -1562,6 +1614,7 @@ export class FeesCollectionService {
           refundMode: input.refundMode,
           transactionReference: input.transactionReference ?? null,
           reason: input.reason,
+          reopensDues,
           status: "processed",
           approvedBy: actorId,
           processedBy: actorId,
@@ -1623,6 +1676,7 @@ export class FeesCollectionService {
       if (toCents(installment.netAmount) === 0n) {
         throw refuse("CONFLICT", "There is nothing to waive: a concession already covers this due.");
       }
+      await assertSessionOpen(tx, installment.academicYearId);
 
       const [updated] = await tx
         .update(feeInstallments)

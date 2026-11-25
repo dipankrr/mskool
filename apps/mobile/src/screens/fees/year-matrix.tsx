@@ -106,7 +106,7 @@ export function YearMatrix({
                 >
                   <Box
                     state={row.monthStates?.[index] ?? "none"}
-                    paid={row.monthPaid?.[index] ?? 50}
+                    paid={row.monthPaid?.[index] ?? 0}
                     later={currentIndex >= 0 && index > currentIndex}
                   />
                 </View>

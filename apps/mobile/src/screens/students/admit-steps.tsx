@@ -281,6 +281,8 @@ export function ClassStep({
   onRetry,
   onClass,
   onSection,
+  newAdmission = null,
+  onNewAdmission,
 }: {
   sessionName: string | null;
   classes: ClassOption[];
@@ -293,6 +295,9 @@ export function ClassStep({
   onRetry: () => void;
   onClass: (id: string) => void;
   onSection: (id: string | null) => void;
+  /** Staff's answer to "new admission?" (fee rules decision 13); null = let the app decide. */
+  newAdmission?: boolean | null;
+  onNewAdmission?: (next: boolean) => void;
 }) {
   if (!sessionName) {
     return (
@@ -361,6 +366,21 @@ export function ClassStep({
               {copy.admit.class.noSections}
             </ThemedText>
           )}
+        </Card>
+      ) : null}
+      {classId && onNewAdmission ? (
+        <Card style={[styles.card, styles.cardGap]}>
+          <ChoicePills
+            label={copy.admit.class.newLabel}
+            value={newAdmission === null ? null : newAdmission ? "yes" : "no"}
+            options={[
+              { value: "yes" as const, label: copy.admit.class.newYes },
+              { value: "no" as const, label: copy.admit.class.newNo },
+            ]}
+            help={copy.admit.class.newHelp}
+            onChange={(value) => onNewAdmission(value === "yes")}
+            testIDPrefix="admit-new"
+          />
         </Card>
       ) : null}
     </>

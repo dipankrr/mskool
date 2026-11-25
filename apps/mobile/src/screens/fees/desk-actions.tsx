@@ -630,6 +630,54 @@ export function StatusSheet({
   );
 }
 
+/** Corrects whether the student is a new admission (fee rules decision 13). */
+export function NewStudentSheet({
+  organizationId,
+  schoolId,
+  assignmentId,
+  next,
+  onClose,
+  onDone,
+}: {
+  organizationId: string;
+  schoolId: string;
+  assignmentId: string;
+  next: boolean;
+  onClose: () => void;
+  onDone: DoneHandler;
+}) {
+  const words = feesCopy.student;
+  const [error, setError] = useState<unknown>(null);
+  const refresh = useFeeRefresh();
+  const save = trpc.fees.assignment.setNewStudent.useMutation();
+
+  const confirm = async () => {
+    setError(null);
+    try {
+      await save.mutateAsync({ organizationId, schoolId, id: assignmentId, isNewStudent: next });
+      await refresh();
+      onDone(words.newStudentDone);
+    } catch (cause) {
+      setError(cause);
+    }
+  };
+
+  const title = next ? words.newStudentOn : words.newStudentOff;
+  return (
+    <ConfirmSheet
+      title={title}
+      body={next ? words.newStudentOnBody : words.newStudentOffBody}
+      confirmLabel={title}
+      busyLabel={words.saving}
+      busy={save.isPending}
+      error={error}
+      onConfirm={() => void confirm()}
+      onClose={onClose}
+      testIDPrefix="fees-new-student"
+    />
+  );
+}
+
 export function VoidConcessionSheet({
   organizationId,
   schoolId,

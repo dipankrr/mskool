@@ -16,6 +16,7 @@ import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
+import { useSessionOpen } from "../../hooks/use-session-open";
 import { usePermissions } from "../../hooks/use-permissions";
 import { copy } from "../../lib/copy";
 import { feesCopy } from "../../lib/fees-copy";
@@ -769,6 +770,9 @@ function RefundSheet({
   const [mode, setMode] = useState<(typeof REFUND_MODES)[number]>("cash");
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
+  // Only a closed session asks (decision 11); an open one always reopens dues.
+  const sessionOpen = useSessionOpen();
+  const [owedAgain, setOwedAgain] = useState<"again" | "back">("again");
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -811,6 +815,7 @@ function RefundSheet({
           refundMode: mode,
           transactionReference: fields.reference ? reference.trim() : null,
           reason: reason.trim(),
+          ...(sessionOpen ? {} : { reopensDues: owedAgain === "again" }),
         },
       });
 
@@ -822,6 +827,7 @@ function RefundSheet({
         utils.fees.matrix.cell.invalidate(),
         utils.fees.ledger.list.invalidate(),
         utils.fees.assignment.byStudent.invalidate(),
+        utils.fees.dashboard.invalidate(),
       ]);
 
       onDone(copy.fees.payment.refundDone(formatMoney(toMoneyString(parsed))));
@@ -895,6 +901,24 @@ function RefundSheet({
         onChange={setMode}
         testIDPrefix="fee-payment-refund-mode"
       />
+
+      {sessionOpen ? null : (
+        <ChoicePills
+          label={copy.fees.payment.refundOwedLabel}
+          value={owedAgain}
+          options={[
+            { value: "again" as const, label: copy.fees.payment.refundOwedAgain },
+            { value: "back" as const, label: copy.fees.payment.refundMoneyBack },
+          ]}
+          help={
+            owedAgain === "again"
+              ? copy.fees.payment.refundOwedAgainHelp
+              : copy.fees.payment.refundMoneyBackHelp
+          }
+          onChange={setOwedAgain}
+          testIDPrefix="fee-payment-refund-owed"
+        />
+      )}
 
       {fields.reference ? (
         <FormField

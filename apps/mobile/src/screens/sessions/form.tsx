@@ -12,6 +12,7 @@ import { ErrorCard } from "../../components/error-card";
 import { FormField } from "../../components/form-field";
 import { Notice } from "../../components/notice";
 import { ScreenFrame } from "../../components/screen-frame";
+import { SessionFeesClose } from "./fees-close";
 import { SectionLabel } from "../../components/section-label";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
@@ -470,6 +471,8 @@ function SessionFormBody({
           ) : null}
         </Notice>
       ) : null}
+
+      {session ? <SessionFeesClose organizationId={organizationId} session={session} /> : null}
 
       {!session ? (
         <Card style={styles.card}>

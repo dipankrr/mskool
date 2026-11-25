@@ -608,6 +608,7 @@ export function FeeStructureScreen() {
           schoolId={schoolId}
           heads={heads.data ?? []}
           usedHeadIds={usedHeadIds}
+          frequencyLocked={Boolean(sheet.line && structure.data?.billingStartedAt)}
           onClose={() => setSheet(null)}
           onDone={(message) => {
             setSheet(null);
@@ -1034,6 +1035,7 @@ function LineSheet({
   schoolId,
   heads,
   usedHeadIds,
+  frequencyLocked = false,
   onClose,
   onDone,
 }: {
@@ -1044,6 +1046,8 @@ function LineSheet({
   schoolId: string;
   heads: Head[];
   usedHeadIds: Set<string>;
+  /** Billing has started, so how often it charges can't change (fee rules R1). */
+  frequencyLocked?: boolean;
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
@@ -1199,11 +1203,13 @@ function LineSheet({
       <ChoicePills
         label={words.howOften}
         value={frequency}
-        options={FREQUENCY_ORDER.map((value) => ({
+        options={(frequencyLocked ? [frequency] : FREQUENCY_ORDER).map((value) => ({
           value,
           label: words.frequencies[value],
         }))}
+        help={frequencyLocked ? words.frequencyLocked : undefined}
         onChange={(next) => {
+          if (frequencyLocked) return;
           setFrequency(next);
           setPicked(null);
         }}

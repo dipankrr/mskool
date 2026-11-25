@@ -8,6 +8,7 @@ import {
   concessionShares,
   coveredPeriodsFor,
   fromCents,
+  monthsBetween,
   periodOptions,
   toCents,
   type LineFrequency,
@@ -353,6 +354,32 @@ export class FeesService {
    */
   async deactivateFeeStructure(scope: DataScope, structureId: string) {
     return db.transaction(async (tx) => {
+      const [target] = await tx
+        .select({ id: feeStructures.id, academicYearId: feeStructures.academicYearId })
+        .from(feeStructures)
+        .where(
+          and(eq(feeStructures.id, structureId), scopeWhere(atSchoolLevel(scope), STRUCTURE_SCOPE)),
+        );
+      if (!target) return null;
+      await assertSessionOpen(tx, target.academicYearId);
+      // Decision 10: retiring would not stop its students' billing, so it is
+      // refused while anyone is billed from it.
+      const onIt = await tx
+        .select({ id: studentFeeAssignments.id })
+        .from(studentFeeAssignments)
+        .where(
+          and(
+            eq(studentFeeAssignments.feeStructureId, structureId),
+            ne(studentFeeAssignments.status, "cancelled"),
+          ),
+        );
+      if (onIt.length > 0) {
+        const who = onIt.length === 1 ? "1 student is" : `${onIt.length} students are`;
+        throw refuse(
+          "CONFLICT",
+          `${who} billed from this fee structure, so it can't be retired. Their dues would keep coming from it.`,
+        );
+      }
       const [structure] = await tx
         .update(feeStructures)
         .set({ isActive: false })
@@ -396,6 +423,118 @@ export class FeesService {
       .where(eq(terms.academicYearId, academicYearId))
       .orderBy(asc(terms.sequenceNumber));
     return { startDate: year.startDate, endDate: year.endDate, terms: yearTerms };
+  }
+
+  /**
+   * Brings a session's fee lines in line with its charged months and due day
+   * (decision 12), only where no due exists yet for that line and period: a
+   * monthly line gains the months now charged and drops those no longer
+   * charged, and every period's due date follows the due day unless it was set
+   * by hand. Dues already created never change.
+   */
+  async applySettingsToLines(scope: DataScope, academicYearId: string) {
+    const schoolId = requireSchoolId(scope);
+    return db.transaction(async (tx) => {
+      await assertSessionOpen(tx, academicYearId, "bill");
+      const session = await this.sessionShape(tx, schoolId, academicYearId);
+      const dueDay = await feesBillingService.dueDayOf(tx, schoolId, academicYearId);
+      const [settings] = await tx
+        .select({ chargedMonths: feeSessionSettings.chargedMonths })
+        .from(feeSessionSettings)
+        .where(
+          and(
+            eq(feeSessionSettings.schoolId, schoolId),
+            eq(feeSessionSettings.academicYearId, academicYearId),
+          ),
+        );
+      const charged = new Set(settings?.chargedMonths ?? []);
+      const lines = await tx
+        .select({
+          id: feeStructureLines.id,
+          feeHeadId: feeStructureLines.feeHeadId,
+          feeStructureId: feeStructureLines.feeStructureId,
+          frequency: feeStructureLines.frequency,
+          amount: feeStructureLines.amount,
+        })
+        .from(feeStructureLines)
+        .innerJoin(feeStructures, eq(feeStructures.id, feeStructureLines.feeStructureId))
+        .where(
+          and(
+            eq(feeStructures.schoolId, schoolId),
+            eq(feeStructures.academicYearId, academicYearId),
+            eq(feeStructures.isActive, true),
+          ),
+        );
+
+      let linesUpdated = 0;
+      let periodsKept = 0;
+      for (const line of lines) {
+        const billedRows = await tx
+          .selectDistinct({ periodKey: feeInstallments.periodKey })
+          .from(feeInstallments)
+          .innerJoin(
+            studentFeeAssignments,
+            eq(studentFeeAssignments.id, feeInstallments.studentFeeAssignmentId),
+          )
+          .where(
+            and(
+              eq(studentFeeAssignments.feeStructureId, line.feeStructureId),
+              eq(feeInstallments.feeHeadId, line.feeHeadId),
+            ),
+          );
+        const billed = new Set(billedRows.map((r) => r.periodKey));
+        const options = periodOptions(line.frequency, session, dueDay);
+        const byKey = new Map(options.map((o) => [o.key, o]));
+        const rows = await tx
+          .select()
+          .from(feeLinePeriods)
+          .where(eq(feeLinePeriods.feeStructureLineId, line.id));
+        let changed = false;
+
+        for (const row of rows) {
+          if (billed.has(row.periodKey)) {
+            periodsKept += 1;
+            continue;
+          }
+          if (line.frequency === "monthly" && charged.size > 0 && !charged.has(row.periodKey)) {
+            await tx.delete(feeLinePeriods).where(eq(feeLinePeriods.id, row.id));
+            changed = true;
+            continue;
+          }
+          const option = byKey.get(row.periodKey);
+          if (option && !row.dueDateEdited && option.dueDate !== row.dueDate) {
+            await tx
+              .update(feeLinePeriods)
+              .set({ dueDate: option.dueDate })
+              .where(eq(feeLinePeriods.id, row.id));
+            changed = true;
+          }
+        }
+        if (line.frequency === "monthly" && charged.size > 0) {
+          const have = new Set(rows.map((r) => r.periodKey));
+          const add = options.filter((o) => charged.has(o.key) && !have.has(o.key));
+          if (add.length > 0) {
+            await tx.insert(feeLinePeriods).values(
+              add.map((o) => ({
+                organizationId: scope.organizationId,
+                schoolId,
+                feeStructureLineId: line.id,
+                periodKey: o.key,
+                label: o.label,
+                startDate: o.startDate,
+                endDate: o.endDate,
+                dueDate: o.dueDate,
+                amount: line.amount,
+                termId: o.termId,
+              })),
+            );
+            changed = true;
+          }
+        }
+        if (changed) linesUpdated += 1;
+      }
+      return { linesUpdated, periodsKept };
+    });
   }
 
   /** Every period a line of this frequency could charge this session. */
@@ -459,8 +598,33 @@ export class FeesService {
           );
         const charged = settings?.chargedMonths ?? [];
         keys = charged.length > 0 ? charged : options.map((o) => o.key);
-      } else {
+      } else if (args.frequency === "once") {
         keys = options.map((o) => o.key);
+      } else {
+        // A quarter, half-year or term is ticked when it holds a month the school
+        // charges (#9): a school that bills October to March doesn't get April
+        // to June ticked for it.
+        const [settings] = await tx
+          .select({ chargedMonths: feeSessionSettings.chargedMonths })
+          .from(feeSessionSettings)
+          .where(
+            and(
+              eq(feeSessionSettings.schoolId, args.schoolId),
+              eq(feeSessionSettings.academicYearId, args.academicYearId),
+            ),
+          );
+        const charged = new Set(settings?.chargedMonths ?? []);
+        keys =
+          charged.size === 0
+            ? options.map((o) => o.key)
+            : options
+                .filter((o) =>
+                  monthsBetween(o.startDate, o.endDate).some((m) =>
+                    charged.has(`${m.year}-${String(m.month).padStart(2, "0")}`),
+                  ),
+                )
+                .map((o) => o.key);
+        if (keys.length === 0) keys = options.map((o) => o.key);
       }
     }
     const unknown = keys.find((key) => !byKey.has(key));
@@ -527,7 +691,7 @@ export class FeesService {
       if (!structure) {
         throw refuse("NOT_FOUND", "Fee structure not found in this school.");
       }
-      await assertSessionOpen(tx, structure.academicYearId);
+      await assertSessionOpen(tx, structure.academicYearId, "bill");
 
       const [head] = await tx
         .select({ id: feeHeads.id, category: feeHeads.category })
@@ -616,6 +780,8 @@ export class FeesService {
         .select({
           id: feeStructureLines.id,
           frequency: feeStructureLines.frequency,
+          feeHeadId: feeStructureLines.feeHeadId,
+          feeStructureId: feeStructureLines.feeStructureId,
           academicYearId: feeStructures.academicYearId,
         })
         .from(feeStructureLines)
@@ -627,7 +793,33 @@ export class FeesService {
           ),
         );
       if (!current) return null;
-      await assertSessionOpen(tx, current.academicYearId);
+      await assertSessionOpen(tx, current.academicYearId, "bill");
+
+      // Decision 1: once a line has dues, how often it charges is locked. A
+      // new frequency names its periods differently, so the old dues would stay
+      // and new ones would charge the same months again (fee rules R1).
+      if (input.frequency !== undefined && input.frequency !== current.frequency) {
+        const [billed] = await tx
+          .select({ id: feeInstallments.id })
+          .from(feeInstallments)
+          .innerJoin(
+            studentFeeAssignments,
+            eq(studentFeeAssignments.id, feeInstallments.studentFeeAssignmentId),
+          )
+          .where(
+            and(
+              eq(studentFeeAssignments.feeStructureId, current.feeStructureId),
+              eq(feeInstallments.feeHeadId, current.feeHeadId),
+            ),
+          )
+          .limit(1);
+        if (billed) {
+          throw refuse(
+            "CONFLICT",
+            "This fee already has dues, so how often it's charged can't change. You can still change its price or months.",
+          );
+        }
+      }
 
       const { periodKeys, ...values } = input;
       // Changing only the months has no column to set; the schedule is the edit.
@@ -661,6 +853,14 @@ export class FeesService {
     periodId: string,
     input: { amount?: string; dueDate?: string },
   ) {
+    const [owner] = await db
+      .select({ academicYearId: feeStructures.academicYearId })
+      .from(feeLinePeriods)
+      .innerJoin(feeStructureLines, eq(feeStructureLines.id, feeLinePeriods.feeStructureLineId))
+      .innerJoin(feeStructures, eq(feeStructures.id, feeStructureLines.feeStructureId))
+      .where(and(eq(feeLinePeriods.id, periodId), scopeWhere(atSchoolLevel(scope), PERIOD_SCOPE)));
+    if (!owner) return null;
+    await assertSessionOpen(db, owner.academicYearId, "bill");
     const [period] = await db
       .update(feeLinePeriods)
       .set({
@@ -682,12 +882,17 @@ export class FeesService {
     const schoolId = requireSchoolId(scope);
     return db.transaction(async (tx) => {
       const [structure] = await tx
-        .select({ id: feeStructures.id, classId: feeStructures.classId })
+        .select({
+          id: feeStructures.id,
+          classId: feeStructures.classId,
+          academicYearId: feeStructures.academicYearId,
+        })
         .from(feeStructures)
         .where(and(eq(feeStructures.id, structureId), eq(feeStructures.schoolId, schoolId)));
       if (!structure) {
         throw refuse("NOT_FOUND", "Fee structure not found in this school.");
       }
+      await assertSessionOpen(tx, structure.academicYearId, "bill");
       if (sectionIds.length > 0) {
         const found = await tx
           .select({ id: sections.id })
@@ -896,8 +1101,11 @@ export class FeesService {
           .update(feeInstallments)
           .set({
             paymentStatus: "unpaid",
+            cancelReason: null,
+            cancelledAt: null,
             amount: subscription.monthlyAmount,
             concessionAmount: "0",
+            discountAmount: "0",
             netAmount: subscription.monthlyAmount,
             paidAmount: "0",
           })
@@ -906,6 +1114,9 @@ export class FeesService {
               eq(feeInstallments.studentFeeAssignmentId, assignment.id),
               eq(feeInstallments.feeHeadId, input.feeHeadId),
               eq(feeInstallments.paymentStatus, "cancelled"),
+              // Only what stopping the service cancelled: a month cancelled
+              // because the student left, or by staff, stays cancelled.
+              eq(feeInstallments.cancelReason, "service_stopped"),
               gte(feeInstallments.dueDate, subscription.subscribedFrom),
               subscription.subscribedTo
                 ? lte(feeInstallments.dueDate, subscription.subscribedTo)
@@ -961,6 +1172,7 @@ export class FeesService {
         )
         .returning();
       if (!subscription) return null;
+      await assertSessionOpen(tx, subscription.academicYearId);
       const [assignment] = await tx
         .select({ id: studentFeeAssignments.id })
         .from(studentFeeAssignments)
@@ -973,7 +1185,7 @@ export class FeesService {
       if (assignment) {
         await tx
           .update(feeInstallments)
-          .set({ paymentStatus: "cancelled" })
+          .set({ paymentStatus: "cancelled", cancelReason: "service_stopped", cancelledAt: new Date() })
           .where(
             and(
               eq(feeInstallments.studentFeeAssignmentId, assignment.id),
@@ -1078,12 +1290,16 @@ export class FeesService {
         throw refuse("BAD_REQUEST", "A percentage concession can be at most 100%.");
       }
 
-      const appliedCents = [
-        ...concessionShares(
-          [{ calculationType: input.calculationType, valueCents, coveredPeriods }],
-          coveredPeriods.map((key) => ({ key, amountCents: amounts.get(key) ?? 0n })),
-        ).values(),
-      ].reduce((acc, part) => acc + part, 0n);
+      const split = concessionShares(
+        [{ calculationType: input.calculationType, valueCents, coveredPeriods }],
+        coveredPeriods.map((key) => ({ key, amountCents: amounts.get(key) ?? 0n })),
+      );
+      const appliedCents = [...split.values()].reduce((acc, part) => acc + part, 0n);
+      // A flat amount's split is fixed now, so later price changes can't move it.
+      const coveredShares =
+        input.calculationType === "flat"
+          ? Object.fromEntries(coveredPeriods.map((key) => [key, String(split.get(key) ?? 0n)]))
+          : null;
 
       const [concession] = await tx
         .insert(feeConcessions)
@@ -1094,6 +1310,7 @@ export class FeesService {
           studentFeeAssignmentId: assignmentId,
           concessionAmount: fromCents(appliedCents),
           coveredPeriods,
+          coveredShares,
           approvedBy: actorId,
           approvedAt: new Date(),
           createdBy: actorId,
@@ -1139,6 +1356,11 @@ export class FeesService {
       if (!concession) {
         throw refuse("NOT_FOUND", "That concession could not be found, or was already withdrawn.");
       }
+      const [owner] = await tx
+        .select({ academicYearId: studentFeeAssignments.academicYearId })
+        .from(studentFeeAssignments)
+        .where(eq(studentFeeAssignments.id, concession.studentFeeAssignmentId));
+      if (owner) await assertSessionOpen(tx, owner.academicYearId);
       await feesBillingService.recomputeAssignmentConcessions(
         scope,
         concession.studentFeeAssignmentId,

@@ -10,7 +10,7 @@ import {
   updateClassSchema,
   updateSectionSchema,
 } from "@repo/contracts";
-import { academicService, attendanceService } from "@repo/services";
+import { academicService, attendanceService, feesBillingService } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { router, staffListProcedure, staffProcedure, type OwnerResolver } from "../trpc";
@@ -232,6 +232,9 @@ const academicYearRouter = router({
         endDate: input.data.endDate ?? before.endDate,
       };
       const moved = next.startDate !== before.startDate || next.endDate !== before.endDate;
+      if (moved) {
+        await feesBillingService.assertSessionDatesMayMove(input.id, before, next);
+      }
       if (moved && next.endDate >= next.startDate) {
         const preview = await attendanceService.previewSessionDates(ctx.scope, {
           academicYearId: input.id,

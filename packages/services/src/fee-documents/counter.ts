@@ -45,7 +45,13 @@ const STATUS_NOTE: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
-const counted = (status: string) => status === "cleared" || status === "pending";
+/**
+ * Money that came in that day. A payment reversed later still came in on its
+ * day; the reversal is its own outflow on the day it happened (fee rules R21).
+ * A bounced or cancelled payment never arrived.
+ */
+const counted = (status: string) =>
+  status === "cleared" || status === "pending" || status === "reversed";
 
 /** One day at the counter. Totals count only money that is, or may yet be, real. */
 export function dayBookTotals(payments: DayBookPayment[], refunds: DayBookRefund[]) {

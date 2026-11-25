@@ -251,8 +251,11 @@ export interface PlanInput {
   isNewStudent: boolean;
   /** No due is late before billing started: earlier due dates move up to it. */
   billingStartedOn: string | null;
-  /** Spans the student was away (left, then rejoined). Periods inside are skipped. */
-  awayRanges: { from: string; to: string }[];
+  /**
+   * Spans the student was away: left then rejoined, or billing paused. A period
+   * wholly inside one is skipped; `to` null means still away.
+   */
+  awayRanges: { from: string; to: string | null }[];
 }
 
 /** One due this student should have, before the database sees it. */
@@ -311,7 +314,7 @@ export function planDues(input: PlanInput): PlannedDue[] {
     }
 
     if (row.endDate < input.effectiveFrom) continue;
-    if (input.awayRanges.some((r) => r.from < row.startDate && row.endDate < r.to)) continue;
+    if (wholeInsideAway(row, input.awayRanges)) continue;
 
     let amountCents = row.amountCents;
     if (input.effectiveFrom > row.startDate) {
@@ -362,6 +365,12 @@ export interface ConcessionRule {
   /** Paise for flat. For percentage, the percent in paise: 10% is 1000n. */
   valueCents: bigint;
   coveredPeriods: string[];
+  /**
+   * A flat concession's share of each covered due, fixed when it was granted.
+   * When present it is used as is (capped at what a due can take), so later
+   * schedule changes can't move the total (fee rules R6).
+   */
+  fixedShares?: Record<string, bigint> | null;
 }
 
 /**
@@ -390,6 +399,8 @@ export function concessionShares(
       for (const key of covered) {
         parts.set(key, ((amountOf.get(key) ?? 0n) * rule.valueCents) / 10000n);
       }
+    } else if (rule.fixedShares) {
+      for (const key of covered) parts.set(key, rule.fixedShares[key] ?? 0n);
     } else {
       const total = covered.reduce((acc, key) => acc + (amountOf.get(key) ?? 0n), 0n);
       if (total <= 0n) continue;
@@ -619,4 +630,49 @@ export function allocateOldestFirst(
     remaining -= applied;
   }
   return allocations;
+}
+
+// ---------------------------------------------------------------------------
+// A due's period as dates (fee rules R3, R4)
+// ---------------------------------------------------------------------------
+
+/**
+ * The dates a due charges for, from its period key: a month, a quarter or
+ * half-year from its first month (cut at the session's end), a term, or the
+ * whole session for a one-time fee. A one-off charge (`one:…`) has no period:
+ * nothing automatic ever cancels or reopens it.
+ */
+export function periodSpanOf(
+  periodKey: string,
+  session: { startDate: string; endDate: string },
+  termSpans: Map<string, { startDate: string; endDate: string }>,
+): { startDate: string; endDate: string } | null {
+  if (periodKey.startsWith("one:")) return null;
+  if (periodKey === "once") return { startDate: session.startDate, endDate: session.endDate };
+  if (periodKey.startsWith("term:")) return termSpans.get(periodKey.slice(5)) ?? null;
+  const match = /^(?:(q|h):)?(\d{4})-(\d{2})$/.exec(periodKey);
+  if (!match) return null;
+  const size = match[1] === "q" ? 3 : match[1] === "h" ? 6 : 1;
+  const year = Number(match[2]);
+  const month = Number(match[3]);
+  const lastIndex = month - 1 + size - 1;
+  const lastYear = year + Math.floor(lastIndex / 12);
+  const lastMonth = (lastIndex % 12) + 1;
+  const end = isoOf(lastYear, lastMonth, daysInMonth(lastYear, lastMonth));
+  return {
+    startDate: later(isoOf(year, month, 1), session.startDate),
+    endDate: earlier(end, session.endDate),
+  };
+}
+
+/**
+ * True when a period lies wholly inside one of the spans the student was away
+ * (left, or billing paused). Back for any part of a period means it is owed.
+ * A span with no end runs on for ever.
+ */
+export function wholeInsideAway(
+  span: { startDate: string; endDate: string },
+  away: { from: string; to: string | null }[],
+): boolean {
+  return away.some((r) => r.from < span.startDate && (r.to === null || span.endDate < r.to));
 }

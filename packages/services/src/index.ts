@@ -63,6 +63,8 @@ export * from "./fees-billing.service";
 // the named status transitions, refunds, waivers, the gateway system path.
 export * from "./fees-collection.service";
 export * from "./fees-dashboard.service";
+export * from "./fees-integrity.service";
+export * from "./fees-session.service";
 
 // Fees: printed documents. The API fills a template and returns HTML; the client
 // turns it into a PDF. Templates live here so a layout fix needs no app release.

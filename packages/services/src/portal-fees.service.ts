@@ -222,7 +222,9 @@ class PortalFeesService {
     input: { studentId: string; paymentId: string },
   ) {
     const child = await this.ownedPayment(ownedStudentIds, input);
-    const document = await feeDocumentsService.receipt(childScope(child), input.paymentId, undefined);
+    const document = await feeDocumentsService.receipt(childScope(child), input.paymentId, undefined, {
+      forFamily: true,
+    });
     if (!document) throw refuse("NOT_FOUND", PAYMENT_NOT_FOUND);
     return document;
   }

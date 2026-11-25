@@ -136,13 +136,22 @@ export const feesCopy = {
     oneOffNeedsAmount: "Enter an amount above zero.",
     oneOffDone: (amount: string) => `${amount} added to this student's dues.`,
     suspendAction: "Pause billing",
-    suspendHint: "Long leave: no new dues until restored",
-    suspendBody: "No new dues are created while billing is paused. Dues already created stay as they are.",
+    suspendHint: "Long leave: months away aren't charged",
+    suspendBody:
+      "Dues for the months ahead are put aside, and nothing new is created. Months the student is away for completely aren't charged. Dues with money on them stay as they are.",
     suspendDone: "Billing paused.",
     restoreAction: "Restore billing",
-    restoreHint: "New dues start again",
-    restoreBody: "Billing starts again, and any dues missed while paused are created.",
+    restoreHint: "Billing starts again",
+    restoreBody:
+      "Billing starts again from this month. A month the student was away for completely isn't charged; a month they're back for any part of is.",
     restoreDone: "Billing restored.",
+    newStudentOn: "Mark as new admission",
+    newStudentOff: "Mark as already studying",
+    newStudentOnBody:
+      "Fees for new students only, like an admission fee, are added to this student's dues.",
+    newStudentOffBody:
+      "Unpaid fees for new students only come off this student's dues. Once one has money on it, this can't change.",
+    newStudentDone: "Saved.",
     saving: "Saving…",
     whichStructure: "Which fee structure",
     cancelDueAction: "Cancel this due",
@@ -173,6 +182,8 @@ export const feesCopy = {
       noDues: "No dues",
       ledger: "Ledger",
       pause: "Pause billing",
+      newStudentYes: "New admission",
+      newStudentNo: "Not a new admission",
       restore: "Restore billing",
     },
     noDuesBlocked: (amount: string) =>
@@ -220,6 +231,8 @@ export const feesCopy = {
   },
   line: {
     howOften: "How often",
+    frequencyLocked:
+      "Locked: this fee already has dues. You can still change the price or the months; dues already created keep their price.",
     frequencies: {
       monthly: "Monthly",
       quarterly: "Quarterly",
@@ -379,6 +392,9 @@ export const feesCopy = {
       },
     },
     monthsSheetTitle: "Months and due day",
+    applyToFeesLabel: "Also update fees already set up",
+    applyToFeesHelp:
+      "For months no due has been created for yet. Dues already created never change.",
     monthsLabel: "Months you charge",
     monthsHelp: "Untick a month you take no fee for, such as a summer break. A school joining mid-session ticks only the months left.",
     dueDayLabel: "A fee is due on",

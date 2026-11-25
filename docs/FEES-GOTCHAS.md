@@ -34,6 +34,29 @@ current model), ADR-009 and ADR-049 (ledger and collection),
   because which dues the amount reaches decides the late fee. The bottom bar is
   the full amount.
 
+## The fee rules (ADR-082)
+
+- **Run the checks in any new money test.** `feesIntegrityService.check({ schoolId,
+  studentIds })` returns every stored row that breaks a rule in
+  `docs/design/fee-rules.md`; an empty list is clean. `fees-rules.integration.test.ts`
+  runs it after every step of random action sequences (`FEES_FUZZ_RUNS`,
+  `FEES_FUZZ_SEED` to widen or replay).
+- **Every cancel says why** (`cancel_reason`), and a database check refuses a cancelled
+  due without one. A step that brings a student back reopens only its own reason; never
+  write `paymentStatus: "cancelled"` without a reason, and never reopen "staff".
+- **"Back for any part of a period" is the rule** for leaving, rejoining and pausing,
+  through `periodSpanOf` and `wholeInsideAway`. Don't compare due dates for it: a due
+  created late carries today's date, not its period's.
+- **How often a line charges is locked once it has dues**, and a session's start can't move
+  once billing has started. Both rename periods, which bills the same months twice.
+- **Pass the mode to `assertSessionOpen`.** `"bill"` for anything that creates or
+  reprices dues (refused in a closing session); the default for every other fee write.
+  Bounce, reverse and refund skip it on purpose.
+- **A closed session's money lands in the running one.** `owedAgainAfterClose` adds what
+  is owed again as previous dues linked to the receipt. Previous dues are now unique per
+  (student, session, origin, source receipt).
+- **Month views read `FEE_MONTH`** in the dashboard service, not `due_date`.
+
 ## Creating dues
 
 - **Timing never changes an amount, but a paused school reads low.** While
@@ -52,6 +75,11 @@ current model), ADR-009 and ADR-049 (ledger and collection),
   isn't moved up to Start billing and turns late the moment it's created.
 - **Only move a due date up once a structure has started.** Flooring dates to
   today on an unstarted structure gave wrong dates.
+- **Production runs the sweep from `POST /api/cron/fees`**, not the in-process worker
+  (Hostinger stops idle processes). It needs `CRON_SECRET` and answers 500 when anything
+  failed or a rule is broken.
+- **The sweep bills active sessions** (and a current one still marked upcoming). A closing
+  or closed session bills nothing new.
 - **The sweep is on by default.** `FEES_WORKER_DISABLED=true` is for local walks.
   It covers all open sessions, bills unbilled admissions, reports failures and
   shows in `/health` as `feesSweeper`.
@@ -94,8 +122,9 @@ current model), ADR-009 and ADR-049 (ledger and collection),
 - **All fee dates are IST** (`todayInIst`).
 - **Money dates are checked after the locks** (`assertMoneyDate`), so the date
   check and the write see the same row.
-- **Previous dues from an earlier session don't close that session's dues.**
-  Until promotion ships, staff must not collect both.
+- **Previous dues entered by hand don't close the earlier session's dues.** Closing that
+  session does (ADR-082): it carries unpaid fees forward and freezes the old dues. Until
+  it's closed, staff must not collect both.
 - **Demo data must sit in a current session.** With the seed's 2025-26 in October
   2026 every due was overdue and late fees fired on every payment. Seed with
   `pnpm db:seed -- --current-session`.

@@ -505,6 +505,20 @@
       "when": 1795640926168,
       "tag": "0071_admission_number_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1795644575603,
+      "tag": "0072_fees_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1795645140952,
+      "tag": "0073_fees_concession_shares",
+      "breakpoints": true
     }
   ]
 }

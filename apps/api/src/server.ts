@@ -15,6 +15,7 @@ import { mountPortalClaim } from "./portal-claim";
 import { mountStaffJoin } from "./staff-join";
 import { homeworkWorkerHealth } from "./homework-worker";
 import { feesWorkerHealth } from "./fees-worker";
+import { feesCronHealth, feesCronRouter } from "./fees-cron";
 import { storageWorkerHealth } from "./storage-worker";
 import { env } from "./env";
 
@@ -234,6 +235,9 @@ export function createServer(): Server {
    */
   app.use(feesWebhookRouter);
 
+  // The outside scheduler's entry for monthly dues and the money check.
+  app.use(feesCronRouter);
+
 
   // An explicit ceiling: JSON payloads beyond this are malformed by
   // definition today (no file uploads yet), and an unbounded body parser is
@@ -294,6 +298,12 @@ export function createServer(): Server {
         startedAt: feesWorkerHealth.startedAt,
         lastSweepAt: feesWorkerHealth.lastSweepAt,
         lastSummary: feesWorkerHealth.lastSummary,
+      },
+      feesCron: {
+        enabled: Boolean(env.CRON_SECRET),
+        lastRunAt: feesCronHealth.lastRunAt,
+        lastSweep: feesCronHealth.lastSweep,
+        lastBreakCount: feesCronHealth.lastBreakCount,
       },
       storageSweeper: {
         enabled: env.STORAGE_WORKER_DISABLED !== "true",

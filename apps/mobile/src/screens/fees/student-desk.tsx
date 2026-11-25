@@ -44,6 +44,7 @@ import {
   AssignSheet,
   OneOffSheet,
   StatusSheet,
+  NewStudentSheet,
   VoidConcessionSheet,
   DueSheet,
 } from "./desk-actions";
@@ -58,6 +59,7 @@ type DeskSheet =
   | { kind: "concession"; assignmentId: string }
   | { kind: "one-off" }
   | { kind: "status"; assignmentId: string; next: "active" | "suspended" }
+  | { kind: "new-student"; assignmentId: string; next: boolean }
   | { kind: "void"; concessionId: string; label: string }
   | {
       kind: "due";
@@ -402,6 +404,15 @@ export function StudentFeeDeskScreen() {
           assignmentId: record.id,
           next: record.status === "active" ? "suspended" : "active",
         }),
+    });
+  }
+  if (record && canManage && record.status !== "cancelled") {
+    tiles.push({
+      key: "new-student",
+      icon: "students",
+      label: record.isNewStudent ? words.tiles.newStudentYes : words.tiles.newStudentNo,
+      onPress: () =>
+        setSheet({ kind: "new-student", assignmentId: record.id, next: !record.isNewStudent }),
     });
   }
 
@@ -831,6 +842,16 @@ export function StudentFeeDeskScreen() {
           academicYearId={academicYear.id}
           studentName={title}
           className={className}
+          onClose={() => setSheet(null)}
+          onDone={onDone}
+        />
+      ) : null}
+      {sheet?.kind === "new-student" ? (
+        <NewStudentSheet
+          organizationId={organizationId}
+          schoolId={schoolId}
+          assignmentId={sheet.assignmentId}
+          next={sheet.next}
           onClose={() => setSheet(null)}
           onDone={onDone}
         />

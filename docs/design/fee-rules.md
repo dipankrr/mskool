@@ -1,9 +1,9 @@
-# Fee rules: what must always be true — DRAFT for review
+# Fee rules: what must always be true
 
-> **Status: agreed 2026-11-26** (section 8). Being built on `feat/fees-hardening`. This page is the base
-> for the fees audit: every rule becomes a check that runs in tests, and the money
-> rules also run every day in production. No code or ADR changes until the owner
-> signs it off. Section 8 lists the decisions only the owner can make.
+> **Status: agreed 2026-11-26, built as ADR-082.** Every rule that can be read from stored
+> rows is a check in `fees-integrity.service.ts`, run after every step of the random test
+> and daily in production (`POST /api/cron/fees`). Section 11 says what each rule's state
+> is after the build; sections 1 to 7 keep the state found by the review.
 
 Each rule says what must be true, why it matters, and where it stands today:
 
@@ -302,3 +302,35 @@ is not true (R1). It gets corrected when the fix is decided.
 - The **same SQL checks run daily in production** and alert when any row comes
   back (R29).
 - R15 and R17 get their own parallel tests. R22 to R25 get one test per write path.
+
+## 11. After the build (2026-11-26)
+
+| Rule | Now | How |
+|---|---|---|
+| R1 one charge per month | Holds | Frequency locked once a line has dues; session start can't move after billing. Checked. |
+| R2 only what the schedule says | Unchecked | Unchanged. |
+| R3 nothing for time away | Holds | Services skip time away; pauses are spans. Checked by the test. |
+| R4 nothing goes missing | Holds | Cancel reasons; rejoin, restore and services reopen their own. |
+| R5, R7, R8, R10, R13, R14, R16, R18, R19 | Hold | Unchanged; R7, R10, R18 are checked. |
+| R6 concessions exact | Holds | A flat split is fixed when granted. |
+| R9 paid matches records | Holds | Checked, refunds worked out in the service's order. |
+| R11 a payment adds up | Holds | Checked (old dev rows may still break the late-fee half). |
+| R12 a retry never pays twice | Holds | The one-off path compares the amount. |
+| R15 two cashiers at once | Unchecked | No parallel test yet. |
+| R17 refunds | Holds | Unchecked under two refunds at once. |
+| R20 ledger cash | Holds | Checked. |
+| R21 day book | Holds | Reversals counted on their own day. |
+| R22 closed is frozen | Holds | Statuses move; close and reopen; every fee write checks. |
+| R23 settings | Holds | Offer to update existing lines; start date locked. |
+| R24 money dates | Holds | One-off dates inside the session. |
+| R25 reports' month | Holds | Dashboard months by the month charged. |
+| R26 tenancy | Holds where checked | Unchanged. |
+| R27 family fields | Holds | Family receipt leaves out remarks. |
+| R28 automatic is automatic | Built | Cron route; needs the scheduler set up. |
+| R29 someone is told | Built | Cron answers 500 on any break; needs the scheduler's email on. |
+| R30 retired structure | Holds | Refused while students are billed from it. |
+
+Not done: "change from a chosen month" (frequency, moving students to another structure),
+prorating the rejoin month, parallel tests (R15, R17), performance items (#13 lease
+heartbeat, #26 parallel dashboard queries, #27 day book and cheque filters in SQL, #28
+search index), and a phone walk of the new screens.

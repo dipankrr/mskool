@@ -76,6 +76,12 @@ export const academicYears = pgTable(
     originalEndDate: date().notNull(),
 
     status: academicYearStatusEnum().notNull().default("upcoming"),
+    // Closing is a person's act (fee rules R22); reopening needs a reason.
+    closedAt: timestamp({ withTimezone: true }),
+    closedBy: text().references(() => user.id),
+    reopenedAt: timestamp({ withTimezone: true }),
+    reopenedBy: text().references(() => user.id),
+    reopenReason: varchar({ length: 255 }),
     // At most one per school — enforced by a partial exclusion constraint in
     // SQL, not here, because Drizzle cannot express a partial unique index as a
     // constraint the planner treats as exclusive.
@@ -854,6 +860,10 @@ export const studentEnrollments = pgTable(
       >()
       .notNull()
       .default([]),
+
+    // Staff's answer to "new admission?" at admission. Null = not asked; the
+    // fee rule then guesses (fee rules decision 13).
+    isNewAdmission: boolean(),
 
     promotionStatus: promotionStatusEnum(),
     // TRUE while waiting for a supplementary result before the next year's

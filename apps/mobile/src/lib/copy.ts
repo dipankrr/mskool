@@ -641,6 +641,32 @@ export const copy = {
       upcoming: "Upcoming",
       not_running: "Not running",
       past: "Past",
+      closing: "Closing",
+      closed: "Closed",
+    },
+    fees: {
+      closingTitle: "Fees: closing",
+      closingBody:
+        "The next session is running. Old fees can still be collected and corrected here, but nothing new is billed. Close it when the last fees are in and every cheque has cleared.",
+      closeAction: "Close session",
+      closeConfirmTitle: (name: string) => `Close ${name}?`,
+      closeConfirmBody:
+        "Each student's unpaid fees move to the running session as previous dues, where they're collected from now on. This session becomes read-only. Only an org admin can reopen it.",
+      closedDone: (count: number, amount: string, skipped: number) =>
+        `Closed. ${count} student${count === 1 ? "" : "s"} carried forward, ${amount} in all.` +
+        (skipped > 0
+          ? ` ${skipped} already had previous dues from this session entered by hand and were left as they were.`
+          : ""),
+      closedTitle: "Fees: closed",
+      closedBody:
+        "Unpaid fees were carried to the running session. Nothing can be billed or collected here. A bounced cheque or a refund is still recorded, and anything owed again goes to the running session.",
+      reopenAction: "Reopen",
+      reopenTitle: (name: string) => `Reopen ${name}?`,
+      reopenBody:
+        "The previous dues this session carried forward are withdrawn, so the fees are owed here again. This is refused if any of them has been paid.",
+      reasonLabel: "Why is it being reopened?",
+      reasonRequired: "Say why, in a few words.",
+      reopenedDone: "Reopened. Its fees can be collected here again.",
     },
     openHint: "Opens this session",
     noCurrentTitle: "No session is running",
@@ -955,6 +981,11 @@ export const copy = {
       sectionLabel: "Section",
       sectionName: (name: string) => `Section ${name}`,
       sectionLater: "Decide later",
+      newLabel: "Admission",
+      newYes: "New admission",
+      newNo: "Already studying here",
+      newHelp:
+        "Decides fees for new students only, like an admission fee. Left blank, the app decides: new if they're added after billing started.",
       noSections: "This class has no sections yet. You can assign one later.",
       strength: (count: number) => (count === 1 ? "1 student" : `${count} students`),
       noSessionTitle: "No active session",
@@ -3807,6 +3838,12 @@ export const copy = {
       refundSubmit: "Record refund",
       refunding: "Recording…",
       refundDone: (amount: string) => `Refund recorded: ${amount}.`,
+      refundOwedLabel: "After the refund",
+      refundOwedAgain: "They owe it again",
+      refundMoneyBack: "Money back only",
+      refundOwedAgainHelp:
+        "This session is closed, so what they owe again is added to the running session as previous dues.",
+      refundMoneyBackHelp: "Nothing is owed again. The fees it paid stay paid.",
       refundsLoadError: "Couldn't check what has already been refunded.",
       allRefunded: "This payment has been fully refunded.",
     },

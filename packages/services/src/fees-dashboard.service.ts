@@ -110,6 +110,26 @@ function endOfMonthOf(key: string): string {
 /** Waived and cancelled dues are not owed, and a due covered whole has no balance. */
 const OPEN_DUE = sql`${feeInstallments.paymentStatus} IN ('unpaid', 'partial')`;
 const BALANCE = sql`(${feeInstallments.netAmount} - ${feeInstallments.paidAmount})`;
+/**
+ * The month a due charges for (decision 5), as "YYYY-MM": a monthly due's own
+ * month, a quarter's or half-year's first month, otherwise its due date's
+ * month. A due created late is dated the day it was made so it isn't late
+ * at once, but it still belongs to the month it charges for. Due dates decide
+ * only what is late.
+ */
+const FEE_MONTH = sql<string>`(case
+  when ${feeInstallments.periodYear} is not null then ${feeInstallments.periodYear}::text || '-' || lpad(${feeInstallments.periodMonth}::text, 2, '0')
+  when ${feeInstallments.periodKey} ~ '^[qh]:[0-9]{4}-[0-9]{2}$' then substr(${feeInstallments.periodKey}, 3)
+  else to_char(${feeInstallments.dueDate}, 'YYYY-MM') end)`;
+
+/** The same month for a due already loaded. */
+function feeMonthOf(due: { periodYear: number | null; periodMonth: number | null; periodKey: string; dueDate: string }) {
+  if (due.periodYear !== null && due.periodMonth !== null) {
+    return `${due.periodYear}-${String(due.periodMonth).padStart(2, "0")}`;
+  }
+  const match = /^[qh]:(\d{4}-\d{2})$/.exec(due.periodKey);
+  return match?.[1] ?? due.dueDate.slice(0, 7);
+}
 const OPENING_OPEN = sql`${openingBalances.status} IN ('unpaid', 'partial')`;
 const OPENING_BALANCE = sql`(${openingBalances.amount} - ${openingBalances.paidAmount})`;
 
@@ -337,9 +357,9 @@ export class FeesDashboardService {
 
     const [dues] = await db
       .select({
-        dueThisMonth: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE} and ${feeInstallments.dueDate} between ${monthStart} and ${monthEnd}), 0)::text`,
-        billedThisMonth: sql<string>`coalesce(sum(${feeInstallments.netAmount}) filter (where ${feeInstallments.paymentStatus} <> 'waived' and ${feeInstallments.dueDate} between ${monthStart} and ${monthEnd}), 0)::text`,
-        paidOnThisMonth: sql<string>`coalesce(sum(${feeInstallments.paidAmount}) filter (where ${feeInstallments.paymentStatus} <> 'waived' and ${feeInstallments.dueDate} between ${monthStart} and ${monthEnd}), 0)::text`,
+        dueThisMonth: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE} and ${FEE_MONTH} = ${month}), 0)::text`,
+        billedThisMonth: sql<string>`coalesce(sum(${feeInstallments.netAmount}) filter (where ${feeInstallments.paymentStatus} <> 'waived' and ${FEE_MONTH} = ${month}), 0)::text`,
+        paidOnThisMonth: sql<string>`coalesce(sum(${feeInstallments.paidAmount}) filter (where ${feeInstallments.paymentStatus} <> 'waived' and ${FEE_MONTH} = ${month}), 0)::text`,
         upToNow: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE} and ${feeInstallments.dueDate} <= ${monthEnd}), 0)::text`,
         later: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE} and ${feeInstallments.dueDate} > ${monthEnd}), 0)::text`,
       })
@@ -444,7 +464,7 @@ export class FeesDashboardService {
     const trendMonths = sessionMonths.slice(Math.max(0, anchorIndex - 5), anchorIndex + 1);
     const trendRows = await db
       .select({
-        month: sql<string>`to_char(${feeInstallments.dueDate}, 'YYYY-MM')`,
+        month: FEE_MONTH,
         balance: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE}), 0)::text`,
       })
       .from(feeInstallments)
@@ -455,7 +475,7 @@ export class FeesDashboardService {
           dueScope,
         ),
       )
-      .groupBy(sql`to_char(${feeInstallments.dueDate}, 'YYYY-MM')`);
+      .groupBy(FEE_MONTH);
     const trendOf = new Map(trendRows.map((row) => [row.month, row.balance]));
 
     const [heads] = await db
@@ -747,7 +767,7 @@ export class FeesDashboardService {
     const COUNTED = sql`${feeInstallments.paymentStatus} NOT IN ('cancelled', 'waived')`;
     const [withDues, perMonth] = await Promise.all([
       db
-        .selectDistinct({ key: sql<string>`to_char(${feeInstallments.dueDate}, 'YYYY-MM')` })
+        .selectDistinct({ key: FEE_MONTH })
         .from(feeInstallments)
         .where(
           and(
@@ -760,7 +780,7 @@ export class FeesDashboardService {
         ? db
             .select({
               studentId: feeInstallments.studentId,
-              key: sql<string>`to_char(${feeInstallments.dueDate}, 'YYYY-MM')`,
+              key: FEE_MONTH,
               paid: sql<string>`coalesce(sum(${feeInstallments.paidAmount}), 0)::text`,
               balance: sql<string>`coalesce(sum(greatest(${BALANCE}, 0)) filter (where ${OPEN_DUE}), 0)::text`,
             })
@@ -773,7 +793,7 @@ export class FeesDashboardService {
                 scopeWhere(scopes.map(atSchoolLevel), INSTALLMENT_SCOPE),
               ),
             )
-            .groupBy(feeInstallments.studentId, sql`to_char(${feeInstallments.dueDate}, 'YYYY-MM')`)
+            .groupBy(feeInstallments.studentId, FEE_MONTH)
         : Promise.resolve([]),
     ]);
 
@@ -989,7 +1009,7 @@ export class FeesDashboardService {
       concession += toCents(due.concessionAmount);
       discount += toCents(due.discountAmount);
       if (due.paymentStatus === "waived") continue;
-      const key = due.dueDate.slice(0, 7);
+      const key = feeMonthOf(due);
       const entry = perMonth.get(key) ?? { net: 0n, paid: 0n, balance: 0n };
       entry.net += toCents(due.netAmount);
       entry.paid += toCents(due.paidAmount);

@@ -32,6 +32,7 @@ import {
   quotePaymentSchema,
   updateFeeSessionSettingsSchema,
   updateLinePeriodSchema,
+  feeSessionSettingsSavedSchema,
   voidConcessionSchema,
   voidOpeningBalanceSchema,
   duesListSchema,
@@ -73,6 +74,7 @@ import {
   feesCollectionService,
   feesDashboardService,
   feesService,
+  feesSessionService,
 } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -181,15 +183,80 @@ export const feesRouter = router({
           ...schoolParent.shape,
         }),
       )
-      .output(feeSessionSettingsSchema)
-      .mutation(({ ctx, input }) =>
-        feesBillingService.setSessionSettings(ctx.scope, input.academicYearId, input.data),
+      .output(feeSessionSettingsSavedSchema)
+      .mutation(async ({ ctx, input }) => {
+        const { applyToFees, ...data } = input.data;
+        const settings = await feesBillingService.setSessionSettings(
+          ctx.scope,
+          input.academicYearId,
+          data,
+        );
+        if (!applyToFees) return settings;
+        const applied = await feesService.applySettingsToLines(ctx.scope, input.academicYearId);
+        return { ...settings, applied };
+      }
       ),
   }),
 
   // -------------------------------------------------------------------------
   // The Fees dashboard and the student fee page
   // -------------------------------------------------------------------------
+  // -------------------------------------------------------------------------
+  // Closing a session (fee rules R22, decisions 8 and 11)
+  // -------------------------------------------------------------------------
+  session: router({
+    close: staffProcedure("fee_payment:approve")
+      .meta({
+        openapi: {
+          method: "POST",
+          path: "/fee-sessions/{academicYearId}/close",
+          tags: ["fees"],
+          summary: "Close a session: carry unpaid fees forward and freeze it",
+          protect: true,
+        },
+      })
+      .input(z.object({ academicYearId: z.uuid(), ...schoolParent.shape }))
+      .output(
+        z.object({
+          carriedCount: z.number().int(),
+          carriedAmount: z.string(),
+          skippedStudentIds: z.array(z.uuid()),
+          intoAcademicYearId: z.uuid(),
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        feesSessionService.closeSession(ctx.scope, input.academicYearId, ctx.userId),
+      ),
+
+    reopen: staffProcedure("academic_year:update")
+      .meta({
+        openapi: {
+          method: "POST",
+          path: "/fee-sessions/{academicYearId}/reopen",
+          tags: ["fees"],
+          summary: "Reopen a closed session, with a reason",
+          protect: true,
+        },
+      })
+      .input(
+        z.object({
+          academicYearId: z.uuid(),
+          reason: z.string().min(3).max(255),
+          ...schoolParent.shape,
+        }),
+      )
+      .output(z.object({ withdrawnCount: z.number().int() }))
+      .mutation(async ({ ctx, input }) => {
+        const result = await feesSessionService.reopenSession(
+          ctx.scope,
+          input.academicYearId,
+          input.reason,
+          ctx.userId,
+        );
+        return { withdrawnCount: result.withdrawnCount };
+      }),
+  }),
+
   dashboard: router({
     overview: staffListProcedure("fee_report:read")
       .meta({
@@ -918,6 +985,22 @@ export const feesRouter = router({
       .output(studentFeeAssignmentSelectSchema)
       .mutation(({ ctx, input }) =>
         feesBillingService.setAssignmentStatus(ctx.scope, input.id, input.status),
+      ),
+
+    setNewStudent: staffProcedure("student_fee_assignment:update")
+      .meta({
+        openapi: {
+          method: "PATCH",
+          path: "/fee-assignments/{id}/new-student",
+          tags: ["fees"],
+          summary: "Correct whether a student is a new admission",
+          protect: true,
+        },
+      })
+      .input(z.object({ id: z.uuid(), isNewStudent: z.boolean(), ...schoolParent.shape }))
+      .output(studentFeeAssignmentSelectSchema)
+      .mutation(({ ctx, input }) =>
+        feesBillingService.setNewStudent(ctx.scope, input.id, input.isNewStudent),
       ),
 
     billClass: staffProcedure("student_fee_assignment:create")

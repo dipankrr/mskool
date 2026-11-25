@@ -21,7 +21,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ### To decide or build
 
-- **Onboarding fixes, still open** (the code review of 2026-11-26; the eight must-fix items are done, see the Done log): auto-numbered admission numbers per school (format setting, pre-filled); "New admission / Already studying" picker for the fees new-student rule; guardian phone edit moving only one sibling's family link; guardian, staff-move and session-date writes not in one transaction; enrolling into a deactivated class/section and section capacity not checked; subject teacher for a subject the class lacks; terms that overlap, can't be removed, or fall outside a shortened session; deactivate-from-profile not cancelling later dues or family access; admit screen reloading the whole register after each admission; the two public account-status endpoints with no error handling (Express 4); teacher assignment dates in UTC.
+- **Onboarding fixes, still open** (the code review of 2026-11-26; the eight must-fix items are done, see the Done log): auto-numbered admission numbers per school (format setting, pre-filled); guardian phone edit moving only one sibling's family link; guardian, staff-move and session-date writes not in one transaction; enrolling into a deactivated class/section and section capacity not checked; subject teacher for a subject the class lacks; terms that overlap, can't be removed, or fall outside a shortened session; deactivate-from-profile not cancelling later dues or family access; admit screen reloading the whole register after each admission; the two public account-status endpoints with no error handling (Express 4); teacher assignment dates in UTC.
 - **Results v2 (ADR-079)**: rules in `docs/design/exam-result-rules.md`; mobile slice plan `docs/design/mobile/07-exams-results-v2.md`. Built on `feat/exam-results-v2` (not pushed): backend (engine, 0063-0065, loader, setup, batch marks, publish / re-issue / correct / lock / unlock, remarks, holds, adjustments, term grades in the carrying exam) and staff mobile M1-M6 (results screen for exam, term and final; batched marks with Medical and remark; pass rules; how results are made; class subject parts / combined / scale; exam form term-grades switch; student subjects and stream; withhold, remark, adjust, lock / unlock); old term-grade screens removed. Open: lock / unlock not walked on a phone (no v2-published exam in demo data); teacher-only login walk; board check A-C through the screens; 40 marks with the network cut; family side reading v2 cards and holds; hub readiness by the lookup; remove old result tables and `term_assessments`; web.
 - **Exams after setup (ADR-078)**: Marks → Results → Published built from `exams-marks-to-publish.html` with the bead stage track. Not walked: a full save from the number pad, checking ticks with checking on, publish from the new sheet, a correction re-issue, iOS, a teacher-only login. Results still need Recalculate; background calculation and hosting the API near the database are open.
 - **Fees tab redesign**: mockup `docs/design/mobile/prototype/fees-dashboard.html`. Waiting on the owner's answers to 5 questions. Not built.
@@ -39,7 +39,11 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **Admit cards and Print (ADR-077)**: built 2026-11-20 from `docs/design/mobile/prototype/print-admit-cards.html`; walked on the emulator as admin (list, Print sheet, dues day, one student, exam picker, menu, Android print preview of card + notice with UPI QR). Not walked: Collect then back (the paid message), a teacher-only login, an "All sections" print, a real printer, iOS. Instruction text per exam and seat numbers not built.
 - **Cleanup**: `apps/mobile/src/screens/more/showcase-card.tsx` is no longer used. It carries an owner edit, so it was left in place.
 
+- **Fees hardening (ADR-082, `docs/design/fee-rules.md`)**: built. Open: set `CRON_SECRET` and the daily cron-job.org call in production; "change from a chosen month" (frequency, moving students to another structure); prorating the rejoin month; parallel tests for two cashiers and two refunds at once; performance (sweep lease heartbeat, parallel dashboard queries, day book and cheque filters in SQL, search index).
+
 ### Not checked on a device
+
+- **Fees hardening (2026-11-26)**: none walked. Walk: a fee line with dues shows how often as locked; admit with New admission / Already studying; the fee page's new-admission tile both ways; pause and restore wording; months and due day with "also update fees"; a session moving to Closing, Close (with a pending cheque refused first), Reopen with a reason; a refund in a closed session with "money back only".
 
 - **Onboarding fixes (2026-11-26)**: none walked on a phone yet. Walk a fresh school: provision, join with the code, session, classes and sections, deactivate and Bring back, admit with father and mother on one number, Move to another class or section, correct an admission number, a retried Admit on a cut network.
 - **Teacher logins**: Staff Home and More v3 have only been walked as the org admin.
@@ -60,6 +64,12 @@ What is still open, one line each. Last checked against git and the code on 2026
 ---
 
 ## Done log (newest first)
+
+### 2026-11-26 — Fees hardening (ADR-082)
+
+Rules and owner decisions in `docs/design/fee-rules.md`. Migrations 0072 (cancel reasons, pause spans, new admission, previous dues linked to a receipt, refund "money back only", session close fields; backfills cancelled dues as "staff" and the current session as active) and 0073 (fixed flat concession shares, two session-leading indexes). New `fees-integrity.service.ts` (the rules as checks), `fees-session.service.ts` (close, reopen, owed again after close), `apps/api/src/fees-cron.ts` (`POST /api/cron/fees`). Routes `fees.session.close/reopen`, `fees.assignment.setNewStudent`; `settings.setSession` takes `applyToFees`; refunds take `reopensDues`. Phone: frequency lock, pause wording, refund choice, Close / Reopen on the session screen, new admission on admit and the fee page, "also update fees" in months and due day.
+
+Gates: services, trpc, api, web and mobile type-checks clean (outside the untracked `probe-*` tests); 352 services unit tests and 56 mobile fee tests pass; `fees-rules.integration.test.ts` (9 fix tests and the random-sequence run) and the three existing fee suites pass against the dev database; `check:openapi` lists the new routes. Not walked on a phone.
 
 The full record of each finished chunk. Words about branches, merges and pushes below were
 true on the day each entry was written. Check git for the current state.

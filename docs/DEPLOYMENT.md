@@ -111,7 +111,8 @@ checking the hosted one so there is one writer and one set of rate-limit observa
 | `REDIS_URL` | `rediss://…` | Upstash TLS URL, not `redis://`. |
 | `FEE_WEBHOOK_SECRET` | optional | Omit it and the gateway webhook answers 404. Set it only when a gateway is wired. |
 | `HOMEWORK_WORKER_DISABLED` | `true` on Hostinger for now | Hostinger stops idle processes, so an in-process schedule is not reliable. |
-| `FEES_WORKER_DISABLED` | `true` on Hostinger for now | Same limitation; add a cron entry point or use an always-on host before enabling it. |
+| `FEES_WORKER_DISABLED` | `true` on Hostinger | Same limitation. Monthly dues come from the cron route below instead. |
+| `CRON_SECRET` | a long random string (24+ characters) | Unlocks `POST /api/cron/fees` (ADR-082). Unset, the route answers 404, so monthly automatic dues never get made on Hostinger. |
 | `DISABLE_RATE_LIMIT` | unset | `true` is a test-suite escape hatch; never in production. |
 | `STORAGE_ENDPOINT`, `STORAGE_REGION` | the R2 S3 endpoint, `auto` | Another S3-compatible provider takes its own endpoint and region. |
 | `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY` | the prod token | Scoped to the two prod buckets only. |
@@ -233,6 +234,27 @@ Local verification done on 2026-11-04 against the built bundle:
 
 ---
 
+## Fees cron
+
+Monthly automatic dues and the daily money check run from one route (ADR-082):
+
+```text
+POST https://api.mskool.in/api/cron/fees
+Authorization: Bearer <CRON_SECRET>
+```
+
+1. Set `CRON_SECRET` in Hostinger's environment and redeploy.
+2. Add a job at an outside scheduler (cron-job.org works on the free plan): the POST
+   above, **once a day at 06:00 IST** (00:30 UTC), with **notify on failure** turned on and
+   sent to the owner's email. A request timeout of at least 5 minutes, because the first
+   call also wakes the stopped process.
+3. Check `/health` → `feesCron.lastRunAt` the next morning.
+
+It answers **200** when every automatic school is up to date and every fee rule holds,
+and **500** with a JSON list when anything failed or any rule is broken. A 500 is the
+alert: read the list, then the server log (`[fees-cron]` lines). Calling it more often
+is safe; the sweep only fills what is missing.
+
 ## Hostinger limits that matter
 
 - **120-second request cap.** The exam compute is ~4 s for 20 students × 3 subjects; a very
@@ -241,8 +263,8 @@ Local verification done on 2026-11-04 against the built bundle:
 - **No Docker or local Redis.** Neon and Upstash are external, so this is fine.
 - **Processes stop after an idle period**, not only on deploy/restart. The next request
   starts the API again, but in-process timers are not a scheduler. Keep both workers
-  disabled on Hostinger until a finishing cron script or secret-protected cron route exists,
-  or move the API to an always-on host. That cron entry point does not exist yet.
+  disabled on Hostinger. Fees run from the cron route (see **Fees cron** below); homework
+  still has no cron entry point.
 - **One Node process.** Do not add PM2 or cluster mode; Hostinger already manages the
   process.
 - **Deploys restart the app.** Ship outside school hours.

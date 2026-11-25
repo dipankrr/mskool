@@ -261,6 +261,23 @@ export const updateFeeSessionSettingsSchema = feeSessionSettingsSchema.partial()
     .string()
     .regex(/^[A-Za-z0-9]{1,20}$/, "Use letters and numbers only.")
     .optional(),
+  /**
+   * Also bring the session's existing fees in line with new charged months and
+   * due day, for periods no due has been created for yet (decision 12). Dues
+   * already created never change.
+   */
+  applyToFees: z.boolean().optional(),
+});
+
+/** What saving settings did to existing fees, when asked to. */
+export const feeSessionSettingsSavedSchema = feeSessionSettingsSchema.extend({
+  applied: z
+    .object({
+      linesUpdated: z.number().int(),
+      /** Periods left as they were because dues already exist for them. */
+      periodsKept: z.number().int(),
+    })
+    .optional(),
 });
 export type UpdateFeeSessionSettingsInput = z.infer<typeof updateFeeSessionSettingsSchema>;
 
@@ -381,6 +398,7 @@ export const createConcessionSchema = createInsertSchema(feeConcessions, {
     studentFeeAssignmentId: true, // addressed as the explicit parent
     concessionAmount: true, // computed by the service, never sent
     coveredPeriods: true, // fixed by the service when created
+    coveredShares: true, // fixed by the service when created (fee rules R6)
     status: true,
     voidedAt: true,
     voidedBy: true,
@@ -634,6 +652,11 @@ export const recordRefundSchema = z.object({
   refundMode: feeRefundModeSchema,
   transactionReference: z.string().min(1).max(150).nullish(),
   reason: z.string().min(1).max(500),
+  /**
+   * False is "money back only": the dues it came off stay paid. Only a closed
+   * session offers it (decision 11); an open session always reopens them.
+   */
+  reopensDues: z.boolean().optional(),
 });
 export type RecordRefundInput = z.infer<typeof recordRefundSchema>;
 

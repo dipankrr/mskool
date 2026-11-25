@@ -3831,3 +3831,68 @@ mark are not working days for anyone, even if the school later back-fills them; 
 an earlier day moves the start back with it, since the start is read from the marks. Stored
 summaries pick up the rule on the next save in that section. An explicit "started on the
 app" date per school can replace the automatic start later if a school needs to override it.
+
+## ADR-082 - Fee hardening: the fee rules, why a due was cancelled, and closing a session
+
+**Amends** ADR-058 (it said editing months or frequency "cannot skip or duplicate a due"; changing
+frequency after billing did duplicate them) and ADR-051 (the in-process sweep is no longer the only
+way dues get made). Rules, decisions and their status: `docs/design/fee-rules.md`.
+
+**Context.** A review on 2026-11-25 found real money bugs before any school went live: changing a
+line from monthly to quarterly after billing billed the same months twice; rejoining part-way
+through a period lost it for good; restoring a paused or cancelled fee record lost months; a flat
+concession drifted when prices changed; nothing ever moved a session out of "upcoming", so the
+closed-session lock never fired; and monthly automatic billing could not run on Hostinger. Most
+came from one gap: a due's period can only ever be created once, and nothing remembered why a due
+had been cancelled.
+
+**Decision.**
+
+- **The rules are checks.** `fees-integrity.service.ts` reads stored rows and returns every row
+  that breaks a fee rule (one live charge per month, net and paid add up, paid matches payments
+  after refunds, receipts add up, ledger cash agrees). The random-sequence test runs it after every
+  step; `POST /api/cron/fees` runs it daily in production.
+- **A cancelled due says why** (`cancel_reason`: staff, left, paused, record_cancelled,
+  service_stopped, not_new). Whatever brings a student back reopens only what its own step
+  cancelled; a due a person cancelled is never reopened by anything automatic.
+- **Back for any part of a period means it is owed.** Leaving cancels never-paid dues whose period
+  starts after the leaving date; rejoining reopens "left" dues whose period ends on or after the
+  rejoin day. Pausing records a span (`pauses`) and cancels the periods ahead; on restore, periods
+  wholly inside the pause are not owed. One-off charges are never cancelled by leaving.
+- **How often a fee charges is locked once it has dues.** Price, months and who pays can change.
+  A session's start can't move, and it can't get shorter, once billing has started.
+- **A flat concession's split is fixed when granted** (`covered_shares`), so the total given never
+  drifts.
+- **New admission is staff's answer.** `student_enrollments.is_new_admission` from the admit form
+  wins over the rule's guess, and can be corrected on the fee page until a new-students-only fee
+  has money on it.
+- **Sessions move through their statuses.** Making a session current sets it active and the older
+  one closing (old fees collectable, nothing new billed). Closing is a person's act: refused while
+  a cheque, DD or NEFT payment is pending; it carries each student's unpaid fees into the running
+  session as one previous-dues entry and freezes the old year. After closing, a bounce, reversal or
+  a refund that makes money owed again reopens the old due (so the closed year stays true) and adds
+  the amount to the running session as previous dues linked to the receipt (`source_payment_id`).
+  A refund in a closed session can be "money back only" (`reopens_dues = false`). An org admin can
+  reopen, with a reason; the carried entries are withdrawn if nothing was paid on them. Every fee
+  write checks the session; billing writes also refuse a closing session.
+- **Reports use the month a due charges for**; the due date only decides what is late.
+- **Production runs from an outside scheduler**: `POST /api/cron/fees` with `CRON_SECRET` runs the
+  sweep and the money check, and answers 500 on any failure or broken rule, so the scheduler's
+  failure email is the alert.
+
+Smaller fixes in the same change: non-monthly lines default to periods holding a charged month;
+settings can update existing lines for periods with no dues; the receipt counter is locked last;
+the family receipt leaves out staff remarks; the day book counts a reversed payment on its day and
+the reversal on its own day; a one-off charge's date must be in the session and its retry compares
+the amount; a dues run checks its class; two session-leading indexes.
+
+**Rejected.** Changing a fee "from a chosen month" (the natural way to change frequency or move
+students to another structure part-way): bigger, and no school needs it before launch. Unlocking
+frequency with a cancel-and-rebill: risky with part-paid quarters. An `authz_audit_log` row for
+reopening: the reason and who did it sit on the session row.
+
+**Consequences.** Leaving now keeps a month the student was there for any part of (it used to
+cancel by due date). Retiring a structure students are billed from is refused. Carry-forward
+exists only through closing; promotion still doesn't create next year's enrolments. Rejoining
+does not prorate the rejoin month even where joining months are prorated. Not walked on a phone
+yet: the frequency lock, the new admission choice, the refund choice, closing and reopening.

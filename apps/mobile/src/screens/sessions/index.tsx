@@ -26,6 +26,9 @@ import { spacing } from "../../theme/tokens";
 
 /** Status word + tone for a row. "Running" beats the calendar (session-dates). */
 function statusOf(year: AcademicYear): { label: string; tone: Tone } {
+  // Closing and closed are a person's act on the fees (fee rules R22).
+  if (year.status === "closed") return { label: copy.sessions.statuses.closed, tone: "neutral" };
+  if (year.status === "closing") return { label: copy.sessions.statuses.closing, tone: "caution" };
   switch (sessionStatus(year)) {
     case "running":
       return { label: copy.sessions.statuses.running, tone: "positive" };
