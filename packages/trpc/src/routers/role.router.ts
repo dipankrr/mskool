@@ -18,6 +18,7 @@ import {
 import { roleService } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { can } from "@repo/authz";
 import { orgListProcedure, router, staffProcedure } from "../trpc";
 
 /**
@@ -43,6 +44,36 @@ import { orgListProcedure, router, staffProcedure } from "../trpc";
  * service, audit every changed permission, and end with an org-wide cache
  * invalidation — a matrix change touches every holder of the role.
  */
+/**
+ * Org admin may be given at any scope, including one branch (a branch-level
+ * admin), but only by someone who may grant roles for the whole organisation.
+ * Without this, a principal holding `role_assignment:assign` at their branch
+ * could make themselves org admin there (audit AZ-03).
+ */
+function assertMayGrant(
+  ctx: { organizationId: string; authCache: Parameters<typeof can>[0] },
+  roleType: string,
+) {
+  if (roleType !== "org_admin") return;
+  const orgWide = can(ctx.authCache, "role_assignment:assign", {
+    organizationId: ctx.organizationId,
+    nodeId: ctx.organizationId,
+    node: {
+      id: ctx.organizationId,
+      type: "org",
+      organizationId: ctx.organizationId,
+      schoolId: null,
+      classId: null,
+    },
+  });
+  if (!orgWide) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Only someone who manages roles for the whole organisation can give the organisation admin role.",
+    });
+  }
+}
+
 const resolveAssignmentOwner = async (organizationId: string, id: string) => {
   const owner = await roleService.getAssignmentOwnerId(organizationId, id);
 
@@ -90,6 +121,7 @@ export const roleRouter = router({
     .mutation(async ({ ctx, input }) => {
       // `input.id` is the target scope node — attached and gated by the
       // builder, so the service only re-checks the grant's own facts.
+      assertMayGrant(ctx, input.roleType);
       return roleService.assign(ctx.organizationId, ctx.userId, {
         userId: input.userId,
         roleType: input.roleType,
@@ -261,15 +293,16 @@ export const roleRouter = router({
     .meta({ openapi: { method: "POST", path: "/role/staff-assignments", tags: ["roles"], summary: "Give a staff member a role (waits until they join)", protect: true } })
     .input(assignStaffRoleSchema.extend({ id: z.uuid() }))
     .output(z.object({ waiting: z.boolean(), id: z.uuid() }))
-    .mutation(({ ctx, input }) =>
-      roleService.assignToStaff(ctx.organizationId, ctx.userId, {
+    .mutation(({ ctx, input }) => {
+      assertMayGrant(ctx, input.roleType);
+      return roleService.assignToStaff(ctx.organizationId, ctx.userId, {
         staffId: input.staffId,
         roleType: input.roleType,
         scopeType: input.scopeType,
         scopeId: input.id,
         expiresAt: input.expiresAt ?? null,
-      }),
-    ),
+      });
+    }),
 
   // Take back a role that was waiting for someone to join.
   cancelPending: staffProcedure("role_assignment:revoke", {
