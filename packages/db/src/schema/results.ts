@@ -3,6 +3,8 @@ import {
   boolean,
   check,
   index,
+  integer,
+  jsonb,
   numeric,
   pgEnum,
   pgTable,
@@ -499,5 +501,58 @@ export const examLockEvents = pgTable(
     index("exam_lock_events_exam_idx").on(t.examId, t.actedAt),
     index("exam_lock_events_org_idx").on(t.organizationId),
     check("exam_lock_events_unlock_reason", sql`action = 'lock' OR reason IS NOT NULL`),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// The class sheet: one result's class-wide figures, frozen at publish (ADR-080)
+// ---------------------------------------------------------------------------
+
+/**
+ * What a published result says about the whole class: the columns and their
+ * names, the subjects in print order with their parts, the grade key, class
+ * and section highest and average, grade counts, outcome counts and every
+ * student's ranks. A card (`published_report_cards`) holds only its own
+ * student's result and always reads the class's CURRENT sheet, so a
+ * correction re-issues one card and the ranks move here without re-issuing
+ * the rest. Older versions stay, so what any print showed can be rebuilt.
+ *
+ * Families never read this row whole: it holds every student's rank.
+ */
+export const publishedResultSheets = pgTable(
+  "published_result_sheets",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    ...tenant(),
+    classId: uuid()
+      .notNull()
+      .references(() => classes.id),
+    ...resultKey(),
+    version: integer().notNull(),
+    isCurrent: boolean().notNull().default(true),
+    replacesVersion: integer(),
+    sheetData: jsonb().notNull(),
+    /** Fingerprint of `sheetData`: a publish writes a new version only when it moved. */
+    digest: varchar({ length: 64 }).notNull(),
+    revisionReason: varchar({ length: 500 }),
+    publishedBy: text()
+      .notNull()
+      .references(() => user.id),
+    publishedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("published_result_sheets_version_uq").on(
+      t.classId,
+      t.academicYearId,
+      t.resultKind,
+      sql`coalesce(exam_id, term_id, '00000000-0000-0000-0000-000000000000'::uuid)`,
+      t.version,
+    ),
+    uniqueIndex("published_result_sheets_current_uq")
+      .on(t.classId, t.academicYearId, t.resultKind, sql`coalesce(exam_id, term_id, '00000000-0000-0000-0000-000000000000'::uuid)`)
+      .where(sql`is_current = true`),
+    index("published_result_sheets_school_idx").on(t.schoolId, t.academicYearId),
+    index("published_result_sheets_org_idx").on(t.organizationId),
+    resultKeyCheck("published_result_sheets_key"),
   ],
 );

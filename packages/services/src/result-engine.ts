@@ -173,7 +173,32 @@ export interface SubjectOutcome {
   incomplete: boolean;
   /** Absent for every part it sat (shown as Absent, not just Fail). */
   absent: boolean;
+  /** The subject in each of the result's sources, for a card's columns (ADR-080). */
+  cells: SourceCell[];
+  /** Each part's marks in this result (Theory, Practical), on this result's scale. */
+  parts: { partId: string; marks: bigint; fullMarks: bigint }[];
 }
+
+/**
+ * One subject in one source of a result: a card's column. `column` is
+ * "<line index>:<exam|term>:<id>" (see `columnKey`). A term used by a final
+ * carries its own columns (its exams) in `cells`, so a card can print both
+ * levels.
+ */
+export interface SourceCell {
+  column: string;
+  marks: bigint | null;
+  fullMarks: bigint | null;
+  percent: bigint | null;
+  grade: string | null;
+  absent: boolean;
+  /** False when best N left this source out. */
+  used: boolean;
+  cells?: SourceCell[];
+}
+
+export const sourceKey = (source: SourceRef) => ("exam" in source ? `exam:${source.exam}` : source.result);
+export const columnKey = (line: number, source: SourceRef) => `${line}:${sourceKey(source)}`;
 
 /** Why a student did not pass, for the screen to put in words. */
 export type FailReason =
@@ -310,6 +335,8 @@ function autoFullMarks(values: bigint[]): bigint {
 interface ChildStudent {
   passed: boolean | null;
   perf: Map<string, Perf>;
+  /** subjectId → the child result's own columns for that subject. */
+  cells: Map<string, SourceCell[]>;
 }
 
 class Engine {
@@ -375,35 +402,42 @@ class Engine {
     if (hit) return hit;
     if (stack.includes(resultId)) throw new Error(`Result "${resultId}" uses itself.`);
     const outcome = this.computeStudent(this.result(resultId), student, [...stack, resultId]);
-    const child: ChildStudent = { passed: outcome.passed, perf: outcome.perf };
+    const child: ChildStudent = { passed: outcome.passed, perf: outcome.perf, cells: new Map(outcome.student.subjects.map((o) => [o.subjectId, o.cells])) };
     this.memo.set(key, child);
     return child;
   }
 
-  private subjectPerf(def: ResultDef, student: StudentInput, subjectId: string, stack: string[]): { perf: Perf } | null {
+  private subjectPerf(def: ResultDef, student: StudentInput, subjectId: string, stack: string[]): { perf: Perf; cells: SourceCell[] } | null {
     const rule = def.passRule;
     type LineValue = { perf: Perf; weight: bigint };
     const lines: LineValue[] = [];
-    for (const line of def.lines) {
+    const cells: SourceCell[] = [];
+    for (const [index, line] of def.lines.entries()) {
       if (line.subjects && !line.subjects.includes(subjectId)) continue;
       const avail = line.sources
-        .map((src) => this.sourcePerf(student, src, subjectId, line.parts, rule, stack))
-        .filter((p): p is Perf => p !== null);
+        .map((source) => ({ source, perf: this.sourcePerf(student, source, subjectId, line.parts, rule, stack) }))
+        .filter((x): x is { source: SourceRef; perf: Perf } => x.perf !== null);
       if (avail.length === 0) continue;
       const chosen = line.best && line.best < avail.length
-        ? [...avail].sort((a, b) => (pctOf(b.got, b.max) > pctOf(a.got, a.max) ? 1 : pctOf(b.got, b.max) < pctOf(a.got, a.max) ? -1 : 0)).slice(0, line.best)
+        ? [...avail].sort((a, b) => (pctOf(b.perf.got, b.perf.max) > pctOf(a.perf.got, a.perf.max) ? 1 : pctOf(b.perf.got, b.perf.max) < pctOf(a.perf.got, a.perf.max) ? -1 : 0)).slice(0, line.best)
         : avail;
-      const joined = def.method === "add_up" ? addUp(chosen) : averagePerf(chosen);
+      for (const x of avail) {
+        const children = "result" in x.source ? this.studentIn(x.source.result, student, stack).cells.get(subjectId) : undefined;
+        cells.push(cellOf(columnKey(index, x.source), x.source, x.perf, line.parts !== null, chosen.includes(x), children));
+      }
+      const used = chosen.map((x) => x.perf);
+      const joined = def.method === "add_up" ? addUp(used) : averagePerf(used);
       lines.push({ perf: joined, weight: line.weight ?? 100n });
     }
     if (lines.length === 0) return null;
     const perf = def.method === "add_up" ? addUp(lines.map((l) => l.perf)) : weighted(lines);
-    return { perf };
+    return { perf, cells };
   }
 
   computeStudent(def: ResultDef, student: StudentInput, stack: string[]) {
     const rule = def.passRule;
     const perf = new Map<string, Perf>();
+    const cellsOf = new Map<string, SourceCell[]>();
     const outcomes: SubjectOutcome[] = [];
     let incomplete = false;
 
@@ -413,6 +447,7 @@ class Engine {
       const r = this.subjectPerf(def, student, subject.subjectId, stack);
       if (!r) continue;
       perf.set(subject.subjectId, r.perf);
+      cellsOf.set(subject.subjectId, r.cells);
     }
 
     // Subject pass, before grace.
@@ -496,6 +531,8 @@ class Engine {
         counts,
         incomplete: d.perf.incomplete,
         absent: d.perf.absent,
+        cells: cellsOf.get(subjectId) ?? [],
+        parts: [...d.perf.parts].map(([partId, pp]) => ({ partId, marks: pp.got, fullMarks: pp.max })),
       });
     }
 
@@ -615,6 +652,17 @@ function exportPerf(perf: Map<string, Perf>, outcomes: SubjectOutcome[]): Map<st
     });
   }
   return out;
+}
+
+/** A subject's number in one source, as a card shows it: an exam's own marks, a result's on its full marks. */
+function cellOf(column: string, source: SourceRef, p: Perf, restricted: boolean, used: boolean, children: SourceCell[] | undefined): SourceCell {
+  const base = { column, grade: p.grade, absent: p.absent, used, ...(children?.length ? { cells: children } : {}) };
+  if (p.max === 0n) return { ...base, marks: null, fullMarks: null, percent: null };
+  const percent = pctOf(p.got, p.max);
+  if ("exam" in source) return { ...base, marks: p.got, fullMarks: p.max, percent };
+  // A result used as a source is on the 100 scale; show it on its own full marks (a part slice on 100).
+  const full = restricted ? HUNDRED : p.fullMarks;
+  return { ...base, marks: mulDivHalfUp(percent, full, HUNDRED), fullMarks: full, percent };
 }
 
 function restrictParts(perf: Perf, partIds: string[]): Perf | null {

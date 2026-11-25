@@ -27,10 +27,6 @@ import { z } from "zod";
  * rule 4's cousin — no float ever touches a mark). The DB CHECKs and the
  * ADR-013 trigger are the authority on bounds; these schemas carry the
  * field-level messages.
- *
- * The snapshot schema at the bottom is the ONE hand-written shape: it is
- * the versioned contract of `published_report_cards.snapshot_data` —
- * `snapshotVersion: 1` here; v2 may add fields, v1 never changes.
  */
 
 /** Shared with academic/term contracts — a calendar date is `YYYY-MM-DD`. */
@@ -632,25 +628,6 @@ export const studentEntriesOutputSchema = z
   .nullable();
 export type StudentEntriesOutput = z.infer<typeof studentEntriesOutputSchema>;
 
-/**
- * THE CLASS SET (S5): every student's current card for the exam's reporting
- * unit — the client-side print pass's data. `snapshotData` is the versioned
- * reportCardSnapshotV1 JSONB; the client validates before rendering.
- */
-export const classSetOutputSchema = z.object({
-  cards: z.array(
-    z.object({
-      id: z.uuid(),
-      studentId: z.uuid(),
-      version: z.number().int(),
-      isCurrent: z.boolean(),
-      snapshotData: z.unknown(),
-      publishedAt: z.date(),
-    }),
-  ),
-}).nullable();
-export type ClassSetOutput = z.infer<typeof classSetOutputSchema>;
-
 // ---------------------------------------------------------------------------
 // Revisions — the hard-rule-7 ledger + windows (ADR-032 §8)
 // ---------------------------------------------------------------------------
@@ -742,71 +719,6 @@ export const reportCardTemplateInput = createInsertSchema(reportCardTemplates, {
   .partial();
 export type ReportCardTemplateInput = z.infer<typeof reportCardTemplateInput>;
 
-/**
- * snapshot_data, version 1 — THE frozen card. The portal renders this and
- * nothing else (hard rule 8). Never mutate this shape: a change is a new
- * `snapshotVersion` literal alongside it, so old cards keep validating.
- */
-export const reportCardSnapshotV1 = z.object({
-  snapshotVersion: z.literal(1),
-  student: z.object({
-    name: z.string(),
-    admissionNumber: z.string(),
-    className: z.string(),
-    sectionName: z.string().nullable(),
-    rollNumber: z.string().nullable(),
-  }),
-  school: z.object({ name: z.string() }),
-  academicYear: z.object({ name: z.string() }),
-  term: z.object({ id: z.uuid(), name: z.string() }).nullable(),
-  /** One row per assessed subject, grouped client-side by widget. */
-  subjects: z.array(
-    z.object({
-      subjectId: z.uuid(),
-      subjectName: z.string(),
-      subjectTypeId: z.uuid().nullable(),
-      widgetName: z.string().nullable(),
-      widgetSequence: z.number().int().nullable(),
-      marksObtained: z.string().nullable(),
-      maxMarks: z.string().nullable(),
-      grade: z.string().nullable(),
-      gradePoint: z.string().nullable(),
-      isAbsent: z.boolean(),
-      isExempted: z.boolean(),
-      countsTowardResult: z.boolean(),
-    }),
-  ),
-  totals: z.object({
-    totalMarks: z.string().nullable(),
-    maxMarks: z.string().nullable(),
-    percentage: z.string().nullable(),
-    grade: z.string().nullable(),
-    gradePoint: z.string().nullable(),
-    isPassed: z.boolean().nullable(),
-    rankInSection: z.number().int().nullable(),
-    rankInClass: z.number().int().nullable(),
-  }),
-  attendance: z
-    .object({
-      workingDays: z.number().int(),
-      daysPresent: z.number().int(),
-      percentage: z.string().nullable(),
-    })
-    .nullable(),
-  /** Term-grade subjects (areas) + their remarks — never in the math. */
-  termAssessments: z.array(
-    z.object({
-      mappingId: z.uuid(),
-      areaName: z.string(),
-      widgetName: z.string().nullable(),
-      grade: z.string(),
-      remarks: z.string().nullable(),
-    }),
-  ),
-  generatedAt: z.string(),
-});
-export type ReportCardSnapshotV1 = z.infer<typeof reportCardSnapshotV1>;
-
 
 // ---------------------------------------------------------------------------
 // Results v2 (ADR-079): one class's exam, term or final result, worked out
@@ -819,11 +731,27 @@ export const resultTargetSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("final") }),
 ]);
 
-/** The class's current v2 cards for one result (ADR-079): the frozen snapshots families see, for printing. */
+/**
+ * The class's current cards for one result, for printing (ADR-080): each
+ * frozen card (its student's own result), the class's current sheet
+ * (columns, subjects, grade key, figures, ranks), and names read live. The
+ * card and sheet shapes are `CardSnapshot` and `SheetData` in
+ * @repo/services; they pass through untouched.
+ */
 export const classCardsV2OutputSchema = z.object({
   schoolName: z.string(),
   className: z.string(),
-  cards: z.array(z.object({ studentId: z.uuid(), version: z.number().int(), publishedAt: z.string(), revisionReason: z.string().nullable(), snapshot: z.unknown() })),
+  sheet: z.unknown(),
+  cards: z.array(
+    z.object({
+      studentId: z.uuid(),
+      student: z.object({ firstName: z.string(), lastName: z.string(), admissionNumber: z.string(), rollNumber: z.string().nullable(), sectionName: z.string().nullable() }),
+      version: z.number().int(),
+      publishedAt: z.string(),
+      revisionReason: z.string().nullable(),
+      snapshot: z.unknown(),
+    }),
+  ),
 });
 export type ClassCardsV2Output = z.infer<typeof classCardsV2OutputSchema>;
 

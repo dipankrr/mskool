@@ -23,6 +23,7 @@ import {
   schools,
   sections,
   publishedReportCards,
+  publishedResultSheets,
   studentComponentResults,
   studentEnrollments,
   studentSubjectExceptionEvents,
@@ -300,7 +301,7 @@ describe("publish, re-issue, correct, lock", () => {
     const [exam] = await db.insert(exams).values({ ...base, academicYearId: ids.year!, termId: ids.term!, name: "Publish test", status: "under_verification", createdBy: USER }).returning();
     const [paper] = await db.insert(examSubjectSchedules).values({ ...base, examId: exam!.id, classId: ids.klass!, subjectId: ids.English!, examDate: "2038-09-25", startTime: "09:00:00", durationMinutes: 60, passMarks: "33.00" }).returning();
     const [part] = await db.insert(examComponents).values({ ...base, scheduleId: paper!.id, name: "Written", maxMarks: "100.00", passMarks: "33.00", weightagePercentage: "100.00" }).returning();
-    const [riyaMark] = await db.insert(studentComponentResults).values([
+    const [riyaMark, arunMark] = await db.insert(studentComponentResults).values([
       { ...base, studentId: ids.Riya!, examId: exam!.id, scheduleId: paper!.id, componentId: part!.id, marksObtained: "70.00", resultStatus: "entered" },
       { ...base, studentId: ids.Arun!, examId: exam!.id, scheduleId: paper!.id, componentId: part!.id, marksObtained: "20.00", resultStatus: "entered" },
     ]).returning();
@@ -328,6 +329,22 @@ describe("publish, re-issue, correct, lock", () => {
     expect(await publish(v3.digest, "Totalled wrong")).toEqual({ issued: 1, unchanged: 1 });
     const cards = await db.select().from(publishedReportCards).where(and(eq(publishedReportCards.examId, exam!.id), eq(publishedReportCards.studentId, ids.Riya!)));
     expect(cards.map((c) => [c.version, c.isCurrent, c.revisionReason]).sort()).toEqual([[1, false, null], [2, true, "Totalled wrong"]]);
+
+    // ADR-080: a correction that moves the ranks re-issues only that student's card; the ranks move on a new sheet.
+    await resultsPublishService.correctMark(scope, USER, { componentResultId: arunMark!.id, marks: "80.00", grade: null, isAbsent: false, isMedical: false, isExempted: false, exemptionType: null, reason: "Page missed", revisionType: "marks_correction" });
+    const v4 = await view();
+    expect(v4.publication.cardsDiffer).toBe(1);
+    expect(v4.students.find((s) => s.studentId === ids.Riya)!.cardDiffers).toBe(false);
+    expect(await publish(v4.digest, "Page missed")).toEqual({ issued: 1, unchanged: 1 });
+    const sheets = await db.select().from(publishedResultSheets).where(eq(publishedResultSheets.examId, exam!.id));
+    expect(sheets.map((x) => [x.version, x.isCurrent]).sort()).toEqual([[1, false], [2, false], [3, true]]);
+    const printed = await resultsPublishService.currentCards(scope, { academicYearId: ids.year!, classId: ids.klass!, target });
+    expect(printed.sheet?.ranks[ids.Arun!]?.class).toBe(1);
+    expect(printed.sheet?.ranks[ids.Riya!]?.class).toBe(2);
+    expect(printed.sheet?.stats.subjects.find((x) => x.subjectId === ids.English)?.class).toMatchObject({ sat: 2, highest: "80.00", average: "77.50" });
+    const riyaCard = printed.cards.find((c) => c.studentId === ids.Riya)!;
+    expect([riyaCard.version, riyaCard.student.firstName, riyaCard.snapshot.card.subjects[0]?.marks]).toEqual([2, "Riya", "75.00"]);
+    expect(riyaCard.snapshot.card).not.toHaveProperty("ranks");
 
     // Lock closes corrections; unlock needs a reason and opens them again.
     await db.update(exams).set({ status: "published" }).where(eq(exams.id, exam!.id));

@@ -9,19 +9,23 @@ import {
   gradingScales,
   exams,
   publishedReportCards,
+  publishedResultSheets,
   resultSetupLineSources,
+  sections,
   resultSetupLines,
   resultSetups,
   schools,
   studentComponentResultRevisions,
   studentComponentResults,
   studentEnrollments,
+  students,
 } from "@repo/db/schema";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { requireSchoolId } from "./academic.service";
 import type { Tx } from "./exam-shared";
 import type { ResultTarget } from "./result-loader";
-import { resultsV2Service, type ClassResultView } from "./results-v2.service";
+import { resultsV2Service, sheetKeyWhere, type CardData, type ClassResultView, type SheetData } from "./results-v2.service";
+import { byRoll } from "./roll-order";
 import { refuse } from "./service-error";
 
 /**
@@ -59,6 +63,9 @@ export interface CorrectMarkInput {
   revisionType: "marks_correction" | "re_evaluation" | "data_entry_error" | "other";
 }
 
+/** A published card (ADR-080, snapshot v3): one student's own result. Names, ranks and class figures are not on it. */
+export type CardSnapshot = { v: 3; result: { kind: ResultTarget["kind"]; label: string }; digest: string; card: CardData };
+
 const keyColumns = (t: ResultTarget) => ({
   examId: t.kind === "exam" ? t.examId : null,
   termId: t.kind === "term" ? t.termId : null,
@@ -66,8 +73,10 @@ const keyColumns = (t: ResultTarget) => ({
 
 export class ResultsPublishService {
   /**
-   * The class's current v2 cards for one result, for printing: the frozen
-   * snapshots families see (hard rule 8), never the live result. Three queries.
+   * The class's current cards for one result, for printing (ADR-080): each
+   * frozen card (hard rule 8, never the live result), the class's current
+   * sheet, and the student's name, roll and section read live, so a
+   * corrected spelling reaches reprints. Three queries.
    */
   async currentCards(scope: DataScope, input: { academicYearId: string; classId: string; target: ResultTarget }) {
     const schoolId = requireSchoolId(scope);
@@ -78,31 +87,62 @@ export class ResultsPublishService {
       .innerJoin(schools, eq(schools.id, classes.schoolId))
       .where(and(eq(classes.id, input.classId), eq(classes.schoolId, schoolId)));
     if (!names) throw refuse("NOT_FOUND", "That class isn't in this school.");
-    const inClass = db
-      .select({ id: studentEnrollments.studentId })
-      .from(studentEnrollments)
-      .where(and(eq(studentEnrollments.schoolId, schoolId), eq(studentEnrollments.academicYearId, input.academicYearId), eq(studentEnrollments.classId, input.classId)));
-    const rows = await db
-      .select()
-      .from(publishedReportCards)
-      .where(
-        and(
-          eq(publishedReportCards.schoolId, schoolId),
-          eq(publishedReportCards.academicYearId, input.academicYearId),
-          eq(publishedReportCards.isCurrent, true),
-          eq(publishedReportCards.snapshotVersion, 2),
-          inArray(publishedReportCards.studentId, inClass),
-          t.kind === "exam"
-            ? eq(publishedReportCards.examId, t.examId)
-            : t.kind === "term"
-              ? eq(publishedReportCards.termId, t.termId)
-              : sql`${publishedReportCards.termId} IS NULL AND ${publishedReportCards.examId} IS NULL`,
+    const [rows, sheets] = await Promise.all([
+      db
+        .select({
+          card: publishedReportCards,
+          firstName: students.firstName,
+          lastName: students.lastName,
+          admissionNumber: students.admissionNumber,
+          rollNumber: studentEnrollments.rollNumber,
+          sectionName: sections.name,
+        })
+        .from(publishedReportCards)
+        .innerJoin(students, eq(students.id, publishedReportCards.studentId))
+        .leftJoin(
+          studentEnrollments,
+          and(eq(studentEnrollments.studentId, publishedReportCards.studentId), eq(studentEnrollments.academicYearId, publishedReportCards.academicYearId)),
+        )
+        .leftJoin(sections, eq(sections.id, studentEnrollments.sectionId))
+        .where(
+          and(
+            eq(publishedReportCards.schoolId, schoolId),
+            eq(publishedReportCards.academicYearId, input.academicYearId),
+            eq(publishedReportCards.classId, input.classId),
+            eq(publishedReportCards.isCurrent, true),
+            t.kind === "exam"
+              ? eq(publishedReportCards.examId, t.examId)
+              : t.kind === "term"
+                ? eq(publishedReportCards.termId, t.termId)
+                : sql`${publishedReportCards.termId} IS NULL AND ${publishedReportCards.examId} IS NULL`,
+          ),
+        )
+        .orderBy(...byRoll(studentEnrollments.rollNumber), asc(students.lastName), asc(students.firstName)),
+      db
+        .select({ sheetData: publishedResultSheets.sheetData })
+        .from(publishedResultSheets)
+        .where(
+          and(
+            eq(publishedResultSheets.schoolId, schoolId),
+            eq(publishedResultSheets.classId, input.classId),
+            eq(publishedResultSheets.academicYearId, input.academicYearId),
+            eq(publishedResultSheets.isCurrent, true),
+            sheetKeyWhere(t),
+          ),
         ),
-      );
+    ]);
     return {
       schoolName: names.schoolName,
       className: names.className,
-      cards: rows.map((r) => ({ studentId: r.studentId, version: r.version, publishedAt: r.publishedAt.toISOString(), revisionReason: r.revisionReason, snapshot: r.snapshotData })),
+      sheet: (sheets[0]?.sheetData ?? null) as SheetData | null,
+      cards: rows.map((r) => ({
+        studentId: r.card.studentId,
+        student: { firstName: r.firstName, lastName: r.lastName, admissionNumber: r.admissionNumber, rollNumber: r.rollNumber ?? null, sectionName: r.sectionName ?? null },
+        version: r.card.version,
+        publishedAt: r.card.publishedAt.toISOString(),
+        revisionReason: r.card.revisionReason,
+        snapshot: r.card.snapshotData as CardSnapshot,
+      })),
     };
   }
 
@@ -135,34 +175,41 @@ export class ResultsPublishService {
           eq(publishedReportCards.academicYearId, input.academicYearId),
           eq(publishedReportCards.studentId, input.studentId),
           eq(publishedReportCards.isCurrent, true),
-          eq(publishedReportCards.snapshotVersion, 2),
         ),
       )
       .orderBy(sql`${publishedReportCards.publishedAt} DESC`)
       .limit(2);
     const [latest, previous] = rows;
     if (!latest) return null;
-    type Snap = {
-      result: { label: string };
-      subjects: { subjectId: string; name: string; counts: boolean }[];
-      student: { percent: string | null; grade: string | null; passed: boolean | null; subjects: { subjectId: string; percent: string | null; passed: boolean | null; counts: boolean }[] };
-    };
-    const snap = latest.snapshotData as Snap;
-    const prev = previous ? (previous.snapshotData as Snap) : null;
-    const nameOf = new Map(snap.subjects.map((s) => [s.subjectId, s.name]));
-    const counted = snap.student.subjects.filter((s) => s.counts && s.percent !== null);
+    const snap = (latest.snapshotData as CardSnapshot).card;
+    const prev = previous ? (previous.snapshotData as CardSnapshot).card : null;
+    // Subject names are the class sheet's.
+    const [sheet] = await db
+      .select({ sheetData: publishedResultSheets.sheetData })
+      .from(publishedResultSheets)
+      .where(
+        and(
+          eq(publishedResultSheets.schoolId, schoolId),
+          eq(publishedResultSheets.classId, latest.classId),
+          eq(publishedResultSheets.academicYearId, input.academicYearId),
+          eq(publishedResultSheets.isCurrent, true),
+          sheetKeyWhere(latest.examId ? { kind: "exam", examId: latest.examId } : latest.termId ? { kind: "term", termId: latest.termId } : { kind: "final" }),
+        ),
+      );
+    const nameOf = new Map(((sheet?.sheetData as SheetData | undefined)?.subjects ?? []).map((s) => [s.subjectId, s.name]));
+    const counted = snap.subjects.filter((s) => s.counts && s.percent !== null);
     const glance = (s: (typeof counted)[number] | undefined) => (s ? { subjectId: s.subjectId, name: nameOf.get(s.subjectId) ?? "", percent: s.percent!, isPassed: s.passed !== false } : null);
     const sorted = [...counted].sort((a, b) => Number(b.percent) - Number(a.percent));
-    const failed = snap.student.subjects.filter((s) => s.counts && s.passed === false);
+    const failed = snap.subjects.filter((s) => s.counts && s.passed === false);
     return {
       resultKind: latest.examId ? ("exam" as const) : latest.termId ? ("term" as const) : ("final" as const),
       termId: latest.termId,
-      termName: snap.result.label,
-      percentage: snap.student.percent,
-      grade: snap.student.grade,
-      isPassed: snap.student.passed !== false,
+      termName: (latest.snapshotData as CardSnapshot).result.label,
+      percentage: snap.percent,
+      grade: snap.grade,
+      isPassed: snap.passed !== false,
       subjectsFailedCount: failed.length,
-      previousPercentage: prev?.student.percent ?? null,
+      previousPercentage: prev?.percent ?? null,
       best: glance(sorted[0]),
       weakest: sorted.length > 1 ? glance(sorted[sorted.length - 1]) : null,
       failedSubjects: failed.map((s) => nameOf.get(s.subjectId) ?? ""),
@@ -256,7 +303,7 @@ export class ResultsPublishService {
       // Marks are frozen now; work it out again inside the transaction.
       const again = await resultsV2Service.build(scope, input, tx);
       if (again.view.digest !== input.digest) throw refuse("CONFLICT", "Marks changed while publishing. Look again, then publish.");
-      const written = await this.writeCards(tx, scope, schoolId, userId, input, again.view, again.cards, input.reason ?? null);
+      const written = await this.writeCards(tx, scope, schoolId, userId, input, again.view, again.cards, input.reason ?? null, again.sheet);
       // A scale that published results read keeps its bands (a new scale is made instead).
       const scaleIds = again.loaded.meta.scaleIds;
       if (written.issued > 0 && scaleIds.length) await tx.update(gradingScales).set({ isLocked: true }).where(and(inArray(gradingScales.id, scaleIds), eq(gradingScales.isLocked, false)));
@@ -272,7 +319,7 @@ export class ResultsPublishService {
         if (isTheTerm) {
           const termTarget: ResultTarget = { kind: "term", termId };
           const t = await resultsV2Service.build(scope, { ...input, target: termTarget }, tx);
-          await this.writeCards(tx, scope, schoolId, userId, { ...input, target: termTarget }, t.view, t.cards, input.reason ?? null);
+          await this.writeCards(tx, scope, schoolId, userId, { ...input, target: termTarget }, t.view, t.cards, input.reason ?? null, t.sheet);
         }
       }
 
@@ -330,7 +377,9 @@ export class ResultsPublishService {
     view: ClassResultView,
     cards: { studentId: string; version: number; snapshotData: unknown }[],
     reason: string | null,
+    sheet: { version: number; digest: string } | null,
   ) {
+    await this.writeSheet(tx, scope, schoolId, userId, input, view, sheet, reason);
     const cardOf = new Map(cards.map((c) => [c.studentId, c]));
     const changed = view.students.filter((s) => s.cardDiffers || !cardOf.has(s.studentId));
     if (changed.length === 0) return { issued: 0, unchanged: view.students.length };
@@ -362,17 +411,45 @@ export class ResultsPublishService {
           studentId: s.studentId,
           academicYearId: input.academicYearId,
           ...keyColumns(input.target),
+          classId: input.classId,
+          sectionId: s.sectionId,
           version: (before?.version ?? 0) + 1,
           isCurrent: true,
           replacesVersion: before?.version ?? null,
-          snapshotVersion: 2,
-          snapshotData: { v: 2, result: view.result, subjects: view.subjects, student: s, digest: s.digest },
+          snapshotVersion: 3,
+          snapshotData: { v: 3, result: { kind: input.target.kind, label: view.result.label }, digest: s.cardDigest, card: s.card } satisfies CardSnapshot,
           revisionReason: before ? reason ?? "Re-issued" : null,
           publishedBy: userId,
         };
       }),
     );
     return { issued: changed.length, unchanged: view.students.length - changed.length };
+  }
+
+  /** A new version of the class sheet when it moved (ranks, figures, names); the old one stays. Two statements at most. */
+  private async writeSheet(tx: Tx, scope: DataScope, schoolId: string, userId: string, input: PublishInput, view: ClassResultView, current: { version: number; digest: string } | null, reason: string | null) {
+    if (current?.digest === view.sheetDigest) return;
+    if (current) {
+      await tx
+        .update(publishedResultSheets)
+        .set({ isCurrent: false })
+        .where(and(eq(publishedResultSheets.schoolId, schoolId), eq(publishedResultSheets.classId, input.classId), eq(publishedResultSheets.academicYearId, input.academicYearId), eq(publishedResultSheets.isCurrent, true), sheetKeyWhere(input.target)));
+    }
+    await tx.insert(publishedResultSheets).values({
+      organizationId: scope.organizationId,
+      schoolId,
+      classId: input.classId,
+      academicYearId: input.academicYearId,
+      resultKind: input.target.kind,
+      ...keyColumns(input.target),
+      version: (current?.version ?? 0) + 1,
+      isCurrent: true,
+      replacesVersion: current?.version ?? null,
+      sheetData: view.sheet,
+      digest: view.sheetDigest,
+      revisionReason: current ? reason ?? "Re-issued" : null,
+      publishedBy: userId,
+    });
   }
 
   /**

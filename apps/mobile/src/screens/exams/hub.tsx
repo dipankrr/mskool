@@ -29,7 +29,7 @@ import { dayLabel, dayTile, plainNumber, shortRange } from "../../lib/exam-view"
 import type { ProgressRow } from "../../lib/exam-view";
 import { printDocument, shareDocument } from "../../lib/fee-print";
 import { formatClock, formatReadableDate } from "../../lib/format";
-import { isCardSnapshotV2, reportCardsV2Document } from "../../lib/report-card-v2-html";
+import { reportCardsDocument } from "../../lib/report-card-html";
 import { authClient } from "../../lib/auth";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
@@ -326,9 +326,8 @@ export function ExamHubScreen() {
   // Prints the frozen v2 cards families have, never the live result.
   const cardsDoc = async (classId: string) => {
     const set = await utils.exam.resultsV2.cards.fetch({ ...scopeArgs, academicYearId: yearId, classId, target: { kind: "exam", examId } });
-    const cards = set.cards.flatMap((c) => (isCardSnapshotV2(c.snapshot) ? [{ snapshot: c.snapshot, version: c.version, publishedAt: c.publishedAt }] : []));
     const file = `${(exam?.name ?? "Report cards").replace(/[^\w-]+/g, "-")}-${short(classId)}`;
-    return reportCardsV2Document(cards, set.schoolName, set.className, file);
+    return reportCardsDocument(set, file).document;
   };
   const printCards = async (classId: string) => {
     try {

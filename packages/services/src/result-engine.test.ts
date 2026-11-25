@@ -533,3 +533,44 @@ describe("a line for some subjects only", () => {
     expect(sub(r, "disc").grade).toBe("A");
   });
 });
+
+describe("card columns (ADR-080)", () => {
+  // Term 1 = PT1 (out of 20) 40% + Half-yearly (out of 80, Theory 60 + Practical 20) 60%; the final is best 1 of Term 1 and Term 2.
+  const results = [
+    result("term:t1", "term", { kind: "weighted", weights: [{ source: { exam: "pt1" }, weight: h(40) }, { source: { exam: "hy" }, weight: h(60) }] }),
+    result("term:t2", "term", { kind: "one_only", source: { exam: "an" } }),
+    result("final", "final", { kind: "best_n", sources: [{ result: "term:t1" }, { result: "term:t2" }], n: 1 }),
+  ];
+  const s1 = student("s1", ["m"], {
+    pt1: { m: paper(15, 20) },
+    hy: { m: sit([["th", 60], ["pr", 20]], { th: M(45), pr: M(18) }) },
+    an: { m: paper(50) },
+  });
+
+  it("a term shows each exam on its own marks, and its parts", () => {
+    const [row] = run(results, [subj("m")], [s1], "term:t1");
+    const m = sub(row!, "m");
+    expect(m.cells.map((c) => [c.column, c.marks, c.fullMarks, c.used])).toEqual([
+      ["0:exam:pt1", h(15), h(20), true],
+      ["1:exam:hy", h(63), h(80), true],
+    ]);
+    // Weighted parts are on the 100 scale: Theory 75%, Practical 90%.
+    expect(m.parts).toEqual([
+      { partId: "w", marks: h(75), fullMarks: h(100) },
+      { partId: "th", marks: h(75), fullMarks: h(100) },
+      { partId: "pr", marks: h(90), fullMarks: h(100) },
+    ]);
+  });
+
+  it("a final shows each term with its own exams under it, and marks the one best N left out", () => {
+    const [row] = run(results, [subj("m")], [s1], "final");
+    const m = sub(row!, "m");
+    // Term 1: 75% × 0.4 + 78.75% × 0.6 = 77.25%; Term 2: 50%. Best 1 keeps Term 1.
+    expect(m.cells.map((c) => [c.column, c.percent, c.used])).toEqual([
+      ["0:term:t1", h(77.25), true],
+      ["0:term:t2", h(50), false],
+    ]);
+    expect(m.cells[0]!.cells?.map((c) => c.column)).toEqual(["0:exam:pt1", "1:exam:hy"]);
+    expect(m.cells[1]!.cells?.map((c) => [c.column, c.marks])).toEqual([["0:exam:an", h(50)]]);
+  });
+});

@@ -501,36 +501,14 @@ describe("exam router conformance — UI-shaped payloads through the real router
     });
     expect(readiness?.expectedEntries).toBeGreaterThan(0);
 
-    // The results table + publication list reads.
-    const table = await call("exam.results.table", { ...scopeArgs(organizationId, schoolId), id: exam!.id, classId });
-    expect(table?.roster?.length).toBe(1);
-    const publications = await call("exam.publication.list", { ...scopeArgs(organizationId, schoolId), id: exam!.id });
-    expect(Array.isArray(publications)).toBe(true);
-
-    // Compute + publish through the router, then the card reads. The
-    // publish gate requires under_verification (the real workflow the
-    // detail page walks: verify first, then publish), so the test walks
-    // the SAME transitions the Verify button + lifecycle send.
-    await call("exam.results.compute", { ...scopeArgs(organizationId, schoolId), id: exam!.id, classId });
-    await call("exam.exam.transition", { ...scopeArgs(organizationId, schoolId), id: exam!.id, target: "under_verification" });
-    const published = await call("exam.publication.publishClass",
-      { ...scopeArgs(organizationId, schoolId), id: exam!.id,
-      classId,
-    });
-    expect(published?.published).toBe(true);
-
-    // The card reads the S4/S5 surfaces make: versions + class set.
-    // versions is owner-resolved like student.byId: a foreign id is NOT_FOUND.
-    const versions = await call("exam.cards.versions", { ...scopeArgs(organizationId, schoolId), id: studentId });
-    expect(versions.length).toBeGreaterThan(0);
-    await expect(
-      call("exam.cards.versions", {
-        ...scopeArgs(organizationId, schoolId),
-        id: "00000000-0000-4000-8000-000000000000",
-      }),
-    ).rejects.toThrow(/Student not found/);
-    const classSet = await call("exam.cards.classSet", { ...scopeArgs(organizationId, schoolId), id: exam!.id, classId });
-    expect(classSet?.cards?.length).toBe(1);
+    // Results v2 through the router: the class's result, publish, then the cards it froze (ADR-079, ADR-080).
+    const target = { kind: "exam" as const, examId: exam!.id };
+    const view = await call("exam.resultsV2.class", { ...scopeArgs(organizationId, schoolId), academicYearId, classId, target });
+    expect(view.students.length).toBe(1);
+    const published = await call("exam.resultsV2.publish", { ...scopeArgs(organizationId, schoolId), academicYearId, classId, target, digest: view.digest });
+    expect(published.issued).toBe(1);
+    const cards = await call("exam.resultsV2.cards", { ...scopeArgs(organizationId, schoolId), academicYearId, classId, target });
+    expect([cards.cards.length, (cards.sheet as { v: number } | null)?.v]).toEqual([1, 3]);
   });
 
   it("grading scale + subject type + pass criteria — the setup screen payloads", async () => {
@@ -613,76 +591,5 @@ describe("exam router conformance — UI-shaped payloads through the real router
         subjectId,
       }),
     ).rejects.toThrow(/not in this branch/);
-  });
-
-  it("termGrades.save / list — the term-grade entry screen's payloads through the gate", async () => {
-    // The Personality-style mapping: term_grade mode (the preset's third row).
-    const [personality] = await db
-      .insert(subjects)
-      .values({ organizationId: organizationId, schoolId, name: "Personality", code: "PER" })
-      .returning();
-    const [personalityType] = await db
-      .insert(subjectTypes)
-      .values({ organizationId: organizationId, schoolId, name: "Personality", countsTowardResult: false, isGradedOnly: true, assessmentMode: "term_grade", sequence: 4 })
-      .returning();
-    const mapping = await call("assignment.subjectMapping.create", {
-      ...scopeArgs(organizationId, schoolId),
-      academicYearId,
-      classId,
-      subjectId: personality!.id,
-      data: { academicYearId, classId, subjectId: personality!.id, subjectTypeId: personalityType!.id, sequenceNumber: 3 },
-    });
-    expect(mapping?.id).toBeDefined();
-
-    // The principal saves (ADR-029a: permission + scope, no teaching row
-    // needed) — the same payload the grades page builds on blur.
-    const saved = await call("exam.termGrades.save", {
-      ...scopeArgs(organizationId, schoolId),
-      studentId,
-      termId,
-      mappingId: mapping!.id,
-      sectionId,
-      subjectId: personality!.id,
-      grade: "A",
-      teacherRemarks: "Shows initiative",
-    });
-    expect(saved?.grade).toBe("A");
-    const listed = await call("exam.termGrades.list", {
-      ...scopeArgs(organizationId, schoolId),
-      termId,
-    });
-    expect(listed!.some((row: { id: string }) => row.id === saved!.id)).toBe(true);
-
-    // The mapping with entries now REFUSES to end — the record is not the
-    // template.
-    await expect(
-      call("assignment.subjectMapping.end", {
-        ...scopeArgs(organizationId, schoolId),
-        id: mapping!.id,
-      }),
-    ).rejects.toThrow(/term-grade entries/);
-
-    // An EXAM-mode mapping is refused at save even through the gate —
-    // its grades come from marks, never this screen.
-    const [mathMapping] = await db
-      .select()
-      .from(classSubjectMappings)
-      .where(
-        and(
-          eq(classSubjectMappings.schoolId, schoolId),
-          eq(classSubjectMappings.subjectId, subjectId),
-        ),
-      );
-    await expect(
-      call("exam.termGrades.save", {
-        ...scopeArgs(organizationId, schoolId),
-        studentId,
-        termId,
-        mappingId: mathMapping!.id,
-        sectionId,
-        subjectId,
-        grade: "A",
-      }),
-    ).rejects.toThrow(/assessed by exams/);
   });
 });

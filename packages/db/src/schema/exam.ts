@@ -802,6 +802,8 @@ export const reportCardTemplates = pgTable(
     name: varchar({ length: 100 }).notNull(),
     // Empty = all classes; otherwise the template applies to exactly these.
     applicableClassIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
+    // ADR-080: which results it is the default for ("exam", "term", "final"). Empty = all.
+    resultKinds: text().array().notNull().default(sql`'{}'::text[]`),
     layoutConfig: jsonb().notNull(),
     // NULL = applies across years.
     academicYearId: uuid().references(() => academicYears.id),
@@ -828,13 +830,13 @@ export const reportCardTemplates = pgTable(
 );
 
 /**
- * THE FROZEN PHOTOGRAPH — one versioned JSONB snapshot per student per term
- * (plus one annual). The ONLY table the student portal reads (hard rule 8):
- * before this row exists, a parent sees nothing, no matter what the live
- * tables hold. `snapshotData` is the assembled card (marks, grades, ranks,
- * attendance, co-scholastic, names, the template used) validated by the
- * versioned Zod schema in @repo/contracts; `snapshotVersion` names that
- * schema so v2 cards can carry fields v1 cards never had.
+ * THE FROZEN PHOTOGRAPH — one versioned JSONB snapshot per student per
+ * result (exam, term or the year's final). The ONLY card table the student
+ * portal reads (hard rule 8): before this row exists, a parent sees nothing,
+ * no matter what the live tables hold. ADR-080: `snapshotData` is about this
+ * student only (their marks, columns, parts, outcome, attendance, remark);
+ * ranks and class figures live on the class's `published_result_sheets`, and
+ * names and photo are read live. `snapshotVersion` names the shape (3).
  *
  * Corrections never edit: version N+1 sets `replacesVersion` and flips
  * `isCurrent`; version N stays queryable forever — a duplicate marksheet in
@@ -861,6 +863,11 @@ export const publishedReportCards = pgTable(
     // ADR-079: an exam's own card (a class test published on its own). Set =
     // an exam card, and term_id is NULL; both NULL = the year's final card.
     examId: uuid().references(() => exams.id),
+    // ADR-080: the class and section the student was in when the card was issued.
+    classId: uuid()
+      .notNull()
+      .references(() => classes.id),
+    sectionId: uuid().references(() => sections.id),
 
     version: integer().notNull().default(1),
     isCurrent: boolean().notNull().default(true),
@@ -905,6 +912,7 @@ export const publishedReportCards = pgTable(
     index("published_report_cards_year_idx").on(t.academicYearId),
     index("published_report_cards_school_idx").on(t.schoolId),
     index("published_report_cards_org_idx").on(t.organizationId),
+    index("published_report_cards_class_idx").on(t.classId, t.academicYearId),
   ],
 );
 

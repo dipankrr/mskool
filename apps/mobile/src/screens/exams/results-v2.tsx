@@ -17,7 +17,7 @@ import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, spacing } from "../../theme/tokens";
 import { Cta, ExamSheet, FootBar, Note, Picker, Pills, Tag, XCard, ink, useToast, alertError } from "./stage-ui";
 import { printDocument } from "../../lib/fee-print";
-import { isCardSnapshotV2, reportCardsV2Document } from "../../lib/report-card-v2-html";
+import { reportCardsDocument } from "../../lib/report-card-html";
 import { useClassSubjectNames, useExamDetail, useExamScope, useStudentEntries } from "./use-exam-data";
 
 import { NoteSheet } from "./results-v2-notes";
@@ -150,19 +150,12 @@ export function ResultsV2Screen({
     setPrinting(true);
     try {
       const out = await utils.exam.resultsV2.cards.fetch({ ...base, academicYearId, classId, target });
-      const cards = out.cards
-        .filter((c) => !studentId || c.studentId === studentId)
-        .flatMap((c) => (isCardSnapshotV2(c.snapshot) ? [{ snapshot: c.snapshot, version: c.version, publishedAt: c.publishedAt }] : []))
-        .sort(
-          (a, b) =>
-            (a.snapshot.student.sectionName ?? "").localeCompare(b.snapshot.student.sectionName ?? "") ||
-            Number(a.snapshot.student.rollNumber ?? 0) - Number(b.snapshot.student.rollNumber ?? 0),
-        );
-      if (cards.length === 0) {
+      const { document, count } = reportCardsDocument(out, `${label} ${className}`.replace(/[^\w -]+/g, "").trim(), studentId);
+      if (count === 0) {
         Alert.alert("No cards yet", "Publish this result first: cards print as families see them.");
         return;
       }
-      await printDocument(reportCardsV2Document(cards, out.schoolName, out.className, `${label} ${className}`.replace(/[^\w -]+/g, "").trim()));
+      await printDocument(document);
     } catch (cause) {
       alertError(cause);
     } finally {

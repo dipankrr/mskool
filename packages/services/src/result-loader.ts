@@ -80,6 +80,13 @@ export interface LoadedClass {
     defaultCandidates: Map<string, number>;
     /** The grading scales this class's results read: publishing locks their bands. */
     scaleIds: string[];
+    /** ADR-080, for the class sheet: what a card's columns and parts are called. */
+    sourceLabels: Map<string, string>;
+    partNames: Map<string, string>;
+    /** The year's terms with their dates (a term card's attendance runs over its term). */
+    terms: { id: string; name: string; startDate: string; endDate: string }[];
+    /** The grade key: the class's default scale and each subject's own, when different. */
+    gradeKey: { defaultScaleId: string | null; subjectScaleIds: Map<string, string>; scales: Map<string, { name: string; bands: { label: string; min: string; max: string; gradePoint: string | null }[] }> };
   };
 }
 
@@ -472,6 +479,24 @@ export async function loadClassResults(
       setups: setupMeta,
       defaultCandidates,
       scaleIds: [...new Set([defaultScaleId, ...typed.map((m) => m.gradingScaleId)].filter((id): id is string => Boolean(id)))],
+      sourceLabels: new Map<string, string>([...examRows.map((e) => [`exam:${e.id}`, e.name] as const), ...termRows.map((t) => [`term:${t.id}`, t.name] as const)]),
+      partNames: new Map([...[...parts].reverse().map((p) => [partKey(p.name), p.name] as const), ...[...components].reverse().map((c) => [partKey(c.name), c.name] as const)]),
+      terms: termRows.map((t) => ({ id: t.id, name: t.name, startDate: t.startDate, endDate: t.endDate })),
+      gradeKey: {
+        defaultScaleId,
+        subjectScaleIds: new Map(typed.filter((m) => m.gradingScaleId && m.gradingScaleId !== defaultScaleId).map((m) => [m.subjectId, m.gradingScaleId!] as const)),
+        scales: new Map(
+          [defaultScaleId, ...typed.map((m) => m.gradingScaleId)]
+            .filter((id): id is string => Boolean(id))
+            .map((id) => [
+              id,
+              {
+                name: scales.find((x) => x.id === id)?.name ?? "",
+                bands: bands.filter((b) => b.band.gradingScaleId === id).map(({ band }) => ({ label: band.gradeLabel, min: band.minMarks, max: band.maxMarks, gradePoint: band.gradePoint })),
+              },
+            ]),
+        ),
+      },
     },
   };
 }

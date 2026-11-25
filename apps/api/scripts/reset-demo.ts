@@ -84,6 +84,7 @@ import {
   gradingScales,
   passCriteria,
   publishedReportCards,
+  publishedResultSheets,
   studentComponentResultRevisions,
   studentComponentResults,
   subjectTypes,
@@ -292,6 +293,8 @@ async function main() {
       db.delete(studentComponentResults).where(inArray(studentComponentResults.organizationId, orgIds)).returning());
     await wipe("published_report_cards", () =>
       db.delete(publishedReportCards).where(inArray(publishedReportCards.organizationId, orgIds)).returning());
+    await wipe("published_result_sheets", () =>
+      db.delete(publishedResultSheets).where(inArray(publishedResultSheets.organizationId, orgIds)).returning());
     await wipe("report_card_templates", () =>
       db.delete(reportCardTemplates).where(inArray(reportCardTemplates.organizationId, orgIds)).returning());
     await wipe("exam_class_publication", () =>
