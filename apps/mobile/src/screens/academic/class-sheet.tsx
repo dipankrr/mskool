@@ -138,7 +138,7 @@ export function ClassSheetBody({
     setDeactivating(true);
     try {
       await deactivate.mutateAsync({ organizationId, id });
-      await utils.academic.class.list.invalidate();
+      await Promise.all([utils.academic.class.list.invalidate(), utils.academic.class.listRetired.invalidate()]);
       onSaved(copy.academic.retire.noticeTitle);
     } catch (error) {
       setSaveError(error);

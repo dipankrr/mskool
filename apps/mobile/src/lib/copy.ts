@@ -1281,6 +1281,15 @@ export const copy = {
         "It leaves the list and can no longer be chosen anywhere. Nothing is deleted.",
       confirm: "Deactivate",
     },
+    /** Classes and sections that were deactivated, and bringing them back. */
+    restore: {
+      title: "Deactivated",
+      lead: "Bring one back if it was deactivated by mistake.",
+      klass: "Class",
+      section: (className: string) => `Section of ${className}`,
+      action: "Bring back",
+      done: (name: string) => `${name} is back.`,
+    },
     classes: {
       title: "Classes",
       add: "Add class",

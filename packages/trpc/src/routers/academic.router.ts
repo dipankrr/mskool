@@ -419,6 +419,40 @@ const classRouter = router({
 
       return cls;
     }),
+
+  /** Retired classes, for "bring back". Same permission as retiring. */
+  listRetired: staffListProcedure("class:delete")
+    .meta({
+      openapi: {
+        method: "GET",
+        path: "/retired-classes",
+        tags: ["classes"],
+        summary: "List retired classes",
+        protect: true,
+      },
+    })
+    .output(z.array(classSelectSchema))
+    .query(({ ctx }) => academicService.listRetiredClasses(ctx.scopes)),
+
+  reactivate: staffProcedure("class:delete", { addressedBy: "id" })
+    .meta({
+      openapi: {
+        method: "POST",
+        path: "/classes/{id}/reactivate",
+        tags: ["classes"],
+        summary: "Bring a retired class back",
+        protect: true,
+      },
+    })
+    .input(z.object({ id: z.uuid() }))
+    .output(classSelectSchema)
+    .mutation(async ({ ctx, input }) => {
+      const cls = await academicService.reactivateClass(ctx.scope, input.id);
+      if (!cls) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Retired class not found." });
+      }
+      return cls;
+    }),
 });
 
 // ---------------------------------------------------------------------------
@@ -571,6 +605,43 @@ const sectionRouter = router({
         });
       }
 
+      return section;
+    }),
+
+  /** One session's retired sections, for "bring back". Same permission as retiring. */
+  listRetired: staffListProcedure("section:delete")
+    .meta({
+      openapi: {
+        method: "GET",
+        path: "/retired-sections",
+        tags: ["sections"],
+        summary: "List one session's retired sections",
+        protect: true,
+      },
+    })
+    .input(z.object({ academicYearId: z.uuid() }))
+    .output(z.array(sectionSelectSchema))
+    .query(({ ctx, input }) =>
+      academicService.listRetiredSections(ctx.scopes, input.academicYearId),
+    ),
+
+  reactivate: staffProcedure("section:delete", { addressedBy: "id" })
+    .meta({
+      openapi: {
+        method: "POST",
+        path: "/sections/{id}/reactivate",
+        tags: ["sections"],
+        summary: "Bring a retired section back",
+        protect: true,
+      },
+    })
+    .input(z.object({ id: z.uuid() }))
+    .output(sectionSelectSchema)
+    .mutation(async ({ ctx, input }) => {
+      const section = await academicService.reactivateSection(ctx.scope, input.id);
+      if (!section) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Retired section not found." });
+      }
       return section;
     }),
 });

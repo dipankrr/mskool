@@ -153,8 +153,13 @@ export const classes = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
-    uniqueIndex("classes_school_order_uq").on(t.schoolId, t.numericOrder),
-    uniqueIndex("classes_school_name_uq").on(t.schoolId, t.name),
+    // Active rows only, so a retired class frees its name and position.
+    uniqueIndex("classes_school_order_uq")
+      .on(t.schoolId, t.numericOrder)
+      .where(sql`${t.isActive} = true`),
+    uniqueIndex("classes_school_name_uq")
+      .on(t.schoolId, t.name)
+      .where(sql`${t.isActive} = true`),
     index("classes_school_idx").on(t.schoolId),
     index("classes_org_idx").on(t.organizationId),
   ],
@@ -224,11 +229,10 @@ export const sections = pgTable(
   },
   (t) => [
     // Scoped by year AND class: "A" recurs in every class and every year.
-    uniqueIndex("sections_year_class_name_uq").on(
-      t.academicYearId,
-      t.classId,
-      t.name,
-    ),
+    // Active rows only, so a retired section frees its name.
+    uniqueIndex("sections_year_class_name_uq")
+      .on(t.academicYearId, t.classId, t.name)
+      .where(sql`${t.status} = 'active'`),
     index("sections_class_year_idx").on(t.classId, t.academicYearId),
     index("sections_school_idx").on(t.schoolId),
     index("sections_org_idx").on(t.organizationId),

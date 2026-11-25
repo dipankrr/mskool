@@ -129,7 +129,7 @@ export function SectionSheet({
     setDeactivating(true);
     try {
       await deactivate.mutateAsync({ organizationId, id });
-      await utils.academic.section.list.invalidate();
+      await Promise.all([utils.academic.section.list.invalidate(), utils.academic.section.listRetired.invalidate()]);
       onSaved(copy.academic.retire.noticeTitle);
     } catch (error) {
       setSaveError(error);

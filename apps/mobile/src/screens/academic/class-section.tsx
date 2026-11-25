@@ -36,6 +36,7 @@ import { gutter, motion, radius, spacing, touch } from "../../theme/tokens";
 import { ClassSheetBody } from "./class-sheet";
 import type { SectionShift } from "./form-logic";
 import { AcademicListFrame } from "./list-frame";
+import { RetiredBlock } from "./retired-block";
 import { SectionSheet } from "./section-sheet";
 
 type ClassRow = inferRouterOutputs<AppRouter>["academic"]["class"]["list"][number];
@@ -413,6 +414,18 @@ export function ClassSectionScreen() {
           );
         })
       )}
+
+      {organizationId && schoolId ? (
+        <RetiredBlock
+          organizationId={organizationId}
+          schoolId={schoolId}
+          academicYearId={academicYear?.id ?? null}
+          activeClasses={classRows}
+          canClasses={has("class:delete")}
+          canSections={has("section:delete")}
+          onRestored={setSaved}
+        />
+      ) : null}
     </AcademicListFrame>
   );
 }
