@@ -141,6 +141,12 @@ describe("report card renderer", () => {
     expect(order(renderReportCards(two, [input(), second], { order: "fronts-then-backs" }).html)).toEqual(["FRONT", "FRONT", "BACK", "BACK"]);
   });
 
+  it("leaves out a flowing table with no subjects to list", () => {
+    const noGraded: RenderResult = { ...term1, card: { ...term1.card, subjects: term1.card.subjects.filter((x) => x.subjectId !== "art") } };
+    const out = renderReportCards(design({ pages: [{ body: [{ id: "co", type: "marks", title: "Co-scholastic", subjects: "graded", columns: [{ kind: "grade" }] }] }] }), [input({ main: noGraded })]);
+    expect(out.html).not.toContain("Co-scholastic");
+  });
+
   it("never prints the pre-printed sheet's guide scan", () => {
     const d = design({ pages: [{ guideAssetId: "00000000-0000-4000-8000-000000000001", body: [] }] });
     const images = { "00000000-0000-4000-8000-000000000001": "https://x/scan.png" };

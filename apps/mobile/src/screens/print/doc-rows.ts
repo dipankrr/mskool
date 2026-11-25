@@ -4,7 +4,7 @@ import { printCopy as c } from "../../lib/print-copy";
 import { colors } from "../../theme/brand-admin";
 import type { DocRow } from "./sheets";
 
-export type PrintDoc = "admit" | "id";
+export type PrintDoc = "admit" | "id" | "report";
 
 /**
  * The "What to print" menu (ADR-077). Admit cards and ID cards print on this
@@ -29,7 +29,9 @@ export function docRows({
   if (has("id_card:print")) {
     out.push({ key: "id", label: c.docs.idCards, meta: c.docs.idCardsMeta, icon: "profileCard", hue: { fg: "#1D58B8", bg: "#EAF2FF" }, group: "students", onPress: go(() => onSwitch("id")) });
   }
-  out.push({ key: "report", label: c.docs.reportCards, meta: c.docs.reportCardsMeta, icon: "reportCard", hue: colors.tone.neutral, group: "students", later: true });
+  if (has("report_card:read")) {
+    out.push({ key: "report", label: c.docs.reportCards, meta: c.docs.reportCardsMeta, icon: "reportCard", hue: { fg: "#6D3FC0", bg: "#F1EAFE" }, group: "students", onPress: go(() => onSwitch("report")) });
+  }
   if (has("fee_report:read")) {
     out.push(
       { key: "notices", label: c.docs.notices, meta: c.docs.noticesMeta, icon: "dueNotice", hue: colors.tone.caution, group: "fees", onPress: go(() => router.push("/fees")) },

@@ -29,6 +29,7 @@ import { fontFamily, fontSize, radius, spacing } from "../../theme/tokens";
 import { useClassSubjectNames, useExamList, useExamScope, useExamSections } from "../exams/use-exam-data";
 import { docRows, type PrintDoc } from "./doc-rows";
 import { IdCardsPrint } from "./id-cards";
+import { ReportCardsPrint } from "./report-cards";
 import { ContextBar, FilterChips, ListBar, PrintFooter, PrintHeader, StudentRow, styles as ps } from "./parts";
 import {
   DocSheet,
@@ -63,6 +64,7 @@ const ALL = "all";
 export function PrintScreen({ examId, doc: initialDoc }: { examId?: string; doc?: PrintDoc }) {
   const [doc, setDoc] = useState<PrintDoc>(initialDoc ?? "admit");
   if (doc === "id") return <IdCardsPrint onSwitch={setDoc} />;
+  if (doc === "report") return <ReportCardsPrint onSwitch={setDoc} />;
   return <AdmitPrint examId={examId} onSwitch={setDoc} />;
 }
 

@@ -7,13 +7,16 @@ import {
   type UploadRequest,
   type UploadTicket,
 } from "@repo/contracts";
-import type { RenderInput, RenderResult } from "@repo/contracts/report-card-render";
+import { renderReportCards, type RenderInput, type RenderResult } from "@repo/contracts/report-card-render";
+import { REPORT_CARD_STARTERS } from "@repo/contracts/report-card-starters";
 import { type DataScope } from "@repo/authz";
 import { db } from "@repo/db";
-import { academicYears, publishedReportCards, publishedResultSheets, reportCardTemplates, schools, terms } from "@repo/db/schema";
+import { academicYears, classes, publishedReportCards, publishedResultSheets, reportCardTemplates, schools, terms } from "@repo/db/schema";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { requireSchoolId } from "./academic.service";
+import { idCardPrintService } from "./id-card-print.service";
 import { idCardService } from "./idcard.service";
+import { resultNotesService } from "./result-notes.service";
 import type { ResultTarget } from "./result-loader";
 import { resultsPublishService, type CardSnapshot } from "./results-publish.service";
 import { resultsV2Service, type SheetData } from "./results-v2.service";
@@ -205,7 +208,103 @@ export class ReportCardDesignsService {
     // Roll order, as the class list shows it.
     const order = new Map(main.order.map((id, i) => [id, i]));
     inputs.sort((a, b) => (order.get(a.student.studentId) ?? 1e9) - (order.get(b.student.studentId) ?? 1e9));
-    return { key: resultKey(input.target), inputs };
+    const photoIds = Object.fromEntries(details.flatMap((d) => (d.photo ? [[d.studentId, d.photo.id] as const] : [])));
+    return { key: resultKey(input.target), inputs, photoIds };
+  }
+
+  /**
+   * The results that have published cards this session, per class: what the
+   * phone's Print screen offers. Two queries.
+   */
+  async published(scope: DataScope, academicYearId: string) {
+    const schoolId = requireSchoolId(scope);
+    const rows = await db
+      .select({
+        classId: publishedResultSheets.classId,
+        className: classes.name,
+        order: classes.numericOrder,
+        kind: publishedResultSheets.resultKind,
+        examId: publishedResultSheets.examId,
+        termId: publishedResultSheets.termId,
+        sheet: publishedResultSheets.sheetData,
+        publishedAt: publishedResultSheets.publishedAt,
+      })
+      .from(publishedResultSheets)
+      .innerJoin(classes, eq(classes.id, publishedResultSheets.classId))
+      .where(and(eq(publishedResultSheets.schoolId, schoolId), eq(publishedResultSheets.academicYearId, academicYearId), eq(publishedResultSheets.isCurrent, true)))
+      .orderBy(asc(classes.numericOrder), asc(classes.name));
+    const kindOrder = { exam: 0, term: 1, final: 2 } as const;
+    return rows
+      .map((r) => ({
+        classId: r.classId,
+        className: r.className,
+        target: (r.kind === "exam" ? { kind: "exam", examId: r.examId! } : r.kind === "term" ? { kind: "term", termId: r.termId! } : { kind: "final" }) as ResultTarget,
+        label: (r.sheet as { result?: { label?: string } }).result?.label ?? "",
+        publishedAt: r.publishedAt,
+        order: r.order,
+      }))
+      .sort((a, b) => a.order - b.order || a.className.localeCompare(b.className) || kindOrder[b.target.kind] - kindOrder[a.target.kind] || b.publishedAt.getTime() - a.publishedAt.getTime())
+      .map(({ order: _order, ...row }) => row);
+  }
+
+  /** The design a class's result prints with: one naming this class and result, then the school default, then Classic. */
+  pick(designs: ReportCardTemplateRow[], classId: string, kind: ResultTarget["kind"], designId?: string) {
+    if (designId) {
+      const chosen = designs.find((d) => d.id === designId);
+      if (!chosen) throw refuse("NOT_FOUND", "That design is no longer available. Pick another.");
+      return chosen;
+    }
+    const fits = (d: ReportCardTemplateRow) => (d.applicableClassIds.length === 0 || d.applicableClassIds.includes(classId)) && (d.resultKinds.length === 0 || d.resultKinds.includes(kind));
+    const named = designs.filter((d) => d.applicableClassIds.includes(classId) && fits(d));
+    return named.find((d) => d.isDefault) ?? named[0] ?? designs.find((d) => d.isDefault && fits(d)) ?? designs.find(fits) ?? designs.find((d) => d.isDefault) ?? null;
+  }
+
+  /**
+   * THE PRINTED CARDS (ADR-080): one class's published cards in the school's
+   * design, as finished HTML the phone turns into a PDF (ADR-059). Photos and
+   * design images are embedded, so the PDF never waits on a link. Held
+   * results are left out and named.
+   */
+  async document(
+    scope: DataScope,
+    input: { academicYearId: string; classId: string; target: ResultTarget; designId?: string; studentIds?: string[]; order?: "interleaved" | "fronts-then-backs" },
+  ) {
+    const schoolId = requireSchoolId(scope);
+    const [designs, data] = await Promise.all([this.list(scope), this.renderInputs(scope, input, "published")]);
+    const row = this.pick(designs, input.classId, input.target.kind, input.designId);
+    const design = row?.design ?? REPORT_CARD_STARTERS.find((s) => s.key === "classic")!.design;
+    const wanted = input.studentIds?.length ? data.inputs.filter((i) => input.studentIds!.includes(i.student.studentId)) : data.inputs;
+    const notes = await resultNotesService.forResult(db, schoolId, input.academicYearId, input.target, wanted.map((i) => i.student.studentId));
+    const held = wanted.filter((i) => notes.holds.has(i.student.studentId));
+    const printing = wanted.filter((i) => !notes.holds.has(i.student.studentId));
+    if (printing.length === 0) throw refuse("BAD_REQUEST", held.length ? "Every card here is held back." : "No published cards to print here.");
+    if (printing.length > 200) throw refuse("BAD_REQUEST", "That's more than 200 cards. Print a section or pick students.");
+
+    const images: Record<string, string> = {};
+    await Promise.all(
+      designAssetIds(design).map(async (id) => {
+        const uri = await idCardPrintService.dataUri(scope.organizationId, id, "asset");
+        if (uri) images[id] = uri;
+      }),
+    );
+    const usesPhoto = design.pages.some((p) => [...p.header.elements, ...p.footer.elements].some((e) => e.type === "image" && e.source === "photo"));
+    const withPhotos = await inBatches(printing, 8, async (i) => {
+      const photoId = usesPhoto ? data.photoIds[i.student.studentId] : undefined;
+      const photoUrl = photoId ? await idCardPrintService.dataUri(scope.organizationId, photoId, "photo") : null;
+      return { ...i, student: { ...i.student, photoUrl } };
+    });
+    const out = renderReportCards(design, withPhotos, { images, order: input.order });
+    const label = printing[0]!.main.sheet.result.label;
+    return {
+      html: out.html,
+      fileName: `${label} ${printing[0]!.student.className}`.replace(/[^\w -]+/g, "").trim() || "Report cards",
+      widthPt: Math.round((out.widthMm * 72) / 25.4),
+      heightPt: Math.round((out.heightMm * 72) / 25.4),
+      count: printing.length,
+      held: held.map((i) => i.student.name),
+      designName: row?.name ?? "Classic",
+      overflow: new Set(out.overflow.map((o) => o.studentId)).size,
+    };
   }
 
   private async liveMain(scope: DataScope, input: { academicYearId: string; classId: string; target: ResultTarget }) {
@@ -226,6 +325,12 @@ export class ReportCardDesignsService {
       order: set.cards.map((c) => c.studentId),
     };
   }
+}
+
+async function inBatches<T, R>(items: T[], size: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < items.length; i += size) out.push(...(await Promise.all(items.slice(i, i + size).map(run))));
+  return out;
 }
 
 export const reportCardDesignsService = new ReportCardDesignsService();

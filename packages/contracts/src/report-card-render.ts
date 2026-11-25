@@ -357,6 +357,8 @@ function marksTable(block: Extract<ReportCardLeafBlock, { type: "marks" }>, inpu
     .filter((s) => bySubject.has(s.subjectId))
     .filter((s) => (block.subjects === "all" ? true : block.subjects === "graded" ? s.marks === "grade" : s.counts && !s.partOf))
     .map((s) => ({ subjectId: s.subjectId, name: s.name, partOf: s.partOf, card: bySubject.get(s.subjectId) ?? null }));
+  // A flowing table with nothing to list (no graded subjects in this class) leaves itself out.
+  if (subjects.length === 0 && block.rows.mode === "flow") return { html: "", rows: 0, fixedMm: null, tooMany: false };
   const cols = columnsFor(block, result, input);
   const head = block.showHeader
     ? `<tr>${`<th class="sub">${block.showSubjectNames ? "Subject" : ""}</th>`}${cols.map((c) => `<th${c.widthPct ? ` style="width:${c.widthPct}%"` : ""}>${esc(c.label)}</th>`).join("")}</tr>`

@@ -17,7 +17,6 @@ import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, spacing } from "../../theme/tokens";
 import { Cta, ExamSheet, FootBar, Note, Picker, Pills, Tag, XCard, ink, useToast, alertError } from "./stage-ui";
 import { printDocument } from "../../lib/fee-print";
-import { reportCardsDocument } from "../../lib/report-card-html";
 import { useClassSubjectNames, useExamDetail, useExamScope, useStudentEntries } from "./use-exam-data";
 
 import { NoteSheet } from "./results-v2-notes";
@@ -145,17 +144,14 @@ export function ResultsV2Screen({
   const unlockM = trpc.exam.resultsV2.unlock.useMutation();
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
-  // Prints the frozen cards (what families have), never the live result: one student or the class.
+  // Prints the frozen cards (what families have) in the school's design (ADR-080), never the live result.
+  const cardsDocument = trpc.exam.reportCards.document.useMutation();
   const printCards = async (studentId?: string) => {
     setPrinting(true);
     try {
-      const out = await utils.exam.resultsV2.cards.fetch({ ...base, academicYearId, classId, target });
-      const { document, count } = reportCardsDocument(out, `${label} ${className}`.replace(/[^\w -]+/g, "").trim(), studentId);
-      if (count === 0) {
-        Alert.alert("No cards yet", "Publish this result first: cards print as families see them.");
-        return;
-      }
-      await printDocument(document);
+      const out = await cardsDocument.mutateAsync({ ...base, academicYearId, classId, target, ...(studentId ? { studentIds: [studentId] } : {}) });
+      await printDocument({ html: out.html, fileName: out.fileName, width: out.widthPt, height: out.heightPt });
+      if (out.held.length) Alert.alert("Printed", `Held back, not printed: ${out.held.join(", ")}.`);
     } catch (cause) {
       alertError(cause);
     } finally {

@@ -29,7 +29,6 @@ import { dayLabel, dayTile, plainNumber, shortRange } from "../../lib/exam-view"
 import type { ProgressRow } from "../../lib/exam-view";
 import { printDocument, shareDocument } from "../../lib/fee-print";
 import { formatClock, formatReadableDate } from "../../lib/format";
-import { reportCardsDocument } from "../../lib/report-card-html";
 import { authClient } from "../../lib/auth";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
@@ -323,11 +322,11 @@ export function ExamHubScreen() {
     await tables[classIds.indexOf(classId)]?.refetch();
   };
 
-  // Prints the frozen v2 cards families have, never the live result.
+  // Prints the frozen cards families have, in the school's design (ADR-080), never the live result.
+  const cardsDocument = trpc.exam.reportCards.document.useMutation();
   const cardsDoc = async (classId: string) => {
-    const set = await utils.exam.resultsV2.cards.fetch({ ...scopeArgs, academicYearId: yearId, classId, target: { kind: "exam", examId } });
-    const file = `${(exam?.name ?? "Report cards").replace(/[^\w-]+/g, "-")}-${short(classId)}`;
-    return reportCardsDocument(set, file).document;
+    const out = await cardsDocument.mutateAsync({ ...scopeArgs, academicYearId: yearId, classId, target: { kind: "exam", examId } });
+    return { html: out.html, fileName: out.fileName, width: out.widthPt, height: out.heightPt };
   };
   const printCards = async (classId: string) => {
     try {

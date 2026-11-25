@@ -209,6 +209,48 @@ export const examRouter = router({
       .input(reportCardPreviewInput)
       .output(z.object({ key: z.string(), inputs: z.array(z.unknown()) }))
       .query(({ ctx, input }) => reportCardDesignsService.renderInputs(ctx.scope, input, "live")),
+
+    // The results with published cards this session, per class: the phone's Print screen list.
+    published: staffProcedure("report_card:read")
+      .meta({ openapi: { method: "POST", path: "/exam/report-cards/published", tags: ["results"], summary: "Results with published cards this session, per class", protect: true } })
+      .input(z.object({ academicYearId: z.uuid() }))
+      .output(
+        z.array(
+          z.object({
+            classId: z.uuid(),
+            className: z.string(),
+            target: reportCardPreviewInput.shape.target,
+            label: z.string(),
+            publishedAt: z.date(),
+          }),
+        ),
+      )
+      .query(({ ctx, input }) => reportCardDesignsService.published(ctx.scope, input.academicYearId)),
+
+    // One class's published cards in the school's design, as HTML the phone turns into a PDF.
+    // A mutation only because a ticked list of students doesn't fit a GET (as admit cards).
+    document: staffProcedure("report_card:read", { gate: "overlap" })
+      .meta({ openapi: { method: "POST", path: "/exam/report-cards/document", tags: ["results"], summary: "One class's published report cards, drawn in the school's design", protect: true } })
+      .input(
+        reportCardPreviewInput.extend({
+          designId: z.uuid().optional(),
+          studentIds: z.array(z.uuid()).max(200).optional(),
+          order: z.enum(["interleaved", "fronts-then-backs"]).optional(),
+        }),
+      )
+      .output(
+        z.object({
+          html: z.string(),
+          fileName: z.string(),
+          widthPt: z.number(),
+          heightPt: z.number(),
+          count: z.number().int(),
+          held: z.array(z.string()),
+          designName: z.string(),
+          overflow: z.number().int(),
+        }),
+      )
+      .mutation(({ ctx, input }) => reportCardDesignsService.document(ctx.scope, input)),
   }),
 
   // ADR-079: one class's exam, term or final result, worked out when opened.
