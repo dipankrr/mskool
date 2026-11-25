@@ -3680,3 +3680,129 @@ passed", the term-grade table, and stored results as the source.
 **Consequences.** Schema changes are additive first, so the current screens keep working while the
 new ones are built; the old result tables and `term_assessments` are removed once nothing reads
 them. There is no real school data yet, so nothing needs migrating.
+
+## ADR-080 - Report cards: a student card, a class sheet, and designs made on the web
+
+**Status:** accepted 2026-11-25.
+
+**Context.** A published v2 card (ADR-079) holds each subject's final number, the outcome, ranks,
+attendance % and the remark. A real card needs more: the columns behind a subject (Term 1 | Term 2,
+PT | Half-yearly), Theory and Practical marks, grade point, the grade key, class highest and
+average, attendance days, and other terms printed beside the final. The card's fingerprint covers
+ranks, so one corrected mark re-issues the whole class. The phone prints one plain layout. Most of
+the first schools are independent, so each has its own card, and many print onto paper they have
+already bought. The owner and the agent agreed the choices below on 2026-11-24/25.
+
+**Decision.**
+1. The name is **Report card**. A single exam's printout may be titled "Marksheet" by its design.
+2. **A card is about one student only.** `published_report_cards` snapshot v3 freezes that
+   student's own result:
+   - per subject: marks, full marks, %, grade, grade point, pass, grace, absent;
+   - the number for each of the result's sources, two levels deep (final → terms → exams);
+   - each part's marks;
+   - the overall total, %, grade, CGPA, outcome and reasons;
+   - attendance days present, working days and %;
+   - the class teacher's remark.
+
+   New columns: `class_id` and `section_id`. Names, date of birth, parents and photo are read
+   live, so a corrected spelling reaches reprints. `heldReason` and `cardDiffers` are no longer
+   frozen. The fingerprint covers only this data, so a correction re-issues one card.
+3. **A class sheet per result.** A new table, `published_result_sheets`, has one row per school,
+   year, class and result (exam, term or final, keyed like cards). It is versioned with
+   `is_current` and `replaces_version`, and records who published it and why. It freezes:
+   - the result label and its sources;
+   - subjects in print order, with parts and pass %;
+   - a copy of the grade key;
+   - per subject, the class and section highest, average and number sat;
+   - the overall highest and average, and the count of each outcome;
+   - per subject, how many students got each grade;
+   - every student's class, section and stream rank.
+
+   Every publish writes a new sheet version. A card always shows the class's current sheet, so
+   ranks and class figures update without re-issuing cards. Old versions are kept, so what any
+   print showed can be reconstructed.
+4. **Families never get the whole sheet.** When the family results screen is built, its API returns
+   the class figures and only their own child's rank (hard rule 8: published data only). Until
+   then sheets are staff-only; a card holds only its student's data, so the portal's card read is
+   safe as it is.
+5. **Columns on a card come in two kinds.**
+   - **The result's sources** explain its total, so they are frozen inside the card.
+   - **Other results shown beside it** are read from those results' current published cards: for
+     example, Term 1 and Term 2 printed on a final that uses only Term 3. Nothing on the page has
+     to add up with them, and a corrected Term 1 reaches the final card.
+
+   An unpublished one prints blank, and the Print screen names it. Designs name these results by
+   position ("each term of the year", "Term 2", "each exam of this term"), because term ids
+   change every year.
+6. **Designs are made on the web only**, in a report card editor built on the ID card editor's
+   canvas. Web gets no other exam screens. The preview uses `exam.resultsV2.class`, the same live
+   result staff already see. The old web results pages are deleted first, so web builds again.
+7. **What a design is.** A design is a list of pages: 1 (one side), 2 (front and back) or, later,
+   4 (a folded A3 booklet).
+   - **Paper:** A4 by default, A5, Legal, Letter or any size in mm, portrait or landscape, with
+     margins.
+   - **The header and footer of each page** are free placement in mm. Elements: text with fields,
+     logo, student photo, signature images, lines, boxes, background and a verification QR.
+   - **The middle is a list of blocks that grow with the class:**
+     - marks tables;
+     - a co-scholastic table;
+     - a result summary;
+     - attendance;
+     - remarks;
+     - the grade key;
+     - free text;
+     - a spacer;
+     - a row container that puts 2–3 blocks side by side.
+   - **A marks table can be added more than once, each bound to one result,** so `Subject | T1 |
+     T2 | Final` and separate boxes per term are both possible. Each table chooses:
+     - its columns (order, labels, widths);
+     - attached Total, %, Grade and Result rows;
+     - borders (all, outer, horizontal, none);
+     - whether the header row and subject names print;
+     - flowing or fixed rows (each subject matched to a printed row).
+
+     Side-by-side tables share subject order and row height, and print a blank row for a subject
+     one result lacks.
+   - **Text shrinks to fit down to a minimum size.** The editor warns per class: it previews the
+     class's worst case, the student with the most subjects.
+8. **Pre-printed paper.** A scan of the school's sheet can sit behind the design as a guide. It is
+   faded and never printed. With no borders, no header, no subject names and fixed rows, only the
+   data prints. Printing is at actual size, never "fit to page", with a per-phone nudge in mm and
+   a plain-paper test print, as for ID cards.
+9. **Languages.** Anek Bangla and Anek Devanagari (OFL) are embedded, subset to the letters used, so
+   fixed text can be in Bangla or Hindi; data prints as it was typed. Digits are a per-design
+   choice: 0-9, ০-৯ or ०-९.
+10. **Saving designs.** Designs are saved in `report_card_templates.layout_config`, a JSON
+   document checked by a versioned schema in `@repo/contracts`. Images are stored as storage
+   object ids. A new column records which result kinds a design is for; with `applicableClassIds`
+   that makes it the default for those classes and kinds. `academic_year_id` stays empty, so a
+   design lasts across years. Edits overwrite: a design is styling and is read live. Blank plus
+   four starter designs (Classic, Modern, Board style, Pre-printed) are offered to copy.
+11. **Printing from the phone's Print screen,** in the "Report cards" slot that today says "Later".
+   - Pick a result (only results with a published class are listed), then a class, then Everyone
+     or Selected. Held students are left out and named.
+   - The class's default design is chosen and can be changed.
+   - Two-sided output can be front/back interleaved for duplex printers, or all fronts then all
+     backs.
+   - The API draws the HTML and the phone makes the PDF (ADR-059, ADR-065): photos are shrunk on
+     the server, fonts are subset, and the cards per PDF are capped.
+   - The Results screen's "Print cards" button opens this screen already filled in.
+12. **Ranks print by default**; each design can turn them off.
+
+**Not in the first build.**
+- Folded A3 booklets: 4 pages imposed on A3, short-edge duplex.
+- Rules such as "show only if failed".
+- A watermarked draft print before publishing.
+- Server-made PDFs: only if the phone proves too slow, since a 40-student class on both sides is
+  about 80 pages and has not been measured.
+- Analytics: built later from sheets and cards, as tables that can always be rebuilt and are never
+  the source.
+
+**Consequences.** We are in development with no real cards, so there is no backward
+compatibility. Every existing card (version 1 and 2) is deleted, the code for the old shapes goes,
+and the demo classes are published again. Two cards printed either side of a correction can show
+the same rank: each was true when printed. Build order:
+1. Version 3 card and sheet; the phone's plain card reads version 3.
+2. Web cleanup.
+3. Web editor.
+4. Print screen and the school's design on the phone.
