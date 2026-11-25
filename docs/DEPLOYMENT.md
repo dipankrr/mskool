@@ -156,7 +156,15 @@ For the first real tenant:
 
 ```powershell
 $env:DATABASE_URL = "postgresql://…pooled…"
-pnpm db:provision -- --org-name "…" --org-slug … --school-name "…" --school-code … --admin-name "…" --admin-email …
+pnpm db:provision -- --org-name "…" --org-slug … --school-name "…" --school-code … --admin-name "…" --admin-phone 98XXXXXXXX
+```
+
+It prints a joining code (one use, 7 days). The admin opens the app, types their phone, then
+the code, and chooses their own password. There is no default password. If the code runs out
+before they join, issue a new one:
+
+```powershell
+pnpm db:provision -- --reissue-code --admin-phone 98XXXXXXXX
 ```
 
 **Never run `pnpm db:seed` in production.** It creates the demo org and the shared known

@@ -3,29 +3,36 @@
  *
  * Creates what a school can't create for itself: the organization with its
  * permission matrix, the first school with its scope node (hard rule 12), and
- * the org admin's login, staff row and org-level grant. From there the admin
- * signs in, must change the password, and sets up the school in the app.
+ * the org admin's staff record, phone login and org-level grant. Then it issues
+ * the admin a joining code, exactly as the office does for any staff member
+ * (ADR-068): the admin opens the app, types their phone, then the code, and
+ * chooses their own password. No shared default password exists.
+ *
+ * Everything before the code is written in ONE transaction, so a failed run
+ * leaves nothing behind and can simply be run again.
+ *
+ * A code lasts 7 days. If it runs out (or is lost) before the admin joins:
+ *
+ *   pnpm db:provision -- --reissue-code --admin-phone 9876543210
  *
  * No session is created: we'd have to know each school's dates, and the admin's
  * first session runs automatically (ADR-056).
- *
- * Refuses an existing slug or email rather than merging into them. It is not
- * idempotent by design: a re-run with the same details stops, and a run that
- * fails partway says what already exists.
- *
- * The default password is shared and known, so hand credentials over soon after
- * provisioning. Until first sign-in, anyone with the email can use it.
  */
 import { parseArgs } from "node:util";
 
-import { auth } from "@repo/auth";
+import { DEFAULT_ROLE_PERMISSIONS, insertScopeNode, ROLE_TYPES } from "@repo/authz";
 import { createOrganizationSchema, createSchoolSchema } from "@repo/contracts";
 import { db } from "@repo/db";
-import { organizations, roleAssignments, staff, user } from "@repo/db/schema";
-import { organizationService } from "@repo/services";
-import { eq } from "drizzle-orm";
-
-const DEFAULT_PASSWORD = "Password123!";
+import {
+  organizations,
+  orgRolePermissions,
+  roleAssignments,
+  schools,
+  staff,
+  user,
+} from "@repo/db/schema";
+import { staffLoginService, staffUsername } from "@repo/services";
+import { and, eq, inArray } from "drizzle-orm";
 
 const USAGE = `
 Usage: pnpm db:provision -- \\
@@ -34,9 +41,22 @@ Usage: pnpm db:provision -- \\
   --school-name "Sunrise Public School" \\
   --school-code SPS-MAIN \\
   --admin-name "Asha Rao" \\
-  --admin-email asha@sunrise.example \\
-  [--board cbse] [--password "..."]
+  --admin-phone 9876543210 \\
+  [--board cbse]
+
+  A new joining code for an admin who has not joined yet:
+  pnpm db:provision -- --reissue-code --admin-phone 9876543210
 `;
+
+/** The same 10-digit rule as the app: a leading +91 or 0 is dropped. */
+function phoneDigits(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  const tail = digits.length > 10 ? digits.slice(-10) : digits;
+  if (!/^\d{10}$/.test(tail)) {
+    throw new Error(`"${raw}" is not a 10-digit phone number.`);
+  }
+  return tail;
+}
 
 function readOptions() {
   const { values } = parseArgs({
@@ -49,11 +69,16 @@ function readOptions() {
       "school-name": { type: "string" },
       "school-code": { type: "string" },
       "admin-name": { type: "string" },
-      "admin-email": { type: "string" },
+      "admin-phone": { type: "string" },
       board: { type: "string", default: "cbse" },
-      password: { type: "string", default: DEFAULT_PASSWORD },
+      "reissue-code": { type: "boolean", default: false },
     },
   });
+
+  if (values["reissue-code"]) {
+    if (!values["admin-phone"]) throw new Error(`Missing: --admin-phone\n${USAGE}`);
+    return { reissue: true as const, adminPhone: phoneDigits(values["admin-phone"]) };
+  }
 
   const required = [
     "org-name",
@@ -61,7 +86,7 @@ function readOptions() {
     "school-name",
     "school-code",
     "admin-name",
-    "admin-email",
+    "admin-phone",
   ] as const;
   const missing = required.filter((key) => !values[key]);
   if (missing.length > 0) {
@@ -69,20 +94,50 @@ function readOptions() {
   }
 
   return {
+    reissue: false as const,
     orgName: values["org-name"]!,
     orgSlug: values["org-slug"]!,
     schoolName: values["school-name"]!,
     schoolCode: values["school-code"]!,
     adminName: values["admin-name"]!.trim(),
-    adminEmail: values["admin-email"]!.trim().toLowerCase(),
+    adminPhone: phoneDigits(values["admin-phone"]!),
     board: values.board!,
-    password: values.password!,
   };
 }
 
-async function main() {
-  const options = readOptions();
+function printCode(invite: { code: string; expiresAt: string; phone: string }) {
+  const until = new Date(invite.expiresAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+  console.log(`
+Ready. The admin signs in to the app with:
 
+  Phone         ${invite.phone}
+  Joining code  ${invite.code}   (works once, until ${until})
+
+They type the phone, then the code, then choose their own password.
+`);
+}
+
+/** A fresh code for an admin record that exists but has not joined yet. */
+async function reissue(phone: string) {
+  const rows = await db
+    .select({ id: staff.id, organizationId: staff.organizationId, userId: staff.userId })
+    .from(staff)
+    .where(and(eq(staff.phone, phone), inArray(staff.status, ["active", "on_leave"])));
+  if (rows.length === 0) throw new Error(`No current staff record has the phone ${phone}.`);
+  if (rows.length > 1) {
+    throw new Error(`${rows.length} organisations have current staff on ${phone}; reissue from the app instead.`);
+  }
+  const row = rows[0]!;
+  if (!row.userId) {
+    throw new Error(`${phone} has no login to complete; add them from the app's Staff screen instead.`);
+  }
+  // The actor is the admin's own login: the code is for them, and nobody else
+  // in a brand-new organisation could have issued it.
+  const invite = await staffLoginService.invite(row.organizationId, row.id, row.userId);
+  printCode(invite);
+}
+
+async function provision(options: Exclude<ReturnType<typeof readOptions>, { reissue: true }>) {
   // Validate everything before anything is written.
   const organizationInput = createOrganizationSchema.parse({
     name: options.orgName,
@@ -103,65 +158,105 @@ async function main() {
   if (existingOrg) {
     throw new Error(`An organization with the slug "${options.orgSlug}" already exists.`);
   }
-  const [existingUser] = await db
+  const username = staffUsername(options.adminPhone);
+  const [existingLogin] = await db
     .select({ id: user.id })
     .from(user)
-    .where(eq(user.email, options.adminEmail));
-  if (existingUser) {
-    throw new Error(`A login with the email "${options.adminEmail}" already exists.`);
+    .where(eq(user.username, username));
+  if (existingLogin) {
+    throw new Error(`A staff login on ${options.adminPhone} already exists.`);
   }
-
-  const organization = await organizationService.createOrganization(organizationInput);
-  console.log(`  + organization ${options.orgSlug}`);
-
-  const school = await organizationService.createSchool(organization.id, schoolInput);
-  console.log(`  + school ${options.schoolCode}`);
-
-  await auth.api.signUpEmail({
-    body: { name: options.adminName, email: options.adminEmail, password: options.password },
-  });
-  const [admin] = await db
-    .update(user)
-    .set({ mustChangePassword: true })
-    .where(eq(user.email, options.adminEmail))
-    .returning();
-  if (!admin) {
-    throw new Error(`better-auth reported success but no user row exists for ${options.adminEmail}.`);
+  const [currentStaff] = await db
+    .select({ id: staff.id })
+    .from(staff)
+    .where(and(eq(staff.phone, options.adminPhone), inArray(staff.status, ["active", "on_leave", "suspended"])));
+  if (currentStaff) {
+    throw new Error(`${options.adminPhone} is already current staff at another school.`);
   }
-  console.log(`  + login ${options.adminEmail}`);
 
   const [firstName, ...rest] = options.adminName.split(/\s+/);
-  await db.insert(staff).values({
-    organizationId: organization.id,
-    // notNull, so even an org-level admin has a primary posting.
-    schoolId: school.id,
-    userId: admin.id,
-    employeeCode: "ADMIN-001",
-    firstName: firstName ?? options.adminName,
-    lastName: rest.join(" ") || "-",
-    designation: "Administrator",
+
+  const made = await db.transaction(async (tx) => {
+    const [organization] = await tx.insert(organizations).values(organizationInput).returning();
+    if (!organization) throw new Error("Failed to create organization.");
+
+    // The org's own copy of the default matrix (ADR-011).
+    await tx.insert(orgRolePermissions).values(
+      ROLE_TYPES.flatMap((roleType) =>
+        DEFAULT_ROLE_PERMISSIONS[roleType].map((permission) => ({
+          organizationId: organization.id,
+          roleType,
+          permission,
+        })),
+      ),
+    );
+
+    const [school] = await tx
+      .insert(schools)
+      .values({ ...schoolInput, organizationId: organization.id })
+      .returning();
+    if (!school) throw new Error("Failed to create school.");
+    await insertScopeNode(tx, { id: school.id, type: "school", organizationId: organization.id });
+
+    // The login the joining code completes: phone username, no password yet.
+    // Joining sets the password through the credential seam (hard rule 9).
+    const [login] = await tx
+      .insert(user)
+      .values({
+        id: crypto.randomUUID(),
+        name: options.adminName,
+        email: null,
+        username,
+        displayUsername: options.adminPhone,
+        mustChangePassword: false,
+      })
+      .returning({ id: user.id });
+    if (!login) throw new Error("Failed to create the admin login.");
+
+    const [admin] = await tx
+      .insert(staff)
+      .values({
+        organizationId: organization.id,
+        // notNull, so even an org-level admin has a primary posting.
+        schoolId: school.id,
+        userId: login.id,
+        phone: options.adminPhone,
+        employeeCode: "ADMIN-001",
+        firstName: firstName ?? options.adminName,
+        lastName: rest.join(" ") || "-",
+        designation: "Administrator",
+      })
+      .returning({ id: staff.id });
+    if (!admin) throw new Error("Failed to create the admin staff record.");
+
+    // For scopeType 'org' the scopeId must equal the organization (ADR-019).
+    await tx.insert(roleAssignments).values({
+      userId: login.id,
+      organizationId: organization.id,
+      roleType: "org_admin",
+      scopeType: "org",
+      scopeId: organization.id,
+      grantedBy: null,
+    });
+
+    return { organizationId: organization.id, staffId: admin.id, userId: login.id };
   });
-  console.log("  + staff ADMIN-001");
 
-  // For scopeType 'org' the scopeId must equal the organization (ADR-019).
-  await db.insert(roleAssignments).values({
-    userId: admin.id,
-    organizationId: organization.id,
-    roleType: "org_admin",
-    scopeType: "org",
-    scopeId: organization.id,
-    grantedBy: null,
-  });
-  console.log("  + grant org_admin @ org");
+  console.log(`  + organization ${options.orgSlug}`);
+  console.log(`  + school ${options.schoolCode}`);
+  console.log(`  + admin ${options.adminName} (ADMIN-001), org admin`);
 
-  console.log(`
-Ready. Sign in to the app with:
+  const invite = await staffLoginService.invite(made.organizationId, made.staffId, made.userId);
+  printCode(invite);
+}
 
-  ${options.adminEmail}
-  ${options.password === DEFAULT_PASSWORD ? `${DEFAULT_PASSWORD}  (the default)` : "the password you passed"}
-
-The app asks for a new password at first sign-in, then helps set up the school.
-`);
+async function main() {
+  const options = readOptions();
+  if (options.reissue) {
+    await reissue(options.adminPhone);
+  } else {
+    await provision(options);
+  }
 }
 
 main()

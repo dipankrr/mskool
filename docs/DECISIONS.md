@@ -2639,7 +2639,9 @@ refuses the current password, so the forced change can't be skipped by retyping 
 
 **Consequences.** The service only does this when asked (`runIfFirst`), so the
 seed and test fixtures still create years that aren't running. Schools added
-later from Branches get the same first-session behaviour. The default password is
+later from Branches get the same first-session behaviour. (Superseded 2026-11-26: staff
+sign in by phone since ADR-068, so provisioning now takes `--admin-phone` and prints a
+joining code instead of a password; the rest of this paragraph is history.) The default password is
 fixed by the owner's choice: until first sign-in, anyone who knows the admin's
 email can use it, so credentials should be handed over soon after provisioning.
 The same-password check is on the client only; a direct API call could still
