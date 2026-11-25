@@ -21,6 +21,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ### To decide or build
 
+- **Onboarding fixes, still open** (the code review of 2026-11-26; the eight must-fix items are done, see the Done log): auto-numbered admission numbers per school (format setting, pre-filled); "New admission / Already studying" picker for the fees new-student rule; guardian phone edit moving only one sibling's family link; guardian, staff-move and session-date writes not in one transaction; enrolling into a deactivated class/section and section capacity not checked; subject teacher for a subject the class lacks; terms that overlap, can't be removed, or fall outside a shortened session; deactivate-from-profile not cancelling later dues or family access; admit screen reloading the whole register after each admission; the two public account-status endpoints with no error handling (Express 4); teacher assignment dates in UTC.
 - **Results v2 (ADR-079)**: rules in `docs/design/exam-result-rules.md`; mobile slice plan `docs/design/mobile/07-exams-results-v2.md`. Built on `feat/exam-results-v2` (not pushed): backend (engine, 0063-0065, loader, setup, batch marks, publish / re-issue / correct / lock / unlock, remarks, holds, adjustments, term grades in the carrying exam) and staff mobile M1-M6 (results screen for exam, term and final; batched marks with Medical and remark; pass rules; how results are made; class subject parts / combined / scale; exam form term-grades switch; student subjects and stream; withhold, remark, adjust, lock / unlock); old term-grade screens removed. Open: lock / unlock not walked on a phone (no v2-published exam in demo data); teacher-only login walk; board check A-C through the screens; 40 marks with the network cut; family side reading v2 cards and holds; hub readiness by the lookup; remove old result tables and `term_assessments`; web.
 - **Exams after setup (ADR-078)**: Marks → Results → Published built from `exams-marks-to-publish.html` with the bead stage track. Not walked: a full save from the number pad, checking ticks with checking on, publish from the new sheet, a correction re-issue, iOS, a teacher-only login. Results still need Recalculate; background calculation and hosting the API near the database are open.
 - **Fees tab redesign**: mockup `docs/design/mobile/prototype/fees-dashboard.html`. Waiting on the owner's answers to 5 questions. Not built.
@@ -40,6 +41,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ### Not checked on a device
 
+- **Onboarding fixes (2026-11-26)**: none walked on a phone yet. Walk a fresh school: provision, join with the code, session, classes and sections, deactivate and Bring back, admit with father and mother on one number, Move to another class or section, correct an admission number, a retried Admit on a cut network.
 - **Teacher logins**: Staff Home and More v3 have only been walked as the org admin.
 - **Sidebar and account popup**: never opened on a device. The fix for the sidebar stopping short of the bottom is unconfirmed.
 - **Staff roles**: suspend and lift, paused sign-in, phone change warning, branch move, export share sheet. Test staff "Walk Roles" (8123450011) is still in the dev database.
@@ -61,6 +63,17 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 The full record of each finished chunk. Words about branches, merges and pushes below were
 true on the day each entry was written. Check git for the current state.
+
+**ONBOARDING FIXES - THE EIGHT MUST-FIX ITEMS, 2026-11-26.** From a code review of what a first school touches (provisioning, sessions, classes, sections, admission, guardians, staff). Each is its own commit with integration tests against the dev database:
+- **Provisioning**: `--admin-phone`, one transaction, a joining code instead of `Password123!`; `--reissue-code`. Walked by script: phone → code → join → sign-in 200.
+- **Org admin**: only an org-wide role manager can give it, at any scope (AZ-03).
+- **Sign-in limits**: failures only; 10 per login, 40 per IP in 15 minutes; joins count failures only. Checked on a local API.
+- **Guardians**: father and mother can share one number (ADR-037); matched by relation, then name.
+- **Deactivate class/section**: refused with children in it; Bring back on Classes & sections; names freed (0070).
+- **Move**: another section of the same class, or a corrected class while no fees, marks, cards or subject choices exist (`enrollment.move`, profile More list).
+- **Admission number**: correctable and audited (0071); a lost reply on Admit no longer admits the child twice.
+- **Attendance**: counts from the day the school started marking (ADR-081).
+Migrations 0070 and 0071 are applied to the `.env` dev database. Not walked on a phone (see Not checked on a device).
 
 **MOBILE EXAM SCREENS REVAMP - ADR-076, 2026-11-20.** Built from `docs/design/mobile/prototype/exams-revamp-v2.html` with v1's simple list in More › Exams. Server: `exam.exam.progress` (per paper per section, students entered/verified, teacher names behind `teacher_assignment:read`), `exam.list` gains `firstDate`/`lastDate`/`scheduledClassIds`/`paperCount`. Mobile: `screens/more/exams-area.tsx` (list + chips, no separate list screen; `/exams` forwards via `openMoreArea`), `screens/exams/hub.tsx` + `hub-views.tsx` (role views, grid), `exam-setup.tsx` + `paper-sheet.tsx` (Schedule | Marking) + `setup-sheets.tsx` + `fresh-steps.tsx`, pure helpers `lib/exam-view.ts`, `lib/exam-setup.ts` (presets, `shiftDates`, `layDates`), copy `lib/exam-copy.ts`. Fixed: the parts editor printed the pass mark as "Out of" and offered Save during marks entry. **Gates:** check-types (mobile, services, trpc, contracts, web), mobile jest `src/lib` 452, `exam.integration.test.ts` 28/28, `check:openapi`. **Walked (Android emulator, org admin, look only):** More › Exams list and chips, exam screen Overview / To verify / My papers / Whole exam on a marks-entry exam, a draft's date sheet, Papers list, the sheet's both tabs, Fill dates sheet. Nothing was saved.
 
