@@ -78,8 +78,8 @@ export function LoginForm({
   });
 
   const onStaffSubmit = staffForm.handleSubmit(async (data) => {
-    const digits = data.phone.replace(/D/g, "").slice(-10);
-    if (!/^d{10}$/.test(digits)) {
+    const digits = data.phone.replace(/\D/g, "").slice(-10);
+    if (!/^\d{10}$/.test(digits)) {
       staffForm.setError("phone", { message: "A phone number is 10 digits." });
       return;
     }
