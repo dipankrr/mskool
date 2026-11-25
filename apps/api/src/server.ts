@@ -1,4 +1,4 @@
-import express from "express";
+import express, { type Request } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
@@ -38,13 +38,51 @@ const SIGN_UP_PATH = /^\/api\/auth\/sign-up(\/|$)/;
  */
 const SIGN_IN_PATH = /^\/api\/auth\/sign-in(\/|$)/;
 
-const signInLimiter = rateLimit({
+/**
+ * Sign-in limits count FAILED attempts only, so a whole staff room signing in
+ * on one school Wi-Fi (one public IP, and Indian carriers share IPs too) is
+ * never blocked by its own successes.
+ *
+ * - Per account: 10 wrong tries in 15 minutes locks that one login, from
+ *   anywhere. This is the brute-force guard.
+ * - Per IP: 40 wrong tries in 15 minutes, a looser net for someone spraying
+ *   many accounts from one address.
+ */
+const signInIpLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 20,
+  limit: 40,
+  skipSuccessfulRequests: true,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { error: "Too many attempts. Try again later." },
 });
+
+/** The login the request names: a staff/family username, or an email. */
+function signInAccount(req: Request): string | null {
+  const body = req.body as { username?: unknown; email?: unknown } | undefined;
+  const name = typeof body?.username === "string" ? body.username : body?.email;
+  return typeof name === "string" && name.trim() ? name.trim().toLowerCase() : null;
+}
+
+const signInAccountLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  // Requests that name no account are left to the per-IP limit.
+  skip: (req) => signInAccount(req) === null,
+  keyGenerator: (req) => `account:${signInAccount(req)}`,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Too many wrong passwords for this login. Try again in 15 minutes." },
+});
+
+/**
+ * Parses a sign-in body early so the account limiter can read it. better-auth's
+ * node adapter accepts an already-parsed body (it re-serialises it), so this is
+ * safe for these JSON routes only; every other better-auth route still gets
+ * its raw body.
+ */
+const signInBody = express.json({ limit: "16kb" });
 
 /**
  * A ceiling on everything else: legitimate clients batch, poll, and retry,
@@ -124,7 +162,13 @@ export function createServer(): Server {
   if (!rateLimitDisabled) {
     app.use((req, res, next) => {
       if (SIGN_IN_PATH.test(req.originalUrl)) {
-        signInLimiter(req, res, next);
+        signInIpLimiter(req, res, (ipError?: unknown) => {
+          if (ipError) return next(ipError);
+          signInBody(req, res, (parseError?: unknown) => {
+            if (parseError) return next(parseError);
+            signInAccountLimiter(req, res, next);
+          });
+        });
         return;
       }
       next();

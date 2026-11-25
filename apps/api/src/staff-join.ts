@@ -16,11 +16,14 @@ import { env } from "./env";
  *   join or a reset). Every mismatch is the same 400 and sentence.
  *
  * Abuse control: per-IP hourly caps on top of the global limiter, plus the
- * 5-wrong-tries limit on each code.
+ * 5-wrong-tries limit on each code. Only FAILED joins count toward the IP cap:
+ * a whole staff room joins together on one school Wi-Fi on onboarding day.
+ * The status check is a read every sign-in makes first, so its cap is wide.
  */
 const joinLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   limit: 20,
+  skipSuccessfulRequests: true,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { error: "Too many attempts. Try again later." },
@@ -28,7 +31,7 @@ const joinLimiter = rateLimit({
 
 const statusLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  limit: 60,
+  limit: 300,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { error: "Too many attempts. Try again later." },
