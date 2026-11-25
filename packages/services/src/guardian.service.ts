@@ -17,7 +17,7 @@ import {
   students,
   user,
 } from "@repo/db/schema";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 
 /**
  * `z.input`, not `z.infer`: the boolean flags carry contract defaults, so
@@ -108,9 +108,40 @@ export class GuardianService {
   }
 
   /**
-   * Adds a guardian to a student. Dedupes the contact by (org, phone):
-   * the same digits are the same household, never a second guardian row.
-   * A portal-enabled phone immediately gains the pending link.
+   * The guardian record this contact is, among those on the same phone in the
+   * org. ADR-037: one phone is one family login, but father and mother stay
+   * distinguishable even when they share the number. So the same digits are
+   * the same PERSON only when the relation matches a link they already hold
+   * (the father of a sibling), or, failing that, the name matches. Otherwise
+   * it is another person on a shared number and gets their own record.
+   */
+  private async findSamePerson(
+    organizationId: string,
+    input: { phone: string; firstName: string; relation: string },
+  ) {
+    const onPhone = await db
+      .select()
+      .from(guardians)
+      .where(and(eq(guardians.organizationId, organizationId), eq(guardians.phone, input.phone)));
+    if (onPhone.length === 0) return null;
+
+    const links = await db
+      .select({ guardianId: studentGuardians.guardianId, relation: studentGuardians.relation })
+      .from(studentGuardians)
+      .where(inArray(studentGuardians.guardianId, onPhone.map((g) => g.id)));
+    const byRelation = onPhone.find((g) =>
+      links.some((l) => l.guardianId === g.id && l.relation === input.relation),
+    );
+    if (byRelation) return byRelation;
+
+    const name = input.firstName.trim().toLowerCase();
+    return onPhone.find((g) => g.firstName.trim().toLowerCase() === name) ?? null;
+  }
+
+  /**
+   * Adds a guardian to a student, reusing the record when it is the same
+   * person (see `findSamePerson`). A portal-enabled phone immediately gains
+   * the pending link; two guardians on one phone share that one login.
    */
   async addGuardian(scope: DataScope, actorUserId: string, input: AddGuardianData) {
     const schoolId = requireSchoolId(scope);
@@ -126,16 +157,7 @@ export class GuardianService {
       );
     if (!student) return null;
 
-    let [guardian] = await db
-      .select()
-      .from(guardians)
-      .where(
-        and(
-          eq(guardians.organizationId, scope.organizationId),
-          eq(guardians.phone, input.phone),
-        ),
-      )
-      .limit(1);
+    let guardian = await this.findSamePerson(scope.organizationId, input);
     if (!guardian) {
       const [created] = await db
         .insert(guardians)

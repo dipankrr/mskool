@@ -978,8 +978,6 @@ export const copy = {
       primaryLabel: "Who should the school call first?",
       nameRequired: "Enter this person's name, or clear their phone.",
       phoneRequired: "Enter a 10-digit phone number, or clear the name.",
-      phoneRepeated: (who: string) =>
-        `This number is already entered for ${who}. Record it against one person.`,
       skip: "Continue without family",
     },
     review: {

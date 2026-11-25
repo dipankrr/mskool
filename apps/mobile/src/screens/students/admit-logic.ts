@@ -237,27 +237,18 @@ export type FamilyErrors = Partial<Record<FamilyField, string>>;
 const PHONE_10 = /^\d{10}$/;
 
 /**
- * Nobody is required, but a person needs both a name and a phone. One number
- * can't be recorded twice here: guardians are keyed by phone, so the server
- * would link the same person again and refuse the second save.
+ * Nobody is required, but a person needs both a name and a phone. Two people
+ * may share one number (ADR-037): the server keeps them as separate guardians
+ * on one family login.
  */
 export function validateFamilyStep(family: FamilyForm): FamilyErrors {
   const errors: FamilyErrors = {};
-  const phonesSeen = new Map<string, FamilySlot>();
 
   for (const slot of filledSlots(family)) {
     const member = family[slot];
-    const phone = member.phone.trim();
     if (!member.name.trim()) errors[`${slot}.name`] = copy.admit.family.nameRequired;
-    if (!PHONE_10.test(phone)) {
+    if (!PHONE_10.test(member.phone.trim())) {
       errors[`${slot}.phone`] = copy.admit.family.phoneRequired;
-      continue;
-    }
-    const firstUse = phonesSeen.get(phone);
-    if (firstUse) {
-      errors[`${slot}.phone`] = copy.admit.family.phoneRepeated(copy.admit.family.slots[firstUse]);
-    } else {
-      phonesSeen.set(phone, slot);
     }
   }
   if (!isBlank(family.other) && !family.otherRelation) {

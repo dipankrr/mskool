@@ -208,15 +208,14 @@ describe("validateFamilyStep", () => {
     ).toBeDefined();
   });
 
-  it("refuses the same phone twice, on the second person", () => {
+  it("lets father and mother share one phone (ADR-037)", () => {
     const errors = validateFamilyStep(
       family({
         father: { name: "Rakesh", phone: "9876543210" },
         mother: { name: "Sunita", phone: "9876543210" },
       }),
     );
-    expect(Object.keys(errors)).toEqual(["mother.phone"]);
-    expect(errors["mother.phone"]).toContain("Father");
+    expect(errors).toEqual({});
   });
 
   it("asks the other guardian's relation", () => {
