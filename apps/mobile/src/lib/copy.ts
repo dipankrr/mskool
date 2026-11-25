@@ -4263,6 +4263,10 @@ export const copy = {
     paper: {
       /** ADR-079: a term grade typed in the exam that carries it. */
       termGradeMeta: (exam: string) => `${exam} · term grade, typed with this exam`,
+      termMarksMeta: (exam: string, total: string) => `${exam} · once a term · out of ${total}`,
+      termNoMarksTitle: "No full marks yet",
+      termNoMarksBody: (subject: string, klass: string) =>
+        `Set ${subject || "this subject"}'s full marks on ${klass || "the class"}'s subjects first, then come back here.`,
       meta: (exam: string, total: string, pass: string) =>
         `${exam} · out of ${total} · pass ${pass}`,
       sectionLabel: "Section",
@@ -5013,10 +5017,10 @@ export const copy = {
         modeLabel: "Assessed by",
         modes: {
           exam: "Exam papers",
-          term_grade: "Term grades",
+          term_grade: "Once per term",
         },
         modeHelp:
-          "Exam papers are marked subject by subject. Term grades are one grade at the end of the term.",
+          "Exam papers are marked subject by subject. Once per term is typed once a term, with the exam that carries it: marks like Project 17/20, or a grade like Discipline A.",
         countsLabel: "Counts toward the result",
         countsHelp:
           "Excluded subjects still appear on the card but never touch totals or pass/fail.",
@@ -5040,8 +5044,8 @@ export const copy = {
           counted: "counted in totals",
           notCounted: "not counted in totals",
         },
-        termCountsCaution:
-          "Term grades carry no marks, so counting them has no effect. Most schools leave this off.",
+        termMarksHelp:
+          "Its full marks, like Project out of 20, are set on each class's subjects.",
         lockedTitle: "This type is in use",
         lockedBody:
           "Grades have been recorded against it, so how it is assessed and counted can't change. You can still rename it and change its card order.",
@@ -5073,7 +5077,7 @@ export const copy = {
         loadError: "Couldn't load the subject types.",
         flags: {
           exam: "Exam papers",
-          termGrade: "Term grades",
+          termGrade: "Once per term",
           marks: "Marks",
           grade: "Grade only",
           counted: "Counted in the result",

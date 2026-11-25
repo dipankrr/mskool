@@ -28,7 +28,6 @@ import {
   subjectTypeDirty,
   subjectTypeSummary,
   subjectTypeUpdatePayload,
-  termGradeCaution,
 } from "../../../lib/subject-types";
 import type { SubjectTypeDraft } from "../../../lib/subject-types";
 import { colors } from "../../../theme/brand-admin";
@@ -356,7 +355,6 @@ function TypeSheet({
   const locked = row?.hasAssessmentData ?? false;
   const errors = submitted ? checkSubjectType(draft) : {};
   const dirty = row ? subjectTypeDirty(draft, row) : true;
-  const caution = termGradeCaution(draft);
 
   const set = <K extends keyof SubjectTypeDraft>(
     key: K,
@@ -364,8 +362,7 @@ function TypeSheet({
   ) => {
     setDraft((current) => {
       const next = { ...current, [key]: value };
-      // ADR-079: a term grade is a grade, and a grade never counts in the total.
-      if (next.assessmentMode === "term_grade") next.isGradedOnly = true;
+      // ADR-079: a grade can't be added into marks, so it never counts in the total.
       if (next.isGradedOnly) next.countsTowardResult = false;
       return next;
     });
@@ -545,19 +542,10 @@ function TypeSheet({
             label={copy.exams.grading.types.gradedLabel}
             value={draft.isGradedOnly}
             onChange={(next) => set("isGradedOnly", next)}
-            help={draft.assessmentMode === "term_grade" ? "Term grades are always a grade." : copy.exams.grading.types.gradedHelp}
-            disabled={draft.assessmentMode === "term_grade"}
+            help={draft.assessmentMode === "term_grade" && !draft.isGradedOnly ? copy.exams.grading.types.termMarksHelp : copy.exams.grading.types.gradedHelp}
             testID="subject-type-graded"
           />
 
-          {caution ? (
-            <Notice
-              tone="caution"
-              message={caution}
-              style={styles.notice}
-              testID="subject-type-caution"
-            />
-          ) : null}
         </>
       )}
 

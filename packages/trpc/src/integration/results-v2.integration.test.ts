@@ -28,12 +28,13 @@ import {
   studentEnrollments,
   studentSubjectExceptionEvents,
   students,
+  subjectParts,
   subjectTypes,
   subjects,
   terms,
   user,
 } from "@repo/db/schema";
-import { admitCardService, assignmentService, classSubjectSetupService, examConfigService, marksBatchService, resultNotesService, resultSetupService, reportCardDesignsService, resultsPublishService, resultsV2Service, setCarriesTermGrades } from "@repo/services";
+import { admitCardService, assignmentService, checkTermEntriesForPublish, classSubjectSetupService, examConfigService, examMarksService, marksBatchService, resultNotesService, resultSetupService, reportCardDesignsService, resultsPublishService, resultsV2Service, setCarriesTermGrades } from "@repo/services";
 import { REPORT_CARD_STARTERS } from "@repo/contracts/report-card-starters";
 import { renderReportCards, type RenderInput } from "@repo/contracts/report-card-render";
 import { and, eq } from "drizzle-orm";
@@ -426,6 +427,41 @@ describe("term grades go with an exam", () => {
 
     // The toggle can't go off once a grade is typed.
     await expect(setCarriesTermGrades(scope, { examId: ids.hy!, on: false })).rejects.toThrow("Term grades were already typed in this exam.");
+  }, 120_000);
+
+  it("a once-a-term subject with marks takes its full marks from the class subject and counts in the term", async () => {
+    const base = { organizationId: scope.organizationId, schoolId: scope.schoolId! };
+    const [marksType] = await db.insert(subjectTypes).values({ ...base, name: `Term marks ${RUN}`, countsTowardResult: true, isGradedOnly: false, assessmentMode: "term_grade" }).returning();
+    const [project] = await db.insert(subjects).values({ ...base, name: `Project ${RUN}` }).returning();
+    const [mapping] = await db.insert(classSubjectMappings).values({ ...base, academicYearId: ids.year!, classId: ids.klass!, subjectId: project!.id, subjectTypeId: marksType!.id }).returning();
+    const before = await read({ kind: "term", termId: ids.term! });
+    const riyaBefore = before.students.find((s) => s.studentId === ids.Riya)!;
+
+    // The half-yearly already carries the term grades: switching it on again adds Project's entry.
+    expect(await setCarriesTermGrades(scope, { examId: ids.hy!, on: true })).toEqual({ created: 1 });
+    const [hidden] = await db.select().from(examSubjectSchedules).where(and(eq(examSubjectSchedules.examId, ids.hy!), eq(examSubjectSchedules.subjectId, project!.id)));
+    // No full marks on the class subject yet: nothing to type into, and Publish says why.
+    expect((await examMarksService.entryGrid(scope, ids.hy!, hidden!.id))!.components).toEqual([]);
+    await expect(db.transaction((tx) => checkTermEntriesForPublish(tx, { ...base, examId: ids.hy!, classId: ids.klass!, academicYearId: ids.year! }))).rejects.toThrow(`Set the full marks for Project ${RUN} on the class's subjects first.`);
+
+    // Out of 20 on the class subject; the marks screen picks it up on open.
+    await db.insert(subjectParts).values({ ...base, mappingId: mapping!.id, name: "Written", defaultMaxMarks: "20.00", defaultPassPercent: "33.00" });
+    const grid = await examMarksService.entryGrid(scope, ids.hy!, hidden!.id);
+    expect(grid!.isGradedOnly).toBe(false);
+    expect(grid!.components.map((c) => [c.name, c.maxMarks])).toEqual([["Written", "20.00"]]);
+
+    const saved = await marksBatchService.saveBatch(scope, USER, {
+      examId: ids.hy!, scheduleId: hidden!.id, sectionId: ids.section!, subjectId: project!.id,
+      cells: [{ componentId: grid!.components[0]!.id, studentId: ids.Riya!, marks: "17", isAbsent: false, isExempted: false, isMedical: false }],
+    });
+    expect(saved.failed).toEqual([]);
+
+    const term = await read({ kind: "term", termId: ids.term! });
+    const riya = term.students.find((s) => s.studentId === ids.Riya)!;
+    expect(riya.subjects.find((s) => s.subjectId === project!.id)).toMatchObject({ marks: "17.00", fullMarks: "20.00", counts: true });
+    // Counted: the term total grows by 17 out of 20.
+    expect(Number(riya.total) - Number(riyaBefore.total)).toBe(17);
+    expect(Number(riya.fullMarks) - Number(riyaBefore.fullMarks)).toBe(20);
   }, 120_000);
 });
 

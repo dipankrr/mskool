@@ -112,7 +112,7 @@ Three settings:
 
 | Setting | Choices | Rule |
 |---|---|---|
-| **Entered** | in exam papers / **once per term** (a term grade) | Once per term forces Grade |
+| **Entered** | in exam papers / **once per term** | Either can be marks or a grade |
 | **Marks** | Number / Grade | Grade forces Counts = No |
 | **Counts toward result** | Yes / No | |
 
@@ -131,6 +131,8 @@ Four ready-made types:
 | **Co-curricular** | papers | grade | no | Drawing, SUPW, Computer practical with a date |
 | **Term grade** | once per term | grade | no | Discipline, Neatness |
 
+A school can also make **once per term + marks**, counted or not: Project out of 20, Health & PE out of 50. Its full marks come from the class subject's parts, like any subject's (Class 6 → Project → Written 20). Counted, it goes into the term's total, percentage, rank and "minimum subjects", and on into the final.
+
 The type editor shows the three questions and greys out the combinations that can't work. Dates live on the paper, and hiding is a report card setting.
 
 ### 2.5 Term grades
@@ -141,6 +143,8 @@ The type editor shows the three questions and greys out the combinations that ca
   - Turning the toggle on for a second exam says: "Term 1 grades also go with Unit Test 2; the card shows the latest."
   - If no exam in a term carries them: "Nobody is asked for Term 1 grades."
 - Publishing a term result with term grades missing warns first.
+- **Once-a-term marks** (Project 17/20) are typed the same way. The hidden entry copies the class subject's parts and full marks, and keeps following them until a mark is typed. With no full marks set, the marks screen says "Set Project's full marks on Class 6's subjects first", and Publish refuses with the same words. When more than one exam in a term carries them, the term takes the **latest** exam's marks.
+- On a carrying exam's own result, a once-a-term subject shows and counts as its type says, like any subject in that exam.
 - **The class teacher enters them by default.**
 - **Storage:** the toggle adds a hidden, date-less entry for each term-grade subject to that exam. Grades are saved **in the normal marks table**, so statuses, missing counts, the publish block and the correction record all work with no extra code.
   - The separate `term_assessments` table is removed. There's no real data to move.

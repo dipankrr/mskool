@@ -3,6 +3,7 @@ import { loadSubjectsTaken } from "./subject-lookup";
 import { assignmentIsCurrent } from "./assignment-access.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { attendanceToDate } from "./attendance-to-date";
+import { syncTermEntry } from "./term-grade-entries";
 import {
   atSchoolLevel,
   requireSchoolId,
@@ -768,6 +769,7 @@ export class ExamMarksService {
     // unique index absorbs a racing second.
     const [mapping] = await db
       .select({
+        mappingId: classSubjectMappings.id,
         mode: subjectTypes.assessmentMode,
         gradedOnly: subjectTypes.isGradedOnly,
       })
@@ -780,8 +782,13 @@ export class ExamMarksService {
           eq(classSubjectMappings.subjectId, schedule.subjectId),
         ),
       );
-    // ADR-079: a term-grade subject is a grade too; its hidden entry already has its "Grade" part.
-    const isGradedOnly = (mapping?.mode === "exam" && mapping?.gradedOnly === true) || mapping?.mode === "term_grade";
+    // ADR-079: a once-a-term subject is a grade or marks by its type. Its hidden entry follows the
+    // type and the class subject's full marks until a mark is typed (term-grade-entries).
+    const isGradedOnly = mapping?.gradedOnly === true;
+    if (schedule.isTermGrade && mapping) {
+      const termMapping = { mappingId: mapping.mappingId, isGradedOnly };
+      await db.transaction((tx) => syncTermEntry(tx, { scheduleId, organizationId: schedule.organizationId, schoolId, mapping: termMapping }));
+    }
     if (isGradedOnly && mapping?.mode === "exam") {
       await db
         .insert(examComponents)

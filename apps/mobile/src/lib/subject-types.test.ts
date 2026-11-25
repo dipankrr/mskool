@@ -9,7 +9,6 @@ import {
   subjectTypeDirty,
   subjectTypeSummary,
   subjectTypeUpdatePayload,
-  termGradeCaution,
 } from "./subject-types";
 import type { SubjectTypeDraft, SubjectTypeLike } from "./subject-types";
 
@@ -64,7 +63,7 @@ describe("flagSentence", () => {
         countsTowardResult: false,
         isGradedOnly: true,
       }),
-    ).toBe("Term grades · Grade only · Not counted");
+    ).toBe("Once per term · Grade only · Not counted");
   });
 
   it("states an uncounted marks case plainly", () => {
@@ -127,22 +126,6 @@ describe("subjectTypeDraft / summary", () => {
     expect(subjectTypeSummary(draft({ name: "  " }))).toContain(
       "This type — entered through exam papers",
     );
-  });
-});
-
-describe("termGradeCaution", () => {
-  it("warns only when term grades are counted", () => {
-    expect(
-      termGradeCaution(
-        draft({ assessmentMode: "term_grade", countsTowardResult: true }),
-      ),
-    ).toBe(copy.exams.grading.types.termCountsCaution);
-    expect(
-      termGradeCaution(
-        draft({ assessmentMode: "term_grade", countsTowardResult: false }),
-      ),
-    ).toBeNull();
-    expect(termGradeCaution(draft({ assessmentMode: "exam" }))).toBeNull();
   });
 });
 

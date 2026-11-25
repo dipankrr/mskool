@@ -3669,7 +3669,9 @@ is the full rule set; this ADR records the architectural choices only.
 7. Subject types have three settings (entered in papers or once per term, number or grade, counts
    or not). "Pass only" is dropped; must-pass lives in the pass rule. Term grades move into the
    normal marks table, carried by an exam ("Term grades go with this exam"); `term_assessments`
-   goes.
+   goes. Once per term can be marks as well as a grade, counted or not (Project out of 20); its
+   full marks come from the class subject's parts (amended 2026-11-25: the first build forced
+   once-a-term subjects to an uncounted grade, against the owner's design).
 8. Unlocking a locked exam is allowed with a reason, by `exam:publish`.
 9. Writes are one call per user action with a fixed number of queries; tests count them.
 

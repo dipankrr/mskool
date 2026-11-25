@@ -325,7 +325,7 @@ export function ExamFormScreen() {
       {!needsLinked ? (
         <SwitchRow
           label="Term grades go with this exam"
-          help="Discipline, Neatness and other term grades are typed in this exam's marks entry, by the class teacher."
+          help="Once-a-term subjects, like Discipline (a grade) or Project (marks), are typed in this exam's marks entry, by the class teacher."
           value={termGrades}
           onChange={setTermGrades}
           disabled={termGradesMutation.isPending}

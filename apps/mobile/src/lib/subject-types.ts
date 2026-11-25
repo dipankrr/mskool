@@ -10,8 +10,8 @@ import { copy } from "./copy";
  * order remain editable forever.
  *
  * The sheet explains the combination in one sentence rather than three
- * switches, and the term-grade contradiction is a caution, not a block: the
- * server accepts `term_grade` + `countsTowardResult` today (gap 45).
+ * switches. A once-a-term subject may be marks (counted or not) or a grade;
+ * only a grade is kept out of the total (ADR-079 §7).
  */
 
 export type SubjectMode = "exam" | "term_grade";
@@ -80,13 +80,6 @@ export function subjectTypeSummary(draft: SubjectTypeDraft): string {
     draft.isGradedOnly ? words.grade : words.marks,
     draft.countsTowardResult ? words.counted : words.notCounted,
   );
-}
-
-/** Term grades have no marks — counting them is a no-op worth naming. */
-export function termGradeCaution(draft: SubjectTypeDraft): string | null {
-  return draft.assessmentMode === "term_grade" && draft.countsTowardResult
-    ? copy.exams.grading.types.termCountsCaution
-    : null;
 }
 
 export type SubjectTypeErrors = {

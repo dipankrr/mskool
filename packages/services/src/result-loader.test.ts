@@ -139,4 +139,26 @@ describe("result loader", () => {
     expect(a.subjects[0]!.percent).toBe(7000n);
     expect(b.subjects).toHaveLength(0);
   });
+  it("a once-a-term subject with marks comes from the exam that carries it and counts in the term", async () => {
+    const w = world(4) as Record<string, unknown[]>;
+    // Project: once per term, marks, counted; typed with the unit test (it carries the term grades).
+    w.class_subject_mappings!.push({ mappingId: "m3", subjectId: "proj", name: "Project", isElective: false, sequence: 1, countsTowardResult: true, isGradedOnly: false, assessmentMode: "term_grade", hasType: "t", combineMethod: null, combinedIntoMappingId: null, gradingScaleId: null });
+    w.exams = (w.exams as { id: string }[]).map((e) => ({ ...e, carriesTermGrades: e.id === "ut" }));
+    w.exam_subject_schedules!.push({ schedule: { id: "p-pr", examId: "ut", subjectId: "proj", sectionId: null, examDate: "2026-09-30", isTermGrade: true } });
+    w.exam_components!.push({ id: "k-pr", scheduleId: "p-pr", name: "Written", maxMarks: "20.00", passMarks: "6.60", isMandatoryPass: false, partDate: null, sequenceNumber: 0 });
+    w.student_component_results!.push({ studentId: "st2", componentId: "k-pr", marksObtained: "17.00", gradeObtained: null, isAbsent: false, isExempted: false, isMedical: false });
+    const r = await loadClassResults(fakeDb(w).exec, { schoolId: "s", academicYearId: "y", classId: "c6", target: { kind: "term", termId: "t1" } });
+    const term = r.input.results.get("term:t1")!;
+    // The term is still the half-yearly for Maths; Project has a line of its own from the unit test.
+    expect(term.lines.map((l) => [l.sources, l.subjects])).toEqual([
+      [[{ exam: "hy" }], ["maths"]],
+      [[{ exam: "ut" }], ["proj"]],
+    ]);
+    expect(r.meta.subjects.find((x) => x.subjectId === "proj")).toMatchObject({ counts: true, marks: "number" });
+    const a = computeResult(r.input, r.targetId).find((o) => o.studentId === "st2")!;
+    const proj = a.subjects.find((x) => x.subjectId === "proj")!;
+    expect([proj.marks, proj.fullMarks, proj.counts]).toEqual([1700n, 2000n, true]);
+    // Maths 70/100 + Project 17/20 = 87/120.
+    expect([a.total, a.fullMarks]).toEqual([8700n, 12000n]);
+  });
 });

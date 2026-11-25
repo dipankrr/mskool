@@ -523,7 +523,9 @@ export function PaperScreen() {
   const totalPass = components.reduce((sum, c) => sum + c.pass, 0);
   const meta =
     exam && data && paper?.isTermGrade
-      ? copy.exams.paper.termGradeMeta(exam.name)
+      ? data.isGradedOnly || components.length === 0
+        ? copy.exams.paper.termGradeMeta(exam.name)
+        : copy.exams.paper.termMarksMeta(exam.name, displayMarks(String(totalMax)))
       : exam && data
       ? copy.exams.paper.meta(
           exam.name,
@@ -630,6 +632,9 @@ export function PaperScreen() {
           message={data.canEnterReason === "not-assigned" ? copy.exams.paper.notAssignedBody : copy.exams.paper.noPermissionBody}
           testID="paper-denied"
         />
+      ) : null}
+      {paper?.isTermGrade && components.length === 0 ? (
+        <Notice tone="caution" icon="info" title={copy.exams.paper.termNoMarksTitle} message={copy.exams.paper.termNoMarksBody(subject, klass)} testID="paper-term-no-marks" />
       ) : null}
 
       {sectionNode}

@@ -1605,10 +1605,9 @@ export class ExamConfigService {
 export const examConfigService = new ExamConfigService();
 
 /**
- * ADR-079 (rules page §2.1): a term grade is a grade, and a grade can't be
- * added into marks, so neither counts in the total. Refused in words.
+ * ADR-079 (rules page §2.4): a grade can't be added into marks, so a grade
+ * never counts in the total. A once-a-term subject may be marks or a grade.
  */
 function impossibleTypeFlags(t: { assessmentMode?: string | null; isGradedOnly?: boolean | null; countsTowardResult?: boolean | null }) {
-  if (t.assessmentMode === "term_grade" && t.isGradedOnly === false) throw refuse("BAD_REQUEST", "Term grades are always a grade, not marks.");
   if (t.isGradedOnly && t.countsTowardResult) throw refuse("BAD_REQUEST", "A grade can't count in the total. Turn off 'counts' or use marks.");
 }

@@ -236,7 +236,7 @@ export async function loadClassResults(
   const typed = mappings.filter((m) => m.hasType !== null);
   const isTermGradeSubject = (m: (typeof mappings)[number]) => m.assessmentMode === "term_grade";
   const subjectDefs: SubjectDef[] = typed.map((m) => {
-    const graded = !!m.isGradedOnly || isTermGradeSubject(m);
+    const graded = !!m.isGradedOnly;
     const own = partsByMapping.get(m.mappingId) ?? [];
     const members = typed.filter((x) => x.combinedIntoMappingId === m.mappingId).map((x) => x.subjectId);
     return {
@@ -304,7 +304,7 @@ export async function loadClassResults(
   const setupMeta = new Map<string, { isDefault: boolean; choice: string; confirmed: boolean; label: string }>();
   const defaultCandidates = new Map<string, number>();
 
-  const build = (id: string, kind: ResultDef["kind"], setup: (typeof setups)[number] | null, fallback: { method: ResultDef["method"]; lines: LineDef[]; choice: string }, label: string) => {
+  const build = (id: string, kind: ResultDef["kind"], setup: (typeof setups)[number] | null, fallback: { method: ResultDef["method"]; lines: LineDef[]; choice: string }, label: string, extra: LineDef[] = []) => {
     const shape = setup
       ? {
           method: setup.method,
@@ -318,6 +318,7 @@ export async function loadClassResults(
           })),
         }
       : fallback;
+    shape.lines = [...shape.lines, ...extra];
     // A line for no particular subjects is for every subject no other line names (Class 11:
     // the sciences use their Theory/Practical lines, English and Maths the plain ones).
     const named = new Set(shape.lines.flatMap((l) => l.subjects ?? []));
@@ -353,20 +354,24 @@ export async function loadClassResults(
   for (const e of classExams) {
     build(`exam:${e.id}`, "exam", pick("exam", (s) => s.examId === e.id), { ...linesForChoice({ kind: "one_only", source: { exam: e.id } }), choice: "one_only" }, e.name);
   }
-  const termGradeSubjects = typed.filter(isTermGradeSubject).map((m) => m.subjectId);
+  const termGradeSubjects = typed.filter((m) => isTermGradeSubject(m) && m.isGradedOnly).map((m) => m.subjectId);
+  const termMarksSubjects = typed.filter((m) => isTermGradeSubject(m) && !m.isGradedOnly).map((m) => m.subjectId);
   for (const t of termRows) {
     const counting = countingInTerm(t.id);
     const last = counting[counting.length - 1];
     const fallback = last
       ? { ...linesForChoice({ kind: "one_only", source: { exam: last.id } }), choice: "one_only" }
       : { method: "add_up" as const, lines: [], choice: "one_only" };
-    build(`term:${t.id}`, "term", pick("term", (s) => s.termId === t.id), fallback, t.name);
-    defaultCandidates.set(`term:${t.id}`, counting.length);
-    // Term grades come from the exams that carry them, latest last; that line touches only those subjects.
+    // Once-a-term subjects come only from the exams that carry them, on lines of their own, so the
+    // term's other lines leave them alone. A grade takes the latest grade typed; marks take the
+    // latest carrying exam's marks (Project 17/20), counted in the term like any subject.
     const carrying = classExams.filter((e) => e.termId === t.id && e.carriesTermGrades);
-    if (termGradeSubjects.length && carrying.length) {
-      results.get(`term:${t.id}`)!.lines.push({ sources: carrying.map((e) => ({ exam: e.id })), best: null, parts: null, weight: null, mustPass: false, subjects: termGradeSubjects });
-    }
+    const extra: LineDef[] = [];
+    if (termGradeSubjects.length && carrying.length) extra.push({ sources: carrying.map((e) => ({ exam: e.id })), best: null, parts: null, weight: null, mustPass: false, subjects: termGradeSubjects });
+    const latest = carrying[carrying.length - 1];
+    if (termMarksSubjects.length && latest) extra.push({ sources: [{ exam: latest.id }], best: null, parts: null, weight: null, mustPass: false, subjects: termMarksSubjects });
+    build(`term:${t.id}`, "term", pick("term", (s) => s.termId === t.id), fallback, t.name, extra);
+    defaultCandidates.set(`term:${t.id}`, counting.length);
   }
   // The default final is the class's last term with an exam that counts, not the year's last term.
   const lastTerm = [...termRows].reverse().find((t) => countingInTerm(t.id).length > 0) ?? termRows[termRows.length - 1];
@@ -469,8 +474,8 @@ export async function loadClassResults(
       subjects: typed.map((m) => ({
         subjectId: m.subjectId,
         name: m.name,
-        counts: !!m.countsTowardResult && !m.isGradedOnly && !isTermGradeSubject(m) && !m.combinedIntoMappingId,
-        marks: m.isGradedOnly || isTermGradeSubject(m) ? "grade" : "number",
+        counts: !!m.countsTowardResult && !m.isGradedOnly && !m.combinedIntoMappingId,
+        marks: m.isGradedOnly ? "grade" : "number",
         combinedOf: typed.filter((x) => x.combinedIntoMappingId === m.mappingId).map((x) => x.subjectId),
         partOf: m.combinedIntoMappingId ? bySubjectMapping.get(m.combinedIntoMappingId)?.subjectId ?? null : null,
         sequence: m.sequence,

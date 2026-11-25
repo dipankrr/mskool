@@ -27,6 +27,7 @@ import type { ResultTarget } from "./result-loader";
 import { resultsV2Service, sheetKeyWhere, type CardData, type ClassResultView, type SheetData } from "./results-v2.service";
 import { byRoll } from "./roll-order";
 import { refuse } from "./service-error";
+import { checkTermEntriesForPublish } from "./term-grade-entries";
 
 /**
  * PUBLISH, RE-ISSUE, CORRECT, LOCK (ADR-079, rules page §6).
@@ -244,6 +245,7 @@ export class ResultsPublishService {
         const [exam] = await tx.select().from(exams).where(and(eq(exams.id, input.target.examId), eq(exams.schoolId, schoolId)));
         if (!exam) throw refuse("NOT_FOUND", "That exam was not found.");
         if (exam.status === "locked") throw refuse("CONFLICT", "This exam is locked. Unlock it to change its results.");
+        await checkTermEntriesForPublish(tx, { organizationId: scope.organizationId, schoolId, examId: exam.id, classId: input.classId, academicYearId: exam.academicYearId });
         const papers = await tx.select({ id: examSubjectSchedules.id }).from(examSubjectSchedules).where(and(eq(examSubjectSchedules.examId, exam.id), eq(examSubjectSchedules.classId, input.classId)));
         const paperIds = papers.map((p) => p.id);
         if (exam.checkMarks && paperIds.length) {
