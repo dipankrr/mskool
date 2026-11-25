@@ -298,6 +298,12 @@ export function BlockProperties({ block, onChange, onRemove }: { block: ReportCa
   );
 }
 
+const paperWidth = (d: ReportCardDesign) => {
+  const p = d.paper;
+  const base = p.size === "custom" ? { w: p.widthMm, h: p.heightMm } : { A4: { w: 210, h: 297 }, A5: { w: 148, h: 210 }, Legal: { w: 216, h: 356 }, Letter: { w: 216, h: 279 } }[p.size];
+  return p.orientation === "landscape" ? base.h : base.w;
+};
+
 // ---------------------------------------------------------------------------
 // Page and the whole design
 // ---------------------------------------------------------------------------
@@ -311,6 +317,7 @@ export function PageProperties({
   onImage,
   onAddBack,
   onRemoveBack,
+  onPaper,
 }: {
   design: ReportCardDesign;
   page: number;
@@ -320,6 +327,8 @@ export function PageProperties({
   onImage: (id: string, url: string) => void;
   onAddBack: () => void;
   onRemoveBack: () => void;
+  /** Sets the paper to a custom size (matching a background image). */
+  onPaper: (size: { widthMm: number; heightMm: number }) => void;
 }) {
   const p = design.pages[page]!;
   const picture = (key: "backgroundAssetId" | "guideAssetId", label: string, hint: string) => (
@@ -350,6 +359,30 @@ export function PageProperties({
         <NumberField label={RC.headerHeight} value={p.header.heightMm} suffix="mm" onChange={(heightMm) => onPage({ header: { ...p.header, heightMm } })} />
         <NumberField label={RC.footerHeight} value={p.footer.heightMm} suffix="mm" onChange={(heightMm) => onPage({ footer: { ...p.footer, heightMm } })} />
         {picture("backgroundAssetId", RC.background, RC.backgroundHint)}
+        {p.backgroundAssetId && images[p.backgroundAssetId] ? (
+          <>
+            <Choice label={RC.bgFit} value={p.backgroundFit} options={RC.bgFits} onChange={(backgroundFit) => onPage({ backgroundFit })} />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const img = new Image();
+                img.onload = () => {
+                  if (!img.naturalWidth || !img.naturalHeight) return;
+                  // Keep the paper's width; the height follows the image's shape.
+                  const widthMm = paperWidth(design);
+                  onPaper({ widthMm, heightMm: Math.round((widthMm * img.naturalHeight) / img.naturalWidth) });
+                  onPage({ backgroundFit: "fill" });
+                };
+                img.src = images[p.backgroundAssetId!]!;
+              }}
+            >
+              {RC.matchPaper}
+            </Button>
+            <p className="text-muted-foreground text-xs">{RC.matchPaperHint}</p>
+          </>
+        ) : null}
         {picture("guideAssetId", RC.guide, RC.guideHint)}
       </Section>
       <Section title={RC.sides}>

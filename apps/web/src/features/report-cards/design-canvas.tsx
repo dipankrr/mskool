@@ -29,6 +29,13 @@ type Props = {
   onMoveElement: (zone: Zone, id: string, box: { x: number; y: number; w: number; h: number }) => void;
 };
 
+/** What sits between `<tag>` and `</tag>` in the renderer's document. */
+function between(html: string, tag: "head" | "body") {
+  const open = html.indexOf(`<${tag}>`);
+  const close = html.lastIndexOf(`</${tag}>`);
+  return open < 0 || close < 0 ? "" : html.slice(open + tag.length + 2, close);
+}
+
 type Drag = { zone: Zone; id: string; mode: "move" | "size"; startX: number; startY: number; box: { x: number; y: number; w: number; h: number } };
 
 export function DesignCanvas({ design, page, input, images, selection, onSelect, onBeginChange, onMoveElement }: Props) {
@@ -55,6 +62,33 @@ export function DesignCanvas({ design, page, input, images, selection, onSelect,
     () => renderReportCards({ ...design, pages: [p] }, [input], { images, showGuide: true }).html,
     [design, p, input, images],
   );
+
+  // Load the page once, then patch it in place (styles and body) at most once a frame:
+  // replacing the whole document on every drag step blanked and reloaded it (the flicker).
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [firstHtml] = useState(html);
+  const pending = useRef<number | null>(null);
+  const lastHead = useRef<string | null>(between(firstHtml, "head"));
+  const lastBody = useRef<string>(between(firstHtml, "body"));
+  useEffect(() => {
+    if (pending.current !== null) cancelAnimationFrame(pending.current);
+    pending.current = requestAnimationFrame(() => {
+      pending.current = null;
+      const doc = frame.current?.contentDocument;
+      if (!doc?.body) return;
+      const head = between(html, "head");
+      const body = between(html, "body");
+      // Only when the styles or fonts really changed: re-adding the font link would flash the text.
+      if (lastHead.current !== head) {
+        if (lastHead.current !== null) doc.head.innerHTML = head;
+        lastHead.current = head;
+      }
+      if (lastBody.current !== body) {
+        doc.body.innerHTML = body;
+        lastBody.current = body;
+      }
+    });
+  }, [html]);
 
   const zoneTop = (zone: Zone) => (zone === "header" ? m.top : m.top + p.header.heightMm + bodyMm);
 
@@ -119,8 +153,18 @@ export function DesignCanvas({ design, page, input, images, selection, onSelect,
     <div ref={stage} className="bg-muted/60 flex min-h-[60vh] justify-center overflow-auto rounded-lg p-4" onKeyDown={onKeyDown} tabIndex={0}>
       <div className="relative shrink-0 shadow-lg" style={{ width: px(widthMm), height: px(heightMm) }} onPointerMove={onPointerMove} onPointerUp={endDrag}>
         <iframe
+          ref={frame}
           title="Report card preview"
-          srcDoc={html}
+          srcDoc={firstHtml}
+          onLoad={() => {
+            // The first load may land after edits: bring it up to date.
+            const doc = frame.current?.contentDocument;
+            const body = between(html, "body");
+            if (doc?.body && lastBody.current !== body) {
+              doc.body.innerHTML = body;
+              lastBody.current = body;
+            }
+          }}
           className="pointer-events-none absolute top-0 left-0 origin-top-left border-0 bg-white"
           style={{ width: widthMm * MM_PX, height: heightMm * MM_PX, transform: `scale(${scale})` }}
         />

@@ -419,6 +419,7 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
                 setPage(1);
                 setSelection({ kind: "page", page: 1 });
               }}
+              onPaper={(size) => setDesign({ ...design, paper: { ...design.paper, size: "custom", orientation: "portrait", ...size } })}
               onRemoveBack={() => {
                 setDesign(removeBackPage(design));
                 setPage(0);

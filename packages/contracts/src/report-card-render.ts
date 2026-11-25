@@ -531,7 +531,7 @@ function drawPage(design: ReportCardDesign, page: ReportCardPage, pageIndex: num
   if (needed > bodyMm + 0.5 || blocks.some((b) => b.tooMany)) {
     overflow.push({ studentId: input.student.studentId, page: pageIndex + 1, neededMm: Math.round(needed), availableMm: Math.round(bodyMm) });
   }
-  const bg = page.backgroundAssetId && opts.images?.[page.backgroundAssetId] ? `<img class="bg" src="${esc(opts.images[page.backgroundAssetId])}" alt="">` : "";
+  const bg = page.backgroundAssetId && opts.images?.[page.backgroundAssetId] ? `<img class="bg" src="${esc(opts.images[page.backgroundAssetId])}" style="object-fit:${page.backgroundFit}" alt="">` : "";
   const guide = opts.showGuide && page.guideAssetId && opts.images?.[page.guideAssetId] ? `<img class="guide" src="${esc(opts.images[page.guideAssetId])}" alt="">` : "";
   const zone = (z: ReportCardPage["header"], cls: string) =>
     `<div class="${cls}" style="height:${z.heightMm}mm">${z.elements.map((e) => drawElement(e, input, design, opts, d)).join("")}</div>`;

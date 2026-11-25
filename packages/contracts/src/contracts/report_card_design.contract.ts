@@ -244,6 +244,8 @@ export type ReportCardBlock = z.infer<typeof reportCardBlockSchema>;
 export const reportCardPageSchema = z.object({
   /** Printed behind everything (a border, a watermark). */
   backgroundAssetId: z.uuid().nullish(),
+  /** How the background meets the page: stretched to it, whole inside it, or filling it (cropped). */
+  backgroundFit: z.enum(["fill", "contain", "cover"]).default("fill"),
   /** A scan of a pre-printed sheet: shown faded in the editor, never printed. */
   guideAssetId: z.uuid().nullish(),
   header: reportCardZoneSchema.default({ heightMm: 30, elements: [] }),

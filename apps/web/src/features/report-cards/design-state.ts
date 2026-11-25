@@ -166,7 +166,7 @@ export function updatePage(design: ReportCardDesign, page: number, patch: Partia
 
 export function addBackPage(design: ReportCardDesign): ReportCardDesign {
   if (design.pages.length >= 2) return design;
-  return { ...design, pages: [...design.pages, { header: { heightMm: 12, elements: [] }, body: [], footer: { heightMm: 12, elements: [] } }] };
+  return { ...design, pages: [...design.pages, { backgroundFit: "fill", header: { heightMm: 12, elements: [] }, body: [], footer: { heightMm: 12, elements: [] } }] };
 }
 
 export function removeBackPage(design: ReportCardDesign): ReportCardDesign {
