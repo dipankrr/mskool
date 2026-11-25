@@ -5,6 +5,8 @@ import {
   ArrowLeftIcon,
   ArrowUpIcon,
   CheckCircle2Icon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   Columns2Icon,
   CopyIcon,
   EyeIcon,
@@ -36,6 +38,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -57,20 +60,25 @@ import {
   findBlock,
   findElement,
   moveBlock,
+  moveBlockTo,
+  moveColumn,
   newBlock,
   newElement,
   newId,
   removeBackPage,
   removeBlock,
+  removeColumn,
   removeElement,
+  setColumnWidths,
   updateBlock,
+  updateColumn,
   updateElement,
   updatePage,
   type LeafType,
   type Selection,
   type Zone,
 } from "./design-state";
-import { BlockProperties, ElementProperties, PageProperties, StyleProperties } from "./properties";
+import { BlockProperties, ColumnProperties, ElementProperties, PageProperties, StyleProperties } from "./properties";
 import { sampleInput } from "./sample";
 import { useSaveDesign, useUploadDesignImage } from "./use-report-cards";
 
@@ -239,6 +247,9 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
     if (selection?.kind === "element") {
       setDesign(removeElement(designRef.current, selection.page, selection.zone, selection.id));
       setSelection({ kind: "page", page: selection.page });
+    } else if (selection?.kind === "block" && typeof selection.column === "number") {
+      setDesign(removeColumn(designRef.current, selection, selection.column));
+      setSelection({ ...selection, column: undefined });
     } else if (selection?.kind === "block") {
       setDesign(removeBlock(designRef.current, selection));
       setSelection({ kind: "page", page: selection.page });
@@ -303,6 +314,29 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
     }
   };
 
+  const badCards = useMemo(() => {
+    if (!fit) return [];
+    const seen = new Map<string, { studentId: string; name: string; roll: string | null; page: number; over: number }>();
+    for (const o of fit.out.overflow) {
+      if (seen.has(o.studentId)) continue;
+      const who = (inputs.find((i) => i.student.studentId === o.studentId) ?? input)?.student;
+      seen.set(o.studentId, { studentId: o.studentId, name: who?.name ?? "", roll: who?.rollNumber ?? null, page: o.page - 1, over: Math.max(0, o.neededMm - o.availableMm) });
+    }
+    return [...seen.values()];
+  }, [fit, inputs, input]);
+  const shownCut = input && fit ? fit.out.overflow.find((o) => o.studentId === input.student.studentId && o.page - 1 === page) : undefined;
+  const studentIndex = input ? inputs.findIndex((i) => i.student.studentId === input.student.studentId) : -1;
+  const stepStudent = (by: 1 | -1) => {
+    if (!inputs.length) return;
+    const next = inputs[(studentIndex + by + inputs.length) % inputs.length];
+    if (next) setStudentId(next.student.studentId);
+  };
+  const goToCard = (studentId: string, side: number) => {
+    setStudentId(studentId);
+    setPage(side);
+    setSelection({ kind: "page", page: side });
+  };
+
   const fitStatus = (() => {
     if (!fit) return null;
     const bad = fit.out.overflow;
@@ -320,7 +354,9 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
   const inspectorTitle =
     selection?.kind === "element" && selElement
       ? RC.elementTitle[selElement.type]
-      : selection?.kind === "block" && selBlock
+      : selection?.kind === "block" && selBlock && selection.column !== undefined
+        ? RC.columnTitle
+        : selection?.kind === "block" && selBlock
         ? RC.blockTitle[selBlock.type as keyof typeof RC.blockTitle]
         : selection?.kind === "style"
           ? RC.paperAndText
@@ -361,18 +397,43 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
           </IconButton>
         </div>
 
-        {fitStatus ? (
+        {fitStatus?.ok ? (
           <Tooltip>
             <TooltipTrigger
               render={
-                <span className={cn("flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium", fitStatus.ok ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-destructive/10 text-destructive")}>
-                  {fitStatus.ok ? <CheckCircle2Icon className="size-3.5" /> : <TriangleAlertIcon className="size-3.5" />}
+                <span className="flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                  <CheckCircle2Icon className="size-3.5" />
                   {fitStatus.short}
                 </span>
               }
             />
             <TooltipContent className="max-w-xs">{fitStatus.long}</TooltipContent>
           </Tooltip>
+        ) : fitStatus ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <button type="button" className="bg-destructive/10 text-destructive hover:bg-destructive/15 flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium">
+                  <TriangleAlertIcon className="size-3.5" />
+                  {fitStatus.short}
+                </button>
+              }
+            />
+            <DropdownMenuContent align="end" className="w-72">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>{RC.dontFitTitle}</DropdownMenuLabel>
+                {badCards.slice(0, 30).map((b) => (
+                  <DropdownMenuItem key={b.studentId} onClick={() => goToCard(b.studentId, b.page)}>
+                    <span className="min-w-0 flex-1 truncate">
+                      {b.roll ? `${b.roll}. ` : ""}
+                      {b.name}
+                    </span>
+                    <span className="text-muted-foreground text-xs tabular-nums">{RC.overBy(b.over, design.pages.length > 1 ? (RC.pages[b.page] ?? null) : null)}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         ) : null}
         <Button variant="ghost" size="sm" onClick={() => setSettingsOpen(true)}>
           <SettingsIcon data-icon="inline-start" />
@@ -562,6 +623,7 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
               images={images}
               selection={selection}
               zoom={zoom}
+              canEdit={canEdit}
               onFitScale={setFitScale}
               onSelect={(s) => {
                 setSelection(s);
@@ -570,10 +632,40 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
               onBeginChange={begin}
               onMoveElement={(zone, id, box) => setDesign(updateElement(designRef.current, page, zone, id, box), false)}
               onEditText={(zone, id, text) => setDesign(updateElement(designRef.current, page, zone, id, { text }))}
+              onColumnWidths={(sel, sub, cols) => setDesign(setColumnWidths(designRef.current, sel, sub, cols), false)}
+              onColumnLabel={(sel, index, label) => setDesign(updateColumn(designRef.current, sel, index, { label }))}
+              onMoveBlockTo={(id, to) => setDesign(moveBlockTo(designRef.current, page, id, to), false)}
+              onBlockAction={(sel, action) => {
+                if (action === "delete") {
+                  setDesign(removeBlock(designRef.current, sel));
+                  setSelection({ kind: "page", page });
+                } else setDesign(moveBlock(designRef.current, page, sel.id, action === "up" ? -1 : 1));
+              }}
             />
           ) : (
             <div className="text-muted-foreground flex h-full items-center justify-center text-sm">{preview.isLoading ? "…" : RC.noCards}</div>
           )}
+          {input && inputs.length > 1 ? (
+            <div className="bg-background/95 absolute top-3 left-3 flex items-center gap-0.5 rounded-full border p-0.5 text-xs shadow-sm">
+              <IconButton label={RC.prevStudent} onClick={() => stepStudent(-1)}>
+                <ChevronLeftIcon />
+              </IconButton>
+              <span className="max-w-48 truncate px-1 tabular-nums" title={RC.previewOf}>
+                {input.student.rollNumber ? `${input.student.rollNumber}. ` : ""}
+                {input.student.name}
+                <span className="text-muted-foreground"> · {studentIndex + 1}/{inputs.length}</span>
+              </span>
+              <IconButton label={RC.nextStudent} onClick={() => stepStudent(1)}>
+                <ChevronRightIcon />
+              </IconButton>
+            </div>
+          ) : null}
+          {shownCut ? (
+            <div className="border-destructive/30 bg-background/95 text-destructive absolute bottom-16 left-1/2 flex max-w-md -translate-x-1/2 items-start gap-2 rounded-lg border px-3 py-2 text-xs shadow-sm">
+              <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+              <span>{RC.cutBanner(shownCut.neededMm, shownCut.availableMm)}</span>
+            </div>
+          ) : null}
           {/* Sides */}
           <div className="bg-background absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border p-1 shadow-sm">
             {design.pages.map((_, i) => (
@@ -628,6 +720,20 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
                 onImage={(id, url) => setImages((m) => ({ ...m, [id]: url }))}
                 onChange={(patch) => setDesign(updateElement(design, selection.page, selection.zone, selection.id, patch))}
               />
+            ) : selection?.kind === "block" && selBlock?.type === "marks" && selection.column !== undefined ? (
+              <ColumnProperties
+                block={selBlock}
+                column={selection.column}
+                onBack={() => setSelection({ ...selection, column: undefined })}
+                onBlock={(patch) => setDesign(updateBlock(design, selection, patch))}
+                onColumn={(patch) => typeof selection.column === "number" && setDesign(updateColumn(design, selection, selection.column, patch))}
+                onMove={(by) => {
+                  if (typeof selection.column !== "number") return;
+                  setDesign(moveColumn(design, selection, selection.column, by));
+                  setSelection({ ...selection, column: Math.max(0, Math.min(selBlock.columns.length - 1, selection.column + by)) });
+                }}
+                onRemove={removeSelected}
+              />
             ) : selection?.kind === "block" && selBlock ? (
               <BlockProperties block={selBlock} onChange={(patch) => setDesign(updateBlock(design, selection, patch))} />
             ) : selection?.kind === "style" ? (
@@ -641,6 +747,7 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
                 onImage={(id, url) => setImages((m) => ({ ...m, [id]: url }))}
                 onPage={(patch) => setDesign(updatePage(design, page, patch))}
                 onPaper={(size) => setDesign(updatePage({ ...design, paper: { ...design.paper, size: "custom", orientation: "portrait", ...size } }, page, { backgroundFit: "fill" }))}
+                onPaperReset={() => setDesign({ ...design, paper: { ...design.paper, size: "A4", orientation: "portrait" } })}
                 onAddBack={() => {
                   setDesign(addBackPage(design));
                   setPage(1);

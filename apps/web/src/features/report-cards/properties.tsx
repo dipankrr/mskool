@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon, UploadIcon, XIcon } from "lucide-react";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   REPORT_CARD_COLUMNS,
@@ -14,10 +14,13 @@ import {
   type ReportCardLeafBlock,
   type ReportCardBlock,
 } from "@repo/contracts";
+import { paperSize } from "@repo/contracts/report-card-render";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
 import { RC } from "./copy";
 import { Choice, ColorField, NumberField, Row, Section, TextField, Toggle } from "./fields";
@@ -180,6 +183,92 @@ function ColumnsEditor({ columns, onChange }: { columns: ReportCardColumn[]; onC
   );
 }
 
+/** One column of a marks table, picked on the page. */
+export function ColumnProperties({
+  block,
+  column,
+  onBack,
+  onBlock,
+  onColumn,
+  onMove,
+  onRemove,
+}: {
+  block: Extract<ReportCardLeafBlock, { type: "marks" }>;
+  column: number | "sub";
+  onBack: () => void;
+  onBlock: (patch: Partial<ReportCardLeafBlock>) => void;
+  onColumn: (patch: Partial<ReportCardColumn>) => void;
+  onMove: (by: -1 | 1) => void;
+  onRemove: () => void;
+}) {
+  const c = column === "sub" ? null : block.columns[column];
+  const width = column === "sub" ? block.subjectWidthPct : c?.widthPct;
+  const setWidth = (n: number | null) => (column === "sub" ? onBlock({ subjectWidthPct: n } as Partial<ReportCardLeafBlock>) : onColumn({ widthPct: n }));
+  return (
+    <div className="flex flex-col gap-3">
+      <button type="button" className="text-muted-foreground hover:text-foreground flex items-center gap-1 self-start text-xs" onClick={onBack}>
+        <ArrowUpIcon className="size-3.5 -rotate-90" />
+        {RC.backToTable}
+      </button>
+      <Section title={column === "sub" ? RC.subjectColumn : c ? c.label || RC.columns[c.kind] : RC.column}>
+        {c ? (
+          <>
+            <Choice label={RC.shows} value={c.kind} options={REPORT_CARD_COLUMNS.map((k) => ({ value: k, label: RC.columns[k] }))} onChange={(kind) => onColumn({ kind })} />
+            {c.kind !== "sources" && c.kind !== "terms" ? (
+              <TextField label={RC.heading} value={c.label} placeholder={RC.headingPlaceholder} onChange={(label) => onColumn({ label })} />
+            ) : (
+              <p className="text-muted-foreground text-xs">{RC.columnHints[c.kind]}</p>
+            )}
+          </>
+        ) : (
+          <Toggle label={RC.subjectNames} value={block.showSubjectNames} onChange={(showSubjectNames) => onBlock({ showSubjectNames } as Partial<ReportCardLeafBlock>)} />
+        )}
+        <Row label={RC.width}>
+          {width ? (
+            <button type="button" className="text-muted-foreground hover:text-foreground text-xs underline" onClick={() => setWidth(null)}>
+              {RC.auto}
+            </button>
+          ) : (
+            <span className="text-muted-foreground text-xs">{RC.auto}</span>
+          )}
+          <input
+            type="number"
+            aria-label={RC.width}
+            className="border-input bg-background h-8 w-16 rounded-md border px-2 text-right text-sm"
+            value={width ?? ""}
+            placeholder="—"
+            min={MIN_PCT}
+            max={90}
+            onChange={(e) => setWidth(e.target.value === "" ? null : Math.max(MIN_PCT, Math.min(90, Number(e.target.value))))}
+          />
+          <span className="text-muted-foreground w-4 text-xs">%</span>
+        </Row>
+        <p className="text-muted-foreground text-xs">{RC.widthHint}</p>
+      </Section>
+      {c ? (
+        <div className="flex gap-2">
+          <Button type="button" variant="outline" size="sm" className="flex-1" disabled={column === 0} onClick={() => onMove(-1)}>
+            <ArrowUpIcon data-icon="inline-start" className="-rotate-90" />
+            {RC.moveLeft}
+          </Button>
+          <Button type="button" variant="outline" size="sm" className="flex-1" disabled={column === block.columns.length - 1} onClick={() => onMove(1)}>
+            {RC.moveRight}
+            <ArrowUpIcon data-icon="inline-end" className="rotate-90" />
+          </Button>
+        </div>
+      ) : null}
+      {c ? (
+        <Button type="button" variant="outline" size="sm" className="text-destructive" disabled={block.columns.length < 2} onClick={onRemove}>
+          <Trash2Icon data-icon="inline-start" />
+          {RC.removeColumn}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+const MIN_PCT = 4;
+
 export function BlockProperties({ block, onChange }: { block: ReportCardBlock | ReportCardLeafBlock; onChange: (patch: Partial<ReportCardLeafBlock> | Partial<ReportCardBlock>) => void }) {
   return (
     <div className="flex flex-col gap-3">
@@ -300,6 +389,71 @@ const paperWidth = (d: ReportCardDesign) => {
 // Page and the whole design
 // ---------------------------------------------------------------------------
 
+/**
+ * How the background meets the page, as three small pictures of the page to
+ * pick from (hover shows what each does). Once the paper has the picture's
+ * own shape every fit looks the same, so it says so and offers A4 back.
+ */
+function BackgroundFit({ design, url, fit, onFit, onPaper, onPaperReset }: { design: ReportCardDesign; url: string; fit: ReportCardDesign["pages"][number]["backgroundFit"]; onFit: (f: ReportCardDesign["pages"][number]["backgroundFit"]) => void; onPaper: (size: { widthMm: number; heightMm: number }) => void; onPaperReset: () => void }) {
+  const [shape, setShape] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => {
+    const img = new Image();
+    img.onload = () => (img.naturalWidth && img.naturalHeight ? setShape({ w: img.naturalWidth, h: img.naturalHeight }) : null);
+    img.src = url;
+  }, [url]);
+  const { widthMm, heightMm } = paperSize(design);
+  const matched = !!shape && Math.abs(shape.h / shape.w - heightMm / widthMm) < 0.01;
+  const tileH = 64;
+  const tileW = Math.round((tileH * widthMm) / heightMm);
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-muted-foreground text-sm">{RC.bgFit}</span>
+      <div className={cn("grid grid-cols-3 gap-2", matched && "opacity-60")}>
+        {RC.bgFits.map((o) => (
+          <Tooltip key={o.value}>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-pressed={fit === o.value}
+                  disabled={matched}
+                  className={cn(
+                    "flex flex-col items-center gap-1 rounded-md border p-1.5 text-xs transition-colors",
+                    fit === o.value ? "border-primary bg-primary/5 text-primary" : "hover:border-foreground/30 hover:bg-muted",
+                  )}
+                  onClick={() => onFit(o.value)}
+                >
+                  <span
+                    className="block rounded-[2px] border bg-white bg-center bg-no-repeat shadow-xs"
+                    style={{ width: tileW, height: tileH, backgroundImage: `url("${url}")`, backgroundSize: o.value === "fill" ? "100% 100%" : o.value }}
+                  />
+                  {o.label}
+                </button>
+              }
+            />
+            <TooltipContent>{RC.bgFitHints[o.value]}</TooltipContent>
+          </Tooltip>
+        ))}
+      </div>
+      {matched ? (
+        <div className="bg-muted/60 flex flex-col gap-1.5 rounded-md p-2 text-xs">
+          <p>{RC.matchedNote}</p>
+          <Button type="button" size="sm" variant="outline" onClick={onPaperReset}>
+            {RC.backToA4}
+          </Button>
+        </div>
+      ) : (
+        <>
+          <Button type="button" variant="outline" size="sm" disabled={!shape} onClick={() => shape && onPaper({ widthMm: paperWidth(design), heightMm: Math.round((paperWidth(design) * shape.h) / shape.w) })}>
+            {RC.matchPaper}
+          </Button>
+          <p className="text-muted-foreground text-xs">{RC.matchPaperHint}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function PageProperties({
   design,
   page,
@@ -310,6 +464,7 @@ export function PageProperties({
   onAddBack,
   onRemoveBack,
   onPaper,
+  onPaperReset,
 }: {
   design: ReportCardDesign;
   page: number;
@@ -321,6 +476,8 @@ export function PageProperties({
   onRemoveBack: () => void;
   /** Sets the paper to a custom size matching the background, which then stretches to it — one change, one undo step. */
   onPaper: (size: { widthMm: number; heightMm: number }) => void;
+  /** Back to plain A4 portrait (after matching the paper to a picture). */
+  onPaperReset: () => void;
 }) {
   const p = design.pages[page]!;
   const picture = (key: "backgroundAssetId" | "guideAssetId", label: string, hint: string) => (
@@ -353,25 +510,7 @@ export function PageProperties({
         {picture("backgroundAssetId", RC.background, RC.backgroundHint)}
         {p.backgroundAssetId && images[p.backgroundAssetId] ? (
           <>
-            <Choice label={RC.bgFit} value={p.backgroundFit} options={RC.bgFits} onChange={(backgroundFit) => onPage({ backgroundFit })} />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                const img = new Image();
-                img.onload = () => {
-                  if (!img.naturalWidth || !img.naturalHeight) return;
-                  // Keep the paper's width; the height follows the image's shape.
-                  const widthMm = paperWidth(design);
-                  onPaper({ widthMm, heightMm: Math.round((widthMm * img.naturalHeight) / img.naturalWidth) });
-                };
-                img.src = images[p.backgroundAssetId!]!;
-              }}
-            >
-              {RC.matchPaper}
-            </Button>
-            <p className="text-muted-foreground text-xs">{RC.matchPaperHint}</p>
+            <BackgroundFit design={design} url={images[p.backgroundAssetId]!} fit={p.backgroundFit} onFit={(backgroundFit) => onPage({ backgroundFit })} onPaper={onPaper} onPaperReset={onPaperReset} />
           </>
         ) : null}
         {picture("guideAssetId", RC.guide, RC.guideHint)}
