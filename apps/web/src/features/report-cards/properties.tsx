@@ -327,7 +327,7 @@ export function PageProperties({
   onImage: (id: string, url: string) => void;
   onAddBack: () => void;
   onRemoveBack: () => void;
-  /** Sets the paper to a custom size (matching a background image). */
+  /** Sets the paper to a custom size matching the background, which then stretches to it — one change, one undo step. */
   onPaper: (size: { widthMm: number; heightMm: number }) => void;
 }) {
   const p = design.pages[page]!;
@@ -373,7 +373,6 @@ export function PageProperties({
                   // Keep the paper's width; the height follows the image's shape.
                   const widthMm = paperWidth(design);
                   onPaper({ widthMm, heightMm: Math.round((widthMm * img.naturalHeight) / img.naturalWidth) });
-                  onPage({ backgroundFit: "fill" });
                 };
                 img.src = images[p.backgroundAssetId!]!;
               }}

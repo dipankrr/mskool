@@ -166,6 +166,8 @@ export const printCopy = {
   report: {
     result: "Result",
     resultSheet: "Which result",
+    resultMeta: (kind: "exam" | "term" | "final", classes: number) =>
+      `${kind === "final" ? "Year's final" : kind === "term" ? "Term" : "Exam"} · published for ${plural(classes, "class", "classes")}`,
     design: "Design",
     designSheet: "Card design",
     automatic: "Automatic",

@@ -20,12 +20,13 @@ import { ContextBar, ListBar, PrintFooter, PrintHeader, StudentRow, styles as ps
 import { DocSheet, PickSheet } from "./sheets";
 
 type Target = { kind: "exam"; examId: string } | { kind: "term"; termId: string } | { kind: "final" };
-type Entry = { classId: string; className: string; target: Target; label: string };
-type SheetState = { kind: "doc" } | { kind: "result" } | { kind: "design" } | null;
+type Entry = { classId: string; className: string; target: Target; label: string; publishedAt: Date | string };
+type SheetState = { kind: "doc" } | { kind: "result" } | { kind: "class" } | { kind: "section" } | { kind: "design" } | null;
 
 const AUTO = "auto";
-const keyOf = (e: { classId: string; target: Target }) =>
-  `${e.classId}|${e.target.kind === "exam" ? `exam:${e.target.examId}` : e.target.kind === "term" ? `term:${e.target.termId}` : "final"}`;
+const ALL = "all";
+const resultKey = (t: Target) => (t.kind === "exam" ? `exam:${t.examId}` : t.kind === "term" ? `term:${t.termId}` : "final");
+const KIND_ORDER = { final: 0, term: 1, exam: 2 } as const;
 
 /**
  * REPORT CARDS ON THE PRINT SCREEN (ADR-080): a published result of one class,
@@ -44,7 +45,10 @@ export function ReportCardsPrint({ onSwitch, initial }: { onSwitch: (doc: PrintD
 
   const published = trpc.exam.reportCards.published.useQuery({ ...base, academicYearId: yearId }, { enabled: ready, staleTime: 15_000 });
   const designs = trpc.exam.reportCards.list.useQuery(base, { enabled: ready, staleTime: 60_000 });
-  const [picked, setPicked] = useState<string | null>(initial ? keyOf(initial) : null);
+  // Result first, then a class it's published for, then a section.
+  const [pickedResult, setPickedResult] = useState<string | null>(initial ? resultKey(initial.target) : null);
+  const [pickedClass, setPickedClass] = useState<string | null>(initial?.classId ?? null);
+  const [sectionName, setSectionName] = useState<string>(ALL);
   const [designId, setDesignId] = useState<string>(AUTO);
   const [order, setOrder] = useState<"interleaved" | "fronts-then-backs">("interleaved");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -52,24 +56,40 @@ export function ReportCardsPrint({ onSwitch, initial }: { onSwitch: (doc: PrintD
   const [busy, setBusy] = useState(false);
 
   const entries = useMemo(() => (published.data ?? []) as Entry[], [published.data]);
-  const entry = entries.find((e) => keyOf(e) === picked) ?? entries[0] ?? null;
+  // Each published result once: finals, then terms, then exams, newest first; with how many classes have it.
+  const results = useMemo(() => {
+    const byKey = new Map<string, { key: string; label: string; kind: Target["kind"]; classes: number; at: number }>();
+    for (const e of entries) {
+      const key = resultKey(e.target);
+      const at = new Date(e.publishedAt).getTime();
+      const had = byKey.get(key);
+      byKey.set(key, { key, label: e.label, kind: e.target.kind, classes: (had?.classes ?? 0) + 1, at: Math.max(had?.at ?? 0, at) });
+    }
+    return [...byKey.values()].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || b.at - a.at);
+  }, [entries]);
+  const result = results.find((r) => r.key === pickedResult) ?? results[0] ?? null;
+  const classEntries = entries.filter((e) => result && resultKey(e.target) === result.key);
+  const entry = classEntries.find((e) => e.classId === pickedClass) ?? classEntries[0] ?? null;
   const cards = trpc.exam.resultsV2.cards.useQuery(
     { ...base, academicYearId: yearId, classId: entry?.classId ?? "", target: entry?.target ?? { kind: "final" } },
     { enabled: ready && Boolean(entry), staleTime: 15_000 },
   );
   const document = trpc.exam.reportCards.document.useMutation();
 
-  const students = cards.data?.cards ?? [];
+  const all = cards.data?.cards ?? [];
+  const sectionNames = [...new Set(all.map((s) => s.student.sectionName).filter((x): x is string => Boolean(x)))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const section = sectionNames.includes(sectionName) ? sectionName : ALL;
+  const students = section === ALL ? all : all.filter((s) => s.student.sectionName === section);
   const selectedIds = students.filter((s) => selected.has(s.studentId)).map((s) => s.studentId);
   const chosen = designId === AUTO ? null : (designs.data ?? []).find((d) => d.id === designId) ?? null;
   // What Automatic resolves to, said on the bar: the same rule as the server's.
-  const autoName = useMemo(() => {
+  const autoName = (() => {
     if (!entry) return "";
     const list = designs.data ?? [];
     const fits = (d: (typeof list)[number]) => (d.applicableClassIds.length === 0 || d.applicableClassIds.includes(entry.classId)) && (d.resultKinds.length === 0 || d.resultKinds.includes(entry.target.kind));
     const named = list.filter((d) => d.applicableClassIds.includes(entry.classId) && fits(d));
     return (named.find((d) => d.isDefault) ?? named[0] ?? list.find((d) => d.isDefault && fits(d)) ?? list.find(fits) ?? list.find((d) => d.isDefault))?.name ?? "Classic";
-  }, [designs.data, entry]);
+  })();
   const designName = chosen?.name ?? autoName;
   const twoSided = (chosen ?? (designs.data ?? []).find((d) => d.name === autoName))?.design.pages.length === 2;
 
@@ -105,15 +125,46 @@ export function ReportCardsPrint({ onSwitch, initial }: { onSwitch: (doc: PrintD
       {sheet?.kind === "result" ? (
         <PickSheet
           title={c.report.resultSheet}
-          options={entries.map((e) => ({ id: keyOf(e), label: e.label, meta: e.className }))}
-          current={entry ? keyOf(entry) : ""}
+          options={results.map((r) => ({ id: r.key, label: r.label, meta: c.report.resultMeta(r.kind, r.classes) }))}
+          current={result?.key ?? ""}
           onPick={(id) => {
-            setPicked(id);
+            setPickedResult(id);
+            setPickedClass(null);
+            setSectionName(ALL);
             setSelected(new Set());
             setSheet(null);
           }}
           onClose={() => setSheet(null)}
           testID="print-rc-result-sheet"
+        />
+      ) : null}
+      {sheet?.kind === "class" ? (
+        <PickSheet
+          title={c.ctx.classSheet}
+          options={classEntries.map((e) => ({ id: e.classId, label: e.className }))}
+          current={entry?.classId ?? ""}
+          onPick={(id) => {
+            setPickedClass(id);
+            setSectionName(ALL);
+            setSelected(new Set());
+            setSheet(null);
+          }}
+          onClose={() => setSheet(null)}
+          testID="print-rc-class-sheet"
+        />
+      ) : null}
+      {sheet?.kind === "section" ? (
+        <PickSheet
+          title={c.ctx.sectionSheet}
+          options={[...sectionNames.map((n) => ({ id: n, label: n })), { id: ALL, label: c.ctx.allSectionsLong }]}
+          current={section}
+          onPick={(id) => {
+            setSectionName(id);
+            setSelected(new Set());
+            setSheet(null);
+          }}
+          onClose={() => setSheet(null)}
+          testID="print-rc-section-sheet"
         />
       ) : null}
       {sheet?.kind === "design" ? (
@@ -147,7 +198,7 @@ export function ReportCardsPrint({ onSwitch, initial }: { onSwitch: (doc: PrintD
       </View>,
     );
   }
-  if (!entry) {
+  if (!entry || !result) {
     return frame(
       <View style={styles.pad}>
         <EmptyState icon="reportCard" title={c.report.none} message={c.report.noneBody} testID="print-rc-none" />
@@ -158,13 +209,13 @@ export function ReportCardsPrint({ onSwitch, initial }: { onSwitch: (doc: PrintD
   const header = (
     <>
       <ContextBar
-        examName={entry.label}
+        examName={result.label}
         onExam={() => setSheet({ kind: "result" })}
         className={entry.className.replace(/^Class\s+/i, "")}
-        sectionName={c.ctx.allSections}
-        locked
-        onClass={() => setSheet({ kind: "result" })}
-        onSection={() => undefined}
+        sectionName={section === ALL ? c.ctx.allSections : section}
+        locked={sectionNames.length < 2}
+        onClass={() => setSheet({ kind: "class" })}
+        onSection={() => setSheet({ kind: "section" })}
         meta={cards.data ? c.report.meta(students.length, designName) : " "}
       />
       <View style={styles.opts}>
@@ -220,7 +271,7 @@ export function ReportCardsPrint({ onSwitch, initial }: { onSwitch: (doc: PrintD
         bottomInset={insets.bottom}
       />
     ) : (
-      <PrintFooter label={busy ? "…" : c.report.printAll(students.length)} onPress={() => void print([])} disabled={busy || students.length === 0} bottomInset={insets.bottom} />
+      <PrintFooter label={busy ? "…" : c.report.printAll(students.length)} onPress={() => void print(section === ALL ? [] : students.map((s) => s.studentId))} disabled={busy || students.length === 0} bottomInset={insets.bottom} />
     );
 
   return frame(
@@ -239,7 +290,7 @@ export function ReportCardsPrint({ onSwitch, initial }: { onSwitch: (doc: PrintD
             <StudentRow
               key={s.studentId}
               name={name}
-              meta={[s.student.sectionName, c.list.adm(s.student.admissionNumber), s.version > 1 ? `v${s.version}` : null].filter(Boolean).join(" · ")}
+              meta={[section === ALL ? s.student.sectionName : null, c.list.adm(s.student.admissionNumber), s.version > 1 ? `v${s.version}` : null].filter(Boolean).join(" · ")}
               photo={null}
               roll={s.student.rollNumber}
               due={null}
