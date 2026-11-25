@@ -110,7 +110,7 @@ export type RenderInput = {
 export type RenderOptions = {
   /** Storage object id → image link (uploads, backgrounds, guides). */
   images?: Record<string, string>;
-  /** The editor shows the pre-printed sheet's scan; print never does. */
+  /** The editor's view: shows the pre-printed sheet's scan and marks empty image slots. Print never does. */
   showGuide?: boolean;
   /** Two-sided: front, back, front, back… or every front then every back. */
   order?: "interleaved" | "fronts-then-backs";
@@ -496,7 +496,8 @@ function drawElement(el: ReportCardElement, input: RenderInput, design: ReportCa
     }
     case "image": {
       const src = el.source === "logo" ? input.school.logoUrl : el.source === "photo" ? input.student.photoUrl : el.assetId ? (opts.images?.[el.assetId] ?? null) : null;
-      if (!src) return `<div class="el img-empty" style="${pos}border-radius:${el.radiusMm}mm"></div>`;
+      // An empty slot is marked in the editor only; a printed card leaves it blank.
+      if (!src) return opts.showGuide ? `<div class="el img-empty" style="${pos}border-radius:${el.radiusMm}mm"></div>` : "";
       return `<img class="el" src="${esc(src)}" style="${pos}object-fit:${el.fit};border-radius:${el.radiusMm}mm" alt="">`;
     }
     case "line": {

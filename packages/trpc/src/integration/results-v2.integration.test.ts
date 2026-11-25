@@ -33,7 +33,9 @@ import {
   terms,
   user,
 } from "@repo/db/schema";
-import { admitCardService, assignmentService, classSubjectSetupService, examConfigService, marksBatchService, resultNotesService, resultSetupService, resultsPublishService, resultsV2Service, setCarriesTermGrades } from "@repo/services";
+import { admitCardService, assignmentService, classSubjectSetupService, examConfigService, marksBatchService, resultNotesService, resultSetupService, reportCardDesignsService, resultsPublishService, resultsV2Service, setCarriesTermGrades } from "@repo/services";
+import { REPORT_CARD_STARTERS } from "@repo/contracts/report-card-starters";
+import { renderReportCards, type RenderInput } from "@repo/contracts/report-card-render";
 import { and, eq } from "drizzle-orm";
 
 const RUN = `rv2-itg-${Date.now()}`;
@@ -472,4 +474,27 @@ describe("papers link parts; a subject turned optional keeps its students", () =
     const after = await classSubjectSetupService.studentSubjects(scope, { academicYearId: ids.year!, classId: ids.klass! });
     for (const s of after.students) expect(s.takes).toContain(ids["Biology:m"]);
   }, 60_000);
+});
+
+describe("report card designs (ADR-080)", () => {
+  it("saves designs with one default, refuses a duplicate name, removes, and previews the class's live result", async () => {
+    const classic = REPORT_CARD_STARTERS.find((x) => x.key === "classic")!.design;
+    const a = await reportCardDesignsService.save(scope, USER, { name: "Primary", isDefault: true, design: classic });
+    const b = await reportCardDesignsService.save(scope, USER, { name: "Senior", isDefault: true, resultKinds: ["final"], applicableClassIds: [ids.klass!], design: classic });
+    const listed = await reportCardDesignsService.list(scope);
+    expect(listed.filter((d) => d.isDefault).map((d) => d.id)).toEqual([b.id]);
+    expect(listed.find((d) => d.id === b.id)).toMatchObject({ resultKinds: ["final"], applicableClassIds: [ids.klass] });
+    await expect(reportCardDesignsService.save(scope, USER, { name: "Primary", design: classic })).rejects.toThrow("Another design already has that name.");
+    await reportCardDesignsService.remove(scope, a.id);
+    expect((await reportCardDesignsService.list(scope)).map((d) => d.id)).toEqual([b.id]);
+
+    const out = await reportCardDesignsService.renderInputs(scope, { academicYearId: ids.year!, classId: ids.klass!, target: { kind: "term", termId: ids.term! } }, "live");
+    expect(out.inputs.length).toBeGreaterThan(0);
+    const first = out.inputs[0] as RenderInput;
+    expect(first.main.sheet.result.kind).toBe("term");
+    expect(first.terms[0]).toBe(first.main);
+    const drawn = renderReportCards(classic, out.inputs as RenderInput[]);
+    expect(drawn.pages).toBe(out.inputs.length);
+    expect(drawn.html).toContain(first.student.name);
+  }, 120_000);
 });

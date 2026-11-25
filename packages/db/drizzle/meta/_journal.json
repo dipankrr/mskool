@@ -484,6 +484,13 @@
       "when": 1795584580978,
       "tag": "0068_report_card_sheets",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1795589276415,
+      "tag": "0069_report_card_asset",
+      "breakpoints": true
     }
   ]
 }

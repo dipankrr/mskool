@@ -81,6 +81,7 @@ export * from "./result-setup.service";
 export * from "./class-subject-setup.service";
 export * from "./marks-batch.service";
 export * from "./results-publish.service";
+export * from "./report-card-designs.service";
 export * from "./result-notes.service";
 export { setCarriesTermGrades } from "./term-grade-entries";
 export { computeResult, linesForChoice } from "./result-engine";

@@ -1,0 +1,1 @@
+ALTER TYPE "public"."storage_purpose" ADD VALUE 'report_card_asset';

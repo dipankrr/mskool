@@ -1,0 +1,174 @@
+import type {
+  ReportCardBlock,
+  ReportCardDesign,
+  ReportCardElement,
+  ReportCardLeafBlock,
+  ReportCardPage,
+} from "@repo/contracts";
+
+/**
+ * Pure edits on a design, for the editor (ADR-080). Every edit returns a new
+ * design; the editor keeps them on an undo stack. Nothing here knows about
+ * React or the network.
+ */
+
+export type Zone = "header" | "footer";
+
+export type Selection =
+  | { kind: "element"; page: number; zone: Zone; id: string }
+  | { kind: "block"; page: number; id: string; childId?: string }
+  | { kind: "page"; page: number }
+  | { kind: "style" }
+  | null;
+
+export const newId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
+export const MM_PX = 96 / 25.4;
+export const round = (mm: number) => Math.round(mm * 2) / 2;
+
+const mapPage = (design: ReportCardDesign, page: number, f: (p: ReportCardPage) => ReportCardPage): ReportCardDesign => ({
+  ...design,
+  pages: design.pages.map((p, i) => (i === page ? f(p) : p)),
+});
+
+// ---- Elements
+
+export function elementsOf(design: ReportCardDesign, page: number, zone: Zone) {
+  return design.pages[page]?.[zone].elements ?? [];
+}
+
+export function findElement(design: ReportCardDesign, sel: Extract<Selection, { kind: "element" }>) {
+  return elementsOf(design, sel.page, sel.zone).find((e) => e.id === sel.id) ?? null;
+}
+
+export function updateElement(design: ReportCardDesign, page: number, zone: Zone, id: string, patch: Partial<ReportCardElement>): ReportCardDesign {
+  return mapPage(design, page, (p) => ({
+    ...p,
+    [zone]: { ...p[zone], elements: p[zone].elements.map((e) => (e.id === id ? ({ ...e, ...patch } as ReportCardElement) : e)) },
+  }));
+}
+
+export function addElement(design: ReportCardDesign, page: number, zone: Zone, el: ReportCardElement): ReportCardDesign {
+  return mapPage(design, page, (p) => ({ ...p, [zone]: { ...p[zone], elements: [...p[zone].elements, el] } }));
+}
+
+export function removeElement(design: ReportCardDesign, page: number, zone: Zone, id: string): ReportCardDesign {
+  return mapPage(design, page, (p) => ({ ...p, [zone]: { ...p[zone], elements: p[zone].elements.filter((e) => e.id !== id) } }));
+}
+
+export function newElement(type: ReportCardElement["type"], zoneWidthMm: number): ReportCardElement {
+  const base = { id: newId(type), x: 0, y: 0 };
+  switch (type) {
+    case "text":
+      return { ...base, type, field: "custom", text: "Text", w: 60, h: 6, sizePt: 10, bold: false, italic: false, align: "left" };
+    case "image":
+      return { ...base, type, source: "logo", w: 20, h: 20, fit: "contain", radiusMm: 0 };
+    case "line":
+      return { ...base, type, w: Math.min(80, zoneWidthMm), h: 0, thicknessPt: 0.75 };
+    case "box":
+      return { ...base, type, w: 60, h: 20, borderPt: 0.75, radiusMm: 0, fill: null };
+  }
+}
+
+// ---- Blocks
+
+export function findBlock(design: ReportCardDesign, sel: Extract<Selection, { kind: "block" }>): ReportCardBlock | ReportCardLeafBlock | null {
+  const block = design.pages[sel.page]?.body.find((b) => b.id === sel.id) ?? null;
+  if (!block || !sel.childId) return block;
+  return block.type === "row" ? (block.children.find((c) => c.id === sel.childId) ?? null) : null;
+}
+
+export function updateBlock(design: ReportCardDesign, sel: Extract<Selection, { kind: "block" }>, patch: Partial<ReportCardBlock> | Partial<ReportCardLeafBlock>): ReportCardDesign {
+  return mapPage(design, sel.page, (p) => ({
+    ...p,
+    body: p.body.map((b) => {
+      if (b.id !== sel.id) return b;
+      if (!sel.childId) return { ...b, ...patch } as ReportCardBlock;
+      if (b.type !== "row") return b;
+      return { ...b, children: b.children.map((c) => (c.id === sel.childId ? ({ ...c, ...patch } as ReportCardLeafBlock) : c)) };
+    }),
+  }));
+}
+
+export function moveBlock(design: ReportCardDesign, page: number, id: string, by: -1 | 1): ReportCardDesign {
+  return mapPage(design, page, (p) => {
+    const i = p.body.findIndex((b) => b.id === id);
+    const j = i + by;
+    if (i < 0 || j < 0 || j >= p.body.length) return p;
+    const body = [...p.body];
+    [body[i], body[j]] = [body[j]!, body[i]!];
+    return { ...p, body };
+  });
+}
+
+export function removeBlock(design: ReportCardDesign, sel: Extract<Selection, { kind: "block" }>): ReportCardDesign {
+  return mapPage(design, sel.page, (p) => ({
+    ...p,
+    body: sel.childId
+      ? p.body.flatMap((b) => {
+          if (b.id !== sel.id || b.type !== "row") return [b];
+          const children = b.children.filter((c) => c.id !== sel.childId);
+          // A row left with one block is just that block.
+          return children.length === 0 ? [] : children.length === 1 ? [children[0]!] : [{ ...b, children }];
+        })
+      : p.body.filter((b) => b.id !== sel.id),
+  }));
+}
+
+export function addBlock(design: ReportCardDesign, page: number, block: ReportCardBlock, afterId?: string): ReportCardDesign {
+  return mapPage(design, page, (p) => {
+    const i = afterId ? p.body.findIndex((b) => b.id === afterId) : -1;
+    const body = [...p.body];
+    body.splice(i < 0 ? body.length : i + 1, 0, block);
+    return { ...p, body };
+  });
+}
+
+/** Puts a block into a row beside the given one (or joins its row). */
+export function addBeside(design: ReportCardDesign, page: number, id: string, child: ReportCardLeafBlock): ReportCardDesign {
+  return mapPage(design, page, (p) => ({
+    ...p,
+    body: p.body.map((b) => {
+      if (b.id !== id) return b;
+      if (b.type === "row") return b.children.length >= 3 ? b : { ...b, children: [...b.children, child] };
+      return { id: newId("row"), type: "row", gapMm: 4, children: [b, child] } satisfies ReportCardBlock;
+    }),
+  }));
+}
+
+export const BLOCK_TYPES = ["marks", "summary", "attendance", "remarks", "gradeKey", "text", "spacer"] as const;
+export type LeafType = (typeof BLOCK_TYPES)[number];
+
+export function newBlock(type: LeafType): ReportCardLeafBlock {
+  const id = newId(type);
+  switch (type) {
+    case "marks":
+      return { id, type, title: "", result: { kind: "this" }, columns: [{ kind: "sources", label: "" }, { kind: "marks", label: "" }, { kind: "grade", label: "" }], subjects: "counted", showSubjectNames: true, footerRows: ["total"], rows: { mode: "flow" }, borders: "all", showHeader: true };
+    case "summary":
+      return { id, type, fields: ["total", "percent", "grade", "rank", "outcome"], layout: "box" };
+    case "attendance":
+      return { id, type, label: "Attendance" };
+    case "remarks":
+      return { id, type, label: "Class teacher's remark", lines: 2 };
+    case "gradeKey":
+      return { id, type, title: "Grading scale" };
+    case "text":
+      return { id, type, text: "Write something here.", sizePt: 10, bold: false, italic: false, align: "left" };
+    case "spacer":
+      return { id, type, heightMm: 6 };
+  }
+}
+
+// ---- Pages
+
+export function updatePage(design: ReportCardDesign, page: number, patch: Partial<ReportCardPage>): ReportCardDesign {
+  return mapPage(design, page, (p) => ({ ...p, ...patch }));
+}
+
+export function addBackPage(design: ReportCardDesign): ReportCardDesign {
+  if (design.pages.length >= 2) return design;
+  return { ...design, pages: [...design.pages, { header: { heightMm: 12, elements: [] }, body: [], footer: { heightMm: 12, elements: [] } }] };
+}
+
+export function removeBackPage(design: ReportCardDesign): ReportCardDesign {
+  return design.pages.length < 2 ? design : { ...design, pages: [design.pages[0]!] };
+}

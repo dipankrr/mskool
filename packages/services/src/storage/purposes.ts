@@ -62,6 +62,14 @@ export const PURPOSES: Record<StoragePurpose, PurposeRules> = {
       { name: "display", maxWidth: 2000, maxHeight: 2000, encoding: { kind: "auto", quality: 85 } },
     ],
   },
+  // A pre-printed sheet's scan is placed by eye at full page size, so it keeps more pixels.
+  report_card_asset: {
+    bucket: "private",
+    maxUploadBytes: 12 * MB,
+    variants: [
+      { name: "display", maxWidth: 2600, maxHeight: 3600, encoding: { kind: "auto", quality: 85 } },
+    ],
+  },
   fee_print_logo: {
     bucket: "private",
     maxUploadBytes: 5 * MB,

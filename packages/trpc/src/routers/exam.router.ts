@@ -54,6 +54,11 @@ import {
   savePassRuleInput,
   saveResultSetupInput,
   classCardsV2OutputSchema,
+  reportCardPreviewInput,
+  reportCardTemplateRowSchema,
+  saveReportCardTemplateInput,
+  uploadRequestSchema,
+  uploadTicketSchema,
   classResultV2OutputSchema,
   studentLatestResultInput,
   studentLatestResultSchema,
@@ -80,6 +85,7 @@ import {
   classSubjectSetupService,
   marksBatchService,
   resultsPublishService,
+  reportCardDesignsService,
   resultNotesService,
   setCarriesTermGrades,
   portalResultsService,
@@ -170,6 +176,41 @@ const resolvePassCriteriaOwner: OwnerResolver = async (organizationId, id) => {
 };
 
 export const examRouter = router({
+  // ADR-080: the school's report card designs, made on the web. Reading and previewing is
+  // report_card:read; saving is exam setup (exam:update), like the other result settings.
+  reportCards: router({
+    list: staffProcedure("report_card:read")
+      .meta({ openapi: { method: "GET", path: "/exam/report-cards/designs", tags: ["results"], summary: "The school's report card designs", protect: true } })
+      .output(z.array(reportCardTemplateRowSchema))
+      .query(({ ctx }) => reportCardDesignsService.list(ctx.scope)),
+
+    save: staffProcedure("exam:update")
+      .meta({ openapi: { method: "POST", path: "/exam/report-cards/designs", tags: ["results"], summary: "Create or replace a report card design", protect: true } })
+      .input(saveReportCardTemplateInput)
+      .output(z.object({ id: z.uuid() }))
+      .mutation(({ ctx, input }) => reportCardDesignsService.save(ctx.scope, ctx.userId, input)),
+
+    remove: staffProcedure("exam:update")
+      .meta({ openapi: { method: "POST", path: "/exam/report-cards/designs/remove", tags: ["results"], summary: "Remove a report card design", protect: true } })
+      .input(z.object({ id: z.uuid() }))
+      .output(z.object({ id: z.uuid() }))
+      .mutation(({ ctx, input }) => reportCardDesignsService.remove(ctx.scope, input.id)),
+
+    // An upload link for a design image (logo, signature, background, a pre-printed sheet's scan).
+    assetUpload: staffProcedure("exam:update")
+      .meta({ openapi: { method: "POST", path: "/exam/report-cards/asset", tags: ["results"], summary: "Get an upload link for a report card design image", protect: true } })
+      .input(z.object({ file: uploadRequestSchema }))
+      .output(uploadTicketSchema)
+      .mutation(({ ctx, input }) => reportCardDesignsService.assetUpload(ctx.scope, ctx.userId, input.file)),
+
+    // The editor's preview data: one class's live result, shaped exactly like published cards.
+    preview: staffProcedure("report_card:read", { gate: "overlap" })
+      .meta({ openapi: { method: "POST", path: "/exam/report-cards/preview", tags: ["results"], summary: "One class's cards as a design draws them, from the live result", protect: true } })
+      .input(reportCardPreviewInput)
+      .output(z.object({ key: z.string(), inputs: z.array(z.unknown()) }))
+      .query(({ ctx, input }) => reportCardDesignsService.renderInputs(ctx.scope, input, "live")),
+  }),
+
   // ADR-079: one class's exam, term or final result, worked out when opened.
   resultsV2: router({
     // A teacher scoped to one section reads her class's result, as the old results did (ADR-028 overlap).
