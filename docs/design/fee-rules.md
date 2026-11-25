@@ -1,0 +1,304 @@
+# Fee rules: what must always be true — DRAFT for review
+
+> **Status: agreed 2026-11-26** (section 8). Being built on `feat/fees-hardening`. This page is the base
+> for the fees audit: every rule becomes a check that runs in tests, and the money
+> rules also run every day in production. No code or ADR changes until the owner
+> signs it off. Section 8 lists the decisions only the owner can make.
+
+Each rule says what must be true, why it matters, and where it stands today:
+
+| Mark | Means |
+|---|---|
+| **Holds** | The code makes it true, and we checked. |
+| **Broken** | We found a real case where it fails. The finding number is from the 2026-11-25 review. |
+| **Suspected** | The code reads like it can fail, but nobody has reproduced it yet. |
+| **Unchecked** | Probably true, but no test or check proves it. |
+| **Decide** | Depends on a choice in section 8. |
+
+Plain words used on this page:
+
+| Word | Means |
+|---|---|
+| **Schedule** | A fee line's rows: one per period, with its amount and due date (`fee_line_periods`). |
+| **Period** | What one due charges for: a month, a quarter, a half-year, a term, or once. |
+| **Due** | One charge on one student for one period (`fee_installments`). |
+| **Live due** | A due that is unpaid, part-paid or paid. Not cancelled or waived. |
+| **Fee record** | A student's link to a fee structure for a session (`student_fee_assignments`). |
+| **Previous dues** | Money owed from before this session (`opening_balances`). |
+| **Payment** | One receipt. It can pay several dues and previous dues. |
+| **Ledger** | The add-only money log (`financial_transactions`). |
+
+---
+
+## 1. Who owes what
+
+**R1. One charge per month.** A student never has two live dues for the same fee
+type that cover the same month. Monthly, quarterly, term and once all count, so a
+quarterly due for April to June and a monthly due for May cover the same month.
+*Why:* this is double billing, the worst bug a fee system can have.
+**Broken (#1):** changing a line from monthly to quarterly after billing keeps the
+monthly dues and adds quarterly ones. It shows up on a dev student today.
+**Suspected:** editing the session's dates after billing gives the quarters new
+names, so the same thing can happen.
+
+**R2. Only what the schedule says.** When a due is created, its amount is the
+schedule row's amount, or less for a joiner part-way through a period (ADR-050).
+Never more.
+**Unchecked.** True by the code's design, but no test checks it.
+
+**R3. Nothing for time away.** No live due for a period the student was entirely
+away for: before their fee start date, after they left, or between leaving and
+rejoining.
+**Broken (#8):** services (transport and the like) ignore the time away.
+**Broken (new):** suspending a fee record ("long medical leave") only delays the
+dues. Restoring it creates every month of the suspension, all dated the day it
+was restored, because nothing records when it was suspended.
+
+**R4. Nothing goes missing.** Every period a student should pay for gets a due:
+on the schedule, attended, structure started, and due by today in automatic mode.
+The only exception is a due staff cancelled on purpose.
+**Broken (#7):** a due dated between leaving and rejoining stays cancelled, even
+when the period runs past the rejoin date, and it can never be created again.
+That also hits a monthly due in the rejoin month.
+**Broken (new), same cause:** restoring a cancelled fee record never reopens its
+cancelled future dues, so every month already created is lost for good. The same
+happens to a service stopped and started again after "Create remaining months":
+the months in between stay cancelled and the student rides free.
+**Decide (#6):** a due cancelled by mistake can never come back.
+
+**R5. A created due keeps its price.** A due's `amount` never changes after it is
+created. Only its concession, discount, paid amount and status can change.
+**Holds** (ADR-058).
+
+**R6. Concessions give exactly what was granted.** A percentage gives that share
+of each due it covers. A flat concession gives its amount spread over the dues it
+covers, never more in total, and the full amount once all of them exist.
+**Broken (#10):** if the schedule's amounts change after some of those dues exist,
+the total given drifts away from the amount granted.
+
+**R7. Net never below zero.** Net = amount − concession − discount, and it is never
+negative.
+**Holds** (database check).
+
+**R30. A retired structure stops billing, or says it doesn't.** Today retiring a
+structure only hides it and frees its sections. Its students keep their fee
+records on it, and the monthly run keeps creating dues from its schedule.
+**Decide:** that may be wanted (the old price for students already on it), but
+nothing tells staff, and a replacement structure doesn't move anyone across.
+
+**R8. The right students pay the right lines.** A "new students only" line bills
+only new students. An optional fee type is never on a structure; it is paid
+through a service.
+**Holds** (verified on live data).
+
+## 2. Money in
+
+**R9. Paid matches the records.** What a due shows as paid equals what payments
+put on it, minus what refunds took back off it. The same goes for previous dues.
+**Unchecked.** The test helper `assertAgreement` does *not* check this. Refunds
+store no record of which due they came off. The split is worked out again from a
+fixed order each time, so it can't be checked later from stored rows alone.
+
+**R10. Never more than owed.** Paid never exceeds net on a live due.
+**Holds** (database check).
+
+**R11. A payment adds up.** A payment's amount equals the sum of what it put on
+dues and on previous dues. Its late fee equals the sum of the late fees on its
+lines.
+**Unchecked.** Old dev data has one payment that breaks the late-fee half (#39).
+
+**R12. A retry never pays twice.** Sending the same payment again, with the same
+reference, gives back the same payment or a refusal. Never a second payment, and
+never the old payment for a different amount.
+**Holds** for normal collection. **Broken (#21):** the one-off charge path doesn't
+compare the amount.
+
+**R13. Receipt numbers.** Unique within a school. Never reused, never going
+backwards.
+**Holds** (unique index, and the counter can't be set lower).
+
+**R14. Late fee, once.** A due is charged a late fee at most once, by the rule in
+effect when it fell due. Undoing the payment removes exactly what that payment
+charged.
+**Holds** (verified).
+
+**R15. Two cashiers at once.** Two collections for the same student at the same
+moment never put the same rupee of a due on two receipts.
+**Unchecked.** The locks look right, but nobody has tested it in parallel.
+
+## 3. Money back and undo
+
+**R16. Undo puts things back exactly.** A bounce, reversal or cancel returns every
+due and previous due to what it was before that payment, including late fee and
+discount.
+**Holds** (verified).
+
+**R17. Never refund more than was received.** Refunds on a payment never exceed
+what it took in, including late fee.
+**Holds** (`refundPosition`). **Unchecked** under two refunds at once.
+
+**R18. No money on a cancelled due.** A due with any payment on it can't be
+cancelled.
+**Holds.**
+
+## 4. The ledger
+
+**R19. Add only.** Ledger rows are never changed or deleted.
+**Holds** (database trigger).
+
+**R20. Cash agrees.** For every student, cash in the ledger equals the cash on
+payments that stand, minus refunds and reversals.
+**Unchecked** outside tests, and the tests only check payments that were undone.
+
+**R21. The day book is the counter.** The day book for a date lists every rupee
+that came in or went out that day.
+**Broken (#22):** reversals are left out.
+
+## 5. Sessions and dates
+
+**R22. A closed session is frozen.** Once a session is closed, nothing can bill,
+collect, give a concession or change a schedule in it. Only bounce, reversal and
+refund still work, because money that went wrong must be recorded whenever it
+turns up.
+**Broken (#2):** nothing can close a session. All 879 sessions in the dev database
+are "upcoming". Even with a closed session, most writes never check: only
+creating a line, editing a line, adding a service, adding a concession, starting
+billing, settings, previous dues, one-offs, dues runs and collection do. These
+skip it: schedule row edit (#14), rejoining (#15), leaving, waive, cancel a due,
+cancel previous dues, withdraw a concession, stop a service, suspend or cancel a
+fee record, retire a structure and change its sections.
+
+**R23. Changing a setting never changes what's owed by surprise.** Changing the
+session's dates, charged months or due day after billing either leaves every
+existing due as it is, or is refused, or shows staff exactly what changes before
+saving.
+**Suspected:** session dates (see R1). **Decide (#16):** charged months and due day
+don't reach existing lines at all, and the screen doesn't say so.
+
+**R24. Money dates make sense.** Payment and refund dates are inside the session
+and never in the future. All fee dates are IST.
+**Holds** for payments and refunds. **Broken (#20):** a one-off charge's due date
+is not checked.
+
+**R25. Reports show the right month.** A due counts toward the month it charges
+for. Its due date decides only whether it's late.
+**Broken (#5):** dues created late are dated the day they were made, so November
+shows April to October's fees.
+
+## 6. Who can see what
+
+**R26. Tenancy.** Every fee read and write is limited to the caller's organisation
+and branch (hard rule 1, ADR-067).
+**Holds** where checked. Not every path was checked.
+
+**R27. Families see only their own child, and only family fields.**
+**Decide (#36):** the family copy of a receipt shows the staff remarks, which goes
+against the portal's own rule.
+
+## 7. Running in production
+
+**R28. Automatic means automatic.** A school on automatic gets each month's dues
+without anyone doing anything.
+**Broken (#3):** the worker is off on Hostinger, and nothing else runs it.
+
+**R29. Someone is told.** If a dues run fails, or the money stops adding up
+(R9, R11, R20), someone sees it within a day.
+**Broken (#4):** failures only go to the server log.
+
+---
+
+## 8. Decisions for the owner
+
+The audit's fixes depend on these. Each one has a suggestion. **Agreed** marks the
+ones the owner accepted on 2026-11-26; the rest are still open.
+
+1. **Changing a line after billing has started** (R1). Refuse a frequency change
+   once any due exists for that line? Or allow it, cancelling the unpaid dues and
+   creating new ones, with a preview first? *Suggestion:* refuse for now. It's the
+   safe choice. *Correction:* a line can't be removed today, so "retire it and add a
+   new one" isn't possible; the likely answer is "change from a chosen month". The same question
+   applies to unticking a period whose dues already exist: today those dues stay
+   owed, and the screen doesn't say so.
+   **Agreed:** once a line has any dues, how often it's charged is locked; price,
+   months and who pays can still change, and the screen says that dues already
+   created keep their price. "Change from a chosen month" comes later.
+2. **Session dates after billing** (R1, R23). Refuse moving the start date once
+   billing has started? *Suggestion:* yes. Allow extending the end date only.
+   **Agreed.**
+3. **Bringing a cancelled due back** (R4, #6). Should staff be able to restore one?
+   *Suggestion:* yes, for a due cancelled by hand, with a ledger-free status change
+   and an audit note. **Agreed.**
+4. **Rejoining in the middle of a period** (R4, #7). Charge the full period, part of
+   it, or nothing? *Suggestion:* the same rule as a new joiner (ADR-050), so the
+   answer doesn't depend on whether they left before.
+   **Decided (owner left it to the agent):** a student back for any part of a
+   period owes it, by the joiner rule. Leaving marks its cancelled dues "left";
+   rejoining reopens only those whose period ends after the rejoin date, never
+   one staff cancelled by hand. The price on a due never changes, so where the
+   school prorates a joining month, the part-way reduction is a recorded
+   discount ("rejoined on …"). The same works when all dues were created upfront.
+5. **Which month a late-created due belongs to** (R25). *Suggestion:* the month it
+   charges for, in every report and month view. The due date only decides late.
+   **Agreed.**
+6. **One-off charges when a student leaves.** Today an unpaid one-off dated after
+   the leaving day is cancelled; one dated before it stays. Keep that, or always
+   keep one-offs because the goods were handed over?
+   **Agreed:** leaving never cancels a one-off charge. Staff cancel one by hand.
+7. **Staff remarks on the family receipt** (R27). Show, hide, or a separate
+   "note for parents" field?
+   **Agreed:** hide staff remarks on the family copy now; a parents' note later.
+8. **Closing a session** (R22). Who closes it, when, and can it be reopened?
+   **Agreed:** Upcoming → Active (by itself, when it becomes current) → Closing
+   (by itself, when the next session becomes current: old dues can still be
+   collected, nothing new is billed) → Closed (the principal or admin, by hand).
+   Only the org admin can reopen, with a reason, and it is logged.
+9. **Suspending a fee record** (R3). *Correction:* the restore sheet already says
+    missed dues are created, so today's behaviour is stated, not a bug. The hint
+    "no new dues until restored" still reads as if those months are free. Should the months of a suspension be owed
+    on restore, or skipped like time away? *Suggestion:* skipped, recorded the
+    same way as leaving. **Agreed:** paused months are not owed.
+10. **Retiring a structure** (R30). Keep billing its students, or refuse to retire
+    it while students are on it?
+    **Decided (owner left it to the agent):** for now, refuse retiring a structure
+    while students are billed from it, and say how many. Later, with "change from a
+    month" (#1), add "move these students to another structure from a month":
+    the old structure's unpaid dues from that month are cancelled ("moved"), the
+    new one's are created, and dues already paid stay at the old price. The
+    difference is shown to staff, never charged or refunded by itself.
+11. **Writes in a closed session** (R22). Which of waive, cancel a due, withdraw a
+    concession and stop a service should still work after closing?
+    *Suggestion:* none. Only bounce, reversal and refund, as ADR-058 says.
+    **Agreed:** a closed session is read-only. Bounce, reversal and refund still
+    work, because the money really moved, but whatever becomes owed again is added
+    to the current session as a new previous-dues entry linked to the receipt;
+    the carried entry never changes. The old due is reopened too, so the closed
+    year's record stays true, but nothing can be collected there. A refund in a
+    closed session asks: "money back only" (owes nothing again) or "they owe this
+    again". Closing is refused while any cheque, DD or NEFT payment is pending.
+    Closing carries each student's unpaid dues into the current session as one
+    previous-dues entry, so the same money can't be collected in both years.
+12. **Charged months and due day** (R23, #16). Should changing them update lines
+   not yet billed, or stay "new lines only" with a clear note on the screen?
+    **Agreed:** on save, offer to update existing lines for months not yet
+    created. Dues already created never change.
+
+13. **New admission** (raised by the owner). **Agreed:** admission gets a "New
+    admission" yes/no, filled in by today's rule as a guess and changeable. It can
+    also be changed on the student's fee page until a new-students-only fee has
+    money on it. Bulk onboarding defaults to "no".
+
+## 9. Already written down wrong
+
+ADR-058 says "Editing months or frequency cannot skip or duplicate a due." That
+is not true (R1). It gets corrected when the fix is decided.
+
+## 10. How these become checks
+
+- **R1, R3, R4, R7, R9 to R11, R13, R18 and R20** are facts about stored rows. Each
+  becomes one SQL check that returns the rows breaking it.
+- The **random-sequence test** runs realistic chains of actions against the test
+  database: bill, change, leave, rejoin, concession, pay, refund, undo. It runs
+  every check after each step and prints the steps that broke one.
+- The **same SQL checks run daily in production** and alert when any row comes
+  back (R29).
+- R15 and R17 get their own parallel tests. R22 to R25 get one test per write path.
