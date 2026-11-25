@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
  * CORRECTING AN ADMISSION NUMBER (2026-11-26), against real Postgres:
@@ -23,6 +23,14 @@ describe("correcting an admission number", () => {
   let world: IntegrationWorld;
   let scope: DataScope;
   let typoId: string;
+  let takenId: string;
+
+  // The authz suite counts school A1's active register exactly: leave nothing active.
+  afterAll(async () => {
+    for (const id of [typoId, takenId]) {
+      if (id) await studentService.deactivateStudent(scope, id, world.users.adminA);
+    }
+  });
 
   beforeAll(async () => {
     world = await buildWorld();
@@ -36,7 +44,7 @@ describe("correcting an admission number", () => {
         gender: "male",
       });
     typoId = (await make(`ADM-${RUN}-TYPO`)).id;
-    await make(`ADM-${RUN}-TAKEN`);
+    takenId = (await make(`ADM-${RUN}-TAKEN`)).id;
   });
 
   it("corrects the number and audits old and new", async () => {

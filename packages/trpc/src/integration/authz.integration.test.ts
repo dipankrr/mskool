@@ -53,6 +53,7 @@ import {
 } from "@repo/contracts";
 import {
   academicService,
+  countingStart,
   assignmentService,
   attendanceService,
   enrollmentService,
@@ -73,7 +74,7 @@ import {
   students,
   subjects,
 } from "@repo/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, min } from "drizzle-orm";
 import { z } from "zod";
 import { router as makeRouter } from "../trpc";
 import type { OwnerResolver } from "../trpc";
@@ -2759,7 +2760,19 @@ describe("attendance — the marking flow", () => {
     // Working days are CALENDAR TRUTH: every weekday of July 2025 minus the
     // fixture holiday — regardless of how few days anyone was marked on.
     const expectedJulyWorking = weekdaysIn("2025-07-01", "2025-07-31") - 1;
-    const expectedYearWorking = weekdaysIn("2025-04-01", "2026-03-31") - 1;
+    // ADR-081: the year counts from the first day the school marked anyone.
+    const [firstMark] = await db
+      .select({ date: min(dailyAttendanceStatus.date) })
+      .from(dailyAttendanceStatus)
+      .where(
+        and(
+          eq(dailyAttendanceStatus.schoolId, world.schoolA1Id),
+          eq(dailyAttendanceStatus.academicYearId, world.currentYearAId),
+        ),
+      );
+    const yearStart = countingStart("2025-04-01", firstMark?.date ?? null);
+    const expectedYearWorking =
+      weekdaysIn(yearStart, "2026-03-31") - (yearStart <= "2025-07-03" ? 1 : 0);
 
     // The section teacher's summary read is scoped through the ENROLLMENT
     // join: her section's students only, even though the summary table has
