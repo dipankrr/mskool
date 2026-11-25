@@ -16,7 +16,8 @@ export type Zone = "header" | "footer";
 
 export type Selection =
   | { kind: "element"; page: number; zone: Zone; id: string }
-  | { kind: "block"; page: number; id: string; childId?: string }
+  /** `column`: one column of a marks table, by its place in the design ("sub" = the subject names). */
+  | { kind: "block"; page: number; id: string; childId?: string; column?: number | "sub" }
   | { kind: "page"; page: number }
   | { kind: "style" }
   | null;
@@ -98,6 +99,59 @@ export function moveBlock(design: ReportCardDesign, page: number, id: string, by
     [body[i], body[j]] = [body[j]!, body[i]!];
     return { ...p, body };
   });
+}
+
+/** Takes a block out and puts it back at  (its place among the body's blocks, counted before the move). */
+export function moveBlockTo(design: ReportCardDesign, page: number, id: string, to: number): ReportCardDesign {
+  return mapPage(design, page, (p) => {
+    const i = p.body.findIndex((b) => b.id === id);
+    if (i < 0) return p;
+    const at = to > i ? to - 1 : to;
+    if (at === i) return p;
+    const body = p.body.filter((b) => b.id !== id);
+    body.splice(Math.max(0, Math.min(at, body.length)), 0, p.body[i]!);
+    return { ...p, body };
+  });
+}
+
+type MarksBlock = Extract<ReportCardLeafBlock, { type: "marks" }>;
+
+/** The marks table a block selection points at, or null. */
+export function findMarks(design: ReportCardDesign, sel: Extract<Selection, { kind: "block" }>): MarksBlock | null {
+  const b = findBlock(design, sel);
+  return b?.type === "marks" ? b : null;
+}
+
+/** Sets a table's column widths (% of the table) at once: the subject column's and each design column's (undefined = leave it). */
+export function setColumnWidths(design: ReportCardDesign, sel: Extract<Selection, { kind: "block" }>, sub: number | null | undefined, cols: (number | null | undefined)[]): ReportCardDesign {
+  const t = findMarks(design, sel);
+  if (!t) return design;
+  const pct = (n: number | null | undefined, old: number | null | undefined) => (n === undefined ? old : n === null ? null : Math.round(n * 10) / 10);
+  return updateBlock(design, { ...sel, column: undefined }, {
+    subjectWidthPct: pct(sub, t.subjectWidthPct),
+    columns: t.columns.map((c, i) => ({ ...c, widthPct: pct(cols[i], c.widthPct) })),
+  } as Partial<ReportCardLeafBlock>);
+}
+
+export function updateColumn(design: ReportCardDesign, sel: Extract<Selection, { kind: "block" }>, index: number, patch: Partial<MarksBlock["columns"][number]>): ReportCardDesign {
+  const t = findMarks(design, sel);
+  if (!t) return design;
+  return updateBlock(design, sel, { columns: t.columns.map((c, i) => (i === index ? { ...c, ...patch } : c)) } as Partial<ReportCardLeafBlock>);
+}
+
+export function removeColumn(design: ReportCardDesign, sel: Extract<Selection, { kind: "block" }>, index: number): ReportCardDesign {
+  const t = findMarks(design, sel);
+  if (!t || t.columns.length < 2) return design;
+  return updateBlock(design, sel, { columns: t.columns.filter((_, i) => i !== index) } as Partial<ReportCardLeafBlock>);
+}
+
+export function moveColumn(design: ReportCardDesign, sel: Extract<Selection, { kind: "block" }>, index: number, by: -1 | 1): ReportCardDesign {
+  const t = findMarks(design, sel);
+  const j = index + by;
+  if (!t || j < 0 || j >= t.columns.length) return design;
+  const columns = [...t.columns];
+  [columns[index], columns[j]] = [columns[j]!, columns[index]!];
+  return updateBlock(design, sel, { columns } as Partial<ReportCardLeafBlock>);
 }
 
 export function removeBlock(design: ReportCardDesign, sel: Extract<Selection, { kind: "block" }>): ReportCardDesign {

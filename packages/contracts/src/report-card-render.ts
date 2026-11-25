@@ -114,6 +114,8 @@ export type RenderOptions = {
   showGuide?: boolean;
   /** Two-sided: front, back, front, back… or every front then every back. */
   order?: "interleaved" | "fronts-then-backs";
+  /** @font-face rules carrying the fonts themselves (the server's print), in place of a link to Google Fonts. */
+  fontCss?: string;
 };
 
 export type RenderOutput = {
@@ -132,6 +134,7 @@ export type RenderOutput = {
 // ---------------------------------------------------------------------------
 
 const PT_MM = 0.3528;
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 const esc = (value: string | null | undefined) =>
   String(value ?? "")
@@ -261,7 +264,7 @@ function dateText(iso: string) {
 // Marks tables
 // ---------------------------------------------------------------------------
 
-type Col = { label: string; widthPct: number | null; value: (row: SubjectRow) => string; struck?: (row: SubjectRow) => boolean; foot?: (kind: FootKind) => string | null };
+type Col = { col?: number; label: string; widthPct: number | null; value: (row: SubjectRow) => string; struck?: (row: SubjectRow) => boolean; foot?: (kind: FootKind) => string | null };
 type SubjectRow = { subjectId: string; name: string; partOf: string | null; card: RenderCardData["subjects"][number] | null };
 type FootKind = "total" | "percent" | "grade" | "result";
 
@@ -286,7 +289,13 @@ function columnsFor(block: Extract<ReportCardLeafBlock, { type: "marks" }>, resu
   const statOf = (id: string) => result.sheet.stats.subjects.find((s) => s.subjectId === id)?.class;
   const c = result.card;
   const out: Col[] = [];
-  for (const col of block.columns) out.push(...expand(col));
+  // Each printed column knows which design column it came from (the editor picks it), and a
+  // width given to a column that expands (one per source, term or part) is shared between them.
+  block.columns.forEach((col, i) => {
+    const cols = expand(col);
+    const w = col.widthPct ?? null;
+    out.push(...cols.map((x) => ({ ...x, col: i, widthPct: w ? w / cols.length : x.widthPct })));
+  });
   return out;
 
   function expand(col: ReportCardColumn): Col[] {
@@ -360,15 +369,21 @@ function marksTable(block: Extract<ReportCardLeafBlock, { type: "marks" }>, inpu
   // A flowing table with nothing to list (no graded subjects in this class) leaves itself out.
   if (subjects.length === 0 && block.rows.mode === "flow") return { html: "", rows: 0, fixedMm: null, tooMany: false };
   const cols = columnsFor(block, result, input);
+  // The first row carries the widths (and `data-col`, so the editor can find each column on the page).
+  const widthOf = (pct: number | null | undefined) => (pct ? ` style="width:${round2(pct)}%"` : "");
+  const subAttr = ` data-col="sub"${widthOf(block.subjectWidthPct)}`;
+  const colAttr = (c: Col) => ` data-col="${c.col}"${widthOf(c.widthPct)}`;
+  const sized = !!block.subjectWidthPct || cols.some((c) => c.widthPct);
   const head = block.showHeader
-    ? `<tr>${`<th class="sub">${block.showSubjectNames ? "Subject" : ""}</th>`}${cols.map((c) => `<th${c.widthPct ? ` style="width:${c.widthPct}%"` : ""}>${esc(c.label)}</th>`).join("")}</tr>`
+    ? `<tr><th class="sub"${subAttr}>${block.showSubjectNames ? "Subject" : ""}</th>${cols.map((c) => `<th${colAttr(c)}>${esc(c.label)}</th>`).join("")}</tr>`
     : "";
   const fixed = block.rows.mode === "fixed" ? block.rows : null;
   const rowStyle = fixed ? ` style="height:${fixed.rowHeightMm}mm"` : "";
   const body = subjects
-    .map((r) => {
+    .map((r, i) => {
       const name = block.showSubjectNames ? `${r.partOf ? "&nbsp;&nbsp;" : ""}${esc(r.name)}` : "";
-      return `<tr${rowStyle}><td class="sub">${name}</td>${cols.map((c) => (c.struck?.(r) ? `<td><s>${esc(d(c.value(r)))}</s></td>` : `<td>${esc(d(c.value(r)))}</td>`)).join("")}</tr>`;
+      const first = !block.showHeader && i === 0;
+      return `<tr${rowStyle}><td class="sub"${first ? subAttr : ""}>${name}</td>${cols.map((c) => `<td${first ? colAttr(c) : ""}>${c.struck?.(r) ? `<s>${esc(d(c.value(r)))}</s>` : esc(d(c.value(r)))}</td>`).join("")}</tr>`;
     })
     .join("");
   const blanks = fixed ? Math.max(0, fixed.count - subjects.length) : 0;
@@ -383,7 +398,7 @@ function marksTable(block: Extract<ReportCardLeafBlock, { type: "marks" }>, inpu
     .join("");
   const fill = block.headerFill ? ` style="--hf:${block.headerFill}"` : "";
   const size = block.sizePt ? ` style="font-size:${block.sizePt}pt"` : "";
-  const html = `${titleHtml}<table class="mt b-${block.borders}${block.headerFill ? " hf" : ""}"${fill || size}>${head}${body}${blankRows}${foot}</table>`;
+  const html = `${titleHtml}<table class="mt b-${block.borders}${block.headerFill ? " hf" : ""}${sized ? " fx" : ""}"${fill || size}>${head}${body}${blankRows}${foot}</table>`;
   return {
     html,
     rows: (block.showHeader ? 1 : 0) + subjects.length + blanks + block.footerRows.length + (block.title ? 1 : 0),
@@ -563,7 +578,8 @@ export function renderReportCards(design: ReportCardDesign, inputs: RenderInput[
       : perCard.flat();
   const s = design.style;
   const link = FONT_LINKS[s.font] ? `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=${FONT_LINKS[s.font]}&display=block">` : "";
-  const html = `<!doctype html><html><head><meta charset="utf-8">${link}<style>
+  const fonts = opts.fontCss != null ? (opts.fontCss ? `<style>${opts.fontCss}</style>` : "") : link;
+  const html = `<!doctype html><html><head><meta charset="utf-8">${fonts}<style>
 @page { size: ${widthMm}mm ${heightMm}mm; margin: 0; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: ${fontFamily(s.font)}; color: ${s.text}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -584,6 +600,8 @@ table.mt { width: 100%; border-collapse: collapse; }
 .mt th, .mt td { padding: 1.2mm 1.5mm; text-align: center; vertical-align: middle; }
 .mt th { font-weight: 600; font-size: .9em; }
 .mt .sub { text-align: left; }
+.mt.fx { table-layout: fixed; }
+.mt.fx th, .mt.fx td { overflow-wrap: anywhere; }
 .mt.hf th { background: var(--hf); }
 .mt.b-all th, .mt.b-all td { border: 0.6pt solid #667085; }
 .mt.b-outer { border: 0.8pt solid #667085; }

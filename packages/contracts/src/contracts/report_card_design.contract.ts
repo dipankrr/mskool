@@ -194,6 +194,8 @@ const leafBlocks = [
     /** Which subjects: those in the total, grade-only ones, or all. */
     subjects: z.enum(["counted", "graded", "all"]).default("counted"),
     showSubjectNames: z.boolean().default(true),
+    /** The subject column's share of the width; empty = as wide as its names need. */
+    subjectWidthPct: z.number().min(0).max(100).nullish(),
     /** Rows under the subjects, attached to the table. */
     footerRows: z.array(z.enum(["total", "percent", "grade", "result"])).default([]),
     /** Flowing rows grow with the class; fixed rows match a pre-printed sheet, one subject per printed row. */

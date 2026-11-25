@@ -16,6 +16,7 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { requireSchoolId } from "./academic.service";
 import { idCardPrintService } from "./id-card-print.service";
 import { idCardService } from "./idcard.service";
+import { reportCardFontCss } from "./report-card-fonts";
 import { resultNotesService } from "./result-notes.service";
 import type { ResultTarget } from "./result-loader";
 import { resultsPublishService, type CardSnapshot } from "./results-publish.service";
@@ -293,7 +294,7 @@ export class ReportCardDesignsService {
       const photoUrl = photoId ? await idCardPrintService.dataUri(scope.organizationId, photoId, "photo") : null;
       return { ...i, student: { ...i.student, photoUrl } };
     });
-    const out = renderReportCards(design, withPhotos, { images, order: input.order });
+    const out = renderReportCards(design, withPhotos, { images, order: input.order, fontCss: reportCardFontCss(design.style.font) });
     const label = printing[0]!.main.sheet.result.label;
     return {
       html: out.html,

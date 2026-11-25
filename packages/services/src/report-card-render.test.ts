@@ -89,7 +89,7 @@ describe("report card renderer", () => {
     expect(out.html).toContain("Name: Asha Roy");
     expect(out.html).toContain("Rank 3");
     expect(out.html).toContain("English &lt;lit&gt;");
-    expect(out.html).toContain("<th>PT 1</th><th>Half-yearly</th><th>Marks</th><th>Grade</th><th>Highest</th>");
+    expect(out.html).toContain('<th data-col="0">PT 1</th><th data-col="0">Half-yearly</th><th data-col="1">Marks</th><th data-col="2">Grade</th><th data-col="3">Highest</th>');
     // Best N left the Half-yearly out: struck, still shown.
     expect(out.html).toContain("<td>16/20</td><td><s>64/80</s></td><td>80/100</td><td>B1</td><td>92</td>");
     expect(out.html).toContain('<td class="sub">Total</td><td></td><td></td><td>150/200</td>');
@@ -103,7 +103,7 @@ describe("report card renderer", () => {
       [input()],
     );
     expect(out.html).toContain("Term 2 isn&#39;t published yet.".replace("&#39;", "'"));
-    expect(out.html).toContain("<th>Term 1</th><th>Term 2</th>");
+    expect(out.html).toContain('<th data-col="0">Term 1</th><th data-col="0">Term 2</th>');
     expect(out.html).toContain('<td class="sub">Art</td><td>A</td><td></td>');
   });
 
@@ -160,5 +160,24 @@ describe("report card renderer", () => {
       expect(out.pages, s.key).toBe(s.design.pages.length);
       expect(out.overflow, s.key).toEqual([]);
     }
+  });
+
+  it("tags each column for the editor and shares a width between the columns one expands into", () => {
+    const out = renderReportCards(
+      design({ pages: [{ body: [{ id: "m", type: "marks", subjectWidthPct: 40, columns: [{ kind: "terms", widthPct: 30 }, { kind: "grade", widthPct: 10 }] }] }] }),
+      [input()],
+    );
+    expect(out.html).toContain('class="mt b-all fx"');
+    expect(out.html).toContain('<th class="sub" data-col="sub" style="width:40%">Subject</th>');
+    expect(out.html.match(/<th data-col="0" style="width:15%">/g)).toHaveLength(2);
+    expect(out.html).toContain('<th data-col="1" style="width:10%">Grade</th>');
+  });
+
+  it("carries its own fonts when given them, in place of the Google Fonts link", () => {
+    const d = design({ style: { font: "anek-bangla" }, pages: [{ body: [] }] });
+    expect(renderReportCards(d, [input()]).html).toContain("fonts.googleapis.com");
+    const own = renderReportCards(d, [input()], { fontCss: "@font-face{x}" }).html;
+    expect(own).toContain("<style>@font-face{x}</style>");
+    expect(own).not.toContain("fonts.googleapis.com");
   });
 });
