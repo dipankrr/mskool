@@ -129,7 +129,7 @@ export function EnrollmentSheet({
   schoolId: string | null;
   academicYearId: string | null;
   studentId: string;
-  mode: "create" | "assign" | "roll";
+  mode: "create" | "assign" | "roll" | "move";
   existing: inferRouterOutputs<AppRouter>["enrollment"]["byId"] | null;
   onClose: () => void;
   onSaved: (message: string) => void;
@@ -145,26 +145,31 @@ export function EnrollmentSheet({
   );
   const [classId, setClassId] = useState<string | null>(existing?.classId ?? null);
   const [sectionId, setSectionId] = useState<string | null>(existing?.sectionId ?? null);
-  const [roll, setRoll] = useState(existing?.rollNumber ?? "");
+  // A move starts the roll empty: the old number belongs to the old section.
+  const [roll, setRoll] = useState(mode === "move" ? "" : (existing?.rollNumber ?? ""));
   const [saveError, setSaveError] = useState<unknown>(null);
 
   const utils = trpc.useUtils();
   const create = trpc.enrollment.create.useMutation();
   const update = trpc.enrollment.update.useMutation();
   const assignSection = trpc.enrollment.assignSection.useMutation();
-  const pending = create.isPending || update.isPending || assignSection.isPending;
+  const move = trpc.enrollment.move.useMutation();
+  const pending =
+    create.isPending || update.isPending || assignSection.isPending || move.isPending;
 
   const sectionOptions = (sections.data ?? [])
     .filter((section) => section.classId === classId)
     .map((section) => ({ id: section.id, label: section.name }));
 
   const rollInvalid = roll.trim().length > 20;
-  const classInvalid = mode === "create" && !classId;
+  const classInvalid = (mode === "create" || mode === "move") && !classId;
+  const unchanged =
+    mode === "move" && classId === existing?.classId && sectionId === existing?.sectionId;
   const sectionInvalid = mode === "assign" && !sectionId;
 
   const submit = async () => {
     setSaveError(null);
-    if (rollInvalid || classInvalid || sectionInvalid) return;
+    if (rollInvalid || classInvalid || sectionInvalid || unchanged) return;
     try {
       if (mode === "create") {
         if (!schoolId || !academicYearId) return;
@@ -187,6 +192,15 @@ export function EnrollmentSheet({
           sectionId,
           ...(roll.trim() ? { rollNumber: roll.trim() } : {}),
         });
+      } else if (mode === "move" && existing) {
+        if (!classId) return;
+        await move.mutateAsync({
+          organizationId,
+          id: existing.id,
+          toClassId: classId,
+          ...(sectionId ? { toSectionId: sectionId } : {}),
+          ...(roll.trim() ? { rollNumber: roll.trim() } : {}),
+        });
       } else if (existing) {
         await update.mutateAsync({
           organizationId,
@@ -194,13 +208,18 @@ export function EnrollmentSheet({
           data: roll.trim() ? { rollNumber: roll.trim() } : {},
         });
       }
-      await utils.enrollment.list.invalidate();
+      await Promise.all([
+        utils.enrollment.list.invalidate(),
+        ...(mode === "move" ? [utils.enrollment.byId.invalidate(), utils.student.invalidate()] : []),
+      ]);
       onSaved(
         mode === "assign"
           ? copy.rework.section
           : mode === "roll"
             ? copy.rework.roll
-            : copy.rework.enrollment,
+            : mode === "move"
+              ? copy.rework.moved
+              : copy.rework.enrollment,
       );
     } catch (error) {
       setSaveError(error);
@@ -212,7 +231,9 @@ export function EnrollmentSheet({
       ? copy.people.enrollment.formTitle
       : mode === "assign"
         ? copy.people.enrollment.assignTitle
-        : copy.people.enrollment.editRoll;
+        : mode === "move"
+          ? copy.people.enrollment.moveTitle
+          : copy.people.enrollment.editRoll;
 
   return (
     <FormSheet
@@ -241,7 +262,10 @@ export function EnrollmentSheet({
         </>
       }
     >
-      {mode === "create" ? (
+      {mode === "move" ? (
+        <Notice tone="neutral" message={copy.people.enrollment.moveNote} />
+      ) : null}
+      {mode === "create" || mode === "move" ? (
         <SelectField
           label={copy.people.enrollment.fields.class}
           valueLabel={
@@ -274,7 +298,11 @@ export function EnrollmentSheet({
           options={sectionOptions}
           currentId={sectionId ?? ""}
           onSelect={(next) => setSectionId(next || null)}
-          help={mode === "create" ? copy.people.enrollment.fields.sectionHelp : undefined}
+          help={
+            mode === "create" || mode === "move"
+              ? copy.people.enrollment.fields.sectionHelp
+              : undefined
+          }
           testID="enrollment-sheet-section"
         />
       ) : null}

@@ -184,7 +184,7 @@ export function StudentDetailScreen() {
   const [photoError, setPhotoError] = useState<unknown>(null);
   const [leavingTo, setLeavingTo] = useState<LeavingStatus | null>(null);
   const [rejoinError, setRejoinError] = useState<unknown>(null);
-  const [enrollSheet, setEnrollSheet] = useState<null | "create" | "assign" | "roll">(null);
+  const [enrollSheet, setEnrollSheet] = useState<null | "create" | "assign" | "roll" | "move">(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
   // Light icons over the band while this screen is in front; dark everywhere else.
@@ -904,6 +904,19 @@ export function StudentDetailScreen() {
       onPress: () => {
         setSheet(null);
         setEnrollSheet("roll");
+      },
+    });
+  }
+  // A wrong class or section from admission day is fixed here, not in the database.
+  if (canPlace && enrollment && !left) {
+    more.push({
+      key: "move",
+      icon: "seat",
+      title: words.more.move,
+      detail: words.more.moveDetail,
+      onPress: () => {
+        setSheet(null);
+        setEnrollSheet("move");
       },
     });
   }

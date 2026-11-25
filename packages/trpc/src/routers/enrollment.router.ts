@@ -6,6 +6,7 @@ import {
   updateEnrollmentSchema,
   portalChildSummarySchema,
 } from "@repo/contracts";
+import { can, loadScopeNode } from "@repo/authz";
 import { enrollmentService, feesBillingService, listPortalChildren } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -247,6 +248,53 @@ export const enrollmentRouter = router({
       );
 
       return enrollment;
+    }),
+
+  /**
+   * Moves a child within this session: another section of the same class, or
+   * a corrected class (refused once fees, marks, cards or subject choices
+   * exist). The gate covers the child's CURRENT place; the caller must also be
+   * allowed at the place they are moving the child to.
+   */
+  move: staffProcedure("enrollment:update", {
+    resolveOwner: resolveEnrollmentOwner,
+  })
+    .meta({
+      openapi: {
+        method: "POST",
+        path: "/enrollments/{id}/move",
+        tags: ["enrollments"],
+        summary: "Move a student to another section, or correct their class",
+        protect: true,
+      },
+    })
+    // Named toClassId / toSectionId on purpose: the base input reads
+    // `classId` / `sectionId` as the node being addressed, and here that is
+    // the child's current place (resolveOwner), not the destination.
+    .input(
+      z.object({
+        id: z.uuid(),
+        toClassId: z.uuid(),
+        /** Omitted: the corrected class, with no section yet. */
+        toSectionId: z.uuid().optional(),
+        rollNumber: z.string().min(1).max(20).optional(),
+      }),
+    )
+    .output(enrollmentSelectSchema)
+    .mutation(async ({ ctx, input }) => {
+      const targetId = input.toSectionId ?? input.toClassId;
+      const node = await loadScopeNode(targetId, ctx.organizationId);
+      if (!node || !can(ctx.authCache, "enrollment:update", { organizationId: ctx.organizationId, nodeId: targetId, node })) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "You can't move students into that class or section.",
+        });
+      }
+      return enrollmentService.moveEnrollment(ctx.scope, input.id, {
+        classId: input.toClassId,
+        sectionId: input.toSectionId ?? null,
+        rollNumber: input.rollNumber,
+      });
     }),
 
   /**

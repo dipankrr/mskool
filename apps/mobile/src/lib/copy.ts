@@ -1516,6 +1516,9 @@ export const copy = {
       save: "Save",
       formTitle: "Enroll in the running session",
       assignTitle: "Assign a section",
+      moveTitle: "Move to another class or section",
+      moveNote:
+        "Past attendance stays with the old section. The roll number starts empty in the new one. A class can't be changed once the student has fees or marks this session.",
       fields: {
         class: "Class",
         section: "Section",
@@ -1830,6 +1833,7 @@ export const copy = {
       count === 1 ? "1 subject mapped." : `${count} subjects mapped.`,
     enrollment: "Enrollment saved.",
     section: "Section assigned.",
+    moved: "Moved.",
     roll: "Roll number saved.",
     guardian: "Guardian saved.",
     photo: "Photo updated.",

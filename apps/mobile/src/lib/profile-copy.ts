@@ -154,6 +154,8 @@ export const profileCopy = {
     changePhoto: "Change photo",
     roll: "Change roll number",
     rollDetail: (className: string) => `Within ${className}`,
+    move: "Move to another class or section",
+    moveDetail: "Fix a wrong class or section this session",
     portal: "Family app sign-in",
     portalDetail: "Turn on, change phone, reset",
     statement: "Fee statement",

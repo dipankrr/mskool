@@ -13,11 +13,17 @@ import {
   academicYears,
   classes,
   enrollmentStatusEnum,
+  exams,
+  publishedReportCards,
   sections,
+  studentComponentResults,
   studentEnrollments,
+  studentFeeAssignments,
+  studentSubjectExceptions,
   students,
 } from "@repo/db/schema";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { ServiceRefusal } from "./service-error";
 
 /**
  * STUDENT ENROLLMENTS — the year anchor. Phase 2 slice 5.
@@ -51,6 +57,70 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
  * column set borrowed from another table is a runtime "missing FROM-clause
  * entry" error that `tsc` cannot see.
  */
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Why this enrollment's class can no longer be corrected, or null when it can:
+ * the class has been priced (a live fee record), marked (any component result
+ * in this session's exams), carded, or the child's subject choices are set.
+ */
+async function classCorrectionBlocker(
+  tx: Tx,
+  enrollment: { id: string; studentId: string; academicYearId: string },
+): Promise<string | null> {
+  const [fee] = await tx
+    .select({ id: studentFeeAssignments.id })
+    .from(studentFeeAssignments)
+    .where(
+      and(
+        eq(studentFeeAssignments.enrollmentId, enrollment.id),
+        ne(studentFeeAssignments.status, "cancelled"),
+      ),
+    )
+    .limit(1);
+  if (fee) return "This student is already on this class's fees. Correcting the class would leave their fees wrong.";
+
+  const [mark] = await tx
+    .select({ id: studentComponentResults.id })
+    .from(studentComponentResults)
+    .innerJoin(exams, eq(studentComponentResults.examId, exams.id))
+    .where(
+      and(
+        eq(studentComponentResults.studentId, enrollment.studentId),
+        eq(exams.academicYearId, enrollment.academicYearId),
+      ),
+    )
+    .limit(1);
+  if (mark) return "This student already has marks in this class. Correcting the class would strand them.";
+
+  const [card] = await tx
+    .select({ id: publishedReportCards.id })
+    .from(publishedReportCards)
+    .where(
+      and(
+        eq(publishedReportCards.studentId, enrollment.studentId),
+        eq(publishedReportCards.academicYearId, enrollment.academicYearId),
+      ),
+    )
+    .limit(1);
+  if (card) return "This student already has a report card in this class.";
+
+  const [choice] = await tx
+    .select({ id: studentSubjectExceptions.id })
+    .from(studentSubjectExceptions)
+    .where(
+      and(
+        eq(studentSubjectExceptions.studentId, enrollment.studentId),
+        eq(studentSubjectExceptions.academicYearId, enrollment.academicYearId),
+        eq(studentSubjectExceptions.isActive, true),
+      ),
+    )
+    .limit(1);
+  if (choice) return "This student has subject choices set for this class. Clear them first.";
+
+  return null;
+}
 
 const ENROLLMENT_SCOPE_COLUMNS: ScopeColumns = {
   organizationId: studentEnrollments.organizationId,
@@ -414,6 +484,113 @@ export class EnrollmentService {
    * earlier days, so it can't be in the future or before they joined. The
    * database moves `students.status` along with this row (ADR-057).
    */
+  /**
+   * Moves a child within this session: to another section of the same class
+   * (any time), or corrects the class itself. Past days keep the section they
+   * were marked in, because attendance rows carry their own section; homework
+   * already set stays with the child. The roll number clears unless a new one
+   * is given, because it belongs to the old section.
+   *
+   * A class correction is refused once the class has been priced or marked
+   * for this session: fees are set per class, marks and report cards are
+   * stored against it, and subject choices hang off the class's subjects.
+   */
+  async moveEnrollment(
+    scope: DataScope,
+    enrollmentId: string,
+    input: { classId: string; sectionId: string | null; rollNumber?: string },
+  ) {
+    const schoolId = scope.schoolId;
+    if (!schoolId) {
+      throw new Error("A school is required to move a student.");
+    }
+
+    return db.transaction(async (tx) => {
+      const [enrollment] = await tx
+        .select()
+        .from(studentEnrollments)
+        .where(
+          and(
+            eq(studentEnrollments.id, enrollmentId),
+            eq(studentEnrollments.schoolId, schoolId),
+            scopeWhere(scope, ENROLLMENT_SCOPE_COLUMNS),
+          ),
+        );
+      if (!enrollment) {
+        throw new ServiceRefusal("NOT_FOUND", "Enrollment not found in this school.");
+      }
+      if (!(["admitted", "studying"] as string[]).includes(enrollment.enrollmentStatus)) {
+        throw new ServiceRefusal(
+          "BAD_REQUEST",
+          "Only a student who is studying can be moved. Bring them back first.",
+        );
+      }
+      if (enrollment.classId === input.classId && enrollment.sectionId === input.sectionId) {
+        throw new ServiceRefusal("BAD_REQUEST", "They are already in that class and section.");
+      }
+
+      const [cls] = await tx
+        .select({ id: classes.id })
+        .from(classes)
+        .where(
+          and(
+            eq(classes.id, input.classId),
+            eq(classes.schoolId, schoolId),
+            eq(classes.isActive, true),
+          ),
+        );
+      if (!cls) {
+        throw new ServiceRefusal("NOT_FOUND", "That class is not open in this school.");
+      }
+
+      if (input.sectionId) {
+        const [section] = await tx
+          .select({
+            academicYearId: sections.academicYearId,
+            classId: sections.classId,
+            status: sections.status,
+          })
+          .from(sections)
+          .where(and(eq(sections.id, input.sectionId), eq(sections.schoolId, schoolId)));
+        if (!section || section.status !== "active") {
+          throw new ServiceRefusal("NOT_FOUND", "That section is not open in this school.");
+        }
+        if (section.academicYearId !== enrollment.academicYearId) {
+          throw new ServiceRefusal("BAD_REQUEST", "That section belongs to another session.");
+        }
+        if (section.classId !== input.classId) {
+          throw new ServiceRefusal("BAD_REQUEST", "That section belongs to a different class.");
+        }
+      }
+
+      if (input.classId !== enrollment.classId) {
+        const blocker = await classCorrectionBlocker(tx, enrollment);
+        if (blocker) throw new ServiceRefusal("CONFLICT", blocker);
+      }
+
+      const [moved] = await tx
+        .update(studentEnrollments)
+        .set({
+          classId: input.classId,
+          sectionId: input.sectionId,
+          rollNumber: input.rollNumber?.trim() || null,
+          enrollmentStatus: input.sectionId ? "studying" : "admitted",
+        })
+        .where(
+          and(
+            eq(studentEnrollments.id, enrollmentId),
+            // Re-checked in the write: a concurrent move or leave updates nothing.
+            eq(studentEnrollments.enrollmentStatus, enrollment.enrollmentStatus),
+          ),
+        )
+        .returning();
+      if (!moved) {
+        throw new ServiceRefusal("CONFLICT", "This student changed a moment ago. Refresh and try again.");
+      }
+      return moved;
+    });
+  }
+
   async leaveEnrollment(
     scope: DataScope,
     actorUserId: string,
