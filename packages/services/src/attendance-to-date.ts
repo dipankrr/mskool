@@ -14,6 +14,7 @@ import {
   attendancePercent,
   hasAttendanceMarks,
   countAttendance,
+  countingStart,
   enrolledRanges,
   type AttendanceCounts,
   type AttendanceStatusValue,
@@ -50,6 +51,8 @@ type LoadedRow = {
       }[]
     | null;
   statuses: [string, string, AttendanceStatusValue][] | null;
+  /** The first day this school marked anyone this session. */
+  school_first_mark: string | null;
 };
 
 /**
@@ -105,7 +108,11 @@ export async function loadCountingInputs(
          FROM ${dailyAttendanceStatus} d
         WHERE d.school_id = ${input.schoolId}
           AND d.academic_year_id = ${input.academicYearId}
-          AND d.student_id IN (${ids})) AS statuses
+          AND d.student_id IN (${ids})) AS statuses,
+      (SELECT min(d.date)::text
+         FROM ${dailyAttendanceStatus} d
+        WHERE d.school_id = ${input.schoolId}
+          AND d.academic_year_id = ${input.academicYearId}) AS school_first_mark
   `)) as unknown as LoadedRow[];
   const row = rows[0];
   const enrollments = row?.enrollments ?? [];
@@ -129,6 +136,14 @@ export async function loadCountingInputs(
     spansByStudent.set(row.studentId, list);
   }
 
+  // A school that starts using the app partway through its session (most
+  // first schools do) has no marks for the months before. Counting from the
+  // first day the SCHOOL marked anyone keeps those months out of every
+  // child's working days, so an existing child is not shown at 15%. A school
+  // that marked from the session's first day is unaffected; a section that
+  // fell behind after the school started still shows its unmarked days.
+  const schoolStart = row?.school_first_mark ?? null;
+
   const rangesByStudent = new Map<string, DateRange[]>();
   for (const studentId of studentIds) {
     const marks = statusesByStudent.get(studentId) ?? [];
@@ -138,7 +153,7 @@ export async function loadCountingInputs(
       studentId,
       enrolledRanges(
         (spansByStudent.get(studentId) ?? []).map((s) => ({
-          enrollmentDate: s.enrollmentDate,
+          enrollmentDate: countingStart(s.enrollmentDate, schoolStart),
           leftOn: s.leftOn,
           leavingHistory: s.leavingHistory ?? [],
         })),

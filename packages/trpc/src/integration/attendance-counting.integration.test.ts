@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { and, eq, gte, inArray, like, lte } from "drizzle-orm";
+import { and, eq, gte, inArray, like, lte, min } from "drizzle-orm";
 
 import type { DataScope } from "@repo/authz";
 import { db } from "@repo/db";
@@ -16,6 +16,7 @@ import {
   attendancePercent,
   attendanceService,
   attendanceToDate,
+  countingStart,
   enrollmentService,
   studentService,
 } from "@repo/services";
@@ -118,6 +119,23 @@ describe("attendance counting", () => {
     return rows.length;
   };
 
+  /**
+   * Where an April admission's count starts (rule 4, `countingStart`): the
+   * first day this fixture school marked anyone this session, when later.
+   */
+  const aprilStart = async () => {
+    const [row] = await db
+      .select({ first: min(dailyAttendanceStatus.date) })
+      .from(dailyAttendanceStatus)
+      .where(
+        and(
+          eq(dailyAttendanceStatus.schoolId, world.schoolA1Id),
+          eq(dailyAttendanceStatus.academicYearId, world.currentYearAId),
+        ),
+      );
+    return countingStart("2025-04-01", row?.first ?? null);
+  };
+
   const summariesOf = (studentId: string) =>
     db
       .select()
@@ -166,7 +184,7 @@ describe("attendance counting", () => {
 
     const annual = (await summariesOf(student.id)).find((r) => r.periodType === "annual");
     expect(annual!.workingDays).toBe(
-      (await workingBetween("2025-04-01", "2025-06-09")) +
+      (await workingBetween(await aprilStart(), "2025-06-09")) +
         (await workingBetween("2025-07-01", "2026-03-31")),
     );
   });
@@ -182,7 +200,7 @@ describe("attendance counting", () => {
       studentIds: [student.id],
       asOf: "2025-08-05",
     });
-    const working = await workingBetween("2025-04-01", "2025-08-05");
+    const working = await workingBetween(await aprilStart(), "2025-08-05");
     expect(soFar.get(student.id)).toMatchObject({
       workingDays: working,
       daysAttended: 1,

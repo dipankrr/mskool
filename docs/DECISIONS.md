@@ -3810,3 +3810,24 @@ the same rank: each was true when printed. Build order:
 2. Web cleanup.
 3. Web editor.
 4. Print screen and the school's design on the phone.
+
+## ADR-081 - Attendance counts from the day the school started marking
+
+**Context.** ADR-061 starts a child's working days on their enrolment date. Most first
+schools start using the app months into their session. The admit flow sets the enrolment
+date from the admission date when one is typed, so a child admitted in 2019 counted every
+working day since April, while the school only began marking in November. Every such child
+showed about 10–15% attendance on every screen that shows a percentage.
+
+**Decision.** Amends ADR-061 rule 1. A child's working days start at the later of their
+enrolment date and the first day the school marked anyone in that session
+(`countingStart` in `attendance-counting.ts`, read once in `loadCountingInputs`, which every
+attendance figure goes through). No setting: the school's own first marked day is the
+start. A school that marked from the session's first day is unaffected.
+
+**Consequences.** A section that falls behind after the school started still shows its
+unmarked days, which is right: the school was using the app. Days before the school's first
+mark are not working days for anyone, even if the school later back-fills them; back-filling
+an earlier day moves the start back with it, since the start is read from the marks. Stored
+summaries pick up the rule on the next save in that section. An explicit "started on the
+app" date per school can replace the automatic start later if a school needs to override it.

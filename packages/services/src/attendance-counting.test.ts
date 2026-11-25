@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   attendancePercent,
   countAttendance,
+  countingStart,
   enrolledRanges,
   hasAttendanceMarks,
   isOnBooks,
@@ -183,5 +184,39 @@ describe("monthBounds", () => {
     expect(monthBounds("2026-02")).toEqual({ from: "2026-02-01", to: "2026-02-28" });
     expect(monthBounds("2028-02")).toEqual({ from: "2028-02-01", to: "2028-02-29" });
     expect(monthBounds("2025-12")).toEqual({ from: "2025-12-01", to: "2025-12-31" });
+  });
+});
+
+describe("countingStart (a school that starts mid-session)", () => {
+  it("starts an old admission at the school's first marked day", () => {
+    expect(countingStart("2019-04-01", "2026-11-26")).toBe("2026-11-26");
+  });
+
+  it("keeps a later join date", () => {
+    expect(countingStart("2026-12-05", "2026-11-26")).toBe("2026-12-05");
+  });
+
+  it("leaves the join date alone before anything is marked", () => {
+    expect(countingStart("2026-04-01", null)).toBe("2026-04-01");
+  });
+
+  it("an existing child entered in November is not shown at 15%", () => {
+    const workingDates = weekdays("2026-04-01", "2026-11-30");
+    const ranges = enrolledRanges(
+      [{ enrollmentDate: countingStart("2019-04-01", "2026-11-23"), leftOn: null, leavingHistory: [] }],
+      "2026-11-23",
+    );
+    const statuses = weekdays("2026-11-23", "2026-11-27").map((date) => ({ date, status: "present" as const }));
+    const counts = countAttendance({
+      workingDates,
+      statuses,
+      ranges,
+      from: "2026-04-01",
+      to: "2027-03-31",
+      asOf: "2026-11-27",
+      lateCountsAsPresent: true,
+    });
+    expect([counts.workingDays, counts.daysAttended]).toEqual([5, 5]);
+    expect(attendancePercent(counts.daysAttended, counts.workingDays)).toBe("100.00");
   });
 });

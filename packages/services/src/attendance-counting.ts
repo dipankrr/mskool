@@ -2,7 +2,7 @@
  * How attendance is counted (ADR-061). Pure: no database, so the rules are
  * unit-tested on their own and every caller counts the same way.
  *
- * Three rules live here and nowhere else:
+ * Four rules live here and nowhere else (the fourth is `countingStart`):
  *
  * 1. **A student's working days start when they joined.** Days before the
  *    enrolment date, and the gap between leaving and rejoining, are not
@@ -68,6 +68,17 @@ export function enrolledRanges(
     ranges.push({ from: firstMarkedOn, until: null });
   }
   return ranges;
+}
+
+/**
+ * Rule 4: **a school's count starts when the school started marking.** A
+ * school that starts using the app partway through its session has no marks
+ * for the months before, so a child's working days begin at the later of
+ * their enrolment date and the first day the school marked anyone this
+ * session. Null (nothing marked yet) leaves the enrolment date as it is.
+ */
+export function countingStart(enrollmentDate: string, schoolFirstMark: string | null): string {
+  return schoolFirstMark && schoolFirstMark > enrollmentDate ? schoolFirstMark : enrollmentDate;
 }
 
 export function isOnBooks(ranges: readonly DateRange[], iso: string): boolean {
