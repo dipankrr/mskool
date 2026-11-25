@@ -1030,7 +1030,7 @@ export const copy = {
     save: "Save student",
     loading: "Loading student…",
     admissionNote:
-      "The admission number is permanent — every document the school prints references it, so it cannot change.",
+      "Fix a typing mistake here. Reprint the ID card after changing it.",
     sections: {
       basics: "The basics",
       contact: "Contact",

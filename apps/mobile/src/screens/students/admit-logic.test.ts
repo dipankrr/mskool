@@ -4,6 +4,7 @@ import {
   familyPayloads,
   filledMoreGroups,
   findAdmissionClash,
+  findOwnEarlierSave,
   findPossibleDuplicate,
   fullFormProblems,
   isAdmissionNumberRefusal,
@@ -339,5 +340,24 @@ describe("the full form", () => {
       "health",
     ]);
     expect(filledMoreGroups({ ...ready, city: "   " })).toEqual([]);
+  });
+});
+
+describe("findOwnEarlierSave", () => {
+  const form = { admissionNumber: " 2026-014", firstName: "aditi", dateOfBirth: "2014-06-12" };
+
+  it("finds the child this form already saved when the reply was lost", () => {
+    expect(findOwnEarlierSave(form, [row()])?.id).toBe("s1");
+  });
+
+  it("is another child when the name or birth date differs", () => {
+    expect(findOwnEarlierSave({ ...form, firstName: "Asha" }, [row()])).toBeNull();
+    expect(findOwnEarlierSave({ ...form, dateOfBirth: "2014-06-13" }, [row()])).toBeNull();
+    expect(findOwnEarlierSave({ ...form, admissionNumber: "2026-015" }, [row()])).toBeNull();
+  });
+
+  it("needs the number, name and birth date", () => {
+    expect(findOwnEarlierSave({ ...form, dateOfBirth: null }, [row()])).toBeNull();
+    expect(findOwnEarlierSave({ ...form, admissionNumber: " " }, [row()])).toBeNull();
   });
 });

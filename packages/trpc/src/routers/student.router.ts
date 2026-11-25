@@ -199,6 +199,34 @@ export const studentRouter = router({
       return student;
     }),
 
+  /** Corrects a typed admission number; audited, refused when it is taken. */
+  changeAdmissionNumber: staffProcedure("student:update", {
+    resolveOwner: resolveStudentOwner,
+  })
+    .meta({
+      openapi: {
+        method: "POST",
+        path: "/students/{id}/admission-number",
+        tags: ["students"],
+        summary: "Correct a student's admission number",
+        protect: true,
+      },
+    })
+    .input(z.object({ id: z.uuid(), admissionNumber: z.string().min(1).max(50) }))
+    .output(studentSelectSchema)
+    .mutation(async ({ ctx, input }) => {
+      const student = await studentService.changeAdmissionNumber(
+        ctx.scope,
+        ctx.userId,
+        input.id,
+        input.admissionNumber,
+      );
+      if (!student) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Student not found." });
+      }
+      return student;
+    }),
+
   /**
    * The registry's soft delete (hard rule 2): status becomes `inactive`, and
    * every enrollment, fee row, and result keeps pointing at the child. The

@@ -32,6 +32,7 @@ import {
   filledSlots,
   findPossibleDuplicate,
   fullFormProblems,
+  findOwnEarlierSave,
   isAdmissionNumberRefusal,
   relationFor,
   sectionStrength,
@@ -352,18 +353,28 @@ function AdmitFlow({
       });
     } catch (error) {
       const friendly = toFriendlyError(error);
-      if (friendly.kind === "conflict" && isAdmissionNumberRefusal(friendly.message)) {
-        setNumberRefusal({ value: form.admissionNumber, message: friendly.message });
-        setAttempted((current) => new Set(current).add("student"));
-        if (!fullForm) {
-          setReturnToCheck(true);
-          setStep("student");
-        }
+      const numberTaken =
+        friendly.kind === "conflict" && isAdmissionNumberRefusal(friendly.message);
+      // A lost reply on a weak network: the first tap saved this child.
+      const earlier = numberTaken
+        ? findOwnEarlierSave(form, (await register.refetch()).data ?? [])
+        : null;
+      if (earlier) {
+        student = { id: earlier.id };
       } else {
-        setSaveError(error);
+        if (numberTaken) {
+          setNumberRefusal({ value: form.admissionNumber, message: friendly.message });
+          setAttempted((current) => new Set(current).add("student"));
+          if (!fullForm) {
+            setReturnToCheck(true);
+            setStep("student");
+          }
+        } else {
+          setSaveError(error);
+        }
+        setSaving(false);
+        return;
       }
-      setSaving(false);
-      return;
     }
 
     // The student is on the register now. What follows can fail on its own,

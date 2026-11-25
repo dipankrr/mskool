@@ -49,6 +49,28 @@ function sameText(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
+/**
+ * After "number already taken", the student this very form already saved, if
+ * that is who holds it: the save reached the server but its reply was lost (a
+ * weak network), and the desk tapped Admit again. Same number, first name and
+ * birth date is the same child; carry on with that record instead of offering
+ * the next number and admitting the child twice.
+ */
+export function findOwnEarlierSave(
+  form: Pick<StudentForm, "admissionNumber" | "firstName" | "dateOfBirth">,
+  register: readonly RegisterRow[],
+): RegisterRow | null {
+  if (!form.admissionNumber.trim() || !form.firstName.trim() || !form.dateOfBirth) return null;
+  return (
+    register.find(
+      (row) =>
+        sameText(row.admissionNumber, form.admissionNumber) &&
+        sameText(row.firstName, form.firstName) &&
+        row.dateOfBirth === form.dateOfBirth,
+    ) ?? null
+  );
+}
+
 /** The active student already holding this number, if the register has one. */
 export function findAdmissionClash(
   admissionNumber: string,

@@ -5,6 +5,7 @@ import {
   requireSchoolId,
 } from "./academic.service";
 import { ENROLLED_STATUSES, LEFT_STATUSES, todayInIst } from "./enrollment-status";
+import { refuse } from "./service-error";
 import { escapeLike, scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
 import type {
   CreateStudentInput,
@@ -16,6 +17,7 @@ import type {
 import { db } from "@repo/db";
 import {
   academicYears,
+  authzAuditLog,
   classes,
   sections,
   studentEnrollments,
@@ -379,6 +381,51 @@ export class StudentService {
         .set({ status: "inactive" })
         .where(eq(students.id, studentId))
         .returning();
+      return student ?? null;
+    });
+  }
+
+  /**
+   * Corrects a typed admission number. The record is keyed by its id, so
+   * nothing else moves; a number another student already holds is refused by
+   * `students_school_admission_number_uq`. The number is one of the facts a
+   * family proves to claim their login, so the change is audited with the old
+   * and new values. Printed ID cards carry the old number until reprinted.
+   */
+  async changeAdmissionNumber(
+    scope: DataScope,
+    actorUserId: string,
+    studentId: string,
+    rawNumber: string,
+  ) {
+    const admissionNumber = rawNumber.trim();
+    if (!admissionNumber) {
+      throw refuse("BAD_REQUEST", "Enter the admission number.");
+    }
+    return db.transaction(async (tx) => {
+      const [found] = await tx
+        .select({ admissionNumber: students.admissionNumber })
+        .from(students)
+        .where(
+          and(eq(students.id, studentId), scopeWhere(atSchoolLevel(scope), STUDENT_SCOPE_COLUMNS)),
+        );
+      if (!found) return null;
+      if (found.admissionNumber === admissionNumber) {
+        throw refuse("BAD_REQUEST", "That is already their admission number.");
+      }
+      const [student] = await tx
+        .update(students)
+        .set({ admissionNumber })
+        .where(eq(students.id, studentId))
+        .returning();
+      await tx.insert(authzAuditLog).values({
+        organizationId: scope.organizationId,
+        action: "student_admission_number_changed",
+        actorUserId,
+        scopeId: studentId,
+        permission: "student:update",
+        details: { studentId, from: found.admissionNumber, to: admissionNumber },
+      });
       return student ?? null;
     });
   }

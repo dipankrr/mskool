@@ -1,0 +1,1 @@
+ALTER TYPE "public"."authz_audit_action" ADD VALUE 'student_admission_number_changed';

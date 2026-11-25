@@ -212,8 +212,9 @@ function StudentFormBody({
 
   const utils = trpc.useUtils();
   const update = trpc.student.update.useMutation();
+  const changeNumber = trpc.student.changeAdmissionNumber.useMutation();
   const deactivate = trpc.student.deactivate.useMutation();
-  const pending = update.isPending || deactivate.isPending;
+  const pending = update.isPending || changeNumber.isPending || deactivate.isPending;
 
   const set = (field: StudentFormField, value: string | null) => {
     setForm((current) => ({ ...current, [field]: value }));
@@ -233,6 +234,15 @@ function StudentFormBody({
     if (hasErrors) return;
 
     try {
+      // A corrected number goes first, on its own audited route: if it is
+      // taken, nothing else is saved and the field shows why.
+      if (form.admissionNumber.trim() !== student.admissionNumber) {
+        await changeNumber.mutateAsync({
+          organizationId,
+          id: student.id,
+          admissionNumber: form.admissionNumber.trim(),
+        });
+      }
       await update.mutateAsync({
         organizationId,
         id: student.id,
@@ -324,9 +334,13 @@ function StudentFormBody({
         <FormField
           label={copy.studentForm.fields.admissionNumber}
           value={form.admissionNumber}
-          onChangeText={() => {}}
+          onChangeText={(admissionNumber) => set("admissionNumber", admissionNumber)}
+          onBlur={() => touch("admissionNumber")}
+          error={fieldError("admissionNumber")}
           help={copy.studentForm.admissionNote}
-          editable={false}
+          editable={canWrite}
+          autoCapitalize="characters"
+          maxLength={50}
           testID="student-admission-number"
         />
         <DateField
