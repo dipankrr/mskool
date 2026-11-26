@@ -309,18 +309,18 @@ is not true (R1). It gets corrected when the fix is decided.
 |---|---|---|
 | R1 one charge per month | Holds | Frequency locked once a line has dues; session start can't move after billing. Checked. |
 | R2 only what the schedule says | Unchecked | Unchanged. |
-| R3 nothing for time away | Holds | Services skip time away; pauses are spans. Checked by the test. |
+| R3 nothing for time away | Holds | Services skip time away; pauses are spans. A refund, bounce or reversal that reopens a due for time away cancels it ("left" or "paused"), or writes off the rest if part is still paid. Checked by the tests. |
 | R4 nothing goes missing | Holds | Cancel reasons; rejoin, restore and services reopen their own. |
 | R5, R7, R8, R10, R13, R14, R16, R18, R19 | Hold | Unchanged; R7, R10, R18 are checked. |
-| R6 concessions exact | Holds | A flat split is fixed when granted. |
-| R9 paid matches records | Holds | Checked, refunds worked out in the service's order. |
+| R6 concessions exact | Holds | A flat split is fixed when granted; dropping a period it covers is refused. |
+| R9 paid matches records | Holds | Checked, refunds worked out in the service's order (newest due first). |
 | R11 a payment adds up | Holds | Checked (old dev rows may still break the late-fee half). |
 | R12 a retry never pays twice | Holds | The one-off path compares the amount. |
-| R15 two cashiers at once | Unchecked | No parallel test yet. |
-| R17 refunds | Holds | Unchecked under two refunds at once. |
+| R15 two cashiers at once | Holds | Parallel tests: one due, one late month, ten receipts, a double-tapped Save. Reads inside a payment use its own transaction (the pool deadlocked at 10 at once). |
+| R17 refunds | Holds | Parallel tests: two refunds, a bounce and a refund. Refunds come off the newest dues first. |
 | R20 ledger cash | Holds | Checked. |
-| R21 day book | Holds | Reversals counted on their own day. |
-| R22 closed is frozen | Holds | Statuses move; close and reopen; every fee write checks. |
+| R21 day book | Holds | Reversals counted on their own day; the day's money from every session. |
+| R22 closed is frozen | Holds | Statuses move; close and reopen; every fee write share-locks the session row, so a write and Close can't overlap (parallel tests). A closing session still bills its own months; Close waits until its last day has passed. |
 | R23 settings | Holds | Offer to update existing lines; start date locked. |
 | R24 money dates | Holds | One-off dates inside the session. |
 | R25 reports' month | Holds | Dashboard months by the month charged. |
@@ -331,6 +331,63 @@ is not true (R1). It gets corrected when the fix is decided.
 | R30 retired structure | Holds | Refused while students are billed from it. |
 
 Not done: "change from a chosen month" (frequency, moving students to another structure),
-prorating the rejoin month, parallel tests (R15, R17), performance items (#13 lease
-heartbeat, #26 parallel dashboard queries, #27 day book and cheque filters in SQL, #28
-search index), and a phone walk of the new screens.
+prorating the rejoin month, performance items (#13 lease heartbeat, #26 parallel dashboard
+queries, #27 day book and cheque filters in SQL, #28 search index), and a phone walk of the
+new screens.
+
+### 11.1 The year simulation, the parallel tests and a second review (2026-11-26)
+
+`fees-year.integration.test.ts` walks a faked clock through a whole session and into the
+next April for 13 students (prompt, never pays, always late, cheques with a bounce, a
+mid-year new admission, a pause, a bus service, a leave and rejoin, a concession, two who
+pay the year ahead, a leaver, a refund) with every rule, each student's tuition months and
+the dashboard's cash checked on the 28th of every month, then the year made current
+early, closed, reopened, closed again and money moved after the close.
+`fees-concurrency.integration.test.ts` fires writes together. An independent review read
+the whole change. What they found, now fixed:
+
+- **A leaver's refund made the family owe again.** A family paid the year, the child left
+  in November, the school refunded December to March: the refund came off April to June
+  (oldest first), so those were owed again, and the paid months after leaving stayed paid.
+  Refunds now come off the newest dues first, and a due reopened for a period wholly away
+  is cancelled.
+- **Ten cashiers at once hung the API.** Pricing the late fee read through the pool while
+  the payment held its own connection; at 10 (the pool size) every connection waited for
+  an 11th. Reads inside a payment now use its transaction. `DB_POOL_MAX=1` in a test run
+  makes any such read hang at once.
+- **A payment or bounce at the moment of Close could be owed twice or lost.** Every fee
+  write now share-locks the session row; Close takes it for update.
+- **A double-tapped Save showed an error** (the second tap found the due paid). It now gets
+  the first payment back.
+- **Last year's dues couldn't be collected once it ended.** A payment had to be dated inside
+  the session, so on 5 April nothing could be taken for March or before. A closing session
+  now takes payments dated after its end (never in the future).
+- **Making next year current in February lost March.** A closing session still bills its own
+  months; Close is refused until the session has ended.
+- **Closing, reopening and closing again** left a revived carried row that the next reopen
+  missed, and a second owed-again refund added to a withdrawn amount. Both start over now.
+- **A reversal after "money back only"** owed the whole receipt again. Refused.
+- **Reopening a year whose carried fees are in a closed year** edited a closed year. Refused.
+- **Leaving or rejoining on an enrollment in a closed session** failed. The fee step is
+  skipped there.
+- **Reopen was open to principals.** It needs `org_settings:update` (org admin) now.
+- **The day book** showed one session's money; it shows the day's, from every session.
+- **Older sessions stayed "upcoming"** after 0072 (they could bill and never be closed).
+  0074 marks them closing.
+- **The session start could move** when dues existed without "Start billing". Any due locks it.
+- **A flat concession lost its share** when a period it covers was dropped. Refused.
+- **The daily check flagged terms that meet mid-month** (R1 by month) and could see a
+  half-saved payment. R1 compares dates; the check reads one snapshot.
+- **Decision 3 was not built.** A due staff cancelled can be owed again with a note
+  (`fees.installment.restore`, 0075); automatic cancellations are undone by their cause.
+
+- **A refund of part of a month the student was wholly away for** left the rest owed (found
+  by a random sequence). The rest is written off as a discount, with a non-cash ledger row.
+- **A month ahead part paid, then leaving or pausing** left the rest owed, and staff had no
+  way to clear it (waiving is for never-paid dues). Leaving or pausing now writes off the
+  rest; the amount sits on the due (`away_written_off`, 0076) so rejoining or restoring
+  for any part of that month puts it back.
+
+Known and left: an online payment after a close would try the closed year's dues (no
+gateway is live). Money already paid for time away stays paid until staff refund it.
+

@@ -497,6 +497,7 @@ export class FeesService {
             continue;
           }
           if (line.frequency === "monthly" && charged.size > 0 && !charged.has(row.periodKey)) {
+            await this.assertNoFlatConcessionOn(tx, line.id, [row.periodKey]);
             await tx.delete(feeLinePeriods).where(eq(feeLinePeriods.id, row.id));
             changed = true;
             continue;
@@ -556,6 +557,40 @@ export class FeesService {
    *
    * With no periods named, a new line starts from the months the school charges.
    */
+  /**
+   * R6: a flat concession fixed its share of each period when it was given.
+   * Dropping a period it covers from a schedule would drop that share with it,
+   * so the student would get less than granted. Refused; void and give the
+   * concession again, or keep the period.
+   */
+  private async assertNoFlatConcessionOn(tx: Tx, lineId: string, removedKeys: string[]) {
+    if (removedKeys.length === 0) return;
+    const [line] = await tx
+      .select({ feeStructureId: feeStructureLines.feeStructureId, feeHeadId: feeStructureLines.feeHeadId })
+      .from(feeStructureLines)
+      .where(eq(feeStructureLines.id, lineId));
+    if (!line) return;
+    const covering = await tx
+      .select({ coveredPeriods: feeConcessions.coveredPeriods })
+      .from(feeConcessions)
+      .innerJoin(studentFeeAssignments, eq(studentFeeAssignments.id, feeConcessions.studentFeeAssignmentId))
+      .where(
+        and(
+          eq(studentFeeAssignments.feeStructureId, line.feeStructureId),
+          eq(feeConcessions.status, "active"),
+          eq(feeConcessions.calculationType, "flat"),
+        ),
+      );
+    const removed = new Set(removedKeys.map((key) => `${line.feeHeadId}:${key}`));
+    const hit = covering.flatMap((c) => c.coveredPeriods).find((key) => removed.has(key));
+    if (hit) {
+      throw refuse(
+        "CONFLICT",
+        `A flat concession covers ${hit.slice(hit.indexOf(":") + 1)} for a student on this fee. Keep that period, or void the concession and give it again after the change.`,
+      );
+    }
+  }
+
   private async syncSchedule(
     tx: Tx,
     args: {
@@ -575,6 +610,11 @@ export class FeesService {
     const byKey = new Map(options.map((o) => [o.key, o]));
 
     if (args.frequencyChanged) {
+      const old = await tx
+        .select({ periodKey: feeLinePeriods.periodKey })
+        .from(feeLinePeriods)
+        .where(eq(feeLinePeriods.feeStructureLineId, args.lineId));
+      await this.assertNoFlatConcessionOn(tx, args.lineId, old.map((r) => r.periodKey));
       await tx.delete(feeLinePeriods).where(eq(feeLinePeriods.feeStructureLineId, args.lineId));
     }
     const existing = await tx
@@ -636,6 +676,11 @@ export class FeesService {
     }
 
     const wanted = new Set(keys);
+    await this.assertNoFlatConcessionOn(
+      tx,
+      args.lineId,
+      existing.filter((row) => !wanted.has(row.periodKey)).map((row) => row.periodKey),
+    );
     for (const row of existing) {
       if (!wanted.has(row.periodKey)) {
         await tx.delete(feeLinePeriods).where(eq(feeLinePeriods.id, row.id));
@@ -986,8 +1031,8 @@ export class FeesService {
   }
 
   /** The ACTIVE rules — exactly what `computeLateFee` (F4) will consult. */
-  async listActiveLateFeeRules(scopes: DataScope[]) {
-    return db
+  async listActiveLateFeeRules(scopes: DataScope[], exec: Pick<typeof db, "select"> = db) {
+    return exec
       .select()
       .from(lateFeeRules)
       .where(
@@ -1071,6 +1116,9 @@ export class FeesService {
     }
 
     return db.transaction(async (tx) => {
+      // Again under the lock, so closing can't happen between the check and
+      // reopening the service's months.
+      await assertSessionOpen(tx, input.academicYearId);
       const [subscription] = await tx
         .insert(studentOptionalFeeSubscriptions)
         .values({

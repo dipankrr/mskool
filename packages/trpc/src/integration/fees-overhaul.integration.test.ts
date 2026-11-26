@@ -1097,7 +1097,7 @@ describe("start billing and new students", () => {
 });
 
 describe("closed session", () => {
-  it("refuses new fee writes, while a bounce can still be recorded", async () => {
+  it("refuses new fee writes; a bounce with no session to owe it in is refused, not lost", async () => {
     const s = await billed("CLOSED");
     const due = (await duesOf(s.id)).find((d) => d.feeHeadId === w.tuitionId);
     const cheque = await pay(s.id, [{ installmentId: due?.id ?? "", amount: "100.00" }], {
@@ -1110,11 +1110,17 @@ describe("closed session", () => {
       await expect(
         pay(s.id, [{ installmentId: due?.id ?? "", amount: "100.00" }]),
       ).rejects.toThrow(/session is closed/);
-      await feesCollectionService.bouncePayment(
-        w.scope,
-        { paymentId: cheque.id, reason: "No funds" },
-        w.adminId,
-      );
+      // Forced closed with no running session after it, which the app can't
+      // reach (closing needs the next session current). A bounce here has
+      // nowhere to be owed again, so it is refused rather than lost. A bounce
+      // after a real close is in fees-rules and fees-year (ADR-082).
+      await expect(
+        feesCollectionService.bouncePayment(
+          w.scope,
+          { paymentId: cheque.id, reason: "No funds" },
+          w.adminId,
+        ),
+      ).rejects.toThrow(/no running session/);
     } finally {
       await db.update(academicYears).set({ status: "upcoming" }).where(eq(academicYears.id, w.yearId));
     }

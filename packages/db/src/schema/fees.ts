@@ -862,6 +862,15 @@ export const feeInstallments = pgTable(
     paymentStatus: feeInstallmentPaymentStatusEnum().notNull().default("unpaid"),
     cancelReason: feeDueCancelReasonEnum(),
     cancelledAt: timestamp({ withTimezone: true }),
+    // Decision 3: a due staff cancelled by hand can be restored, with a note
+    // saying why. The last restore is kept here; there is no fee audit table.
+    restoredAt: timestamp({ withTimezone: true }),
+    restoredBy: text().references(() => user.id),
+    restoreNote: varchar({ length: 255 }),
+    // What was written off (inside discount_amount) because the student was
+    // away for all of the period while part of it was already paid (R3).
+    // Rejoining or restoring for any part of the period puts it back.
+    awayWrittenOff: numeric({ precision: 10, scale: 2 }).notNull().default("0"),
 
     lateFeeApplicable: numeric({ precision: 10, scale: 2 }).notNull().default("0"),
     lateFeeCharged: numeric({ precision: 10, scale: 2 }).notNull().default("0"),

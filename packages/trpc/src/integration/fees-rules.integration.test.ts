@@ -132,7 +132,7 @@ async function rulesHold(studentIds: string[], context = "") {
   }
 }
 
-/** R3: no live due for a period the student was wholly away for. */
+/** R3: nothing owed for a period the student was wholly away for. */
 async function awayBreaks(studentIds: string[]): Promise<FeeRuleBreak[]> {
   const out: FeeRuleBreak[] = [];
   for (const studentId of studentIds) {
@@ -146,7 +146,9 @@ async function awayBreaks(studentIds: string[]): Promise<FeeRuleBreak[]> {
     const away = awayRangesOf(row.enrollment.leavingHistory, pauses);
     if (away.length === 0) continue;
     for (const due of await duesOf(studentId)) {
-      if (!live(due)) continue;
+      // Owed, not paid: money already paid for time away stays where it was put
+      // until staff refund it (and a refund then cancels the due).
+      if (due.paymentStatus !== "unpaid" && due.paymentStatus !== "partial") continue;
       const span = periodSpanOf(
         due.periodKey,
         { startDate: w.sessionStart, endDate: w.sessionEnd },
@@ -486,6 +488,158 @@ describe("fixes", () => {
     expect(year?.status).toBe("closing");
     await rulesHold([s.id]);
   }, 180_000);
+
+  it("review: closing and reopening twice withdraws everything closing made, every time", async () => {
+    const oldStart = `${Number(w.sessionStart.slice(0, 4)) - 1}-04-01`;
+    const s = await student("Twice", w.oldYearId, oldStart);
+    const [due] = await db
+      .insert(feeInstallments)
+      .values({
+        organizationId: w.orgId,
+        schoolId: w.schoolId,
+        studentId: s.id,
+        academicYearId: w.oldYearId,
+        feeHeadId: w.tuitionId,
+        periodKey: `one:${randomUUID()}`,
+        description: "Old tuition",
+        amount: "1000.00",
+        netAmount: "1000.00",
+        dueDate: `${oldStart.slice(0, 4)}-12-10`,
+        lateFeeExempt: true,
+      })
+      .returning();
+    if (!due) throw new Error("due");
+    const payment = await feesCollectionService.recordPayment(
+      w.scope,
+      {
+        studentId: s.id,
+        academicYearId: w.oldYearId,
+        paymentDate: `${w.sessionStart.slice(0, 4)}-03-01`,
+        paymentMode: "cash",
+        allocations: [{ installmentId: due.id, amount: "600.00" }],
+      } as Parameters<typeof feesCollectionService.recordPayment>[1],
+      w.adminId,
+    );
+    const live = () =>
+      db
+        .select()
+        .from(openingBalances)
+        .where(and(eq(openingBalances.studentId, s.id), eq(openingBalances.academicYearId, w.yearId)))
+        .then((rows) => rows.filter((r) => r.status !== "cancelled"));
+    const refund = (amount: string) =>
+      feesCollectionService.recordRefund(
+        w.scope,
+        {
+          originalPaymentId: payment.id,
+          refundAmount: amount,
+          refundDate: TODAY,
+          refundMode: "cash",
+          reason: "Back",
+          reopensDues: true,
+        } as Parameters<typeof feesCollectionService.recordRefund>[1],
+        w.adminId,
+      );
+    const closeAndReopen = async () => {
+      await feesSessionService.closeSession(w.scope, w.oldYearId, w.adminId);
+      await feesSessionService.reopenSession(w.scope, w.oldYearId, "Again", w.adminId);
+      expect(await live()).toEqual([]);
+    };
+
+    // Finding 1: a revived carry row is dated now, so the second reopen finds it.
+    await closeAndReopen();
+    await closeAndReopen();
+
+    // Finding 2: owed again, withdrawn by a reopen, then owed again: the new
+    // amount alone, not added to the withdrawn one.
+    await feesSessionService.closeSession(w.scope, w.oldYearId, w.adminId);
+    await refund("300.00");
+    expect((await live()).find((r) => r.sourcePaymentId === payment.id)?.amount).toBe("300.00");
+    await feesSessionService.reopenSession(w.scope, w.oldYearId, "Again", w.adminId);
+    await feesSessionService.closeSession(w.scope, w.oldYearId, w.adminId);
+    await refund("200.00");
+    const rows = await live();
+    expect(rows.find((r) => r.sourcePaymentId === payment.id)?.amount).toBe("200.00");
+    // Owed in one place: 400 never paid + 300 reopened before the close, carried;
+    // 200 refunded after it, owed again.
+    expect(rows.reduce((a, r) => a + Math.round(Number(r.amount) * 100), 0)).toBe(90000);
+    await rulesHold([s.id]);
+
+    // Finding 3: after money back only, a reversal can't owe the whole receipt again.
+    await feesCollectionService.recordRefund(
+      w.scope,
+      {
+        originalPaymentId: payment.id,
+        refundAmount: "50.00",
+        refundDate: TODAY,
+        refundMode: "cash",
+        reason: "Goodwill",
+        reopensDues: false,
+      } as Parameters<typeof feesCollectionService.recordRefund>[1],
+      w.adminId,
+    );
+    await expect(
+      feesCollectionService.reversePayment(w.scope, { paymentId: payment.id, reason: "Bank" }, w.adminId),
+    ).rejects.toThrow(/money back only/);
+
+    // Finding 8: marking a student left in a closed session works and changes no fees.
+    const before = await duesOf(s.id);
+    await enrollmentService.leaveEnrollment(w.scope, w.adminId, s.enrollmentId, {
+      to: "withdrawn",
+      leftOn: `${w.sessionStart.slice(0, 4)}-03-15`,
+    });
+    expect(await duesOf(s.id)).toEqual(before);
+    await rulesHold([s.id]);
+
+    await feesSessionService.reopenSession(w.scope, w.oldYearId, "Leave it closing", w.adminId).catch(() => undefined);
+  }, 240_000);
+
+  it("R3: a month ahead part paid, then leaving: the rest isn't owed; rejoining owes it again", async () => {
+    const s = await billed("PartAhead");
+    await feesBillingService.generateInstallments(w.scope, s.assignmentId, db, { through: "all" });
+    const next = (await duesOf(s.id)).find(
+      (d) => /^\d{4}-\d{2}$/.test(d.periodKey) && d.periodKey > TODAY.slice(0, 7) && d.paymentStatus === "unpaid",
+    );
+    if (!next) throw new Error("no month ahead");
+    await pay(s.id, [{ installmentId: next.id, amount: "100.00" }]);
+
+    await enrollmentService.leaveEnrollment(w.scope, w.adminId, s.enrollmentId, { to: "withdrawn", leftOn: TODAY });
+    const [gone] = await db.select().from(feeInstallments).where(eq(feeInstallments.id, next.id));
+    expect(gone?.paymentStatus).toBe("paid");
+    expect(gone?.netAmount).toBe("100.00");
+    expect(gone?.awayWrittenOff).toBe("200.00");
+    await rulesHold([s.id]);
+
+    await studentService.rejoinStudent(w.scope, s.id);
+    const [back] = await db.select().from(feeInstallments).where(eq(feeInstallments.id, next.id));
+    expect(back?.paymentStatus).toBe("partial");
+    expect(back?.netAmount).toBe("300.00");
+    expect(back?.awayWrittenOff).toBe("0.00");
+    await rulesHold([s.id]);
+  }, 120_000);
+
+  it("decision 3: a due staff cancelled can be owed again with a note; automatic ones can't", async () => {
+    const s = await billed("Restore");
+    await feesBillingService.generateInstallments(w.scope, s.assignmentId, db, { through: "all" });
+    const later = (await duesOf(s.id)).filter((d) => d.paymentStatus === "unpaid" && d.dueDate > TODAY);
+    const [mine, theirs] = later.slice(-2);
+    if (!mine || !theirs) throw new Error("dues");
+    await feesBillingService.cancelDue(w.scope, mine.id);
+    await expect(feesBillingService.restoreDue(w.scope, mine.id, "", w.adminId)).rejects.toThrow(/why/);
+    const back = await feesBillingService.restoreDue(w.scope, mine.id, "Cancelled the wrong month", w.adminId);
+    expect(back?.paymentStatus).toBe("unpaid");
+    expect(back?.restoreNote).toBe("Cancelled the wrong month");
+    expect(back?.cancelReason).toBeNull();
+
+    await feesBillingService.setAssignmentStatus(w.scope, s.assignmentId, "suspended");
+    const paused = (await duesOf(s.id)).find((d) => d.cancelReason === "paused");
+    if (paused) {
+      await expect(feesBillingService.restoreDue(w.scope, paused.id, "Try", w.adminId)).rejects.toThrow(
+        /automatically/,
+      );
+    }
+    await feesBillingService.setAssignmentStatus(w.scope, s.assignmentId, "active");
+    await rulesHold([s.id]);
+  }, 120_000);
 
   it("#20: a one-off charge's date must be inside the session", async () => {
     const s = await billed("OneOffDate");

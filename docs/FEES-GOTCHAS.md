@@ -56,6 +56,22 @@ current model), ADR-009 and ADR-049 (ledger and collection),
   is owed again as previous dues linked to the receipt. Previous dues are now unique per
   (student, session, origin, source receipt).
 - **Month views read `FEE_MONTH`** in the dashboard service, not `due_date`.
+- **Inside a money transaction, read through it, never `db`.** *Bug found by the
+  parallel tests:* late-fee pricing read the rules on the pool while the payment held its
+  own connection, and ten payments at once (the pool is 10) hung the API for good. Pass
+  `tx` down. Run new money tests once with `DB_POOL_MAX=1`: a stray pool read then hangs
+  at once.
+- **A fee write share-locks its session** (`assertSessionOpen` / `lockSessionRow` inside
+  the transaction), so Close can't land between its check and its write. A check made on
+  `db` before the transaction starts doesn't count; repeat it inside.
+- **Refunds come off the newest dues first**, in `heldLines` and in the R9 check alike;
+  change one, change both. After reopening dues, call `cancelReopenedForTimeAway` (cancels a
+  wholly-away due back at nothing paid, writes off the rest of one still part paid).
+- **A closing session still bills its own months**; only a closed one bills nothing, and
+  Close waits for the session's last day.
+- **`fees-year.integration.test.ts` is the whole-year walk** (faked clock, 13 students,
+  close and reopen). Add a student to it for a new kind of fee change rather than a new
+  one-off test; its expected totals are worked out by hand from the rules, not read back.
 
 ## Creating dues
 

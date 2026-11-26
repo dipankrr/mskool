@@ -3896,3 +3896,25 @@ cancel by due date). Retiring a structure students are billed from is refused. C
 exists only through closing; promotion still doesn't create next year's enrolments. Rejoining
 does not prorate the rejoin month even where joining months are prorated. Not walked on a phone
 yet: the frequency lock, the new admission choice, the refund choice, closing and reopening.
+
+**Amended (same day, after a year simulation, parallel tests and an outside review;
+`docs/design/fee-rules.md` 11.1).**
+- **Refunds come off the newest dues first**, not the oldest: giving back part of an advance
+  un-pays the months furthest ahead. A refund, bounce or reversal that leaves a due for a period
+  the student was wholly away for at nothing paid cancels it ("left" or "paused"); left part paid,
+  the rest is written off as a discount (non-cash ledger row). Neither is owed again after a close.
+  Leaving or pausing does the same for a period ahead already part paid. The write-off is kept on
+  the due (`away_written_off`, migration 0076) and put back by rejoining or restoring.
+- **Every fee write share-locks its session row** for the rest of its transaction (`lockSessionRow`);
+  Close and Reopen take it for update. A write and Close serialize.
+- **A closing session still bills its own remaining months** (the sweep includes it), and Close is
+  refused until the session's last day has passed. Making next year current early loses nothing.
+  It also takes payments dated after its end, so last year's dues can be collected in April.
+- **Reopen needs `org_settings:update`**, which principals don't hold by default (decision 8).
+- **The day book is one day's money across sessions.**
+- **Restoring a due staff cancelled** (decision 3): `fees.installment.restore` with a note, kept on
+  the due (`restored_at`, `restored_by`, `restore_note`, migration 0075). Automatic cancellations
+  aren't restored this way; undoing their cause reopens them.
+- Reads inside a money transaction use that transaction, never the pool (a pool deadlock at 10
+  payments at once). `DB_POOL_MAX` sets the pool; tests run with 1 to catch a stray read.
+- 0074 marks sessions that ended before the current one began as closing.

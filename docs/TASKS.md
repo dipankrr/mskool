@@ -39,11 +39,11 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **Admit cards and Print (ADR-077)**: built 2026-11-20 from `docs/design/mobile/prototype/print-admit-cards.html`; walked on the emulator as admin (list, Print sheet, dues day, one student, exam picker, menu, Android print preview of card + notice with UPI QR). Not walked: Collect then back (the paid message), a teacher-only login, an "All sections" print, a real printer, iOS. Instruction text per exam and seat numbers not built.
 - **Cleanup**: `apps/mobile/src/screens/more/showcase-card.tsx` is no longer used. It carries an owner edit, so it was left in place.
 
-- **Fees hardening (ADR-082, `docs/design/fee-rules.md`)**: built. Open: set `CRON_SECRET` and the daily cron-job.org call in production; "change from a chosen month" (frequency, moving students to another structure); prorating the rejoin month; parallel tests for two cashiers and two refunds at once; performance (sweep lease heartbeat, parallel dashboard queries, day book and cheque filters in SQL, search index).
+- **Fees hardening (ADR-082, `docs/design/fee-rules.md`)**: built. Open: set `CRON_SECRET` and the daily cron-job.org call in production; "change from a chosen month" (frequency, moving students to another structure); prorating the rejoin month; an online payment after a close tries the closed year (no gateway live); performance (sweep lease heartbeat, parallel dashboard queries, day book and cheque filters in SQL, search index).
 
 ### Not checked on a device
 
-- **Fees hardening (2026-11-26)**: none walked. Walk: a fee line with dues shows how often as locked; admit with New admission / Already studying; the fee page's new-admission tile both ways; pause and restore wording; months and due day with "also update fees"; a session moving to Closing, Close (with a pending cheque refused first), Reopen with a reason; a refund in a closed session with "money back only".
+- **Fees hardening (2026-11-26)**: none walked. Walk: a fee line with dues shows how often as locked; admit with New admission / Already studying; the fee page's new-admission tile both ways; pause and restore wording; months and due day with "also update fees"; a session moving to Closing, Close (with a pending cheque refused first), Reopen with a reason; a refund in a closed session with "money back only"; Every due → Cancelled → a due staff cancelled → "Owe it again" with a note, and an automatic one showing why it can't; Reopen hidden for a principal.
 
 - **Onboarding fixes (2026-11-26)**: none walked on a phone yet. Walk a fresh school: provision, join with the code, session, classes and sections, deactivate and Bring back, admit with father and mother on one number, Move to another class or section, correct an admission number, a retried Admit on a cut network.
 - **Teacher logins**: Staff Home and More v3 have only been walked as the org admin.
@@ -64,6 +64,25 @@ What is still open, one line each. Last checked against git and the code on 2026
 ---
 
 ## Done log (newest first)
+
+### 2026-11-26 — Fees: year simulation, parallel tests, review fixes (ADR-082 amended)
+
+`fees-year.integration.test.ts` (a faked clock through a whole session and its close, 13
+students, checks every month) and `fees-concurrency.integration.test.ts` (8 races), plus an
+outside review. Fixed: a leaver's refund owed the family again (refunds newest first; dues
+reopened for time away are cancelled); ten payments at once hung the pool (reads inside a
+payment use its transaction; `DB_POOL_MAX`); a write landing during Close (session row
+share-locked); a double-tapped Save erroring; next year made current early losing March; last year's dues uncollectable after it ended;
+close-reopen-close leaving a row the next reopen missed; owed-again adding to a withdrawn
+amount; reversal after money back only; reopen into a closed year; leave/rejoin in a closed
+session; reopen open to principals; day book one session only; old sessions left "upcoming"
+(0074); start date movable with hand-billed dues; flat concession share lost when a period
+is dropped; R1 false alarm on mid-month terms and a non-snapshot check. Built decision 3:
+restore a staff-cancelled due with a note (0075, `fees.installment.restore`, phone
+"Cancelled" filter and "Owe it again"). Random sequences then found two more, fixed: part
+of a month away refunded, and a month ahead part paid before leaving, each left the rest
+owed (now written off; `away_written_off`, 0076, put back on rejoin or restore). Details
+in `docs/design/fee-rules.md` 11.1.
 
 ### 2026-11-26 — Fees hardening (ADR-082)
 

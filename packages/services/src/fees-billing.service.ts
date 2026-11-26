@@ -98,7 +98,7 @@ const NOT_ENROLLED_REASONS: Record<string, string> = {
 };
 
 /** Postgres unique_violation, wherever drizzle nested it in the cause chain. */
-function isUniqueViolation(error: unknown): boolean {
+export function isUniqueViolation(error: unknown): boolean {
   let current: unknown = error;
   for (let depth = 0; current && depth < 5; depth++) {
     if ((current as { code?: unknown }).code === "23505") return true;
@@ -125,16 +125,17 @@ type AssignmentRow = typeof studentFeeAssignments.$inferSelect;
  * `"bill"` is for anything that creates or reprices dues. A session that is
  * closing (the next one is running) still collects and corrects its old fees,
  * but bills nothing new.
+ *
+ * Inside a transaction the session row is share-locked until commit, so a write
+ * and closing the session can't overlap: closing waits for the write (and then
+ * carries forward what it did), or the write waits for closing (and is refused).
  */
 export async function assertSessionOpen(
   exec: Executor,
   academicYearId: string,
   mode: "write" | "bill" = "write",
 ) {
-  const [year] = await exec
-    .select({ status: academicYears.status })
-    .from(academicYears)
-    .where(eq(academicYears.id, academicYearId));
+  const year = await lockSessionRow(exec, academicYearId);
   if (year?.status === "closed") {
     throw refuse(
       "CONFLICT",
@@ -147,6 +148,20 @@ export async function assertSessionOpen(
       "This session is closing. Its fees can still be collected, but nothing new can be billed in it.",
     );
   }
+}
+
+/**
+ * Reads a session's status and share-locks its row until the transaction ends.
+ * Every fee write takes it; closing a session takes the row for update, so the
+ * two serialize (fee rules R22).
+ */
+export async function lockSessionRow(exec: Executor, academicYearId: string) {
+  const [year] = await exec
+    .select({ status: academicYears.status, name: academicYears.name })
+    .from(academicYears)
+    .where(eq(academicYears.id, academicYearId))
+    .for("share");
+  return year;
 }
 
 export type DueCancelReason =
@@ -209,12 +224,124 @@ async function cancelDuesStartingAfter(
     );
   const spans = await periodSpans(exec, assignment.academicYearId, open);
   const ids = open.filter((d) => (spans.get(d.id)?.startDate ?? "") > after).map((d) => d.id);
-  if (ids.length === 0) return 0;
+  if (ids.length > 0) {
+    await exec
+      .update(feeInstallments)
+      .set({ paymentStatus: "cancelled", cancelReason: reason, cancelledAt: new Date() })
+      .where(inArray(feeInstallments.id, ids));
+  }
+  // Time away: a period ahead that is already part paid isn't cancelled (money
+  // is on it), but the rest of it isn't owed either.
+  if (reason === "left" || reason === "paused") {
+    const partial = await exec
+      .select()
+      .from(feeInstallments)
+      .where(
+        and(
+          eq(feeInstallments.studentFeeAssignmentId, assignment.id),
+          eq(feeInstallments.paymentStatus, "partial"),
+          feeHeadId ? eq(feeInstallments.feeHeadId, feeHeadId) : undefined,
+        ),
+      );
+    const partialSpans = await periodSpans(exec, assignment.academicYearId, partial);
+    for (const due of partial) {
+      if ((partialSpans.get(due.id)?.startDate ?? "") > after) await writeOffAway(exec, due, reason);
+    }
+  }
+  return ids.length;
+}
+
+/** Writes off the unpaid rest of a part-paid due the student is wholly away for. */
+async function writeOffAway(
+  exec: Executor,
+  due: typeof feeInstallments.$inferSelect,
+  reason: DueCancelReason,
+) {
+  const rest = toCents(due.netAmount) - toCents(due.paidAmount);
+  if (rest <= 0n) return;
   await exec
     .update(feeInstallments)
-    .set({ paymentStatus: "cancelled", cancelReason: reason, cancelledAt: new Date() })
-    .where(inArray(feeInstallments.id, ids));
-  return ids.length;
+    .set({
+      discountAmount: sql`${feeInstallments.discountAmount} + ${fromCents(rest)}::numeric`,
+      awayWrittenOff: sql`${feeInstallments.awayWrittenOff} + ${fromCents(rest)}::numeric`,
+      netAmount: due.paidAmount,
+      paymentStatus: "paid",
+    })
+    .where(eq(feeInstallments.id, due.id));
+  await exec.insert(financialTransactions).values({
+    organizationId: due.organizationId,
+    schoolId: due.schoolId,
+    studentId: due.studentId,
+    academicYearId: due.academicYearId,
+    transactionType: "waiver_applied",
+    direction: "debit",
+    amount: fromCents(rest),
+    referenceId: due.id,
+    referenceTable: "fee_installments",
+    description: `Not owed: ${reason === "left" ? "left" : "paused"} for all of ${due.description ?? due.periodKey}`,
+    transactionDate: todayInIst(),
+  });
+}
+
+/**
+ * Puts back what was written off for time away on dues the student is now back
+ * for part of (period ends on or after `backOn`), then settles again any still
+ * wholly inside other time away.
+ */
+async function undoAwayWriteOffs(
+  exec: Executor,
+  assignment: { id: string; academicYearId: string },
+  backOn: string,
+) {
+  const written = await exec
+    .select()
+    .from(feeInstallments)
+    .where(
+      and(
+        eq(feeInstallments.studentFeeAssignmentId, assignment.id),
+        sql`${feeInstallments.awayWrittenOff} > 0`,
+      ),
+    );
+  const spans = await periodSpans(exec, assignment.academicYearId, written);
+  const back = written.filter((d) => (spans.get(d.id)?.endDate ?? "") >= backOn);
+  for (const due of back) {
+    const cents = toCents(due.awayWrittenOff);
+    const net = toCents(due.netAmount) + cents;
+    const paid = toCents(due.paidAmount);
+    await exec
+      .update(feeInstallments)
+      .set({
+        discountAmount: fromCents(toCents(due.discountAmount) - cents),
+        netAmount: fromCents(net),
+        awayWrittenOff: "0",
+        paymentStatus:
+          due.paymentStatus === "cancelled"
+            ? "cancelled"
+            : paid === 0n
+              ? "unpaid"
+              : paid >= net
+                ? "paid"
+                : "partial",
+      })
+      .where(eq(feeInstallments.id, due.id));
+    await exec.insert(financialTransactions).values({
+      organizationId: due.organizationId,
+      schoolId: due.schoolId,
+      studentId: due.studentId,
+      academicYearId: due.academicYearId,
+      transactionType: "waiver_applied",
+      direction: "credit",
+      amount: fromCents(cents),
+      referenceId: due.id,
+      referenceTable: "fee_installments",
+      description: `Owed again: back for part of ${due.description ?? due.periodKey}`,
+      transactionDate: todayInIst(),
+    });
+  }
+  await cancelReopenedForTimeAway(
+    exec,
+    back.filter((d) => d.paymentStatus !== "cancelled").map((d) => d.id),
+  );
 }
 
 /**
@@ -242,11 +369,13 @@ async function reopenDuesCancelledFor(
     );
   const spans = await periodSpans(exec, assignment.academicYearId, cancelled);
   const ids = cancelled.filter((d) => (spans.get(d.id)?.endDate ?? "") >= backOn).map((d) => d.id);
-  if (ids.length === 0) return 0;
-  await exec
-    .update(feeInstallments)
-    .set({ paymentStatus: "unpaid", cancelReason: null, cancelledAt: null })
-    .where(inArray(feeInstallments.id, ids));
+  if (ids.length > 0) {
+    await exec
+      .update(feeInstallments)
+      .set({ paymentStatus: "unpaid", cancelReason: null, cancelledAt: null })
+      .where(inArray(feeInstallments.id, ids));
+  }
+  if (reason === "left" || reason === "paused") await undoAwayWriteOffs(exec, assignment, backOn);
   return ids.length;
 }
 
@@ -261,6 +390,70 @@ export function awayRangesOf(
     ),
     ...pauses,
   ];
+}
+
+/**
+ * R3 after money goes back. A refund, bounce or reversal can reopen a due the
+ * student was wholly away for: a family paid the year ahead, the child left in
+ * November, and the school refunds December to March. Those months were never
+ * owed, so a due that is back to nothing paid is cancelled (as "left" or
+ * "paused", so rejoining or restoring reopens it), not owed. A due left part
+ * paid (part of the month given back) has the rest written off as a discount
+ * with a non-cash ledger row: it shows paid at what the school kept.
+ *
+ * Returns the dues it settled; what was reopened on them is not owed again
+ * anywhere.
+ */
+export async function cancelReopenedForTimeAway(
+  exec: Executor,
+  installmentIds: string[],
+): Promise<Set<string>> {
+  const cancelled = new Set<string>();
+  if (installmentIds.length === 0) return cancelled;
+  const dues = await exec
+    .select()
+    .from(feeInstallments)
+    .where(
+      and(
+        inArray(feeInstallments.id, installmentIds),
+        inArray(feeInstallments.paymentStatus, ["unpaid", "partial"]),
+      ),
+    );
+  for (const due of dues) {
+    if (!due.studentFeeAssignmentId || due.periodKey === "once" || due.periodKey.startsWith("one:")) {
+      continue;
+    }
+    const assignmentId = due.studentFeeAssignmentId;
+    const [row] = await exec
+      .select({ enrollment: studentEnrollments, pauses: studentFeeAssignments.pauses })
+      .from(studentFeeAssignments)
+      .innerJoin(studentEnrollments, eq(studentEnrollments.id, studentFeeAssignments.enrollmentId))
+      .where(eq(studentFeeAssignments.id, assignmentId));
+    if (!row) continue;
+    const [span] = [...(await periodSpans(exec, due.academicYearId, [due])).values()];
+    if (!span) continue;
+    const period = { startDate: span.startDate, endDate: span.endDate };
+    const leaving = awayRangesOf(row.enrollment.leavingHistory, []);
+    if (row.enrollment.leftOn) leaving.push({ from: row.enrollment.leftOn, to: null });
+    const reason: DueCancelReason | null = wholeInsideAway(period, leaving)
+      ? "left"
+      : wholeInsideAway(period, row.pauses)
+        ? "paused"
+        : null;
+    if (!reason) continue;
+    const paidCents = toCents(due.paidAmount);
+    if (paidCents === 0n) {
+      await exec
+        .update(feeInstallments)
+        .set({ paymentStatus: "cancelled", cancelReason: reason, cancelledAt: new Date() })
+        .where(eq(feeInstallments.id, due.id));
+    } else {
+      if (toCents(due.netAmount) - paidCents <= 0n) continue;
+      await writeOffAway(exec, due, reason);
+    }
+    cancelled.add(due.id);
+  }
+  return cancelled;
 }
 
 export class FeesBillingService {
@@ -1035,6 +1228,10 @@ export class FeesBillingService {
       throw refuse("NOT_FOUND", "Fee assignment not found in this school.");
     }
     if (assignment.status !== "active") return { inserted: 0, through };
+    // Share-locked, so closing the session can't miss dues made right now; and
+    // a closed session gets nothing new.
+    const session = await lockSessionRow(exec, assignment.academicYearId);
+    if (session?.status === "closed") return { inserted: 0, through };
 
     const [enrollment] = await exec
       .select({ status: studentEnrollments.enrollmentStatus })
@@ -1530,6 +1727,64 @@ export class FeesBillingService {
     });
   }
 
+  /**
+   * Decision 3: a due staff cancelled by hand can be owed again, with a note
+   * saying why. Only "staff" cancellations: the automatic ones (left, paused,
+   * service stopped, not new) are undone by undoing their cause. Refused for a
+   * period the student was wholly away for.
+   */
+  async restoreDue(scope: DataScope, installmentId: string, note: string, actorId: string) {
+    const why = note.trim();
+    if (why.length < 3) throw refuse("BAD_REQUEST", "Say why this due is owed again.");
+    return db.transaction(async (tx) => {
+      const [due] = await tx
+        .select()
+        .from(feeInstallments)
+        .where(
+          and(
+            eq(feeInstallments.id, installmentId),
+            scopeWhere(atSchoolLevel(scope), INSTALLMENT_SCOPE),
+          ),
+        )
+        .for("update");
+      if (!due) throw refuse("NOT_FOUND", "Due not found in this school.");
+      if (due.paymentStatus !== "cancelled") throw refuse("CONFLICT", "This due isn't cancelled.");
+      if (due.cancelReason !== "staff") {
+        throw refuse(
+          "CONFLICT",
+          "This due was cancelled automatically (the student left, was paused, stopped a service, or isn't a new admission). Undo that instead.",
+        );
+      }
+      await assertSessionOpen(tx, due.academicYearId);
+      if (due.studentFeeAssignmentId) {
+        const reopened = await tx
+          .update(feeInstallments)
+          .set({ paymentStatus: "unpaid", cancelReason: null, cancelledAt: null })
+          .where(eq(feeInstallments.id, due.id))
+          .returning({ id: feeInstallments.id });
+        // The same test refunds use: back to unpaid, then cancelled again if it
+        // is for time away.
+        const away = await cancelReopenedForTimeAway(tx, reopened.map((r) => r.id));
+        if (away.size > 0) {
+          throw refuse("CONFLICT", "The student was away for all of this period, so it isn't owed.");
+        }
+      }
+      const [updated] = await tx
+        .update(feeInstallments)
+        .set({
+          paymentStatus: "unpaid",
+          cancelReason: null,
+          cancelledAt: null,
+          restoredAt: new Date(),
+          restoredBy: actorId,
+          restoreNote: why,
+        })
+        .where(eq(feeInstallments.id, due.id))
+        .returning();
+      return updated ?? null;
+    });
+  }
+
   // -------------------------------------------------------------------------
   // Leaving, rejoining, suspending
   // -------------------------------------------------------------------------
@@ -1546,7 +1801,9 @@ export class FeesBillingService {
       .from(studentFeeAssignments)
       .where(eq(studentFeeAssignments.enrollmentId, enrollmentId));
     if (!assignment) return;
-    await assertSessionOpen(exec, assignment.academicYearId);
+    // A closed session's fees are frozen: the student can still be marked left
+    // (say, not promoted), and nothing in that session changes.
+    if ((await lockSessionRow(exec, assignment.academicYearId))?.status === "closed") return;
     await cancelDuesStartingAfter(exec, assignment, leftOn, "left");
   }
 
@@ -1561,7 +1818,8 @@ export class FeesBillingService {
       .from(studentFeeAssignments)
       .where(eq(studentFeeAssignments.enrollmentId, enrollmentId));
     if (!assignment) return;
-    await assertSessionOpen(exec, assignment.academicYearId);
+    // Rejoining after the session closed changes nothing in it.
+    if ((await lockSessionRow(exec, assignment.academicYearId))?.status === "closed") return;
     await reopenDuesCancelledFor(exec, assignment, "left", todayInIst());
     await this.generateInstallments(scope, assignment.id, exec);
   }
@@ -1742,7 +2000,21 @@ export class FeesBillingService {
         ),
       )
       .limit(1);
-    if (started) {
+    // Dues can exist without "Start billing" (a student billed by hand), and
+    // they are named by the session's months just the same.
+    const [due] = started
+      ? [started]
+      : await db
+          .select({ id: feeInstallments.id })
+          .from(feeInstallments)
+          .where(
+            and(
+              eq(feeInstallments.academicYearId, academicYearId),
+              sql`${feeInstallments.studentFeeAssignmentId} is not null`,
+            ),
+          )
+          .limit(1);
+    if (due) {
       throw refuse(
         "CONFLICT",
         "Fees are already being billed in this session, so its start date can't move and it can't be made shorter. You can still extend its end.",
@@ -2121,6 +2393,7 @@ export class FeesBillingService {
           organizationId: schools.organizationId,
           schoolId: schools.id,
           academicYearId: academicYears.id,
+          status: academicYears.status,
         })
         .from(schools)
         .innerJoin(
@@ -2129,9 +2402,12 @@ export class FeesBillingService {
             eq(academicYears.schoolId, schools.id),
             // The running session bills. One made current before sessions had a
             // status (or written straight in) is still "upcoming": it runs too.
-            // A closing or closed session bills nothing new.
+            // A closing session still gets its own remaining months: a school
+            // that makes next year current in February must not lose March.
+            // A closed session bills nothing.
             or(
               eq(academicYears.status, "active"),
+              eq(academicYears.status, "closing"),
               and(eq(academicYears.isCurrent, true), eq(academicYears.status, "upcoming")),
             ),
           ),
@@ -2155,7 +2431,10 @@ export class FeesBillingService {
           classId: null,
           sectionId: null,
         };
-        await this.billUnbilledAdmissions(scope, target.academicYearId);
+        // A closing session takes no new admissions' fees ("bill" refuses them).
+        if (target.status !== "closing") {
+          await this.billUnbilledAdmissions(scope, target.academicYearId);
+        }
         const result = await this.generateThrough(scope, {
           academicYearId: target.academicYearId,
           through,

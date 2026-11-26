@@ -278,22 +278,48 @@ export function DueSheet({
 }: {
   organizationId: string;
   schoolId: string;
-  due: { id: string; title: string; net: string; paid: string; dueDate: string; status: string };
+  due: {
+    id: string;
+    title: string;
+    net: string;
+    paid: string;
+    dueDate: string;
+    status: string;
+    cancelReason?: string | null;
+  };
   canManage: boolean;
   onClose: () => void;
   onDone: DoneHandler;
 }) {
   const { has } = usePermissions();
-  const [action, setAction] = useState<"waive" | "cancel" | null>(null);
+  const [action, setAction] = useState<"waive" | "cancel" | "restore" | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [note, setNote] = useState("");
+  const [noteTouched, setNoteTouched] = useState(false);
   const refresh = useFeeRefresh();
   const waive = trpc.fees.installment.waive.useMutation();
   const cancel = trpc.fees.installment.cancel.useMutation();
+  const restore = trpc.fees.installment.restore.useMutation();
   const words = feesCopy.student;
 
   const neverPaid = due.status === "unpaid" && !isPositiveMoney(due.paid);
   const canWaive = neverPaid && has("fee_waiver:approve");
   const canCancel = neverPaid && canManage;
+  const isCancelled = due.status === "cancelled";
+  const canRestore = isCancelled && due.cancelReason === "staff" && canManage;
+
+  const doRestore = async () => {
+    setNoteTouched(true);
+    if (note.trim().length < 3) return;
+    setError(null);
+    try {
+      await restore.mutateAsync({ organizationId, schoolId, id: due.id, note: note.trim() });
+      await refresh();
+      onDone(words.oweAgainDone);
+    } catch (cause) {
+      setError(cause);
+    }
+  };
 
   const confirm = async () => {
     setError(null);
@@ -311,6 +337,55 @@ export function DueSheet({
       setError(cause);
     }
   };
+
+  if (action === "restore") {
+    return (
+      <FormSheet
+        title={words.oweAgainTitle(due.title)}
+        onClose={onClose}
+        testIDPrefix="fees-due-restore"
+        scroll={
+          <View style={styles.summary}>
+            <Notice tone="neutral" message={words.oweAgainBody} testID="fees-due-restore-body" />
+            <FormField
+              label={words.oweAgainNoteLabel}
+              value={note}
+              onChangeText={setNote}
+              onBlur={() => setNoteTouched(true)}
+              error={noteTouched && note.trim().length < 3 ? words.oweAgainNoteRequired : undefined}
+              maxLength={255}
+              testID="fees-due-restore-note"
+            />
+            {error ? (
+              <Notice
+                tone="critical"
+                message={toFriendlyError(error).message}
+                testID="fees-due-restore-error"
+              />
+            ) : null}
+          </View>
+        }
+        footer={
+          <View style={styles.footerRow}>
+            <CapsuleButton
+              title={copy.common.cancel}
+              variant="secondary"
+              size="compact"
+              onPress={onClose}
+              testID="fees-due-restore-cancel"
+            />
+            <CapsuleButton
+              title={restore.isPending ? words.oweAgainSaving : words.oweAgainAction}
+              size="compact"
+              loading={restore.isPending}
+              onPress={() => void doRestore()}
+              testID="fees-due-restore-confirm"
+            />
+          </View>
+        }
+      />
+    );
+  }
 
   if (action) {
     return (
@@ -347,13 +422,30 @@ export function DueSheet({
               {words.dueOn(formatReadableDate(due.dueDate))}
             </ThemedText>
           ) : null}
-          {!canWaive && !canCancel ? (
+          {isCancelled ? (
+            <ThemedText variant="meta">
+              {feesCopy.everyDue.cancelledWhy[due.cancelReason ?? ""] ?? feesCopy.everyDue.cancelled}
+            </ThemedText>
+          ) : null}
+          {isCancelled && due.cancelReason !== "staff" ? (
+            <ThemedText variant="meta">{words.oweAgainAutomatic}</ThemedText>
+          ) : null}
+          {!isCancelled && !canWaive && !canCancel ? (
             <ThemedText variant="meta">{copy.fees.desk.waiveOnlyUnpaid}</ThemedText>
           ) : null}
         </View>
       }
       footer={
         <View style={styles.footerRow}>
+          {canRestore ? (
+            <CapsuleButton
+              title={words.oweAgainAction}
+              variant="secondary"
+              size="compact"
+              onPress={() => setAction("restore")}
+              testID="fees-due-restore"
+            />
+          ) : null}
           {canCancel ? (
             <CapsuleButton
               title={words.cancelDueAction}

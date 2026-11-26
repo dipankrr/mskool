@@ -1,5 +1,11 @@
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
-import { assertSessionOpen, feesBillingService } from "./fees-billing.service";
+import {
+  assertSessionOpen,
+  cancelReopenedForTimeAway,
+  feesBillingService,
+  isUniqueViolation,
+  lockSessionRow,
+} from "./fees-billing.service";
 import { feesSessionService } from "./fees-session.service";
 import { refuse } from "./service-error";
 import { atSchoolLevel, requireSchoolId, yearVisibilityWhere } from "./academic.service";
@@ -48,7 +54,7 @@ import {
   studentFeeAssignments,
   students,
 } from "@repo/db/schema";
-import { and, asc, eq, ilike, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, ne, or, sql } from "drizzle-orm";
 
 /**
  * FEES — collection and the ledger. Phase 4, chunk F5.
@@ -189,16 +195,21 @@ type MatrixInstallment = {
   paymentStatus: "unpaid" | "partial" | "paid" | "waived" | "cancelled";
 };
 
-/** A real calendar date not in the future, inside the session. */
+/**
+ * A real calendar date not in the future, inside the session. A closing
+ * session is still collecting its old fees after it ended (that is what
+ * closing is for), so there a date after its end is fine.
+ */
 function assertMoneyDate(
   label: string,
   date: string,
-  session: { startDate: string; endDate: string },
+  session: { startDate: string; endDate: string; status?: string },
 ) {
   if (date > todayInIst()) {
     throw refuse("BAD_REQUEST", `${label} can't be in the future.`);
   }
-  if (date < session.startDate || date > session.endDate) {
+  const afterEndAllowed = session.status === "closing";
+  if (date < session.startDate || (date > session.endDate && !afterEndAllowed)) {
     throw refuse("BAD_REQUEST", `${label} must fall inside the session's dates.`);
   }
 }
@@ -565,7 +576,7 @@ export class FeesCollectionService {
       throw refuse("BAD_REQUEST", "An opening balance can appear only once in a payment.");
     }
 
-    return (opts?.tx ?? db).transaction(async (tx) => {
+    const record = () => (opts?.tx ?? db).transaction(async (tx) => {
       // Idempotency first — before the receipt sequence is touched, so a
       // replayed retry cannot even burn a number. S1 (F1): a hit is a
       // promise about a SPECIFIC payload — a reused key on a different
@@ -607,6 +618,7 @@ export class FeesCollectionService {
         .select({
           startDate: academicYears.startDate,
           endDate: academicYears.endDate,
+          status: academicYears.status,
         })
         .from(academicYears)
         .where(
@@ -817,6 +829,33 @@ export class FeesCollectionService {
 
       return payment;
     });
+    try {
+      return await record();
+    } catch (error) {
+      // A double-tapped Save: both requests passed the idempotency check before
+      // either saved. The second then waits on the dues' lock and finds them
+      // paid, or hits the unique index. Either way it gets the payment the
+      // first one made, as a replay would (R15), never an error the phone
+      // would show (or retry into).
+      if (!input.clientReference || opts?.tx) throw error;
+      const [existing] = await db
+        .select()
+        .from(feePayments)
+        .where(
+          and(
+            eq(feePayments.schoolId, schoolId),
+            eq(feePayments.clientReference, input.clientReference),
+          ),
+        );
+      if (existing) {
+        if (existing.studentId !== input.studentId || toCents(existing.amount) !== allocationCents) {
+          throw refuse("CONFLICT", "This payment reference was already used for a different payment.");
+        }
+        return existing;
+      }
+      if (isUniqueViolation(error)) return record();
+      throw error;
+    }
   }
 
   /**
@@ -892,7 +931,7 @@ export class FeesCollectionService {
       }
     }
 
-    const priced = await this.priceDues(locked, amountOf, input.paymentDate, scope);
+    const priced = await this.priceDues(locked, amountOf, input.paymentDate, scope, tx);
     if (input.waiveLateFee) {
       return { lateFeeCents: 0n, charges: new Map(), waived: priced };
     }
@@ -906,6 +945,9 @@ export class FeesCollectionService {
     amountOf: Map<string, bigint>,
     asOf: string,
     scope: DataScope,
+    // Inside a payment, its own transaction: a second pool connection per
+    // payment deadlocks the pool when every connection is a payment waiting.
+    exec: Pick<typeof db, "select"> = db,
   ): Promise<Map<string, bigint>> {
     const paying = rows.filter((row) => (amountOf.get(row.id) ?? 0n) > 0n);
     if (paying.length === 0) return new Map();
@@ -913,13 +955,13 @@ export class FeesCollectionService {
     const assignmentId = rows.find((row) => row.studentFeeAssignmentId)?.studentFeeAssignmentId;
     let structureId: string | null = null;
     if (assignmentId) {
-      const [assignment] = await db
+      const [assignment] = await exec
         .select({ feeStructureId: studentFeeAssignments.feeStructureId })
         .from(studentFeeAssignments)
         .where(eq(studentFeeAssignments.id, assignmentId));
       structureId = assignment?.feeStructureId ?? null;
     }
-    const rules = await feesService.listActiveLateFeeRules([atSchoolLevel(scope)]);
+    const rules = await feesService.listActiveLateFeeRules([atSchoolLevel(scope)], exec);
 
     return priceLateFees(
       rows
@@ -1150,7 +1192,10 @@ export class FeesCollectionService {
       .from(paymentAllocations)
       .innerJoin(feeInstallments, eq(feeInstallments.id, paymentAllocations.installmentId))
       .where(eq(paymentAllocations.paymentId, payment.id))
-      .orderBy(asc(feeInstallments.dueDate), asc(paymentAllocations.installmentId));
+      // Newest first: part of a receipt given back un-pays the months furthest
+      // ahead, not the ones already past (and late). The integrity check (R9)
+      // walks the same order.
+      .orderBy(desc(feeInstallments.dueDate), desc(paymentAllocations.installmentId));
     const portions = await this.openingBalancePortions(tx, payment);
     // Id order, the same global order recording takes, so these can't deadlock.
     if (allocations.length > 0) {
@@ -1281,6 +1326,8 @@ export class FeesCollectionService {
           `A ${payment.paymentStatus} payment cannot move to ${opts.to}.`,
         );
       }
+      // Before anything else, so closing the session can't happen in between.
+      await lockSessionRow(tx, payment.academicYearId);
 
       // Re-open what the payment STILL HOLDS on each line — a partial refund
       // already took its share back, and must not be re-opened twice.
@@ -1295,6 +1342,22 @@ export class FeesCollectionService {
           "This payment already has a refund against it, so it can't be marked bounced. Recover the refund first, then reverse the payment.",
         );
       }
+      if (opts.to === "reversed" && refundedCents > 0n) {
+        // "Money back only" gave cash back while the dues stayed paid. Reversing
+        // would owe the whole receipt again, though part of it is already back
+        // with the family, so a person has to settle that by hand.
+        const [moneyBackOnly] = await tx
+          .select({ id: feeRefunds.id })
+          .from(feeRefunds)
+          .where(and(eq(feeRefunds.originalPaymentId, payment.id), eq(feeRefunds.reopensDues, false)))
+          .limit(1);
+        if (moneyBackOnly) {
+          throw refuse(
+            "CONFLICT",
+            "Part of this receipt was already given back as money back only, so it can't be reversed. Record what is still owed as previous dues instead.",
+          );
+        }
+      }
       if (heldCents === 0n && lateFeeLeftCents === 0n && opts.to !== "cancelled") {
         throw refuse(
           "CONFLICT",
@@ -1307,12 +1370,16 @@ export class FeesCollectionService {
         tx,
         onDues.map((l) => ({ line: l, cents: l.heldCents })),
       );
+      const away = await cancelReopenedForTimeAway(
+        tx,
+        onDues.filter((l) => l.kind === "installment" && l.heldCents > 0n).map((l) => l.id),
+      );
       // A closed session's receipt: what is owed again goes to the running
       // session as previous dues linked to it (decision 11).
       await feesSessionService.owedAgainAfterClose(
         tx,
         payment,
-        onDues.reduce((acc, l) => acc + l.heldCents, 0n),
+        onDues.filter((l) => !away.has(l.id)).reduce((acc, l) => acc + l.heldCents, 0n),
         opts.to === "bounced" ? "Cheque bounced" : opts.to === "reversed" ? "Payment reversed" : "Payment cancelled",
         actorId,
       );
@@ -1573,10 +1640,7 @@ export class FeesCollectionService {
         );
       }
 
-      const [session] = await tx
-        .select({ status: academicYears.status })
-        .from(academicYears)
-        .where(eq(academicYears.id, payment.academicYearId));
+      const session = await lockSessionRow(tx, payment.academicYearId);
       const closed = session?.status === "closed";
       const reopensDues = input.reopensDues ?? true;
       if (!reopensDues && !closed) {
@@ -1592,10 +1656,14 @@ export class FeesCollectionService {
         const onDues = await this.heldLines(tx, payment, "dues");
         const takes = takeFromLines(onDues, refundCents);
         await this.reopenLines(tx, takes);
+        const away = await cancelReopenedForTimeAway(
+          tx,
+          takes.filter((t) => t.line.kind === "installment" && t.cents > 0n).map((t) => t.line.id),
+        );
         await feesSessionService.owedAgainAfterClose(
           tx,
           payment,
-          takes.reduce((acc, t) => acc + t.cents, 0n),
+          takes.filter((t) => !away.has(t.line.id)).reduce((acc, t) => acc + t.cents, 0n),
           "Refunded and owed again",
           actorId,
         );
@@ -2348,10 +2416,12 @@ export class FeesCollectionService {
       .orderBy(asc(feeInstallments.dueDate));
   }
 
+  /** A session's payments; or, with `academicYearId` null, one day's across sessions. */
   async listPayments(
     scopes: DataScope[],
-    academicYearId: string,
+    academicYearId: string | null,
     studentId?: string,
+    paymentDate?: string,
   ): Promise<FeePaymentListRow[]> {
     const rows = await db
       .select({
@@ -2381,11 +2451,12 @@ export class FeesCollectionService {
       .where(
         and(
           scopeWhere(scopes.map(atSchoolLevel), PAYMENT_SCOPE),
-          eq(feePayments.academicYearId, academicYearId),
+          academicYearId ? eq(feePayments.academicYearId, academicYearId) : undefined,
           studentId ? eq(feePayments.studentId, studentId) : undefined,
+          paymentDate ? eq(feePayments.paymentDate, paymentDate) : undefined,
         ),
       )
-      .orderBy(asc(feePayments.paymentDate));
+      .orderBy(asc(feePayments.paymentDate), asc(feePayments.createdAt));
     return rows.map((r) => ({
       ...r.payment,
       studentName: fullName(r),

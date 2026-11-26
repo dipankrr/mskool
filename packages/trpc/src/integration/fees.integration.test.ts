@@ -2085,7 +2085,7 @@ describe("fees: student fee status matrix", () => {
     const cancelled = await generateMatrix("CANCELLED");
     await db
       .update(feeInstallments)
-      .set({ paymentStatus: "cancelled" })
+      .set({ paymentStatus: "cancelled", cancelReason: "staff", cancelledAt: new Date() })
       .where(
         and(
           eq(feeInstallments.studentFeeAssignmentId, cancelled.assignment.id),
@@ -2967,18 +2967,20 @@ describe("fees: mobile backend gaps (ADR-049)", () => {
     expect(second.netAmount).toBe("1000.00");
     expect(payment.amount).toBe("2000.00");
 
+    // Newest first (ADR-082): money given back un-pays the later month, not
+    // the one already past.
     await refund("300.00");
-    expect(await paidOf(first.id)).toEqual(["700.00", "partial"]);
-    expect(await paidOf(second.id)).toEqual(["1000.00", "paid"]);
+    expect(await paidOf(second.id)).toEqual(["700.00", "partial"]);
+    expect(await paidOf(first.id)).toEqual(["1000.00", "paid"]);
 
-    // The old walk took this from the first line again (clamped at 0) and
-    // never touched the second.
+    // The old walk took this from the same line again (clamped at 0) and
+    // never touched the other.
     await refund("1200.00");
-    expect(await paidOf(first.id)).toEqual(["0.00", "unpaid"]);
-    expect(await paidOf(second.id)).toEqual(["500.00", "partial"]);
+    expect(await paidOf(second.id)).toEqual(["0.00", "unpaid"]);
+    expect(await paidOf(first.id)).toEqual(["500.00", "partial"]);
 
     await refund("500.00");
-    expect(await paidOf(second.id)).toEqual(["0.00", "unpaid"]);
+    expect(await paidOf(first.id)).toEqual(["0.00", "unpaid"]);
     await expect(refund("0.01")).rejects.toThrow(/Refundable: 0.00/);
   });
 

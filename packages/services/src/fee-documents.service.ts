@@ -468,9 +468,13 @@ export class FeeDocumentsService {
 
   async dayBook(scope: DataScope, input: FeeDocumentDayBookInput): Promise<FeeDocument | null> {
     if (!(await this.sessionName(scope, input.academicYearId))) return null;
+    // The day's money, whichever session it belongs to: while last year is
+    // closing, its dues and this year's fees are collected at the same counter.
     const payments = await feesCollectionService.listPayments(
       [atSchoolLevel(scope)],
-      input.academicYearId,
+      null,
+      undefined,
+      input.date,
     );
     const refundRows = await db
       .select({
@@ -486,7 +490,6 @@ export class FeeDocumentsService {
       .where(
         and(
           eq(feeRefunds.refundDate, input.date),
-          eq(feeRefunds.academicYearId, input.academicYearId),
           scopeWhere([atSchoolLevel(scope)], REFUND_SCOPE),
         ),
       );
@@ -507,7 +510,6 @@ export class FeeDocumentsService {
       .where(
         and(
           eq(financialTransactions.schoolId, requireSchoolId(scope)),
-          eq(financialTransactions.academicYearId, input.academicYearId),
           eq(financialTransactions.transactionType, "fee_refund"),
           eq(financialTransactions.referenceTable, "fee_payments"),
           eq(financialTransactions.transactionDate, input.date),

@@ -21,6 +21,15 @@ export const env = createEnv({
    * which is correct for any non-pooled Postgres.
    */
   DIRECT_DATABASE_URL: z.url().optional(),
+
+  /**
+   * Connections the API keeps open (postgres.js `max`, default 10). Tests set
+   * it to 1 to catch a query that runs on the pool while its caller holds a
+   * transaction: under load that pattern deadlocks the pool (every connection
+   * a transaction waiting for one more), and with one connection it hangs at
+   * once instead.
+   */
+  DB_POOL_MAX: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 

@@ -155,6 +155,16 @@ export const feesCopy = {
     saving: "Saving…",
     whichStructure: "Which fee structure",
     cancelDueAction: "Cancel this due",
+    oweAgainAction: "Owe it again",
+    oweAgainTitle: (title: string) => `Owe ${title} again`,
+    oweAgainBody:
+      "It goes back on the family's dues at its own amount and due date. Your note is kept with it.",
+    oweAgainNoteLabel: "Why is it owed again?",
+    oweAgainNoteRequired: "Write a short note.",
+    oweAgainSaving: "Saving…",
+    oweAgainDone: "It's owed again.",
+    oweAgainAutomatic:
+      "Cancelled automatically. To owe it again, undo the cause: rejoin, restore the fee record, or start the service again.",
     cancelTitle: "Cancel this due?",
     cancelBody: (label: string) =>
       `${label} will no longer be owed. Use this for a due created by mistake.`,
@@ -224,6 +234,16 @@ export const feesCopy = {
     dueOn: (date: string) => `Due ${date}`,
     partPaid: (paid: string, net: string) => `${paid} of ${net} paid`,
     waived: "Waived",
+    cancelled: "Cancelled",
+    cancelledWhy: {
+      staff: "Cancelled by staff",
+      left: "Cancelled: left the school",
+      paused: "Cancelled: fees paused",
+      record_cancelled: "Cancelled: fee record cancelled",
+      service_stopped: "Cancelled: service stopped",
+      not_new: "Cancelled: not a new admission",
+    } as Record<string, string>,
+    emptyCancelled: "No due is cancelled.",
     emptyOpen: "Nothing is open. Every due this session is paid.",
     emptyPaid: "No due is fully paid yet.",
     tapHint: "Tap a due to waive or cancel it",

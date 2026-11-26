@@ -8,8 +8,8 @@ import {
   paymentAllocations,
   terms,
 } from "@repo/db/schema";
-import { and, asc, eq, inArray } from "drizzle-orm";
-import { monthsBetween, toCents } from "./fees-maths";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { toCents } from "./fees-maths";
 
 /**
  * THE FEE RULES AS CHECKS (`docs/design/fee-rules.md`).
@@ -31,50 +31,54 @@ const STANDING = new Set(["pending", "cleared"]);
 const NON_CASH = new Set(["concession_applied", "waiver_applied", "opening_balance"]);
 
 type Filter = { schoolId: string; studentIds?: string[] };
+type Exec = Pick<typeof db, "select" | "selectDistinct">;
 
-/** "2026-04" → the month; "q:2026-04" → three; "h:" → six; a term → its months. */
-function monthsOf(
+/** A period as dates: a month, a quarter or half-year from its first month, a term. */
+function spanOf(
   periodKey: string,
-  termMonths: Map<string, string[]>,
-): string[] {
-  if (/^\d{4}-\d{2}$/.test(periodKey)) return [periodKey];
-  const match = /^(q|h):(\d{4})-(\d{2})$/.exec(periodKey);
+  termSpans: Map<string, { start: string; end: string }>,
+): { start: string; end: string } | null {
+  const monthEnd = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  const month = /^(d{4})-(d{2})$/.exec(periodKey);
+  if (month) {
+    const [y, m] = [Number(month[1]), Number(month[2])];
+    return { start: `${periodKey}-01`, end: monthEnd(y, m) };
+  }
+  const match = /^(q|h):(d{4})-(d{2})$/.exec(periodKey);
   if (match) {
     const size = match[1] === "q" ? 3 : 6;
-    let year = Number(match[2]);
-    let month = Number(match[3]);
-    const out: string[] = [];
-    for (let i = 0; i < size; i++) {
-      out.push(`${year}-${String(month).padStart(2, "0")}`);
-      month += 1;
-      if (month > 12) {
-        month = 1;
-        year += 1;
-      }
-    }
-    return out;
+    const [y, m] = [Number(match[2]), Number(match[3])];
+    const last = m + size - 1;
+    return { start: `${match[2]}-${match[3]}-01`, end: monthEnd(y + Math.floor((last - 1) / 12), ((last - 1) % 12) + 1) };
   }
-  if (periodKey.startsWith("term:")) return termMonths.get(periodKey.slice(5)) ?? [];
-  return [];
+  if (periodKey.startsWith("term:")) return termSpans.get(periodKey.slice(5)) ?? null;
+  return null;
 }
 
 export class FeesIntegrityService {
   /** Every check, for one school (optionally only some students). */
   async check(filter: Filter): Promise<FeeRuleBreak[]> {
-    const dues = await this.loadDues(filter);
-    const payments = await this.loadPayments(filter);
-    const balances = await this.loadBalances(filter);
-    return [
-      ...(await this.oneChargePerMonth(dues)),
-      ...this.duesAddUp(dues),
-      ...(await this.paidMatchesRecords(filter, dues, balances, payments)),
-      ...(await this.paymentsAddUp(payments)),
-      ...(await this.ledgerCashAgrees(filter, payments)),
-    ];
+    // One snapshot: a payment saved halfway through the reads would otherwise
+    // show up in some tables and not others, and look like a broken rule.
+    return db.transaction(
+      async (x) => {
+        const dues = await this.loadDues(x, filter);
+        const payments = await this.loadPayments(x, filter);
+        const balances = await this.loadBalances(x, filter);
+        return [
+          ...(await this.oneChargePerMonth(x, dues)),
+          ...this.duesAddUp(dues),
+          ...(await this.paidMatchesRecords(x, filter, dues, balances, payments)),
+          ...(await this.paymentsAddUp(x, payments)),
+          ...(await this.ledgerCashAgrees(x, filter, payments)),
+        ];
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    );
   }
 
-  private async loadDues(filter: Filter) {
-    return db
+  private async loadDues(x: Exec, filter: Filter) {
+    return x
       .select()
       .from(feeInstallments)
       .where(
@@ -85,8 +89,8 @@ export class FeesIntegrityService {
       );
   }
 
-  private async loadPayments(filter: Filter) {
-    return db
+  private async loadPayments(x: Exec, filter: Filter) {
+    return x
       .select()
       .from(feePayments)
       .where(
@@ -97,8 +101,8 @@ export class FeesIntegrityService {
       );
   }
 
-  private async loadBalances(filter: Filter) {
-    return db
+  private async loadBalances(x: Exec, filter: Filter) {
+    return x
       .select()
       .from(openingBalances)
       .where(
@@ -109,43 +113,46 @@ export class FeesIntegrityService {
       );
   }
 
-  /** R1: never two live dues of one fee type covering the same month. */
-  private async oneChargePerMonth(dues: (typeof feeInstallments.$inferSelect)[]) {
+  /**
+   * R1: never two live dues of one fee type covering the same days. By dates,
+   * not months: two terms that meet mid-October both touch October, rightly.
+   */
+  private async oneChargePerMonth(x: Exec, dues: (typeof feeInstallments.$inferSelect)[]) {
     const out: FeeRuleBreak[] = [];
     const termIds = [
       ...new Set(dues.filter((d) => d.periodKey.startsWith("term:")).map((d) => d.periodKey.slice(5))),
     ];
-    const termMonths = new Map<string, string[]>();
+    const termSpans = new Map<string, { start: string; end: string }>();
     if (termIds.length > 0) {
-      const rows = await db
+      const rows = await x
         .select({ id: terms.id, startDate: terms.startDate, endDate: terms.endDate })
         .from(terms)
         .where(inArray(terms.id, termIds));
-      for (const row of rows) {
-        termMonths.set(
-          row.id,
-          monthsBetween(row.startDate, row.endDate).map(
-            (m) => `${m.year}-${String(m.month).padStart(2, "0")}`,
-          ),
-        );
-      }
+      for (const row of rows) termSpans.set(row.id, { start: row.startDate, end: row.endDate });
     }
-    const seen = new Map<string, string>();
+    const groups = new Map<string, { periodKey: string; start: string; end: string; studentId: string }[]>();
     for (const due of dues) {
       if (!LIVE.has(due.paymentStatus)) continue;
+      const span = spanOf(due.periodKey, termSpans);
+      if (!span) continue;
       const owner = due.studentFeeAssignmentId ?? `student:${due.studentId}:${due.academicYearId}`;
-      for (const month of monthsOf(due.periodKey, termMonths)) {
-        const key = `${owner}|${due.feeHeadId}|${month}`;
-        const other = seen.get(key);
-        if (other && other !== due.periodKey) {
+      const key = `${owner}|${due.feeHeadId}`;
+      groups.set(key, [...(groups.get(key) ?? []), { periodKey: due.periodKey, ...span, studentId: due.studentId }]);
+    }
+    for (const spans of groups.values()) {
+      spans.sort((a, b) => a.start.localeCompare(b.start));
+      // The span reaching furthest so far: a half-year can overlap more than
+      // the period right after it.
+      let reach = spans[0];
+      for (const cur of spans.slice(1)) {
+        if (reach && reach.periodKey !== cur.periodKey && cur.start <= reach.end) {
           out.push({
             rule: "R1",
-            studentId: due.studentId,
-            message: `Two live dues of one fee cover ${month}: ${other} and ${due.periodKey}.`,
+            studentId: cur.studentId,
+            message: `Two live dues of one fee cover the same days: ${reach.periodKey} and ${cur.periodKey}.`,
           });
-        } else {
-          seen.set(key, due.periodKey);
         }
+        if (!reach || cur.end > reach.end) reach = cur;
       }
     }
     return out;
@@ -187,10 +194,11 @@ export class FeesIntegrityService {
   /**
    * R9: what each due and previous-dues entry shows as paid equals what standing
    * payments put on it, after refunds. Refunds come off a payment's lines in a
-   * fixed order (dues by date, then previous dues), the same order the service
+   * fixed order (dues newest first, then previous dues), the same order the service
    * uses, so the split can be worked out again from stored rows.
    */
   private async paidMatchesRecords(
+    x: Exec,
     filter: Filter,
     dues: (typeof feeInstallments.$inferSelect)[],
     balances: (typeof openingBalances.$inferSelect)[],
@@ -203,7 +211,7 @@ export class FeesIntegrityService {
     const allocations =
       ids.length === 0
         ? []
-        : await db
+        : await x
             .select({
               paymentId: paymentAllocations.paymentId,
               installmentId: paymentAllocations.installmentId,
@@ -213,11 +221,11 @@ export class FeesIntegrityService {
             .from(paymentAllocations)
             .innerJoin(feeInstallments, eq(feeInstallments.id, paymentAllocations.installmentId))
             .where(inArray(paymentAllocations.paymentId, ids))
-            .orderBy(asc(feeInstallments.dueDate), asc(paymentAllocations.installmentId));
+            .orderBy(desc(feeInstallments.dueDate), desc(paymentAllocations.installmentId));
     const refunds =
       ids.length === 0
         ? []
-        : await db
+        : await x
             .select({
               paymentId: feeRefunds.originalPaymentId,
               amount: feeRefunds.refundAmount,
@@ -225,7 +233,7 @@ export class FeesIntegrityService {
             })
             .from(feeRefunds)
             .where(inArray(feeRefunds.originalPaymentId, ids));
-    const portions = await db
+    const portions = await x
       .select({
         receiptNumber: financialTransactions.receiptNumber,
         academicYearId: financialTransactions.academicYearId,
@@ -298,10 +306,10 @@ export class FeesIntegrityService {
   }
 
   /** R11: a payment's amount and late fee are the sums of its lines. */
-  private async paymentsAddUp(payments: (typeof feePayments.$inferSelect)[]) {
+  private async paymentsAddUp(x: Exec, payments: (typeof feePayments.$inferSelect)[]) {
     const out: FeeRuleBreak[] = [];
     if (payments.length === 0) return out;
-    const allocations = await db
+    const allocations = await x
       .select({
         paymentId: paymentAllocations.paymentId,
         amount: paymentAllocations.amountAllocated,
@@ -314,7 +322,7 @@ export class FeesIntegrityService {
           payments.map((p) => p.id),
         ),
       );
-    const portions = await db
+    const portions = await x
       .select({
         receiptNumber: financialTransactions.receiptNumber,
         schoolId: financialTransactions.schoolId,
@@ -360,10 +368,10 @@ export class FeesIntegrityService {
    * R20: the ledger's cash for each receipt is what the receipt took in less its
    * refunds while it stands, and nothing once it has been undone.
    */
-  private async ledgerCashAgrees(filter: Filter, payments: (typeof feePayments.$inferSelect)[]) {
+  private async ledgerCashAgrees(x: Exec, filter: Filter, payments: (typeof feePayments.$inferSelect)[]) {
     const out: FeeRuleBreak[] = [];
     if (payments.length === 0) return out;
-    const rows = await db
+    const rows = await x
       .select({
         receiptNumber: financialTransactions.receiptNumber,
         type: financialTransactions.transactionType,
@@ -380,7 +388,7 @@ export class FeesIntegrityService {
           ),
         ),
       );
-    const refunds = await db
+    const refunds = await x
       .select({ paymentId: feeRefunds.originalPaymentId, amount: feeRefunds.refundAmount })
       .from(feeRefunds)
       .where(

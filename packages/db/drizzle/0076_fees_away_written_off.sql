@@ -1,0 +1,1 @@
+ALTER TABLE "fee_installments" ADD COLUMN "away_written_off" numeric(10, 2) DEFAULT '0' NOT NULL;

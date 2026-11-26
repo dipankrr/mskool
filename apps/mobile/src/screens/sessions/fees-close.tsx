@@ -133,7 +133,7 @@ export function SessionFeesClose({
           message={words.closedBody}
           testID="session-fees-closed"
         >
-          {has("academic_year:update") ? (
+          {has("org_settings:update") ? (
             <CapsuleButton
               title={words.reopenAction}
               variant="secondary"

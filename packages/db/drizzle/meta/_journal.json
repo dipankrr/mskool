@@ -519,6 +519,27 @@
       "when": 1795645140952,
       "tag": "0073_fees_concession_shares",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1795661629626,
+      "tag": "0074_fees_older_sessions_closing",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1795661999542,
+      "tag": "0075_fees_restore_due",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1795670880920,
+      "tag": "0076_fees_away_written_off",
+      "breakpoints": true
     }
   ]
 }

@@ -32,7 +32,7 @@ import { radius, spacing } from "../../theme/tokens";
 import { DueSheet } from "./desk-actions";
 import { PayButton } from "./installment-row";
 
-type Show = "open" | "paid" | "all";
+type Show = "open" | "paid" | "all" | "cancelled";
 type By = "month" | "fee";
 
 type SheetDue = {
@@ -42,6 +42,7 @@ type SheetDue = {
   paid: string;
   dueDate: string;
   status: string;
+  cancelReason?: string | null;
 };
 
 /**
@@ -143,12 +144,18 @@ export function StudentDuesScreen() {
   const live = data.dues.filter((due) => due.paymentStatus !== "cancelled");
   const settled = (due: (typeof live)[number]) =>
     due.paymentStatus === "paid" || due.paymentStatus === "waived";
-  const shown = live.filter((due) =>
-    show === "open" ? isPayable(due) : show === "paid" ? settled(due) : true,
-  );
+  const cancelled = data.dues.filter((due) => due.paymentStatus === "cancelled");
+  const shown =
+    show === "cancelled"
+      ? cancelled
+      : live.filter((due) =>
+          show === "open" ? isPayable(due) : show === "paid" ? settled(due) : true,
+        );
   const groups = groupDues(shown, by);
   const previous = data.previousDues.filter((row) =>
-    show === "open"
+    show === "cancelled"
+      ? false
+      : show === "open"
       ? isPositiveMoney(row.balanceAmount)
       : show === "paid"
         ? !isPositiveMoney(row.balanceAmount)
@@ -218,6 +225,7 @@ export function StudentDuesScreen() {
         {chip("open", words.open, formatMoney(openTotal))}
         {chip("paid", words.paid)}
         {chip("all", words.all)}
+        {cancelled.length > 0 ? chip("cancelled", words.cancelled, String(cancelled.length)) : null}
       </View>
       <View style={styles.toggle}>
         {(["month", "fee"] as const).map((value) => (
@@ -296,14 +304,19 @@ export function StudentDuesScreen() {
 
       {groups.map((group) => {
         const overdue =
-          by === "month" && group.key < currentMonth && isPositiveMoney(group.balance);
+          show !== "cancelled" &&
+          by === "month" &&
+          group.key < currentMonth &&
+          isPositiveMoney(group.balance);
         return (
           <View key={group.key}>
             {groupHead(
               group.label,
               // Paying a fee type pays only what is due up to this month, so
               // the heading offers that, not the months still to come.
-              by === "month"
+              show === "cancelled"
+                ? "0"
+                : by === "month"
                 ? group.balance
                 : sumMoney(
                     group.rows
@@ -322,7 +335,9 @@ export function StudentDuesScreen() {
                 const partly =
                   isPositiveMoney(due.paidAmount) && isPositiveMoney(due.balanceAmount);
                 const detail =
-                  due.paymentStatus === "waived"
+                  due.paymentStatus === "cancelled"
+                    ? (words.cancelledWhy[due.cancelReason ?? ""] ?? words.cancelled)
+                    : due.paymentStatus === "waived"
                     ? words.waived
                     : partly
                       ? words.partPaid(formatMoney(due.paidAmount), formatMoney(due.netAmount))
@@ -346,6 +361,7 @@ export function StudentDuesScreen() {
                         paid: due.paidAmount,
                         dueDate: due.dueDate,
                         status: due.paymentStatus,
+                        cancelReason: due.cancelReason,
                       })
                     }
                     testID={`fee-dues-row-${due.id}`}
@@ -360,7 +376,13 @@ export function StudentDuesScreen() {
       {groups.length === 0 && previous.length === 0 ? (
         <EmptyState
           icon="check"
-          title={show === "open" ? words.emptyOpen : words.emptyPaid}
+          title={
+            show === "open"
+              ? words.emptyOpen
+              : show === "cancelled"
+                ? words.emptyCancelled
+                : words.emptyPaid
+          }
           testID="fee-dues-empty"
         />
       ) : (

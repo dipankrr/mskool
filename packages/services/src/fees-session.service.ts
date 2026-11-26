@@ -1,6 +1,7 @@
 import { atSchoolLevel, requireSchoolId } from "./academic.service";
 import { todayInIst } from "./enrollment-status";
 import { fromCents, toCents } from "./fees-maths";
+import { lockSessionRow } from "./fees-billing.service";
 import { refuse } from "./service-error";
 import { scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
 import { db } from "@repo/db";
@@ -75,10 +76,7 @@ export class FeesSessionService {
     actorId: string | null,
   ): Promise<boolean> {
     if (cents <= 0n) return false;
-    const [year] = await tx
-      .select({ status: academicYears.status, name: academicYears.name })
-      .from(academicYears)
-      .where(eq(academicYears.id, payment.academicYearId));
+    const year = await lockSessionRow(tx, payment.academicYearId);
     if (year?.status !== "closed") return false;
     const current = await this.currentSessionOf(tx, payment.schoolId, payment.academicYearId);
     if (!current) {
@@ -89,7 +87,7 @@ export class FeesSessionService {
     }
     const description = `${why}: receipt ${payment.receiptNumber} (${year.name})`;
     const [existing] = await tx
-      .select({ id: openingBalances.id, amount: openingBalances.amount })
+      .select({ id: openingBalances.id, amount: openingBalances.amount, status: openingBalances.status })
       .from(openingBalances)
       .where(
         and(
@@ -100,7 +98,16 @@ export class FeesSessionService {
       )
       .for("update");
     let balanceId: string;
-    if (existing) {
+    if (existing?.status === "cancelled") {
+      // Withdrawn when the session was reopened, and its amount owed in the old
+      // session again since. It starts over from this amount, dated now, so the
+      // next reopen withdraws it too.
+      await tx
+        .update(openingBalances)
+        .set({ amount: fromCents(cents), paidAmount: "0", status: "unpaid", description, createdAt: sql`now()` })
+        .where(eq(openingBalances.id, existing.id));
+      balanceId = existing.id;
+    } else if (existing) {
       await tx
         .update(openingBalances)
         .set({
@@ -170,6 +177,14 @@ export class FeesSessionService {
       const current = await this.currentSessionOf(tx, schoolId, year.id);
       if (!current) {
         throw refuse("CONFLICT", "Make the next session current before closing this one.");
+      }
+      // Its last months' dues are still being made until it ends, and closing
+      // carries forward only what exists.
+      if (todayInIst() <= year.endDate) {
+        throw refuse(
+          "CONFLICT",
+          `This session runs until ${year.endDate}. It can be closed from the day after.`,
+        );
       }
 
       const pending = await tx
@@ -268,7 +283,8 @@ export class FeesSessionService {
               openingBalances.originAcademicYearId,
               openingBalances.sourcePaymentId,
             ],
-            set: { amount: fromCents(cents), paidAmount: "0", status: "unpaid", description },
+            // Dated now, so reopening (which withdraws what closing made) finds it.
+            set: { amount: fromCents(cents), paidAmount: "0", status: "unpaid", description, createdAt: sql`now()` },
           })
           .returning({ id: openingBalances.id });
         if (!balance) throw new Error("Failed to carry forward.");
@@ -341,6 +357,15 @@ export class FeesSessionService {
           ),
         )
         .for("update");
+      for (const intoId of new Set(carried.map((b) => b.academicYearId))) {
+        const into = await lockSessionRow(tx, intoId);
+        if (into?.status === "closed") {
+          throw refuse(
+            "CONFLICT",
+            `The fees this session carried forward are in ${into.name}, which is closed too. Reopen ${into.name} first.`,
+          );
+        }
+      }
       if (carried.some((b) => toCents(b.paidAmount) > 0n)) {
         throw refuse(
           "CONFLICT",

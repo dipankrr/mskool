@@ -228,7 +228,8 @@ export const feesRouter = router({
         feesSessionService.closeSession(ctx.scope, input.academicYearId, ctx.userId),
       ),
 
-    reopen: staffProcedure("academic_year:update")
+    // Org admins only (decision 8): principals hold academic_year:update, not this.
+    reopen: staffProcedure("org_settings:update")
       .meta({
         openapi: {
           method: "POST",
@@ -1211,6 +1212,24 @@ export const feesRouter = router({
       .output(feeInstallmentSelectSchema)
       .mutation(async ({ ctx, input }) => {
         const due = await feesBillingService.cancelDue(ctx.scope, input.id);
+        if (!due) throw notFound();
+        return due;
+      }),
+
+    restore: staffProcedure("student_fee_assignment:update")
+      .meta({
+        openapi: {
+          method: "POST",
+          path: "/fee-installments/{id}/restore",
+          tags: ["fees"],
+          summary: "Owe again a due staff cancelled by hand, with a note",
+          protect: true,
+        },
+      })
+      .input(z.object({ id: z.uuid(), note: z.string().min(3).max(255), ...schoolParent.shape }))
+      .output(feeInstallmentSelectSchema)
+      .mutation(async ({ ctx, input }) => {
+        const due = await feesBillingService.restoreDue(ctx.scope, input.id, input.note, ctx.userId);
         if (!due) throw notFound();
         return due;
       }),
