@@ -7,7 +7,40 @@ import { scopeWhere, type DataScope } from "@repo/authz";
 import type { CreateTermInput, UpdateTermInput } from "@repo/contracts";
 import { db } from "@repo/db";
 import { academicYears, terms } from "@repo/db/schema";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, gte, lte, ne } from "drizzle-orm";
+import { refuse } from "./service-error";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Two terms of one session may not share a day. Called with the session row
+ * locked, so two saves at once cannot both pass.
+ */
+async function assertNoOverlap(
+  tx: Tx,
+  academicYearId: string,
+  dates: { startDate: string; endDate: string },
+  exceptTermId?: string,
+) {
+  const [clash] = await tx
+    .select({ name: terms.name, startDate: terms.startDate, endDate: terms.endDate })
+    .from(terms)
+    .where(
+      and(
+        eq(terms.academicYearId, academicYearId),
+        lte(terms.startDate, dates.endDate),
+        gte(terms.endDate, dates.startDate),
+        exceptTermId ? ne(terms.id, exceptTermId) : undefined,
+      ),
+    )
+    .limit(1);
+  if (clash) {
+    throw refuse(
+      "CONFLICT",
+      `These dates overlap ${clash.name} (${clash.startDate} to ${clash.endDate}). Terms of a session can't share days.`,
+    );
+  }
+}
 
 /**
  * TERMS — the subdivisions of an academic year. Phase 2 slice 3.
@@ -81,12 +114,15 @@ export class TermService {
             eq(academicYears.schoolId, schoolId),
             scopeWhere(atSchoolLevel(scope), YEAR_SCOPE_COLUMNS),
           ),
-        );
+        )
+        // Serialises term saves (and session date moves) for this session.
+        .for("update");
       if (!year) {
         throw new Error(
           "Academic year not found in this school. A term cannot reference another school's year.",
         );
       }
+      await assertNoOverlap(tx, input.academicYearId, input);
 
       const [term] = await tx
         .insert(terms)
@@ -166,18 +202,35 @@ export class TermService {
    * contract), and the unique index refuses a colliding sequence (ADR-022).
    */
   async updateTerm(scope: DataScope, termId: string, input: UpdateTermInput) {
-    const [term] = await db
-      .update(terms)
-      .set(input)
-      .where(
-        and(
-          eq(terms.id, termId),
-          scopeWhere(atSchoolLevel(scope), TERM_SCOPE_COLUMNS),
-        ),
-      )
-      .returning();
+    return db.transaction(async (tx) => {
+      const where = and(
+        eq(terms.id, termId),
+        scopeWhere(atSchoolLevel(scope), TERM_SCOPE_COLUMNS),
+      );
+      const [before] = await tx
+        .select({
+          academicYearId: terms.academicYearId,
+          startDate: terms.startDate,
+          endDate: terms.endDate,
+        })
+        .from(terms)
+        .where(where);
+      if (!before) return null;
 
-    return term ?? null;
+      const startDate = input.startDate ?? before.startDate;
+      const endDate = input.endDate ?? before.endDate;
+      if (startDate !== before.startDate || endDate !== before.endDate) {
+        await tx
+          .select({ id: academicYears.id })
+          .from(academicYears)
+          .where(eq(academicYears.id, before.academicYearId))
+          .for("update");
+        await assertNoOverlap(tx, before.academicYearId, { startDate, endDate }, termId);
+      }
+
+      const [term] = await tx.update(terms).set(input).where(where).returning();
+      return term ?? null;
+    });
   }
 
   /**

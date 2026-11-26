@@ -8,8 +8,12 @@ import { db } from "@repo/db";
 import {
   academicYears,
   classSubjectMappings,
+  classSubjectResultSettings,
   classes,
+  examComponents,
   examSubjectSchedules,
+  exams,
+  resultAdjustments,
   sectionTeacherAssignments,
   schools,
   sections,
@@ -17,6 +21,7 @@ import {
   studentEnrollments,
   studentSubjectExceptionEvents,
   studentSubjectExceptions,
+  subjectParts,
   subjects,
   subjectTypes,
 } from "@repo/db/schema";
@@ -143,7 +148,7 @@ export class AssignmentService {
       }
 
       const [cls] = await tx
-        .select({ id: classes.id })
+        .select({ id: classes.id, isActive: classes.isActive })
         .from(classes)
         .where(
           and(
@@ -151,15 +156,22 @@ export class AssignmentService {
             eq(classes.schoolId, schoolId),
             scopeWhere(atSchoolLevel(scope), CLASS_SCOPE_COLUMNS),
           ),
-        );
+        )
+        .for("share");
       if (!cls) {
         throw new Error(
           "Class not found in this school. A mapping cannot reference another school's class.",
         );
       }
+      if (!cls.isActive) {
+        throw new ServiceRefusal(
+          "CONFLICT",
+          "This class is retired. Bring the class back before adding subjects to it.",
+        );
+      }
 
       const [subject] = await tx
-        .select({ id: subjects.id })
+        .select({ id: subjects.id, name: subjects.name, isActive: subjects.isActive })
         .from(subjects)
         .where(
           and(
@@ -167,10 +179,19 @@ export class AssignmentService {
             eq(subjects.schoolId, schoolId),
             scopeWhere(atSchoolLevel(scope), SUBJECT_SCOPE_COLUMNS),
           ),
-        );
+        )
+        // Shared lock: retiring the subject (which locks it for update) waits
+        // for this row, then counts it.
+        .for("share");
       if (!subject) {
         throw new Error(
           "Subject not found in this school. A mapping cannot reference another school's subject.",
+        );
+      }
+      if (!subject.isActive) {
+        throw new ServiceRefusal(
+          "CONFLICT",
+          `${subject.name} is retired. Bring the subject back before adding it to a class.`,
         );
       }
 
@@ -287,18 +308,28 @@ export class AssignmentService {
       const [mapping] = await tx.update(classSubjectMappings).set(input).where(where).returning();
       if (!mapping || !before || input.isElective === undefined || input.isElective === before.isElective) return mapping ?? null;
       // ADR-079: who takes a subject is the class list plus exceptions. Turning a
-      // subject optional ticks every current student, so nobody silently drops
-      // out of its marks sheet; turning it compulsory retires the ticks.
+      // subject optional keeps everyone who was taking it (a tick each), so
+      // nobody silently drops out of its marks sheet, and keeps the excused
+      // ones out (no tick). Turning it compulsory retires the ticks.
       const tenant = { organizationId: mapping.organizationId, schoolId: mapping.schoolId };
+      const excused = mapping.isElective
+        ? await tx
+            .select({ studentId: studentSubjectExceptions.studentId })
+            .from(studentSubjectExceptions)
+            .where(and(eq(studentSubjectExceptions.mappingId, mapping.id), eq(studentSubjectExceptions.isActive, true), eq(studentSubjectExceptions.takes, false)))
+        : [];
       await tx
         .update(studentSubjectExceptions)
         .set({ isActive: false })
         .where(and(eq(studentSubjectExceptions.mappingId, mapping.id), eq(studentSubjectExceptions.isActive, true)));
       if (mapping.isElective) {
-        const enrolled = await tx
-          .select({ studentId: studentEnrollments.studentId })
-          .from(studentEnrollments)
-          .where(and(eq(studentEnrollments.schoolId, mapping.schoolId), eq(studentEnrollments.classId, mapping.classId), eq(studentEnrollments.academicYearId, mapping.academicYearId), inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES])));
+        const out = new Set(excused.map((e) => e.studentId));
+        const enrolled = (
+          await tx
+            .select({ studentId: studentEnrollments.studentId })
+            .from(studentEnrollments)
+            .where(and(eq(studentEnrollments.schoolId, mapping.schoolId), eq(studentEnrollments.classId, mapping.classId), eq(studentEnrollments.academicYearId, mapping.academicYearId), inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES])))
+        ).filter((e) => !out.has(e.studentId));
         if (enrolled.length) {
           await tx.insert(studentSubjectExceptions).values(enrolled.map((e) => ({ ...tenant, academicYearId: mapping.academicYearId, studentId: e.studentId, mappingId: mapping.id, takes: true })));
           await tx.insert(studentSubjectExceptionEvents).values(enrolled.map((e) => ({ ...tenant, studentId: e.studentId, mappingId: mapping.id, takes: true, action: "set" as const })));
@@ -317,6 +348,13 @@ export class AssignmentService {
    * the SUBJECT — ending the mapping while papers exist leaves entered
    * marks no pipeline can publish or compute (M2). Both refuse with the
    * reason; that data is the record, not the template.
+   *
+   * Only THIS class's papers in THIS session count: Maths papers of another
+   * class, or of last session, say nothing about this list. Once nothing real
+   * hangs off the mapping, its setup rows go with it in the same transaction:
+   * who was picked or excused (and that log), its parts, and its combined-
+   * subject settings. Those reference the mapping with no ON DELETE, so
+   * leaving them would fail the delete on a foreign key.
    */
   async endClassSubjectMapping(scope: DataScope, mappingId: string) {
     return db.transaction(async (tx) => {
@@ -325,32 +363,110 @@ export class AssignmentService {
           id: classSubjectMappings.id,
           subjectId: classSubjectMappings.subjectId,
           schoolId: classSubjectMappings.schoolId,
-          subjectName: subjects.name,
+          classId: classSubjectMappings.classId,
+          academicYearId: classSubjectMappings.academicYearId,
         })
         .from(classSubjectMappings)
-        .innerJoin(subjects, eq(classSubjectMappings.subjectId, subjects.id))
         .where(
           and(
             eq(classSubjectMappings.id, mappingId),
             scopeWhere(atSchoolLevel(scope), MAPPING_SCOPE_COLUMNS),
           ),
-        );
+        )
+        .for("update");
       if (!mapping) return null;
+      const [subject] = await tx
+        .select({ name: subjects.name })
+        .from(subjects)
+        .where(eq(subjects.id, mapping.subjectId));
+      const subjectName = subject?.name ?? "This subject";
 
+      // Papers of this class and session (marks only ever sit on papers).
       const [paper] = await tx
         .select({ id: examSubjectSchedules.id })
         .from(examSubjectSchedules)
+        .innerJoin(exams, eq(exams.id, examSubjectSchedules.examId))
         .where(
           and(
-            eq(examSubjectSchedules.subjectId, mapping.subjectId),
             eq(examSubjectSchedules.schoolId, mapping.schoolId),
+            eq(examSubjectSchedules.subjectId, mapping.subjectId),
+            eq(examSubjectSchedules.classId, mapping.classId),
+            eq(exams.academicYearId, mapping.academicYearId),
           ),
         )
         .limit(1);
       if (paper) {
-        throw new Error(
-          `"${mapping.subjectName}" has exam papers in this school — removing the mapping would strand them outside every exam pipeline. End the papers first.`,
+        throw new ServiceRefusal(
+          "CONFLICT",
+          `${subjectName} has exam papers for this class this session, so it can't be taken off the list. Remove those papers first; if marks are already entered, keep the subject.`,
         );
+      }
+
+      // Marks added or taken away on a result (sports, moderation) are
+      // results too.
+      const [adjusted] = await tx
+        .select({ id: resultAdjustments.id })
+        .from(resultAdjustments)
+        .innerJoin(
+          studentEnrollments,
+          and(
+            eq(studentEnrollments.studentId, resultAdjustments.studentId),
+            eq(studentEnrollments.academicYearId, mapping.academicYearId),
+            eq(studentEnrollments.classId, mapping.classId),
+          ),
+        )
+        .where(
+          and(
+            eq(resultAdjustments.schoolId, mapping.schoolId),
+            eq(resultAdjustments.subjectId, mapping.subjectId),
+            eq(resultAdjustments.academicYearId, mapping.academicYearId),
+            eq(resultAdjustments.isActive, true),
+          ),
+        )
+        .limit(1);
+      if (adjusted) {
+        throw new ServiceRefusal(
+          "CONFLICT",
+          `${subjectName} has marks added to results for this class this session, so it can't be taken off the list. Remove those changes first.`,
+        );
+      }
+
+      // A part a paper uses means marks may hang off it.
+      const parts = await tx
+        .select({ id: subjectParts.id })
+        .from(subjectParts)
+        .where(eq(subjectParts.mappingId, mapping.id));
+      if (parts.length > 0) {
+        const [usedPart] = await tx
+          .select({ id: examComponents.id })
+          .from(examComponents)
+          .where(inArray(examComponents.partId, parts.map((p) => p.id)))
+          .limit(1);
+        if (usedPart) {
+          throw new ServiceRefusal(
+            "CONFLICT",
+            `${subjectName} has parts used by exam papers, so it can't be taken off the list. Remove those papers first.`,
+          );
+        }
+      }
+
+      // Setup only from here: who takes it, its parts, combined settings.
+      await tx
+        .delete(studentSubjectExceptions)
+        .where(eq(studentSubjectExceptions.mappingId, mapping.id));
+      await tx
+        .delete(studentSubjectExceptionEvents)
+        .where(eq(studentSubjectExceptionEvents.mappingId, mapping.id));
+      // Members of a combined subject being removed go back to normal subjects.
+      await tx
+        .update(classSubjectResultSettings)
+        .set({ combinedIntoMappingId: null })
+        .where(eq(classSubjectResultSettings.combinedIntoMappingId, mapping.id));
+      await tx
+        .delete(classSubjectResultSettings)
+        .where(eq(classSubjectResultSettings.mappingId, mapping.id));
+      if (parts.length > 0) {
+        await tx.delete(subjectParts).where(eq(subjectParts.mappingId, mapping.id));
       }
 
       const [removed] = await tx
@@ -481,7 +597,12 @@ export class AssignmentService {
     const organizationId = scope.organizationId;
 
     const [section] = await tx
-      .select({ id: sections.id, academicYearId: sections.academicYearId })
+      .select({
+        id: sections.id,
+        academicYearId: sections.academicYearId,
+        classId: sections.classId,
+        status: sections.status,
+      })
       .from(sections)
       .where(
         and(
@@ -489,10 +610,17 @@ export class AssignmentService {
           eq(sections.schoolId, schoolId),
           scopeWhere(atSchoolLevel(scope), SECTION_SCOPE_COLUMNS),
         ),
-      );
+      )
+      .for("share");
     if (!section) {
       throw new Error(
         "Section not found in this school. A teacher cannot be assigned to another school's section.",
+      );
+    }
+    if (section.status !== "active") {
+      throw new ServiceRefusal(
+        "CONFLICT",
+        "This section is retired. Bring the section back before giving it a teacher.",
       );
     }
 
@@ -506,7 +634,7 @@ export class AssignmentService {
 
     if (input.subjectId) {
       const [subject] = await tx
-        .select({ id: subjects.id })
+        .select({ id: subjects.id, name: subjects.name })
         .from(subjects)
         .where(
           and(
@@ -518,6 +646,25 @@ export class AssignmentService {
       if (!subject) {
         throw new Error(
           "Subject not found in this school. A subject_teacher cannot be assigned another school's subject.",
+        );
+      }
+      // A subject teacher teaches a subject the class actually has this
+      // session; otherwise the seat appears on no marks sheet.
+      const [onList] = await tx
+        .select({ id: classSubjectMappings.id })
+        .from(classSubjectMappings)
+        .where(
+          and(
+            eq(classSubjectMappings.schoolId, schoolId),
+            eq(classSubjectMappings.academicYearId, section.academicYearId),
+            eq(classSubjectMappings.classId, section.classId),
+            eq(classSubjectMappings.subjectId, input.subjectId),
+          ),
+        );
+      if (!onList) {
+        throw new ServiceRefusal(
+          "BAD_REQUEST",
+          `${subject.name} isn't on this class's subject list this session. Add it to the class first, then choose its teacher.`,
         );
       }
     }
