@@ -256,10 +256,11 @@ export class ClassSubjectSetupService {
     return db.transaction(async (tx) => {
       const [mappings, enrolled] = await Promise.all([
         tx.select({ id: classSubjectMappings.id, isElective: classSubjectMappings.isElective }).from(classSubjectMappings).where(and(eq(classSubjectMappings.schoolId, schoolId), eq(classSubjectMappings.classId, input.classId), eq(classSubjectMappings.academicYearId, input.academicYearId), inArray(classSubjectMappings.id, mappingIds))),
-        tx.select({ studentId: studentEnrollments.studentId }).from(studentEnrollments).where(and(eq(studentEnrollments.schoolId, schoolId), eq(studentEnrollments.classId, input.classId), eq(studentEnrollments.academicYearId, input.academicYearId), inArray(studentEnrollments.studentId, studentIds))),
+        // Children on the books only: one who has left keeps the subjects they had.
+        tx.select({ studentId: studentEnrollments.studentId }).from(studentEnrollments).where(and(eq(studentEnrollments.schoolId, schoolId), eq(studentEnrollments.classId, input.classId), eq(studentEnrollments.academicYearId, input.academicYearId), inArray(studentEnrollments.studentId, studentIds), inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]))),
       ]);
       if (mappings.length !== mappingIds.length) throw refuse("BAD_REQUEST", "A subject isn't one of this class's subjects.");
-      if (new Set(enrolled.map((e) => e.studentId)).size !== studentIds.length) throw refuse("BAD_REQUEST", "A student isn't in this class this year.");
+      if (new Set(enrolled.map((e) => e.studentId)).size !== studentIds.length) throw refuse("BAD_REQUEST", "A student isn't studying in this class this year. Children who have left can't have their subjects changed.");
       const elective = new Map(mappings.map((m) => [m.id, m.isElective]));
       // Last change per pair wins.
       const last = new Map<string, { studentId: string; mappingId: string; takes: boolean }>();
@@ -294,13 +295,16 @@ export class ClassSubjectSetupService {
   /** A student's own stream (null = follow the section). Updates this year's enrolment only. */
   async setStudentStream(scope: DataScope, input: SetStudentStreamInput) {
     const schoolId = requireSchoolId(scope);
-    const rows = await db
-      .update(studentEnrollments)
-      .set({ stream: input.stream })
-      .where(and(eq(studentEnrollments.schoolId, schoolId), eq(studentEnrollments.classId, input.classId), eq(studentEnrollments.academicYearId, input.academicYearId), inArray(studentEnrollments.studentId, input.studentIds)))
-      .returning({ studentId: studentEnrollments.studentId });
-    if (rows.length !== new Set(input.studentIds).size) throw refuse("BAD_REQUEST", "A student isn't in this class this year.");
-    return { changed: rows.length };
+    // One transaction: a refusal must leave every stream as it was.
+    return db.transaction(async (tx) => {
+      const rows = await tx
+        .update(studentEnrollments)
+        .set({ stream: input.stream })
+        .where(and(eq(studentEnrollments.schoolId, schoolId), eq(studentEnrollments.classId, input.classId), eq(studentEnrollments.academicYearId, input.academicYearId), inArray(studentEnrollments.studentId, input.studentIds), inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES])))
+        .returning({ studentId: studentEnrollments.studentId });
+      if (rows.length !== new Set(input.studentIds).size) throw refuse("BAD_REQUEST", "A student isn't studying in this class this year. Children who have left can't have their stream changed.");
+      return { changed: rows.length };
+    });
   }
 }
 

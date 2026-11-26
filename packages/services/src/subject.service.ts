@@ -8,8 +8,9 @@ import type {
   UpdateSubjectInput,
 } from "@repo/contracts";
 import { db } from "@repo/db";
-import { subjects } from "@repo/db/schema";
-import { and, asc, eq } from "drizzle-orm";
+import { academicYears, classSubjectMappings, subjects } from "@repo/db/schema";
+import { and, asc, countDistinct, eq, ne } from "drizzle-orm";
+import { refuse } from "./service-error";
 
 /**
  * SUBJECTS — the school's subject catalogue. Phase 2 slice 1.
@@ -138,18 +139,48 @@ export class SubjectService {
 
   /** Never a DELETE (hard rule 2) — results and fee structures point at it. */
   async deactivateSubject(scope: DataScope, subjectId: string) {
-    const [subject] = await db
-      .update(subjects)
-      .set({ isActive: false })
-      .where(
-        and(
-          eq(subjects.id, subjectId),
-          scopeWhere(atSchoolLevel(scope), SUBJECT_SCOPE_COLUMNS),
-        ),
-      )
-      .returning();
+    return db.transaction(async (tx) => {
+      const where = and(
+        eq(subjects.id, subjectId),
+        scopeWhere(atSchoolLevel(scope), SUBJECT_SCOPE_COLUMNS),
+      );
+      // Locked: a class adding this subject meanwhile holds a shared lock on
+      // it, so the count below sees that row.
+      const [own] = await tx
+        .select({ name: subjects.name })
+        .from(subjects)
+        .where(where)
+        .for("update");
+      if (!own) return null;
 
-    return subject ?? null;
+      // Retired subjects drop out of pickers but not off class lists, so a
+      // class still teaching it in a running session would lose it on
+      // screens. Past (closed) sessions keep theirs as history.
+      const [taught] = await tx
+        .select({ total: countDistinct(classSubjectMappings.classId) })
+        .from(classSubjectMappings)
+        .innerJoin(academicYears, eq(academicYears.id, classSubjectMappings.academicYearId))
+        .where(
+          and(
+            eq(classSubjectMappings.subjectId, subjectId),
+            ne(academicYears.status, "closed"),
+          ),
+        );
+      const n = taught?.total ?? 0;
+      if (n > 0) {
+        throw refuse(
+          "CONFLICT",
+          `${own.name} is on the subject list of ${n === 1 ? "1 class" : `${n} classes`} in a session that isn't closed. Take it off those classes first.`,
+        );
+      }
+
+      const [subject] = await tx
+        .update(subjects)
+        .set({ isActive: false })
+        .where(where)
+        .returning();
+      return subject ?? null;
+    });
   }
 
   /**
