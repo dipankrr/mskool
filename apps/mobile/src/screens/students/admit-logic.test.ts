@@ -1,5 +1,7 @@
 import {
+  admitPayload,
   admitSteps,
+  duplicatesToWarn,
   emptyFamilyForm,
   familyPayloads,
   filledMoreGroups,
@@ -359,5 +361,58 @@ describe("findOwnEarlierSave", () => {
   it("needs the number, name and birth date", () => {
     expect(findOwnEarlierSave({ ...form, dateOfBirth: null }, [row()])).toBeNull();
     expect(findOwnEarlierSave({ ...form, admissionNumber: " " }, [row()])).toBeNull();
+  });
+});
+
+describe("admitPayload", () => {
+  const student = {
+    admissionNumber: "2026-015",
+    firstName: "Aditi",
+    lastName: "Sharma",
+    dateOfBirth: "2014-06-12",
+    gender: "female" as const,
+  };
+
+  it("sends the class and the family with the student, as one save", () => {
+    const family: FamilyForm = {
+      ...emptyFamilyForm(),
+      father: { name: "Ravi", phone: "9876543210" },
+    };
+    const body = admitPayload({
+      student,
+      academicYearId: "y1",
+      classId: "c6",
+      sectionId: "s6a",
+      newAdmission: true,
+      family,
+    });
+    expect([body.enrollment, body.guardians?.map((g) => [g.relation, g.isPrimary])]).toEqual([
+      { academicYearId: "y1", classId: "c6", sectionId: "s6a", isNewAdmission: true },
+      [["father", true]],
+    ]);
+  });
+
+  it("leaves the class out when none was chosen, and the family when it can't be saved", () => {
+    const body = admitPayload({
+      student,
+      academicYearId: "y1",
+      classId: null,
+      sectionId: null,
+      newAdmission: null,
+      family: null,
+    });
+    expect([body.enrollment, body.guardians]).toEqual([undefined, []]);
+  });
+});
+
+describe("duplicatesToWarn", () => {
+  it("skips this form's own earlier save, which holds the same number", () => {
+    const matches = [
+      { id: "a", admissionNumber: "2026-015" },
+      { id: "b", admissionNumber: "2026-002" },
+    ];
+    expect(duplicatesToWarn({ admissionNumber: " 2026-015 " }, matches).map((m) => m.id)).toEqual([
+      "b",
+    ]);
   });
 });
