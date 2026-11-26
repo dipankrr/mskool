@@ -1,3 +1,5 @@
+import { enrollmentSelectSchema } from "./enrollment.contract";
+import { addGuardianInput, guardianViewSchema } from "./guardian.contract";
 import { imageRefSchema } from "./storage.contract";
 import { students } from "@repo/db/schema";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
@@ -194,3 +196,59 @@ export const studentsByAdmissionsOutput = z.array(studentsByAdmissionsRow);
 export type StudentsByAdmissionsInput = z.infer<typeof studentsByAdmissionsInput>;
 export type StudentsByAdmissionsRow = z.infer<typeof studentsByAdmissionsRow>;
 export type StudentsByAdmissionsOutput = z.infer<typeof studentsByAdmissionsOutput>;
+
+/**
+ * ADMIT (one save): the student, their place in a session, and their family,
+ * written in one transaction (`admissionService.admit`), so a refusal anywhere
+ * leaves nothing half-saved. The photo and anything else optional follow it.
+ *
+ * The admission number may be left blank: the server gives the next one in
+ * the school's sequence (see `student.nextAdmissionNumber`). A typed number is
+ * still checked unique by the database.
+ */
+export const admitStudentInput = z.object({
+  student: createStudentSchema.extend({
+    admissionNumber: z.string().trim().max(50).optional(),
+  }),
+  /** Omitted: the student is admitted without a class yet. */
+  enrollment: z
+    .object({
+      academicYearId: z.uuid(),
+      classId: z.uuid(),
+      sectionId: z.uuid().nullish(),
+      rollNumber: z.string().trim().min(1).max(20).nullish(),
+      isNewAdmission: z.boolean().nullish(),
+    })
+    .optional(),
+  /** Each one is a `guardian.add` body. */
+  guardians: z.array(addGuardianInput).max(6).default([]),
+});
+export type AdmitStudentInput = z.input<typeof admitStudentInput>;
+
+export const admitStudentOutput = z.object({
+  student: studentSelectSchema,
+  enrollment: enrollmentSelectSchema.nullable(),
+  guardians: z.array(guardianViewSchema),
+});
+export type AdmitStudentOutput = z.infer<typeof admitStudentOutput>;
+
+/** What the admit form fills the admission number with: the next in sequence. */
+export const nextAdmissionNumberOutput = z.object({ admissionNumber: z.string() });
+
+/** Active students with the same name and birth date: a caution, never a block. */
+export const possibleDuplicatesInput = z.object({
+  firstName: z.string().trim().min(1).max(100),
+  lastName: z.string().trim().min(1).max(100),
+  dateOfBirth: isoDate,
+});
+export const possibleDuplicatesOutput = z.array(
+  z.object({
+    id: z.uuid(),
+    firstName: z.string(),
+    middleName: z.string().nullable(),
+    lastName: z.string(),
+    admissionNumber: z.string(),
+    dateOfBirth: z.string(),
+  }),
+);
+export type PossibleDuplicate = z.infer<typeof possibleDuplicatesOutput>[number];

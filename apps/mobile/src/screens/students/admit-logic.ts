@@ -1,4 +1,9 @@
-import type { AddGuardianInput, GuardianView } from "@repo/contracts";
+import type {
+  AddGuardianInput,
+  AdmitStudentInput,
+  CreateStudentInput,
+  GuardianView,
+} from "@repo/contracts";
 
 import { copy } from "../../lib/copy";
 import { normaliseStudentDigits, validateStudentField, validateStudentForm } from "./student-form";
@@ -317,6 +322,45 @@ export function sectionStrength(
     counts.set(enrollment.sectionId, (counts.get(enrollment.sectionId) ?? 0) + 1);
   }
   return counts;
+}
+
+// ---------------------------------------------------------------------- save
+
+/** The `student.admit` body: everything the desk typed, sent as one save. */
+export function admitPayload(args: {
+  student: CreateStudentInput;
+  academicYearId: string | null;
+  classId: string | null;
+  sectionId: string | null;
+  newAdmission: boolean | null;
+  family: FamilyForm | null;
+}): AdmitStudentInput {
+  return {
+    student: args.student,
+    ...(args.classId && args.academicYearId
+      ? {
+          enrollment: {
+            academicYearId: args.academicYearId,
+            classId: args.classId,
+            ...(args.sectionId ? { sectionId: args.sectionId } : {}),
+            ...(args.newAdmission === null ? {} : { isNewAdmission: args.newAdmission }),
+          },
+        }
+      : {}),
+    guardians: args.family ? familyPayloads(args.family).map(({ payload }) => payload) : [],
+  };
+}
+
+/**
+ * The possible duplicates worth asking about before saving. A match holding
+ * the very number this form is saving is this form's own earlier save (a reply
+ * lost on a weak network), not another child: the save itself recovers that.
+ */
+export function duplicatesToWarn<T extends { admissionNumber: string }>(
+  form: Pick<StudentForm, "admissionNumber">,
+  matches: readonly T[],
+): T[] {
+  return matches.filter((match) => !sameText(match.admissionNumber, form.admissionNumber));
 }
 
 export function studentFullName(

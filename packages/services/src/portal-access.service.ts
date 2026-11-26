@@ -13,12 +13,26 @@ import { db } from "@repo/db";
 import {
   account,
   authzAuditLog,
+  guardians,
   studentGuardians,
   studentPortalAccess,
   students,
   user,
 } from "@repo/db/schema";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Executor = typeof db | Tx;
+
+/**
+ * A pause is not a revoke: when a child stops (left, or the record was
+ * deactivated) their family links switch off with `revokedAt` left empty, and
+ * rejoining switches them back on. The audit rows ride `role_revoked` and
+ * `portal_activated` like the other link changes, because the action enum has
+ * no closer value and adding one is a migration.
+ */
+const PAUSE_PERMISSION = "portal_access:pause";
+const RESUME_PERMISSION = "portal_access:resume";
 
 /**
  * The claim refusal, shared by every public trio check (ADR-037). One
@@ -108,12 +122,14 @@ export class PortalAccessService {
     scope: DataScope,
     actorUserId: string,
     input: { studentId: string; phone: string; guardianId?: string },
+    /** The admission's transaction, when the link is part of one save. */
+    ex: Executor = db,
   ) {
     const digits = normalizePhone(input.phone);
     if (!digits) throw new Error("A phone number is 10 digits.");
     const schoolId = requireSchoolId(scope);
 
-    const [student] = await db
+    const [student] = await ex
       .select({
         id: students.id,
         firstName: students.firstName,
@@ -127,7 +143,7 @@ export class PortalAccessService {
     // The guardian gate (people.ts): the link must name a live
     // portal-enabled guardian relation when one is named at all.
     if (input.guardianId) {
-      const [relation] = await db
+      const [relation] = await ex
         .select({
           canAccessPortal: studentGuardians.canAccessPortal,
           endedOn: studentGuardians.endedOn,
@@ -148,13 +164,13 @@ export class PortalAccessService {
       }
     }
 
-    let [login] = await db
+    let [login] = await ex
       .select({ id: user.id })
       .from(user)
       .where(eq(user.username, digits))
       .limit(1);
     if (!login) {
-      const [created] = await db
+      const [created] = await ex
         .insert(user)
         .values({
           id: crypto.randomUUID(),
@@ -170,7 +186,7 @@ export class PortalAccessService {
     }
     const userId = login.id;
 
-    const [existing] = await db
+    const [existing] = await ex
       .select()
       .from(studentPortalAccess)
       .where(
@@ -184,7 +200,7 @@ export class PortalAccessService {
       // Active stays active; revoked re-pends; guardian backfills when the
       // row never named one. No secret is ever touched here.
       if (existing.isActive) return existing;
-      const [reopened] = await db
+      const [reopened] = await ex
         .update(studentPortalAccess)
         .set({
           isActive: false,
@@ -193,7 +209,7 @@ export class PortalAccessService {
         })
         .where(eq(studentPortalAccess.id, existing.id))
         .returning();
-      await db.insert(authzAuditLog).values({
+      await ex.insert(authzAuditLog).values({
         organizationId: scope.organizationId,
         action: "portal_activated",
         actorUserId,
@@ -206,7 +222,7 @@ export class PortalAccessService {
       return reopened ?? null;
     }
 
-    const [access] = await db
+    const [access] = await ex
       .insert(studentPortalAccess)
       .values({
         userId,
@@ -216,7 +232,7 @@ export class PortalAccessService {
       })
       .returning();
 
-    await db.insert(authzAuditLog).values({
+    await ex.insert(authzAuditLog).values({
       organizationId: scope.organizationId,
       action: "portal_activated",
       actorUserId,
@@ -421,6 +437,138 @@ export class PortalAccessService {
     await invalidateUserAuthCache(input.userId);
 
     return true;
+  }
+
+  /**
+   * A child stopped (left, or their record was deactivated): every live link
+   * to them switches off, `revokedAt` left empty so a rejoin can switch it back
+   * on. Pending links are already off and stay as they are. One audit row per
+   * paused login, which is what `resumeForStudent` reads to know which links
+   * were signed in before.
+   *
+   * Runs inside the caller's transaction and returns the logins it touched;
+   * the caller clears their auth cache once the transaction has committed, so
+   * a read in between cannot cache the old answer again.
+   */
+  async pauseForStudent(
+    tx: Tx,
+    organizationId: string,
+    actorUserId: string | null,
+    studentId: string,
+    reason: string,
+  ): Promise<string[]> {
+    const paused = await tx
+      .update(studentPortalAccess)
+      .set({ isActive: false })
+      .where(
+        and(
+          eq(studentPortalAccess.studentId, studentId),
+          eq(studentPortalAccess.isActive, true),
+          isNull(studentPortalAccess.revokedAt),
+        ),
+      )
+      .returning({ userId: studentPortalAccess.userId });
+    if (paused.length === 0) return [];
+    await tx.insert(authzAuditLog).values(
+      paused.map((row) => ({
+        organizationId,
+        action: "role_revoked" as const,
+        actorUserId,
+        targetUserId: row.userId,
+        scopeId: studentId,
+        permission: PAUSE_PERMISSION,
+        details: { studentId, reason, paused: true },
+      })),
+    );
+    return paused.map((row) => row.userId);
+  }
+
+  /**
+   * The child rejoined: links paused when they stopped switch back on, but
+   * only where nobody revoked them since (`revokedAt` still empty), nothing
+   * re-pended them since (a fresh link must be claimed), and the guardian
+   * relation is still live with family access allowed. A link that names no
+   * guardian counts when a live portal-enabled guardian still has its number.
+   *
+   * Same transaction and cache contract as `pauseForStudent`.
+   */
+  async resumeForStudent(
+    tx: Tx,
+    organizationId: string,
+    actorUserId: string | null,
+    studentId: string,
+  ): Promise<string[]> {
+    const candidates = await tx
+      .select({
+        id: studentPortalAccess.id,
+        userId: studentPortalAccess.userId,
+        guardianId: studentPortalAccess.guardianId,
+        username: user.username,
+      })
+      .from(studentPortalAccess)
+      .innerJoin(user, eq(user.id, studentPortalAccess.userId))
+      .where(
+        and(
+          eq(studentPortalAccess.studentId, studentId),
+          eq(studentPortalAccess.isActive, false),
+          isNull(studentPortalAccess.revokedAt),
+        ),
+      );
+    if (candidates.length === 0) return [];
+
+    const liveRelations = await tx
+      .select({ guardianId: studentGuardians.guardianId, phone: guardians.phone })
+      .from(studentGuardians)
+      .innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
+      .where(
+        and(
+          eq(studentGuardians.studentId, studentId),
+          isNull(studentGuardians.endedOn),
+          eq(studentGuardians.canAccessPortal, true),
+        ),
+      );
+
+    const resumed: { id: string; userId: string }[] = [];
+    for (const row of candidates) {
+      const live = row.guardianId
+        ? liveRelations.some((rel) => rel.guardianId === row.guardianId)
+        : liveRelations.some((rel) => rel.phone === row.username);
+      if (!live) continue;
+      // The latest thing that happened to this login's link decides: only a
+      // pause is undone here. A re-pend or a revoke after it stays as it is.
+      const [last] = await tx
+        .select({ action: authzAuditLog.action, permission: authzAuditLog.permission })
+        .from(authzAuditLog)
+        .where(
+          and(
+            eq(authzAuditLog.organizationId, organizationId),
+            eq(authzAuditLog.targetUserId, row.userId),
+            eq(authzAuditLog.scopeId, studentId),
+          ),
+        )
+        .orderBy(desc(authzAuditLog.createdAt))
+        .limit(1);
+      if (last?.permission !== PAUSE_PERMISSION) continue;
+      resumed.push({ id: row.id, userId: row.userId });
+    }
+    if (resumed.length === 0) return [];
+
+    await tx
+      .update(studentPortalAccess)
+      .set({ isActive: true })
+      .where(inArray(studentPortalAccess.id, resumed.map((row) => row.id)));
+    await tx.insert(authzAuditLog).values(
+      resumed.map((row) => ({
+        organizationId,
+        action: "portal_activated" as const,
+        actorUserId,
+        targetUserId: row.userId,
+        scopeId: studentId,
+        permission: RESUME_PERMISSION,
+        details: { studentId, resumed: true },
+      })),
+    );
+    return resumed.map((row) => row.userId);
   }
 
   /** One student's link rows with the login identifier staff must see. */
