@@ -252,8 +252,8 @@ export const enrollmentRouter = router({
 
   /**
    * Moves a child within this session: another section of the same class, or
-   * a corrected class (refused once fees, marks, cards or subject choices
-   * exist). The gate covers the child's CURRENT place; the caller must also be
+   * a corrected class (refused once fees, marks or cards exist; subject
+   * choices are cleared with the move). The gate covers the child's CURRENT place; the caller must also be
    * allowed at the place they are moving the child to.
    */
   move: staffProcedure("enrollment:update", {
@@ -290,11 +290,16 @@ export const enrollmentRouter = router({
           message: "You can't move students into that class or section.",
         });
       }
-      return enrollmentService.moveEnrollment(ctx.scope, input.id, {
-        classId: input.toClassId,
-        sectionId: input.toSectionId ?? null,
-        rollNumber: input.rollNumber,
-      });
+      return enrollmentService.moveEnrollment(
+        ctx.scope,
+        input.id,
+        {
+          classId: input.toClassId,
+          sectionId: input.toSectionId ?? null,
+          rollNumber: input.rollNumber,
+        },
+        ctx.userId,
+      );
     }),
 
   /**

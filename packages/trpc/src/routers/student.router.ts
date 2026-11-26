@@ -1,5 +1,10 @@
 import {
+  admitStudentInput,
+  admitStudentOutput,
   createStudentSchema,
+  nextAdmissionNumberOutput,
+  possibleDuplicatesInput,
+  possibleDuplicatesOutput,
   studentRosterInput,
   studentRosterOutput,
   studentRosterSummaryInput,
@@ -13,7 +18,8 @@ import {
   uploadRequestSchema,
   uploadTicketSchema,
 } from "@repo/contracts";
-import { idCardService, studentService } from "@repo/services";
+import { can, loadScopeNode, type Permission } from "@repo/authz";
+import { admissionService, idCardService, studentService } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
@@ -168,6 +174,57 @@ export const studentRouter = router({
       return studentService.createStudent(ctx.scope, input.data);
     }),
 
+  /**
+   * The admit flow's one save: the student, their class for the session and
+   * their family in one transaction (`admissionService.admit`), so a refusal
+   * saves nothing and a retry starts clean. The class and family parts ask
+   * the permissions their own endpoints ask (enrollment:create,
+   * student:update) on the same school. A blank admission number is given the
+   * next one in the school's sequence.
+   */
+  admit: staffProcedure("student:create")
+    .input(admitStudentInput.extend({ schoolId: z.uuid() }))
+    .output(admitStudentOutput)
+    .mutation(async ({ ctx, input }) => {
+      const node = await loadScopeNode(input.schoolId, ctx.organizationId);
+      const allowed = (permission: Permission) =>
+        Boolean(
+          node &&
+            can(ctx.authCache, permission, {
+              organizationId: ctx.organizationId,
+              nodeId: input.schoolId,
+              node,
+            }),
+        );
+      if (input.enrollment && !allowed("enrollment:create")) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "You can't place students in a class. Admit them without a class.",
+        });
+      }
+      if (input.guardians.length > 0 && !allowed("student:update")) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "You can't add family details. Admit the student without them.",
+        });
+      }
+      return admissionService.admit(ctx.scope, ctx.userId, input);
+    }),
+
+  /** The admission number the admit form fills in: the next in sequence. */
+  nextAdmissionNumber: staffProcedure("student:create")
+    .input(z.object({ schoolId: z.uuid() }))
+    .output(nextAdmissionNumberOutput)
+    .query(async ({ ctx }) => ({
+      admissionNumber: await admissionService.nextAdmissionNumber(ctx.scope),
+    })),
+
+  /** Active students with the same name and birth date, for the admit warning. */
+  possibleDuplicates: staffProcedure("student:read")
+    .input(possibleDuplicatesInput.extend({ schoolId: z.uuid() }))
+    .output(possibleDuplicatesOutput)
+    .query(({ ctx, input }) => admissionService.possibleDuplicates(ctx.scope, input)),
+
   // Labels and demographics — the contract omits the admission number and the
   // status (identity and life cycle are not PATCHable). Cover gate (ADR-017
   // strict): reads opt into overlap; writes never do.
@@ -278,14 +335,29 @@ export const studentRouter = router({
       idCardService.getStudentPhoto(ctx.scope, input.id).then((photo) => ({ photo })),
     ),
 
-  /** Brings back a student who left, reopening their latest enrollment (ADR-057). */
+  /**
+   * Brings back a student who left (ADR-057): reopens their row when they left
+   * in the current session, or places them in the current session when they
+   * left in an earlier one. Named toClassId / toSectionId because the base
+   * input reads classId / sectionId as the node being addressed.
+   */
   rejoin: staffProcedure("student:update", {
     resolveOwner: resolveStudentOwner,
   })
-    .input(z.object({ id: z.uuid() }))
+    .input(
+      z.object({
+        id: z.uuid(),
+        /** The class to join, when their old class has been retired. */
+        toClassId: z.uuid().optional(),
+        toSectionId: z.uuid().optional(),
+      }),
+    )
     .output(studentSelectSchema)
     .mutation(async ({ ctx, input }) => {
-      const student = await studentService.rejoinStudent(ctx.scope, input.id);
+      const student = await studentService.rejoinStudent(ctx.scope, input.id, ctx.userId, {
+        classId: input.toClassId,
+        sectionId: input.toSectionId,
+      });
 
       if (!student) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Student not found." });
