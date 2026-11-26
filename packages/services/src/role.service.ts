@@ -29,7 +29,20 @@ import {
   schools,
   user,
 } from "@repo/db/schema";
-import { and, asc, desc, eq, gte, inArray, isNull, lte, notInArray, or } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { ServiceRefusal } from "./service-error";
 
 /**
@@ -55,7 +68,72 @@ import { ServiceRefusal } from "./service-error";
  * builder has already authorized against the addressed node.
  */
 
+/** Told when an action would leave the organisation with nobody to run it. */
+export const LAST_ADMIN_REFUSAL =
+  "This is the organisation's only admin. Make someone else an admin first.";
+
+/** A transaction handle, the same shape `db.transaction` passes in. */
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 export class RoleService {
+  /**
+   * The last-admin guard. Locks the organisation row (so two admins ending
+   * each other's access at once are serialised), then refuses when the
+   * action would end every org_admin grant that still works: live, unexpired,
+   * and held by someone whose staff sign-in still works here (active or on
+   * leave, not switched off or suspended).
+   *
+   * `ending` names what the action takes away: one grant, or every grant a
+   * person holds (they leave or are suspended). Ending something that does
+   * not count today (an expired grant) is never refused.
+   *
+   * Call it inside the same transaction that writes the change, so the next
+   * caller's check sees it.
+   */
+  async assertNotLastAdmin(
+    tx: Tx,
+    organizationId: string,
+    ending: { assignmentId: string } | { userId: string },
+  ) {
+    await tx
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId))
+      .for("update");
+
+    const now = new Date();
+    const working = await tx
+      .select({ id: roleAssignments.id, userId: roleAssignments.userId })
+      .from(roleAssignments)
+      .innerJoin(
+        staff,
+        and(
+          eq(staff.userId, roleAssignments.userId),
+          eq(staff.organizationId, organizationId),
+        ),
+      )
+      .innerJoin(user, eq(user.id, roleAssignments.userId))
+      .where(
+        and(
+          eq(roleAssignments.organizationId, organizationId),
+          eq(roleAssignments.roleType, "org_admin"),
+          isNull(roleAssignments.revokedAt),
+          or(isNull(roleAssignments.expiresAt), gt(roleAssignments.expiresAt, now)),
+          inArray(staff.status, ["active", "on_leave"]),
+          sql`coalesce(${user.username}, '') not like 'left.%'`,
+          sql`coalesce(${user.username}, '') not like 'suspended.%'`,
+        ),
+      );
+
+    const isEnding = (row: { id: string; userId: string }) =>
+      "assignmentId" in ending ? row.id === ending.assignmentId : row.userId === ending.userId;
+    const ends = working.filter(isEnding);
+    const stays = working.filter((row) => !isEnding(row));
+    if (ends.length > 0 && stays.length === 0) {
+      throw new ServiceRefusal("CONFLICT", LAST_ADMIN_REFUSAL);
+    }
+  }
+
   /**
    * Grants `roleType` at the node named by `scopeId`. The builder has
    * already confirmed the CALLER covers that node (the request is
@@ -192,11 +270,18 @@ export class RoleService {
       );
     if (!row) return null;
 
-    const [revoked] = await db
-      .update(roleAssignments)
-      .set({ revokedAt: new Date(), revokedBy: actorUserId })
-      .where(eq(roleAssignments.id, assignmentId))
-      .returning();
+    const revoked = await db.transaction(async (tx) => {
+      if (row.roleType === "org_admin") {
+        await this.assertNotLastAdmin(tx, organizationId, { assignmentId });
+      }
+      const [done] = await tx
+        .update(roleAssignments)
+        .set({ revokedAt: new Date(), revokedBy: actorUserId })
+        .where(and(eq(roleAssignments.id, assignmentId), isNull(roleAssignments.revokedAt)))
+        .returning();
+      return done;
+    });
+    if (!revoked) return null;
 
     await db.insert(authzAuditLog).values({
       organizationId,
@@ -811,11 +896,20 @@ export class RoleService {
     if (row.roleType === "class_teacher" || row.roleType === "subject_teacher") {
       throw new ServiceRefusal("BAD_REQUEST", "Teacher roles follow Teaching. Change it there.");
     }
-    const [updated] = await db
-      .update(roleAssignments)
-      .set({ expiresAt: expiresAt ? new Date(expiresAt) : null })
-      .where(eq(roleAssignments.id, assignmentId))
-      .returning();
+    const nextEnd = expiresAt ? new Date(expiresAt) : null;
+    const updated = await db.transaction(async (tx) => {
+      // An end date already past ends the grant today: the same guard as a
+      // revoke, or the last admin could be locked out through "extend".
+      if (row.roleType === "org_admin" && nextEnd && nextEnd <= new Date()) {
+        await this.assertNotLastAdmin(tx, organizationId, { assignmentId });
+      }
+      const [done] = await tx
+        .update(roleAssignments)
+        .set({ expiresAt: nextEnd })
+        .where(eq(roleAssignments.id, assignmentId))
+        .returning();
+      return done;
+    });
     await db.insert(authzAuditLog).values({
       organizationId,
       action: "role_extended",

@@ -1,8 +1,9 @@
 import rateLimit from "express-rate-limit";
 import { Router, type Express, type Request, type Response } from "express";
 import { claimPortalAccessInput } from "@repo/contracts";
-import { portalAccessService, portalCredentialState } from "@repo/services";
+import { CLAIM_MISMATCH, portalAccessService, portalCredentialState } from "@repo/services";
 import { env } from "./env";
+import { answerPublicError } from "./public-error";
 
 /**
  * PUBLIC claim endpoint (ADR-037) — the only credential-shaped route that
@@ -56,15 +57,9 @@ async function handleClaim(req: Request, res: Response) {
     const result = await portalAccessService.claim(parsed.data);
     res.json({ ok: true, students: result.activatedStudentIds.length });
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Something went wrong.";
-    // setUserPassword's own length refusal is safe to surface (it names no
-    // record); everything else from the claim is already uniform.
-    if (/between \d+ and \d+ characters/.test(message)) {
-      res.status(400).json({ error: message });
-      return;
-    }
-    res.status(400).json({ error: message });
+    // The uniform mismatch and setUserPassword's length refusal are safe to
+    // surface (they name no record); anything else is logged, not echoed.
+    answerPublicError(res, "portal/claim", error, [CLAIM_MISMATCH]);
   }
 }
 
@@ -75,8 +70,12 @@ export function mountPortalClaim(app: Express) {
   }
   portalClaimRouter.post("/portal/claim", handleClaim);
   portalClaimRouter.post("/portal/account-status", async (req: Request, res: Response) => {
-    const phone = typeof req.body?.phone === "string" ? req.body.phone : "";
-    res.json({ state: await portalCredentialState(phone) });
+    try {
+      const phone = typeof req.body?.phone === "string" ? req.body.phone : "";
+      res.json({ state: await portalCredentialState(phone) });
+    } catch (error) {
+      answerPublicError(res, "portal/account-status", error, []);
+    }
   });
   app.use("/api", portalClaimRouter);
 }

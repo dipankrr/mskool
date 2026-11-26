@@ -3,6 +3,7 @@ import { Router, type Express, type Request, type Response } from "express";
 import { joinStaffInput } from "@repo/contracts";
 import { JOIN_MISMATCH, staffLoginService } from "@repo/services";
 import { env } from "./env";
+import { answerPublicError } from "./public-error";
 
 /**
  * PUBLIC staff sign-in routes (ADR-068), beside the family claim (ADR-037)
@@ -50,12 +51,9 @@ async function handleJoin(req: Request, res: Response) {
     const result = await staffLoginService.join(parsed.data);
     res.json({ ok: true, firstJoin: result.firstJoin });
   } catch (error) {
-    const message = error instanceof Error ? error.message : JOIN_MISMATCH;
-    // The password length refusal names no record; everything else from the
-    // join is already the uniform sentence.
-    res.status(400).json({
-      error: /between \d+ and \d+ characters/.test(message) ? message : JOIN_MISMATCH,
-    });
+    // The uniform mismatch and the password length refusal name no record;
+    // anything else is logged, not echoed.
+    answerPublicError(res, "staff/join", error, [JOIN_MISMATCH]);
   }
 }
 
@@ -66,8 +64,12 @@ export function mountStaffJoin(app: Express) {
   }
   staffJoinRouter.post("/staff/join", handleJoin);
   staffJoinRouter.post("/staff/account-status", async (req: Request, res: Response) => {
-    const phone = typeof req.body?.phone === "string" ? req.body.phone : "";
-    res.json({ state: await staffLoginService.accountState(phone) });
+    try {
+      const phone = typeof req.body?.phone === "string" ? req.body.phone : "";
+      res.json({ state: await staffLoginService.accountState(phone) });
+    } catch (error) {
+      answerPublicError(res, "staff/account-status", error, []);
+    }
   });
   app.use("/api", staffJoinRouter);
 }
