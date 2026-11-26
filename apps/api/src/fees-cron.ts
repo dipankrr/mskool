@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import express, { type Request, type Response } from "express";
-import { feesBillingService, feesIntegrityService } from "@repo/services";
+import { academicService, feesBillingService, feesIntegrityService } from "@repo/services";
 import { env } from "./env";
 
 /**
@@ -47,6 +47,9 @@ feesCronRouter.post("/api/cron/fees", async (req: Request, res: Response) => {
     return;
   }
   try {
+    // A running session whose first day has come becomes active first, so the
+    // sweep and the checks see it as it is.
+    const sessions = await academicService.activateStartedSessions();
     const sweep = await feesBillingService.runMonthlySweep();
     const check = await feesIntegrityService.checkAll();
     feesCronHealth.lastRunAt = new Date();
@@ -64,6 +67,7 @@ feesCronRouter.post("/api/cron/fees", async (req: Request, res: Response) => {
     res.status(ok ? 200 : 500).json({
       ok,
       sweep: sweep.summary,
+      sessionsActivated: sessions.activated,
       schoolsChecked: check.schools,
       breakCount: check.breaks.length,
       breaks: check.breaks.slice(0, 50),

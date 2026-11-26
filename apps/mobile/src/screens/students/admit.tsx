@@ -2,12 +2,13 @@ import { useMemo, useState } from "react";
 import { ActivityIndicator, Keyboard, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
-import type { AddGuardianInput, CreateEnrollmentInput } from "@repo/contracts";
+import type { PossibleDuplicate } from "@repo/contracts";
 
 import { AppIcon } from "../../components/app-icon";
 import { CapsuleButton } from "../../components/capsule-button";
 import { Card } from "../../components/card";
 import { EmptyState } from "../../components/empty-state";
+import { FormSheet } from "../../components/form-sheet";
 import { LinkRow } from "../../components/link-row";
 import { Notice } from "../../components/notice";
 import { ScreenFrame } from "../../components/screen-frame";
@@ -25,7 +26,9 @@ import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
 import {
+  admitPayload,
   admitSteps,
+  duplicatesToWarn,
   emptyFamilyForm,
   familyPayloads,
   filledMoreGroups,
@@ -46,7 +49,7 @@ import {
   type FamilySlot,
 } from "./admit-logic";
 import { ClassStep, FamilyStep, ReviewStep, StudentStep } from "./admit-steps";
-import { enrollmentCreatePayload, guardianRelationLabel } from "./people-logic";
+import { guardianRelationLabel } from "./people-logic";
 import {
   emptyStudentForm,
   isStudentFormDirty,
@@ -114,17 +117,12 @@ export function AdmitStudentScreen() {
   );
 }
 
-/** One save that follows the student, with what Done needs to show and retry it. */
-type AdmitTask =
-  | { kind: "photo"; photo: PickedImage; error: unknown }
-  | { kind: "enrollment"; payload: CreateEnrollmentInput; label: string; error: unknown }
-  | {
-      kind: "guardian";
-      slot: FamilySlot;
-      payload: AddGuardianInput;
-      who: string;
-      error: unknown;
-    };
+/**
+ * What follows the one save, with what Done needs to show and retry it. The
+ * student, their class and their family are one save (`student.admit`); only
+ * the photo uploads afterwards, because it is a file.
+ */
+type AdmitTask = { kind: "photo"; photo: PickedImage; error: unknown };
 
 type Admitted = {
   id: string;
@@ -133,6 +131,9 @@ type Admitted = {
   admissionNumber: string;
   admissionDate: string | null;
   photoUri: string | null;
+  /** The class and section saved with the student, when one was chosen. */
+  placement: string | null;
+  family: { slot: FamilySlot; who: string; firstName: string }[];
   tasks: AdmitTask[];
 };
 
@@ -157,7 +158,7 @@ function AdmitFlow({
     [canEnroll, canAddFamily],
   );
 
-  const [initial] = useState<StudentForm>(() => ({
+  const [initial, setInitial] = useState<StudentForm>(() => ({
     ...emptyStudentForm(),
     admissionDate: todayIso(),
   }));
@@ -182,8 +183,12 @@ function AdmitFlow({
   const [saveError, setSaveError] = useState<unknown>(null);
   const [admitted, setAdmitted] = useState<Admitted | null>(null);
   const [retrying, setRetrying] = useState<number | null>(null);
+  // Same name and birth date as someone on the register: asked before saving.
+  const [duplicates, setDuplicates] = useState<PossibleDuplicate[] | null>(null);
+  const [duplicateOk, setDuplicateOk] = useState<string | null>(null);
 
   const register = trpc.student.list.useQuery({ organizationId, schoolId });
+  const nextNumber = trpc.student.nextAdmissionNumber.useQuery({ organizationId, schoolId });
   const classes = trpc.academic.class.list.useQuery(
     { organizationId, schoolId },
     { enabled: canEnroll },
@@ -198,10 +203,23 @@ function AdmitFlow({
   );
 
   const utils = trpc.useUtils();
-  const createStudent = trpc.student.create.useMutation();
-  const createEnrollment = trpc.enrollment.create.useMutation();
-  const addGuardian = trpc.guardian.add.useMutation();
+  const admitStudent = trpc.student.admit.useMutation();
   const photoUploader = useStudentPhotoUploader();
+
+  // The number field starts with the school's next number, once, if the desk
+  // hasn't typed one yet. It stays editable; the server checks it again.
+  // Adjusted while rendering (React's "storing information from previous
+  // renders"), not in an effect, so the field never shows empty first.
+  const prefill = nextNumber.data?.admissionNumber;
+  const [prefilled, setPrefilled] = useState(false);
+  if (prefill && !prefilled) {
+    setPrefilled(true);
+    if (!form.admissionNumber) {
+      setForm({ ...form, admissionNumber: prefill });
+      // Part of the starting form, so it alone doesn't count as typed work.
+      setInitial({ ...initial, admissionNumber: prefill });
+    }
+  }
 
   const rows = useMemo(() => register.data ?? [], [register.data]);
   const studentErrors = useMemo(() => {
@@ -300,17 +318,7 @@ function AdmitFlow({
 
   const runTask = async (studentId: string, task: AdmitTask): Promise<AdmitTask> => {
     try {
-      if (task.kind === "photo") {
-        await photoUploader.upload(organizationId, studentId, task.photo);
-      } else if (task.kind === "enrollment") {
-        await createEnrollment.mutateAsync({
-          organizationId,
-          schoolId,
-          data: { ...task.payload, studentId },
-        });
-      } else {
-        await addGuardian.mutateAsync({ organizationId, schoolId, id: studentId, ...task.payload });
-      }
+      await photoUploader.upload(organizationId, studentId, task.photo);
       return { ...task, error: null };
     } catch (error) {
       return { ...task, error };
@@ -322,6 +330,7 @@ function AdmitFlow({
       utils.student.list.invalidate(),
       utils.enrollment.list.invalidate(),
       utils.guardian.list.invalidate(),
+      utils.student.nextAdmissionNumber.invalidate(),
     ]);
 
   const switchMode = () => {
@@ -331,7 +340,16 @@ function AdmitFlow({
     setSaveError(null);
   };
 
-  const admit = async () => {
+  // Pushed over the flow, so back returns here with everything still typed.
+  const openDuplicate = (studentId: string) =>
+    router.push({ pathname: "/students/[studentId]", params: { studentId } });
+
+  const duplicateKey = [form.firstName, form.lastName]
+    .map((part) => part.trim().toLowerCase())
+    .concat(form.dateOfBirth ?? "")
+    .join("|");
+
+  const admit = async (skipDuplicateCheck = false) => {
     Keyboard.dismiss();
     setSaveError(null);
     // The steps only check their own fields, and the full form can leave a bad
@@ -345,18 +363,50 @@ function AdmitFlow({
       return;
     }
     setSaving(true);
+
+    // Someone with the same name and birth date: the desk decides, before
+    // anything is saved. A failed check doesn't hold up the admission.
+    if (!skipDuplicateCheck && duplicateOk !== duplicateKey && form.dateOfBirth) {
+      const matches = await utils.student.possibleDuplicates
+        .fetch({
+          organizationId,
+          schoolId,
+          firstName: form.firstName.trim(),
+          lastName: form.lastName.trim(),
+          dateOfBirth: form.dateOfBirth,
+        })
+        .catch(() => []);
+      const warn = duplicatesToWarn(form, matches);
+      if (warn.length > 0) {
+        setDuplicates(warn);
+        setSaving(false);
+        return;
+      }
+    }
+
+    // The student, their class and their family are one save: it all lands,
+    // or nothing does and the desk can simply try again.
     let student: { id: string };
     try {
-      student = await createStudent.mutateAsync({
+      const saved = await admitStudent.mutateAsync({
         organizationId,
         schoolId,
-        data: studentCreatePayload(form),
+        ...admitPayload({
+          student: studentCreatePayload(form),
+          academicYearId: academicYear?.id ?? null,
+          classId,
+          sectionId,
+          newAdmission,
+          family: canAddFamily ? family : null,
+        }),
       });
+      student = saved.student;
     } catch (error) {
       const friendly = toFriendlyError(error);
       const numberTaken =
         friendly.kind === "conflict" && isAdmissionNumberRefusal(friendly.message);
-      // A lost reply on a weak network: the first tap saved this child.
+      // A lost reply on a weak network: the first tap saved this child, and
+      // with them their class and family, since it is all one save.
       const earlier = numberTaken
         ? findOwnEarlierSave(form, (await register.refetch()).data ?? [])
         : null;
@@ -364,6 +414,8 @@ function AdmitFlow({
         student = { id: earlier.id };
       } else {
         if (numberTaken) {
+          // Offer the number the school is up to now.
+          void nextNumber.refetch();
           setNumberRefusal({ value: form.admissionNumber, message: friendly.message });
           setAttempted((current) => new Set(current).add("student"));
           if (!fullForm) {
@@ -378,39 +430,10 @@ function AdmitFlow({
       }
     }
 
-    // The student is on the register now. What follows can fail on its own,
-    // and Done reports each one rather than claiming the whole admission.
-    const planned: AdmitTask[] = [];
-    if (photo) planned.push({ kind: "photo", photo, error: null });
-    if (classId && academicYear?.id) {
-      planned.push({
-        kind: "enrollment",
-        label: placement ?? "",
-        error: null,
-        payload: {
-          ...enrollmentCreatePayload(
-            { classId, sectionId, rollNumber: "" },
-            { studentId: student.id, academicYearId: academicYear.id },
-          ),
-          ...(form.admissionDate ? { enrollmentDate: form.admissionDate } : {}),
-          ...(newAdmission === null ? {} : { isNewAdmission: newAdmission }),
-        },
-      });
-    }
-    for (const { slot, payload } of familyPayloads(family)) {
-      planned.push({
-        kind: "guardian",
-        slot,
-        payload,
-        who: guardianRelationLabel(relationFor(slot, family)),
-        error: null,
-      });
-    }
-
+    // The student is on the register with their class and family. Only the
+    // photo follows, and Done reports it on its own if it fails.
     const tasks: AdmitTask[] = [];
-    for (const task of planned) {
-      tasks.push(await runTask(student.id, task));
-    }
+    if (photo) tasks.push(await runTask(student.id, { kind: "photo", photo, error: null }));
     await refreshReads();
     setAdmitted({
       id: student.id,
@@ -419,6 +442,14 @@ function AdmitFlow({
       admissionNumber: form.admissionNumber.trim(),
       admissionDate: form.admissionDate,
       photoUri: photo?.uri ?? null,
+      placement: classId && academicYear?.id ? (placement ?? "") : null,
+      family: canAddFamily
+        ? familyPayloads(family).map(({ slot, payload }) => ({
+            slot,
+            who: guardianRelationLabel(relationFor(slot, family)),
+            firstName: payload.firstName,
+          }))
+        : [],
       tasks,
     });
     setSaving(false);
@@ -492,7 +523,11 @@ function AdmitFlow({
       set={setField}
       touch={touch}
       fieldError={studentFieldError}
-      suggestion={suggestAdmissionNumber(rows, numberRefusal?.value)}
+      suggestion={
+        nextNumber.data && nextNumber.data.admissionNumber !== numberRefusal?.value
+          ? nextNumber.data.admissionNumber
+          : suggestAdmissionNumber(rows, numberRefusal?.value)
+      }
       duplicate={findPossibleDuplicate(form, rows)}
       photo={photo}
       onPhoto={canAddFamily ? setPhoto : undefined}
@@ -533,6 +568,56 @@ function AdmitFlow({
       onPrimary={(primary) => setFamily((current) => ({ ...current, primary }))}
     />
   );
+
+  const duplicateSheet = duplicates ? (
+    <FormSheet
+      title={copy.admit.duplicate.title}
+      onClose={() => setDuplicates(null)}
+      testIDPrefix="admit-duplicate-sheet"
+      footer={
+        <>
+          <CapsuleButton
+            title={copy.admit.duplicate.anyway}
+            onPress={() => {
+              setDuplicates(null);
+              setDuplicateOk(duplicateKey);
+              // The next tap's check is skipped; this is that tap.
+              void admit(true);
+            }}
+            testID="admit-duplicate-anyway"
+          />
+          <CapsuleButton
+            title={copy.admit.duplicate.open}
+            variant="secondary"
+            onPress={() => {
+              const first = duplicates[0];
+              setDuplicates(null);
+              if (first) openDuplicate(first.id);
+            }}
+            testID="admit-duplicate-open"
+          />
+        </>
+      }
+    >
+      <ThemedText variant="body">{copy.admit.duplicate.body(duplicates.length)}</ThemedText>
+      <Card padless style={styles.next}>
+        {duplicates.map((match, index) => (
+          <LinkRow
+            key={match.id}
+            first={index === 0}
+            title={[match.firstName, match.middleName, match.lastName].filter(Boolean).join(" ")}
+            detail={copy.admit.duplicate.row(match.admissionNumber)}
+            accessibilityHint={copy.admit.duplicate.rowHint}
+            onPress={() => {
+              setDuplicates(null);
+              openDuplicate(match.id);
+            }}
+            testID={`admit-duplicate-${index}`}
+          />
+        ))}
+      </Card>
+    </FormSheet>
+  ) : null;
 
   if (fullForm) {
     return (
@@ -596,6 +681,7 @@ function AdmitFlow({
           touch={touch}
           fieldError={studentFieldError}
         />
+        {duplicateSheet}
       </ScreenFrame>
     );
   }
@@ -679,6 +765,7 @@ function AdmitFlow({
           onEditMore={switchMode}
         />
       ) : null}
+      {duplicateSheet}
     </ScreenFrame>
   );
 }
@@ -753,9 +840,7 @@ function DoneScreen({
   onRetry: (index: number) => void;
   onAdmitAnother: () => void;
 }) {
-  const hasEnrollment = admitted.tasks.some((task) => task.kind === "enrollment");
-  const hasGuardians = admitted.tasks.some((task) => task.kind === "guardian");
-  const enrolled = admitted.tasks.some((task) => task.kind === "enrollment" && !task.error);
+  const enrolled = admitted.placement !== null;
   const photoSaved = admitted.tasks.some((task) => task.kind === "photo" && !task.error);
 
   // A failed retry should read as a refusal to act on, not a bare "failed".
@@ -814,47 +899,36 @@ function DoneScreen({
       <SectionLabel>{copy.admit.done.resultsLabel}</SectionLabel>
       <Card style={styles.results}>
         <ResultRow state="saved" title={copy.admit.done.register} testID="admit-result-register" />
-        {canEnroll && !hasEnrollment ? (
+        {admitted.placement !== null ? (
+          <ResultRow
+            state="saved"
+            title={copy.admit.done.classRow(admitted.placement)}
+            testID="admit-result-class"
+          />
+        ) : canEnroll ? (
           <ResultRow state="skipped" title={copy.admit.done.classSkipped} testID="admit-result-class" />
         ) : null}
-        {admitted.tasks.map((task, index) =>
-          task.kind === "photo" ? (
-            <ResultRow
-              key="photo"
-              state={task.error ? "failed" : "saved"}
-              title={task.error ? copy.admit.done.photoFailed : copy.admit.done.photoRow}
-              detail={task.error ? reason(task.error) : undefined}
-              onRetry={task.error ? () => onRetry(index) : undefined}
-              retrying={retrying === index}
-              testID="admit-result-photo"
-            />
-          ) : task.kind === "enrollment" ? (
-            <ResultRow
-              key="enrollment"
-              state={task.error ? "failed" : "saved"}
-              title={task.error ? copy.admit.done.classFailed : copy.admit.done.classRow(task.label)}
-              detail={task.error ? reason(task.error) : undefined}
-              onRetry={task.error ? () => onRetry(index) : undefined}
-              retrying={retrying === index}
-              testID="admit-result-class"
-            />
-          ) : (
-            <ResultRow
-              key={task.slot}
-              state={task.error ? "failed" : "saved"}
-              title={
-                task.error
-                  ? copy.admit.done.familyFailed(task.who)
-                  : copy.admit.done.familyRow(task.who, task.payload.firstName)
-              }
-              detail={task.error ? reason(task.error) : copy.admit.done.familyLinked}
-              onRetry={task.error ? () => onRetry(index) : undefined}
-              retrying={retrying === index}
-              testID={`admit-result-${task.slot}`}
-            />
-          ),
-        )}
-        {canAddFamily && !hasGuardians ? (
+        {admitted.family.map((member) => (
+          <ResultRow
+            key={member.slot}
+            state="saved"
+            title={copy.admit.done.familyRow(member.who, member.firstName)}
+            detail={copy.admit.done.familyLinked}
+            testID={`admit-result-${member.slot}`}
+          />
+        ))}
+        {admitted.tasks.map((task, index) => (
+          <ResultRow
+            key="photo"
+            state={task.error ? "failed" : "saved"}
+            title={task.error ? copy.admit.done.photoFailed : copy.admit.done.photoRow}
+            detail={task.error ? reason(task.error) : undefined}
+            onRetry={task.error ? () => onRetry(index) : undefined}
+            retrying={retrying === index}
+            testID="admit-result-photo"
+          />
+        ))}
+        {canAddFamily && admitted.family.length === 0 ? (
           <ResultRow state="skipped" title={copy.admit.done.familySkipped} testID="admit-result-family" />
         ) : null}
       </Card>

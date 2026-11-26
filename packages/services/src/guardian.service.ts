@@ -1,5 +1,6 @@
 import { requireSchoolId } from "./academic.service";
 import { portalAccessService } from "./portal-access.service";
+import { refuse } from "./service-error";
 import { scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
 import type {
   addGuardianInput,
@@ -51,6 +52,9 @@ type GuardianViewRow = z.infer<typeof guardianViewSchema>;
  * live relation rides the same digits first.
  */
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Executor = typeof db | Tx;
+
 const STUDENT_SCOPE_COLUMNS: ScopeColumns = {
   organizationId: students.organizationId,
   schoolId: students.schoolId,
@@ -81,6 +85,65 @@ export class GuardianService {
         and(eq(studentGuardians.studentId, studentId), isNull(studentGuardians.endedOn)),
       );
     return rows;
+  }
+
+  /**
+   * Every child whose login a phone correction must move: the edited child,
+   * plus each sibling this guardian has a live relation to, in this org.
+   * `sharedOld` is the per-child household check (another live guardian of
+   * THAT child on the old digits), read before the edit. A sibling in
+   * another branch gets that branch's scope for the link calls: the guardian
+   * record is organisation-wide, so the correction already is too.
+   */
+  private async childrenToMove(
+    scope: DataScope,
+    guardianId: string,
+    editedStudentId: string,
+    oldPhone: string,
+  ) {
+    const rows = await db
+      .select({
+        studentId: studentGuardians.studentId,
+        schoolId: students.schoolId,
+        canAccessPortal: studentGuardians.canAccessPortal,
+        endedOn: studentGuardians.endedOn,
+      })
+      .from(studentGuardians)
+      .innerJoin(students, eq(studentGuardians.studentId, students.id))
+      .where(
+        and(
+          eq(studentGuardians.guardianId, guardianId),
+          eq(students.organizationId, scope.organizationId),
+        ),
+      );
+    const children = rows.filter(
+      (row) => row.studentId === editedStudentId || !row.endedOn,
+    );
+    const out: {
+      studentId: string;
+      scope: DataScope;
+      canAccessPortal: boolean;
+      sharedOld: boolean;
+    }[] = [];
+    for (const child of children) {
+      if (out.some((seen) => seen.studentId === child.studentId)) continue;
+      const live = await this.liveRelations(child.studentId);
+      out.push({
+        studentId: child.studentId,
+        scope:
+          child.studentId === editedStudentId
+            ? scope
+            : {
+                organizationId: scope.organizationId,
+                schoolId: child.schoolId,
+                classId: null,
+                sectionId: null,
+              },
+        canAccessPortal: child.canAccessPortal && !child.endedOn,
+        sharedOld: live.some((row) => row.guardianId !== guardianId && row.phone === oldPhone),
+      });
+    }
+    return out;
   }
 
   /**
@@ -118,14 +181,15 @@ export class GuardianService {
   private async findSamePerson(
     organizationId: string,
     input: { phone: string; firstName: string; relation: string },
+    ex: Executor = db,
   ) {
-    const onPhone = await db
+    const onPhone = await ex
       .select()
       .from(guardians)
       .where(and(eq(guardians.organizationId, organizationId), eq(guardians.phone, input.phone)));
     if (onPhone.length === 0) return null;
 
-    const links = await db
+    const links = await ex
       .select({ guardianId: studentGuardians.guardianId, relation: studentGuardians.relation })
       .from(studentGuardians)
       .where(inArray(studentGuardians.guardianId, onPhone.map((g) => g.id)));
@@ -142,10 +206,18 @@ export class GuardianService {
    * Adds a guardian to a student, reusing the record when it is the same
    * person (see `findSamePerson`). A portal-enabled phone immediately gains
    * the pending link; two guardians on one phone share that one login.
+   *
+   * `ex` is the admission's transaction when the guardian is saved as part of
+   * one admission (`admissionService.admit`); alone, it runs as before.
    */
-  async addGuardian(scope: DataScope, actorUserId: string, input: AddGuardianData) {
+  async addGuardian(
+    scope: DataScope,
+    actorUserId: string,
+    input: AddGuardianData,
+    ex: Executor = db,
+  ) {
     const schoolId = requireSchoolId(scope);
-    const [student] = await db
+    const [student] = await ex
       .select({ id: students.id, firstName: students.firstName, lastName: students.lastName })
       .from(students)
       .where(
@@ -157,9 +229,28 @@ export class GuardianService {
       );
     if (!student) return null;
 
-    let guardian = await this.findSamePerson(scope.organizationId, input);
+    let guardian = await this.findSamePerson(scope.organizationId, input, ex);
+    // Pre-check before anything is written: the same person already on this
+    // child is a plain refusal, not a stray guardian record or a raw error.
+    if (guardian) {
+      const [live] = await ex
+        .select({ id: studentGuardians.id })
+        .from(studentGuardians)
+        .where(
+          and(
+            eq(studentGuardians.studentId, input.studentId),
+            eq(studentGuardians.guardianId, guardian.id),
+            isNull(studentGuardians.endedOn),
+          ),
+        )
+        .limit(1);
+      if (live) {
+        const name = [guardian.firstName, guardian.lastName].filter(Boolean).join(" ");
+        throw refuse("CONFLICT", `${name} is already linked to this child.`);
+      }
+    }
     if (!guardian) {
-      const [created] = await db
+      const [created] = await ex
         .insert(guardians)
         .values({
           organizationId: scope.organizationId,
@@ -172,7 +263,7 @@ export class GuardianService {
       guardian = created;
     }
 
-    const [existing] = await db
+    const [existing] = await ex
       .select()
       .from(studentGuardians)
       .where(
@@ -183,13 +274,14 @@ export class GuardianService {
       )
       .limit(1);
     if (existing && !existing.endedOn) {
-      throw new Error("This guardian is already linked to this student.");
+      const name = [guardian.firstName, guardian.lastName].filter(Boolean).join(" ");
+      throw refuse("CONFLICT", `${name} is already linked to this child.`);
     }
     const portalOnReopen = input.canAccessPortal ?? true;
     if (existing) {
       // Re-link after a detach: reopen with the new terms rather than
       // stacking a second history row for the same pair.
-      await db
+      await ex
         .update(studentGuardians)
         .set({
           endedOn: null,
@@ -200,11 +292,11 @@ export class GuardianService {
         })
         .where(eq(studentGuardians.id, existing.id));
       if (input.isPrimary) {
-        await db
+        await ex
           .update(studentGuardians)
           .set({ isPrimary: false })
           .where(eq(studentGuardians.studentId, input.studentId));
-        await db
+        await ex
           .update(studentGuardians)
           .set({ isPrimary: true })
           .where(eq(studentGuardians.id, existing.id));
@@ -214,13 +306,13 @@ export class GuardianService {
           studentId: input.studentId,
           phone: guardian.phone,
           guardianId: guardian.id,
-        });
+        }, ex);
       }
-      return this.viewFor(scope, input.studentId, guardian.id);
+      return this.viewFor(scope, input.studentId, guardian.id, ex);
     }
 
     if (input.isPrimary) {
-      await db
+      await ex
         .update(studentGuardians)
         .set({ isPrimary: false })
         .where(eq(studentGuardians.studentId, input.studentId));
@@ -231,7 +323,7 @@ export class GuardianService {
     // link on `undefined` would silently strand the login. Default inside.
     const portalOn = input.canAccessPortal ?? true;
 
-    await db.insert(studentGuardians).values({
+    await ex.insert(studentGuardians).values({
       studentId: input.studentId,
       guardianId: guardian.id,
       relation: input.relation,
@@ -245,10 +337,10 @@ export class GuardianService {
         studentId: input.studentId,
         phone: guardian.phone,
         guardianId: guardian.id,
-      });
+      }, ex);
     }
 
-    return this.viewFor(scope, input.studentId, guardian.id);
+    return this.viewFor(scope, input.studentId, guardian.id, ex);
   }
 
   /**
@@ -290,11 +382,16 @@ export class GuardianService {
     if (!guardian) return null;
 
     const oldPhone = guardian.phone;
-    // Liveness BEFORE the contact edit: the shared-household check must see
-    // who rode the OLD digits, not the already-corrected ones (reading after
-    // the update would find the new digits "still riding" and wrongly spare
-    // the stale link).
-    const liveBefore = await this.liveRelations(input.studentId);
+    const phoneMoves = input.phone !== undefined && input.phone !== oldPhone;
+    // The guardian record is shared by siblings, so a phone correction moves
+    // the login for EVERY child this guardian is live on, not only the one
+    // being edited. Liveness is read BEFORE the contact edit: the
+    // shared-household check must see who rode the OLD digits, not the
+    // already-corrected ones (reading after the update would find the new
+    // digits "still riding" and wrongly spare the stale link).
+    const moves = phoneMoves
+      ? await this.childrenToMove(scope, guardian.id, input.studentId, oldPhone)
+      : [];
     const patch: Partial<typeof guardians.$inferInsert> = {};
     if (input.firstName !== undefined) patch.firstName = input.firstName;
     if (input.lastName !== undefined) patch.lastName = input.lastName;
@@ -331,32 +428,31 @@ export class GuardianService {
     const portalOn = input.canAccessPortal ?? relation.canAccessPortal;
 
     if (newPhone !== oldPhone) {
-      // The old login loses THIS student — unless ANOTHER guardian genuinely
-      // shared the old digits (checked pre-edit). The new digits belong to a
-      // different user entirely and can never protect the old login.
+      // Each child's old link goes — unless ANOTHER guardian of THAT child
+      // genuinely shared the old digits (checked pre-edit, per child). The
+      // new digits belong to a different user entirely and can never protect
+      // the old login. Then each portal-enabled relation pends the new one.
       const [oldLogin] = await db
         .select({ id: user.id })
         .from(user)
         .where(eq(user.username, oldPhone))
         .limit(1);
-      if (oldLogin) {
-        const sharedOld = liveBefore.some(
-          (row) => row.guardianId !== guardian.id && row.phone === oldPhone,
-        );
-        if (!sharedOld) {
-          await portalAccessService.revokeLink(scope, actorUserId, {
-            studentId: input.studentId,
+      for (const child of moves) {
+        const edited = child.studentId === input.studentId;
+        if (oldLogin && !child.sharedOld) {
+          await portalAccessService.revokeLink(child.scope, actorUserId, {
+            studentId: child.studentId,
             userId: oldLogin.id,
             reason: "Guardian phone corrected.",
           });
         }
-      }
-      if (portalOn) {
-        await portalAccessService.ensureLink(scope, actorUserId, {
-          studentId: input.studentId,
-          phone: newPhone,
-          guardianId: guardian.id,
-        });
+        if (edited ? portalOn : child.canAccessPortal) {
+          await portalAccessService.ensureLink(child.scope, actorUserId, {
+            studentId: child.studentId,
+            phone: newPhone,
+            guardianId: guardian.id,
+          });
+        }
       }
     } else if (input.canAccessPortal !== undefined) {
       const [login] = await db
@@ -483,8 +579,9 @@ export class GuardianService {
     scope: DataScope,
     studentId: string,
     guardianId: string,
+    ex: Executor = db,
   ): Promise<GuardianViewRow | null> {
-    const [row] = await db
+    const [row] = await ex
       .select({
         guardian: guardians,
         relation: studentGuardians,
@@ -505,7 +602,7 @@ export class GuardianService {
     // pending one under the same guardianId: prefer live ranks — active,
     // then pending, then revoked history. (Postgres sorts nulls last, so
     // the nulls-first rank is spelled out, not assumed.)
-    const [link] = await db
+    const [link] = await ex
       .select({
         userId: studentPortalAccess.userId,
         username: user.username,
@@ -527,7 +624,7 @@ export class GuardianService {
 
     let hasCredential = false;
     if (link) {
-      const [cred] = await db
+      const [cred] = await ex
         .select({ id: account.id })
         .from(account)
         .where(

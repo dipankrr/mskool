@@ -22,6 +22,9 @@ import { and, asc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from "dr
 import { invalidateUserAuthCache } from "@repo/authz";
 
 import { assignmentAccessService } from "./assignment-access.service";
+import { todayInIst } from "./enrollment-status";
+import { roleService } from "./role.service";
+import { refuse } from "./service-error";
 import { staffLoginService } from "./staff-login.service";
 
 /** Starter designations offered before a school has any of its own (ADR-068). */
@@ -227,21 +230,34 @@ export class StaffService {
     actorUserId: string,
   ) {
     const leaving = input.status !== "suspended";
-    const [row] = await db
-      .update(staff)
-      .set({
-        status: input.status,
-        dateOfLeaving: leaving ? todayIst() : null,
-        statusUntil: null,
-        statusNote: input.note?.trim() || null,
-      })
-      .where(
-        and(
-          eq(staff.id, staffId),
-          scopeWhere(scope, STAFF_SCOPE_COLUMNS),
-        ),
-      )
-      .returning();
+    const current = await this.getStaffById(scope, staffId);
+    if (!current) return null;
+    // Leaving or a suspension switches the sign-in off. The status write
+    // shares the last-admin check's transaction (and its org lock), so two
+    // admins removing each other at once cannot both pass.
+    const row = await db.transaction(async (tx) => {
+      if (current.userId) {
+        await roleService.assertNotLastAdmin(tx, scope.organizationId, {
+          userId: current.userId,
+        });
+      }
+      const [updated] = await tx
+        .update(staff)
+        .set({
+          status: input.status,
+          dateOfLeaving: leaving ? todayIst() : null,
+          statusUntil: null,
+          statusNote: input.note?.trim() || null,
+        })
+        .where(
+          and(
+            eq(staff.id, staffId),
+            scopeWhere(scope, STAFF_SCOPE_COLUMNS),
+          ),
+        )
+        .returning();
+      return updated;
+    });
 
     // ADR-068: someone who leaves can no longer sign in, and their number is
     // free for whoever needs it next. A suspension switches the sign-in off
@@ -350,6 +366,9 @@ export class StaffService {
           ? "They are suspended. Lift the suspension first."
           : "They have left. Bring them back first.",
       );
+    }
+    if (input.onLeave && input.until && input.until < todayInIst()) {
+      throw refuse("BAD_REQUEST", "The date they are back can't be before today.");
     }
     const [updated] = await db
       .update(staff)

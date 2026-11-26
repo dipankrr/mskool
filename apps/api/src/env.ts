@@ -17,16 +17,16 @@ export const env = createEnv({
   /**
    * Testing escape hatch for the express-rate-limit middlewares in server.ts.
    * Default keeps production protected; set DISABLE_RATE_LIMIT=true in the
+   * root .env (plus a restart) to turn both limiters off locally while
+   * running smoke/integration/e2e suites that sign in and burst requests.
+   */
+  DISABLE_RATE_LIMIT: z.enum(["true", "false"]).default("false"),
   /**
    * Fee rules R28/R29: the outside scheduler calls POST /api/cron/fees with
    * `Authorization: Bearer <this>` to create monthly dues and run the money
    * check. Unset, the route answers 404.
    */
   CRON_SECRET: z.string().min(24).optional(),
-   * root .env (plus a restart) to turn both limiters off locally while
-   * running smoke/integration/e2e suites that sign in and burst requests.
-   */
-  DISABLE_RATE_LIMIT: z.enum(["true", "false"]).default("false"),
   /**
    * ADR-040 — the homework sweeper (Missing after effective_close_at,
    * scheduled publishing). Disabled by default so integration/smoke/e2e runs

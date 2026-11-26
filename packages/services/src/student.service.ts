@@ -6,7 +6,15 @@ import {
 } from "./academic.service";
 import { ENROLLED_STATUSES, LEFT_STATUSES, todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
-import { escapeLike, scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
+import { enrollmentService } from "./enrollment.service";
+import { portalAccessService } from "./portal-access.service";
+import {
+  escapeLike,
+  invalidateUserAuthCache,
+  scopeWhere,
+  type DataScope,
+  type ScopeColumns,
+} from "@repo/authz";
 import type {
   CreateStudentInput,
   StudentRosterInput,
@@ -72,6 +80,26 @@ const STUDENT_SCOPE_COLUMNS: ScopeColumns = {
 } as const;
 
 const ROSTER_PAGE_SIZE = 50;
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * A birth date or an admission date can't be in the future. Any past
+ * admission date is fine: it is the real date the school admitted them, which
+ * can be years before the session they are being placed in.
+ */
+export function assertStudentDates(input: {
+  dateOfBirth?: string | null;
+  admissionDate?: string | null;
+}) {
+  const today = todayInIst();
+  if (input.dateOfBirth && input.dateOfBirth > today) {
+    throw refuse("BAD_REQUEST", "The date of birth can't be in the future. Check the year.");
+  }
+  if (input.admissionDate && input.admissionDate > today) {
+    throw refuse("BAD_REQUEST", "The admission date can't be in the future.");
+  }
+}
 
 /**
  * The register with each student's enrollment attached: the selected year's row,
@@ -193,10 +221,16 @@ export class StudentService {
    * school is refused by `students_school_admission_number_uq`, not
    * pre-checked (ADR-022); `translateErrors` words it.
    */
-  async createStudent(scope: DataScope, input: CreateStudentInput) {
+  async createStudent(
+    scope: DataScope,
+    input: CreateStudentInput,
+    /** The admission's transaction, when this is part of one save. */
+    tx?: Tx,
+  ) {
     const schoolId = requireSchoolId(scope);
+    assertStudentDates(input);
 
-    const [student] = await db
+    const [student] = await (tx ?? db)
       .insert(students)
       .values({
         ...input,
@@ -321,6 +355,7 @@ export class StudentService {
     studentId: string,
     input: UpdateStudentInput,
   ) {
+    assertStudentDates(input);
     const [student] = await db
       .update(students)
       .set(input)
@@ -342,7 +377,7 @@ export class StudentService {
    * whose latest enrollment says otherwise (ADR-057).
    */
   async deactivateStudent(scope: DataScope, studentId: string, actorUserId: string) {
-    return db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
       const [found] = await tx
         .select({ id: students.id })
         .from(students)
@@ -381,8 +416,19 @@ export class StudentService {
         .set({ status: "inactive" })
         .where(eq(students.id, studentId))
         .returning();
-      return student ?? null;
+      // The family app stops showing the child; a rejoin switches it back on.
+      const pausedUserIds = await portalAccessService.pauseForStudent(
+        tx,
+        scope.organizationId,
+        actorUserId,
+        studentId,
+        "Student record was deactivated.",
+      );
+      return { student: student ?? null, pausedUserIds };
     });
+    if (!result) return null;
+    await Promise.all(result.pausedUserIds.map((userId) => invalidateUserAuthCache(userId)));
+    return result.student;
   }
 
   /**
@@ -431,13 +477,30 @@ export class StudentService {
   }
 
   /**
-   * Brings back a student who left. Each student has one enrollment per session,
-   * so this reopens their latest row and files the departure in its history; the
-   * database moves the student back to `active`. Graduating isn't a departure
-   * to undo, so it stays with the promotion flow.
+   * Brings back a student who left. Graduating isn't a departure to undo, so it
+   * stays with the promotion flow.
+   *
+   * Left during the school's current session (or the school has none): their
+   * row reopens and the departure is filed in its history; the database moves
+   * the student back to `active`. If their section has been closed since, they
+   * come back without one (admitted), to be placed again.
+   *
+   * Left in an earlier session: they join the CURRENT session as a new row, in
+   * their old class if the school still runs it, or in `classId` when given.
+   * A retired old class with no `classId` is refused, asking for a class. The
+   * new row goes through the enrollment checks, then billing as an admission.
+   *
+   * Family links paused when they left switch back on (see
+   * `portalAccessService.resumeForStudent`).
    */
-  async rejoinStudent(scope: DataScope, studentId: string) {
-    return db.transaction(async (tx) => {
+  async rejoinStudent(
+    scope: DataScope,
+    studentId: string,
+    actorUserId: string | null = null,
+    placement: { classId?: string; sectionId?: string } = {},
+  ) {
+    const schoolId = requireSchoolId(scope);
+    const result = await db.transaction(async (tx) => {
       const [found] = await tx
         .select({ status: students.status })
         .from(students)
@@ -453,21 +516,66 @@ export class StudentService {
       }
 
       const [latest] = await tx
-        .select({ enrollment: studentEnrollments })
+        .select({ enrollment: studentEnrollments, yearStart: academicYears.startDate })
         .from(studentEnrollments)
         .innerJoin(academicYears, eq(academicYears.id, studentEnrollments.academicYearId))
         .where(eq(studentEnrollments.studentId, studentId))
         .orderBy(desc(academicYears.startDate))
         .limit(1);
-      if (latest) {
+      if (latest?.enrollment.enrollmentStatus === "graduated") {
+        throw new Error("A graduated student cannot rejoin from here.");
+      }
+      const [current] = await tx
+        .select({ id: academicYears.id, startDate: academicYears.startDate })
+        .from(academicYears)
+        .where(and(eq(academicYears.schoolId, schoolId), eq(academicYears.isCurrent, true)))
+        .limit(1);
+
+      let reopenedId: string | null = null;
+      let newEnrollmentId: string | null = null;
+      if (latest && current && latest.yearStart < current.startDate) {
+        // Left in an earlier session: a new row in this one.
+        const classId = placement.classId ?? latest.enrollment.classId;
+        const [cls] = await tx
+          .select({ isActive: classes.isActive })
+          .from(classes)
+          .where(and(eq(classes.id, classId), eq(classes.schoolId, schoolId)));
+        if (!cls?.isActive) {
+          throw refuse(
+            "CONFLICT",
+            placement.classId
+              ? "That class has been retired. Choose a class the school still runs."
+              : "Their old class has been retired. Choose the class they are joining.",
+          );
+        }
+        const enrollment = await enrollmentService.createEnrollment(
+          scope,
+          {
+            studentId,
+            academicYearId: current.id,
+            classId,
+            sectionId: placement.sectionId ?? null,
+          },
+          tx,
+          { rejoining: true },
+        );
+        newEnrollmentId = enrollment.id;
+      } else if (latest) {
         const row = latest.enrollment;
-        if (row.enrollmentStatus === "graduated") {
-          throw new Error("A graduated student cannot rejoin from here.");
+        // A section closed while they were away can't take them back.
+        let sectionId = row.sectionId;
+        if (sectionId) {
+          const [section] = await tx
+            .select({ status: sections.status })
+            .from(sections)
+            .where(eq(sections.id, sectionId));
+          if (section?.status !== "active") sectionId = null;
         }
         await tx
           .update(studentEnrollments)
           .set({
-            enrollmentStatus: row.sectionId ? "studying" : "admitted",
+            enrollmentStatus: sectionId ? "studying" : "admitted",
+            ...(sectionId === row.sectionId ? {} : { sectionId: null, rollNumber: null }),
             leftOn: null,
             leavingReason: null,
             leftBy: null,
@@ -483,6 +591,7 @@ export class StudentService {
             ],
           })
           .where(eq(studentEnrollments.id, row.id));
+        reopenedId = row.id;
       }
 
       const [student] = await tx
@@ -491,11 +600,24 @@ export class StudentService {
         .where(eq(students.id, studentId))
         .returning();
       // Dues from today on are owed again; the months away stay cancelled.
-      if (latest) {
-        await feesBillingService.reopenDuesOnRejoining(tx, scope, latest.enrollment.id);
+      if (reopenedId) {
+        await feesBillingService.reopenDuesOnRejoining(tx, scope, reopenedId);
       }
-      return student ?? null;
+      const resumedUserIds = await portalAccessService.resumeForStudent(
+        tx,
+        scope.organizationId,
+        actorUserId,
+        studentId,
+      );
+      return { student: student ?? null, newEnrollmentId, resumedUserIds };
     });
+    if (!result) return null;
+    await Promise.all(result.resumedUserIds.map((userId) => invalidateUserAuthCache(userId)));
+    // A new session's row bills like an admission. It never fails the rejoin.
+    if (result.newEnrollmentId) {
+      await feesBillingService.billIfReady(scope, result.newEnrollmentId, actorUserId);
+    }
+    return result.student;
   }
 
   /** One page of one Students tab view, for the selected year. */

@@ -25,9 +25,18 @@ import {
   subjects,
   terms,
 } from "@repo/db/schema";
-import { and, asc, count, eq, inArray } from "drizzle-orm";
-import { ENROLLED_STATUSES } from "./enrollment-status";
+import { and, asc, count, eq, gt, inArray, lt, lte, or } from "drizzle-orm";
+import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
+
+/**
+ * The status a session takes when it becomes the running one: active once its
+ * first day has come (India time), upcoming until then. The scheduled run
+ * (`activateStartedSessions`) flips it on the day.
+ */
+function runningStatus(startDate: string): "active" | "upcoming" {
+  return startDate <= todayInIst() ? "active" : "upcoming";
+}
 
 /** How many children still study in a class or section, in any session. */
 async function enrolledCount(where: { classId?: string; sectionId?: string }): Promise<number> {
@@ -254,6 +263,9 @@ export class AcademicService {
         organizationId: scope.organizationId,
         schoolId,
         isCurrent,
+        // A session that starts running here is active from its first day.
+        // Any other new session waits as upcoming (the column default).
+        ...(isCurrent ? { status: runningStatus(input.startDate) } : {}),
         // Frozen at creation, never accepted from input and never updated. If
         // the year is later extended, `endDate` moves and this stays put.
         originalEndDate: input.endDate,
@@ -367,7 +379,8 @@ export class AcademicService {
   }
 
   /**
-   * Amends a year — its label, its dates, its status.
+   * Amends a year — its label and its dates. Status is not patchable (the
+   * contract omits it); dates may not move so that a term falls outside.
    *
    * No `includeHistory`: editing a year is an org-level act by policy, so the gate
    * is the `academic_year:update` permission at the router, not a row filter
@@ -379,18 +392,65 @@ export class AcademicService {
     academicYearId: string,
     input: UpdateAcademicYearInput,
   ) {
-    const [academicYear] = await db
+    return db.transaction(async (tx) => {
+      const where = and(
+        eq(academicYears.id, academicYearId),
+        scopeWhere(atSchoolLevel(scope), ACADEMIC_YEAR_SCOPE_COLUMNS),
+      );
+      // Locked: a term saved meanwhile is checked against these dates (the
+      // term writes lock the same row).
+      const [before] = await tx
+        .select({ startDate: academicYears.startDate, endDate: academicYears.endDate })
+        .from(academicYears)
+        .where(where)
+        .for("update");
+      if (!before) return null;
+
+      const startDate = input.startDate ?? before.startDate;
+      const endDate = input.endDate ?? before.endDate;
+      if (startDate !== before.startDate || endDate !== before.endDate) {
+        const outside = await tx
+          .select({ name: terms.name })
+          .from(terms)
+          .where(
+            and(
+              eq(terms.academicYearId, academicYearId),
+              or(lt(terms.startDate, startDate), gt(terms.endDate, endDate)),
+            ),
+          )
+          .orderBy(asc(terms.sequenceNumber));
+        if (outside.length > 0) {
+          const names = outside.map((t) => t.name).join(", ");
+          throw refuse(
+            "CONFLICT",
+            `${names} would fall outside the session with these dates. Change the term dates first, or keep the session around them.`,
+          );
+        }
+      }
+
+      const [academicYear] = await tx.update(academicYears).set(input).where(where).returning();
+      return academicYear ?? null;
+    });
+  }
+
+  /**
+   * The scheduled run's part for sessions: a running session waiting for its
+   * first day becomes active once that day has come (India time). Every
+   * school, so no scope; it only ever moves upcoming to active.
+   */
+  async activateStartedSessions(): Promise<{ activated: number }> {
+    const rows = await db
       .update(academicYears)
-      .set(input)
+      .set({ status: "active" })
       .where(
         and(
-          eq(academicYears.id, academicYearId),
-          scopeWhere(atSchoolLevel(scope), ACADEMIC_YEAR_SCOPE_COLUMNS),
+          eq(academicYears.isCurrent, true),
+          eq(academicYears.status, "upcoming"),
+          lte(academicYears.startDate, todayInIst()),
         ),
       )
-      .returning();
-
-    return academicYear ?? null;
+      .returning({ id: academicYears.id });
+    return { activated: rows.length };
   }
 
   /**
@@ -450,12 +510,16 @@ export class AcademicService {
           ),
         );
 
-      // Fee rules R22: the running session is active. The one it replaces is
-      // closing when it is older (its fees can still be collected) and back to
-      // upcoming when it is newer (it was made current too early).
+      // Fee rules R22: the running session is active from its first day (and
+      // upcoming until then; the scheduled run flips it). The one it replaces
+      // is closing when it is older (its fees can still be collected) and back
+      // to upcoming when it is newer (it was made current too early).
       const [academicYear] = await tx
         .update(academicYears)
-        .set({ isCurrent: true, status: "active" })
+        .set({
+          isCurrent: true,
+          status: targetRow ? runningStatus(targetRow.startDate) : "active",
+        })
         .where(eq(academicYears.id, academicYearId))
         .returning();
       if (outgoing && outgoing.id !== academicYearId && outgoing.status !== "closed") {
@@ -763,7 +827,7 @@ export class AcademicService {
 
     return db.transaction(async (tx) => {
       const [parentClass] = await tx
-        .select({ id: classes.id })
+        .select({ id: classes.id, isActive: classes.isActive })
         .from(classes)
         .where(
           and(
@@ -771,12 +835,20 @@ export class AcademicService {
             eq(classes.schoolId, schoolId),
             scopeWhere(atClassLevel(scope), CLASS_SCOPE_COLUMNS),
           ),
-        );
+        )
+        // Held so the class cannot be retired while its new section lands.
+        .for("update");
 
       if (!parentClass) {
         throw new Error(
           "Class not found in this school. A section cannot be attached to a " +
             "class belonging to another school.",
+        );
+      }
+      if (!parentClass.isActive) {
+        throw refuse(
+          "CONFLICT",
+          "This class is retired. Bring the class back before adding a section to it.",
         );
       }
 
@@ -976,18 +1048,35 @@ export class AcademicService {
 
   /** Brings a retired section back; a name taken since is refused by its index. */
   async reactivateSection(scope: DataScope, sectionId: string) {
-    const [section] = await db
-      .update(sections)
-      .set({ status: "active" })
-      .where(
-        and(
-          eq(sections.id, sectionId),
-          eq(sections.status, "inactive"),
-          scopeWhere(scope, SECTION_SCOPE_COLUMNS),
-        ),
-      )
-      .returning();
-    return section ?? null;
+    return db.transaction(async (tx) => {
+      const where = and(
+        eq(sections.id, sectionId),
+        eq(sections.status, "inactive"),
+        scopeWhere(scope, SECTION_SCOPE_COLUMNS),
+      );
+      const [own] = await tx
+        .select({ classId: sections.classId })
+        .from(sections)
+        .where(where);
+      if (!own) return null;
+      const [parentClass] = await tx
+        .select({ isActive: classes.isActive })
+        .from(classes)
+        .where(eq(classes.id, own.classId))
+        .for("update");
+      if (!parentClass?.isActive) {
+        throw refuse(
+          "CONFLICT",
+          "This section's class is retired. Bring the class back first, then this section.",
+        );
+      }
+      const [section] = await tx
+        .update(sections)
+        .set({ status: "active" })
+        .where(where)
+        .returning();
+      return section ?? null;
+    });
   }
 }
 

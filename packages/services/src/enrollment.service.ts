@@ -2,7 +2,7 @@ import { byRoll } from "./roll-order";
 import { atSchoolLevel } from "./academic.service";
 import { ENROLLED_STATUSES, todayInIst, type LeftStatus } from "./enrollment-status";
 import { feesBillingService } from "./fees-billing.service";
-import { scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
+import { invalidateUserAuthCache, scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
 import type {
   CreateEnrollmentInput,
   LeaveEnrollmentInput,
@@ -19,11 +19,13 @@ import {
   studentComponentResults,
   studentEnrollments,
   studentFeeAssignments,
+  studentSubjectExceptionEvents,
   studentSubjectExceptions,
   students,
 } from "@repo/db/schema";
-import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
-import { ServiceRefusal } from "./service-error";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { portalAccessService } from "./portal-access.service";
+import { refuse, ServiceRefusal } from "./service-error";
 
 /**
  * STUDENT ENROLLMENTS — the year anchor. Phase 2 slice 5.
@@ -61,9 +63,82 @@ import { ServiceRefusal } from "./service-error";
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
+ * The joining date an enrollment gets when none is typed: today in India (the
+ * database's CURRENT_DATE is UTC, a day behind before 5:30 am), but never
+ * before the session starts or after it ends.
+ */
+export function defaultEnrollmentDate(year: { startDate: string; endDate: string }): string {
+  return clampToSession(todayInIst(), year);
+}
+
+/** A date pulled inside a session's start and end. */
+export function clampToSession(date: string, year: { startDate: string; endDate: string }): string {
+  if (date < year.startDate) return year.startDate;
+  if (date > year.endDate) return year.endDate;
+  return date;
+}
+
+/** Refuses a joining date outside the session. */
+export function assertDateInSession(
+  date: string,
+  year: { name: string; startDate: string; endDate: string },
+) {
+  if (date < year.startDate) {
+    throw refuse(
+      "BAD_REQUEST",
+      `The joining date is before session ${year.name} starts (${year.startDate}). Choose a date in the session.`,
+    );
+  }
+  if (date > year.endDate) {
+    throw refuse(
+      "BAD_REQUEST",
+      `The joining date is after session ${year.name} ends (${year.endDate}). Choose a date in the session.`,
+    );
+  }
+}
+
+/**
+ * Refuses a roll number another enrolled child already has in this section.
+ * Locks the section row first, so two saves giving out the same number at
+ * once queue up and the second one sees the first.
+ */
+export async function assertRollNumberFree(
+  tx: Tx,
+  input: { sectionId: string; rollNumber: string | null | undefined; exceptEnrollmentId?: string },
+) {
+  const roll = input.rollNumber?.trim();
+  if (!roll) return;
+  await tx
+    .select({ id: sections.id })
+    .from(sections)
+    .where(eq(sections.id, input.sectionId))
+    .for("update");
+  const [holder] = await tx
+    .select({ firstName: students.firstName, lastName: students.lastName })
+    .from(studentEnrollments)
+    .innerJoin(students, eq(students.id, studentEnrollments.studentId))
+    .where(
+      and(
+        eq(studentEnrollments.sectionId, input.sectionId),
+        inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
+        sql`lower(trim(${studentEnrollments.rollNumber})) = lower(${roll})`,
+        input.exceptEnrollmentId ? ne(studentEnrollments.id, input.exceptEnrollmentId) : undefined,
+      ),
+    )
+    .limit(1);
+  if (holder) {
+    throw refuse(
+      "CONFLICT",
+      `Roll number ${roll} is already used by ${holder.firstName} ${holder.lastName} in this section. Choose another number.`,
+    );
+  }
+}
+
+/**
  * Why this enrollment's class can no longer be corrected, or null when it can:
  * the class has been priced (a live fee record), marked (any component result
- * in this session's exams), carded, or the child's subject choices are set.
+ * in this session's exams) or carded. Subject choices don't block: the move
+ * clears them (`clearSubjectChoices`), since they belong to the old class.
  */
 async function classCorrectionBlocker(
   tx: Tx,
@@ -106,20 +181,46 @@ async function classCorrectionBlocker(
     .limit(1);
   if (card) return "This student already has a report card in this class.";
 
-  const [choice] = await tx
-    .select({ id: studentSubjectExceptions.id })
-    .from(studentSubjectExceptions)
+  return null;
+}
+
+/**
+ * A class correction takes the child's subject choices for this session with
+ * it: they name the old class's subjects. Each one is switched off and the
+ * clearing recorded, the same history the subject-choice screen writes.
+ */
+async function clearSubjectChoices(
+  tx: Tx,
+  enrollment: { organizationId: string; schoolId: string; studentId: string; academicYearId: string },
+  actorUserId: string | null,
+) {
+  const cleared = await tx
+    .update(studentSubjectExceptions)
+    .set({ isActive: false })
     .where(
       and(
+        eq(studentSubjectExceptions.organizationId, enrollment.organizationId),
         eq(studentSubjectExceptions.studentId, enrollment.studentId),
         eq(studentSubjectExceptions.academicYearId, enrollment.academicYearId),
         eq(studentSubjectExceptions.isActive, true),
       ),
     )
-    .limit(1);
-  if (choice) return "This student has subject choices set for this class. Clear them first.";
-
-  return null;
+    .returning({
+      mappingId: studentSubjectExceptions.mappingId,
+      takes: studentSubjectExceptions.takes,
+    });
+  if (cleared.length === 0) return;
+  await tx.insert(studentSubjectExceptionEvents).values(
+    cleared.map((row) => ({
+      organizationId: enrollment.organizationId,
+      schoolId: enrollment.schoolId,
+      studentId: enrollment.studentId,
+      mappingId: row.mappingId,
+      action: "cleared" as const,
+      takes: row.takes,
+      changedBy: actorUserId,
+    })),
+  );
 }
 
 const ENROLLMENT_SCOPE_COLUMNS: ScopeColumns = {
@@ -183,7 +284,33 @@ export class EnrollmentService {
    * pre-checked (ADR-022) — the constraint holds by construction and
    * `translateErrors` words it.
    */
-  async createEnrollment(scope: DataScope, input: CreateEnrollmentInput) {
+  async createEnrollment(
+    scope: DataScope,
+    input: CreateEnrollmentInput,
+    /** The admission's transaction, when this is part of one save. */
+    tx?: Tx,
+    /**
+     * Set only by `StudentService.rejoinStudent`: the child is coming back,
+     * and this new session's row is what makes them active again.
+     */
+    options: { rejoining?: boolean } = {},
+  ) {
+    if (tx) return this.insertEnrollment(tx, scope, input, options);
+    return db.transaction((own) => this.insertEnrollment(own, scope, input, options));
+  }
+
+  /**
+   * The checks and the insert, inside the caller's transaction. Refuses a
+   * student who has left, a retired class, a closed section, a joining date
+   * outside the session, and a roll number another child in the section has.
+   * No date typed: today in India, kept inside the session.
+   */
+  private async insertEnrollment(
+    tx: Tx,
+    scope: DataScope,
+    input: CreateEnrollmentInput,
+    options: { rejoining?: boolean },
+  ) {
     const schoolId = scope.schoolId;
     if (!schoolId) {
       throw new Error(
@@ -192,9 +319,9 @@ export class EnrollmentService {
     }
     const organizationId = scope.organizationId;
 
-    return db.transaction(async (tx) => {
+    {
       const [student] = await tx
-        .select({ id: students.id })
+        .select({ id: students.id, status: students.status })
         .from(students)
         .where(
           and(
@@ -208,9 +335,20 @@ export class EnrollmentService {
           "Student not found in this school. A student cannot be enrolled across branches.",
         );
       }
+      if (student.status !== "active" && !options.rejoining) {
+        throw refuse(
+          "CONFLICT",
+          "This student has left the school. Bring them back from their record before placing them in a class.",
+        );
+      }
 
       const [year] = await tx
-        .select({ id: academicYears.id })
+        .select({
+          id: academicYears.id,
+          name: academicYears.name,
+          startDate: academicYears.startDate,
+          endDate: academicYears.endDate,
+        })
         .from(academicYears)
         .where(
           and(
@@ -226,7 +364,7 @@ export class EnrollmentService {
       }
 
       const [cls] = await tx
-        .select({ id: classes.id })
+        .select({ id: classes.id, isActive: classes.isActive })
         .from(classes)
         .where(
           and(
@@ -240,14 +378,23 @@ export class EnrollmentService {
           "Class not found in this school. A student cannot be enrolled into another school's class.",
         );
       }
+      if (!cls.isActive) {
+        throw refuse(
+          "CONFLICT",
+          "That class has been retired. Choose a class the school still runs.",
+        );
+      }
 
-      let section: { id: string; academicYearId: string; classId: string } | undefined;
+      let section:
+        | { id: string; academicYearId: string; classId: string; status: string }
+        | undefined;
       if (input.sectionId) {
         [section] = await tx
           .select({
             id: sections.id,
             academicYearId: sections.academicYearId,
             classId: sections.classId,
+            status: sections.status,
           })
           .from(sections)
           .where(
@@ -272,12 +419,25 @@ export class EnrollmentService {
             "The section belongs to a different class than the enrollment. Enroll under the class the section teaches.",
           );
         }
+        if (section.status !== "active") {
+          throw refuse(
+            "CONFLICT",
+            "That section has been closed. Choose another section, or decide the section later.",
+          );
+        }
+      }
+
+      const enrollmentDate = input.enrollmentDate ?? defaultEnrollmentDate(year);
+      assertDateInSession(enrollmentDate, year);
+      if (section) {
+        await assertRollNumberFree(tx, { sectionId: section.id, rollNumber: input.rollNumber });
       }
 
       const [enrollment] = await tx
         .insert(studentEnrollments)
         .values({
           ...input,
+          enrollmentDate,
           organizationId,
           schoolId,
           // Derived, never supplied: a section named at admission means the
@@ -289,7 +449,7 @@ export class EnrollmentService {
         throw new Error("Failed to create enrollment.");
       }
       return enrollment;
-    });
+    }
   }
 
   /**
@@ -359,18 +519,33 @@ export class EnrollmentService {
     enrollmentId: string,
     input: UpdateEnrollmentInput,
   ) {
-    const [enrollment] = await db
-      .update(studentEnrollments)
-      .set(input)
-      .where(
-        and(
-          eq(studentEnrollments.id, enrollmentId),
-          scopeWhere(scope, ENROLLMENT_SCOPE_COLUMNS),
-        ),
-      )
-      .returning();
+    return db.transaction(async (tx) => {
+      const where = and(
+        eq(studentEnrollments.id, enrollmentId),
+        scopeWhere(scope, ENROLLMENT_SCOPE_COLUMNS),
+      );
+      if (input.rollNumber?.trim()) {
+        const [current] = await tx
+          .select({ sectionId: studentEnrollments.sectionId })
+          .from(studentEnrollments)
+          .where(where);
+        if (!current) return null;
+        if (current.sectionId) {
+          await assertRollNumberFree(tx, {
+            sectionId: current.sectionId,
+            rollNumber: input.rollNumber,
+            exceptEnrollmentId: enrollmentId,
+          });
+        }
+      }
+      const [enrollment] = await tx
+        .update(studentEnrollments)
+        .set(input)
+        .where(where)
+        .returning();
 
-    return enrollment ?? null;
+      return enrollment ?? null;
+    });
   }
 
   /**
@@ -429,6 +604,7 @@ export class EnrollmentService {
           id: sections.id,
           academicYearId: sections.academicYearId,
           classId: sections.classId,
+          status: sections.status,
         })
         .from(sections)
         .where(
@@ -443,6 +619,9 @@ export class EnrollmentService {
           "Section not found in this school. A student cannot be assigned into another school's section.",
         );
       }
+      if (section.status !== "active") {
+        throw refuse("CONFLICT", "That section has been closed. Choose another section.");
+      }
       if (section.academicYearId !== enrollment.academicYearId) {
         throw new Error(
           "The section's year does not match the enrollment's year. Assign a section from the year the student is enrolled in.",
@@ -453,6 +632,11 @@ export class EnrollmentService {
           "The section belongs to a different class than the enrollment. Assign a section of the class the student is enrolled under.",
         );
       }
+      await assertRollNumberFree(tx, {
+        sectionId: section.id,
+        rollNumber: input.rollNumber,
+        exceptEnrollmentId: enrollmentId,
+      });
 
       const [updated] = await tx
         .update(studentEnrollments)
@@ -492,13 +676,15 @@ export class EnrollmentService {
    * is given, because it belongs to the old section.
    *
    * A class correction is refused once the class has been priced or marked
-   * for this session: fees are set per class, marks and report cards are
-   * stored against it, and subject choices hang off the class's subjects.
+   * for this session: fees are set per class, and marks and report cards are
+   * stored against it. The child's subject choices hang off the old class's
+   * subjects, so a correction clears them (recorded as cleared by the actor).
    */
   async moveEnrollment(
     scope: DataScope,
     enrollmentId: string,
     input: { classId: string; sectionId: string | null; rollNumber?: string },
+    actorUserId: string | null = null,
   ) {
     const schoolId = scope.schoolId;
     if (!schoolId) {
@@ -563,9 +749,18 @@ export class EnrollmentService {
         }
       }
 
+      if (input.sectionId) {
+        await assertRollNumberFree(tx, {
+          sectionId: input.sectionId,
+          rollNumber: input.rollNumber,
+          exceptEnrollmentId: enrollmentId,
+        });
+      }
+
       if (input.classId !== enrollment.classId) {
         const blocker = await classCorrectionBlocker(tx, enrollment);
         if (blocker) throw new ServiceRefusal("CONFLICT", blocker);
+        await clearSubjectChoices(tx, enrollment, actorUserId);
       }
 
       const [moved] = await tx
@@ -624,7 +819,7 @@ export class EnrollmentService {
       throw new Error("A leaving date cannot be before the student joined.");
     }
 
-    return db.transaction(async (tx) => {
+    const { updated, pausedUserIds } = await db.transaction(async (tx) => {
       const [updated] = await tx
         .update(studentEnrollments)
         .set({
@@ -647,8 +842,26 @@ export class EnrollmentService {
       }
       // Dues after the leaving date stop being owed.
       await feesBillingService.cancelDuesAfterLeaving(tx, enrollmentId, leftOn);
-      return updated;
+      // The database moved the student along if this was their latest session;
+      // a child who is no longer with the school drops off the family app.
+      const [student] = await tx
+        .select({ status: students.status })
+        .from(students)
+        .where(eq(students.id, updated.studentId));
+      const pausedUserIds =
+        student?.status === "inactive"
+          ? await portalAccessService.pauseForStudent(
+              tx,
+              updated.organizationId,
+              actorUserId,
+              updated.studentId,
+              `Left the school (${to}).`,
+            )
+          : [];
+      return { updated, pausedUserIds };
     });
+    await Promise.all(pausedUserIds.map((userId) => invalidateUserAuthCache(userId)));
+    return updated;
   }
 
   /**

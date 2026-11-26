@@ -13,9 +13,11 @@ import type {
   UpdateSchoolInput,
 } from "@repo/contracts";
 import { db } from "@repo/db";
-import { orgRolePermissions, schools } from "@repo/db/schema";
+import { orgRolePermissions, schools, studentEnrollments, students } from "@repo/db/schema";
 import { organizations } from "@repo/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, countDistinct, eq, inArray } from "drizzle-orm";
+import { ENROLLED_STATUSES } from "./enrollment-status";
+import { refuse } from "./service-error";
 
 /**
  * How `schools` expresses each scope level.
@@ -192,6 +194,29 @@ export class OrganizationService {
    * history, and results must stay reachable after it closes.
    */
   async deactivateSchool(scope: DataScope, schoolId: string) {
+    // A branch with children still on its books cannot close: their
+    // attendance, fees and results would sit in a school nobody can open.
+    // Counted in any session; only students still active count.
+    const [onBooks] = await db
+      .select({ n: countDistinct(studentEnrollments.studentId) })
+      .from(studentEnrollments)
+      .innerJoin(students, eq(studentEnrollments.studentId, students.id))
+      .where(
+        and(
+          eq(studentEnrollments.organizationId, scope.organizationId),
+          eq(studentEnrollments.schoolId, schoolId),
+          inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
+          eq(students.status, "active"),
+        ),
+      );
+    const n = onBooks?.n ?? 0;
+    if (n > 0) {
+      throw refuse(
+        "CONFLICT",
+        `This school still has ${n} ${n === 1 ? "child" : "children"} on its books. Move them or mark them as left before closing it.`,
+      );
+    }
+
     const [school] = await db
       .update(schools)
       .set({ isActive: false })

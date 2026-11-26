@@ -41,7 +41,22 @@ export type SetupStatus = z.infer<typeof setupStatusSchema>;
 export const academicYearSelectSchema = createSelectSchema(academicYears);
 export type AcademicYear = z.infer<typeof academicYearSelectSchema>;
 
-export const createAcademicYearSchema = createInsertSchema(academicYears, {
+/**
+ * A session's status follows its dates and the close/reopen flow (fee rules
+ * R22), never a form field: a patch saying "closed" would skip every check the
+ * close-session flow makes. Status is set when a session becomes current and
+ * by the scheduled run; closing and reopening have their own endpoints.
+ */
+const SESSION_LIFECYCLE_FIELDS = {
+  status: true,
+  closedAt: true,
+  closedBy: true,
+  reopenedAt: true,
+  reopenedBy: true,
+  reopenReason: true,
+} as const;
+
+export const createAcademicYearSchema =createInsertSchema(academicYears, {
   // "2025-26". A display label — the dates below are the source of truth,
   // because Indian schools name sessions inconsistently.
   name: z.string().min(4).max(20),
@@ -60,6 +75,7 @@ export const createAcademicYearSchema = createInsertSchema(academicYears, {
     // At most one per school, so this is a transition between two rows rather
     // than a field on one. Use academic.setCurrent.
     isCurrent: true,
+    ...SESSION_LIFECYCLE_FIELDS,
     createdAt: true,
     updatedAt: true,
   })
@@ -89,6 +105,7 @@ export const updateAcademicYearSchema = createInsertSchema(academicYears, {
     schoolId: true,
     originalEndDate: true,
     isCurrent: true,
+    ...SESSION_LIFECYCLE_FIELDS,
     createdAt: true,
     updatedAt: true,
   })

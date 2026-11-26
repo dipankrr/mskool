@@ -968,7 +968,7 @@ export const copy = {
       title: "Who is joining?",
       admissionLabel: "Admission",
       addMiddleName: "Add a middle name",
-      numberHelp: "School-issued and permanent. It can't be changed later.",
+      numberHelp: "Filled in with the school's next number. Change it if your register says otherwise.",
       suggest: (number: string) => `Use ${number}`,
       numberTaken: (name: string) => `This number already belongs to ${name}.`,
       possibleDuplicate: (name: string, number: string) =>
@@ -1030,6 +1030,17 @@ export const copy = {
       permanent: (number: string) =>
         `Admission number ${number} is permanent. Check it now: it can't be changed after this.`,
       admit: (firstName: string) => `Admit ${firstName}`,
+    },
+    duplicate: {
+      title: "Already on the register?",
+      body: (count: number) =>
+        count === 1
+          ? "A student with the same name and birth date is already at this school. Admit only if this is a different child."
+          : `${count} students with the same name and birth date are already at this school. Admit only if this is a different child.`,
+      row: (number: string) => `Adm ${number}`,
+      rowHint: "Opens this student's record. What you typed stays.",
+      open: "Open them",
+      anyway: "Admit anyway",
     },
     done: {
       title: "Student admitted",
