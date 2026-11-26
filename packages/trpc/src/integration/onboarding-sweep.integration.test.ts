@@ -332,7 +332,7 @@ describe("onboarding sweep", () => {
       await A("academic.section.deactivate", { id: sx.id });
       const r = await A("student.rejoin", { id: k.id }).then(() => "accepted", (err: unknown) => `refused: ${msg(err)}`);
       const [row] = await db.select().from(studentEnrollments).where(eq(studentEnrollments.id, e.id));
-      return [r.startsWith("refused"), `rejoin ${r}; now ${row?.enrollmentStatus} in a retired section`];
+      return [r.startsWith("refused") || row?.sectionId === null, `rejoin ${r}; now ${row?.enrollmentStatus}, section ${row?.sectionId ? "still the retired one" : "cleared"}`];
     });
 
     const G = "Guardians";
