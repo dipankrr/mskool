@@ -183,6 +183,15 @@ export const studentRouter = router({
    * next one in the school's sequence.
    */
   admit: staffProcedure("student:create")
+    .meta({
+      openapi: {
+        method: "POST",
+        path: "/students/admit",
+        tags: ["students"],
+        summary: "Admit a student in one save, with class and family",
+        protect: true,
+      },
+    })
     .input(admitStudentInput.extend({ schoolId: z.uuid() }))
     .output(admitStudentOutput)
     .mutation(async ({ ctx, input }) => {
@@ -213,6 +222,15 @@ export const studentRouter = router({
 
   /** The admission number the admit form fills in: the next in sequence. */
   nextAdmissionNumber: staffProcedure("student:create")
+    .meta({
+      openapi: {
+        method: "GET",
+        path: "/students/next-admission-number",
+        tags: ["students"],
+        summary: "The next admission number for a school",
+        protect: true,
+      },
+    })
     .input(z.object({ schoolId: z.uuid() }))
     .output(nextAdmissionNumberOutput)
     .query(async ({ ctx }) => ({
@@ -221,6 +239,15 @@ export const studentRouter = router({
 
   /** Active students with the same name and birth date, for the admit warning. */
   possibleDuplicates: staffProcedure("student:read")
+    .meta({
+      openapi: {
+        method: "GET",
+        path: "/students/possible-duplicates",
+        tags: ["students"],
+        summary: "Active students with the same name and birth date",
+        protect: true,
+      },
+    })
     .input(possibleDuplicatesInput.extend({ schoolId: z.uuid() }))
     .output(possibleDuplicatesOutput)
     .query(({ ctx, input }) => admissionService.possibleDuplicates(ctx.scope, input)),
@@ -344,6 +371,15 @@ export const studentRouter = router({
   rejoin: staffProcedure("student:update", {
     resolveOwner: resolveStudentOwner,
   })
+    .meta({
+      openapi: {
+        method: "POST",
+        path: "/students/{id}/rejoin",
+        tags: ["students"],
+        summary: "Bring back a student who left",
+        protect: true,
+      },
+    })
     .input(
       z.object({
         id: z.uuid(),
