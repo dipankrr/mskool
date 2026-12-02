@@ -634,6 +634,9 @@ describe("a whole school year", () => {
         await academicService.setCurrentAcademicYear(w.scope, w.s2);
         const [s1Row] = await db.select().from(academicYears).where(eq(academicYears.id, w.s1));
         expect(s1Row?.status).toBe("closing");
+        // Made current early, it waits for its first day (owner's decision, 2026-11-26).
+        const [s2Row] = await db.select().from(academicYears).where(eq(academicYears.id, w.s2));
+        expect(s2Row?.status).toBe("upcoming");
       }
       if (month === `${Y + 1}-03`) {
         on(day(30));
@@ -676,6 +679,8 @@ describe("a whole school year", () => {
     const statusOf = async (id: string) =>
       (await db.select().from(academicYears).where(eq(academicYears.id, id)))[0]?.status;
     expect(await statusOf(w.s1)).toBe("closing");
+    // The scheduled run turns it active on its first day.
+    await academicService.activateStartedSessions();
     expect(await statusOf(w.s2)).toBe("active");
     await sweep(); // a closing session bills nothing new
     await schoolRulesHold(S2.start);
