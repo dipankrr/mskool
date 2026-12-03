@@ -300,10 +300,10 @@ export function Avatar({ name, photo, roll, size = 34 }: { name: string; photo: 
   );
 }
 
-export function DuePill({ label }: { label: string }) {
+export function DuePill({ label, clear = false }: { label: string; clear?: boolean }) {
   return (
-    <View style={styles.due}>
-      <ThemedText style={styles.dueText} maxFontSizeMultiplier={1.2} numberOfLines={1}>
+    <View style={[styles.due, clear ? styles.dueClear : null]}>
+      <ThemedText style={[styles.dueText, clear ? styles.dueClearText : null]} maxFontSizeMultiplier={1.2} numberOfLines={1}>
         {label}
       </ThemedText>
     </View>
@@ -321,6 +321,7 @@ export function StudentRow({
   onTick,
   onPrint,
   printLabel,
+  dueClear,
   testID,
 }: {
   name: string;
@@ -334,6 +335,8 @@ export function StudentRow({
   onPrint: () => void;
   /** The print icon's label; the admit card's by default. */
   printLabel?: string;
+  /** The pill is good news (paid up), not dues. */
+  dueClear?: boolean;
   testID: string;
 }) {
   return (
@@ -355,7 +358,7 @@ export function StudentRow({
           {meta}
         </ThemedText>
       </View>
-      {due ? <DuePill label={due} /> : null}
+      {due ? <DuePill label={due} clear={dueClear} /> : null}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={printLabel ?? c.list.printOne(name)}
@@ -575,6 +578,8 @@ export const styles = StyleSheet.create({
   nm: { fontFamily: fontFamily.semibold, fontSize: fontSize.body, letterSpacing: -0.2, color: ink },
   m: { fontFamily: fontFamily.regular, fontSize: fontSize.caption, color: colors.muted },
   due: { height: 24, paddingHorizontal: spacing.sm, borderRadius: radius.full, backgroundColor: amb.bg, borderWidth: 1, borderColor: "rgba(181, 71, 8, 0.22)", justifyContent: "center" },
+  dueClear: { backgroundColor: colors.tone.positive.bg, borderColor: "rgba(6, 118, 71, 0.22)" },
+  dueClearText: { color: colors.tone.positive.fg },
   dueText: { fontFamily: fontFamily.semibold, fontSize: fontSize.caption, color: amb.fg, fontVariant: ["tabular-nums"] },
   pb: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: colors.canvas },
   pbSel: { backgroundColor: colors.surface },

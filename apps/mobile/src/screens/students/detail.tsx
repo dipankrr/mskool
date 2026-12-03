@@ -55,6 +55,8 @@ import { SubjectBars, Strip, Tile, TileState } from "./profile/glance";
 import { FlagCard, type FlagLine } from "./profile/heads-up";
 import { HomeworkSheet, wordTone } from "./profile/homework-sheet";
 import { MoreSheet, type MoreItem } from "./profile/more-sheet";
+import { StudentSlipSheet } from "./admission-slip-card";
+import { printCopy } from "../../lib/print-copy";
 import {
   absenceRun,
   clockOf,
@@ -83,7 +85,7 @@ function textNumber(phone: string) {
   Linking.openURL(`sms:${phone}`).catch(() => Alert.alert(words.actions.messageFailed));
 }
 
-type SheetName = "more" | "details" | "homework" | "attendance" | "statement" | "idCard" | "leaving";
+type SheetName = "more" | "details" | "homework" | "attendance" | "statement" | "idCard" | "leaving" | "slip";
 type TileSpec = {
   key: string;
   label: string;
@@ -932,6 +934,15 @@ export function StudentDetailScreen() {
       },
     });
   }
+  if (can.update) {
+    more.push({
+      key: "slip",
+      icon: "profileCard",
+      title: printCopy.slip.menu,
+      detail: printCopy.slip.menuDetail(student.admissionDate ? formatReadableDate(student.admissionDate) : null),
+      onPress: () => setSheet("slip"),
+    });
+  }
   if (can.statement && hasFeePlan) {
     more.push({
       key: "statement",
@@ -1217,6 +1228,16 @@ export function StudentDetailScreen() {
             sort: "class",
             studentId: student.id,
           }}
+          onClose={() => setSheet(null)}
+        />
+      ) : null}
+
+      {sheet === "slip" && organizationId && schoolId ? (
+        <StudentSlipSheet
+          organizationId={organizationId}
+          schoolId={schoolId}
+          studentId={student.id}
+          canSeeFees={can.statement}
           onClose={() => setSheet(null)}
         />
       ) : null}

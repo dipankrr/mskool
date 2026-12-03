@@ -57,6 +57,7 @@ import {
   type StudentForm,
   type StudentFormField,
 } from "./student-form";
+import { AdmissionSlipCard } from "./admission-slip-card";
 import { StudentMoreFields } from "./student-more-fields";
 import { StudentPhotoView, useStudentPhotoUploader, type PickedImage } from "./student-photo";
 
@@ -152,6 +153,7 @@ function AdmitFlow({
   const canReadEnrollments = has("enrollment:read");
   const canAddFamily = has("student:update");
   const canGoToFees = has("fee_payment:create");
+  const canSeeFees = has("fee_report:read");
 
   const steps = useMemo(
     () => admitSteps({ enroll: canEnroll, addFamily: canAddFamily }),
@@ -476,6 +478,9 @@ function AdmitFlow({
     return (
       <DoneScreen
         admitted={admitted}
+        organizationId={organizationId}
+        schoolId={schoolId}
+        canSeeFees={canSeeFees}
         canEnroll={canEnroll}
         canAddFamily={canAddFamily}
         canGoToFees={canGoToFees}
@@ -828,6 +833,9 @@ function ResultRow({
 
 function DoneScreen({
   admitted,
+  organizationId,
+  schoolId,
+  canSeeFees,
   canEnroll,
   canAddFamily,
   canGoToFees,
@@ -836,6 +844,9 @@ function DoneScreen({
   onAdmitAnother,
 }: {
   admitted: Admitted;
+  organizationId: string;
+  schoolId: string;
+  canSeeFees: boolean;
   canEnroll: boolean;
   canAddFamily: boolean;
   canGoToFees: boolean;
@@ -898,6 +909,14 @@ function DoneScreen({
           </ThemedText>
         </View>
       </Card>
+
+      <AdmissionSlipCard
+        organizationId={organizationId}
+        schoolId={schoolId}
+        studentId={admitted.id}
+        canSeeFees={canSeeFees}
+        canCollect={canGoToFees && enrolled}
+      />
 
       <SectionLabel>{copy.admit.done.resultsLabel}</SectionLabel>
       <Card style={styles.results}>

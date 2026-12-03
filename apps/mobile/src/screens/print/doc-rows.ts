@@ -4,7 +4,7 @@ import { printCopy as c } from "../../lib/print-copy";
 import { colors } from "../../theme/brand-admin";
 import type { DocRow } from "./sheets";
 
-export type PrintDoc = "admit" | "id" | "report";
+export type PrintDoc = "admit" | "id" | "report" | "slip";
 
 /**
  * The "What to print" menu (ADR-077). Admit cards and ID cards print on this
@@ -23,9 +23,14 @@ export function docRows({
     closeSheet();
     run();
   };
-  const out: DocRow[] = [
+  const out: DocRow[] = [];
+  // Slips are about the student, not one exam: first under Students (ADR-083).
+  if (has("student:update")) {
+    out.push({ key: "slip", label: c.docs.slips, meta: c.docs.slipsMeta, icon: "profileCard", hue: { fg: "#6941C6", bg: "#F4EBFF" }, group: "students", onPress: go(() => onSwitch("slip")) });
+  }
+  out.push(
     { key: "admit", label: c.docs.admit, meta: c.docs.admitMeta, icon: "admitCard", hue: colors.area.exams, group: "students", onPress: go(() => onSwitch("admit")) },
-  ];
+  );
   if (has("id_card:print")) {
     out.push({ key: "id", label: c.docs.idCards, meta: c.docs.idCardsMeta, icon: "profileCard", hue: { fg: "#1D58B8", bg: "#EAF2FF" }, group: "students", onPress: go(() => onSwitch("id")) });
   }

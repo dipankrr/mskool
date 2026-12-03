@@ -30,6 +30,7 @@ import { useClassSubjectNames, useExamList, useExamScope, useExamSections } from
 import { docRows, type PrintDoc } from "./doc-rows";
 import { IdCardsPrint } from "./id-cards";
 import { ReportCardsPrint } from "./report-cards";
+import { AdmissionSlipsPrint } from "./slips";
 import { ContextBar, FilterChips, ListBar, PrintFooter, PrintHeader, StudentRow, styles as ps } from "./parts";
 import {
   DocSheet,
@@ -65,6 +66,7 @@ export function PrintScreen({ examId, doc: initialDoc }: { examId?: string; doc?
   const [doc, setDoc] = useState<PrintDoc>(initialDoc ?? "admit");
   if (doc === "id") return <IdCardsPrint onSwitch={setDoc} />;
   if (doc === "report") return <ReportCardsPrint onSwitch={setDoc} />;
+  if (doc === "slip") return <AdmissionSlipsPrint onSwitch={setDoc} />;
   return <AdmitPrint examId={examId} onSwitch={setDoc} />;
 }
 

@@ -3918,3 +3918,30 @@ yet: the frequency lock, the new admission choice, the refund choice, closing an
 - Reads inside a money transaction use that transaction, never the pool (a pool deadlock at 10
   payments at once). `DB_POOL_MAX` sets the pool; tests run with 1 to catch a stray read.
 - 0074 marks sessions that ended before the current one began as closing.
+
+## ADR-083 - Admission slips: a paper for the parent, with the session's fees as a table
+
+**Context.** Schools hand the parent a slip on admission day. In most Indian schools the fees are
+the most important part of it, as a table, not a total. Monthly billing raises dues only up to the
+current month, so the raised dues alone would show a small, wrong balance.
+
+**Decision.**
+
+- **The server draws it** (ADR-059 pattern): `student.admissionSlip.document` returns HTML; the
+  phone makes the PDF with expo-print. `summary` feeds the print sheet; `list` feeds the Print
+  screen. All are `student:read` at branch level; another branch's student is not found.
+- **The fee table reads the whole session:** opening balances, raised dues (cancelled ones left
+  out), then the plan's months not raised yet (`feesBillingService.planFor`). Unraised months show
+  the schedule price; a percentage concession only shows once the due is raised.
+- **Three fee choices**, picked at print time and remembered on the phone per branch: *Fees at
+  admission* (default: today's and paid fees a line each, later months grouped by fee), *Every
+  instalment*, *No fees*. Fees need `fee_report:read`; without it only *No fees* is allowed.
+- **Paper:** two copies on half A4 (parent copy with the app QR, office copy with "Received by"),
+  or one full page. When the table is too long the text shrinks in steps to 8pt, then later
+  months are grouped, then the slip moves to a full page (two full pages in two-copy mode); a full
+  page merges runs of equal months and carries on to a second page.
+- **The QR** opens the app on Google Play (`in.mskool.app`); the sign-in phone is the portal
+  guardian's. No photo leaves a box to paste one in.
+- **Where:** the admit flow's Done screen (with "collect first" when fees fall due today and nothing
+  is paid), the profile's ⋯ menu, and a new "Admission slips" type on the Print screen (admitted
+  between two dates, up to 200 per PDF).

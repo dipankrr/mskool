@@ -65,6 +65,16 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ## Done log (newest first)
 
+### 2026-12-03 — Admission slips (ADR-083)
+
+- Server: contracts, fee lines and fitting rules, renderer, service, `student.admissionSlip.*`
+  routes, unit and integration tests (b45dc1d).
+- Phone: print sheet, Done-screen card with collect-first, profile ⋯ entry, Print screen type with
+  date range, class and balance chips. Mockup `docs/design/mobile/prototype/admission-slip.html`.
+- Walked on the emulator: Print screen list, print sheet, bulk PDF (two copies). **Not walked:**
+  Done-screen card and collect-first, profile entry, range sheet, custom dates, full page, Share,
+  a real printer, iOS. `app.json` still says `com.mskool.app`; the QR points at `in.mskool.app`.
+
 ### 2026-11-26 — Fees: year simulation, parallel tests, review fixes (ADR-082 amended)
 
 `fees-year.integration.test.ts` (a faked clock through a whole session and its close, 13
