@@ -1,5 +1,3 @@
-import { describe, expect, it } from "vitest";
-
 import { draftFromSettings, sampleNumber, settingsFromDraft, validateDraft } from "./admission-number-logic";
 
 describe("admission number settings form", () => {

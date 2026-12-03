@@ -46,6 +46,7 @@ export function SchoolArea() {
     has("attendance:update") ? { key: "holidays", label: "Holidays", icon: "calendar", hue, onPress: () => router.push("/attendance/manage/calendar") } : null,
     canBranches ? { key: "branches", label: "Branches", icon: "branches", hue, onPress: () => router.push("/branches") } : null,
     canSessions ? { key: "sessions", label: "Sessions", icon: "sessions", hue, onPress: () => router.push("/sessions") } : null,
+    has("school_settings:update") ? { key: "admission-numbers", label: "Admission numbers", icon: "settings", hue, onPress: () => router.push("/students/admission-numbers") } : null,
   ].filter((item): item is Shortcut => item !== null);
 
   const sortedYears = [...years].sort((a, b) => b.startDate.localeCompare(a.startDate));
