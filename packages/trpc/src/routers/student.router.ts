@@ -1,4 +1,6 @@
 import {
+  admissionNumberSettingsOutput,
+  admissionNumberSettingsSchema,
   admitStudentInput,
   admitStudentOutput,
   createStudentSchema,
@@ -233,9 +235,39 @@ export const studentRouter = router({
     })
     .input(z.object({ schoolId: z.uuid() }))
     .output(nextAdmissionNumberOutput)
-    .query(async ({ ctx }) => ({
-      admissionNumber: await admissionService.nextAdmissionNumber(ctx.scope),
-    })),
+    .query(({ ctx }) => admissionService.nextAdmissionNumber(ctx.scope)),
+
+  /** How this school gives admission numbers, and the next one it would give. */
+  admissionNumberSettings: staffProcedure("school_settings:update")
+    .meta({
+      openapi: {
+        method: "GET",
+        path: "/students/admission-number-settings",
+        tags: ["students"],
+        summary: "How a school gives admission numbers",
+        protect: true,
+      },
+    })
+    .input(z.object({ schoolId: z.uuid() }))
+    .output(admissionNumberSettingsOutput)
+    .query(({ ctx }) => admissionService.admissionNumberSettings(ctx.scope)),
+
+  /** Changes how new admission numbers are given; numbers already given never change. */
+  setAdmissionNumberSettings: staffProcedure("school_settings:update")
+    .meta({
+      openapi: {
+        method: "PUT",
+        path: "/students/admission-number-settings",
+        tags: ["students"],
+        summary: "Change how a school gives admission numbers",
+        protect: true,
+      },
+    })
+    .input(z.object({ schoolId: z.uuid(), settings: admissionNumberSettingsSchema }))
+    .output(admissionNumberSettingsOutput)
+    .mutation(({ ctx, input }) =>
+      admissionService.setAdmissionNumberSettings(ctx.scope, input.settings),
+    ),
 
   /** Active students with the same name and birth date, for the admit warning. */
   possibleDuplicates: staffProcedure("student:read")

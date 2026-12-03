@@ -232,8 +232,43 @@ export const admitStudentOutput = z.object({
 });
 export type AdmitStudentOutput = z.infer<typeof admitStudentOutput>;
 
-/** What the admit form fills the admission number with: the next in sequence. */
-export const nextAdmissionNumberOutput = z.object({ admissionNumber: z.string() });
+/**
+ * What the admit form fills the admission number with: the next in sequence,
+ * or null when the school types its numbers by hand (`auto` off).
+ */
+export const nextAdmissionNumberOutput = z.object({
+  auto: z.boolean(),
+  admissionNumber: z.string().nullable(),
+});
+
+/**
+ * How a school gives admission numbers. `digits` null: no set format, the
+ * next number follows the last one typed. `digits` set: prefix + the count
+ * padded to that many digits, never below `start`.
+ */
+export const admissionNumberSettingsSchema = z
+  .object({
+    auto: z.boolean(),
+    prefix: z
+      .string()
+      .trim()
+      .max(20)
+      .regex(/^[A-Za-z0-9/\-_. ]*$/, "Use letters, numbers, / - _ . or spaces.")
+      .refine((p) => !/[0-9]$/.test(p), "End the prefix with a letter or symbol, not a number."),
+    digits: z.number().int().min(1).max(8).nullable(),
+    start: z.number().int().min(1).max(99_999_999).nullable(),
+  })
+  .refine((s) => s.digits !== null || (s.prefix === "" && s.start === null), {
+    message: "Choose how many digits the number has.",
+    path: ["digits"],
+  });
+export type AdmissionNumberSettings = z.infer<typeof admissionNumberSettingsSchema>;
+
+export const admissionNumberSettingsOutput = z.object({
+  settings: admissionNumberSettingsSchema,
+  /** The number the next admission would get with these settings (null when auto is off). */
+  next: z.string().nullable(),
+});
 
 /** Active students with the same name and birth date: a caution, never a block. */
 export const possibleDuplicatesInput = z.object({

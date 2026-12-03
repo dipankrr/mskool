@@ -76,6 +76,7 @@ export function buildNav(has: Has): NavGroup[] {
             { key: "students-admit", label: n.admit, href: "/admit-student", action: true, can: has("student:create") },
             { key: "students-photos", label: n.bulkPhotos, href: "/students/photos", can: canPhotos },
             { key: "students-photo-day", label: n.photoDay, href: "/students/photo-day", can: canPhotos },
+            { key: "students-admission-numbers", label: n.admissionNumbers, href: "/students/admission-numbers", can: has("school_settings:update") },
             // Per student: the roster is where one is picked.
             { key: "students-edit", label: n.editStudent, href: "/(staff)/(tabs)/students", tab: true, action: true, can: has("student:update") },
             { key: "students-family", label: n.familyLogin, href: "/(staff)/(tabs)/students", tab: true, action: true, can: has("student:update") },

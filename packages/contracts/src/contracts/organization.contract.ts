@@ -71,6 +71,11 @@ export const createSchoolSchema = createInsertSchema(schools, {
   // input would let a caller create a school in someone else's tenant.
   organizationId: true,
   isActive: true,
+  // Changed through student.setAdmissionNumberSettings (school_settings:update).
+  admissionNumberAuto: true,
+  admissionNumberPrefix: true,
+  admissionNumberDigits: true,
+  admissionNumberStart: true,
   createdAt: true,
   updatedAt: true,
 });

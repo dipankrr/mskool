@@ -540,6 +540,13 @@
       "when": 1795670880920,
       "tag": "0076_fees_away_written_off",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796285219486,
+      "tag": "0077_school_admission_numbers",
+      "breakpoints": true
     }
   ]
 }

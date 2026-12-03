@@ -28,3 +28,24 @@ export function incrementAdmissionNumber(previous: string | null | undefined): s
   const next = i < 0 ? `1${out.join("")}` : out.join("");
   return `${prefix}${next}`;
 }
+
+/**
+ * Splits a number into the text before its last run of digits and that run
+ * (`ADM-0043` → `ADM-` and `0043`). Null when it does not end in digits.
+ */
+export function splitAdmissionNumber(
+  value: string | null | undefined,
+): { prefix: string; digits: string } | null {
+  const match = /^(.*?)(\d+)$/.exec(value?.trim() ?? "");
+  if (!match) return null;
+  return { prefix: match[1] ?? "", digits: match[2] ?? "" };
+}
+
+/**
+ * The number with this prefix and count, the count padded with zeros to
+ * `digits` (`ADM-`, 43, 4 → `ADM-0043`). A count wider than `digits` is kept
+ * whole, never cut.
+ */
+export function formatAdmissionNumber(prefix: string, count: bigint, digits: number): string {
+  return `${prefix}${count.toString().padStart(digits, "0")}`;
+}

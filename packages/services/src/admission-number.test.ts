@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { incrementAdmissionNumber } from "./admission-number";
+import {
+  formatAdmissionNumber,
+  incrementAdmissionNumber,
+  splitAdmissionNumber,
+} from "./admission-number";
 
 describe("incrementAdmissionNumber", () => {
   it("keeps the prefix", () => {
@@ -32,5 +36,23 @@ describe("incrementAdmissionNumber", () => {
 
   it("does not lose precision on a long run", () => {
     expect(incrementAdmissionNumber("ADM-12345678901234567899")).toBe("ADM-12345678901234567900");
+  });
+});
+
+describe("splitAdmissionNumber and formatAdmissionNumber", () => {
+  it("splits at the last run of digits and pads back", () => {
+    expect([
+      splitAdmissionNumber("ADM-0043"),
+      splitAdmissionNumber("2026/12"),
+      splitAdmissionNumber("ADM-12A"),
+      formatAdmissionNumber("ADM-", 43n, 4),
+      formatAdmissionNumber("", 12345n, 3),
+    ]).toEqual([
+      { prefix: "ADM-", digits: "0043" },
+      { prefix: "2026/", digits: "12" },
+      null,
+      "ADM-0043",
+      "12345",
+    ]);
   });
 });

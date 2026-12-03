@@ -427,4 +427,63 @@ describe("student rule fixes", () => {
       );
     expect([moved, live.length, cleared.length]).toEqual(["accepted", 0, 1]);
   });
+
+  // Admission number settings (2026-12-03). Each test leaves the school back
+  // on "follow the last number", the default the tests above rely on.
+  const settings = (s: Record<string, unknown>) =>
+    A("student.setAdmissionNumberSettings", {
+      schoolId: S1,
+      settings: { auto: true, prefix: "", digits: null, start: null, ...s },
+    });
+
+  it("12. a set format gives prefix + padded count, never below the start, past the highest", async () => {
+    const P = `F${RUN}-`;
+    try {
+      const s = await settings({ prefix: P, digits: 4, start: 1043 });
+      const first = await admit({ student: kid({ admissionNumber: "" }) });
+      await newKid({ admissionNumber: `${P}2000` });
+      await newKid({ admissionNumber: `${P}0005` }); // an old number typed last
+      const read = await A("student.nextAdmissionNumber", { schoolId: S1 });
+      expect([s.next, first.student.admissionNumber, read]).toEqual([
+        `${P}1043`,
+        `${P}1043`,
+        { auto: true, admissionNumber: `${P}2001` },
+      ]);
+    } finally {
+      await settings({});
+    }
+  });
+
+  it("13. following the last number goes past the highest like it, not the last typed", async () => {
+    const P = `H${RUN}/`;
+    await newKid({ admissionNumber: `${P}0100` });
+    await newKid({ admissionNumber: `${P}0007` });
+    const read = await A("student.nextAdmissionNumber", { schoolId: S1 });
+    expect(read).toEqual({ auto: true, admissionNumber: `${P}0101` });
+  });
+
+  it("14. auto off: nothing is filled in, a blank number is refused, a typed one is kept", async () => {
+    try {
+      await settings({ auto: false });
+      const read = await A("student.nextAdmissionNumber", { schoolId: S1 });
+      const blank = await outcome(admit({ student: kid({ admissionNumber: "" }) }));
+      const typed = await admit({ student: kid({ admissionNumber: `MAN-${RUN}` }) });
+      expect([read, blank, typed.student.admissionNumber]).toEqual([
+        { auto: false, admissionNumber: null },
+        "refused",
+        `MAN-${RUN}`,
+      ]);
+    } finally {
+      await settings({});
+    }
+  });
+
+  it("15. a prefix ending in a digit, or a prefix without digits, is refused", async () => {
+    const results = [
+      await outcome(settings({ prefix: "ADM1", digits: 4 })),
+      await outcome(settings({ prefix: "ADM-", digits: null })),
+      await outcome(settings({ prefix: "ADM-", digits: 9 })),
+    ];
+    expect(results).toEqual(["refused", "refused", "refused"]);
+  });
 });

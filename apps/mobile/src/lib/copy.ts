@@ -335,6 +335,7 @@ export const copy = {
       admit: "Admit a student",
       bulkPhotos: "Bulk photo upload",
       photoDay: "Photo day",
+      admissionNumbers: "Admission numbers",
       attendance: "Attendance",
       markAttendance: "Mark attendance",
       attendanceCalendar: "Attendance calendar",

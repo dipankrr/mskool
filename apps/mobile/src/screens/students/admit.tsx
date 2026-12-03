@@ -524,9 +524,12 @@ function AdmitFlow({
       touch={touch}
       fieldError={studentFieldError}
       suggestion={
-        nextNumber.data && nextNumber.data.admissionNumber !== numberRefusal?.value
-          ? nextNumber.data.admissionNumber
-          : suggestAdmissionNumber(rows, numberRefusal?.value)
+        // The school types its numbers by hand: nothing is offered.
+        nextNumber.data && !nextNumber.data.auto
+          ? null
+          : nextNumber.data?.admissionNumber && nextNumber.data.admissionNumber !== numberRefusal?.value
+            ? nextNumber.data.admissionNumber
+            : suggestAdmissionNumber(rows, numberRefusal?.value)
       }
       duplicate={findPossibleDuplicate(form, rows)}
       photo={photo}

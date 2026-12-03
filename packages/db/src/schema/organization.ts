@@ -3,8 +3,10 @@ import {
   boolean,
   date,
   index,
+  integer,
   pgEnum,
   pgTable,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -121,6 +123,16 @@ export const schools = pgTable(
     // ADR-078: whether new exams ask for a second person to check marks
     // before Results open. Off by default; each exam can change it.
     checkMarksDefault: boolean().notNull().default(false),
+
+    // Admission numbers. `admissionNumberAuto` off: the admit form leaves the
+    // number for the desk to type. On, the next number follows the school's
+    // format when `admissionNumberDigits` is set (prefix + zero-padded count,
+    // never below `admissionNumberStart`), else it follows the last number
+    // typed. A child's number never changes once given.
+    admissionNumberAuto: boolean().notNull().default(true),
+    admissionNumberPrefix: varchar({ length: 20 }).notNull().default(""),
+    admissionNumberDigits: smallint(),
+    admissionNumberStart: integer(),
 
     isActive: boolean().notNull().default(true),
 
