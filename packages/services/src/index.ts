@@ -129,6 +129,7 @@ export * from "./idcard.service";
 export * from "./id-card-print.service";
 // Admit cards for one exam, class and section, with the fee-dues choices (ADR-077).
 export * from "./admit-card.service";
+export * from "./admission-slip.service";
 
 // Homework: give, check, the student side. ADR-039, rebuilt by ADR-064.
 export * from "./homework.service";

@@ -62,6 +62,9 @@ export * from "./contracts/exam.contract";
 // Admit cards: the Print screen's list read, the document and the shared page plan (ADR-077).
 export * from "./contracts/admit_card.contract";
 
+// Admission slips: one student's summary, the Print screen's list and the document (ADR-083).
+export * from "./contracts/admission_slip.contract";
+
 // Report card designs (ADR-080): pages, free header/footer elements, growing body blocks.
 export * from "./contracts/report_card_design.contract";
 

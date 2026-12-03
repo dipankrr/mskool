@@ -1,4 +1,10 @@
 import {
+  admissionSlipDocumentInput,
+  admissionSlipDocumentSchema,
+  admissionSlipListInput,
+  admissionSlipListSchema,
+  admissionSlipSummaryInput,
+  admissionSlipSummarySchema,
   admissionNumberSettingsOutput,
   admissionNumberSettingsSchema,
   admitStudentInput,
@@ -21,7 +27,7 @@ import {
   uploadTicketSchema,
 } from "@repo/contracts";
 import { can, loadScopeNode, type Permission } from "@repo/authz";
-import { admissionService, idCardService, studentService } from "@repo/services";
+import { admissionService, admissionSlipService, idCardService, studentService } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
@@ -480,4 +486,31 @@ export const studentRouter = router({
       );
       return { removed };
     }),
+  // Admission slips (ADR-083): office work, addressed at the branch (strict
+  // cover). Fee amounts only with fee_report:read; without it the slip prints
+  // with no fees and the fee choices are refused.
+  admissionSlip: router({
+    summary: staffProcedure("student:read")
+      .meta({ openapi: { method: "GET", path: "/admission-slips/{studentId}", tags: ["students"], summary: "What one student's admission slip will say about fees", protect: true } })
+      .input(admissionSlipSummaryInput)
+      .output(admissionSlipSummarySchema)
+      .query(({ ctx, input }) =>
+        admissionSlipService.summary(ctx.scope, input.studentId, ctx.can("fee_report:read")),
+      ),
+
+    list: staffProcedure("student:read")
+      .meta({ openapi: { method: "GET", path: "/admission-slips", tags: ["students"], summary: "Students admitted between two days, for admission slips", protect: true } })
+      .input(admissionSlipListInput)
+      .output(admissionSlipListSchema)
+      .query(({ ctx, input }) => admissionSlipService.list(ctx.scope, input, ctx.can("fee_report:read"))),
+
+    // A mutation only for the transport: 200 ids do not fit a GET line.
+    // Printing writes nothing.
+    document: staffProcedure("student:read")
+      .input(admissionSlipDocumentInput)
+      .output(admissionSlipDocumentSchema)
+      .mutation(({ ctx, input }) =>
+        admissionSlipService.document(ctx.scope, input, ctx.can("fee_report:read")),
+      ),
+  }),
 });

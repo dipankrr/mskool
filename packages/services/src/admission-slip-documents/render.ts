@@ -1,0 +1,386 @@
+import { A4, esc, longDate } from "../fee-documents/html";
+import { fitSlip, plainAmount, type FontStep, type SlipFeeItem, type SlipLine } from "./lines";
+
+/**
+ * Admission slips as finished HTML (ADR-083). Black and white safe, because most
+ * school printers are mono lasers. The look is the approved mockup
+ * (docs/design/mobile/prototype/admission-slip.html).
+ *
+ * Two copies: the parent's half on top (with the app QR), the office's half
+ * below, cut along the dashed line. A student whose fees don't fit half a page
+ * gets two full pages instead, one per copy. One page: the parent's copy only.
+ *
+ * Nothing here reads the database.
+ */
+
+export type SlipSchool = {
+  name: string;
+  addressLine: string;
+  contactLine: string;
+  /** Inline data URI, or null for the lettered circle. */
+  logoDataUri: string | null;
+};
+
+export type SlipFamilyMember = {
+  relation: string;
+  name: string;
+  phone: string | null;
+  occupation: string | null;
+};
+
+export type SlipStudent = {
+  studentId: string;
+  name: string;
+  admissionNumber: string;
+  admissionDate: string | null;
+  dateOfBirth: string;
+  gender: "male" | "female" | "other";
+  bloodGroup: string | null;
+  className: string | null;
+  sectionName: string | null;
+  rollNumber: string | null;
+  sessionName: string | null;
+  address: string | null;
+  photoDataUri: string | null;
+  family: SlipFamilyMember[];
+  /** The phone the family signs in with, printed on the parent's copy. */
+  signInPhone: string | null;
+  items: SlipFeeItem[];
+  receiptsToday: string[];
+};
+
+export type SlipRenderInput = {
+  school: SlipSchool;
+  students: SlipStudent[];
+  layout: "two" | "one";
+  fees: "admission" | "instalments" | "none";
+  today: string;
+  /** The app's store link as an SVG QR, or null to leave the app box out. */
+  appQrSvg: string | null;
+};
+
+const GENDER = { male: "Male", female: "Female", other: "Other" } as const;
+
+const lettersOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter((word) => /^[\p{L}]/u.test(word))
+    .slice(0, 3)
+    .map((word) => word[0]!.toUpperCase())
+    .join("");
+
+const dash = (cents: bigint) => (cents === 0n ? "—" : plainAmount(cents));
+const total = (cents: bigint) => `₹${plainAmount(cents)}`;
+
+const CSS = `
+@page{size:595pt 842pt;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+html,body{margin:0;padding:0}
+body{font-family:"Noto Sans","Noto Sans Bengali","Noto Sans Devanagari",Roboto,Arial,sans-serif;color:#111}
+.page{width:595pt;height:841pt;display:flex;flex-direction:column;overflow:hidden}
+.page.break{break-after:page;page-break-after:always}
+.half{height:420.5pt;padding:12pt 24pt 8pt;display:flex;flex-direction:column;position:relative;overflow:hidden}
+.half+.half{border-top:1pt dashed #9AA3AF}
+.half+.half:before{content:"\\2702";position:absolute;top:-8pt;left:16pt;background:#fff;padding:0 4pt;font-size:10pt;color:#9AA3AF}
+.full{height:841pt;padding:28pt 32pt 20pt;display:flex;flex-direction:column;overflow:hidden}
+.sh{display:flex;align-items:center;gap:10pt}
+.sh>span{min-width:0}
+.logo{width:34pt;height:34pt;border-radius:50%;border:1.5pt solid #111;display:flex;align-items:center;justify-content:center;font-size:11pt;font-weight:800;flex:none;background-size:cover;background-position:center}
+.logo.img{border:none;border-radius:0;background-size:contain;background-repeat:no-repeat}
+.sn{font-size:15pt;font-weight:800;letter-spacing:.4pt;text-transform:uppercase;line-height:1.1}
+.sa{font-size:8.5pt;color:#444;margin-top:2pt}
+.cp{margin-left:auto;font-size:7.5pt;font-weight:800;letter-spacing:1.4pt;border:1pt solid #111;padding:2pt 6pt;border-radius:2pt;flex:none;white-space:nowrap}
+.band{margin-top:6pt;background:#111;color:#fff;display:flex;align-items:center;padding:3pt 8pt}
+.band .xn{font-size:12pt;font-weight:800;letter-spacing:1.3pt;text-transform:uppercase;flex:1}
+.band .xd{font-size:9pt;font-weight:700;letter-spacing:.5pt;text-transform:uppercase;white-space:nowrap}
+.st{display:flex;gap:10pt;margin-top:6pt;align-items:stretch}
+.photo{width:56pt;height:68pt;border:1pt solid #111;flex:none;background-size:cover;background-position:center}
+.paste{width:56pt;height:68pt;border:1pt dashed #777;flex:none;display:flex;align-items:center;justify-content:center;text-align:center;font-size:7pt;color:#666;line-height:1.3;padding:4pt}
+.who{flex:1;min-width:0}
+.nm{font-size:15pt;font-weight:800;letter-spacing:.3pt;text-transform:uppercase;line-height:1.1;overflow-wrap:anywhere}
+.cl{font-size:10.5pt;font-weight:700;margin-top:3pt}
+.kv{display:flex;flex-wrap:wrap;gap:1.5pt 12pt;font-size:9pt;margin-top:4pt}
+.kv div{white-space:nowrap}
+.kv span{color:#555;margin-right:4pt}
+.kv b{font-weight:700}
+.adm{width:108pt;border:2pt solid #111;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none;text-align:center;padding:3pt}
+.adm small{font-size:7pt;font-weight:800;letter-spacing:1.1pt}
+.adm b{font-size:16pt;font-weight:800;line-height:1.1;margin-top:3pt;white-space:nowrap}
+.adm b.long{font-size:12pt}
+.adm i{font-style:normal;font-size:7.5pt;color:#444;margin-top:2pt}
+.fam{margin-top:5pt;display:flex;flex-wrap:wrap;gap:0 14pt;font-size:9pt;border-top:1pt solid #BBB;border-bottom:1pt solid #BBB;padding:3pt 0}
+.fam span{color:#555;margin-right:4pt}
+.fam b{font-weight:700;margin-right:5pt}
+.fth{margin-top:5pt;display:flex;align-items:baseline;gap:8pt;font-size:8pt;font-weight:800;letter-spacing:1.1pt;text-transform:uppercase}
+.fth span{margin-left:auto;font-weight:600;letter-spacing:.2pt;text-transform:none;color:#333;font-size:8.5pt;text-align:right}
+table.ft{width:100%;border-collapse:collapse;margin-top:3pt;table-layout:fixed}
+table.ft td:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table.ft th{text-align:left;font-weight:800;padding:2pt 5pt;border-top:1.5pt solid #111;border-bottom:1pt solid #111;font-size:7.5pt;text-transform:uppercase;letter-spacing:.6pt}
+table.ft td{padding:1.3pt 5pt;line-height:1.15;border-bottom:1pt solid #CCC;font-variant-numeric:tabular-nums}
+table.ft th.r,table.ft td.r{text-align:right;white-space:nowrap}
+table.ft td small{color:#555;font-size:.82em;margin-left:4pt}
+table.ft td.bal{font-weight:800}
+table.ft tr.tot td{border-top:1.5pt solid #111;border-bottom:1.5pt solid #111;font-weight:800;font-size:1.1em}
+.nofee{margin-top:7pt;font-size:9pt;border:1pt dashed #777;padding:5pt 8pt;color:#333}
+.app{margin-top:5pt;display:flex;gap:9pt;align-items:center;border:1pt solid #111;padding:3pt 8pt}
+.app .qr{width:30pt;height:30pt;flex:none}
+.app .qr svg{width:100%;height:100%;display:block}
+.app .t{font-size:9pt;font-weight:800}
+.app .s{font-size:8pt;color:#333;margin-top:1pt;line-height:1.3}
+.app .s b{color:#111}
+.sig{margin-top:auto;display:flex;align-items:flex-end;justify-content:space-between;gap:14pt;padding-top:14pt;font-size:8.5pt}
+.sig>div{flex:1;text-align:center;border-top:1pt solid #111;padding-top:2pt}
+.sec{margin-top:14pt;font-size:8.5pt;font-weight:800;letter-spacing:1.3pt;text-transform:uppercase;display:flex;align-items:center;gap:8pt}
+.sec:after{content:"";flex:1;height:1pt;background:#111}
+.sec span{font-weight:600;letter-spacing:.2pt;text-transform:none;color:#333}
+table.gd{width:100%;border-collapse:collapse;margin-top:5pt;font-size:10pt}
+table.gd th{text-align:left;font-weight:800;padding:3pt 6pt;border-bottom:1.5pt solid #111;font-size:8pt;text-transform:uppercase;letter-spacing:.6pt}
+table.gd td{padding:3pt 6pt;border-bottom:1pt solid #BBB}
+.addr{font-size:10pt;margin-top:5pt;color:#333}
+.full .nm{font-size:21pt}
+.full .cl{font-size:12.5pt}
+.full .kv{font-size:10.5pt;gap:3pt 16pt}
+.full .band{padding:5pt 9pt;margin-top:8pt}
+.full .band .xn{font-size:14pt}
+.full .logo{width:40pt;height:40pt}
+.full table.ft td{padding:2pt 6pt}
+.full .photo,.full .paste{width:78pt;height:94pt}
+.full .adm{width:130pt}
+.full .adm b{font-size:20pt}
+.full .adm b.long{font-size:15pt}
+.full .sh .sn{font-size:18pt}
+.full .sig{font-size:9.5pt}
+.full .app .t{font-size:10.5pt}
+.full .app .s{font-size:9pt}
+.full .app .qr{width:44pt;height:44pt}
+.cont{margin-top:10pt;font-size:11pt;font-weight:700}
+`;
+
+function header(school: SlipSchool, copy: string | null, full: boolean): string {
+  const logo = school.logoDataUri
+    ? `<span class="logo img" style="background-image:url('${school.logoDataUri}')"></span>`
+    : `<span class="logo">${esc(lettersOf(school.name))}</span>`;
+  const sub = full
+    ? [school.addressLine, school.contactLine].filter(Boolean).join(" · ")
+    : school.addressLine;
+  return `<div class="sh">${logo}<span><div class="sn">${esc(school.name)}</div>${
+    sub ? `<div class="sa">${esc(sub)}</div>` : ""
+  }</span>${copy ? `<span class="cp">${esc(copy)}</span>` : ""}</div>`;
+}
+
+function band(student: SlipStudent, continued: boolean): string {
+  return `<div class="band"><span class="xn">Admission slip${continued ? " (continued)" : ""}</span>${
+    student.sessionName ? `<span class="xd">Session ${esc(student.sessionName)}</span>` : ""
+  }</div>`;
+}
+
+function placeOf(student: SlipStudent): string {
+  if (!student.className) return "Class not given yet";
+  return [
+    student.className,
+    student.sectionName ? `Section ${student.sectionName}` : null,
+    student.rollNumber ? `Roll ${student.rollNumber}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function who(student: SlipStudent, full: boolean, parentCopy: boolean): string {
+  const photo = student.photoDataUri
+    ? `<div class="photo" style="background-image:url('${student.photoDataUri}')"></div>`
+    : `<div class="paste">Paste photo here</div>`;
+  const facts: [string, string][] = [
+    ["Admitted on", student.admissionDate ? longDate(student.admissionDate) : "—"],
+    ["Date of birth", longDate(student.dateOfBirth)],
+    ["Gender", GENDER[student.gender]],
+  ];
+  if (full && student.bloodGroup) facts.push(["Blood group", student.bloodGroup]);
+  const kv = facts.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
+  const long = student.admissionNumber.length > 9 ? ' class="long"' : "";
+  return `<div class="st">${photo}<div class="who"><div class="nm">${esc(student.name)}</div><div class="cl">${esc(
+    placeOf(student),
+  )}</div><div class="kv">${kv}</div></div><div class="adm"><small>ADMISSION NO</small><b${long}>${esc(
+    student.admissionNumber,
+  )}</b>${parentCopy ? "<i>keep this safe</i>" : ""}</div></div>`;
+}
+
+function familyLine(student: SlipStudent): string {
+  if (student.family.length === 0) return "";
+  return `<div class="fam">${student.family
+    .slice(0, 3)
+    .map(
+      (member) =>
+        `<div><span>${esc(member.relation)}</span><b>${esc(member.name)}</b>${member.phone ? esc(member.phone) : ""}</div>`,
+    )
+    .join("")}</div>`;
+}
+
+function familyTable(student: SlipStudent): string {
+  if (student.family.length === 0) return "";
+  const occupation = student.family.some((member) => member.occupation);
+  return `<div class="sec">Family</div><table class="gd"><tr><th>Relation</th><th>Name</th><th>Phone</th>${
+    occupation ? "<th>Occupation</th>" : ""
+  }</tr>${student.family
+    .map(
+      (member) =>
+        `<tr><td>${esc(member.relation)}</td><td><b>${esc(member.name)}</b></td><td>${esc(member.phone ?? "")}</td>${
+          occupation ? `<td>${esc(member.occupation ?? "")}</td>` : ""
+        }</tr>`,
+    )
+    .join("")}</table>${student.address ? `<div class="addr">Address: ${esc(student.address)}</div>` : ""}`;
+}
+
+function paidNote(student: SlipStudent, today: string): string {
+  if (student.receiptsToday.length > 0) {
+    const list = student.receiptsToday;
+    return `Paid today · Receipt${list.length > 1 ? "s" : ""} ${esc(list.join(", "))}`;
+  }
+  return `As on ${esc(longDate(today))}`;
+}
+
+function feeTable(lines: SlipLine[], font: FontStep, withDates: boolean, totals: SlipLine | null): string {
+  const dated = withDates && lines.some((line) => line.dueDate);
+  const rows = lines
+    .map((line) => {
+      const when = line.dueDate
+        ? line.lastDueDate && line.lastDueDate !== line.dueDate
+          ? `from ${longDate(line.dueDate)}`
+          : longDate(line.dueDate)
+        : "";
+      return `<tr><td>${esc(line.label)}${line.note ? `<small>${esc(line.note)}</small>` : ""}</td>${
+        dated ? `<td>${esc(when)}</td>` : ""
+      }<td class="r">${plainAmount(line.amount)}</td><td class="r">${line.waived ? "waived" : dash(line.paid)}</td><td class="r${
+        line.balance > 0n ? " bal" : ""
+      }">${dash(line.balance)}</td></tr>`;
+    })
+    .join("");
+  const tot = totals
+    ? `<tr class="tot"><td>Total</td>${dated ? "<td></td>" : ""}<td class="r">${total(totals.amount)}</td><td class="r">${total(
+        totals.paid,
+      )}</td><td class="r">${total(totals.balance)}</td></tr>`
+    : "";
+  return `<table class="ft" style="font-size:${font}pt"><colgroup><col>${dated ? '<col style="width:17%">' : ""}<col style="width:14%"><col style="width:14%"><col style="width:14%"></colgroup><tr><th>Fee</th>${dated ? "<th>Due by</th>" : ""}<th class="r">Amount</th><th class="r">Paid</th><th class="r">Balance</th></tr>${rows}${tot}</table>`;
+}
+
+function totalsOf(items: SlipFeeItem[]): SlipLine {
+  return {
+    label: "Total",
+    note: null,
+    dueDate: null,
+    lastDueDate: null,
+    amount: items.reduce((sum, item) => sum + item.amount, 0n),
+    paid: items.reduce((sum, item) => sum + item.paid, 0n),
+    balance: items.reduce((sum, item) => sum + item.balance, 0n),
+    waived: false,
+  };
+}
+
+function feesBlock(
+  input: SlipRenderInput,
+  student: SlipStudent,
+  lines: SlipLine[],
+  font: FontStep,
+  full: boolean,
+  last: boolean,
+): string {
+  if (input.fees === "none") return "";
+  const session = student.sessionName ? ` · Session ${esc(student.sessionName)}` : "";
+  if (student.items.length === 0) {
+    return `<div class="${full ? "sec" : "fth"}">Fees${session}</div><div class="nofee">No fees are set for this student yet. The office will give the fee details.</div>`;
+  }
+  const heading = full
+    ? `<div class="sec">Fees${session}<span>${paidNote(student, input.today)}</span></div>`
+    : `<div class="fth">Fees${session}<span>${paidNote(student, input.today)}</span></div>`;
+  return `${heading}${feeTable(lines, font, full, last ? totalsOf(student.items) : null)}`;
+}
+
+function appBox(input: SlipRenderInput, student: SlipStudent): string {
+  if (!input.appQrSvg) return "";
+  const first = student.name.split(/\s+/)[0] ?? student.name;
+  const signIn = student.signInPhone
+    ? `Sign in with <b>${esc(student.signInPhone)}</b>. The first time, confirm admission no <b>${esc(
+        student.admissionNumber,
+      )}</b> and ${esc(first)}'s date of birth, then choose a password.`
+    : `The first time, confirm admission no <b>${esc(student.admissionNumber)}</b> and ${esc(
+        first,
+      )}'s date of birth, then choose a password.`;
+  return `<div class="app"><span class="qr">${input.appQrSvg}</span><div><div class="t">Get the mskool app for ${esc(
+    first,
+  )}'s homework, results, attendance and fees</div><div class="s">Scan to install from Google Play. ${signIn}</div></div></div>`;
+}
+
+function signatures(copy: "parent" | "office" | null): string {
+  return `<div class="sig"><div>Parent</div><div>${copy === "office" ? "Received by" : "Office"}</div><div>Principal</div></div>`;
+}
+
+function halfSlip(input: SlipRenderInput, student: SlipStudent, lines: SlipLine[], font: FontStep, copy: "parent" | "office") {
+  return `<div class="half">${header(input.school, copy === "parent" ? "PARENT COPY" : "OFFICE COPY", false)}${band(
+    student,
+    false,
+  )}${who(student, false, copy === "parent")}${familyLine(student)}${feesBlock(input, student, lines, font, false, true)}${
+    copy === "parent" ? appBox(input, student) : ""
+  }${signatures(copy)}</div>`;
+}
+
+function fullSlip(
+  input: SlipRenderInput,
+  student: SlipStudent,
+  pages: SlipLine[][],
+  font: FontStep,
+  copy: "parent" | "office" | null,
+): string[] {
+  const label = copy === "parent" ? "PARENT COPY" : copy === "office" ? "OFFICE COPY" : null;
+  return pages.map((lines, index) => {
+    const last = index === pages.length - 1;
+    const top =
+      index === 0
+        ? `${band(student, false)}${who(student, true, copy !== "office")}${familyTable(student)}`
+        : `${band(student, true)}<div class="cont">${esc(student.name)} · ${esc(student.admissionNumber)}</div>`;
+    const tail = last ? `${copy !== "office" ? appBox(input, student) : ""}${signatures(copy)}` : "";
+    return `<div class="full">${header(input.school, label, true)}${top}${feesBlock(
+      input,
+      student,
+      lines,
+      font,
+      true,
+      last,
+    )}${tail}</div>`;
+  });
+}
+
+/** Every student's slip, one after another; each starts on a fresh sheet. */
+export function renderAdmissionSlips(input: SlipRenderInput): {
+  html: string;
+  width: number;
+  height: number;
+  slips: number;
+  sheets: number;
+  fullPage: number;
+} {
+  const pages: string[] = [];
+  let fullPage = 0;
+  for (const student of input.students) {
+    const fit = fitSlip(student.items, input.fees, input.layout, input.today);
+    if (fit.paper === "half") {
+      pages.push(halfSlip(input, student, fit.lines, fit.font, "parent") + halfSlip(input, student, fit.lines, fit.font, "office"));
+      continue;
+    }
+    if (input.layout === "two") {
+      fullPage += 1;
+      pages.push(...fullSlip(input, student, fit.pages, fit.font, "parent"));
+      pages.push(...fullSlip(input, student, fit.pages, fit.font, "office"));
+    } else {
+      pages.push(...fullSlip(input, student, fit.pages, fit.font, null));
+    }
+  }
+  const body = pages
+    .map((page, index) => `<div class="page${index < pages.length - 1 ? " break" : ""}">${page}</div>`)
+    .join("");
+  return {
+    html: `<!doctype html><html><head><meta charset="utf-8"/><title>Admission slips</title><style>${CSS}</style></head><body>${body}</body></html>`,
+    ...A4,
+    slips: input.students.length,
+    sheets: pages.length,
+    fullPage,
+  };
+}
