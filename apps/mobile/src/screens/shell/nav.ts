@@ -45,6 +45,8 @@ type Has = (permission: string) => boolean;
 /** Lands on a list with its add sheet already open. */
 const CREATE = { create: "1" } as const;
 
+const printDoc = (doc: string): Href => ({ pathname: "/print", params: { doc } });
+
 type SubDraft = NavSub & { can: boolean };
 type ItemDraft = Omit<NavItem, "subs"> & { can: boolean; subs?: SubDraft[] };
 
@@ -55,12 +57,20 @@ export function buildNav(has: Has): NavGroup[] {
   const canExamSetup = has("exam:create") || has("exam:update");
   const canAttendanceSetup = has("attendance:update");
   const canFeeSetup = has("fee_structure:read");
+  // The same permissions as Print's own "What to print" menu (doc-rows.ts).
+  const canSlips = has("student:update");
+  const canIdCards = has("id_card:print");
+  const canReportCards = has("report_card:read");
+  const canAdmitCards = has("exam:read");
 
   const groups: { key: string; label: string | null; items: ItemDraft[] }[] = [
     {
       key: "top",
       label: null,
-      items: [{ key: "home", label: n.home, icon: "home", href: "/home", tab: true, can: true }],
+      items: [
+        { key: "home", label: n.home, icon: "home", href: "/home", tab: true, can: true },
+        { key: "profile", label: n.myProfile, icon: "person", href: "/profile", can: true },
+      ],
     },
     {
       key: "daily",
@@ -77,6 +87,8 @@ export function buildNav(has: Has): NavGroup[] {
             { key: "students-photos", label: n.bulkPhotos, href: "/students/photos", can: canPhotos },
             { key: "students-photo-day", label: n.photoDay, href: "/students/photo-day", can: canPhotos },
             { key: "students-admission-numbers", label: n.admissionNumbers, href: "/students/admission-numbers", can: has("school_settings:update") },
+            { key: "students-slips", label: n.admissionSlips, href: printDoc("slip"), can: canSlips },
+            { key: "students-id-cards", label: n.idCards, href: printDoc("id"), can: canIdCards },
             // Per student: the roster is where one is picked.
             { key: "students-edit", label: n.editStudent, href: "/(staff)/(tabs)/students", tab: true, action: true, can: has("student:update") },
             { key: "students-family", label: n.familyLogin, href: "/(staff)/(tabs)/students", tab: true, action: true, can: has("student:update") },
@@ -200,7 +212,11 @@ export function buildNav(has: Has): NavGroup[] {
             { key: "exams-create", label: n.createExam, href: "/exams/exam-form", action: true, can: has("exam:create") },
             // Marks belong to a paper: the exam list is where one is picked.
             { key: "exams-enter-marks", label: n.enterMarks, href: "/exams", action: true, can: has("marks:create") },
+            // Eligibility belongs to an exam: the list is where one is picked.
+            { key: "exams-eligibility", label: n.eligibility, href: "/exams", action: true, can: canExamSetup },
             { key: "exams-final", label: n.finalResults, href: "/exams/final", can: true },
+            { key: "exams-admit-cards", label: n.admitCards, href: printDoc("admit"), can: true },
+            { key: "exams-report-cards", label: n.reportCards, href: printDoc("report"), can: canReportCards },
             { key: "exams-student-subjects", label: "Student subjects", href: "/exams/setup/student-subjects", can: canExamSetup },
             { key: "exams-setup", label: n.examSetup, href: "/exams/setup", can: canExamSetup },
             { key: "exams-scales", label: n.gradingScales, href: "/exams/setup/grading-scales", can: canExamSetup },
@@ -237,6 +253,19 @@ export function buildNav(has: Has): NavGroup[] {
       key: "administration",
       label: copy.shell.groups.administration,
       items: [
+        {
+          key: "print",
+          label: n.print,
+          icon: "print",
+          can: canSlips || canIdCards || canReportCards || canAdmitCards,
+          subs: [
+            { key: "print-slips", label: n.admissionSlips, href: printDoc("slip"), can: canSlips },
+            { key: "print-admit", label: n.admitCards, href: printDoc("admit"), can: canAdmitCards },
+            { key: "print-id", label: n.idCards, href: printDoc("id"), can: canIdCards },
+            { key: "print-report", label: n.reportCards, href: printDoc("report"), can: canReportCards },
+            { key: "print-receipts", label: n.printReceipt, href: "/fees/payments", action: true, can: has("fee_payment:read") },
+          ],
+        },
         {
           key: "staff",
           label: n.staff,

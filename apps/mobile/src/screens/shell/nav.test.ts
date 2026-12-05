@@ -11,7 +11,7 @@ const keys = (groups: ReturnType<typeof buildNav>) =>
 describe("buildNav", () => {
   it("shows only Home to someone with no grants", () => {
     const groups = buildNav(withGrants());
-    expect(keys(groups)).toEqual(["home"]);
+    expect(keys(groups)).toEqual(["home", "profile"]);
   });
 
   it("drops a group the caller holds nothing in, and the Soon line with it", () => {
@@ -27,8 +27,9 @@ describe("buildNav", () => {
   });
 
   it("never lets a sub-line rescue a parent the caller cannot open", () => {
+    // Print is its own line: editing students is enough to print admission slips.
     const groups = buildNav(withGrants("student:create", "student:update"));
-    expect(keys(groups)).toEqual(["home"]);
+    expect(keys(groups)).toEqual(["home", "profile", "print"]);
   });
 
   it("opens an item directly when one sub-line is all that is left", () => {
@@ -40,7 +41,7 @@ describe("buildNav", () => {
   });
 
   it("needs a write grant for Branches and Sessions, as More did", () => {
-    expect(keys(buildNav(withGrants("school:read", "academic_year:read")))).toEqual(["home"]);
+    expect(keys(buildNav(withGrants("school:read", "academic_year:read")))).toEqual(["home", "profile"]);
     expect(keys(buildNav(withGrants("school:read", "school:update")))).toContain("branches");
   });
 
@@ -154,6 +155,6 @@ describe("itemForPath", () => {
   });
 
   it("is null for a screen the sidebar does not list", () => {
-    expect(itemForPath(groups, "/profile")).toBeNull();
+    expect(itemForPath(groups, "/staff-welcome")).toBeNull();
   });
 });

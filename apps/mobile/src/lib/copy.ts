@@ -407,6 +407,13 @@ export const copy = {
       sessions: "Sessions",
       allSessions: "All sessions",
       createSession: "Create a session",
+      print: "Print",
+      admitCards: "Admit cards",
+      reportCards: "Report cards",
+      idCards: "ID cards",
+      admissionSlips: "Admission slips",
+      eligibility: "Who can sit an exam",
+      myProfile: "My profile",
     },
     account: {
       youAreIn: "You are in",
