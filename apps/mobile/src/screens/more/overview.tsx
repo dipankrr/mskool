@@ -5,23 +5,23 @@ import type { Href } from "expo-router";
 import { AppIcon } from "../../components/app-icon";
 import type { AppIconName } from "../../components/app-icon";
 import { ThemedText } from "../../components/themed-text";
-import { useActiveBranchName, useActiveContext } from "../../hooks/use-active-context";
-import { useMe } from "../../hooks/use-me";
+import { useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { isEntryOpen, sortExams } from "../../lib/exams";
+import { printCopy } from "../../lib/print-copy";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
 import { stageLabel } from "../exams/meta";
 import { useExamList } from "../exams/use-exam-data";
-import { firstName, greetingFor, istHour, percent } from "../staff-home/home-logic";
+import { docRows } from "../print/doc-rows";
 import { useHomeData } from "../staff-home/use-home-data";
 import { staffCounts } from "../staff/staff-list-logic";
 import { teachingLine } from "../staff/teaching-logic";
 import { openMoreArea } from "./open-area";
 import { AREAS } from "./areas";
 import type { AreaKey } from "./areas";
-import { Head, Hero, HeroStats, Panel, Row, Shortcuts, caution, neutral } from "./parts";
+import { Head, Panel, Row, Shortcuts, caution, neutral } from "./parts";
 import type { Hue, Shortcut } from "./parts";
 import { currentTerm, daysUntil } from "./time";
 
@@ -47,15 +47,23 @@ type Need = {
  * its permission hint allows (Home's reads, shared through the query cache),
  * and a part with nothing to say is left out.
  */
-export function OverviewArea({ areas, onOpen }: { areas: AreaKey[]; onOpen: (area: AreaKey) => void }) {
-  const { me } = useMe();
+export function OverviewArea({
+  areas,
+  onOpen,
+}: {
+  areas: AreaKey[];
+  onOpen: (area: AreaKey) => void;
+}) {
   const { has } = usePermissions();
   const { organizationId, schoolId, academicYear } = useActiveContext();
-  const branchName = useActiveBranchName();
   const home = useHomeData({ allBranches: false });
   const exams = useExamList();
 
-  const yearArgs = { organizationId: organizationId ?? "", schoolId: schoolId ?? "", academicYearId: academicYear?.id ?? "" };
+  const yearArgs = {
+    organizationId: organizationId ?? "",
+    schoolId: schoolId ?? "",
+    academicYearId: academicYear?.id ?? "",
+  };
   const terms = trpc.academic.term.list.useQuery(yearArgs, {
     enabled: Boolean(organizationId && academicYear) && has("academic_year:read"),
     staleTime: 300_000,
@@ -66,16 +74,14 @@ export function OverviewArea({ areas, onOpen }: { areas: AreaKey[]; onOpen: (are
   );
   const ending = trpc.role.ending.useQuery(
     { organizationId: organizationId ?? "", forSchoolId: schoolId ?? "" },
-    { enabled: Boolean(organizationId && schoolId) && has("role_assignment:read") && home.running, staleTime: 120_000 },
+    {
+      enabled: Boolean(organizationId && schoolId) && has("role_assignment:read") && home.running,
+      staleTime: 120_000,
+    },
   );
 
   const term = currentTerm(terms.data ?? [], home.today);
   const sections = home.attendance.data?.sections ?? [];
-  const markedSections = sections.filter((day) => day.marked > 0);
-  const presentPct = percent(
-    markedSections.reduce((n, day) => n + day.present, 0),
-    markedSections.reduce((n, day) => n + day.marked, 0),
-  );
   const staffNow = home.staff.data ? staffCounts(home.staff.data) : null;
   const awayToday = (home.staff.data ?? []).filter((person) => person.status === "on_leave").length;
   const examRows = sortExams(exams.data ?? []);
@@ -93,7 +99,10 @@ export function OverviewArea({ areas, onOpen }: { areas: AreaKey[]; onOpen: (are
         key: "papers",
         area: "exams",
         icon: "marks",
-        title: papers.length === 1 ? `Enter ${next.subjectName} marks` : `${papers.length} papers to finish`,
+        title:
+          papers.length === 1
+            ? `Enter ${next.subjectName} marks`
+            : `${papers.length} papers to finish`,
         meta: `${next.examName} · ${next.subjectName} ${next.className}-${next.sectionName}, ${next.entered} of ${next.students}`,
         action: "Enter",
         go: () => router.push({ pathname: "/exams/[examId]", params: { examId: next.examId } }),
@@ -106,7 +115,10 @@ export function OverviewArea({ areas, onOpen }: { areas: AreaKey[]; onOpen: (are
           key: "attendance",
           area: null,
           icon: "attendance",
-          title: unmarked.length === 1 ? `Mark ${label(unmarked[0]!)}` : `${unmarked.length} classes to mark`,
+          title:
+            unmarked.length === 1
+              ? `Mark ${label(unmarked[0]!)}`
+              : `${unmarked.length} classes to mark`,
           meta: `Today · ${unmarked.map(label).slice(0, 3).join(", ")}`,
           action: "Mark",
           go: () => router.navigate("/attendance"),
@@ -139,7 +151,9 @@ export function OverviewArea({ areas, onOpen }: { areas: AreaKey[]; onOpen: (are
         });
       }
     }
-    const gaps = home.teaching.data ? home.teaching.data.totals.noClassTeacher + home.teaching.data.totals.noTeacher : 0;
+    const gaps = home.teaching.data
+      ? home.teaching.data.totals.noClassTeacher + home.teaching.data.totals.noTeacher
+      : 0;
     if (gaps > 0 && home.teaching.data) {
       const t = home.teaching.data.totals;
       list.push({
@@ -164,7 +178,10 @@ export function OverviewArea({ areas, onOpen }: { areas: AreaKey[]; onOpen: (are
         area: "staff",
         icon: "mail",
         title: `${staffNow.notOnApp.length} staff not on the app`,
-        meta: staffNow.notOnApp.slice(0, 2).map((p) => `${p.firstName} ${p.lastName}`.trim()).join(", "),
+        meta: staffNow.notOnApp
+          .slice(0, 2)
+          .map((p) => `${p.firstName} ${p.lastName}`.trim())
+          .join(", "),
         action: "Invite",
         go: () => router.push("/staff-list"),
       });
@@ -180,7 +197,10 @@ export function OverviewArea({ areas, onOpen }: { areas: AreaKey[]; onOpen: (are
         key: "ending",
         area: "staff",
         icon: "shield",
-        title: soon.length === 1 ? `A role ends ${days === 0 ? "today" : `in ${days} ${days === 1 ? "day" : "days"}`}` : `${soon.length} roles end this week`,
+        title:
+          soon.length === 1
+            ? `A role ends ${days === 0 ? "today" : `in ${days} ${days === 1 ? "day" : "days"}`}`
+            : `${soon.length} roles end this week`,
         meta: `${first.name} · ${first.scopeLabel}`,
         action: "Extend",
         go: () => router.push("/roles"),
@@ -225,9 +245,13 @@ export function OverviewArea({ areas, onOpen }: { areas: AreaKey[]; onOpen: (are
             ? `${exams.data.length} this session`
             : "Marks and results";
       case "academics":
-        return classes.data ? `${classes.data.length} classes${term ? ` · ${term.name}` : ""}` : "Classes and subjects";
+        return classes.data
+          ? `${classes.data.length} classes${term ? ` · ${term.name}` : ""}`
+          : "Classes and subjects";
       case "staff":
-        return staffNow ? `${staffNow.all} on roll${awayToday ? ` · ${awayToday} away` : ""}` : "People and roles";
+        return staffNow
+          ? `${staffNow.all} on roll${awayToday ? ` · ${awayToday} away` : ""}`
+          : "People and roles";
       case "teaching":
         return ownLine ?? "Your classes";
       case "school":
@@ -238,29 +262,84 @@ export function OverviewArea({ areas, onOpen }: { areas: AreaKey[]; onOpen: (are
   }
 
   const shortcuts = useShortcuts();
-  const hour = istHour();
-  const name = firstName(me?.user.name);
-  const kicker = [branchName, academicYear?.name, term?.name].filter(Boolean).join(" · ");
-  const sub = home.past
-    ? `Viewing ${academicYear?.name ?? "a past session"}. Today's figures are hidden.`
-    : sections.length > 0
-      ? `${home.attendance.data?.wholeSchool ? "Attendance" : "Your classes' attendance"} is in for ${markedSections.length} of ${sections.length}.`
-      : ownLine;
+
+  // Students, staff and classes as three doors with their counts; one the
+  // caller may not read is left out.
+  const counts: {
+    key: string;
+    label: string;
+    value: number;
+    icon: AppIconName;
+    hue: Hue;
+    go: () => void;
+  }[] = [];
+  if (home.roster.data) {
+    counts.push({
+      key: "students",
+      label: "Students",
+      value: home.roster.data.counts.current,
+      icon: "students",
+      hue: hueOf("overview"),
+      go: () => router.navigate("/(staff)/(tabs)/students"),
+    });
+  }
+  if (staffNow) {
+    counts.push({
+      key: "staff",
+      label: "Staff",
+      value: staffNow.all,
+      icon: "personAdd",
+      hue: hueOf("staff"),
+      go: () => (areas.includes("staff") ? onOpen("staff") : router.push("/staff-list")),
+    });
+  }
+  if (classes.data) {
+    counts.push({
+      key: "classes",
+      label: "Classes",
+      value: classes.data.length,
+      icon: "stack",
+      hue: hueOf("academics"),
+      go: () => (areas.includes("academics") ? onOpen("academics") : router.push("/class-section")),
+    });
+  }
+
+  // Print's documents, the same list and permissions as Print's own menu.
+  const docs = docRows({
+    has,
+    closeSheet: () => undefined,
+    onSwitch: (doc) => router.push({ pathname: "/print", params: { doc } }),
+  }).filter((doc) => doc.key !== "admit" || has("exam:read"));
 
   return (
     <View>
-      <Hero h0="#101828" h1="#2C3A52" kicker={kicker} title={`${greetingFor(hour)}${name ? `, ${name}` : ""}`} sub={sub} testID="more-overview-hero">
-        {home.running ? (
-          <HeroStats
-            stats={[
-              { key: "students", value: home.roster.data?.counts.current, label: "students" },
-              { key: "present", value: presentPct === null ? null : `${presentPct}%`, label: "present" },
-              { key: "staff", value: staffNow?.all, label: "staff" },
-              { key: "classes", value: classes.data?.length, label: "classes" },
-            ]}
-          />
-        ) : null}
-      </Hero>
+      {counts.length > 0 ? (
+        <View style={styles.counts} testID="more-overview-counts">
+          {counts.map((item) => (
+            <Pressable
+              key={item.key}
+              accessibilityRole="button"
+              accessibilityLabel={`${item.value} ${item.label}`}
+              onPress={item.go}
+              style={({ pressed }) => [styles.count, pressed ? styles.pressed : null]}
+              testID={`more-count-${item.key}`}
+            >
+              <View style={[styles.countIcon, { backgroundColor: item.hue.bg }]}>
+                <AppIcon name={item.icon} size={17} color={item.hue.fg} />
+              </View>
+              <ThemedText variant="numeric" numberOfLines={1} style={styles.countValue}>
+                {item.value}
+              </ThemedText>
+              <View style={styles.countName}>
+                <ThemedText variant="meta" numberOfLines={1}>
+                  {item.label}
+                </ThemedText>
+                <AppIcon name="chevronRight" size={13} color={colors.muted} />
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
 
       {needs.length > 0 ? (
         <>
@@ -285,6 +364,59 @@ export function OverviewArea({ areas, onOpen }: { areas: AreaKey[]; onOpen: (are
         </>
       ) : null}
 
+      {docs.length > 0 ? (
+        <>
+          <Head title={printCopy.title} />
+          <View style={styles.printCard} testID="more-overview-print-card">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Print. Slips, cards, report cards and fee papers"
+              onPress={docs[0]!.onPress}
+              style={({ pressed }) => [styles.print, pressed ? styles.pressedRow : null]}
+              testID="more-overview-print"
+            >
+              <View style={styles.printIcon}>
+                <AppIcon name="print" size={22} color={colors.onAccent} />
+              </View>
+              <View style={styles.grow}>
+                <ThemedText variant="name">Print anything</ThemedText>
+                <ThemedText variant="meta" numberOfLines={2}>
+                  Slips, admit and ID cards, report cards, fee papers
+                </ThemedText>
+              </View>
+            </Pressable>
+            <View style={styles.docs}>
+              {docs.map((doc, index) => (
+                <Pressable
+                  key={doc.key}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${doc.label}. ${doc.meta}`}
+                  onPress={doc.onPress}
+                  style={({ pressed }) => [
+                    styles.doc,
+                    docs.length % 2 === 1 && index === docs.length - 1 ? styles.tileWide : null,
+                    pressed ? styles.pressed : null,
+                  ]}
+                  testID={`more-print-${doc.key}`}
+                >
+                  <View style={[styles.docIcon, { backgroundColor: doc.hue.bg }]}>
+                    <AppIcon name={doc.icon} size={17} color={doc.hue.fg} />
+                  </View>
+                  <ThemedText
+                    variant="caption"
+                    numberOfLines={2}
+                    style={styles.grow}
+                    maxFontSizeMultiplier={1.3}
+                  >
+                    {doc.label}
+                  </ThemedText>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        </>
+      ) : null}
+
       {tiles.length > 0 ? (
         <>
           <Head title="Areas" />
@@ -299,8 +431,12 @@ export function OverviewArea({ areas, onOpen }: { areas: AreaKey[]; onOpen: (are
                   onPress={() => onOpen(area)}
                   style={({ pressed }) => [
                     styles.tile,
-                    tiles.length % 2 === 1 && area === tiles[tiles.length - 1]!.area ? styles.tileWide : null,
-                    { experimental_backgroundImage: `linear-gradient(160deg, #FFFFFF 35%, ${look.band})` },
+                    tiles.length % 2 === 1 && area === tiles[tiles.length - 1]!.area
+                      ? styles.tileWide
+                      : null,
+                    {
+                      experimental_backgroundImage: `linear-gradient(160deg, #FFFFFF 35%, ${look.band})`,
+                    },
                     pressed ? styles.pressed : null,
                   ]}
                   testID={`more-tile-${area}`}
@@ -341,26 +477,172 @@ export function OverviewArea({ areas, onOpen }: { areas: AreaKey[]; onOpen: (are
 
 function label(day: { className: string; sectionName: string }): string {
   const cls = day.className.replace(/^class\s+/i, "").trim();
-  return day.sectionName.toLowerCase().startsWith(cls.toLowerCase()) ? day.sectionName : `${cls}-${day.sectionName}`;
+  return day.sectionName.toLowerCase().startsWith(cls.toLowerCase())
+    ? day.sectionName
+    : `${cls}-${day.sectionName}`;
 }
 
 /** The four things this caller most often starts, by what they may do. */
 function useShortcuts(): Shortcut[] {
   const { has } = usePermissions();
   const all: (Shortcut & { can: boolean })[] = [
-    { key: "create-exam", label: "Create an exam", icon: "exams", hue: hueOf("exams"), add: true, can: has("exam:create"), onPress: () => router.push("/exams/exam-form") },
-    { key: "add-staff", label: "Add staff", icon: "personAdd", hue: hueOf("staff"), add: true, can: has("staff:create"), onPress: () => router.push("/staff-form") },
-    { key: "admit", label: "Admit a student", icon: "students", hue: hueOf("overview"), add: true, can: has("student:create"), onPress: () => router.push("/admit-student") },
-    { key: "add-class", label: "Add a class", icon: "stack", hue: hueOf("academics"), add: true, can: has("class:create"), onPress: () => router.push({ pathname: "/class-section", params: { create: "1" } } as Href) },
-    { key: "assign", label: "Assign a teacher", icon: "school", hue: hueOf("staff"), add: true, can: has("teacher_assignment:create"), onPress: () => router.push("/teaching") },
-    { key: "marks", label: "Enter marks", icon: "marks", hue: hueOf("exams"), add: true, can: has("marks:create"), onPress: () => openMoreArea("exams") },
-    { key: "homework", label: "Give homework", icon: "homework", hue: hueOf("academics"), add: true, can: has("homework:create"), onPress: () => router.push("/homework/give") },
-    { key: "mark", label: "Mark attendance", icon: "attendance", hue: hueOf("overview"), add: true, can: has("attendance:create"), onPress: () => router.navigate("/attendance") },
+    {
+      key: "create-exam",
+      label: "Create an exam",
+      icon: "exams",
+      hue: hueOf("exams"),
+      add: true,
+      can: has("exam:create"),
+      onPress: () => router.push("/exams/exam-form"),
+    },
+    {
+      key: "add-staff",
+      label: "Add staff",
+      icon: "personAdd",
+      hue: hueOf("staff"),
+      add: true,
+      can: has("staff:create"),
+      onPress: () => router.push("/staff-form"),
+    },
+    {
+      key: "admit",
+      label: "Admit a student",
+      icon: "students",
+      hue: hueOf("overview"),
+      add: true,
+      can: has("student:create"),
+      onPress: () => router.push("/admit-student"),
+    },
+    {
+      key: "add-class",
+      label: "Add a class",
+      icon: "stack",
+      hue: hueOf("academics"),
+      add: true,
+      can: has("class:create"),
+      onPress: () => router.push({ pathname: "/class-section", params: { create: "1" } } as Href),
+    },
+    {
+      key: "assign",
+      label: "Assign a teacher",
+      icon: "school",
+      hue: hueOf("staff"),
+      add: true,
+      can: has("teacher_assignment:create"),
+      onPress: () => router.push("/teaching"),
+    },
+    {
+      key: "marks",
+      label: "Enter marks",
+      icon: "marks",
+      hue: hueOf("exams"),
+      add: true,
+      can: has("marks:create"),
+      onPress: () => openMoreArea("exams"),
+    },
+    {
+      key: "homework",
+      label: "Give homework",
+      icon: "homework",
+      hue: hueOf("academics"),
+      add: true,
+      can: has("homework:create"),
+      onPress: () => router.push("/homework/give"),
+    },
+    {
+      key: "mark",
+      label: "Mark attendance",
+      icon: "attendance",
+      hue: hueOf("overview"),
+      add: true,
+      can: has("attendance:create"),
+      onPress: () => router.navigate("/attendance"),
+    },
   ];
   return all.filter((item) => item.can).slice(0, 4);
 }
 
+const CARD_SHADOW = "0 1px 2px rgba(16, 24, 40, 0.04), 0 6px 18px rgba(16, 24, 40, 0.06)";
+
 const styles = StyleSheet.create({
+  grow: {
+    flex: 1,
+    minWidth: 0,
+  },
+  counts: {
+    flexDirection: "row",
+    gap: spacing.md - 2,
+  },
+  count: {
+    flex: 1,
+    padding: spacing.md,
+    borderRadius: radius.xl - 2,
+    backgroundColor: colors.surface,
+    boxShadow: CARD_SHADOW,
+  },
+  countIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  countValue: {
+    marginTop: spacing.md,
+  },
+  countName: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+  },
+  printCard: {
+    borderRadius: radius.xl - 2,
+    backgroundColor: colors.surface,
+    boxShadow: CARD_SHADOW,
+    overflow: "hidden",
+  },
+  print: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    padding: spacing.lg - 2,
+  },
+  pressedRow: {
+    backgroundColor: "rgba(16, 24, 40, 0.04)",
+  },
+  printIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    experimental_backgroundImage: "linear-gradient(150deg, #3A4A66, #101828)",
+  },
+  docs: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.md,
+  },
+  doc: {
+    width: "48.6%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    minHeight: 52,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.lg,
+    backgroundColor: "#F5F6F8",
+  },
+  docIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   tiles: {
     flexDirection: "row",
     flexWrap: "wrap",
