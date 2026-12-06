@@ -31,7 +31,8 @@ export type FixActions = {
   open: (rowId: string, field?: string) => void;
   compare: (rowId: string) => void;
   remove: (rowId: string) => void;
-  clearNumber: (rowId: string) => void;
+  /** Blanks the number so the save gives the next one; null when the school types them. */
+  clearNumber: ((rowId: string) => void) | null;
   /** Shares this row's problems to the chatbot; null for typed rows. */
   ask: ((rowIds: string[]) => void) | null;
   paste: (() => void) | null;
@@ -93,7 +94,9 @@ export function FixList({
       case "number":
         return [
           <Mini key="c" label={t.changeNumber} dark onPress={() => actions.open(r.id, "admissionNumber")} />,
-          <Mini key="a" label={t.useAuto} onPress={() => actions.clearNumber(r.id)} />,
+          ...(actions.clearNumber
+            ? [<Mini key="a" label={t.useAuto} onPress={() => actions.clearNumber!(r.id)} />]
+            : []),
         ];
       case "unsure":
         return [

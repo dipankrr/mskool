@@ -247,6 +247,7 @@ export function DraftSheetScreen() {
   };
 
   const onSave = async () => {
+    if (draft.saving) return;
     s.setSelected(null);
     const ok = await draft.flush();
     if (!ok) return setError(t.sheet.syncFailed);
@@ -303,7 +304,7 @@ export function DraftSheetScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <View style={[styles.pad, styles.doneWrap]} testID="add-many-done">
-          <AppIcon name="checkCircle" size={48} color={colors.tone.positive.fg} />
+          <AppIcon name="checkCircle" size={56} color={colors.tone.positive.fg} style={styles.doneIcon} />
           <ThemedText variant="title" style={styles.center}>
             {t.done.title(done.saved.length)}
           </ThemedText>
@@ -321,9 +322,9 @@ export function DraftSheetScreen() {
           ) : null}
           <View style={styles.doneActions}>
             {filled.length > 0 ? (
-              <CapsuleButton title={t.done.more} variant="secondary" onPress={() => setDone(null)} testID="add-many-done-more" />
+              <CapsuleButton title={t.done.more} variant="secondary" onPress={() => setDone(null)} style={styles.wide} testID="add-many-done-more" />
             ) : null}
-            <CapsuleButton title={t.done.back} onPress={() => router.back()} testID="add-many-done-back" />
+            <CapsuleButton title={t.done.back} onPress={() => router.back()} style={styles.wide} testID="add-many-done-back" />
           </View>
         </View>
       </SafeAreaView>
@@ -450,7 +451,7 @@ export function DraftSheetScreen() {
               open: (id, field) => setRowOpen({ id, focus: field ?? null }),
               compare: (id) => setSameFor(id),
               remove: (id) => removeRow(id, true),
-              clearNumber: (id) => setCell([id], "admissionNumber", ""),
+              clearNumber: sheet.data?.autoNumbers === false ? null : (id) => setCell([id], "admissionNumber", ""),
               ask: rows.some((r) => r.page || r.line) ? askChatbot : null,
               paste: () => {
                 // Keep the start question's answer: the chatbot never sends New admission.
@@ -565,5 +566,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.canvas,
   },
   doneWrap: { flex: 1, justifyContent: "center", alignItems: "stretch", gap: spacing.md },
-  doneActions: { gap: spacing.sm, marginTop: spacing.lg },
+  doneActions: { gap: spacing.sm, marginTop: spacing.lg, alignSelf: "stretch" },
+  doneIcon: { alignSelf: "center" },
+  wide: { alignSelf: "stretch" },
 });

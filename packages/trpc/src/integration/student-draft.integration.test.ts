@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * A1's active register exactly.
  */
 import { db } from "@repo/db";
-import { studentDraftRows, studentEnrollments, studentGuardians } from "@repo/db/schema";
+import { schools, studentDraftRows, studentEnrollments, studentGuardians } from "@repo/db/schema";
 import { studentDraftService, studentService } from "@repo/services";
 import type { DataScope } from "@repo/authz";
 import { randomUUID } from "node:crypto";
@@ -203,5 +203,22 @@ describe("add many students", () => {
     });
     expect(sheet.rows.find((r) => r.id === p1)?.values.name).toBe(`Page ${RUN} One`);
     expect(sheet.rows.some((r) => r.id === p10)).toBe(true);
+  });
+
+  it("a school that types its numbers asks for one before the row is ready", async () => {
+    const id = randomUUID();
+    await db.update(schools).set({ admissionNumberAuto: false }).where(eq(schools.id, world.schoolA1Id));
+    try {
+      const sheet = await studentDraftService.apply(scope, world.users.adminA, {
+        ...target(),
+        upserts: [row(id, 200, { name: `Hand ${RUN} Numbered`, dateOfBirth: "2015-01-01", gender: "F" })],
+      });
+      const mine = sheet.rows.find((r) => r.id === id)!;
+      expect(sheet.autoNumbers).toBe(false);
+      expect(mine.ready).toBe(false);
+      expect(mine.problems.some((p) => p.field === "admissionNumber" && p.blocks)).toBe(true);
+    } finally {
+      await db.update(schools).set({ admissionNumberAuto: true }).where(eq(schools.id, world.schoolA1Id));
+    }
   });
 });

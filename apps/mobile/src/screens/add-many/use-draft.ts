@@ -187,15 +187,26 @@ export function useDraft(target: { classId: string; sectionId?: string }, enable
   }, [sheet]);
 
   const saveMutation = trpc.studentDraft.save.useMutation();
+  // Busy from the first send to the reload after, so a second tap can't save twice.
+  const [saving, setSaving] = useState(false);
+  const busy = useRef(false);
   const save = useCallback(
     async (rowIds?: string[]): Promise<DraftSaveResult | null> => {
-      const ok = await flush();
-      if (!ok) return null;
-      const out = await saveMutation.mutateAsync({ ...input, ...(rowIds ? { rowIds } : {}) });
-      await reload();
-      void utils.studentDraft.board.invalidate();
-      void utils.student.roster.invalidate();
-      return out;
+      if (busy.current) return null;
+      busy.current = true;
+      setSaving(true);
+      try {
+        const ok = await flush();
+        if (!ok) return null;
+        const out = await saveMutation.mutateAsync({ ...input, ...(rowIds ? { rowIds } : {}) });
+        await reload();
+        void utils.studentDraft.board.invalidate();
+        void utils.student.roster.invalidate();
+        return out;
+      } finally {
+        busy.current = false;
+        setSaving(false);
+      }
     },
     [flush, saveMutation, input, reload, utils],
   );
@@ -213,7 +224,7 @@ export function useDraft(target: { classId: string; sectionId?: string }, enable
     reload,
     problemsOf,
     save,
-    saving: saveMutation.isPending,
+    saving,
     input,
   };
 }

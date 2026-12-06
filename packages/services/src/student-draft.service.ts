@@ -266,6 +266,15 @@ export class StudentDraftService {
       .orderBy(asc(studentDraftRows.sectionId), asc(studentDraftRows.position));
   }
 
+  /** Whether a blank admission number is given the school's next one on save. */
+  private async autoNumbers(scope: DataScope, schoolId: string): Promise<boolean> {
+    const [row] = await db
+      .select({ auto: schools.admissionNumberAuto })
+      .from(schools)
+      .where(and(eq(schools.id, schoolId), eq(schools.organizationId, scope.organizationId)));
+    return row?.auto ?? true;
+  }
+
   /**
    * Every problem on these rows: their own cells (shared rules), then the ones
    * that need the rest of the school: admission numbers, and the same child
@@ -290,6 +299,20 @@ export class StudentDraftService {
       if (r.saveError) list.push({ kind: "save_failed", message: r.saveError, blocks: false });
       return { row: r, problems: list };
     });
+
+    // A school that types its numbers by hand can't save a row without one.
+    if (!(await this.autoNumbers(scope, schoolId))) {
+      for (const v of views) {
+        if (v.row.missingLine || ((v.row.values as DraftValues).admissionNumber ?? "").trim()) continue;
+        if (v.problems.some((p) => p.field === "admissionNumber")) continue;
+        v.problems.push({
+          kind: "missing",
+          field: "admissionNumber",
+          message: "Type the admission number. This school gives them by hand.",
+          blocks: true,
+        });
+      }
+    }
 
     // Admission numbers: twice in the school's drafts, or already taken.
     const numbers = views
@@ -481,6 +504,7 @@ export class StudentDraftService {
       className: klass.name,
       sections: secs,
       rows: await this.check(scope, schoolId, target.academicYearId, rows),
+      autoNumbers: await this.autoNumbers(scope, schoolId),
       savedCounts: Object.fromEntries(
         counted.filter((c) => c.sectionId).map((c) => [c.sectionId as string, c.n]),
       ),

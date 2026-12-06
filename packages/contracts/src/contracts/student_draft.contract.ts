@@ -61,6 +61,8 @@ export const draftSheetSchema = z.object({
   className: z.string(),
   sections: z.array(z.object({ id: z.uuid(), name: z.string() })),
   rows: z.array(draftRowViewSchema),
+  /** A blank admission number gets the school's next one on save. */
+  autoNumbers: z.boolean(),
   /** Students already saved in the class this session, per section. */
   savedCounts: z.record(z.string(), z.number().int()),
 });

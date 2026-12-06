@@ -68,8 +68,10 @@ export function PaperScreen() {
   const block = useMemo(() => (text.trim() ? parseChatbotAnswer(text) : null), [text]);
   const gaps = useMemo(() => (block ? missingLines(block) : []), [block]);
   const expected = klass ? `${klass.className}${section ? `-${section.sectionName}` : ""}` : "";
+  // "Class 6-B", "6 · B" and "6B" all name the same class.
+  const plain = (x: string) => x.toLowerCase().replace(/\b(class|std|grade)\b\.?/g, "").replace(/[\s\-·.]/g, "");
   const wrongClass =
-    block?.classSection && expected && block.classSection.replace(/\s/g, "").toLowerCase() !== expected.replace(/\s/g, "").toLowerCase()
+    block?.classSection && expected && plain(block.classSection) !== plain(expected)
       ? block.classSection
       : null;
   const sectionFor = (name: string | null) => {
