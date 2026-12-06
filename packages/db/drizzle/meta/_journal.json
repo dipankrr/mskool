@@ -547,6 +547,13 @@
       "when": 1796285219486,
       "tag": "0077_school_admission_numbers",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1796582322554,
+      "tag": "0078_student_draft_rows",
+      "breakpoints": true
     }
   ]
 }

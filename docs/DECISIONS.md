@@ -3945,3 +3945,57 @@ current month, so the raised dues alone would show a small, wrong balance.
 - **Where:** the admit flow's Done screen (with "collect first" when fees fall due today and nothing
   is paid), the profile's ⋯ menu, and a new "Admission slips" type on the Print screen (admitted
   between two dates, up to 200 per PDF).
+
+## ADR-084 - Add many students: a draft sheet per section, filled by typing, a chatbot or Excel
+
+**Context.** New schools arrive with 300 to 1,500 students on paper registers or in an old
+program's Excel file. Admitting them one at a time through the admit form takes days. mskool has
+no AI of its own, and the owner does not want one inside the app. Clerks already have ChatGPT,
+Gemini or Claude on their phones. Mockup: `docs/design/mobile/prototype/bulk-add-students.html`.
+
+**Decision.**
+
+- **A draft per section, in the database.** `student_draft_rows` holds unsaved rows for one
+  section of one session: page and line on the paper, the typed values as text (a draft may hold
+  anything, it is checked at save), which values the chatbot was unsure of, and who touched it
+  last. A section has at most one draft: its rows. A whole-class draft is only the class's
+  section drafts read together. Rows are scratch, not records: saving or discarding a row deletes
+  it (hard rule 2 is about students, not drafts).
+- **Save is the admit form's save, once per row.** `studentDraft.save` runs
+  `admissionService.admit` for each ready row in its own transaction, so admission numbers, the
+  enrollment, guardians and family sign-in, and fee billing behave exactly as for one admission.
+  A row that fails stays in the draft with the reason. Saved rows leave the draft.
+- **Admission numbers.** A typed number (the school's old number) is kept as the admission
+  number. Blank gets the next automatic number, which already continues after the highest number
+  in the school's format.
+- **New admission is a column, never left to the guess.** The start question sets everyone; the
+  sheet changes the few that differ. It is passed as `isNewAdmission`, which already wins over
+  the "admitted after Start billing" guess (ADR-058). The admission date decides the first billed
+  month, as on the admit form.
+- **Checks, on the server, on every read of the draft and again at save:** required values (first
+  name, last name, birth date, gender), formats (dates, 10-digit phones, known relations), the
+  same admission number twice or already taken, the same child twice in the draft, already saved
+  (same first name, last name and birth date: `possibleDuplicates`), or in another section's
+  draft. A "different child, keep both" answer is stored on the row and clears the soft duplicate
+  checks; a taken admission number can never be kept.
+- **Guardian.** One per row. Added only with a name and a valid phone, with family sign-in on. A
+  name without a phone saves the student without a guardian and says so.
+- **Editing saved students in bulk** (`studentDraft.section` / `updateSaved`) reads a section's
+  current students into the same sheet and writes changes through the services that own them:
+  student fields through `studentService.updateStudent`, roll number on this session's
+  enrollment, the primary guardian through `guardianService`. The admission number is not
+  editable there.
+- **The chatbot.** The phone writes the question for the school and section and opens the
+  chatbot; the clerk photographs the register there. The answer ends in one code block:
+  a marker line `MSKOOL v1|<school code>|<class-section>|<count>`, a header, then one student per
+  line split by `|`, `?` for unsure. The phone reads it from a Paste button (expo-clipboard),
+  checks page counts, and stores rows. No image reaches mskool.
+- **Photos on draft rows** stay in the phone's memory while the sheet is open and upload through
+  the normal photo path after Save. Leaving without Save drops them.
+- **Excel** (a later slice): a template per class made by the server, and a file read on the
+  server; files from other programs get a column-matching step.
+- **Permissions:** everything is `student:create` (the board and draft reads too); bulk edits of
+  saved students are `student:update`. All are branch-level.
+
+**Not in this slice:** the web screens (drafts are in the database so web can open them later),
+Excel import and the template, nationality in the sheet (left out on purpose).

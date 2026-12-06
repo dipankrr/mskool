@@ -1,0 +1,159 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+/**
+ * ADD MANY STUDENTS (ADR-084), against real Postgres:
+ *
+ *   - a draft row's problems: missing values, the chatbot's ?, the same child
+ *     twice, an admission number already taken;
+ *   - "different child" clears a duplicate;
+ *   - save admits ready rows through the admit flow (kept old number, guardian
+ *     with family sign-in, New admission) and leaves the rest in the draft;
+ *   - a saved sheet reads them back and writes a correction.
+ *
+ * Every student made here is deactivated after: the authz suite counts school
+ * A1's active register exactly.
+ */
+import { db } from "@repo/db";
+import { studentDraftRows, studentEnrollments, studentGuardians } from "@repo/db/schema";
+import { studentDraftService, studentService } from "@repo/services";
+import type { DataScope } from "@repo/authz";
+import { randomUUID } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import { buildWorld, type IntegrationWorld } from "./world";
+
+const RUN = String(Date.now()).slice(-7);
+
+describe("add many students", () => {
+  let world: IntegrationWorld;
+  let scope: DataScope;
+  const made: string[] = [];
+  let takenId = "";
+  const ids = { ok: randomUUID(), twinA: randomUUID(), twinB: randomUUID(), unsure: randomUUID(), noGender: randomUUID(), taken: randomUUID() };
+
+  afterAll(async () => {
+    for (const id of [...made, takenId]) {
+      if (id) await studentService.deactivateStudent(scope, id, world.users.adminA);
+    }
+    await db.delete(studentDraftRows).where(eq(studentDraftRows.sectionId, world.section6bId));
+  });
+
+  beforeAll(async () => {
+    world = await buildWorld();
+    scope = { organizationId: world.orgAId, schoolId: world.schoolA1Id, classId: null, sectionId: null };
+    await db.delete(studentDraftRows).where(eq(studentDraftRows.sectionId, world.section6bId));
+    takenId = (
+      await studentService.createStudent(scope, {
+        admissionNumber: `OLD-${RUN}-9`,
+        firstName: "Taken",
+        lastName: "Number",
+        dateOfBirth: "2014-01-01",
+        gender: "female",
+      })
+    ).id;
+  });
+
+  const target = () => ({ academicYearId: world.currentYearAId, classId: world.class6Id, sectionId: world.section6bId });
+  const row = (id: string, position: number, values: Record<string, string>, unsure: string[] = []) => ({
+    id,
+    sectionId: world.section6bId,
+    position,
+    page: 1,
+    line: position + 1,
+    values,
+    unsure,
+  });
+
+  it("reads each row's problems", async () => {
+    const sheet = await studentDraftService.apply(scope, world.users.adminA, {
+      ...target(),
+      upserts: [
+        row(ids.ok, 0, {
+          name: `Aarav ${RUN} Sharma`,
+          admissionNumber: `OLD-${RUN}-1`,
+          dateOfBirth: "12/04/2015",
+          gender: "M",
+          guardianName: "Rakesh Sharma",
+          relation: "Father",
+          phone: "+91 98301-22345",
+          isNewAdmission: "No",
+          admissionDate: "01-04-2020",
+        }),
+        row(ids.twinA, 1, { name: `Twin ${RUN} Roy`, dateOfBirth: "2015-09-21", gender: "F" }),
+        row(ids.twinB, 2, { name: `Twin ${RUN} Roy`, dateOfBirth: "21-09-2015", gender: "F" }),
+        row(ids.unsure, 3, { name: `Meera ${RUN} Iyer`, dateOfBirth: "?-06-2016", gender: "F" }, ["dateOfBirth"]),
+        row(ids.noGender, 4, { name: `Kabir ${RUN} Khan`, dateOfBirth: "2015-09-02" }),
+        row(ids.taken, 5, { name: `Sohan ${RUN} Das`, dateOfBirth: "2016-08-09", gender: "M", admissionNumber: `OLD-${RUN}-9` }),
+      ],
+    });
+    const by = new Map(sheet.rows.map((r) => [r.id, r]));
+    expect(by.get(ids.ok)?.ready).toBe(true);
+    expect(by.get(ids.twinA)?.problems.map((p) => p.kind)).toContain("duplicate_in_draft");
+    expect(by.get(ids.unsure)?.problems.map((p) => p.kind)).toContain("unsure");
+    expect(by.get(ids.noGender)?.problems.map((p) => p.message)).toContain("Gender missing");
+    expect(by.get(ids.taken)?.problems.map((p) => p.kind)).toContain("number_taken");
+  });
+
+  it("clears a duplicate when the clerk says they're different children", async () => {
+    const sheet = await studentDraftService.apply(scope, world.users.adminA, {
+      ...target(),
+      upserts: [
+        { ...row(ids.twinA, 1, { name: `Twin ${RUN} Roy`, dateOfBirth: "2015-09-21", gender: "F" }), notSameAs: [ids.twinB] },
+        { ...row(ids.twinB, 2, { name: `Twin ${RUN} Roy`, dateOfBirth: "21-09-2015", gender: "F" }), notSameAs: [ids.twinA] },
+      ],
+    });
+    expect(sheet.rows.find((r) => r.id === ids.twinA)?.ready).toBe(true);
+    expect(sheet.rows.find((r) => r.id === ids.twinB)?.ready).toBe(true);
+  });
+
+  it("saves ready rows through admit and keeps the rest", async () => {
+    const out = await studentDraftService.save(scope, world.users.adminA, target());
+    made.push(...out.saved.map((s) => s.studentId));
+    expect(out.saved.map((s) => s.rowId).sort()).toEqual([ids.ok, ids.twinA, ids.twinB].sort());
+    expect(out.failed).toEqual([]);
+
+    const aarav = out.saved.find((s) => s.rowId === ids.ok)!;
+    expect(aarav.admissionNumber).toBe(`OLD-${RUN}-1`);
+    const [enrollment] = await db
+      .select()
+      .from(studentEnrollments)
+      .where(eq(studentEnrollments.studentId, aarav.studentId));
+    expect(enrollment?.sectionId).toBe(world.section6bId);
+    expect(enrollment?.isNewAdmission).toBe(false);
+    const family = await db
+      .select()
+      .from(studentGuardians)
+      .where(and(eq(studentGuardians.studentId, aarav.studentId)));
+    expect(family).toHaveLength(1);
+    expect(family[0]?.canAccessPortal).toBe(true);
+
+    const left = await studentDraftService.sheet(scope, target());
+    expect(left.rows.map((r) => r.id).sort()).toEqual([ids.unsure, ids.noGender, ids.taken].sort());
+  });
+
+  it("flags a row as already saved", async () => {
+    const again = randomUUID();
+    const sheet = await studentDraftService.apply(scope, world.users.adminA, {
+      ...target(),
+      upserts: [row(again, 9, { name: `Aarav ${RUN} Sharma`, dateOfBirth: "2015-04-12", gender: "M" })],
+    });
+    const p = sheet.rows.find((r) => r.id === again)?.problems.find((x) => x.kind === "already_saved");
+    expect(p?.studentId).toBe(made.find((id) => id));
+  });
+
+  it("reads saved students into a sheet and writes a correction", async () => {
+    const saved = await studentDraftService.savedSheet(scope, world.currentYearAId, world.section6bId);
+    const aarav = saved.rows.find((r) => r.values.admissionNumber === `OLD-${RUN}-1`)!;
+    expect(aarav.values.phone).toBe("9830122345");
+    expect(aarav.values.relation).toBe("Father");
+
+    const out = await studentDraftService.updateSaved(scope, world.users.adminA, {
+      academicYearId: world.currentYearAId,
+      sectionId: world.section6bId,
+      changes: [{ studentId: aarav.studentId, values: { name: `Aarav ${RUN} Kumar Sharma`, dateOfBirth: "13-04-2015" } }],
+    });
+    expect(out.failed).toEqual([]);
+    const after = await studentService.getStudentById(scope, aarav.studentId);
+    expect(after?.middleName).toBe(`${RUN} Kumar`);
+    expect(after?.dateOfBirth).toBe("2015-04-13");
+  });
+});

@@ -99,3 +99,7 @@ export * from "./contracts/home.contract";
 
 // Results v2 setup (ADR-079): named pass rules, class defaults, result setups.
 export * from "./contracts/results.contract";
+
+// Add many students (ADR-084): the draft sheet per section. The cell rules are
+// in "@repo/contracts/student-draft", shared with the phone.
+export * from "./contracts/student_draft.contract";

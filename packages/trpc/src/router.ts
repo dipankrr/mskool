@@ -21,6 +21,7 @@ import { schoolRouter } from "./routers/school.router";
 import { staffRouter } from "./routers/staff.router";
 import { storageRouter } from "./routers/storage.router";
 import { studentRouter } from "./routers/student.router";
+import { studentDraftRouter } from "./routers/student_draft.router";
 import { subjectRouter } from "./routers/subject.router";
 
 // Domain routers land here as each phase ships — see docs/TASKS.md.
@@ -40,6 +41,8 @@ export const appRouter = router({
   // The identity registry: student.list/byId/create/update/deactivate. The
   // year anchor (rosters) lives on the enrollment router beside it.
   student: studentRouter,
+  // Add many students (ADR-084): draft sheets per section, saved through admit.
+  studentDraft: studentDraftRouter,
   // Parents' contact truth: guardian.list/add/update/detach. Family logins
   // follow the contact record, so these writes move credentials with them
   // (ADR-037's follow-up).

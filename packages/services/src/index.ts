@@ -38,6 +38,8 @@ export * from "./student.service";
 // The admit flow's one save, and the admission-number sequence.
 export * from "./admission-number";
 export * from "./admission.service";
+// Add many students (ADR-084): a draft sheet per section, saved through admit.
+export * from "./student-draft.service";
 
 // Enrollments: the year anchor — staff track by scope, portal track by owned
 // studentId. Hard rule 6's interface half lives here.

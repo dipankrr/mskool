@@ -927,3 +927,62 @@ export const studentEnrollmentRelations = relations(
     }),
   }),
 );
+
+/**
+ * ADD MANY STUDENTS (ADR-084) — unsaved rows of one section's draft.
+ *
+ * A section has at most one draft: its rows here. `values` holds what was
+ * typed or read, as text, because a draft may hold anything; the save checks
+ * it and admits each ready row through `admissionService.admit`. Rows are
+ * scratch, not records: a saved or discarded row is deleted (hard rule 2 is
+ * about students).
+ */
+export const studentDraftRows = pgTable(
+  "student_draft_rows",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    organizationId: uuid()
+      .notNull()
+      .references(() => organizations.id),
+    schoolId: uuid()
+      .notNull()
+      .references(() => schools.id),
+    academicYearId: uuid()
+      .notNull()
+      .references(() => academicYears.id),
+    classId: uuid()
+      .notNull()
+      .references(() => classes.id),
+    sectionId: uuid()
+      .notNull()
+      .references(() => sections.id),
+
+    // Order in the sheet.
+    position: smallint().notNull(),
+    // Where it is on the paper register, when it came from one.
+    page: smallint(),
+    line: smallint(),
+    // A line the chatbot counted but did not send: a gap to fill or dismiss.
+    missingLine: boolean().notNull().default(false),
+
+    values: jsonb().$type<Record<string, string>>().notNull().default({}),
+    // Fields the chatbot marked `?`.
+    unsure: jsonb().$type<string[]>().notNull().default([]),
+    // Saved students the clerk said are a different child (twins, namesakes).
+    notSameAs: jsonb().$type<string[]>().notNull().default([]),
+    // Why the last save of this row failed, if it did.
+    saveError: text(),
+
+    createdBy: text().references(() => user.id),
+    updatedBy: text().references(() => user.id),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    index("student_draft_rows_section_idx").on(t.sectionId, t.academicYearId),
+    index("student_draft_rows_school_idx").on(t.schoolId, t.academicYearId),
+  ],
+);
