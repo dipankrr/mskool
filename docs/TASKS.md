@@ -43,7 +43,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ### Not checked on a device
 
-- **Add many (ADR-084)**: sheet and editor rebuilt to mockup C1/C2/C4/D1 and walked on the emulator (board, sheet, field bar with Next and pickers, sideways scroll, row sheet, To fix, column menu, Add a row). Not walked: Save and the popup, photos after save, the paper flow with a real chatbot reply, "Same child?", Set all, the Columns sheet, the saved sheet, a whole-class draft, 1.3x text, a small phone.
+- **Add many (ADR-084)**: Excel (template, Share, Download, our filled template, an old program's CSV with matching) walked on the emulator 2026-12-07; not walked: a real Excel/WPS file from an office computer, a whole-class file with a section column, iOS (Download goes through the share sheet there). Sheet and editor rebuilt to mockup C1/C2/C4/D1 and walked on the emulator (board, sheet, field bar with Next and pickers, sideways scroll, row sheet, To fix, column menu, Add a row). Not walked: Save and the popup, photos after save, the paper flow with a real chatbot reply, "Same child?", Set all, the Columns sheet, the saved sheet, a whole-class draft, 1.3x text, a small phone.
 - **Fees hardening (2026-11-26)**: none walked. Walk: a fee line with dues shows how often as locked; admit with New admission / Already studying; the fee page's new-admission tile both ways; pause and restore wording; months and due day with "also update fees"; a session moving to Closing, Close (with a pending cheque refused first), Reopen with a reason; a refund in a closed session with "money back only"; Every due → Cancelled → a due staff cancelled → "Owe it again" with a note, and an automatic one showing why it can't; Reopen hidden for a principal.
 
 - **Onboarding fixes (2026-11-26)**: none walked on a phone yet. Walk a fresh school: provision, join with the code, session, classes and sections, deactivate and Bring back, admit with father and mother on one number, Move to another class or section, correct an admission number, a retried Admit on a cut network.
@@ -77,8 +77,13 @@ What is still open, one line each. Last checked against git and the code on 2026
   Columns, To fix tab, "Same child?", save popup, Done with photo uploads), saved sheet
   (corrections and rows added at the bottom), paper flow (share the question, paste the reply,
   missing lines, ask the chatbot to fix). Unit tests `apps/mobile/src/lib/student-draft.test.ts`.
-- Not built: Excel template and import, Sort and Hide in the sheet, a Paste button (a paste box
-  instead; `expo-clipboard` needs a native rebuild), web.
+- Not built: Sort and Hide in the sheet, a Paste button (a paste box instead;
+  `expo-clipboard` needs a native rebuild), web.
+- Excel (later the same day): `studentDraft.template` / `readFile` (exceljs in
+  `packages/services/src/student-draft-excel.ts`), phone route `students/add-many-excel` with
+  the template card and the matching step, remembered matches on the phone. Tests:
+  `student-draft-excel.test.ts` (services), `add-many-excel.test.ts` (mobile), two more in
+  the Add many integration suite.
 
 ### 2026-12-03 — Admission slips (ADR-083)
 

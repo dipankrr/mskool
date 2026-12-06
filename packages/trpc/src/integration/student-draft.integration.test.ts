@@ -221,4 +221,33 @@ describe("add many students", () => {
       await db.update(schools).set({ admissionNumberAuto: true }).where(eq(schools.id, world.schoolA1Id));
     }
   });
+
+  it("our Excel template comes back recognised; another class's template is flagged", async () => {
+    const t = await studentDraftService.template(scope, { academicYearId: world.currentYearAId, classId: world.class6Id });
+    expect(t.fileName).toMatch(/.xlsx$/);
+    const read = await studentDraftService.readFile(scope, {
+      academicYearId: world.currentYearAId,
+      classId: world.class6Id,
+      fileName: t.fileName,
+      base64: t.base64,
+    });
+    expect(read.ours).toBe(true);
+    expect(read.otherTarget).toBe(false);
+    expect(read.guesses).toContain("section");
+    // The example row is skipped: an untouched template has no students.
+    expect(read.rows).toHaveLength(0);
+
+    const forSection = await studentDraftService.readFile(scope, {
+      ...target(),
+      fileName: t.fileName,
+      base64: t.base64,
+    });
+    expect(forSection.otherTarget).toBe(true);
+  });
+
+  it("a template is refused for a class outside the school", async () => {
+    await expect(
+      studentDraftService.template(scope, { academicYearId: world.currentYearAId, classId: world.classB1Id }),
+    ).rejects.toThrow();
+  });
 });

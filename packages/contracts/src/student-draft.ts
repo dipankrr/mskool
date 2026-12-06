@@ -694,3 +694,149 @@ export function missingLines(block: ParsedBlock): { page: number; line: number }
   });
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Excel (ADR-084, mockups D3/D4)
+// ---------------------------------------------------------------------------
+
+/** A column a file can fill: one of ours, or the section name. */
+export type ExcelTarget = DraftFieldKey | "section";
+
+/** The hidden cell that marks our own template: `MSKOOL v1|classId|sectionId`. */
+export const EXCEL_MARKER = "MSKOOL v1";
+
+/** The example row in our template; a returned file still holding it skips it. */
+export const EXCEL_EXAMPLE_NAME = "Example: Aarav Sharma";
+
+/** Our template's columns, in order: the section first when the file is for the whole class. */
+export function excelColumns(wholeClass: boolean): { target: ExcelTarget; header: string }[] {
+  return [
+    ...(wholeClass ? [{ target: "section" as const, header: "Section" }] : []),
+    ...DRAFT_FIELDS.map((f) => ({ target: f.key as ExcelTarget, header: f.label })),
+  ];
+}
+
+/** Headers other programs use, lower-cased with punctuation dropped. */
+const HEADER_WORDS: Record<string, ExcelTarget> = {
+  section: "section",
+  sec: "section",
+  div: "section",
+  division: "section",
+  name: "name",
+  student: "name",
+  "student name": "name",
+  "name of student": "name",
+  "name of the student": "name",
+  "pupil name": "name",
+  "adm no": "admissionNumber",
+  "admn no": "admissionNumber",
+  "admission no": "admissionNumber",
+  "admission number": "admissionNumber",
+  "adm number": "admissionNumber",
+  "reg no": "admissionNumber",
+  "registration no": "admissionNumber",
+  "sr no": "admissionNumber",
+  "scholar no": "admissionNumber",
+  dob: "dateOfBirth",
+  "date of birth": "dateOfBirth",
+  "birth date": "dateOfBirth",
+  birthday: "dateOfBirth",
+  gender: "gender",
+  sex: "gender",
+  "m f": "gender",
+  guardian: "guardianName",
+  "guardian name": "guardianName",
+  father: "guardianName",
+  "father name": "guardianName",
+  "fathers name": "guardianName",
+  "father s name": "guardianName",
+  "parent name": "guardianName",
+  relation: "relation",
+  relationship: "relation",
+  phone: "phone",
+  mobile: "phone",
+  "mobile no": "phone",
+  "mobile number": "phone",
+  "phone no": "phone",
+  "contact no": "phone",
+  contact: "phone",
+  "whatsapp no": "phone",
+  "new admission": "isNewAdmission",
+  new: "isNewAdmission",
+  doa: "admissionDate",
+  "date of admission": "admissionDate",
+  "admission date": "admissionDate",
+  "adm date": "admissionDate",
+  address: "address",
+  "home address": "address",
+  "permanent address": "address",
+  "roll no": "rollNumber",
+  roll: "rollNumber",
+  "roll number": "rollNumber",
+  "blood group": "bloodGroup",
+  blood: "bloodGroup",
+  religion: "religion",
+  category: "category",
+  caste: "category",
+  "mother tongue": "motherTongue",
+  aadhaar: "aadhaarNumber",
+  aadhar: "aadhaarNumber",
+  "aadhaar no": "aadhaarNumber",
+  "aadhar no": "aadhaarNumber",
+  "aadhaar number": "aadhaarNumber",
+  "uid no": "aadhaarNumber",
+  email: "email",
+  "email id": "email",
+  city: "city",
+  town: "city",
+  state: "state",
+  pincode: "pincode",
+  "pin code": "pincode",
+  pin: "pincode",
+  medical: "medicalConditions",
+  "medical conditions": "medicalConditions",
+  "emergency contact": "emergencyContactName",
+  "emergency phone": "emergencyContactPhone",
+};
+for (const f of DRAFT_FIELDS) {
+  HEADER_WORDS[f.label.toLowerCase()] ??= f.key;
+  HEADER_WORDS[f.short.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()] ??= f.key;
+}
+
+/** "Student's Name:" → "students name". */
+export function plainHeader(header: string): string {
+  return header
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/**
+ * Our best guess for a column of someone else's file, from its header and
+ * then its first values. Null: skip it. Each of ours is used once; the
+ * first column that claims it wins.
+ */
+export function guessColumns(headers: string[], samples: string[][]): (ExcelTarget | null)[] {
+  const used = new Set<ExcelTarget>();
+  const take = (t: ExcelTarget | null) => {
+    if (!t || used.has(t)) return null;
+    used.add(t);
+    return t;
+  };
+  const byHeader = headers.map((h) => {
+    const p = plainHeader(h);
+    return HEADER_WORDS[p] ?? HEADER_WORDS[p.replace(/ s /g, " ").replace(/s$/, "")] ?? null;
+  });
+  const out = byHeader.map((t) => take(t));
+  // Columns the headers didn't place: look at what is in them.
+  return out.map((t, i) => {
+    if (t || byHeader[i]) return t;
+    const vals = (samples[i] ?? []).filter((v) => v.trim());
+    if (vals.length === 0) return null;
+    const all = (ok: (v: string) => boolean) => vals.every(ok);
+    if (all((v) => readPhone(v) !== null)) return take("phone");
+    if (all((v) => readGender(v) !== null)) return take("gender");
+    if (all((v) => readDate(v) !== null)) return take(used.has("dateOfBirth") ? "admissionDate" : "dateOfBirth");
+    return null;
+  });
+}

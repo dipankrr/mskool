@@ -242,6 +242,8 @@ export function createServer(): Server {
   // An explicit ceiling: JSON payloads beyond this are malformed by
   // definition today (no file uploads yet), and an unbounded body parser is
   // a memory-exhaustion vector.
+  // One exception: Add many's filled Excel file rides in the body (ADR-084).
+  app.use("/trpc/studentDraft.readFile", express.json({ limit: "6mb" }));
   app.use(express.json({ limit: "1mb" }));
 
   // Public family claim (ADR-037): phone + admission-no + DOB → sets (or

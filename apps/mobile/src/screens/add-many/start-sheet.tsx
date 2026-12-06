@@ -37,7 +37,7 @@ export function StartSheet({
     ? `${target.className} ${target.sections.find((s) => s.sectionId === sectionId)?.sectionName ?? ""}`
     : target.className;
 
-  const go = (pathname: "/students/add-many-paper" | "/students/add-many-sheet") => {
+  const go = (pathname: "/students/add-many-paper" | "/students/add-many-sheet" | "/students/add-many-excel") => {
     if (already === null) return;
     onClose();
     router.push({
@@ -107,7 +107,14 @@ export function StartSheet({
             onPress={() => go("/students/add-many-paper")}
             testID="add-many-start-paper"
           />
-          <Source icon="ledger" title={t.excel} hint={t.excelHint} disabled testID="add-many-start-excel" />
+          <Source
+            icon="ledger"
+            title={t.excel}
+            hint={t.excelHint}
+            disabled={already === null}
+            onPress={() => go("/students/add-many-excel")}
+            testID="add-many-start-excel"
+          />
           <Source
             icon="edit"
             title={t.empty}

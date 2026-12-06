@@ -2,10 +2,13 @@ import {
   draftApplyInput,
   draftBoardInput,
   draftBoardSchema,
+  draftReadFileInput,
+  draftReadFileOutput,
   draftSaveInput,
   draftSaveOutput,
   draftSheetSchema,
   draftTargetInput,
+  draftTemplateOutput,
   savedSheetInput,
   savedSheetSchema,
   savedUpdateInput,
@@ -47,6 +50,18 @@ export const studentDraftRouter = router({
     .input(draftTargetInput.extend(atSchool))
     .output(draftSheetSchema)
     .query(({ ctx, input }) => studentDraftService.sheet(ctx.scope, input)),
+
+  /** Our Excel template for the class or section (mockup D3). */
+  template: staffProcedure("student:create")
+    .input(draftTargetInput.extend(atSchool))
+    .output(draftTemplateOutput)
+    .query(({ ctx, input }) => studentDraftService.template(ctx.scope, input)),
+
+  /** Reads a filled .xlsx or .csv; a mutation because the file rides in the body. */
+  readFile: staffProcedure("student:create")
+    .input(draftReadFileInput.extend(atSchool))
+    .output(draftReadFileOutput)
+    .mutation(({ ctx, input }) => studentDraftService.readFile(ctx.scope, input)),
 
   edit: staffProcedure("student:create")
     .input(draftApplyInput.extend(atSchool))

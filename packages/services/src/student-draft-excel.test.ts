@@ -1,0 +1,97 @@
+import ExcelJS from "exceljs";
+import { describe, expect, it } from "vitest";
+import { guessColumns } from "@repo/contracts/student-draft";
+
+import { buildTemplate, readFile } from "./student-draft-excel";
+
+const CLASS = "11111111-1111-4111-8111-111111111111";
+const SECTION = "22222222-2222-4222-8222-222222222222";
+
+async function fill(base64: string, rows: (string | Date)[][]): Promise<string> {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(Buffer.from(base64, "base64") as unknown as ArrayBuffer);
+  const ws = wb.getWorksheet("Students")!;
+  rows.forEach((r, i) => r.forEach((v, c) => (ws.getRow(i + 3).getCell(c + 1).value = v)));
+  return Buffer.from((await wb.xlsx.writeBuffer()) as ArrayBuffer).toString("base64");
+}
+
+describe("Add many from Excel (ADR-084)", () => {
+  it("our template comes back recognised, example row skipped, dates as dd-mm-yyyy", async () => {
+    const t = await buildTemplate({
+      classId: CLASS,
+      className: "6",
+      sectionId: null,
+      sectionName: null,
+      sectionNames: ["A", "B"],
+      schoolName: "Test School",
+    });
+    expect(t.fileName).toBe("mskool - Class 6.xlsx");
+    // Name, Section, Admission number, Birth date …
+    const filled = await fill(t.base64, [
+      ["Diya Patel", "B", "0042", new Date(Date.UTC(2015, 0, 3)), "Girl"],
+      ["Kabir Das", "A", "", "", "Boy"],
+    ]);
+    const out = await readFile("filled.xlsx", filled);
+    expect(out.ours).toBe(true);
+    expect(out.marker).toEqual({ classId: CLASS, sectionId: null });
+    expect(out.headers.slice(0, 5)).toEqual(["Name", "Section", "Admission number", "Birth date", "Gender"]);
+    expect(out.guesses.slice(0, 5)).toEqual(["name", "section", "admissionNumber", "dateOfBirth", "gender"]);
+    expect(out.rows).toHaveLength(2);
+    expect(out.rows[0]!.slice(0, 5)).toEqual(["Diya Patel", "B", "0042", "03-01-2015", "Girl"]);
+  });
+
+  it("a section's template has no section column", async () => {
+    const t = await buildTemplate({
+      classId: CLASS,
+      className: "6",
+      sectionId: SECTION,
+      sectionName: "B",
+      sectionNames: ["A", "B"],
+      schoolName: "Test School",
+    });
+    expect(t.fileName).toBe("mskool - Class 6 B.xlsx");
+    const out = await readFile("x.xlsx", t.base64);
+    expect(out.headers).not.toContain("Section");
+    expect(out.marker).toEqual({ classId: CLASS, sectionId: SECTION });
+    expect(out.rows).toHaveLength(0);
+  });
+
+  it("another program's CSV gets guesses from headers and values", async () => {
+    const csv = [
+      "Sl,Student Name,DOB,Sex,Father's Name,Mobile No.,Adm No,Doa,Bus Route,Col",
+      '1,Aarav Sharma,12/04/2014,M,Rakesh Sharma,98301 22345,SPS/1021,01/04/2020,R2,9830100000',
+      '2,"Patel, Diya",03-Jan-14,F,Mukesh Patel,9830122346,SPS/1022,15/06/2021,R5,',
+      ",,,,,,,,,",
+    ].join("\r\n");
+    const out = await readFile("old.csv", Buffer.from(csv).toString("base64"));
+    expect(out.ours).toBe(false);
+    expect(out.rows).toHaveLength(2);
+    expect(out.rows[1]![1]).toBe("Patel, Diya");
+    expect(out.guesses).toEqual([
+      null,
+      "name",
+      "dateOfBirth",
+      "gender",
+      "guardianName",
+      "phone",
+      "admissionNumber",
+      "admissionDate",
+      null,
+      null,
+    ]);
+  });
+
+  it("old .xls files are refused with a way out", async () => {
+    const xls = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0, 0]).toString("base64");
+    await expect(readFile("old.xls", xls)).rejects.toThrow(/save it as \.xlsx/i);
+  });
+
+  it("guesses each of ours once", () => {
+    expect(guessColumns(["Name", "Student Name", "Phone", "Mobile"], [[], [], [], []])).toEqual([
+      "name",
+      null,
+      "phone",
+      null,
+    ]);
+  });
+});

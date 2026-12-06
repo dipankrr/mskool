@@ -4,6 +4,7 @@ import { ENROLLED_STATUSES } from "./enrollment-status";
 import { enrollmentService } from "./enrollment.service";
 import { guardianService } from "./guardian.service";
 import { refuse, ServiceRefusal } from "./service-error";
+import { buildTemplate, readFile } from "./student-draft-excel";
 import { storageService } from "./storage.service";
 import { studentService } from "./student.service";
 import type { DataScope } from "@repo/authz";
@@ -12,10 +13,13 @@ import type {
   DraftApplyInput,
   DraftBoard,
   DraftProblemView,
+  DraftReadFileInput,
+  DraftReadFileOutput,
   DraftRowView,
   DraftSaveOutput,
   DraftSheet,
   DraftTargetInput,
+  DraftTemplateOutput,
   SavedSheet,
   SavedUpdateInput,
   SavedUpdateOutput,
@@ -508,6 +512,42 @@ export class StudentDraftService {
       savedCounts: Object.fromEntries(
         counted.filter((c) => c.sectionId).map((c) => [c.sectionId as string, c.n]),
       ),
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Excel (mockups D3/D4)
+  // -------------------------------------------------------------------------
+
+  /** Our template for the class, or one section of it. */
+  async template(scope: DataScope, target: DraftTargetInput): Promise<DraftTemplateOutput> {
+    const { schoolId, klass, sections: secs } = await this.classOf(scope, target.academicYearId, target.classId);
+    const section = target.sectionId ? secs.find((s) => s.id === target.sectionId) : null;
+    if (target.sectionId && !section) throw refuse("NOT_FOUND", "That section is not in this class.");
+    if (secs.length === 0) throw refuse("BAD_REQUEST", "This class has no sections yet.");
+    const [school] = await db.select({ name: schools.name }).from(schools).where(eq(schools.id, schoolId));
+    return buildTemplate({
+      classId: klass.id,
+      className: klass.name,
+      sectionId: section?.id ?? null,
+      sectionName: section?.name ?? null,
+      sectionNames: secs.map((s) => s.name),
+      schoolName: school?.name ?? "",
+    });
+  }
+
+  /** Reads a filled file (ours or another program's) into columns and rows; nothing is stored. */
+  async readFile(scope: DataScope, input: DraftReadFileInput): Promise<DraftReadFileOutput> {
+    const { sections: secs } = await this.classOf(scope, input.academicYearId, input.classId);
+    if (input.sectionId && !secs.some((s) => s.id === input.sectionId)) {
+      throw refuse("NOT_FOUND", "That section is not in this class.");
+    }
+    const { marker, ...out } = await readFile(input.fileName, input.base64);
+    return {
+      ...out,
+      otherTarget:
+        marker !== null &&
+        (marker.classId !== input.classId || (marker.sectionId ?? null) !== (input.sectionId ?? null)),
     };
   }
 

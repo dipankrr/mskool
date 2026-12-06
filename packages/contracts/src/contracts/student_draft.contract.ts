@@ -172,3 +172,35 @@ export const savedUpdateOutput = z.object({
   failed: z.array(z.object({ studentId: z.string().nullable(), key: z.string().nullable(), message: z.string() })),
 });
 export type SavedUpdateOutput = z.infer<typeof savedUpdateOutput>;
+
+/** Our Excel template for a class or section (mockup D3). */
+export const draftTemplateOutput = z.object({
+  fileName: z.string(),
+  /** The .xlsx, base64. */
+  base64: z.string(),
+});
+export type DraftTemplateOutput = z.infer<typeof draftTemplateOutput>;
+
+/** A filled file sent back: .xlsx or .csv, base64 (about 4 MB at most). */
+export const draftReadFileInput = draftTargetInput.extend({
+  fileName: z.string().min(1).max(200),
+  base64: z.string().min(1).max(6_000_000),
+});
+export type DraftReadFileInput = z.input<typeof draftReadFileInput>;
+
+const excelTarget = z.string().max(40);
+export const draftReadFileOutput = z.object({
+  /** Our own template: the columns are known, no matching step. */
+  ours: z.boolean(),
+  /** Our template made for another class or section. */
+  otherTarget: z.boolean(),
+  sheetName: z.string(),
+  headers: z.array(z.string()),
+  /** Up to three values from each column, for the matching step. */
+  samples: z.array(z.array(z.string())),
+  /** The data rows, every cell as text (dates as dd-mm-yyyy). */
+  rows: z.array(z.array(z.string())),
+  /** Per column: one of ours (a field key or "section"), or null to skip. */
+  guesses: z.array(excelTarget.nullable()),
+});
+export type DraftReadFileOutput = z.infer<typeof draftReadFileOutput>;

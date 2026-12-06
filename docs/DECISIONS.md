@@ -3992,10 +3992,19 @@ Gemini or Claude on their phones. Mockup: `docs/design/mobile/prototype/bulk-add
   checks page counts, and stores rows. No image reaches mskool.
 - **Photos on draft rows** stay in the phone's memory while the sheet is open and upload through
   the normal photo path after Save. Leaving without Save drops them.
-- **Excel** (a later slice): a template per class made by the server, and a file read on the
-  server; files from other programs get a column-matching step.
+- **Excel** (built 2026-12-07, mockups D3/D4): `studentDraft.template` makes an .xlsx per class or
+  section on the server (exceljs): our columns in order with the name first, dropdowns for
+  section, gender, relation, New admission and blood group, date cells, an example row, and a
+  very-hidden `mskool` sheet holding `MSKOOL v1|classId|sectionId`. `studentDraft.readFile` takes
+  a filled .xlsx or .csv as base64 (6 MB body limit on that route only), returns headers, three
+  sample values per column, every row as text (dates as dd-mm-yyyy) and a guess per column. Our
+  template skips matching and goes straight into the draft; another class's template is flagged.
+  Other programs' files get the matching step, guessed from headers then values
+  (`guessColumns` in `@repo/contracts/student-draft`); the clerk's matches are remembered per
+  school **on the phone** (AsyncStorage), not on the server. Old .xls files are refused with
+  "save it as .xlsx". Nothing is stored until the rows go into the draft through `edit`.
 - **Permissions:** everything is `student:create` (the board and draft reads too); bulk edits of
   saved students are `student:update`. All are branch-level.
 
 **Not in this slice:** the web screens (drafts are in the database so web can open them later),
-Excel import and the template, nationality in the sheet (left out on purpose).
+nationality in the sheet (left out on purpose).
