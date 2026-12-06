@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, KeyboardAvoidingView, Pressable, Share, StyleSheet, View } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
 import { draftField, type DraftFieldKey } from "@repo/contracts/student-draft";
@@ -93,9 +93,9 @@ export function DraftSheetScreen() {
   const [error, setError] = useState<string | null>(null);
   const uploads = useUploadQueue();
 
-  useUnsavedChanges(Object.keys(shots).length > 0 && !done, {
+  useUnsavedChanges((Object.keys(shots).length > 0 || draft.sync === "failed") && !done, {
     title: t.sheet.leaveTitle,
-    body: t.sheet.leaveBody,
+    body: draft.sync === "failed" ? t.sheet.leaveFailedBody : t.sheet.leaveBody,
     keepEditing: t.sheet.stay,
     discard: t.sheet.leave,
   });
@@ -117,6 +117,14 @@ export function DraftSheetScreen() {
     draft.add(row);
     return row.id;
   };
+
+  // Back from a paste: the server has new rows; reload unless edits are waiting.
+  useFocusEffect(
+    useCallback(() => {
+      if (draft.rows && !draft.pending()) void draft.reload();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []),
+  );
 
   const problems = useMemo(
     () => new Map(rows.map((r) => [r.id, isBlank(r) ? [] : oneEach(draft.problemsOf(r))])),
@@ -444,11 +452,21 @@ export function DraftSheetScreen() {
               remove: (id) => removeRow(id, true),
               clearNumber: (id) => setCell([id], "admissionNumber", ""),
               ask: rows.some((r) => r.page || r.line) ? askChatbot : null,
-              paste: () =>
+              paste: () => {
+                // Keep the start question's answer: the chatbot never sends New admission.
+                const answers = new Set(filled.map((r) => r.values.isNewAdmission ?? ""));
+                const only = answers.size === 1 ? [...answers][0] : "";
+                const isNew = only === "Yes" ? "1" : only === "No" ? "0" : undefined;
                 router.push({
                   pathname: "/students/add-many-paper",
-                  params: { classId: params.classId, ...(params.sectionId ? { sectionId: params.sectionId } : {}) },
-                }),
+                  params: {
+                    classId: params.classId,
+                    from: "sheet",
+                    ...(params.sectionId ? { sectionId: params.sectionId } : {}),
+                    ...(isNew ? { isNew } : {}),
+                  },
+                });
+              },
             }}
           />
         )}
@@ -507,12 +525,8 @@ export function DraftSheetScreen() {
           problems={problems.get(sameRow.id) ?? []}
           onClose={() => setSameFor(null)}
           onDifferent={(ids) => {
+            // The server reads "different" from either row of the pair.
             draft.update(sameRow.id, (r) => ({ notSameAs: [...new Set([...r.notSameAs, ...ids])] }));
-            for (const id of ids) {
-              if (rows.some((r) => r.id === id)) {
-                draft.update(id, (r) => ({ notSameAs: [...new Set([...r.notSameAs, sameRow.id])] }));
-              }
-            }
             setSameFor(null);
           }}
           onDelete={() => {

@@ -35,6 +35,7 @@ describe("add many students", () => {
       if (id) await studentService.deactivateStudent(scope, id, world.users.adminA);
     }
     await db.delete(studentDraftRows).where(eq(studentDraftRows.sectionId, world.section6bId));
+    await db.delete(studentDraftRows).where(eq(studentDraftRows.sectionId, world.section6aId));
   });
 
   beforeAll(async () => {
@@ -155,5 +156,52 @@ describe("add many students", () => {
     const after = await studentService.getStudentById(scope, aarav.studentId);
     expect(after?.middleName).toBe(`${RUN} Kumar`);
     expect(after?.dateOfBirth).toBe("2015-04-13");
+  });
+
+  it("clears a match in another section's draft from either side", async () => {
+    const inA = randomUUID();
+    const inB = randomUUID();
+    const kid = { name: `Other ${RUN} Draft`, dateOfBirth: "2015-03-03", gender: "M" };
+    await studentDraftService.apply(scope, world.users.adminA, {
+      academicYearId: world.currentYearAId,
+      classId: world.class6Id,
+      sectionId: world.section6aId,
+      upserts: [{ id: inA, sectionId: world.section6aId, position: 0, values: kid }],
+    });
+    const sheet = await studentDraftService.apply(scope, world.users.adminA, {
+      ...target(),
+      upserts: [row(inB, 20, kid)],
+    });
+    const p = sheet.rows.find((r) => r.id === inB)?.problems.find((x) => x.kind === "in_other_draft");
+    expect(p?.otherRowId).toBe(inA);
+
+    // Said once, on this row only: both rows are clear.
+    const after = await studentDraftService.apply(scope, world.users.adminA, {
+      ...target(),
+      upserts: [{ ...row(inB, 20, kid), notSameAs: [inA] }],
+    });
+    expect(after.rows.find((r) => r.id === inB)?.problems.map((x) => x.kind)).not.toContain("in_other_draft");
+    const a = await studentDraftService.sheet(scope, {
+      academicYearId: world.currentYearAId,
+      classId: world.class6Id,
+      sectionId: world.section6aId,
+    });
+    expect(a.rows.find((r) => r.id === inA)?.problems.map((x) => x.kind)).not.toContain("in_other_draft");
+  });
+
+  it("replacing page 10 leaves page 1 alone", async () => {
+    const p1 = randomUUID();
+    const p10 = randomUUID();
+    await studentDraftService.apply(scope, world.users.adminA, {
+      ...target(),
+      upserts: [{ ...row(p1, 101, { name: `Page ${RUN} One`, dateOfBirth: "2015-01-01", gender: "F" }), page: 1, line: 1 }],
+    });
+    const sheet = await studentDraftService.apply(scope, world.users.adminA, {
+      ...target(),
+      upserts: [{ ...row(p10, 1001, { name: `Page ${RUN} Ten`, dateOfBirth: "2015-01-01", gender: "F" }), page: 10, line: 1 }],
+      replacePages: [10],
+    });
+    expect(sheet.rows.find((r) => r.id === p1)?.values.name).toBe(`Page ${RUN} One`);
+    expect(sheet.rows.some((r) => r.id === p10)).toBe(true);
   });
 });

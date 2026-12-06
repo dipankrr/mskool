@@ -381,6 +381,7 @@ export class StudentDraftService {
         .select({
           id: studentDraftRows.id,
           values: studentDraftRows.values,
+          notSameAs: studentDraftRows.notSameAs,
           sectionName: sections.name,
           className: classes.name,
         })
@@ -401,7 +402,10 @@ export class StudentDraftService {
 
       for (const { v, key } of keyed) {
         const notSame = new Set(v.row.notSameAs);
-        const twin = keyed.find((k) => k.key === key && k.v !== v && !notSame.has(k.v.row.id));
+        // "Different children" said on either row clears the pair.
+        const twin = keyed.find(
+          (k) => k.key === key && k.v !== v && !notSame.has(k.v.row.id) && !k.v.row.notSameAs.includes(v.row.id),
+        );
         if (twin) {
           v.problems.push({
             kind: "duplicate_in_draft",
@@ -409,6 +413,7 @@ export class StudentDraftService {
               ? `Twice in this draft: also page ${twin.v.row.page ?? 1}, line ${twin.v.row.line}`
               : "Twice in this draft",
             blocks: true,
+            otherRowId: twin.v.row.id,
           });
         }
         const match = saved.find((s) => s.key === key && !notSame.has(s.id));
@@ -423,12 +428,15 @@ export class StudentDraftService {
             studentId: match.id,
           });
         }
-        const other = otherKeys.find((o) => o.key === key && !notSame.has(o.id));
+        const other = otherKeys.find(
+          (o) => o.key === key && !notSame.has(o.id) && !((o.notSameAs as string[] | null) ?? []).includes(v.row.id),
+        );
         if (other) {
           v.problems.push({
             kind: "in_other_draft",
             message: `Also in the ${other.className} ${other.sectionName} draft`,
             blocks: true,
+            otherRowId: other.id,
           });
         }
       }

@@ -25,6 +25,8 @@ export const draftProblemSchema = z.object({
   message: z.string(),
   blocks: z.boolean(),
   studentId: z.string().optional(),
+  /** The other draft row of a possible duplicate. */
+  otherRowId: z.string().optional(),
 });
 export type DraftProblemView = z.infer<typeof draftProblemSchema>;
 

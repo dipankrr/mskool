@@ -336,7 +336,14 @@ export function SavedSheetScreen() {
           label={s.label(s.setAllKey)}
           count={rows.filter((r) => !r.blank).length}
           choices={s.setAllChoices(s.setAllKey)}
-          onApply={(v) => s.applySetAll(s.setAllKey!, v)}
+          onApply={(v) => {
+            const key = s.setAllKey!;
+            // These are real students: say how many records change before doing it.
+            Alert.alert(t.sheet.setAllSavedTitle(rows.filter((r) => !r.blank).length), t.sheet.setAllSavedBody, [
+              { text: t.sheet.stay, style: "cancel" },
+              { text: t.columnMenu.apply(rows.filter((r) => !r.blank).length), onPress: () => s.applySetAll(key, v) },
+            ]);
+          }}
           onClose={() => s.setSetAllKey(null)}
         />
       ) : null}

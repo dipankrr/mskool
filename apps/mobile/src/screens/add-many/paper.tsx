@@ -21,7 +21,7 @@ import { toFriendlyError } from "../../lib/errors";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
-import { newRowId } from "./cells";
+import { paperRows } from "./paper-rows";
 
 const t = copy.addMany.paper;
 
@@ -32,7 +32,7 @@ const t = copy.addMany.paper;
  * table) into draft rows, one per register line.
  */
 export function PaperScreen() {
-  const params = useLocalSearchParams<{ classId: string; sectionId?: string; isNew?: string }>();
+  const params = useLocalSearchParams<{ classId: string; sectionId?: string; isNew?: string; from?: string }>();
   const { organizationId, schoolId, academicYear } = useActiveContext();
   const utils = trpc.useUtils();
   const board = trpc.studentDraft.board.useQuery(
@@ -87,44 +87,33 @@ export function PaperScreen() {
     setError(null);
     const fallback = section?.sectionId ?? klass.sections[0]!.sectionId;
     const isNew = params.isNew === "1" ? "Yes" : params.isNew === "0" ? "No" : undefined;
-    const upserts = [
-      ...block.rows.map((r, i) => ({
-        id: newRowId(),
-        sectionId: sectionFor(r.section) ?? fallback,
-        position: r.page && r.line ? Math.min(30000, r.page * 100 + r.line) : 20000 + i,
-        page: r.page,
-        line: r.line,
-        missingLine: false,
-        values: { ...(isNew ? { isNewAdmission: isNew } : {}), ...(r.values as Record<string, string>) },
-        unsure: r.unsure,
-      })),
-      ...gaps.map((g) => ({
-        id: newRowId(),
-        sectionId: fallback,
-        position: Math.min(30000, g.page * 100 + g.line),
-        page: g.page,
-        line: g.line,
-        missingLine: true,
-        values: isNew ? { isNewAdmission: isNew } : {},
-        unsure: [],
-      })),
-    ];
-    const pages = [...new Set(upserts.flatMap((u) => (u.page ? [u.page] : [])))];
+    const target = {
+      organizationId: organizationId ?? "",
+      schoolId: schoolId ?? "",
+      academicYearId: academicYear.id,
+      classId: klass.classId,
+      ...(section ? { sectionId: section.sectionId } : {}),
+    };
     try {
+      // Rows without page and line go after what the draft already holds.
+      const current = await utils.client.studentDraft.sheet.query(target);
+      const lastPosition = current.rows.reduce((n, r) => Math.max(n, r.position), -1);
+      const { rows, replacePages } = paperRows(block, { sectionFor, fallbackSection: fallback, isNew, lastPosition });
       await utils.client.studentDraft.edit.mutate({
-        organizationId: organizationId ?? "",
-        schoolId: schoolId ?? "",
-        academicYearId: academicYear.id,
-        classId: klass.classId,
-        ...(section ? { sectionId: section.sectionId } : {}),
-        upserts,
-        ...(block.marked && pages.length > 0 ? { replacePages: pages } : {}),
+        ...target,
+        upserts: rows,
+        ...(replacePages.length > 0 ? { replacePages } : {}),
       });
       void utils.studentDraft.board.invalidate();
-      router.replace({
-        pathname: "/students/add-many-sheet",
-        params: { classId: klass.classId, ...(section ? { sectionId: section.sectionId } : {}) },
-      });
+      void utils.studentDraft.sheet.invalidate();
+      // From the sheet's To fix, go back to it (it reloads); from the board, open it.
+      if (params.from === "sheet") router.back();
+      else {
+        router.replace({
+          pathname: "/students/add-many-sheet",
+          params: { classId: klass.classId, ...(section ? { sectionId: section.sectionId } : {}) },
+        });
+      }
     } catch (cause) {
       setError(toFriendlyError(cause).message);
     } finally {

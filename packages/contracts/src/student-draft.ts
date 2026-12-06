@@ -285,6 +285,8 @@ export type DraftProblem = {
   blocks: boolean;
   /** The saved student this row may be (already_saved). */
   studentId?: string;
+  /** The other draft row of a possible duplicate. */
+  otherRowId?: string;
 };
 
 /** What an admission needs from one row, when it can be read. */

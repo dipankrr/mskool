@@ -100,12 +100,13 @@ export function useDraft(target: { classId: string; sectionId?: string }, enable
       for (const id of dels) deletes.current.delete(id);
       setViews(new Map(out.rows.map((r) => [r.id, r])));
       setSync(dirty.current.size > 0 ? "pending" : "saved");
+      void utils.studentDraft.board.invalidate();
       return true;
     } catch {
       setSync("failed");
       return false;
     }
-  }, [utils.client, input]);
+  }, [utils.client, utils.studentDraft.board, input]);
 
   const flush = useCallback((): Promise<boolean> => {
     if (timer.current) clearTimeout(timer.current);
@@ -209,6 +210,7 @@ export function useDraft(target: { classId: string; sectionId?: string }, enable
     add,
     remove,
     flush,
+    reload,
     problemsOf,
     save,
     saving: saveMutation.isPending,

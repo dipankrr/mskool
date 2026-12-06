@@ -39,7 +39,11 @@ export function SameSheet({
     : [];
   const saved = problems.filter((p) => p.kind === "already_saved" && p.studentId);
   const elsewhere = problems.filter((p) => p.kind === "in_other_draft");
-  const ids = [...twins.map((r) => r.id), ...saved.map((p) => p.studentId!)];
+  const ids = [
+    ...twins.map((r) => r.id),
+    ...saved.map((p) => p.studentId!),
+    ...elsewhere.flatMap((p) => (p.otherRowId ? [p.otherRowId] : [])),
+  ];
 
   return (
     <FormSheet
