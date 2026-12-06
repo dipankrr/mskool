@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, Share, StyleSheet, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Alert, KeyboardAvoidingView, Pressable, Share, StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
@@ -17,23 +17,55 @@ import { useUnsavedChanges } from "../../hooks/use-unsaved-changes";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
 import { colors } from "../../theme/brand-admin";
-import { radius, spacing } from "../../theme/tokens";
+import { spacing } from "../../theme/tokens";
 import { useUploadQueue } from "../students/use-photo-workbench";
-import { choicesFor, filledKeys, newRowId, sheetColumns, type ColumnKey } from "./cells";
+import { choicesFor, newRowId, showCell, type ColumnKey } from "./cells";
 import { ColumnsSheet } from "./columns-sheet";
 import { FixList } from "./fix-list";
+import { RowSheet } from "./row-sheet";
 import { SameSheet } from "./same-sheet";
-import { EditBar, SheetGrid, type GridRow, type Selection } from "./sheet-grid";
-import { isBlank, useDraft, type DraftSaveResult, type LocalRow } from "./use-draft";
+import { Chips, Segment, SetAllSheet, SheetHeader } from "./sheet-parts";
+import { ColumnMenu, FieldBar, SheetGrid, type GridRow, type Mark } from "./sheet-grid";
+import { isBlank, useDraft, type DraftProblem, type DraftSaveResult, type LocalRow } from "./use-draft";
+import { useSheet } from "./use-sheet";
 
 const t = copy.addMany;
 type Shot = { uri: string; width: number; height: number };
 
+export function marksOf(problems: DraftProblem[]): GridRow["marks"] {
+  const marks: GridRow["marks"] = {};
+  for (const p of problems) {
+    if (!p.blocks) continue;
+    const key = p.field ?? "name";
+    const mark: Mark = p.kind === "unsure" || p.kind === "missing_line" ? "amber" : "red";
+    if (marks[key] !== "red") marks[key] = mark;
+  }
+  return marks;
+}
+
+/** A field the chatbot wasn't sure of shows only that: "isn't a date" for "?-06-2016" is the same problem. */
+export function oneEach(list: DraftProblem[]): DraftProblem[] {
+  const unsure = new Set(list.filter((p) => p.kind === "unsure").map((p) => p.field));
+  return list.filter((p) => p.kind === "unsure" || !p.field || !unsure.has(p.field));
+}
+
+/** What the field bar edits for a column. */
+export function barKind(key: ColumnKey | "name"): "text" | "date" | "phone" | "choice" | "photo" {
+  if (key === "photo") return "photo";
+  if (key === "section" || key === "name") return key === "section" ? "choice" : "text";
+  const kind = draftField(key).kind;
+  if (kind === "date") return "date";
+  if (kind === "phone") return "phone";
+  if (kind === "text") return "text";
+  return "choice";
+}
+
 /**
- * A draft sheet (ADR-084, mockups C1–C5): the class or section's draft rows,
- * typed into a sheet that saves itself as a draft. Save makes the ready rows
- * real students; rows with problems stay. Photos taken here live only in
- * memory and upload once their student is saved.
+ * A draft sheet (ADR-084, mockups C1–C5, D1). Everyone in one Excel-like
+ * sheet that saves itself as a draft: tap a cell to edit it in the field bar,
+ * tap a row's number for the whole row, a column's header for Fill down /
+ * Set all / Sort / Hide. To fix lists only the rows still to fix. Save makes
+ * the ready rows real students; photos taken here upload after Save.
  */
 export function DraftSheetScreen() {
   const params = useLocalSearchParams<{ classId: string; sectionId?: string; isNew?: string; add?: string }>();
@@ -44,18 +76,18 @@ export function DraftSheetScreen() {
     [params.classId, params.sectionId],
   );
   const draft = useDraft(target, canCreate);
-  const { rows, sheet } = draft;
+  const { sheet } = draft;
+  const rows = useMemo(() => draft.rows ?? [], [draft.rows]);
   const sections = useMemo(() => sheet.data?.sections ?? [], [sheet.data]);
   const sectionName = (id: string) => sections.find((s) => s.id === id)?.name ?? "";
-  const label = sheet.data
-    ? `${sheet.data.className}${params.sectionId ? ` ${sectionName(params.sectionId)}` : ""}`
-    : "";
+  const title = sheet.data
+    ? `${sheet.data.className}${params.sectionId ? ` · ${sectionName(params.sectionId)}` : ""}`
+    : t.title;
 
   const [tab, setTab] = useState<"sheet" | "fix">("sheet");
-  const [selected, setSelected] = useState<Selection | null>(null);
-  const [extras, setExtras] = useState<Set<DraftFieldKey>>(new Set());
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [sameFor, setSameFor] = useState<string | null>(null);
+  const [rowOpen, setRowOpen] = useState<{ id: string; focus: string | null } | null>(null);
   const [shots, setShots] = useState<Record<string, Shot>>({});
   const [done, setDone] = useState<DraftSaveResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,144 +101,73 @@ export function DraftSheetScreen() {
   });
 
   const isNewDefault = params.isNew === "1" ? "Yes" : params.isNew === "0" ? "No" : undefined;
-  const blankRow = useCallback(
-    (after?: LocalRow): LocalRow => {
-      const all = rows ?? [];
-      return {
-        id: newRowId(),
-        sectionId: params.sectionId ?? after?.sectionId ?? all[all.length - 1]?.sectionId ?? sections[0]?.id ?? "",
-        position: all.reduce((n, r) => Math.max(n, r.position), -1) + 1,
-        page: null,
-        line: null,
-        missingLine: false,
-        values: isNewDefault ? { isNewAdmission: isNewDefault } : {},
-        unsure: [],
-        notSameAs: [],
-      };
-    },
-    [rows, params.sectionId, sections, isNewDefault],
-  );
-
-  // "⊕" from the board: open on an empty row at the bottom, ready to type.
-  const addedOnOpen = useRef(false);
-  useEffect(() => {
-    if (params.add === "1" && rows && sections.length > 0 && !addedOnOpen.current) {
-      addedOnOpen.current = true;
-      const row = blankRow();
-      draft.add(row);
-      setSelected({ rowId: row.id, key: "name" });
-    }
-  }, [params.add, rows, sections.length, blankRow, draft]);
-
-  const columns = useMemo(
-    () =>
-      sheetColumns({
-        photo: true,
-        section: !params.sectionId && sections.length > 1,
-        extras,
-        filled: filledKeys(rows ?? []),
-      }),
-    [params.sectionId, sections.length, extras, rows],
-  );
-  const order: (ColumnKey | "name")[] = useMemo(() => ["name", ...columns.map((c) => c.key)], [columns]);
-
-  const problems = useMemo(
-    () => new Map((rows ?? []).map((r) => [r.id, isBlank(r) && !r.missingLine ? [] : draft.problemsOf(r)])),
-    [rows, draft],
-  );
-  const gridRows: GridRow[] = useMemo(
-    () =>
-      (rows ?? []).map((r, i) => {
-        const list = problems.get(r.id) ?? [];
-        const marks: GridRow["marks"] = {};
-        for (const p of list) {
-          const key = p.field ?? "name";
-          if (p.blocks || !marks[key]) marks[key] = p.blocks ? "block" : "note";
-        }
-        return {
-          id: r.id,
-          label: String(i + 1),
-          values: r.values,
-          sectionName: sectionName(r.sectionId),
-          photoUri: shots[r.id]?.uri ?? null,
-          marks,
-          state: list.some((p) => p.blocks) ? "fix" : list.length > 0 ? "note" : "ready",
-        };
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rows, problems, shots, sections],
-  );
-  const filled = (rows ?? []).filter((r) => !isBlank(r));
-  const readyIds = filled.filter((r) => !(problems.get(r.id) ?? []).some((p) => p.blocks)).map((r) => r.id);
-  const fixCount = filled.length - readyIds.length;
-
-  // ── Editing ──────────────────────────────────────────────────────────
-  const row = selected ? (rows ?? []).find((r) => r.id === selected.rowId) ?? null : null;
-  const move = (step: 1 | -1) => {
-    if (!selected || !rows) return;
-    const ri = rows.findIndex((r) => r.id === selected.rowId);
-    const ci = order.indexOf(selected.key);
-    let nr = ri;
-    let nc = ci + step;
-    if (nc >= order.length) {
-      nc = 0;
-      nr = ri + 1;
-    } else if (nc < 0) {
-      nc = order.length - 1;
-      nr = ri - 1;
-    }
-    if (nr < 0) return;
-    if (nr >= rows.length) {
-      const fresh = blankRow(rows[ri]);
-      draft.add(fresh);
-      setSelected({ rowId: fresh.id, key: "name" });
-      return;
-    }
-    setSelected({ rowId: rows[nr]!.id, key: order[nc]! });
+  const addBlank = (): string => {
+    const last = rows[rows.length - 1];
+    const row: LocalRow = {
+      id: newRowId(),
+      sectionId: params.sectionId ?? last?.sectionId ?? sections[0]?.id ?? "",
+      position: rows.reduce((n, r) => Math.max(n, r.position), -1) + 1,
+      page: null,
+      line: null,
+      missingLine: false,
+      values: isNewDefault ? { isNewAdmission: isNewDefault } : (last?.values.isNewAdmission ? { isNewAdmission: last.values.isNewAdmission } : {}),
+      unsure: [],
+      notSameAs: [],
+    };
+    draft.add(row);
+    return row.id;
   };
 
-  const setValue = (key: DraftFieldKey | "name", value: string) => {
-    if (!row) return;
-    draft.update(row.id, (r) => ({
+  const problems = useMemo(
+    () => new Map(rows.map((r) => [r.id, isBlank(r) ? [] : oneEach(draft.problemsOf(r))])),
+    [rows, draft],
+  );
+
+  const setCell = (ids: string[], key: ColumnKey | "name", value: string) => {
+    if (key === "photo") return;
+    if (key === "section") {
+      const id = sections.some((s) => s.id === value) ? value : sections.find((s) => s.name === value)?.id;
+      if (id) draft.updateMany(ids, () => ({ sectionId: id }));
+      return;
+    }
+    draft.updateMany(ids, (r) => ({
       values: { ...r.values, [key]: value },
       // A ? gone means the clerk read it off the paper.
       unsure: value.includes("?") ? r.unsure : r.unsure.filter((u) => u !== key),
     }));
   };
 
-  const fill = (mode: "down" | "all") => {
-    if (!row || !selected || !rows) return;
-    const key = selected.key;
-    const index = rows.findIndex((r) => r.id === row.id);
-    const targets = rows.filter((r, i) => r.id !== row.id && !isBlank(r) && (mode === "all" || i > index));
-    if (key === "section") {
-      draft.updateMany(
-        targets.map((r) => r.id),
-        () => ({ sectionId: row.sectionId }),
-      );
-      return;
-    }
-    if (key === "photo" || key === "name") return;
-    const value = row.values[key] ?? "";
-    draft.updateMany(
-      targets.filter((r) => mode === "all" || !(r.values[key] ?? "").trim()).map((r) => r.id),
-      (r) => ({ values: { ...r.values, [key]: value } }),
-    );
-  };
+  const s = useSheet({
+    rows: useMemo(() => rows.map((r) => ({ ...r, blank: isBlank(r) })), [rows]),
+    photo: true,
+    section: !params.sectionId && sections.length > 1,
+    sections,
+    setCell,
+    addRow: addBlank,
+  });
 
-  const deleteRow = (id: string) => {
-    const r = rows?.find((x) => x.id === id);
-    const go = () => {
-      setSelected(null);
-      setShots(({ [id]: _, ...rest }) => rest);
-      draft.remove(id);
-    };
-    if (!r || isBlank(r)) return go();
-    Alert.alert(t.edit.deleteRow, r.values.name || undefined, [
-      { text: t.sheet.stay, style: "cancel" },
-      { text: t.edit.deleteRow, style: "destructive", onPress: go },
-    ]);
-  };
+  // "⊕" from the board or an empty sheet: open on an empty row, ready to type (D1).
+  const addedOnOpen = useRef(false);
+  useEffect(() => {
+    if (addedOnOpen.current || !draft.rows || sections.length === 0) return;
+    if (params.add === "1" || draft.rows.length === 0) {
+      addedOnOpen.current = true;
+      s.setSelected({ rowId: addBlank(), key: "name" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.add, draft.rows, sections.length]);
+
+  const gridRows: GridRow[] = s.shown.map((r) => ({
+    id: r.id,
+    lead: r.page || r.line ? `${r.page ?? 1}·${r.line ?? "?"}` : String(rows.findIndex((x) => x.id === r.id) + 1),
+    values: r.values,
+    sectionName: sectionName(r.sectionId),
+    photoUri: shots[r.id]?.uri ?? null,
+    marks: marksOf(problems.get(r.id) ?? []),
+  }));
+  const filled = rows.filter((r) => !isBlank(r));
+  const fixIds = filled.filter((r) => (problems.get(r.id) ?? []).some((p) => p.blocks)).map((r) => r.id);
+  const readyIds = filled.filter((r) => !fixIds.includes(r.id)).map((r) => r.id);
 
   const takePhoto = async (id: string) => {
     setError(null);
@@ -221,18 +182,50 @@ export function DraftSheetScreen() {
     }
   };
 
+  const removeRow = (id: string, ask: boolean) => {
+    const r = rows.find((x) => x.id === id);
+    const go = () => {
+      if (s.selected?.rowId === id) s.setSelected(null);
+      if (rowOpen?.id === id) setRowOpen(null);
+      setShots(({ [id]: _, ...rest }) => rest);
+      draft.remove(id);
+    };
+    if (!ask || !r || isBlank(r)) return go();
+    Alert.alert(t.edit.deleteRow, r.values.name || undefined, [
+      { text: t.sheet.stay, style: "cancel" },
+      { text: t.edit.deleteRow, style: "destructive", onPress: go },
+    ]);
+  };
+
+  const askChatbot = (ids: string[]) => {
+    const lines = ids.flatMap((id) => {
+      const r = rows.find((x) => x.id === id);
+      const list = (problems.get(id) ?? []).filter((p) => p.blocks);
+      if (!r || list.length === 0) return [];
+      return [`P${r.page ?? 1} line ${r.line ?? "?"}: ${list.map((p) => p.message).join("; ")}`];
+    });
+    void Share.share({
+      message: [
+        "Please check these lines on the register photos again:",
+        ...lines,
+        "",
+        "Then send the whole code block again with the fixes (same format).",
+      ].join("\n"),
+    });
+  };
+
   // ── Saving ───────────────────────────────────────────────────────────
   const runSave = async (rowIds: string[]) => {
-    setSelected(null);
+    s.setSelected(null);
     setError(null);
     try {
       const out = await draft.save(rowIds);
       if (!out) return setError(t.sheet.syncFailed);
-      const photos = out.saved.flatMap((s) => (shots[s.rowId] ? [{ studentId: s.studentId, ...shots[s.rowId]! }] : []));
+      const photos = out.saved.flatMap((x) => (shots[x.rowId] ? [{ studentId: x.studentId, ...shots[x.rowId]! }] : []));
       if (photos.length > 0) uploads.add(photos);
       setShots((all) => {
         const next = { ...all };
-        for (const s of out.saved) delete next[s.rowId];
+        for (const x of out.saved) delete next[x.rowId];
         return next;
       });
       setDone(out);
@@ -242,11 +235,12 @@ export function DraftSheetScreen() {
   };
 
   const onSave = async () => {
+    s.setSelected(null);
     const ok = await draft.flush();
     if (!ok) return setError(t.sheet.syncFailed);
     if (readyIds.length === 0) return;
-    if (fixCount > 0) {
-      Alert.alert(t.savePrompt.title(readyIds.length, fixCount), t.savePrompt.body, [
+    if (fixIds.length > 0) {
+      Alert.alert(t.savePrompt.title(readyIds.length, fixIds.length), t.savePrompt.body, [
         { text: t.savePrompt.fixFirst, style: "cancel", onPress: () => setTab("fix") },
         { text: t.savePrompt.saveSome(readyIds.length), onPress: () => void runSave(readyIds) },
       ]);
@@ -255,71 +249,49 @@ export function DraftSheetScreen() {
     void runSave(readyIds);
   };
 
-  const onSaveDraft = async () => {
-    await draft.flush();
-    router.back();
-  };
-
-  // ── Frame ────────────────────────────────────────────────────────────
+  // ── States ───────────────────────────────────────────────────────────
+  const status =
+    draft.sync === "saving" || draft.sync === "pending"
+      ? t.sheet.saving
+      : draft.sync === "failed"
+        ? t.sheet.syncFailed
+        : `${t.sheet.count(filled.length)} · ${t.sheet.asYouGo}`;
   const header = (
-    <View style={styles.header}>
-      <Pressable accessibilityRole="button" accessibilityLabel={copy.common.back} hitSlop={8} onPress={() => router.back()} style={styles.back} testID="screen-back">
-        <AppIcon name="chevronLeft" size={22} color={colors.ink} />
-      </Pressable>
-      <View style={styles.grow}>
-        <ThemedText variant="subtitle" numberOfLines={1} testID="add-many-sheet-title">
-          {label ? t.sheet.draftTitle(label) : t.title}
-        </ThemedText>
-        <ThemedText variant="meta" numberOfLines={1}>
-          {draft.sync === "saving" || draft.sync === "pending"
-            ? t.sheet.saving
-            : draft.sync === "failed"
-              ? t.sheet.syncFailed
-              : draft.sync === "saved"
-                ? t.sheet.synced
-                : copy.addMany.totals(sheet.data ? Object.values(sheet.data.savedCounts).reduce((a, b) => a + b, 0) : 0, filled.length)}
-        </ThemedText>
-      </View>
-      <CapsuleButton title={t.sheet.columns} size="mini" variant="secondary" icon="viewCompact" onPress={() => setColumnsOpen(true)} testID="add-many-columns" />
-    </View>
+    <SheetHeader
+      title={title}
+      pill="draft"
+      status={status}
+      statusTone={draft.sync === "failed" ? "critical" : undefined}
+      onColumns={() => setColumnsOpen(true)}
+      testID="add-many-sheet-title"
+    />
   );
 
-  if (!canCreate) {
+  if (!canCreate || sheet.isError || !draft.rows) {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
         {header}
-        <EmptyState icon="shield" title={t.deniedTitle} message={t.deniedBody} />
-      </SafeAreaView>
-    );
-  }
-  if (sheet.isError) {
-    return (
-      <SafeAreaView style={styles.safe} edges={["top"]}>
-        {header}
-        <ErrorCard cause={sheet.error} onRetry={() => void sheet.refetch()} style={styles.pad} />
-      </SafeAreaView>
-    );
-  }
-  if (!rows) {
-    return (
-      <SafeAreaView style={styles.safe} edges={["top"]}>
-        {header}
-        <View style={[styles.pad, styles.gap]}>
-          <Skeleton height={34} />
-          <Skeleton height={300} />
+        <View style={styles.pad}>
+          {!canCreate ? (
+            <EmptyState icon="shield" title={t.deniedTitle} message={t.deniedBody} />
+          ) : sheet.isError ? (
+            <ErrorCard cause={sheet.error} onRetry={() => void sheet.refetch()} />
+          ) : (
+            <View style={styles.gap}>
+              <Skeleton height={38} />
+              <Skeleton height={320} />
+            </View>
+          )}
         </View>
       </SafeAreaView>
     );
   }
 
   if (done) {
-    const remaining = filled.length;
     return (
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <View style={[styles.pad, styles.doneWrap]} testID="add-many-done">
-          <View style={styles.doneIcon}>
-            <AppIcon name="checkCircle" size={40} color={colors.tone.positive.fg} />
-          </View>
+          <AppIcon name="checkCircle" size={48} color={colors.tone.positive.fg} />
           <ThemedText variant="title" style={styles.center}>
             {t.done.title(done.saved.length)}
           </ThemedText>
@@ -328,9 +300,7 @@ export function DraftSheetScreen() {
               {t.done.siblings(done.siblings)}
             </ThemedText>
           ) : null}
-          {done.failed.length > 0 ? (
-            <Notice tone="critical" message={t.done.failed(done.failed.length)} />
-          ) : null}
+          {done.failed.length > 0 ? <Notice tone="critical" message={t.done.failed(done.failed.length)} /> : null}
           {uploads.counts.total > 0 ? (
             <ThemedText variant="meta" style={styles.center}>
               {t.done.photos(uploads.counts.done, uploads.counts.total)}
@@ -338,7 +308,7 @@ export function DraftSheetScreen() {
             </ThemedText>
           ) : null}
           <View style={styles.doneActions}>
-            {remaining > 0 ? (
+            {filled.length > 0 ? (
               <CapsuleButton title={t.done.more} variant="secondary" onPress={() => setDone(null)} testID="add-many-done-more" />
             ) : null}
             <CapsuleButton title={t.done.back} onPress={() => router.back()} testID="add-many-done-back" />
@@ -348,73 +318,52 @@ export function DraftSheetScreen() {
     );
   }
 
-  const selectedProblem = row && selected
-    ? (problems.get(row.id) ?? []).find((p) => (p.field ?? "name") === selected.key)?.message ?? null
-    : null;
-  const key = selected?.key;
-  const fieldKey = key && key !== "photo" && key !== "section" && key !== "name" ? key : null;
-
-  const bar = row && selected ? (
-    <EditBar
-      rowTitle={[t.sheet.line(row.page, row.line), row.values.name].filter(Boolean).join(" · ")}
-      field={selected.key}
-      label={selected.key === "name" ? "Name" : selected.key === "photo" ? t.sheet.photo : selected.key === "section" ? t.sheet.section : draftField(selected.key).label}
-      value={selected.key === "section" ? sectionName(row.sectionId) : fieldKey || key === "name" ? row.values[key as string] ?? "" : ""}
-      choices={
-        selected.key === "section"
-          ? sections.map((s) => ({ value: s.name, label: s.name }))
-          : fieldKey
-            ? choicesFor(fieldKey)
-            : null
-      }
-      keyboardType={fieldKey && draftField(fieldKey).kind === "phone" ? "phone-pad" : fieldKey && draftField(fieldKey).kind === "date" ? "numbers-and-punctuation" : "default"}
-      placeholder={fieldKey && draftField(fieldKey).kind === "date" ? "DD-MM-YYYY" : selected.key === "name" ? "First Middle Last" : undefined}
-      problem={row.missingLine && isBlank(row) ? t.sheet.missingLine : selectedProblem}
-      unsure={Boolean(fieldKey && row.unsure.includes(fieldKey))}
-      onChecked={() => draft.update(row.id, (r) => ({ unsure: r.unsure.filter((u) => u !== selected.key) }))}
-      onChange={(v) => {
-        if (selected.key === "section") {
-          const s = sections.find((x) => x.name === v);
-          if (s) draft.update(row.id, () => ({ sectionId: s.id }));
-        } else if (selected.key !== "photo") {
-          setValue(selected.key, v);
+  // ── The field bar ────────────────────────────────────────────────────
+  const sel = s.selected;
+  const selRow = sel ? rows.find((r) => r.id === sel.rowId) ?? null : null;
+  const selProblem = selRow && sel ? (problems.get(selRow.id) ?? []).find((p) => p.blocks && (p.field ?? "name") === sel.key) : undefined;
+  const kind = sel ? barKind(sel.key) : "text";
+  const typing = Boolean(sel && (kind === "text" || kind === "date" || kind === "phone"));
+  const bar =
+    sel && selRow ? (
+      <FieldBar
+        key={`${sel.rowId}-${sel.key}`}
+        lead={gridRows.find((g) => g.id === selRow.id)?.lead ?? ""}
+        label={s.label(sel.key)}
+        value={
+          sel.key === "section"
+            ? sectionName(selRow.sectionId)
+            : sel.key === "photo"
+              ? ""
+              : kind === "choice"
+                ? showCell(sel.key as DraftFieldKey, selRow.values[sel.key])
+                : selRow.values[sel.key] ?? ""
         }
-      }}
-      onPrev={() => move(-1)}
-      onNext={() => move(1)}
-      onDone={() => setSelected(null)}
-      onFillDown={selected.key !== "name" && selected.key !== "photo" ? () => fill("down") : undefined}
-      onSetAll={selected.key !== "name" && selected.key !== "photo" ? () => fill("all") : undefined}
-      onDeleteRow={() => deleteRow(row.id)}
-    >
-      {selected.key === "photo" ? (
-        <View style={styles.gap}>
-          <View style={styles.row}>
-            <CapsuleButton
-              title={shots[row.id] ? t.edit.retake : t.edit.takePhoto}
-              icon="camera"
-              size="compact"
-              onPress={() => void takePhoto(row.id)}
-              testID="add-many-photo-take"
-            />
-            {shots[row.id] ? (
-              <CapsuleButton
-                title={t.edit.removePhoto}
-                size="compact"
-                variant="secondary"
-                onPress={() => setShots(({ [row.id]: _, ...rest }) => rest)}
-              />
-            ) : null}
-          </View>
-          <ThemedText variant="meta">{t.edit.photoNote}</ThemedText>
-        </View>
-      ) : undefined}
-    </EditBar>
-  ) : null;
+        kind={kind}
+        choices={sel.key === "section" ? sections.map((x) => ({ value: x.id, label: x.name })) : kind === "choice" ? choicesFor(sel.key as DraftFieldKey) : null}
+        problem={selProblem?.message ?? (selRow.missingLine && isBlank(selRow) ? t.sheet.missingLine : null)}
+        unsure={selProblem?.kind === "unsure"}
+        nextLabel={s.nextLabel}
+        onChange={(v) => setCell([selRow.id], sel.key, v)}
+        onNext={s.next}
+        onClose={() => s.setSelected(null)}
+        onChecked={() => draft.update(selRow.id, (r) => ({ unsure: r.unsure.filter((u) => u !== sel.key) }))}
+        onPhoto={() => void takePhoto(selRow.id)}
+        hasPhoto={Boolean(shots[selRow.id])}
+      />
+    ) : null;
 
   const footer = (
     <View style={styles.footer}>
-      <CapsuleButton title={t.sheet.saveDraft} variant="secondary" onPress={() => void onSaveDraft()} style={styles.grow} testID="add-many-save-draft" />
+      <CapsuleButton
+        title={t.sheet.saveDraft}
+        variant="secondary"
+        onPress={() => {
+          void draft.flush().then(() => router.back());
+        }}
+        style={styles.half}
+        testID="add-many-save-draft"
+      />
       <CapsuleButton
         title={readyIds.length > 0 ? t.sheet.save(readyIds.length) : t.sheet.nothing}
         disabled={readyIds.length === 0}
@@ -426,54 +375,50 @@ export function DraftSheetScreen() {
     </View>
   );
 
+  // ── The row sheet (C4) ───────────────────────────────────────────────
+  const openRow = rowOpen ? rows.find((r) => r.id === rowOpen.id) ?? null : null;
+  const fixOrder = s.shown.filter((r) => fixIds.includes(r.id)).map((r) => r.id);
+  const nextFix = openRow ? fixOrder.find((id) => id !== openRow.id && fixOrder.indexOf(id) > fixOrder.indexOf(openRow.id)) ?? fixOrder.find((id) => id !== openRow.id) : undefined;
+  const rowFields = s.columns.map((c) => c.key).filter((k): k is DraftFieldKey => k !== "photo" && k !== "section");
+  for (const need of ["dateOfBirth", "gender"] as const) if (!rowFields.includes(need)) rowFields.unshift(need);
+
   const sameRow = sameFor ? rows.find((r) => r.id === sameFor) ?? null : null;
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       {header}
-      <View style={styles.tabs}>
-        {(["sheet", "fix"] as const).map((v) => (
-          <Pressable
-            key={v}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === v }}
-            onPress={() => setTab(v)}
-            style={[styles.tab, tab === v ? styles.tabOn : null]}
-            testID={`add-many-tab-${v}`}
-          >
-            <ThemedText variant="chip" color={tab === v ? colors.surface : v === "fix" && fixCount > 0 ? colors.tone.critical.fg : colors.ink}>
-              {v === "sheet" ? t.sheet.tabSheet : t.sheet.tabFix(fixCount)}
-            </ThemedText>
-          </Pressable>
-        ))}
-      </View>
+      <Segment
+        value={tab}
+        onChange={(v) => {
+          s.setSelected(null);
+          setTab(v);
+        }}
+        options={[
+          { value: "sheet", label: t.sheet.tabSheet, icon: "viewCompact" },
+          { value: "fix", label: t.sheet.fixTab, badge: fixIds.length, badgeTone: fixIds.length > 0 ? "amber" : "muted" },
+        ]}
+      />
+      {tab === "sheet" ? <Chips value={s.chip} options={s.chips} onChange={s.setChip} /> : null}
       {error ? <Notice tone="critical" message={error} style={styles.notice} /> : null}
 
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.grow}>
+      <KeyboardAvoidingView behavior="padding" style={styles.grow}>
         {tab === "sheet" ? (
-          rows.length === 0 ? (
-            <EmptyState icon="edit" title={t.sheet.emptyTitle} message={t.sheet.emptyBody}>
-              <CapsuleButton title={t.sheet.addRow} icon="add" onPress={() => {
-                const fresh = blankRow();
-                draft.add(fresh);
-                setSelected({ rowId: fresh.id, key: "name" });
-              }} testID="add-many-add-row-empty" />
-            </EmptyState>
-          ) : (
+          <View style={styles.sheetCard}>
             <SheetGrid
-              columns={columns}
+              columns={s.columns}
               rows={gridRows}
-              selected={selected}
-              onSelect={setSelected}
-              bottomPad={spacing.huge * 3}
+              selected={s.selected}
+              onSelect={s.setSelected}
+              onOpenRow={(id) => {
+                s.setSelected(null);
+                setRowOpen({ id, focus: null });
+              }}
+              onColumn={(key, at) => s.setMenu({ key, at })}
+              bottomPad={spacing.lg}
               footer={
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => {
-                    const fresh = blankRow();
-                    draft.add(fresh);
-                    setSelected({ rowId: fresh.id, key: "name" });
-                  }}
+                  onPress={() => s.setSelected({ rowId: addBlank(), key: "name" })}
                   style={styles.addRow}
                   testID="add-many-add-row"
                 >
@@ -484,46 +429,72 @@ export function DraftSheetScreen() {
                 </Pressable>
               }
             />
-          )
+          </View>
         ) : (
           <FixList
             rows={rows}
             problems={problems}
-            lineOf={(r) => t.sheet.line(r.page, r.line)}
-            onOpen={(rowId, field) => {
-              setTab("sheet");
-              setSelected({ rowId, key: (field as ColumnKey | undefined) ?? "name" });
-            }}
-            onCompare={(rowId) => setSameFor(rowId)}
-            onAsk={() => ({
-              share: () => {
-                const lines = rows.flatMap((r) => {
-                  const list = (problems.get(r.id) ?? []).filter((p) => p.blocks);
-                  if (list.length === 0 || !(r.page || r.line)) return [];
-                  return [`P${r.page ?? 1} line ${r.line ?? "?"}: ${list.map((p) => p.message).join("; ")}`];
-                });
-                void Share.share({
-                  message: [
-                    "Please check these lines on the register photos again:",
-                    ...lines,
-                    "",
-                    "Then send the whole code block again with the fixes (same format).",
-                  ].join("\n"),
-                });
-              },
+            actions={{
+              open: (id, field) => setRowOpen({ id, focus: field ?? null }),
+              compare: (id) => setSameFor(id),
+              remove: (id) => removeRow(id, true),
+              clearNumber: (id) => setCell([id], "admissionNumber", ""),
+              ask: rows.some((r) => r.page || r.line) ? askChatbot : null,
               paste: () =>
                 router.push({
                   pathname: "/students/add-many-paper",
                   params: { classId: params.classId, ...(params.sectionId ? { sectionId: params.sectionId } : {}) },
                 }),
-            })}
+            }}
           />
         )}
-        {bar ?? footer}
+        {tab === "sheet" ? bar : null}
+        {typing && tab === "sheet" ? null : footer}
       </KeyboardAvoidingView>
 
+      {s.menu ? (
+        <ColumnMenu at={s.menu.at} items={s.menuItems(s.menu.key)} onClose={() => s.setMenu(null)} />
+      ) : null}
+      {s.setAllKey ? (
+        <SetAllSheet
+          label={s.label(s.setAllKey)}
+          count={filled.length}
+          choices={s.setAllChoices(s.setAllKey)}
+          onApply={(v) => s.applySetAll(s.setAllKey!, v)}
+          onClose={() => s.setSetAllKey(null)}
+        />
+      ) : null}
       {columnsOpen ? (
-        <ColumnsSheet extras={extras} filled={filledKeys(rows)} onChange={setExtras} onClose={() => setColumnsOpen(false)} />
+        <ColumnsSheet
+          visible={new Set(s.columns.map((c) => c.key))}
+          onToggle={s.setVisible}
+          onClose={() => setColumnsOpen(false)}
+        />
+      ) : null}
+      {openRow ? (
+        <RowSheet
+          key={openRow.id}
+          title={openRow.values.name || t.sheet.line(openRow.page, openRow.line)}
+          where={openRow.page || openRow.line ? { page: openRow.page, line: openRow.line } : null}
+          progress={
+            fixOrder.includes(openRow.id)
+              ? [t.sheet.line(openRow.page, openRow.line), t.edit.progress(fixOrder.indexOf(openRow.id) + 1, fixOrder.length)].join(" · ")
+              : null
+          }
+          values={openRow.values}
+          fields={rowFields}
+          problems={problems.get(openRow.id) ?? []}
+          unsure={openRow.unsure}
+          focus={rowOpen?.focus ?? (problems.get(openRow.id) ?? []).find((p) => p.blocks)?.field ?? null}
+          sections={!params.sectionId ? sections : undefined}
+          sectionName={sectionName(openRow.sectionId)}
+          onChange={(key, v) => setCell([openRow.id], key, v)}
+          onSection={(id) => draft.update(openRow.id, () => ({ sectionId: id }))}
+          onChecked={(key) => draft.update(openRow.id, (r) => ({ unsure: r.unsure.filter((u) => u !== key) }))}
+          onDelete={() => removeRow(openRow.id, true)}
+          onNext={nextFix ? () => setRowOpen({ id: nextFix, focus: null }) : null}
+          onClose={() => setRowOpen(null)}
+        />
       ) : null}
       {sameRow ? (
         <SameSheet
@@ -542,8 +513,7 @@ export function DraftSheetScreen() {
           }}
           onDelete={() => {
             setSameFor(null);
-            setShots(({ [sameRow.id]: _, ...rest }) => rest);
-            draft.remove(sameRow.id);
+            removeRow(sameRow.id, false);
           }}
         />
       ) : null}
@@ -554,43 +524,28 @@ export function DraftSheetScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.canvas },
   grow: { flex: 1 },
+  half: { flex: 0.8 },
   pad: { padding: spacing.xl },
   gap: { gap: spacing.md },
-  row: { flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" },
   center: { textAlign: "center" },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-  },
-  back: { width: 36, height: 44, justifyContent: "center" },
-  tabs: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
-  tab: {
-    paddingHorizontal: spacing.lg,
-    height: 34,
-    borderRadius: radius.full,
-    backgroundColor: colors.chip,
-    justifyContent: "center",
-  },
-  tabOn: { backgroundColor: colors.ink },
   notice: { marginHorizontal: spacing.lg, marginBottom: spacing.sm },
-  addRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    padding: spacing.lg,
+  sheetCard: {
+    flex: 1,
+    marginHorizontal: spacing.md,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    overflow: "hidden",
+    backgroundColor: colors.surface,
   },
+  addRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, padding: spacing.lg },
   footer: {
     flexDirection: "row",
     gap: spacing.sm,
-    padding: spacing.lg,
-    backgroundColor: colors.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
+    backgroundColor: colors.canvas,
   },
-  doneWrap: { flex: 1, justifyContent: "center", gap: spacing.md },
-  doneIcon: { alignSelf: "center" },
+  doneWrap: { flex: 1, justifyContent: "center", alignItems: "stretch", gap: spacing.md },
   doneActions: { gap: spacing.sm, marginTop: spacing.lg },
 });

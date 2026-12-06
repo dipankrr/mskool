@@ -146,7 +146,7 @@ export function AddManyBoardScreen() {
               const name = `${c.className} ${s.sectionName}`;
               return (
                 <View key={s.sectionId} style={styles.sectionRow} testID={`add-many-section-${s.sectionId}`}>
-                  <ThemedText variant="bodyStrong" style={styles.sectionName}>
+                  <ThemedText variant="bodyStrong" numberOfLines={1} style={styles.sectionName}>
                     {s.sectionName}
                   </ThemedText>
                   <View style={styles.pills}>
@@ -290,7 +290,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.hairline,
   },
-  sectionName: { width: 28 },
+  sectionName: { minWidth: 28, maxWidth: 96 },
   pills: { flexDirection: "row", gap: spacing.sm, flex: 1, flexWrap: "wrap" },
   pill: {
     flexDirection: "row",

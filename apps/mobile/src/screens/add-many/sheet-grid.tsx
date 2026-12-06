@@ -1,43 +1,59 @@
-import { memo, useEffect, useRef } from "react";
-import { Pressable, ScrollView, StyleSheet, TextInput, View, type KeyboardTypeOptions } from "react-native";
+import { memo, useEffect, useRef, useState } from "react";
+import {
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+  type KeyboardTypeOptions,
+} from "react-native";
 import { Image } from "expo-image";
+import { DateTimePicker } from "@expo/ui/community/datetime-picker";
+import { readDate } from "@repo/contracts/student-draft";
 
-import { AppIcon } from "../../components/app-icon";
-import { CapsuleButton } from "../../components/capsule-button";
+import { AppIcon, type AppIconName } from "../../components/app-icon";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
+import { isoToLocalDate, localDateToIso } from "../../lib/format";
 import { colors } from "../../theme/brand-admin";
-import { radius, spacing } from "../../theme/tokens";
+import { fontFamily, fontSize, radius, spacing } from "../../theme/tokens";
 import { NAME_WIDTH, showCell, type Column, type ColumnKey } from "./cells";
-import type { DraftFieldKey } from "@repo/contracts/student-draft";
 
 const t = copy.addMany;
-const ROW_H = 46;
+const ROW_H = 42;
+const HEAD_H = 36;
 
-export type Mark = "block" | "note";
+/** red: blocks the save; amber: the chatbot wasn't sure. */
+export type Mark = "red" | "amber";
 
 export type GridRow = {
   id: string;
-  label: string;
+  /** "1·3" (page · line) for rows read from paper, else the row number. */
+  lead: string;
   values: Record<string, string>;
   sectionName?: string;
   photoUri?: string | null;
   /** Problem marks per column ("name" included). */
   marks: Partial<Record<string, Mark>>;
-  state: "ready" | "fix" | "note";
 };
 
 export type Selection = { rowId: string; key: ColumnKey | "name" };
 
 /**
- * The sheet (ADR-084, mockup C1): the name column pinned on the left, the
- * rest scrolling sideways. A tap selects a cell; the edit bar below edits it.
+ * The sheet (ADR-084, mockup C1/D1): Excel-like. The name column stays
+ * pinned while the rest slides sideways; the header row stays on top while
+ * the rows scroll. A tap selects a cell for the field bar; the row's number
+ * opens the whole row (C4); a column's header opens its menu.
  */
 export function SheetGrid({
   columns,
   rows,
   selected,
   onSelect,
+  onOpenRow,
+  onColumn,
   footer,
   bottomPad,
 }: {
@@ -45,98 +61,189 @@ export function SheetGrid({
   rows: GridRow[];
   selected: Selection | null;
   onSelect: (s: Selection) => void;
+  onOpenRow: (rowId: string) => void;
+  onColumn?: (key: ColumnKey, at: { x: number; y: number }) => void;
   footer?: React.ReactNode;
   bottomPad: number;
 }) {
-  const scroll = useRef<ScrollView>(null);
+  const vertical = useRef<ScrollView>(null);
+  const head = useRef<ScrollView>(null);
   const selectedIndex = selected ? rows.findIndex((r) => r.id === selected.rowId) : -1;
-  // Keep the row being edited in view above the edit bar.
+
+  // Keep the row being edited in view, a little below the header.
   useEffect(() => {
-    if (selectedIndex >= 0) {
-      scroll.current?.scrollTo({ y: Math.max(0, (selectedIndex - 2) * ROW_H), animated: true });
-    }
+    if (selectedIndex < 0) return;
+    // After the frame, so a row just added is laid out before we scroll to it.
+    const id = setTimeout(
+      () => vertical.current?.scrollTo({ y: Math.max(0, (selectedIndex - 2) * ROW_H), animated: true }),
+      60,
+    );
+    return () => clearTimeout(id);
   }, [selectedIndex]);
 
+  const selectedKey = selected?.key ?? null;
+
+  // …and its column, sliding the sheet sideways when the cell is off-screen.
+  const across = useRef<ScrollView>(null);
+  const scrollX = useRef(0);
+  const viewW = useRef(0);
+  useEffect(() => {
+    if (!selectedKey || selectedKey === "name") return;
+    let left = 0;
+    for (const c of columns) {
+      if (c.key === selectedKey) {
+        const right = left + c.width;
+        const x = left < scrollX.current ? left : right > scrollX.current + viewW.current ? right - viewW.current : null;
+        if (x !== null) across.current?.scrollTo({ x: Math.max(0, x), animated: true });
+        return;
+      }
+      left += c.width;
+    }
+  }, [selectedKey, columns]);
+
   return (
-    <ScrollView
-      ref={scroll}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ paddingBottom: bottomPad }}
-    >
-      <View style={styles.table}>
-        <View style={[styles.pinned, { width: NAME_WIDTH }]}>
-          <View style={[styles.head, styles.cell]}>
-            <ThemedText variant="caption" color={colors.muted}>
-              {t.sheet.no} · Name
-            </ThemedText>
-          </View>
-          {rows.map((r) => (
-            <NameCell
-              key={r.id}
-              row={r}
-              on={selected?.rowId === r.id && selected.key === "name"}
-              rowOn={selected?.rowId === r.id}
-              onPress={() => onSelect({ rowId: r.id, key: "name" })}
-            />
-          ))}
+    <View style={styles.sheet}>
+      <View style={styles.headRow}>
+        <View style={[styles.th, styles.nameCol, styles.pinShadow, styles.thName]}>
+          <ThemedText style={[styles.thText, styles.lead]}>#</ThemedText>
+          <ThemedText style={styles.thText}>NAME</ThemedText>
         </View>
-        <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator>
-          <View>
-            <View style={styles.rowLine}>
-              {columns.map((c) => (
-                <View key={c.key} style={[styles.head, styles.cell, { width: c.width }]}>
-                  <ThemedText variant="caption" color={colors.muted} numberOfLines={1}>
-                    {c.label}
-                  </ThemedText>
-                </View>
-              ))}
-            </View>
+        <ScrollView
+          ref={head}
+          horizontal
+          scrollEnabled={false}
+          showsHorizontalScrollIndicator={false}
+          style={styles.grow}
+        >
+          {columns.map((c) => {
+            const on = selectedKey === c.key;
+            return (
+              <Pressable
+                key={c.key}
+                accessibilityRole="button"
+                accessibilityLabel={`${c.label} column`}
+                disabled={!onColumn || c.key === "photo"}
+                onPress={(e) =>
+                  onColumn?.(c.key, { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY })
+                }
+                onLongPress={(e) =>
+                  onColumn?.(c.key, { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY })
+                }
+                style={[styles.th, { width: c.width }, on ? styles.thOn : null]}
+                testID={`add-many-col-${c.key}`}
+              >
+                <ThemedText style={[styles.thText, on ? styles.thTextOn : null]} numberOfLines={1}>
+                  {c.label.toUpperCase()}
+                  {onColumn && c.key !== "photo" ? " ▾" : ""}
+                </ThemedText>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      <ScrollView
+        ref={vertical}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: bottomPad }}
+        style={styles.grow}
+      >
+        <View style={styles.body}>
+          <View style={[styles.nameColWrap, styles.pinShadow]}>
             {rows.map((r) => (
-              <RowCells
+              <NameCell
                 key={r.id}
                 row={r}
-                columns={columns}
-                selectedKey={selected?.rowId === r.id ? selected.key : null}
-                onSelect={onSelect}
+                on={selected?.rowId === r.id && selectedKey === "name"}
+                onPress={() => onSelect({ rowId: r.id, key: "name" })}
+                onOpen={() => onOpenRow(r.id)}
               />
             ))}
           </View>
-        </ScrollView>
-      </View>
-      {footer}
-    </ScrollView>
+          <ScrollView
+            ref={across}
+            horizontal
+            keyboardShouldPersistTaps="handled"
+            showsHorizontalScrollIndicator={false}
+            scrollEventThrottle={16}
+            onLayout={(e) => {
+              viewW.current = e.nativeEvent.layout.width;
+            }}
+            onScroll={(e) => {
+              scrollX.current = e.nativeEvent.contentOffset.x;
+              head.current?.scrollTo({ x: e.nativeEvent.contentOffset.x, animated: false });
+            }}
+          >
+            <View>
+              {rows.map((r) => (
+                <RowCells
+                  key={r.id}
+                  row={r}
+                  columns={columns}
+                  selectedKey={selected?.rowId === r.id ? selectedKey : null}
+                  onSelect={onSelect}
+                />
+              ))}
+            </View>
+          </ScrollView>
+        </View>
+        {footer}
+      </ScrollView>
+    </View>
   );
 }
 
 const NameCell = memo(function NameCell({
   row,
   on,
-  rowOn,
   onPress,
+  onOpen,
 }: {
   row: GridRow;
   on: boolean;
-  rowOn: boolean;
   onPress: () => void;
+  onOpen: () => void;
 }) {
   const mark = row.marks.name;
-  const dot =
-    row.state === "fix" ? colors.tone.critical.fg : row.state === "note" ? colors.tone.caution.fg : colors.tone.positive.fg;
+  const rowMark = Object.values(row.marks).includes("red")
+    ? "red"
+    : Object.values(row.marks).includes("amber")
+      ? "amber"
+      : null;
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${row.label} ${row.values.name || "empty"}`}
-      onPress={onPress}
-      style={[styles.cell, styles.nameCell, rowOn ? styles.rowOn : null, markStyle(mark), on ? styles.on : null]}
-    >
-      <View style={[styles.dot, { backgroundColor: dot }]} />
-      <ThemedText variant="meta" style={styles.no}>
-        {row.label}
-      </ThemedText>
-      <ThemedText variant="body" numberOfLines={1} style={styles.grow}>
-        {row.values.name ?? ""}
-      </ThemedText>
-    </Pressable>
+    <View style={[styles.td, styles.nameCol, markStyle(mark)]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Open row ${row.lead}`}
+        hitSlop={{ top: 4, bottom: 4, left: 8 }}
+        onPress={onOpen}
+        style={styles.leadBtn}
+      >
+        <ThemedText
+          style={[
+            styles.leadText,
+            rowMark === "red"
+              ? { color: colors.tone.critical.fg }
+              : rowMark === "amber"
+                ? { color: colors.tone.caution.fg }
+                : null,
+          ]}
+        >
+          {row.lead}
+        </ThemedText>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={row.values.name || `Row ${row.lead}, name empty`}
+        onPress={onPress}
+        style={styles.nameBtn}
+      >
+        <ThemedText style={[styles.cellText, styles.nameText, markText(mark)]} numberOfLines={1}>
+          {row.values.name ?? ""}
+        </ThemedText>
+      </Pressable>
+      {on ? <View pointerEvents="none" style={styles.cursor} /> : null}
+    </View>
   );
 });
 
@@ -152,31 +259,44 @@ const RowCells = memo(function RowCells({
   onSelect: (s: Selection) => void;
 }) {
   return (
-    <View style={[styles.rowLine, selectedKey ? styles.rowOn : null]}>
+    <View style={styles.row}>
       {columns.map((c) => {
-        const on = selectedKey === c.key;
         const mark = row.marks[c.key];
+        const text =
+          c.key === "section"
+            ? (row.sectionName ?? "")
+            : c.key === "photo"
+              ? ""
+              : showCell(c.key, row.values[c.key]);
         return (
           <Pressable
             key={c.key}
             accessibilityRole="button"
-            accessibilityLabel={c.label}
+            accessibilityLabel={`${c.label}: ${text || "empty"}`}
             onPress={() => onSelect({ rowId: row.id, key: c.key })}
-            style={[styles.cell, { width: c.width }, markStyle(mark), on ? styles.on : null]}
+            style={[
+              styles.td,
+              { width: c.width },
+              selectedKey && selectedKey === c.key ? null : null,
+              markStyle(mark),
+            ]}
           >
             {c.key === "photo" ? (
               row.photoUri ? (
-                <Image source={{ uri: row.photoUri }} style={styles.photo} contentFit="cover" />
+                <View>
+                  <Image source={{ uri: row.photoUri }} style={styles.photo} contentFit="cover" />
+                </View>
               ) : (
                 <View style={styles.photoEmpty}>
-                  <AppIcon name="camera" size={14} color={colors.chevron} />
+                  <AppIcon name="camera" size={12} color={colors.chevron} />
                 </View>
               )
             ) : (
-              <ThemedText variant="body" numberOfLines={1}>
-                {c.key === "section" ? (row.sectionName ?? "") : showCell(c.key, row.values[c.key])}
+              <ThemedText style={[styles.cellText, markText(mark)]} numberOfLines={1}>
+                {text}
               </ThemedText>
             )}
+            {selectedKey === c.key ? <View pointerEvents="none" style={styles.cursor} /> : null}
           </Pressable>
         );
       })}
@@ -185,244 +305,444 @@ const RowCells = memo(function RowCells({
 });
 
 function markStyle(mark: Mark | undefined) {
-  return mark === "block" ? styles.block : mark === "note" ? styles.note : null;
+  return mark === "red" ? styles.red : mark === "amber" ? styles.amber : null;
+}
+function markText(mark: Mark | undefined) {
+  return mark === "red"
+    ? { color: colors.tone.critical.fg, fontFamily: fontFamily.semibold }
+    : mark === "amber"
+      ? { color: colors.tone.caution.fg, fontFamily: fontFamily.semibold }
+      : null;
 }
 
 /**
- * The edit bar (mockup C1): one cell at a time, with Previous / Next walking
- * the row, pickers for fixed answers, and Fill down / Set all for a column.
+ * The field bar (mockup C1/D1): the selected cell, edited in one line above
+ * the keyboard. Typed columns keep the keyboard, whose Next walks along the
+ * row and on to the next row's name. Fixed answers (gender, relation, New
+ * admission…) are buttons that fill the cell and move on.
  */
-export function EditBar({
-  rowTitle,
-  field,
+export function FieldBar({
+  lead,
   label,
   value,
+  kind,
   choices,
-  keyboardType,
-  placeholder,
   problem,
   unsure,
+  nextLabel,
   onChange,
-  onPrev,
   onNext,
-  onDone,
-  onFillDown,
-  onSetAll,
+  onClose,
   onChecked,
-  onDeleteRow,
-  children,
+  onPhoto,
+  hasPhoto,
 }: {
-  rowTitle: string;
-  field: DraftFieldKey | "name" | "section" | "photo";
+  lead: string;
   label: string;
   value: string;
+  kind: "text" | "date" | "phone" | "choice" | "photo";
   choices: { value: string; label: string }[] | null;
-  keyboardType?: KeyboardTypeOptions;
-  placeholder?: string;
-  problem?: string | null;
-  unsure?: boolean;
+  problem: string | null;
+  unsure: boolean;
+  nextLabel: string | null;
   onChange: (v: string) => void;
-  onPrev: () => void;
   onNext: () => void;
-  onDone: () => void;
-  onFillDown?: () => void;
-  onSetAll?: () => void;
+  onClose: () => void;
   onChecked?: () => void;
-  onDeleteRow?: () => void;
-  /** Replaces the input (the photo column). */
-  children?: React.ReactNode;
+  onPhoto?: () => void;
+  hasPhoto?: boolean;
 }) {
+  const [picking, setPicking] = useState(false);
+  const keyboard: KeyboardTypeOptions =
+    kind === "phone" || kind === "date" ? "phone-pad" : "default";
+  const iso = kind === "date" ? readDate(value) : null;
+
   return (
-    <View style={styles.bar} testID="add-many-edit-bar">
-      <View style={styles.barHead}>
-        <View style={styles.grow}>
-          <ThemedText variant="meta" numberOfLines={1}>
-            {rowTitle}
-          </ThemedText>
-          <ThemedText variant="bodyStrong">{label}</ThemedText>
-        </View>
-        {onDeleteRow ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t.edit.deleteRow}
-            hitSlop={8}
-            onPress={onDeleteRow}
-            style={styles.iconBtn}
-            testID="add-many-delete-row"
+    <View style={styles.bar} testID="add-many-field-bar">
+      {problem ? (
+        <View style={[styles.problem, unsure ? styles.problemAmber : styles.problemRed]}>
+          <AppIcon
+            name="warning"
+            size={14}
+            color={unsure ? colors.tone.caution.fg : colors.tone.critical.fg}
+          />
+          <ThemedText
+            variant="meta"
+            color={unsure ? colors.tone.caution.fg : colors.tone.critical.fg}
+            style={styles.grow}
+            numberOfLines={2}
           >
-            <AppIcon name="trash" size={18} color={colors.tone.critical.fg} />
-          </Pressable>
+            {problem}
+          </ThemedText>
+          {unsure && onChecked && !value.includes("?") ? <Mini label={t.edit.checked} onPress={onChecked} /> : null}
+        </View>
+      ) : null}
+      <View style={styles.barRow}>
+        <View style={styles.fx}>
+          <ThemedText style={styles.fxLabel} numberOfLines={1}>
+            {lead} · {label}
+          </ThemedText>
+          {kind === "choice" || kind === "photo" ? (
+            <ThemedText style={styles.fxValue} numberOfLines={1}>
+              {kind === "photo" ? (hasPhoto ? t.edit.retake : "") : value}
+            </ThemedText>
+          ) : (
+            <TextInput
+              autoFocus
+              value={value}
+              onChangeText={onChange}
+              keyboardType={keyboard}
+              placeholder={kind === "date" ? "DD-MM-YYYY" : undefined}
+              placeholderTextColor={colors.chevron}
+              autoCapitalize={kind === "text" ? "words" : "none"}
+              autoCorrect={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={onNext}
+              selectionColor={colors.accent}
+              style={styles.fxInput}
+              testID="add-many-field-input"
+            />
+          )}
+        </View>
+        {kind === "date" ? (
+          <Mini icon="calendar" label="Pick" onPress={() => setPicking(true)} />
         ) : null}
-        <Pressable accessibilityRole="button" accessibilityLabel={t.edit.prev} hitSlop={8} onPress={onPrev} style={styles.iconBtn}>
-          <AppIcon name="chevronLeft" size={20} color={colors.ink} />
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={t.edit.next} hitSlop={8} onPress={onNext} style={styles.iconBtn}>
-          <AppIcon name="chevronRight" size={20} color={colors.ink} />
-        </Pressable>
+        {kind === "photo" && onPhoto ? (
+          <Mini
+            icon="camera"
+            label={hasPhoto ? t.edit.retake : t.edit.takePhoto}
+            onPress={onPhoto}
+            dark
+          />
+        ) : null}
+        {kind !== "choice" && nextLabel ? (
+          <Mini label={`Next: ${nextLabel}`} onPress={onNext} />
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t.edit.done}
           hitSlop={8}
-          onPress={onDone}
-          style={[styles.iconBtn, styles.doneBtn]}
-          testID="add-many-edit-done"
+          onPress={onClose}
+          style={styles.close}
+          testID="add-many-field-close"
         >
-          <AppIcon name="check" size={18} color={colors.surface} />
+          <AppIcon name="close" size={18} color={colors.muted} />
         </Pressable>
       </View>
-
-      {problem ? (
-        <ThemedText variant="meta" color={colors.tone.critical.fg}>
-          {problem}
-        </ThemedText>
+      {kind === "choice" && choices ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.choices}
+        >
+          {choices.map((c) => {
+            const on = value === c.label;
+            return (
+              <Mini
+                key={c.value}
+                label={c.label}
+                dark={on}
+                onPress={() => {
+                  onChange(c.value);
+                  onNext();
+                }}
+              />
+            );
+          })}
+          {nextLabel ? <Mini label={`Next: ${nextLabel}`} icon="chevronRight" onPress={onNext} /> : null}
+        </ScrollView>
       ) : null}
-      {unsure && onChecked ? (
-        <View style={styles.unsure}>
-          <ThemedText variant="meta" color={colors.tone.caution.fg} style={styles.grow}>
-            {t.edit.unsure}
-          </ThemedText>
-          <CapsuleButton title={t.edit.checked} size="mini" variant="secondary" onPress={onChecked} />
-        </View>
+      {picking && Platform.OS === "android" ? (
+        <DateTimePicker
+          value={isoToLocalDate(iso) ?? new Date(new Date().getFullYear() - 10, 0, 1)}
+          mode="date"
+          presentation="dialog"
+          accentColor={colors.accent}
+          onValueChange={(_e, date) => {
+            setPicking(false);
+            const s = localDateToIso(date);
+            onChange(`${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}`);
+          }}
+          onDismiss={() => setPicking(false)}
+        />
       ) : null}
-
-      {children ??
-        (choices ? (
-          <View style={styles.choices}>
-            {choices.map((c) => {
-              const on = value.trim().toLowerCase() === c.value.toLowerCase() || showSame(field, value, c.value);
-              return (
-                <Pressable
-                  key={c.value}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: on }}
-                  onPress={() => onChange(c.value)}
-                  style={[styles.choice, on ? styles.choiceOn : null]}
-                >
-                  <ThemedText variant="chip" color={on ? colors.surface : colors.ink}>
-                    {c.label}
-                  </ThemedText>
-                </Pressable>
-              );
-            })}
+      {picking && Platform.OS === "ios" ? (
+        <Modal transparent animationType="fade" onRequestClose={() => setPicking(false)}>
+          <Pressable style={styles.scrim} onPress={() => setPicking(false)} />
+          <View style={styles.iosPicker}>
+            <DateTimePicker
+              value={isoToLocalDate(iso) ?? new Date(new Date().getFullYear() - 10, 0, 1)}
+              mode="date"
+              display="inline"
+              accentColor={colors.accent}
+              onValueChange={(_e, date) => {
+                const s = localDateToIso(date);
+                onChange(`${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}`);
+              }}
+            />
+            <Mini label={t.edit.done} dark onPress={() => setPicking(false)} />
           </View>
-        ) : (
-          <TextInput
-            key={`${rowTitle}-${field}`}
-            autoFocus
-            value={value}
-            onChangeText={onChange}
-            placeholder={placeholder}
-            placeholderTextColor={colors.muted}
-            keyboardType={keyboardType}
-            autoCapitalize={field === "email" ? "none" : "words"}
-            autoCorrect={false}
-            returnKeyType="next"
-            blurOnSubmit={false}
-            onSubmitEditing={onNext}
-            style={styles.input}
-            testID="add-many-edit-input"
-          />
-        ))}
-
-      {onFillDown || onSetAll ? (
-        <View style={styles.tools}>
-          {onFillDown ? (
-            <CapsuleButton title={t.edit.fillDown} size="mini" variant="secondary" icon="chevronDown" onPress={onFillDown} />
-          ) : null}
-          {onSetAll ? <CapsuleButton title={t.edit.setAll} size="mini" variant="secondary" icon="stack" onPress={onSetAll} /> : null}
-          {value ? <CapsuleButton title={t.edit.clear} size="mini" variant="secondary" onPress={() => onChange("")} /> : null}
-        </View>
+        </Modal>
       ) : null}
     </View>
   );
 }
 
-function showSame(field: string, value: string, choice: string): boolean {
-  if (field === "name" || field === "section" || field === "photo") return false;
-  return showCell(field as DraftFieldKey, value) === choice || showCell(field as DraftFieldKey, value) === showCell(field as DraftFieldKey, choice);
+/** The mockup's `.mb`: a small white pill button. */
+export function Mini({
+  label,
+  icon,
+  dark,
+  danger,
+  onPress,
+  testID,
+}: {
+  label: string;
+  icon?: AppIconName;
+  dark?: boolean;
+  danger?: boolean;
+  onPress: () => void;
+  testID?: string;
+}) {
+  const fg = dark ? colors.surface : danger ? colors.tone.critical.fg : colors.ink;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      hitSlop={{ top: 6, bottom: 6 }}
+      style={({ pressed }) => [
+        styles.mb,
+        dark ? styles.mbDark : null,
+        pressed ? styles.pressed : null,
+      ]}
+      testID={testID}
+    >
+      {icon ? <AppIcon name={icon} size={14} color={fg} /> : null}
+      <ThemedText style={[styles.mbText, { color: fg }]} numberOfLines={1}>
+        {label}
+      </ThemedText>
+    </Pressable>
+  );
 }
 
+/**
+ * A column's menu (mockup C1's popover): Fill down, Set all, Sort, Hide.
+ * Opens beside the header that was pressed.
+ */
+export function ColumnMenu({
+  at,
+  items,
+  onClose,
+}: {
+  at: { x: number; y: number };
+  items: {
+    icon: AppIconName;
+    label: string;
+    hint?: string;
+    onPress: () => void;
+    disabled?: boolean;
+  }[];
+  onClose: () => void;
+}) {
+  return (
+    <Modal transparent statusBarTranslucent animationType="fade" onRequestClose={onClose}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+      <View
+        style={[
+          styles.pop,
+          { top: at.y + 16, left: Math.max(spacing.md, Math.min(at.x - 100, 375 - 210)) },
+        ]}
+      >
+        {items.map((it) => (
+          <Pressable
+            key={it.label}
+            accessibilityRole="button"
+            disabled={it.disabled}
+            onPress={() => {
+              onClose();
+              it.onPress();
+            }}
+            style={({ pressed }) => [
+              styles.popItem,
+              pressed ? styles.popOn : null,
+              it.disabled ? styles.dim : null,
+            ]}
+          >
+            <AppIcon name={it.icon} size={16} color={colors.surface} />
+            <ThemedText style={styles.popText}>{it.label}</ThemedText>
+            {it.hint ? <ThemedText style={styles.popHint}>{it.hint}</ThemedText> : null}
+          </Pressable>
+        ))}
+      </View>
+    </Modal>
+  );
+}
+
+const HAIR = "rgba(16, 24, 40, 0.08)";
+
 const styles = StyleSheet.create({
-  table: { flexDirection: "row", backgroundColor: colors.surface },
-  pinned: {
-    borderRightWidth: 1,
-    borderRightColor: colors.hairline,
-    backgroundColor: colors.surface,
-    zIndex: 1,
+  sheet: { flex: 1, backgroundColor: colors.surface },
+  headRow: {
+    flexDirection: "row",
+    backgroundColor: "#F8F9FB",
+    borderBottomWidth: 1,
+    borderBottomColor: HAIR,
   },
-  rowLine: { flexDirection: "row" },
-  head: { backgroundColor: colors.canvas, height: 34 },
-  cell: {
-    height: ROW_H,
-    paddingHorizontal: spacing.sm,
+  body: { flexDirection: "row" },
+  row: { flexDirection: "row" },
+  nameColWrap: { backgroundColor: colors.surface, zIndex: 1 },
+  pinShadow: { boxShadow: "6px 0 8px -6px rgba(16, 24, 40, 0.18)", zIndex: 2 },
+  th: {
+    height: HEAD_H,
+    paddingHorizontal: 10,
     justifyContent: "center",
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
-    borderRightWidth: StyleSheet.hairlineWidth,
-    borderRightColor: colors.hairline,
+    borderRightWidth: 1,
+    borderRightColor: HAIR,
+    backgroundColor: "#F8F9FB",
   },
-  nameCell: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
-  rowOn: { backgroundColor: "rgba(16, 24, 40, 0.03)" },
-  on: { borderWidth: 2, borderColor: colors.ink, borderRightColor: colors.ink, borderBottomColor: colors.ink },
-  block: { backgroundColor: colors.tone.critical.bg },
-  note: { backgroundColor: colors.tone.caution.bg },
-  dot: { width: 6, height: 6, borderRadius: 3 },
-  no: { width: 22 },
-  grow: { flex: 1 },
-  photo: { width: 34, height: 34, borderRadius: radius.full },
+  thOn: { backgroundColor: colors.ink },
+  thName: { justifyContent: "flex-start" },
+  thText: {
+    fontSize: fontSize.micro,
+    fontFamily: fontFamily.bold,
+    color: colors.muted,
+    letterSpacing: 0.3,
+  },
+  thTextOn: { color: colors.surface },
+  nameCol: { width: NAME_WIDTH, flexDirection: "row", alignItems: "center" },
+  lead: { width: 34 },
+  td: {
+    height: ROW_H,
+    paddingHorizontal: 10,
+    justifyContent: "center",
+    borderBottomWidth: 1,
+    borderBottomColor: HAIR,
+    borderRightWidth: 1,
+    borderRightColor: HAIR,
+    backgroundColor: colors.surface,
+  },
+  leadBtn: { width: 34, height: ROW_H, justifyContent: "center", marginLeft: -2 },
+  leadText: {
+    fontSize: fontSize.micro,
+    fontFamily: fontFamily.semibold,
+    color: colors.chevron,
+    fontVariant: ["tabular-nums"],
+  },
+  nameBtn: { flex: 1, height: ROW_H, justifyContent: "center" },
+  nameText: { fontFamily: fontFamily.semibold },
+  cellText: { fontSize: fontSize.small, fontFamily: fontFamily.medium, color: colors.ink },
+  cursor: { ...StyleSheet.absoluteFill, borderWidth: 2, borderColor: colors.accent },
+  red: { backgroundColor: colors.tone.critical.bg },
+  amber: { backgroundColor: colors.tone.caution.bg },
+  photo: { width: 26, height: 26, borderRadius: radius.full },
   photoEmpty: {
-    width: 34,
-    height: 34,
+    width: 26,
+    height: 26,
     borderRadius: radius.full,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: colors.chevron,
+    backgroundColor: colors.field,
     alignItems: "center",
     justifyContent: "center",
   },
   bar: {
     backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    padding: spacing.lg,
-    paddingBottom: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
     gap: spacing.sm,
-    boxShadow: "0 -8px 24px rgba(16, 24, 40, 0.12)",
+    borderTopWidth: 1,
+    borderTopColor: HAIR,
   },
-  barHead: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
-  iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.full,
+  barRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  fx: {
+    flex: 1,
+    height: 44,
+    borderRadius: 10,
     backgroundColor: colors.field,
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    paddingHorizontal: 10,
+    gap: spacing.sm,
   },
-  doneBtn: { backgroundColor: colors.ink },
-  unsure: {
+  fxLabel: {
+    fontSize: fontSize.micro,
+    fontFamily: fontFamily.semibold,
+    color: colors.muted,
+    maxWidth: 110,
+  },
+  fxValue: {
+    flex: 1,
+    fontSize: fontSize.small,
+    fontFamily: fontFamily.semibold,
+    color: colors.ink,
+  },
+  fxInput: {
+    flex: 1,
+    height: 44,
+    padding: 0,
+    fontSize: fontSize.callout,
+    fontFamily: fontFamily.semibold,
+    color: colors.ink,
+  },
+  close: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
+  choices: { gap: spacing.sm, paddingRight: spacing.md },
+  problem: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
-    backgroundColor: colors.tone.caution.bg,
-    borderRadius: radius.sm,
-    padding: spacing.sm,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
-  input: {
-    height: 48,
-    borderRadius: radius.sm,
-    backgroundColor: colors.field,
-    paddingHorizontal: spacing.md,
-    fontSize: 16,
-    color: colors.ink,
-  },
-  choices: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  choice: {
-    paddingHorizontal: spacing.lg,
-    height: 40,
+  problemRed: { backgroundColor: colors.tone.critical.bg },
+  problemAmber: { backgroundColor: colors.tone.caution.bg },
+  grow: { flex: 1 },
+  mb: {
+    height: 34,
+    paddingHorizontal: 12,
     borderRadius: radius.full,
-    backgroundColor: colors.chip,
-    justifyContent: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: colors.surface,
+    boxShadow: "0 1px 2px rgba(16, 24, 40, 0.12)",
+    borderWidth: 1,
+    borderColor: HAIR,
   },
-  choiceOn: { backgroundColor: colors.ink },
-  tools: { flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" },
+  mbDark: { backgroundColor: colors.ink, borderColor: colors.ink },
+  mbText: { fontSize: fontSize.fine, fontFamily: fontFamily.semibold },
+  pressed: { opacity: 0.7 },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim },
+  iosPicker: {
+    position: "absolute",
+    left: spacing.lg,
+    right: spacing.lg,
+    top: "20%",
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    gap: spacing.sm,
+    alignItems: "flex-end",
+  },
+  pop: {
+    position: "absolute",
+    width: 200,
+    backgroundColor: colors.ink,
+    borderRadius: 16,
+    padding: 6,
+    boxShadow: "0 12px 30px rgba(16, 24, 40, 0.3)",
+  },
+  popItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+  },
+  popOn: { backgroundColor: "rgba(255, 255, 255, 0.12)" },
+  popText: { fontSize: fontSize.small, fontFamily: fontFamily.semibold, color: colors.surface },
+  popHint: { marginLeft: "auto", fontSize: fontSize.micro, color: "rgba(255, 255, 255, 0.55)" },
+  dim: { opacity: 0.4 },
 });

@@ -1,121 +1,182 @@
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 
-import { AppIcon } from "../../components/app-icon";
-import { CapsuleButton } from "../../components/capsule-button";
 import { EmptyState } from "../../components/empty-state";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
 import { colors } from "../../theme/brand-admin";
-import { radius, spacing } from "../../theme/tokens";
+import { fontFamily, fontSize, radius, spacing } from "../../theme/tokens";
+import { Mini } from "./sheet-grid";
 import type { DraftProblem, LocalRow } from "./use-draft";
 
-const t = copy.addMany;
+const t = copy.addMany.fix;
 
-const GROUP: Record<DraftProblem["kind"], string> = {
-  missing_line: "Missing lines",
-  duplicate_in_draft: "Same child twice",
-  already_saved: "Already saved",
-  in_other_draft: "In another draft",
-  number_taken: "Admission number taken",
-  number_twice: "Admission number twice",
-  unsure: "The chatbot wasn't sure",
-  missing: "Missing",
-  wrong: "Doesn't read",
-  save_failed: "Couldn't save",
+type Group = "same" | "number" | "unsure" | "wrong" | "missing" | "line" | "failed";
+const GROUP_OF: Record<DraftProblem["kind"], Group> = {
+  already_saved: "same",
+  in_other_draft: "same",
+  duplicate_in_draft: "same",
+  number_taken: "number",
+  number_twice: "number",
+  unsure: "unsure",
+  wrong: "wrong",
+  missing: "missing",
+  missing_line: "line",
+  save_failed: "failed",
 };
-const ORDER = Object.keys(GROUP) as DraftProblem["kind"][];
-const SAME: DraftProblem["kind"][] = ["duplicate_in_draft", "already_saved", "in_other_draft"];
+const ORDER: Group[] = ["failed", "same", "number", "wrong", "unsure", "line", "missing"];
+const AMBER: Group[] = ["unsure", "line", "missing"];
+
+export type FixActions = {
+  /** Opens the row (C4), focused on a field. */
+  open: (rowId: string, field?: string) => void;
+  compare: (rowId: string) => void;
+  remove: (rowId: string) => void;
+  clearNumber: (rowId: string) => void;
+  /** Shares this row's problems to the chatbot; null for typed rows. */
+  ask: ((rowIds: string[]) => void) | null;
+  paste: (() => void) | null;
+};
 
 /**
- * "To fix" (mockup C2): only the rows with problems, grouped by what is
- * wrong. A tap opens the cell; a possible duplicate opens the comparison.
- * Notes that don't stop a save come last.
+ * To fix (ADR-084, mockup C2): only the rows still to fix, one card each,
+ * grouped worst first. Each card says what is wrong in one line and gives
+ * the one-tap answers. Notes that don't stop a save come last.
  */
 export function FixList({
   rows,
   problems,
-  lineOf,
-  onOpen,
-  onCompare,
-  onAsk,
+  actions,
 }: {
   rows: LocalRow[];
   problems: Map<string, DraftProblem[]>;
-  lineOf: (r: LocalRow) => string;
-  onOpen: (rowId: string, field?: string) => void;
-  onCompare: (rowId: string) => void;
-  /** Rows read from paper: share their problems back to the chatbot. */
-  onAsk?: (count: number) => { share: () => void; paste: () => void } | null;
+  actions: FixActions;
 }) {
-  const items = rows.flatMap((r, i) =>
-    (problems.get(r.id) ?? []).map((p) => ({ r, i, p })),
+  const cards = rows.flatMap((r, index) => {
+    const list = problems.get(r.id) ?? [];
+    const blocking = list.filter((p) => p.blocks);
+    if (blocking.length === 0) return [];
+    const worst = [...blocking].sort((a, b) => ORDER.indexOf(GROUP_OF[a.kind]) - ORDER.indexOf(GROUP_OF[b.kind]))[0]!;
+    return [{ r, index, worst, more: blocking.length - 1 }];
+  });
+  const notes = rows.flatMap((r, index) =>
+    (problems.get(r.id) ?? []).filter((p) => !p.blocks).map((p) => ({ r, index, p })),
   );
-  const blocking = items.filter((x) => x.p.blocks);
-  const notes = items.filter((x) => !x.p.blocks);
-  if (blocking.length === 0 && notes.length === 0) {
-    return <EmptyState icon="checkCircle" title={t.sheet.fixNone} message={t.sheet.fixNoneBody} testID="add-many-fix-none" />;
+  const fromPaper = cards.filter((c) => c.r.page || c.r.line).map((c) => c.r.id);
+
+  if (cards.length === 0 && notes.length === 0) {
+    return (
+      <EmptyState icon="checkCircle" title={copy.addMany.sheet.fixNone} message={copy.addMany.sheet.fixNoneBody} testID="add-many-fix-none" />
+    );
   }
 
-  const item = ({ r, i, p }: (typeof items)[number], key: string) => (
-    <Pressable
-      key={key}
-      accessibilityRole="button"
-      onPress={() => onOpen(r.id, p.field)}
-      style={({ pressed }) => [styles.item, pressed ? styles.pressed : null]}
-    >
-      <ThemedText variant="meta" style={styles.no}>
-        {i + 1}
-      </ThemedText>
-      <View style={styles.grow}>
-        <ThemedText variant="bodyStrong" numberOfLines={1}>
-          {r.values.name || lineOf(r)}
-        </ThemedText>
-        <ThemedText variant="meta" color={p.blocks ? colors.tone.critical.fg : colors.tone.caution.fg}>
-          {p.message}
-        </ThemedText>
-        {r.page || r.line ? <ThemedText variant="caption" color={colors.muted}>{lineOf(r)}</ThemedText> : null}
+  const where = (r: LocalRow, index: number) =>
+    r.page || r.line ? (
+      <View style={styles.wh}>
+        <ThemedText style={styles.whSmall}>P{r.page ?? 1}</ThemedText>
+        <ThemedText style={styles.whBig}>{r.line ?? "?"}</ThemedText>
       </View>
-      {SAME.includes(p.kind) ? (
-        <CapsuleButton title={t.same.open} size="mini" variant="secondary" onPress={() => onCompare(r.id)} />
-      ) : (
-        <AppIcon name="chevronRight" size={18} color={colors.chevron} />
-      )}
-    </Pressable>
-  );
+    ) : (
+      <View style={styles.wh}>
+        <ThemedText style={styles.whSmall}>#</ThemedText>
+        <ThemedText style={styles.whBig}>{index + 1}</ThemedText>
+      </View>
+    );
 
-  const paperRows = new Set(blocking.filter((x) => x.r.page || x.r.line).map((x) => x.r.id)).size;
-  const ask = paperRows > 0 ? onAsk?.(paperRows) : null;
+  const buttons = (group: Group, r: LocalRow, p: DraftProblem) => {
+    const paper = Boolean(r.page || r.line) && actions.ask;
+    switch (group) {
+      case "same":
+        return [
+          <Mini key="c" label={t.compare} dark onPress={() => actions.compare(r.id)} />,
+          <Mini key="r" label={t.remove} onPress={() => actions.remove(r.id)} />,
+        ];
+      case "number":
+        return [
+          <Mini key="c" label={t.changeNumber} dark onPress={() => actions.open(r.id, "admissionNumber")} />,
+          <Mini key="a" label={t.useAuto} onPress={() => actions.clearNumber(r.id)} />,
+        ];
+      case "unsure":
+        return [
+          <Mini key="f" label={t.fix} dark onPress={() => actions.open(r.id, p.field)} />,
+          ...(paper ? [<Mini key="a" label={t.ask} onPress={() => actions.ask!([r.id])} />] : []),
+        ];
+      case "line":
+        return [
+          <Mini key="f" label={t.addIt} dark onPress={() => actions.open(r.id, "name")} />,
+          ...(paper ? [<Mini key="a" label={t.ask} onPress={() => actions.ask!([r.id])} />] : []),
+          <Mini key="x" label={t.crossedOut} onPress={() => actions.remove(r.id)} />,
+        ];
+      default:
+        return [<Mini key="f" label={t.fix} dark onPress={() => actions.open(r.id, p.field)} />];
+    }
+  };
 
   return (
     <ScrollView contentContainerStyle={styles.list} testID="add-many-fix-list">
-      {ask ? (
-        <View style={styles.ask}>
-          <ThemedText variant="bodyStrong">{t.paper.askFix}</ThemedText>
-          <ThemedText variant="meta">{t.paper.askFixBody(paperRows)}</ThemedText>
-          <View style={styles.askRow}>
-            <CapsuleButton title={t.paper.share} icon="share" size="compact" onPress={ask.share} testID="add-many-ask-share" />
-            <CapsuleButton title={t.paper.step2} size="compact" variant="secondary" onPress={ask.paste} testID="add-many-ask-paste" />
-          </View>
-        </View>
-      ) : null}
-      {ORDER.map((kind) => {
-        const group = blocking.filter((x) => x.p.kind === kind);
-        if (group.length === 0) return null;
+      {ORDER.map((group) => {
+        const mine = cards.filter((c) => GROUP_OF[c.worst.kind] === group);
+        if (mine.length === 0) return null;
+        const amber = AMBER.includes(group);
         return (
-          <View key={kind} style={styles.group}>
-            <ThemedText variant="sectionLabel">
-              {GROUP[kind]} · {group.length}
-            </ThemedText>
-            <View style={styles.card}>{group.map((x, n) => item(x, `${x.r.id}-${n}`))}</View>
+          <View key={group} style={styles.group}>
+            <View style={styles.grp}>
+              <ThemedText style={[styles.grpText, { color: amber ? colors.tone.caution.fg : colors.tone.critical.fg }]}>
+                {t.groups[group]}
+              </ThemedText>
+              <ThemedText style={styles.grpCount}>{mine.length}</ThemedText>
+            </View>
+            {mine.map(({ r, index, worst, more }) => (
+              <View key={r.id} style={[styles.card, { borderLeftColor: amber ? colors.tone.caution.fg : colors.tone.critical.fg }]} testID={`add-many-fix-${r.id}`}>
+                <View style={styles.r1}>
+                  {where(r, index)}
+                  <View style={styles.grow}>
+                    <ThemedText variant="bodyStrong" numberOfLines={1}>
+                      {r.values.name || (r.missingLine ? t.lineMissing(r.line ?? 0) : copy.addMany.sheet.line(r.page, r.line))}
+                    </ThemedText>
+                    <ThemedText variant="meta" numberOfLines={2}>
+                      {worst.message}
+                      {more > 0 ? ` · ${t.more(more)}` : ""}
+                    </ThemedText>
+                  </View>
+                </View>
+                <View style={styles.acts}>{buttons(GROUP_OF[worst.kind], r, worst)}</View>
+              </View>
+            ))}
           </View>
         );
       })}
+
+      {fromPaper.length > 0 && actions.ask ? (
+        <View style={styles.askAll}>
+          <ThemedText variant="meta" style={styles.grow}>
+            {t.askAllBody(fromPaper.length)}
+          </ThemedText>
+          <View style={styles.acts}>
+            <Mini label={t.askAll} icon="share" dark onPress={() => actions.ask!(fromPaper)} testID="add-many-ask-all" />
+            {actions.paste ? <Mini label={t.paste} onPress={actions.paste} testID="add-many-ask-paste" /> : null}
+          </View>
+        </View>
+      ) : null}
+
       {notes.length > 0 ? (
         <View style={styles.group}>
-          <ThemedText variant="sectionLabel">
-            {t.sheet.notes} · {notes.length}
-          </ThemedText>
-          <View style={styles.card}>{notes.map((x, n) => item(x, `${x.r.id}-note-${n}`))}</View>
+          <View style={styles.grp}>
+            <ThemedText style={[styles.grpText, { color: colors.muted }]}>{copy.addMany.sheet.notes}</ThemedText>
+            <ThemedText style={styles.grpCount}>{notes.length}</ThemedText>
+          </View>
+          {notes.map(({ r, index, p }, n) => (
+            <View key={`${r.id}-${n}`} style={styles.noteRow}>
+              <ThemedText variant="meta" style={styles.noteNo}>
+                {r.line ? `${r.page ?? 1}·${r.line}` : index + 1}
+              </ThemedText>
+              <ThemedText variant="meta" style={styles.grow} numberOfLines={2}>
+                <ThemedText variant="meta" color={colors.ink}>
+                  {r.values.name}
+                </ThemedText>
+                {` · ${p.message}`}
+              </ThemedText>
+            </View>
+          ))}
         </View>
       ) : null}
     </ScrollView>
@@ -124,20 +185,31 @@ export function FixList({
 
 const styles = StyleSheet.create({
   list: { padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.huge * 2 },
-  group: { gap: spacing.sm },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
-  item: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
+  group: { gap: 7 },
+  grp: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: 2 },
+  grpText: { fontSize: fontSize.caption, fontFamily: fontFamily.bold, letterSpacing: 0.3, textTransform: "uppercase" },
+  grpCount: { fontSize: fontSize.caption, fontFamily: fontFamily.semibold, color: colors.muted },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
     padding: spacing.md,
-    minHeight: 56,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.hairline,
+    gap: 10,
+    borderLeftWidth: 3,
+    boxShadow: "0 1px 2px rgba(16, 24, 40, 0.06)",
   },
-  no: { width: 24 },
-  ask: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm },
-  askRow: { flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" },
+  r1: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  wh: {
+    width: 40,
+    paddingVertical: 4,
+    borderRadius: 10,
+    backgroundColor: colors.field,
+    alignItems: "center",
+  },
+  whSmall: { fontSize: 10, fontFamily: fontFamily.bold, color: colors.muted },
+  whBig: { fontSize: fontSize.callout, lineHeight: 20, fontFamily: fontFamily.bold, color: colors.ink, fontVariant: ["tabular-nums"] },
   grow: { flex: 1 },
-  pressed: { opacity: 0.7 },
+  acts: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  askAll: { backgroundColor: colors.surface, borderRadius: radius.md, padding: spacing.md, gap: spacing.sm },
+  noteRow: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: 2 },
+  noteNo: { width: 34 },
 });
