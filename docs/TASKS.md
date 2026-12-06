@@ -43,6 +43,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ### Not checked on a device
 
+- **Add many (ADR-084)**: nothing walked. Walk: board, start sheet, typing an empty sheet with Next; the paper flow with a real chatbot reply; To fix and "Same child?"; Save with the popup; photos uploading after save; saved-sheet corrections and an added row; a whole-class draft with the Section column; 1.3x text and a small phone for the grid.
 - **Fees hardening (2026-11-26)**: none walked. Walk: a fee line with dues shows how often as locked; admit with New admission / Already studying; the fee page's new-admission tile both ways; pause and restore wording; months and due day with "also update fees"; a session moving to Closing, Close (with a pending cheque refused first), Reopen with a reason; a refund in a closed session with "money back only"; Every due → Cancelled → a due staff cancelled → "Owe it again" with a note, and an automatic one showing why it can't; Reopen hidden for a principal.
 
 - **Onboarding fixes (2026-11-26)**: none walked on a phone yet. Walk a fresh school: provision, join with the code, session, classes and sections, deactivate and Bring back, admit with father and mother on one number, Move to another class or section, correct an admission number, a retried Admit on a cut network.
@@ -64,6 +65,20 @@ What is still open, one line each. Last checked against git and the code on 2026
 ---
 
 ## Done log (newest first)
+
+### 2026-12-07 — Add many students (ADR-084)
+
+- Server (97c99a2): `student_draft_rows` (migration 0078), `@repo/contracts/student-draft`
+  (cell rules, chatbot question and reply parser), `studentDraft.*` routes (board, sheet, edit,
+  save, savedSheet, updateSaved), integration test (5 pass).
+- Phone: Students tab "Add many" → board (class chips, saved and draft pills per section, dark +
+  for a whole class), start sheet (already here?, section, Paper register / Empty sheet; Excel
+  shows "Coming soon"), draft sheet (pinned names, edit bar with pickers, Fill down, Set all,
+  Columns, To fix tab, "Same child?", save popup, Done with photo uploads), saved sheet
+  (corrections and rows added at the bottom), paper flow (share the question, paste the reply,
+  missing lines, ask the chatbot to fix). Unit tests `apps/mobile/src/lib/student-draft.test.ts`.
+- Not built: Excel template and import, Sort and Hide in the sheet, a Paste button (a paste box
+  instead; `expo-clipboard` needs a native rebuild), web.
 
 ### 2026-12-03 — Admission slips (ADR-083)
 

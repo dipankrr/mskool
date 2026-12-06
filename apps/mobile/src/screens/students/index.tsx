@@ -199,6 +199,16 @@ export function StudentsScreen({
       }
     : undefined;
 
+  const addManyAction = canCreate
+    ? {
+        label: copy.addMany.open,
+        icon: "stack" as const,
+        onPress: () => router.push("/students/add-many"),
+        accessibilityHint: copy.addMany.openHint,
+        testID: "students-add-many",
+      }
+    : undefined;
+
   const printAction = canPrint
     ? {
         label: copy.students.printCards.open,
@@ -230,6 +240,7 @@ export function StudentsScreen({
           )}
           <View style={styles.actions}>
             {printAction ? <HeaderActionButton action={printAction} /> : null}
+            {addManyAction ? <HeaderActionButton action={addManyAction} /> : null}
             {addAction ? <HeaderActionButton action={addAction} /> : null}
           </View>
         </View>
