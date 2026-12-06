@@ -4283,6 +4283,7 @@ export const copy = {
       unsure: "The chatbot wasn't sure. Check it against the paper.",
       checked: "It's right",
       takePhoto: "Take photo",
+      fromGallery: "Gallery",
       retake: "Retake",
       removePhoto: "Remove photo",
       photoNote: "Photos upload when you tap Save. Leaving the sheet drops them.",

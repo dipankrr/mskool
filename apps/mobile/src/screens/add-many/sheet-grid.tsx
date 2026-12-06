@@ -349,7 +349,7 @@ export function FieldBar({
   onNext: () => void;
   onClose: () => void;
   onChecked?: () => void;
-  onPhoto?: () => void;
+  onPhoto?: (from: "camera" | "gallery") => void;
   hasPhoto?: boolean;
 }) {
   const [picking, setPicking] = useState(false);
@@ -409,10 +409,13 @@ export function FieldBar({
           <Mini icon="calendar" label="Pick" onPress={() => setPicking(true)} />
         ) : null}
         {kind === "photo" && onPhoto ? (
+          <Mini icon="share" label={t.edit.fromGallery} onPress={() => onPhoto("gallery")} />
+        ) : null}
+        {kind === "photo" && onPhoto ? (
           <Mini
             icon="camera"
             label={hasPhoto ? t.edit.retake : t.edit.takePhoto}
-            onPress={onPhoto}
+            onPress={() => onPhoto("camera")}
             dark
           />
         ) : null}

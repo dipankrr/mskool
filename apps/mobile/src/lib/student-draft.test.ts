@@ -93,6 +93,13 @@ describe("the chatbot's reply", () => {
     expect(missingLines(parseChatbotAnswer(reply)!)).toEqual([{ page: 1, line: 3 }]);
   });
 
+  it("never makes gaps on a page the answer doesn't mention", () => {
+    const page10 = reply.replace(/\n1\|(\d)\|/g, "\n10|$1|");
+    const block = parseChatbotAnswer(page10)!;
+    expect(block.rows.every((r) => r.page === 10)).toBe(true);
+    expect(missingLines(block)).toEqual([{ page: 10, line: 3 }]);
+  });
+
   it("falls back to a plain table", () => {
     const block = parseChatbotAnswer("| Student name | Date of birth |\n|--|--|\n| Kabir Khan | 02-09-2015 |\n");
     expect(block?.marked).toBe(false);

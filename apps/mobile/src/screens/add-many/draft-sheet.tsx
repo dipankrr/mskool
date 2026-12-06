@@ -169,12 +169,16 @@ export function DraftSheetScreen() {
   const fixIds = filled.filter((r) => (problems.get(r.id) ?? []).some((p) => p.blocks)).map((r) => r.id);
   const readyIds = filled.filter((r) => !fixIds.includes(r.id)).map((r) => r.id);
 
-  const takePhoto = async (id: string) => {
+  const takePhoto = async (id: string, from: "camera" | "gallery" = "camera") => {
     setError(null);
     try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
-      if (!permission.granted) return setError(t.edit.cameraDenied);
-      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.9 });
+      if (from === "camera") {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) return setError(t.edit.cameraDenied);
+      }
+      const options = { mediaTypes: ["images"] as ImagePicker.MediaType[], quality: 0.9 };
+      const result =
+        from === "camera" ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
       const asset = result.canceled ? null : result.assets[0];
       if (asset) setShots((all) => ({ ...all, [id]: { uri: asset.uri, width: asset.width, height: asset.height } }));
     } catch (cause) {
@@ -348,7 +352,7 @@ export function DraftSheetScreen() {
         onNext={s.next}
         onClose={() => s.setSelected(null)}
         onChecked={() => draft.update(selRow.id, (r) => ({ unsure: r.unsure.filter((u) => u !== sel.key) }))}
-        onPhoto={() => void takePhoto(selRow.id)}
+        onPhoto={(from) => void takePhoto(selRow.id, from)}
         hasPhoto={Boolean(shots[selRow.id])}
       />
     ) : null;

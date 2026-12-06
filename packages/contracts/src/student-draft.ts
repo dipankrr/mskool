@@ -668,11 +668,19 @@ export function parseChatbotAnswer(text: string): ParsedBlock | null {
 /**
  * Lines the chatbot counted on a page but did not send. Only when every row
  * has a line number; returns page and line for each gap.
+ *
+ * `pages|5,3` counts the pages in the order they were sent, not by their
+ * page numbers: the first count belongs to the lowest page number in the
+ * rows, and so on. A count with no page in the rows is ignored, so a gap is
+ * never made on a page the answer doesn't mention (a re-sent page 10 must
+ * not empty page 1).
  */
 export function missingLines(block: ParsedBlock): { page: number; line: number }[] {
   const out: { page: number; line: number }[] = [];
+  const pages = [...new Set(block.rows.map((r) => r.page ?? 1))].sort((a, b) => a - b);
   block.pageCounts.forEach((count, at) => {
-    const page = at + 1;
+    const page = pages[at];
+    if (page === undefined) return;
     const onPage = block.rows.filter((r) => (r.page ?? 1) === page);
     if (onPage.length >= count) return;
     if (onPage.some((r) => r.line === null)) return;

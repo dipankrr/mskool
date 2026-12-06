@@ -147,12 +147,16 @@ export function SavedSheetScreen() {
     };
   });
 
-  const takePhoto = async (id: string, isNew: boolean) => {
+  const takePhoto = async (id: string, isNew: boolean, from: "camera" | "gallery" = "camera") => {
     setError(null);
     try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
-      if (!permission.granted) return setError(t.edit.cameraDenied);
-      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.9 });
+      if (from === "camera") {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) return setError(t.edit.cameraDenied);
+      }
+      const options = { mediaTypes: ["images"] as ImagePicker.MediaType[], quality: 0.9 };
+      const result =
+        from === "camera" ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
       const asset = result.canceled ? null : result.assets[0];
       if (!asset) return;
       const shot = { uri: asset.uri, width: asset.width, height: asset.height };
@@ -263,7 +267,7 @@ export function SavedSheetScreen() {
         onChange={(v) => setCell([selRow.id], sel.key, v)}
         onNext={s.next}
         onClose={() => s.setSelected(null)}
-        onPhoto={() => void takePhoto(selRow.id, selRow.isNew)}
+        onPhoto={(from) => void takePhoto(selRow.id, selRow.isNew, from)}
         hasPhoto={Boolean(shots[selRow.id] || selRow.photo)}
       />
     ) : null;
