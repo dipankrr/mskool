@@ -249,14 +249,12 @@ export function SheetGrid({
         style={styles.grow}
         scrollEventThrottle={32}
         onScroll={(e) => {
-          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-          const y = contentOffset.y;
+          const y = Math.max(0, e.nativeEvent.contentOffset.y);
           const dy = y - lastY.current;
-          if (Math.abs(dy) < 12) return;
+          if (Math.abs(dy) < 12 && y > 0) return;
           lastY.current = y;
-          // Near the top or the bottom the footer comes back.
-          const atEnd = y <= 0 || y + layoutMeasurement.height >= contentSize.height - 24;
-          onScrollDir?.(dy > 0 && !atEnd ? "down" : "up");
+          // At the very top the footer comes back.
+          onScrollDir?.(dy > 0 && y > 0 ? "down" : "up");
         }}
       >
         <View style={styles.body}>

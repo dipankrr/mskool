@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, KeyboardAvoidingView, Pressable, Share, StyleSheet, View } from "react-native";
+import { Alert, Animated, KeyboardAvoidingView, Pressable, Share, StyleSheet, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
@@ -96,6 +96,14 @@ export function DraftSheetScreen() {
   const [pinned, setPinned] = useState(true);
   // Scrolling down tucks the save buttons away; scrolling up brings them back.
   const [footerAway, setFooterAway] = useState(false);
+  const [footerH, setFooterH] = useState(84);
+  // The buttons float over the sheet and slide away, so the sheet never
+  // changes size while it scrolls (a size change made them flicker).
+  const [slide] = useState(() => new Animated.Value(0));
+  const away = footerAway && !draft.saving;
+  useEffect(() => {
+    Animated.timing(slide, { toValue: away ? 1 : 0, duration: 180, useNativeDriver: true }).start();
+  }, [away, slide]);
   const uploads = useUploadQueue();
 
   useUnsavedChanges((Object.keys(shots).length > 0 || draft.sync === "failed") && !done, {
@@ -419,8 +427,21 @@ export function DraftSheetScreen() {
       />
     ) : null;
 
+  // Over the sheet only while no cell is picked; with the field bar it sits below as before.
+  const floating = tab === "sheet" && !sel;
   const footer = (
-    <View style={styles.footer}>
+    <Animated.View
+      onLayout={floating ? (e) => setFooterH(e.nativeEvent.layout.height) : undefined}
+      style={[
+        styles.footer,
+        floating
+          ? [
+              styles.floating,
+              { transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [0, footerH + 24] }) }] },
+            ]
+          : null,
+      ]}
+    >
       <CapsuleButton
         title={t.sheet.saveDraft}
         variant="secondary"
@@ -444,7 +465,7 @@ export function DraftSheetScreen() {
         style={styles.grow}
         testID="add-many-save"
       />
-    </View>
+    </Animated.View>
   );
 
   // ── The row sheet (C4) ───────────────────────────────────────────────
@@ -489,7 +510,7 @@ export function DraftSheetScreen() {
               pinned={pinned}
               onNameHead={setNameAt}
               onScrollDir={(dir) => setFooterAway(dir === "down")}
-              bottomPad={spacing.lg}
+              bottomPad={floating ? footerH + spacing.lg : spacing.lg}
               footer={
                 <Pressable
                   accessibilityRole="button"
@@ -520,7 +541,7 @@ export function DraftSheetScreen() {
           />
         )}
         {tab === "sheet" ? bar : null}
-        {tab === "sheet" && (typing || (footerAway && !sel && !draft.saving)) ? null : footer}
+        {tab === "sheet" && typing ? null : footer}
       </KeyboardAvoidingView>
 
       {importAt ? (
@@ -636,6 +657,7 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
     backgroundColor: colors.canvas,
   },
+  floating: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: "transparent" },
   doneWrap: { flex: 1, justifyContent: "center", alignItems: "stretch", gap: spacing.md },
   doneActions: { gap: spacing.sm, marginTop: spacing.lg, alignSelf: "stretch" },
   doneIcon: { alignSelf: "center" },
