@@ -1,0 +1,1089 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mskool web — the desk (mockup v2)</title>
+<meta name="theme-color" content="#0E1A15">
+<link rel="preconnect" href="https://api.fontshare.com">
+<link href="https://api.fontshare.com/v2/css?f[]=clash-grotesk@400,500,600&display=swap" rel="stylesheet">
+<link href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --canvas:#F2F3F7; --surface:#FFFFFF; --sunk:#F7F8FA;
+  --ink:#101828; --ink2:#344054; --muted:#5D6674; --faint:#98A2B3;
+  --line:rgba(16,24,40,.08); --line2:rgba(16,24,40,.14);
+  --em:#0F7A44; --emd:#0B6B3A; --emt:#E8F5EE; --ems:rgba(15,122,68,.12);
+  --red:#B42318; --redt:#FEF3F2; --amber:#B54708; --ambert:#FFFAEB;
+  --slate:#475467; --slatet:#F2F4F7; --field:#ECEEF3;
+  --fees:#1D63C7; --feest:#E8F1FD; --exams:#C4520A; --examst:#FFF0E3;
+  --students:#0E7490; --studentst:#E3F5F8; --hw:#6941C6; --hwt:#F1ECFD;
+  --cal:#4F46E5; --calt:#EEEDFD;
+  --display:"Clash Grotesk", "General Sans", system-ui, sans-serif;
+  --body:"General Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --r:14px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:var(--body);font-size:14px;line-height:1.45;color:var(--ink);background:var(--canvas);
+  -webkit-font-smoothing:antialiased;min-width:1200px;font-feature-settings:"tnum" 1}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+a{color:inherit;text-decoration:none}
+svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+svg.i.sm{width:15px;height:15px}
+svg.i.xs{width:13px;height:13px;stroke-width:2.2}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.faint{color:var(--faint)}
+
+/* ---------- shell ---------- */
+.app{display:grid;grid-template-columns:244px 1fr;min-height:100vh}
+.side{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:14px 12px 12px;gap:4px}
+.school{display:flex;align-items:center;gap:10px;padding:8px;border-radius:12px;margin-bottom:6px}
+.school:hover{background:rgba(16,24,40,.04)}
+.crest{width:34px;height:34px;border-radius:10px;background:var(--emd);color:#fff;display:grid;place-items:center;
+  font-family:var(--display);font-weight:600;font-size:15px;letter-spacing:.02em}
+.school b{display:block;font-weight:600;font-size:14px;line-height:1.2}
+.school small{color:var(--muted);font-size:12px}
+.school .i{margin-left:auto;color:var(--faint)}
+.find{display:flex;align-items:center;gap:8px;height:36px;padding:0 10px;border-radius:10px;background:var(--surface);
+  border:1px solid var(--line);color:var(--muted);margin:0 0 10px;width:100%;text-align:left}
+.find:hover{border-color:var(--line2)}
+kbd{font-family:var(--body);font-size:11px;font-weight:500;color:var(--muted);background:var(--slatet);border:1px solid var(--line);
+  border-bottom-width:2px;border-radius:5px;padding:0 5px;line-height:17px;margin-left:auto}
+.nav{display:flex;flex-direction:column;gap:1px}
+.nav a{display:flex;align-items:center;gap:11px;height:36px;padding:0 10px;border-radius:10px;color:var(--ink2);font-weight:500}
+.nav a .i{color:var(--muted)}
+.nav a:hover{background:rgba(16,24,40,.045)}
+.nav a.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(16,24,40,.06),0 0 0 1px var(--line)}
+.nav a.on .i{color:var(--em)}
+.nav a .count{margin-left:auto;font-size:12px;color:var(--muted);font-weight:500}
+.nav a .count.alert{color:var(--red);background:var(--redt);border-radius:999px;padding:0 7px;line-height:20px}
+.navlabel{font-size:11.5px;font-weight:600;color:var(--faint);letter-spacing:.06em;text-transform:uppercase;padding:16px 10px 6px}
+.side .spacer{flex:1}
+.me{display:flex;align-items:center;gap:10px;padding:8px;border-radius:12px}
+.me:hover{background:rgba(16,24,40,.04)}
+.me b{display:block;font-size:13.5px;font-weight:600;line-height:1.2}
+.me small{font-size:12px;color:var(--muted)}
+
+.main{min-width:0;display:flex;flex-direction:column}
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;height:60px;padding:0 32px;
+  background:rgba(242,243,247,.86);backdrop-filter:saturate(1.4) blur(10px)}
+.crumbs{display:flex;align-items:center;gap:6px;color:var(--muted);font-weight:500}
+.crumbs b{color:var(--ink);font-weight:600}
+.top .grow{flex:1}
+.chip{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:999px;background:var(--surface);
+  border:1px solid var(--line);font-weight:500;color:var(--ink2);font-size:13px}
+.chip:hover{border-color:var(--line2)}
+.chip .dot{width:7px;height:7px;border-radius:50%;background:var(--em)}
+.iconbtn{width:36px;height:36px;border-radius:999px;display:grid;place-items:center;color:var(--ink2);position:relative}
+.iconbtn:hover{background:rgba(16,24,40,.06)}
+.iconbtn .pip{position:absolute;top:8px;right:9px;width:7px;height:7px;border-radius:50%;background:var(--red);border:2px solid var(--canvas)}
+.btn{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 14px;border-radius:10px;font-weight:600;font-size:13.5px;white-space:nowrap}
+.btn.pri{background:var(--em);color:#fff;box-shadow:inset 0 -1px 0 rgba(0,0,0,.12)}
+.btn.pri:hover{background:var(--emd)}
+.btn.ink{background:var(--ink);color:#fff}
+.btn.ink:hover{background:#1d2939}
+.btn.sec{background:var(--surface);color:var(--ink);border:1px solid var(--line2)}
+.btn.sec:hover{background:var(--sunk)}
+.btn.ghost{color:var(--ink2)}
+.btn.ghost:hover{background:rgba(16,24,40,.05)}
+.btn.sm{height:30px;padding:0 10px;font-size:12.5px;border-radius:8px}
+.btn.link{height:auto;padding:0;color:var(--emd);font-weight:600}
+.btn.link:hover{text-decoration:underline}
+
+.page{padding:6px 32px 64px;max-width:1400px;width:100%}
+.screen{display:none;scroll-margin-top:80px}
+.screen.on{display:block;animation:in .25s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+.head{display:flex;align-items:flex-end;gap:16px;margin:10px 0 22px}
+.head h1{font-family:var(--display);font-weight:600;font-size:32px;line-height:1.1;letter-spacing:-.01em;margin:0}
+.head p{margin:6px 0 0;color:var(--muted);font-size:14.5px}
+.head .acts{margin-left:auto;display:flex;gap:8px}
+
+.card{background:var(--surface);border-radius:var(--r);box-shadow:0 0 0 1px var(--line),0 1px 2px rgba(16,24,40,.04)}
+.card .ch{display:flex;align-items:center;gap:8px;padding:16px 18px 0}
+.card .ch h3{margin:0;font-size:14px;font-weight:600}
+.card .ch .meta{color:var(--muted);font-size:12.5px}
+.card .ch .r{margin-left:auto;display:flex;gap:6px;align-items:center}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;border-radius:999px;padding:0 8px;line-height:22px;white-space:nowrap}
+.tag.pos{color:var(--emd);background:var(--emt)}
+.tag.cau{color:var(--amber);background:var(--ambert)}
+.tag.cri{color:var(--red);background:var(--redt)}
+.tag.neu{color:var(--slate);background:var(--slatet)}
+.tag .d{width:6px;height:6px;border-radius:50%;background:currentColor}
+.areaic{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;flex:none}
+
+/* ---------- today ---------- */
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:16px}
+.s5{grid-column:span 5}.s4{grid-column:span 4}.s3{grid-column:span 3}.s8{grid-column:span 8}.s12{grid-column:span 12}.s7{grid-column:span 7}
+
+.big{font-family:var(--display);font-weight:500;font-size:46px;line-height:1;letter-spacing:-.02em}
+.big small{font-size:22px;color:var(--muted);margin-left:2px}
+.att-top{display:flex;align-items:center;gap:18px;padding:14px 18px 4px}
+.att-top .sub{margin-top:8px;color:var(--muted)}
+.att-top .sub b{color:var(--ink);font-weight:600}
+.ring{margin-left:auto}
+.stack{display:flex;height:10px;border-radius:999px;overflow:hidden;gap:2px;margin:14px 18px 8px}
+.stack i{display:block;height:100%}
+.legend{display:flex;gap:14px;padding:0 18px;font-size:12.5px;color:var(--muted);flex-wrap:wrap}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend b{color:var(--ink);font-weight:600}
+.legend .sw{width:8px;height:8px;border-radius:3px}
+.unmarked{margin:14px 10px 10px;border-top:1px solid var(--line);padding-top:8px}
+.unmarked .lab{font-size:12.5px;font-weight:600;color:var(--amber);padding:4px 8px 6px;display:flex;align-items:center;gap:6px}
+.row{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:10px}
+.row:hover{background:var(--sunk)}
+.row .t{font-weight:600}
+.row .m{color:var(--muted);font-size:12.5px}
+.row .r{margin-left:auto}
+
+.fee-top{padding:14px 18px 0}
+.fee-top .of{color:var(--muted);margin-top:8px}
+.fee-top .of b{color:var(--ink);font-weight:600}
+.bar{height:8px;border-radius:999px;background:var(--slatet);overflow:hidden;margin:12px 0 0}
+.bar i{display:block;height:100%;background:var(--fees);border-radius:999px}
+.spark{display:flex;align-items:flex-end;gap:5px;height:78px;padding:18px 18px 0}
+.spark .b{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
+.spark .b i{display:block;width:100%;border-radius:5px 5px 2px 2px;background:#C9DAF5;min-height:3px}
+.spark .b.today i{background:var(--fees)}
+.spark .b.off i{background:var(--slatet)}
+.spark .b:hover i{background:#9BBBEB}
+.spark .b.today:hover i{background:#174f9f}
+.spark .b span{font-size:10.5px;color:var(--faint);font-weight:500}
+.spark .b.today span{color:var(--fees);font-weight:600}
+.kv{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line);margin-top:14px}
+.kv a{padding:12px 18px;display:block}
+.kv a+a{border-left:1px solid var(--line)}
+.kv a:hover{background:var(--sunk)}
+.kv a:first-child:hover{border-bottom-left-radius:var(--r)}
+.kv a:last-child:hover{border-bottom-right-radius:var(--r)}
+.kv .k{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:5px}
+.kv .v{font-family:var(--display);font-size:20px;font-weight:500;margin-top:2px}
+.kv .v.red{color:var(--red)}
+.kv .x{font-size:12px;color:var(--muted)}
+
+.week{padding:8px 10px 10px}
+.day{display:grid;grid-template-columns:42px 1fr;gap:10px;padding:8px;border-radius:10px;align-items:start}
+.day:hover{background:var(--sunk)}
+.day .dt{text-align:center;line-height:1.1;padding-top:1px}
+.day .dt small{display:block;font-size:11px;font-weight:600;color:var(--faint);text-transform:uppercase;letter-spacing:.05em}
+.day .dt b{font-family:var(--display);font-size:20px;font-weight:500}
+.day.today .dt b{color:#fff;background:var(--ink);border-radius:8px;display:inline-block;width:32px;line-height:30px;margin-top:2px}
+.ev{display:flex;flex-direction:column;gap:4px;padding-top:2px}
+.ev .e{font-size:13px;font-weight:500;padding-left:9px;position:relative;line-height:1.35}
+.ev .e::before{content:"";position:absolute;left:0;top:3px;bottom:3px;width:3px;border-radius:3px;background:var(--c)}
+.ev .e small{display:block;color:var(--muted);font-weight:400;font-size:12px}
+.ev .none{color:var(--faint);font-size:12.5px;padding-top:4px}
+
+.inbox{padding:6px 8px 8px}
+.task{display:flex;align-items:center;gap:14px;padding:12px 10px;border-radius:12px}
+.task+.task{box-shadow:0 -1px 0 var(--line)}
+.task:hover{background:var(--sunk);box-shadow:none}
+.task:hover+.task{box-shadow:none}
+.task .tx{min-width:0}
+.task .tx b{display:block;font-weight:600}
+.task .tx span{color:var(--muted);font-size:13px}
+.task .r{margin-left:auto;display:flex;align-items:center;gap:10px}
+.task .due{font-size:12.5px;color:var(--muted);white-space:nowrap}
+.task .due.soon{color:var(--amber);font-weight:600}
+.count-badge{font-size:12px;font-weight:600;background:var(--ink);color:#fff;border-radius:999px;padding:0 7px;line-height:20px}
+
+.feed{padding:10px 18px 14px;position:relative}
+.fi{display:grid;grid-template-columns:20px 1fr auto;gap:10px;padding:7px 0;position:relative}
+.fi .dot{width:9px;height:9px;border-radius:50%;margin:5px auto 0;background:var(--c);box-shadow:0 0 0 3px var(--surface);position:relative;z-index:1}
+.feed::before{content:"";position:absolute;left:27.5px;top:22px;bottom:26px;width:1px;background:var(--line2)}
+.fi p{margin:0;font-size:13px;line-height:1.4}
+.fi p b{font-weight:600}
+.fi p span{color:var(--muted)}
+.fi time{font-size:12px;color:var(--faint);white-space:nowrap}
+
+table{width:100%;border-collapse:separate;border-spacing:0}
+th{font-size:12px;font-weight:600;color:var(--muted);text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--surface)}
+th.r,td.r{text-align:right}
+td{padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
+tbody tr:last-child td{border-bottom:0}
+.cls tbody tr:hover td{background:var(--sunk)}
+.minibar{display:flex;align-items:center;gap:10px}
+.minibar .track{width:110px;height:6px;border-radius:999px;background:var(--slatet);overflow:hidden}
+.minibar .track i{display:block;height:100%;border-radius:999px}
+.minibar b{font-weight:600;min-width:42px}
+.avs{display:flex}
+.av{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:11.5px;font-weight:600;flex:none;
+  font-family:var(--body);letter-spacing:.01em}
+.seg{display:inline-flex;background:var(--field);border-radius:9px;padding:3px;gap:2px}
+.seg button{height:26px;padding:0 10px;border-radius:7px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(16,24,40,.1)}
+
+/* ---------- students ---------- */
+.views{display:flex;gap:4px;border-bottom:1px solid var(--line2);margin-bottom:14px}
+.views button{height:40px;padding:0 12px;font-weight:600;color:var(--muted);position:relative;display:flex;align-items:center;gap:7px}
+.views button:hover{color:var(--ink)}
+.views button .n{font-size:12px;font-weight:600;background:var(--slatet);color:var(--slate);border-radius:999px;padding:0 7px;line-height:19px}
+.views button.on{color:var(--ink)}
+.views button.on::after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:2px;border-radius:2px;background:var(--ink)}
+.views button.on .n{background:var(--ink);color:#fff}
+.views button .n.red{background:var(--redt);color:var(--red)}
+.views button.on .n.red{background:var(--red);color:#fff}
+.filters{display:flex;gap:8px;align-items:center;margin-bottom:14px}
+.search{display:flex;align-items:center;gap:8px;height:38px;width:340px;padding:0 12px;border-radius:10px;background:var(--surface);
+  border:1px solid var(--line2);color:var(--muted)}
+.search:focus-within{border-color:var(--em);box-shadow:0 0 0 3px var(--ems)}
+.search input{border:0;outline:0;background:none;flex:1;color:var(--ink);min-width:0}
+.fchip{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 12px;border-radius:10px;border:1px dashed var(--line2);
+  color:var(--ink2);font-weight:500;background:transparent}
+.fchip:hover{background:var(--surface)}
+.fchip.set{border-style:solid;background:var(--surface);color:var(--ink)}
+.fchip.set b{font-weight:600;color:var(--emd)}
+.filters .r{margin-left:auto;display:flex;gap:6px}
+
+.split{display:grid;grid-template-columns:1fr 412px;gap:16px;align-items:start}
+.split.closed{grid-template-columns:1fr 0}
+.split.closed .panel{display:none}
+.tablecard{overflow:hidden}
+.st tbody tr{cursor:pointer}
+.st tbody tr:hover td{background:var(--sunk)}
+.st tbody tr.sel td{background:#F1F8F4}
+.st tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--em)}
+.st tbody tr.picked td{background:#F6FAF8}
+.st th:first-child,.st td:first-child{width:44px;padding-right:0}
+.cb{width:17px;height:17px;border-radius:5px;border:1.5px solid #C3C9D3;display:grid;place-items:center;background:var(--surface);color:#fff}
+.cb.on{background:var(--em);border-color:var(--em)}
+.cb.mixed{background:var(--em);border-color:var(--em)}
+.cb svg{width:11px;height:11px;stroke-width:3}
+.who{display:flex;align-items:center;gap:11px}
+.who .av{width:34px;height:34px;font-size:12.5px}
+.who .av.nophoto{box-shadow:0 0 0 1.5px var(--surface),0 0 0 3px #F4C38C}
+.who b{display:block;font-weight:600;line-height:1.25}
+.who span{font-size:12.5px;color:var(--muted);white-space:nowrap}
+.who b{white-space:nowrap}
+.clsb{font-weight:600}
+.clsb{white-space:nowrap}
+.clsb small{display:block;color:var(--muted);font-weight:500;font-size:12.5px}
+.g b{display:block;font-weight:500;line-height:1.25;white-space:nowrap}
+.g span{font-size:12.5px;color:var(--muted)}
+.attv{display:flex;align-items:center;gap:8px}
+.attv .track{width:44px;height:5px;border-radius:999px;background:var(--slatet);overflow:hidden}
+.attv .track i{display:block;height:100%}
+.attv b{font-weight:600;font-size:13px;min-width:34px}
+.dues{font-weight:600}
+.dues.over{color:var(--red)}
+.dues{white-space:nowrap}
+.dues small{display:block;font-weight:500;font-size:12px;color:var(--muted)}
+.dues.zero{color:var(--faint);font-weight:500}
+.tfoot{display:flex;align-items:center;gap:10px;padding:11px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+.tfoot .r{margin-left:auto;display:flex;gap:6px;align-items:center}
+.keys{display:flex;gap:12px;align-items:center;font-size:12px;color:var(--faint)}
+.keys kbd{margin:0 3px 0 0}
+
+.panel{position:sticky;top:76px;overflow:hidden;max-height:calc(100vh - 92px);display:flex;flex-direction:column}
+.band{background:var(--emd);color:#fff;padding:16px 18px 18px;position:relative}
+.band.left{background:var(--slate)}
+.band .tools{display:flex;gap:4px;justify-content:flex-end;margin:-4px -6px 4px}
+.band .tools button{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:rgba(255,255,255,.8)}
+.band .tools button:hover{background:rgba(255,255,255,.14);color:#fff}
+.band .idrow{display:flex;gap:14px;align-items:center}
+.band .pic{width:64px;height:64px;border-radius:18px;background:rgba(255,255,255,.16);display:grid;place-items:center;
+  font-family:var(--display);font-size:24px;font-weight:500;position:relative}
+.band .pic .cam{position:absolute;right:-6px;bottom:-6px;width:24px;height:24px;border-radius:50%;background:#F4C38C;color:#5a3200;
+  display:grid;place-items:center;box-shadow:0 0 0 2px var(--emd)}
+.band h2{font-family:var(--display);font-weight:600;font-size:24px;margin:0;line-height:1.1;letter-spacing:-.01em}
+.band .line{color:rgba(255,255,255,.78);margin-top:4px;font-size:13.5px}
+.band .pills{display:flex;gap:6px;margin-top:14px;flex-wrap:wrap}
+.band .pills span{background:rgba(255,255,255,.14);border-radius:999px;padding:0 10px;line-height:24px;font-size:12.5px;font-weight:500}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}
+.quick button{display:flex;flex-direction:column;align-items:center;gap:5px;padding:12px 4px 11px;font-size:12px;font-weight:600;color:var(--ink2)}
+.quick button:hover{background:var(--sunk)}
+.quick button+button{border-left:1px solid var(--line)}
+.quick .i{color:var(--emd)}
+.ptabs{display:flex;gap:2px;padding:10px 14px 0;border-bottom:1px solid var(--line)}
+.ptabs button{height:34px;padding:0 10px;font-weight:600;color:var(--muted);position:relative;font-size:13px}
+.ptabs button.on{color:var(--ink)}
+.ptabs button.on::after{content:"";position:absolute;left:6px;right:6px;bottom:-1px;height:2px;background:var(--ink);border-radius:2px}
+.pbody{overflow:auto;padding:4px 0 10px}
+.sec{padding:14px 18px;border-bottom:1px solid var(--line)}
+.sec:last-child{border-bottom:0}
+.sec h4{margin:0 0 10px;font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.05em;text-transform:uppercase;display:flex;align-items:center}
+.sec h4 a{margin-left:auto;text-transform:none;letter-spacing:0;color:var(--emd);font-size:12.5px}
+.owe{border-radius:12px;background:var(--redt);padding:12px 14px;display:flex;align-items:center;gap:12px}
+.owe.ok{background:var(--emt)}
+.owe .v{font-family:var(--display);font-size:24px;font-weight:500;color:var(--red);line-height:1}
+.owe.ok .v{color:var(--emd);font-size:17px}
+.owe small{display:block;color:var(--muted);font-size:12.5px;margin-top:4px}
+.owe .btn{margin-left:auto}
+.lines{margin-top:8px}
+.lines div{display:flex;justify-content:space-between;padding:6px 2px;font-size:13px;border-bottom:1px dashed var(--line)}
+.lines div:last-child{border-bottom:0}
+.lines span{color:var(--muted)}
+.days{display:grid;grid-template-columns:repeat(15,1fr);gap:4px}
+.days i{aspect-ratio:1;border-radius:4px;background:var(--emt);display:block}
+.days i.p{background:#3BA672}
+.days i.l{background:#F0B45A}
+.days i.a{background:#E0574B}
+.days i.h{background:var(--slatet)}
+.attsum{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+.attsum .v{font-family:var(--display);font-size:26px;font-weight:500;line-height:1}
+.attsum span{color:var(--muted);font-size:13px}
+.res{display:flex;align-items:center;gap:14px}
+.grade{width:46px;height:46px;border-radius:12px;background:var(--examst);color:var(--exams);display:grid;place-items:center;
+  font-family:var(--display);font-weight:600;font-size:18px}
+.res b{display:block;font-weight:600}
+.res span{color:var(--muted);font-size:13px}
+.subj{margin-top:12px;display:grid;gap:7px}
+.subj div{display:grid;grid-template-columns:92px 1fr 34px;align-items:center;gap:10px;font-size:13px}
+.subj .track{height:6px;border-radius:999px;background:var(--slatet);overflow:hidden}
+.subj .track i{display:block;height:100%;background:var(--ink2);border-radius:999px}
+.subj b{text-align:right;font-weight:600}
+.contact{display:flex;align-items:center;gap:12px;padding:6px 0}
+.contact b{display:block;font-weight:600}
+.contact span{color:var(--muted);font-size:12.5px}
+.contact .acts{margin-left:auto;display:flex;gap:4px}
+.contact .acts button{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--emd);background:var(--emt)}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
+.facts small{display:block;color:var(--muted);font-size:12px}
+.facts b{font-weight:500}
+
+.bulk{position:fixed;left:calc(50% + 122px);bottom:22px;transform:translate(-50%,120px);transition:transform .22s cubic-bezier(.2,.8,.2,1);z-index:40;
+  background:var(--ink);color:#fff;border-radius:14px;padding:6px 6px 6px 16px;display:flex;align-items:center;gap:4px;
+  box-shadow:0 12px 32px rgba(16,24,40,.28)}
+.bulk{visibility:hidden}.bulk.on{transform:translate(-50%,0);visibility:visible}
+.bulk .n{font-weight:600;margin-right:10px;white-space:nowrap}
+.bulk button{height:34px;padding:0 12px;border-radius:9px;display:flex;align-items:center;gap:7px;font-weight:600;font-size:13px;color:#fff;white-space:nowrap}
+.bulk button:hover{background:rgba(255,255,255,.12)}
+.bulk .sep{width:1px;height:20px;background:rgba(255,255,255,.18);margin:0 4px}
+
+/* command palette */
+.scrim{position:fixed;inset:0;background:rgba(16,24,40,.38);z-index:60;display:none;align-items:flex-start;justify-content:center;padding-top:12vh}
+.scrim.on{display:flex;animation:fade .15s}
+@keyframes fade{from{opacity:0}}
+.cmd{width:620px;background:var(--surface);border-radius:16px;box-shadow:0 24px 60px rgba(16,24,40,.3);overflow:hidden}
+.cmd .in{display:flex;align-items:center;gap:10px;padding:0 18px;height:56px;border-bottom:1px solid var(--line);color:var(--muted)}
+.cmd .in input{flex:1;border:0;outline:0;font-size:16px;color:var(--ink)}
+.cmd .grp{padding:8px}
+.cmd .gl{font-size:11.5px;font-weight:600;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;padding:8px 10px 4px}
+.cmd .it{display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:10px}
+.cmd .it.hl{background:var(--sunk)}
+.cmd .it .m{color:var(--muted);font-size:12.5px;margin-left:auto}
+.cmd .foot{display:flex;gap:16px;padding:10px 18px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);background:var(--sunk)}
+.cmd .foot kbd{margin:0 4px 0 0}
+
+/* mockup note */
+.note{position:fixed;right:18px;bottom:18px;z-index:50}
+.note>button{height:34px;padding:0 14px;border-radius:999px;background:#FFF7D6;color:#6B4E00;font-weight:600;font-size:12.5px;
+  box-shadow:0 0 0 1px rgba(107,78,0,.18),0 4px 12px rgba(16,24,40,.1)}
+.note .body{display:none;position:absolute;right:0;bottom:44px;width:360px;background:#FFFBEA;border-radius:14px;padding:14px 16px;
+  box-shadow:0 0 0 1px rgba(107,78,0,.18),0 12px 32px rgba(16,24,40,.16);font-size:13px;color:#4A3A0A}
+.note.on .body{display:block}
+.note h5{margin:0 0 8px;font-size:13px}
+.note ul{margin:0;padding-left:18px;display:grid;gap:6px}
+
+/* ================= v2 ================= */
+:root{
+  --canvas:#ECEEF2; --sunk:#F6F7F9;
+  --present:#2F9B66; --late:#D99A1E; --absent:#C42F45; --unmarked:#D5DAE2;
+  --rail:#0E1A15; --railText:rgba(255,255,255,.72); --railDim:rgba(255,255,255,.42); --railLine:rgba(255,255,255,.08);
+  --emLight:#6FD3A0; --band:#0A5C33;
+}
+html{color-scheme:light;scroll-behavior:smooth}
+@media (pointer:fine){html{overscroll-behavior:none}}
+h1,h2,h3{text-wrap:balance}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:fixed;left:12px;top:-60px;z-index:100;background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;font-weight:600}
+.skip:focus{top:12px}
+:focus-visible{outline:2px solid var(--em);outline-offset:2px;border-radius:8px}
+.side :focus-visible,.hero :focus-visible{outline-color:var(--emLight)}
+button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.btn{transition:background-color .15s,box-shadow .15s,transform .1s}
+.btn:active{transform:translateY(1px)}
+ul,ol{list-style:none;margin:0;padding:0}
+
+/* dark rail */
+.side{background:var(--rail);color:var(--railText)}
+.school:hover,.me:hover{background:rgba(255,255,255,.06)}
+.school b,.me b{color:#fff}
+.school small,.me small{color:var(--railDim)}
+.school .i,.me .i{color:var(--railDim)}
+.crest{background:var(--em)}
+.find{background:rgba(255,255,255,.06);border-color:var(--railLine);color:var(--railDim)}
+.find:hover{border-color:rgba(255,255,255,.18);color:var(--railText)}
+.side kbd{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.1);color:var(--railText)}
+.nav a{color:var(--railText);transition:background-color .15s,color .15s}
+.nav a .i{color:var(--railDim)}
+.nav a:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav a.on{background:rgba(255,255,255,.1);color:#fff;box-shadow:none}
+.nav a.on .i{color:var(--emLight)}
+.nav a .count{color:var(--railDim)}
+.nav a .count.alert{color:#FFB4AB;background:rgba(196,47,69,.28)}
+.navlabel{color:var(--railDim)}
+.side .av{background:rgba(255,255,255,.12)!important;color:#fff!important}
+
+/* hero band */
+.hero{background:var(--band);color:#fff;border-radius:20px;padding:24px 26px 22px;margin:6px 0 18px;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-80px;top:-120px;width:360px;height:360px;border-radius:50%;
+  border:1px solid rgba(255,255,255,.07);box-shadow:0 0 0 48px rgba(255,255,255,.025),0 0 0 96px rgba(255,255,255,.02);pointer-events:none}
+.hero-top{display:flex;align-items:flex-start;gap:16px;position:relative;z-index:1}
+.hero h1{font-family:var(--display);font-weight:600;font-size:34px;line-height:1.1;letter-spacing:-.015em;margin:0}
+.hero p{margin:6px 0 0;color:rgba(255,255,255,.72);font-size:14.5px}
+.hero .acts{margin-left:auto;display:flex;gap:8px}
+.btn.white{background:#fff;color:var(--band)}
+.btn.white:hover{background:#E8F5EE}
+.btn.onband{background:rgba(255,255,255,.12);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}
+.btn.onband:hover{background:rgba(255,255,255,.2)}
+.figs{display:grid;grid-template-columns:1.35fr 1.35fr 1fr 1fr;margin-top:24px;position:relative;z-index:1;
+  border-top:1px solid rgba(255,255,255,.14)}
+.fig{display:flex;flex-direction:column;gap:4px;padding:18px 20px 4px;border-radius:0;min-width:0;transition:background-color .15s}
+.fig:first-child{padding-left:0}
+.fig+.fig{border-left:1px solid rgba(255,255,255,.14)}
+.fig:hover b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:6px;text-decoration-color:rgba(255,255,255,.4)}
+.fig small{font-size:13px;color:rgba(255,255,255,.7);font-weight:500}
+.fig b{font-family:var(--display);font-weight:500;font-size:38px;line-height:1.05;letter-spacing:-.02em}
+.fig>span{font-size:13px;color:rgba(255,255,255,.72)}
+.hstack{display:flex;gap:2px;height:7px;margin-top:10px;max-width:300px}
+.hstack i{display:block;border-radius:2px}
+.hstack i:first-child{border-radius:4px 2px 2px 4px}.hstack i:last-child{border-radius:2px 4px 4px 2px}
+.hbar{height:7px;border-radius:4px;background:rgba(255,255,255,.16);margin-top:10px;max-width:300px;overflow:hidden}
+.hbar i{display:block;height:100%;background:#fff;border-radius:4px}
+.hleg{font-size:12px!important;color:rgba(255,255,255,.66)!important;display:flex;align-items:center;gap:6px;margin-top:2px}
+.hleg em{width:7px;height:7px;border-radius:2px;background:var(--c);display:inline-block;margin-left:4px}
+.hleg em:first-child{margin-left:0}
+
+/* columns */
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;margin-bottom:16px;align-items:start}
+.card .ch h2{margin:0;font-size:15px;font-weight:600}
+.queue{padding-bottom:8px}
+.qgroup{font-size:12px;font-weight:600;color:var(--muted);margin:16px 18px 2px;letter-spacing:.02em}
+.tasks{padding:0 8px}
+.task{transition:background-color .12s}
+.task .tx{flex:1}
+.task .tx > span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task.done{opacity:.7}
+.task.done .areaic{background:var(--emt)!important;color:var(--emd)!important}
+.rail{padding-bottom:6px}
+.rail .week{padding:6px 10px 4px}
+.railrule{height:1px;background:var(--line);margin:8px 0 0}
+.rail .feed{padding:8px 18px 10px}
+.rail .feed::before{left:27.5px}
+.day .dt small{color:var(--muted)}
+
+/* tables & status colours */
+.minibar .track{width:96px}
+.av{border-radius:9px}
+.who .av{border-radius:10px}
+.cb{cursor:pointer}
+.st tbody tr:focus-visible{outline:2px solid var(--em);outline-offset:-2px}
+.st tbody tr:focus-visible td{background:#F1F8F4}
+.days{grid-template-columns:repeat(15,1fr)}
+.days i.p{background:var(--present)}
+.days i.l{background:var(--late)}
+.days i.a{background:var(--absent)}
+.dleg{display:flex;gap:12px;margin-top:10px;font-size:12.5px;color:var(--muted)}
+.dleg span{display:inline-flex;align-items:center;gap:5px}
+.dleg b{color:var(--ink);font-weight:600}
+.dleg i{width:9px;height:9px;border-radius:3px;display:inline-block}
+.views a{height:40px;padding:0 12px;font-weight:600;color:var(--muted);position:relative;display:flex;align-items:center;gap:7px}
+
+/* confirm dialog + toast */
+.dlg{border:0;border-radius:18px;padding:0;width:480px;box-shadow:0 24px 60px rgba(16,24,40,.3);overscroll-behavior:contain}
+.dlg::backdrop{background:rgba(16,24,40,.42)}
+.dlg .db{padding:22px 24px 6px}
+.dlg h2{font-family:var(--display);font-weight:600;font-size:22px;margin:0 0 6px;letter-spacing:-.01em}
+.dlg p{margin:0 0 14px;color:var(--muted)}
+.dlg ul{display:grid;gap:8px;margin:0 0 6px}
+.dlg li{display:flex;gap:10px;align-items:flex-start;font-size:13.5px}
+.dlg li .i{color:var(--emd);margin-top:1px}
+.dlg li.warn .i{color:var(--amber)}
+.dlg .df{display:flex;justify-content:flex-end;gap:8px;padding:14px 24px 18px;border-top:1px solid var(--line);margin-top:14px;background:var(--sunk)}
+.toast{position:fixed;left:calc(50% + 122px);bottom:22px;transform:translate(-50%,120px);background:var(--ink);color:#fff;border-radius:12px;
+  padding:10px 10px 10px 16px;display:flex;align-items:center;gap:14px;z-index:70;transition:transform .22s cubic-bezier(.2,.8,.2,1);box-shadow:0 12px 32px rgba(16,24,40,.28)}
+.toast{visibility:hidden}
+.toast.on{transform:translate(-50%,0);visibility:visible}
+.toast .btn{color:var(--emLight);height:30px}
+.scrim,.panel .pbody{overscroll-behavior:contain}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="sr" aria-live="polite" id="live"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="calcheck" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"/></symbol>
+  <symbol id="cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+  <symbol id="clip" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 14l2 2 4-4"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></symbol>
+  <symbol id="brief" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></symbol>
+  <symbol id="layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></symbol>
+  <symbol id="printer" viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></symbol>
+  <symbol id="upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></symbol>
+  <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="updown" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="phone" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+  <symbol id="msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4zM22 2 11 13"/></symbol>
+  <symbol id="idcard" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="12" r="2"/><path d="M14 10h4M14 14h4"/></symbol>
+  <symbol id="receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+  <symbol id="userplus" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></symbol>
+  <symbol id="move" viewBox="0 0 24 24"><path d="M17 3l4 4-4 4M21 7H9M7 21l-4-4 4-4M3 17h12"/></symbol>
+  <symbol id="alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
+  <symbol id="side" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></symbol>
+</svg>
+
+<div class="app">
+  <!-- ======================= SIDEBAR ======================= -->
+  <aside class="side">
+    <button class="school">
+      <span class="crest">DP</span>
+      <span style="text-align:left"><b>Demo Public School</b><small>Demo Trust · 2 branches</small></span>
+      <svg class="i sm" aria-hidden="true"><use href="#updown"/></svg>
+    </button>
+    <button class="find" type="button" data-cmd aria-label="Find anything (Ctrl K)"><svg class="i sm" aria-hidden="true"><use href="#search"/></svg>Find anything<kbd>Ctrl K</kbd></button>
+    <nav class="nav" aria-label="Main">
+      <a href="#today" data-go="today"><svg class="i" aria-hidden="true"><use href="#home"/></svg>Today</a>
+      <a href="#students" data-go="students"><svg class="i" aria-hidden="true"><use href="#users"/></svg>Students<span class="count">446</span></a>
+      <a href="#today"><svg class="i" aria-hidden="true"><use href="#calcheck"/></svg>Attendance<span class="count alert">3</span></a>
+      <a href="#today"><svg class="i" aria-hidden="true"><use href="#wallet"/></svg>Fees</a>
+      <a href="#today"><svg class="i" aria-hidden="true"><use href="#clip"/></svg>Exams &amp; results</a>
+      <a href="#today"><svg class="i" aria-hidden="true"><use href="#book"/></svg>Homework</a>
+      <a href="#today"><svg class="i" aria-hidden="true"><use href="#brief"/></svg>Staff</a>
+      <a href="#today"><svg class="i" aria-hidden="true"><use href="#layers"/></svg>Classes &amp; subjects</a>
+    </nav>
+    <div class="navlabel">Desk</div>
+    <nav class="nav">
+      <a href="#today"><svg class="i" aria-hidden="true"><use href="#printer"/></svg>Print centre</a>
+      <a href="#today"><svg class="i" aria-hidden="true"><use href="#upload"/></svg>Import</a>
+      <a href="#today"><svg class="i" aria-hidden="true"><use href="#globe"/></svg>School website</a>
+    </nav>
+    <div class="spacer"></div>
+    <nav class="nav"><a href="#today"><svg class="i" aria-hidden="true"><use href="#gear"/></svg>Settings</a></nav>
+    <button class="me">
+      <span class="av" style="width:32px;height:32px;background:#E9EDF3;color:var(--ink2)">PB</span>
+      <span style="text-align:left"><b>Priya Bose</b><small>Principal</small></span>
+      <svg class="i sm faint" aria-hidden="true" style="margin-left:auto"><use href="#updown"/></svg>
+    </button>
+  </aside>
+
+  <!-- ======================= MAIN ======================= -->
+  <div class="main">
+    <header class="top">
+      <div class="crumbs" id="crumbs"><b>Today</b></div>
+      <div class="grow"></div>
+      <button class="chip"><span class="dot"></span>2026-27<svg class="i xs faint" aria-hidden="true"><use href="#down"/></svg></button>
+      <button class="iconbtn" type="button" aria-label="Notifications, 4 new"><svg class="i" aria-hidden="true"><use href="#bell"/></svg><span class="pip"></span></button>
+      <button class="btn ink"><svg class="i sm" aria-hidden="true"><use href="#plus"/></svg>New<kbd style="background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.16);color:rgba(255,255,255,.8);margin-left:4px">N</kbd></button>
+    </header>
+
+    <main class="page" id="main">
+      <!-- ======================= TODAY ======================= -->
+      <section class="screen" id="today" aria-labelledby="today-h">
+        <div class="hero">
+          <div class="hero-top">
+            <div>
+              <h1 id="today-h">Good morning, Priya</h1>
+              <p>Saturday, 6 December · half day, school closes at 12:30</p>
+            </div>
+            <div class="acts">
+              <a class="btn onband" href="#attendance"><svg class="i sm" aria-hidden="true"><use href="#calcheck"/></svg>Mark attendance</a>
+              <a class="btn white" href="#collect"><svg class="i sm" aria-hidden="true"><use href="#receipt"/></svg>Collect fee</a>
+            </div>
+          </div>
+          <div class="figs">
+            <a class="fig" href="#attendance">
+              <small>In school today</small>
+              <b class="num">92.4%</b>
+              <span class="num">412 of 446 · 11 of 14 sections marked</span>
+              <div class="hstack" role="img" aria-label="398 present, 14 late, 22 absent, 12 not marked">
+                <i style="flex:398;background:#fff"></i><i style="flex:14;background:#F2C063"></i><i style="flex:22;background:#FF8F86"></i><i style="flex:12;background:rgba(255,255,255,.22)"></i>
+              </div>
+              <span class="hleg num"><em style="--c:#fff"></em>398 present <em style="--c:#F2C063"></em>14 late <em style="--c:#FF8F86"></em>22 absent</span>
+            </a>
+            <a class="fig" href="#fees">
+              <small>Collected today</small>
+              <b class="num" data-money="35930"></b>
+              <span class="num">14 receipts · <span data-lakh="343000"></span> of <span data-lakh="510000"></span> this month</span>
+              <div class="hbar" role="img" aria-label="67% of this month's bill collected"><i style="width:67%"></i></div>
+              <span class="hleg num">67% of December collected</span>
+            </a>
+            <a class="fig" href="#students/dues" data-go="students" data-view="dues">
+              <small>Overdue</small>
+              <b class="num" data-money="149000"></b>
+              <span>20 students · oldest unpaid since 10 Sep</span>
+            </a>
+            <a class="fig" href="#queue">
+              <small>Waiting on you</small>
+              <b class="num">6</b>
+              <span>2 of them before school closes</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="cols">
+          <article class="card queue" id="queue" aria-labelledby="q-h">
+            <div class="ch"><h2 id="q-h">Waiting on you</h2><span class="meta">only someone with your role can finish these</span></div>
+
+            <h3 class="qgroup">Before 12:30 today</h3>
+            <ul class="tasks">
+              <li class="task">
+                <span class="areaic" style="background:var(--ambert);color:var(--amber)"><svg class="i" aria-hidden="true"><use href="#calcheck"/></svg></span>
+                <div class="tx"><b>3 sections haven't marked attendance</b><span>4-B Ritika Roy · 7-A Arjun Sen · 9-B Farah Khan (on leave)</span></div>
+                <div class="r"><button class="btn sm sec" type="button">Remind 2 teachers</button><a class="btn sm sec" href="#mark-9b">Mark 9-B</a></div>
+              </li>
+              <li class="task">
+                <span class="areaic" style="background:var(--feest);color:var(--fees)"><svg class="i" aria-hidden="true"><use href="#receipt"/></svg></span>
+                <div class="tx"><b>Confirm 2 cheque payments</b><span><span data-money="4250"></span> · Aditi Sharma (6-A), Kabir Singh (8-B) · deposited Thursday</span></div>
+                <div class="r"><span class="due soon">2 days old</span><a class="btn sm sec" href="#cheques">Review</a></div>
+              </li>
+            </ul>
+
+            <h3 class="qgroup">This week</h3>
+            <ul class="tasks">
+              <li class="task" id="pubtask">
+                <span class="areaic" style="background:var(--examst);color:var(--exams)"><svg class="i" aria-hidden="true"><use href="#clip"/></svg></span>
+                <div class="tx"><b>Half-yearly results are ready for Class 8 · A</b><span>All 7 papers checked · 42 students · families see them once published</span></div>
+                <div class="r"><button class="btn sm pri" type="button" id="pubbtn">Publish…</button></div>
+              </li>
+              <li class="task">
+                <span class="areaic" style="background:var(--examst);color:var(--exams)"><svg class="i" aria-hidden="true"><use href="#clip"/></svg></span>
+                <div class="tx"><b>Mock test: 5 of 9 papers still have marks missing</b><span>Science 7-A, Maths 9-B and 3 more · entry closes Monday</span></div>
+                <div class="r"><span class="due soon">Mon</span><a class="btn sm sec" href="#papers">See papers</a></div>
+              </li>
+              <li class="task">
+                <span class="areaic" style="background:var(--hwt);color:var(--hw)"><svg class="i" aria-hidden="true"><use href="#userplus"/></svg></span>
+                <div class="tx"><b>6 new admissions have no fee plan</b><span>They won't be billed for December until you assign one</span></div>
+                <div class="r"><a class="btn sm sec" href="#plans">Assign plans</a></div>
+              </li>
+              <li class="task">
+                <span class="areaic" style="background:var(--studentst);color:var(--students)"><svg class="i" aria-hidden="true"><use href="#camera"/></svg></span>
+                <div class="tx"><b>38 students have no photo</b><span>Their ID cards can't print · most are in Classes 1 and 2</span></div>
+                <div class="r"><a class="btn sm sec" href="#students/nophoto" data-go="students" data-view="nophoto">See who</a></div>
+              </li>
+            </ul>
+          </article>
+
+          <aside class="card rail" aria-label="Coming up and recent activity">
+            <div class="ch"><h2>Next 7 days</h2><div class="r"><a class="btn link" href="#calendar">Calendar</a></div></div>
+            <ol class="week">
+              <li class="day today"><div class="dt"><small>Sat</small><b>6</b></div><div class="ev"><div class="e" style="--c:var(--late)">Half day<small>Closes at 12:30</small></div></div></li>
+              <li class="day"><div class="dt"><small>Mon</small><b>8</b></div><div class="ev"><div class="e" style="--c:var(--exams)">Unit test 2 begins<small>Classes 6–10 · 9 papers</small></div></div></li>
+              <li class="day"><div class="dt"><small>Wed</small><b>10</b></div><div class="ev"><div class="e" style="--c:var(--fees)">December fees due<small><span data-lakh="167000"></span> still open</small></div><div class="e" style="--c:var(--cal)">Parent meeting<small>Classes 9 and 10</small></div></div></li>
+              <li class="day"><div class="dt"><small>Fri</small><b>12</b></div><div class="ev"><div class="e" style="--c:var(--exams)">Unit test 2 ends</div></div></li>
+            </ol>
+            <div class="railrule"></div>
+            <div class="ch"><h2>Latest at school</h2><div class="r"><a class="btn link" href="#activity">All</a></div></div>
+            <ol class="feed">
+              <li class="fi" style="--c:var(--fees)"><span class="dot" aria-hidden="true"></span><p><b data-money="2400"></b> from Aditi Sharma <span>· 6-A · UPI</span></p><time datetime="2026-12-06T09:31">9:31</time></li>
+              <li class="fi" style="--c:var(--present)"><span class="dot" aria-hidden="true"></span><p>10-A marked <span>· 38 of 40 present</span></p><time datetime="2026-12-06T09:18">9:18</time></li>
+              <li class="fi" style="--c:var(--hw)"><span class="dot" aria-hidden="true"></span><p><b>Farhan Ali</b> admitted to 6-A <span>· by Arjun Sen</span></p><time datetime="2026-12-06T09:10">9:10</time></li>
+              <li class="fi" style="--c:var(--fees)"><span class="dot" aria-hidden="true"></span><p>Receipt RCP-00131 cancelled <span>· duplicate</span></p><time datetime="2026-12-05">Fri</time></li>
+            </ol>
+          </aside>
+        </div>
+
+        <article class="card" aria-labelledby="cls-h">
+          <div class="ch">
+            <h2 id="cls-h">Classes today</h2><span class="meta">problem sections first</span>
+            <div class="r"><div class="seg" role="group" aria-label="Sort sections"><button class="on" type="button" aria-pressed="true">Needs attention</button><button type="button" aria-pressed="false">Class order</button></div></div>
+          </div>
+          <div style="padding:8px 4px 4px">
+            <table class="cls">
+              <thead><tr><th scope="col">Section</th><th scope="col">Class teacher</th><th scope="col" class="r">Strength</th><th scope="col">Present today</th><th scope="col">December fees</th><th scope="col">Homework</th><th scope="col">Next exam</th><th scope="col"><span class="sr">Open</span></th></tr></thead>
+              <tbody id="clsrows"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <section class="screen" id="students">
+        <div class="head" style="margin-bottom:14px">
+          <div>
+            <h1>Students</h1>
+            <p class="num">446 studying in 14 sections · 6 joined this month</p>
+          </div>
+          <div class="acts">
+            <button class="btn sec"><svg class="i sm" aria-hidden="true"><use href="#upload"/></svg>Import from Excel</button>
+            <button class="btn pri"><svg class="i sm" aria-hidden="true"><use href="#userplus"/></svg>Admit student</button>
+          </div>
+        </div>
+
+        <div class="views" id="views" role="group" aria-label="Saved views">
+          <button data-v="all" class="on">All studying <span class="n">446</span></button>
+          <button data-v="dues">With dues <span class="n red">20</span></button>
+          <button data-v="nophoto">No photo <span class="n">38</span></button>
+          <button data-v="new">New this month <span class="n">6</span></button>
+          <button data-v="left">Left <span class="n">12</span></button>
+        </div>
+
+        <div class="filters">
+          <label class="search"><svg class="i sm" aria-hidden="true"><use href="#search"/></svg><input id="q" name="q" type="search" autocomplete="off" spellcheck="false" aria-label="Search students" placeholder="Name, admission no. or phone…"><kbd>/</kbd></label>
+          <button class="fchip set"><svg class="i sm" aria-hidden="true"><use href="#layers"/></svg>Class <b>All</b><svg class="i xs faint" aria-hidden="true"><use href="#down"/></svg></button>
+          <button class="fchip"><svg class="i sm" aria-hidden="true"><use href="#plus"/></svg>Gender</button>
+          <button class="fchip"><svg class="i sm" aria-hidden="true"><use href="#plus"/></svg>Attendance below…</button>
+          <button class="fchip"><svg class="i sm" aria-hidden="true"><use href="#plus"/></svg>More filters</button>
+          <div class="r">
+            <button class="btn ghost sm"><svg class="i sm" aria-hidden="true"><use href="#sliders"/></svg>Columns</button>
+            <button class="btn ghost sm"><svg class="i sm" aria-hidden="true"><use href="#download"/></svg>Export</button>
+          </div>
+        </div>
+
+        <div class="split" id="split">
+          <div class="card tablecard">
+            <table class="st">
+              <thead><tr>
+                <th><button type="button" role="checkbox" aria-checked="false" aria-label="Select all shown" class="cb" id="cball"></button></th>
+                <th>Student</th><th>Class</th><th>Guardian</th><th>Attendance <span class="faint" style="font-weight:500">term</span></th><th class="r">Dues</th>
+              </tr></thead>
+              <tbody id="rows"></tbody>
+            </table>
+            <div class="tfoot">
+              <span id="shown" class="num"></span>
+              <div class="keys"><span><kbd>J</kbd><kbd>K</kbd>move</span><span><kbd>X</kbd>select</span><span><kbd>Esc</kbd>close</span></div>
+              <div class="r"><button class="btn sm sec">Previous</button><button class="btn sm sec">Next</button></div>
+            </div>
+          </div>
+          <aside class="card panel" id="panel"></aside>
+        </div>
+
+        <div class="bulk" id="bulk" role="toolbar" aria-label="Bulk actions">
+          <span class="n" id="bulkn">0 selected</span>
+          <button><svg class="i sm" aria-hidden="true"><use href="#idcard"/></svg>Print ID cards</button>
+          <button><svg class="i sm" aria-hidden="true"><use href="#send"/></svg>Send family login</button>
+          <button><svg class="i sm" aria-hidden="true"><use href="#move"/></svg>Move section</button>
+          <button><svg class="i sm" aria-hidden="true"><use href="#download"/></svg>Export</button>
+          <span class="sep"></span>
+          <button id="bulkx" type="button" aria-label="Clear selection"><svg class="i sm" aria-hidden="true"><use href="#x"/></svg></button>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Command palette -->
+<div class="scrim" id="scrim">
+  <div class="cmd">
+    <div class="in"><svg class="i" aria-hidden="true"><use href="#search"/></svg><input id="cq" autocomplete="off" spellcheck="false" aria-label="Find anything" placeholder="Search students, staff, receipts or actions…"><kbd>Esc</kbd></div>
+    <div id="cres"></div>
+    <div class="foot"><span><kbd>↑</kbd><kbd>↓</kbd>move</span><span><kbd>Enter</kbd>open</span><span><kbd>Tab</kbd>more actions</span></div>
+  </div>
+</div>
+
+<dialog class="dlg" id="pubdlg" aria-labelledby="pub-h">
+  <div class="db">
+    <h2 id="pub-h">Publish Half-yearly results for Class 8 · A?</h2>
+    <p>42 families will see marks, grades and rank in the family app straight away.</p>
+    <ul>
+      <li><svg class="i sm" aria-hidden="true"><use href="#check"/></svg>All 7 papers entered and checked</li>
+      <li><svg class="i sm" aria-hidden="true"><use href="#check"/></svg>Report cards use the "Board A · Senior" design</li>
+      <li class="warn"><svg class="i sm" aria-hidden="true"><use href="#alert"/></svg>After publishing, a marks change needs a correction, which is recorded with your name</li>
+    </ul>
+  </div>
+  <form method="dialog" class="df">
+    <button class="btn sec" value="cancel">Cancel</button>
+    <button class="btn pri" value="publish">Publish results</button>
+  </form>
+</dialog>
+<div class="toast" id="toast" role="status"><span id="toastmsg"></span><button class="btn sm ghost" type="button" id="undo">Undo</button></div>
+
+<div class="note" id="note">
+  <div class="body">
+    <h5>Mockup v2: the desk</h5>
+    <ul>
+      <li>Dark rail and one emerald band per page give the screen weight; reading surfaces (lists, tables) stay white.</li>
+      <li>Today: four cards and a sparkline became one band of headline figures and one "Waiting on you" list. Unmarked sections are tasks now, not a separate box.</li>
+      <li>Publish asks first and says what families will see, then offers Undo.</li>
+      <li>Attendance colours re-picked with a colour-blindness check; amber always carries a label.</li>
+      <li>Keyboard and screen reader: skip link, focus rings, real checkboxes, J/K moves focus, Enter opens. Views live in the address (#students/dues).</li>
+      <li><a href="web-desk.html" style="color:inherit;font-weight:600">Compare with v1 →</a></li>
+    </ul>
+  </div>
+  <button>Mockup notes</button>
+</div>
+
+<script>
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const icon = (id, cls="i sm") => `<svg class="${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
+const INR = new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:0});
+const inr = n => INR.format(n);
+const lakh = n => "₹" + new Intl.NumberFormat("en-IN",{maximumFractionDigits:2}).format(n/100000) + "L";
+document.querySelectorAll("[data-money]").forEach(e => e.textContent = inr(+e.dataset.money));
+document.querySelectorAll("[data-lakh]").forEach(e => e.textContent = lakh(+e.dataset.lakh));
+const hues = [["#E3F5F8","#0E7490"],["#F1ECFD","#6941C6"],["#FFF0E3","#C4520A"],["#E8F1FD","#1D63C7"],["#FBEAF7","#9E3C8E"],["#E8F5EE","#0B6B3A"],["#EEEDFD","#4F46E5"]];
+const initials = n => n.split(" ").map(w => w[0]).slice(0,2).join("");
+const hueOf = n => hues[[...n].reduce((a,c)=>a+c.charCodeAt(0),0) % hues.length];
+const av = (n, extra="") => { const [bg,fg] = hueOf(n); return `<span class="av ${extra}" style="background:${bg};color:${fg}">${initials(n)}</span>`; };
+
+/* ---------- routing ---------- */
+function go(screen, view){
+  $$(".screen").forEach(s => s.classList.toggle("on", s.id === screen));
+  $$(".nav a[data-go]").forEach(a => a.classList.toggle("on", a.dataset.go === screen));
+  $("#crumbs").innerHTML = screen === "today" ? "<b>Today</b>" : `Demo Public School ${icon("right","i xs")} <b>Students</b>`;
+  if (screen === "students") setView(view || "all");
+  else history.replaceState(null, "", "#" + screen);
+  window.scrollTo(0,0);
+}
+document.addEventListener("click", e => {
+  const g = e.target.closest("[data-go]");
+  if (g){ e.preventDefault(); go(g.dataset.go, g.dataset.view); }
+});
+
+/* ---------- today ---------- */
+const classes = [
+  {c:"Class 9 · B", t:"Farah Khan", s:38, p:null, f:41, hw:"2 open", ex:"Mon · Unit test 2", flag:"Not marked"},
+  {c:"Class 7 · A", t:"Arjun Sen", s:36, p:null, f:58, hw:"1 open", ex:"Mon · Unit test 2", flag:"Not marked"},
+  {c:"Class 4 · B", t:"Ritika Roy", s:30, p:null, f:72, hw:"—", ex:"—", flag:"Not marked"},
+  {c:"Class 8 · B", t:"Sourav Pal", s:34, p:79, f:49, hw:"3 open", ex:"Mon · Unit test 2"},
+  {c:"Class 6 · A", t:"Meena Das", s:42, p:98, f:64, hw:"1 open", ex:"Mon · Unit test 2"},
+  {c:"Class 10 · A", t:"Rahul Verma", s:40, p:95, f:81, hw:"2 open", ex:"Mon · Unit test 2"},
+  {c:"Class 2 · A", t:"Nandini Ghosh", s:28, p:93, f:88, hw:"—", ex:"—"},
+  {c:"Class 5 · A", t:"Kavita Iyer", s:33, p:91, f:70, hw:"1 open", ex:"—"},
+];
+const tone = p => p < 85 ? "var(--absent)" : p < 92 ? "var(--late)" : "var(--present)";
+$("#clsrows").innerHTML = classes.map(r => `<tr>
+  <th scope="row" style="font-weight:600;color:var(--ink);font-size:14px;border-bottom:1px solid var(--line)">${r.c}</th>
+  <td><div style="display:flex;align-items:center;gap:9px">${av(r.t)}<span>${r.t}</span></div></td>
+  <td class="r num">${r.s}</td>
+  <td>${r.p==null ? `<span class="tag cau"><span class="d"></span>Not marked</span>` :
+    `<div class="minibar"><div class="track"><i style="width:${r.p}%;background:${tone(r.p)}"></i></div><b class="num">${r.p}%</b>${r.p<85?'<span class="tag cri">Low</span>':''}</div>`}</td>
+  <td><div class="minibar"><div class="track"><i style="width:${r.f}%;background:${r.f<50?"var(--absent)":"var(--fees)"}"></i></div><b class="num">${r.f}%</b></div></td>
+  <td class="${r.hw==="—"?"faint":""}">${r.hw}</td>
+  <td class="${r.ex==="—"?"faint":""}">${r.ex}</td>
+  <td class="r"><a class="btn sm ghost" href="#section" aria-label="Open ${r.c}">${icon("right")}</a></td></tr>`).join("");
+
+/* ---------- students ---------- */
+const S = [
+  {n:"Chirag Das",adm:"DPS/24/0142",c:"6",s:"A",roll:14,g:"M",gu:"Rakesh Das",rel:"Father",ph:"98300 41226",att:88,due:9100,since:"10 Oct",photo:true,res:["Half-yearly",71,"B"],dob:"12 Mar 2014",blood:"B+",joined:"Apr 2024"},
+  {n:"Aditi Sharma",adm:"DPS/23/0087",c:"6",s:"A",roll:2,g:"F",gu:"Sunita Sharma",rel:"Mother",ph:"98741 22019",att:97,due:0,photo:true,res:["Half-yearly",92,"A+"],dob:"3 Jul 2014",blood:"O+",joined:"Apr 2023"},
+  {n:"Farhan Ali",adm:"DPS/26/0391",c:"6",s:"A",roll:42,g:"M",gu:"Imran Ali",rel:"Father",ph:"90073 55810",att:100,due:0,photo:false,isNew:true,res:null,dob:"21 Jan 2014",blood:"A+",joined:"Dec 2026"},
+  {n:"Bhavya Rao",adm:"DPS/22/0033",c:"8",s:"A",roll:5,g:"F",gu:"Kiran Rao",rel:"Father",ph:"99030 18402",att:91,due:8600,since:"10 Nov",photo:true,res:["Half-yearly",84,"A"],dob:"9 Sep 2012",blood:"AB+",joined:"Apr 2022"},
+  {n:"Harsh Kulkarni",adm:"DPS/21/0019",c:"9",s:"B",roll:17,g:"M",gu:"Vikas Kulkarni",rel:"Father",ph:"98361 70044",att:79,due:8600,since:"10 Oct",photo:true,res:["Half-yearly",58,"C"],dob:"30 May 2011",blood:"O-",joined:"Apr 2021"},
+  {n:"Aarav Mehta",adm:"DPS/23/0101",c:"7",s:"A",roll:1,g:"M",gu:"Pooja Mehta",rel:"Mother",ph:"97480 33912",att:93,due:8600,since:"10 Nov",photo:true,res:["Half-yearly",76,"B+"],dob:"18 Feb 2013",blood:"B+",joined:"Apr 2023"},
+  {n:"Esha Iyer",adm:"DPS/24/0166",c:"5",s:"A",roll:9,g:"F",gu:"Lakshmi Iyer",rel:"Mother",ph:"98306 12873",att:96,due:8600,since:"10 Nov",photo:true,res:["Half-yearly",88,"A"],dob:"2 Dec 2015",blood:"A-",joined:"Apr 2024"},
+  {n:"Ishita Banerjee",adm:"DPS/26/0388",c:"6",s:"A",roll:41,g:"F",gu:"Soumen Banerjee",rel:"Father",ph:"98315 66420",att:100,due:0,photo:false,isNew:true,res:null,dob:"14 Aug 2014",blood:"B+",joined:"Dec 2026"},
+  {n:"Rupam Basak",adm:"DPS/25/0274",c:"7",s:"A",roll:30,g:"M",gu:"Tapas Basak",rel:"Father",ph:"90510 77231",att:84,due:3200,since:"10 Dec",photo:true,res:["Half-yearly",63,"B-"],dob:"7 Nov 2013",blood:"O+",joined:"Apr 2025"},
+  {n:"Ananya Ghosh",adm:"DPS/20/0008",c:"10",s:"A",roll:4,g:"F",gu:"Debasish Ghosh",rel:"Father",ph:"98040 21178",att:98,due:0,photo:true,res:["Half-yearly",95,"A+"],dob:"25 Apr 2011",blood:"A+",joined:"Apr 2020"},
+  {n:"Kabir Singh",adm:"DPS/22/0051",c:"8",s:"B",roll:22,g:"M",gu:"Harpreet Singh",rel:"Father",ph:"98110 90347",att:90,due:2400,since:"10 Dec",photo:true,res:["Half-yearly",69,"B"],dob:"11 Jan 2012",blood:"B-",joined:"Apr 2022"},
+  {n:"Meera Nair",adm:"DPS/25/0233",c:"2",s:"A",roll:16,g:"F",gu:"Anil Nair",rel:"Father",ph:"94330 18826",att:95,due:0,photo:false,res:["Term 1",90,"A+"],dob:"6 Jun 2019",blood:"O+",joined:"Apr 2025"},
+  {n:"Vihaan Gupta",adm:"DPS/25/0240",c:"1",s:"A",roll:11,g:"M",gu:"Neha Gupta",rel:"Mother",ph:"98741 63305",att:92,due:0,photo:false,res:["Term 1",86,"A"],dob:"19 Oct 2020",blood:"A+",joined:"Apr 2025"},
+  {n:"Sana Qureshi",adm:"DPS/24/0179",c:"4",s:"B",roll:25,g:"F",gu:"Salim Qureshi",rel:"Father",ph:"99033 40921",att:89,due:0,photo:true,res:["Half-yearly",81,"A"],dob:"28 Mar 2016",blood:"B+",joined:"Apr 2024"},
+  {n:"Nikhil Joshi",adm:"DPS/21/0024",c:"9",s:"B",roll:19,g:"M",gu:"Sameer Joshi",rel:"Father",ph:"98365 20117",att:74,due:17200,since:"10 Sep",photo:true,res:["Half-yearly",49,"D"],dob:"4 Aug 2011",blood:"O+",joined:"Apr 2021"},
+  {n:"Tanvi Patil",adm:"DPS/23/0112",c:"7",s:"A",roll:33,g:"F",gu:"Rohini Patil",rel:"Mother",ph:"97320 88415",att:97,due:0,photo:true,res:["Half-yearly",89,"A"],dob:"15 Dec 2012",blood:"A+",joined:"Apr 2023"},
+  {n:"Diya Mukherjee",adm:"DPS/26/0379",c:"3",s:"A",roll:28,g:"F",gu:"Partha Mukherjee",rel:"Father",ph:"98301 55068",att:94,due:0,photo:false,isNew:true,res:null,dob:"9 Feb 2018",blood:"B+",joined:"Dec 2026"},
+  {n:"Riya Sen",adm:"DPS/19/0002",c:"10",s:"A",roll:27,g:"F",gu:"Amit Sen",rel:"Father",ph:"98312 40556",att:0,due:0,photo:true,left:true,leftOn:"Nov 2026",res:["Half-yearly",77,"B+"],dob:"2 Oct 2010",blood:"AB-",joined:"Apr 2019"},
+];
+let view = "all", sel = S[0], picked = new Set(), ptab = "overview";
+
+function setView(v){
+  view = v;
+  history.replaceState(null, "", "#students" + (v === "all" ? "" : "/" + v));
+  $("#views button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v));
+  $$("#views button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  renderRows();
+  const first = list()[0];
+  if (first && !list().includes(sel)) { sel = first; renderPanel(); }
+}
+function list(){
+  const q = $("#q").value.trim().toLowerCase();
+  return S.filter(s => {
+    if (view === "all" && s.left) return false;
+    if (view === "dues" && !s.due) return false;
+    if (view === "nophoto" && (s.photo || s.left)) return false;
+    if (view === "new" && !s.isNew) return false;
+    if (view === "left" && !s.left) return false;
+    if (!q) return true;
+    return (s.n + " " + s.adm + " " + s.ph.replace(/\s/g,"") + " " + s.gu).toLowerCase().includes(q.replace(/\s/g, q.match(/^\d/) ? "" : " "));
+  }).sort((a,b) => view === "dues" ? b.due - a.due : 0);
+}
+function attTone(p){ return p < 80 ? "var(--absent)" : p < 90 ? "var(--late)" : "var(--present)"; }
+function renderRows(){
+  const L = list();
+  $("#rows").innerHTML = L.map((s,i) => `<tr tabindex="0" aria-label="${s.n}, Class ${s.c} ${s.s}" data-i="${S.indexOf(s)}" class="${s===sel && !$("#split").classList.contains("closed")?"sel":""} ${picked.has(s)?"picked":""}">
+    <td><button type="button" role="checkbox" aria-checked="${picked.has(s)}" aria-label="Select ${s.n}" class="cb ${picked.has(s)?"on":""}" data-pick>${picked.has(s)?icon("check","i"):""}</button></td>
+    <td><div class="who">${av(s.n, s.photo?"":"nophoto")}<div><b>${s.n}</b><span class="num">${s.adm}${s.isNew?' · <span style="color:var(--hw);font-weight:600">New</span>':''}</span></div></div></td>
+    <td><span class="clsb num">Class ${s.c} · ${s.s}<small>Roll ${s.roll}</small></span></td>
+    <td><div class="g"><b>${s.gu}</b><span class="num">${s.ph}</span></div></td>
+    <td>${s.left?`<span class="tag neu">Left ${s.leftOn}</span>`:`<div class="attv"><div class="track"><i style="width:${s.att}%;background:${attTone(s.att)}"></i></div><b class="num">${s.att}%</b></div>`}</td>
+    <td class="r">${s.due?`<span class="dues num ${s.since!=="10 Dec"?"over":""}">${inr(s.due)}<small>${s.since==="10 Dec"?"due 10 Dec":"since "+s.since}</small></span>`:`<span class="dues zero">—</span>`}</td>
+  </tr>`).join("") || `<tr><td colspan="6" style="padding:48px;text-align:center" class="muted">No student matches “${$("#q").value}”.<br><button class="btn link" style="margin-top:8px" onclick="document.querySelector('#q').value='';renderRows()">Clear search</button></td></tr>`;
+  const total = {all:446,dues:20,nophoto:38,new:6,left:12}[view];
+  $("#shown").textContent = $("#q").value ? `${L.length} match${L.length===1?"":"es"}` : `Showing ${L.length} of ${total}`;
+  const all = L.length && L.every(s => picked.has(s)), some = L.some(s => picked.has(s));
+  $("#cball").className = "cb " + (all ? "on" : some ? "mixed" : ""); $("#cball").setAttribute("aria-checked", all ? "true" : some ? "mixed" : "false");
+  $("#cball").innerHTML = all ? icon("check","i") : some ? icon("minus","i") : "";
+  $("#bulk").classList.toggle("on", picked.size > 0);
+  if ($("#bulkn").textContent !== picked.size + " selected") { $("#bulkn").textContent = picked.size + " selected"; $("#live").textContent = picked.size ? picked.size + " students selected" : "Selection cleared"; }
+}
+function dayStrip(p){ const out = dayStripRaw(p); const c = k => (out.match(new RegExp('class="'+k+'"',"g"))||[]).length;
+  return `<div class="days" role="img" aria-label="${c("p")} present, ${c("l")} late, ${c("a")} absent">${out}</div><div class="dleg"><span><i style="background:var(--present)"></i>Present <b>${c("p")}</b></span><span><i style="background:var(--late)"></i>Late <b>${c("l")}</b></span><span><i style="background:var(--absent)"></i>Absent <b>${c("a")}</b></span></div>`; }
+function dayStripRaw(p){
+  let seed = p * 7 + 3; const r = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  return Array.from({length:30}, (_,i) => {
+    if (i % 7 === 6) return '<i class="h" title="Sunday"></i>';
+    const x = r() * 100;
+    const c = x < p ? "p" : x < p + (100-p)/3 ? "l" : "a";
+    return `<i class="${c}" title="${{p:"Present",l:"Late",a:"Absent"}[c]}"></i>`;
+  }).join("");
+}
+function renderPanel(){
+  const s = sel; if (!s) return;
+  const over = s.due && s.since !== "10 Dec";
+  const tabs = {
+    overview: `
+      <div class="sec"><h4>Fees<a href="#">Ledger</a></h4>
+        ${s.due ? `<div class="owe"><div><div class="v num">${inr(s.due)}</div><small>${over?`Overdue since ${s.since} · ${s.due>9000?"2 months":"1 month"}`:"Due on 10 Dec"}</small></div><button class="btn sm pri">Collect</button></div>`
+          : `<div class="owe ok"><div><div class="v">All paid up</div><small>Next bill ₹4,300 on 10 Jan</small></div></div>`}
+      </div>
+      <div class="sec"><h4>Attendance · last 30 days<a href="#">Calendar</a></h4>
+        <div class="attsum"><span class="v num">${s.att}%</span><span>this term${s.att<80?' · <b style="color:var(--red)">below the 75% bar soon</b>':''}</span></div>
+        ${dayStrip(s.att)}
+      </div>
+      <div class="sec"><h4>Latest result<a href="#">All results</a></h4>
+        ${s.res ? `<div class="res"><span class="grade">${s.res[2]}</span><div><b>${s.res[0]} · ${s.res[1]}%</b><span>Rank 12 of 42 in ${s.c} · ${s.s}</span></div></div>
+        <div class="subj">${[["English",s.res[1]+6],["Maths",s.res[1]-9],["Science",s.res[1]+2],["Social",s.res[1]-3]].map(([k,v])=>`<div><span class="muted">${k}</span><span class="track"><i style="width:${Math.min(99,v)}%"></i></span><b class="num">${Math.min(99,v)}</b></div>`).join("")}</div>`
+        : `<div class="muted">No exams yet. Joined in ${s.joined}.</div>`}
+      </div>
+      <div class="sec"><h4>Family</h4>
+        <div class="contact">${av(s.gu)}<div><b>${s.gu}</b><span class="num">${s.rel} · ${s.ph}</span></div><div class="acts"><a href="tel:+91${s.ph.replace(/\s/g,"")}" aria-label="Call ${s.gu}" style="width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--emd);background:var(--emt)">${icon("phone")}</a><button type="button" aria-label="Message ${s.gu}">${icon("msg")}</button></div></div>
+        <div class="muted" style="font-size:12.5px;margin-top:6px">Family app: signed in 2 days ago</div>
+      </div>
+      <div class="sec"><h4>Details<a href="#">Edit</a></h4>
+        <div class="facts"><div><small>Born</small><b>${s.dob}</b></div><div><small>Blood group</small><b>${s.blood}</b></div>
+        <div><small>Gender</small><b>${s.g==="F"?"Girl":"Boy"}</b></div><div><small>Admitted</small><b>${s.joined}</b></div></div>
+      </div>`,
+    fees: `<div class="sec"><h4>2026-27</h4><div class="lines num">
+        <div><span>Tuition · Apr – Dec</span><b>₹38,700</b></div><div><span>Annual charge</span><b>₹6,000</b></div><div><span>Transport · Route 3</span><b>₹13,500</b></div>
+        <div><span>Paid so far</span><b style="color:var(--emd)">− ${inr(58200 - s.due)}</b></div><div><span><b style="color:var(--ink)">Balance</b></span><b style="color:${s.due?"var(--red)":"var(--emd)"}">${s.due?inr(s.due):"₹0"}</b></div></div></div>
+      <div class="sec"><button class="btn pri" style="width:100%;justify-content:center">${icon("receipt")}Collect fee</button></div>`,
+    attendance: `<div class="sec"><h4>November</h4>${dayStrip(s.att+1)}</div><div class="sec"><h4>October</h4>${dayStrip(s.att+2)}</div>`,
+    results: s.res ? `<div class="sec"><div class="res"><span class="grade">${s.res[2]}</span><div><b>${s.res[0]}</b><span>${s.res[1]}% · published 18 Oct</span></div></div></div><div class="sec"><div class="res"><span class="grade" style="background:var(--slatet);color:var(--slate)">B</span><div><b>Unit test 1</b><span>68% · published 2 Aug</span></div></div></div>` : `<div class="sec muted">No results yet.</div>`,
+  };
+  $("#panel").innerHTML = `
+    <div class="band ${s.left?"left":""}">
+      <div class="tools"><a href="#profile" aria-label="Open full profile" style="width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:rgba(255,255,255,.8)">${icon("expand")}</a><button type="button" aria-label="More actions">${icon("more")}</button><button type="button" aria-label="Close profile (Esc)" id="pclose">${icon("x")}</button></div>
+      <div class="idrow">
+        <div class="pic">${initials(s.n)}${s.photo?"":`<span class="cam" role="img" aria-label="No photo yet">${icon("camera","i xs")}</span>`}</div>
+        <div><h2>${s.n}</h2><div class="line num">Class ${s.c} · ${s.s} · Roll ${s.roll}</div></div>
+      </div>
+      <div class="pills num"><span>${s.adm}</span><span>${s.left?"Left "+s.leftOn:"Studying"}</span>${s.isNew?"<span>Joined this month</span>":""}</div>
+    </div>
+    <div class="quick">
+      <button>${icon("receipt","i")}Collect</button><button>${icon("phone","i")}Call family</button>
+      <button>${icon("printer","i")}Print</button><button>${icon("move","i")}Move</button>
+    </div>
+    <div class="ptabs" role="tablist" aria-label="Profile sections">${["overview","fees","attendance","results"].map(t=>`<button type="button" role="tab" aria-selected="${t===ptab}" data-pt="${t}" class="${t===ptab?"on":""}">${t[0].toUpperCase()+t.slice(1)}</button>`).join("")}</div>
+    <div class="pbody">${tabs[ptab]}</div>`;
+}
+$("#rows").addEventListener("click", e => {
+  const tr = e.target.closest("tr[data-i]"); if (!tr) return;
+  const s = S[+tr.dataset.i];
+  if (e.target.closest("[data-pick]")) { picked.has(s) ? picked.delete(s) : picked.add(s); renderRows(); return; }
+  sel = s; $("#split").classList.remove("closed"); renderRows(); renderPanel();
+});
+$("#rows").addEventListener("keydown", e => { const tr = e.target.closest("tr[data-i]"); if (tr && e.key === "Enter" && e.target === tr) tr.click(); });
+$("#cball").addEventListener("click", () => {
+  const L = list(), all = L.every(s => picked.has(s));
+  L.forEach(s => all ? picked.delete(s) : picked.add(s)); renderRows();
+});
+$("#bulkx").addEventListener("click", () => { picked.clear(); renderRows(); });
+$("#panel").addEventListener("click", e => {
+  const t = e.target.closest("[data-pt]"); if (t) { ptab = t.dataset.pt; renderPanel(); }
+  if (e.target.closest("#pclose")) { $("#split").classList.add("closed"); renderRows(); }
+});
+$("#views").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setView(b.dataset.v); });
+$("#q").addEventListener("input", renderRows);
+
+/* ---------- command palette ---------- */
+let hl = 0;
+function cmdItems(q){
+  q = q.toLowerCase();
+  const acts = [["receipt","Collect fee","Fees"],["calcheck","Mark attendance","Attendance"],["userplus","Admit student","Students"],["printer","Print ID cards","Print centre"],["clip","Enter marks","Exams"]];
+  const st = S.filter(s => !q || s.n.toLowerCase().includes(q) || s.adm.toLowerCase().includes(q)).slice(0, q ? 6 : 3);
+  const ac = acts.filter(a => !q || a[1].toLowerCase().includes(q));
+  return [
+    ...(st.length ? [["Students", st.map(s => ({h:`${av(s.n)}<span><b>${s.n}</b></span>`, m:`${s.c} · ${s.s} · ${s.adm}`, s}))]] : []),
+    ...(ac.length ? [["Actions", ac.map(a => ({h:`<span class="areaic" style="width:28px;height:28px;background:var(--slatet);color:var(--ink2)">${icon(a[0])}</span><span>${a[1]}</span>`, m:a[2]}))]] : []),
+  ];
+}
+function renderCmd(){
+  const groups = cmdItems($("#cq").value); let k = 0;
+  $("#cres").innerHTML = groups.map(([g, items]) => `<div class="grp"><div class="gl">${g}</div>${items.map(it => `<div class="it ${k++===hl?"hl":""}" data-k="${k-1}">${it.h}<span class="m">${it.m}</span></div>`).join("")}</div>`).join("")
+    || `<div class="grp muted" style="padding:28px;text-align:center">Nothing called “${$("#cq").value}”.</div>`;
+  renderCmd.flat = groups.flatMap(g => g[1]);
+}
+function openCmd(){ $("#scrim").classList.add("on"); $("#cq").value = ""; hl = 0; renderCmd(); setTimeout(() => $("#cq").focus(), 10); }
+function closeCmd(){ $("#scrim").classList.remove("on"); }
+function pickCmd(i){ const it = renderCmd.flat[i]; closeCmd(); if (it && it.s){ sel = it.s; view = it.s.left ? "left" : "all"; go("students", view); $("#split").classList.remove("closed"); renderPanel(); renderRows(); } }
+$$("[data-cmd]").forEach(b => b.addEventListener("click", openCmd));
+$("#scrim").addEventListener("click", e => { if (e.target.id === "scrim") closeCmd(); const it = e.target.closest(".it"); if (it) pickCmd(+it.dataset.k); });
+$("#cq").addEventListener("input", () => { hl = 0; renderCmd(); });
+
+document.addEventListener("keydown", e => {
+  const inCmd = $("#scrim").classList.contains("on");
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); inCmd ? closeCmd() : openCmd(); return; }
+  if (inCmd) {
+    if (e.key === "Escape") closeCmd();
+    if (e.key === "ArrowDown") { hl = Math.min(hl+1, renderCmd.flat.length-1); renderCmd(); e.preventDefault(); }
+    if (e.key === "ArrowUp") { hl = Math.max(hl-1, 0); renderCmd(); e.preventDefault(); }
+    if (e.key === "Enter") pickCmd(hl);
+    return;
+  }
+  if (e.target.matches("input")) { if (e.key === "Escape") e.target.blur(); return; }
+  if (!$("#students").classList.contains("on")) return;
+  const L = list(), i = L.indexOf(sel);
+  if (e.key === "/") { e.preventDefault(); $("#q").focus(); }
+  if (e.key === "j" || e.key === "k") { sel = L[Math.max(0, Math.min(L.length-1, i + (e.key==="j"?1:-1)))] || sel; $("#split").classList.remove("closed"); renderRows(); renderPanel(); const tr = $(`#rows tr[data-i="${S.indexOf(sel)}"]`); tr && tr.focus({preventScroll:false}); }
+  if (e.key === "x" && sel) { picked.has(sel) ? picked.delete(sel) : picked.add(sel); renderRows(); }
+  if (e.key === "Escape") { if (picked.size) { picked.clear(); renderRows(); } else { $("#split").classList.add("closed"); renderRows(); } }
+});
+
+/* publish with consequence + undo */
+const dlg = $("#pubdlg"); let undoTimer;
+$("#pubbtn").addEventListener("click", () => dlg.showModal());
+dlg.addEventListener("close", () => {
+  if (dlg.returnValue !== "publish") return;
+  const t = $("#pubtask");
+  t.classList.add("done");
+  t.querySelector("b").textContent = "Half-yearly results published for Class 8 · A";
+  t.querySelector(".tx span").textContent = "Families can see them now · published by you at 9:44";
+  t.querySelector(".r").innerHTML = '<span class="tag pos"><span class="d"></span>Published</span>';
+  $("#toastmsg").textContent = "Results published to 42 families";
+  $("#toast").classList.add("on");
+  clearTimeout(undoTimer); undoTimer = setTimeout(() => $("#toast").classList.remove("on"), 8000);
+});
+$("#undo").addEventListener("click", () => {
+  const t = $("#pubtask"); t.classList.remove("done");
+  t.querySelector("b").textContent = "Half-yearly results are ready for Class 8 · A";
+  t.querySelector(".tx span").textContent = "All 7 papers checked · 42 students · families see them once published";
+  t.querySelector(".r").innerHTML = '<button class="btn sm pri" type="button" id="pubbtn">Publish…</button>';
+  $("#pubbtn").addEventListener("click", () => dlg.showModal());
+  $("#toast").classList.remove("on"); $("#live").textContent = "Publishing undone";
+});
+
+$("#note > button").addEventListener("click", () => $("#note").classList.toggle("on"));
+
+renderRows(); renderPanel();
+{ const [scr, v] = location.hash.slice(1).split("/"); go(scr === "students" ? "students" : "today", v); }
+</script>
+</body>
+</html>

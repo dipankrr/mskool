@@ -1,0 +1,881 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mskool web — v3 vibe</title>
+<meta name="theme-color" content="#F4F4F1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:light;
+  --canvas:#F4F4F1; --sheet:#FFFFFF; --sunk:#F8F8F6; --hover:#F3F3F0;
+  --ink:#1C1B19; --ink2:#3D3B37; --muted:#6B6862; --faint:#A3A09A;
+  --line:rgba(28,27,25,.08); --line2:rgba(28,27,25,.13);
+  --accent:#3B5BDB; --accentInk:#2F4AC0; --accentTint:#EEF2FF; --accentWash:rgba(59,91,219,.10);
+  --present:#2F9B66; --presentTint:#EAF6EF; --presentInk:#1F7A4D;
+  --late:#D99A1E; --lateTint:#FDF5E3; --lateInk:#9A6408;
+  --absent:#C42F45; --absentTint:#FCEDEF; --absentInk:#A82638;
+  --shadow-border:0 0 0 1px oklch(0 0 0/.06),0 1px 2px -1px oklch(0 0 0/.06),0 2px 4px 0 oklch(0 0 0/.04);
+  --shadow-border-hover:0 0 0 1px oklch(0 0 0/.09),0 1px 2px -1px oklch(0 0 0/.08),0 2px 4px 0 oklch(0 0 0/.06);
+  --shadow-pop:0 0 0 1px oklch(0 0 0/.06),0 8px 24px -4px oklch(0 0 0/.14),0 2px 6px oklch(0 0 0/.06);
+  --font:"Geist",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"Geist Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+@media (pointer:fine){html{overscroll-behavior:none}}
+body{font-family:var(--font);font-size:14px;line-height:1.45;color:var(--ink);background:var(--canvas);
+  -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;min-width:1200px;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+a{color:inherit;text-decoration:none}
+button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+h1,h2,h3{text-wrap:balance;margin:0}
+p{text-wrap:pretty;margin:0}
+ul,ol{list-style:none;margin:0;padding:0}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)} .faint{color:var(--faint)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+.skip{position:fixed;left:12px;top:-60px;z-index:100;background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;font-weight:500}
+.skip:focus{top:12px}
+svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+svg.i.md{width:18px;height:18px}
+svg.i.b{stroke-width:2}
+
+/* ---------------- shell ---------------- */
+.app{display:grid;grid-template-columns:248px 1fr;height:100vh}
+.side{display:flex;flex-direction:column;padding:12px 10px 10px 12px;min-height:0}
+.branch{display:flex;align-items:center;gap:10px;padding:6px;border-radius:12px;text-align:left;transition:background-color .15s}
+.branch:hover{background:rgba(28,27,25,.05)}
+.crest{width:32px;height:32px;border-radius:9px;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:600;font-size:13px;letter-spacing:.02em}
+.branch b{display:block;font-weight:600;font-size:13.5px;line-height:1.25}
+.branch small{display:block;color:var(--muted);font-size:12px}
+.branch .i{margin-left:auto;color:var(--faint)}
+.find{display:flex;align-items:center;gap:8px;height:34px;margin:10px 0 12px;padding:0 8px 0 10px;border-radius:10px;
+  background:var(--sheet);box-shadow:var(--shadow-border);color:var(--faint);width:100%;transition:box-shadow .15s}
+.find:hover{box-shadow:var(--shadow-border-hover);color:var(--muted)}
+kbd{font-family:var(--font);font-size:11px;font-weight:500;color:var(--muted);background:var(--canvas);border-radius:5px;padding:0 5px;line-height:18px;
+  box-shadow:inset 0 0 0 1px var(--line2);margin-left:auto;white-space:nowrap}
+.navscroll{flex:1;overflow:auto;margin:0 -4px;padding:0 4px;scrollbar-width:none}
+.navgroup+.navgroup{margin-top:14px}
+.navlabel{font-size:11.5px;font-weight:500;color:var(--faint);padding:0 10px 4px}
+.area>a{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:9px;color:var(--ink2);font-weight:500;
+  transition:background-color .15s,color .15s}
+.area>a .i{color:var(--muted)}
+.area>a:hover{background:rgba(28,27,25,.05);color:var(--ink)}
+.area.on>a{color:var(--ink)}
+.area.on>a .i{color:var(--ink)}
+.area>a .cnt{margin-left:auto;font-size:12px;color:var(--faint);font-weight:500}
+.area>a .cnt.warn{color:var(--absentInk);background:var(--absentTint);border-radius:6px;padding:0 6px;line-height:18px}
+.subs{display:none;margin:2px 0 6px 18px;padding-left:12px;border-left:1px solid var(--line2)}
+.area.on .subs{display:block}
+.subs a{display:flex;align-items:center;height:30px;padding:0 10px;border-radius:8px;color:var(--muted);font-weight:500;font-size:13.5px;position:relative;
+  transition:background-color .15s,color .15s}
+.subs a:hover{color:var(--ink);background:rgba(28,27,25,.05)}
+.subs a.on{color:var(--ink);background:var(--sheet);box-shadow:var(--shadow-border)}
+.subs a.on::before{content:"";position:absolute;left:-13px;top:7px;bottom:7px;width:2px;border-radius:2px;background:var(--accent)}
+.subs a .soon{margin-left:auto;font-size:11px;color:var(--faint)}
+.me{display:flex;align-items:center;gap:10px;padding:6px;border-radius:12px;margin-top:8px;text-align:left;transition:background-color .15s}
+.me:hover{background:rgba(28,27,25,.05)}
+.me .av{width:30px;height:30px;font-size:11.5px}
+.me b{display:block;font-size:13px;font-weight:600;line-height:1.2}
+.me small{display:block;font-size:12px;color:var(--muted)}
+.me .i{margin-left:auto;color:var(--faint)}
+
+.sheet{margin:8px 8px 8px 0;background:var(--sheet);border-radius:16px;box-shadow:var(--shadow-border);min-width:0;
+  display:flex;flex-direction:column;overflow:hidden}
+.top{display:flex;align-items:center;gap:8px;height:52px;padding:0 20px 0 24px;border-bottom:1px solid var(--line);flex:none}
+.crumbs{display:flex;align-items:center;gap:6px;color:var(--muted);font-weight:500}
+.crumbs b{color:var(--ink);font-weight:500}
+.crumbs .i{color:var(--faint);width:14px;height:14px}
+.top .grow{flex:1}
+.scroll{flex:1;overflow:auto;overscroll-behavior:contain;scroll-padding-top:16px}
+.page{padding:28px 32px 72px;max-width:1360px}
+.screen{display:none}
+.screen.on{display:block}
+
+/* ---------------- controls ---------------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:34px;padding:0 13px;border-radius:9px;font-weight:500;font-size:13.5px;white-space:nowrap;
+  transition-property:background-color,box-shadow,scale;transition-duration:.15s;transition-timing-function:ease-out}
+.btn:active{scale:.96}
+.btn.has-i{padding-left:11px}
+.btn.ink{background:var(--ink);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 1px 2px rgba(0,0,0,.2)}
+.btn.ink:hover{background:#34322E}
+.btn.sec{background:var(--sheet);color:var(--ink);box-shadow:var(--shadow-border)}
+.btn.sec:hover{box-shadow:var(--shadow-border-hover);background:var(--sunk)}
+.btn.ghost{color:var(--ink2)}
+.btn.ghost:hover{background:var(--hover)}
+.btn.sm{height:28px;padding:0 10px;font-size:12.5px;border-radius:7px}
+.btn.lg{height:42px;padding:0 18px;font-size:14.5px;border-radius:11px}
+.btn.block{width:100%}
+.link{color:var(--accentInk);font-weight:500}
+.link:hover{text-decoration:underline;text-underline-offset:3px}
+.iconbtn{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:var(--muted);position:relative;transition:background-color .15s,color .15s}
+.iconbtn:hover{background:var(--hover);color:var(--ink)}
+.iconbtn .pip{position:absolute;top:8px;right:8px;width:7px;height:7px;border-radius:50%;background:var(--absent);box-shadow:0 0 0 2px var(--sheet)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:8px;color:var(--ink2);font-weight:500;font-size:13px;transition:background-color .15s}
+.chip:hover{background:var(--hover)}
+.chip .dot{width:6px;height:6px;border-radius:50%;background:var(--present)}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500;border-radius:6px;padding:0 7px;line-height:21px;white-space:nowrap}
+.tag .d{width:6px;height:6px;border-radius:50%;background:currentColor}
+.tag.ok{color:var(--presentInk);background:var(--presentTint)}
+.tag.wait{color:var(--lateInk);background:var(--lateTint)}
+.tag.bad{color:var(--absentInk);background:var(--absentTint)}
+.tag.neu{color:var(--muted);background:var(--canvas)}
+.av{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;font-size:11px;font-weight:600;flex:none;letter-spacing:.01em}
+
+.phead{display:flex;align-items:flex-end;gap:16px;margin-bottom:24px}
+.phead h1{font-size:26px;font-weight:600;letter-spacing:-.025em;line-height:1.15}
+.phead p{color:var(--muted);margin-top:4px}
+.phead .acts{margin-left:auto;display:flex;gap:8px}
+.sec-h{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}
+.sec-h h2{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.sec-h .meta{color:var(--muted);font-size:13px}
+.sec-h .r{margin-left:auto}
+
+/* ---------------- home ---------------- */
+.stats{display:grid;grid-template-columns:1.25fr 1.25fr 1fr 1fr;border-radius:14px;box-shadow:var(--shadow-border);margin-bottom:36px}
+.stat{padding:18px 20px 16px;min-width:0;position:relative;transition:background-color .15s}
+.stat+.stat{border-left:1px solid var(--line)}
+.stat:first-child{border-radius:14px 0 0 14px}.stat:last-child{border-radius:0 14px 14px 0}
+.stat:hover{background:var(--sunk)}
+.stat .k{display:flex;align-items:center;gap:6px;color:var(--muted);font-weight:500;font-size:13px}
+.stat .k .i{width:15px;height:15px}
+.stat .v{font-size:30px;font-weight:600;letter-spacing:-.03em;margin-top:6px;line-height:1.1}
+.stat .v small{font-size:17px;color:var(--muted);font-weight:500;margin-left:1px;letter-spacing:0}
+.stat .s{color:var(--muted);font-size:12.5px;margin-top:4px}
+.stat .s b{color:var(--ink);font-weight:500}
+.stat .s .up{color:var(--presentInk);font-weight:500}
+.stat .s .dn{color:var(--absentInk);font-weight:500}
+.stat .viz{position:absolute;right:18px;top:18px}
+.seg{display:flex;gap:2px;height:6px;margin-top:12px;max-width:260px}
+.seg i{display:block;border-radius:1px}
+.seg i:first-child{border-radius:3px 1px 1px 3px}.seg i:last-child{border-radius:1px 3px 3px 1px}
+.spark{display:flex;align-items:flex-end;gap:3px;height:34px;margin-top:10px;max-width:260px}
+.spark i{flex:1;background:#DEDCD6;border-radius:2px 2px 1px 1px;min-height:2px;position:relative}
+.spark i.off{background:#EDECE8}
+.spark i.today{background:var(--accent)}
+.spark i:hover{background:#BDBAB2}
+.spark i.today:hover{background:var(--accentInk)}
+
+.split2{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:40px;margin-bottom:40px}
+.todo{border-top:1px solid var(--line)}
+.todo li{display:flex;align-items:center;gap:14px;padding:13px 4px 13px 2px;border-bottom:1px solid var(--line)}
+.todo .mark{width:8px;height:8px;border-radius:50%;flex:none;margin:0 4px 0 6px}
+.todo .tx{flex:1;min-width:0}
+.todo .tx b{display:block;font-weight:500}
+.todo .tx > span{display:block;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.todo .when{font-size:12.5px;color:var(--muted);white-space:nowrap}
+.todo .when.soon{color:var(--lateInk);font-weight:500}
+.todo .grp{padding:16px 0 6px;color:var(--faint);font-weight:500;font-size:12px;border-bottom:1px solid var(--line)}
+.agenda{border-top:1px solid var(--line)}
+.agenda li{display:grid;grid-template-columns:44px 1fr;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}
+.agenda .dt{line-height:1.15}
+.agenda .dt small{display:block;font-size:11.5px;color:var(--faint);font-weight:500}
+.agenda .dt b{font-size:17px;font-weight:600;letter-spacing:-.02em}
+.agenda .today .dt b{color:var(--accent)}
+.agenda .e{font-weight:500}
+.agenda .e small{display:block;font-weight:400;color:var(--muted);font-size:12.5px}
+.agenda .e+.e{margin-top:6px}
+
+table{width:100%;border-collapse:separate;border-spacing:0}
+th{font-size:12.5px;font-weight:500;color:var(--muted);text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--sheet)}
+td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+th.r,td.r{text-align:right}
+tr.click{cursor:pointer}
+tbody tr{transition:background-color .1s}
+tbody tr.click:hover td{background:var(--sunk)}
+.meter{display:flex;align-items:center;gap:10px}
+.meter .t{width:88px;height:4px;border-radius:2px;background:#ECEBE7;overflow:hidden}
+.meter .t i{display:block;height:100%;border-radius:2px}
+.meter b{font-weight:500;min-width:38px}
+
+/* ---------------- students ---------------- */
+.views{display:flex;gap:2px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+.views button{height:38px;padding:0 10px;font-weight:500;color:var(--muted);display:flex;align-items:center;gap:7px;position:relative;transition:color .15s}
+.views button:hover{color:var(--ink)}
+.views button.on{color:var(--ink)}
+.views button.on::after{content:"";position:absolute;left:6px;right:6px;bottom:-1px;height:2px;background:var(--ink);border-radius:2px}
+.views .n{font-size:12px;color:var(--faint);font-weight:500}
+.views button.on .n{color:var(--muted)}
+.filters{display:flex;gap:8px;align-items:center;margin-bottom:14px}
+.search{display:flex;align-items:center;gap:8px;height:34px;width:320px;padding:0 10px;border-radius:9px;box-shadow:inset 0 0 0 1px var(--line2);color:var(--faint);transition:box-shadow .15s}
+.search:focus-within{box-shadow:inset 0 0 0 1px var(--accent),0 0 0 3px var(--accentWash)}
+.search input{border:0;outline:0;background:none;flex:1;min-width:0;color:var(--ink)}
+.search input::placeholder{color:var(--faint)}
+.fbtn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 11px;border-radius:9px;color:var(--ink2);font-weight:500;
+  box-shadow:inset 0 0 0 1px var(--line2);transition:background-color .15s}
+.fbtn:hover{background:var(--sunk)}
+.fbtn b{font-weight:500;color:var(--accentInk)}
+.filters .r{margin-left:auto;display:flex;gap:4px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px;align-items:start}
+.layout.closed{grid-template-columns:minmax(0,1fr) 0}
+.layout.closed .pane{display:none}
+.st td:first-child,.st th:first-child{width:40px;padding-right:0}
+.st tbody tr.sel td{background:var(--accentTint)}
+.st tbody tr.sel td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
+.st tbody tr:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:0}
+.cb{width:16px;height:16px;border-radius:5px;box-shadow:inset 0 0 0 1.5px #C9C6BF;display:grid;place-items:center;color:#fff;position:relative;background:var(--sheet);transition:background-color .12s,box-shadow .12s}
+.cb::after{content:"";position:absolute;inset:-12px}
+.cb.on,.cb.mixed{background:var(--accent);box-shadow:none}
+.cb svg{width:11px;height:11px;stroke-width:3}
+.who{display:flex;align-items:center;gap:10px;min-width:0}
+.who .av{width:32px;height:32px;border-radius:9px;font-size:12px}
+.who .av.nophoto{box-shadow:inset 0 0 0 1.5px var(--late)}
+.who b{display:block;font-weight:500;white-space:nowrap}
+.who > div > span{display:block;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.two b{display:block;font-weight:500;white-space:nowrap}
+.two span{display:block;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.dues{font-weight:500;white-space:nowrap}
+.dues.over{color:var(--absentInk)}
+.dues small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
+.tfoot{display:flex;align-items:center;gap:12px;padding:12px 4px 0;color:var(--muted);font-size:13px}
+.tfoot .r{margin-left:auto;display:flex;gap:6px}
+.keys{display:flex;gap:10px;font-size:12px;color:var(--faint)}
+.keys kbd{margin:0 3px 0 0}
+
+.pane{position:sticky;top:0;border-radius:14px;box-shadow:var(--shadow-border);overflow:hidden;background:var(--sheet)}
+.pane .ph{padding:16px 16px 14px;display:flex;gap:12px;align-items:flex-start;border-bottom:1px solid var(--line)}
+.pane .pic{width:52px;height:52px;border-radius:13px;display:grid;place-items:center;font-weight:600;font-size:17px;position:relative;flex:none}
+.pane .pic .cam{position:absolute;right:-4px;bottom:-4px;width:20px;height:20px;border-radius:6px;background:var(--lateTint);color:var(--lateInk);display:grid;place-items:center;box-shadow:0 0 0 2px var(--sheet)}
+.pane .pic .cam svg{width:12px;height:12px;stroke-width:2}
+.pane h2{font-size:18px;font-weight:600;letter-spacing:-.02em;line-height:1.2}
+.pane .line{color:var(--muted);font-size:13px;margin-top:2px}
+.pane .tags{display:flex;gap:6px;margin-top:8px}
+.pane .tools{margin-left:auto;display:flex;gap:2px;margin-top:-4px;margin-right:-6px}
+.pane .tools .iconbtn{width:30px;height:30px}
+.pacts{display:flex;gap:6px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.pacts .btn{flex:1}
+.pacts .btn.icon{flex:none;width:32px;padding:0}
+.psec{padding:14px 16px;border-bottom:1px solid var(--line)}
+.psec:last-child{border-bottom:0}
+.psec h3{font-size:12.5px;font-weight:500;color:var(--muted);margin-bottom:10px;display:flex}
+.psec h3 a{margin-left:auto}
+.owe{display:flex;align-items:center;gap:12px}
+.owe .v{font-size:22px;font-weight:600;letter-spacing:-.025em;color:var(--absentInk);line-height:1.1}
+.owe .v.ok{color:var(--presentInk);font-size:15px}
+.owe small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+.owe .btn{margin-left:auto}
+.days{display:grid;grid-template-columns:repeat(15,1fr);gap:3px}
+.days i{aspect-ratio:1;border-radius:3px;display:block;background:#EFEEEA}
+.days i.p{background:var(--present)} .days i.l{background:var(--late)} .days i.a{background:var(--absent)}
+.dleg{display:flex;gap:12px;margin-top:9px;font-size:12px;color:var(--muted)}
+.dleg span{display:inline-flex;align-items:center;gap:5px}
+.dleg b{color:var(--ink);font-weight:500}
+.dleg i{width:8px;height:8px;border-radius:2px;display:inline-block}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+.kv small{display:block;color:var(--muted);font-size:12px}
+.kv b{font-weight:500}
+.res{display:flex;align-items:center;gap:12px}
+.res .g{width:40px;height:40px;border-radius:10px;background:var(--canvas);display:grid;place-items:center;font-weight:600;font-size:15px}
+.res b{display:block;font-weight:500}
+.res span{color:var(--muted);font-size:12.5px}
+
+.bulk{position:fixed;left:calc(50% + 124px);bottom:24px;translate:-50% 140%;opacity:0;visibility:hidden;z-index:40;
+  background:var(--ink);color:#fff;border-radius:13px;padding:5px 5px 5px 14px;display:flex;align-items:center;gap:2px;box-shadow:var(--shadow-pop);
+  transition-property:translate,opacity,visibility;transition-duration:.2s;transition-timing-function:cubic-bezier(.2,0,0,1)}
+.bulk.on{translate:-50% 0;opacity:1;visibility:visible}
+.bulk .n{font-weight:500;margin-right:10px;white-space:nowrap}
+.bulk button{height:32px;padding:0 11px;border-radius:8px;display:flex;align-items:center;gap:7px;font-weight:500;font-size:13px;white-space:nowrap;transition:background-color .15s}
+.bulk button:hover{background:rgba(255,255,255,.12)}
+.bulk .sep{width:1px;height:18px;background:rgba(255,255,255,.18);margin:0 3px}
+
+/* ---------------- collect ---------------- */
+.counter{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:28px;align-items:start}
+.bigsearch{display:flex;align-items:center;gap:10px;height:46px;padding:0 14px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--line2);margin-bottom:18px;color:var(--faint)}
+.bigsearch:focus-within{box-shadow:inset 0 0 0 1px var(--accent),0 0 0 3px var(--accentWash)}
+.bigsearch input{flex:1;border:0;outline:0;background:none;font-size:15px;color:var(--ink)}
+.who-lg{display:flex;align-items:center;gap:14px;padding:4px 0 18px}
+.who-lg .av{width:48px;height:48px;border-radius:12px;font-size:16px}
+.who-lg b{font-size:18px;font-weight:600;letter-spacing:-.02em}
+.who-lg > div > span{display:block;color:var(--muted);font-size:13px}
+.who-lg .r{margin-left:auto;display:flex;gap:6px}
+.lines{border-top:1px solid var(--line)}
+.ln{display:grid;grid-template-columns:28px 1fr auto auto;gap:12px;align-items:center;padding:12px 4px 12px 2px;border-bottom:1px solid var(--line);cursor:pointer;transition:background-color .1s}
+.ln:hover{background:var(--sunk)}
+.ln b{font-weight:500}
+.ln small{display:block;color:var(--muted);font-size:12.5px}
+.ln .amt{font-weight:500;min-width:84px;text-align:right}
+.ln.unpicked .amt,.ln.unpicked b{color:var(--muted)}
+.lnsum{display:flex;justify-content:space-between;padding:14px 4px 0;font-weight:500}
+.lnsum span{color:var(--muted);font-weight:400}
+.hist{margin-top:32px}
+.hist li{display:flex;align-items:center;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line);font-size:13.5px}
+.hist li:first-child{border-top:1px solid var(--line)}
+.hist .rc{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
+.hist .r{margin-left:auto;font-weight:500}
+
+.pay{position:sticky;top:0;border-radius:16px;box-shadow:var(--shadow-border);padding:6px;background:var(--canvas)}
+.pay .in{background:var(--sheet);border-radius:10px;box-shadow:var(--shadow-border);padding:18px}
+.pay .tot small{color:var(--muted);font-weight:500;font-size:13px}
+.pay .tot .v{font-size:36px;font-weight:600;letter-spacing:-.035em;line-height:1.1;margin-top:2px}
+.pay .tot .x{color:var(--muted);font-size:12.5px;margin-top:2px}
+.lbl{display:block;font-size:12.5px;font-weight:500;color:var(--ink2);margin:18px 0 7px}
+.modes{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:var(--canvas);border-radius:10px;padding:3px}
+.modes button{height:32px;border-radius:7px;font-weight:500;font-size:13px;color:var(--muted);transition:background-color .15s,color .15s,box-shadow .15s}
+.modes button:hover{color:var(--ink)}
+.modes button[aria-pressed="true"]{background:var(--sheet);color:var(--ink);box-shadow:var(--shadow-border)}
+.field{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border-radius:9px;box-shadow:inset 0 0 0 1px var(--line2);transition:box-shadow .15s}
+.field:focus-within{box-shadow:inset 0 0 0 1px var(--accent),0 0 0 3px var(--accentWash)}
+.field input{flex:1;border:0;outline:0;background:none;min-width:0;font-size:15px;font-weight:500}
+.field .pre{color:var(--muted);font-weight:500}
+.hint{font-size:12.5px;color:var(--muted);margin-top:7px}
+.hint b{color:var(--ink);font-weight:500}
+.pay .go{margin-top:20px}
+.pay .after{font-size:12.5px;color:var(--muted);text-align:center;margin-top:10px}
+.pay .foot{display:flex;justify-content:space-between;padding:10px 10px 4px;font-size:12.5px;color:var(--muted)}
+.pay .foot b{color:var(--ink);font-weight:500}
+.pay .foot[hidden]{display:none}
+.done{text-align:center;padding:10px 4px 4px}
+.done .ok{width:44px;height:44px;border-radius:12px;background:var(--presentTint);color:var(--presentInk);display:grid;place-items:center;margin:0 auto 12px}
+.done .ok svg{width:22px;height:22px;stroke-width:2}
+.done h3{font-size:17px;font-weight:600;letter-spacing:-.015em}
+.done p{color:var(--muted);margin-top:4px;font-size:13px}
+.done .rc{font-family:var(--mono);color:var(--ink);font-size:13px}
+.done .row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+
+.blank{display:grid;place-items:center;text-align:center;padding:120px 20px;color:var(--muted)}
+.blank b{display:block;color:var(--ink);font-size:16px;font-weight:600;margin-bottom:4px}
+
+/* note */
+.note{position:fixed;right:20px;bottom:20px;z-index:50}
+.note>button{height:32px;padding:0 12px;border-radius:9px;background:#FFF8DB;color:#6B4E00;font-weight:500;font-size:12.5px;box-shadow:0 0 0 1px rgba(107,78,0,.18),0 4px 12px rgba(0,0,0,.08)}
+.note .body{display:none;position:absolute;right:0;bottom:42px;width:340px;background:#FFFCEB;border-radius:12px;padding:14px 16px;
+  box-shadow:0 0 0 1px rgba(107,78,0,.18),0 12px 32px rgba(0,0,0,.14);font-size:13px;color:#4A3A0A}
+.note.on .body{display:block}
+.note ul{list-style:disc;padding-left:18px;display:grid;gap:6px}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="sr" aria-live="polite" id="live"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="calcheck" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"/></symbol>
+  <symbol id="wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+  <symbol id="clip" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 14l2 2 4-4"/></symbol>
+  <symbol id="brief" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></symbol>
+  <symbol id="layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></symbol>
+  <symbol id="printer" viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="updown" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="phone" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="filter" viewBox="0 0 24 24"><path d="M3 6h18M7 12h10M10 18h4"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+  <symbol id="upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></symbol>
+  <symbol id="camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4zM22 2 11 13"/></symbol>
+  <symbol id="idcard" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="12" r="2"/><path d="M14 10h4M14 14h4"/></symbol>
+  <symbol id="receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+  <symbol id="userplus" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></symbol>
+  <symbol id="move" viewBox="0 0 24 24"><path d="M17 3l4 4-4 4M21 7H9M7 21l-4-4 4-4M3 17h12"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></symbol>
+</svg>
+
+<div class="app">
+  <!-- ============== SIDEBAR ============== -->
+  <aside class="side" aria-label="Sidebar">
+    <button class="branch" type="button" aria-label="Switch branch: Demo Public School">
+      <span class="crest" aria-hidden="true">DP</span>
+      <span><b>Demo Public School</b><small>Demo Trust · 2026-27</small></span>
+      <svg class="i" aria-hidden="true"><use href="#updown"/></svg>
+    </button>
+    <button class="find" type="button" data-cmd aria-label="Search students, receipts and actions">
+      <svg class="i" aria-hidden="true"><use href="#search"/></svg><span>Search or jump to…</span><kbd>Ctrl&nbsp;K</kbd>
+    </button>
+
+    <nav class="navscroll" aria-label="Main" id="nav">
+      <div class="navgroup">
+        <div class="area" data-area="home"><a href="#home"><svg class="i md" aria-hidden="true"><use href="#home"/></svg>Home</a></div>
+      </div>
+      <div class="navgroup">
+        <div class="navlabel">Daily</div>
+        <div class="area" data-area="students">
+          <a href="#students"><svg class="i md" aria-hidden="true"><use href="#users"/></svg>Students<span class="cnt num">446</span></a>
+          <div class="subs">
+            <a href="#students" data-s="students">All students</a>
+            <a href="#x/admissions">Admissions</a>
+            <a href="#x/photos">Photos</a>
+            <a href="#x/promotions">Promotions<span class="soon">Soon</span></a>
+          </div>
+        </div>
+        <div class="area" data-area="attendance">
+          <a href="#x/attendance"><svg class="i md" aria-hidden="true"><use href="#calcheck"/></svg>Attendance<span class="cnt warn num" aria-label="3 sections not marked">3</span></a>
+          <div class="subs"><a href="#x/attendance">Today</a><a href="#x/attendance-cal">Calendar</a><a href="#x/attendance-rep">Reports</a></div>
+        </div>
+        <div class="area" data-area="fees">
+          <a href="#collect"><svg class="i md" aria-hidden="true"><use href="#wallet"/></svg>Fees</a>
+          <div class="subs">
+            <a href="#collect" data-s="collect">Collect</a>
+            <a href="#x/dues">Dues</a>
+            <a href="#x/receipts">Receipts</a>
+            <a href="#x/daybook">Day book</a>
+            <a href="#x/fee-setup">Fee setup</a>
+          </div>
+        </div>
+      </div>
+      <div class="navgroup">
+        <div class="navlabel">Academics</div>
+        <div class="area" data-area="exams">
+          <a href="#x/exams"><svg class="i md" aria-hidden="true"><use href="#clip"/></svg>Exams &amp; results</a>
+          <div class="subs"><a href="#x/exams">Exams</a><a href="#x/marks">Marks</a><a href="#x/results">Results</a></div>
+        </div>
+        <div class="area" data-area="classes">
+          <a href="#x/classes"><svg class="i md" aria-hidden="true"><use href="#layers"/></svg>Classes &amp; subjects</a>
+          <div class="subs"><a href="#x/classes">Classes</a><a href="#x/subjects">Subjects</a><a href="#x/timetable">Timetable<span class="soon">Soon</span></a></div>
+        </div>
+      </div>
+      <div class="navgroup">
+        <div class="navlabel">Office</div>
+        <div class="area" data-area="print">
+          <a href="#x/print"><svg class="i md" aria-hidden="true"><use href="#printer"/></svg>Print &amp; documents</a>
+          <div class="subs"><a href="#x/print">Print centre</a><a href="#x/idcards">ID cards</a><a href="#x/reportcards">Report cards</a><a href="#x/admitcards">Admit cards</a><a href="#x/certs">Certificates<span class="soon">Soon</span></a></div>
+        </div>
+        <div class="area" data-area="staff">
+          <a href="#x/staff"><svg class="i md" aria-hidden="true"><use href="#brief"/></svg>Staff</a>
+          <div class="subs"><a href="#x/staff">All staff</a><a href="#x/roles">Roles &amp; access</a></div>
+        </div>
+        <div class="area" data-area="settings">
+          <a href="#x/settings"><svg class="i md" aria-hidden="true"><use href="#gear"/></svg>School settings</a>
+          <div class="subs"><a href="#x/settings">Branches &amp; sessions</a><a href="#x/numbers">Admission numbers</a><a href="#x/website">Website</a></div>
+        </div>
+      </div>
+    </nav>
+
+    <button class="me" type="button" aria-label="Account: Priya Bose, Principal">
+      <span class="av" style="background:#E8E6E0;color:var(--ink2)">PB</span>
+      <span><b>Priya Bose</b><small>Principal</small></span>
+      <svg class="i" aria-hidden="true"><use href="#updown"/></svg>
+    </button>
+  </aside>
+
+  <!-- ============== SHEET ============== -->
+  <div class="sheet">
+    <header class="top">
+      <div class="crumbs" id="crumbs"></div>
+      <div class="grow"></div>
+      <button class="chip" type="button" aria-label="Session 2026-27"><span class="dot" aria-hidden="true"></span>2026-27<svg class="i" aria-hidden="true" style="width:13px;height:13px;color:var(--faint)"><use href="#down"/></svg></button>
+      <button class="iconbtn" type="button" aria-label="Notifications, 4 new"><svg class="i md" aria-hidden="true"><use href="#bell"/></svg><span class="pip" aria-hidden="true"></span></button>
+      <button class="btn ink has-i" type="button"><svg class="i b" aria-hidden="true"><use href="#plus"/></svg>New</button>
+    </header>
+
+    <div class="scroll" id="scroll">
+      <main class="page" id="main">
+
+        <!-- ============== HOME ============== -->
+        <section class="screen" id="s-home" aria-labelledby="h-home">
+          <div class="phead">
+            <div>
+              <h1 id="h-home">Good morning, Priya</h1>
+              <p>Saturday, 6 December · half day, school closes at 12:30</p>
+            </div>
+            <div class="acts">
+              <a class="btn sec has-i" href="#x/attendance"><svg class="i" aria-hidden="true"><use href="#calcheck"/></svg>Mark attendance</a>
+              <a class="btn ink has-i" href="#collect"><svg class="i" aria-hidden="true"><use href="#receipt"/></svg>Collect fee</a>
+            </div>
+          </div>
+
+          <div class="stats">
+            <a class="stat" href="#x/attendance">
+              <div class="k">In school today</div>
+              <div class="v num">92.4<small>%</small></div>
+              <div class="s num"><b>412</b> of 446 · <span class="up">+1.8</span> vs last Sat</div>
+              <div class="seg" role="img" aria-label="398 present, 14 late, 22 absent, 12 not marked">
+                <i style="flex:398;background:var(--present)"></i><i style="flex:14;background:var(--late)"></i><i style="flex:22;background:var(--absent)"></i><i style="flex:12;background:#E4E2DD"></i>
+              </div>
+            </a>
+            <a class="stat" href="#collect">
+              <div class="k">Collected today</div>
+              <div class="v num" data-money="35930"></div>
+              <div class="s num">14 receipts · <b data-lakh="343000"></b> of <span data-lakh="510000"></span> this month</div>
+              <div class="spark" id="spark" role="img" aria-label="Collections over the last 14 school days"></div>
+            </a>
+            <a class="stat" href="#students/dues">
+              <div class="k">Overdue</div>
+              <div class="v num" data-money="149000" style="color:var(--absentInk)"></div>
+              <div class="s">20 students · oldest since 10 Sep</div>
+            </a>
+            <a class="stat" href="#x/attendance">
+              <div class="k">Sections not marked</div>
+              <div class="v num">3<small> of 14</small></div>
+              <div class="s">4-B, 7-A and 9-B</div>
+            </a>
+          </div>
+
+          <div class="split2">
+            <div>
+              <div class="sec-h"><h2>Waiting on you</h2><span class="meta">6 things only your role can finish</span></div>
+              <ul class="todo">
+                <li class="grp">Before school closes</li>
+                <li><span class="mark" style="background:var(--late)" aria-hidden="true"></span>
+                  <div class="tx"><b>3 sections haven't marked attendance</b><span>4-B Ritika Roy · 7-A Arjun Sen · 9-B Farah Khan is on leave</span></div>
+                  <button class="btn sm sec" type="button">Remind</button><a class="btn sm sec" href="#x/attendance">Mark 9-B</a></li>
+                <li><span class="mark" style="background:var(--late)" aria-hidden="true"></span>
+                  <div class="tx"><b>Confirm 2 cheque payments</b><span><span data-money="4250"></span> · Aditi Sharma, Kabir Singh · deposited Thursday</span></div>
+                  <span class="when soon">2 days old</span><a class="btn sm sec" href="#x/receipts">Review</a></li>
+                <li class="grp">This week</li>
+                <li><span class="mark" style="background:var(--accent)" aria-hidden="true"></span>
+                  <div class="tx"><b>Half-yearly results ready for Class 8-A</b><span>All 7 papers checked · 42 families will see them once published</span></div>
+                  <a class="btn sm sec" href="#x/results">Review &amp; publish</a></li>
+                <li><span class="mark" style="background:var(--accent)" aria-hidden="true"></span>
+                  <div class="tx"><b>Mock test: 5 of 9 papers have marks missing</b><span>Science 7-A, Maths 9-B and 3 more</span></div>
+                  <span class="when soon">Closes Mon</span><a class="btn sm sec" href="#x/marks">See papers</a></li>
+                <li><span class="mark" style="background:var(--faint)" aria-hidden="true"></span>
+                  <div class="tx"><b>6 new admissions have no fee plan</b><span>They won't be billed for December until one is assigned</span></div>
+                  <a class="btn sm sec" href="#x/fee-setup">Assign</a></li>
+                <li><span class="mark" style="background:var(--faint)" aria-hidden="true"></span>
+                  <div class="tx"><b>38 students have no photo</b><span>Their ID cards can't print · most are in Classes 1 and 2</span></div>
+                  <a class="btn sm sec" href="#students/nophoto">See who</a></li>
+              </ul>
+            </div>
+            <div>
+              <div class="sec-h"><h2>Coming up</h2><span class="r"><a class="link" href="#x/attendance-cal">Calendar</a></span></div>
+              <ol class="agenda">
+                <li class="today"><div class="dt"><small>Today</small><b>6</b></div><div><div class="e">Half day<small>Closes at 12:30</small></div></div></li>
+                <li><div class="dt"><small>Mon</small><b>8</b></div><div><div class="e">Unit test 2 begins<small>Classes 6–10 · 9 papers</small></div></div></li>
+                <li><div class="dt"><small>Wed</small><b>10</b></div><div><div class="e">December fees due<small><span data-lakh="167000"></span> still open</small></div><div class="e">Parent meeting<small>Classes 9 and 10</small></div></div></li>
+                <li><div class="dt"><small>Fri</small><b>12</b></div><div><div class="e">Unit test 2 ends</div></div></li>
+                <li><div class="dt"><small>Thu</small><b>25</b></div><div><div class="e">Christmas<small>Holiday</small></div></div></li>
+              </ol>
+            </div>
+          </div>
+
+          <div class="sec-h"><h2>Classes today</h2><span class="meta">sections that need a look come first</span><span class="r"><a class="link" href="#x/classes">All classes</a></span></div>
+          <table class="cls">
+            <thead><tr><th scope="col">Section</th><th scope="col">Class teacher</th><th scope="col" class="r">Students</th><th scope="col">Present today</th><th scope="col">December fees</th><th scope="col">Next exam</th></tr></thead>
+            <tbody id="clsrows"></tbody>
+          </table>
+        </section>
+
+        <!-- ============== STUDENTS ============== -->
+        <section class="screen" id="s-students" aria-labelledby="h-st">
+          <div class="phead">
+            <div><h1 id="h-st">Students</h1><p class="num">446 studying in 14 sections · 6 joined this month</p></div>
+            <div class="acts">
+              <a class="btn sec has-i" href="#x/import"><svg class="i" aria-hidden="true"><use href="#upload"/></svg>Import from Excel</a>
+              <a class="btn ink has-i" href="#x/admissions"><svg class="i b" aria-hidden="true"><use href="#plus"/></svg>Admit student</a>
+            </div>
+          </div>
+          <div class="views" role="group" aria-label="Saved views" id="views">
+            <button type="button" data-v="all">All studying <span class="n num">446</span></button>
+            <button type="button" data-v="dues">With dues <span class="n num">20</span></button>
+            <button type="button" data-v="nophoto">No photo <span class="n num">38</span></button>
+            <button type="button" data-v="new">New this month <span class="n num">6</span></button>
+            <button type="button" data-v="left">Left <span class="n num">12</span></button>
+          </div>
+          <div class="filters">
+            <label class="search"><svg class="i" aria-hidden="true"><use href="#search"/></svg><input id="q" name="q" type="search" autocomplete="off" spellcheck="false" aria-label="Search students" placeholder="Name, admission no. or phone…"><kbd>/</kbd></label>
+            <button class="fbtn" type="button">Class <b>All</b><svg class="i" aria-hidden="true" style="width:13px;height:13px;color:var(--faint)"><use href="#down"/></svg></button>
+            <button class="fbtn" type="button"><svg class="i" aria-hidden="true"><use href="#filter"/></svg>Filter</button>
+            <div class="r"><button class="btn ghost sm has-i" type="button"><svg class="i" aria-hidden="true"><use href="#download"/></svg>Export</button></div>
+          </div>
+          <div class="layout" id="layout">
+            <div>
+              <table class="st">
+                <thead><tr><th scope="col"><button type="button" role="checkbox" aria-checked="false" aria-label="Select all shown" class="cb" id="cball"></button></th>
+                  <th scope="col">Student</th><th scope="col">Class</th><th scope="col">Guardian</th><th scope="col">Attendance</th><th scope="col" class="r">Dues</th></tr></thead>
+                <tbody id="rows"></tbody>
+              </table>
+              <div class="tfoot"><span id="shown" class="num"></span>
+                <div class="keys"><span><kbd>J</kbd><kbd>K</kbd>move</span><span><kbd>X</kbd>select</span><span><kbd>Esc</kbd>close</span></div>
+                <div class="r"><button class="btn sm sec" type="button">Previous</button><button class="btn sm sec" type="button">Next</button></div></div>
+            </div>
+            <aside class="pane" id="pane" aria-label="Student details"></aside>
+          </div>
+          <div class="bulk" id="bulk" role="toolbar" aria-label="Bulk actions">
+            <span class="n num" id="bulkn"></span>
+            <button type="button"><svg class="i" aria-hidden="true"><use href="#idcard"/></svg>Print ID cards</button>
+            <button type="button"><svg class="i" aria-hidden="true"><use href="#send"/></svg>Send family login</button>
+            <button type="button"><svg class="i" aria-hidden="true"><use href="#move"/></svg>Move section</button>
+            <span class="sep" aria-hidden="true"></span>
+            <button type="button" id="bulkx" aria-label="Clear selection"><svg class="i" aria-hidden="true"><use href="#x"/></svg></button>
+          </div>
+        </section>
+
+        <!-- ============== COLLECT ============== -->
+        <section class="screen" id="s-collect" aria-labelledby="h-co">
+          <div class="phead">
+            <div><h1 id="h-co">Collect fee</h1><p class="num">Today at this counter: <b data-money="35930" style="color:var(--ink);font-weight:500"></b> from 14 receipts</p></div>
+            <div class="acts"><a class="btn sec has-i" href="#x/daybook"><svg class="i" aria-hidden="true"><use href="#history"/></svg>Day book</a></div>
+          </div>
+          <div class="counter">
+            <div>
+              <label class="bigsearch"><svg class="i md" aria-hidden="true"><use href="#search"/></svg>
+                <input id="cs" type="search" autocomplete="off" spellcheck="false" aria-label="Find student" value="Chirag Das" placeholder="Student name, admission no. or parent's phone…"><kbd>/</kbd></label>
+              <div class="who-lg">
+                <span class="av" style="background:#E3EEF9;color:#2A5FA6">CD</span>
+                <div><b>Chirag Das</b><span class="num">Class 6-A · Roll 14 · DPS/24/0142 · Rakesh Das, 98300 41226</span></div>
+                <div class="r"><a class="btn sm ghost has-i" href="#students"><svg class="i" aria-hidden="true"><use href="#expand"/></svg>Profile</a></div>
+              </div>
+              <div class="sec-h"><h2>What's owed</h2><span class="meta">tick what is being paid today</span></div>
+              <div class="lines" id="lines" role="group" aria-label="Fee lines"></div>
+              <div class="lnsum num"><span>Paying for</span><b id="paying"></b></div>
+
+              <div class="hist">
+                <div class="sec-h"><h2>Earlier receipts</h2><span class="r"><a class="link" href="#x/receipts">Ledger</a></span></div>
+                <ul>
+                  <li><span class="rc">RCP-2026-00098</span><span>September tuition</span><span class="muted">12 Sep · Cash</span><span class="r num" data-money="4300"></span></li>
+                  <li><span class="rc">RCP-2026-00051</span><span>August tuition + transport</span><span class="muted">9 Aug · UPI</span><span class="r num" data-money="6100"></span></li>
+                  <li><span class="rc">RCP-2026-00007</span><span>Annual charge + April – July</span><span class="muted">14 Apr · Cheque</span><span class="r num" data-money="23200"></span></li>
+                </ul>
+              </div>
+            </div>
+
+            <aside class="pay" aria-label="Payment">
+              <div class="in" id="payin"></div>
+              <div class="foot" id="payfoot"><span>Receipt no. will be</span><b class="num" style="font-family:var(--mono);font-weight:500">RCP-2026-00143</b></div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- ============== placeholder ============== -->
+        <section class="screen" id="s-x"><div class="blank"><div><b id="xname">Not drawn yet</b>This mockup only draws Home, Students and Collect fee.<br>The sidebar shows where everything else will live.</div></div></section>
+      </main>
+    </div>
+  </div>
+</div>
+
+<div class="note" id="note">
+  <div class="body">
+    <b>v3: a fresh look, not v1 or v2</b>
+    <ul style="margin-top:8px">
+      <li>Calm, warm greys; ink buttons; one cobalt accent for "you are here" and links. Red, amber, green only mean status.</li>
+      <li>Content sits on one white sheet. Sections are spacing and hairlines, not a pile of cards.</li>
+      <li>Sidebar: 9 areas in 3 groups; the open area shows its pages. Nothing is listed twice. "Soon" marks planned modules.</li>
+      <li>Click around: Students (views, J/K, tick rows), Fees › Collect (tick lines, pay, receipt).</li>
+    </ul>
+  </div>
+  <button type="button">Mockup notes</button>
+</div>
+
+<script>
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const icon = (id, cls="i") => `<svg class="${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
+const INR = new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:0});
+const inr = n => INR.format(n);
+const lakh = n => "₹" + new Intl.NumberFormat("en-IN",{maximumFractionDigits:2}).format(n/100000) + "L";
+const fill = (root=document) => { root.querySelectorAll("[data-money]").forEach(e => e.textContent = inr(+e.dataset.money)); root.querySelectorAll("[data-lakh]").forEach(e => e.textContent = lakh(+e.dataset.lakh)); };
+const hues = [["#E3EEF9","#2A5FA6"],["#EFE9F8","#6943B3"],["#FBEDE2","#A8521A"],["#E6F3EC","#24774D"],["#F8E8EF","#A33A68"],["#E9F1F3","#2D6E7E"],["#F3EFE3","#7A6417"]];
+const initials = n => n.split(" ").map(w => w[0]).slice(0,2).join("");
+const hueOf = n => hues[[...n].reduce((a,c)=>a+c.charCodeAt(0),0) % hues.length];
+const av = (n, cls="") => { const [bg,fg] = hueOf(n); return `<span class="av ${cls}" style="background:${bg};color:${fg}" aria-hidden="true">${initials(n)}</span>`; };
+fill();
+
+/* ---------- routing ---------- */
+const names = {admissions:"Admissions",photos:"Photos",promotions:"Promotions",attendance:"Attendance","attendance-cal":"Calendar","attendance-rep":"Attendance reports",dues:"Dues",receipts:"Receipts",daybook:"Day book","fee-setup":"Fee setup",exams:"Exams",marks:"Marks",results:"Results",classes:"Classes",subjects:"Subjects",timetable:"Timetable",print:"Print centre",idcards:"ID cards",reportcards:"Report cards",admitcards:"Admit cards",certs:"Certificates",staff:"Staff",roles:"Roles & access",settings:"Branches & sessions",numbers:"Admission numbers",website:"Website",import:"Import"};
+const areaOf = k => ({admissions:"students",photos:"students",promotions:"students",attendance:"attendance","attendance-cal":"attendance","attendance-rep":"attendance",dues:"fees",receipts:"fees",daybook:"fees","fee-setup":"fees",exams:"exams",marks:"exams",results:"exams",classes:"classes",subjects:"classes",timetable:"classes",print:"print",idcards:"print",reportcards:"print",admitcards:"print",certs:"print",staff:"staff",roles:"staff",settings:"settings",numbers:"settings",website:"settings",import:"students"})[k];
+const areaName = {home:"Home",students:"Students",attendance:"Attendance",fees:"Fees",exams:"Exams & results",classes:"Classes & subjects",print:"Print & documents",staff:"Staff",settings:"School settings"};
+function route(){
+  const [scr, arg] = (location.hash.slice(1) || "home").split("/");
+  let id = scr, area = scr, page = null;
+  if (scr === "collect") { area = "fees"; page = "Collect"; }
+  if (scr === "students") { page = null; }
+  if (scr === "x") { id = "x"; area = areaOf(arg) || "home"; page = names[arg] || arg; $("#xname").textContent = page; }
+  if (!["home","students","collect","x"].includes(id)) { id = "home"; area = "home"; }
+  $$(".screen").forEach(s => s.classList.toggle("on", s.id === "s-" + id));
+  $$(".area").forEach(a => a.classList.toggle("on", a.dataset.area === area));
+  $$(".subs a").forEach(a => { const on = a.getAttribute("href") === location.hash || (id==="students" && a.dataset.s==="students") || (id==="collect" && a.dataset.s==="collect"); a.classList.toggle("on", on); on ? a.setAttribute("aria-current","page") : a.removeAttribute("aria-current"); });
+  $$(".area>a").forEach(a => a.removeAttribute("aria-current"));
+  const cur = $(`.area[data-area="${area}"]>a`); if (cur && !$(`.area[data-area="${area}"] .subs a.on`)) cur.setAttribute("aria-current","page");
+  $("#crumbs").innerHTML = area === "home" ? "<b>Home</b>" : `<span>${areaName[area]}</span>${icon("right")}<b>${page || (id==="students" ? "All students" : areaName[area])}</b>`;
+  if (id === "students") setView(arg || "all", true);
+  $("#scroll").scrollTop = 0;
+}
+addEventListener("hashchange", route);
+
+/* ---------- home ---------- */
+const spark = [18,22,9,0,31,27,24,15,0,29,41,26,19,36], mx = Math.max(...spark);
+$("#spark").innerHTML = spark.map((v,i) => `<i class="${i===13?"today":""} ${v?"":"off"}" style="height:${v?Math.max(8,v/mx*100):6}%" title="${v?inr(v*1000):"Holiday"}"></i>`).join("");
+const classes = [
+  {c:"9-B", t:"Farah Khan", s:38, p:null, f:41, ex:"Mon · Unit test 2"},
+  {c:"7-A", t:"Arjun Sen", s:36, p:null, f:58, ex:"Mon · Unit test 2"},
+  {c:"4-B", t:"Ritika Roy", s:30, p:null, f:72, ex:"—"},
+  {c:"8-B", t:"Sourav Pal", s:34, p:79, f:49, ex:"Mon · Unit test 2"},
+  {c:"6-A", t:"Meena Das", s:42, p:98, f:64, ex:"Mon · Unit test 2"},
+  {c:"10-A", t:"Rahul Verma", s:40, p:95, f:81, ex:"Mon · Unit test 2"},
+  {c:"2-A", t:"Nandini Ghosh", s:28, p:93, f:88, ex:"—"},
+];
+const tone = p => p < 85 ? "var(--absent)" : p < 92 ? "var(--late)" : "var(--present)";
+$("#clsrows").innerHTML = classes.map(r => `<tr class="click" tabindex="0">
+  <th scope="row" style="font-weight:500;color:var(--ink);font-size:14px">Class ${r.c}</th>
+  <td><div class="who">${av(r.t)}<span style="font-size:14px;color:var(--ink)">${r.t}</span></div></td>
+  <td class="r num">${r.s}</td>
+  <td>${r.p==null ? `<span class="tag wait"><span class="d"></span>Not marked</span>` : `<div class="meter"><span class="t"><i style="width:${r.p}%;background:${tone(r.p)}"></i></span><b class="num">${r.p}%</b>${r.p<85?'<span class="tag bad">Low</span>':''}</div>`}</td>
+  <td><div class="meter"><span class="t"><i style="width:${r.f}%;background:${r.f<50?"var(--absent)":"var(--ink2)"}"></i></span><b class="num">${r.f}%</b></div></td>
+  <td class="${r.ex==="—"?"faint":""}">${r.ex}</td></tr>`).join("");
+
+/* ---------- students ---------- */
+const S = [
+  {n:"Chirag Das",adm:"DPS/24/0142",c:"6",s:"A",roll:14,g:"M",gu:"Rakesh Das",rel:"Father",ph:"98300 41226",att:88,due:9100,since:"10 Oct",photo:true,res:["Half-yearly",71,"B"],dob:"12 Mar 2014",blood:"B+",joined:"Apr 2024"},
+  {n:"Aditi Sharma",adm:"DPS/23/0087",c:"6",s:"A",roll:2,g:"F",gu:"Sunita Sharma",rel:"Mother",ph:"98741 22019",att:97,due:0,photo:true,res:["Half-yearly",92,"A+"],dob:"3 Jul 2014",blood:"O+",joined:"Apr 2023"},
+  {n:"Farhan Ali",adm:"DPS/26/0391",c:"6",s:"A",roll:42,g:"M",gu:"Imran Ali",rel:"Father",ph:"90073 55810",att:100,due:0,photo:false,isNew:true,res:null,dob:"21 Jan 2014",blood:"A+",joined:"Dec 2026"},
+  {n:"Bhavya Rao",adm:"DPS/22/0033",c:"8",s:"A",roll:5,g:"F",gu:"Kiran Rao",rel:"Father",ph:"99030 18402",att:91,due:8600,since:"10 Nov",photo:true,res:["Half-yearly",84,"A"],dob:"9 Sep 2012",blood:"AB+",joined:"Apr 2022"},
+  {n:"Harsh Kulkarni",adm:"DPS/21/0019",c:"9",s:"B",roll:17,g:"M",gu:"Vikas Kulkarni",rel:"Father",ph:"98361 70044",att:79,due:8600,since:"10 Oct",photo:true,res:["Half-yearly",58,"C"],dob:"30 May 2011",blood:"O-",joined:"Apr 2021"},
+  {n:"Aarav Mehta",adm:"DPS/23/0101",c:"7",s:"A",roll:1,g:"M",gu:"Pooja Mehta",rel:"Mother",ph:"97480 33912",att:93,due:8600,since:"10 Nov",photo:true,res:["Half-yearly",76,"B+"],dob:"18 Feb 2013",blood:"B+",joined:"Apr 2023"},
+  {n:"Esha Iyer",adm:"DPS/24/0166",c:"5",s:"A",roll:9,g:"F",gu:"Lakshmi Iyer",rel:"Mother",ph:"98306 12873",att:96,due:0,photo:true,res:["Half-yearly",88,"A"],dob:"2 Dec 2015",blood:"A-",joined:"Apr 2024"},
+  {n:"Ishita Banerjee",adm:"DPS/26/0388",c:"6",s:"A",roll:41,g:"F",gu:"Soumen Banerjee",rel:"Father",ph:"98315 66420",att:100,due:0,photo:false,isNew:true,res:null,dob:"14 Aug 2014",blood:"B+",joined:"Dec 2026"},
+  {n:"Rupam Basak",adm:"DPS/25/0274",c:"7",s:"A",roll:30,g:"M",gu:"Tapas Basak",rel:"Father",ph:"90510 77231",att:84,due:3200,since:"10 Dec",photo:true,res:["Half-yearly",63,"B-"],dob:"7 Nov 2013",blood:"O+",joined:"Apr 2025"},
+  {n:"Ananya Ghosh",adm:"DPS/20/0008",c:"10",s:"A",roll:4,g:"F",gu:"Debasish Ghosh",rel:"Father",ph:"98040 21178",att:98,due:0,photo:true,res:["Half-yearly",95,"A+"],dob:"25 Apr 2011",blood:"A+",joined:"Apr 2020"},
+  {n:"Kabir Singh",adm:"DPS/22/0051",c:"8",s:"B",roll:22,g:"M",gu:"Harpreet Singh",rel:"Father",ph:"98110 90347",att:90,due:2400,since:"10 Dec",photo:true,res:["Half-yearly",69,"B"],dob:"11 Jan 2012",blood:"B-",joined:"Apr 2022"},
+  {n:"Meera Nair",adm:"DPS/25/0233",c:"2",s:"A",roll:16,g:"F",gu:"Anil Nair",rel:"Father",ph:"94330 18826",att:95,due:0,photo:false,res:["Term 1",90,"A+"],dob:"6 Jun 2019",blood:"O+",joined:"Apr 2025"},
+  {n:"Vihaan Gupta",adm:"DPS/25/0240",c:"1",s:"A",roll:11,g:"M",gu:"Neha Gupta",rel:"Mother",ph:"98741 63305",att:92,due:0,photo:false,res:["Term 1",86,"A"],dob:"19 Oct 2020",blood:"A+",joined:"Apr 2025"},
+  {n:"Nikhil Joshi",adm:"DPS/21/0024",c:"9",s:"B",roll:19,g:"M",gu:"Sameer Joshi",rel:"Father",ph:"98365 20117",att:74,due:17200,since:"10 Sep",photo:true,res:["Half-yearly",49,"D"],dob:"4 Aug 2011",blood:"O+",joined:"Apr 2021"},
+  {n:"Tanvi Patil",adm:"DPS/23/0112",c:"7",s:"A",roll:33,g:"F",gu:"Rohini Patil",rel:"Mother",ph:"97320 88415",att:97,due:0,photo:true,res:["Half-yearly",89,"A"],dob:"15 Dec 2012",blood:"A+",joined:"Apr 2023"},
+  {n:"Diya Mukherjee",adm:"DPS/26/0379",c:"3",s:"A",roll:28,g:"F",gu:"Partha Mukherjee",rel:"Father",ph:"98301 55068",att:94,due:0,photo:false,isNew:true,res:null,dob:"9 Feb 2018",blood:"B+",joined:"Dec 2026"},
+  {n:"Riya Sen",adm:"DPS/19/0002",c:"10",s:"A",roll:27,g:"F",gu:"Amit Sen",rel:"Father",ph:"98312 40556",att:0,due:0,photo:true,left:true,leftOn:"Nov 2026",res:["Half-yearly",77,"B+"],dob:"2 Oct 2010",blood:"AB-",joined:"Apr 2019"},
+];
+let view = "all", sel = S[0], picked = new Set(), paneOpen = true;
+const totals = {all:446,dues:20,nophoto:38,new:6,left:12};
+function list(){
+  const q = $("#q").value.trim().toLowerCase(), qd = q.replace(/\s/g,"");
+  return S.filter(s => {
+    if (view==="all" && s.left) return false;
+    if (view==="dues" && !s.due) return false;
+    if (view==="nophoto" && (s.photo||s.left)) return false;
+    if (view==="new" && !s.isNew) return false;
+    if (view==="left" && !s.left) return false;
+    return !q || s.n.toLowerCase().includes(q) || s.adm.toLowerCase().includes(q) || (qd && /^\d+$/.test(qd) && s.ph.replace(/\s/g,"").includes(qd));
+  }).sort((a,b) => view==="dues" ? b.due-a.due : 0);
+}
+function setView(v, fromRoute){
+  view = v;
+  $$("#views button").forEach(b => { b.classList.toggle("on", b.dataset.v===v); b.setAttribute("aria-pressed", b.dataset.v===v); });
+  if (!fromRoute) history.replaceState(null,"","#students"+(v==="all"?"":"/"+v));
+  const L = list(); if (L.length && !L.includes(sel)) sel = L[0];
+  renderRows(); renderPane();
+}
+const attTone = p => p<80 ? "var(--absent)" : p<90 ? "var(--late)" : "var(--present)";
+function renderRows(){
+  const L = list();
+  $("#rows").innerHTML = L.map(s => `<tr class="click ${paneOpen && s===sel?"sel":""}" tabindex="0" data-i="${S.indexOf(s)}" aria-label="${s.n}, Class ${s.c}-${s.s}">
+    <td><button type="button" role="checkbox" aria-checked="${picked.has(s)}" aria-label="Select ${s.n}" class="cb ${picked.has(s)?"on":""}" data-pick>${picked.has(s)?icon("check"):""}</button></td>
+    <td><div class="who">${av(s.n, s.photo?"":"nophoto")}<div><b>${s.n}</b><span class="num">${s.adm}${s.isNew?' · <span style="color:var(--accentInk)">New</span>':''}${s.photo?'':' · No photo'}</span></div></div></td>
+    <td><div class="two num"><b>${s.c}-${s.s}</b><span>Roll ${s.roll}</span></div></td>
+    <td><div class="two"><b>${s.gu}</b><span class="num">${s.ph}</span></div></td>
+    <td>${s.left?`<span class="tag neu">Left ${s.leftOn}</span>`:`<div class="meter"><span class="t" style="width:52px"><i style="width:${s.att}%;background:${attTone(s.att)}"></i></span><b class="num">${s.att}%</b></div>`}</td>
+    <td class="r">${s.due?`<span class="dues num ${s.since!=="10 Dec"?"over":""}">${inr(s.due)}<small>${s.since==="10 Dec"?"due 10 Dec":"since "+s.since}</small></span>`:`<span class="faint">—</span>`}</td></tr>`).join("")
+    || `<tr><td colspan="6"><div class="blank" style="padding:48px"><div><b>No student matches “${$("#q").value}”</b>Check the spelling, or search by admission no. or phone.<br><button class="btn sm sec" type="button" style="margin-top:12px" onclick="document.querySelector('#q').value='';renderRows()">Clear search</button></div></div></td></tr>`;
+  $("#shown").textContent = $("#q").value ? `${L.length} match${L.length===1?"":"es"}` : `Showing ${L.length} of ${totals[view]}`;
+  const all = L.length && L.every(s=>picked.has(s)), some = L.some(s=>picked.has(s));
+  $("#cball").className = "cb " + (all?"on":some?"mixed":""); $("#cball").innerHTML = all?icon("check"):some?icon("minus"):""; $("#cball").setAttribute("aria-checked", all?"true":some?"mixed":"false");
+  $("#bulk").classList.toggle("on", picked.size>0);
+  const t = picked.size + " selected"; if ($("#bulkn").textContent !== t) { $("#bulkn").textContent = t; $("#live").textContent = picked.size ? t : ""; }
+  $("#layout").classList.toggle("closed", !paneOpen);
+}
+function strip(p){
+  let seed = p*7+3; const r = () => (seed = (seed*9301+49297)%233280)/233280; const c = {p:0,l:0,a:0};
+  const cells = Array.from({length:30},(_,i) => { if (i%7===6) return '<i title="Sunday"></i>'; const x=r()*100, k = x<p?"p":x<p+(100-p)/2?"l":"a"; c[k]++; return `<i class="${k}" title="${{p:"Present",l:"Late",a:"Absent"}[k]}"></i>`; }).join("");
+  return `<div class="days" role="img" aria-label="Last 30 days: ${c.p} present, ${c.l} late, ${c.a} absent">${cells}</div><div class="dleg"><span><i style="background:var(--present)"></i>Present <b>${c.p}</b></span><span><i style="background:var(--late)"></i>Late <b>${c.l}</b></span><span><i style="background:var(--absent)"></i>Absent <b>${c.a}</b></span></div>`;
+}
+function renderPane(){
+  const s = sel; if (!s) return; const [bg,fg] = hueOf(s.n); const over = s.due && s.since!=="10 Dec";
+  $("#pane").innerHTML = `
+    <div class="ph">
+      <div class="pic" style="background:${bg};color:${fg}" aria-hidden="true">${initials(s.n)}${s.photo?"":`<span class="cam">${icon("camera")}</span>`}</div>
+      <div style="min-width:0"><h2>${s.n}</h2><div class="line num">Class ${s.c}-${s.s} · Roll ${s.roll} · ${s.adm}</div>
+        <div class="tags">${s.left?`<span class="tag neu">Left ${s.leftOn}</span>`:`<span class="tag ok"><span class="d"></span>Studying</span>`}${s.isNew?'<span class="tag neu">Joined this month</span>':''}${s.photo?'':'<span class="tag wait">No photo</span>'}</div></div>
+      <div class="tools"><a class="iconbtn" href="#x/profile" aria-label="Open full profile">${icon("expand")}</a><button class="iconbtn" type="button" id="pclose" aria-label="Close (Esc)">${icon("x")}</button></div>
+    </div>
+    <div class="pacts">${s.due?`<a class="btn sm ink has-i" href="#collect">${icon("receipt")}Collect</a>`:''}<a class="btn sm sec has-i" href="tel:+91${s.ph.replace(/\s/g,"")}">${icon("phone")}Call family</a><button class="btn sm sec icon" type="button" aria-label="More actions">${icon("more")}</button></div>
+    <div class="psec"><h3>Fees<a class="link" href="#x/receipts">Ledger</a></h3>
+      ${s.due?`<div class="owe"><div><div class="v num">${inr(s.due)}</div><small>${over?`Overdue since ${s.since}`:"Due on 10 Dec"}</small></div></div>`:`<div class="owe"><div><div class="v ok">All paid up</div><small>Next bill on 10 Jan</small></div></div>`}</div>
+    <div class="psec"><h3>Attendance · last 30 days<a class="link" href="#x/attendance-cal">Calendar</a></h3>${strip(s.att||90)}</div>
+    <div class="psec"><h3>Latest result</h3>${s.res?`<div class="res"><span class="g">${s.res[2]}</span><div><b>${s.res[0]} · ${s.res[1]}%</b><span>Rank 12 of 42 in ${s.c}-${s.s}</span></div></div>`:`<span class="muted">No exams yet · joined ${s.joined}</span>`}</div>
+    <div class="psec"><h3>Family &amp; details</h3><div class="kv">
+      <div><small>${s.rel}</small><b>${s.gu}</b></div><div><small>Phone</small><b class="num">${s.ph}</b></div>
+      <div><small>Born</small><b>${s.dob}</b></div><div><small>Blood group</small><b>${s.blood}</b></div></div></div>`;
+}
+$("#rows").addEventListener("click", e => {
+  const tr = e.target.closest("tr[data-i]"); if (!tr) return; const s = S[+tr.dataset.i];
+  if (e.target.closest("[data-pick]")) { picked.has(s)?picked.delete(s):picked.add(s); renderRows(); return; }
+  sel = s; paneOpen = true; renderRows(); renderPane();
+});
+$("#rows").addEventListener("keydown", e => { const tr = e.target.closest("tr[data-i]"); if (tr && e.key==="Enter" && e.target===tr) tr.click(); });
+$("#cball").addEventListener("click", () => { const L = list(), all = L.every(s=>picked.has(s)); L.forEach(s => all?picked.delete(s):picked.add(s)); renderRows(); });
+$("#bulkx").addEventListener("click", () => { picked.clear(); renderRows(); });
+$("#pane").addEventListener("click", e => { if (e.target.closest("#pclose")) { paneOpen = false; renderRows(); } });
+$("#views").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setView(b.dataset.v); });
+$("#q").addEventListener("input", renderRows);
+
+/* ---------- collect ---------- */
+const lines = [
+  {id:1, t:"October tuition", d:"Was due 10 Oct", amt:4300, over:true, on:true},
+  {id:2, t:"November tuition", d:"Was due 10 Nov", amt:4300, over:true, on:true},
+  {id:3, t:"Late fee", d:"₹250 a month, Oct and Nov", amt:500, over:true, on:true},
+  {id:4, t:"December tuition", d:"Due 10 Dec", amt:4300, over:false, on:false},
+];
+let mode = "Cash", received = null, paid = false;
+const total = () => lines.filter(l=>l.on).reduce((a,l)=>a+l.amt,0);
+function renderLines(){
+  $("#lines").innerHTML = lines.map(l => `<div class="ln ${l.on?"":"unpicked"}" data-l="${l.id}">
+    <button type="button" role="checkbox" aria-checked="${l.on}" aria-label="${l.t}, ${inr(l.amt)}" class="cb ${l.on?"on":""}">${l.on?icon("check"):""}</button>
+    <div><b>${l.t}</b><small>${l.d}</small></div>
+    ${l.over?'<span class="tag bad">Overdue</span>':'<span class="tag neu">Not due yet</span>'}
+    <span class="amt num">${inr(l.amt)}</span></div>`).join("");
+  $("#paying").textContent = inr(total());
+}
+function renderPay(){
+  const t = total(), r = received ?? t, change = r - t;
+  $("#payfoot").hidden = paid;
+  if (paid) {
+    $("#payin").innerHTML = `<div class="done"><div class="ok">${icon("check")}</div><h3>${inr(t)} received</h3>
+      <p>Receipt <span class="rc">RCP-2026-00143</span> · ${mode}</p>
+      <div class="row"><button class="btn sec has-i" type="button">${icon("printer")}Print</button><button class="btn sec has-i" type="button">${icon("send")}Send to family</button></div>
+      <button class="btn ink block" type="button" id="next" style="margin-top:8px">Next student <kbd style="margin-left:6px;background:rgba(255,255,255,.14);box-shadow:none;color:rgba(255,255,255,.8)">/</kbd></button></div>`;
+    $("#next").onclick = () => { paid = false; received = null; $("#cs").value = ""; renderPay(); $("#cs").focus(); };
+    return;
+  }
+  $("#payin").innerHTML = `
+    <div class="tot"><small>To collect</small><div class="v num">${inr(t)}</div><div class="x">${lines.filter(l=>l.on).length} lines · Chirag Das, 6-A</div></div>
+    <span class="lbl" id="ml">Paid by</span>
+    <div class="modes" role="group" aria-labelledby="ml">${["Cash","UPI","Cheque","Bank"].map(m=>`<button type="button" aria-pressed="${m===mode}" data-m="${m}">${m}</button>`).join("")}</div>
+    ${mode==="Cash" ? `<label class="lbl" for="rcv">Cash received</label>
+      <div class="field"><span class="pre">₹</span><input id="rcv" name="received" inputmode="numeric" autocomplete="off" value="${r}" aria-describedby="chg"></div>
+      <div class="hint num" id="chg">${change>0?`Give back <b>${inr(change)}</b>`:change<0?`<span style="color:var(--absentInk)">Short by <b style="color:inherit">${inr(-change)}</b>; the rest stays due</span>`:"Exact amount"}</div>`
+    : `<label class="lbl" for="ref">${mode==="Cheque"?"Cheque number":mode==="UPI"?"UPI reference":"Bank reference"}</label>
+      <div class="field"><input id="ref" name="ref" autocomplete="off" spellcheck="false" placeholder="${mode==="Cheque"?"e.g. 004512…":"e.g. 4129 8810 3321…"}"></div>
+      ${mode==="Cheque"?'<div class="hint">Counts as paid once you confirm the cheque has cleared</div>':''}`}
+    <button class="btn ink lg block go" type="button" id="dopay" ${t?"":"disabled"}>Collect ${inr(t)}</button>
+    <div class="after">Prints the receipt and sends it to the family app</div>`;
+  $$("#payin .modes button").forEach(b => b.onclick = () => { mode = b.dataset.m; renderPay(); });
+  const rcv = $("#rcv"); if (rcv) rcv.oninput = () => { received = +rcv.value.replace(/\D/g,"") || 0; const c = received - total(); $("#chg").innerHTML = c>0?`Give back <b>${inr(c)}</b>`:c<0?`<span style="color:var(--absentInk)">Short by <b style="color:inherit">${inr(-c)}</b>; the rest stays due</span>`:"Exact amount"; };
+  $("#dopay").onclick = () => { paid = true; renderPay(); $("#live").textContent = `${inr(t)} received. Receipt RCP-2026-00143.`; };
+}
+$("#lines").addEventListener("click", e => { const row = e.target.closest("[data-l]"); if (!row) return; const l = lines.find(x=>x.id==row.dataset.l); l.on = !l.on; received = null; renderLines(); renderPay(); });
+
+/* ---------- keys ---------- */
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input")) { if (e.key==="Escape") e.target.blur(); return; }
+  const scr = $(".screen.on").id;
+  if (e.key==="/") { e.preventDefault(); (scr==="s-collect"?$("#cs"):$("#q")).focus(); return; }
+  if (scr!=="s-students") return;
+  const L = list(), i = L.indexOf(sel);
+  if (e.key==="j"||e.key==="k") { sel = L[Math.max(0,Math.min(L.length-1,i+(e.key==="j"?1:-1)))]||sel; paneOpen = true; renderRows(); renderPane(); const tr = $(`#rows tr[data-i="${S.indexOf(sel)}"]`); tr && tr.focus(); }
+  if (e.key==="x" && sel) { picked.has(sel)?picked.delete(sel):picked.add(sel); renderRows(); }
+  if (e.key==="Escape") { if (picked.size) picked.clear(); else paneOpen = false; renderRows(); }
+});
+$("#note > button").addEventListener("click", () => $("#note").classList.toggle("on"));
+
+renderLines(); renderPay(); fill(); route();
+</script>
+</body>
+</html>
