@@ -91,6 +91,11 @@ export function DraftSheetScreen() {
   const [shots, setShots] = useState<Record<string, Shot>>({});
   const [done, setDone] = useState<DraftSaveResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [importAt, setImportAt] = useState<{ x: number; y: number } | null>(null);
+  const [nameAt, setNameAt] = useState<{ x: number; y: number } | null>(null);
+  const [pinned, setPinned] = useState(true);
+  // Scrolling down tucks the save buttons away; scrolling up brings them back.
+  const [footerAway, setFooterAway] = useState(false);
   const uploads = useUploadQueue();
 
   useUnsavedChanges((Object.keys(shots).length > 0 || draft.sync === "failed") && !done, {
@@ -274,6 +279,38 @@ export function DraftSheetScreen() {
     void runSave(readyIds);
   };
 
+  // ── Imports into this draft ──────────────────────────────────────────
+  const goExcel = () => {
+    void draft.flush().then(() =>
+      router.push({
+        pathname: "/students/add-many-excel",
+        params: {
+          classId: params.classId,
+          ...(params.sectionId ? { sectionId: params.sectionId } : {}),
+          ...(params.isNew ? { isNew: params.isNew } : {}),
+          from: "sheet",
+        },
+      }),
+    );
+  };
+  const goPaper = () => {
+    // Keep the start question's answer: the chatbot never sends New admission.
+    const answers = new Set(filled.map((r) => r.values.isNewAdmission ?? ""));
+    const only = answers.size === 1 ? [...answers][0] : "";
+    const isNew = only === "Yes" ? "1" : only === "No" ? "0" : params.isNew;
+    void draft.flush().then(() =>
+      router.push({
+        pathname: "/students/add-many-paper",
+        params: {
+          classId: params.classId,
+          from: "sheet",
+          ...(params.sectionId ? { sectionId: params.sectionId } : {}),
+          ...(isNew ? { isNew } : {}),
+        },
+      }),
+    );
+  };
+
   // ── States ───────────────────────────────────────────────────────────
   const status =
     draft.sync === "saving" || draft.sync === "pending"
@@ -288,19 +325,9 @@ export function DraftSheetScreen() {
       status={status}
       statusTone={draft.sync === "failed" ? "critical" : undefined}
       onColumns={() => setColumnsOpen(true)}
-      onImport={() => {
+      onImport={(at) => {
         s.setSelected(null);
-        void draft.flush().then(() =>
-          router.push({
-            pathname: "/students/add-many-excel",
-            params: {
-              classId: params.classId,
-              ...(params.sectionId ? { sectionId: params.sectionId } : {}),
-              ...(params.isNew ? { isNew: params.isNew } : {}),
-              from: "sheet",
-            },
-          }),
-        );
+        setImportAt(at);
       }}
       testID="add-many-sheet-title"
     />
@@ -459,6 +486,9 @@ export function DraftSheetScreen() {
                 setRowOpen({ id, focus: null });
               }}
               onColumn={(key, at) => s.setMenu({ key, at })}
+              pinned={pinned}
+              onNameHead={setNameAt}
+              onScrollDir={(dir) => setFooterAway(dir === "down")}
               bottomPad={spacing.lg}
               footer={
                 <Pressable
@@ -485,28 +515,37 @@ export function DraftSheetScreen() {
               remove: (id) => removeRow(id, true),
               clearNumber: sheet.data?.autoNumbers === false ? null : (id) => setCell([id], "admissionNumber", ""),
               ask: rows.some((r) => r.page || r.line) ? askChatbot : null,
-              paste: () => {
-                // Keep the start question's answer: the chatbot never sends New admission.
-                const answers = new Set(filled.map((r) => r.values.isNewAdmission ?? ""));
-                const only = answers.size === 1 ? [...answers][0] : "";
-                const isNew = only === "Yes" ? "1" : only === "No" ? "0" : undefined;
-                router.push({
-                  pathname: "/students/add-many-paper",
-                  params: {
-                    classId: params.classId,
-                    from: "sheet",
-                    ...(params.sectionId ? { sectionId: params.sectionId } : {}),
-                    ...(isNew ? { isNew } : {}),
-                  },
-                });
-              },
+              paste: goPaper,
             }}
           />
         )}
         {tab === "sheet" ? bar : null}
-        {typing && tab === "sheet" ? null : footer}
+        {tab === "sheet" && (typing || (footerAway && !sel && !draft.saving)) ? null : footer}
       </KeyboardAvoidingView>
 
+      {importAt ? (
+        <ColumnMenu
+          at={{ x: importAt.x - 120, y: importAt.y }}
+          items={[
+            { icon: "upload", label: t.sheet.importExcel, onPress: goExcel },
+            { icon: "camera", label: t.sheet.importPaper, onPress: goPaper },
+          ]}
+          onClose={() => setImportAt(null)}
+        />
+      ) : null}
+      {nameAt ? (
+        <ColumnMenu
+          at={nameAt}
+          items={[
+            {
+              icon: "pin",
+              label: pinned ? t.sheet.unpinName : t.sheet.pinName,
+              onPress: () => setPinned((p) => !p),
+            },
+          ]}
+          onClose={() => setNameAt(null)}
+        />
+      ) : null}
       {s.menu ? (
         <ColumnMenu at={s.menu.at} items={s.menuItems(s.menu.key)} onClose={() => s.setMenu(null)} />
       ) : null}

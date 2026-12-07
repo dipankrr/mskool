@@ -144,6 +144,8 @@ const iconMap = {
   leave: { ios: "rectangle.portrait.and.arrow.right", android: "logout" },
   copySession: { ios: "square.on.square", android: "content-copy" },
   whatsapp: { ios: "message.fill", android: "chat" },
+  upload: { ios: "square.and.arrow.down", android: "file-upload" },
+  pin: { ios: "pin.fill", android: "push-pin" },
 } as const satisfies Record<
   string,
   { ios: SFSymbol; android: keyof typeof MaterialIcons.glyphMap }

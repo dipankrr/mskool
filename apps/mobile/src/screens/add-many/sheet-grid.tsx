@@ -108,6 +108,9 @@ export function SheetGrid({
   onColumn,
   footer,
   bottomPad,
+  pinned = true,
+  onNameHead,
+  onScrollDir,
 }: {
   columns: Column[];
   rows: GridRow[];
@@ -117,7 +120,14 @@ export function SheetGrid({
   onColumn?: (key: ColumnKey, at: { x: number; y: number }) => void;
   footer?: React.ReactNode;
   bottomPad: number;
+  /** Name stays put while the rest slides sideways; unpinned it slides with them. */
+  pinned?: boolean;
+  /** The Name header was pressed (its menu: pin or unpin). */
+  onNameHead?: (at: { x: number; y: number }) => void;
+  /** Which way the rows are being scrolled, for hiding the footer on the way down. */
+  onScrollDir?: (dir: "down" | "up") => void;
 }) {
+  const lastY = useRef(0);
   const rows = useSteadyRows(freshRows);
   const columns = useSteadyColumns(freshColumns);
   const onSelect = useSteady(freshSelect);
@@ -145,7 +155,7 @@ export function SheetGrid({
   const viewW = useRef(0);
   useEffect(() => {
     if (!selectedKey || selectedKey === "name") return;
-    let left = 0;
+    let left = pinned ? 0 : NAME_WIDTH;
     for (const c of columns) {
       if (c.key === selectedKey) {
         const right = left + c.width;
@@ -155,15 +165,48 @@ export function SheetGrid({
       }
       left += c.width;
     }
-  }, [selectedKey, columns]);
+  }, [selectedKey, columns, pinned]);
+
+  // Pinning moves the name in or out of the sliding part: start that part from its left edge.
+  useEffect(() => {
+    across.current?.scrollTo({ x: 0, animated: false });
+    head.current?.scrollTo({ x: 0, animated: false });
+    scrollX.current = 0;
+  }, [pinned]);
+
+  const nameHead = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Name column"
+      disabled={!onNameHead}
+      onPress={(e) => onNameHead?.({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY })}
+      style={[styles.th, styles.nameCol, pinned ? styles.pinShadow : null, styles.thName]}
+      testID="add-many-col-name"
+    >
+      <ThemedText style={[styles.thText, styles.lead]}>#</ThemedText>
+      <ThemedText style={styles.thText}>
+        NAME{onNameHead ? " ▾" : ""}
+      </ThemedText>
+    </Pressable>
+  );
+  const nameBody = (
+    <View style={[styles.nameColWrap, pinned ? styles.pinShadow : null]}>
+      {rows.map((r) => (
+        <NameCell
+          key={r.id}
+          row={r}
+          on={selected?.rowId === r.id && selectedKey === "name"}
+          onSelect={onSelect}
+          onOpenRow={onOpenRow}
+        />
+      ))}
+    </View>
+  );
 
   return (
     <View style={styles.sheet}>
       <View style={styles.headRow}>
-        <View style={[styles.th, styles.nameCol, styles.pinShadow, styles.thName]}>
-          <ThemedText style={[styles.thText, styles.lead]}>#</ThemedText>
-          <ThemedText style={styles.thText}>NAME</ThemedText>
-        </View>
+        {pinned ? nameHead : null}
         <ScrollView
           ref={head}
           horizontal
@@ -171,6 +214,7 @@ export function SheetGrid({
           showsHorizontalScrollIndicator={false}
           style={styles.grow}
         >
+          {pinned ? null : nameHead}
           {columns.map((c) => {
             const on = selectedKey === c.key;
             return (
@@ -203,19 +247,20 @@ export function SheetGrid({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingBottom: bottomPad }}
         style={styles.grow}
+        scrollEventThrottle={32}
+        onScroll={(e) => {
+          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+          const y = contentOffset.y;
+          const dy = y - lastY.current;
+          if (Math.abs(dy) < 12) return;
+          lastY.current = y;
+          // Near the top or the bottom the footer comes back.
+          const atEnd = y <= 0 || y + layoutMeasurement.height >= contentSize.height - 24;
+          onScrollDir?.(dy > 0 && !atEnd ? "down" : "up");
+        }}
       >
         <View style={styles.body}>
-          <View style={[styles.nameColWrap, styles.pinShadow]}>
-            {rows.map((r) => (
-              <NameCell
-                key={r.id}
-                row={r}
-                on={selected?.rowId === r.id && selectedKey === "name"}
-                onSelect={onSelect}
-                onOpenRow={onOpenRow}
-              />
-            ))}
-          </View>
+          {pinned ? nameBody : null}
           <ScrollView
             ref={across}
             horizontal
@@ -230,6 +275,7 @@ export function SheetGrid({
               head.current?.scrollTo({ x: e.nativeEvent.contentOffset.x, animated: false });
             }}
           >
+            {pinned ? null : nameBody}
             <View>
               {rows.map((r) => (
                 <RowCells

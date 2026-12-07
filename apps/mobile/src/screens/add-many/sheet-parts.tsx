@@ -26,8 +26,8 @@ export function SheetHeader({
   status: string;
   statusTone?: "critical";
   onColumns: () => void;
-  /** An Excel or CSV file into this draft (the draft sheet only). */
-  onImport?: () => void;
+  /** Opens the import choices (Excel or a paper register) beside the icon; the draft sheet only. */
+  onImport?: (at: { x: number; y: number }) => void;
   testID: string;
 }) {
   const p = pill === "draft" ? colors.tone.caution : colors.tone.positive;
@@ -63,7 +63,18 @@ export function SheetHeader({
           </ThemedText>
         </View>
       </View>
-      {onImport ? <Mini label={copy.addMany.sheet.import} onPress={onImport} testID="add-many-import" /> : null}
+      {onImport ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={copy.addMany.sheet.import}
+          hitSlop={6}
+          onPress={(e) => onImport({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY })}
+          style={({ pressed }) => [styles.iconBtn, pressed ? styles.iconBtnOn : null]}
+          testID="add-many-import"
+        >
+          <AppIcon name="upload" size={18} color={colors.ink} />
+        </Pressable>
+      ) : null}
       <Mini label={copy.addMany.sheet.columns} onPress={onColumns} testID="add-many-columns" />
     </View>
   );
@@ -207,6 +218,17 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.md,
   },
   back: { width: 32, height: 44, justifyContent: "center" },
+  iconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.full,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconBtnOn: { opacity: 0.6 },
   grow: { flex: 1 },
   metaRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 },
   pill: { paddingHorizontal: 8, height: 20, borderRadius: radius.full, justifyContent: "center" },

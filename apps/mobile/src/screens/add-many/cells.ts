@@ -49,11 +49,15 @@ export function sheetColumns(opts: {
   filled: ReadonlySet<string>;
 }): Column[] {
   const cols: Column[] = [];
+  // Roll number sits right beside the name, where a register keeps it.
+  if (opts.extras.has("rollNumber") || opts.filled.has("rollNumber")) {
+    cols.push({ key: "rollNumber", label: draftField("rollNumber").short, width: WIDTH.rollNumber! });
+  }
   if (opts.photo) cols.push({ key: "photo", label: "Photo", width: WIDTH.photo! });
   if (opts.section) cols.push({ key: "section", label: "Section", width: WIDTH.section! });
   // Relation sits beside the guardian; the rest follow the field list.
   for (const f of DRAFT_FIELDS) {
-    if (f.key === "name") continue;
+    if (f.key === "name" || f.key === "rollNumber") continue;
     if (!f.core && !opts.extras.has(f.key) && !opts.filled.has(f.key)) continue;
     cols.push({ key: f.key, label: f.short, width: WIDTH[f.key] ?? 120 });
   }
