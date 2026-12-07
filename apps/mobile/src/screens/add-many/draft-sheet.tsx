@@ -17,7 +17,7 @@ import { useUnsavedChanges } from "../../hooks/use-unsaved-changes";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
 import { colors } from "../../theme/brand-admin";
-import { spacing } from "../../theme/tokens";
+import { fontFamily, spacing } from "../../theme/tokens";
 import { useUploadQueue } from "../students/use-photo-workbench";
 import { choicesFor, newRowId, showCell, type ColumnKey } from "./cells";
 import { ColumnsSheet } from "./columns-sheet";
@@ -30,6 +30,7 @@ import { isBlank, useDraft, type DraftProblem, type DraftSaveResult, type LocalR
 import { useSheet } from "./use-sheet";
 
 const t = copy.addMany;
+const SAME_KINDS: DraftProblem["kind"][] = ["already_saved", "in_other_draft", "duplicate_in_draft"];
 type Shot = { uri: string; width: number; height: number };
 
 export function marksOf(problems: DraftProblem[]): GridRow["marks"] {
@@ -94,6 +95,8 @@ export function DraftSheetScreen() {
   const [importAt, setImportAt] = useState<{ x: number; y: number } | null>(null);
   const [nameAt, setNameAt] = useState<{ x: number; y: number } | null>(null);
   const [pinned, setPinned] = useState(true);
+  // Picked by the jump pill: the field bar's Next goes to the next problem, not the next column.
+  const [jumping, setJumping] = useState(false);
   // Scrolling down tucks the save buttons away; scrolling up brings them back.
   const [footerAway, setFooterAway] = useState(false);
   const [footerH, setFooterH] = useState(84);
@@ -394,6 +397,33 @@ export function DraftSheetScreen() {
 
   // ── The field bar ────────────────────────────────────────────────────
   const sel = s.selected;
+
+  // ── Jump to the next problem cell (the "2 of 7 ›" pill) ──────────────
+  // Cells only: missing lines and "same child?" aren't cells; To fix has them.
+  const colOrder: (ColumnKey | "name")[] = ["name", ...s.columns.map((c) => c.key)];
+  const problemCells = s.shown.flatMap((r) => {
+    const keys = new Set(
+      (problems.get(r.id) ?? [])
+        .filter((p) => p.blocks && p.kind !== "missing_line" && !SAME_KINDS.includes(p.kind))
+        .map((p) => p.field ?? "name"),
+    );
+    return colOrder.filter((k) => keys.has(k)).map((key) => ({ rowId: r.id, key }));
+  });
+  const atCell = sel ? problemCells.findIndex((c) => c.rowId === sel.rowId && c.key === sel.key) : -1;
+  const jumpNext = () => {
+    if (problemCells.length === 0) return;
+    let at = atCell + 1;
+    if (atCell < 0 && sel) {
+      // From any cell: the first problem at or after this row.
+      const order = s.shown.map((r) => r.id);
+      const here = order.indexOf(sel.rowId);
+      const after = problemCells.findIndex((c) => order.indexOf(c.rowId) >= here);
+      at = after < 0 ? 0 : after;
+    }
+    setJumping(true);
+    s.setSelected(problemCells[at % problemCells.length]!);
+  };
+  const inJump = jumping && atCell >= 0;
   const selRow = sel ? rows.find((r) => r.id === sel.rowId) ?? null : null;
   const selProblem = selRow && sel ? (problems.get(selRow.id) ?? []).find((p) => p.blocks && (p.field ?? "name") === sel.key) : undefined;
   const kind = sel ? barKind(sel.key) : "text";
@@ -417,9 +447,9 @@ export function DraftSheetScreen() {
         choices={sel.key === "section" ? sections.map((x) => ({ value: x.id, label: x.name })) : kind === "choice" ? choicesFor(sel.key as DraftFieldKey) : null}
         problem={selProblem?.message ?? (selRow.missingLine && isBlank(selRow) ? t.sheet.missingLine : null)}
         unsure={selProblem?.kind === "unsure"}
-        nextLabel={s.nextLabel}
+        nextLabel={inJump ? t.fix.nextProblemShort : s.nextLabel}
         onChange={(v) => setCell([selRow.id], sel.key, v)}
-        onNext={s.next}
+        onNext={inJump ? jumpNext : s.next}
         onClose={() => s.setSelected(null)}
         onChecked={() => draft.update(selRow.id, (r) => ({ unsure: r.unsure.filter((u) => u !== sel.key) }))}
         onPhoto={(from) => void takePhoto(selRow.id, from)}
@@ -491,7 +521,25 @@ export function DraftSheetScreen() {
           { value: "fix", label: t.sheet.fixTab, badge: fixIds.length, badgeTone: fixIds.length > 0 ? "amber" : "muted" },
         ]}
       />
-      {tab === "sheet" ? <Chips value={s.chip} options={s.chips} onChange={s.setChip} /> : null}
+      {tab === "sheet" ? (
+        <View style={styles.chipRow}>
+          <View style={styles.grow}>
+            <Chips value={s.chip} options={s.chips} onChange={s.setChip} />
+          </View>
+          {problemCells.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t.fix.nextProblem}
+              onPress={jumpNext}
+              style={({ pressed }) => [styles.jump, pressed ? styles.pressed : null]}
+              testID="add-many-jump"
+            >
+              <ThemedText style={styles.jumpText}>{t.fix.jump(atCell + 1, problemCells.length)}</ThemedText>
+              <AppIcon name="chevronRight" size={14} color={colors.tone.critical.fg} />
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
       {error ? <Notice tone="critical" message={error} style={styles.notice} /> : null}
 
       <KeyboardAvoidingView behavior="padding" style={styles.grow}>
@@ -501,7 +549,10 @@ export function DraftSheetScreen() {
               columns={s.columns}
               rows={gridRows}
               selected={s.selected}
-              onSelect={s.setSelected}
+              onSelect={(x) => {
+                setJumping(false);
+                s.setSelected(x);
+              }}
               onOpenRow={(id) => {
                 s.setSelected(null);
                 setRowOpen({ id, focus: null });
@@ -530,13 +581,17 @@ export function DraftSheetScreen() {
           <FixList
             rows={rows}
             problems={problems}
+            readyCount={readyIds.length}
             actions={{
+              set: (id, key, value) => setCell([id], key, value),
               open: (id, field) => setRowOpen({ id, focus: field ?? null }),
-              compare: (id) => setSameFor(id),
-              remove: (id) => removeRow(id, true),
+              remove: (ids) => ids.forEach((id) => removeRow(id, false)),
+              different: (id, ids) =>
+                draft.update(id, (r) => ({ notSameAs: [...new Set([...r.notSameAs, ...ids])] })),
               clearNumber: sheet.data?.autoNumbers === false ? null : (id) => setCell([id], "admissionNumber", ""),
               ask: rows.some((r) => r.page || r.line) ? askChatbot : null,
               paste: goPaper,
+              save: () => void onSave(),
             }}
           />
         )}
@@ -657,6 +712,21 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
     backgroundColor: colors.canvas,
   },
+  chipRow: { flexDirection: "row", alignItems: "flex-start", paddingRight: spacing.lg },
+  pressed: { opacity: 0.6 },
+  jump: {
+    height: 32,
+    paddingLeft: 12,
+    paddingRight: 8,
+    borderRadius: 999,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    backgroundColor: colors.tone.critical.bg,
+    borderWidth: 1,
+    borderColor: "rgba(180,35,24,0.25)",
+  },
+  jumpText: { fontSize: 13, fontFamily: fontFamily.semibold, color: colors.tone.critical.fg },
   floating: { position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: "transparent" },
   doneWrap: { flex: 1, justifyContent: "center", alignItems: "stretch", gap: spacing.md },
   doneActions: { gap: spacing.sm, marginTop: spacing.lg, alignSelf: "stretch" },

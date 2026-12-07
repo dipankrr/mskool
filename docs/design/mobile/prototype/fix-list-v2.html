@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add many: To fix v2 (list + walk-through) and the Sheet's jump pill</title>
+<style>
+/* ============================================================
+   To fix v2 (2026-12-07). Mockup only, phone.
+   One screen: a short list at rest; a card opens in place to fix it
+   (the walk-through), then the next one opens. Plus a "7 to fix" pill
+   on the Sheet that jumps cell to cell.
+   Same look as bulk-add-students.html. Colour by meaning:
+     blocks a save red · chatbot unsure / missing line amber · from paper indigo · fixed green
+   Data: Class 7 A draft, the 7 problems it really has today.
+   ============================================================ */
+@font-face { font-family: Clash; font-weight: 400; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Regular.ttf); }
+@font-face { font-family: Clash; font-weight: 500; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Medium.ttf); }
+@font-face { font-family: Clash; font-weight: 600; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Semibold.ttf); }
+@font-face { font-family: Clash; font-weight: 700; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Bold.ttf); }
+:root {
+  --canvas: #F2F3F7; --surface: #FFFFFF; --ink: #101828; --muted: #5D6674;
+  --hair: rgba(16,24,40,.08); --line: rgba(16,24,40,.16);
+  --accent: #0F7A44; --deep: #0B6B3A; --tint: #E8F5EE;
+  --field: #ECEEF3; --chev: #98A2B3;
+  --amb: #B54708; --amb-t: #FFFAEB; --amb-c: #FEF0C7; --red: #B42318; --red-t: #FEF3F2;
+  --ind: #4F46E5; --ind-t: #EEEDFD;
+  --shadow: 0 1px 2px rgba(16,24,40,.05);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #DADBD6; color: var(--ink); font-family: Clash, system-ui, sans-serif; font-size: 15px; padding: 32px 16px 64px; }
+svg { display: block; flex: none; }
+.wrap { max-width: 1180px; margin: 0 auto; }
+.intro h1 { font-size: 30px; font-weight: 700; letter-spacing: -.6px; }
+.intro p { margin-top: 6px; color: #3C4450; max-width: 840px; line-height: 1.5; }
+.h2 { margin: 48px 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -.4px; }
+.h2sub { color: #3C4450; max-width: 840px; line-height: 1.5; margin-bottom: 18px; font-size: 14.5px; }
+.frames { display: flex; flex-wrap: wrap; gap: 36px 24px; align-items: flex-start; }
+figure { width: 360px; }
+figcaption { margin-top: 12px; font-size: 13px; color: #3C4450; line-height: 1.5; }
+figcaption b { color: var(--ink); font-weight: 600; }
+.notes { display: flex; flex-direction: column; gap: 10px; max-width: 840px; }
+.notes div { background: rgba(255,255,255,.6); border-radius: 14px; padding: 12px 16px; font-size: 14px; line-height: 1.5; color: #3C4450; }
+.notes b { color: var(--ink); font-weight: 600; }
+.notes .n { display: inline-flex; width: 22px; height: 22px; border-radius: 999px; background: var(--amb-t); color: var(--amb); font-size: 12px; font-weight: 700; align-items: center; justify-content: center; margin-right: 6px; }
+
+/* phone */
+.phone { position: relative; width: 360px; height: 760px; background: var(--canvas); border-radius: 32px; overflow: hidden; box-shadow: 0 0 0 1px rgba(16,24,40,.1), 0 14px 34px rgba(16,24,40,.12); display: flex; flex-direction: column; }
+.status { height: 32px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; flex: none; }
+.status i { width: 40px; height: 8px; border-radius: 999px; background: var(--ink); opacity: .75; }
+.scroll { flex: 1; min-height: 0; overflow: hidden; }
+.top { display: flex; align-items: center; gap: 8px; padding: 4px 12px 8px 8px; flex: none; }
+.ib { width: 34px; height: 34px; border-radius: 999px; background: var(--surface); border: 1px solid var(--hair); display: flex; align-items: center; justify-content: center; flex: none; }
+.ib.t { background: transparent; border: 0; }
+.ttl { flex: 1; min-width: 0; }
+.ttl h2 { font-size: 17px; font-weight: 700; letter-spacing: -.3px; }
+.ttl .m { font-size: 11.5px; color: var(--muted); display: flex; gap: 5px; align-items: center; white-space: nowrap; overflow: hidden; }
+.pill { font-size: 10.5px; font-weight: 600; border-radius: 99px; padding: 2px 7px; background: var(--amb-t); color: var(--amb); }
+.mb { height: 30px; padding: 0 12px; border-radius: 99px; background: var(--surface); border: 1px solid var(--hair); font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.mb.dk { background: var(--ink); color: #fff; border-color: var(--ink); }
+.mb.gr { background: var(--accent); color: #fff; border-color: var(--accent); }
+.mb.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+.seg { margin: 0 12px 8px; background: var(--field); border-radius: 99px; padding: 3px; display: flex; gap: 2px; }
+.seg > span { flex: 1; height: 30px; border-radius: 99px; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.seg > .on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(16,24,40,.1); }
+.badge { background: var(--amb); color: #fff; border-radius: 99px; padding: 0 6px; font-size: 10.5px; font-weight: 700; }
+
+/* the pinned bar */
+.bar { margin: 0 12px 10px; background: var(--ink); color: #fff; border-radius: 18px; padding: 12px 14px; display: flex; align-items: center; gap: 10px; }
+.bar .big { font-size: 22px; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+.bar .sub { font-size: 11.5px; opacity: .7; line-height: 1.3; }
+.bar .go { margin-left: auto; height: 34px; padding: 0 14px; border-radius: 99px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 4px; }
+.prog { height: 4px; border-radius: 99px; background: rgba(255,255,255,.18); margin-top: 6px; overflow: hidden; }
+.prog i { display: block; height: 100%; background: #6CE9A6; border-radius: 99px; }
+
+.list { padding: 0 12px; display: flex; flex-direction: column; gap: 6px; }
+.lab { font-size: 10.5px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); margin: 8px 4px 2px; display: flex; gap: 6px; }
+
+/* a short card at rest */
+.row { background: var(--surface); border-radius: 14px; padding: 9px 10px; display: flex; align-items: center; gap: 10px; box-shadow: var(--shadow); }
+.wh { width: 34px; border-radius: 9px; background: var(--field); text-align: center; padding: 3px 0; flex: none; }
+.wh small { display: block; font-size: 9px; font-weight: 700; color: var(--muted); }
+.wh b { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.wh.ind { background: var(--ind-t); } .wh.ind small { color: var(--ind); }
+.row .nm { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .ms { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.dot { width: 8px; height: 8px; border-radius: 99px; flex: none; }
+.dot.r { background: var(--red); } .dot.a { background: var(--amb); }
+.cnt { font-size: 11px; font-weight: 700; color: var(--muted); background: var(--field); border-radius: 99px; padding: 1px 7px; }
+.row.fixd { opacity: .55; }
+.row.fixd .ms { color: var(--deep); }
+
+/* the open card */
+.open { background: var(--surface); border-radius: 18px; box-shadow: 0 0 0 2px var(--ink), 0 8px 20px rgba(16,24,40,.12); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.open .hd { display: flex; align-items: center; gap: 10px; }
+.open .hd .nm { font-size: 16px; font-weight: 700; letter-spacing: -.2px; }
+.open .hd .of { margin-left: auto; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.fld { border-radius: 12px; background: var(--canvas); padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; }
+.fld .k { font-size: 10.5px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; display: flex; gap: 6px; align-items: center; }
+.fld .why { font-size: 12.5px; color: #3C4450; line-height: 1.35; }
+.inp { height: 38px; border-radius: 10px; background: var(--surface); border: 1.5px solid var(--line); padding: 0 10px; display: flex; align-items: center; font-size: 15px; font-weight: 600; }
+.inp.focus { border-color: var(--ink); }
+.inp.bad { border-color: var(--red); color: var(--red); background: var(--red-t); }
+.inp .caret { width: 2px; height: 18px; background: var(--ink); margin-left: 1px; }
+.sugg { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { height: 30px; padding: 0 11px; border-radius: 99px; font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; background: var(--tint); color: var(--deep); border: 1px solid rgba(15,122,68,.25); }
+.chip.pl { background: var(--surface); color: var(--ink); border-color: var(--hair); }
+.chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.foot { display: flex; gap: 6px; align-items: center; }
+.foot .mb { height: 36px; }
+.foot .mb.gr { flex: 1; justify-content: center; font-size: 13.5px; }
+.ok { font-size: 12px; color: var(--deep); font-weight: 600; display: flex; gap: 4px; align-items: center; }
+.crop { height: 44px; border-radius: 8px; background: repeating-linear-gradient(180deg, #F4EFE3 0 21px, #D9CFB8 21px 22px); position: relative; overflow: hidden; }
+.crop span { position: absolute; left: 10px; top: 4px; font-family: "Segoe Print", "Comic Sans MS", cursive; font-size: 15px; color: #23306b; }
+.crop em { position: absolute; left: 0; top: 0; bottom: 0; width: 24px; background: rgba(79,70,229,.12); font-style: normal; font-size: 9px; font-weight: 700; color: var(--ind); display: flex; align-items: center; justify-content: center; }
+
+/* missing-lines card */
+.ln { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--hair); }
+.ln:first-of-type { border-top: 0; }
+.ln b { width: 44px; font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* keyboard */
+.kb { flex: none; height: 230px; background: #D6D9DF; padding: 8px 4px; display: grid; grid-template-rows: repeat(4, 1fr); gap: 7px; }
+.kb div { display: flex; gap: 5px; justify-content: center; }
+.kb span { flex: 1; max-width: 32px; background: #fff; border-radius: 6px; box-shadow: 0 1px 0 rgba(0,0,0,.2); font-size: 15px; display: flex; align-items: center; justify-content: center; }
+.kb .w { max-width: 170px; } .kb .m { max-width: 48px; background: #BCC1CA; }
+
+/* done */
+.done { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 0 28px; text-align: center; }
+.done .ring { width: 72px; height: 72px; border-radius: 99px; background: var(--tint); display: flex; align-items: center; justify-content: center; color: var(--accent); }
+.done h3 { font-size: 24px; font-weight: 700; letter-spacing: -.5px; }
+.done p { font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+.cta { height: 48px; border-radius: 99px; background: var(--accent); color: #fff; font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center; align-self: stretch; }
+.cta.sec { background: var(--surface); color: var(--ink); border: 1px solid var(--hair); }
+
+/* sheet */
+.chips { display: flex; gap: 6px; padding: 0 12px 8px; }
+.chips > span { height: 28px; padding: 0 11px; border-radius: 99px; background: var(--surface); border: 1px solid var(--hair); font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 4px; }
+.chips .on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.jump { margin-left: auto; background: var(--red-t) !important; color: var(--red); border-color: rgba(180,35,24,.25) !important; }
+.grid { margin: 0 8px; background: var(--surface); border-radius: 16px 16px 0 0; overflow: hidden; flex: 1; }
+.gr { display: flex; height: 40px; border-bottom: 1px solid var(--hair); font-size: 13px; align-items: center; }
+.gr.h { height: 32px; background: #F8F9FB; font-size: 10px; font-weight: 700; color: var(--muted); letter-spacing: .3px; }
+.gc { padding: 0 8px; height: 100%; display: flex; align-items: center; border-right: 1px solid var(--hair); white-space: nowrap; overflow: hidden; }
+.gc.n { width: 34px; font-size: 11px; color: var(--muted); font-weight: 600; }
+.gc.nm { width: 118px; font-weight: 600; box-shadow: 4px 0 6px -4px rgba(16,24,40,.18); }
+.gc.r { width: 46px; } .gc.d { width: 104px; } .gc.g { width: 60px; }
+.gc.red { background: var(--red-t); color: var(--red); font-weight: 600; }
+.gc.amb { background: var(--amb-t); color: var(--amb); font-weight: 600; }
+.gc.sel { box-shadow: inset 0 0 0 2px var(--ink); }
+.fbar { flex: none; background: var(--surface); border-top: 1px solid var(--hair); padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.fbar .p { font-size: 12px; color: var(--red); font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.fbar .rowx { display: flex; gap: 6px; align-items: center; }
+.fbar .lead { font-size: 11px; color: var(--muted); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="intro">
+  <h1>To fix v2: one list that opens into a walk-through</h1>
+  <p>Today To fix is grouped by error type, shows one problem per row, and every button sends you to another sheet. This version is one screen: at rest it's a short list of who needs work; tap a card (or "Fix all") and that card opens where it is, with every problem of that student and the right input ready. Fix it and the next card opens. Plus a small "7 to fix" pill on the Sheet that jumps from bad cell to bad cell. Data is the real Class 7 A draft.</p>
+</div>
+
+<!-- ================================================================== -->
+<div class="h2">1 · The list at rest, and a card open</div>
+<div class="h2sub">One card per student or per page, one line each. Grouping is by what you do, not by error type: students to fix, then lines missing from the paper. The dark bar is the only big action.</div>
+
+<div class="frames">
+
+<figure>
+<div class="phone">
+  <div class="status"><span>1:23</span><i></i></div>
+  <div class="top">
+    <div class="ib t"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#101828" stroke-width="2.4" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+    <div class="ttl"><h2>Class 7 · A</h2><div class="m"><span class="pill">Draft</span>13 students · saved as you go</div></div>
+    <div class="ib"><svg width="16" height="16" viewBox="0 0 24 24" fill="#101828"><path d="M5 20h14v-2H5v2zm7-16l-6 6h4v6h4v-6h4l-6-6z"/></svg></div>
+    <span class="mb">Columns</span>
+  </div>
+  <div class="seg"><span>☰ Sheet</span><span class="on">To fix <span class="badge">7</span></span></div>
+  <div class="bar">
+    <div><div class="big">7 to fix</div><div class="sub">3 students · 4 lines missing from page 1</div></div>
+    <span class="go">Fix all ›</span>
+  </div>
+  <div class="scroll">
+    <div class="list">
+      <div class="lab">Students · 3</div>
+      <div class="row"><div class="wh ind"><small>P2</small><b>4</b></div><div class="grow"><div class="nm">Mitali Saha</div><div class="ms">Birth date isn't a real day · roll · phone</div></div><span class="cnt">3</span><span class="dot r"></span></div>
+      <div class="row"><div class="wh ind"><small>P2</small><b>2</b></div><div class="grow"><div class="nm">N?sha Roy</div><div class="ms">Name and admission no. unclear</div></div><span class="cnt">2</span><span class="dot a"></span></div>
+      <div class="row"><div class="wh ind"><small>P2</small><b>5</b></div><div class="grow"><div class="nm">Dev Bose</div><div class="ms">No admission number</div></div><span class="dot r"></span></div>
+
+      <div class="lab">Missing from the paper · 4</div>
+      <div class="row"><div class="wh ind"><small>P1</small><b>4</b></div><div class="grow"><div class="nm">Page 1: lines 1, 3, 4, 5</div><div class="ms">The chatbot skipped them</div></div><span class="dot a"></span></div>
+
+      <div class="lab" style="margin-top:14px">Saves anyway · 1</div>
+      <div class="row" style="background:transparent;box-shadow:none;padding:2px 4px"><div class="grow"><div class="ms" style="white-space:normal"><b style="color:var(--ink);font-weight:600">Dev Bose</b> · phone but no guardian name, saved without a guardian</div></div></div>
+    </div>
+  </div>
+</div>
+<figcaption><b>A · at rest.</b> Seven problems, but only <b>4 cards</b> (today: 7 cards, 15 buttons). The four missing lines are one card. Each card shows every problem in one line plus a count, not "· 2 more". The notes sit at the bottom in grey and never count.</figcaption>
+</figure>
+
+<figure>
+<div class="phone">
+  <div class="status"><span>1:23</span><i></i></div>
+  <div class="top">
+    <div class="ib t"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#101828" stroke-width="2.4" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+    <div class="ttl"><h2>Class 7 · A</h2><div class="m"><span class="pill">Draft</span>13 students · saved as you go</div></div>
+    <div class="ib"><svg width="16" height="16" viewBox="0 0 24 24" fill="#101828"><path d="M5 20h14v-2H5v2zm7-16l-6 6h4v6h4v-6h4l-6-6z"/></svg></div>
+    <span class="mb">Columns</span>
+  </div>
+  <div class="seg"><span>☰ Sheet</span><span class="on">To fix <span class="badge">7</span></span></div>
+  <div class="bar" style="padding:9px 14px">
+    <div class="grow"><div style="font-size:13px;font-weight:700">Fixing 1 of 4</div><div class="prog"><i style="width:8%"></i></div></div>
+    <span class="go" style="height:30px;font-size:12px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.3)">Stop</span>
+  </div>
+  <div class="scroll">
+    <div class="list">
+      <div class="open">
+        <div class="hd"><div class="wh ind"><small>P2</small><b>4</b></div><div class="nm">Mitali Saha</div><div class="of">3 to fix</div></div>
+        <div class="fld">
+          <div class="k red">Birth date</div>
+          <div class="why">29 Feb 2013 isn't a real day: 2013 had no 29 February.</div>
+          <div class="inp bad">29-02-2013</div>
+          <div class="sugg"><span class="chip">28 Feb 2013</span><span class="chip">1 Mar 2013</span><span class="chip pl">Pick a date</span></div>
+        </div>
+        <div class="fld">
+          <div class="k amb">Roll · chatbot wasn't sure</div>
+          <div class="why">The chatbot read "8?".</div>
+          <div class="inp">8?</div>
+        </div>
+        <div class="fld">
+          <div class="k red">Phone</div>
+          <div class="why">98301 2244 has 9 digits.</div>
+          <div class="inp">98301 2244</div>
+        </div>
+        <div class="foot"><span class="mb ghost">Skip</span><span class="mb gr">Done · next ›</span></div>
+      </div>
+      <div class="row"><div class="wh ind"><small>P2</small><b>2</b></div><div class="grow"><div class="nm">N?sha Roy</div><div class="ms">Name and admission no. unclear</div></div><span class="cnt">2</span><span class="dot a"></span></div>
+      <div class="row"><div class="wh ind"><small>P2</small><b>5</b></div><div class="grow"><div class="nm">Dev Bose</div><div class="ms">No admission number</div></div><span class="dot r"></span></div>
+    </div>
+  </div>
+</div>
+<figcaption><b>B · a card open in place.</b> Every problem of Mitali stacked, each with its own input already there. Suggestions are one tap. <b>Done · next</b> closes this card and opens N?sha's. The bar on top becomes progress plus Stop.</figcaption>
+</figure>
+
+<figure>
+<div class="phone">
+  <div class="status"><span>1:24</span><i></i></div>
+  <div class="bar" style="padding:9px 14px;margin-top:6px">
+    <div class="grow"><div style="font-size:13px;font-weight:700">Fixing 2 of 4</div><div class="prog"><i style="width:40%"></i></div></div>
+    <span class="go" style="height:30px;font-size:12px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.3)">Stop</span>
+  </div>
+  <div class="scroll">
+    <div class="list">
+      <div class="row fixd"><div class="wh ind"><small>P2</small><b>4</b></div><div class="grow"><div class="nm">Mitali Saha</div><div class="ms">✓ Fixed</div></div></div>
+      <div class="open">
+        <div class="hd"><div class="wh ind"><small>P2</small><b>2</b></div><div class="nm">N?sha Roy</div><div class="of">2 to fix</div></div>
+        <div class="fld">
+          <div class="k amb">Name · chatbot wasn't sure</div>
+          <div class="inp focus">Nisha Roy<span class="caret"></span></div>
+          <div class="why">The chatbot read "N?sha Roy". Type the name as it is in the register.</div>
+        </div>
+        <div class="fld">
+          <div class="k amb">Admission no. · "ADM70?"</div>
+          <div class="sugg"><span class="chip">ADM707</span><span class="chip">ADM708</span><span class="chip pl">Use next free</span></div>
+        </div>
+        <div class="foot"><span class="mb ghost">Skip</span><span class="mb gr">Done · next ›</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="kb">
+    <div><span>q</span><span>w</span><span>e</span><span>r</span><span>t</span><span>y</span><span>u</span><span>i</span><span>o</span><span>p</span></div>
+    <div><span>a</span><span>s</span><span>d</span><span>f</span><span>g</span><span>h</span><span>j</span><span>k</span><span>l</span></div>
+    <div><span class="m">⇧</span><span>z</span><span>x</span><span>c</span><span>v</span><span>b</span><span>n</span><span>m</span><span class="m">⌫</span></div>
+    <div><span class="m">?123</span><span class="w"></span><span class="m">↵</span></div>
+  </div>
+</div>
+<figcaption><b>Typing.</b> The header and tabs scroll away; the open card sits right above the keyboard. Mitali is a grey "Fixed" line above, so you still see where you are. Return on the keyboard = Done · next. <b>ADM707 / 708</b> are the gaps between the numbers around her.</figcaption>
+</figure>
+
+</div>
+
+<!-- ================================================================== -->
+<div class="h2">2 · Missing lines, and the end</div>
+<div class="h2sub">Paper problems are grouped by page, because that's how the clerk checks them: with the register open.</div>
+
+<div class="frames">
+
+<figure>
+<div class="phone">
+  <div class="status"><span>1:25</span><i></i></div>
+  <div class="bar" style="padding:9px 14px;margin-top:6px">
+    <div class="grow"><div style="font-size:13px;font-weight:700">Fixing 4 of 4</div><div class="prog"><i style="width:80%"></i></div></div>
+    <span class="go" style="height:30px;font-size:12px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.3)">Stop</span>
+  </div>
+  <div class="scroll">
+    <div class="list">
+      <div class="row fixd"><div class="wh ind"><small>P2</small><b>4</b></div><div class="grow"><div class="nm">Mitali Saha</div><div class="ms">✓ Fixed</div></div></div>
+      <div class="row fixd"><div class="wh ind"><small>P2</small><b>2</b></div><div class="grow"><div class="nm">Nisha Roy</div><div class="ms">✓ Fixed</div></div></div>
+      <div class="row fixd"><div class="wh ind"><small>P2</small><b>5</b></div><div class="grow"><div class="nm">Dev Bose</div><div class="ms">✓ ADM715</div></div></div>
+      <div class="open">
+        <div class="hd"><div class="wh ind"><small>P1</small><b>4</b></div><div class="nm">Page 1: 4 lines missing</div></div>
+        <div class="why" style="font-size:12.5px;color:#3C4450;line-height:1.35">The chatbot's answer skipped these lines. Look at page 1: is someone written there?</div>
+        <div>
+          <div class="ln"><b>Line 1</b><span class="grow"></span><span class="mb">Type it</span><span class="mb">Empty / crossed</span></div>
+          <div class="ln"><b>Line 3</b><span class="grow"></span><span class="mb">Type it</span><span class="mb">Empty / crossed</span></div>
+          <div class="ln"><b>Line 4</b><span class="grow"></span><span class="mb">Type it</span><span class="mb">Empty / crossed</span></div>
+          <div class="ln"><b>Line 5</b><span class="grow"></span><span class="mb">Type it</span><span class="mb">Empty / crossed</span></div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <span class="mb dk"><svg width="13" height="13" viewBox="0 0 24 24" fill="#fff"><path d="M18 16a3 3 0 00-2.4 1.2l-6.7-3.4a3 3 0 000-1.6l6.7-3.4A3 3 0 1015 7l-6.7 3.4a3 3 0 100 3.2L15 17a3 3 0 103-1z"/></svg>Ask the chatbot for these 4</span>
+          <span class="mb">All 4 are empty</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<figcaption><b>A page card open.</b> One card, one decision per line. <b>Type it</b> turns that line into a normal row with the name field open. <b>All 4 are empty</b> clears the whole card at once. "Ask the chatbot" sends only these 4 lines, and its reply is pasted from the usual paste screen. No more "Ask chatbot" on every card.</figcaption>
+</figure>
+
+<figure>
+<div class="phone">
+  <div class="status"><span>1:26</span><i></i></div>
+  <div class="top">
+    <div class="ib t"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#101828" stroke-width="2.4" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+    <div class="ttl"><h2>Class 7 · A</h2><div class="m"><span class="pill">Draft</span>9 students · saved as you go</div></div>
+  </div>
+  <div class="seg"><span>☰ Sheet</span><span class="on">To fix <span class="badge" style="background:var(--accent)">0</span></span></div>
+  <div class="done">
+    <div class="ring"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h3>All fixed</h3>
+    <p>9 students are ready. 4 empty lines were dropped. Dev Bose saves without a guardian (no guardian name).</p>
+    <div style="height:8px"></div>
+    <div class="cta">Save 9 students</div>
+    <div class="cta sec">Back to the sheet</div>
+  </div>
+</div>
+<figcaption><b>The end.</b> Saving is offered right here, so the clerk never hunts for the button. If something was <b>skipped</b>, this says "2 skipped" with a "Go back to them" link instead of All fixed.</figcaption>
+</figure>
+
+<figure>
+<div class="phone">
+  <div class="status"><span>1:27</span><i></i></div>
+  <div class="top">
+    <div class="ib t"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#101828" stroke-width="2.4" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+    <div class="ttl"><h2>Class 7 · A</h2><div class="m"><span class="pill">Draft</span>13 students · saved as you go</div></div>
+    <div class="ib"><svg width="16" height="16" viewBox="0 0 24 24" fill="#101828"><path d="M5 20h14v-2H5v2zm7-16l-6 6h4v6h4v-6h4l-6-6z"/></svg></div>
+    <span class="mb">Columns</span>
+  </div>
+  <div class="seg"><span class="on">☰ Sheet</span><span>To fix <span class="badge">7</span></span></div>
+  <div class="chips"><span class="on">All 13</span><span>Page 1</span><span>Page 2</span><span class="jump">2 of 7 ›</span></div>
+  <div class="grid" style="display:flex;flex-direction:column">
+    <div class="gr h"><div class="gc n">#</div><div class="gc nm">NAME</div><div class="gc r">ROLL</div><div class="gc d">BIRTH DATE</div><div class="gc g">GENDER</div></div>
+    <div class="gr"><div class="gc n">2·1</div><div class="gc nm">Arjun Paul</div><div class="gc r">6</div><div class="gc d">11 Aug 2013</div><div class="gc g">Boy</div></div>
+    <div class="gr"><div class="gc n amb">2·2</div><div class="gc nm amb">N?sha Roy</div><div class="gc r">7</div><div class="gc d">05 Dec 2013</div><div class="gc g">Girl</div></div>
+    <div class="gr"><div class="gc n red">2·4</div><div class="gc nm">Mitali Saha</div><div class="gc r amb">?</div><div class="gc d red sel">29-02-2013</div><div class="gc g">Girl</div></div>
+    <div class="gr"><div class="gc n red">2·5</div><div class="gc nm">Dev Bose</div><div class="gc r">10</div><div class="gc d">17 Jun 2013</div><div class="gc g">Boy</div></div>
+    <div class="gr"><div class="gc n">10·1</div><div class="gc nm">Oliver Smith</div><div class="gc r">11</div><div class="gc d">12 Feb 2013</div><div class="gc g">Boy</div></div>
+    <div class="gr"><div class="gc n">10·2</div><div class="gc nm">Sophia Williams</div><div class="gc r">12</div><div class="gc d">25 Jun 2013</div><div class="gc g">Girl</div></div>
+  </div>
+  <div class="fbar">
+    <div class="p"><span class="dot r"></span>29 Feb 2013 isn't a real day: 2013 had no 29 February.</div>
+    <div class="rowx"><span class="lead">2·4 · Birth date</span><span class="grow"></span><span class="chip">28 Feb 2013</span><span class="chip pl">Pick</span></div>
+    <div class="rowx"><span class="mb" style="flex:1;justify-content:center">‹ Previous</span><span class="mb dk" style="flex:1;justify-content:center">Next problem ›</span></div>
+  </div>
+</div>
+<figcaption><b>C · the jump pill on the Sheet.</b> "2 of 7 ›" sits in the chip row. Tap it and the sheet jumps to the next bad cell, scrolling sideways if needed, and the field bar opens there with the same suggestion as To fix. The field bar's Next walks problems, not columns, while you're in this mode. Missing lines and duplicates aren't cells, so the pill skips them and ends on "4 more on To fix ›".</figcaption>
+</figure>
+
+</div>
+
+<!-- ================================================================== -->
+<div class="h2">Questions for you</div>
+<div class="notes">
+  <div><span class="n">1</span><b>Suggestions: decided.</b> Only exact ones: dates (28 Feb / 1 Mar), admission number gaps and "next free". No name guesses.</div>
+  <div><span class="n">2</span><b>Duplicates</b> ("Same child?") don't appear in this draft. In the list they'd be one card with two names; opening it shows the two rows side by side inside the card, with "Different children" / "Remove this one". Is that OK, or keep today's separate compare sheet?</div>
+  <div><span class="n">3</span><b>Photo strip: decided, dropped.</b> The card says what the chatbot read; the clerk checks the register.</div>
+  <div><span class="n">4</span><b>Skip: decided.</b> A skipped card stays a normal To fix card. One "Fix all" run does not come back to it; the end screen then says "1 still to fix" beside Save.</div>
+  <div><span class="n">5</span><b>Jump pill: decided.</b> Always shown on the Sheet while there are problems.</div>
+</div>
+
+</div>
+</body>
+</html>

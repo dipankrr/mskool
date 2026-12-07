@@ -33,17 +33,7 @@ export function SameSheet({
   onDifferent: (ids: string[]) => void;
   onDelete: () => void;
 }) {
-  const key = sameChildKey(row.values as DraftValues);
-  const twins = key
-    ? rows.filter((r) => r.id !== row.id && !row.notSameAs.includes(r.id) && sameChildKey(r.values as DraftValues) === key)
-    : [];
-  const saved = problems.filter((p) => p.kind === "already_saved" && p.studentId);
-  const elsewhere = problems.filter((p) => p.kind === "in_other_draft");
-  const ids = [
-    ...twins.map((r) => r.id),
-    ...saved.map((p) => p.studentId!),
-    ...elsewhere.flatMap((p) => (p.otherRowId ? [p.otherRowId] : [])),
-  ];
+  const { ids } = sameOf(row, rows, problems);
 
   return (
     <FormSheet
@@ -59,19 +49,41 @@ export function SameSheet({
         </View>
       }
     >
-      <View style={styles.stack}>
-        <Card title={t.thisRow} row={row} />
-        {twins.map((r) => (
-          <Card key={r.id} title={t.other} row={r} />
-        ))}
-        {[...saved, ...elsewhere].map((p, i) => (
-          <View key={i} style={[styles.card, styles.saved]}>
-            <ThemedText variant="sectionLabel">{p.kind === "already_saved" ? t.saved : t.other}</ThemedText>
-            <ThemedText variant="body">{p.message}</ThemedText>
-          </View>
-        ))}
-      </View>
+      <SameCards row={row} rows={rows} problems={problems} />
     </FormSheet>
+  );
+}
+
+/** The row and whoever it may be: its twins in this draft, a saved student, a row in another draft. */
+export function sameOf(row: LocalRow, rows: LocalRow[], problems: DraftProblem[]) {
+  const key = sameChildKey(row.values as DraftValues);
+  const twins = key
+    ? rows.filter((r) => r.id !== row.id && !row.notSameAs.includes(r.id) && sameChildKey(r.values as DraftValues) === key)
+    : [];
+  const others = problems.filter((p) => (p.kind === "already_saved" && p.studentId) || p.kind === "in_other_draft");
+  const ids = [
+    ...twins.map((r) => r.id),
+    ...others.flatMap((p) => (p.kind === "already_saved" ? [p.studentId!] : p.otherRowId ? [p.otherRowId] : [])),
+  ];
+  return { twins, others, ids };
+}
+
+/** This row beside each one it may be, as cards. */
+export function SameCards({ row, rows, problems }: { row: LocalRow; rows: LocalRow[]; problems: DraftProblem[] }) {
+  const { twins, others } = sameOf(row, rows, problems);
+  return (
+    <View style={styles.stack}>
+      <Card title={t.thisRow} row={row} />
+      {twins.map((r) => (
+        <Card key={r.id} title={t.other} row={r} />
+      ))}
+      {others.map((p, i) => (
+        <View key={i} style={[styles.card, styles.saved]}>
+          <ThemedText variant="sectionLabel">{p.kind === "already_saved" ? t.saved : t.other}</ThemedText>
+          <ThemedText variant="body">{p.message}</ThemedText>
+        </View>
+      ))}
+    </View>
   );
 }
 
