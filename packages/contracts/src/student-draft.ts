@@ -803,6 +803,8 @@ for (const f of DRAFT_FIELDS) {
   HEADER_WORDS[f.short.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()] ??= f.key;
 }
 
+const WEAK_HEADERS = new Set(["sr no", "s no", "sl no"]);
+
 /** "Student's Name:" → "students name". */
 export function plainHeader(header: string): string {
   return header
@@ -827,7 +829,13 @@ export function guessColumns(headers: string[], samples: string[][]): (ExcelTarg
     const p = plainHeader(h);
     return HEADER_WORDS[p] ?? HEADER_WORDS[p.replace(/ s /g, " ").replace(/s$/, "")] ?? null;
   });
-  const out = byHeader.map((t) => take(t));
+  // Plain headers first; a weak one ("Sr No" is usually a serial) only gets
+  // what no plain header claimed.
+  const weak = headers.map((h) => WEAK_HEADERS.has(plainHeader(h)));
+  const out: (ExcelTarget | null)[] = byHeader.map((t, i) => (weak[i] ? null : take(t)));
+  byHeader.forEach((t, i) => {
+    if (weak[i]) out[i] = take(t);
+  });
   // Columns the headers didn't place: look at what is in them.
   return out.map((t, i) => {
     if (t || byHeader[i]) return t;

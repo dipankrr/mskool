@@ -216,7 +216,11 @@ export async function readFile(fileName: string, base64: string): Promise<ReadFi
     sheet.eachRow({ includeEmpty: true }, (row, n) => {
       if (grid.length > MAX_ROWS + 10) return;
       const cells: string[] = [];
-      for (let c = 1; c <= width; c += 1) cells.push(cellText(row.getCell(c).value));
+      for (let c = 1; c <= width; c += 1) {
+        const cell = row.getCell(c);
+        // A merged title repeats in every cell it covers; keep it once.
+        cells.push(cell.isMerged && cell.master !== cell ? "" : cellText(cell.value));
+      }
       grid[n - 1] = cells;
     });
     grid = Array.from(grid, (r) => r ?? []);
@@ -227,8 +231,8 @@ export async function readFile(fileName: string, base64: string): Promise<ReadFi
     grid = readCsv(bytes.toString("utf8")).map((r) => r.slice(0, MAX_COLS));
   }
 
-  // The header is the first row, in the first ten, with two or more cells.
-  const headAt = grid.slice(0, 10).findIndex((r) => r.filter((c) => c).length >= 2);
+  // The header is the first row, in the first ten, with two or more different cells.
+  const headAt = grid.slice(0, 10).findIndex((r) => new Set(r.filter((c) => c)).size >= 2);
   if (headAt < 0) throw refuse("BAD_REQUEST", "We couldn't find a header row in this file.");
   const rawHead = grid[headAt]!;
   let body = grid.slice(headAt + 1).filter((r) => r.some((c) => c));

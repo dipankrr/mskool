@@ -81,6 +81,21 @@ describe("Add many from Excel (ADR-084)", () => {
     ]);
   });
 
+  it("a register with a merged title row and a Sr No column", async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Student Register");
+    ws.addRow(["Sunrise Public School - Student Register"]);
+    ws.addRow([]);
+    ws.addRow(["Sr. No", "Adm. No.", "Student's Name", "Sec", "D.O.B", "Gender"]);
+    ws.addRow([1, "SR/2201", "Riya Sen", "A", new Date(Date.UTC(2014, 0, 5)), "F"]);
+    ws.mergeCells("A1:F1");
+    const b64 = Buffer.from((await wb.xlsx.writeBuffer()) as ArrayBuffer).toString("base64");
+    const out = await readFile("register.xlsx", b64);
+    expect(out.headers[0]).toBe("Sr. No");
+    expect(out.guesses).toEqual([null, "admissionNumber", "name", "section", "dateOfBirth", "gender"]);
+    expect(out.rows).toEqual([["1", "SR/2201", "Riya Sen", "A", "05-01-2014", "F"]]);
+  });
+
   it("old .xls files are refused with a way out", async () => {
     const xls = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0, 0]).toString("base64");
     await expect(readFile("old.xls", xls)).rejects.toThrow(/save it as \.xlsx/i);
