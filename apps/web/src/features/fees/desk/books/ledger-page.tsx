@@ -23,6 +23,17 @@ type Kind = "all" | "cash" | "adjust";
 const t = booksCopy.ledger;
 const PAGE_SIZE = 50;
 
+/**
+ * The note worth reading. "Fee payment RCP-…" only repeats the receipt column;
+ * what follows a colon ("…: Paid twice") is the reason someone typed.
+ */
+function noteOf(description: string | null, receipt: string | null): string | null {
+  if (!description) return null;
+  const colon = description.indexOf(": ");
+  if (colon >= 0) return description.slice(colon + 2).trim() || null;
+  return receipt && description.includes(receipt) ? null : description;
+}
+
 /** Old dues add to what is owed; concessions and waivers take from it. */
 function owedSign(type: string): string {
   return type === "opening_balance" ? "+" : "−";
@@ -208,8 +219,8 @@ export function LedgerPage() {
                     <td className={cn(td, "pl-4 text-muted-foreground")}>{shortDate(r.date)}</td>
                     <td className={td}>
                       <b className="font-semibold">{t.types[r.type] ?? r.type}</b>
-                      {r.feeHeadName || r.description ? (
-                        <div className="max-w-[280px] truncate text-xs text-muted-foreground">{[r.feeHeadName, r.description].filter(Boolean).join(" · ")}</div>
+                      {r.feeHeadName || noteOf(r.description, r.receiptNumber) ? (
+                        <div className="max-w-[280px] truncate text-xs text-muted-foreground">{[r.feeHeadName, noteOf(r.description, r.receiptNumber)].filter(Boolean).join(" · ")}</div>
                       ) : null}
                     </td>
                     <td className={td}>

@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, MenuIcon, PanelLeftIcon } from "lucide-react";
+import { usePathname } from "next/navigation";
 
 import {
   DropdownMenu,
@@ -32,6 +33,10 @@ export function TopBar({
   collapsed: boolean;
   onToggle: () => void;
 }) {
+  const pathname = usePathname();
+  // An action that is its own page (Collect fee) still names itself after the area.
+  const pageLabel =
+    current?.page?.label ?? (current?.area.action && pathname === current.area.action.href.split("?")[0] ? current.area.action.label : null);
   return (
     <header className="sticky top-0 z-20 flex h-[60px] shrink-0 items-center gap-2.5 bg-background/85 text-sm px-4 backdrop-blur-md backdrop-saturate-150 md:px-8">
       <button
@@ -57,10 +62,10 @@ export function TopBar({
         {current ? (
           <>
             <span className="truncate">{current.area.label}</span>
-            {current.page ? (
+            {pageLabel ? (
               <>
                 <ChevronRightIcon className="size-[13px] shrink-0 text-faint" strokeWidth={2.2} aria-hidden />
-                <b className="truncate font-semibold text-foreground">{current.page.label}</b>
+                <b className="truncate font-semibold text-foreground">{pageLabel}</b>
               </>
             ) : null}
           </>

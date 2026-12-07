@@ -155,8 +155,8 @@ export const feesCopy = {
       noticeNone: "Nothing owed now",
       noDues: "No-dues certificate",
       noDuesSub: "Says nothing is owed",
-      noDuesBlocked: (a: string) => `Can't, ${a} is still owed`,
-      noDuesLater: "Can't, dues later this session",
+      noDuesBlocked: (a: string) => `${a} is still owed`,
+      noDuesLater: "Not yet: more fees fall due this session",
     },
 
     previous: { title: "From last session", carried: "Carried over", left: "Left" },
@@ -313,9 +313,9 @@ export const feesCopy = {
     },
     month: {
       title: (m: string) => `Collected in ${m}`,
-      of: (billed: string, pct: number) => `of ${billed} billed this month · ${pct}%`,
+      of: (billed: string, pct: string) => `of ${billed} billed this month · ${pct}`,
       nothingBilled: "Nothing billed this month",
-      lastMonth: (m: string, pct: number) => `Same day in ${m}: ${pct}%`,
+      lastMonth: (m: string, pct: string) => `Same day in ${m}: ${pct}`,
     },
     due: {
       title: "Due now",
@@ -353,6 +353,7 @@ export const feesCopy = {
       title: "By class",
       meta: "· who owes the most",
       open: "Open dues",
+      left: (n: number) => `+${n} who left`,
       cols: { class: "Class", students: "Students", owe: "Owe", owed: "Owed", collected: "Collected this session", oldest: "Oldest due" },
       go: "Open",
     },

@@ -269,8 +269,17 @@ export function DuesPage() {
                   <i className="size-2 rounded-[3px]" style={{ background: color }} aria-hidden />
                   {t.aging[key === "all" ? "all" : key]}
                 </div>
-                <div className="mt-1 font-heading text-xl font-medium tabular-nums">{data ? rupeesOf(amount) : "—"}</div>
-                <div className="text-xs text-muted-foreground">{t.aging.students(students)}</div>
+                {data ? (
+                  <>
+                    <div className="mt-1 font-heading text-xl font-medium tabular-nums">{rupeesOf(amount)}</div>
+                    <div className="text-xs text-muted-foreground">{t.aging.students(students)}</div>
+                  </>
+                ) : (
+                  <>
+                    <Skeleton className="mt-1.5 h-6 w-24" />
+                    <Skeleton className="mt-1.5 h-3 w-16" />
+                  </>
+                )}
                 <div className="mt-2 h-1 overflow-hidden rounded-full bg-neutral-tint">
                   <i className="block h-full" style={{ width: `${key === "all" ? 100 : pct}%`, background: color }} />
                 </div>

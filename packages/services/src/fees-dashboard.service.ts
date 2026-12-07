@@ -1325,6 +1325,7 @@ export class FeesDashboardService {
         classId: classes.id,
         className: classes.name,
         students: sql<number>`(count(*) filter (where ${inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES])}))::int`,
+        left: sql<number>`(count(*) filter (where not ${inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES])}))::int`,
         owe: sql<number>`(count(*) filter (where ${owedNow} > 0))::int`,
         owed: sql<string>`coalesce(sum(${owedNow}), 0)::numeric(14,2)::text`,
         billed: sql<string>`coalesce(sum(${perStudent.billed}), 0)::numeric(14,2)::text`,

@@ -109,7 +109,13 @@ export function PlansPanel({
                     on && "bg-foreground text-white shadow-none hover:shadow-none",
                   )}
                 >
-                  <b className="block truncate font-heading text-[17px] leading-[1.1] font-semibold">{tileLabel(c.name)}</b>
+                  {/* "Board A · Class 6": the branch goes small on top so the class itself stays readable. */}
+                  {c.name.includes(" · ") ? (
+                    <small className={cn("-mt-0.5 mb-0.5 block truncate px-1 text-[10px] font-semibold tracking-[0.02em] text-muted-foreground uppercase", on && "text-white/60")}>
+                      {c.name.split(" · ").slice(0, -1).join(" · ")}
+                    </small>
+                  ) : null}
+                  <b className="block truncate px-1 font-heading text-[17px] leading-[1.1] font-semibold">{tileLabel(c.name.split(" · ").at(-1)!)}</b>
                   <small className={cn("mt-0.5 block truncate text-[10.5px] text-muted-foreground", miss && "font-semibold text-caution", on && "text-white/70")}>
                     {own.length === 0 ? t.noPlan : own.length === 1 ? own[0]!.name : t.plansCount(own.length)}
                   </small>

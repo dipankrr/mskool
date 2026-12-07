@@ -129,7 +129,7 @@ export function ReceiptsPage() {
       <div className="mt-2.5 mb-[22px] flex flex-wrap items-end gap-4">
         <div>
           <h1 className="font-heading text-[32px] leading-[1.1] font-semibold tracking-[-0.01em]">{t.title}</h1>
-          <p className="mt-1.5 text-[14.5px] text-muted-foreground">{t.lede(activeSession?.name ?? "", data?.tabs.all ?? 0)}</p>
+          <p className="mt-1.5 text-[14.5px] text-muted-foreground">{data ? t.lede(activeSession?.name ?? "", data.tabs.all) : (activeSession?.name ?? "")}</p>
         </div>
         <div className="ml-auto flex gap-2">
           <DropdownMenu>

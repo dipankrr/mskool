@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils";
 
 import { feesCopy } from "../copy";
 import { initials, modeLabel, monthLong, monthShort, monthSpan, paise, printHtml, rupees, rupeesOf, shortDate } from "../format";
+import { TodayCounter } from "../overview/overview-page";
 import { StudentFeeDialog } from "../student/dialogs";
 import { paidUpTo, useStudentFeeWrites, type Summary } from "../student/use-student-fees";
 import { Card, CardHead, Mode, Skeleton, Tag, btn } from "../ui";
@@ -55,6 +56,10 @@ export function CollectPage() {
   const opened = useOpenedToday();
   const finderRef = useRef<HTMLInputElement>(null);
 
+  const desk = trpc.fees.dashboard.desk.useQuery(
+    { ...scopeArgs(), academicYearId: activeSession?.id ?? "" },
+    { enabled: !studentId && has("fee_report:read") && Boolean(activeSession?.id), staleTime: 30 * 1000 },
+  );
   const overview = trpc.fees.dashboard.overview.useQuery(
     { ...scopeArgs(), academicYearId: activeSession?.id ?? "" },
     { enabled: has("fee_report:read") && Boolean(activeSession?.id), staleTime: 30 * 1000 },
@@ -113,7 +118,7 @@ export function CollectPage() {
               <p className="mx-auto mt-1 max-w-sm text-[13.5px] text-muted-foreground">{t.empty.body}</p>
             </Card>
           </div>
-          <Card className="hidden h-[420px] xl:block" />
+          {has("fee_report:read") ? <TodayCounter today={desk.data?.today} className="hidden xl:block" /> : null}
         </div>
       )}
     </div>

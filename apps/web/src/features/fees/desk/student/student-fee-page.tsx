@@ -73,7 +73,7 @@ const t = feesCopy.student;
 export function StudentFeePage({ studentId }: { studentId: string }) {
   const fees = useStudentFees(studentId);
   const [dialog, setDialog] = useState<DialogState | null>(null);
-  const { activeSession } = useActiveContext();
+  const { activeSession, sessionsLoading } = useActiveContext();
 
   const back = (
     <Link href="/fees/dues" className="mb-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-muted-foreground hover:text-foreground">
@@ -82,6 +82,7 @@ export function StudentFeePage({ studentId }: { studentId: string }) {
     </Link>
   );
 
+  if (!fees.yearId && sessionsLoading) return <div className="py-2">{back}<Loading /></div>;
   if (!fees.yearId) return <div className="py-6">{back}<p className="text-muted-foreground">{feesCopy.common.noSession}</p></div>;
   if (fees.summary.isPending) return <div className="py-2">{back}<Loading /></div>;
   if (fees.summary.isError || !fees.summary.data) {
@@ -1029,7 +1030,7 @@ function DocButton({
       {icon}
       <span>
         <b className="block text-[13.5px] font-semibold group-disabled:text-faint">{title}</b>
-        <small className={cn("text-xs text-muted-foreground", disabled && "text-caution")}>{busy ? "…" : sub}</small>
+        <small className={cn("text-xs text-muted-foreground", disabled && "text-faint")}>{busy ? "…" : sub}</small>
       </span>
     </button>
   );

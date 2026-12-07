@@ -1081,6 +1081,8 @@ export const feeDeskOverviewSchema = z.object({
       classId: z.uuid(),
       className: z.string(),
       students: z.number().int(),
+      /** Left the school but still billed this session. */
+      left: z.number().int(),
       owe: z.number().int(),
       owed: z.string(),
       billed: z.string(),

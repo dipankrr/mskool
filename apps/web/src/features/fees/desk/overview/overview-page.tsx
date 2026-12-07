@@ -33,6 +33,12 @@ function pct(part: bigint, whole: bigint): number {
   return whole > 0n ? Number((part * 100n) / whole) : 0;
 }
 
+/** A share for people to read: "<1%" rather than a misleading 0%. */
+function pctLabel(part: bigint, whole: bigint): string {
+  const p = pct(part, whole);
+  return p === 0 && part > 0n ? "<1%" : `${p}%`;
+}
+
 /** Lakhs and thousands, short, for chart labels: ₹1.2L, ₹45k. */
 function short(paiseValue: bigint): string {
   const rupeesValue = Number(paiseValue / 100n);
@@ -166,12 +172,12 @@ export function OverviewPage() {
                 return (
                   <>
                     <div className="mt-1.5 font-heading text-[30px] leading-[1.05] font-medium tracking-[-0.01em] tabular-nums">{rupees(o.collectedThisMonth)}</div>
-                    <div className="mt-1 text-[12.5px] text-muted-foreground">{billed > 0n ? t.month.of(rupees(o.billedThisMonth), p) : t.month.nothingBilled}</div>
+                    <div className="mt-1 text-[12.5px] text-muted-foreground">{billed > 0n ? t.month.of(rupees(o.billedThisMonth), pctLabel(got, billed)) : t.month.nothingBilled}</div>
                     <div className="mt-[22px] h-2 overflow-hidden rounded-full bg-neutral-tint">
                       <i className="block h-full rounded-full bg-area-fees" style={{ width: `${Math.min(p, 100)}%` }} />
                     </div>
                     {lm && paise(lm.billed) > 0n ? (
-                      <div className="mt-2 text-[12.5px] text-muted-foreground">{t.month.lastMonth(lm.label, pct(paise(lm.collectedBySameDay), paise(lm.billed)))}</div>
+                      <div className="mt-2 text-[12.5px] text-muted-foreground">{t.month.lastMonth(lm.label, pctLabel(paise(lm.collectedBySameDay), paise(lm.billed)))}</div>
                     ) : null}
                   </>
                 );
@@ -268,57 +274,7 @@ export function OverviewPage() {
           ) : null}
         </Card>
 
-        <Card className="xl:col-span-5">
-          <CardHead
-            title={t.counter.title}
-            right={
-              <Link href="/fees/receipts" className={cn(btn.link, "text-[13px]")}>
-                {t.counter.all}
-              </Link>
-            }
-          />
-          {d ? (
-            <>
-              {d.today.byMode.length ? (
-                <div className="flex flex-wrap gap-1.5 px-[18px] pt-3 pb-4">
-                  {d.today.byMode.map((m) => (
-                    <span key={m.mode} className="inline-flex items-center gap-1.5 rounded-lg bg-sunk px-[9px] py-1 text-[12.5px] text-muted-foreground">
-                      {modeLabel(m.mode)} <b className="font-semibold text-foreground tabular-nums">{rupees(m.amount)}</b>
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <p className="px-[18px] pt-3 pb-5 text-[13px] text-faint">{t.counter.none}</p>
-              )}
-              <div className="px-2 pb-2">
-                {d.today.recent.map((r) => (
-                  <Link key={r.id} href={`/fees/students/${r.studentId}`} className="flex items-center gap-2.5 rounded-[10px] px-2.5 py-[9px] hover:bg-sunk">
-                    <span className="grid size-[34px] flex-none place-items-center rounded-full bg-area-students-tint text-[12px] font-semibold text-area-students">{initials(r.studentName)}</span>
-                    <div className="min-w-0">
-                      <div className="truncate text-[13.5px] font-semibold">{r.studentName}</div>
-                      <div className="truncate text-[12.5px] text-muted-foreground">
-                        {[r.receiptNumber, [r.className, r.sectionName].filter(Boolean).join(" "), [r.coversPrevious ? feesCopy.student.payments.lastSession : null, monthSpan(r.coverMonths) || null].filter(Boolean).join(", ") || t.counter.oneOff].filter(Boolean).join(" · ")}
-                      </div>
-                    </div>
-                    <div className="ml-auto text-right">
-                      <b className="text-[13.5px] font-semibold tabular-nums">{rupees(r.amount)}</b>
-                      <div>
-                        <Mode className={r.status === "pending" ? "bg-caution-tint text-caution" : undefined}>
-                          {modeLabel(r.mode)}
-                          {r.status === "pending" ? ` · ${t.counter.pending}` : ""}
-                        </Mode>
-                      </div>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            </>
-          ) : (
-            <div className="p-5">
-              <Skeleton className="h-40 w-full" />
-            </div>
-          )}
-        </Card>
+        <TodayCounter today={d?.today} className="xl:col-span-5" />
 
         <Card className="overflow-hidden xl:col-span-12">
           <CardHead
@@ -350,7 +306,10 @@ export function OverviewPage() {
                   return (
                     <tr key={c.classId} className="hover:[&>td]:bg-sunk">
                       <td className={cn(td, "font-semibold")}>{c.className}</td>
-                      <td className={cn(td, "text-right tabular-nums")}>{c.students}</td>
+                      <td className={cn(td, "text-right tabular-nums")}>
+                        {c.students}
+                        {c.left > 0 ? <div className="text-xs text-faint">{t.classes.left(c.left)}</div> : null}
+                      </td>
                       <td className={cn(td, "text-right tabular-nums")}>{c.owe}</td>
                       <td className={cn(td, "text-right font-semibold tabular-nums", paise(c.owed) > 0n ? "text-danger" : "text-faint")}>{rupees(c.owed)}</td>
                       <td className={td}>
@@ -359,7 +318,7 @@ export function OverviewPage() {
                             <div className="h-1.5 w-40 overflow-hidden rounded-full bg-neutral-tint">
                               <i className="block h-full rounded-full bg-area-fees" style={{ width: `${p}%` }} />
                             </div>
-                            <b className="text-[12.5px] font-semibold tabular-nums">{p}%</b>
+                            <b className="text-[12.5px] font-semibold tabular-nums">{pctLabel(paise(c.paid), paise(c.billed))}</b>
                           </div>
                         ) : (
                           <span className="text-faint">—</span>
@@ -502,3 +461,60 @@ function Bar({ label, top, now, title, children }: { label: string; top: string;
 }
 
 
+
+/** Today at the counter: money by mode and the latest receipts. Overview and Collect share it. */
+export function TodayCounter({ today, className }: { today: Desk["today"] | undefined; className?: string }) {
+  return (
+    <Card className={className}>
+      <CardHead
+        title={t.counter.title}
+        right={
+          <Link href="/fees/receipts" className={cn(btn.link, "text-[13px]")}>
+            {t.counter.all}
+          </Link>
+        }
+      />
+      {today ? (
+        <>
+          {today.byMode.length ? (
+            <div className="flex flex-wrap gap-1.5 px-[18px] pt-3 pb-4">
+              {today.byMode.map((m) => (
+                <span key={m.mode} className="inline-flex items-center gap-1.5 rounded-lg bg-sunk px-[9px] py-1 text-[12.5px] text-muted-foreground">
+                  {modeLabel(m.mode)} <b className="font-semibold text-foreground tabular-nums">{rupees(m.amount)}</b>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="px-[18px] pt-3 pb-5 text-[13px] text-faint">{t.counter.none}</p>
+          )}
+          <div className="px-2 pb-2">
+            {today.recent.map((r) => (
+              <Link key={r.id} href={`/fees/students/${r.studentId}`} className="flex items-center gap-2.5 rounded-[10px] px-2.5 py-[9px] hover:bg-sunk">
+                <span className="grid size-[34px] flex-none place-items-center rounded-full bg-area-students-tint text-[12px] font-semibold text-area-students">{initials(r.studentName)}</span>
+                <div className="min-w-0">
+                  <div className="truncate text-[13.5px] font-semibold">{r.studentName}</div>
+                  <div className="truncate text-[12.5px] text-muted-foreground">
+                    {[r.receiptNumber, [r.className, r.sectionName].filter(Boolean).join(" "), [r.coversPrevious ? feesCopy.student.payments.lastSession : null, monthSpan(r.coverMonths) || null].filter(Boolean).join(", ") || t.counter.oneOff].filter(Boolean).join(" · ")}
+                  </div>
+                </div>
+                <div className="ml-auto text-right">
+                  <b className="text-[13.5px] font-semibold tabular-nums">{rupees(r.amount)}</b>
+                  <div>
+                    <Mode className={r.status === "pending" ? "bg-caution-tint text-caution" : undefined}>
+                      {modeLabel(r.mode)}
+                      {r.status === "pending" ? ` · ${t.counter.pending}` : ""}
+                    </Mode>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </>
+      ) : (
+        <div className="p-5">
+          <Skeleton className="h-40 w-full" />
+        </div>
+      )}
+    </Card>
+  );
+}
