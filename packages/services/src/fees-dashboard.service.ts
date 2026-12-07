@@ -32,7 +32,7 @@ import {
   studentFeeAssignments,
   students,
 } from "@repo/db/schema";
-import { and, asc, desc, eq, inArray, ne, or, sql, ilike } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, or, sql, ilike, type AnyColumn, type SQL } from "drizzle-orm";
 
 /**
  * THE FEES DASHBOARD READS. Each figure has one definition, worked out in the
@@ -133,6 +133,55 @@ function feeMonthOf(due: { periodYear: number | null; periodMonth: number | null
 const OPENING_OPEN = sql`${openingBalances.status} IN ('unpaid', 'partial')`;
 const OPENING_BALANCE = sql`(${openingBalances.amount} - ${openingBalances.paidAmount})`;
 
+/**
+ * The month a session's "due now" runs to: this month, kept inside the
+ * session's dates, so a past session is read at its last month and a future
+ * one at its first.
+ */
+export function dueNowAnchorMonth(session: { startDate: string; endDate: string }): string {
+  const today = todayInIst();
+  const clamped =
+    today < session.startDate ? session.startDate : today > session.endDate ? session.endDate : today;
+  const { year, month } = parseIso(clamped);
+  return monthKey(year, month);
+}
+
+/**
+ * One student's "due now" in one session, as SQL on their id: the dashboard
+ * list's `dueNow` (open dues up to the end of `monthEnd`'s month plus the open
+ * previous-dues balance), and the oldest of those dues' due dates. For other
+ * lists that show or filter on the same figure, so they can never disagree
+ * with the Fees screens. `monthEnd` comes from `dueNowMonthEnd`.
+ */
+export function dueNowSql(
+  studentId: SQL | AnyColumn,
+  academicYearId: string,
+  monthEnd: string,
+): { amount: SQL<string>; oldestDueDate: SQL<string | null> } {
+  const dues = sql`${feeInstallments.studentId} = ${studentId}
+    AND ${feeInstallments.academicYearId} = ${academicYearId}
+    AND ${OPEN_DUE}
+    AND ${feeInstallments.dueDate} <= ${monthEnd}`;
+  return {
+    amount: sql<string>`(
+      (SELECT coalesce(sum(${BALANCE}), 0) FROM ${feeInstallments} WHERE ${dues})
+      + (SELECT coalesce(sum(${OPENING_BALANCE}), 0) FROM ${openingBalances}
+          WHERE ${openingBalances.studentId} = ${studentId}
+            AND ${openingBalances.academicYearId} = ${academicYearId}
+            AND ${OPENING_OPEN})
+    )`,
+    oldestDueDate: sql<string | null>`(
+      SELECT min(${feeInstallments.dueDate})::text FROM ${feeInstallments}
+       WHERE ${dues} AND ${BALANCE} > 0
+    )`,
+  };
+}
+
+/** The last day of the month `dueNowAnchorMonth` picks. */
+export function dueNowMonthEnd(session: { startDate: string; endDate: string }): string {
+  return endOfMonthOf(dueNowAnchorMonth(session));
+}
+
 export class FeesDashboardService {
   private async sessionOf(
     scopes: DataScope[],
@@ -159,11 +208,7 @@ export class FeesDashboardService {
 
   /** This month inside the session; a session that ended reads as its last month. */
   private anchorMonth(session: { startDate: string; endDate: string }): string {
-    const today = todayInIst();
-    const clamped =
-      today < session.startDate ? session.startDate : today > session.endDate ? session.endDate : today;
-    const { year, month } = parseIso(clamped);
-    return monthKey(year, month);
+    return dueNowAnchorMonth(session);
   }
 
   /**

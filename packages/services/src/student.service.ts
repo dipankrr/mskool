@@ -1,4 +1,6 @@
 import { feesBillingService } from "./fees-billing.service";
+import { dueNowMonthEnd, dueNowSql } from "./fees-dashboard.service";
+import { attendancePercentSql, loadAttendanceSoFarContext } from "./attendance-to-date";
 import { storageService } from "./storage.service";
 import {
   atSchoolLevel,
@@ -27,6 +29,7 @@ import {
   academicYears,
   authzAuditLog,
   classes,
+  guardians,
   sections,
   studentEnrollments,
   studentGuardians,
@@ -38,6 +41,7 @@ import {
   asc,
   desc,
   eq,
+  gte,
   ilike,
   inArray,
   isNotNull,
@@ -101,13 +105,101 @@ export function assertStudentDates(input: {
   }
 }
 
+const yearEnrollment = () => alias(studentEnrollments, "year_enrollment");
+type YearEnrollment = ReturnType<typeof yearEnrollment>;
+
+/**
+ * Whole-school staff see the whole register. Anyone limited to a class or
+ * section sees only the students placed in it this year. Empty scopes match
+ * nobody.
+ */
+function studentsWithin(scopes: DataScope[], year: YearEnrollment): SQL {
+  const broad = scopes.filter((scope) => !scope.classId && !scope.sectionId);
+  const narrow = scopes.filter((scope) => scope.classId || scope.sectionId);
+  return (
+    or(
+      broad.length > 0 ? scopeWhere(broad, STUDENT_SCOPE_COLUMNS) : undefined,
+      narrow.length > 0
+        ? scopeWhere(narrow, {
+            organizationId: year.organizationId,
+            schoolId: year.schoolId,
+            classId: year.classId,
+            sectionId: year.sectionId,
+          })
+        : undefined,
+    ) ?? sql`false`
+  );
+}
+
+/**
+ * The grants behind the web desk list's attendance and dues (2026-12):
+ * `attendance:read` and `fee_report:read` within the addressed branch. Empty
+ * means the caller lacks it: the figure is null and its filter is ignored.
+ */
+export type RosterFigureScopes = { attendance: DataScope[]; fees: DataScope[] };
+const NO_FIGURES: RosterFigureScopes = { attendance: [], fees: [] };
+
+/**
+ * Each student's attendance so far and fees due now, as SQL on the roster's
+ * row, each with the students whose figure this caller may read. Null when the
+ * caller holds no grant for it (or the year is not found).
+ */
+type RosterFigures = {
+  attendance: { visible: SQL; percent: SQL<number | null> } | null;
+  fees: { visible: SQL; amount: SQL<string>; oldestDueDate: SQL<string | null> } | null;
+};
+
+async function rosterFigures(
+  scopes: DataScope[],
+  academicYearId: string,
+  figureScopes: RosterFigureScopes,
+  year: YearEnrollment,
+): Promise<RosterFigures> {
+  const none: RosterFigures = { attendance: null, fees: null };
+  if (figureScopes.attendance.length === 0 && figureScopes.fees.length === 0) return none;
+  const organizationId = scopes[0]?.organizationId;
+  if (!organizationId) return none;
+  const [session] = await db
+    .select({
+      schoolId: academicYears.schoolId,
+      startDate: academicYears.startDate,
+      endDate: academicYears.endDate,
+    })
+    .from(academicYears)
+    .where(and(eq(academicYears.id, academicYearId), eq(academicYears.organizationId, organizationId)));
+  if (!session) return none;
+
+  const attendanceContext =
+    figureScopes.attendance.length > 0
+      ? await loadAttendanceSoFarContext(db, { schoolId: session.schoolId, academicYearId })
+      : null;
+  const dues =
+    figureScopes.fees.length > 0
+      ? dueNowSql(students.id, academicYearId, dueNowMonthEnd(session))
+      : null;
+  return {
+    attendance: attendanceContext
+      ? {
+          visible: studentsWithin(figureScopes.attendance, year),
+          percent: attendancePercentSql(attendanceContext, students.id),
+        }
+      : null,
+    fees: dues ? { visible: studentsWithin(figureScopes.fees, year), ...dues } : null,
+  };
+}
+
+/** The first day of this month in India, for "New this month". */
+function firstOfThisMonth(): string {
+  return `${todayInIst().slice(0, 7)}-01`;
+}
+
 /**
  * The register with each student's enrollment attached: the selected year's row,
  * and their latest row for telling where they stand now. Every roster view is
  * this one query plus a filter, so the tab and its counts can't disagree.
  */
 function rosterSource(scopes: DataScope[], academicYearId: string) {
-  const year = alias(studentEnrollments, "year_enrollment");
+  const year = yearEnrollment();
   const latestRow = alias(studentEnrollments, "latest_row");
   const latest = db
     .select({
@@ -125,21 +217,7 @@ function rosterSource(scopes: DataScope[], academicYearId: string) {
     .limit(1)
     .as("latest");
 
-  // Whole-school staff see the whole register. Anyone limited to a class or
-  // section sees only the students placed in it this year.
-  const broad = scopes.filter((scope) => !scope.classId && !scope.sectionId);
-  const narrow = scopes.filter((scope) => scope.classId || scope.sectionId);
-  const scopeFilter = or(
-    broad.length > 0 ? scopeWhere(broad, STUDENT_SCOPE_COLUMNS) : undefined,
-    narrow.length > 0
-      ? scopeWhere(narrow, {
-          organizationId: year.organizationId,
-          schoolId: year.schoolId,
-          classId: year.classId,
-          sectionId: year.sectionId,
-        })
-      : undefined,
-  );
+  const scopeFilter = studentsWithin(scopes, year);
 
   const hasGuardian = sql<boolean>`exists (select 1 from ${studentGuardians} where ${studentGuardians.studentId} = ${students.id})`;
   const views: Record<StudentRosterInput["view"], SQL | undefined> = {
@@ -166,6 +244,7 @@ type RosterSource = Omit<ReturnType<typeof rosterSource>, "academicYearId">;
 function rosterQueryParts(
   { year, latest, scopeFilter, hasGuardian, views }: RosterSource,
   input: Omit<StudentRosterInput, "limit" | "cursor">,
+  figures: RosterFigures = { attendance: null, fees: null },
 ) {
   const classId = sql<string | null>`case when ${year.id} is not null then ${year.classId} else ${latest.classId} end`;
   const sectionId = sql<string | null>`case when ${year.id} is not null then ${year.sectionId} else ${latest.sectionId} end`;
@@ -208,6 +287,17 @@ function rosterQueryParts(
     input.noGuardian ? sql`not ${hasGuardian}` : undefined,
     input.noPhoto ? isNull(studentPhotos.id) : undefined,
     input.studentId ? eq(students.id, input.studentId) : undefined,
+    input.admittedFrom ? gte(students.admissionDate, input.admittedFrom) : undefined,
+    // Filters on figures the caller may not read are ignored, never refused.
+    input.hasDues && figures.fees
+      ? and(figures.fees.visible, sql`${figures.fees.amount} > 0`)
+      : undefined,
+    input.attendanceBelow !== undefined && figures.attendance
+      ? and(
+          figures.attendance.visible,
+          sql`${figures.attendance.percent} < ${input.attendanceBelow}`,
+        )
+      : undefined,
   );
 
   return { classId, sectionId, rollNumber, where, orderBy: orderBy[input.sort] };
@@ -624,6 +714,7 @@ export class StudentService {
   async listRoster(
     scopes: DataScope[],
     input: StudentRosterInput,
+    figureScopes: RosterFigureScopes = NO_FIGURES,
   ): Promise<StudentRosterOutput> {
     const { year, latest, scopeFilter, hasGuardian, views } = rosterSource(
       scopes,
@@ -631,9 +722,11 @@ export class StudentService {
     );
     const limit = input.limit ?? ROSTER_PAGE_SIZE;
     const offset = input.cursor ?? 0;
+    const figures = await rosterFigures(scopes, input.academicYearId, figureScopes, year);
     const { classId, sectionId, rollNumber, where, orderBy } = rosterQueryParts(
       { year, latest, scopeFilter, hasGuardian, views },
       input,
+      figures,
     );
 
     const rows = await db
@@ -654,6 +747,7 @@ export class StudentService {
         rollNumber,
         photoObjectId: studentPhotos.objectId,
         hasGuardian,
+        admissionDate: students.admissionDate,
       })
       .from(students)
       .leftJoin(
@@ -670,17 +764,25 @@ export class StudentService {
       .offset(offset);
 
     const page = rows.slice(0, limit);
+    const ids = page.map((row) => row.id);
     // The roster already authorised these students, so their photos may be
     // linked (ADR-063). Every scope here belongs to one organisation.
-    const photos = await storageService.imageRefs(
-      scopes[0]?.organizationId ?? "",
-      page.map((row) => row.photoObjectId),
-    );
+    const [photos, guardianOf, figuresOf] = await Promise.all([
+      storageService.imageRefs(
+        scopes[0]?.organizationId ?? "",
+        page.map((row) => row.photoObjectId),
+      ),
+      this.rosterGuardians(ids),
+      this.rosterFigureValues(ids, input.academicYearId, figures, year),
+    ]);
 
     return {
       rows: page.map(({ yearStatus, latestStatus, photoObjectId, ...row }) => ({
         ...row,
         photo: photoObjectId ? (photos.get(photoObjectId) ?? null) : null,
+        guardian: guardianOf.get(row.id) ?? null,
+        attendancePercent: figuresOf.get(row.id)?.attendancePercent ?? null,
+        dues: figuresOf.get(row.id)?.dues ?? null,
         // A student who has gone is described by how they left, even in an older
         // session's list; otherwise the selected year says what's happening.
         enrollmentStatus:
@@ -688,6 +790,107 @@ export class StudentService {
       })),
       nextCursor: rows.length > limit ? offset + limit : null,
     };
+  }
+
+  /**
+   * The primary guardian of each student on a page, for the Guardian column.
+   * A student whose guardians are all non-primary shows the first one linked,
+   * so the column agrees with `hasGuardian`. One query for the page.
+   */
+  private async rosterGuardians(
+    studentIds: string[],
+  ): Promise<Map<string, { name: string; relation: string | null; phone: string | null }>> {
+    if (studentIds.length === 0) return new Map();
+    const rows = await db
+      .selectDistinctOn([studentGuardians.studentId], {
+        studentId: studentGuardians.studentId,
+        firstName: guardians.firstName,
+        lastName: guardians.lastName,
+        relation: studentGuardians.relation,
+        phone: guardians.phone,
+      })
+      .from(studentGuardians)
+      .innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
+      .where(inArray(studentGuardians.studentId, studentIds))
+      .orderBy(
+        studentGuardians.studentId,
+        desc(studentGuardians.isPrimary),
+        sql`${studentGuardians.endedOn} is not null`,
+        asc(studentGuardians.createdAt),
+      );
+    return new Map(
+      rows.map((row) => [
+        row.studentId,
+        {
+          name: [row.firstName, row.lastName].filter(Boolean).join(" "),
+          relation: row.relation,
+          phone: row.phone,
+        },
+      ]),
+    );
+  }
+
+  /**
+   * Attendance so far and dues now for the students on a page, in one query.
+   * A student outside the caller's attendance or fee grants gets null for it.
+   */
+  private async rosterFigureValues(
+    studentIds: string[],
+    academicYearId: string,
+    figures: RosterFigures,
+    year: YearEnrollment,
+  ): Promise<
+    Map<
+      string,
+      {
+        attendancePercent: number | null;
+        dues: { amount: string; oldestDueDate: string | null } | null;
+      }
+    >
+  > {
+    const out = new Map<
+      string,
+      {
+        attendancePercent: number | null;
+        dues: { amount: string; oldestDueDate: string | null } | null;
+      }
+    >();
+    if (studentIds.length === 0 || (!figures.attendance && !figures.fees)) return out;
+    const { attendance, fees } = figures;
+    const rows = await db
+      .select({
+        id: students.id,
+        attendancePercent: attendance
+          ? sql<number | null>`case when ${attendance.visible} then ${attendance.percent} end`
+          : sql<number | null>`null::int`,
+        duesVisible: fees ? sql<boolean>`coalesce(${fees.visible}, false)` : sql<boolean>`false`,
+        duesAmount: fees
+          ? sql<string | null>`case when ${fees.visible} then (${fees.amount})::numeric(12,2)::text end`
+          : sql<string | null>`null::text`,
+        oldestDueDate: fees
+          ? sql<string | null>`case when ${fees.visible} then ${fees.oldestDueDate} end`
+          : sql<string | null>`null::text`,
+      })
+      .from(students)
+      .leftJoin(
+        year,
+        and(eq(year.studentId, students.id), eq(year.academicYearId, academicYearId)),
+      )
+      .where(inArray(students.id, studentIds));
+    for (const row of rows) {
+      out.set(row.id, {
+        attendancePercent: row.attendancePercent === null ? null : Number(row.attendancePercent),
+        dues:
+          row.duesVisible && row.duesAmount !== null
+            ? {
+                amount: row.duesAmount,
+                // Nothing due now has no oldest day, even if a later due is open.
+                oldestDueDate: row.duesAmount === "0.00" ? null : row.oldestDueDate,
+              }
+            : null,
+      });
+    }
+    return out;
   }
 
   /**
@@ -699,10 +902,12 @@ export class StudentService {
     scopes: DataScope[],
     input: Omit<StudentRosterInput, "limit" | "cursor">,
     max: number,
+    figureScopes: RosterFigureScopes = NO_FIGURES,
   ): Promise<string[]> {
     const source = rosterSource(scopes, input.academicYearId);
     const { year, latest } = source;
-    const { classId, sectionId, where, orderBy } = rosterQueryParts(source, input);
+    const figures = await rosterFigures(scopes, input.academicYearId, figureScopes, year);
+    const { classId, sectionId, where, orderBy } = rosterQueryParts(source, input, figures);
 
     const rows = await db
       .select({ id: students.id })
@@ -725,11 +930,13 @@ export class StudentService {
   async rosterSummary(
     scopes: DataScope[],
     academicYearId: string,
+    figureScopes: RosterFigureScopes = NO_FIGURES,
   ): Promise<StudentRosterSummary> {
     const { year, latest, scopeFilter, hasGuardian, views } = rosterSource(
       scopes,
       academicYearId,
     );
+    const { fees } = await rosterFigures(scopes, academicYearId, figureScopes, year);
     const count = (condition: SQL | undefined) =>
       condition
         ? sql<number>`count(*) filter (where ${condition})::int`
@@ -745,6 +952,10 @@ export class StudentService {
         noSection: count(eq(year.enrollmentStatus, "admitted")),
         noGuardian: count(and(views.current, sql`not ${hasGuardian}`)),
         noPhoto: count(and(views.current, isNull(studentPhotos.id))),
+        withDues: fees
+          ? count(and(views.current, fees.visible, sql`${fees.amount} > 0`))
+          : sql<number>`0`,
+        newThisMonth: count(and(views.current, gte(students.admissionDate, firstOfThisMonth()))),
       })
       .from(students)
       .leftJoin(
@@ -768,6 +979,8 @@ export class StudentService {
 
     return {
       admissionYears: years.map((row) => row.year),
+      withDues: fees ? (row?.withDues ?? 0) : null,
+      newThisMonth: row?.newThisMonth ?? 0,
       counts: {
         current: row?.current ?? 0,
         notPlaced: row?.notPlaced ?? 0,

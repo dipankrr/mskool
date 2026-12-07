@@ -74,6 +74,16 @@ const rosterFilters = {
   noSection: z.boolean().optional(),
   noGuardian: z.boolean().optional(),
   noPhoto: z.boolean().optional(),
+  /**
+   * Web desk list (2026-12). Only students with fees due now (unpaid up to the
+   * end of this month). Ignored without a fee read: the server never filters on
+   * figures the caller may not see.
+   */
+  hasDues: z.boolean().optional(),
+  /** Admitted on or after this day (the "New this month" view). */
+  admittedFrom: isoDate.optional(),
+  /** Attendance this session below this percent. Ignored without `attendance:read`. */
+  attendanceBelow: z.number().int().min(1).max(100).optional(),
   /** One student only: the profile prints just their card through the list's path. */
   studentId: z.uuid().optional(),
 };
@@ -106,6 +116,26 @@ export const studentRosterRow = z.object({
   /** The student's photo, ready to show (ADR-063). */
   photo: imageRefSchema.nullable(),
   hasGuardian: z.boolean(),
+  /**
+   * Web desk list (2026-12). The primary guardian, for the Guardian column.
+   * Null when the student has none. Rides on `student:read`, like `hasGuardian`.
+   */
+  guardian: z
+    .object({ name: z.string(), relation: z.string().nullable(), phone: z.string().nullable() })
+    .nullable(),
+  /** Admission day, for "New" marks. */
+  admissionDate: isoDate.nullable(),
+  /**
+   * Attendance this session, 0–100, rounded. Null when the caller lacks
+   * `attendance:read` or no day has been marked for the student yet.
+   */
+  attendancePercent: z.number().int().min(0).max(100).nullable(),
+  /**
+   * Fees due now: unpaid up to the end of this month (the fee matrix's
+   * `dueNowAmount`), with the oldest unpaid due day. Null when the caller holds
+   * no fee read; `{ amount: "0.00", oldestDueDate: null }` when nothing is due.
+   */
+  dues: z.object({ amount: z.string(), oldestDueDate: isoDate.nullable() }).nullable(),
 });
 export type StudentRosterRow = z.infer<typeof studentRosterRow>;
 
@@ -130,6 +160,12 @@ export const studentRosterSummaryOutput = z.object({
     noGuardian: z.number().int(),
     noPhoto: z.number().int(),
   }),
+  /**
+   * Web desk list (2026-12). Current students with fees due now (null without
+   * a fee read) and those admitted since the first of this month.
+   */
+  withDues: z.number().int().nullable(),
+  newThisMonth: z.number().int(),
   /** Years this caller's students were admitted in, newest first, for the filter. */
   admissionYears: z.array(z.number().int()),
 });

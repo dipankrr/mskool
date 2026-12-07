@@ -26,7 +26,7 @@ import {
   uploadRequestSchema,
   uploadTicketSchema,
 } from "@repo/contracts";
-import { can, loadScopeNode, type Permission } from "@repo/authz";
+import { can, loadScopeNode, type DataScope, type Permission } from "@repo/authz";
 import { admissionService, admissionSlipService, idCardService, studentService } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -36,6 +36,17 @@ import {
   staffListProcedure,
   staffProcedure,
 } from "../trpc";
+
+/**
+ * The web desk list's attendance and dues (2026-12) ride on their own reads,
+ * not on `student:read`: attendance on `attendance:read`, dues on
+ * `fee_report:read`, the permission the fee matrix and the Fees dashboard's
+ * due-now list require. Without one, its figure is null and its filter is
+ * ignored.
+ */
+function rosterFigureScopes(scopesFor: (p: Permission) => DataScope[]) {
+  return { attendance: scopesFor("attendance:read"), fees: scopesFor("fee_report:read") };
+}
 
 /**
  * STUDENTS — the identity registry (the admission slice).
@@ -89,13 +100,19 @@ export const studentRouter = router({
   roster: staffListProcedure("student:read")
     .input(studentRosterInput)
     .output(studentRosterOutput)
-    .query(({ ctx, input }) => studentService.listRoster(ctx.scopes, input)),
+    .query(({ ctx, input }) =>
+      studentService.listRoster(ctx.scopes, input, rosterFigureScopes(ctx.scopesFor)),
+    ),
 
   rosterSummary: staffListProcedure("student:read")
     .input(studentRosterSummaryInput)
     .output(studentRosterSummaryOutput)
     .query(({ ctx, input }) =>
-      studentService.rosterSummary(ctx.scopes, input.academicYearId),
+      studentService.rosterSummary(
+        ctx.scopes,
+        input.academicYearId,
+        rosterFigureScopes(ctx.scopesFor),
+      ),
     ),
 
   // The photo workbench's start screen: per section, how many have a photo.

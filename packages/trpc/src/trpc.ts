@@ -715,6 +715,14 @@ async function resolveListScopes(
    */
   canWithin: (p: Permission) =>
     getDataScopes(authCache, p, dataScopeFromNode(node)).length > 0,
+  /**
+   * The grants for a SECOND permission inside the addressed subtree, clipped
+   * the same way as `scopes`. Empty means the caller does not hold it here.
+   * The Students list uses it to show attendance and dues only on the
+   * students whose figures the caller may read.
+   */
+  scopesFor: (p: Permission): DataScope[] =>
+    getDataScopes(authCache, p, dataScopeFromNode(node)),
     },
   };
 }
