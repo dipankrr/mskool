@@ -1182,6 +1182,104 @@ export const feeSetupDeskSchema = z.object({
 });
 export type FeeSetupDesk = z.infer<typeof feeSetupDeskSchema>;
 
+/**
+ * The web Receipts desk: one page of a session's payments, filtered on the
+ * server, with the counts and totals the page heads with.
+ */
+export const feeReceiptSearchInputSchema = feeDashboardInputSchema.extend({
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  /** `undone` is bounced, reversed and cancelled together. */
+  status: z.enum(["all", "pending", "cleared", "undone"]).default("all"),
+  mode: feePaymentModeSchema.optional(),
+  search: z.string().trim().max(100).optional(),
+  page: z.number().int().min(1).default(1),
+  pageSize: z.number().int().min(5).max(100).default(25),
+});
+export type FeeReceiptSearchInput = z.infer<typeof feeReceiptSearchInputSchema>;
+
+export const feeReceiptSearchSchema = z.object({
+  rows: z.array(
+    z.object({
+      id: z.uuid(),
+      receiptNumber: z.string(),
+      paymentDate: z.string(),
+      createdAt: z.date(),
+      studentId: z.uuid(),
+      studentName: z.string(),
+      admissionNumber: z.string(),
+      className: z.string().nullable(),
+      sectionName: z.string().nullable(),
+      amount: z.string(),
+      lateFeeAmount: z.string(),
+      discountAmount: z.string(),
+      totalAmount: z.string(),
+      refundedAmount: z.string(),
+      mode: z.string(),
+      reference: z.string().nullable(),
+      bankName: z.string().nullable(),
+      chequeDate: z.string().nullable(),
+      status: z.string(),
+      statusReason: z.string().nullable(),
+      remarks: z.string().nullable(),
+      collectedByName: z.string().nullable(),
+      coverMonths: z.array(z.string()),
+      coversPrevious: z.boolean(),
+    }),
+  ),
+  total: z.number().int(),
+  /** Across the date, mode and search filters, before the status tab. */
+  tabs: z.object({ all: z.number().int(), pending: z.number().int(), cleared: z.number().int(), undone: z.number().int() }),
+  /** Money taken in the filtered receipts: cleared and pending, before refunds. */
+  taken: z.string(),
+  pendingAmount: z.string(),
+  refunded: z.string(),
+  byMode: z.array(z.object({ mode: z.string(), amount: z.string(), receipts: z.number().int() })),
+});
+export type FeeReceiptSearch = z.infer<typeof feeReceiptSearchSchema>;
+
+/** The web Ledger desk: one page of the session's money book. */
+export const feeLedgerSearchInputSchema = feeDashboardInputSchema.extend({
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  /** `cash` is money that came in or went out; `adjust` is the rest. */
+  kind: z.enum(["all", "cash", "adjust"]).default("all"),
+  search: z.string().trim().max(100).optional(),
+  page: z.number().int().min(1).default(1),
+  pageSize: z.number().int().min(5).max(200).default(50),
+});
+export type FeeLedgerSearchInput = z.infer<typeof feeLedgerSearchInputSchema>;
+
+export const feeLedgerSearchSchema = z.object({
+  rows: z.array(
+    z.object({
+      id: z.uuid(),
+      date: z.string(),
+      createdAt: z.date(),
+      type: z.string(),
+      cashEffect: ledgerCashEffectSchema,
+      direction: z.enum(["credit", "debit"]),
+      amount: z.string(),
+      receiptNumber: z.string().nullable(),
+      description: z.string().nullable(),
+      feeHeadName: z.string().nullable(),
+      studentId: z.uuid().nullable(),
+      studentName: z.string().nullable(),
+      className: z.string().nullable(),
+      sectionName: z.string().nullable(),
+    }),
+  ),
+  total: z.number().int(),
+  /** Across the date and search filters, before the kind filter. */
+  moneyIn: z.string(),
+  moneyOut: z.string(),
+  /** Non-cash rows by type: what changed what's owed without money moving. */
+  adjustments: z.array(z.object({ type: z.string(), direction: z.enum(["credit", "debit"]), amount: z.string(), rows: z.number().int() })),
+  byDay: z.array(z.object({ date: z.string(), moneyIn: z.string(), moneyOut: z.string() })),
+});
+export type FeeLedgerSearch = z.infer<typeof feeLedgerSearchSchema>;
+
+
 
 /** A background "create these dues now". `rest` is the whole remaining session. */
 export const startFeeDuesRunSchema = z.object({

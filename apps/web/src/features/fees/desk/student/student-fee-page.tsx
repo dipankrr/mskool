@@ -13,6 +13,7 @@ import {
   ReceiptIcon,
 } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -406,7 +407,8 @@ type Show = "open" | "paid" | "all";
 type Group = "month" | "fee";
 
 function Tables({ data, fees, studentId, onDialog }: { data: Summary; fees: Fees; studentId: string; onDialog: (d: DialogState) => void }) {
-  const [tab, setTab] = useState<TabKey>("dues");
+  const initialTab = useSearchParams().get("tab");
+  const [tab, setTab] = useState<TabKey>(initialTab === "pays" || initialTab === "ledger" ? initialTab : "dues");
   const [show, setShow] = useState<Show>("open");
   const [group, setGroup] = useState<Group>("month");
 

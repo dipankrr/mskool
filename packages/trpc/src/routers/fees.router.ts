@@ -12,6 +12,10 @@ import {
   feeDashboardListOutputSchema,
   feeDashboardOutputSchema,
   feeDeskOverviewSchema,
+  feeLedgerSearchInputSchema,
+  feeLedgerSearchSchema,
+  feeReceiptSearchInputSchema,
+  feeReceiptSearchSchema,
   feeDocumentDayBookSchema,
   feeDocumentDefaultersSchema,
   feeDocumentNoticesSchema,
@@ -300,6 +304,42 @@ export const feesRouter = router({
         if (!desk) throw notFound();
         return desk;
       }),
+    receipts: staffListProcedure("fee_payment:read")
+      .meta({
+        openapi: {
+          method: "GET",
+          path: "/fees/dashboard/receipts",
+          tags: ["fees"],
+          summary: "The web Receipts desk: one filtered page of a session's payments, with totals",
+          protect: true,
+        },
+      })
+      .input(feeReceiptSearchInputSchema)
+      .output(feeReceiptSearchSchema)
+      .query(async ({ ctx, input }) => {
+        const page = await feesDashboardService.receipts(ctx.scopes, input, ctx.canWithin(READ_HISTORY));
+        if (!page) throw notFound();
+        return page;
+      }),
+
+    ledger: staffListProcedure("fee_report:read")
+      .meta({
+        openapi: {
+          method: "GET",
+          path: "/fees/dashboard/ledger",
+          tags: ["fees"],
+          summary: "The web Ledger desk: one filtered page of the money book, with money in and out",
+          protect: true,
+        },
+      })
+      .input(feeLedgerSearchInputSchema)
+      .output(feeLedgerSearchSchema)
+      .query(async ({ ctx, input }) => {
+        const page = await feesDashboardService.ledger(ctx.scopes, input, ctx.canWithin(READ_HISTORY));
+        if (!page) throw notFound();
+        return page;
+      }),
+
 
     list: staffListProcedure("fee_report:read")
       .meta({

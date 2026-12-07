@@ -8,6 +8,10 @@ import type {
   FeeDashboardListOutput,
   FeeDashboardOutput,
   FeeDeskOverview,
+  FeeLedgerSearch,
+  FeeLedgerSearchInput,
+  FeeReceiptSearch,
+  FeeReceiptSearchInput,
   FeeSetupDesk,
   FeeSetupStatus,
   FeeStudentSummary,
@@ -393,6 +397,316 @@ export class FeesDashboardService {
       previousDuesStudents: previous[0]?.count ?? 0,
     };
   }
+
+  /** The web Receipts desk: one filtered page of a session's payments. */
+  async receipts(scopes: DataScope[], input: FeeReceiptSearchInput, includeHistory: boolean): Promise<FeeReceiptSearch | null> {
+    const session = await this.sessionOf(scopes, input.academicYearId, includeHistory);
+    if (!session) return null;
+    const paymentScope = scopeWhere(scopes.map(atSchoolLevel), PAYMENT_SCOPE);
+    const nameSql = sql`concat_ws(' ', ${students.firstName}, ${students.middleName}, ${students.lastName})`;
+    const term = input.search?.trim();
+    const like = term ? `%${escapeLike(term)}%` : null;
+
+    // Everything but the status tab: the tab counts are taken over this.
+    const base = and(
+      eq(feePayments.academicYearId, session.id),
+      paymentScope,
+      input.from ? sql`${feePayments.paymentDate} >= ${input.from}` : undefined,
+      input.to ? sql`${feePayments.paymentDate} <= ${input.to}` : undefined,
+      input.mode ? eq(feePayments.paymentMode, input.mode) : undefined,
+      like
+        ? or(
+            ilike(feePayments.receiptNumber, like),
+            ilike(feePayments.transactionReference, like),
+            ilike(students.admissionNumber, like),
+            sql`${nameSql} ilike ${like}`,
+          )
+        : undefined,
+    );
+    const UNDONE = sql`${feePayments.paymentStatus} in ('bounced', 'reversed', 'cancelled')`;
+    const COUNTED = sql`${feePayments.paymentStatus} in ('cleared', 'pending')`;
+    const statusWhere =
+      input.status === "pending"
+        ? eq(feePayments.paymentStatus, "pending")
+        : input.status === "cleared"
+          ? eq(feePayments.paymentStatus, "cleared")
+          : input.status === "undone"
+            ? UNDONE
+            : undefined;
+    const enrolled = and(
+      eq(studentEnrollments.studentId, feePayments.studentId),
+      eq(studentEnrollments.academicYearId, feePayments.academicYearId),
+    );
+
+    const [[counts], modeRows, rows] = await Promise.all([
+      db
+        .select({
+          all: sql<number>`count(*)::int`,
+          pending: sql<number>`(count(*) filter (where ${feePayments.paymentStatus} = 'pending'))::int`,
+          cleared: sql<number>`(count(*) filter (where ${feePayments.paymentStatus} = 'cleared'))::int`,
+          undone: sql<number>`(count(*) filter (where ${UNDONE}))::int`,
+          taken: sql<string>`coalesce(sum(${feePayments.totalAmount}) filter (where ${COUNTED}), 0)::text`,
+          pendingAmount: sql<string>`coalesce(sum(${feePayments.totalAmount}) filter (where ${feePayments.paymentStatus} = 'pending'), 0)::text`,
+        })
+        .from(feePayments)
+        .innerJoin(students, eq(students.id, feePayments.studentId))
+        .where(base),
+      db
+        .select({
+          mode: feePayments.paymentMode,
+          amount: sql<string>`coalesce(sum(${feePayments.totalAmount}), 0)::text`,
+          receipts: sql<number>`count(*)::int`,
+        })
+        .from(feePayments)
+        .innerJoin(students, eq(students.id, feePayments.studentId))
+        .where(and(base, COUNTED))
+        .groupBy(feePayments.paymentMode)
+        .orderBy(desc(sql`sum(${feePayments.totalAmount})`)),
+      db
+        .select({
+          id: feePayments.id,
+          receiptNumber: feePayments.receiptNumber,
+          paymentDate: feePayments.paymentDate,
+          createdAt: feePayments.createdAt,
+          studentId: students.id,
+          firstName: students.firstName,
+          middleName: students.middleName,
+          lastName: students.lastName,
+          admissionNumber: students.admissionNumber,
+          className: classes.name,
+          sectionName: sections.name,
+          amount: feePayments.amount,
+          lateFeeAmount: feePayments.lateFeeAmount,
+          discountAmount: feePayments.discountAmount,
+          totalAmount: feePayments.totalAmount,
+          mode: feePayments.paymentMode,
+          reference: feePayments.transactionReference,
+          bankName: feePayments.bankName,
+          chequeDate: feePayments.chequeDate,
+          status: feePayments.paymentStatus,
+          statusReason: feePayments.statusReason,
+          remarks: feePayments.remarks,
+          collectedByName: user.name,
+        })
+        .from(feePayments)
+        .innerJoin(students, eq(students.id, feePayments.studentId))
+        .leftJoin(studentEnrollments, enrolled)
+        .leftJoin(classes, eq(classes.id, studentEnrollments.classId))
+        .leftJoin(sections, eq(sections.id, studentEnrollments.sectionId))
+        .leftJoin(user, eq(user.id, feePayments.collectedBy))
+        .where(and(base, statusWhere))
+        .orderBy(desc(feePayments.paymentDate), desc(feePayments.createdAt))
+        .limit(input.pageSize)
+        .offset((input.page - 1) * input.pageSize),
+    ]);
+
+    const ids = rows.map((row) => row.id);
+    const [refundRows, covered, previous, [refundTotal]] = await Promise.all([
+      ids.length
+        ? db
+            .select({ paymentId: feeRefunds.originalPaymentId, total: sql<string>`coalesce(sum(${feeRefunds.refundAmount}), 0)::text` })
+            .from(feeRefunds)
+            .where(and(inArray(feeRefunds.originalPaymentId, ids), scopeWhere(scopes.map(atSchoolLevel), REFUND_SCOPE)))
+            .groupBy(feeRefunds.originalPaymentId)
+        : [],
+      ids.length
+        ? db
+            .selectDistinct({ paymentId: paymentAllocations.paymentId, month: FEE_MONTH })
+            .from(paymentAllocations)
+            .innerJoin(feeInstallments, eq(feeInstallments.id, paymentAllocations.installmentId))
+            .where(inArray(paymentAllocations.paymentId, ids))
+        : [],
+      ids.length
+        ? db
+            .selectDistinct({ receiptNumber: financialTransactions.receiptNumber })
+            .from(financialTransactions)
+            .where(
+              and(
+                eq(financialTransactions.academicYearId, session.id),
+                eq(financialTransactions.transactionType, "opening_balance_payment"),
+                inArray(
+                  financialTransactions.receiptNumber,
+                  rows.map((row) => row.receiptNumber),
+                ),
+              ),
+            )
+        : [],
+      db
+        .select({ total: sql<string>`coalesce(sum(${feeRefunds.refundAmount}), 0)::text` })
+        .from(feeRefunds)
+        .innerJoin(feePayments, eq(feePayments.id, feeRefunds.originalPaymentId))
+        .innerJoin(students, eq(students.id, feePayments.studentId))
+        .where(and(base, scopeWhere(scopes.map(atSchoolLevel), REFUND_SCOPE))),
+    ]);
+    const refundedOf = new Map(refundRows.map((row) => [row.paymentId, row.total]));
+    const monthsOf = new Map<string, string[]>();
+    for (const row of covered) monthsOf.set(row.paymentId, [...(monthsOf.get(row.paymentId) ?? []), row.month]);
+    const paidPrevious = new Set(previous.map((row) => row.receiptNumber));
+    const tabs = counts ?? { all: 0, pending: 0, cleared: 0, undone: 0, taken: "0", pendingAmount: "0" };
+    const total = input.status === "pending" ? tabs.pending : input.status === "cleared" ? tabs.cleared : input.status === "undone" ? tabs.undone : tabs.all;
+
+    return {
+      rows: rows.map((row) => ({
+        id: row.id,
+        receiptNumber: row.receiptNumber,
+        paymentDate: String(row.paymentDate),
+        createdAt: row.createdAt,
+        studentId: row.studentId,
+        studentName: [row.firstName, row.middleName, row.lastName].filter(Boolean).join(" "),
+        admissionNumber: row.admissionNumber,
+        className: row.className,
+        sectionName: row.sectionName,
+        amount: normal(row.amount),
+        lateFeeAmount: normal(row.lateFeeAmount),
+        discountAmount: normal(row.discountAmount),
+        totalAmount: normal(row.totalAmount),
+        refundedAmount: normal(refundedOf.get(row.id)),
+        mode: row.mode,
+        reference: row.reference,
+        bankName: row.bankName,
+        chequeDate: row.chequeDate ? String(row.chequeDate) : null,
+        status: row.status,
+        statusReason: row.statusReason,
+        remarks: row.remarks,
+        collectedByName: row.collectedByName,
+        coverMonths: (monthsOf.get(row.id) ?? []).sort(),
+        coversPrevious: paidPrevious.has(row.receiptNumber),
+      })),
+      total,
+      tabs: { all: tabs.all, pending: tabs.pending, cleared: tabs.cleared, undone: tabs.undone },
+      taken: normal(tabs.taken),
+      pendingAmount: normal(tabs.pendingAmount),
+      refunded: normal(refundTotal?.total),
+      byMode: modeRows.map((row) => ({ mode: row.mode, amount: normal(row.amount), receipts: row.receipts })),
+    };
+  }
+
+  /** The web Ledger desk: one filtered page of the session's money book. */
+  async ledger(scopes: DataScope[], input: FeeLedgerSearchInput, includeHistory: boolean): Promise<FeeLedgerSearch | null> {
+    const session = await this.sessionOf(scopes, input.academicYearId, includeHistory);
+    if (!session) return null;
+    const ledgerScope = scopeWhere(scopes.map(atSchoolLevel), {
+      organizationId: financialTransactions.organizationId,
+      schoolId: financialTransactions.schoolId,
+    });
+    const nameSql = sql`concat_ws(' ', ${students.firstName}, ${students.middleName}, ${students.lastName})`;
+    const term = input.search?.trim();
+    const like = term ? `%${escapeLike(term)}%` : null;
+    const NON_CASH = sql`${financialTransactions.transactionType} in ('opening_balance', 'concession_applied', 'waiver_applied')`;
+    const base = and(
+      eq(financialTransactions.academicYearId, session.id),
+      ledgerScope,
+      input.from ? sql`${financialTransactions.transactionDate} >= ${input.from}` : undefined,
+      input.to ? sql`${financialTransactions.transactionDate} <= ${input.to}` : undefined,
+      like
+        ? or(
+            ilike(financialTransactions.receiptNumber, like),
+            ilike(financialTransactions.description, like),
+            ilike(students.admissionNumber, like),
+            sql`${nameSql} ilike ${like}`,
+          )
+        : undefined,
+    );
+    const kindWhere = input.kind === "cash" ? sql`not ${NON_CASH}` : input.kind === "adjust" ? NON_CASH : undefined;
+    const enrolled = and(
+      eq(studentEnrollments.studentId, financialTransactions.studentId),
+      eq(studentEnrollments.academicYearId, financialTransactions.academicYearId),
+    );
+    const IN = sql`not ${NON_CASH} and ${financialTransactions.direction} = 'credit'`;
+    const OUT = sql`not ${NON_CASH} and ${financialTransactions.direction} = 'debit'`;
+
+    const [[sums], adjustRows, dayRows, [count], rows] = await Promise.all([
+      db
+        .select({
+          moneyIn: sql<string>`coalesce(sum(${financialTransactions.amount}) filter (where ${IN}), 0)::text`,
+          moneyOut: sql<string>`coalesce(sum(${financialTransactions.amount}) filter (where ${OUT}), 0)::text`,
+        })
+        .from(financialTransactions)
+        .leftJoin(students, eq(students.id, financialTransactions.studentId))
+        .where(base),
+      db
+        .select({
+          type: financialTransactions.transactionType,
+          direction: financialTransactions.direction,
+          amount: sql<string>`coalesce(sum(${financialTransactions.amount}), 0)::text`,
+          rows: sql<number>`count(*)::int`,
+        })
+        .from(financialTransactions)
+        .leftJoin(students, eq(students.id, financialTransactions.studentId))
+        .where(and(base, NON_CASH))
+        .groupBy(financialTransactions.transactionType, financialTransactions.direction),
+      db
+        .select({
+          date: financialTransactions.transactionDate,
+          moneyIn: sql<string>`coalesce(sum(${financialTransactions.amount}) filter (where ${IN}), 0)::text`,
+          moneyOut: sql<string>`coalesce(sum(${financialTransactions.amount}) filter (where ${OUT}), 0)::text`,
+        })
+        .from(financialTransactions)
+        .leftJoin(students, eq(students.id, financialTransactions.studentId))
+        .where(and(base, sql`not ${NON_CASH}`))
+        .groupBy(financialTransactions.transactionDate)
+        .orderBy(asc(financialTransactions.transactionDate)),
+      db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(financialTransactions)
+        .leftJoin(students, eq(students.id, financialTransactions.studentId))
+        .where(and(base, kindWhere)),
+      db
+        .select({
+          id: financialTransactions.id,
+          date: financialTransactions.transactionDate,
+          createdAt: financialTransactions.createdAt,
+          type: financialTransactions.transactionType,
+          direction: financialTransactions.direction,
+          amount: financialTransactions.amount,
+          receiptNumber: financialTransactions.receiptNumber,
+          description: financialTransactions.description,
+          feeHeadName: feeHeads.name,
+          studentId: students.id,
+          firstName: students.firstName,
+          middleName: students.middleName,
+          lastName: students.lastName,
+          className: classes.name,
+          sectionName: sections.name,
+        })
+        .from(financialTransactions)
+        .leftJoin(students, eq(students.id, financialTransactions.studentId))
+        .leftJoin(feeHeads, eq(feeHeads.id, financialTransactions.feeHeadId))
+        .leftJoin(studentEnrollments, enrolled)
+        .leftJoin(classes, eq(classes.id, studentEnrollments.classId))
+        .leftJoin(sections, eq(sections.id, studentEnrollments.sectionId))
+        .where(and(base, kindWhere))
+        .orderBy(desc(financialTransactions.transactionDate), desc(financialTransactions.createdAt))
+        .limit(input.pageSize)
+        .offset((input.page - 1) * input.pageSize),
+    ]);
+
+    const nonCash = new Set(["opening_balance", "concession_applied", "waiver_applied"]);
+    return {
+      rows: rows.map((row) => ({
+        id: row.id,
+        date: String(row.date),
+        createdAt: row.createdAt,
+        type: row.type,
+        cashEffect: nonCash.has(row.type) ? "none" : row.direction === "credit" ? "in" : "out",
+        direction: row.direction,
+        amount: normal(row.amount),
+        receiptNumber: row.receiptNumber,
+        description: row.description,
+        feeHeadName: row.feeHeadName,
+        studentId: row.studentId,
+        studentName: row.firstName === null ? null : [row.firstName, row.middleName, row.lastName].filter(Boolean).join(" "),
+        className: row.className,
+        sectionName: row.sectionName,
+      })),
+      total: count?.n ?? 0,
+      moneyIn: normal(sums?.moneyIn),
+      moneyOut: normal(sums?.moneyOut),
+      adjustments: adjustRows.map((row) => ({ type: row.type, direction: row.direction, amount: normal(row.amount), rows: row.rows })),
+      byDay: dayRows.map((row) => ({ date: String(row.date), moneyIn: normal(row.moneyIn), moneyOut: normal(row.moneyOut) })),
+    };
+  }
+
 
   /** The web Fee setup desk's extra read (see `feeSetupDeskSchema`). */
   async setupDesk(scope: DataScope, academicYearId: string): Promise<FeeSetupDesk> {
