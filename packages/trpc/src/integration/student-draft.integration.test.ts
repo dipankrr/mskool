@@ -18,7 +18,7 @@ import { schools, studentDraftRows, studentEnrollments, studentGuardians } from 
 import { studentDraftService, studentService } from "@repo/services";
 import type { DataScope } from "@repo/authz";
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { buildWorld, type IntegrationWorld } from "./world";
 
 const RUN = String(Date.now()).slice(-7);
@@ -250,4 +250,30 @@ describe("add many students", () => {
       studentDraftService.template(scope, { academicYearId: world.currentYearAId, classId: world.classB1Id }),
     ).rejects.toThrow();
   });
+
+  it("saves several at once: auto numbers stay unique, siblings share one guardian", async () => {
+    const rows = Array.from({ length: 10 }, (_, i) =>
+      row(randomUUID(), 300 + i, {
+        name: `${["Asha","Bilal","Chitra","Dev","Esha","Farhan","Gita","Harsh","Isha","Jai"][i]} ${RUN} ${["Rao","Mehta","Nair","Bose","Kapoor","Ali","Pillai","Joshi","Menon","Gill"][i]}`,
+        dateOfBirth: `2015-02-${String(i + 1).padStart(2, "0")}`,
+        gender: i % 2 ? "M" : "F",
+        guardianName: i < 3 ? "Same Parent" : `Parent ${i}`,
+        relation: "Mother",
+        // The first three are one family.
+        phone: `9${RUN}${i < 3 ? "00" : String(i).padStart(2, "0")}`,
+      }),
+    );
+    await studentDraftService.apply(scope, world.users.adminA, { ...target(), upserts: rows });
+    const out = await studentDraftService.save(scope, world.users.adminA, { ...target(), rowIds: rows.map((r) => r.id) });
+    made.push(...out.saved.map((s) => s.studentId));
+    expect(out.failed).toEqual([]);
+    expect(out.saved.map((s) => s.rowId)).toEqual(rows.map((r) => r.id));
+    expect(new Set(out.saved.map((s) => s.admissionNumber)).size).toBe(10);
+    expect(out.siblings).toBe(2);
+    const links = await db
+      .select({ guardianId: studentGuardians.guardianId })
+      .from(studentGuardians)
+      .where(inArray(studentGuardians.studentId, out.saved.slice(0, 3).map((s) => s.studentId)));
+    expect(new Set(links.map((l) => l.guardianId)).size).toBe(1);
+  }, 180_000);
 });

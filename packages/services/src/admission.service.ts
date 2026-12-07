@@ -18,7 +18,7 @@ import type {
 } from "@repo/contracts";
 import { db } from "@repo/db";
 import { academicYears, schools, students } from "@repo/db/schema";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Tx;
@@ -231,6 +231,49 @@ export class AdmissionService {
    * inside the session (not before it starts, not after it ends), or the
    * enrollment's own default when no admission date is given.
    */
+  /**
+   * The next `count` free admission numbers, for a batch saved side by side
+   * (Add many). Nothing is held: a number someone else takes meanwhile fails
+   * that one save on the unique index, and the row stays to be saved again.
+   * Null when the school types its numbers.
+   */
+  async nextNumbers(scope: DataScope, count: number): Promise<string[] | null> {
+    const schoolId = requireSchoolId(scope);
+    if (count <= 0) return [];
+    return db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext('admission-number'), hashtext(${schoolId}))`,
+      );
+      const first = await nextFreeAdmissionNumber(tx, scope, schoolId);
+      if (first === null) return null;
+      const out = [first];
+      let candidate = first;
+      while (out.length < count) {
+        candidate = incrementAdmissionNumber(candidate);
+        // One read for the next stretch instead of one per number.
+        const stretch = [candidate];
+        for (let i = 1; i < count - out.length + 10; i += 1) stretch.push(incrementAdmissionNumber(stretch[i - 1]!));
+        const taken = await tx
+          .select({ n: students.admissionNumber })
+          .from(students)
+          .where(
+            and(
+              eq(students.organizationId, scope.organizationId),
+              eq(students.schoolId, schoolId),
+              inArray(students.admissionNumber, stretch),
+            ),
+          );
+        const used = new Set(taken.map((t) => t.n));
+        for (const n of stretch) {
+          if (out.length >= count) break;
+          if (!used.has(n)) out.push(n);
+        }
+        candidate = stretch[stretch.length - 1]!;
+      }
+      return out;
+    });
+  }
+
   async admit(
     scope: DataScope,
     actorUserId: string,

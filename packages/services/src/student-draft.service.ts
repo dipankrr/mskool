@@ -57,6 +57,9 @@ import {
 } from "@repo/db/schema";
 import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 
+/** Families saved side by side; the pool is 10, so leave room for the rest. */
+const SAVE_AT_ONCE = 4;
+
 type DraftRow = typeof studentDraftRows.$inferSelect;
 
 /** Turns any failure of one row's save into a sentence for the clerk. */
@@ -661,19 +664,38 @@ export class StudentDraftService {
     const knownPhones = new Set(known.map((k) => k.phone));
 
     const out: DraftSaveOutput = { saved: [], failed: [], siblings: 0 };
+    // Several families at once (each admit is many round trips to the
+    // database); one family's children in order, so siblings share one
+    // guardian. Admission numbers are already locked per school.
+    const families = new Map<string, typeof ready>();
     for (const row of ready) {
+      const key = readPhone(row.values.phone ?? "") ?? row.id;
+      families.set(key, [...(families.get(key) ?? []), row]);
+    }
+    const queue = [...families.values()];
+    const worker = async () => {
+      for (let family = queue.shift(); family; family = queue.shift()) {
+        for (const row of family) await saveOne(row);
+      }
+    };
+    // Blank numbers are given out first, in sheet order, so the admits don't
+    // queue on the school's number lock.
+    const blank = ready.filter((r) => !(r.values.admissionNumber ?? "").trim());
+    const numbers = blank.length > 1 ? await admissionService.nextNumbers(scope, blank.length) : null;
+    const numberOf = new Map(numbers ? blank.map((r, i) => [r.id, numbers[i]!]) : []);
+
+    const saveOne = async (row: (typeof ready)[number]) => {
       const { row: read } = readRow(row.values as DraftValues, row.unsure);
-      if (!read) continue;
+      if (!read) return;
       try {
-        const result = await admissionService.admit(
-          scope,
-          actorUserId,
-          admitInputOf(read, {
-            academicYearId: input.academicYearId,
-            classId: input.classId,
-            sectionId: row.sectionId,
-          }),
-        );
+        const admit = admitInputOf(read, {
+          academicYearId: input.academicYearId,
+          classId: input.classId,
+          sectionId: row.sectionId,
+        });
+        const given = numberOf.get(row.id);
+        if (given) admit.student = { ...admit.student, admissionNumber: given };
+        const result = await admissionService.admit(scope, actorUserId, admit);
         await db
           .delete(studentDraftRows)
           .where(and(eq(studentDraftRows.id, row.id), eq(studentDraftRows.schoolId, schoolId)));
@@ -694,7 +716,12 @@ export class StudentDraftService {
           .where(and(eq(studentDraftRows.id, row.id), eq(studentDraftRows.schoolId, schoolId)));
         out.failed.push({ rowId: row.id, message });
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(SAVE_AT_ONCE, queue.length) }, worker));
+    // Back in sheet order.
+    const at = new Map(ready.map((r, i) => [r.id, i]));
+    out.saved.sort((a, b) => at.get(a.rowId)! - at.get(b.rowId)!);
+    out.failed.sort((a, b) => at.get(a.rowId)! - at.get(b.rowId)!);
     return out;
   }
 
