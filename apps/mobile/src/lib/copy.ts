@@ -4293,6 +4293,7 @@ export const copy = {
       syncFailed: "Couldn't save the draft. Edit again to retry.",
       saveDraft: "Save draft",
       save: (n: number) => `Save ${n}`,
+      savingOf: (done: number, total: number) => `Saving ${done} of ${total}…`,
       saveChanges: (n: number) => `Save ${n} change${n === 1 ? "" : "s"}`,
       nothing: "Nothing to save",
       emptyTitle: "Empty sheet",

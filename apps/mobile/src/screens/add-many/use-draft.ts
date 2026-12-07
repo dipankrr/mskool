@@ -24,6 +24,9 @@ export type LocalRow = {
   notSameAs: string[];
 };
 
+/** Students per save request: four families at a time on the server, three rounds. */
+const SAVE_CHUNK = 12;
+
 export type SyncState = "idle" | "pending" | "saving" | "saved" | "failed";
 
 const toLocal = (r: DraftRowView): LocalRow => ({
@@ -189,6 +192,9 @@ export function useDraft(target: { classId: string; sectionId?: string }, enable
   const saveMutation = trpc.studentDraft.save.useMutation();
   // Busy from the first send to the reload after, so a second tap can't save twice.
   const [saving, setSaving] = useState(false);
+  // How far a long save has got: a request per few students, so the clerk
+  // sees it move and no single request runs for minutes.
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const busy = useRef(false);
   const save = useCallback(
     async (rowIds?: string[]): Promise<DraftSaveResult | null> => {
@@ -198,7 +204,22 @@ export function useDraft(target: { classId: string; sectionId?: string }, enable
       try {
         const ok = await flush();
         if (!ok) return null;
-        const out = await saveMutation.mutateAsync({ ...input, ...(rowIds ? { rowIds } : {}) });
+        let out: DraftSaveResult;
+        if (!rowIds || rowIds.length <= SAVE_CHUNK) {
+          out = await saveMutation.mutateAsync({ ...input, ...(rowIds ? { rowIds } : {}) });
+        } else {
+          out = { saved: [], failed: [], siblings: 0 };
+          setProgress({ done: 0, total: rowIds.length });
+          for (let i = 0; i < rowIds.length; i += SAVE_CHUNK) {
+            const part = await saveMutation.mutateAsync({ ...input, rowIds: rowIds.slice(i, i + SAVE_CHUNK) });
+            out = {
+              saved: [...out.saved, ...part.saved],
+              failed: [...out.failed, ...part.failed],
+              siblings: out.siblings + part.siblings,
+            };
+            setProgress({ done: Math.min(i + SAVE_CHUNK, rowIds.length), total: rowIds.length });
+          }
+        }
         await reload();
         void utils.studentDraft.board.invalidate();
         void utils.student.roster.invalidate();
@@ -206,6 +227,7 @@ export function useDraft(target: { classId: string; sectionId?: string }, enable
       } finally {
         busy.current = false;
         setSaving(false);
+        setProgress(null);
       }
     },
     [flush, saveMutation, input, reload, utils],
@@ -225,6 +247,7 @@ export function useDraft(target: { classId: string; sectionId?: string }, enable
     problemsOf,
     save,
     saving,
+    progress,
     input,
   };
 }

@@ -4002,7 +4002,14 @@ Gemini or Claude on their phones. Mockup: `docs/design/mobile/prototype/bulk-add
   Other programs' files get the matching step, guessed from headers then values
   (`guessColumns` in `@repo/contracts/student-draft`); the clerk's matches are remembered per
   school **on the phone** (AsyncStorage), not on the server. Old .xls files are refused with
-  "save it as .xlsx". Nothing is stored until the rows go into the draft through `edit`.
+  "save it as .xlsx". Nothing is stored until the rows go into the draft through `edit`. A
+  merged title row counts once, and "Sr No" only gets Admission number when no plain header does.
+- **Saving many** (2026-12-07): one admit is ~70 queries, so `save` runs four families at once
+  (one family's children in order, so siblings share one guardian record). Blank admission
+  numbers are given out first, in sheet order (`admissionService.nextNumbers`), so the admits
+  don't queue on the school's number lock; a number someone takes meanwhile fails that row on the
+  unique index and it stays in the draft. The phone sends 12 rows per request and shows
+  "Saving 12 of 300…". `edit` writes rows in one statement per 200.
 - **Permissions:** everything is `student:create` (the board and draft reads too); bulk edits of
   saved students are `student:update`. All are branch-level.
 

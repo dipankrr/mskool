@@ -599,10 +599,16 @@ export class StudentDraftService {
       if (existing.some((e) => e.schoolId !== schoolId)) {
         throw refuse("NOT_FOUND", "That draft row is not in this school.");
       }
-      for (const u of upserts) {
+      const all = upserts.map((u) => {
         const values: Record<string, string> = {};
         for (const [k, v] of Object.entries(u.values)) if (v.trim()) values[k] = v;
-        const row = {
+        return {
+          id: u.id,
+          organizationId: scope.organizationId,
+          schoolId,
+          academicYearId: input.academicYearId,
+          classId: input.classId,
+          createdBy: actorUserId,
           sectionId: u.sectionId,
           position: u.position,
           page: u.page ?? null,
@@ -615,18 +621,28 @@ export class StudentDraftService {
           saveError: null,
           updatedBy: actorUserId,
         };
+      });
+      // One statement per 200 rows, not one per row (an import sends hundreds).
+      const fresh = (col: string) => sql.raw(`excluded."${col}"`);
+      for (let i = 0; i < all.length; i += 200) {
         await tx
           .insert(studentDraftRows)
-          .values({
-            id: u.id,
-            organizationId: scope.organizationId,
-            schoolId,
-            academicYearId: input.academicYearId,
-            classId: input.classId,
-            createdBy: actorUserId,
-            ...row,
-          })
-          .onConflictDoUpdate({ target: studentDraftRows.id, set: row });
+          .values(all.slice(i, i + 200))
+          .onConflictDoUpdate({
+            target: studentDraftRows.id,
+            set: {
+              sectionId: fresh("section_id"),
+              position: fresh("position"),
+              page: fresh("page"),
+              line: fresh("line"),
+              missingLine: fresh("missing_line"),
+              values: fresh("values"),
+              unsure: fresh("unsure"),
+              notSameAs: fresh("not_same_as"),
+              saveError: sql`null`,
+              updatedBy: fresh("updated_by"),
+            },
+          });
       }
     });
     return this.sheet(scope, {

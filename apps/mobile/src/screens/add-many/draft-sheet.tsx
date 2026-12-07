@@ -378,9 +378,15 @@ export function DraftSheetScreen() {
         testID="add-many-save-draft"
       />
       <CapsuleButton
-        title={readyIds.length > 0 ? t.sheet.save(readyIds.length) : t.sheet.nothing}
-        disabled={readyIds.length === 0}
-        loading={draft.saving}
+        title={
+          draft.progress
+            ? t.sheet.savingOf(draft.progress.done, draft.progress.total)
+            : readyIds.length > 0
+              ? t.sheet.save(readyIds.length)
+              : t.sheet.nothing
+        }
+        disabled={readyIds.length === 0 || draft.progress !== null}
+        loading={draft.saving && !draft.progress}
         onPress={() => void onSave()}
         style={styles.grow}
         testID="add-many-save"
