@@ -55,7 +55,7 @@ function CommandDialog({
           button — Escape and the backdrop are the exits. */}
       <DialogContent
         showCloseButton={false}
-        className="top-1/4 translate-y-0 overflow-hidden p-0 sm:max-w-lg"
+        className="top-[12vh] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-[620px]"
         aria-describedby={undefined}
         {...props}
       >
@@ -75,12 +75,12 @@ function CommandInput({
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input>) {
   return (
-    <div data-slot="command-input-wrapper" className="flex items-center gap-2 border-b px-3">
-      <SearchIcon className="text-muted-foreground size-4 shrink-0" />
+    <div data-slot="command-input-wrapper" className="flex items-center gap-2.5 border-b border-border px-[18px] text-muted-foreground">
+      <SearchIcon className="size-[18px] shrink-0" />
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          "placeholder:text-muted-foreground flex h-11 w-full bg-transparent py-3 text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+          "placeholder:text-faint text-foreground flex h-14 w-full bg-transparent py-3 text-base outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
           className,
         )}
         {...props}
@@ -93,7 +93,7 @@ function CommandList({ className, ...props }: React.ComponentProps<typeof Comman
   return (
     <CommandPrimitive.List
       data-slot="command-list"
-      className={cn("max-h-72 scroll-py-1 overflow-y-auto overflow-x-hidden p-1", className)}
+      className={cn("max-h-80 scroll-py-2 overflow-y-auto overflow-x-hidden overscroll-contain p-2", className)}
       {...props}
     />
   );
@@ -103,7 +103,7 @@ function CommandEmpty(props: React.ComponentProps<typeof CommandPrimitive.Empty>
   return (
     <CommandPrimitive.Empty
       data-slot="command-empty"
-      className="text-muted-foreground py-6 text-center text-sm"
+      className="text-muted-foreground py-8 text-center text-sm"
       {...props}
     />
   );
@@ -114,7 +114,7 @@ function CommandGroup({ className, ...props }: React.ComponentProps<typeof Comma
     <CommandPrimitive.Group
       data-slot="command-group"
       className={cn(
-        "text-foreground overflow-hidden **:[[cmdk-group-heading]]:text-muted-foreground **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-medium",
+        "text-foreground overflow-hidden **:[[cmdk-group-heading]]:text-faint **:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:pt-2 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-[11.5px] **:[[cmdk-group-heading]]:font-semibold **:[[cmdk-group-heading]]:uppercase **:[[cmdk-group-heading]]:tracking-[0.06em]",
         className,
       )}
       {...props}
@@ -129,7 +129,7 @@ function CommandSeparator({
   return (
     <CommandPrimitive.Separator
       data-slot="command-separator"
-      className={cn("bg-border -mx-1 h-px", className)}
+      className={cn("bg-border -mx-2 my-1.5 h-px", className)}
       {...props}
     />
   );
@@ -140,7 +140,7 @@ function CommandItem({ className, ...props }: React.ComponentProps<typeof Comman
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground data-[selected=true]:outline-hidden relative flex cursor-default items-center gap-2 rounded-md px-2 py-2 text-sm outline-none select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+        "data-[selected=true]:bg-sunk data-[selected=true]:outline-hidden relative flex min-h-10 cursor-default items-center gap-3 rounded-[10px] px-2.5 py-2 text-sm text-foreground outline-none select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg:not([class*='text-'])]:text-muted-foreground",
         className,
       )}
       {...props}

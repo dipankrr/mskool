@@ -1,0 +1,243 @@
+import {
+  BriefcaseIcon,
+  CalendarCheckIcon,
+  ClipboardCheckIcon,
+  HomeIcon,
+  LayersIcon,
+  PrinterIcon,
+  SettingsIcon,
+  UsersIcon,
+  WalletIcon,
+  type LucideIcon,
+} from "lucide-react";
+
+// Type-only, per the CONVENTIONS.md sanction — nothing reaches the bundle.
+import type { Permission } from "@repo/authz";
+
+import { shellCopy as t } from "./copy";
+
+/**
+ * THE MAP OF THE DESK. One list drives the sidebar, the Ctrl K palette and the
+ * green "+ action" rows, so the three can never disagree about what exists.
+ *
+ * Shape (owner-approved mockup, docs/design/web/prototype/web-desk.html):
+ * Today on its own, then three groups — Daily, Academics, Office. An area opens
+ * to show its pages; only the open one shows them. The last row of an open
+ * area is its main action ("+ Add student"). Pages the web does not have yet
+ * are listed as `soon` so people know they are coming; they are not links.
+ *
+ * Permissions: a page or action shows when the caller holds ANY of its
+ * permissions (an array is any-of). An area shows when it has at least one
+ * visible page or action. A `soon` page never rescues an area on its own.
+ * Each permission mirrors the gate the page itself uses.
+ */
+
+export type NavPermission = Permission | readonly Permission[];
+
+export type NavPage = {
+  label: string;
+  href?: string;
+  permission?: NavPermission;
+  /** Listed but not built on the web yet. Never a link. */
+  soon?: boolean;
+  /**
+   * Extra paths that should light this page up (detail pages under it).
+   * The page's own href always matches itself and anything below it.
+   */
+  match?: readonly string[];
+};
+
+export type NavAction = { label: string; href: string; permission?: NavPermission };
+
+export type NavArea = {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  /** Tint for the area's icon where one is shown in colour (palette, crumbs). */
+  hue: "students" | "attendance" | "fees" | "exams" | "classes" | "print" | "staff" | "settings";
+  pages: readonly NavPage[];
+  action?: NavAction;
+};
+
+export type NavGroup = { label: string; areas: readonly NavArea[] };
+
+export const HOME: NavPage & { icon: LucideIcon } = {
+  label: t.today,
+  href: "/",
+  icon: HomeIcon,
+};
+
+const FEE_READS = [
+  "fee_structure:read",
+  "student_fee_assignment:read",
+  "fee_payment:create",
+  "fee_payment:read",
+  "fee_report:read",
+] as const satisfies readonly Permission[];
+
+export const NAV: readonly NavGroup[] = [
+  {
+    label: t.groups.daily,
+    areas: [
+      {
+        id: "students",
+        label: t.areas.students,
+        icon: UsersIcon,
+        hue: "students",
+        pages: [
+          { label: t.pages.allStudents, href: "/students", permission: "student:read", match: ["/students/"] },
+          { label: t.pages.admissions, soon: true, permission: "student:read" },
+          { label: t.pages.addMany, soon: true, permission: "student:create" },
+          { label: t.pages.photos, href: "/students/photos", permission: "student:update" },
+          { label: t.pages.promotions, soon: true, permission: "student:read" },
+        ],
+        action: { label: t.actions.addStudent, href: "/students?create=1", permission: "student:create" },
+      },
+      {
+        id: "attendance",
+        label: t.areas.attendance,
+        icon: CalendarCheckIcon,
+        hue: "attendance",
+        pages: [
+          { label: t.pages.calendar, href: "/attendance/calendar", permission: "attendance:update" },
+          { label: t.pages.reports, href: "/attendance/reports", permission: "attendance:read" },
+          { label: t.pages.attendanceRules, href: "/attendance/policy", permission: "attendance:read" },
+        ],
+        action: { label: t.actions.markAttendance, href: "/attendance/mark", permission: "attendance:create" },
+      },
+      {
+        id: "fees",
+        label: t.areas.fees,
+        icon: WalletIcon,
+        hue: "fees",
+        pages: [
+          { label: t.pages.feesOverview, href: "/fees", permission: FEE_READS },
+          { label: t.pages.dues, href: "/fees/outstanding", permission: "student_fee_assignment:read" },
+          { label: t.pages.byMonth, href: "/fees/matrix", permission: "fee_report:read" },
+          { label: t.pages.receipts, href: "/fees/payments", permission: "fee_payment:read" },
+          { label: t.pages.ledger, href: "/fees/ledger", permission: "fee_report:read" },
+          { label: t.pages.feeSetup, href: "/fees/setup", permission: "fee_structure:read" },
+        ],
+        action: { label: t.actions.collectFee, href: "/fees/collect", permission: "fee_payment:create" },
+      },
+    ],
+  },
+  {
+    label: t.groups.academics,
+    areas: [
+      {
+        id: "exams",
+        label: t.areas.exams,
+        icon: ClipboardCheckIcon,
+        hue: "exams",
+        pages: [
+          { label: t.pages.exams, href: "/exams", permission: "exam:read", match: ["/exams/"] },
+          {
+            label: t.pages.examSetup,
+            href: "/exams/setup",
+            permission: ["exam:create", "exam:update"] as const satisfies readonly Permission[],
+          },
+        ],
+        action: { label: t.actions.newExam, href: "/exams?create=1", permission: "exam:create" },
+      },
+      {
+        id: "classes",
+        label: t.areas.classes,
+        icon: LayersIcon,
+        hue: "classes",
+        pages: [
+          { label: t.pages.classes, href: "/classes", permission: "class:read", match: ["/classes/"] },
+          { label: t.pages.subjects, href: "/subjects", permission: "subject:read" },
+          { label: t.pages.timetable, soon: true, permission: "class:read" },
+        ],
+        action: { label: t.actions.addClass, href: "/classes?create=1", permission: "class:create" },
+      },
+    ],
+  },
+  {
+    label: t.groups.office,
+    areas: [
+      {
+        id: "print",
+        label: t.areas.print,
+        icon: PrinterIcon,
+        hue: "print",
+        pages: [
+          { label: t.pages.idCards, href: "/students/id-cards", permission: "id_card:print", match: ["/students/id-cards/"] },
+          { label: t.pages.reportCards, href: "/exams/report-cards", permission: "report_card:read", match: ["/exams/report-cards/"] },
+          { label: t.pages.admitCards, soon: true, permission: "exam:read" },
+          { label: t.pages.certificates, soon: true, permission: "student:read" },
+        ],
+      },
+      {
+        id: "staff",
+        label: t.areas.staff,
+        icon: BriefcaseIcon,
+        hue: "staff",
+        pages: [
+          {
+            label: t.pages.allStaff,
+            href: "/staff",
+            permission: ["staff:read", "role_assignment:read"] as const satisfies readonly Permission[],
+            match: ["/staff/"],
+          },
+          { label: t.pages.roles, href: "/roles", permission: "role_permission:read", match: ["/roles/"] },
+          { label: t.pages.staffAttendance, soon: true, permission: "staff:read" },
+        ],
+      },
+      {
+        id: "settings",
+        label: t.areas.settings,
+        icon: SettingsIcon,
+        hue: "settings",
+        pages: [
+          { label: t.pages.branches, href: "/branches", permission: "school:read" },
+          { label: t.pages.sessions, href: "/sessions", permission: "academic_year:read" },
+          { label: t.pages.admissionNumbers, soon: true, permission: "school:update" },
+          { label: t.pages.website, href: "/site", permission: "public_site:read" },
+        ],
+      },
+    ],
+  },
+];
+
+/** A page lights up for its own path, anything below it, and its `match` prefixes. */
+export function pageMatches(page: NavPage, pathname: string): boolean {
+  if (!page.href) return false;
+  const path = page.href.split("?")[0]!;
+  if (path === "/") return pathname === "/";
+  if (pathname === path) return true;
+  return (page.match ?? []).some((prefix) => pathname.startsWith(prefix));
+}
+
+/**
+ * The page the pathname belongs to. Longest match wins, so /exams/report-cards
+ * lights Report cards (Print & documents), not Exams.
+ */
+export function findCurrent(
+  groups: readonly NavGroup[],
+  pathname: string,
+): { area: NavArea; page: NavPage | null } | null {
+  let best: { area: NavArea; page: NavPage | null; score: number } | null = null;
+  for (const group of groups) {
+    for (const area of group.areas) {
+      for (const page of area.pages) {
+        if (!page.href || !pageMatches(page, pathname)) continue;
+        const path = page.href.split("?")[0]!;
+        const score = pathname === path ? 10_000 : longestPrefix(page, pathname);
+        if (!best || score > best.score) best = { area, page, score };
+      }
+      const actionPath = area.action?.href.split("?")[0];
+      const actionIsPage = area.pages.some((page) => page.href?.split("?")[0] === actionPath);
+      if (actionPath && !actionIsPage && pathname === actionPath && (!best || best.score < 10_001)) {
+        // An action route that is its own page (Collect fee, Mark attendance).
+        best = { area, page: null, score: 10_001 };
+      }
+    }
+  }
+  return best ? { area: best.area, page: best.page } : null;
+}
+
+function longestPrefix(page: NavPage, pathname: string): number {
+  return Math.max(0, ...(page.match ?? []).filter((p) => pathname.startsWith(p)).map((p) => p.length));
+}
