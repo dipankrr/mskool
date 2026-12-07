@@ -11,6 +11,7 @@ import {
   feeDashboardListInputSchema,
   feeDashboardListOutputSchema,
   feeDashboardOutputSchema,
+  feeDeskOverviewSchema,
   feeDocumentDayBookSchema,
   feeDocumentDefaultersSchema,
   feeDocumentNoticesSchema,
@@ -18,6 +19,7 @@ import {
   feeDuesRunSchema,
   feePrintSettingsSchema,
   feeReceiptLayoutSchema,
+  feeSetupDeskSchema,
   feeSetupStatusSchema,
   updateFeePrintSettingsSchema,
   feePrintImageUploadSchema,
@@ -281,6 +283,24 @@ export const feesRouter = router({
         return overview;
       }),
 
+    desk: staffListProcedure("fee_report:read")
+      .meta({
+        openapi: {
+          method: "GET",
+          path: "/fees/dashboard/desk",
+          tags: ["fees"],
+          summary: "The web desk's Fees overview: last two weeks, month by month, today's counter, each class",
+          protect: true,
+        },
+      })
+      .input(feeDashboardInputSchema)
+      .output(feeDeskOverviewSchema)
+      .query(async ({ ctx, input }) => {
+        const desk = await feesDashboardService.desk(ctx.scopes, input, ctx.canWithin(READ_HISTORY));
+        if (!desk) throw notFound();
+        return desk;
+      }),
+
     list: staffListProcedure("fee_report:read")
       .meta({
         openapi: {
@@ -336,6 +356,22 @@ export const feesRouter = router({
       .query(({ ctx, input }) =>
         feesDashboardService.setupStatus(ctx.scope, input.academicYearId),
       ),
+    setupDesk: staffProcedure("fee_structure:read")
+      .meta({
+        openapi: {
+          method: "GET",
+          path: "/fees/setup-desk",
+          tags: ["fees"],
+          summary: "The web Fee setup desk: sections, plan totals, services and last session's dues",
+          protect: true,
+        },
+      })
+      .input(z.object({ academicYearId: z.uuid(), ...schoolParent.shape }))
+      .output(feeSetupDeskSchema)
+      .query(({ ctx, input }) =>
+        feesDashboardService.setupDesk(ctx.scope, input.academicYearId),
+      ),
+
   }),
 
   // -------------------------------------------------------------------------

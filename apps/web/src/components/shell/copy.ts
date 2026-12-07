@@ -32,7 +32,6 @@ export const shellCopy = {
     attendanceRules: "Rules",
     feesOverview: "Overview",
     dues: "Dues",
-    byMonth: "By month",
     receipts: "Receipts",
     ledger: "Ledger",
     feeSetup: "Fee setup",

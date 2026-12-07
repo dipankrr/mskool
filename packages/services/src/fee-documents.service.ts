@@ -376,6 +376,7 @@ export class FeeDocumentsService {
     );
     return {
       rows: rows.map((row) => ({
+        studentId: row.studentId,
         name: row.studentName,
         admissionNumber: row.admissionNumber,
         className: row.className,
@@ -407,6 +408,10 @@ export class FeeDocumentsService {
   ): Promise<FeeDocument | null> {
     const owing = await this.owing(scope, input, includeHistory);
     if (!owing) return null;
+    if (input.studentIds) {
+      const wanted = new Set(input.studentIds);
+      owing.rows = owing.rows.filter((row) => Boolean(row.studentId && wanted.has(row.studentId)));
+    }
     if (owing.rows.length === 0) {
       throw refuse("CONFLICT", "Nobody here owes anything right now.");
     }

@@ -1045,6 +1045,56 @@ export const feeDashboardOutputSchema = z.object({
 });
 export type FeeDashboardOutput = z.infer<typeof feeDashboardOutputSchema>;
 
+/**
+ * What the web desk's Fees overview adds to `feeDashboardOutputSchema`: the
+ * last two weeks day by day, the session month by month, today's counter and
+ * each class. Money is cash by payment date (cleared or waiting), net of nothing.
+ */
+export const feeDeskOverviewSchema = z.object({
+  daily: z.array(z.object({ date: isoDate, amount: z.string(), receipts: z.number().int() })),
+  lastReceiptAt: z.date().nullable(),
+  lastMonth: z.object({ label: z.string(), billed: z.string(), collectedBySameDay: z.string() }).nullable(),
+  byMonth: z.array(
+    z.object({ month: z.string(), label: z.string(), billed: z.string(), paid: z.string(), owed: z.string(), made: z.boolean() }),
+  ),
+  previous: z.object({ amount: z.string(), students: z.number().int(), fromSession: z.string().nullable() }),
+  today: z.object({
+    byMode: z.array(z.object({ mode: z.string(), amount: z.string() })),
+    recent: z.array(
+      z.object({
+        id: z.uuid(),
+        receiptNumber: z.string(),
+        studentId: z.uuid(),
+        studentName: z.string(),
+        className: z.string().nullable(),
+        sectionName: z.string().nullable(),
+        amount: z.string(),
+        mode: z.string(),
+        status: z.string(),
+        coverMonths: z.array(z.string()),
+        coversPrevious: z.boolean(),
+      }),
+    ),
+  }),
+  byClass: z.array(
+    z.object({
+      classId: z.uuid(),
+      className: z.string(),
+      students: z.number().int(),
+      owe: z.number().int(),
+      owed: z.string(),
+      billed: z.string(),
+      paid: z.string(),
+      oldest: z.string().nullable(),
+    }),
+  ),
+  pendingOldest: z.string().nullable(),
+  /** Classes in this session with students and no fee plan. */
+  classesWithoutPlan: z.array(z.object({ id: z.uuid(), name: z.string() })),
+  generationMode: z.enum(["monthly_auto", "monthly_manual"]),
+});
+export type FeeDeskOverview = z.infer<typeof feeDeskOverviewSchema>;
+
 /** What the Fee setup screen shows, in one read. */
 export const feeSetupStatusSchema = z.object({
   classes: z.array(
@@ -1068,6 +1118,70 @@ export const feeSetupStatusSchema = z.object({
   previousDuesStudents: z.number().int(),
 });
 export type FeeSetupStatus = z.infer<typeof feeSetupStatusSchema>;
+/**
+ * The web Fee setup desk's extra read, on top of `feeSetupStatusSchema`: which
+ * sections each class has and each plan covers, a plan's year total, how often
+ * each fee type is used, the services and last session's dues with names, and
+ * how many students have dues made for each fee month.
+ */
+export const feeSetupDeskSchema = z.object({
+  classes: z.array(
+    z.object({
+      id: z.uuid(),
+      students: z.number().int(),
+      sections: z.array(z.object({ id: z.uuid(), name: z.string() })),
+    }),
+  ),
+  structures: z.array(
+    z.object({
+      id: z.uuid(),
+      classId: z.uuid(),
+      sectionIds: z.array(z.uuid()),
+      startedAt: z.date().nullable(),
+      billedStudents: z.number().int(),
+      /** What a returning student pays in the year, before concessions. */
+      yearTotal: z.string(),
+      /** What only a new student pays on top. */
+      newStudentExtra: z.string(),
+    }),
+  ),
+  headUse: z.array(
+    z.object({ feeHeadId: z.uuid(), structures: z.number().int(), services: z.number().int() }),
+  ),
+  services: z.array(
+    z.object({
+      id: z.uuid(),
+      studentId: z.uuid(),
+      studentName: z.string(),
+      className: z.string().nullable(),
+      sectionName: z.string().nullable(),
+      feeHeadId: z.uuid(),
+      headName: z.string(),
+      serviceDetail: z.string().nullable(),
+      monthlyAmount: z.string(),
+      subscribedFrom: isoDate,
+      subscribedTo: isoDate.nullable(),
+    }),
+  ),
+  previous: z.array(
+    z.object({
+      id: z.uuid(),
+      studentId: z.uuid(),
+      studentName: z.string(),
+      className: z.string().nullable(),
+      sectionName: z.string().nullable(),
+      fromSession: z.string().nullable(),
+      description: z.string().nullable(),
+      amount: z.string(),
+      paid: z.string(),
+      balance: z.string(),
+      status: z.string(),
+    }),
+  ),
+  months: z.array(z.object({ month: z.string(), students: z.number().int() })),
+});
+export type FeeSetupDesk = z.infer<typeof feeSetupDeskSchema>;
+
 
 /** A background "create these dues now". `rest` is the whole remaining session. */
 export const startFeeDuesRunSchema = z.object({
@@ -1100,6 +1214,11 @@ export const feeDashboardListInputSchema = feeDashboardInputSchema.extend({
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
   /** "year" adds each student's months, for the year view. The list itself is unchanged. */
   view: z.enum(["list", "year"]).default("list"),
+  /**
+   * How late, among those who owe: only this month, one month, two or three,
+   * four or more (last session's dues count as four or more).
+   */
+  late: z.enum(["this_month", "one", "two_three", "four_plus"]).optional(),
 });
 export type FeeDashboardListInput = z.infer<typeof feeDashboardListInputSchema>;
 
@@ -1130,6 +1249,9 @@ export const feeDashboardRowSchema = z.object({
   oldestDueDate: z.string().nullable(),
   lastPaymentDate: z.string().nullable(),
   lastPaymentAmount: z.string().nullable(),
+  /** The student's main parent, when one is on record. */
+  parentName: z.string().nullable(),
+  parentPhone: z.string().nullable(),
   /** Year view only: one state per month in `months`, in the same order. */
   monthStates: z.array(feeYearMonthStateSchema).optional(),
   /** Year view only: how much of each month is paid, 0 to 100, same order as `monthStates`. */
@@ -1143,6 +1265,12 @@ export const feeDashboardListOutputSchema = z.object({
   totalDue: z.string(),
   page: z.number().int(),
   totalPages: z.number().int(),
+  /** How many students each tab holds, under the same class, section and search. */
+  tabs: z.object({ owes: z.number().int(), paid: z.number().int(), notBilled: z.number().int(), all: z.number().int() }),
+  /** Those who owe, by how late, under the same class, section and search. */
+  aging: z.array(
+    z.object({ key: z.enum(["this_month", "one", "two_three", "four_plus"]), students: z.number().int(), amount: z.string() }),
+  ),
   /**
    * Year view only: the session's months, leaving out a month up to now that
    * has no dues anywhere in the school (a month without fees). `current` is
@@ -1202,7 +1330,9 @@ export const feeStudentSummarySchema = z.object({
       state: z.enum(["overdue", "due", "upcoming", "paid", "none"]),
     }),
   ),
-  dues: z.array(feeInstallmentSelectSchema),
+  dues: z.array(feeInstallmentSelectSchema.extend({ feeHeadName: z.string() })),
+  /** Dues staff cancelled by hand this session, newest first. They can be charged again. */
+  cancelledDues: z.array(feeInstallmentSelectSchema.extend({ feeHeadName: z.string() })),
   previousDues: z.array(openingBalanceSelectSchema),
   concessions: z.array(
     z.object({
@@ -1212,9 +1342,40 @@ export const feeStudentSummarySchema = z.object({
       value: z.string(),
       concessionAmount: z.string(),
       reason: z.string().nullable(),
+      feeHeadName: z.string().nullable(),
+      validFrom: z.string(),
+      validTo: z.string().nullable(),
+      createdAt: z.date(),
+      createdByName: z.string().nullable(),
     }),
   ),
   recentPayments: z.array(feePaymentSelectSchema.extend({ refundedAmount: z.string() })),
+  /**
+   * Brothers and sisters in this session: other children who share a live
+   * parent record with this one. `parentName` is that shared parent.
+   */
+  siblings: z.array(
+    z.object({
+      id: z.uuid(),
+      name: z.string(),
+      className: z.string(),
+      sectionName: z.string().nullable(),
+      parentName: z.string(),
+      dueNow: z.string(),
+    }),
+  ),
+  /**
+   * Every receipt this session, newest first. `coverMonths` are the fee months
+   * (YYYY-MM) its money went to; `coversPrevious` says some went to last
+   * session's dues.
+   */
+  payments: z.array(
+    feePaymentSelectSchema.extend({
+      refundedAmount: z.string(),
+      coverMonths: z.array(z.string()),
+      coversPrevious: z.boolean(),
+    }),
+  ),
 });
 export type FeeStudentSummary = z.infer<typeof feeStudentSummarySchema>;
 
@@ -1258,6 +1419,8 @@ export const feeDocumentNoticesSchema = z.object({
   classId: z.uuid().optional(),
   sectionId: z.uuid().optional(),
   perPage: z.union([z.literal(1), z.literal(2), z.literal(4)]).default(2),
+  /** Only these students (ticked on the Dues list, or one fee page). */
+  studentIds: z.array(z.uuid()).min(1).max(500).optional(),
 });
 export type FeeDocumentNoticesInput = z.infer<typeof feeDocumentNoticesSchema>;
 

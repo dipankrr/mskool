@@ -112,9 +112,8 @@ export const NAV: readonly NavGroup[] = [
         hue: "fees",
         pages: [
           { label: t.pages.feesOverview, href: "/fees", permission: FEE_READS },
-          { label: t.pages.dues, href: "/fees/outstanding", permission: "student_fee_assignment:read" },
-          { label: t.pages.byMonth, href: "/fees/matrix", permission: "fee_report:read" },
-          { label: t.pages.receipts, href: "/fees/payments", permission: "fee_payment:read" },
+          { label: t.pages.dues, href: "/fees/dues", permission: "fee_report:read", match: ["/fees/students/"] },
+          { label: t.pages.receipts, href: "/fees/receipts", permission: "fee_payment:read" },
           { label: t.pages.ledger, href: "/fees/ledger", permission: "fee_report:read" },
           { label: t.pages.feeSetup, href: "/fees/setup", permission: "fee_structure:read" },
         ],

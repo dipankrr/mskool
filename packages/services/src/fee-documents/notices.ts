@@ -14,6 +14,7 @@ import {
 } from "./html";
 
 export type OwingStudent = {
+  studentId?: string;
   name: string;
   admissionNumber: string;
   className: string;

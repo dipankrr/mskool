@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense } from "react";
 
-/** Old Dues URL — kept as a redirect shim (bookmarks, nav history). */
-export default function FeesDuesShim() {
-  const router = useRouter();
-  useEffect(() => {
-    router.replace("/fees/outstanding");
-  }, [router]);
-  return null;
+import { DuesPage } from "@/features/fees/desk/dues/dues-page";
+
+/** Who owes what, and how late. */
+export default function DuesRoute() {
+  return (
+    <Suspense>
+      <DuesPage />
+    </Suspense>
+  );
 }
