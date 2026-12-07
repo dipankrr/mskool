@@ -247,8 +247,13 @@ export default function IdCardsPage() {
   }, [adopted, choice, templates.data]);
 
   // The saved selection restores once the roster can give it meaning.
+  // `?ids=a,b,c` (the Students list's bulk Print) wins over the saved run.
   useEffect(() => {
-    const saved = printRunRef.current?.studentIds;
+    const fromList = new URLSearchParams(window.location.search)
+      .get("ids")
+      ?.split(",")
+      .filter(Boolean);
+    const saved = fromList?.length ? fromList : printRunRef.current?.studentIds;
     if (saved?.length) selection.selectMany(saved);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

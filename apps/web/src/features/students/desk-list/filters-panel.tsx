@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 import { deskCopy } from "./copy";
 import { DeskPopover } from "./desk-popover";
-import { ATTENDANCE_BELOW, type DeskFilters } from "./types";
+import { ATTENDANCE_BELOW, MISSING, type DeskFilters } from "./types";
 
 /**
  * The one Filters button (mockup `.fpop`): option groups as segmented chips,
@@ -134,6 +134,16 @@ export function FiltersPanel({
           })),
         ]}
       />
+      <OptionGroup
+        label={f.missing}
+        value={filters.missing}
+        same={(a, b) => a === b}
+        onChange={(missing) => onChange({ ...filters, missing })}
+        options={[
+          { value: undefined, label: f.any },
+          ...MISSING.map((key) => ({ value: key, label: f[key] })),
+        ]}
+      />
       <div className="mt-4 flex items-center justify-between border-t pt-3">
         <Button variant="link" className="h-auto" onClick={() => onChange({})}>
           {f.clear}
@@ -166,6 +176,7 @@ export function ActiveFilterChips({
           ? f.chipAdmittedThisSession
           : f.chipAdmittedYear(filters.admitted.year),
     });
+  if (filters.missing) chips.push({ key: "missing", label: f.chipMissing[filters.missing] });
   if (chips.length === 0) return null;
 
   return (

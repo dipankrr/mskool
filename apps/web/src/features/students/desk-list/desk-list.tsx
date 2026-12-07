@@ -1,7 +1,8 @@
 "use client";
 
-import { Columns3Icon, DownloadIcon, SearchIcon } from "lucide-react";
+import { ArrowDownUpIcon, Columns3Icon, DownloadIcon, SearchIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -9,18 +10,32 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { todayIso } from "@/lib/format";
+import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { BulkBar } from "./bulk-bar";
 import { ClassPicker, SectionPicker } from "./class-section-pickers";
+import {
+  DEFAULT_SHOWN,
+  RECORD_COLUMNS,
+  downloadText,
+  readShown,
+  rowsToCsv,
+  saveShown,
+} from "./columns";
 import { deskCopy } from "./copy";
 import { ActiveFilterChips, FiltersPanel } from "./filters-panel";
 import { StudentPanel } from "./student-panel";
 import { StudentTable, type TableColumns } from "./student-table";
-import type { ColumnKey, DeskView, RosterRow } from "./types";
+import { DESK_SORTS, MISSING, type ColumnKey, type DeskSort, type DeskView, type RosterRow } from "./types";
 import { PAGE_SIZE, useDeskList } from "./use-desk-list";
 import { ViewTabs, type ViewTab } from "./view-tabs";
 
@@ -59,11 +74,17 @@ export function StudentsDeskList({
   const [selected, setSelected] = useState<RosterRow | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const [shown, setShown] = useState<Record<ColumnKey, boolean>>({
-    guardian: true,
-    attendance: true,
-    dues: true,
-  });
+  const [shown, setShownState] = useState<Record<ColumnKey, boolean>>(DEFAULT_SHOWN);
+  // The reader's columns come back from this browser after the first paint.
+  useEffect(() => setShownState(readShown()), []);
+  const setShown = (update: (prev: Record<ColumnKey, boolean>) => Record<ColumnKey, boolean>) =>
+    setShownState((prev) => {
+      const next = update(prev);
+      saveShown(next);
+      return next;
+    });
+  const [exporting, setExporting] = useState(false);
+  const utils = trpc.useUtils();
   const searchRef = useRef<HTMLInputElement>(null);
 
   const classes = useMemo(() => desk.classes.data ?? [], [desk.classes.data]);
@@ -85,6 +106,7 @@ export function StudentsDeskList({
     { view: "nophoto", count: counts?.attention.noPhoto },
     { view: "new", count: counts?.newThisMonth },
     { view: "left", count: counts?.counts.left },
+    { view: "alumni", count: counts?.counts.alumni },
     ...((counts?.counts.notPlaced ?? 0) > 0 || view === "notPlaced"
       ? [{ view: "notPlaced" as const, count: counts?.counts.notPlaced }]
       : []),
@@ -97,12 +119,64 @@ export function StudentsDeskList({
     guardian: shown.guardian,
     attendance: can.attendance && shown.attendance,
     dues: can.dues && shown.dues,
+    record: RECORD_COLUMNS.filter((key) => shown[key]),
   };
 
   const earlierYears = useMemo(() => {
     const start = Number(desk.activeSession?.startDate.slice(0, 4) ?? 0);
-    return (counts?.admissionYears ?? []).filter((y) => y < start).slice(0, 4);
+    return (counts?.admissionYears ?? []).filter((y) => y < start).slice(0, 6);
   }, [counts?.admissionYears, desk.activeSession?.startDate]);
+
+  // Export: every page of the list as it is filtered now, with the columns shown.
+  const exportCsv = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const all: RosterRow[] = [];
+      for (let cursor: number | null = 0; cursor != null; ) {
+        const page = await utils.student.roster.fetch({ ...desk.exportInput, limit: PAGE_SIZE, cursor });
+        all.push(...page.rows);
+        cursor = page.nextCursor;
+      }
+      if (view === "dues" && desk.sort === "class") {
+        all.sort((a, b) => Number(b.dues?.amount ?? "0") - Number(a.dues?.amount ?? "0"));
+      }
+      downloadText(
+        deskCopy.toolbar.exportFile(todayIso()),
+        rowsToCsv(all, {
+          guardian: columns.guardian,
+          attendance: columns.attendance,
+          dues: columns.dues,
+          record: columns.record,
+        }),
+      );
+      toast.success(deskCopy.toolbar.exportDone(all.length));
+    } catch {
+      toast.error(deskCopy.toolbar.exportFailed);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const attention = counts?.attention;
+  const attentionChips = (
+    view === "all" && attention
+      ? (MISSING.map((key) => ({ key, n: attention[key] })).filter((c) => c.n > 0))
+      : []
+  );
+
+  // Every row seen on any page, so ticks kept across pages still export.
+  const seenRows = useRef(new Map<string, RosterRow>());
+  for (const r of rows) seenRows.current.set(r.id, r);
+  const exportPicked = () => {
+    const chosen = [...picked].map((id) => seenRows.current.get(id)).filter((r): r is RosterRow => Boolean(r));
+    if (chosen.length === 0) return;
+    downloadText(
+      deskCopy.toolbar.exportFile(todayIso()),
+      rowsToCsv(chosen, { guardian: columns.guardian, attendance: columns.attendance, dues: columns.dues, record: columns.record }),
+    );
+    toast.success(deskCopy.toolbar.exportDone(chosen.length));
+  };
 
   const openRow = (id: string) => {
     const row = rows.find((r) => r.id === id);
@@ -242,7 +316,7 @@ export function StudentsDeskList({
 
       <ViewTabs tabs={tabs} value={view} onChange={changeView} />
 
-      <div className="mb-3.5 flex items-center gap-2">
+      <div className="mb-3.5 flex flex-wrap items-center gap-2">
         <ClassPicker
           open={pop === "class"}
           onOpenChange={(o) => setPop(o ? "class" : null)}
@@ -266,7 +340,7 @@ export function StudentsDeskList({
             setPop(null);
           }}
         />
-        <label className="flex h-[38px] max-w-[420px] min-w-0 flex-1 cursor-text items-center gap-2 rounded-lg border border-line-strong bg-card px-3 text-muted-foreground transition-[border-color,box-shadow] duration-150 focus-within:border-primary focus-within:ring-[3px] focus-within:ring-primary/15">
+        <label className="flex h-[38px] max-w-[420px] min-w-[200px] flex-1 cursor-text items-center gap-2 rounded-lg border border-line-strong bg-card px-3 text-muted-foreground transition-[border-color,box-shadow] duration-150 focus-within:border-primary focus-within:ring-[3px] focus-within:ring-primary/15">
           <SearchIcon aria-hidden className="size-[15px] flex-none" />
           <span className="sr-only">{deskCopy.toolbar.searchLabel}</span>
           <input
@@ -306,13 +380,37 @@ export function StudentsDeskList({
         />
         <div className="ml-auto flex gap-1.5">
           <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="sm" />}
+              aria-label={deskCopy.sort.button(deskCopy.sort[desk.sort])}
+            >
+              <ArrowDownUpIcon aria-hidden className="size-[15px]" />
+              {deskCopy.sort[desk.sort]}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>{deskCopy.sort.label}</DropdownMenuLabel>
+                <DropdownMenuRadioGroup
+                  value={desk.sort}
+                  onValueChange={(value) => desk.setSort(value as DeskSort)}
+                >
+                  {DESK_SORTS.map((by) => (
+                    <DropdownMenuRadioItem key={by} value={by}>
+                      {deskCopy.sort[by]}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}>
               <Columns3Icon aria-hidden className="size-[15px]" />
               {deskCopy.toolbar.columns}
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuContent align="end" className="max-h-[70vh] w-56 overflow-y-auto">
               <DropdownMenuGroup>
-                <DropdownMenuLabel>{deskCopy.columns.showHide}</DropdownMenuLabel>
+                <DropdownMenuLabel>{deskCopy.columns.figures}</DropdownMenuLabel>
                 <DropdownMenuCheckboxItem
                   checked={shown.guardian}
                   onCheckedChange={(v) => setShown((s) => ({ ...s, guardian: Boolean(v) }))}
@@ -336,14 +434,53 @@ export function StudentsDeskList({
                   </DropdownMenuCheckboxItem>
                 ) : null}
               </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>{deskCopy.columns.recordGroup}</DropdownMenuLabel>
+                {RECORD_COLUMNS.map((key) => (
+                  <DropdownMenuCheckboxItem
+                    key={key}
+                    checked={shown[key]}
+                    onCheckedChange={(v) => setShown((s) => ({ ...s, [key]: Boolean(v) }))}
+                  >
+                    {deskCopy.columns.record[key]}
+                  </DropdownMenuCheckboxItem>
+                ))}
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => setShown(() => DEFAULT_SHOWN)}>
+                {deskCopy.columns.reset}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button variant="ghost" size="sm" disabled title={deskCopy.toolbar.exportSoon}>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={exporting || rows.length === 0 || !can.export}
+            title={deskCopy.toolbar.exportTitle}
+            onClick={() => void exportCsv()}
+          >
             <DownloadIcon aria-hidden className="size-[15px]" />
-            {deskCopy.toolbar.export}
+            {exporting ? deskCopy.toolbar.exporting : deskCopy.toolbar.export}
           </Button>
         </div>
       </div>
+
+      {attentionChips.length > 0 && !desk.filters.missing ? (
+        <div role="group" aria-label={deskCopy.attention.label} className="-mt-1 mb-3.5 flex flex-wrap items-center gap-1.5">
+          {attentionChips.map(({ key, n }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => desk.setFilters({ ...desk.filters, missing: key })}
+              className="inline-flex h-7 items-center gap-1.5 rounded-full bg-[#FFF4E0] px-[11px] text-[13px] font-semibold text-[#9A5B00] outline-none transition-[box-shadow] duration-150 hover:shadow-[inset_0_0_0_1px_rgb(154_91_0/0.35)] focus-visible:ring-[3px] focus-visible:ring-primary/25"
+            >
+              <span className="size-1.5 rounded-full bg-current" aria-hidden />
+              {deskCopy.attention[key](n)}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <ActiveFilterChips filters={desk.filters} onChange={desk.setFilters} />
 
@@ -375,8 +512,10 @@ export function StudentsDeskList({
                 onTogglePick={togglePick}
                 onTogglePickAll={togglePickAll}
                 monthStart={desk.monthStart}
-                showNoPhotoRing={view !== "left"}
+                showNoPhotoRing={view !== "left" && view !== "alumni"}
                 empty={empty}
+                sort={desk.sort}
+                onSort={desk.setSort}
               />
             </div>
           )}
@@ -422,7 +561,7 @@ export function StudentsDeskList({
         ) : null}
       </div>
 
-      <BulkBar count={picked.size} onClear={() => setPicked(new Set())} />
+      <BulkBar ids={[...picked]} onExport={can.export ? exportPicked : undefined} onClear={() => setPicked(new Set())} />
     </div>
   );
 }

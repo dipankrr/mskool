@@ -9,7 +9,7 @@ import { useActiveContext } from "@/features/session/active-context";
 import { trpc } from "@/lib/trpc/client";
 
 import { firstOfThisMonth } from "./format";
-import type { DeskFilters, DeskView, RosterRow } from "./types";
+import type { DeskFilters, DeskSort, DeskView, RosterRow } from "./types";
 
 /**
  * THE DESK LIST'S STATE AND READS.
@@ -42,6 +42,7 @@ export function useDeskList() {
   const can = {
     attendance: has("attendance:read"),
     dues: has("fee_report:read"),
+    export: has("student:export"),
   };
 
   const [view, setViewState] = useState<DeskView>("all");
@@ -51,6 +52,11 @@ export function useDeskList() {
   const [q, setQ] = useState("");
   const [filters, setFiltersState] = useState<DeskFilters>({});
   const [page, setPage] = useState(0);
+  const [sort, setSortState] = useState<DeskSort>("class");
+  const setSort = (next: DeskSort) => {
+    setSortState(next);
+    setPage(0);
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -103,18 +109,19 @@ export function useDeskList() {
     filters.admitted?.kind === "thisSession" ? activeSession?.startDate : undefined,
   );
 
-  const rosterInput = {
+  /** The list's input without paging; Export reads every page of it. */
+  const exportInput = {
     ...scopeArgs(),
     academicYearId,
     view:
       view === "left"
         ? ("left" as const)
-        : view === "notPlaced"
-          ? ("notPlaced" as const)
-          : ("current" as const),
-    sort: "class" as const,
-    limit: PAGE_SIZE,
-    cursor: page * PAGE_SIZE,
+        : view === "alumni"
+          ? ("alumni" as const)
+          : view === "notPlaced"
+            ? ("notPlaced" as const)
+            : ("current" as const),
+    sort,
     ...(q ? { q } : {}),
     ...(classId ? { classId } : {}),
     ...(sectionId ? { sectionId } : {}),
@@ -125,8 +132,11 @@ export function useDeskList() {
     ...(filters.admitted?.kind === "year" ? { admissionYear: filters.admitted.year } : {}),
     ...(admittedFrom ? { admittedFrom } : {}),
     ...(view === "dues" ? { hasDues: true } : {}),
-    ...(view === "nophoto" ? { noPhoto: true } : {}),
+    ...(view === "nophoto" || filters.missing === "noPhoto" ? { noPhoto: true } : {}),
+    ...(filters.missing === "noSection" ? { noSection: true } : {}),
+    ...(filters.missing === "noGuardian" ? { noGuardian: true } : {}),
   };
+  const rosterInput = { ...exportInput, limit: PAGE_SIZE, cursor: page * PAGE_SIZE };
 
   const roster = trpc.student.roster.useQuery(rosterInput, {
     enabled: Boolean(academicYearId),
@@ -141,13 +151,17 @@ export function useDeskList() {
    */
   const rows: RosterRow[] = useMemo(() => {
     const loaded = roster.data?.rows ?? [];
-    if (view !== "dues") return loaded;
+    // Only while the reader hasn't picked a sort of their own.
+    if (view !== "dues" || sort !== "class") return loaded;
     const amount = (row: RosterRow) => Number(row.dues?.amount ?? "0");
     return [...loaded].sort((a, b) => amount(b) - amount(a));
-  }, [roster.data, view]);
+  }, [roster.data, view, sort]);
 
   const activeFilterCount =
-    (filters.gender ? 1 : 0) + (filters.attendanceBelow ? 1 : 0) + (filters.admitted ? 1 : 0);
+    (filters.gender ? 1 : 0) +
+    (filters.attendanceBelow ? 1 : 0) +
+    (filters.admitted ? 1 : 0) +
+    (filters.missing ? 1 : 0);
   const narrowed = Boolean(q) || Boolean(classId) || activeFilterCount > 0;
 
   return {
@@ -177,6 +191,10 @@ export function useDeskList() {
     roster,
     rows,
     hasNext: roster.data?.nextCursor != null,
+    sort,
+    setSort,
+    /** The list's input without paging, for Export to read every page of it. */
+    exportInput,
     monthStart,
   };
 }

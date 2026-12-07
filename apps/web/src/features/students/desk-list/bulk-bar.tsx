@@ -14,9 +14,20 @@ const action =
  * The floating bar for ticked rows (mockup `.bulk`). A zero-height sticky
  * strip at the foot of the list, so it centres on the content column whatever
  * the shell is, and never pushes the table. Print ID cards opens the print
- * screen; the rest wait for their bulk endpoints and say so.
+ * screen and Export downloads the ticked rows; the rest wait for their bulk
+ * endpoints and say so.
  */
-export function BulkBar({ count, onClear }: { count: number; onClear: () => void }) {
+export function BulkBar({
+  ids,
+  onExport,
+  onClear,
+}: {
+  ids: readonly string[];
+  /** Download the ticked rows as CSV; absent when the role can't export. */
+  onExport?: () => void;
+  onClear: () => void;
+}) {
+  const count = ids.length;
   const on = count > 0;
   return (
     <div className="pointer-events-none sticky bottom-[22px] z-40 flex h-0 items-start justify-center">
@@ -33,7 +44,11 @@ export function BulkBar({ count, onClear }: { count: number; onClear: () => void
         <span className="mr-2.5 font-semibold whitespace-nowrap tabular-nums" aria-live="polite">
           {deskCopy.bulk.selected(count)}
         </span>
-        <Link href="/students/id-cards" className={action}>
+        <Link
+          href={`/students/id-cards?ids=${ids.join(",")}`}
+          title={deskCopy.bulk.printTitle}
+          className={action}
+        >
           <IdCardIcon aria-hidden className="size-[15px]" />
           {deskCopy.bulk.printIdCards}
         </Link>
@@ -45,7 +60,7 @@ export function BulkBar({ count, onClear }: { count: number; onClear: () => void
           <ArrowLeftRightIcon aria-hidden className="size-[15px]" />
           {deskCopy.bulk.moveSection}
         </button>
-        <button type="button" disabled title={deskCopy.bulk.soon} className={action}>
+        <button type="button" disabled={!onExport} title={onExport ? deskCopy.bulk.exportTitle : undefined} onClick={onExport} className={action}>
           <DownloadIcon aria-hidden className="size-[15px]" />
           {deskCopy.bulk.export}
         </button>

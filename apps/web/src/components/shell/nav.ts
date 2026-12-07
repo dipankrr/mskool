@@ -91,7 +91,7 @@ export const NAV: readonly NavGroup[] = [
           { label: t.pages.photos, href: "/students/photos", permission: "student:update" },
           { label: t.pages.promotions, soon: true, permission: "student:read" },
         ],
-        action: { label: t.actions.addStudent, href: "/students?create=1", permission: "student:create" },
+        action: { label: t.actions.addStudent, href: "/students/new", permission: "student:create" },
       },
       {
         id: "attendance",

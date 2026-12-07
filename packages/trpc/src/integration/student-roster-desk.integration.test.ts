@@ -184,6 +184,60 @@ describe("the Students list's desk columns and filters", () => {
     expect(a?.dues).toBeNull();
   });
 
+  it("carries the stored record's fields, with Aadhaar masked to its last four", async () => {
+    const full = await admit({ admissionDate: "2021-04-01" });
+    const bare = await admit();
+    await db
+      .update(students)
+      .set({
+        bloodGroup: "b_positive",
+        religion: "Hindu",
+        category: "OBC",
+        motherTongue: "Bengali",
+        phone: "9000000011",
+        email: "desk@example.test",
+        addressLine1: "12 Lake Road",
+        addressLine2: "Ward 4",
+        city: "Siliguri",
+        aadhaarNumber: "123456789012",
+        medicalConditions: "Asthma",
+      })
+      .where(eq(students.id, full.id));
+
+    const { rows } = await list(none);
+    const a = rows.find((row) => row.id === full.id);
+    expect(a).toMatchObject({
+      dateOfBirth: "2015-01-01",
+      gender: "female",
+      bloodGroup: "b_positive",
+      religion: "Hindu",
+      category: "OBC",
+      motherTongue: "Bengali",
+      phone: "9000000011",
+      email: "desk@example.test",
+      address: "12 Lake Road, Ward 4",
+      city: "Siliguri",
+      aadhaarMasked: "XXXX XXXX 9012",
+      medicalConditions: "Asthma",
+    });
+    // The whole number never rides along.
+    expect(JSON.stringify(a)).not.toContain("123456789012");
+    const b = rows.find((row) => row.id === bare.id);
+    expect(b).toMatchObject({ address: null, aadhaarMasked: null, bloodGroup: null, city: null });
+  });
+
+  it("sorts by name and newest admission, and narrows to missing section or photo", async () => {
+    const ids = (await list(none, { sort: "newest" })).rows;
+    const dates = ids.map((row) => row.admissionDate ?? "");
+    const withDates = dates.filter(Boolean);
+    expect([...withDates].sort().reverse()).toEqual(withDates);
+    const byName = (await list(none, { sort: "name" })).rows.map((row) => row.lastName);
+    expect(byName.length).toBeGreaterThan(1);
+    // Every student here sits in 6A and none has a photo.
+    expect((await list(none, { noSection: true })).rows).toHaveLength(0);
+    expect((await list(none, { noPhoto: true })).rows.length).toBe(ids.length);
+  });
+
   it("shows attendance so far as the counting rules do, and filters below a percent", async () => {
     const good = await admit({ enrollmentDate: DAYS[0] });
     const poor = await admit({ enrollmentDate: DAYS[0] });

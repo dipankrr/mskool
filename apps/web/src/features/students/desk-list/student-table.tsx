@@ -1,13 +1,17 @@
 "use client";
 
+import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon } from "lucide-react";
+import Link from "next/link";
+
 import { TickBox } from "./tick-box";
 import { todayIso } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import { recordText, rowPills, type RecordColumn } from "./columns";
 import { deskCopy } from "./copy";
 import { attendanceTone, classTileLabel, fullName, hasMoney, rupees, shortDate } from "./format";
 import { StudentAvatar } from "./student-avatar";
-import type { RosterRow } from "./types";
+import type { DeskSort, RosterRow } from "./types";
 
 export type TableColumns = {
   class: boolean;
@@ -15,7 +19,56 @@ export type TableColumns = {
   guardian: boolean;
   attendance: boolean;
   dues: boolean;
+  /** Record fields the reader chose in the Columns menu, in menu order. */
+  record: RecordColumn[];
 };
+
+const PILL_TONE = {
+  good: "bg-primary-tint text-primary-strong",
+  bad: "bg-danger-tint text-danger",
+  warn: "bg-[#FFF4E0] text-[#9A5B00]",
+} as const;
+
+/** A header that sorts the list (aria-sort says which way it is sorted now). */
+function SortHeader({
+  label,
+  by,
+  sort,
+  onSort,
+  className,
+}: {
+  label: string;
+  by: DeskSort;
+  sort: DeskSort;
+  onSort: (sort: DeskSort) => void;
+  className?: string;
+}) {
+  const on = sort === by;
+  return (
+    <th className={cn(th, className)} aria-sort={on ? (by === "newest" ? "descending" : "ascending") : "none"}>
+      <button
+        type="button"
+        onClick={() => onSort(on && by !== "class" ? "class" : by)}
+        title={deskCopy.sort.sortBy(deskCopy.sort[by])}
+        className={cn(
+          "inline-flex items-center gap-1 rounded-sm font-semibold outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-primary/25",
+          on && "text-foreground",
+        )}
+      >
+        {label}
+        {on ? (
+          by === "newest" ? (
+            <ArrowDownIcon aria-hidden className="size-3" strokeWidth={2.4} />
+          ) : (
+            <ArrowUpIcon aria-hidden className="size-3" strokeWidth={2.4} />
+          )
+        ) : (
+          <ArrowUpDownIcon aria-hidden className="size-3 opacity-40" strokeWidth={2.2} />
+        )}
+      </button>
+    </th>
+  );
+}
 
 const th = "border-b bg-card px-3.5 py-2.5 text-left text-xs font-semibold whitespace-nowrap text-muted-foreground";
 const td = "border-b px-3.5 py-2.5 align-middle group-last/row:border-b-0";
@@ -75,7 +128,11 @@ export function StudentTable({
   monthStart,
   showNoPhotoRing,
   empty,
+  sort,
+  onSort,
 }: {
+  sort: DeskSort;
+  onSort: (sort: DeskSort) => void;
   rows: RosterRow[];
   columns: TableColumns;
   loading: boolean;
@@ -99,7 +156,8 @@ export function StudentTable({
     Number(columns.section) +
     Number(columns.guardian) +
     Number(columns.attendance) +
-    Number(columns.dues);
+    Number(columns.dues) +
+    columns.record.length;
 
   return (
     <div className="overflow-x-auto">
@@ -115,8 +173,16 @@ export function StudentTable({
                 onToggle={onTogglePickAll}
               />
             </th>
-            <th className={th}>{deskCopy.columns.student}</th>
-            {columns.class ? <th className={cn(th, "w-px min-w-14")}>{deskCopy.columns.class}</th> : null}
+            <SortHeader label={deskCopy.columns.student} by="name" sort={sort} onSort={onSort} />
+            {columns.class ? (
+              <SortHeader
+                label={deskCopy.columns.class}
+                by="class"
+                sort={sort}
+                onSort={onSort}
+                className="w-px min-w-14"
+              />
+            ) : null}
             {columns.section ? <th className={cn(th, "w-px min-w-14")}>{deskCopy.columns.section}</th> : null}
             <th className={cn(th, "w-px min-w-14")}>{deskCopy.columns.roll}</th>
             {columns.guardian ? <th className={th}>{deskCopy.columns.guardian}</th> : null}
@@ -127,6 +193,15 @@ export function StudentTable({
               </th>
             ) : null}
             {columns.dues ? <th className={cn(th, "text-right")}>{deskCopy.columns.dues}</th> : null}
+            {columns.record.map((key) =>
+              key === "admissionDate" ? (
+                <SortHeader key={key} label={deskCopy.columns.record[key]} by="newest" sort={sort} onSort={onSort} />
+              ) : (
+                <th key={key} className={th}>
+                  {deskCopy.columns.record[key]}
+                </th>
+              ),
+            )}
           </tr>
         </thead>
         <tbody>
@@ -194,17 +269,33 @@ export function StudentTable({
                           missingLabel={deskCopy.row.noPhoto}
                         />
                         <div className="min-w-0">
-                          <button
-                            type="button"
-                            aria-label={deskCopy.row.open(name)}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onOpen(row.id);
-                            }}
-                            className="block rounded-sm text-left leading-tight font-semibold whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-primary/25"
-                          >
-                            {name}
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            {/* A real link: ctrl/middle-click opens the profile in a
+                                new tab; a plain click opens the side panel. */}
+                            <Link
+                              href={`/students/${row.id}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+                                e.preventDefault();
+                                onOpen(row.id);
+                              }}
+                              className="block rounded-sm text-left leading-tight font-semibold whitespace-nowrap text-foreground outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-primary/25"
+                            >
+                              {name}
+                            </Link>
+                            {rowPills(row).map((pill) => (
+                              <span
+                                key={pill.label}
+                                className={cn(
+                                  "inline-flex h-[19px] items-center rounded-full px-[7px] text-[11.5px] font-semibold whitespace-nowrap",
+                                  PILL_TONE[pill.tone],
+                                )}
+                              >
+                                {pill.label}
+                              </span>
+                            ))}
+                          </div>
                           <span className="text-[12.5px] whitespace-nowrap text-muted-foreground tabular-nums">
                             {row.admissionNumber}
                             {isNew ? (
@@ -252,6 +343,26 @@ export function StudentTable({
                         <DuesCell row={row} today={today} />
                       </td>
                     ) : null}
+                    {columns.record.map((key) => {
+                      const text = recordText(row, key);
+                      return (
+                        <td key={key} className={cn(td, "text-ink-2 tabular-nums")}>
+                          {text ? (
+                            <span
+                              className={cn(
+                                "block whitespace-nowrap",
+                                (key === "address" || key === "medical" || key === "email") && "max-w-56 truncate",
+                              )}
+                              title={text}
+                            >
+                              {text}
+                            </span>
+                          ) : (
+                            <span className="text-faint">—</span>
+                          )}
+                        </td>
+                      );
+                    })}
                   </tr>
                 );
               })

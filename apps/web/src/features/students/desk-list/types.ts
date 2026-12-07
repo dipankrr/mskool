@@ -13,7 +13,7 @@ export type AttendanceSummaryRow = Outputs["attendance"]["summary"][number];
 export type StudentRecord = Outputs["student"]["byId"];
 
 /** The tabs over the list. `notPlaced` shows only while someone is unplaced. */
-export const DESK_VIEWS = ["all", "dues", "nophoto", "new", "left", "notPlaced"] as const;
+export const DESK_VIEWS = ["all", "dues", "nophoto", "new", "left", "alumni", "notPlaced"] as const;
 export type DeskView = (typeof DESK_VIEWS)[number];
 
 export const ATTENDANCE_BELOW = [75, 85, 90] as const;
@@ -26,6 +26,33 @@ export type DeskFilters = {
   gender?: "male" | "female";
   attendanceBelow?: AttendanceBelow;
   admitted?: AdmittedFilter;
+  /** Current students still missing something (the attention chips). */
+  missing?: MissingFilter;
 };
 
-export type ColumnKey = "guardian" | "attendance" | "dues";
+export const MISSING = ["noSection", "noGuardian", "noPhoto"] as const;
+export type MissingFilter = (typeof MISSING)[number];
+
+export const DESK_SORTS = ["class", "name", "newest"] as const;
+export type DeskSort = (typeof DESK_SORTS)[number];
+
+/** Columns the reader may show or hide (Columns menu, kept in localStorage). */
+export const OPTIONAL_COLUMNS = [
+  "guardian",
+  "attendance",
+  "dues",
+  "dateOfBirth",
+  "age",
+  "gender",
+  "admissionDate",
+  "bloodGroup",
+  "religion",
+  "category",
+  "motherTongue",
+  "phone",
+  "email",
+  "address",
+  "aadhaar",
+  "medical",
+] as const;
+export type ColumnKey = (typeof OPTIONAL_COLUMNS)[number];

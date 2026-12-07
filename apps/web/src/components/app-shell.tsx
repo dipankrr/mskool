@@ -2,11 +2,12 @@
 
 import { PlusIcon } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { shellCopy as t } from "@/components/shell/copy";
 import { HOME, NAV, findCurrent, type NavArea, type NavGroup, type NavPermission } from "@/components/shell/nav";
 import { SidebarBody } from "@/components/shell/sidebar";
+import { SidebarRail } from "@/components/shell/sidebar-rail";
 import { TopBar } from "@/components/shell/top-bar";
 import {
   CommandDialog,
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/command";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { ActiveContextGate, useActiveContextState } from "@/features/session/active-context";
 
 /**
@@ -40,6 +42,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [collapsed, setCollapsed] = useCollapsed();
 
   const groups = useVisibleNav();
   const current = useMemo(() => findCurrent(groups, pathname), [groups, pathname]);
@@ -53,9 +56,20 @@ export function AppShell({ children }: { children: ReactNode }) {
       event.preventDefault();
       setPaletteOpen((open) => !open);
     };
+    const onToggle = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "b" || !(event.metaKey || event.ctrlKey) || event.shiftKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable) return;
+      event.preventDefault();
+      setCollapsed((c) => !c);
+    };
+    document.addEventListener("keydown", onToggle);
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onToggle);
+    };
+  }, [setCollapsed]);
 
   const go = (href: string) => {
     setPaletteOpen(false);
@@ -69,13 +83,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <TooltipProvider>
-      <div className="grid min-h-svh lg:grid-cols-[244px_minmax(0,1fr)]">
+      <div className={cn("grid min-h-svh", collapsed ? "lg:grid-cols-[64px_minmax(0,1fr)]" : "lg:grid-cols-[244px_minmax(0,1fr)]")}>
         <aside className="sticky top-0 hidden h-svh bg-sidebar text-sidebar-foreground lg:block">
-          <SidebarBody groups={groups} current={current} onFind={openFind} />
+          {collapsed ? (
+            <SidebarRail groups={groups} current={current} onFind={openFind} />
+          ) : (
+            <SidebarBody groups={groups} current={current} onFind={openFind} />
+          )}
         </aside>
 
         <div className="flex min-w-0 flex-col">
-          <TopBar current={current} onMenu={() => setMenuOpen(true)} />
+          <TopBar current={current} onMenu={() => setMenuOpen(true)} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
           <main className="w-full max-w-[1400px] flex-1 px-4 pt-1.5 pb-16 md:px-8">
             <ActiveContextGate>{children}</ActiveContextGate>
           </main>
@@ -176,4 +194,23 @@ function useVisibleNav(): readonly NavGroup[] {
         .filter((area): area is NavArea => area !== null),
     })).filter((group) => group.areas.length > 0);
   }, [has]);
+}
+
+
+const COLLAPSED_KEY = "desk.sidebar.collapsed";
+
+/** Sidebar collapsed to the icon rail; remembered in this browser. */
+function useCollapsed() {
+  const [collapsed, setCollapsedState] = useState(false);
+  useEffect(() => {
+    setCollapsedState(window.localStorage.getItem(COLLAPSED_KEY) === "1");
+  }, []);
+  const setCollapsed = useCallback((next: boolean | ((c: boolean) => boolean)) => {
+    setCollapsedState((c) => {
+      const value = typeof next === "function" ? next(c) : next;
+      window.localStorage.setItem(COLLAPSED_KEY, value ? "1" : "0");
+      return value;
+    });
+  }, []);
+  return [collapsed, setCollapsed] as const;
 }

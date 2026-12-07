@@ -136,6 +136,23 @@ export const studentRosterRow = z.object({
    * no fee read; `{ amount: "0.00", oldestDueDate: null }` when nothing is due.
    */
   dues: z.object({ amount: z.string(), oldestDueDate: isoDate.nullable() }).nullable(),
+  /**
+   * Web desk list columns (2026-12). The stored record's own fields, for the
+   * Columns menu and Export. Ride on `student:read`. Aadhaar never leaves the
+   * server whole: only its last four digits, as `XXXX XXXX 1234`.
+   */
+  dateOfBirth: isoDate.nullable(),
+  gender: z.enum(["male", "female", "other"]).nullable(),
+  bloodGroup: z.string().nullable(),
+  religion: z.string().nullable(),
+  category: z.string().nullable(),
+  motherTongue: z.string().nullable(),
+  phone: z.string().nullable(),
+  email: z.string().nullable(),
+  address: z.string().nullable(),
+  city: z.string().nullable(),
+  aadhaarMasked: z.string().nullable(),
+  medicalConditions: z.string().nullable(),
 });
 export type StudentRosterRow = z.infer<typeof studentRosterRow>;
 

@@ -13,6 +13,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
 import { buttonVariants } from "@/components/ui/button";
+import { useActiveContext } from "@/features/session/active-context";
 import { todayIso } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -41,7 +42,7 @@ const DAY_TONE: Record<string, string> = {
   none: "bg-neutral-tint",
 };
 
-const BLOOD: Record<string, string> = {
+export const BLOOD: Record<string, string> = {
   a_positive: "A+",
   a_negative: "A−",
   b_positive: "B+",
@@ -99,7 +100,7 @@ function NotAvailable({ children }: { children?: ReactNode }) {
   return <p className="text-[13px] text-faint">{children ?? p.notAvailable}</p>;
 }
 
-function FeesOverview({ data, row, collectHref }: { data: StudentPanelData; row: RosterRow; collectHref: string }) {
+function FeesOverview({ data, row, collectHref }: { data: StudentPanelData; row: RosterRow; collectHref: string | null }) {
   return (
     <BlockState block={data.fees}>
       {(fees) => {
@@ -120,9 +121,11 @@ function FeesOverview({ data, row, collectHref }: { data: StudentPanelData; row:
                     : p.fees.dueNow}
                 </small>
               </div>
-              <Link href={collectHref} className={cn(buttonVariants({ size: "sm" }), "ml-auto")}>
-                {p.fees.collect}
-              </Link>
+              {collectHref ? (
+                <Link href={collectHref} className={cn(buttonVariants({ size: "sm" }), "ml-auto")}>
+                  {p.fees.collect}
+                </Link>
+              ) : null}
             </div>
           );
         }
@@ -252,7 +255,8 @@ function ResultOverview({ data }: { data: StudentPanelData }) {
   );
 }
 
-function OverviewTab({ data, row, collectHref, profileHref }: { data: StudentPanelData; row: RosterRow; collectHref: string; profileHref: string }) {
+function OverviewTab({ data, row, collectHref, profileHref }: { data: StudentPanelData; row: RosterRow; collectHref: string | null; profileHref: string }) {
+  const canEdit = useActiveContext().has("student:update");
   const guardian = row.guardian;
   return (
     <>
@@ -298,7 +302,7 @@ function OverviewTab({ data, row, collectHref, profileHref }: { data: StudentPan
           <NotAvailable>{p.family.none}</NotAvailable>
         )}
       </Section>
-      <Section title={p.details.title} link={<PanelLink href={profileHref}>{p.details.edit}</PanelLink>}>
+      <Section title={p.details.title} link={canEdit ? <PanelLink href={profileHref}>{p.details.edit}</PanelLink> : null}>
         <BlockState block={data.record}>
           {(student) => (
             <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3">
@@ -323,7 +327,7 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
-function FeesTab({ data, collectHref }: { data: StudentPanelData; collectHref: string }) {
+function FeesTab({ data, collectHref }: { data: StudentPanelData; collectHref: string | null }) {
   if (data.fees.state === "hidden") {
     return (
       <Section title={p.fees.title}>
@@ -362,12 +366,14 @@ function FeesTab({ data, collectHref }: { data: StudentPanelData; collectHref: s
           }}
         </BlockState>
       </Section>
-      <section className="px-[18px] py-3.5">
-        <Link href={collectHref} className={cn(buttonVariants(), "w-full")}>
-          <ReceiptIcon aria-hidden />
-          {p.fees.collectFee}
-        </Link>
-      </section>
+      {collectHref ? (
+        <section className="px-[18px] py-3.5">
+          <Link href={collectHref} className={cn(buttonVariants(), "w-full")}>
+            <ReceiptIcon aria-hidden />
+            {p.fees.collectFee}
+          </Link>
+        </section>
+      ) : null}
     </>
   );
 }
@@ -450,7 +456,11 @@ export function StudentPanel({ row, onClose }: { row: RosterRow; onClose: () => 
   const name = fullName(row);
   const left = Boolean(row.leftOn);
   const profileHref = `/students/${row.id}`;
-  const collectHref = `/fees/collect?studentId=${row.id}`;
+  // Teachers read the register but can't take money or move a child: those
+  // actions show greyed out rather than leading to a refusal.
+  const { has } = useActiveContext();
+  const can = { collect: has("fee_payment:create"), move: has("enrollment:update") };
+  const collectHref = can.collect ? `/fees/collect?studentId=${row.id}` : null;
   const phone = row.guardian?.phone?.replace(/\s+/g, "") ?? null;
   const isNew = Boolean(row.admissionDate && row.admissionDate >= `${todayIso().slice(0, 8)}01`);
   const src = row.photo?.thumbUrl ?? row.photo?.url;
@@ -518,10 +528,17 @@ export function StudentPanel({ row, onClose }: { row: RosterRow; onClose: () => 
       </div>
 
       <div className="grid grid-cols-4 border-b">
-        <Link href={collectHref} className={quick}>
-          <ReceiptIcon aria-hidden />
-          {p.actions.collect}
-        </Link>
+        {collectHref ? (
+          <Link href={collectHref} className={quick}>
+            <ReceiptIcon aria-hidden />
+            {p.actions.collect}
+          </Link>
+        ) : (
+          <span aria-disabled title={p.actions.noAccess} className={quick}>
+            <ReceiptIcon aria-hidden />
+            {p.actions.collect}
+          </span>
+        )}
         {phone ? (
           <a href={`tel:${phone}`} className={quick}>
             <PhoneIcon aria-hidden />
@@ -537,10 +554,17 @@ export function StudentPanel({ row, onClose }: { row: RosterRow; onClose: () => 
           <PrinterIcon aria-hidden />
           {p.actions.print}
         </Link>
-        <Link href={profileHref} className={quick}>
-          <ArrowLeftRightIcon aria-hidden />
-          {p.actions.move}
-        </Link>
+        {can.move ? (
+          <Link href={profileHref} className={quick}>
+            <ArrowLeftRightIcon aria-hidden />
+            {p.actions.move}
+          </Link>
+        ) : (
+          <span aria-disabled title={p.actions.noAccess} className={quick}>
+            <ArrowLeftRightIcon aria-hidden />
+            {p.actions.move}
+          </span>
+        )}
       </div>
 
       <div role="group" aria-label={p.label(name)} className="flex gap-0.5 border-b px-3.5 pt-2.5">

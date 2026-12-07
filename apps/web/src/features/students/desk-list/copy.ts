@@ -27,7 +27,24 @@ export const deskCopy = {
     nophoto: "No photo",
     new: "New this month",
     left: "Left",
+    alumni: "Alumni",
     notPlaced: "Not in a section",
+  },
+
+  attention: {
+    label: "Needs attention",
+    noSection: (n: number) => `${formatCount(n)} ${plural(n, "needs", "need")} a section`,
+    noGuardian: (n: number) => `${formatCount(n)} ${plural(n, "has", "have")} no parent`,
+    noPhoto: (n: number) => `${formatCount(n)} ${plural(n, "has", "have")} no photo`,
+  },
+
+  sort: {
+    label: "Sort",
+    class: "Class and roll",
+    name: "Name",
+    newest: "Newest admission",
+    button: (by: string) => `Sort: ${by}`,
+    sortBy: (by: string) => `Sort by ${by}`,
   },
 
   toolbar: {
@@ -45,7 +62,11 @@ export const deskCopy = {
     filtersActive: (n: number) => `Filters, ${n} ${plural(n, "filter", "filters")} on`,
     columns: "Columns",
     export: "Export",
-    exportSoon: "Export is coming soon",
+    exporting: "Exporting…",
+    exportTitle: "Download this list as a CSV file, with the columns shown",
+    exportFailed: "The export didn't finish. Try again.",
+    exportDone: (n: number) => `Exported ${formatCount(n)} ${plural(n, "student", "students")}`,
+    exportFile: (date: string) => `students-${date}.csv`,
   },
 
   filters: {
@@ -68,6 +89,15 @@ export const deskCopy = {
     chipAttendance: (n: number) => `Attendance below ${n}%`,
     chipAdmittedThisSession: "Admitted this session",
     chipAdmittedYear: (year: number) => `Admitted in ${year}`,
+    missing: "Missing",
+    noSection: "No section",
+    noGuardian: "No parent",
+    noPhoto: "No photo",
+    chipMissing: {
+      noSection: "Needs a section",
+      noGuardian: "No parent added",
+      noPhoto: "No photo yet",
+    },
   },
 
   columns: {
@@ -82,6 +112,30 @@ export const deskCopy = {
     selectAll: "Select all students on this page",
     selectRow: (name: string) => `Select ${name}`,
     showHide: "Show columns",
+    figures: "Figures",
+    record: {
+      dateOfBirth: "Date of birth",
+      age: "Age",
+      gender: "Gender",
+      admissionDate: "Admitted on",
+      bloodGroup: "Blood group",
+      religion: "Religion",
+      category: "Category",
+      motherTongue: "Mother tongue",
+      phone: "Phone",
+      email: "Email",
+      address: "Address",
+      aadhaar: "Aadhaar",
+      medical: "Medical",
+    },
+    recordGroup: "From the record",
+    reset: "Reset columns",
+    admissionNo: "Admission no.",
+    sectionFull: "Section",
+    statusCol: "Status",
+    guardianPhone: "Guardian phone",
+    attendancePercent: "Attendance %",
+    duesNow: "Dues now",
   },
 
   row: {
@@ -97,6 +151,15 @@ export const deskCopy = {
     duesOn: (date: string) => `due ${date}`,
     attendance: (p: number) => `${p}%`,
     open: (name: string) => `Open ${name}`,
+    age: (years: number) => `${years} ${plural(years, "yr", "yrs")}`,
+    status: {
+      graduated: "Graduated",
+      transferred_out: "Transferred out",
+      withdrawn: "Withdrawn",
+      expelled: "Expelled",
+      inactive: "Inactive",
+      noSection: "No section",
+    },
   },
 
   footer: {
@@ -125,6 +188,7 @@ export const deskCopy = {
       nophoto: "Every student has a photo.",
       new: "Nobody has joined this month yet.",
       left: "Nobody has left this session.",
+      alumni: "No student has graduated yet.",
       notPlaced: "Every student is in a section.",
     },
     errorTitle: "The student list didn't load",
@@ -136,9 +200,11 @@ export const deskCopy = {
   bulk: {
     selected: (n: number) => `${n} selected`,
     printIdCards: "Print ID cards",
+    printTitle: "Open the ID card print screen with these students ticked",
     sendLogin: "Send family login",
     moveSection: "Move section",
     export: "Export",
+    exportTitle: "Download the ticked students as a CSV file, with the columns shown",
     soon: "Coming soon",
     clear: "Clear selection",
   },
@@ -160,6 +226,7 @@ export const deskCopy = {
       print: "Print",
       move: "Move",
       noPhone: "No family phone on record",
+      noAccess: "Your role can't do this",
     },
     tabs: {
       overview: "Overview",

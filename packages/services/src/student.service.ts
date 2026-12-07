@@ -139,6 +139,13 @@ function studentsWithin(scopes: DataScope[], year: YearEnrollment): SQL {
 export type RosterFigureScopes = { attendance: DataScope[]; fees: DataScope[] };
 const NO_FIGURES: RosterFigureScopes = { attendance: [], fees: [] };
 
+/** `123412341234` → `XXXX XXXX 1234`: the desk list never sends the whole number. */
+export function maskAadhaar(value: string | null): string | null {
+  const digits = value?.replace(/\D/g, "") ?? "";
+  if (digits.length < 4) return null;
+  return `XXXX XXXX ${digits.slice(-4)}`;
+}
+
 /**
  * Each student's attendance so far and fees due now, as SQL on the roster's
  * row, each with the students whose figure this caller may read. Null when the
@@ -219,7 +226,8 @@ function rosterSource(scopes: DataScope[], academicYearId: string) {
 
   const scopeFilter = studentsWithin(scopes, year);
 
-  const hasGuardian = sql<boolean>`exists (select 1 from ${studentGuardians} where ${studentGuardians.studentId} = ${students.id})`;
+  // A removed guardian (relation closed with `endedOn`) no longer counts, as on the profile.
+  const hasGuardian = sql<boolean>`exists (select 1 from ${studentGuardians} where ${studentGuardians.studentId} = ${students.id} and ${studentGuardians.endedOn} is null)`;
   const views: Record<StudentRosterInput["view"], SQL | undefined> = {
     current: inArray(year.enrollmentStatus, [...ENROLLED_STATUSES]),
     notPlaced: and(eq(students.status, "active"), isNull(year.id)),
@@ -235,6 +243,24 @@ function rosterSource(scopes: DataScope[], academicYearId: string) {
 }
 
 type RosterSource = Omit<ReturnType<typeof rosterSource>, "academicYearId">;
+
+/**
+ * The roster's admission day. Older records carry none; the profile then shows
+ * the enrolment day, so the list (column, sort, filters, counts) uses the
+ * first enrolment day the same way.
+ */
+const admissionDay = sql<string | null>`coalesce(${students.admissionDate}, (select min(${studentEnrollments.enrollmentDate}) from ${studentEnrollments} where ${studentEnrollments.studentId} = ${students.id}))`;
+
+/**
+ * A typed full name ("Harsh Kulkarni", "Harsh Vardhan Kulkarni") matches too,
+ * not only one name part at a time.
+ */
+function fullNameMatches(pattern: string): SQL[] {
+  return [
+    ilike(sql`concat_ws(' ', ${students.firstName}, ${students.lastName})`, pattern),
+    ilike(sql`concat_ws(' ', ${students.firstName}, ${students.middleName}, ${students.lastName})`, pattern),
+  ];
+}
 
 /**
  * The list's conditions and order, shared by the paged list and the ID-card print,
@@ -261,7 +287,7 @@ function rosterQueryParts(
     ],
     name: [asc(students.firstName), asc(students.lastName)],
     newest: [
-      sql`${students.admissionDate} desc nulls last`,
+      sql`${admissionDay} desc nulls last`,
       desc(students.createdAt),
     ],
   };
@@ -275,19 +301,22 @@ function rosterQueryParts(
           ilike(students.middleName, pattern),
           ilike(students.lastName, pattern),
           ilike(students.admissionNumber, pattern),
+          ...fullNameMatches(pattern),
         )
       : undefined,
     input.classId ? eq(year.classId, input.classId) : undefined,
     input.sectionId ? eq(year.sectionId, input.sectionId) : undefined,
     input.gender ? eq(students.gender, input.gender) : undefined,
     input.admissionYear
-      ? sql`extract(year from ${students.admissionDate}) = ${input.admissionYear}`
+      ? sql`extract(year from ${admissionDay}) = ${input.admissionYear}`
       : undefined,
-    input.noSection ? eq(year.enrollmentStatus, "admitted") : undefined,
+    input.noSection
+      ? and(inArray(year.enrollmentStatus, [...ENROLLED_STATUSES]), isNull(year.sectionId))
+      : undefined,
     input.noGuardian ? sql`not ${hasGuardian}` : undefined,
     input.noPhoto ? isNull(studentPhotos.id) : undefined,
     input.studentId ? eq(students.id, input.studentId) : undefined,
-    input.admittedFrom ? gte(students.admissionDate, input.admittedFrom) : undefined,
+    input.admittedFrom ? gte(admissionDay, input.admittedFrom) : undefined,
     // Filters on figures the caller may not read are ignored, never refused.
     input.hasDues && figures.fees
       ? and(figures.fees.visible, sql`${figures.fees.amount} > 0`)
@@ -366,6 +395,7 @@ export class StudentService {
                   ilike(students.middleName, pattern),
                   ilike(students.lastName, pattern),
                   ilike(students.admissionNumber, pattern),
+                  ...fullNameMatches(pattern),
                 );
               })()
             : undefined,
@@ -747,7 +777,20 @@ export class StudentService {
         rollNumber,
         photoObjectId: studentPhotos.objectId,
         hasGuardian,
-        admissionDate: students.admissionDate,
+        admissionDate: admissionDay,
+        dateOfBirth: students.dateOfBirth,
+        gender: students.gender,
+        bloodGroup: students.bloodGroup,
+        religion: students.religion,
+        category: students.category,
+        motherTongue: students.motherTongue,
+        phone: students.phone,
+        email: students.email,
+        addressLine1: students.addressLine1,
+        addressLine2: students.addressLine2,
+        city: students.city,
+        aadhaarNumber: students.aadhaarNumber,
+        medicalConditions: students.medicalConditions,
       })
       .from(students)
       .leftJoin(
@@ -777,8 +820,10 @@ export class StudentService {
     ]);
 
     return {
-      rows: page.map(({ yearStatus, latestStatus, photoObjectId, ...row }) => ({
+      rows: page.map(({ yearStatus, latestStatus, photoObjectId, addressLine1, addressLine2, aadhaarNumber, ...row }) => ({
         ...row,
+        address: [addressLine1, addressLine2].filter(Boolean).join(", ") || null,
+        aadhaarMasked: maskAadhaar(aadhaarNumber),
         photo: photoObjectId ? (photos.get(photoObjectId) ?? null) : null,
         guardian: guardianOf.get(row.id) ?? null,
         attendancePercent: figuresOf.get(row.id)?.attendancePercent ?? null,
@@ -811,11 +856,11 @@ export class StudentService {
       })
       .from(studentGuardians)
       .innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
-      .where(inArray(studentGuardians.studentId, studentIds))
+      // Removed guardians stay on record for history but are not the family now.
+      .where(and(inArray(studentGuardians.studentId, studentIds), isNull(studentGuardians.endedOn)))
       .orderBy(
         studentGuardians.studentId,
         desc(studentGuardians.isPrimary),
-        sql`${studentGuardians.endedOn} is not null`,
         asc(studentGuardians.createdAt),
       );
     return new Map(
@@ -949,13 +994,13 @@ export class StudentService {
         left: count(views.left),
         alumni: count(views.alumni),
         all: count(undefined),
-        noSection: count(eq(year.enrollmentStatus, "admitted")),
+        noSection: count(and(views.current, isNull(year.sectionId))),
         noGuardian: count(and(views.current, sql`not ${hasGuardian}`)),
         noPhoto: count(and(views.current, isNull(studentPhotos.id))),
         withDues: fees
           ? count(and(views.current, fees.visible, sql`${fees.amount} > 0`))
           : sql<number>`0`,
-        newThisMonth: count(and(views.current, gte(students.admissionDate, firstOfThisMonth()))),
+        newThisMonth: count(and(views.current, gte(admissionDay, firstOfThisMonth()))),
       })
       .from(students)
       .leftJoin(
@@ -966,7 +1011,7 @@ export class StudentService {
       .leftJoin(studentPhotos, eq(studentPhotos.studentId, students.id))
       .where(scopeFilter);
 
-    const admissionYear = sql<number>`extract(year from ${students.admissionDate})::int`;
+    const admissionYear = sql<number>`extract(year from ${admissionDay})::int`;
     const years = await db
       .selectDistinct({ year: admissionYear })
       .from(students)
@@ -974,7 +1019,7 @@ export class StudentService {
         year,
         and(eq(year.studentId, students.id), eq(year.academicYearId, academicYearId)),
       )
-      .where(and(scopeFilter, isNotNull(students.admissionDate)))
+      .where(and(scopeFilter, isNotNull(admissionDay)))
       .orderBy(desc(admissionYear));
 
     return {

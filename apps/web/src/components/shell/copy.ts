@@ -69,6 +69,8 @@ export const shellCopy = {
   findActions: "Actions",
   mainNav: "Main",
   openMenu: "Open menu",
+  collapseSidebar: "Collapse sidebar",
+  expandSidebar: "Expand sidebar",
   closeMenu: "Close menu",
   breadcrumb: "Breadcrumb",
   account: (name: string) => `Account: ${name}`,
