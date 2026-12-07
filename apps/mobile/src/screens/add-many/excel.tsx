@@ -141,7 +141,8 @@ export function ExcelScreen() {
   const put = async (read: FileRead, chosen: (string | null)[]) => {
     if (!sheet.data) return;
     await run("put", async () => {
-      const current = await utils.client.studentDraft.sheet.query(target);
+      // The sheet as this screen loaded it (moments ago): only the last position is needed.
+      const current = sheet.data!;
       const lastPosition = current.rows.reduce((n, r) => Math.max(n, r.position), -1);
       const { rows } = excelRows(read.rows, chosen, {
         sectionId: params.sectionId ?? null,
@@ -149,14 +150,16 @@ export function ExcelScreen() {
         isNew,
         lastPosition,
       });
-      // The server takes 500 rows at a time.
+      // The server takes 500 rows at a time, and answers with the whole sheet.
+      let fresh = current;
       for (let i = 0; i < rows.length; i += 500) {
-        await utils.client.studentDraft.edit.mutate({ ...target, upserts: rows.slice(i, i + 500) });
+        fresh = await utils.client.studentDraft.edit.mutate({ ...target, upserts: rows.slice(i, i + 500) });
       }
       if (!read.ours && schoolId) await rememberColumns(schoolId, read.headers, chosen);
       void utils.studentDraft.board.invalidate();
-      // The sheet seeds once from the cache: it must not find this screen's old copy.
-      await utils.studentDraft.sheet.invalidate();
+      // The sheet seeds once from the cache: hand it the server's answer, not
+      // this screen's old copy, so it opens without loading again.
+      utils.studentDraft.sheet.setData(target, fresh);
       router.replace({
         pathname: "/students/add-many-sheet",
         params: { classId: params.classId, ...(params.sectionId ? { sectionId: params.sectionId } : {}) },
