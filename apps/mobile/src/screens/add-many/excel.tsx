@@ -63,7 +63,7 @@ function fits(target: string, samples: string[]): boolean {
  * the next file from this school.
  */
 export function ExcelScreen() {
-  const params = useLocalSearchParams<{ classId: string; sectionId?: string; isNew?: string }>();
+  const params = useLocalSearchParams<{ classId: string; sectionId?: string; isNew?: string; from?: string }>();
   const { organizationId, schoolId, academicYear } = useActiveContext();
   const utils = trpc.useUtils();
   const target = useMemo(
@@ -160,6 +160,8 @@ export function ExcelScreen() {
       // The sheet seeds once from the cache: hand it the server's answer, not
       // this screen's old copy, so it opens without loading again.
       utils.studentDraft.sheet.setData(target, fresh);
+      // Opened from the sheet's Import: back to that sheet, which reloads on focus.
+      if (params.from === "sheet") return router.back();
       router.replace({
         pathname: "/students/add-many-sheet",
         params: { classId: params.classId, ...(params.sectionId ? { sectionId: params.sectionId } : {}) },

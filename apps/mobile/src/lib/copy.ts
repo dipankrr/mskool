@@ -4283,6 +4283,7 @@ export const copy = {
       tabSheet: "Sheet",
       tabFix: (n: number) => `To fix ${n}`,
       columns: "Columns",
+      import: "Import",
       columnsTitle: "Columns",
       addRow: "Add a row",
       no: "#",

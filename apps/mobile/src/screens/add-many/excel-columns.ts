@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { plainHeader } from "@repo/contracts/student-draft";
 
 /**
  * Column matches remembered per school on this phone (ADR-084, mockup D4):
@@ -8,13 +9,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 const KEY = "mskool.addMany.columns";
 
 type Store = Record<string, Record<string, string>>;
-
-/** "Student's Name:" and "student name" are the same header. Keys never leave the phone. */
-const plainHeader = (header: string) =>
-  header
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
 
 async function read(): Promise<Store> {
   try {

@@ -118,11 +118,23 @@ export function DraftSheetScreen() {
     return row.id;
   };
 
-  // Back from a paste: the server has new rows; reload unless edits are waiting.
+  // Back from a paste or an import: the server has new rows; reload unless
+  // edits are waiting. The newest draft, not the first render's (rows null
+  // there, so it never reloaded).
+  const latest = useRef(draft);
+  useEffect(() => {
+    latest.current = draft;
+  });
+  const openedAt = useRef(0);
+  useEffect(() => {
+    openedAt.current = Date.now();
+  }, []);
   useFocusEffect(
     useCallback(() => {
-      if (draft.rows && !draft.pending()) void draft.reload();
-      // eslint-disable-next-line react-hooks/exhaustive-deps
+      // A focus right after opening is the open itself: the sheet has just loaded.
+      if (Date.now() - openedAt.current < 1500) return;
+      const d = latest.current;
+      if (d.rows && !d.pending()) void d.reload();
     }, []),
   );
 
@@ -276,6 +288,20 @@ export function DraftSheetScreen() {
       status={status}
       statusTone={draft.sync === "failed" ? "critical" : undefined}
       onColumns={() => setColumnsOpen(true)}
+      onImport={() => {
+        s.setSelected(null);
+        void draft.flush().then(() =>
+          router.push({
+            pathname: "/students/add-many-excel",
+            params: {
+              classId: params.classId,
+              ...(params.sectionId ? { sectionId: params.sectionId } : {}),
+              ...(params.isNew ? { isNew: params.isNew } : {}),
+              from: "sheet",
+            },
+          }),
+        );
+      }}
       testID="add-many-sheet-title"
     />
   );

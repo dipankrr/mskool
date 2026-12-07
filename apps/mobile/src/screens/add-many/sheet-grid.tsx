@@ -41,6 +41,58 @@ export type GridRow = {
 
 export type Selection = { rowId: string; key: ColumnKey | "name" };
 
+const sameFlat = (a: Record<string, unknown>, b: Record<string, unknown>) => {
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  return ka.every((k) => a[k] === b[k]);
+};
+const sameRow = (a: GridRow, b: GridRow) =>
+  a.id === b.id &&
+  a.lead === b.lead &&
+  a.sectionName === b.sectionName &&
+  a.photoUri === b.photoUri &&
+  (a.values === b.values || sameFlat(a.values, b.values)) &&
+  sameFlat(a.marks, b.marks);
+
+/**
+ * The screens build fresh row objects on every draw; a row that hasn't
+ * changed keeps its old object here, so its cells (memo) don't draw again.
+ * Without this every keystroke, sync or query update redrew the whole sheet.
+ */
+function useSteadyRows(rows: GridRow[]): GridRow[] {
+  // "Adjust state while rendering": the last input and what we made of it.
+  const [last, setLast] = useState<{ from: GridRow[]; out: GridRow[] }>({ from: rows, out: rows });
+  if (last.from === rows) return last.out;
+  const old = new Map(last.out.map((r) => [r.id, r]));
+  const out = rows.map((r) => {
+    const o = old.get(r.id);
+    return o && sameRow(o, r) ? o : r;
+  });
+  setLast({ from: rows, out });
+  return out;
+}
+
+const columnSig = (cs: Column[]) => cs.map((c) => `${c.key}:${c.width}:${c.label}`).join("|");
+
+function useSteadyColumns(columns: Column[]): Column[] {
+  const [last, setLast] = useState(columns);
+  if (last !== columns && columnSig(last) !== columnSig(columns)) {
+    setLast(columns);
+    return columns;
+  }
+  return last;
+}
+
+/** A handler that keeps one identity while always calling the newest one. */
+function useSteady<A extends unknown[]>(fn: (...args: A) => void): (...args: A) => void {
+  const ref = useRef(fn);
+  useEffect(() => {
+    ref.current = fn;
+  });
+  const [steady] = useState(() => (...args: A) => ref.current(...args));
+  return steady;
+}
+
 /**
  * The sheet (ADR-084, mockup C1/D1): Excel-like. The name column stays
  * pinned while the rest slides sideways; the header row stays on top while
@@ -48,11 +100,11 @@ export type Selection = { rowId: string; key: ColumnKey | "name" };
  * opens the whole row (C4); a column's header opens its menu.
  */
 export function SheetGrid({
-  columns,
-  rows,
+  columns: freshColumns,
+  rows: freshRows,
   selected,
-  onSelect,
-  onOpenRow,
+  onSelect: freshSelect,
+  onOpenRow: freshOpenRow,
   onColumn,
   footer,
   bottomPad,
@@ -66,6 +118,10 @@ export function SheetGrid({
   footer?: React.ReactNode;
   bottomPad: number;
 }) {
+  const rows = useSteadyRows(freshRows);
+  const columns = useSteadyColumns(freshColumns);
+  const onSelect = useSteady(freshSelect);
+  const onOpenRow = useSteady(freshOpenRow);
   const vertical = useRef<ScrollView>(null);
   const head = useRef<ScrollView>(null);
   const selectedIndex = selected ? rows.findIndex((r) => r.id === selected.rowId) : -1;
@@ -155,8 +211,8 @@ export function SheetGrid({
                 key={r.id}
                 row={r}
                 on={selected?.rowId === r.id && selectedKey === "name"}
-                onPress={() => onSelect({ rowId: r.id, key: "name" })}
-                onOpen={() => onOpenRow(r.id)}
+                onSelect={onSelect}
+                onOpenRow={onOpenRow}
               />
             ))}
           </View>
@@ -196,14 +252,16 @@ export function SheetGrid({
 const NameCell = memo(function NameCell({
   row,
   on,
-  onPress,
-  onOpen,
+  onSelect,
+  onOpenRow,
 }: {
   row: GridRow;
   on: boolean;
-  onPress: () => void;
-  onOpen: () => void;
+  onSelect: (s: Selection) => void;
+  onOpenRow: (rowId: string) => void;
 }) {
+  const onPress = () => onSelect({ rowId: row.id, key: "name" });
+  const onOpen = () => onOpenRow(row.id);
   const mark = row.marks.name;
   const rowMark = Object.values(row.marks).includes("red")
     ? "red"

@@ -18,6 +18,7 @@ export function SheetHeader({
   status,
   statusTone,
   onColumns,
+  onImport,
   testID,
 }: {
   title: string;
@@ -25,6 +26,8 @@ export function SheetHeader({
   status: string;
   statusTone?: "critical";
   onColumns: () => void;
+  /** An Excel or CSV file into this draft (the draft sheet only). */
+  onImport?: () => void;
   testID: string;
 }) {
   const p = pill === "draft" ? colors.tone.caution : colors.tone.positive;
@@ -60,6 +63,7 @@ export function SheetHeader({
           </ThemedText>
         </View>
       </View>
+      {onImport ? <Mini label={copy.addMany.sheet.import} onPress={onImport} testID="add-many-import" /> : null}
       <Mini label={copy.addMany.sheet.columns} onPress={onColumns} testID="add-many-columns" />
     </View>
   );
