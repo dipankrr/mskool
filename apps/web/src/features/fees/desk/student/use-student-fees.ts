@@ -251,10 +251,15 @@ export function useStudentFeeWrites() {
   const { scopeArgs } = useActiveContext();
   const utils = trpc.useUtils();
 
+  // Starts the reloads without waiting for them, so a dialog can close at once;
+  // the screens update as the data lands.
   const refresh = async () => {
-    await Promise.all([
+    void Promise.all([
       utils.fees.dashboard.student.invalidate(),
       utils.fees.dashboard.overview.invalidate(),
+      utils.fees.dashboard.desk.invalidate(),
+      utils.fees.dashboard.receipts.invalidate(),
+      utils.fees.dashboard.ledger.invalidate(),
       utils.fees.dashboard.list.invalidate(),
       utils.fees.payment.list.invalidate(),
       utils.fees.payment.detail.invalidate(),

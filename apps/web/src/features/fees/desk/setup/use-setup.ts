@@ -68,8 +68,10 @@ export type SetupData = ReturnType<typeof useSetup>;
 function usePlanWrites() {
   const { scopeArgs } = useActiveContext();
   const utils = trpc.useUtils();
+  // Starts the reloads without waiting for them, so a dialog can close at once;
+  // the screens update as the data lands.
   const refresh = async () => {
-    await Promise.all([
+    void Promise.all([
       utils.fees.dashboard.setup.invalidate(),
       utils.fees.dashboard.setupDesk.invalidate(),
       utils.fees.dashboard.overview.invalidate(),

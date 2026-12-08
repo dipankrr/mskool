@@ -3,6 +3,8 @@
 export const feesCopy = {
   common: {
     cancel: "Cancel",
+    /** The way out of a dialog whose own button already says Cancel. */
+    keep: "Keep it",
     back: "Back",
     retry: "Try again",
     loadFailed: "Couldn't load this. Check the connection and try again.",

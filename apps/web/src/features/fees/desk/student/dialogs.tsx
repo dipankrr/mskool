@@ -72,7 +72,7 @@ export function Shell({
           {children}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
-              {w.cancel}
+              {/^cancel/i.test(confirm) ? w.keep : w.cancel}
             </Button>
             <Button type="submit" variant={danger ? "destructive" : "default"} disabled={pending || disabled}>
               {pending ? <Spinner /> : null}

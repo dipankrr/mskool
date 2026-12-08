@@ -300,12 +300,14 @@ function Counter({
     { enabled: can.profile, staleTime: 5 * 60 * 1000, retry: false },
   );
 
-  // Remember who was opened today, once their summary is in.
+  // Remember who was opened today, once their summary is in, and again after
+  // a payment so the chip doesn't keep showing what they owed before.
   const rememberedFor = useRef<string | null>(null);
   useEffect(() => {
     const d = summary.data;
-    if (!d || rememberedFor.current === studentId) return;
-    rememberedFor.current = studentId;
+    const key = d ? `${studentId}:${d.totals.dueNow}` : null;
+    if (!d || rememberedFor.current === key) return;
+    rememberedFor.current = key;
     onOpened({
       id: studentId,
       name: d.student.name,
@@ -887,13 +889,13 @@ function Desk({
                     <div className="flex items-center gap-2">
                       <span className="text-muted-foreground">{t.pay.discountAmount}</span>
                       <label className="ml-auto flex h-[30px] w-28 items-center gap-1 rounded-lg bg-card px-2 text-faint shadow-[inset_0_0_0_1px_var(--line-strong)]">
-                        −₹
+                        <span className="shrink-0 whitespace-nowrap">−₹</span>
                         <input
                           value={discountText}
                           onChange={(e) => setDiscountText(e.target.value)}
                           inputMode="decimal"
                           aria-label={t.pay.discountAmount}
-                          className="w-full bg-transparent text-right font-semibold text-foreground outline-none"
+                          className="w-full min-w-0 bg-transparent text-right font-semibold text-foreground outline-none"
                         />
                       </label>
                     </div>
