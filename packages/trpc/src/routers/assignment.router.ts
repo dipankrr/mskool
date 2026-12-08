@@ -80,6 +80,23 @@ const subjectMappingRouter = router({
       ),
     ),
 
+  /** Every mapping of one year across all classes (the web Subjects grid). */
+  listYear: staffListProcedure("subject:read")
+    .meta({
+      openapi: {
+        method: "GET",
+        path: "/subject-mappings/year",
+        tags: ["subject-mappings"],
+        summary: "List every class's subject mappings for one academic year",
+        protect: true,
+      },
+    })
+    .input(z.object({ academicYearId: z.uuid() }))
+    .output(z.array(classSubjectMappingSelectSchema))
+    .query(async ({ ctx, input }) =>
+      assignmentService.listYearSubjectMappings(ctx.scopes, input.academicYearId),
+    ),
+
   coverage: staffListProcedure("subject:read")
     .meta({
       openapi: {

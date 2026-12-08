@@ -243,6 +243,23 @@ export class AssignmentService {
   }
 
   /**
+   * Every mapping of a year, every class at once (web Subjects grid). The
+   * same rows as `listClassSubjectMappings` without the one-class filter.
+   */
+  async listYearSubjectMappings(scopes: DataScope[], academicYearId: string) {
+    return db
+      .select()
+      .from(classSubjectMappings)
+      .where(
+        and(
+          eq(classSubjectMappings.academicYearId, academicYearId),
+          scopeWhere(scopes.map(atSchoolLevel), MAPPING_SCOPE_COLUMNS),
+        ),
+      )
+      .orderBy(asc(classSubjectMappings.sequenceNumber));
+  }
+
+  /**
    * Which classes take which subjects in a year, for screens that need the
    * whole picture: mappings are otherwise listed one class at a time.
    */
