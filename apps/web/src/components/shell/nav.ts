@@ -99,9 +99,11 @@ export const NAV: readonly NavGroup[] = [
         icon: CalendarCheckIcon,
         hue: "attendance",
         pages: [
-          { label: t.pages.calendar, href: "/attendance/calendar", permission: "attendance:update" },
+          { label: t.pages.attendanceToday, href: "/attendance", permission: "attendance:read" },
+          { label: t.pages.register, href: "/attendance/register", permission: "attendance:read" },
           { label: t.pages.reports, href: "/attendance/reports", permission: "attendance:read" },
-          { label: t.pages.attendanceRules, href: "/attendance/policy", permission: "attendance:read" },
+          { label: t.pages.calendar, href: "/attendance/calendar", permission: "attendance:read" },
+          { label: t.pages.attendanceSettings, href: "/attendance/settings", permission: "attendance:read" },
         ],
         action: { label: t.actions.markAttendance, href: "/attendance/mark", permission: "attendance:create" },
       },
