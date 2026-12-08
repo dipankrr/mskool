@@ -13,6 +13,12 @@ import type {
   GenerateCalendarInput,
   GetDailyStatusInput,
   GetStatusHistoryInput,
+  AttendanceDayListInput,
+  AttendanceDayListRow,
+  AttendanceMonthlyInput,
+  AttendanceMonthlyRow,
+  AttendanceTrendInput,
+  AttendanceTrendRow,
   ListCalendarInput,
   ListSummariesInput,
   MarkAttendanceInput,
@@ -34,10 +40,11 @@ import {
   periods,
   sections,
   studentEnrollments,
+  students,
   subjects,
   terms,
 } from "@repo/db/schema";
-import { and, asc, eq, gt, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 
 import { countAttendance, monthBounds } from "./attendance-counting";
 import {
@@ -1533,6 +1540,188 @@ export class AttendanceService {
    * the SAME year, so a section teacher reads exactly her section's
    * students' summaries, named section or not.
    */
+  /**
+   * Every student's mark for each day in a range, for the office desk:
+   * Today's absent list, the printed day lists, the daily absentees report.
+   * Reads the authoritative daily layer under the caller's no-widening scope.
+   * Absences also carry how many marked days in a row the student has been
+   * away, counted back at most 30 days.
+   */
+  async dayList(scopes: DataScope[], schoolId: string, input: AttendanceDayListInput): Promise<AttendanceDayListRow[]> {
+    const rows = await db
+      .select({
+        date: dailyAttendanceStatus.date,
+        studentId: dailyAttendanceStatus.studentId,
+        firstName: students.firstName,
+        middleName: students.middleName,
+        lastName: students.lastName,
+        admissionNumber: students.admissionNumber,
+        rollNumber: studentEnrollments.rollNumber,
+        classId: dailyAttendanceStatus.classId,
+        className: classes.name,
+        classOrder: classes.numericOrder,
+        sectionId: dailyAttendanceStatus.sectionId,
+        sectionName: sections.name,
+        status: dailyAttendanceStatus.status,
+      })
+      .from(dailyAttendanceStatus)
+      .innerJoin(students, eq(students.id, dailyAttendanceStatus.studentId))
+      .innerJoin(sections, eq(sections.id, dailyAttendanceStatus.sectionId))
+      .innerJoin(classes, eq(classes.id, dailyAttendanceStatus.classId))
+      .leftJoin(
+        studentEnrollments,
+        and(
+          eq(studentEnrollments.studentId, dailyAttendanceStatus.studentId),
+          eq(studentEnrollments.academicYearId, dailyAttendanceStatus.academicYearId),
+          eq(studentEnrollments.sectionId, dailyAttendanceStatus.sectionId),
+        ),
+      )
+      .where(
+        and(
+          eq(dailyAttendanceStatus.schoolId, schoolId),
+          eq(dailyAttendanceStatus.academicYearId, input.academicYearId),
+          gte(dailyAttendanceStatus.date, input.from),
+          lte(dailyAttendanceStatus.date, input.to),
+          input.awayOnly ? ne(dailyAttendanceStatus.status, "present") : undefined,
+          scopeWhere(scopes, STATUS_SCOPE_COLUMNS),
+        ),
+      );
+
+    // Absent runs: each absentee's recent marks, newest first.
+    const absentees = [...new Set(rows.filter((r) => r.status === "absent").map((r) => r.studentId))];
+    const history = new Map<string, { date: string; status: string }[]>();
+    if (absentees.length > 0) {
+      const back = new Date(`${input.from}T00:00:00Z`);
+      back.setUTCDate(back.getUTCDate() - 30);
+      const past = await db
+        .select({
+          studentId: dailyAttendanceStatus.studentId,
+          date: dailyAttendanceStatus.date,
+          status: dailyAttendanceStatus.status,
+        })
+        .from(dailyAttendanceStatus)
+        .where(
+          and(
+            eq(dailyAttendanceStatus.schoolId, schoolId),
+            inArray(dailyAttendanceStatus.studentId, absentees),
+            gte(dailyAttendanceStatus.date, back.toISOString().slice(0, 10)),
+            lte(dailyAttendanceStatus.date, input.to),
+            scopeWhere(scopes, STATUS_SCOPE_COLUMNS),
+          ),
+        )
+        .orderBy(desc(dailyAttendanceStatus.date));
+      for (const r of past) {
+        const list = history.get(r.studentId) ?? [];
+        list.push(r);
+        history.set(r.studentId, list);
+      }
+    }
+    const runOf = (studentId: string, date: string) => {
+      let n = 0;
+      for (const h of history.get(studentId) ?? []) {
+        if (h.date > date) continue;
+        if (h.status !== "absent") break;
+        n += 1;
+      }
+      return n;
+    };
+
+    const rollKey = (roll: string | null) => (roll && /^\d+$/.test(roll) ? Number(roll) : Number.MAX_SAFE_INTEGER);
+    return rows
+      .sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          a.classOrder - b.classOrder ||
+          a.sectionName.localeCompare(b.sectionName) ||
+          rollKey(a.rollNumber) - rollKey(b.rollNumber) ||
+          a.firstName.localeCompare(b.firstName),
+      )
+      .map((r) => ({
+        date: r.date,
+        studentId: r.studentId,
+        name: [r.firstName, r.middleName, r.lastName].filter(Boolean).join(" "),
+        admissionNumber: r.admissionNumber,
+        rollNumber: r.rollNumber ?? null,
+        classId: r.classId,
+        className: r.className,
+        sectionId: r.sectionId,
+        sectionName: r.sectionName,
+        status: r.status,
+        absentRun: r.status === "absent" ? runOf(r.studentId, r.date) : null,
+      }));
+  }
+
+  /** Whether this school counts a late day as attended (ADR-061; default yes). */
+  private async lateCounts(scopes: DataScope[], schoolId: string) {
+    const policy = await this.getPolicyForSchool(scopes, schoolId);
+    return policy?.lateCountsAsPresent ?? true;
+  }
+
+  /**
+   * The branch's recent days: students marked and students who attended,
+   * for the last `days` days that have any marks, up to `to`. Under the
+   * caller's scope, so a section teacher sees her own section's trend.
+   */
+  async trend(scopes: DataScope[], schoolId: string, input: AttendanceTrendInput): Promise<AttendanceTrendRow[]> {
+    const attendedStatuses = (await this.lateCounts(scopes, schoolId)) ? (["present", "late"] as const) : (["present"] as const);
+    const from = new Date(`${input.to}T00:00:00Z`);
+    from.setUTCDate(from.getUTCDate() - input.days * 3);
+    const rows = await db
+      .select({
+        date: dailyAttendanceStatus.date,
+        marked: sql<number>`count(*)::int`,
+        attended: sql<number>`count(*) filter (where ${inArray(dailyAttendanceStatus.status, [...attendedStatuses])})::int`,
+      })
+      .from(dailyAttendanceStatus)
+      .where(
+        and(
+          eq(dailyAttendanceStatus.schoolId, schoolId),
+          eq(dailyAttendanceStatus.academicYearId, input.academicYearId),
+          gte(dailyAttendanceStatus.date, from.toISOString().slice(0, 10)),
+          lte(dailyAttendanceStatus.date, input.to),
+          scopeWhere(scopes, STATUS_SCOPE_COLUMNS),
+        ),
+      )
+      .groupBy(dailyAttendanceStatus.date)
+      .orderBy(desc(dailyAttendanceStatus.date))
+      .limit(input.days);
+    return rows.reverse();
+  }
+
+  /**
+   * Each section's months for a session, from the authoritative daily layer:
+   * student-days marked and attended, and how many students sit below 75%
+   * for the month. Counting marked days keeps a month in progress honest.
+   */
+  async monthly(scopes: DataScope[], schoolId: string, input: AttendanceMonthlyInput): Promise<AttendanceMonthlyRow[]> {
+    const attendedStatuses = (await this.lateCounts(scopes, schoolId)) ? (["present", "late"] as const) : (["present"] as const);
+    const D = dailyAttendanceStatus;
+    const year = sql<number>`extract(year from ${D.date})::int`;
+    const month = sql<number>`extract(month from ${D.date})::int`;
+    const perStudent = await db
+      .select({
+        sectionId: D.sectionId,
+        studentId: D.studentId,
+        year,
+        month,
+        marked: sql<number>`count(*)::int`,
+        attended: sql<number>`count(*) filter (where ${inArray(D.status, [...attendedStatuses])})::int`,
+      })
+      .from(D)
+      .where(and(eq(D.schoolId, schoolId), eq(D.academicYearId, input.academicYearId), scopeWhere(scopes, STATUS_SCOPE_COLUMNS)))
+      .groupBy(D.sectionId, D.studentId, year, month);
+    const out = new Map<string, AttendanceMonthlyRow>();
+    for (const r of perStudent) {
+      const key = `${r.sectionId}|${r.year}|${r.month}`;
+      const row = out.get(key) ?? { sectionId: r.sectionId, year: r.year, month: r.month, marked: 0, attended: 0, below75: 0 };
+      row.marked += r.marked;
+      row.attended += r.attended;
+      if (r.marked > 0 && r.attended * 4 < r.marked * 3) row.below75 += 1;
+      out.set(key, row);
+    }
+    return [...out.values()];
+  }
+
   async listSummaries(scopes: DataScope[], input: ListSummariesInput) {
     return db
       .select({ summary: attendanceSummary })

@@ -91,18 +91,36 @@ async function enrolledBySection(sectionIds: string[], academicYearId: string) {
   return new Map(rows.map((r) => [r.sectionId ?? "", r.n]));
 }
 
+type DayCounts = { present: number; late: number; absent: number; onLeave: number; halfDay: number };
+const NO_COUNTS: DayCounts = { present: 0, late: 0, absent: 0, onLeave: 0, halfDay: 0 };
+
 async function dayBySection(sectionIds: string[], date: string) {
-  if (sectionIds.length === 0) return new Map<string, { marked: number; present: number }>();
+  if (sectionIds.length === 0) return new Map<string, { marked: number; present: number; counts: DayCounts }>();
+  const n = (status: string) => sql<number>`count(*) filter (where ${dailyAttendanceStatus.status} = ${status})::int`;
   const rows = await db
     .select({
       sectionId: dailyAttendanceStatus.sectionId,
       marked: sql<number>`count(*)::int`,
       present: sql<number>`count(*) filter (where ${inArray(dailyAttendanceStatus.status, [...PRESENT_LIKE])})::int`,
+      onlyPresent: n("present"),
+      late: n("late"),
+      absent: n("absent"),
+      onLeave: n("on_leave"),
+      halfDay: n("half_day"),
     })
     .from(dailyAttendanceStatus)
     .where(and(inArray(dailyAttendanceStatus.sectionId, sectionIds), eq(dailyAttendanceStatus.date, date)))
     .groupBy(dailyAttendanceStatus.sectionId);
-  return new Map(rows.map((r) => [r.sectionId, { marked: r.marked, present: r.present }]));
+  return new Map(
+    rows.map((r) => [
+      r.sectionId,
+      {
+        marked: r.marked,
+        present: r.present,
+        counts: { present: r.onlyPresent, late: r.late, absent: r.absent, onLeave: r.onLeave, halfDay: r.halfDay },
+      },
+    ]),
+  );
 }
 
 export class HomeService {
@@ -176,6 +194,7 @@ export class HomeService {
           students: enrolled.get(row.sectionId) ?? 0,
           marked: day?.marked ?? 0,
           present: day?.present ?? 0,
+          counts: day?.counts ?? NO_COUNTS,
           markedBy: day && day.marked > 0 && m ? { userId: m.userId, name: m.name, at: m.at.toISOString() } : null,
         };
       }),

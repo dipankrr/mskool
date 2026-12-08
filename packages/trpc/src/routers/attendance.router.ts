@@ -1,4 +1,10 @@
 import {
+  attendanceDayListRowSchema,
+  attendanceDayListSchema,
+  attendanceMonthlyRowSchema,
+  attendanceMonthlySchema,
+  attendanceTrendRowSchema,
+  attendanceTrendSchema,
   attendancePolicySelectSchema,
   attendanceSummarySelectSchema,
   calendarDaySelectSchema,
@@ -598,4 +604,48 @@ export const attendanceRouter = router({
     .query(async ({ ctx, input }) =>
       attendanceService.listSummaries(ctx.scopes, input),
     ),
+
+  // The office desk's reads (ADR-086). Same permission and no-widening scope
+  // as `status`; each names its branch like every staff list (ADR-067).
+  dayList: staffListProcedure("attendance:read")
+    .meta({
+      openapi: {
+        method: "GET",
+        path: "/attendance/day-list",
+        tags: ["attendance"],
+        summary: "Every student's daily mark across a date range (up to 31 days), with absence runs",
+        protect: true,
+      },
+    })
+    .input(attendanceDayListSchema)
+    .output(z.array(attendanceDayListRowSchema))
+    .query(async ({ ctx, input }) => attendanceService.dayList(ctx.scopes, ctx.schoolId, input)),
+
+  trend: staffListProcedure("attendance:read")
+    .meta({
+      openapi: {
+        method: "GET",
+        path: "/attendance/trend",
+        tags: ["attendance"],
+        summary: "Students marked and attended for each recent marked day",
+        protect: true,
+      },
+    })
+    .input(attendanceTrendSchema)
+    .output(z.array(attendanceTrendRowSchema))
+    .query(async ({ ctx, input }) => attendanceService.trend(ctx.scopes, ctx.schoolId, input)),
+
+  monthly: staffListProcedure("attendance:read")
+    .meta({
+      openapi: {
+        method: "GET",
+        path: "/attendance/monthly",
+        tags: ["attendance"],
+        summary: "Each section's attendance month by month for a session",
+        protect: true,
+      },
+    })
+    .input(attendanceMonthlySchema)
+    .output(z.array(attendanceMonthlyRowSchema))
+    .query(async ({ ctx, input }) => attendanceService.monthly(ctx.scopes, ctx.schoolId, input)),
 });

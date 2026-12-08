@@ -33,6 +33,14 @@ export const homeSectionDaySchema = z.object({
   marked: z.number().int(),
   /** Present, late or half day. */
   present: z.number().int(),
+  /** The day's marks by status. All zero while unmarked. */
+  counts: z.object({
+    present: z.number().int(),
+    late: z.number().int(),
+    absent: z.number().int(),
+    onLeave: z.number().int(),
+    halfDay: z.number().int(),
+  }),
   /** Who first marked this section today, and when. Null while unmarked. */
   markedBy: z.object({ userId: z.string(), name: z.string(), at: z.string() }).nullable(),
 });

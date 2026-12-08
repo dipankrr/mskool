@@ -404,3 +404,91 @@ export type ListSummariesInput = z.infer<typeof listSummariesSchema>;
 
 export const attendanceSummarySelectSchema = createSelectSchema(attendanceSummary);
 export type AttendanceSummary = z.infer<typeof attendanceSummarySelectSchema>;
+
+// ---------------------------------------------------------------------------
+// Office reads for the web desk (ADR-086): who was where on a day, the recent
+// trend, and each section month by month. All read the authoritative
+// `daily_attendance_status` layer or the counted `attendance_summary` rows,
+// never `attendance_records` (hard rule 5).
+// ---------------------------------------------------------------------------
+
+const MAX_DAY_LIST_DAYS = 31;
+
+/**
+ * Every student's mark for each day in a range — Today's absent list, the
+ * printed day lists and the daily absentees report. `awayOnly` drops the
+ * students marked present. Capped at 31 days: longer spans are a report the
+ * summary rows answer.
+ */
+export const attendanceDayListSchema = z
+  .object({
+    academicYearId: z.uuid(),
+    from: isoDate,
+    to: isoDate,
+    awayOnly: z.boolean().optional(),
+  })
+  .refine((v) => v.from <= v.to, { message: "The range must start on or before it ends.", path: ["to"] })
+  .refine(
+    (v) =>
+      (Date.parse(`${v.to}T00:00:00Z`) - Date.parse(`${v.from}T00:00:00Z`)) / 86_400_000 < MAX_DAY_LIST_DAYS,
+    { message: "Day lists are limited to 31 days.", path: ["from"] },
+  );
+export type AttendanceDayListInput = z.infer<typeof attendanceDayListSchema>;
+
+export const attendanceDayListRowSchema = z.object({
+  date: isoDate,
+  studentId: z.uuid(),
+  name: z.string(),
+  admissionNumber: z.string(),
+  rollNumber: z.string().nullable(),
+  classId: z.uuid(),
+  className: z.string(),
+  sectionId: z.uuid(),
+  sectionName: z.string(),
+  status: attendanceStatusSchema,
+  /**
+   * For an absence: how many marked days in a row the student has been
+   * absent, ending on this date (1 = only this day). Counted back at most 30
+   * days. Null for every other status.
+   */
+  absentRun: z.number().int().nullable(),
+});
+export type AttendanceDayListRow = z.infer<typeof attendanceDayListRowSchema>;
+
+/** Whole-branch attendance for each marked day, the most recent `days` of them up to `to`. */
+export const attendanceTrendSchema = z.object({
+  academicYearId: z.uuid(),
+  to: isoDate,
+  days: z.number().int().min(1).max(30).default(14),
+});
+export type AttendanceTrendInput = z.infer<typeof attendanceTrendSchema>;
+
+export const attendanceTrendRowSchema = z.object({
+  date: isoDate,
+  /** Students with a mark that day. */
+  marked: z.number().int(),
+  /** Marked present, or late where the school counts late as present. */
+  attended: z.number().int(),
+});
+export type AttendanceTrendRow = z.infer<typeof attendanceTrendRowSchema>;
+
+/**
+ * Each section's month-by-month figures for a session, over the days marked
+ * so far (the stored monthly summaries count the whole month, future days
+ * included, so a month in progress would read low).
+ */
+export const attendanceMonthlySchema = z.object({ academicYearId: z.uuid() });
+export type AttendanceMonthlyInput = z.infer<typeof attendanceMonthlySchema>;
+
+export const attendanceMonthlyRowSchema = z.object({
+  sectionId: z.uuid(),
+  year: z.number().int(),
+  month: z.number().int(),
+  /** Student-days marked. */
+  marked: z.number().int(),
+  /** Student-days attended (late counted as the policy says). */
+  attended: z.number().int(),
+  /** Students in the section below 75% for the month's marked days. */
+  below75: z.number().int(),
+});
+export type AttendanceMonthlyRow = z.infer<typeof attendanceMonthlyRowSchema>;
