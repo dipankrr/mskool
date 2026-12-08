@@ -30,6 +30,7 @@ import {
   stageOf,
   sumStrength,
   useClassList,
+  useMappingCache,
   useRefreshAcademics,
   useSectionList,
   useSetupHealth,
@@ -431,6 +432,7 @@ function CurriculumCard({ cls, sections, onDialog }: { cls: ClassRow; sections: 
   const types = useSubjectTypes();
   const overview = useTeachingOverview();
   const refresh = useRefreshAcademics();
+  const cache = useMappingCache();
   const update = trpc.assignment.subjectMapping.update.useMutation();
   const rows = useMemo(
     () => [...(mappings.byClass.get(cls.id) ?? [])].sort((a, b) => a.sequenceNumber - b.sequenceNumber || (subjects.byId.get(a.subjectId)?.name ?? "").localeCompare(subjects.byId.get(b.subjectId)?.name ?? "")),
@@ -448,11 +450,11 @@ function CurriculumCard({ cls, sections, onDialog }: { cls: ClassRow; sections: 
     next.splice(to, 0, it!);
     setMoving(true);
     try {
-      for (const [i, m] of next.entries()) {
-        if (m.sequenceNumber !== i + 1) await update.mutateAsync({ ...scopeArgs(), id: m.id, data: { sequenceNumber: i + 1 } });
-      }
-      await refresh();
+      const changed = next.map((m, i) => ({ m, seq: i + 1 })).filter(({ m, seq }) => m.sequenceNumber !== seq);
+      const saved = await Promise.all(changed.map(({ m, seq }) => update.mutateAsync({ ...scopeArgs(), id: m.id, data: { sequenceNumber: seq } })));
+      saved.forEach((row) => cache.replace(row));
     } catch (e) {
+      await refresh();
       toast.error(errorMessage(e));
     } finally {
       setMoving(false);

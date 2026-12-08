@@ -158,7 +158,7 @@ export function useMappingCache() {
     },
     replace: (row: MappingRow) => {
       set((rows) => rows.map((r) => (r.id === row.id ? row : r)));
-      void refresh();
+      void utils.assignment.subjectMapping.listYear.invalidate();
     },
     drop: (id: string) => {
       set((rows) => rows.filter((r) => r.id !== id));
@@ -171,11 +171,16 @@ export function useMappingCache() {
 export function useRefreshAcademics() {
   const utils = trpc.useUtils();
   return async () => {
+    // The teaching overview is the slow read; it refreshes in the background so a
+    // dialog closes as soon as the rows it changed are back.
+    void utils.assignment.overview.invalidate();
+    void utils.assignment.teacherDirectory.invalidate();
     await Promise.all([
       utils.academic.class.invalidate(),
       utils.academic.section.invalidate(),
       utils.subject.list.invalidate(),
-      utils.assignment.invalidate(),
+      utils.assignment.subjectMapping.invalidate(),
+      utils.assignment.teacherAssignment.invalidate(),
       utils.academic.term.invalidate(),
     ]);
   };

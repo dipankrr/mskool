@@ -153,7 +153,7 @@ export const academicsCopy = {
 
   curriculum: {
     title: "Subjects",
-    subtitle: "What this class studies this session, in report-card order.",
+    subtitle: "In report-card order",
     add: "Add subjects",
     subject: "Subject",
     type: "Type",

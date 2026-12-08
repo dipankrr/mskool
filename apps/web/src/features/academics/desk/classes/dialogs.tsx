@@ -14,6 +14,15 @@ import { DeskDialog, Field, Seg, Switch, Tick, inputClass } from "../ui";
 
 // ─── Class ────────────────────────────────────────────────────────────────
 
+/** The class after the highest ordinary one (1–12); else the first free rung; else one past the top. */
+function suggestOrder(classes: readonly ClassRow[]): number {
+  const used = new Set(classes.map((x) => x.numericOrder));
+  const top = Math.max(0, ...classes.map((x) => x.numericOrder).filter((n) => n >= 1 && n <= 12));
+  if (top < 12 && !used.has(top + 1)) return top + 1;
+  for (let n = 1; n <= 12; n++) if (!used.has(n)) return n;
+  return Math.min(20, Math.max(0, ...used) + 1);
+}
+
 export function ClassDialog({
   row,
   classes,
@@ -27,7 +36,7 @@ export function ClassDialog({
 }) {
   const { organizationId, writeScopeArgs } = useActiveContext();
   const refresh = useRefreshAcademics();
-  const nextOrder = Math.min(20, Math.max(0, ...classes.map((x) => x.numericOrder)) + 1);
+  const nextOrder = suggestOrder(classes);
   const [name, setName] = useState(row?.name ?? (classes.length ? `Class ${nextOrder}` : ""));
   const [order, setOrder] = useState(String(row?.numericOrder ?? nextOrder));
   const [note, setNote] = useState(row?.description ?? "");
@@ -330,6 +339,8 @@ export function AddSubjectsDialog({
   const refresh = useRefreshAcademics();
   const create = trpc.assignment.subjectMapping.create.useMutation();
   const left = subjects.filter((s) => !mapped.some((m) => m.subjectId === s.id));
+  const [find, setFind] = useState("");
+  const shown = find.trim() ? left.filter((s) => [s.name, s.shortName, s.code].some((v) => v?.toLowerCase().includes(find.trim().toLowerCase()))) : left;
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [typeId, setTypeId] = useState<string>(startingType(types) ?? "");
   const [busy, setBusy] = useState(false);
@@ -379,6 +390,10 @@ export function AddSubjectsDialog({
       {left.length === 0 ? (
         <p className="rounded-[10px] bg-sunk px-3 py-4 text-center text-muted-foreground">{c.addSubjects.noneLeft}</p>
       ) : (
+        <div className="grid gap-2">
+        {left.length > 10 ? (
+          <input autoFocus className={inputClass} value={find} onChange={(e) => setFind(e.target.value)} placeholder={c.subjects.search} />
+        ) : null}
         <div className="max-h-[320px] overflow-auto rounded-[12px] shadow-[inset_0_0_0_1px_var(--line-strong)]">
           <button
             type="button"
@@ -389,7 +404,7 @@ export function AddSubjectsDialog({
             {c.mapClasses.all}
             <span className="ml-auto font-medium">{c.nSubjects(left.length)}</span>
           </button>
-          {left.map((s) => (
+          {shown.map((s) => (
             <button
               key={s.id}
               type="button"
@@ -406,9 +421,10 @@ export function AddSubjectsDialog({
               <Tick on={picked.has(s.id)} />
               <span className="font-semibold">{s.name}</span>
               {s.shortName && s.shortName !== s.name ? <span className="text-muted-foreground">{s.shortName}</span> : null}
-              {s.code ? <span className="ml-auto text-xs text-faint tabular-nums">{s.code}</span> : null}
+              {s.code && s.code !== s.shortName ? <span className="ml-auto text-xs text-faint tabular-nums">{s.code}</span> : null}
             </button>
           ))}
+        </div>
         </div>
       )}
       {types.length === 0 ? (
