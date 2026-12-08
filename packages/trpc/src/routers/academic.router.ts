@@ -499,6 +499,33 @@ const sectionRouter = router({
     }),
 
 
+  /**
+   * Children per section of one session, with boys and girls (web Classes
+   * desk). Same clipping as `list`; a section with nobody is left out.
+   */
+  strength: staffListProcedure("section:read")
+    .meta({
+      openapi: {
+        method: "GET",
+        path: "/sections/strength",
+        tags: ["sections"],
+        summary: "Children per section of one academic year",
+        protect: true,
+      },
+    })
+    .input(z.object({ academicYearId: z.uuid() }))
+    .output(
+      z.array(
+        z.object({
+          sectionId: z.uuid(),
+          students: z.number().int(),
+          boys: z.number().int(),
+          girls: z.number().int(),
+        }),
+      ),
+    )
+    .query(({ ctx, input }) => academicService.sectionStrength(ctx.scopes, input.academicYearId)),
+
   // B7 (ADR-028): overlap read, like class.byId. The class teacher covers her
   // whole class, so every section in it passes; the section-scoped teacher
   // passes only her own.

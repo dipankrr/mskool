@@ -21,11 +21,12 @@ import {
   classes,
   sections,
   studentEnrollments,
+  students,
   subjectTypes,
   subjects,
   terms,
 } from "@repo/db/schema";
-import { and, asc, count, eq, gt, inArray, lt, lte, or } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
 
@@ -1029,6 +1030,34 @@ export class AcademicService {
       .returning();
 
     return section ?? null;
+  }
+
+  /**
+   * How many children sit in each section of a session, split by gender, for
+   * the web Classes desk (strength against seats). A count, not a roster:
+   * clipped to the caller's sections like `listSections`, so a section
+   * teacher sees only her own. Sections with nobody are absent.
+   */
+  async sectionStrength(scopes: DataScope[], academicYearId: string) {
+    return db
+      .select({
+        sectionId: sections.id,
+        students: sql<number>`count(*)::int`,
+        boys: sql<number>`count(*) filter (where ${students.gender} = 'male')::int`,
+        girls: sql<number>`count(*) filter (where ${students.gender} = 'female')::int`,
+      })
+      .from(studentEnrollments)
+      .innerJoin(sections, eq(studentEnrollments.sectionId, sections.id))
+      .innerJoin(students, eq(studentEnrollments.studentId, students.id))
+      .where(
+        and(
+          eq(studentEnrollments.academicYearId, academicYearId),
+          inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
+          eq(sections.status, "active"),
+          scopeWhere(scopes, SECTION_SCOPE_COLUMNS),
+        ),
+      )
+      .groupBy(sections.id);
   }
 
   /** One session's retired sections, for "bring back". */
