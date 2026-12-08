@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -29,7 +30,7 @@ import { storageObjects } from "./storage";
 export const orgPublicSites = pgTable(
   "org_public_sites",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -76,7 +77,7 @@ export const orgPublicSites = pgTable(
 export const publicSiteMedia = pgTable(
   "public_site_media",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     siteId: uuid()
       .notNull()
       .references(() => orgPublicSites.id),

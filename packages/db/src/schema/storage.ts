@@ -73,7 +73,7 @@ export type StorageVariant = {
 export const storageObjects = pgTable(
   "storage_objects",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -127,7 +127,7 @@ export const storageObjects = pgTable(
 export const studentPhotos = pgTable(
   "student_photos",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     studentId: uuid()
       .notNull()
       .references(() => students.id),
@@ -158,7 +158,7 @@ export const studentPhotos = pgTable(
 export const staffPhotos = pgTable(
   "staff_photos",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     staffId: uuid()
       .notNull()
       .references(() => staff.id),

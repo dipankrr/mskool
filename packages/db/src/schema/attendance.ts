@@ -64,7 +64,7 @@ export const calendarDayTypeEnum = pgEnum("calendar_day_type", [
 export const academicCalendar = pgTable(
   "academic_calendar",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -118,7 +118,7 @@ export const academicCalendar = pgTable(
 export const attendanceWeekPatterns = pgTable(
   "attendance_week_patterns",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -176,7 +176,7 @@ export const attendanceDailyStatusRuleEnum = pgEnum("attendance_daily_status_rul
 export const attendancePolicies = pgTable(
   "attendance_policies",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -240,7 +240,7 @@ export const attendancePolicies = pgTable(
 export const periods = pgTable(
   "periods",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -402,7 +402,7 @@ export const attendanceStatusEnum = pgEnum("attendance_status", [
 export const attendanceRecords = pgTable(
   "attendance_records",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -492,7 +492,7 @@ export const attendanceDerivationModeEnum = pgEnum(
 export const dailyAttendanceStatus = pgTable(
   "daily_attendance_status",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -599,7 +599,7 @@ export const attendanceSummaryPeriodEnum = pgEnum("attendance_summary_period", [
 export const attendanceSummary = pgTable(
   "attendance_summary",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),

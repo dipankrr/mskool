@@ -27,8 +27,8 @@ Drizzle's `casing: "snake_case"` config handles the TS↔DB conversion. Write
 ## Column patterns
 
 ```ts
-// Primary key — always. (Hard rule 10)
-id: uuid().primaryKey().defaultRandom(),
+// Primary key — always UUID v7. (Hard rule 10, ADR-085; `sql` from "drizzle-orm")
+id: uuid().primaryKey().default(sql`uuidv7()`),
 
 // Timestamps — always withTimezone. (Hard rule 11)
 createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),

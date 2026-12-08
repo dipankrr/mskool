@@ -136,7 +136,8 @@ native app's `mskool://` scheme. `exp://` origins are development-only and are d
 ## Database
 
 Use a **separate Neon project or branch** for production. The dev database carries walk
-fixtures and demo logins; do not point the public API at it.
+fixtures and demo logins; do not point the public API at it. Create it on **Postgres 18 or
+newer**: primary keys default to the built-in `uuidv7()` (ADR-085), and migration 0079 fails on 17.
 
 Run migrations from your machine against the production **direct** URL before deploying the
 code that needs them:

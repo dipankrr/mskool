@@ -65,7 +65,7 @@ export const combineMethodEnum = pgEnum("combine_method", ["average", "add_up"])
 export const classSubjectResultSettings = pgTable(
   "class_subject_result_settings",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     ...tenant(),
     mappingId: uuid()
       .notNull()
@@ -103,7 +103,7 @@ export const classSubjectResultSettings = pgTable(
 export const studentSubjectExceptions = pgTable(
   "student_subject_exceptions",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     ...tenant(),
     academicYearId: uuid()
       .notNull()
@@ -134,7 +134,7 @@ export const subjectChoiceActionEnum = pgEnum("subject_choice_action", ["set", "
 export const studentSubjectExceptionEvents = pgTable(
   "student_subject_exception_events",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     ...tenant(),
     studentId: uuid()
       .notNull()
@@ -161,7 +161,7 @@ export const studentSubjectExceptionEvents = pgTable(
 export const passRules = pgTable(
   "pass_rules",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     ...tenant(),
     name: varchar({ length: 100 }).notNull(),
     // Term and final only; NULL = the pass line comes from the papers.
@@ -198,7 +198,7 @@ export const passRules = pgTable(
 export const classResultDefaults = pgTable(
   "class_result_defaults",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     ...tenant(),
     academicYearId: uuid()
       .notNull()
@@ -252,7 +252,7 @@ export const whenFailedEnum = pgEnum("when_failed", [
 export const resultSetups = pgTable(
   "result_setups",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     ...tenant(),
     academicYearId: uuid()
       .notNull()
@@ -321,7 +321,7 @@ export const resultSetups = pgTable(
 export const resultSetupLines = pgTable(
   "result_setup_lines",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     ...tenant(),
     setupId: uuid()
       .notNull()
@@ -349,7 +349,7 @@ export const resultSetupLines = pgTable(
 export const resultSetupLineSources = pgTable(
   "result_setup_line_sources",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     ...tenant(),
     lineId: uuid()
       .notNull()
@@ -394,7 +394,7 @@ const resultKeyCheck = (name: string) =>
 export const resultRemarks = pgTable(
   "result_remarks",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     ...tenant(),
     studentId: uuid()
       .notNull()
@@ -419,7 +419,7 @@ export const resultRemarks = pgTable(
 export const resultHolds = pgTable(
   "result_holds",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     ...tenant(),
     studentId: uuid()
       .notNull()
@@ -449,7 +449,7 @@ export const resultHolds = pgTable(
 export const resultAdjustments = pgTable(
   "result_adjustments",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     ...tenant(),
     studentId: uuid()
       .notNull()
@@ -487,7 +487,7 @@ export const examLockActionEnum = pgEnum("exam_lock_action", ["lock", "unlock"])
 export const examLockEvents = pgTable(
   "exam_lock_events",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     ...tenant(),
     examId: uuid()
       .notNull()
@@ -522,7 +522,7 @@ export const examLockEvents = pgTable(
 export const publishedResultSheets = pgTable(
   "published_result_sheets",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     ...tenant(),
     classId: uuid()
       .notNull()

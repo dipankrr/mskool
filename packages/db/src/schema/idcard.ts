@@ -49,7 +49,7 @@ export const idCardTemplateStatusEnum = pgEnum("id_card_template_status", [
 export const idCardTemplates = pgTable(
   "id_card_templates",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -119,7 +119,7 @@ export const idCardTemplates = pgTable(
 export const idCardTemplateAssets = pgTable(
   "id_card_template_assets",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     templateId: uuid()
       .notNull()
       .references(() => idCardTemplates.id),

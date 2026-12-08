@@ -1,4 +1,4 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   boolean,
   date,
@@ -22,7 +22,7 @@ import {
 export const organizations = pgTable(
   "organizations",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
 
     name: varchar({ length: 255 }).notNull(),
     // The registered legal entity — "Saraswati Educational Trust". Appears on
@@ -85,7 +85,7 @@ export const feeGenerationModeEnum = pgEnum("fee_generation_mode", [
 export const schools = pgTable(
   "schools",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),

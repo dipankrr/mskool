@@ -76,7 +76,7 @@ export const feeHeadCategoryEnum = pgEnum("fee_head_category", [
 export const feeHeads = pgTable(
   "fee_heads",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -134,7 +134,7 @@ export const feeHeads = pgTable(
 export const feeStructures = pgTable(
   "fee_structures",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -196,7 +196,7 @@ export const feeWhoPaysEnum = pgEnum("fee_who_pays", ["everyone", "new_students"
 export const feeStructureLines = pgTable(
   "fee_structure_lines",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -247,7 +247,7 @@ export const feeStructureLines = pgTable(
 export const feeLinePeriods = pgTable(
   "fee_line_periods",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -348,7 +348,7 @@ export const feeDuesRunStatusEnum = pgEnum("fee_dues_run_status", ["running", "d
 export const feeDuesRuns = pgTable(
   "fee_dues_runs",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -405,7 +405,7 @@ export const lateFeeCalculationTypeEnum = pgEnum("late_fee_calculation_type", [
 export const lateFeeRules = pgTable(
   "late_fee_rules",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -543,7 +543,7 @@ export const feeAssignmentStatusEnum = pgEnum("fee_assignment_status", [
 export const studentFeeAssignments = pgTable(
   "student_fee_assignments",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -632,7 +632,7 @@ export const feeConcessionStatusEnum = pgEnum("fee_concession_status", ["active"
 export const feeConcessions = pgTable(
   "fee_concessions",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -716,7 +716,7 @@ export const feeSubscriptionStatusEnum = pgEnum("fee_subscription_status", [
 export const studentOptionalFeeSubscriptions = pgTable(
   "student_optional_fee_subscriptions",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -813,7 +813,7 @@ export const feeDueCancelReasonEnum = pgEnum("fee_due_cancel_reason", [
 export const feeInstallments = pgTable(
   "fee_installments",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -955,7 +955,7 @@ export const openingBalanceStatusEnum = pgEnum("opening_balance_status", [
 export const openingBalances = pgTable(
   "opening_balances",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -1058,7 +1058,7 @@ export const feePaymentStatusEnum = pgEnum("fee_payment_status", [
 export const feePayments = pgTable(
   "fee_payments",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -1143,7 +1143,7 @@ export const feePayments = pgTable(
 export const paymentAllocations = pgTable(
   "payment_allocations",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -1203,7 +1203,7 @@ export const feeRefundModeEnum = pgEnum("fee_refund_mode", [
 export const feeRefunds = pgTable(
   "fee_refunds",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -1292,7 +1292,7 @@ export const financialTransactionDirectionEnum = pgEnum(
 export const financialTransactions = pgTable(
   "financial_transactions",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -1389,7 +1389,7 @@ export const feePrintUpiModeEnum = pgEnum("fee_print_upi_mode", ["off", "upi_id"
 export const feePrintSettings = pgTable(
   "fee_print_settings",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),

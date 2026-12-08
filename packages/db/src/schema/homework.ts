@@ -178,7 +178,7 @@ export const questionRevealPolicyEnum = pgEnum("homework_reveal_policy", [
 export const assignments = pgTable(
   "assignments",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -259,7 +259,7 @@ export const assignments = pgTable(
 export const assignmentTargets = pgTable(
   "assignment_targets",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -294,7 +294,7 @@ export const assignmentTargets = pgTable(
 export const assignmentFiles = pgTable(
   "assignment_files",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -323,7 +323,7 @@ export const assignmentFiles = pgTable(
 export const studentAssignments = pgTable(
   "student_assignments",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -396,7 +396,7 @@ export const studentAssignments = pgTable(
 export const submissions = pgTable(
   "submissions",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -420,7 +420,7 @@ export const submissions = pgTable(
 export const submissionFiles = pgTable(
   "submission_files",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -450,7 +450,7 @@ export const submissionFiles = pgTable(
 export const assignmentComments = pgTable(
   "assignment_comments",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -485,7 +485,7 @@ export const assignmentComments = pgTable(
 export const questionBankItems = pgTable(
   "question_bank_items",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -539,7 +539,7 @@ export const questionBankItems = pgTable(
 export const questionOptions = pgTable(
   "question_options",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -567,7 +567,7 @@ export const questionOptions = pgTable(
 export const assignmentQuestionSettings = pgTable(
   "assignment_question_settings",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -599,7 +599,7 @@ export const assignmentQuestionSettings = pgTable(
 export const assignmentQuestions = pgTable(
   "assignment_questions",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -641,7 +641,7 @@ export const assignmentQuestions = pgTable(
 export const questionAttempts = pgTable(
   "question_attempts",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -673,7 +673,7 @@ export const questionAttempts = pgTable(
 export const questionAttemptAnswers = pgTable(
   "question_attempt_answers",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -715,7 +715,7 @@ export const questionAttemptAnswers = pgTable(
 export const questionAttemptAnswerFiles = pgTable(
   "question_attempt_answer_files",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),

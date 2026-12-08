@@ -554,6 +554,13 @@
       "when": 1796582322554,
       "tag": "0078_student_draft_rows",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1796714131398,
+      "tag": "0079_uuidv7_primary_keys",
+      "breakpoints": true
     }
   ]
 }

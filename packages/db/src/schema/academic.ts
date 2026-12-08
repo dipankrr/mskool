@@ -56,7 +56,7 @@ export const academicYearStatusEnum = pgEnum("academic_year_status", [
 export const academicYears = pgTable(
   "academic_years",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -132,7 +132,7 @@ export const academicYears = pgTable(
 export const classes = pgTable(
   "classes",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -199,7 +199,7 @@ export const sectionStatusEnum = pgEnum("section_status", [
 export const sections = pgTable(
   "sections",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -266,7 +266,7 @@ export const sections = pgTable(
 export const subjects = pgTable(
   "subjects",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -325,7 +325,7 @@ export const subjectAssessmentModeEnum = pgEnum("subject_assessment_mode", [
 export const subjectTypes = pgTable(
   "subject_types",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -404,7 +404,7 @@ export const teacherAssignmentRoleEnum = pgEnum("teacher_assignment_role", [
 export const classSubjectMappings = pgTable(
   "class_subject_mappings",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -474,7 +474,7 @@ export const classSubjectMappings = pgTable(
 export const sectionTeacherAssignments = pgTable(
   "section_teacher_assignments",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -605,7 +605,7 @@ export const promotionStatusEnum = pgEnum("promotion_status", [
 export const terms = pgTable(
   "terms",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -808,7 +808,7 @@ export const termRelations = relations(terms, ({ one }) => ({
 export const studentEnrollments = pgTable(
   "student_enrollments",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -940,7 +940,7 @@ export const studentEnrollmentRelations = relations(
 export const studentDraftRows = pgTable(
   "student_draft_rows",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),

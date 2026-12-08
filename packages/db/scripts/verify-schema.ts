@@ -269,7 +269,7 @@ async function main() {
       "scope_nodes_shape_matches_type",
       (q) =>
         q`INSERT INTO scope_nodes (id, type, organization_id)
-          VALUES (gen_random_uuid(), 'class', ${org.id})`,
+          VALUES (uuidv7(), 'class', ${org.id})`,
     );
 
     await expectReject(
@@ -278,7 +278,7 @@ async function main() {
       "scope_nodes_shape_matches_type",
       (q) =>
         q`INSERT INTO scope_nodes (id, type, organization_id, school_id)
-          VALUES (gen_random_uuid(), 'section', ${org.id}, ${school.id})`,
+          VALUES (uuidv7(), 'section', ${org.id}, ${school.id})`,
     );
 
     await expectReject(
@@ -287,7 +287,7 @@ async function main() {
       "scope_nodes_shape_matches_type",
       (q) =>
         q`INSERT INTO scope_nodes (id, type, organization_id)
-          VALUES (gen_random_uuid(), 'org', ${org.id})`,
+          VALUES (uuidv7(), 'org', ${org.id})`,
     );
 
     console.log("\n=== role_assignments_org_scope_id_matches_org ===");
@@ -310,7 +310,7 @@ async function main() {
       "role_assignments_org_scope_id_matches_org",
       (q) =>
         q`INSERT INTO role_assignments (user_id, organization_id, role_type, scope_type, scope_id)
-          VALUES (${u.id}, ${org.id}, 'org_admin', 'org', gen_random_uuid())`,
+          VALUES (${u.id}, ${org.id}, 'org_admin', 'org', uuidv7())`,
     );
 
     // A school-scoped grant legitimately has scope_id <> organization_id; the

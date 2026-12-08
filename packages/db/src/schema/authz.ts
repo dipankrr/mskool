@@ -1,4 +1,4 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   index,
   jsonb,
@@ -47,7 +47,7 @@ export const roleTypeEnum = pgEnum("role_type", [
 export const scopeNodes = pgTable(
   "scope_nodes",
   {
-    // NOT defaultRandom: the id is the id of the entity this node represents
+    // NOT uuidv7(): the id is the id of the entity this node represents
     // (the school's id, the class's id). That equality is what lets a request
     // resolve a node straight from a URL parameter.
     id: uuid().primaryKey(),
@@ -84,7 +84,7 @@ export const scopeNodes = pgTable(
 export const orgRolePermissions = pgTable(
   "org_role_permissions",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -117,7 +117,7 @@ export const orgRolePermissions = pgTable(
 export const roleAssignments = pgTable(
   "role_assignments",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
 
     // text, not uuid — better-auth owns the user table (hard rule 10).
     userId: text()
@@ -166,7 +166,7 @@ export const roleAssignments = pgTable(
 export const staffPendingRoles = pgTable(
   "staff_pending_roles",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -236,7 +236,7 @@ export const authzAuditActionEnum = pgEnum("authz_audit_action", [
 export const authzAuditLog = pgTable(
   "authz_audit_log",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),

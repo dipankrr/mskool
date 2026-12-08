@@ -90,7 +90,7 @@ export const gradingScaleModeEnum = pgEnum("grading_scale_mode", [
 export const gradingScales = pgTable(
   "grading_scales",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -139,7 +139,7 @@ export const gradingScales = pgTable(
 export const gradingScaleBands = pgTable(
   "grading_scale_bands",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -197,7 +197,7 @@ export const gradingScaleBands = pgTable(
 export const passCriteria = pgTable(
   "pass_criteria",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -308,7 +308,7 @@ export const examStatusEnum = pgEnum("exam_status", [
 export const exams = pgTable(
   "exams",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -381,7 +381,7 @@ export const exams = pgTable(
 export const examSubjectSchedules = pgTable(
   "exam_subject_schedules",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -458,7 +458,7 @@ export const examSubjectSchedules = pgTable(
 export const subjectParts = pgTable(
   "subject_parts",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -501,7 +501,7 @@ export const subjectParts = pgTable(
 export const examComponents = pgTable(
   "exam_components",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -571,7 +571,7 @@ export const examComponents = pgTable(
 export const examEligibility = pgTable(
   "exam_eligibility",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -643,7 +643,7 @@ export const componentExemptionTypeEnum = pgEnum("component_exemption_type", [
 export const studentComponentResults = pgTable(
   "student_component_results",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -740,7 +740,7 @@ export const revisionTypeEnum = pgEnum("component_revision_type", [
 export const studentComponentResultRevisions = pgTable(
   "student_component_result_revisions",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -791,7 +791,7 @@ export const studentComponentResultRevisions = pgTable(
 export const reportCardTemplates = pgTable(
   "report_card_templates",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -845,7 +845,7 @@ export const reportCardTemplates = pgTable(
 export const publishedReportCards = pgTable(
   "published_report_cards",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -933,7 +933,7 @@ export const publicationStateEnum = pgEnum("publication_state", [
 export const examClassPublication = pgTable(
   "exam_class_publication",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),

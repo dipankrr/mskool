@@ -4015,3 +4015,30 @@ Gemini or Claude on their phones. Mockup: `docs/design/mobile/prototype/bulk-add
 
 **Not in this slice:** the web screens (drafts are in the database so web can open them later),
 nationality in the sheet (left out on purpose).
+
+## ADR-085 - Primary keys are UUID v7
+
+**Context.** Every primary key was a random v4 UUID (`defaultRandom()`, Postgres
+`gen_random_uuid()`). Random keys land anywhere in the primary-key index, so inserts split pages
+and the hot part of the index is the whole index. That does not hurt at today's size, but the
+big tables (attendance, fee lines, marks) only grow. No production database exists yet, so every
+production row can start on the new kind.
+
+**Decision.**
+
+- All 94 generated primary keys default to Postgres 18's built-in `uuidv7()`
+  (`` uuid().primaryKey().default(sql`uuidv7()`) ``); migration `0079_uuidv7_primary_keys` changes
+  only the column defaults. `scope_nodes.id` still has no default: it copies its entity's id.
+- Existing v4 ids stay. Both are the same `uuid` type, so keys, foreign keys, joins and every
+  check (zod 4 `z.uuid()`, drizzle-zod, `isUuid` in the storage worker) accept both. Never use
+  zod's `z.uuidv4()`.
+- **Order by `created_at`, never by `id`.** v7 ids sort by creation time but older v4 rows do
+  not, so `id` order is not creation order.
+- **Postgres 18 or newer is required.** Dev (Neon) runs 18.7. Create the production Neon
+  project on 18; on 17 the migration fails with `function uuidv7() does not exist`.
+- better-auth's own tables keep their `text` ids.
+
+**Trade-off.** A v7 id carries its row's creation time (to the millisecond) and has 74 random
+bits instead of 122. Anyone who sees an id can read when the row was made. Ids are not secrets
+here (every read is authorized), so this is accepted; a value that must be unguessable (a token,
+a share link) must not be a v7 primary key.

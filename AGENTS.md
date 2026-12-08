@@ -45,7 +45,8 @@ Rationale in `docs/CONVENTIONS.md`.
 8. **Never expose unpublished marks to students.** Student portal reads
    `published_report_cards` only.
 9. **Never implement auth logic by hand.** better-auth owns passwords, sessions, tokens.
-10. **UUID primary keys everywhere** (`uuid().primaryKey().defaultRandom()`), except
+10. **UUID v7 primary keys everywhere** (`` uuid().primaryKey().default(sql`uuidv7()`) ``, ADR-085;
+    needs Postgres 18). Never `defaultRandom()`; order by `created_at`, not `id`. Except
     better-auth's own tables, whose ids are `text`.
 11. **Always `timestamp({ withTimezone: true })`.**
 12. **Creating a school/class/section MUST also insert a `scope_nodes` row**, in the same

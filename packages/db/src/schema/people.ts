@@ -37,7 +37,7 @@ export const staffStatusEnum = pgEnum("staff_status", [
 export const staff = pgTable(
   "staff",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -130,7 +130,7 @@ export const staff = pgTable(
 export const staffJoinCodes = pgTable(
   "staff_join_codes",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -160,7 +160,7 @@ export const staffJoinCodes = pgTable(
 export const guardians = pgTable(
   "guardians",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -227,7 +227,7 @@ export const bloodGroupEnum = pgEnum("blood_group", [
 export const students = pgTable(
   "students",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
     organizationId: uuid()
       .notNull()
       .references(() => organizations.id),
@@ -313,7 +313,7 @@ export const guardianRelationEnum = pgEnum("guardian_relation", [
 export const studentGuardians = pgTable(
   "student_guardians",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
 
     studentId: uuid()
       .notNull()
@@ -361,7 +361,7 @@ export const studentRelationshipTypeEnum = pgEnum("student_relationship_type", [
 export const studentRelationships = pgTable(
   "student_relationships",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
 
     studentId: uuid()
       .notNull()
@@ -388,7 +388,7 @@ export const studentRelationships = pgTable(
 export const previousSchoolRecords = pgTable(
   "previous_school_records",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
 
     studentId: uuid()
       .notNull()
@@ -426,7 +426,7 @@ export const previousSchoolRecords = pgTable(
 export const studentPortalAccess = pgTable(
   "student_portal_access",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: uuid().primaryKey().default(sql`uuidv7()`),
 
     userId: text()
       .notNull()
