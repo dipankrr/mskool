@@ -1,6 +1,6 @@
 "use client";
 
-import { BellIcon, CalendarIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, LayersIcon, MessageSquareIcon, PencilIcon, PrinterIcon, XIcon } from "lucide-react";
+import { BellIcon, CheckIcon, ChevronDownIcon, ClockIcon, LayersIcon, MessageSquareIcon, PencilIcon, PrinterIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -23,7 +23,6 @@ import {
   RingPct,
   STATUSES,
   StatusRing,
-  addDaysIso,
   attendedPct,
   countsList,
   dayLong,
@@ -33,7 +32,9 @@ import {
   timeOf,
   type DayListRow,
   type SectionDay,
+  DayNav,
 } from "../shared";
+import { useOpenStudent } from "../student-sheet";
 
 const t = attendanceCopy.today;
 
@@ -160,26 +161,7 @@ export function TodayPage() {
           <p className="mt-1.5 text-[14.5px] text-muted-foreground">{t.subtitle(dayLong(date), activeSession?.name ?? "")}</p>
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <div className="inline-flex h-[38px] items-center rounded-[10px] bg-card shadow-[inset_0_0_0_1px_var(--line-strong)]">
-            <button type="button" className="grid h-[38px] w-[34px] place-items-center text-muted-foreground hover:text-foreground" aria-label={t.prevDay} onClick={() => setDate(addDaysIso(date, -1))}>
-              <ChevronLeftIcon className="size-4" />
-            </button>
-            <label className="relative flex min-w-[120px] cursor-pointer items-center justify-center gap-1.5 px-1.5 font-semibold">
-              <CalendarIcon className="size-4 text-muted-foreground" />
-              {date === today ? `${t.today}, ${dayShort(date)}` : dayShort(date)}
-              <input
-                type="date"
-                aria-label={t.pickDay}
-                className="absolute inset-0 cursor-pointer opacity-0"
-                value={date}
-                max={today}
-                onChange={(e) => e.target.value && setDate(e.target.value)}
-              />
-            </label>
-            <button type="button" className="grid h-[38px] w-[34px] place-items-center text-muted-foreground hover:text-foreground disabled:opacity-35" aria-label={t.nextDay} disabled={date >= today} onClick={() => setDate(addDaysIso(date, 1))}>
-              <ChevronRightIcon className="size-4" />
-            </button>
-          </div>
+          <DayNav date={date} max={today} onChange={setDate} />
           <DropdownMenu>
             <DropdownMenuTrigger className={btn.sec}>
               <PrinterIcon />
@@ -207,7 +189,7 @@ export function TodayPage() {
       ) : null}
 
       {/* hero */}
-      {day.isLoading ? (
+      {day.isLoading || (!day.data && !day.isError) ? (
         <Card className="mb-4 h-[200px] p-5"><Skeleton className="h-full w-full" /></Card>
       ) : sections.length === 0 ? (
         <Card className="mb-4 px-5 py-8 text-center text-muted-foreground">{t.noSections}</Card>
@@ -518,11 +500,12 @@ function MessageButtons() {
 
 function PersonRow({ p, showSection }: { p: DayListRow; showSection: boolean }) {
   const run = p.absentRun ?? 0;
+  const open = useOpenStudent();
   return (
     <div className="flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 hover:bg-sunk">
       <Avatar name={p.name} seed={p.studentId} />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[13.5px] font-semibold">{p.name}</div>
+        <button type="button" onClick={() => open({ studentId: p.studentId, name: p.name, sectionId: p.sectionId, sectionLabel: sectionLabel(p.className, p.sectionName) })} className="block max-w-full truncate text-left text-[13.5px] font-semibold hover:text-primary-strong hover:underline">{p.name}</button>
         <div className="text-[12.5px] text-muted-foreground">
           {showSection ? `${sectionLabel(p.className, p.sectionName)} · ` : ""}
           {t.roll(p.rollNumber)}

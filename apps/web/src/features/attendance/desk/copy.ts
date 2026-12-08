@@ -311,4 +311,15 @@ export const attendanceCopy = {
     printed: (when: string) => `Printed ${when}`,
     summary: (present: number, marked: number) => `${present} of ${marked} here`,
   },
+  student: {
+    profile: "Profile",
+    days: (attended: number, marked: number) => `${attended} of ${marked} marked days`,
+    soFar: "This session so far",
+    none: "Nothing marked yet",
+    prevMonth: "Previous month",
+    nextMonth: "Next month",
+    weekdays: ["M", "T", "W", "T", "F", "S", "S"],
+    loading: "Loading the month…",
+    byMonth: "Month by month",
+  },
 } as const;

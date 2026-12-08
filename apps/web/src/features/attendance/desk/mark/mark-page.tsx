@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRightIcon, CalendarIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, InfoIcon, LayersIcon, XIcon } from "lucide-react";
+import { ArrowRightIcon, CheckIcon, InfoIcon, LayersIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 
 import { attendanceCopy } from "../copy";
 import { useSectionRoster } from "../roster";
-import { Avatar, RingPct, STATUSES, StatusRing, addDaysIso, dayLong, dayShort, sectionLabel, timeOf, type MarkStatus } from "../shared";
+import { Avatar, RingPct, STATUSES, StatusRing, dayLong, sectionLabel, timeOf, type MarkStatus , DayNav } from "../shared";
 
 const t = attendanceCopy.mark;
 /** The marking order: present, absent, late, half day, leave. */
@@ -222,19 +222,7 @@ export function MarkPage() {
               </div>
             ))}
           </DeskPopover>
-          <div className="inline-flex h-[38px] items-center rounded-[10px] bg-card shadow-[inset_0_0_0_1px_var(--line-strong)]">
-            <button type="button" className="grid h-[38px] w-[34px] place-items-center text-muted-foreground hover:text-foreground" aria-label={attendanceCopy.today.prevDay} onClick={() => setDate(addDaysIso(date, -1))}>
-              <ChevronLeftIcon className="size-4" />
-            </button>
-            <label className="relative flex min-w-[120px] cursor-pointer items-center justify-center gap-1.5 px-1.5 font-semibold">
-              <CalendarIcon className="size-4 text-muted-foreground" />
-              {date === today ? `${attendanceCopy.today.today}, ${dayShort(date)}` : dayShort(date)}
-              <input type="date" aria-label={attendanceCopy.today.pickDay} className="absolute inset-0 cursor-pointer opacity-0" value={date} max={today} onChange={(e) => e.target.value && setDate(e.target.value)} />
-            </label>
-            <button type="button" className="grid h-[38px] w-[34px] place-items-center text-muted-foreground hover:text-foreground disabled:opacity-35" aria-label={attendanceCopy.today.nextDay} disabled={date >= today} onClick={() => setDate(addDaysIso(date, 1))}>
-              <ChevronRightIcon className="size-4" />
-            </button>
-          </div>
+          <DayNav date={date} max={today} onChange={setDate} />
         </div>
       </div>
 

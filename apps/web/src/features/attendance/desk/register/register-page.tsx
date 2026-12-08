@@ -19,6 +19,7 @@ import { attendanceCopy } from "../copy";
 import { useSectionRoster } from "../roster";
 import { SectionPicker, useSectionOptions } from "../section-picker";
 import { STATUSES, addDaysIso, dayLong, escapeHtml, type MarkStatus } from "../shared";
+import { useOpenStudent } from "../student-sheet";
 
 const t = attendanceCopy.register;
 const MONTH = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -163,6 +164,7 @@ export function RegisterPage() {
   };
 
   const label = section?.label ?? "";
+  const openStudent = useOpenStudent();
   const exportCsv = () => {
     const header = ["Roll", "Student", ...days.map((d) => String(d.d)), "P", "A", "Month %", "Session %"];
     const lines = rows.map((r) => [
@@ -280,7 +282,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #D0D5DD;padding
                       <td className={cn(sticky, "left-0 border-b px-3.5 py-1.5 shadow-[inset_-1px_0_0_var(--border)] group-hover:bg-sunk")}>
                         <div className="flex items-center gap-2.5 whitespace-nowrap">
                           <span className="inline-block w-[22px] font-medium text-muted-foreground">{r.roll ?? "–"}</span>
-                          <b className="text-[13px] font-semibold">{r.name}</b>
+                          <button type="button" onClick={() => openStudent({ studentId: r.studentId, name: r.name, sectionId, sectionLabel: label })} className="text-left text-[13px] font-semibold hover:text-primary-strong hover:underline">{r.name}</button>
                         </div>
                       </td>
                       {days.map((d) => {

@@ -16,6 +16,7 @@ import { attendanceCopy } from "../copy";
 import { dayListHtml } from "../print";
 import { useSectionOptions } from "../section-picker";
 import { Avatar, STATUSES, addDaysIso, dayWeekShort, sectionLabel, type DayListRow } from "../shared";
+import { useOpenStudent } from "../student-sheet";
 
 const t = attendanceCopy.reports;
 type Tab = "low" | "monthly" | "daily";
@@ -72,6 +73,7 @@ function LowTab() {
     { ...scopeArgs(), academicYearId: activeSession?.id ?? "", view: "current", sort: "class", attendanceBelow: pct, limit: 100 },
     { enabled: Boolean(activeSession?.id) && has("student:read"), staleTime: 60_000 },
   );
+  const openStudent = useOpenStudent();
   const rows = useMemo(() => [...(list.data?.rows ?? [])].sort((a, b) => (a.attendancePercent ?? 101) - (b.attendancePercent ?? 101)), [list.data]);
   if (!has("student:read")) return <Card className="p-8 text-center text-muted-foreground">{t.needsStudentRead}</Card>;
   const name = (r: (typeof rows)[number]) => [r.firstName, r.middleName, r.lastName].filter(Boolean).join(" ");
@@ -117,7 +119,11 @@ function LowTab() {
                       <div className="flex items-center gap-2.5">
                         <Avatar name={name(r)} seed={r.id} size={34} />
                         <div>
-                          <Link href={`/students/${r.id}`} className="block font-semibold hover:underline">{name(r)}</Link>
+                          {r.sectionId ? (
+                            <button type="button" onClick={() => openStudent({ studentId: r.id, name: name(r), sectionId: r.sectionId!, sectionLabel: r.className && r.sectionName ? sectionLabel(r.className, r.sectionName) : "" })} className="block text-left font-semibold hover:text-primary-strong hover:underline">{name(r)}</button>
+                          ) : (
+                            <Link href={`/students/${r.id}`} className="block font-semibold hover:underline">{name(r)}</Link>
+                          )}
                           <span className="text-[12.5px] text-muted-foreground">{r.rollNumber ? `Roll ${r.rollNumber}` : r.admissionNumber}</span>
                         </div>
                       </div>

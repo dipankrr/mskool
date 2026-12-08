@@ -3,6 +3,9 @@
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 
+import { useRef } from "react";
+import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+
 import { cn } from "@/lib/utils";
 
 import { attendanceCopy } from "./copy";
@@ -174,3 +177,33 @@ export function addDaysIso(iso: string, n: number): string {
 
 export const escapeHtml = (v: string) =>
   v.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+
+/** Back, the day (click to pick any date), forward. Never past `max`. */
+export function DayNav({ date, max, onChange }: { date: string; max: string; onChange: (iso: string) => void }) {
+  const t = attendanceCopy.today;
+  const input = useRef<HTMLInputElement>(null);
+  const open = () => {
+    const el = input.current;
+    if (!el) return;
+    try {
+      el.showPicker();
+    } catch {
+      el.focus();
+    }
+  };
+  return (
+    <div className="inline-flex h-[38px] items-center rounded-[10px] bg-card shadow-[inset_0_0_0_1px_var(--line-strong)]">
+      <button type="button" className="grid h-[38px] w-[34px] place-items-center text-muted-foreground hover:text-foreground" aria-label={t.prevDay} onClick={() => onChange(addDaysIso(date, -1))}>
+        <ChevronLeftIcon className="size-4" />
+      </button>
+      <button type="button" onClick={open} aria-label={t.pickDay} className="relative flex h-[38px] min-w-[120px] items-center justify-center gap-1.5 px-1.5 font-semibold hover:text-primary-strong">
+        <CalendarIcon className="size-4 text-muted-foreground" />
+        {date === max ? `${t.today}, ${dayShort(date)}` : dayShort(date)}
+        <input ref={input} type="date" tabIndex={-1} aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-0 opacity-0" value={date} max={max} onChange={(e) => e.target.value && onChange(e.target.value)} />
+      </button>
+      <button type="button" className="grid h-[38px] w-[34px] place-items-center text-muted-foreground hover:text-foreground disabled:opacity-35" aria-label={t.nextDay} disabled={date >= max} onClick={() => onChange(addDaysIso(date, 1))}>
+        <ChevronRightIcon className="size-4" />
+      </button>
+    </div>
+  );
+}

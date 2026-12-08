@@ -22,7 +22,7 @@ const MONTH = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric",
 
 const CELL: Record<Kind, string> = {
   working: "bg-[#F0F8F3] text-ink-2",
-  half_day: "bg-[#FDF0D5] font-semibold text-[#93400A]",
+  half_day: "bg-[#FDF0D5] text-[#93400A]",
   exam_day: "bg-[#E4E2FC] font-semibold text-[#3730A3]",
   holiday: "bg-[#FDE4E1] font-semibold text-[#A1261B]",
   weekend: "bg-transparent text-faint",
@@ -216,6 +216,7 @@ ul{columns:3;padding-left:14px;margin-top:12px}</style></head><body><h1>${t.titl
                             k ? CELL[k] : "bg-sunk text-faint opacity-40",
                             canWrite && row && "hover:shadow-[inset_0_0_0_1.5px_var(--ink-2)]",
                             d === today && "font-bold text-foreground shadow-[inset_0_0_0_1.5px_var(--foreground)]",
+                            d < today && !sel.has(d) && "opacity-[0.62]",
                             sel.has(d) && "!bg-foreground !text-white",
                             d < today && isSchool(k) && "after:absolute after:bottom-0.5 after:left-1/2 after:size-[3px] after:-translate-x-1/2 after:rounded-full after:bg-current after:opacity-45",
                           )}
