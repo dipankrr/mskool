@@ -35,6 +35,11 @@ function laterDate(a: string | undefined, b: string | undefined): string | undef
   return a > b ? a : b;
 }
 
+function urlParam(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  return new URLSearchParams(window.location.search).get(key) || null;
+}
+
 export function useDeskList() {
   const { scopeArgs, activeSession, has } = useActiveContext();
   const academicYearId = activeSession?.id ?? "";
@@ -46,8 +51,9 @@ export function useDeskList() {
   };
 
   const [view, setViewState] = useState<DeskView>("all");
-  const [classId, setClassIdState] = useState<string | null>(null);
-  const [sectionId, setSectionIdState] = useState<string | null>(null);
+  // ?class= and ?section= open the list already narrowed (links from Classes).
+  const [classId, setClassIdState] = useState<string | null>(() => urlParam("class"));
+  const [sectionId, setSectionIdState] = useState<string | null>(() => urlParam("section"));
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [filters, setFiltersState] = useState<DeskFilters>({});

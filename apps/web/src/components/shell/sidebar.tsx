@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils";
 
 import { shellCopy as t } from "./copy";
 import { HOME, type NavArea, type NavGroup, type NavPage } from "./nav";
+import { NavBadge } from "./nav-badge";
 
 /**
  * THE DARK SIDEBAR (owner pick, 2026-12-07). Today, then Daily / Academics /
@@ -232,6 +233,7 @@ function SubLink({ page, on, onNavigate }: { page: NavPage; on: boolean; onNavig
   return (
     <Link href={page.href} onClick={onNavigate} aria-current={on ? "page" : undefined} className={subClass(on)}>
       {page.label}
+      {page.badge ? <NavBadge id={page.badge} on={on} /> : null}
     </Link>
   );
 }

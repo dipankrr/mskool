@@ -40,12 +40,16 @@ export type NavPage = {
   permission?: NavPermission;
   /** Listed but not built on the web yet. Never a link. */
   soon?: boolean;
+  /** A small amber count beside the page when something there needs doing. */
+  badge?: NavBadgeKey;
   /**
    * Extra paths that should light this page up (detail pages under it).
    * The page's own href always matches itself and anything below it.
    */
   match?: readonly string[];
 };
+
+export type NavBadgeKey = "classSetup" | "teachingGaps";
 
 export type NavAction = { label: string; href: string; permission?: NavPermission };
 
@@ -147,8 +151,10 @@ export const NAV: readonly NavGroup[] = [
         icon: LayersIcon,
         hue: "classes",
         pages: [
-          { label: t.pages.classes, href: "/classes", permission: "class:read", match: ["/classes/"] },
+          { label: t.pages.classes, href: "/classes", permission: "class:read", match: ["/classes/"], badge: "classSetup" },
           { label: t.pages.subjects, href: "/subjects", permission: "subject:read" },
+          { label: t.pages.teaching, href: "/teaching", permission: "teacher_assignment:read", badge: "teachingGaps" },
+          { label: t.pages.terms, href: "/terms", permission: "academic_year:read" },
           { label: t.pages.timetable, soon: true, permission: "class:read" },
         ],
         action: { label: t.actions.addClass, href: "/classes?create=1", permission: "class:create" },
