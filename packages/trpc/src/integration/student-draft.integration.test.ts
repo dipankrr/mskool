@@ -11,17 +11,27 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  *   - a saved sheet reads them back and writes a correction.
  *
  * Every student made here is deactivated after: the authz suite counts school
- * A1's active register exactly.
+ * A1's active register exactly. All of them carry an OLD- admission number, so
+ * the sweep below also clears what a killed or disconnected run left behind.
  */
 import { db } from "@repo/db";
-import { schools, studentDraftRows, studentEnrollments, studentGuardians } from "@repo/db/schema";
+import { schools, studentDraftRows, studentEnrollments, studentGuardians, students } from "@repo/db/schema";
 import { studentDraftService, studentService } from "@repo/services";
 import type { DataScope } from "@repo/authz";
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, like } from "drizzle-orm";
 import { buildWorld, type IntegrationWorld } from "./world";
 
 const RUN = String(Date.now()).slice(-7);
+
+/** Deactivates every active OLD- student in school A1, from this run or an earlier one. */
+async function deactivateLeftovers(world: IntegrationWorld, scope: DataScope) {
+  const left = await db
+    .select({ id: students.id })
+    .from(students)
+    .where(and(eq(students.schoolId, world.schoolA1Id), eq(students.status, "active"), like(students.admissionNumber, "OLD-%")));
+  for (const { id } of left) await studentService.deactivateStudent(scope, id, world.users.adminA);
+}
 
 describe("add many students", () => {
   let world: IntegrationWorld;
@@ -31,9 +41,7 @@ describe("add many students", () => {
   const ids = { ok: randomUUID(), twinA: randomUUID(), twinB: randomUUID(), unsure: randomUUID(), noGender: randomUUID(), taken: randomUUID() };
 
   afterAll(async () => {
-    for (const id of [...made, takenId]) {
-      if (id) await studentService.deactivateStudent(scope, id, world.users.adminA);
-    }
+    await deactivateLeftovers(world, scope);
     await db.delete(studentDraftRows).where(eq(studentDraftRows.sectionId, world.section6bId));
     await db.delete(studentDraftRows).where(eq(studentDraftRows.sectionId, world.section6aId));
   });
@@ -41,6 +49,7 @@ describe("add many students", () => {
   beforeAll(async () => {
     world = await buildWorld();
     scope = { organizationId: world.orgAId, schoolId: world.schoolA1Id, classId: null, sectionId: null };
+    await deactivateLeftovers(world, scope);
     await db.delete(studentDraftRows).where(eq(studentDraftRows.sectionId, world.section6bId));
     takenId = (
       await studentService.createStudent(scope, {

@@ -597,10 +597,13 @@ describe("homework (ADR-064)", () => {
 
     const recent = await homeworkService.studentRecent({ userId: w.users.adminA, scopes: [scopeA1], pairs: null }, input);
     expect(recent.items.length).toBeLessThanOrEqual(10);
-    expect(recent.items[0]!.title).toBe(title("profile done"));
-    expect(recent.items[0]!.word).toBe("checked");
-    expect(recent.items[1]!.title).toBe(title("profile not done"));
-    expect(recent.items[1]!.word).toBe("missed");
+    // Only this run's items: a run within the hour before made the same two, due
+    // minutes apart from these, and they interleave in the newest-due order.
+    const ours = recent.items.filter((i) => i.title.startsWith(title("")));
+    expect(ours[0]!.title).toBe(title("profile done"));
+    expect(ours[0]!.word).toBe("checked");
+    expect(ours[1]!.title).toBe(title("profile not done"));
+    expect(ours[1]!.word).toBe("missed");
     expect(recent.counted).toBe(recent.handedIn + recent.missed);
     expect(recent.missed).toBeGreaterThanOrEqual(1);
 
