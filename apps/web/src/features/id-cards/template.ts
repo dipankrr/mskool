@@ -85,3 +85,22 @@ export function cardSizeMm(design: {
     ? { widthMm: 86, heightMm: 54 }
     : { widthMm: 54, heightMm: 86 };
 }
+
+/** Design-time placeholder — never sent anywhere, never real student data. */
+export const SAMPLE_CARD = {
+  studentId: "sample-card",
+  name: "Aarav Sharma",
+  admissionNumber: "ADM-2026-014",
+  rollNumber: "12",
+  className: "Class 6",
+  sectionName: "A",
+  academicYear: "2026-27",
+  dateOfBirth: "2013-04-12",
+  bloodGroup: "B+",
+  address: "12, Rose Villa, MG Road, Pune 411001",
+  guardianName: "Rakesh Sharma",
+  motherName: "Nisha Sharma",
+  validTill: "2027-03-31",
+  photo: null,
+  schoolName: "Sunrise Public School",
+};

@@ -46,7 +46,7 @@ export default function ReportCardDesignPage() {
         title="That design wasn't found"
         description="It may have been removed."
         action={
-          <Link href="/exams/report-cards" className={buttonVariants({ variant: "outline" })}>
+          <Link href="/print/designs#report" className={buttonVariants({ variant: "outline" })}>
             {RC.back}
           </Link>
         }

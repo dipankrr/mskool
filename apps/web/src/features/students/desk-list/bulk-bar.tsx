@@ -45,7 +45,7 @@ export function BulkBar({
           {deskCopy.bulk.selected(count)}
         </span>
         <Link
-          href={`/students/id-cards?ids=${ids.join(",")}`}
+          href={`/print/id-cards?ids=${ids.join(",")}`}
           title={deskCopy.bulk.printTitle}
           className={action}
         >

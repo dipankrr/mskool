@@ -416,7 +416,7 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
       {/* ---- Top bar */}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-2">
         <Link
-          href="/exams/report-cards"
+          href="/print/designs#report"
           className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
           onClick={(e) => {
             if (dirty && canEdit && !window.confirm(RC.leaveConfirm)) e.preventDefault();

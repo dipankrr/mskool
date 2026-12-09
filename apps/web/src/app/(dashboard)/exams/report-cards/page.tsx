@@ -1,8 +1,6 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { ReportCardDesignsList } from "@/features/report-cards/designs-list";
-
-/** Report card designs (ADR-080): the school's designs, made and edited on the web. */
-export default function ReportCardDesignsPage() {
-  return <ReportCardDesignsList />;
+/** Report card designs moved to Print & documents. */
+export default function Moved() {
+  redirect("/print/designs#report");
 }

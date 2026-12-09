@@ -550,7 +550,7 @@ function Header({
                 {c.actions.statement}
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuItem render={<Link href={`/students/id-cards?ids=${record.id}`} />}>
+            <DropdownMenuItem render={<Link href={`/print/id-cards?ids=${record.id}`} />}>
               <PrinterIcon data-icon="inline-start" />
               {c.actions.print}
             </DropdownMenuItem>

@@ -48,6 +48,8 @@ export const shellCopy = {
     reportCards: "Report cards",
     admitCards: "Admit cards",
     certificates: "Certificates",
+    admissionSlips: "Admission slips",
+    cardDesigns: "Card designs",
     allStaff: "All staff",
     roles: "Roles & access",
     staffAttendance: "Staff attendance",

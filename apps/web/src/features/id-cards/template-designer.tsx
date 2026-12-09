@@ -25,6 +25,7 @@ import { useUploadTemplateAsset } from "./use-id-cards";
 
 import { CanvasSettings, ElementProperties, FieldPalette } from "./designer-properties";
 import { DesignerCanvas } from "./designer-canvas";
+import { SAMPLE_CARD } from "./template";
 import { useTemplateDesigner } from "./use-template-designer";
 
 /**
@@ -45,24 +46,6 @@ import { useTemplateDesigner } from "./use-template-designer";
  * data, which is where truth lives; the print path still invents nothing.
  */
 
-/** Design-time placeholder — never sent anywhere, never real student data. */
-const SAMPLE_CARD = {
-  studentId: "sample-card",
-  name: "Aarav Sharma",
-  admissionNumber: "ADM-2026-014",
-  rollNumber: "12",
-  className: "Class 6",
-  sectionName: "A",
-  academicYear: "2026-27",
-  dateOfBirth: "2013-04-12",
-  bloodGroup: "B+",
-  address: "12, Rose Villa, MG Road, Pune 411001",
-  guardianName: "Rakesh Sharma",
-  motherName: "Nisha Sharma",
-  validTill: "2027-03-31",
-  photo: null,
-  schoolName: "Sunrise Public School",
-};
 
 export function TemplateDesigner({ templateId }: { templateId: string }) {
   const { has } = useActiveContext();
@@ -146,7 +129,7 @@ export function TemplateDesigner({ templateId }: { templateId: string }) {
         actions={
           <div className="idcard-screen-only flex items-center gap-2">
             <Link
-              href="/students/id-cards"
+              href="/print/designs"
               className={buttonVariants({ variant: "ghost", size: "sm" })}
             >
               <ArrowLeftIcon data-slot="icon" />
@@ -192,7 +175,7 @@ export function TemplateDesigner({ templateId }: { templateId: string }) {
               size="sm"
               disabled={!designer.dirty || designer.saving}
               onClick={() => void designer.save().then((ok) => {
-                if (ok) router.push("/students/id-cards");
+                if (ok) router.push("/print/designs");
               })}
             >
               {d.saveAndClose}
