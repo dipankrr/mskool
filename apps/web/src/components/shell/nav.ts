@@ -191,6 +191,7 @@ export const NAV: readonly NavGroup[] = [
           { label: t.pages.roles, href: "/roles", permission: "role_permission:read", match: ["/roles/"] },
           { label: t.pages.staffAttendance, soon: true, permission: "staff:read" },
         ],
+        action: { label: t.actions.addStaff, href: "/staff?create=1", permission: "staff:create" },
       },
       {
         id: "settings",

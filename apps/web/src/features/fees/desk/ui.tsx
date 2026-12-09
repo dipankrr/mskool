@@ -104,7 +104,7 @@ export function Tabs<T extends string>({
             aria-selected={tab.value === value}
             onClick={() => onChange(tab.value)}
             className={cn(
-              "relative h-[34px] px-2.5 text-[13px] font-semibold text-muted-foreground",
+              "relative h-[34px] px-2.5 text-[13px] font-semibold whitespace-nowrap text-muted-foreground",
               tab.value === value &&
                 "text-foreground after:absolute after:inset-x-1.5 after:-bottom-px after:h-0.5 after:rounded-sm after:bg-foreground",
             )}

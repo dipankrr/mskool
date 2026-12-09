@@ -62,6 +62,7 @@ export const shellCopy = {
     collectFee: "Collect fee",
     newExam: "New exam",
     addClass: "Add class",
+    addStaff: "Add staff",
   },
   soon: "Soon",
   badgeHint: (n: number) => (n === 1 ? "1 thing to set up" : `${n} things to set up`),
