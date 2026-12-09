@@ -444,7 +444,7 @@ export function TypePicker({ types, value, onChange }: { types: readonly Subject
   }
   return (
     <select className={inputClass} value={value} onChange={(e) => onChange(e.target.value)}>
-      {!value ? <option value="">—</option> : null}
+      {!value ? <option value="">{c.mappingForm.pickType}</option> : null}
       {types.map((t) => (
         <option key={t.id} value={t.id}>
           {t.name}
@@ -504,6 +504,7 @@ export function ConfirmDialog({
   body,
   confirm,
   danger,
+  blocked,
   onClose,
   onConfirm,
 }: {
@@ -511,6 +512,8 @@ export function ConfirmDialog({
   body: string;
   confirm: string;
   danger?: boolean;
+  /** Why it cannot go ahead yet; shown in place of the body, with the button off. */
+  blocked?: string | null;
   onClose: () => void;
   onConfirm: () => Promise<unknown>;
 }) {
@@ -518,9 +521,10 @@ export function ConfirmDialog({
   return (
     <DeskDialog
       title={title}
-      body={body}
+      body={blocked || body}
       confirm={confirm}
       danger={danger}
+      disabled={Boolean(blocked)}
       pending={busy}
       onClose={onClose}
       onSubmit={async () => {

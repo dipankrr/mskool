@@ -70,6 +70,7 @@ export const academicsCopy = {
       students === 0 ? "No students yet" : `${plural(students, "student", "students")} · ${boys} boys, ${girls} girls`,
     retireClass: "Retire class",
     retireTitle: (name: string) => `Retire ${name}?`,
+    retireBlocked: (name: string, n: number) => `${name} still has ${plural(n, "student", "students")} this session. Move them to another class first, then retire it.`,
     retireBody: "It leaves every list and picker. Past records stay, and you can bring it back later. A class with students still in it can't be retired.",
     retiredOn: "Retired",
     broughtBack: (name: string) => `${name} is back`,
@@ -120,6 +121,7 @@ export const academicsCopy = {
     classTeachersOff: "Class teachers are off",
     retire: "Retire section",
     retireTitle: (name: string) => `Retire section ${name}?`,
+    retireBlocked: (name: string, n: number) => `Section ${name} still has ${plural(n, "student", "students")}. Move them to another section first, then retire it.`,
     retireBody: "It leaves every list and picker for this session. A section with students in it can't be retired; move them first.",
     retiredToast: (name: string) => `Section ${name} retired`,
     retiredList: (n: number) => `Retired sections (${n})`,
@@ -188,6 +190,7 @@ export const academicsCopy = {
   mappingForm: {
     title: (subject: string, cls: string) => `${subject} in ${cls}`,
     type: "Type",
+    pickType: "Pick a type",
     typeHint: "Decides where it sits on the report card and whether it counts towards the result.",
     elective: "Elective",
     electiveHint: "Only some students take it. You pick who on Exams › Exam setup.",
@@ -213,6 +216,8 @@ export const academicsCopy = {
     retire: "Retire subject",
     retireTitle: (name: string) => `Retire ${name}?`,
     retireBody: "It leaves the subjects list and pickers. Classes that take it keep their past marks.",
+    retireBlocked: (name: string, classes: string[]) =>
+      `${name} is still on the subject list of ${classes.join(", ")} this session. Take it off ${classes.length === 1 ? "that class" : "those classes"} first, from the class grid or the class page.`,
     retired: (name: string) => `${name} retired`,
     created: (name: string) => `${name} added`,
     saved: "Subject saved",
@@ -246,7 +251,7 @@ export const academicsCopy = {
     body: "Tick the classes that study it. Classes already taking it are ticked and stay as they are.",
     all: "All",
     clear: "Clear",
-    add: (n: number) => (n === 0 ? "Nothing new" : `Add to ${plural(n, "class", "classes")}`),
+    add: (n: number) => (n === 0 ? "Pick classes" : `Add to ${plural(n, "class", "classes")}`),
   },
 
   teaching: {
@@ -289,6 +294,9 @@ export const academicsCopy = {
     noStaff: "No staff marked as teaching yet.",
     findTeacher: "Find a teacher",
     showFree: "Only free teachers",
+    teachersBusy: "Teachers with classes",
+    teachersFree: (n: number) => `${n} with no classes yet`,
+    teachersAllBusy: "Everyone has classes",
     multiple: (n: number) => `+${n}`,
     settingOn: "Class teachers turned on",
     settingOff: "Class teachers turned off",
@@ -334,6 +342,7 @@ export const academicsCopy = {
     weightHint: "Only when fees are billed term by term: this term's share of the year's fees. Leave empty otherwise.",
     weightRange: "Enter a fee share between 1 and 100.",
     endBeforeStart: "The term can't end before it starts.",
+    overlaps: (name: string, from: string, to: string) => `Shares days with ${name} (${from} – ${to}). Terms can't overlap.`,
     add: "Add term",
   },
 } as const;

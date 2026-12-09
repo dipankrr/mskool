@@ -64,6 +64,9 @@ export function TeachingPage() {
   if (!yearId) return (<div className="pb-16"><PageHead title={t.title} /><NoSession /></div>);
 
   const data = overview.data;
+  // The switch shows the new setting at once; the grid and figures change only
+  // when the slow overview is back, so they never mix the old and new setting.
+  const switching = toggle.isPending || (toggle.isSuccess && overview.isFetching && data?.classTeachersEnabled !== toggle.variables?.enabled);
   const totals = data?.totals;
   const gaps = totals ? totals.noTeacher + (data.classTeachersEnabled ? totals.noClassTeacher : 0) : 0;
   const order = new Map(classes.rows.map((x, i) => [x.id, i]));
@@ -100,7 +103,7 @@ export function TeachingPage() {
         right={
           has("school_settings:update") && data ? (
             <label className="flex h-9 items-center gap-2.5 rounded-[10px] bg-card px-3 text-[13px] font-semibold shadow-[inset_0_0_0_1px_var(--line-strong)]" title={t.classTeachersHint}>
-              <Switch on={data.classTeachersEnabled} disabled={toggle.isPending} label={t.classTeachersOn} onChange={(enabled) => toggle.mutate({ ...scopeArgs(), enabled })} />
+              <Switch on={switching ? toggle.variables!.enabled : data.classTeachersEnabled} disabled={toggle.isPending} label={t.classTeachersOn} onChange={(enabled) => toggle.mutate({ ...scopeArgs(), enabled })} />
               {t.classTeachers}
             </label>
           ) : null
@@ -219,12 +222,18 @@ function TeacherFigure() {
   const busy = rows.filter((r) => r.slots > 0).length;
   return (
     <div>
-      <div className="text-[12.5px] font-medium text-muted-foreground">{c.nTeachers(rows.length)}</div>
-      <div className="mt-1 font-heading text-[26px] leading-none font-medium">
-        {busy}
-        <span className="text-[15px] text-muted-foreground"> / {rows.length}</span>
-      </div>
-      <p className="mt-2 text-[12.5px] text-muted-foreground">{rows.length - busy > 0 ? `${rows.length - busy} ${t.free.toLowerCase()}` : " "}</p>
+      <div className="text-[12.5px] font-medium text-muted-foreground">{t.teachersBusy}</div>
+      {dir.data ? (
+        <>
+          <div className="mt-1 font-heading text-[26px] leading-none font-medium">
+            {busy}
+            <span className="text-[15px] text-muted-foreground"> / {rows.length}</span>
+          </div>
+          <p className="mt-2 text-[12.5px] text-muted-foreground">{rows.length - busy > 0 ? t.teachersFree(rows.length - busy) : t.teachersAllBusy}</p>
+        </>
+      ) : (
+        <Skeleton className="mt-1 h-[44px] w-24" />
+      )}
     </div>
   );
 }
@@ -322,10 +331,15 @@ function SlotCell({ slot, teachers, dim }: { slot: Slot; teachers: readonly Teac
 
   const face =
     teachers.length === 0 ? (
-      <span className="flex h-8 w-full items-center gap-1.5 rounded-[9px] border border-dashed border-[#F0C77A] px-2.5 text-[12.5px] font-semibold text-caution">
-        <PlusIcon className="size-3.5" strokeWidth={2.4} />
-        {t.assign}
-      </span>
+      canEdit ? (
+        <span className="flex h-8 w-full items-center gap-1.5 rounded-[9px] border border-dashed border-[#F0C77A] px-2.5 text-[12.5px] font-semibold text-caution">
+          <PlusIcon className="size-3.5" strokeWidth={2.4} />
+          {t.assign}
+        </span>
+      ) : (
+        // Someone who can't assign sees the gap, not a button that does nothing.
+        <span className="flex h-8 w-full items-center px-2.5 text-[12.5px] text-faint">{c.curriculum.noTeacher}</span>
+      )
     ) : (
       <span className={cn("flex h-8 w-full min-w-0 items-center gap-1.5 rounded-[9px] px-1.5 text-left", dim && "opacity-40")}>
         <Face name={teachers[0]!.name} seed={teachers[0]!.staffId} size={22} />

@@ -33,9 +33,12 @@ import { Card, DeskDialog, Field, HealthStrip, NoAccess, PageHead, RowMenu, Seg,
 type View = "list" | "grid";
 type DialogState = { kind: "subject"; row: SubjectRow | null } | { kind: "retire"; row: SubjectRow } | { kind: "mapClasses"; row: SubjectRow };
 
-/** "Class 6" → "6", "Std VII" → "VII"; a name with no number at its end stays whole. */
+/**
+ * "Class 6" → "6", "Std VII" → "VII". Only a name that is just a class word and a
+ * number is shortened: "Board B · ICSE 9" stays whole, or it would read as Class 9.
+ */
 function shortClass(name: string): string {
-  const m = name.match(/\s([0-9]{1,2}|[ivx]{1,4})\s*$/i);
+  const m = name.trim().match(/^(?:class|std\.?|standard|grade)\s+([0-9]{1,2}|[ivx]{1,4})$/i);
   return m ? m[1]!.toUpperCase() : name;
 }
 
@@ -90,7 +93,7 @@ export function SubjectsPage() {
           ) : null
         }
       />
-      {yearId && unmapped.length > 0 ? (
+      {yearId && unmapped.length > 0 && has("subject:create") ? (
         <HealthStrip items={[{ key: "unmapped", text: c.health.noSubjects(unmapped.length), onClick: () => switchView("grid") }]} />
       ) : null}
 
@@ -109,7 +112,7 @@ export function SubjectsPage() {
             <SearchIcon className="size-[15px]" />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={c.subjects.search} className="h-full flex-1 bg-transparent text-[13.5px] text-foreground outline-none placeholder:text-faint" />
           </label>
-          {view === "grid" ? <span className="ml-auto text-[12.5px] text-muted-foreground">{c.subjects.gridHint}</span> : null}
+          {view === "grid" && has("subject:create") ? <span className="ml-auto text-[12.5px] text-muted-foreground">{c.subjects.gridHint}</span> : null}
         </div>
 
         {subjects.isLoading || classes.isLoading ? (
@@ -420,6 +423,7 @@ function Dialogs({ dialog, classes, onClose }: { dialog: DialogState | null; cla
   const { scopeArgs } = useActiveContext();
   const refresh = useRefreshAcademics();
   const retire = trpc.subject.deactivate.useMutation();
+  const mappings = useYearMappings();
   if (!dialog) return null;
   switch (dialog.kind) {
     case "subject":
@@ -431,6 +435,10 @@ function Dialogs({ dialog, classes, onClose }: { dialog: DialogState | null; cla
         <ConfirmDialog
           title={c.subjects.retireTitle(dialog.row.name)}
           body={c.subjects.retireBody}
+          blocked={(() => {
+            const taking = classes.filter((x) => mappings.byPair.has(`${dialog.row.id}:${x.id}`));
+            return taking.length ? c.subjects.retireBlocked(dialog.row.name, taking.map((x) => x.name)) : null;
+          })()}
           confirm={c.retire}
           danger
           onClose={onClose}
@@ -509,8 +517,10 @@ function MapClassesDialog({ subject, classes, onClose }: { subject: SubjectRow; 
   const refresh = useRefreshAcademics();
   const create = trpc.assignment.subjectMapping.create.useMutation();
   const has = (cls: ClassRow) => mappings.byPair.has(`${subject.id}:${cls.id}`);
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(classes.filter((x) => !has(x)).map((x) => x.id)));
-  const [typeId, setTypeId] = useState(startingType(types.rows) ?? "");
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  // The types may land after the dialog opens, so the starting one is derived.
+  const [chosenType, setTypeId] = useState("");
+  const typeId = chosenType || startingType(types.rows) || "";
   const [busy, setBusy] = useState(false);
   const fresh = classes.filter((x) => picked.has(x.id) && !has(x));
 
@@ -557,7 +567,7 @@ function MapClassesDialog({ subject, classes, onClose }: { subject: SubjectRow; 
         <button type="button" className="h-7 rounded-full bg-sunk px-3 text-[12.5px] font-semibold hover:bg-neutral-tint" onClick={() => setPicked(new Set(classes.map((x) => x.id)))}>{c.mapClasses.all}</button>
         <button type="button" className="h-7 rounded-full px-3 text-[12.5px] font-semibold text-muted-foreground hover:bg-sunk" onClick={() => setPicked(new Set())}>{c.mapClasses.clear}</button>
       </div>
-      <div className="grid grid-cols-4 gap-1.5">
+      <div className="grid grid-cols-3 gap-1.5">
         {classes.map((cls) => {
           const had = has(cls);
           const on = had || picked.has(cls.id);
@@ -575,12 +585,12 @@ function MapClassesDialog({ subject, classes, onClose }: { subject: SubjectRow; 
                 })
               }
               className={cn(
-                "flex h-10 min-w-0 items-center gap-2 rounded-[10px] px-2.5 text-left text-[13px] font-semibold shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-sunk disabled:cursor-default disabled:bg-sunk disabled:text-faint",
+                "flex min-h-10 min-w-0 items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-[13px] font-semibold leading-tight shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-sunk disabled:cursor-default disabled:bg-sunk disabled:text-faint",
                 on && !had && "bg-primary-tint text-primary-strong shadow-[inset_0_0_0_1.5px_var(--primary)] hover:bg-primary-tint",
               )}
             >
               <Tick on={on} className={had ? "bg-faint" : undefined} />
-              <span className="truncate">{cls.name}</span>
+              <span className="line-clamp-2" title={cls.name}>{cls.name}</span>
             </button>
           );
         })}

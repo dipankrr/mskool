@@ -56,7 +56,7 @@ export function TermsPage() {
       <PageHead
         title={t.title}
         sub={t.subtitle(session.name)}
-        chip={running ? <Tag tone="pos" className="px-3 text-[13px] leading-7">{running.name} · {t.weekOf(Math.floor(daysBetween(running.startDate, today) / 7) + 1, Math.max(1, Math.ceil((daysBetween(running.startDate, running.endDate) + 1) / 7)))}</Tag> : null}
+        chip={running ? <Tag tone="pos" className="px-3 text-[13px] leading-7">{running.name} · {t.weekOf(Math.min(Math.floor(daysBetween(running.startDate, today) / 7) + 1, termWeeks(running)), termWeeks(running))}</Tag> : null}
         right={
           has("academic_year:create") ? (
             <button type="button" className={btn.pri} onClick={() => setDialog({ row: null })}>
@@ -110,7 +110,11 @@ export function TermsPage() {
                           ? t.gap(gap)
                           : null;
                   return (
-                    <tr key={r.id} className={cn("group hover:bg-sunk/60", st === "running" && "bg-[#F6FBF8]")}>
+                    <tr
+                      key={r.id}
+                      className={cn("group hover:bg-sunk/60", st === "running" && "bg-[#F6FBF8]", has("academic_year:update") && "cursor-pointer")}
+                      onClick={has("academic_year:update") ? () => setDialog({ row: r }) : undefined}
+                    >
                       <td className={cn(td, "pl-[18px] text-faint tabular-nums")}>{r.sequenceNumber}</td>
                       <td className={td}>
                         <span className="flex items-center gap-2.5">
@@ -126,14 +130,14 @@ export function TermsPage() {
                       </td>
                       <td className={cn(td, "tabular-nums")}>{fmtDate(r.startDate)}</td>
                       <td className={cn(td, "tabular-nums")}>{fmtDate(r.endDate)}</td>
-                      <td className={cn(td, "text-ink-2")}>{t.weeks(Math.max(1, Math.round((daysBetween(r.startDate, r.endDate) + 1) / 7)))}</td>
+                      <td className={cn(td, "text-ink-2")}>{t.weeks(termWeeks(r))}</td>
                       {anyShare ? <td className={cn(td, "tabular-nums")}>{r.weightage ? `${Number(r.weightage)}%` : <span className="text-faint">{c.none}</span>}</td> : null}
                       <td className={td}>
                         {st === "running" ? <Tag tone="pos" dot>{t.running}</Tag> : st === "done" ? <Tag tone="neu">{t.done}</Tag> : <Tag tone="info">{t.upcoming}</Tag>}
                       </td>
                       <td className={cn(td, "pr-3 text-right")}>
                         {has("academic_year:update") ? (
-                          <button type="button" className={cn(btn.ghostSm, "opacity-0 group-hover:opacity-100 focus:opacity-100")} onClick={() => setDialog({ row: r })}>
+                          <button type="button" className={cn(btn.ghostSm, "opacity-0 group-hover:opacity-100 focus:opacity-100")} onClick={(e) => { e.stopPropagation(); setDialog({ row: r }); }}>
                             <PencilIcon />
                             {c.edit}
                           </button>
@@ -217,19 +221,33 @@ function Timeline({ rows, from, to, today }: { rows: readonly TermRow[]; from: s
   );
 }
 
+/** A term's length in whole weeks; the header's "Week n of N" and the table agree on it. */
+function termWeeks(r: { startDate: string; endDate: string }): number {
+  return Math.max(1, Math.round((daysBetween(r.startDate, r.endDate) + 1) / 7));
+}
+
 function TermDialog({ row, rows, onClose }: { row: TermRow | null; rows: readonly TermRow[]; onClose: () => void }) {
   const { scopeArgs, writeScopeArgs, activeSession } = useActiveContext();
   const refresh = useRefreshAcademics();
   const create = trpc.academic.term.create.useMutation();
   const update = trpc.academic.term.update.useMutation();
-  const last = rows.at(-1);
+  // A new term starts the day after the latest one ends. When the terms already
+  // reach the session's end there is no free stretch, so the dates are left to pick.
   const nextStart = (() => {
-    if (!last) return activeSession?.startDate ?? "";
-    const d = new Date(`${last.endDate}T00:00:00Z`);
+    if (!rows.length) return activeSession?.startDate ?? "";
+    const latest = rows.reduce((a, r) => (r.endDate > a ? r.endDate : a), rows[0]!.endDate);
+    const d = new Date(`${latest}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + 1);
-    return d.toISOString().slice(0, 10);
+    const day = d.toISOString().slice(0, 10);
+    return activeSession?.endDate && day > activeSession.endDate ? "" : day;
   })();
-  const nextSeq = (last?.sequenceNumber ?? 0) + 1;
+  // The lowest number not yet taken, so odd numbering never suggests one past the limit.
+  const nextSeq = (() => {
+    const taken = new Set(rows.map((r) => r.sequenceNumber));
+    let n = 1;
+    while (taken.has(n)) n += 1;
+    return n;
+  })();
   const [name, setName] = useState(row?.name ?? `Term ${nextSeq}`);
   const [seq, setSeq] = useState(String(row?.sequenceNumber ?? nextSeq));
   const [start, setStart] = useState(row?.startDate ?? nextStart);
@@ -239,7 +257,9 @@ function TermDialog({ row, rows, onClose }: { row: TermRow | null; rows: readonl
   const seqTaken = rows.some((r) => r.id !== row?.id && r.sequenceNumber === seqN);
   const shareN = share.trim() ? Number(share) : null;
   const shareOk = shareN === null || (shareN > 0 && shareN <= 100);
-  const datesOk = Boolean(start && end) && end >= start;
+  // The server refuses terms that share days; say which one before saving.
+  const clash = start && end && end >= start ? rows.find((r) => r.id !== row?.id && start <= r.endDate && end >= r.startDate) : undefined;
+  const datesOk = Boolean(start && end) && end >= start && !clash;
 
   const submit = async () => {
     const data = {
@@ -288,7 +308,7 @@ function TermDialog({ row, rows, onClose }: { row: TermRow | null; rows: readonl
         <Field label={c.termForm.starts}>
           <input className={inputClass} type="date" value={start} min={activeSession?.startDate} max={activeSession?.endDate} onChange={(e) => setStart(e.target.value)} />
         </Field>
-        <Field label={c.termForm.ends} error={start && end && end < start ? c.termForm.endBeforeStart : null}>
+        <Field label={c.termForm.ends} error={start && end && end < start ? c.termForm.endBeforeStart : clash ? c.termForm.overlaps(clash.name, fmtDate(clash.startDate), fmtDate(clash.endDate)) : null}>
           <input className={inputClass} type="date" value={end} min={start || activeSession?.startDate} max={activeSession?.endDate} onChange={(e) => setEnd(e.target.value)} />
         </Field>
       </div>

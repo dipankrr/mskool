@@ -126,8 +126,12 @@ export function useSubjectTypes() {
 
 export function useTeachingOverview() {
   const { yearArgs, yearId, has } = useAcademicsBase();
+  // The overview is the slow read. It waits for the section list so the batch
+  // link sends it on its own, and the rest of the page doesn't wait for it.
+  const sections = useSectionList();
+  const sectionsIn = !has("section:read") || sections.isFetched;
   const q = trpc.assignment.overview.useQuery(yearArgs, {
-    enabled: Boolean(yearId) && Boolean(yearArgs.schoolId) && has("teacher_assignment:read"),
+    enabled: Boolean(yearId) && Boolean(yearArgs.schoolId) && has("teacher_assignment:read") && sectionsIn,
     staleTime: MIN,
     retry: false,
   });
@@ -171,10 +175,9 @@ export function useMappingCache() {
 export function useRefreshAcademics() {
   const utils = trpc.useUtils();
   return async () => {
-    // The teaching overview is the slow read; it refreshes in the background so a
-    // dialog closes as soon as the rows it changed are back.
-    void utils.assignment.overview.invalidate();
-    void utils.assignment.teacherDirectory.invalidate();
+    // The teaching overview is the slow read. It refreshes in the background, and
+    // only after the rest: started in the same tick, the batch link would send it
+    // in one request with the class list and the dialog would wait for it.
     await Promise.all([
       utils.academic.class.invalidate(),
       utils.academic.section.invalidate(),
@@ -183,25 +186,34 @@ export function useRefreshAcademics() {
       utils.assignment.teacherAssignment.invalidate(),
       utils.academic.term.invalidate(),
     ]);
+    void utils.assignment.overview.invalidate();
+    void utils.assignment.teacherDirectory.invalidate();
   };
 }
 
-/** Setup gaps across the desk; each count is null until its read is allowed and in. */
+/**
+ * Setup gaps across the desk; each count is null until its read is allowed and
+ * in. A gap counts only for someone who can fix it: a teacher reading the desk
+ * gets no amber strip or sidebar badge about other people's work.
+ */
 export function useSetupHealth() {
   const classes = useClassList();
   const sections = useSectionList();
   const mappings = useYearMappings();
   const overview = useTeachingOverview();
   const terms = useTerms();
-  const { yearId } = useAcademicsBase();
-  const noSections = classes.data && sections.data ? classes.rows.filter((c) => !sections.byClass.has(c.id)) : null;
-  const noSubjects = classes.data && mappings.data ? classes.rows.filter((c) => !mappings.byClass.has(c.id)) : null;
-  const totals = overview.data?.totals ?? null;
+  const { yearId, has } = useAcademicsBase();
+  const canSections = has("section:create");
+  const canSubjects = has("subject:create");
+  const canTeachers = has("teacher_assignment:create");
+  const noSections = canSections && classes.data && sections.data ? classes.rows.filter((c) => !sections.byClass.has(c.id)) : null;
+  const noSubjects = canSubjects && classes.data && mappings.data ? classes.rows.filter((c) => !mappings.byClass.has(c.id)) : null;
+  const totals = canTeachers ? (overview.data?.totals ?? null) : null;
   return {
     noSections,
     noSubjects,
-    noClassTeacher: overview.data?.classTeachersEnabled ? (totals?.noClassTeacher ?? 0) : null,
+    noClassTeacher: totals && overview.data?.classTeachersEnabled ? totals.noClassTeacher : null,
     noTeacher: totals ? totals.noTeacher : null,
-    noTerms: yearId && terms.data ? terms.rows.length === 0 : null,
+    noTerms: has("academic_year:create") && yearId && terms.data ? terms.rows.length === 0 : null,
   };
 }

@@ -132,7 +132,10 @@ export function ClassesDesk() {
           ) : null
         }
       />
-      <HealthStrip items={healthItems} loading={!classes.data || !sections.data} />
+      {/* Setup gaps are for the people who fix them; a teacher reads the desk without them. */}
+      {has("section:create") || has("subject:create") || has("teacher_assignment:create") ? (
+        <HealthStrip items={healthItems} loading={!classes.data || !sections.data} />
+      ) : null}
 
       {classes.isLoading ? (
         <div className="grid grid-cols-[300px_minmax(0,1fr)] gap-4">
@@ -588,6 +591,7 @@ function Dialogs({
   const mappings = useYearMappings();
   const subjects = useSubjectList();
   const types = useSubjectTypes();
+  const strength = useStrength();
   const retireClass = trpc.academic.class.deactivate.useMutation();
   const retireSection = trpc.academic.section.deactivate.useMutation();
   const unmap = trpc.assignment.subjectMapping.end.useMutation();
@@ -606,6 +610,10 @@ function Dialogs({
         <ConfirmDialog
           title={c.classes.retireTitle(dialog.row.name)}
           body={c.classes.retireBody}
+          blocked={(() => {
+            const n = sumStrength((sections.byClass.get(dialog.row.id) ?? []).map((s) => strength.bySection.get(s.id))).students;
+            return n ? c.classes.retireBlocked(dialog.row.name, n) : null;
+          })()}
           confirm={c.retire}
           danger
           onClose={onClose}
@@ -622,6 +630,10 @@ function Dialogs({
         <ConfirmDialog
           title={c.sections.retireTitle(dialog.row.name)}
           body={c.sections.retireBody}
+          blocked={(() => {
+            const n = strength.bySection.get(dialog.row.id)?.students ?? 0;
+            return n ? c.sections.retireBlocked(dialog.row.name, n) : null;
+          })()}
           confirm={c.retire}
           danger
           onClose={onClose}
