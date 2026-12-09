@@ -201,7 +201,7 @@ export const NAV: readonly NavGroup[] = [
         pages: [
           { label: t.pages.branches, href: "/branches", permission: "school:read" },
           { label: t.pages.sessions, href: "/sessions", permission: "academic_year:read" },
-          { label: t.pages.admissionNumbers, soon: true, permission: "school:update" },
+          { label: t.pages.admissionNumbers, href: "/admission-numbers", permission: "school_settings:update" },
           { label: t.pages.website, href: "/site", permission: "public_site:read" },
         ],
       },

@@ -4,7 +4,7 @@ import { CopyIcon, ExpandIcon, EyeOffIcon, GlobeIcon, LayersIcon, MonitorIcon, P
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { PageHeader } from "@/components/page-header";
+import { PageHead } from "@/features/academics/desk/ui";
 import { PermissionGate } from "@/components/permission-gate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -608,10 +608,10 @@ function SiteEditor() {
 
   return (
     <div className="w-full space-y-6 px-6 py-6">
-      <PageHeader
+      <PageHead
         title="Website"
-        description="Edit your public site's draft, then publish it to the live page."
-        actions={
+        sub="Edit your public site's draft, then publish it to the live page."
+        right={
           <>
             {dirty ? <Badge>Pending changes</Badge> : null}
             {live ? (
