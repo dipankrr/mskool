@@ -44,6 +44,7 @@ import {
   type SectionRow,
 } from "../data";
 import { Card, CardHead, Dot, Face, HealthStrip, NoAccess, PageHead, RowMenu, Skeleton, StrengthBar, Tag, btn, shortName, td, th, type HealthItem } from "../ui";
+import { ClassesFigures } from "./figures";
 import { AddSubjectsDialog, ClassDialog, ConfirmDialog, LadderDialog, MappingDialog, SectionDialog } from "./dialogs";
 
 type DialogState =
@@ -94,8 +95,6 @@ export function ClassesDesk() {
 
   if (!has("class:read")) return <NoAccess />;
 
-  const totalSections = [...sections.byClass.values()].reduce((a, l) => a + l.length, 0);
-  const totalStudents = sumStrength([...strength.bySection.values()]).students;
   const healthItems = [
     health.noSections?.length
       ? { key: "sections", text: c.health.noSections(health.noSections.length), href: `/classes/${health.noSections[0]!.id}` }
@@ -116,7 +115,7 @@ export function ClassesDesk() {
     <div className="pb-16">
       <PageHead
         title={c.classes.title}
-        sub={classes.data ? c.classes.subtitle(activeSession?.name ?? "", classes.rows.length, totalSections, totalStudents) : " "}
+        sub={activeSession?.name ?? " "}
         right={
           has("class:create") ? (
             <>
@@ -132,6 +131,7 @@ export function ClassesDesk() {
           ) : null
         }
       />
+      <ClassesFigures />
       {/* Setup gaps are for the people who fix them; a teacher reads the desk without them. */}
       {has("section:create") || has("subject:create") || has("teacher_assignment:create") ? (
         <HealthStrip items={healthItems} loading={!classes.data || !sections.data} />

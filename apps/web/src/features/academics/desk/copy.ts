@@ -48,12 +48,24 @@ export const academicsCopy = {
     fix: "Fix",
   },
 
+  figures: {
+    classes: "Classes",
+    students: "Students",
+    seats: "seats",
+    boysGirls: (boys: number, girls: number) => `${boys} boys · ${girls} girls`,
+    noStudents: "No students yet",
+    subjectTeachers: "Subjects with a teacher",
+    noSlots: "No subjects in sections yet",
+    classTeachers: "Class teachers",
+    term: "This term",
+    termLeft: (days: number, end: string) => (days === 0 ? `Ends today` : `Ends ${end} · ${plural(days, "day", "days")} left`),
+    noTermNow: "No term running",
+    noTerms: "No terms yet",
+    nextTerm: (name: string, start: string) => `${name} starts ${start}`,
+  },
+
   classes: {
     title: "Classes",
-    subtitle: (session: string, classes: number, sections: number, students: number) =>
-      [session, plural(classes, "class", "classes"), plural(sections, "section", "sections"), plural(students, "student", "students")]
-        .filter(Boolean)
-        .join(" · "),
     addClass: "Add class",
     addMany: "Add the usual classes",
     retired: (n: number) => `Retired classes (${n})`,
