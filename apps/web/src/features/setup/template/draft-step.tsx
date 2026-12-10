@@ -202,7 +202,8 @@ function NameButton({ children, title, onClick, className }: { children: string;
 
 const thBase = "sticky top-0 z-[2] h-[54px] border-b bg-card px-0 pb-2 align-bottom text-[12.5px] font-semibold text-ink-2";
 const tdBase = "h-11 border-b p-0 text-center";
-const clsCell = "sticky left-0 z-[1] min-w-[110px] bg-card pl-1 text-left font-semibold";
+// The shadow paints over the grid's left padding, so columns scrolled under the frozen class column don't peek out beside it.
+const clsCell = "sticky left-0 z-[1] min-w-[110px] bg-card pl-1 text-left font-semibold shadow-[-30px_0_0_0_var(--color-card)]";
 const addBtn =
   "inline-flex items-center gap-1 rounded-[7px] px-2 py-1 text-[12.5px] font-semibold text-primary-strong hover:bg-primary-tint [&_svg]:size-[13px]";
 const chipBtn =

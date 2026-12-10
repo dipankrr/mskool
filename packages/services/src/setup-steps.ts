@@ -162,7 +162,7 @@ export const SETUP_STEPS: StepDef[] = [
     base: (f) =>
       f.hasCalendar
         ? { state: "done", fact: "Calendar is set" }
-        : { state: "todo", fact: "Attendance can't be marked until working days are set" },
+        : { state: "todo", fact: "Working days and holidays not set yet" },
   },
 
   // People
@@ -317,14 +317,14 @@ export const SETUP_STEPS: StepDef[] = [
     module: "exams",
     title: "Grading scale",
     base: (f) =>
-      f.gradingScaleCount > 0 ? { state: "done", fact: n(f.gradingScaleCount, "scale") } : { state: "todo", fact: "How marks turn into grades" },
+      f.gradingScaleCount > 0 ? { state: "done", fact: n(f.gradingScaleCount, "scale") } : { state: "todo", fact: "No grading scale yet" },
   },
   {
     key: "exams.passRules",
     module: "exams",
     title: "Pass rules",
     base: (f) =>
-      f.passRuleCount > 0 ? { state: "done", fact: n(f.passRuleCount, "rule") } : { state: "todo", fact: "Who passes, and grace marks" },
+      f.passRuleCount > 0 ? { state: "done", fact: n(f.passRuleCount, "rule") } : { state: "todo", fact: "No pass rule yet" },
   },
   {
     key: "exams.reportCard",
@@ -332,7 +332,7 @@ export const SETUP_STEPS: StepDef[] = [
     title: "Report card design",
     needs: ["session.classSubjects"],
     base: (f) =>
-      f.reportCardDesigns > 0 ? { state: "done", fact: n(f.reportCardDesigns, "design") } : { state: "todo", fact: "Needed before the first report cards" },
+      f.reportCardDesigns > 0 ? { state: "done", fact: n(f.reportCardDesigns, "design") } : { state: "todo", fact: "No report card design yet" },
   },
 
   // Go live
@@ -397,7 +397,8 @@ export function buildSetupSteps(facts: SetupFacts, skipped: ReadonlySet<string>)
       waitsOn,
       midYear: Boolean(d.midYear),
       optional: Boolean(d.optional),
-      later: Boolean(d.later),
+      // A "next release" step the school settled with a default isn't waiting on anything.
+      later: Boolean(d.later) && b.state !== "def",
       counted: !d.later && b.state !== "def",
     });
   }

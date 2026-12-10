@@ -161,14 +161,17 @@ function SchoolCard({ answers: a, onChange, onNext }: { answers: TemplateAnswers
           {sectionNames(a.sectionsPerClass).join(", ")}
         </div>
       </Row>
-      <Row label={S.thirdLanguage} hint={S.thirdLanguageHint}>
-        <Seg
-          label={S.thirdLanguage}
-          value={a.thirdLanguage}
-          onChange={set("thirdLanguage")}
-          options={THIRD_LANGUAGES.map((l) => ({ value: l, label: t.thirdLanguages[l] }))}
-        />
-      </Row>
+      {/* Only asked when Classes 6 to 8 are in the range: it goes only into those. */}
+      {Math.min(a.from, a.to) <= 8 && Math.max(a.from, a.to) >= 6 ? (
+        <Row label={S.thirdLanguage} hint={S.thirdLanguageHint}>
+          <Seg
+            label={S.thirdLanguage}
+            value={a.thirdLanguage}
+            onChange={set("thirdLanguage")}
+            options={THIRD_LANGUAGES.map((l) => ({ value: l, label: t.thirdLanguages[l] }))}
+          />
+        </Row>
+      ) : null}
       <Row label={S.exams}>
         <Seg label={S.exams} value={a.exams} onChange={set("exams")} options={EXAM_PATTERNS.map((e) => ({ value: e, label: t.exams[e] }))} />
       </Row>

@@ -207,6 +207,7 @@ export const NAV: readonly NavGroup[] = [
         icon: SettingsIcon,
         hue: "settings",
         pages: [
+          { label: t.pages.setup, href: "/setup", permission: "academic_year:create" },
           { label: t.pages.branches, href: "/branches", permission: "school:read" },
           { label: t.pages.sessions, href: "/sessions", permission: "academic_year:read" },
           { label: t.pages.admissionNumbers, href: "/admission-numbers", permission: "school_settings:update" },

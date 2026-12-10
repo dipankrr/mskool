@@ -55,6 +55,7 @@ export const shellCopy = {
     allStaff: "All staff",
     roles: "Roles & access",
     staffAttendance: "Staff attendance",
+    setup: "School setup",
     branches: "Branches",
     sessions: "Sessions",
     admissionNumbers: "Admission numbers",

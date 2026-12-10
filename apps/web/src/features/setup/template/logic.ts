@@ -150,7 +150,7 @@ export function removeSubject(draft: TemplateDraft, subject: string): TemplateDr
 
 /**
  * A new class goes after the highest one, unless its name is on the ladder
- * ("Class 11") and that place is free. It starts with no subjects ticked.
+ * ("Class 11") and that place is free.
  */
 export function addClass(draft: TemplateDraft, raw: string, sections: number): Edit {
   const name = raw.trim();
@@ -161,7 +161,12 @@ export function addClass(draft: TemplateDraft, raw: string, sections: number): E
   const ladder = CLASS_LADDER.find((c) => same(c.name, name));
   const highest = draft.classes.reduce((m, c) => Math.max(m, c.order), 0);
   const order = ladder && !taken.has(ladder.order) ? ladder.order : Math.min(MAX_ORDER, highest + 1);
-  const added: Class = { name: ladder?.name ?? name, order, sections: sectionNames(sections), subjects: [] };
+  // It starts with the subjects of the nearest class at the same stage (Class 12 takes Class 11's), else none.
+  const band = bandOf(order);
+  const near = [...draft.classes]
+    .filter((c) => bandOf(c.order) === band)
+    .sort((x, y) => Math.abs(x.order - order) - Math.abs(y.order - order))[0];
+  const added: Class = { name: ladder?.name ?? name, order, sections: sectionNames(sections), subjects: near ? [...near.subjects] : [] };
   return { draft: { ...draft, classes: [...draft.classes, added].sort((x, y) => x.order - y.order) } };
 }
 

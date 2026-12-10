@@ -87,6 +87,7 @@ export const setupCopy = {
   menu: {
     answers: "Change your day-one answers",
     hide: "Hide setup from the sidebar",
+    show: "Show setup in the sidebar",
     over: "Start setup over…",
     overNote: "Only until the first student or payment",
     overConfirm: "This clears your day-one answers and skipped steps. Classes, subjects and the rest stay as they are. Start over?",

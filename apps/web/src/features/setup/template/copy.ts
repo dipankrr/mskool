@@ -50,7 +50,7 @@ export const templateCopy = {
     sections: (n: number) => (n === 1 ? "section" : "sections"),
     subjects: (n: number) => (n === 1 ? "subject, set per class" : "subjects, set per class"),
     terms: (n: number, weights: string) => `${n === 1 ? "term" : "terms"}, weighted ${weights}`,
-    grading: "grading scale, CBSE 9-point",
+    grading: "grading scale, 9-point (A1 to E)",
     note: "Fee amounts are never guessed. Every school charges differently, so you fill those in yourself.",
   },
 
@@ -60,7 +60,7 @@ export const templateCopy = {
     lead: (board: Board) =>
       board === "other"
         ? "This is a school as most of them run. Change anything that's different at yours, then create it in one go."
-        : `This is a ${BOARD_NAMES[board]} school as most of them run. Change anything that's different at yours, then create it in one go.`,
+        : `This is ${/^[AEIOU]/.test(BOARD_NAMES[board]) ? "an" : "a"} ${BOARD_NAMES[board]} school as most of them run. Change anything that's different at yours, then create it in one go.`,
     merge: "Anything your school already has is kept as it is.",
     tabs: { grid: "Classes & subjects", terms: "Terms & grading" },
     class: "Class",
@@ -100,7 +100,7 @@ export const templateCopy = {
     badDates: "A term ends before it starts. Check its dates.",
     emptyTermName: "Every term needs a name.",
     termOneLater: "Term 1 happened before you joined. You chose to bring its marks in later; until then, results use Term 2 alone.",
-    grading: "Grading scale · CBSE 9-point",
+    grading: "Grading scale · 9-point (A1 to E)",
     gradingNote: "You can change the grading scale later, in Exams setup.",
     andBelow: (n: string, descriptor: string) => `${n} and below · ${descriptor.toLowerCase()}`,
 

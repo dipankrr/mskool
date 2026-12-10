@@ -202,7 +202,7 @@ export const setupTemplateService = {
       .limit(1);
     if (!anyScale) {
       await examConfigService.createGradingScale(scope, {
-        name: "CBSE 9-point",
+        name: "9-point (A1 to E)",
         isDefault: true,
         bands: STARTER_GRADING.map((b, i) => ({ ...b, sequenceNumber: i })),
       });

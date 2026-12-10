@@ -59,7 +59,7 @@ describe("setup steps", () => {
 
   it("before-mskool steps show only for a school that joined partway", () => {
     expect(byKey({ ...empty, session })["before.oldDues"]).toBeUndefined();
-    const mid = { ...empty, session: { ...session, onMskoolFrom: "2026-12-15" }, answers: { oldDues: "yes" as const, feesCollected: "yes" as const } };
+    const mid = { ...empty, session: { ...session, onMskoolFrom: "2026-12-15" }, answers: { oldDues: "yes" as const, feesCollected: "yes" as const, attendanceBefore: "totals" as const } };
     expect(isMidYear(mid)).toBe(true);
     const s = byKey(mid);
     expect(s["before.oldDues"]!.midYear).toBe(true);
@@ -99,5 +99,14 @@ describe("setup steps: a school with no session", () => {
     const s = byKey(empty);
     expect(s["session.create"]!.state).toBe("next");
     expect(s["school.details"]!.state).toBe("todo");
+  });
+});
+
+describe("setup steps: next-release steps settled by an answer", () => {
+  it("Term 1 marks answered Never is a default, not next release", () => {
+    const mid = { ...empty, session: { ...session, onMskoolFrom: "2026-12-15" }, answers: { examHeld: "yes" as const, termOneMarks: "never" as const } };
+    const s = byKey(mid)["before.termOneMarks"]!;
+    expect(s.state).toBe("def");
+    expect(s.later).toBe(false);
   });
 });

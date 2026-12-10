@@ -63,7 +63,7 @@ export const startCopy = {
     basics: "Classes, subjects, terms and grading",
     basicsHint: "Set up from the Setup page",
     oldDues: "Old dues",
-    oldDuesHint: "A column in your student file",
+    oldDuesHint: "Entered student by student in Fee setup",
     oldDuesLater: "Old dues, decided later",
     oldDuesLaterHint: "Stays on your setup list",
     feesTaken: "Fees taken before mskool",

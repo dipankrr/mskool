@@ -505,7 +505,7 @@ function HubMenu({ data }: { data: SetupStatus }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuItem onClick={() => router.push("/setup/start")}>{t.menu.answers}</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => hide.mutate({ ...scopeArgs(), hidden: !data.hidden })}>{t.menu.hide}</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => hide.mutate({ ...scopeArgs(), hidden: !data.hidden })}>{data.hidden ? t.menu.show : t.menu.hide}</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"
