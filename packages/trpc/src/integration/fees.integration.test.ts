@@ -484,7 +484,7 @@ describe("fees: collection", () => {
         },
         w.adminId,
       ),
-    ).rejects.toThrow(/outstanding balance/);
+    ).rejects.toThrow(/left to pay/);
   });
 
   it("paying AHEAD allocates cleanly (future-due is not a refusal)", async () => {
@@ -1039,7 +1039,7 @@ describe("fees: the same-installment race (H4)", () => {
     expect(rejected).toHaveLength(1); // the other refused
     const rejection = rejected[0];
     if (!rejection || rejection.status !== "rejected") throw new Error("unreachable");
-    expect(String(rejection.reason)).toContain("outstanding balance");
+    expect(String(rejection.reason)).toContain("left to pay");
 
     // The installment: paid exactly its net, ONCE.
     const [after] = await db
@@ -2683,7 +2683,7 @@ describe("fees: mobile backend gaps (ADR-049)", () => {
     // Refusals, worded, before any money moves.
     await expect(
       feesCollectionService.recordPayment(w.scopeA, payInput("500.01"), w.adminId),
-    ).rejects.toThrow(/exceeds the opening balance still owed. The outstanding amount is 500.00/);
+    ).rejects.toThrow(/previous dues have only ₹500.00 left to pay/);
     await expect(
       feesCollectionService.recordPayment(
         w.scopeA,
@@ -2777,7 +2777,7 @@ describe("fees: mobile backend gaps (ADR-049)", () => {
     expect(row.status).toBe("paid");
     await expect(
       feesCollectionService.recordPayment(w.scopeA, payInput("0.01"), w.adminId),
-    ).rejects.toThrow(/outstanding amount is 0.00/);
+    ).rejects.toThrow(/only ₹0.00 left to pay/);
 
     await feesCollectionService.bouncePayment(
       w.scopeA,

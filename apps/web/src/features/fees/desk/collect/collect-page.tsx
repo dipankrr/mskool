@@ -436,7 +436,9 @@ function Desk({
   const [note, setNote] = useState("");
   const [printAfter, setPrintAfter] = usePrintAfter();
   const [busy, setBusy] = useState<string | null>(null);
-  const [done, setDone] = useState<null | { receipt: string; id: string; total: string; mode: string; pending: boolean }>(null);
+  // `before` is the summary the payment was taken against; the card waits for a
+  // newer one before it says what is still due, so it never shows the old balance.
+  const [done, setDone] = useState<null | { receipt: string; id: string; total: string; mode: string; pending: boolean; before: Summary }>(null);
   const [queued, setQueued] = useState<{ id: string; first: string } | null>(null);
   const [charging, setCharging] = useState(false);
   const attempt = useRef<string>(crypto.randomUUID());
@@ -463,7 +465,9 @@ function Desk({
   );
   const lateQuoted = dueAllocs.length ? paise(quote.data?.lateFeeAmount ?? "0") : 0n;
   const late = forgive ? 0n : lateQuoted;
-  const fees = amount > 0n ? amount : 0n;
+  // Over-typed money isn't fees: the summary shows only what the ticked months
+  // can take (the excess is flagged under the amount box and blocks saving).
+  const fees = amount > 0n ? amount - (result.excess > 0n ? result.excess : 0n) : 0n;
   const total = fees - (badDiscount ? 0n : discount) + late;
 
   const dueNowTotal = paise(data.totals.dueNow);
@@ -572,11 +576,15 @@ function Desk({
         total: payment.totalAmount ?? payment.amount,
         mode: payment.paymentMode,
         pending: payment.paymentStatus === "pending",
+        before: data,
       });
       await writes.refresh();
       if (printAfter) void printReceipt(payment.id);
     } catch (error) {
       toast.error(errorMessage(error));
+      // A refusal usually means the dues changed under this screen (paid in
+      // another tab or on a phone); reload so staff see what is left.
+      await writes.refresh();
     } finally {
       setBusy(null);
     }
@@ -1203,7 +1211,7 @@ function DonePanel({
   onPrint,
   onNext,
 }: {
-  done: { receipt: string; total: string; mode: string; pending: boolean };
+  done: { receipt: string; total: string; mode: string; pending: boolean; before: Summary };
   data: Summary;
   parentPhone: string | null;
   schoolName: string;
@@ -1214,7 +1222,8 @@ function DonePanel({
   const d = t.done;
   const run = paidUpTo(data);
   const due = paise(data.totals.dueNow);
-  const status = [run.upTo ? d.paidUpTo(monthLong(run.upTo)) : null, due > 0n ? d.stillDue(rupees(data.totals.dueNow)) : d.nothingNow]
+  const fresh = data !== done.before;
+  const status = !fresh ? d.updating : [run.upTo ? d.paidUpTo(monthLong(run.upTo)) : null, due > 0n ? d.stillDue(rupees(data.totals.dueNow)) : d.nothingNow]
     .filter(Boolean)
     .join(" · ");
   const phone = parentPhone?.replace(/\D/g, "") ?? "";

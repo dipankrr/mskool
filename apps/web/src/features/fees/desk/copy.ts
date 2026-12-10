@@ -278,6 +278,7 @@ export const feesCopy = {
       paidUpTo: (m: string) => `Paid up to ${m}`,
       nothingNow: "nothing due now",
       stillDue: (a: string) => `${a} still due`,
+      updating: "Updating the balance…",
       waiting: "Waits until it clears",
       print: "Print receipt",
       send: "Send to parent on WhatsApp",

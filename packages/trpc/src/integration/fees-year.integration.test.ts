@@ -20,6 +20,7 @@ import {
   feeHeads,
   feeInstallments,
   feePayments,
+  feeRefunds,
   openingBalances,
   studentEnrollments,
   studentFeeAssignments,
@@ -332,6 +333,73 @@ async function monthEndChecks(i: number, date: string) {
   );
   expect(overview?.month).toBe(month);
   expect(cents(overview?.collectedThisMonth ?? "0"), `cash in ${month}`).toBe(Math.max(0, tookIn - gaveBack));
+  // Quarterly: each read is slow on a remote database, and every month would
+  // push the year past its time limit.
+  if (i % 3 === 2) await deskReadsAgree(month);
+}
+
+/**
+ * The web desk's reads (Overview, Receipts, Ledger) add money up on their own,
+ * apart from the dues and payments code. Each total must match the rows it
+ * stands for, and the pages must match each other: a screen that disagrees with
+ * the receipt is how staff stop trusting the numbers.
+ */
+async function deskReadsAgree(month: string) {
+  const input = { organizationId: w.orgId, academicYearId: w.s1 };
+  const [desk, overview, receipts, ledger] = await Promise.all([
+    feesDashboardService.desk([w.scope], input, true),
+    feesDashboardService.overview([w.scope], input, true),
+    feesDashboardService.receipts([w.scope], { ...input, status: "all", page: 1, pageSize: 5 }, true),
+    feesDashboardService.ledger([w.scope], { ...input, kind: "all", page: 1, pageSize: 5 }, true),
+  ]);
+  if (!desk || !overview || !receipts || !ledger) throw new Error(`a desk read found no session in ${month}`);
+  const total = (rows: Record<string, unknown>[], key: string) => rows.reduce((a, r) => a + cents(String(r[key])), 0);
+  const at = (what: string) => `${what} in ${month}`;
+
+  const dues = (
+    await db
+      .select()
+      .from(feeInstallments)
+      .where(and(eq(feeInstallments.schoolId, w.schoolId), eq(feeInstallments.academicYearId, w.s1)))
+  ).filter((d) => d.paymentStatus !== "cancelled" && d.paymentStatus !== "waived");
+  const payments = await db
+    .select()
+    .from(feePayments)
+    .where(and(eq(feePayments.schoolId, w.schoolId), eq(feePayments.academicYearId, w.s1)));
+  const refunds = await db
+    .select()
+    .from(feeRefunds)
+    .where(and(eq(feeRefunds.schoolId, w.schoolId), eq(feeRefunds.academicYearId, w.s1)));
+  const sumOf = <T,>(rows: T[], pick: (r: T) => string | null) => rows.reduce((a, r) => a + cents(pick(r) ?? "0"), 0);
+
+  // Month by month and class by class: the dues as stored.
+  expect(total(desk.byMonth, "billed"), at("Overview billed by month")).toBe(sumOf(dues, (d) => d.netAmount));
+  expect(total(desk.byMonth, "paid"), at("Overview paid by month")).toBe(sumOf(dues, (d) => d.paidAmount));
+  expect(total(desk.byMonth, "owed"), at("Overview owed by month")).toBe(sumOf(dues, (d) => d.balanceAmount));
+  expect(total(desk.byClass, "billed"), at("Overview billed by class")).toBe(total(desk.byMonth, "billed"));
+  expect(total(desk.byClass, "paid"), at("Overview paid by class")).toBe(total(desk.byMonth, "paid"));
+  // Owed now plus owed later is everything owed, last session's dues included.
+  expect(total(desk.byClass, "owed"), at("Overview owed by class")).toBe(cents(overview.allTimeDue));
+  expect(cents(overview.allTimeDue) + cents(overview.laterThisSession), at("owed now and later")).toBe(
+    total(desk.byMonth, "owed") + cents(desk.previous.amount),
+  );
+
+  // Receipts: what standing receipts took in, late fees included, and what went back.
+  const standing = payments.filter((p) => p.paymentStatus === "cleared" || p.paymentStatus === "pending");
+  const taken = sumOf(standing, (p) => p.amount) + sumOf(standing, (p) => p.lateFeeAmount);
+  const waiting = payments.filter((p) => p.paymentStatus === "pending");
+  expect(cents(receipts.taken), at("Receipts taken")).toBe(taken);
+  expect(total(receipts.byMode, "amount"), at("Receipts by mode")).toBe(taken);
+  expect(cents(receipts.pendingAmount), at("Receipts waiting")).toBe(
+    sumOf(waiting, (p) => p.amount) + sumOf(waiting, (p) => p.lateFeeAmount),
+  );
+  expect(cents(receipts.refunded), at("Receipts refunded")).toBe(sumOf(refunds, (r) => r.refundAmount));
+  expect(receipts.tabs.all, at("Receipts count")).toBe(payments.length);
+
+  // Ledger: the cash book nets to what Receipts says stayed in.
+  expect(cents(ledger.moneyIn) - cents(ledger.moneyOut), at("Ledger net cash")).toBe(
+    cents(receipts.taken) - cents(receipts.refunded),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -648,7 +716,7 @@ describe("a whole school year", () => {
       on(day(28));
       await monthEndChecks(i, day(28));
     }
-  }, 1_800_000);
+  }, 2_700_000); // 45 min: the monthly dues run is slow on a remote database (FEES-GOTCHAS)
 
   it("at the end of March, each student's year is what the rules say", async () => {
     on(`${Y + 1}-03-31`);

@@ -917,16 +917,16 @@ export class FeesCollectionService {
         );
       }
       if (due.paymentStatus === "waived" || due.paymentStatus === "cancelled") {
-        throw refuse("CONFLICT", "A waived or cancelled installment cannot be paid.");
+        throw refuse("CONFLICT", "One of these months was waived or cancelled, so it can't be paid. Check the dues and try again.");
       }
       const balance = toCents(due.netAmount) - toCents(due.paidAmount);
       const asked = (amountOf.get(id) ?? 0n) + (discountOf.get(id) ?? 0n);
       if (asked > balance) {
         throw refuse(
           "BAD_REQUEST",
-          "An allocation exceeds the installment's outstanding balance. The outstanding amount is " +
+          "One of these months has only ₹" +
             fromCents(balance) +
-            ".",
+            " left to pay; it may have just been paid elsewhere. Check the dues and try again.",
         );
       }
     }
@@ -1125,15 +1125,15 @@ export class FeesCollectionService {
         );
       }
       if (balance.status === "waived" || balance.status === "cancelled") {
-        throw refuse("CONFLICT", "A waived or cancelled balance cannot be paid.");
+        throw refuse("CONFLICT", "These previous dues were waived or cancelled, so they can't be paid. Check the dues and try again.");
       }
       const owed = toCents(balance.amount) - toCents(balance.paidAmount);
       if (toCents(allocation.amount) > owed) {
         throw refuse(
           "BAD_REQUEST",
-          "An allocation exceeds the opening balance still owed. The outstanding amount is " +
+          "The previous dues have only ₹" +
             fromCents(owed < 0n ? 0n : owed) +
-            ".",
+            " left to pay; they may have just been paid elsewhere. Check the dues and try again.",
         );
       }
     }
