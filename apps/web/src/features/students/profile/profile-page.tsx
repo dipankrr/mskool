@@ -685,7 +685,7 @@ function Tiles({ data, left }: { data: ProfileData; left: boolean }) {
     tiles.push(
       <BlockView key="fees" block={data.fees}>
         {(f) => {
-          const billed = f.months.filter((m) => m.state !== "none");
+          const billed = f.months.filter((m) => m.state !== "none" && m.state !== "planned");
           const paid = billed.filter((m) => m.state === "paid").length;
           if (!f.feeRecord) return <Tile label={c.tiles.fees} value={c.dash} sub={c.tiles.feesNoPlan} />;
           const due = hasMoney(f.totals.dueNow);
@@ -788,7 +788,7 @@ function FeesHistory({ data, collectHref, canCollect }: { data: ProfileData; col
   return (
     <BlockView block={data.fees}>
       {(fees) => {
-        const months = fees.months.filter((m) => m.state !== "none");
+        const months = fees.months.filter((m) => m.state !== "none" && m.state !== "planned");
         return (
           <>
             <div className="mb-3 flex items-center gap-3">

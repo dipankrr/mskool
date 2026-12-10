@@ -1416,6 +1416,8 @@ export const feeStudentSummarySchema = z.object({
     overdue: z.string(),
     previousDues: z.string(),
     later: z.string(),
+    /** The plan's dues not billed yet (after concessions): the rest of the session. */
+    notBilled: z.string(),
     paid: z.string(),
     concession: z.string(),
     discount: z.string(),
@@ -1427,7 +1429,10 @@ export const feeStudentSummarySchema = z.object({
       net: z.string(),
       paid: z.string(),
       balance: z.string(),
-      state: z.enum(["overdue", "due", "upcoming", "paid", "none"]),
+      /** What the plan will bill in this month that is not billed yet. */
+      planned: z.string(),
+      /** "planned": nothing billed in this month yet, but the plan charges it. */
+      state: z.enum(["overdue", "due", "upcoming", "paid", "planned", "none"]),
     }),
   ),
   dues: z.array(feeInstallmentSelectSchema.extend({ feeHeadName: z.string() })),

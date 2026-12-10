@@ -76,7 +76,7 @@ type DeskSheet =
 
 type DeskNotice = { message: string; tone: "positive" | "caution" };
 
-type MonthState = "overdue" | "due" | "upcoming" | "paid" | "none";
+type MonthState = "overdue" | "due" | "upcoming" | "paid" | "planned" | "none";
 
 /** A month cell's fill and ink. Colour is never alone: the amount or a tick says it too. */
 const MONTH_LOOK: Record<MonthState, { bg: string; fg: string; border?: string }> = {
@@ -84,6 +84,8 @@ const MONTH_LOOK: Record<MonthState, { bg: string; fg: string; border?: string }
   due: { bg: colors.tone.caution.bg, fg: colors.tone.caution.fg, border: colors.tone.caution.fg },
   upcoming: { bg: colors.tone.neutral.bg, fg: colors.tone.neutral.fg },
   paid: { bg: colors.tone.positive.bg, fg: colors.tone.positive.fg },
+  // The plan charges it but it isn't billed yet: the fee, quietly.
+  planned: { bg: colors.canvas, fg: colors.tone.neutral.fg },
   none: { bg: colors.canvas, fg: colors.muted },
 };
 
@@ -604,8 +606,10 @@ export function StudentFeeDeskScreen() {
               ]}
             />
           </View>
-          {isPositiveMoney(totals.later) ? (
-            <ThemedText variant="meta">{words.yearLater(formatMoney(totals.later))}</ThemedText>
+          {isPositiveMoney(sumMoney([totals.later, totals.notBilled])) ? (
+            <ThemedText variant="meta">
+              {words.yearLater(formatMoney(sumMoney([totals.later, totals.notBilled])))}
+            </ThemedText>
           ) : null}
           <View style={styles.grid}>
             {Array.from({ length: Math.ceil(data.months.length / 4) }, (_, row) => (
@@ -617,8 +621,8 @@ export function StudentFeeDeskScreen() {
                     <Pressable
                       key={month.month}
                       accessibilityRole="button"
-                      accessibilityLabel={`${month.label}. ${isPositiveMoney(month.balance) ? `${formatMoney(month.balance)} open` : words.monthState[month.state]}`}
-                      disabled={month.state === "none"}
+                      accessibilityLabel={`${month.label}. ${isPositiveMoney(month.balance) ? `${formatMoney(month.balance)} open` : month.state === "planned" ? `${formatMoney(month.planned)}, ${words.monthState.planned}` : words.monthState[month.state]}`}
+                      disabled={month.state === "none" || month.state === "planned"}
                       onPress={() =>
                         setSheet({ kind: "month", month: month.month, label: month.label })
                       }
@@ -644,7 +648,11 @@ export function StudentFeeDeskScreen() {
                           numberOfLines={1}
                           maxFontSizeMultiplier={1.1}
                         >
-                          {isPositiveMoney(month.balance) ? formatMoney(month.balance) : "—"}
+                          {isPositiveMoney(month.balance)
+                            ? formatMoney(month.balance)
+                            : month.state === "planned"
+                              ? formatMoney(month.planned)
+                              : "—"}
                         </ThemedText>
                       )}
                       {part ? (
@@ -670,7 +678,7 @@ export function StudentFeeDeskScreen() {
             ))}
           </View>
           <View style={styles.legend}>
-            {(["overdue", "due", "upcoming", "paid", "none"] as const)
+            {(["overdue", "due", "upcoming", "planned", "paid", "none"] as const)
               .filter((state) => shownStates.has(state))
               .map((state) => (
                 <View key={state} style={styles.legendItem}>

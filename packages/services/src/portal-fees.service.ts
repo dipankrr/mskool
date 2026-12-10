@@ -71,7 +71,12 @@ class PortalFeesService {
       academicYear: { id: child.academicYearId, name: child.year.name, isCurrent: child.year.isCurrent },
       feeAssigned: summary.feeRecord != null,
       totals: summary.totals,
-      months: summary.months,
+      // The family screens predate months that are planned but not billed yet;
+      // until they are designed for it, such a month reads as it always did.
+      months: summary.months.map(({ planned: _planned, ...month }) => ({
+        ...month,
+        state: month.state === "planned" ? ("none" as const) : month.state,
+      })),
       dues: summary.dues.map((due) => {
         const open = due.paymentStatus === "unpaid" || due.paymentStatus === "partial";
         return {

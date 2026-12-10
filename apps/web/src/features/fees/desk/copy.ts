@@ -45,6 +45,7 @@ export const feesCopy = {
       overdue: "Overdue",
       part: "Part paid",
       notYet: "Not yet",
+      notBilled: "Not billed",
       dueOn: (d: string) => `Due ${d}`,
       legend: { paid: "Paid", overdue: "Overdue", due: "Due", later: "Not yet" },
       billed: "Billed so far",

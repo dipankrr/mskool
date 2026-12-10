@@ -92,14 +92,14 @@ export function feeFlag(
   return null;
 }
 
-export type MonthState = "overdue" | "due" | "upcoming" | "paid" | "none";
+export type MonthState = "overdue" | "due" | "upcoming" | "paid" | "planned" | "none";
 
 /** Paid months over months that bill anything, for "7 of 12 months paid". */
 export function monthsPaid(months: readonly { state: MonthState }[]): {
   paid: number;
   total: number;
 } {
-  const billed = months.filter((m) => m.state !== "none");
+  const billed = months.filter((m) => m.state !== "none" && m.state !== "planned");
   return { paid: billed.filter((m) => m.state === "paid").length, total: billed.length };
 }
 

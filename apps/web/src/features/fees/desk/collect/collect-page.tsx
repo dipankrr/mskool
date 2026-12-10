@@ -684,11 +684,11 @@ function Desk({
                   ? "bg-[#E0574B]"
                   : m.state === "due"
                     ? "bg-[#F0B45A]"
-                    : m.state === "upcoming"
+                    : m.state === "upcoming" || m.state === "planned"
                       ? "bg-[repeating-linear-gradient(135deg,var(--neutral-tint)_0_4px,#E4E7EC_4px_8px)]"
                       : "bg-neutral-tint";
           return (
-            <div key={m.month} className="text-center" title={`${monthLong(m.month)}: ${m.state === "none" ? feesCopy.student.year.noFee : rupees(m.balance)}`}>
+            <div key={m.month} className="text-center" title={`${monthLong(m.month)}: ${m.state === "none" ? feesCopy.student.year.noFee : m.state === "planned" ? `${rupees(m.planned)} · ${feesCopy.student.year.notBilled}` : rupees(m.balance)}`}>
               <i className={cn("block h-2 rounded", look)} aria-hidden />
               <span className={cn("mt-1 block text-[11px] font-medium text-faint", m.month === nowKey && "font-semibold text-foreground")}>
                 {monthShort(m.month).charAt(0)}

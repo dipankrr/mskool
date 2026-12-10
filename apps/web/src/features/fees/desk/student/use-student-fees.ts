@@ -54,6 +54,8 @@ export type YearBox = {
   state: "paid" | "overdue" | "due" | "later" | "none";
   paidPct: number;
   note: string;
+  /** Nothing billed in this month yet; the amount is what the plan will bill. */
+  planned: boolean;
   isNow: boolean;
   isOld: boolean;
 };
@@ -120,13 +122,15 @@ export function yearBoxes(data: Summary, today = todayIso()): YearBox[] {
       state: left > 0n ? "overdue" : "paid",
       paidPct: amount > 0n ? Number((paid * 100n) / amount) : 100,
       note: "",
+      planned: false,
       isNow: false,
       isOld: true,
     });
   }
   const now = today.slice(0, 7);
   for (const month of data.months) {
-    const net = paise(month.net);
+    // A month the plan charges but hasn't billed yet still shows its fee.
+    const net = paise(month.net) + paise(month.planned);
     const paid = paise(month.paid);
     const firstOpen = data.dues
       .filter((due) => isOpen(due) && feeMonthOf(due) === month.month)
@@ -149,6 +153,7 @@ export function yearBoxes(data: Summary, today = todayIso()): YearBox[] {
       state,
       paidPct: net > 0n ? Number((paid * 100n) / net) : 0,
       note: firstOpen ? shortDate(firstOpen) : "",
+      planned: month.state === "planned",
       isNow: month.month === now,
       isOld: false,
     });
@@ -163,7 +168,7 @@ export function paidUpTo(data: Summary): { upTo: string | null; paid: number; bi
   let paid = 0;
   let billed = 0;
   for (const month of data.months) {
-    if (month.state === "none") continue;
+    if (month.state === "none" || month.state === "planned") continue;
     billed += 1;
     if (month.state === "paid") {
       paid += 1;

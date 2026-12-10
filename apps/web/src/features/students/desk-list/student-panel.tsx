@@ -340,7 +340,7 @@ function FeesTab({ data, collectHref }: { data: StudentPanelData; collectHref: s
       <Section title={p.fees.monthsTitle}>
         <BlockState block={data.fees}>
           {(fees) => {
-            const months = fees.months.filter((m) => m.state !== "none");
+            const months = fees.months.filter((m) => m.state !== "none" && m.state !== "planned");
             return (
               <div className="mt-1 text-[13px] tabular-nums">
                 {months.length === 0 ? <NotAvailable>{p.fees.nothingBilled}</NotAvailable> : null}

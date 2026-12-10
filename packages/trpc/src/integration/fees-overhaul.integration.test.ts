@@ -1182,6 +1182,48 @@ describe("dashboard reads", () => {
     expect(paid?.total).toBe(0);
   }, 120_000);
 
+  it("months the plan charges but hasn't billed show at the price billing will charge", async () => {
+    const s = await billed("PLAN");
+    await feesService.createConcession(
+      w.scope,
+      s.assignmentId,
+      {
+        concessionType: "other",
+        calculationType: "flat",
+        value: "1000.00",
+        feeHeadId: w.tuitionId,
+        validFrom: "2025-04-01",
+      },
+      w.adminId,
+    );
+    // The last three tuition months, as if billing hadn't reached them yet.
+    const tail = (await duesOf(s.id))
+      .filter((d) => d.feeHeadId === w.tuitionId)
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+      .slice(-3);
+    for (const due of tail) await db.delete(feeInstallments).where(eq(feeInstallments.id, due.id));
+    const input = { organizationId: w.scope.organizationId, academicYearId: w.yearId, studentId: s.id };
+
+    const summary = await feesDashboardService.studentSummary([w.scope], input, true);
+    const wanted = tail.reduce((acc, d) => acc + cents(d.netAmount), 0);
+    expect(cents(summary?.totals.notBilled ?? "0")).toBe(wanted);
+    const months = new Map(summary?.months.map((m) => [m.month, m]));
+    for (const due of tail) {
+      const month = months.get(due.dueDate.slice(0, 7));
+      expect(cents(month?.planned ?? "0")).toBe(cents(due.netAmount));
+      // Tuition is the only fee in these months here, so nothing is billed in them.
+      if (cents(month?.net ?? "0") === 0) expect(month?.state).toBe("planned");
+    }
+
+    // Billing them gives the same figures, and they're no longer planned.
+    await feesBillingService.generateInstallments(w.scope, s.assignmentId, undefined, { through: "all" });
+    const again = await feesDashboardService.studentSummary([w.scope], input, true);
+    expect(again?.totals.notBilled).toBe("0.00");
+    expect(again?.months.every((m) => m.planned === "0.00" && m.state !== "planned")).toBe(true);
+    const rebilled = (await duesOf(s.id)).filter((d) => tail.some((t) => t.periodKey === d.periodKey && t.feeHeadId === d.feeHeadId));
+    expect(rebilled.reduce((acc, d) => acc + cents(d.netAmount), 0)).toBe(wanted);
+  }, 180_000);
+
   it("the year view adds each student's months and picks the same students as the list", async () => {
     const s = await billed("YEAR");
     const notBilled = await student("YEARNB");

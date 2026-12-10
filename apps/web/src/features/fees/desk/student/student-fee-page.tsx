@@ -294,11 +294,12 @@ function YearCard({ data, sessionName }: { data: Summary; sessionName: string })
   const run = paidUpTo(data);
   const billedNow = data.dues.reduce((acc, d) => acc + paise(d.netAmount), 0n) + data.previousDues.reduce((acc, r) => acc + paise(r.amount), 0n);
   const later = paise(data.totals.later);
+  const notBilled = paise(data.totals.notBilled);
   const lateFee = data.payments
     .filter((p) => p.paymentStatus === "cleared" || p.paymentStatus === "pending")
     .reduce((acc, p) => acc + paise(p.lateFeeAmount), 0n);
   const concession = paise(data.totals.concession) + paise(data.totals.discount);
-  const laterMonths = data.months.filter((m) => m.state === "upcoming").map((m) => m.month);
+  const laterMonths = data.months.filter((m) => m.state === "upcoming" || m.state === "planned").map((m) => m.month);
 
   return (
     <Card className="mt-4">
@@ -344,7 +345,9 @@ function YearCard({ data, sessionName }: { data: Summary; sessionName: string })
                         ? box.note
                           ? t.year.dueOn(box.note)
                           : t.year.legend.due
-                        : t.year.notYet;
+                        : box.planned
+                          ? t.year.notBilled
+                          : t.year.notYet;
             return (
               <div
                 key={box.key}
@@ -383,7 +386,7 @@ function YearCard({ data, sessionName }: { data: Summary; sessionName: string })
         <Fig label={t.year.lateFee} value={rupeesOf(lateFee)} />
         <Fig
           label={t.year.later}
-          value={rupeesOf(later)}
+          value={rupeesOf(later + notBilled)}
           extra={laterMonths.length ? monthSpan(laterMonths) : undefined}
         />
       </div>

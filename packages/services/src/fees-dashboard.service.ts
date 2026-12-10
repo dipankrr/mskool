@@ -1,6 +1,17 @@
 import { atSchoolLevel, requireSchoolId, yearVisibilityWhere } from "./academic.service";
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
-import { daysInMonth, fromCents, isoOf, monthKey, monthsBetween, parseIso, toCents } from "./fees-maths";
+import { feesBillingService } from "./fees-billing.service";
+import {
+  concessionKey,
+  concessionShares,
+  daysInMonth,
+  fromCents,
+  isoOf,
+  monthKey,
+  monthsBetween,
+  parseIso,
+  toCents,
+} from "./fees-maths";
 import { escapeLike, scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
 import type {
   FeeDashboardInput,
@@ -206,6 +217,7 @@ export class FeesDashboardService {
         schoolId: academicYears.schoolId,
         startDate: academicYears.startDate,
         endDate: academicYears.endDate,
+        status: academicYears.status,
       })
       .from(academicYears)
       .where(
@@ -1974,6 +1986,10 @@ export class FeesDashboardService {
           .orderBy(asc(feeConcessions.createdAt))
       : [];
 
+    const unbilled = record
+      ? await this.unbilledOf(record.id, withHead, enrollment.enrollmentStatus, session.status)
+      : [];
+
     const month = this.anchorMonth(session);
     const monthStart = `${month}-01`;
     const monthEnd = endOfMonthOf(month);
@@ -2001,6 +2017,12 @@ export class FeesDashboardService {
       entry.paid += toCents(due.paidAmount);
       entry.balance += balance;
       perMonth.set(key, entry);
+    }
+    const plannedOf = new Map<string, bigint>();
+    let notBilled = 0n;
+    for (const due of unbilled) {
+      plannedOf.set(due.month, (plannedOf.get(due.month) ?? 0n) + due.netCents);
+      notBilled += due.netCents;
     }
     const previousCents = previousDues.reduce(
       (acc, row) =>
@@ -2031,6 +2053,7 @@ export class FeesDashboardService {
         overdue: fromCents(overdue),
         previousDues: fromCents(previousCents),
         later: fromCents(later),
+        notBilled: fromCents(notBilled),
         paid: fromCents(paid),
         concession: fromCents(concession),
         discount: fromCents(discount),
@@ -2038,8 +2061,11 @@ export class FeesDashboardService {
       months: monthsBetween(session.startDate, session.endDate).map((m) => {
         const key = monthKey(m.year, m.month);
         const entry = perMonth.get(key);
+        const planned = plannedOf.get(key) ?? 0n;
         const state = !entry
-          ? ("none" as const)
+          ? planned > 0n
+            ? ("planned" as const)
+            : ("none" as const)
           : entry.balance === 0n
             ? ("paid" as const)
             : key < month
@@ -2053,6 +2079,7 @@ export class FeesDashboardService {
           net: fromCents(entry?.net ?? 0n),
           paid: fromCents(entry?.paid ?? 0n),
           balance: fromCents(entry?.balance ?? 0n),
+          planned: fromCents(planned),
           state,
         };
       }),
@@ -2073,6 +2100,45 @@ export class FeesDashboardService {
       })),
     };
   }
+  /**
+   * The plan's dues not billed yet, each priced the way billing will price it
+   * (the same plan and the same concession split as `generateInstallments`),
+   * so the page can show the whole session and not only the months billed so
+   * far. A student who left, a paused or stopped record, or a closed session
+   * gets nothing new, so has nothing here. A period with any due, even a
+   * cancelled one, is taken.
+   */
+  private async unbilledOf(
+    assignmentId: string,
+    raised: { studentFeeAssignmentId: string | null; feeHeadId: string; periodKey: string; amount: string }[],
+    enrollmentStatus: string,
+    sessionStatus: string,
+  ): Promise<{ month: string; netCents: bigint }[]> {
+    if (sessionStatus === "closed") return [];
+    if (!(ENROLLED_STATUSES as readonly string[]).includes(enrollmentStatus)) return [];
+    const [assignment] = await db
+      .select()
+      .from(studentFeeAssignments)
+      .where(eq(studentFeeAssignments.id, assignmentId));
+    if (!assignment || assignment.status !== "active") return [];
+
+    const plan = await feesBillingService.planFor(db, assignment);
+    const own = raised.filter((row) => row.studentFeeAssignmentId === assignmentId);
+    const amounts = new Map(plan.map((d) => [concessionKey(d.feeHeadId, d.periodKey), d.amountCents]));
+    for (const row of own) amounts.set(concessionKey(row.feeHeadId, row.periodKey), toCents(row.amount));
+    const shares = concessionShares(
+      await feesBillingService.concessionRulesOf(db, assignmentId),
+      [...amounts.entries()].map(([key, amountCents]) => ({ key, amountCents })),
+    );
+    const taken = new Set(own.map((row) => concessionKey(row.feeHeadId, row.periodKey)));
+    return plan
+      .filter((d) => !taken.has(concessionKey(d.feeHeadId, d.periodKey)))
+      .map((d) => ({
+        month: feeMonthOf(d),
+        netCents: d.amountCents - (shares.get(concessionKey(d.feeHeadId, d.periodKey)) ?? 0n),
+      }));
+  }
+
   /**
    * Other children in this session who share a live parent record with this
    * one, each with what they owe now (dues up to this month plus last

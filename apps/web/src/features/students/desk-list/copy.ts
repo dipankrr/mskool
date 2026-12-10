@@ -259,6 +259,7 @@ export const deskCopy = {
         due: "Due",
         upcoming: "Upcoming",
         paid: "Paid",
+        planned: "Not billed",
         none: "No fee",
       },
     },
