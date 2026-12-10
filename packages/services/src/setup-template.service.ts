@@ -1,0 +1,235 @@
+import type { DataScope } from "@repo/authz";
+import { GRADED_ONLY_SUBJECTS, STARTER_GRADING, type ApplyTemplateOutput, type TemplateDraft } from "@repo/contracts/setup-template";
+import { db } from "@repo/db";
+import {
+  academicYears,
+  classes,
+  classSubjectMappings,
+  gradingScales,
+  passRules,
+  schoolSetup,
+  scopeNodes,
+  sections,
+  subjects,
+  subjectTypes,
+  terms,
+} from "@repo/db/schema";
+import { and, eq, inArray } from "drizzle-orm";
+import { requireSchoolId } from "./academic.service";
+import { examConfigService } from "./exam-config.service";
+import { resultSetupService } from "./result-setup.service";
+import { refuse } from "./service-error";
+import { teachingOverviewService } from "./teaching-overview.service";
+import { termService } from "./term.service";
+
+/**
+ * CREATE ALL OF IT (ADR-087): the school's checked template draft becomes real
+ * classes, sections, subjects, class subjects, terms, a grading scale and a
+ * pass rule.
+ *
+ * MERGE, NEVER OVERWRITE. Each thing is matched to what the school already has
+ * (a class by name or position, a subject or section by name) and only the
+ * missing ones are created; nothing existing is changed or removed. So running
+ * it twice creates nothing the second time, and a failure halfway is mended by
+ * running it again. Every create goes through the same service the matching
+ * screen uses, so the rules (scope nodes for classes and sections, hard rule 12)
+ * are the same.
+ *
+ * Terms are created only when the session has none: adding a template's terms
+ * beside the school's own would overlap them.
+ */
+
+const norm = (s: string) => s.trim().toLowerCase();
+
+export const setupTemplateService = {
+  async applyTemplate(scope: DataScope, userId: string, draft: TemplateDraft): Promise<ApplyTemplateOutput> {
+    const schoolId = requireSchoolId(scope);
+    const [year] = await db
+      .select({ id: academicYears.id, startDate: academicYears.startDate, endDate: academicYears.endDate })
+      .from(academicYears)
+      .where(and(eq(academicYears.schoolId, schoolId), eq(academicYears.isCurrent, true)));
+    if (!year) throw refuse("BAD_REQUEST", "Create the session first: classes and subjects belong to a session.");
+
+    for (const t of draft.terms) {
+      if (t.startDate < year.startDate || t.endDate > year.endDate || t.endDate < t.startDate) {
+        throw refuse("BAD_REQUEST", `${t.name} must fall inside the session (${year.startDate} to ${year.endDate}).`);
+      }
+    }
+    const sorted = [...draft.terms].sort((x, y) => x.startDate.localeCompare(y.startDate));
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[i]!.startDate <= sorted[i - 1]!.endDate) throw refuse("BAD_REQUEST", `${sorted[i - 1]!.name} and ${sorted[i]!.name} overlap.`);
+    }
+    const names = draft.classes.map((c) => norm(c.name));
+    if (new Set(names).size !== names.length) throw refuse("BAD_REQUEST", "Two classes in the draft have the same name.");
+    const orders = draft.classes.map((c) => c.order);
+    if (new Set(orders).size !== orders.length) throw refuse("BAD_REQUEST", "Two classes in the draft sit at the same position.");
+
+    const out: ApplyTemplateOutput = { classes: 0, sections: 0, subjects: 0, classSubjects: 0, terms: 0, gradingScale: false, passRule: false };
+
+    // Subject types: the starter set (Main, Co-curricular, Personality) — it adds only what's missing.
+    await examConfigService.applyCbsePreset(scope, userId);
+    const types = await db
+      .select({ id: subjectTypes.id, name: subjectTypes.name })
+      .from(subjectTypes)
+      .where(and(eq(subjectTypes.schoolId, schoolId), eq(subjectTypes.isActive, true)));
+    const mainType = types.find((t) => t.name === "Main Subjects") ?? types[0];
+    const gradedType = types.find((t) => t.name === "Co-curricular") ?? mainType;
+    if (!mainType) throw new Error("No subject type to put subjects under.");
+
+    // Everything below that has no rules of its own beyond uniqueness goes in as
+    // bulk inserts in ONE transaction: a round trip per row took over 30 s for
+    // eight classes. Classes and sections get their scope nodes in the same
+    // transaction (hard rule 12), exactly as createClass / createSection do.
+    const [existingSubjects, existingClasses, existingSections, existingMappings] = await Promise.all([
+      db.select({ id: subjects.id, name: subjects.name, isActive: subjects.isActive }).from(subjects).where(eq(subjects.schoolId, schoolId)),
+      db
+        .select({ id: classes.id, name: classes.name, order: classes.numericOrder })
+        .from(classes)
+        .where(and(eq(classes.schoolId, schoolId), eq(classes.isActive, true))),
+      db
+        .select({ classId: sections.classId, name: sections.name })
+        .from(sections)
+        .where(and(eq(sections.academicYearId, year.id), eq(sections.status, "active"))),
+      db
+        .select({ classId: classSubjectMappings.classId, subjectId: classSubjectMappings.subjectId })
+        .from(classSubjectMappings)
+        .where(eq(classSubjectMappings.academicYearId, year.id)),
+    ]);
+
+    await db.transaction(async (tx) => {
+      const org = scope.organizationId;
+
+      // Subjects, by name. A retired subject with the same name comes back.
+      const subjectId = new Map(existingSubjects.map((x) => [norm(x.name), x.id]));
+      const retired = existingSubjects.filter((x) => !x.isActive);
+      const wanted = [...new Set([...draft.subjects, ...draft.classes.flatMap((c) => c.subjects)].map((x) => x.trim()))];
+      const revive = retired.filter((x) => wanted.some((w) => norm(w) === norm(x.name))).map((x) => x.id);
+      if (revive.length) await tx.update(subjects).set({ isActive: true }).where(inArray(subjects.id, revive));
+      const newSubjects = wanted.filter((name) => !subjectId.has(norm(name)));
+      if (newSubjects.length) {
+        const rows = await tx
+          .insert(subjects)
+          .values(newSubjects.map((name) => ({ organizationId: org, schoolId, name })))
+          .returning({ id: subjects.id, name: subjects.name });
+        for (const r of rows) subjectId.set(norm(r.name), r.id);
+        out.subjects = rows.length;
+      }
+
+      // Classes, by name or position.
+      const classOf = new Map<string, string>();
+      const newClasses = [];
+      for (const c of draft.classes) {
+        const have = existingClasses.find((e) => norm(e.name) === norm(c.name)) ?? existingClasses.find((e) => e.order === c.order);
+        if (have) classOf.set(c.name, have.id);
+        else newClasses.push(c);
+      }
+      if (newClasses.length) {
+        const rows = await tx
+          .insert(classes)
+          .values(newClasses.map((c) => ({ organizationId: org, schoolId, name: c.name, numericOrder: c.order })))
+          .returning({ id: classes.id, name: classes.name });
+        await tx.insert(scopeNodes).values(rows.map((r) => ({ id: r.id, type: "class" as const, organizationId: org, schoolId, classId: null })));
+        for (const r of rows) classOf.set(r.name, r.id);
+        out.classes = rows.length;
+      }
+
+      // Sections, by name within the class.
+      const haveSection = new Set(existingSections.map((x) => `${x.classId}|${norm(x.name)}`));
+      const newSections = draft.classes.flatMap((c) => {
+        const classId = classOf.get(c.name)!;
+        return [...new Set(c.sections.map((x) => x.trim()))]
+          .filter((name) => !haveSection.has(`${classId}|${norm(name)}`))
+          .map((name) => ({ organizationId: org, schoolId, academicYearId: year.id, classId, name }));
+      });
+      if (newSections.length) {
+        const rows = await tx.insert(sections).values(newSections).returning({ id: sections.id, classId: sections.classId });
+        await tx
+          .insert(scopeNodes)
+          .values(rows.map((r) => ({ id: r.id, type: "section" as const, organizationId: org, schoolId, classId: r.classId })));
+        out.sections = rows.length;
+      }
+
+      // Class subjects.
+      const haveMap = new Set(existingMappings.map((m) => `${m.classId}|${m.subjectId}`));
+      const newMaps = draft.classes.flatMap((c) => {
+        const classId = classOf.get(c.name)!;
+        return c.subjects.flatMap((name, seq) => {
+          const sid = subjectId.get(norm(name));
+          const key = `${classId}|${sid}`;
+          if (!sid || haveMap.has(key)) return [];
+          haveMap.add(key);
+          return [
+            {
+              organizationId: org,
+              schoolId,
+              academicYearId: year.id,
+              classId,
+              subjectId: sid,
+              subjectTypeId: (GRADED_ONLY_SUBJECTS.has(name.trim()) ? gradedType : mainType)!.id,
+              sequenceNumber: seq + 1,
+              createdBy: userId,
+            },
+          ];
+        });
+      });
+      if (newMaps.length) {
+        await tx.insert(classSubjectMappings).values(newMaps);
+        out.classSubjects = newMaps.length;
+      }
+    });
+
+    // Terms, only into an empty session.
+    const [anyTerm] = await db.select({ id: terms.id }).from(terms).where(eq(terms.academicYearId, year.id)).limit(1);
+    if (!anyTerm) {
+      for (const [i, t] of draft.terms.entries()) {
+        await termService.createTerm(scope, {
+          academicYearId: year.id,
+          name: t.name,
+          sequenceNumber: i + 1,
+          startDate: t.startDate,
+          endDate: t.endDate,
+          weightage: String(t.weightage),
+        });
+        out.terms++;
+      }
+    }
+
+    // A grading scale and a pass rule, only if the school has none.
+    const [anyScale] = await db
+      .select({ id: gradingScales.id })
+      .from(gradingScales)
+      .where(and(eq(gradingScales.schoolId, schoolId), eq(gradingScales.isActive, true)))
+      .limit(1);
+    if (!anyScale) {
+      await examConfigService.createGradingScale(scope, {
+        name: "CBSE 9-point",
+        isDefault: true,
+        bands: STARTER_GRADING.map((b, i) => ({ ...b, sequenceNumber: i })),
+      });
+      out.gradingScale = true;
+    }
+    const [anyRule] = await db
+      .select({ id: passRules.id })
+      .from(passRules)
+      .where(and(eq(passRules.schoolId, schoolId), eq(passRules.isActive, true)))
+      .limit(1);
+    if (!anyRule) {
+      await resultSetupService.applyPassRulePreset(scope, userId, "simple_33");
+      out.passRule = true;
+    }
+
+    if (draft.classTeachers) await teachingOverviewService.setClassTeachersEnabled(scope, true);
+
+    // Remember which template was used (for our own view later; nothing links to it).
+    await db
+      .insert(schoolSetup)
+      .values({ organizationId: scope.organizationId, schoolId, academicYearId: year.id, answers: { template: draft.board } })
+      .onConflictDoNothing();
+    const [row] = await db.select({ answers: schoolSetup.answers }).from(schoolSetup).where(eq(schoolSetup.schoolId, schoolId));
+    if (row && row.answers.template !== draft.board) {
+      await db.update(schoolSetup).set({ answers: { ...row.answers, template: draft.board } }).where(eq(schoolSetup.schoolId, schoolId));
+    }
+
+    return out;
+  },
+};

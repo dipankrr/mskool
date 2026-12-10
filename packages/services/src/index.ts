@@ -162,3 +162,4 @@ export * from "./home.service";
 
 // School setup (ADR-087): setup checks read from real data.
 export * from "./setup.service";
+export * from "./setup-template.service";

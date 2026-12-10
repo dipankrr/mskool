@@ -38,9 +38,8 @@ const byKey = (f: SetupFacts, skipped: string[] = []) =>
   Object.fromEntries(buildSetupSteps(f, new Set(skipped)).map((s) => [s.key, s]));
 
 describe("setup steps", () => {
-  it("a brand-new school: school details is next, sections wait on the session", () => {
+  it("a brand-new school: sections wait on the session", () => {
     const s = byKey(empty);
-    expect(s["school.details"]!.state).toBe("next");
     expect(s["session.sections"]!.state).toBe("wait");
     expect(s["session.sections"]!.waitsOn).toBe("Session");
     expect(s["school.admissionNumbers"]!.state).toBe("def");
@@ -92,5 +91,13 @@ describe("setup steps: day-one questions", () => {
     expect(s["session.firstDay"]!.state).toBe("next");
     expect(s["school.details"]!.state).toBe("todo");
     expect(s["school.details"]!.fact).toBe("No phone or address yet");
+  });
+});
+
+describe("setup steps: a school with no session", () => {
+  it("offers the session as next, ahead of school details", () => {
+    const s = byKey(empty);
+    expect(s["session.create"]!.state).toBe("next");
+    expect(s["school.details"]!.state).toBe("todo");
   });
 });

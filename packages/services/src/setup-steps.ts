@@ -93,6 +93,7 @@ export const SETUP_STEPS: StepDef[] = [
     key: "session.create",
     module: "session",
     title: "Session",
+    first: true,
     base: (f) =>
       f.session
         ? { state: "done", fact: `${f.session.name} · ${day(f.session.startDate)} to ${day(f.session.endDate)}` }

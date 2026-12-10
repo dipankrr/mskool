@@ -2,19 +2,19 @@
 
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
-import { ArrowRightIcon, CalendarIcon, InfoIcon, MessageSquareIcon, MinusIcon, PlusIcon } from "lucide-react";
-import Link from "next/link";
+import { ArrowRightIcon, CalendarIcon, InfoIcon, MinusIcon, PlusIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { Card, Skeleton, Tag, btn } from "@/features/fees/desk/ui";
 import { useActiveContext } from "@/features/session/active-context";
-import { copy } from "@/lib/copy";
 import { errorMessage } from "@/lib/errors";
 import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
+
+import { SetupLayer, SetupLoadError, SetupNoSession, SetupSteps, Seg } from "../shared/ui";
 
 import { startCopy as t } from "./copy";
 import {
@@ -46,48 +46,15 @@ export function StartPage() {
 
   let body: ReactNode;
   if (status.isPending) body = <Loading />;
-  else if (status.isError || !status.data) body = <LoadError onRetry={() => void status.refetch()} message={status.error ? errorMessage(status.error) : null} />;
-  else if (!status.data.session) body = <NoSession />;
+  else if (status.isError || !status.data) body = <SetupLoadError onRetry={() => void status.refetch()} message={status.error ? errorMessage(status.error) : null} />;
+  else if (!status.data.session) body = <SetupNoSession />;
   else body = <Questions key={status.data.session.id} status={status.data} session={status.data.session} />;
 
-  return (
-    <div className="fixed inset-0 z-40 overflow-y-auto bg-background">
-      <div className="flex min-h-full flex-col items-center px-6 pt-9 pb-10">
-        <Brand />
-        {body}
-      </div>
-    </div>
-  );
+  return <SetupLayer width="max-w-[1280px]">{body}</SetupLayer>;
 }
 
 type Status = inferRouterOutputs<AppRouter>["setup"]["status"];
 type Session = NonNullable<Status["session"]>;
-
-function Brand() {
-  const { schools, schoolId, me, membership } = useActiveContext();
-  const school = schools.find((s) => s.id === schoolId)?.name ?? "";
-  const roleKey = membership.roleTypes[0];
-  const roleNames = copy.staff.roles as Record<string, string>;
-  const role = roleKey ? (roleNames[roleKey] ?? roleKey.replaceAll("_", " ")) : "";
-  return (
-    <div className="mb-7 flex w-full max-w-[1280px] items-center gap-2.5">
-      <span className="grid size-[34px] shrink-0 place-items-center rounded-[10px] bg-primary font-heading text-[15px] font-semibold tracking-[.02em] text-white">
-        {initials(school)}
-      </span>
-      <b className="font-semibold">{school}</b>
-      <span className="ml-auto flex items-center gap-3.5">
-        <a className={btn.ghostSm} href={t.messageUsHref}>
-          <MessageSquareIcon aria-hidden />
-          {t.messageUs}
-        </a>
-        <span className="text-[13px] text-muted-foreground">
-          {me.user.name}
-          {role ? ` · ${role}` : ""}
-        </span>
-      </span>
-    </div>
-  );
-}
 
 function Questions({ status, session }: { status: Status; session: Session }) {
   const router = useRouter();
@@ -116,7 +83,9 @@ function Questions({ status, session }: { status: Status; session: Session }) {
   const save = trpc.setup.saveAnswers.useMutation({
     onSuccess: async () => {
       await utils.setup.invalidate();
-      router.push("/setup");
+      // No classes yet: on to "What your school looks like" (the template).
+      const classes = status.steps.find((step) => step.key === "session.classes");
+      router.push(classes && classes.state !== "done" ? "/setup/template" : "/setup");
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
@@ -129,7 +98,14 @@ function Questions({ status, session }: { status: Status; session: Session }) {
 
   return (
     <div className="grid w-full max-w-[1280px] grid-cols-[220px_minmax(0,1fr)_290px] items-start gap-7">
-      <StepsAside />
+      <SetupSteps
+        current={1}
+        after={
+          <>
+            {t.steps.after} <b className="font-semibold text-ink-2">{t.steps.afterButton}</b>.
+          </>
+        }
+      />
 
       <Card className="px-[30px] py-7">
         <h1 className="mb-1.5 font-heading text-[28px] leading-[1.15] font-semibold tracking-[-.01em]">{t.title}</h1>
@@ -269,35 +245,6 @@ const yesNo = [
   { value: "no", label: t.no },
 ] as const;
 
-function StepsAside() {
-  return (
-    <aside className="sticky top-6">
-      <h2 className="mb-1.5 font-heading text-[22px] leading-[1.2] font-semibold">{t.steps.title}</h2>
-      <p className="mb-5 text-[13.5px] text-muted-foreground">{t.steps.lead}</p>
-      <ol className="flex flex-col gap-1 text-sm">
-        <li className="flex items-center gap-2.5 rounded-[10px] bg-card px-2.5 py-2 font-medium shadow-card">
-          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold text-white">1</span>
-          {t.steps.now}
-        </li>
-        {[t.steps.school, t.steps.draft].map((label, i) => (
-          <li key={label} className="flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 font-medium text-faint">
-            <span className="grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold shadow-[inset_0_0_0_1.5px_var(--border)]">
-              {i + 2}
-            </span>
-            <span className="min-w-0">
-              {label}
-              <small className="block text-[11.5px] font-medium">{t.steps.comingNext}</small>
-            </span>
-          </li>
-        ))}
-      </ol>
-      <div className="mt-[18px] rounded-xl bg-sunk p-3 text-[12.5px] text-muted-foreground">
-        {t.steps.after} <b className="font-semibold text-ink-2">{t.steps.afterButton}</b>.
-      </div>
-    </aside>
-  );
-}
-
 function Sec({ n, title, meta, first, children }: { n: number; title: string; meta?: string; first?: boolean; children: ReactNode }) {
   return (
     <section className={cn(first ? "pt-1 pb-2" : "border-t pt-[22px] pb-2")}>
@@ -385,64 +332,6 @@ function DayPicker({ value, min, max, onChange }: { value: string; min: string; 
   );
 }
 
-/** The mockup's segmented switch (`.seg`): a little larger than the Fees desk's. */
-function Seg<T extends string>({
-  value,
-  options,
-  onChange,
-  label,
-}: {
-  value: T | undefined;
-  options: readonly { value: T; label: string }[];
-  onChange: (value: T) => void;
-  label: string;
-}) {
-  return (
-    <div role="radiogroup" aria-label={label} className="inline-flex gap-0.5 rounded-[11px] bg-[#ECEEF3] p-[3px]">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={o.value === value}
-          onClick={() => onChange(o.value)}
-          className={cn(
-            "h-8 rounded-lg px-[13px] text-[13.5px] font-medium whitespace-nowrap text-ink-2",
-            o.value === value && "bg-card font-semibold text-foreground shadow-[0_1px_2px_rgb(16_24_40/0.1)]",
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function NoSession() {
-  return (
-    <Card className="w-full max-w-[520px] px-[30px] py-7">
-      <h1 className="mb-1.5 font-heading text-[24px] leading-[1.15] font-semibold">{t.noSession.title}</h1>
-      <p className="mb-5 text-[14px] text-muted-foreground">{t.noSession.body}</p>
-      <Link href="/sessions" className={btn.pri}>
-        {t.noSession.action}
-        <ArrowRightIcon aria-hidden />
-      </Link>
-    </Card>
-  );
-}
-
-function LoadError({ message, onRetry }: { message: string | null; onRetry: () => void }) {
-  return (
-    <Card className="w-full max-w-[520px] px-[30px] py-7">
-      <h1 className="mb-1.5 font-heading text-[22px] font-semibold">{t.loadError}</h1>
-      {message ? <p className="mb-5 text-[14px] text-muted-foreground">{message}</p> : null}
-      <button type="button" className={btn.sec} onClick={onRetry}>
-        {t.retry}
-      </button>
-    </Card>
-  );
-}
-
 function Loading() {
   return (
     <div className="grid w-full max-w-[1280px] grid-cols-[220px_minmax(0,1fr)_290px] items-start gap-7">
@@ -464,13 +353,4 @@ function Loading() {
       </Card>
     </div>
   );
-}
-
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0]!.toUpperCase())
-    .join("");
 }

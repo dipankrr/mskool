@@ -96,3 +96,11 @@ integration files by name; `pnpm check:openapi`; a browser walk of every hub ste
   `NEXT_PUBLIC_SUPPORT_WHATSAPP` is set (no support number exists yet).
 - Not yet: template draft + Create all of it (release 1, next slice); Ctrl K "setup";
   "before mskool" wording on screens (needs the attendance coverage fields).
+- 2026-12-11 templates: recipes in `@repo/contracts/setup-template` (5 unit tests);
+  `setup.applyTemplate` merges, bulk inserts in one transaction with scope nodes
+  (`setup-template.integration.test.ts` 4/4: keeps an existing class, second run creates
+  nothing). Web `/setup/template` (questions + draft grid). Walked on a new dev branch "Setup
+  Walk School" (code SWS): first-login mid-year answers → template → added section C to
+  Class 1 → Create: 13 classes, 27 sections + nodes, 96 class subjects, 2 terms, scale, pass
+  rule, class teachers on. Create takes ~20 s against Neon. Fixed: a school with no session
+  now gets "Session" as next.

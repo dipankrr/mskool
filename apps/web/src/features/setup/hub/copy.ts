@@ -13,7 +13,7 @@ export const STEPS: Record<string, StepCopy> = {
   "school.admissionNumbers": { title: "Admission numbers", href: "/admission-numbers" },
   "session.create": { title: "Session", href: "/sessions", time: "1 min", why: "Every class, fee and mark belongs to a session." },
   "session.firstDay": { title: "Where your school is now", href: "/setup/start", time: "3 min", why: "Joining partway? This keeps fees and attendance right from your first day." },
-  "session.classes": { title: "Classes", href: "/classes", time: "5 min", why: "Everything else hangs off your classes." },
+  "session.classes": { title: "Classes", href: "/setup/template", time: "5 min", why: "Everything else hangs off your classes." },
   "session.sections": { title: "Sections", href: "/classes", time: "5 min", why: "Students, attendance and fees are kept per section." },
   "session.terms": { title: "Terms", href: "/terms", time: "2 min", why: "Exams and report cards are grouped by term." },
   "session.subjects": { title: "Subjects", href: "/subjects", time: "5 min", why: "Marks, timetables and teachers need subjects." },

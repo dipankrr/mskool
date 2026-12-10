@@ -3,7 +3,8 @@ import {
   setupSkipInput,
   setupStatusOutputSchema,
 } from "@repo/contracts";
-import { setupService } from "@repo/services";
+import { applyTemplateOutputSchema, templateDraftSchema } from "@repo/contracts/setup-template";
+import { setupService, setupTemplateService } from "@repo/services";
 import { z } from "zod";
 import { router, staffProcedure } from "../trpc";
 
@@ -42,6 +43,12 @@ export const setupRouter = router({
     .input(z.object({ ...atSchool, step: z.string().min(1).max(60) }))
     .output(ok)
     .mutation(({ ctx, input }) => setupService.unskip(ctx.scope, input)),
+
+  /** Create all of it: the checked template draft, merged into what exists. */
+  applyTemplate: staffProcedure("school_settings:update")
+    .input(z.object({ ...atSchool, draft: templateDraftSchema }))
+    .output(applyTemplateOutputSchema)
+    .mutation(({ ctx, input }) => setupTemplateService.applyTemplate(ctx.scope, ctx.userId, input.draft)),
 
   startOver: staffProcedure("school_settings:update")
     .input(z.object(atSchool))
