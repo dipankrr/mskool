@@ -137,6 +137,7 @@ export const NAV: readonly NavGroup[] = [
         hue: "exams",
         pages: [
           { label: t.pages.exams, href: "/exams", permission: "exam:read", match: ["/exams/"] },
+          { label: t.pages.results, href: "/results", permission: "exam:read", match: ["/results/"] },
           {
             label: t.pages.examSetup,
             href: "/exams/setup",

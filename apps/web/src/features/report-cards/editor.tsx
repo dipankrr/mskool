@@ -43,7 +43,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useClasses } from "@/features/classes/use-classes";
-import { useExams, useTerms } from "@/features/exams/use-exam-workflow";
+import { useExamList, useTerms } from "@/features/exams/desk/data";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
@@ -227,8 +227,8 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
 
   // ---- Preview data
   const classes = useClasses();
-  const terms = useTerms(academicYearId);
-  const exams = useExams(academicYearId);
+  const terms = useTerms();
+  const exams = useExamList();
   const [classId, setClassId] = useState<string>("");
   const [target, setTarget] = useState<Target>({ kind: "final" });
   const [studentId, setStudentId] = useState<string>("");

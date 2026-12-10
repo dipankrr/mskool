@@ -38,6 +38,7 @@ export const shellCopy = {
     ledger: "Ledger",
     feeSetup: "Fee setup",
     exams: "Exams",
+    results: "Results",
     examSetup: "Exam setup",
     classes: "Classes",
     subjects: "Subjects",
