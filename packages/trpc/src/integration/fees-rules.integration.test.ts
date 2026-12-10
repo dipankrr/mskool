@@ -22,6 +22,7 @@ import {
   feeHeads,
   feeInstallments,
   feePayments,
+  financialTransactions,
   openingBalances,
   studentEnrollments,
   studentFeeAssignments,
@@ -641,6 +642,102 @@ describe("fixes", () => {
     await rulesHold([s.id]);
   }, 120_000);
 
+  /**
+   * The check is only worth something if it fires. A check that never fires
+   * looks exactly like a clean school (the R1 overlap check once lost its
+   * pattern and passed everything). Each case breaks one rule on purpose,
+   * straight in the database, and the check must name it.
+   */
+  it("the daily check names each kind of break; the database refuses the rest", async () => {
+    const setUp = async (tag: string) => {
+      const s = await billed(tag);
+      await feesBillingService.generateInstallments(w.scope, s.assignmentId, db, { through: "all" });
+      const months = (await duesOf(s.id)).filter((d) => /^\d{4}-\d{2}$/.test(d.periodKey));
+      const [first, second] = months;
+      if (!first || !second) throw new Error("dues");
+      const payment = await pay(s.id, [{ installmentId: first.id, amount: "100.00" }]);
+      await rulesHold([s.id]);
+      return { s, first, second, payment };
+    };
+    const rulesOf = async (studentId: string) =>
+      (await feesIntegrityService.check({ schoolId: w.schoolId, studentIds: [studentId] })).map((b) => b.rule);
+
+    // R1: a quarter laid over a month that is already owed.
+    {
+      const { s, second } = await setUp("BrkR1");
+      const { id: _id, balanceAmount: _b, ...copy } = second as typeof second & { balanceAmount?: unknown };
+      await db.insert(feeInstallments).values({ ...copy, periodKey: `q:${second.periodKey}` });
+      expect(await rulesOf(s.id)).toContain("R1");
+    }
+    // R9: a due shows money no payment put there.
+    {
+      const { s, second } = await setUp("BrkR9");
+      await db
+        .update(feeInstallments)
+        .set({ paidAmount: "50.00", paymentStatus: "partial" })
+        .where(eq(feeInstallments.id, second.id));
+      expect(await rulesOf(s.id)).toContain("R9");
+    }
+    // R10: a due's status disagrees with its money.
+    {
+      const { s, first } = await setUp("BrkR10");
+      await db.update(feeInstallments).set({ paymentStatus: "paid" }).where(eq(feeInstallments.id, first.id));
+      expect(await rulesOf(s.id)).toContain("R10");
+    }
+    // R18: a cancelled due still holding money.
+    {
+      const { s, first } = await setUp("BrkR18");
+      await db
+        .update(feeInstallments)
+        .set({ paymentStatus: "cancelled", cancelReason: "staff" })
+        .where(eq(feeInstallments.id, first.id));
+      expect(await rulesOf(s.id)).toContain("R18");
+    }
+    // R11: a receipt's total disagrees with its lines.
+    {
+      const { s, payment } = await setUp("BrkR11");
+      await db.update(feePayments).set({ amount: "120.00" }).where(eq(feePayments.id, payment.id));
+      expect(await rulesOf(s.id)).toContain("R11");
+    }
+    // R20: the ledger shows cash the receipt never took. (Losing a ledger row
+    // can't happen: the database refuses to delete one.)
+    {
+      const { s, payment } = await setUp("BrkR20");
+      await expect(
+        db
+          .delete(financialTransactions)
+          .where(
+            and(
+              eq(financialTransactions.schoolId, w.schoolId),
+              eq(financialTransactions.receiptNumber, payment.receiptNumber),
+            ),
+          ),
+      ).rejects.toThrow();
+      await db.insert(financialTransactions).values({
+        organizationId: w.orgId,
+        schoolId: w.schoolId,
+        studentId: s.id,
+        academicYearId: w.yearId,
+        transactionType: "fee_payment",
+        direction: "credit",
+        amount: "10.00",
+        receiptNumber: payment.receiptNumber,
+        transactionDate: TODAY,
+      });
+      expect(await rulesOf(s.id)).toContain("R20");
+    }
+    // R7 and overpaying: the database itself refuses these rows.
+    {
+      const { first } = await setUp("BrkDb");
+      await expect(
+        db.update(feeInstallments).set({ discountAmount: "5.00" }).where(eq(feeInstallments.id, first.id)),
+      ).rejects.toThrow();
+      await expect(
+        db.update(feeInstallments).set({ paidAmount: "100000.00" }).where(eq(feeInstallments.id, first.id)),
+      ).rejects.toThrow();
+    }
+  }, 300_000);
+
   it("#20: a one-off charge's date must be inside the session", async () => {
     const s = await billed("OneOffDate");
     await expect(
@@ -662,6 +759,24 @@ describe("fixes", () => {
 // ---------------------------------------------------------------------------
 // The random-sequence run
 // ---------------------------------------------------------------------------
+
+/**
+ * A refusal ("can't, because…") is a right answer; a crash is not. Database
+ * errors (a broken constraint, a duplicate key, a deadlock) and programming
+ * errors are crashes even when their text says "cannot", e.g. "Cannot read
+ * properties of undefined". Only a refusal a person was meant to read counts.
+ */
+function isRefusal(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === "ServiceRefusal") return true;
+  if (error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError) return false;
+  for (let e: unknown = error; e; e = (e as { cause?: unknown }).cause) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return false;
+    if (e instanceof Error && /Failed query/i.test(e.message)) return false;
+  }
+  return /cannot|can't|only|already|nothing|not |exceeds|must/i.test(error.message);
+}
 
 /** A small seeded generator, so a failing run can be replayed exactly. */
 function prng(seed: number) {
@@ -827,6 +942,109 @@ describe("random sequences", () => {
             w.adminId,
           ),
         newStudent: () => feesBillingService.setNewStudent(w.scope, s.assignmentId, rand() < 0.5),
+        // --- the actions the first version never tried ---
+        payMany: async () => {
+          const open = (await duesOf(s.id)).filter(
+            (d) => d.paymentStatus === "unpaid" || d.paymentStatus === "partial",
+          );
+          const chosen = open.filter(() => rand() < 0.4).slice(0, 4);
+          const lines = chosen
+            .map((d) => {
+              const balance = Math.round((Number(d.netAmount) - Number(d.paidAmount)) * 100);
+              const cents = rand() < 0.5 ? balance : Math.max(1, Math.floor(balance * rand()));
+              return { installmentId: d.id, amount: (cents / 100).toFixed(2) };
+            })
+            .filter((l) => Number(l.amount) > 0);
+          const balances = (await db.select().from(openingBalances).where(eq(openingBalances.studentId, s.id)))
+            .filter((b) => (b.status === "unpaid" || b.status === "partial") && Number(b.amount) > Number(b.paidAmount));
+          const owed = pick(balances);
+          const balanceLines =
+            owed && rand() < 0.6
+              ? [{ openingBalanceId: owed.id, amount: (Math.max(0.01, (Number(owed.amount) - Number(owed.paidAmount)) * (rand() < 0.5 ? 1 : 0.5))).toFixed(2) }]
+              : [];
+          if (lines.length === 0 && balanceLines.length === 0) return;
+          return pay(s.id, lines, balanceLines.length > 0 ? { openingBalanceAllocations: balanceLines } : {});
+        },
+        payBackdated: async () => {
+          const due = pick((await duesOf(s.id)).filter((d) => d.paymentStatus === "unpaid"));
+          if (!due) return;
+          const from = new Date(`${w.sessionStart}T00:00:00Z`).getTime();
+          const to = new Date(`${TODAY}T00:00:00Z`).getTime();
+          const day = new Date(from + Math.floor(rand() * Math.max(1, (to - from) / 86_400_000)) * 86_400_000)
+            .toISOString()
+            .slice(0, 10);
+          return pay(s.id, [{ installmentId: due.id, amount: due.netAmount }], { paymentDate: day });
+        },
+        doubleTap: async () => {
+          const due = pick((await duesOf(s.id)).filter((d) => d.paymentStatus === "unpaid"));
+          if (!due) return;
+          const ref = `tap-${seed}-${steps.length}`;
+          const both = await Promise.allSettled([
+            pay(s.id, [{ installmentId: due.id, amount: due.netAmount }], { clientReference: ref }),
+            pay(s.id, [{ installmentId: due.id, amount: due.netAmount }], { clientReference: ref }),
+          ]);
+          const ok = both.filter((r) => r.status === "fulfilled").map((r) => r.value.id);
+          const crashed = both.find((r) => r.status === "rejected" && !isRefusal(r.reason));
+          if (crashed && crashed.status === "rejected") throw crashed.reason;
+          if (new Set(ok).size > 1) throw new Error("A double tap wrote two receipts.");
+        },
+        addBalance: () =>
+          feesBillingService.createOpeningBalance(
+            w.scope,
+            {
+              studentId: s.id,
+              academicYearId: w.yearId,
+              originAcademicYearId: w.oldYearId,
+              amount: pick(["500.00", "1250.50"]) ?? "500.00",
+              description: "From last year",
+            },
+            w.adminId,
+          ),
+        cancelBalance: async () => {
+          const b = pick(
+            (await db.select().from(openingBalances).where(eq(openingBalances.studentId, s.id))).filter(
+              (x) => x.status === "unpaid" || x.status === "partial",
+            ),
+          );
+          if (b) return feesBillingService.cancelOpeningBalance(w.scope, { id: b.id, reason: "Entered twice" }, w.adminId);
+        },
+        cancelPending: async () => {
+          const [p] = await db
+            .select()
+            .from(feePayments)
+            .where(and(eq(feePayments.studentId, s.id), eq(feePayments.paymentStatus, "pending")));
+          if (p) return feesCollectionService.cancelPayment(w.scope, { paymentId: p.id, reason: "Wrong cheque" }, w.adminId);
+        },
+        restoreDue: async () => {
+          const due = pick((await duesOf(s.id)).filter((d) => d.cancelReason === "staff"));
+          if (due) return feesBillingService.restoreDue(w.scope, due.id, "Cancelled by mistake", w.adminId);
+        },
+        refundAll: async () => {
+          const p = pick(
+            await db
+              .select()
+              .from(feePayments)
+              .where(and(eq(feePayments.studentId, s.id), eq(feePayments.paymentStatus, "cleared"))),
+          );
+          if (!p) return;
+          return feesCollectionService.recordRefund(
+            w.scope,
+            {
+              originalPaymentId: p.id,
+              refundAmount: (Number(p.amount) + Number(p.lateFeeAmount)).toFixed(2),
+              refundDate: TODAY,
+              refundMode: "upi",
+              transactionReference: `R${seed}${steps.length}`,
+              reason: "All back",
+              ...(rand() < 0.3 ? { reopensDues: false } : {}),
+            },
+            w.adminId,
+          );
+        },
+        priceChange: () =>
+          feesService.updateFeeStructureLine(w.scope, w.tuitionLineId, {
+            amount: pick(["300.00", "320.00", "275.50"]) ?? "300.00",
+          }),
         tryFrequency: () =>
           feesService.updateFeeStructureLine(w.scope, w.tuitionLineId, { frequency: "half_yearly" }),
       };
@@ -839,10 +1057,10 @@ describe("random sequences", () => {
           await actions[name]?.();
         } catch (error) {
           // A refusal is a correct answer; a crash is not.
-          const message = error instanceof Error ? error.message : String(error);
-          const code = (error as { code?: string }).code;
-          const refused = code !== undefined || /cannot|can't|only|already|nothing|not |exceeds|must/i.test(message);
-          if (!refused) throw new Error(`seed ${seed}, steps ${steps.join(" → ")}: ${message}`);
+          if (!isRefusal(error)) {
+            const message = error instanceof Error ? error.message : String(error);
+            throw new Error(`seed ${seed}, steps ${steps.join(" → ")}: ${message}`, { cause: error });
+          }
         }
         await rulesHold([s.id], `seed ${seed}, steps ${steps.join(" → ")}`);
       }

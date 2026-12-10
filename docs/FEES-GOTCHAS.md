@@ -41,6 +41,13 @@ current model), ADR-009 and ADR-049 (ledger and collection),
   `docs/design/fee-rules.md`; an empty list is clean. `fees-rules.integration.test.ts`
   runs it after every step of random action sequences (`FEES_FUZZ_RUNS`,
   `FEES_FUZZ_SEED` to widen or replay).
+- **A check that never fires looks like a clean school.** *Bug found 2026-12-10:* R1's
+  period patterns lost their backslashes (`d{4}` for `\d{4}`) and the overlap check
+  matched nothing for two weeks while every test passed. R1 now reuses `periodSpanOf`, and
+  "the daily check names each kind of break" corrupts rows on purpose and expects each
+  rule's name. Add a case there for any new rule.
+- **In the random run, only a refusal counts as a right answer** (`isRefusal`). A database
+  error or a `TypeError` is a crash even when its text says "cannot".
 - **Every cancel says why** (`cancel_reason`), and a database check refuses a cancelled
   due without one. A step that brings a student back reopens only its own reason; never
   write `paymentStatus: "cancelled"` without a reason, and never reopen "staff".

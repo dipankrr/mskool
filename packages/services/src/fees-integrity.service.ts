@@ -9,7 +9,7 @@ import {
   terms,
 } from "@repo/db/schema";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { toCents } from "./fees-maths";
+import { periodSpanOf, toCents } from "./fees-maths";
 
 /**
  * THE FEE RULES AS CHECKS (`docs/design/fee-rules.md`).
@@ -33,26 +33,21 @@ const NON_CASH = new Set(["concession_applied", "waiver_applied", "opening_balan
 type Filter = { schoolId: string; studentIds?: string[] };
 type Exec = Pick<typeof db, "select" | "selectDistinct">;
 
-/** A period as dates: a month, a quarter or half-year from its first month, a term. */
+/**
+ * A period as dates: a month, a quarter or half-year from its first month, a
+ * term. Once-a-year and one-off charges have no span here (R1 is about
+ * recurring periods). The same helper billing uses, so the check can't drift
+ * from it; unclamped, since overlap doesn't depend on the session's edges.
+ */
+const UNBOUNDED = { startDate: "0000-01-01", endDate: "9999-12-31" };
 function spanOf(
   periodKey: string,
   termSpans: Map<string, { start: string; end: string }>,
 ): { start: string; end: string } | null {
-  const monthEnd = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-  const month = /^(d{4})-(d{2})$/.exec(periodKey);
-  if (month) {
-    const [y, m] = [Number(month[1]), Number(month[2])];
-    return { start: `${periodKey}-01`, end: monthEnd(y, m) };
-  }
-  const match = /^(q|h):(d{4})-(d{2})$/.exec(periodKey);
-  if (match) {
-    const size = match[1] === "q" ? 3 : 6;
-    const [y, m] = [Number(match[2]), Number(match[3])];
-    const last = m + size - 1;
-    return { start: `${match[2]}-${match[3]}-01`, end: monthEnd(y + Math.floor((last - 1) / 12), ((last - 1) % 12) + 1) };
-  }
+  if (periodKey === "once") return null;
   if (periodKey.startsWith("term:")) return termSpans.get(periodKey.slice(5)) ?? null;
-  return null;
+  const span = periodSpanOf(periodKey, UNBOUNDED, new Map());
+  return span ? { start: span.startDate, end: span.endDate } : null;
 }
 
 export class FeesIntegrityService {
