@@ -55,7 +55,7 @@ export const templateCopy = {
   },
 
   draft: {
-    after: "Click any box to add or remove a subject. Click a subject's name to rename it. Change the sections of a single class with + and −.",
+    after: "Click any box to add or remove a subject. Click a class, section or subject name to rename it. Change the sections of a single class with + and −.",
     title: "Check the draft",
     lead: (board: Board) =>
       board === "other"
@@ -78,6 +78,10 @@ export const templateCopy = {
     addClassPlaceholder: "Class name",
     duplicateSubject: (s: string) => `${s} is already in the draft.`,
     duplicateClass: (c: string) => `${c} is already in the draft.`,
+    duplicateSection: (s: string, c: string) => `${c} already has a section ${s}.`,
+    tooLong: "That name is too long.",
+    renameClass: (c: string) => `Rename ${c}`,
+    renameSection: (s: string, c: string) => `Rename section ${s} of ${c}`,
     tooManySubjects: "A draft can have up to 60 subjects.",
     tooManyClasses: "A draft can have up to 25 classes.",
     noClasses: "Add at least one class.",

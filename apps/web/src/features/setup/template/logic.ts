@@ -81,9 +81,40 @@ export function toggleSubject(draft: TemplateDraft, className: string, subject: 
   }));
 }
 
+/**
+ * + and − add or drop the LAST section, keeping the names the school typed. A
+ * new section takes the first letter not used yet (A, B, C…).
+ */
 export function setSections(draft: TemplateDraft, className: string, n: number): TemplateDraft {
   const count = Math.max(MIN_SECTIONS, Math.min(MAX_SECTIONS, n));
-  return mapClass(draft, className, (c) => ({ ...c, sections: sectionNames(count) }));
+  return mapClass(draft, className, (c) => {
+    const sections = c.sections.slice(0, count);
+    for (const letter of sectionNames(12)) {
+      if (sections.length >= count) break;
+      if (!sections.some((x) => same(x, letter))) sections.push(letter);
+    }
+    for (let i = sections.length + 1; sections.length < count; i++) sections.push(String(i));
+    return { ...c, sections };
+  });
+}
+
+export function renameClass(draft: TemplateDraft, from: string, raw: string): Edit {
+  const name = raw.trim();
+  if (name === from) return { draft };
+  if (name.length > 100) return { error: t.draft.tooLong };
+  const dup = draft.classes.find((c) => c.name !== from && same(c.name, name));
+  if (dup) return { error: t.draft.duplicateClass(dup.name) };
+  return { draft: mapClass(draft, from, (c) => ({ ...c, name })) };
+}
+
+export function renameSection(draft: TemplateDraft, className: string, from: string, raw: string): Edit {
+  const name = raw.trim();
+  if (name === from) return { draft };
+  if (name.length > 50) return { error: t.draft.tooLong };
+  const cls = draft.classes.find((c) => c.name === className);
+  const dup = cls?.sections.find((x) => x !== from && same(x, name));
+  if (dup) return { error: t.draft.duplicateSection(dup, className) };
+  return { draft: mapClass(draft, className, (c) => ({ ...c, sections: c.sections.map((x) => (x === from ? name : x)) })) };
 }
 
 export function addSubject(draft: TemplateDraft, raw: string): Edit {

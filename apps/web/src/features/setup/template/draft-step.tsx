@@ -1,7 +1,7 @@
 "use client";
 
 import { STARTER_GRADING, templateDraftSchema, type TemplateDraft } from "@repo/contracts/setup-template";
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, InfoIcon, MinusIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, InfoIcon, MinusIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -22,6 +22,8 @@ import {
   createdMessage,
   removeClass,
   removeSubject,
+  renameClass,
+  renameSection,
   renameSubject,
   setSections,
   summaryParts,
@@ -174,7 +176,29 @@ function Summary({ draft }: { draft: TemplateDraft }) {
 
 // ------------------------------------------------------------------ the grid
 
-type Editing = { kind: "subject"; name: string } | { kind: "newSubject" } | { kind: "newClass" } | null;
+type Editing =
+  | { kind: "subject"; name: string }
+  | { kind: "class"; name: string }
+  | { kind: "section"; cls: string; name: string }
+  | { kind: "newSubject" }
+  | { kind: "newClass" }
+  | null;
+
+/** A name you can click to rename: a pencil shows on hover so it reads as editable. */
+function NameButton({ children, title, onClick, className }: { children: string; title: string; onClick: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      onClick={onClick}
+      className={cn("group/name inline-flex cursor-text items-center gap-1 rounded-md px-1.5 py-[3px] hover:bg-sunk", className)}
+    >
+      {children}
+      <PencilIcon className="size-3 shrink-0 text-faint opacity-0 transition-opacity group-hover/name:opacity-100 group-focus-visible/name:opacity-100" aria-hidden />
+    </button>
+  );
+}
 
 const thBase = "sticky top-0 z-[2] h-[54px] border-b bg-card px-0 pb-2 align-bottom text-[12.5px] font-semibold text-ink-2";
 const tdBase = "h-11 border-b p-0 text-center";
@@ -225,14 +249,9 @@ function Grid({
                     removeLabel={D.removeSubject(s)}
                   />
                 ) : (
-                  <button
-                    type="button"
-                    title={D.rename(s)}
-                    onClick={() => setEditing({ kind: "subject", name: s })}
-                    className="inline-flex cursor-text items-center gap-1 rounded-md px-1.5 py-[3px] hover:bg-sunk"
-                  >
+                  <NameButton title={D.rename(s)} onClick={() => setEditing({ kind: "subject", name: s })}>
                     {s}
-                  </button>
+                  </NameButton>
                 )}
                 <small className="block text-[11px] font-medium text-faint">{s === third ? D.thirdLang : " "}</small>
               </th>
@@ -270,17 +289,50 @@ function Grid({
               </tr>
               {g.classes.map((c) => (
                 <tr key={c.name} className="group [&>td]:transition-colors hover:[&>td]:bg-[#FAFBFC]">
-                  <td className={cn(tdBase, clsCell)}>{c.name}</td>
+                  <td className={cn(tdBase, clsCell)}>
+                    {editing?.kind === "class" && editing.name === c.name ? (
+                      <InlineName
+                        initial={c.name}
+                        label={D.renameClass(c.name)}
+                        onDone={(name) => {
+                          setEditing(null);
+                          if (name) run(renameClass(draft, c.name, name));
+                        }}
+                      />
+                    ) : (
+                      <NameButton title={D.renameClass(c.name)} onClick={() => setEditing({ kind: "class", name: c.name })} className="-ml-1.5">
+                        {c.name}
+                      </NameButton>
+                    )}
+                  </td>
                   <td className={cn(tdBase, "min-w-[190px] pl-2 text-left")}>
                     <div className="flex items-center gap-1">
-                      {c.sections.map((x) => (
-                        <span
-                          key={x}
-                          className="grid h-[26px] min-w-[26px] place-items-center rounded-[7px] bg-neutral-tint px-[7px] text-xs font-semibold text-ink-2"
-                        >
-                          {x}
-                        </span>
-                      ))}
+                      {c.sections.map((x) =>
+                        editing?.kind === "section" && editing.cls === c.name && editing.name === x ? (
+                          <InlineName
+                            key={x}
+                            initial={x}
+                            narrow
+                            maxLength={50}
+                            label={D.renameSection(x, c.name)}
+                            onDone={(name) => {
+                              setEditing(null);
+                              if (name) run(renameSection(draft, c.name, x, name));
+                            }}
+                          />
+                        ) : (
+                          <button
+                            key={x}
+                            type="button"
+                            title={D.renameSection(x, c.name)}
+                            aria-label={D.renameSection(x, c.name)}
+                            onClick={() => setEditing({ kind: "section", cls: c.name, name: x })}
+                            className="grid h-[26px] min-w-[26px] cursor-text place-items-center rounded-[7px] bg-neutral-tint px-[7px] text-xs font-semibold text-ink-2 hover:bg-[#E3E6EC] hover:shadow-[inset_0_0_0_1px_var(--line-strong)]"
+                          >
+                            {x}
+                          </button>
+                        ),
+                      )}
                       {c.sections.length < MAX_SECTIONS ? (
                         <button
                           type="button"
@@ -375,10 +427,14 @@ function InlineName({
   onDone,
   onRemove,
   removeLabel,
+  narrow,
+  maxLength = 100,
 }: {
   initial: string;
   label: string;
   placeholder?: string;
+  narrow?: boolean;
+  maxLength?: number;
   onDone: (name: string | null) => void;
   onRemove?: () => void;
   removeLabel?: string;
@@ -397,7 +453,7 @@ function InlineName({
         aria-label={label}
         placeholder={placeholder}
         value={value}
-        maxLength={100}
+        maxLength={maxLength}
         onChange={(e) => setValue(e.target.value)}
         onFocus={(e) => e.currentTarget.select()}
         onBlur={() => finish(value)}
@@ -405,7 +461,7 @@ function InlineName({
           if (e.key === "Enter") finish(value);
           if (e.key === "Escape") finish(null);
         }}
-        className="h-7 w-28 rounded-md bg-card px-2 text-[12.5px] font-semibold text-foreground shadow-[inset_0_0_0_1px_var(--line-strong)] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25"
+        className={cn(narrow ? "w-16" : "w-28", "h-7 rounded-md bg-card px-2 text-[12.5px] font-semibold text-foreground shadow-[inset_0_0_0_1px_var(--line-strong)] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25")}
       />
       {onRemove ? (
         <button
