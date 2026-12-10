@@ -884,14 +884,6 @@ export class ExamConfigService {
             "This exam already has marks — its weight in the term can no longer change.",
           );
         }
-        // Marks-free but entry already open: the term maths can run from
-        // here on, so the sum must stay 100 with the NEW weight. Scheduled
-        // and ongoing exams are NOT checked per edit — rebalancing two of
-        // them (50/50 → 60/40) takes two edits, and the first would always
-        // be refused; the marks_entry transition re-checks the sum instead.
-        if (willCount && (exam.status === "marks_entry" || exam.status === "under_verification")) {
-          await this.assertTermWeightSum(tx, schoolId, exam.termId, examId, input.weightageInTerm ?? exam.weightageInTerm);
-        }
       }
 
       const [row] = await tx
@@ -977,20 +969,10 @@ export class ExamConfigService {
             `Coverage incomplete: ${gaps.length} counted subject(s) of some class(es) are missing from this exam. Every counted subject must be scheduled.`,
           );
         }
-        // Counting exams of a term sum to exactly 100 — misconfiguration
-        // fails loudly at blueprint time, never hides inside the term
-        // maths' renormalization. Non-counting exams (mocks, tests) skip.
-        if (exam.countsTowardTermResult) {
-          await this.assertTermWeightSum(tx, schoolId, exam.termId);
-        }
-      }
-
-      // Weights may be rebalanced freely while exams are scheduled or
-      // ongoing (updateExam does not check per edit then), so the sum is
-      // checked again the moment marks entry opens — before any term maths
-      // can run on this exam.
-      if (input.target === "marks_entry" && exam.status === "ongoing" && exam.countsTowardTermResult) {
-        await this.assertTermWeightSum(tx, schoolId, exam.termId);
+        // ADR-079: an exam has no weight in its term any more (how a term's
+        // exams join is the term result's setup), so nothing is summed here.
+        // The old "counting exams weigh exactly 100" check blocked a second
+        // exam in a term, and the v2 engine never read the weights.
       }
 
       if (input.target === "under_verification") {
@@ -1056,46 +1038,6 @@ export class ExamConfigService {
       }
       return row ?? null;
     });
-  }
-
-  /**
-   * The term's counting exams must weigh exactly 100. Shared by the
-   * scheduled transition and updateExam's post-scheduling weight edit —
-   * otherwise an edit between scheduling and the first mark drifts the sum
-   * and the term maths quietly renormalizes it away.
-   */
-  private async assertTermWeightSum(
-    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-    schoolId: string,
-    termId: string,
-    exceptExamId?: string,
-    replacementWeight?: string,
-  ) {
-    const termExams = await tx
-      .select({ id: exams.id, weightageInTerm: exams.weightageInTerm })
-      .from(exams)
-      .where(
-        and(
-          eq(exams.termId, termId),
-          eq(exams.schoolId, schoolId),
-          eq(exams.countsTowardTermResult, true),
-        ),
-      );
-    const sum = termExams.reduce(
-      (acc, e) =>
-        acc +
-        toHundredths(
-          exceptExamId != null && e.id === exceptExamId && replacementWeight != null
-            ? replacementWeight
-            : e.weightageInTerm,
-        ),
-      0n,
-    );
-    if (sum !== 10000n) {
-      throw new Error(
-        `Counting exams of this term weigh ${fromHundredths(sum)} — they must sum to exactly 100. Adjust the weightages first.`,
-      );
-    }
   }
 
   /**
