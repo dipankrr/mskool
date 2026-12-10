@@ -28,13 +28,13 @@ const MARKER_SHEET = "mskool";
 const EXAMPLE: Partial<Record<DraftFieldKey, string | Date>> = {
   name: EXCEL_EXAMPLE_NAME,
   admissionNumber: "1102",
-  dateOfBirth: new Date(Date.UTC(2015, 3, 12)),
+  dateOfBirth: "12-04-2015",
   gender: "Boy",
   guardianName: "Rakesh Sharma",
   relation: "Father",
   phone: "9830122345",
   isNewAdmission: "No",
-  admissionDate: new Date(Date.UTC(2021, 3, 1)),
+  admissionDate: "01-04-2021",
   address: "12 Park Road",
 };
 
@@ -98,21 +98,23 @@ export async function buildTemplate(opts: {
     if (kind === "blood") {
       validation = { type: "list", allowBlank: true, formulae: listOf(["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"]) };
     }
+    // Dates are kept as typed text, read later as day-month-year. A real Excel date
+    // would follow the PC's locale: on a US-set PC 03-11-2013 turns into 11 March.
     if (kind === "date") {
       validation = {
-        type: "date",
-        operator: "between",
+        type: "textLength",
+        operator: "lessThanOrEqual",
         allowBlank: true,
-        formulae: [new Date(Date.UTC(1990, 0, 1)), new Date(Date.UTC(2100, 0, 1))],
-        showErrorMessage: true,
-        errorTitle: "A date",
-        error: "Type a date like 12-04-2015.",
+        formulae: [20],
+        showInputMessage: true,
+        promptTitle: "Day-month-year",
+        prompt: "Like 12-04-2015",
       };
     }
     for (let r = 2; r <= ROWS + 1; r += 1) {
       const cell = ws.getCell(`${letter}${r}`);
       if (validation) cell.dataValidation = validation;
-      if (kind === "date") cell.numFmt = "dd-mm-yyyy";
+      if (kind === "date") cell.numFmt = "@";
       if (c.target !== "section" && TEXT_KEYS.has(c.target as DraftFieldKey)) cell.numFmt = "@";
     }
   });
@@ -252,6 +254,16 @@ export async function readFile(fileName: string, base64: string): Promise<ReadFi
         headers,
         keep.map((_, i) => body.slice(0, 8).map((r) => r[i] ?? "")),
       );
+  // A real date pasted into a text-formatted date column arrives as its serial
+  // number (42007); turn it back into the day it stands for.
+  if (isZip) {
+    guesses.forEach((g, i) => {
+      if (g !== "dateOfBirth" && g !== "admissionDate") return;
+      body.forEach((r) => {
+        if (/^\d{5}$/.test(r[i] ?? "")) r[i] = dmy(new Date(Date.UTC(1899, 11, 30) + Number(r[i]) * 86_400_000));
+      });
+    });
+  }
   const nameAt = guesses.indexOf("name");
   if (nameAt >= 0) body = body.filter((r) => r[nameAt] !== EXCEL_EXAMPLE_NAME);
   if (body.length > MAX_ROWS) {

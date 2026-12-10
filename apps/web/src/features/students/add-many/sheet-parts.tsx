@@ -16,7 +16,7 @@ import {
   Loader2Icon,
   RowsIcon,
 } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { DeskDialog, Tick, btn, inputClass, selectClass } from "@/features/exams/desk/ui";
@@ -59,23 +59,26 @@ export function useColumns(rows: readonly { values: Record<string, string> }[], 
 }
 
 /** A column header that opens Fill down, Set for every row, Sort and Hide. */
-export function ColumnMenu({
+export type ColumnAct = "fillDown" | "setAll" | "sort" | "hide";
+
+/** Memoised: a 200-row sheet redraws its header on every cell move otherwise. */
+export const ColumnMenu = memo(function ColumnMenu({
   col,
   emptyBelow,
   sorted,
-  onFillDown,
-  onSetAll,
-  onSort,
-  onHide,
+  canHide,
+  onAct,
 }: {
   col: Column;
   emptyBelow: number;
   sorted: boolean;
-  onFillDown: () => void;
-  onSetAll: () => void;
-  onSort: () => void;
-  onHide: (() => void) | null;
+  canHide: boolean;
+  onAct: (key: Column["key"], act: ColumnAct) => void;
 }) {
+  const onFillDown = () => onAct(col.key, "fillDown");
+  const onSetAll = () => onAct(col.key, "setAll");
+  const onSort = () => onAct(col.key, "sort");
+  const onHide = canHide ? () => onAct(col.key, "hide") : null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="group/head flex h-9 w-full items-center gap-1 px-2.5 text-left text-xs font-semibold text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground data-[popup-open]:bg-foreground/5 data-[popup-open]:text-foreground">
@@ -106,7 +109,7 @@ export function ColumnMenu({
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
+});
 
 /** The Columns button: every field, ticked when it shows. */
 export function ColumnsPicker({ shown, onToggle, section }: { shown: (key: DraftFieldKey) => boolean; onToggle: (key: DraftFieldKey, on: boolean) => void; section?: boolean }) {

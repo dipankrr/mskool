@@ -90,7 +90,23 @@ export function Grid({
   const wrap = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [box, setBox] = useState<Box | null>(null);
+  const [box, setBoxState] = useState<Box | null>(null);
+  // Where the input sits. Moving the selection only restyles the input; the grid
+  // redraws for a new box only while editing (the picker needs it), so a
+  // 200-row sheet doesn't render twice per arrow key.
+  const boxRef = useRef<Box | null>(null);
+  const setBox = useCallback((b: Box | null) => {
+    boxRef.current = b;
+    const el = input.current;
+    if (el) {
+      const p = b ?? { left: -9999, top: 0, width: 10, height: 10 };
+      el.style.left = `${p.left}px`;
+      el.style.top = `${p.top}px`;
+      el.style.width = `${p.width}px`;
+      el.style.height = `${p.height}px`;
+    }
+    setBoxState((was) => (state.current.editing || (was === null) !== (b === null) ? b : was));
+  }, []);
   const [hi, setHi] = useState(0);
   const h = useRef(handlers);
   const state = useRef({ rows, columns, sel, editing });
@@ -114,7 +130,7 @@ export function Grid({
     const a = td.getBoundingClientRect();
     const b = w.getBoundingClientRect();
     setBox({ left: a.left - b.left + w.scrollLeft, top: a.top - b.top + w.scrollTop, width: a.width, height: a.height, screenLeft: a.left, screenBottom: a.bottom });
-  }, []);
+  }, [setBox]);
 
   useLayoutEffect(() => {
     if (!sel) {
@@ -127,7 +143,7 @@ export function Grid({
     // The keyboard follows the selection unless someone is typing elsewhere.
     const active = document.activeElement;
     if (!active || active === document.body || wrap.current?.contains(active)) input.current?.focus({ preventScroll: true });
-  }, [sel, place, columns, rows.length]);
+  }, [sel, place, setBox, columns, rows.length]);
 
   useEffect(() => {
     const w = wrap.current;
@@ -223,6 +239,7 @@ export function Grid({
     const next = { rowId: s.rowId, key: s.key, mode, text: value };
     state.current = { ...state.current, editing: next };
     setEditing(next);
+    setBoxState(boxRef.current);
     const at = cs?.findIndex((x) => x.value === next.text || x.label === next.text) ?? -1;
     setHi(mode === "edit" && at >= 0 ? at : 0);
   };
@@ -312,12 +329,20 @@ export function Grid({
       case "Escape":
         h.current.onSel(null);
         return;
-      case "Home":
+      // Home and End move along the row; with Ctrl, to the sheet's first or last row.
+      case "Home": {
         e.preventDefault();
-        return h.current.onSel({ rowId: s.rowId, key: state.current.columns[0]!.key });
-      case "End":
+        const rowId = mod ? (state.current.rows[0]?.id ?? s.rowId) : s.rowId;
+        // The first column is pinned, so it never scrolls itself into view.
+        if (wrap.current) wrap.current.scrollLeft = 0;
+        return h.current.onSel({ rowId, key: state.current.columns[0]!.key });
+      }
+      case "End": {
         e.preventDefault();
-        return h.current.onSel({ rowId: s.rowId, key: state.current.columns[state.current.columns.length - 1]!.key });
+        const all = state.current.rows;
+        const rowId = mod ? (all[all.length - 1]?.id ?? s.rowId) : s.rowId;
+        return h.current.onSel({ rowId, key: state.current.columns[state.current.columns.length - 1]!.key });
+      }
     }
   };
 
@@ -461,7 +486,6 @@ export function Grid({
           "absolute z-[25] bg-card px-2.5 text-[13.5px] outline-2 -outline-offset-2 outline-primary placeholder:text-faint",
           !showing && "pointer-events-none caret-transparent opacity-0",
         )}
-        style={box ? { left: box.left, top: box.top, width: box.width, height: box.height } : { left: -9999, top: 0, width: 10, height: 10 }}
       />
 
       {rect && typeof document !== "undefined"

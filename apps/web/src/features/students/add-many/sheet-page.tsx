@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { Card, Crumbs, Empty, NoAccess, Note, PageHead, Skeleton, Tabs, Tag, btn } from "@/features/exams/desk/ui";
+import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { newRowId, sectionFinder, showCell, type ColKey } from "./cells";
@@ -21,7 +22,7 @@ import { FixList, SAME_KINDS, oneEach } from "./fix-list";
 import { AddRowButton, Grid, type GridHandlers, type GridRow, type Mark, type Sel } from "./grid";
 import { sheetHref } from "./links";
 import { PaperDialog } from "./paper-dialog";
-import { CellBar, ColumnMenu, ColumnsPicker, KeysHelp, SetAllDialog, SyncBadge, readsAs, useColumns } from "./sheet-parts";
+import { CellBar, ColumnMenu, type ColumnAct, ColumnsPicker, KeysHelp, SetAllDialog, SyncBadge, readsAs, useColumns } from "./sheet-parts";
 
 type Chip = "all" | "new" | `p${number}`;
 type Modal =
@@ -100,7 +101,8 @@ export function DraftSheetPage() {
   const isNewDefault = newParam === "1" ? "Yes" : newParam === "0" ? "No" : undefined;
   const lastPosition = rows.reduce((n, r) => Math.max(n, r.position), -1);
 
-  const problems = useMemo(() => new Map(rows.map((r) => [r.id, isBlank(r) ? [] : draft.problemsOf(r)])), [rows, draft]);
+  const problemsOf = draft.problemsOf;
+  const problems = useMemo(() => new Map(rows.map((r) => [r.id, isBlank(r) ? [] : problemsOf(r)])), [rows, problemsOf]);
   const blocking = useCallback((id: string) => (problems.get(id) ?? []).filter((p) => p.blocks), [problems]);
 
   const lead = useCallback(
@@ -300,17 +302,27 @@ export function DraftSheetPage() {
     const ids = shown.slice(startAt + 1).filter((r) => !isBlank(r) && !valueOf(r, key).trim()).map((r) => r.id);
     return { value, ids };
   };
+  const fillOf = (key: ColKey) => (key === "section" ? { value: "", ids: [] as string[] } : fillFrom(key));
+  // The menus act through a ref so they keep one callback and skip redraws.
+  const actRef = useRef<(key: ColKey, act: ColumnAct) => void>(() => {});
+  actRef.current = (key, act) => {
+    if (act === "fillDown") {
+      const fd = fillOf(key);
+      if (fd.value) setCell(fd.ids, key, fd.value);
+    } else if (act === "setAll") setModal({ kind: "setAll", key, ids: checked.size > 0 ? [...checked] : filled.map((r) => r.id) });
+    else if (act === "sort") setSortKey(sortKey === key ? null : key);
+    else if (key !== "name" && key !== "section") cols.hide(key);
+  };
+  const onColumnAct = useCallback((key: ColKey, act: ColumnAct) => actRef.current(key, act), []);
   const columnMenu = (col: (typeof columns)[number]) => {
-    const fd = col.key === "section" ? { value: "", ids: [] } : fillFrom(col.key);
+    const fd = fillOf(col.key);
     return (
       <ColumnMenu
         col={col}
         emptyBelow={fd.value ? fd.ids.length : 0}
         sorted={sortKey === col.key}
-        onFillDown={() => fd.value && setCell(fd.ids, col.key, fd.value)}
-        onSetAll={() => setModal({ kind: "setAll", key: col.key, ids: checked.size > 0 ? [...checked] : filled.map((r) => r.id) })}
-        onSort={() => setSortKey(sortKey === col.key ? null : col.key)}
-        onHide={col.key === "name" || col.key === "section" ? null : () => cols.hide(col.key)}
+        canHide={col.key !== "name" && col.key !== "section"}
+        onAct={onColumnAct}
       />
     );
   };
@@ -742,6 +754,20 @@ function SameDialog({
   const other = problems.find((p) => p.otherRowId);
   const otherRow = other?.otherRowId ? rows.find((r) => r.id === other.otherRowId) : undefined;
   const saved = problems.find((p) => p.kind === "already_saved" && p.studentId);
+  const { base } = useAddManyBase();
+  const savedQ = trpc.student.byId.useQuery({ ...base, id: saved?.studentId ?? "" }, { enabled: Boolean(saved?.studentId), retry: false });
+  const s = savedQ.data;
+  const savedValues: Record<string, string> | null = s
+    ? {
+        name: [s.firstName, s.middleName, s.lastName].filter(Boolean).join(" "),
+        admissionNumber: s.admissionNumber,
+        dateOfBirth: String(s.dateOfBirth),
+        gender: s.gender,
+        address: s.addressLine1 ?? "",
+      }
+    : null;
+  const right: Record<string, string> | null = otherRow?.values ?? savedValues;
+  const otherHead = otherRow ? c.same.other : saved ? c.same.saved : null;
   const keys: DraftFieldKey[] = ["name", "admissionNumber", "dateOfBirth", "gender", "guardianName", "phone", "address"];
   const ids = problems.flatMap((p) => [p.studentId, p.otherRowId].filter((x): x is string => Boolean(x)));
   return (
@@ -757,18 +783,23 @@ function SameDialog({
               <tr className="bg-sunk text-left text-xs text-muted-foreground">
                 <th className="w-[130px] px-3 py-2 font-semibold" />
                 <th className="px-3 py-2 font-semibold">{c.same.thisRow}</th>
-                {otherRow ? <th className="px-3 py-2 font-semibold">{c.same.other}</th> : null}
+                {otherHead ? <th className="px-3 py-2 font-semibold">{otherHead}</th> : null}
               </tr>
             </thead>
             <tbody>
               {keys.map((k) => {
                 const a = showCell(k, row.values[k]);
-                const b = otherRow ? showCell(k, otherRow.values[k]) : null;
+                const b = right ? showCell(k, right[k]) : null;
+                const notKept = !otherRow && saved && (k === "guardianName" || k === "phone");
                 return (
                   <tr key={k} className="border-t">
                     <td className="px-3 py-1.5 text-xs font-semibold text-muted-foreground">{draftField(k).label}</td>
                     <td className="px-3 py-1.5">{a || <span className="text-faint">—</span>}</td>
-                    {otherRow ? <td className={cn("px-3 py-1.5", b && a && b !== a && "font-semibold text-caution")}>{b || <span className="text-faint">—</span>}</td> : null}
+                    {otherHead ? (
+                      <td className={cn("px-3 py-1.5", b && a && b !== a && "font-semibold text-caution")}>
+                        {notKept ? <span className="text-xs text-faint">on the profile</span> : savedQ.isLoading && !otherRow ? <span className="inline-block h-3 w-20 animate-pulse rounded bg-neutral-tint" /> : b || <span className="text-faint">—</span>}
+                      </td>
+                    ) : null}
                   </tr>
                 );
               })}
@@ -784,7 +815,7 @@ function SameDialog({
         </div>
         {saved?.studentId ? (
           <Note tone="info" action={<Link href={`/students/${saved.studentId}`} target="_blank" className={btn.secSm}>{c.same.openStudent}</Link>}>
-            {c.same.saved}: compare with the student&apos;s profile.
+            Guardian and phone of the saved student are on their profile.
           </Note>
         ) : null}
         <div className="flex justify-end gap-2">
@@ -813,7 +844,7 @@ function DoneDialog({ out, target, leftInDraft, onKeep, onBoard }: { out: DraftS
           <DialogDescription className="mt-1">{c.save.doneBody(target)}</DialogDescription>
         </div>
         <div className="space-y-2 text-[13px]">
-          {numbers.length > 0 ? <div className="rounded-[10px] bg-sunk px-3 py-2 text-center text-muted-foreground">{c.save.numbers(numbers[0]!, numbers[numbers.length - 1]!)}</div> : null}
+          {numbers.length > 0 ? <div className="rounded-[10px] bg-sunk px-3 py-2 text-center text-muted-foreground">{c.save.numbers(numbers)}</div> : null}
           {out.siblings > 0 ? <Note tone="info">{c.save.siblings(out.siblings)}</Note> : null}
           {out.failed.length > 0 ? <Note tone="cri">{c.save.failed(out.failed.length)}</Note> : null}
         </div>

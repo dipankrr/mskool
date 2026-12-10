@@ -317,10 +317,12 @@ export function SavedSheetPage() {
               col={col}
               emptyBelow={0}
               sorted={sortKey === col.key}
-              onFillDown={() => undefined}
-              onSetAll={() => setSetAll(col.key)}
-              onSort={() => setSortKey(sortKey === col.key ? null : col.key)}
-              onHide={col.key === "name" ? null : () => cols.hide(col.key)}
+              canHide={col.key !== "name"}
+              onAct={(key, act) => {
+                if (act === "setAll") setSetAll(key);
+                else if (act === "sort") setSortKey(sortKey === key ? null : key);
+                else if (act === "hide" && key !== "name") cols.hide(key);
+              }}
             />
           )}
           footer={<AddRowButton onAdd={() => setSel({ rowId: addRow(), key: "name" })} />}

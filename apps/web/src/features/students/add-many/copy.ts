@@ -215,7 +215,15 @@ export const addManyCopy = {
     doneBody: (cls: string) => `They are on the register of ${cls} now.`,
     siblings: (n: number) => `${n} joined a family already at the school (same phone).`,
     failed: (n: number) => `${n} couldn't save and ${s(n, "stays", "stay")} in the draft with the reason.`,
-    numbers: (first: string, last: string) => (first === last ? `Admission number ${first}` : `Admission numbers ${first} to ${last}`),
+    numbers: (list: string[]) => {
+      if (list.length === 1) return `Admission number ${list[0]}`;
+      // A run (A-101, A-102, A-103) reads as a range; anything else is listed.
+      const tail = (x: string) => Number(/(\d+)$/.exec(x)?.[1] ?? NaN);
+      const head = (x: string) => x.replace(/\d+$/, "");
+      const run = list.every((x, i) => i === 0 || (head(x) === head(list[0]!) && tail(x) === tail(list[i - 1]!) + 1));
+      if (run) return `Admission numbers ${list[0]} to ${list[list.length - 1]}`;
+      return list.length <= 5 ? `Admission numbers ${list.join(", ")}` : `Admission numbers ${list.slice(0, 4).join(", ")} and ${list.length - 4} more`;
+    },
     toBoard: "Back to Add many",
     keep: "Keep working on the draft",
     photos: "Add their photos",

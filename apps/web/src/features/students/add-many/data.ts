@@ -61,6 +61,12 @@ const toLocal = (r: DraftRowView): LocalRow => ({
 });
 
 /** Register order: page and line, then as typed (the server groups by section). */
+/** Blank rows kept below fresh server rows take positions after them, so they
+ *  stay at the bottom once typed in and saved. */
+function after<T extends { position: number }>(served: readonly { position: number }[], blanks: T[]): T[] {
+  const last = served.reduce((n, r) => Math.max(n, r.position), -1);
+  return blanks.map((r, i) => (r.position > last ? r : { ...r, position: last + 1 + i }));
+}
 const inOrder = (rows: DraftRowView[]): LocalRow[] => [...rows].sort((a, b) => a.position - b.position).map(toLocal);
 
 /** Nothing typed in yet (the start question's New admission doesn't count). */
@@ -264,7 +270,7 @@ export function useDraft(target: { classId: string; sectionId?: string }) {
         ...(replacePages && replacePages.length > 0 ? { replacePages } : {}),
       });
       // Blank rows typed but not sent yet stay at the bottom.
-      const blanks = rowsRef.current.filter((r) => isBlank(r) && !out.rows.some((x) => x.id === r.id));
+      const blanks = after(out.rows, rowsRef.current.filter((r) => isBlank(r) && !out.rows.some((x) => x.id === r.id)));
       rowsRef.current = [...inOrder(out.rows), ...blanks];
       setRowsState(rowsRef.current);
       setViews(new Map(out.rows.map((r) => [r.id, r])));
@@ -280,7 +286,7 @@ export function useDraft(target: { classId: string; sectionId?: string }) {
   const reload = useCallback(async () => {
     const fresh = await sheet.refetch();
     if (fresh.data) {
-      const blanks = rowsRef.current.filter((r) => isBlank(r) && !fresh.data.rows.some((x) => x.id === r.id));
+      const blanks = after(fresh.data.rows, rowsRef.current.filter((r) => isBlank(r) && !fresh.data.rows.some((x) => x.id === r.id)));
       rowsRef.current = [...inOrder(fresh.data.rows), ...blanks];
       setRowsState(rowsRef.current);
       setViews(new Map(fresh.data.rows.map((r) => [r.id, r])));

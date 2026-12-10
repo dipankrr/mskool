@@ -493,7 +493,8 @@ export const MARKER = "MSKOOL v1";
 /** The question the clerk sends with the photos. */
 export function chatbotQuestion(q: ChatbotQuestionInput): string {
   const cols = ["page", "line", ...(q.sectionName ? [] : ["section"]), ...q.fields.map((k) => draftField(k).code)];
-  const where = q.sectionName ? `Class ${q.className}, section ${q.sectionName}` : `Class ${q.className} (sections ${q.sectionNames.join(", ")})`;
+  const klass = /^class\b/i.test(q.className) ? q.className : `Class ${q.className}`;
+  const where = q.sectionName ? `${klass}, section ${q.sectionName}` : `${klass} (sections ${q.sectionNames.join(", ")})`;
   const colHelp = q.fields
     .map((k) => {
       const f = draftField(k);

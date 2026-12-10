@@ -189,12 +189,12 @@ function FixCard({ row, lead, problems, actions }: { row: LocalRow; lead: string
           {!fixed ? (
             <div className="mt-2 space-y-2">
               {problems
-                .filter((p) => p.field && !SAME_KINDS.includes(p.kind) && p.kind !== "number_taken" && p.kind !== "number_twice")
+                .filter((p) => p.field && !SAME_KINDS.includes(p.kind))
                 .map((p) => (
                   <FieldFix key={`${p.kind}-${p.field}`} row={row} problem={p} actions={actions} />
                 ))}
               {problems
-                .filter((p) => !p.field || SAME_KINDS.includes(p.kind) || p.kind === "number_taken" || p.kind === "number_twice")
+                .filter((p) => !p.field || SAME_KINDS.includes(p.kind))
                 .filter((p) => p.kind !== "missing_line")
                 .map((p) => (
                   <div key={`${p.kind}-${p.message}`} className="flex items-center gap-2 text-[13px]">
