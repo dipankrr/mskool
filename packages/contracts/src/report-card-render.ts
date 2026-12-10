@@ -49,6 +49,8 @@ export type RenderCardData = {
   passed: boolean | null;
   outcome: string | null;
   attendance: { attended: number; working: number; percent: string } | null;
+  /** ADR-087: set when the school's first day on mskool falls after the period's start. */
+  attendanceCoverage?: { coverage: "none" | "partly"; since: string };
   remark: string | null;
   subjects: {
     subjectId: string;

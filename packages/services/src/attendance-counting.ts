@@ -71,14 +71,52 @@ export function enrolledRanges(
 }
 
 /**
- * Rule 4: **a school's count starts when the school started marking.** A
+ * Rule 4: **a school's count starts when the school started on mskool.** A
  * school that starts using the app partway through its session has no marks
  * for the months before, so a child's working days begin at the later of
- * their enrolment date and the first day the school marked anyone this
- * session. Null (nothing marked yet) leaves the enrolment date as it is.
+ * their enrolment date and the school's start (`schoolStart`). Null leaves
+ * the enrolment date as it is.
+ *
+ * The school's start is `schoolCountingStart`: the session's first day on
+ * mskool when the school set one (ADR-087), else the first day it marked
+ * anyone this session.
  */
-export function countingStart(enrollmentDate: string, schoolFirstMark: string | null): string {
-  return schoolFirstMark && schoolFirstMark > enrollmentDate ? schoolFirstMark : enrollmentDate;
+export function countingStart(enrollmentDate: string, schoolStart: string | null): string {
+  return schoolStart && schoolStart > enrollmentDate ? schoolStart : enrollmentDate;
+}
+
+/**
+ * Where a school's count starts (rule 4). The first day on mskool
+ * (`academic_years.on_mskool_from`, ADR-087) wins when set, even if the
+ * school's first mark came later: from that day on, an unmarked working day
+ * is a day the school did not mark, not a day before mskool. With no first
+ * day set, the first day the school marked anyone (null: nothing marked).
+ */
+export function schoolCountingStart(
+  onMskoolFrom: string | null,
+  schoolFirstMark: string | null,
+): string | null {
+  return onMskoolFrom ?? schoolFirstMark;
+}
+
+/**
+ * How much of a period mskool saw (ADR-087), for screens that must not print
+ * the months before the school's first day on mskool as 0 / 0:
+ * - "none": the period ended before that day; there is no figure, show "—";
+ * - "partly": the period straddles it; the figure counts from `since`;
+ * - "fully": no first day set, or the period starts on or after it.
+ * Both ends inclusive ISO dates.
+ */
+export type MskoolCoverage = "none" | "partly" | "fully";
+
+export function mskoolCoverage(
+  periodStart: string,
+  periodEnd: string,
+  onMskoolFrom: string | null,
+): MskoolCoverage {
+  if (!onMskoolFrom || onMskoolFrom <= periodStart) return "fully";
+  if (onMskoolFrom > periodEnd) return "none";
+  return "partly";
 }
 
 export function isOnBooks(ranges: readonly DateRange[], iso: string): boolean {

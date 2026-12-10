@@ -162,7 +162,7 @@ export const feesRouter = router({
           method: "GET",
           path: "/fee-settings/session",
           tags: ["fees"],
-          summary: "A session's fee months, due day and receipt numbering",
+          summary: "A session's fee months, due day, receipt numbering and fees taken before mskool",
           protect: true,
         },
       })
@@ -178,7 +178,7 @@ export const feesRouter = router({
           method: "PATCH",
           path: "/fee-settings/session",
           tags: ["fees"],
-          summary: "Set a session's fee months, due day and receipt numbering",
+          summary: "Set a session's fee months, due day, receipt numbering and fees taken before mskool",
           protect: true,
         },
       })

@@ -325,6 +325,10 @@ export const feeSessionSettings = pgTable(
     // `YYYY-MM` keys, in session order. Empty means every month of the session.
     chargedMonths: jsonb().$type<string[]>().notNull().default(sql`'[]'::jsonb`),
     dueDay: smallint().notNull().default(1),
+    // Fee heads the school collected before its first day on mskool (ADR-087):
+    // their one-time and per-term lines that start before that day are not
+    // billed this session.
+    takenBeforeMskool: jsonb().$type<string[]>().notNull().default(sql`'[]'::jsonb`),
 
     updatedAt: timestamp({ withTimezone: true })
       .notNull()

@@ -70,7 +70,7 @@ export function TopBar({
             ) : null}
           </>
         ) : (
-          <b className="font-semibold text-foreground">{t.today}</b>
+          <b className="font-semibold text-foreground">{pathname.startsWith("/setup") ? t.setup : t.today}</b>
         )}
       </nav>
 

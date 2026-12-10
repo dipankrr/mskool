@@ -4042,3 +4042,32 @@ production row can start on the new kind.
 bits instead of 122. Anyone who sees an id can read when the row was made. Ids are not secrets
 here (every read is authorized), so this is accepted; a value that must be unguessable (a token,
 a share link) must not be a v7 primary key.
+
+## ADR-087 - School setup hub: checks read from real data, and a first day on mskool
+
+**Context.** A newly signed school gets a login and nothing that tells it what to set up, in what
+order, or why a screen is empty. Most schools join partway through a session. The plan is
+`.kilo/plans/2026-12-11-onboarding.md`; mockup `docs/design/web/prototype/setup-v4.html`.
+
+**Decision.**
+
+- **Checks, not a wizard.** A server registry of setup steps, grouped by module. Each step works out
+  "done" from the school's own records (a class with no fee plan, no teachers yet), so it can never
+  disagree with the screens. `setup.status` returns every step with its state: done, to do, next,
+  waiting (on another step), using a default, skipped. Only two things are stored: the day-one
+  answers and steps skipped on purpose (`school_setup`, `setup_step_skips`, migration 0080).
+- **First day on mskool** is `academic_years.on_mskool_from` (null = the session start). The session
+  stays real: no squeezed one-day term. Attendance counts from the later of the enrolment date and
+  this day. Fee billing for students already there starts at this day, not the session start.
+  Screens show the time before it as "before mskool", not as empty months or 0 / 0.
+- **Fees taken before mskool** are fee heads listed on the session's fee settings
+  (`taken_before_mskool`). Their one-time and per-term lines that start before the first day are
+  not billed this session. Which heads is asked in Fee setup, not on day one.
+- **Templates** create an editable draft and merge into what exists; they never overwrite, never
+  set fee amounts, and are not linked once applied.
+- **Students come in through Add many** (ADR-084), extended. No second import screen.
+- Attendance before the first day (generated day records from per-term totals, and copying real
+  absences from the paper register) is release 2, before a mid-year school's first March.
+
+**Not in this release:** generated attendance, bulk Term 1 marks, "paid up to", promotion and year
+end, the mobile hub, our own cross-school progress view.

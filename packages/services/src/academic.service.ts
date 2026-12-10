@@ -4,14 +4,15 @@ import {
   type DataScope,
   type ScopeColumns,
 } from "@repo/authz";
-import type {
-  CreateAcademicYearInput,
-  CreateClassInput,
-  CreateSectionInput,
-  SetupStatus,
-  UpdateAcademicYearInput,
-  UpdateClassInput,
-  UpdateSectionInput,
+import {
+  ON_MSKOOL_OUTSIDE,
+  type CreateAcademicYearInput,
+  type CreateClassInput,
+  type CreateSectionInput,
+  type SetupStatus,
+  type UpdateAcademicYearInput,
+  type UpdateClassInput,
+  type UpdateSectionInput,
 } from "@repo/contracts";
 import { db } from "@repo/db";
 import {
@@ -401,7 +402,11 @@ export class AcademicService {
       // Locked: a term saved meanwhile is checked against these dates (the
       // term writes lock the same row).
       const [before] = await tx
-        .select({ startDate: academicYears.startDate, endDate: academicYears.endDate })
+        .select({
+          startDate: academicYears.startDate,
+          endDate: academicYears.endDate,
+          onMskoolFrom: academicYears.onMskoolFrom,
+        })
         .from(academicYears)
         .where(where)
         .for("update");
@@ -409,6 +414,17 @@ export class AcademicService {
 
       const startDate = input.startDate ?? before.startDate;
       const endDate = input.endDate ?? before.endDate;
+      // ADR-087: the first day on mskool stays inside the session, whether the
+      // patch moves that day or the session's dates around it.
+      const onMskoolFrom = input.onMskoolFrom === undefined ? before.onMskoolFrom : input.onMskoolFrom;
+      if (onMskoolFrom != null && (onMskoolFrom < startDate || onMskoolFrom > endDate)) {
+        throw refuse(
+          "BAD_REQUEST",
+          input.onMskoolFrom === undefined
+            ? `The first day on mskool (${onMskoolFrom}) would fall outside the session with these dates. Move that day first, or keep the session around it.`
+            : ON_MSKOOL_OUTSIDE,
+        );
+      }
       if (startDate !== before.startDate || endDate !== before.endDate) {
         const outside = await tx
           .select({ name: terms.name })

@@ -8,6 +8,8 @@ import {
   hasAttendanceMarks,
   isOnBooks,
   monthBounds,
+  mskoolCoverage,
+  schoolCountingStart,
 } from "./attendance-counting";
 
 /** Weekdays Mon-Fri between two ISO dates, inclusive. */
@@ -218,5 +220,47 @@ describe("countingStart (a school that starts mid-session)", () => {
     });
     expect([counts.workingDays, counts.daysAttended]).toEqual([5, 5]);
     expect(attendancePercent(counts.daysAttended, counts.workingDays)).toBe("100.00");
+  });
+});
+
+describe("schoolCountingStart (ADR-087: first day on mskool)", () => {
+  it("uses the first day on mskool when set, even when marking began later", () => {
+    expect(schoolCountingStart("2026-12-15", "2027-01-05")).toBe("2026-12-15");
+  });
+
+  it("uses the first day on mskool when marks came earlier", () => {
+    expect(schoolCountingStart("2026-12-15", "2026-12-01")).toBe("2026-12-15");
+  });
+
+  it("falls back to the school's first mark when no first day is set", () => {
+    expect(schoolCountingStart(null, "2026-11-26")).toBe("2026-11-26");
+    expect(schoolCountingStart(null, null)).toBeNull();
+  });
+
+  it("a session-start admission counts from the first day on mskool", () => {
+    const start = countingStart("2026-04-01", schoolCountingStart("2026-12-15", null));
+    expect(start).toBe("2026-12-15");
+    // A child who joined after that day still counts from their own date.
+    expect(countingStart("2027-01-10", schoolCountingStart("2026-12-15", null))).toBe("2027-01-10");
+  });
+});
+
+describe("mskoolCoverage", () => {
+  it("is fully when no first day is set", () => {
+    expect(mskoolCoverage("2026-04-01", "2026-09-30", null)).toBe("fully");
+  });
+
+  it("is none for a term that ended before the first day", () => {
+    expect(mskoolCoverage("2026-04-01", "2026-09-30", "2026-12-15")).toBe("none");
+  });
+
+  it("is partly for a term that straddles it, both ends inclusive", () => {
+    expect(mskoolCoverage("2026-10-01", "2027-03-31", "2026-12-15")).toBe("partly");
+    expect(mskoolCoverage("2026-10-01", "2026-12-15", "2026-12-15")).toBe("partly");
+  });
+
+  it("is fully when the period starts on or after the first day", () => {
+    expect(mskoolCoverage("2026-12-15", "2027-03-31", "2026-12-15")).toBe("fully");
+    expect(mskoolCoverage("2027-01-01", "2027-03-31", "2026-12-15")).toBe("fully");
   });
 });

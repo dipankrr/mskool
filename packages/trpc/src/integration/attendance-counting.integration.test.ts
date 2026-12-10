@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { and, eq, gte, inArray, like, lte, min } from "drizzle-orm";
+import { and, eq, gte, inArray, like, lte, min, sql } from "drizzle-orm";
 
 import type { DataScope } from "@repo/authz";
 import { db } from "@repo/db";
 import {
   academicCalendar,
+  academicYears,
   attendanceRecords,
   attendanceSummary,
   dailyAttendanceStatus,
@@ -13,11 +14,15 @@ import {
   students,
 } from "@repo/db/schema";
 import {
+  academicService,
   attendancePercent,
+  attendancePercentSql,
   attendanceService,
   attendanceToDate,
   countingStart,
   enrollmentService,
+  loadAttendanceSoFarContext,
+  loadMskoolCoverage,
   studentService,
 } from "@repo/services";
 
@@ -244,6 +249,81 @@ describe("attendance counting", () => {
       );
     }
     expect((await annualOf()).daysAttended).toBe(2);
+  }, 120_000);
+
+  it("counts from the first day on mskool when the session has one (ADR-087)", async () => {
+    const yearId = world.currentYearAId;
+    const { student } = await admit("2025-04-01");
+    await expect(
+      academicService.updateAcademicYear(school, yearId, { onMskoolFrom: "2026-04-01" }),
+    ).rejects.toThrow(/first day on mskool/);
+
+    const [before] = await db
+      .select({ onMskoolFrom: academicYears.onMskoolFrom })
+      .from(academicYears)
+      .where(eq(academicYears.id, yearId));
+    try {
+      const saved = await academicService.updateAcademicYear(school, yearId, {
+        onMskoolFrom: "2025-12-15",
+      });
+      expect(saved?.onMskoolFrom).toBe("2025-12-15");
+      // Moving the session's start past that day is refused too.
+      await expect(
+        academicService.updateAcademicYear(school, yearId, { startDate: "2026-01-01" }),
+      ).rejects.toThrow(/first day on mskool/);
+
+      await mark("2025-12-16", [{ studentId: student.id, status: "present" }]);
+
+      // Enrolled at the session start: working days begin on Dec 15, not April
+      // and not the school's first mark.
+      const working = await workingBetween("2025-12-15", "2026-01-15");
+      const soFar = await attendanceToDate(db, {
+        schoolId: world.schoolA1Id,
+        academicYearId: yearId,
+        studentIds: [student.id],
+        asOf: "2026-01-15",
+      });
+      expect(soFar.get(student.id)).toMatchObject({
+        workingDays: working,
+        daysAttended: 1,
+        percentage: attendancePercent(1, working),
+      });
+
+      // The stored annual summary counts the same way.
+      const annual = (await summariesOf(student.id)).find((r) => r.periodType === "annual");
+      expect(annual!.workingDays).toBe(await workingBetween("2025-12-15", "2026-03-31"));
+
+      // The SQL twin agrees.
+      const context = await loadAttendanceSoFarContext(db, {
+        schoolId: world.schoolA1Id,
+        academicYearId: yearId,
+        asOf: "2026-01-15",
+      });
+      expect(context?.schoolStart).toBe("2025-12-15");
+      const [sqlRow] = await db
+        .select({ pct: attendancePercentSql(context!, sql`${student.id}::uuid`) })
+        .from(students)
+        .where(eq(students.id, student.id));
+      expect(sqlRow?.pct).toBe(Math.round(Number(attendancePercent(1, working))));
+
+      // Term 1 ended before mskool: no figure. Term 2 straddles it.
+      const cover = (term: "T1" | "T2") =>
+        loadMskoolCoverage(db, {
+          schoolId: world.schoolA1Id,
+          academicYearId: yearId,
+          ...(term === "T1"
+            ? { from: "2025-04-01", to: "2025-09-30" }
+            : { from: "2025-10-01", to: "2026-03-31" }),
+        });
+      expect(await cover("T1")).toEqual({ coverage: "none", since: "2025-12-15" });
+      expect(await cover("T2")).toEqual({ coverage: "partly", since: "2025-12-15" });
+    } finally {
+      await db
+        .update(academicYears)
+        .set({ onMskoolFrom: before?.onMskoolFrom ?? null })
+        .where(eq(academicYears.id, yearId));
+      await attendanceService.recomputeSummary(school, yearId, [student.id]);
+    }
   }, 120_000);
 
   it("saves a 15-student register (timing)", async () => {

@@ -7,7 +7,7 @@ import {
   studentEnrollments,
   terms,
 } from "@repo/db/schema";
-import { sql, type AnyColumn, type SQL } from "drizzle-orm";
+import { and, eq, sql, type AnyColumn, type SQL } from "drizzle-orm";
 
 import {
   WORKING_DAY_TYPES,
@@ -16,7 +16,10 @@ import {
   countAttendance,
   countingStart,
   enrolledRanges,
+  mskoolCoverage,
+  schoolCountingStart,
   type AttendanceCounts,
+  type MskoolCoverage,
   type AttendanceStatusValue,
   type DateRange,
 } from "./attendance-counting";
@@ -32,15 +35,18 @@ export type CountingInputs = {
   lateCountsAsPresent: boolean;
   statusesByStudent: Map<string, { date: string; status: AttendanceStatusValue }[]>;
   rangesByStudent: Map<string, DateRange[]>;
-  /** The year's dates; null when the year is not this school's. */
-  year: { startDate: string; endDate: string } | null;
+  /**
+   * The year's dates and its first day on mskool (ADR-087, null = the
+   * session start); null when the year is not this school's.
+   */
+  year: { startDate: string; endDate: string; onMskoolFrom: string | null } | null;
   terms: { id: string; startDate: string; endDate: string }[];
 };
 
 type LoadedRow = {
   working: string[] | null;
   late: boolean | null;
-  year: { startDate: string; endDate: string } | null;
+  year: { startDate: string; endDate: string; onMskoolFrom: string | null } | null;
   terms: { id: string; startDate: string; endDate: string }[] | null;
   enrollments:
     | {
@@ -87,7 +93,8 @@ export async function loadCountingInputs(
       (SELECT p.late_counts_as_present
          FROM ${attendancePolicies} p
         WHERE p.school_id = ${input.schoolId}) AS late,
-      (SELECT json_build_object('startDate', y.start_date, 'endDate', y.end_date)
+      (SELECT json_build_object('startDate', y.start_date, 'endDate', y.end_date,
+                                'onMskoolFrom', y.on_mskool_from)
          FROM ${academicYears} y
         WHERE y.id = ${input.academicYearId}
           AND y.school_id = ${input.schoolId}) AS year,
@@ -142,7 +149,8 @@ export async function loadCountingInputs(
   // child's working days, so an existing child is not shown at 15%. A school
   // that marked from the session's first day is unaffected; a section that
   // fell behind after the school started still shows its unmarked days.
-  const schoolStart = row?.school_first_mark ?? null;
+  // A first day on mskool set on the session (ADR-087) replaces the first mark.
+  const schoolStart = schoolCountingStart(row?.year?.onMskoolFrom ?? null, row?.school_first_mark ?? null);
 
   const rangesByStudent = new Map<string, DateRange[]>();
   for (const studentId of studentIds) {
@@ -221,6 +229,36 @@ export async function attendanceToDate(
   return out;
 }
 
+/** How much of a period mskool saw, and from when (ADR-087). */
+export type MskoolPeriodCoverage = {
+  coverage: MskoolCoverage;
+  /** The first day on mskool when the period is "partly" or "none"; null when "fully". */
+  since: string | null;
+};
+
+/**
+ * `mskoolCoverage` for a period of one school year (default: the whole
+ * year), reading the year's first day on mskool. Null when the year is not
+ * the named school's. A "none" period has no attendance figure: show "—",
+ * never 0 / 0.
+ */
+export async function loadMskoolCoverage(
+  exec: AttendanceExecutor,
+  input: { schoolId: string; academicYearId: string; from?: string; to?: string },
+): Promise<MskoolPeriodCoverage | null> {
+  const [year] = await exec
+    .select({
+      startDate: academicYears.startDate,
+      endDate: academicYears.endDate,
+      onMskoolFrom: academicYears.onMskoolFrom,
+    })
+    .from(academicYears)
+    .where(and(eq(academicYears.id, input.academicYearId), eq(academicYears.schoolId, input.schoolId)));
+  if (!year) return null;
+  const coverage = mskoolCoverage(input.from ?? year.startDate, input.to ?? year.endDate, year.onMskoolFrom);
+  return { coverage, since: coverage === "fully" ? null : year.onMskoolFrom };
+}
+
 /** What the SQL so-far figure needs about one school year, read once per request. */
 export type AttendanceSoFarContext = {
   schoolId: string;
@@ -230,12 +268,16 @@ export type AttendanceSoFarContext = {
   /** The last counted day: the year's end, or `asOf` if that is earlier. */
   to: string;
   lateCountsAsPresent: boolean;
-  /** The first day this school marked anyone this session (rule 4). */
-  schoolFirstMark: string | null;
+  /**
+   * Where the school's count starts (rule 4, `schoolCountingStart`): the
+   * session's first day on mskool when set, else the first day this school
+   * marked anyone this session.
+   */
+  schoolStart: string | null;
 };
 
 /**
- * Reads the year, the school's late rule and its first mark: everything
+ * Reads the year, the school's late rule and where its count starts: everything
  * `attendancePercentSql` needs besides the student. Null when the year is not
  * the named school's.
  */
@@ -247,6 +289,7 @@ export async function loadAttendanceSoFarContext(
     SELECT
       y.start_date::text AS start_date,
       y.end_date::text AS end_date,
+      y.on_mskool_from::text AS on_mskool_from,
       (SELECT p.late_counts_as_present
          FROM ${attendancePolicies} p
         WHERE p.school_id = ${input.schoolId}) AS late,
@@ -260,6 +303,7 @@ export async function loadAttendanceSoFarContext(
   `)) as unknown as {
     start_date: string;
     end_date: string;
+    on_mskool_from: string | null;
     late: boolean | null;
     school_first_mark: string | null;
   }[];
@@ -272,7 +316,7 @@ export async function loadAttendanceSoFarContext(
     from: row.start_date,
     to: asOf < row.end_date ? asOf : row.end_date,
     lateCountsAsPresent: row.late ?? true,
-    schoolFirstMark: row.school_first_mark,
+    schoolStart: schoolCountingStart(row.on_mskool_from, row.school_first_mark),
   };
 }
 
@@ -286,8 +330,9 @@ export async function loadAttendanceSoFarContext(
  * It is the SQL twin of `countAttendance` + `enrolledRanges` +
  * `countingStart`, and must keep their four rules:
  * - working days are the calendar's working days the student was on the
- *   books: from the later of their enrolment date and the school's first mark
- *   (or their own first mark, if earlier), minus each [leftOn, rejoinedOn)
+ *   books: from the later of their enrolment date and the school's start
+ *   (`context.schoolStart`: the first day on mskool, else the school's first
+ *   mark) - or their own first mark, if earlier - minus each [leftOn, rejoinedOn)
  *   gap in their leaving history, up to a current `leftOn`; with no enrolment
  *   row this year, from their first mark;
  * - only marks on a working day in the period count;
@@ -305,8 +350,8 @@ export function attendancePercentSql(
   const attended = context.lateCountsAsPresent
     ? sql`d.status::text IN ('present', 'late')`
     : sql`d.status::text = 'present'`;
-  const schoolFirst = context.schoolFirstMark
-    ? sql`${context.schoolFirstMark}::date`
+  const schoolFirst = context.schoolStart
+    ? sql`${context.schoolStart}::date`
     : sql`NULL::date`;
 
   return sql<number | null>`(

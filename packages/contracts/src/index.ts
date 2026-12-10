@@ -103,3 +103,6 @@ export * from "./contracts/results.contract";
 // Add many students (ADR-084): the draft sheet per section. The cell rules are
 // in "@repo/contracts/student-draft", shared with the phone.
 export * from "./contracts/student_draft.contract";
+
+// School setup (ADR-087): the setup hub read and its writes.
+export * from "./contracts/setup.contract";

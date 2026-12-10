@@ -22,6 +22,7 @@ import { staffRouter } from "./routers/staff.router";
 import { storageRouter } from "./routers/storage.router";
 import { studentRouter } from "./routers/student.router";
 import { studentDraftRouter } from "./routers/student_draft.router";
+import { setupRouter } from "./routers/setup.router";
 import { subjectRouter } from "./routers/subject.router";
 
 // Domain routers land here as each phase ships — see docs/TASKS.md.
@@ -34,6 +35,8 @@ export const appRouter = router({
   // Staff Home's own reads (ADR-072): home.attendanceToday, home.myPapers, home.org.
   home: homeRouter,
   school: schoolRouter,
+  // School setup hub (ADR-087): setup.status and its few writes.
+  setup: setupRouter,
   // Academic structure: academic.year.*, academic.class.*, academic.section.*.
   academic: academicRouter,
   // The school's subject catalogue: subject.list, subject.byId, …

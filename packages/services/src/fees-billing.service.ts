@@ -611,9 +611,10 @@ export class FeesBillingService {
    * Gives a student a fee record. The structure is found rather than trusted,
    * so a caller cannot put a student on another class's or branch's structure.
    *
-   * Billing starts from the session's start for anyone present at Start
-   * billing: which months actually charge is the schedule's business. Someone
-   * admitted later starts from their enrollment date.
+   * Billing starts from the school's first day on mskool (the session's start
+   * unless it joined part-way, ADR-087) for anyone present at Start billing:
+   * which months actually charge is the schedule's business. Someone admitted
+   * later starts from their enrollment date, never before that first day.
    */
   async assignFeeStructure(
     scope: DataScope,
@@ -676,15 +677,21 @@ export class FeesBillingService {
     }
 
     const [year] = await exec
-      .select({ startDate: academicYears.startDate })
+      .select({ startDate: academicYears.startDate, onMskoolFrom: academicYears.onMskoolFrom })
       .from(academicYears)
       .where(eq(academicYears.id, enrollment.academicYearId));
+    const onMskoolFrom = year?.onMskoolFrom ?? null;
 
     const startedAt = structure.billingStartedAt;
     const admittedAfterStart = Boolean(startedAt && enrollment.createdAt > startedAt);
+    const firstDay = onMskoolFrom ?? year?.startDate ?? enrollment.enrollmentDate;
     const effectiveFrom =
       input.feeEffectiveFrom ??
-      (admittedAfterStart ? enrollment.enrollmentDate : (year?.startDate ?? enrollment.enrollmentDate));
+      (admittedAfterStart
+        ? onMskoolFrom && enrollment.enrollmentDate < onMskoolFrom
+          ? onMskoolFrom
+          : enrollment.enrollmentDate
+        : firstDay);
     const joiningMonthFullCharge = input.joiningMonthFullCharge ?? true;
 
     // Staff's answer at admission wins; the rule is only the guess (decision 13).
@@ -695,6 +702,8 @@ export class FeesBillingService {
         studentId: enrollment.studentId,
         academicYearId: enrollment.academicYearId,
         admittedAfterStart,
+        onMskoolFrom,
+        enrollmentDate: enrollment.enrollmentDate,
       }));
 
     const [assignment] = await exec
@@ -724,6 +733,10 @@ export class FeesBillingService {
    * billed session everyone looks that way, so there it also takes being
    * admitted after Start billing: the students already there are not new just
    * because the app is. Next April they have an earlier enrollment anyway.
+   *
+   * A school that joined part-way (ADR-087) adds classes after Start billing
+   * too, so in its first billed session a student who joined before its first
+   * day on mskool (admission date, else enrollment date) is not new either.
    */
   private async isNewStudent(
     exec: Executor,
@@ -732,6 +745,8 @@ export class FeesBillingService {
       studentId: string;
       academicYearId: string;
       admittedAfterStart: boolean;
+      onMskoolFrom: string | null;
+      enrollmentDate: string;
     },
   ): Promise<boolean> {
     const [earlierEnrollment] = await exec
@@ -746,7 +761,6 @@ export class FeesBillingService {
       )
       .limit(1);
     if (earlierEnrollment) return false;
-    if (args.admittedAfterStart) return true;
 
     const [billedBefore] = await exec
       .select({ id: studentFeeAssignments.id })
@@ -758,6 +772,16 @@ export class FeesBillingService {
         ),
       )
       .limit(1);
+
+    if (!billedBefore && args.onMskoolFrom) {
+      const [student] = await exec
+        .select({ admissionDate: students.admissionDate })
+        .from(students)
+        .where(and(eq(students.id, args.studentId), eq(students.schoolId, args.schoolId)));
+      const joinedOn = student?.admissionDate ?? args.enrollmentDate;
+      if (joinedOn < args.onMskoolFrom) return false;
+    }
+    if (args.admittedAfterStart) return true;
     return Boolean(billedBefore);
   }
 
@@ -1154,11 +1178,17 @@ export class FeesBillingService {
       .where(eq(feeStructures.id, assignment.feeStructureId));
 
     const [enrollment] = await exec
-      .select({ leavingHistory: studentEnrollments.leavingHistory })
+      .select({
+        leavingHistory: studentEnrollments.leavingHistory,
+        enrollmentDate: studentEnrollments.enrollmentDate,
+        admissionDate: students.admissionDate,
+      })
       .from(studentEnrollments)
+      .innerJoin(students, eq(students.id, studentEnrollments.studentId))
       .where(eq(studentEnrollments.id, assignment.enrollmentId));
 
     const awayRanges = awayRangesOf(enrollment?.leavingHistory ?? [], assignment.pauses);
+    const takenBefore = await this.takenBeforeFor(exec, assignment, enrollment ?? null);
 
     const startedAt = structure?.billingStartedAt ?? null;
     const planned = planDues({
@@ -1174,9 +1204,43 @@ export class FeesBillingService {
       isNewStudent: assignment.isNewStudent,
       billingStartedOn: startedAt ? istDateOf(startedAt) : null,
       awayRanges,
+      takenBefore,
     });
 
     return [...planned, ...(await this.subscriptionDues(exec, assignment, awayRanges))];
+  }
+
+  /**
+   * The fees this school took before its first day on mskool (ADR-087), when
+   * they apply to this student: only someone who joined before that day (by
+   * admission date, else enrollment date) paid them already. A student
+   * admitted on or after it is charged them as usual.
+   */
+  private async takenBeforeFor(
+    exec: Executor,
+    assignment: AssignmentRow,
+    enrollment: { enrollmentDate: string; admissionDate: string | null } | null,
+  ): Promise<{ headIds: Set<string>; from: string } | null> {
+    const [row] = await exec
+      .select({
+        onMskoolFrom: academicYears.onMskoolFrom,
+        takenBeforeMskool: feeSessionSettings.takenBeforeMskool,
+      })
+      .from(academicYears)
+      .leftJoin(
+        feeSessionSettings,
+        and(
+          eq(feeSessionSettings.academicYearId, academicYears.id),
+          eq(feeSessionSettings.schoolId, assignment.schoolId),
+        ),
+      )
+      .where(eq(academicYears.id, assignment.academicYearId));
+    const from = row?.onMskoolFrom ?? null;
+    const heads = row?.takenBeforeMskool ?? [];
+    if (!from || heads.length === 0) return null;
+    const joinedOn = enrollment?.admissionDate ?? enrollment?.enrollmentDate ?? null;
+    if (joinedOn && joinedOn >= from) return null;
+    return { headIds: new Set(heads), from };
   }
 
   /** Services bill monthly at their own price, from their own window. */
@@ -2139,13 +2203,17 @@ export class FeesBillingService {
     return { mode: school.mode };
   }
 
-  /** The months charged and the due day for a session, with their defaults. */
+  /**
+   * The months charged, the due day, receipt numbering and the fee heads taken
+   * before mskool (ADR-087) for a session, with their defaults.
+   */
   async getSessionSettings(scope: DataScope, academicYearId: string) {
     const schoolId = requireSchoolId(scope);
     const [settings] = await db
       .select({
         chargedMonths: feeSessionSettings.chargedMonths,
         dueDay: feeSessionSettings.dueDay,
+        takenBeforeMskool: feeSessionSettings.takenBeforeMskool,
       })
       .from(feeSessionSettings)
       .where(
@@ -2171,6 +2239,7 @@ export class FeesBillingService {
       dueDay: settings?.dueDay ?? 1,
       receiptPrefix: sequence?.prefix ?? "RCP",
       nextReceiptNumber: (sequence?.lastNumber ?? 0) + 1,
+      takenBeforeMskool: settings?.takenBeforeMskool ?? [],
     };
   }
 
@@ -2182,6 +2251,7 @@ export class FeesBillingService {
       dueDay?: number;
       receiptPrefix?: string;
       nextReceiptNumber?: number;
+      takenBeforeMskool?: string[];
     },
   ) {
     const schoolId = requireSchoolId(scope);
@@ -2207,8 +2277,24 @@ export class FeesBillingService {
       }
     }
 
+    const takenBeforeMskool =
+      input.takenBeforeMskool === undefined ? undefined : [...new Set(input.takenBeforeMskool)];
+    if (takenBeforeMskool && takenBeforeMskool.length > 0) {
+      const found = await db
+        .select({ id: feeHeads.id })
+        .from(feeHeads)
+        .where(and(eq(feeHeads.schoolId, schoolId), inArray(feeHeads.id, takenBeforeMskool)));
+      if (found.length !== takenBeforeMskool.length) {
+        throw refuse("BAD_REQUEST", "Those fee heads are not all in this school.");
+      }
+    }
+
     await db.transaction(async (tx) => {
-      if (input.chargedMonths !== undefined || input.dueDay !== undefined) {
+      if (
+        input.chargedMonths !== undefined ||
+        input.dueDay !== undefined ||
+        takenBeforeMskool !== undefined
+      ) {
         await tx
           .insert(feeSessionSettings)
           .values({
@@ -2217,6 +2303,7 @@ export class FeesBillingService {
             organizationId: scope.organizationId,
             chargedMonths: input.chargedMonths ?? [],
             dueDay: input.dueDay ?? 1,
+            takenBeforeMskool: takenBeforeMskool ?? [],
           })
           .onConflictDoUpdate({
             target: [feeSessionSettings.schoolId, feeSessionSettings.academicYearId],
@@ -2225,6 +2312,7 @@ export class FeesBillingService {
                 ? { chargedMonths: input.chargedMonths }
                 : {}),
               ...(input.dueDay !== undefined ? { dueDay: input.dueDay } : {}),
+              ...(takenBeforeMskool !== undefined ? { takenBeforeMskool } : {}),
             },
           });
       }

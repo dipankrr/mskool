@@ -4,7 +4,7 @@ import { db } from "@repo/db";
 import { publishedReportCards, publishedResultSheets } from "@repo/db/schema";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { requireSchoolId } from "./academic.service";
-import { attendanceToDate } from "./attendance-to-date";
+import { attendanceToDate, loadMskoolCoverage, type MskoolPeriodCoverage } from "./attendance-to-date";
 import type { DbLike } from "./exam-shared";
 import { fromHundredths, mulDivHalfUp, toHundredths } from "./exams-maths";
 import { columnKey, computeResult, sourceKey, type FailReason, type ResultDef, type SourceCell, type StudentOutcome } from "./result-engine";
@@ -52,6 +52,13 @@ export type CardData = {
   reasons: ReasonView[];
   failedSubjects: string[];
   attendance: { attended: number; working: number; percent: string } | null;
+  /**
+   * ADR-087: set only when the school's first day on mskool falls after the
+   * period's start. "none": the period ended before it (print "—", not 0 / 0);
+   * "partly": the figure counts from `since`. Absent when mskool saw the whole
+   * period, so cards published before the field existed keep their digest.
+   */
+  attendanceCoverage?: { coverage: "none" | "partly"; since: string };
   remark: string | null;
   subjects: {
     subjectId: string;
@@ -132,6 +139,10 @@ export interface ClassResultView {
     ranks: StudentOutcome["ranks"];
     incomplete: boolean;
     attendancePercent: string | null;
+    /** ADR-087: how much of the period mskool saw (term and final only). */
+    attendanceCoverage?: MskoolPeriodCoverage["coverage"];
+    /** The first day on mskool when coverage is "none" or "partly". */
+    attendanceSince?: string | null;
     /** The class teacher's remark; part of the card. */
     remark: string | null;
     /** Set while the result is withheld from the family; not part of the card. */
@@ -243,7 +254,7 @@ export class ResultsV2Service {
     // A final's attendance is the year's; a term's runs over the term; an exam card has none.
     const term = input.target.kind === "term" ? loaded.meta.terms.find((t) => input.target.kind === "term" && t.id === input.target.termId) : null;
 
-    const [figures, cards, sheets, notes] = await Promise.all([
+    const [figures, cards, sheets, notes, coverage] = await Promise.all([
       input.target.kind !== "exam" && studentIds.length
         ? attendanceToDate(exec, { schoolId, academicYearId: input.academicYearId, studentIds, ...(term ? { from: term.startDate, to: term.endDate } : {}) })
         : Promise.resolve(new Map<string, { percentage: string; daysAttended: number; workingDays: number }>()),
@@ -274,7 +285,16 @@ export class ResultsV2Service {
           ),
         ),
       resultNotesService.forResult(exec, schoolId, input.academicYearId, input.target, studentIds),
+      input.target.kind !== "exam"
+        ? loadMskoolCoverage(exec, { schoolId, academicYearId: input.academicYearId, ...(term ? { from: term.startDate, to: term.endDate } : {}) })
+        : Promise.resolve(null),
     ]);
+    // ADR-087: a period wholly before the first day on mskool has no attendance figure.
+    if (coverage?.coverage === "none") figures.clear();
+    const cardCoverage =
+      coverage && coverage.coverage !== "fully" && coverage.since
+        ? { attendanceCoverage: { coverage: coverage.coverage, since: coverage.since } }
+        : {};
 
     // The final's pass rule reads the year's attendance.
     for (const st of loaded.input.students) {
@@ -301,6 +321,7 @@ export class ResultsV2Service {
         reasons: o.reasons.map(reasonView),
         failedSubjects: o.failedSubjects,
         attendance: att ? { attended: att.daysAttended, working: att.workingDays, percent: att.percentage } : null,
+        ...cardCoverage,
         remark: notes.remarks.get(r.studentId) ?? null,
         subjects: o.subjects.map((x) => ({
           subjectId: x.subjectId,
@@ -335,6 +356,7 @@ export class ResultsV2Service {
         ranks: o.ranks,
         incomplete: o.incomplete,
         attendancePercent: att?.percentage ?? null,
+        ...(coverage ? { attendanceCoverage: coverage.coverage, attendanceSince: coverage.since } : {}),
         remark: card.remark,
         heldReason: notes.holds.get(r.studentId) ?? null,
         digest: hash({ cardDigest, ranks: o.ranks, incomplete: o.incomplete }),

@@ -256,6 +256,13 @@ export interface PlanInput {
    * wholly inside one is skipped; `to` null means still away.
    */
   awayRanges: { from: string; to: string | null }[];
+  /**
+   * Fees the school already took before its first day on mskool (ADR-087): for
+   * these heads, a one-time or per-term line whose period starts before `from`
+   * is not billed. Monthly lines are left alone: months before the fee start
+   * are skipped anyway. Absent or null when it does not apply.
+   */
+  takenBefore?: { headIds: ReadonlySet<string>; from: string } | null;
 }
 
 /** One due this student should have, before the database sees it. */
@@ -284,6 +291,8 @@ export interface PlannedDue {
  *   months attended, floored.
  * - `term_wise`: a term that ended before they joined is not theirs to pay; the
  *   term they join in is charged in full.
+ * - `takenBefore`: heads the school collected before mskool skip their one-time
+ *   and per-term lines that start before its first day.
  */
 export function planDues(input: PlanInput): PlannedDue[] {
   const out: PlannedDue[] = [];
@@ -293,6 +302,14 @@ export function planDues(input: PlanInput): PlannedDue[] {
 
   for (const row of input.rows) {
     if (row.whoPays === "new_students" && !input.isNewStudent) continue;
+    if (
+      input.takenBefore &&
+      row.frequency !== "monthly" &&
+      input.takenBefore.headIds.has(row.feeHeadId) &&
+      row.startDate < input.takenBefore.from
+    ) {
+      continue;
+    }
 
     const base = {
       feeHeadId: row.feeHeadId,

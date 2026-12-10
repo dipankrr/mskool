@@ -1,0 +1,251 @@
+import {
+  academicService,
+  enrollmentService,
+  feesBillingService,
+  feesService,
+  organizationService,
+  studentService,
+  todayInIst,
+} from "@repo/services";
+import { db } from "@repo/db";
+import {
+  academicYears,
+  feeHeads,
+  feeInstallments,
+  studentFeeAssignments,
+  user,
+} from "@repo/db/schema";
+import { eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { beforeAll, describe, expect, it } from "vitest";
+
+/**
+ * A school that joins mskool part-way through a session (ADR-087): fee billing
+ * starts at its first day on mskool, fees it already took before that day are
+ * not billed again, and a class brought in late is not charged as new.
+ */
+const RUN = `fm-${randomUUID().slice(0, 8)}`;
+const TODAY = todayInIst();
+
+type Scope = Parameters<typeof feesBillingService.generateThrough>[0];
+const w = {} as {
+  scope: Scope;
+  orgId: string;
+  schoolId: string;
+  yearId: string;
+  classId: string;
+  structureId: string;
+  tuitionId: string;
+  annualId: string;
+  admissionId: string;
+  adminId: string;
+  startYear: number;
+  firstDay: string;
+  early: { id: string; enrollmentId: string };
+};
+
+let counter = 0;
+async function student(tag: string, enrollmentDate: string, admissionDate?: string) {
+  counter += 1;
+  const row = await studentService.createStudent(w.scope, {
+    admissionNumber: `${RUN}-${tag}-${counter}`,
+    firstName: tag,
+    lastName: "MidYear",
+    dateOfBirth: "2012-01-01",
+    gender: "other",
+    ...(admissionDate ? { admissionDate } : {}),
+  } as Parameters<typeof studentService.createStudent>[1]);
+  const enrollment = await enrollmentService.createEnrollment(w.scope, {
+    studentId: row.id,
+    academicYearId: w.yearId,
+    classId: w.classId,
+    enrollmentDate,
+  } as Parameters<typeof enrollmentService.createEnrollment>[1]);
+  return { id: row.id, enrollmentId: enrollment.id };
+}
+
+async function duesOf(studentId: string) {
+  const [assignment] = await db
+    .select({ id: studentFeeAssignments.id })
+    .from(studentFeeAssignments)
+    .where(eq(studentFeeAssignments.studentId, studentId));
+  if (!assignment) throw new Error("not billed");
+  await feesBillingService.generateInstallments(w.scope, assignment.id, db, { through: "all" });
+  return db
+    .select()
+    .from(feeInstallments)
+    .where(eq(feeInstallments.studentId, studentId))
+    .orderBy(feeInstallments.dueDate, feeInstallments.periodKey);
+}
+
+beforeAll(async () => {
+  const org = await organizationService.createOrganization({
+    name: RUN,
+    legalName: `${RUN} Trust`,
+    slug: RUN,
+  });
+  const school = await organizationService.createSchool(org.id, {
+    name: "Mid-year School",
+    legalName: "Mid-year School",
+    code: "MID",
+    board: "cbse",
+  });
+  w.orgId = org.id;
+  w.schoolId = school.id;
+  w.scope = { organizationId: org.id, schoolId: school.id, classId: null, sectionId: null } as Scope;
+
+  const thisYear = Number(TODAY.slice(0, 4));
+  w.startYear = Number(TODAY.slice(5, 7)) >= 4 ? thisYear : thisYear - 1;
+  w.firstDay = `${w.startYear}-12-15`;
+  const [year] = await db
+    .insert(academicYears)
+    .values({
+      organizationId: org.id,
+      schoolId: school.id,
+      name: `${w.startYear}-${String(w.startYear + 1).slice(2)}`,
+      startDate: `${w.startYear}-04-01`,
+      endDate: `${w.startYear + 1}-03-31`,
+      originalEndDate: `${w.startYear + 1}-03-31`,
+      onMskoolFrom: w.firstDay,
+      isCurrent: true,
+      status: "active",
+    })
+    .returning();
+  if (!year) throw new Error("year");
+  w.yearId = year.id;
+
+  const klass = await academicService.createClass(w.scope, { name: "Six", numericOrder: 6 });
+  w.classId = klass.id;
+  const [admin] = await db
+    .insert(user)
+    .values({
+      id: `admin-${RUN}`,
+      name: "Admin",
+      email: `${RUN}@fees-mid-year.test`,
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .returning();
+  if (!admin) throw new Error("admin");
+  w.adminId = admin.id;
+
+  const head = async (name: string) => {
+    const [row] = await db
+      .insert(feeHeads)
+      .values({ organizationId: org.id, schoolId: school.id, name })
+      .returning();
+    if (!row) throw new Error("head");
+    return row.id;
+  };
+  w.tuitionId = await head("Tuition");
+  w.annualId = await head("Annual");
+  w.admissionId = await head("Admission");
+
+  const structure = await feesService.createFeeStructure(
+    w.scope,
+    { academicYearId: w.yearId, classId: w.classId, name: "Six" },
+    w.adminId,
+  );
+  w.structureId = structure.id;
+  await feesService.createFeeStructureLine(w.scope, structure.id, {
+    feeHeadId: w.tuitionId,
+    frequency: "monthly",
+    amount: "300.00",
+  });
+  await feesService.createFeeStructureLine(w.scope, structure.id, {
+    feeHeadId: w.annualId,
+    frequency: "once",
+    amount: "2000.00",
+  });
+  await feesService.createFeeStructureLine(w.scope, structure.id, {
+    feeHeadId: w.admissionId,
+    frequency: "once",
+    amount: "1000.00",
+    whoPays: "new_students",
+  });
+
+  // Students already at the school on the first day are billed by Start billing.
+  w.early = await student("Early", `${w.startYear}-04-01`);
+}, 300_000);
+
+describe("fees for a school that joins mid-session (ADR-087)", () => {
+  it("session settings save and return the fee heads taken before mskool", async () => {
+    const saved = await feesBillingService.setSessionSettings(w.scope, w.yearId, {
+      dueDay: 10,
+      takenBeforeMskool: [w.annualId, w.annualId],
+    });
+    expect(saved.takenBeforeMskool).toEqual([w.annualId]);
+    expect(saved.dueDay).toBe(10);
+
+    // Another field alone leaves the list as it was.
+    const again = await feesBillingService.setSessionSettings(w.scope, w.yearId, { dueDay: 5 });
+    expect(again.takenBeforeMskool).toEqual([w.annualId]);
+    await feesBillingService.setSessionSettings(w.scope, w.yearId, { dueDay: 10 });
+
+    await expect(
+      feesBillingService.setSessionSettings(w.scope, w.yearId, {
+        takenBeforeMskool: [randomUUID()],
+      }),
+    ).rejects.toThrow(/not all in this school/);
+  });
+
+  it("a student there from April is billed monthly from the first day, without fees taken before", async () => {
+    await feesBillingService.startBilling(w.scope, w.structureId, w.adminId);
+    const [assignment] = await db
+      .select()
+      .from(studentFeeAssignments)
+      .where(eq(studentFeeAssignments.studentId, w.early.id));
+    expect(assignment?.feeEffectiveFrom).toBe(w.firstDay);
+    expect(assignment?.isNewStudent).toBe(false);
+
+    const dues = await duesOf(w.early.id);
+    const next = w.startYear + 1;
+    expect(dues.filter((d) => d.feeHeadId === w.tuitionId).map((d) => d.periodKey)).toEqual([
+      `${w.startYear}-12`,
+      `${next}-01`,
+      `${next}-02`,
+      `${next}-03`,
+    ]);
+    // Annual was taken before mskool; admission is for new students only.
+    expect(dues.some((d) => d.feeHeadId === w.annualId)).toBe(false);
+    expect(dues.some((d) => d.feeHeadId === w.admissionId)).toBe(false);
+  });
+
+  it("a class brought in after Start billing, admitted before the first day, is not new", async () => {
+    const late = await student("Late", `${w.startYear}-06-01`, `${w.startYear}-06-01`);
+    const { assignment } = await feesBillingService.billEnrollment(
+      w.scope,
+      { enrollmentId: late.enrollmentId },
+      w.adminId,
+    );
+    expect(assignment.isNewStudent).toBe(false);
+    expect(assignment.feeEffectiveFrom).toBe(w.firstDay);
+
+    const dues = await duesOf(late.id);
+    expect(dues.some((d) => d.feeHeadId === w.admissionId)).toBe(false);
+    expect(dues.some((d) => d.feeHeadId === w.annualId)).toBe(false);
+    expect(dues.filter((d) => d.feeHeadId === w.tuitionId)[0]?.periodKey).toBe(
+      `${w.startYear}-12`,
+    );
+  });
+
+  it("a student who joins after the first day is new and pays fees taken before as usual", async () => {
+    const joinedOn = `${w.startYear + 1}-01-05`;
+    const fresh = await student("Fresh", joinedOn);
+    const { assignment } = await feesBillingService.billEnrollment(
+      w.scope,
+      { enrollmentId: fresh.enrollmentId },
+      w.adminId,
+    );
+    expect(assignment.isNewStudent).toBe(true);
+    expect(assignment.feeEffectiveFrom).toBe(joinedOn);
+
+    const dues = await duesOf(fresh.id);
+    expect(dues.some((d) => d.feeHeadId === w.admissionId)).toBe(true);
+    expect(dues.some((d) => d.feeHeadId === w.annualId)).toBe(true);
+    expect(dues.filter((d) => d.feeHeadId === w.tuitionId)[0]?.periodKey).toBe(
+      `${w.startYear + 1}-01`,
+    );
+  });
+});

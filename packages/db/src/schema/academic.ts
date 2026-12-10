@@ -86,6 +86,10 @@ export const academicYears = pgTable(
     // SQL, not here, because Drizzle cannot express a partial unique index as a
     // constraint the planner treats as exclusive.
     isCurrent: boolean().notNull().default(false),
+    // The first day this school used mskool in this session (ADR-087). Null means
+    // the session start. Attendance counts and fee billing start here; screens
+    // mark the days before it "before mskool" instead of showing them empty.
+    onMskoolFrom: date(),
 
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true })
@@ -111,6 +115,10 @@ export const academicYears = pgTable(
     // Stated here it is a rule in its own right, and unlike the EXCLUDE
     // constraints drizzle-kit CAN see a check() — so this one survives a
     // migration regeneration instead of needing to be re-pasted (ADR-013).
+    check(
+      "academic_years_on_mskool_inside",
+      sql`${t.onMskoolFrom} IS NULL OR (${t.onMskoolFrom} >= ${t.startDate} AND ${t.onMskoolFrom} <= ${t.endDate})`,
+    ),
     check(
       "academic_years_end_after_start",
       sql`"end_date" >= "start_date"`,

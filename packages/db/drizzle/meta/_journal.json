@@ -561,6 +561,13 @@
       "when": 1796714131398,
       "tag": "0079_uuidv7_primary_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1796936176460,
+      "tag": "0080_school_setup",
+      "breakpoints": true
     }
   ]
 }

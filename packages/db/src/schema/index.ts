@@ -47,3 +47,6 @@ export * from "./publicsite";
 // result) → one submission each; the question bank and one-attempt quizzes.
 // ADR-039, rebuilt by ADR-064.
 export * from "./homework";
+
+// School setup (ADR-087): day-one answers and steps skipped on purpose.
+export * from "./setup";

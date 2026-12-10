@@ -220,6 +220,40 @@ describe("planDues: rules", () => {
     expect(keys).toContain("2026-10");
   });
 
+  it("fees taken before mskool skip once and per-term lines that start before the first day (ADR-087)", () => {
+    const takenBefore = { headIds: new Set(["tuition"]), from: "2026-12-15" };
+    expect(plan(schedule("once", 500000n), { takenBefore })).toHaveLength(0);
+
+    const terms = plan(schedule("term_wise", 300000n), { takenBefore });
+    expect(terms.map((d) => d.periodKey)).toEqual([]);
+
+    // A quarter starting on or after the first day is still billed.
+    const quarters = plan(schedule("quarterly", 300000n), {
+      effectiveFrom: "2026-12-15",
+      takenBefore,
+    });
+    expect(quarters.map((d) => d.periodKey)).toEqual(["q:2027-01"]);
+
+    const halves = plan(schedule("half_yearly", 600000n), { takenBefore });
+    expect(halves).toHaveLength(0);
+  });
+
+  it("fees taken before mskool leave monthly lines and other heads alone", () => {
+    const takenBefore = { headIds: new Set(["tuition"]), from: "2026-12-15" };
+    const monthly = plan(schedule("monthly", 100000n), { effectiveFrom: "2026-12-15", takenBefore });
+    expect(monthly.map((d) => d.periodKey)).toEqual(["2026-12", "2027-01", "2027-02", "2027-03"]);
+
+    const other = { headIds: new Set(["annual"]), from: "2026-12-15" };
+    expect(plan(schedule("once", 500000n), { takenBefore: other })).toHaveLength(1);
+    expect(plan(schedule("once", 500000n), { takenBefore: null })).toHaveLength(1);
+  });
+
+  it("a first day equal to the session start skips nothing", () => {
+    const takenBefore = { headIds: new Set(["tuition"]), from: "2026-04-01" };
+    expect(plan(schedule("once", 500000n), { takenBefore })).toHaveLength(1);
+    expect(plan(schedule("term_wise", 300000n), { takenBefore })).toHaveLength(2);
+  });
+
   it("names a month's due so the app can read it", () => {
     expect(plan(schedule("monthly", 100000n))[0]?.description).toBe("Tuition Fee — 2026-04");
     expect(plan(schedule("term_wise", 100000n))[0]?.description).toBe("Tuition Fee — Term 1");

@@ -6,6 +6,7 @@
  */
 export const shellCopy = {
   today: "Today",
+  setup: "Setup",
   groups: {
     daily: "Daily",
     academics: "Academics",

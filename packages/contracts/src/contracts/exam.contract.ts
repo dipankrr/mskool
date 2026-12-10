@@ -807,6 +807,11 @@ export const classResultV2OutputSchema = z.object({
       ranks: ranksSchema,
       incomplete: z.boolean(),
       attendancePercent: z.string().nullable(),
+      // ADR-087: how much of the term or session mskool saw. "none": the period
+      // ended before the school's first day on mskool, so show "—", not 0 / 0;
+      // "partly": the figure counts from `attendanceSince`. Absent on exam results.
+      attendanceCoverage: z.enum(["none", "partly", "fully"]).optional(),
+      attendanceSince: z.string().nullable().optional(),
       remark: z.string().nullable(),
       heldReason: z.string().nullable(),
       digest: z.string(),

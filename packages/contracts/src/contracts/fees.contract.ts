@@ -255,6 +255,12 @@ export const feeSessionSettingsSchema = z.object({
   dueDay: z.number().int().min(1).max(31),
   receiptPrefix: z.string().min(1).max(20),
   nextReceiptNumber: z.number().int().min(1),
+  /**
+   * Fee heads the school already collected before its first day on mskool
+   * (ADR-087): their one-time and per-term lines starting before that day are
+   * not billed this session, to students who joined before it.
+   */
+  takenBeforeMskool: z.array(z.uuid()).max(200),
 });
 export const updateFeeSessionSettingsSchema = feeSessionSettingsSchema.partial().extend({
   receiptPrefix: z

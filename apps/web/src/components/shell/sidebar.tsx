@@ -31,6 +31,8 @@ import { useSessionBoundary } from "@/lib/session-boundary";
 import { cn } from "@/lib/utils";
 
 import { shellCopy as t } from "./copy";
+import { SetupNavEntry } from "@/features/setup/hub/setup-nav-entry";
+
 import { HOME, type NavArea, type NavGroup, type NavPage } from "./nav";
 import { NavBadge } from "./nav-badge";
 
@@ -69,6 +71,8 @@ export function SidebarBody({
   return (
     <div className="flex h-full min-h-0 flex-col gap-1 px-3 pt-3.5 pb-3 text-sm">
       <SchoolButton />
+
+      <SetupNavEntry onNavigate={onNavigate} />
 
       <button
         type="button"

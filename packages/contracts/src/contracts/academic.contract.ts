@@ -56,12 +56,26 @@ const SESSION_LIFECYCLE_FIELDS = {
   reopenReason: true,
 } as const;
 
+/**
+ * ADR-087: the school's first day on mskool must fall inside the session, as
+ * the database's `academic_years_on_mskool_inside` check says. A patch that
+ * changes only one side is checked again by the service against the stored row.
+ */
+export const ON_MSKOOL_OUTSIDE = "The first day on mskool must fall inside the session's dates.";
+
+const onMskoolInside = (v: { startDate?: string; endDate?: string; onMskoolFrom?: string | null }) =>
+  v.onMskoolFrom == null ||
+  ((!v.startDate || v.onMskoolFrom >= v.startDate) && (!v.endDate || v.onMskoolFrom <= v.endDate));
+
 export const createAcademicYearSchema =createInsertSchema(academicYears, {
   // "2025-26". A display label — the dates below are the source of truth,
   // because Indian schools name sessions inconsistently.
   name: z.string().min(4).max(20),
   startDate: isoDate,
   endDate: isoDate,
+  // The school's first day on mskool (ADR-087). Null or absent = the session
+  // start: attendance counts and billing begin there.
+  onMskoolFrom: isoDate.nullable().optional(),
 })
   .omit({
     id: true,
@@ -82,7 +96,8 @@ export const createAcademicYearSchema =createInsertSchema(academicYears, {
   .refine((v) => v.endDate >= v.startDate, {
     message: "The year cannot end before it starts.",
     path: ["endDate"],
-  });
+  })
+  .refine(onMskoolInside, { message: ON_MSKOOL_OUTSIDE, path: ["onMskoolFrom"] });
 export type CreateAcademicYearInput = z.infer<typeof createAcademicYearSchema>;
 
 /**
@@ -98,6 +113,7 @@ export const updateAcademicYearSchema = createInsertSchema(academicYears, {
   name: z.string().min(4).max(20),
   startDate: isoDate,
   endDate: isoDate,
+  onMskoolFrom: isoDate.nullable().optional(),
 })
   .omit({
     id: true,
@@ -113,7 +129,8 @@ export const updateAcademicYearSchema = createInsertSchema(academicYears, {
   .refine((v) => !v.startDate || !v.endDate || v.endDate >= v.startDate, {
     message: "The year cannot end before it starts.",
     path: ["endDate"],
-  });
+  })
+  .refine(onMskoolInside, { message: ON_MSKOOL_OUTSIDE, path: ["onMskoolFrom"] });
 export type UpdateAcademicYearInput = z.infer<typeof updateAcademicYearSchema>;
 
 // ---------------------------------------------------------------------------
