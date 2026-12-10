@@ -119,6 +119,29 @@ async function assertAgreement(studentId: string) {
     expect(cents(due.lateFeeCharged)).toBeGreaterThanOrEqual(0);
   }
 
+  // The ledger's concession rows for each fee record equal what its live dues
+  // carry: concessions reach the ledger as they land on billed months.
+  const records = [...new Set(dues.map((d) => d.studentFeeAssignmentId).filter((id): id is string => id !== null))];
+  for (const record of records) {
+    const posted = (
+      await db
+        .select()
+        .from(financialTransactions)
+        .where(
+          and(
+            eq(financialTransactions.studentId, studentId),
+            eq(financialTransactions.transactionType, "concession_applied"),
+            eq(financialTransactions.referenceTable, "student_fee_assignments"),
+            eq(financialTransactions.referenceId, record),
+          ),
+        )
+    ).reduce((acc, r) => acc + (r.direction === "debit" ? 1 : -1) * cents(r.amount), 0);
+    const onDues = dues
+      .filter((d) => d.studentFeeAssignmentId === record && d.paymentStatus !== "cancelled")
+      .reduce((acc, d) => acc + cents(d.concessionAmount), 0);
+    expect(posted).toBe(onDues);
+  }
+
   const payments = await db.select().from(feePayments).where(eq(feePayments.studentId, studentId));
   for (const payment of payments) {
     const rows = await db
@@ -472,6 +495,48 @@ describe("concessions", () => {
     await assertAgreement(s.id);
   }, 180_000);
 
+  it("reaches the ledger as it lands on dues, and leaving or voiding takes it back", async () => {
+    const s = await billed("CONLED");
+    const posted = async () =>
+      (
+        await db
+          .select()
+          .from(financialTransactions)
+          .where(
+            and(
+              eq(financialTransactions.studentId, s.id),
+              eq(financialTransactions.transactionType, "concession_applied"),
+            ),
+          )
+      ).reduce((acc, r) => acc + (r.direction === "debit" ? 1 : -1) * cents(r.amount), 0);
+    const onDues = async () =>
+      (await duesOf(s.id))
+        .filter((d) => d.paymentStatus !== "cancelled")
+        .reduce((acc, d) => acc + cents(d.concessionAmount), 0);
+
+    const created = await feesService.createConcession(
+      w.scope,
+      s.assignmentId,
+      { concessionType: "other", calculationType: "percentage", value: "10.00", validFrom: "2025-04-01" },
+      w.adminId,
+    );
+    expect(await posted()).toBeGreaterThan(0);
+    expect(await posted()).toBe(await onDues());
+
+    await enrollmentService.leaveEnrollment(w.scope, w.adminId, s.enrollmentId, {
+      to: "withdrawn",
+      leftOn: "2025-09-15",
+    } as Parameters<typeof enrollmentService.leaveEnrollment>[3]);
+    const afterLeaving = await posted();
+    expect(afterLeaving).toBe(await onDues());
+    expect(afterLeaving).toBeLessThan(cents(created.concessionAmount));
+    await assertAgreement(s.id);
+
+    await feesService.voidConcession(w.scope, created.id, "Mistake", w.adminId);
+    expect(await posted()).toBe(0);
+    await assertAgreement(s.id);
+  }, 180_000);
+
   it("refuses more than is left, and says so", async () => {
     const s = await billed("CON3");
     await expect(
@@ -532,7 +597,7 @@ describe("discount at collect", () => {
         discounts: [{ installmentId: due?.id ?? "", amount: "200.00" }],
         discountReason: "Too much",
       }),
-    ).rejects.toThrow(/exceeds/);
+    ).rejects.toThrow(/left to pay/);
   }, 60_000);
 });
 
@@ -1207,6 +1272,8 @@ describe("dashboard reads", () => {
     const summary = await feesDashboardService.studentSummary([w.scope], input, true);
     const wanted = tail.reduce((acc, d) => acc + cents(d.netAmount), 0);
     expect(cents(summary?.totals.notBilled ?? "0")).toBe(wanted);
+    // Rows deleted by hand above aren't a real path, so the ledger is only
+    // checked once billing has put them back.
     const months = new Map(summary?.months.map((m) => [m.month, m]));
     for (const due of tail) {
       const month = months.get(due.dueDate.slice(0, 7));
@@ -1222,6 +1289,7 @@ describe("dashboard reads", () => {
     expect(again?.months.every((m) => m.planned === "0.00" && m.state !== "planned")).toBe(true);
     const rebilled = (await duesOf(s.id)).filter((d) => tail.some((t) => t.periodKey === d.periodKey && t.feeHeadId === d.feeHeadId));
     expect(rebilled.reduce((acc, d) => acc + cents(d.netAmount), 0)).toBe(wanted);
+    await assertAgreement(s.id);
   }, 180_000);
 
   it("the year view adds each student's months and picks the same students as the list", async () => {

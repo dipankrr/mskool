@@ -120,6 +120,13 @@ current model), ADR-009 and ADR-049 (ledger and collection),
   the receipts add up to, so the student page shows a Refunded chip on the row.
 - **Opening balances are paid through the ledger link**, not
   `payment_allocations`.
+- **Concessions reach the ledger as they land on billed months.**
+  `syncConcessionLedger` compares a fee record's live dues (everything but
+  cancelled) with its `concession_applied` rows (`reference_table =
+  'student_fee_assignments'`) and writes one row for the difference. Call it
+  after anything that changes a due's concession or cancels or reopens a due.
+  Counter discounts keep their own rows, referencing the payment. Records from
+  before this need `scripts/backfill-concession-ledger.ts` once.
 - **Assert all three agree.** `assertAgreement` in
   `fees-overhaul.integration.test.ts` compares dues, payments and ledger. Use it
   in any new money test.

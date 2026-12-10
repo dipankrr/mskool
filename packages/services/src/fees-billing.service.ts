@@ -201,6 +201,82 @@ async function periodSpans(
 }
 
 /**
+ * Concessions in the ledger, as they land on billed months. A fee record's
+ * concession is worked out on each due as it is billed and moves when a due is
+ * repriced, cancelled or opened again, so instead of a row per change this
+ * compares what the record's live dues carry (every due except cancelled ones)
+ * with what its `concession_applied` rows already say, and writes one row for
+ * the difference: a debit when more came off, a credit when some was taken
+ * back. The ledger stays append-only, and the comparison makes it impossible to
+ * count a change twice. Counter discounts keep their own rows (they reference
+ * the payment), so they are not part of this sum.
+ *
+ * Call it, inside the same transaction, after anything that changes a due's
+ * concession or cancels or reopens a due. A per-record advisory lock keeps two
+ * writers from both posting the same difference.
+ */
+export async function syncConcessionLedger(
+  exec: Executor,
+  assignmentId: string,
+  actorId?: string | null,
+): Promise<void> {
+  const run = async (tx: Executor) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"concession-ledger:" + assignmentId}, 0))`);
+    const [record] = await tx
+      .select({
+        organizationId: studentFeeAssignments.organizationId,
+        schoolId: studentFeeAssignments.schoolId,
+        studentId: studentFeeAssignments.studentId,
+        academicYearId: studentFeeAssignments.academicYearId,
+      })
+      .from(studentFeeAssignments)
+      .where(eq(studentFeeAssignments.id, assignmentId));
+    if (!record) return;
+    const [onDues] = await tx
+      .select({ total: sql<string>`coalesce(sum(${feeInstallments.concessionAmount}), 0)::text` })
+      .from(feeInstallments)
+      .where(
+        and(
+          eq(feeInstallments.studentFeeAssignmentId, assignmentId),
+          ne(feeInstallments.paymentStatus, "cancelled"),
+        ),
+      );
+    const [posted] = await tx
+      .select({
+        total: sql<string>`coalesce(sum(case when ${financialTransactions.direction} = 'debit' then ${financialTransactions.amount} else -${financialTransactions.amount} end), 0)::text`,
+      })
+      .from(financialTransactions)
+      .where(
+        and(
+          eq(financialTransactions.studentId, record.studentId),
+          eq(financialTransactions.academicYearId, record.academicYearId),
+          eq(financialTransactions.transactionType, "concession_applied"),
+          eq(financialTransactions.referenceTable, "student_fee_assignments"),
+          eq(financialTransactions.referenceId, assignmentId),
+        ),
+      );
+    const gap = toCents(onDues?.total ?? "0") - toCents(posted?.total ?? "0");
+    if (gap === 0n) return;
+    await tx.insert(financialTransactions).values({
+      organizationId: record.organizationId,
+      schoolId: record.schoolId,
+      studentId: record.studentId,
+      academicYearId: record.academicYearId,
+      transactionType: "concession_applied",
+      direction: gap > 0n ? "debit" : "credit",
+      amount: fromCents(gap > 0n ? gap : -gap),
+      referenceId: assignmentId,
+      referenceTable: "student_fee_assignments",
+      description: gap > 0n ? "Concession on billed months" : "Concession taken back",
+      transactionDate: todayInIst(),
+      createdBy: actorId ?? null,
+    });
+  };
+  if (exec === db) await db.transaction(run);
+  else await run(exec);
+}
+
+/**
  * Cancels an assignment's never-paid dues whose period starts after `after`,
  * saying why. One-off charges are never touched (decision 6).
  */
@@ -248,6 +324,7 @@ async function cancelDuesStartingAfter(
       if ((partialSpans.get(due.id)?.startDate ?? "") > after) await writeOffAway(exec, due, reason);
     }
   }
+  if (ids.length > 0) await syncConcessionLedger(exec, assignment.id);
   return ids.length;
 }
 
@@ -376,6 +453,7 @@ async function reopenDuesCancelledFor(
       .where(inArray(feeInstallments.id, ids));
   }
   if (reason === "left" || reason === "paused") await undoAwayWriteOffs(exec, assignment, backOn);
+  await syncConcessionLedger(exec, assignment.id);
   return ids.length;
 }
 
@@ -447,6 +525,7 @@ export async function cancelReopenedForTimeAway(
         .update(feeInstallments)
         .set({ paymentStatus: "cancelled", cancelReason: reason, cancelledAt: new Date() })
         .where(eq(feeInstallments.id, due.id));
+      await syncConcessionLedger(exec, assignmentId);
     } else {
       if (toCents(due.netAmount) - paidCents <= 0n) continue;
       await writeOffAway(exec, due, reason);
@@ -1296,7 +1375,10 @@ export class FeesBillingService {
           feeInstallments.periodKey,
         ],
       })
-      .returning({ id: feeInstallments.id });
+      .returning({ id: feeInstallments.id, concessionAmount: feeInstallments.concessionAmount });
+    if (inserted.some((row) => toCents(row.concessionAmount) > 0n)) {
+      await syncConcessionLedger(exec, assignment.id);
+    }
 
     return { inserted: inserted.length, through };
   }
@@ -1368,6 +1450,7 @@ export class FeesBillingService {
           })
           .where(eq(feeInstallments.id, row.id));
       }
+      await syncConcessionLedger(tx, assignment.id);
     };
 
     if (exec) await run(exec);
@@ -1723,6 +1806,7 @@ export class FeesBillingService {
         .set({ paymentStatus: "cancelled", cancelReason: "staff", cancelledAt: new Date() })
         .where(eq(feeInstallments.id, due.id))
         .returning();
+      if (due.studentFeeAssignmentId) await syncConcessionLedger(tx, due.studentFeeAssignmentId);
       return updated ?? null;
     });
   }
@@ -1781,6 +1865,7 @@ export class FeesBillingService {
         })
         .where(eq(feeInstallments.id, due.id))
         .returning();
+      if (due.studentFeeAssignmentId) await syncConcessionLedger(tx, due.studentFeeAssignmentId, actorId);
       return updated ?? null;
     });
   }
@@ -1911,6 +1996,7 @@ export class FeesBillingService {
             .where(inArray(feeInstallments.id, off));
         }
       }
+      await syncConcessionLedger(tx, assignment.id);
       return updated;
     });
   }
