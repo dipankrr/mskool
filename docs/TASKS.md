@@ -44,6 +44,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 ### Not checked on a device
 
 - **Add many (ADR-084)**: Excel (template, Share, Download, our filled template, an old program's CSV with matching) walked on the emulator 2026-12-07, plus a register saved by Excel itself (merged title, Sr No, section column, 30 students saved with "Saving 12 of 30"); not walked: a WPS file, iOS (Download goes through the share sheet there). Sheet and editor rebuilt to mockup C1/C2/C4/D1 and walked on the emulator (board, sheet, field bar with Next and pickers, sideways scroll, row sheet, To fix, column menu, Add a row). Not walked: Save and the popup, photos after save, the paper flow with a real chatbot reply, "Same child?", Set all, the Columns sheet, the saved sheet, a whole-class draft, 1.3x text, a small phone.
+- **Add many on the web (2026-12-10)**: walked in the browser (see Done log). Not walked: "Same child?" compare, Use the next number, Columns picker, template download opening in Excel, a real .xlsx, a real chatbot reply, a 200-row sheet's speed, Bengali/Hindi input-method typing, a teacher login.
 - **Fees hardening (2026-11-26)**: none walked. Walk: a fee line with dues shows how often as locked; admit with New admission / Already studying; the fee page's new-admission tile both ways; pause and restore wording; months and due day with "also update fees"; a session moving to Closing, Close (with a pending cheque refused first), Reopen with a reason; a refund in a closed session with "money back only"; Every due → Cancelled → a due staff cancelled → "Owe it again" with a note, and an automatic one showing why it can't; Reopen hidden for a principal.
 
 - **Onboarding fixes (2026-11-26)**: none walked on a phone yet. Walk a fresh school: provision, join with the code, session, classes and sections, deactivate and Bring back, admit with father and mother on one number, Move to another class or section, correct an admission number, a retried Admit on a cut network.
@@ -65,6 +66,12 @@ What is still open, one line each. Last checked against git and the code on 2026
 ---
 
 ## Done log (newest first)
+
+### 2026-12-10 — Web Add many students desk (ADR-084 on the web)
+
+- Board `/students/add-many` (sidebar Students › Add many), start dialog, draft sheet `/students/add-many/<classId>?section=`, saved-students sheet `…/saved?section=`. Code in apps/web/src/features/students/add-many/. Uses the existing `studentDraft.*` procedures; no server change.
+- The sheet is a spreadsheet: one input over the selected cell (IME-safe), Enter/Tab/arrows/F2/Delete, Ctrl C/V/Z/D, F8 next to fix, pick lists that read shorthand, Ctrl V of an Excel block (a header row is matched by name), column menu, row ticks with bulk set/delete, delete with undo. Photos are not in the web sheet: the Done dialog links to Students › Photos.
+- Walked in the browser (Class 8, dev DB): typed rows, pasted a 4-row block with headers, fixed in To fix, Save with the "3 ready, 1 to fix" confirm → 3 students saved (A-101..A-103, still in Class 8 A), corrected one in the saved sheet, paper reply with a skipped line and a `?`, a CSV with old-software headers and matching, select all → delete. Gates: web check-types (src only; the other dev server's .next/dev types were mid-write) and lint on the touched files.
 
 ### 2026-12-07 — Add many students (ADR-084)
 
