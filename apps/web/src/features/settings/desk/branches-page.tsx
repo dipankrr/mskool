@@ -3,8 +3,8 @@
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import { Building2Icon, MailIcon, MapPinIcon, PencilIcon, PhoneIcon, PlusIcon } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/features/academics/desk/classes/dialogs";
@@ -12,6 +12,7 @@ import { Card, DeskDialog, Field, NoAccess, PageHead, RowMenu, Skeleton, Tag, bt
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
+import { useCreateParam } from "@/lib/use-create-param";
 import { cn } from "@/lib/utils";
 
 import { settingsCopy } from "./copy";
@@ -29,19 +30,25 @@ const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", 
  */
 export function BranchesPage() {
   const router = useRouter();
-  const search = useSearchParams();
   const { organizationId, schoolId, has, membership, selectSchool } = useActiveContext();
-  const [dialog, setDialog] = useState<{ kind: "add" } | { kind: "edit"; row: Branch } | { kind: "close"; row: Branch } | null>(null);
+
+  /** A new branch starts empty, so it opens straight into its setup. */
+  const openSetup = async (id: string) => {
+    await utils.me.invalidate();
+    selectSchool(id);
+    router.push("/setup/start");
+  };
+  const [dialog, setDialog] = useState<{ kind: "add" } | { kind: "edit"; row: Branch; contact?: boolean } | { kind: "close"; row: Branch } | null>(null);
   const list = trpc.school.list.useQuery({ organizationId }, { enabled: has("school:read"), staleTime: 60_000 });
   const utils = trpc.useUtils();
   const close = trpc.school.deactivate.useMutation();
 
-  useEffect(() => {
-    if (search.get("create") && has("school:create")) {
-      setDialog({ kind: "add" });
-      router.replace("/branches");
-    }
-  }, [search, has, router]);
+  // ?create=1 adds a branch; ?create=details fills in the one being worked in (the setup hub's link).
+  useCreateParam(Boolean(list.data), (what) => {
+    const mine = list.data?.find((b) => b.id === schoolId);
+    if (what === "details" && mine && has("school:update")) setDialog({ kind: "edit", row: mine, contact: true });
+    else if (what !== "details" && has("school:create")) setDialog({ kind: "add" });
+  });
 
   const rows = useMemo(() => [...(list.data ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [list.data]);
   if (!has("school:read")) return <NoAccess />;
@@ -61,14 +68,14 @@ export function BranchesPage() {
         }
       />
       {list.isLoading ? (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
           <Skeleton className="h-48 rounded-[14px]" />
           <Skeleton className="h-48 rounded-[14px]" />
         </div>
       ) : rows.length === 0 ? (
         <Card className="px-6 py-12 text-center text-muted-foreground">{c.empty}</Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
           {rows.map((b) => {
             const here = b.id === schoolId;
             const address = [b.addressLine1, b.addressLine2, b.city, b.state, b.pincode].filter(Boolean).join(", ");
@@ -132,8 +139,8 @@ export function BranchesPage() {
         </div>
       )}
 
-      {dialog?.kind === "add" ? <BranchDialog row={null} onClose={() => setDialog(null)} /> : null}
-      {dialog?.kind === "edit" ? <BranchDialog row={dialog.row} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "add" ? <BranchDialog row={null} onClose={() => setDialog(null)} onMade={has("academic_year:create") ? openSetup : undefined} /> : null}
+      {dialog?.kind === "edit" ? <BranchDialog row={dialog.row} contact={dialog.contact} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "close" ? (
         <ConfirmDialog
           title={c.closeTitle(dialog.row.name)}
@@ -199,6 +206,12 @@ function formOf(b: Branch | null): Form {
   };
 }
 
+/** "Sunrise Public School" → "SPS"; one word gives its first letters. */
+function codeFrom(name: string): string {
+  const words = name.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+  return words.length > 1 ? words.map((w) => w[0]).join("").slice(0, 6) : (words[0] ?? "").slice(0, 4);
+}
+
 function validate(f: Form): Partial<Record<keyof Form, string>> {
   const e: Partial<Record<keyof Form, string>> = {};
   if (f.name.trim().length < 2) e.name = c.errors.name;
@@ -211,16 +224,26 @@ function validate(f: Form): Partial<Record<keyof Form, string>> {
   return e;
 }
 
-function BranchDialog({ row, onClose }: { row: Branch | null; onClose: () => void }) {
+function BranchDialog({ row, contact, onClose, onMade }: { row: Branch | null; contact?: boolean; onClose: () => void; onMade?: (id: string) => Promise<void> }) {
   const { organizationId, schoolId } = useActiveContext();
   const utils = trpc.useUtils();
   const create = trpc.school.create.useMutation();
   const update = trpc.school.update.useMutation();
   const [f, setF] = useState<Form>(() => formOf(row));
   const [tried, setTried] = useState(false);
+  const [opening, setOpening] = useState(false);
   const errors = tried ? validate(f) : {};
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
   const busy = create.isPending || update.isPending;
+
+  /** A new branch's registered name and code follow its name until they're typed over. */
+  const setName = (name: string) =>
+    setF((p) => ({
+      ...p,
+      name,
+      ...(!row && p.legalName === p.name ? { legalName: name } : {}),
+      ...(!row && p.code === codeFrom(p.name) ? { code: codeFrom(name) } : {}),
+    }));
 
   async function save() {
     setTried(true);
@@ -251,26 +274,31 @@ function BranchDialog({ row, onClose }: { row: Branch | null; onClose: () => voi
       } else {
         const made = await create.mutateAsync({ organizationId, data });
         toast.success(c.added(made.name));
+        void utils.school.invalidate();
+        // Inside the dialog's wait, so there's no flash of the old branch first.
+        setOpening(true);
+        if (onMade) await onMade(made.id);
       }
       void Promise.all([utils.school.invalidate(), utils.me.invalidate()]);
       onClose();
     } catch (e) {
+      setOpening(false);
       toast.error(errorMessage(e));
     }
   }
 
   const fl = c.fields;
   return (
-    <DeskDialog title={row ? c.editTitle(row.name) : c.addTitle} confirm={settingsCopy.save} pending={busy} wide onClose={onClose} onSubmit={() => void save()}>
-      <div className="-mx-1 grid max-h-[64vh] gap-4 overflow-y-auto px-1 pb-1">
+    <DeskDialog title={row ? c.editTitle(row.name) : c.addTitle} confirm={row || !onMade ? settingsCopy.save : c.addAndSetUp} pending={busy || opening} wide onClose={onClose} onSubmit={() => void save()}>
+      <div className="-mx-1 grid max-h-[64vh] grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto px-1 pb-1">
         <Section title={c.sections.basics}>
           <Field label={fl.name} hint={fl.nameHint} error={errors.name}>
-            <input autoFocus className={inputClass} value={f.name} onChange={(e) => set("name", e.target.value)} maxLength={255} />
+            <input autoFocus={!contact} className={inputClass} value={f.name} onChange={(e) => setName(e.target.value)} maxLength={255} />
           </Field>
           <Field label={fl.legalName} hint={fl.legalNameHint} error={errors.legalName}>
             <input className={inputClass} value={f.legalName} onChange={(e) => set("legalName", e.target.value)} maxLength={255} />
           </Field>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 items-start gap-3">
             <Field label={fl.code} hint={fl.codeHint} error={errors.code}>
               <input className={inputClass} value={f.code} onChange={(e) => set("code", e.target.value.toUpperCase())} maxLength={50} />
             </Field>
@@ -296,7 +324,7 @@ function BranchDialog({ row, onClose }: { row: Branch | null; onClose: () => voi
         <Section title={c.sections.contact}>
           <div className="grid grid-cols-2 gap-3">
             <Field label={fl.phone} error={errors.phone}>
-              <input className={inputClass} inputMode="tel" value={f.phone} onChange={(e) => set("phone", e.target.value)} maxLength={20} />
+              <input autoFocus={contact} className={inputClass} inputMode="tel" value={f.phone} onChange={(e) => set("phone", e.target.value)} maxLength={20} />
             </Field>
             <Field label={fl.email} error={errors.email}>
               <input type="email" className={inputClass} value={f.email} onChange={(e) => set("email", e.target.value)} maxLength={255} />
@@ -306,7 +334,7 @@ function BranchDialog({ row, onClose }: { row: Branch | null; onClose: () => voi
             <input className={inputClass} value={f.addressLine1} onChange={(e) => set("addressLine1", e.target.value)} maxLength={255} />
           </Field>
           <input className={inputClass} aria-label={fl.address2} placeholder={fl.address2} value={f.addressLine2} onChange={(e) => set("addressLine2", e.target.value)} maxLength={255} />
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <Field label={fl.city}>
               <input className={inputClass} value={f.city} onChange={(e) => set("city", e.target.value)} maxLength={100} />
             </Field>

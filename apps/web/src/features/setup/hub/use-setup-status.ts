@@ -16,6 +16,8 @@ export function useSetupStatus() {
   const query = trpc.setup.status.useQuery(scopeArgs(), {
     enabled: Boolean(schoolId) && allowed,
     staleTime: 30_000,
+    // Work happens on other pages; coming back must show it, not a 30-second-old list.
+    refetchOnMount: "always",
   });
   return { ...query, allowed };
 }

@@ -22,7 +22,7 @@ import { setupFlowCopy as t } from "./copy";
 export function SetupLayer({ width, children }: { width: string; children: ReactNode }) {
   return (
     <div data-setup-layer className="fixed inset-0 z-40 overflow-y-auto bg-background">
-      <div className="flex min-h-full flex-col items-center px-6 pt-9 pb-10">
+      <div className="flex min-h-full flex-col items-center px-4 pt-5 pb-8 sm:px-6 sm:pt-9 sm:pb-10">
         <Brand className={width} />
         {children}
       </div>
@@ -37,20 +37,23 @@ function Brand({ className }: { className: string }) {
   const roleNames = copy.staff.roles as Record<string, string>;
   const role = roleKey ? (roleNames[roleKey] ?? roleKey.replaceAll("_", " ")) : "";
   return (
-    <div className={cn("mb-7 flex w-full items-center gap-2.5", className)}>
+    <div className={cn("mb-5 flex w-full items-center gap-2.5 sm:mb-7", className)}>
       <span className="grid size-[34px] shrink-0 place-items-center rounded-[10px] bg-primary font-heading text-[15px] font-semibold tracking-[.02em] text-white">
         {initials(school)}
       </span>
-      <b className="font-semibold">{school}</b>
-      <span className="ml-auto flex items-center gap-3.5">
-        <a className={btn.ghostSm} href={t.messageUsHref}>
+      <b className="min-w-0 truncate font-semibold">{school}</b>
+      <span className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3.5">
+        <a className={cn(btn.ghostSm, "max-sm:hidden")} href={t.messageUsHref}>
           <MessageSquareIcon aria-hidden />
           {t.messageUs}
         </a>
-        <span className="text-[13px] text-muted-foreground">
+        <span className="text-[13px] text-muted-foreground max-lg:hidden">
           {me.user.name}
           {role ? ` · ${role}` : ""}
         </span>
+        <Link href="/setup" className={btn.secSm}>
+          {t.leave}
+        </Link>
       </span>
     </div>
   );
@@ -59,10 +62,10 @@ function Brand({ className }: { className: string }) {
 /** The three steps on the left. Steps before `current` show as done. */
 export function SetupSteps({ current, lead, after }: { current: 1 | 2 | 3; lead?: string; after: ReactNode }) {
   return (
-    <aside className="sticky top-6">
-      <h2 className="mb-1.5 font-heading text-[22px] leading-[1.2] font-semibold">{t.steps.title}</h2>
-      <p className="mb-5 text-[13.5px] text-muted-foreground">{lead ?? t.steps.lead}</p>
-      <ol className="flex flex-col gap-1 text-sm">
+    <aside className="lg:sticky lg:top-6">
+      <h2 className="mb-1.5 font-heading max-lg:hidden text-[22px] leading-[1.2] font-semibold">{t.steps.title}</h2>
+      <p className="mb-5 text-[13.5px] text-muted-foreground max-lg:hidden">{lead ?? t.steps.lead}</p>
+      <ol className="flex gap-1 text-sm lg:flex-col">
         {t.steps.labels.map((label, i) => {
           const n = i + 1;
           const on = n === current;
@@ -88,12 +91,12 @@ export function SetupSteps({ current, lead, after }: { current: 1 | 2 | 3; lead?
               >
                 {done ? <CheckIcon className="size-[13px]" strokeWidth={2.4} aria-label={t.steps.done} /> : n}
               </span>
-              {label}
+              <span className={cn(!on && "max-sm:hidden")}>{label}</span>
             </li>
           );
         })}
       </ol>
-      <div className="mt-[18px] rounded-xl bg-sunk p-3 text-[12.5px] text-muted-foreground">{after}</div>
+      <div className="mt-[18px] rounded-xl max-lg:hidden bg-sunk p-3 text-[12.5px] text-muted-foreground">{after}</div>
     </aside>
   );
 }
@@ -111,7 +114,7 @@ export function Seg<T extends string>({
   label: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex gap-0.5 rounded-[11px] bg-[#ECEEF3] p-[3px]">
+    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full flex-wrap gap-0.5 justify-self-start rounded-[11px] bg-[#ECEEF3] p-[3px] md:justify-self-auto">
       {options.map((o) => (
         <button
           key={o.value}

@@ -45,6 +45,7 @@ export function DraftStep({
   third,
   sectionsPerClass,
   termOneLater,
+  termOneNever,
   onChange,
   onBack,
 }: {
@@ -53,6 +54,7 @@ export function DraftStep({
   third: string | null;
   sectionsPerClass: number;
   termOneLater: boolean;
+  termOneNever: boolean;
   onChange: (draft: TemplateDraft, third?: string | null) => void;
   onBack: () => void;
 }) {
@@ -79,6 +81,8 @@ export function DraftStep({
         ? D.emptyTermName
         : problems.badDates
           ? D.badDates
+          : problems.weightOff && !termOneNever
+            ? D.weightSum(problems.sum)
           : !templateDraftSchema.safeParse(draft).success
             ? D.invalid
             : null;
@@ -95,13 +99,13 @@ export function DraftStep({
   };
 
   return (
-    <Card className="px-[30px] pt-7 pb-7">
+    <Card className="px-5 pt-6 pb-7 sm:px-[30px] sm:pt-7">
       <h1 className="mb-1.5 font-heading text-[28px] leading-[1.15] font-semibold tracking-[-.01em]">{D.title}</h1>
       <p className="mb-3.5 text-[14.5px] text-muted-foreground">
         {D.lead(draft.board)} {D.merge}
       </p>
 
-      <div role="tablist" className="-mx-[30px] flex gap-1 border-b px-[30px]">
+      <div role="tablist" className="-mx-5 flex gap-1 border-b px-5 sm:-mx-[30px] sm:px-[30px]">
         {(["grid", "terms"] as const).map((key) => (
           <button
             key={key}
@@ -110,7 +114,7 @@ export function DraftStep({
             aria-selected={tab === key}
             onClick={() => setTab(key)}
             className={cn(
-              "-mb-px mr-[18px] h-[42px] border-b-2 border-transparent px-1 font-semibold text-muted-foreground",
+              "-mb-px mr-[18px] h-[42px] shrink-0 border-b-2 whitespace-nowrap border-transparent px-1 font-semibold text-muted-foreground",
               tab === key && "border-primary text-foreground",
             )}
           >
@@ -123,12 +127,12 @@ export function DraftStep({
         {tab === "grid" ? (
           <Grid draft={draft} third={third} sectionsPerClass={sectionsPerClass} onChange={onChange} run={run} />
         ) : (
-          <Terms draft={draft} termOneLater={termOneLater} onChange={onChange} />
+          <Terms draft={draft} termOneLater={termOneLater} termOneNever={termOneNever} onChange={onChange} />
         )}
       </fieldset>
 
-      <div className="sticky bottom-0 z-[6] -mx-[30px] mt-5 -mb-7 flex items-center gap-3 rounded-b-[14px] border-t bg-white/95 px-[30px] py-4 backdrop-blur-[8px]">
-        <span className="text-ink-2" aria-live="polite">
+      <div className="sticky bottom-0 z-[6] -mx-5 mt-5 -mb-7 flex flex-wrap items-center justify-end gap-3 rounded-b-[14px] border-t bg-white/95 px-5 py-4 sm:-mx-[30px] sm:px-[30px] backdrop-blur-[8px]">
+        <span className="min-w-0 flex-1 basis-64 text-ink-2" aria-live="polite">
           {!canWrite ? (
             D.readOnly
           ) : blocker ? (
@@ -137,7 +141,6 @@ export function DraftStep({
             <Summary draft={draft} />
           )}
         </span>
-        <span className="flex-1" />
         <button type="button" className={btn.ghost} onClick={onBack} disabled={apply.isPending}>
           <ArrowLeftIcon aria-hidden />
           {D.back}
@@ -203,7 +206,7 @@ function NameButton({ children, title, onClick, className }: { children: string;
 const thBase = "sticky top-0 z-[2] h-[54px] border-b bg-card px-0 pb-2 align-bottom text-[12.5px] font-semibold text-ink-2";
 const tdBase = "h-11 border-b p-0 text-center";
 // The shadow paints over the grid's left padding, so columns scrolled under the frozen class column don't peek out beside it.
-const clsCell = "sticky left-0 z-[1] min-w-[110px] bg-card pl-1 text-left font-semibold shadow-[-30px_0_0_0_var(--color-card)]";
+const clsCell = "sticky left-0 z-[1] min-w-[84px] bg-card pl-1 text-left font-semibold shadow-[-20px_0_0_0_var(--color-card)] sm:min-w-[110px] sm:shadow-[-30px_0_0_0_var(--color-card)]";
 const addBtn =
   "inline-flex items-center gap-1 rounded-[7px] px-2 py-1 text-[12.5px] font-semibold text-primary-strong hover:bg-primary-tint [&_svg]:size-[13px]";
 const chipBtn =
@@ -227,7 +230,7 @@ function Grid({
   const groups = bands(draft);
 
   return (
-    <div className="-mx-[30px] overflow-auto px-[30px] pb-1">
+    <div className="-mx-5 overflow-auto px-5 pb-1 sm:-mx-[30px] sm:px-[30px]">
       <table className="w-full border-separate border-spacing-0 text-[13px]">
         <thead>
           <tr>
@@ -489,13 +492,13 @@ const inputCls =
   "h-8 rounded-lg bg-card px-2 text-[13px] font-medium text-foreground shadow-[inset_0_0_0_1px_var(--line-strong)] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25";
 const miniTd = "border-b py-[7px] align-middle";
 
-function Terms({ draft, termOneLater, onChange }: { draft: TemplateDraft; termOneLater: boolean; onChange: (draft: TemplateDraft) => void }) {
+function Terms({ draft, termOneLater, termOneNever, onChange }: { draft: TemplateDraft; termOneLater: boolean; termOneNever: boolean; onChange: (draft: TemplateDraft) => void }) {
   const problems = termProblems(draft);
   return (
-    <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] items-start gap-4 pt-5">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 pt-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
       <Mini title={D.terms}>
         <table className="w-full border-collapse text-[13px]">
-          <thead>
+          <thead className="max-sm:hidden">
             <tr className="text-left text-xs font-semibold text-muted-foreground">
               <th className="pb-1.5 font-semibold">{D.termName}</th>
               <th className="pb-1.5 font-semibold">{D.starts}</th>
@@ -505,7 +508,7 @@ function Terms({ draft, termOneLater, onChange }: { draft: TemplateDraft; termOn
           </thead>
           <tbody>
             {draft.terms.map((term, i) => (
-              <tr key={i}>
+              <tr key={i} className="max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-2 max-sm:border-b max-sm:py-2 max-sm:[&>td]:border-0 max-sm:[&>td]:py-1 max-sm:[&>td]:pr-0">
                 <td className={cn(miniTd, "pr-2")}>
                   <input
                     aria-label={D.termNameLabel(i)}
@@ -515,25 +518,25 @@ function Terms({ draft, termOneLater, onChange }: { draft: TemplateDraft; termOn
                     className={cn(inputCls, "w-full font-semibold")}
                   />
                 </td>
-                <td className={cn(miniTd, "pr-2")}>
+                <td className={cn(miniTd, "pr-2 max-sm:order-2")}>
                   <input
                     type="date"
                     aria-label={`${term.name} ${D.starts}`}
                     value={term.startDate}
                     onChange={(e) => onChange(updateTerm(draft, i, { startDate: e.target.value }))}
-                    className={cn(inputCls, "w-[132px]")}
+                    className={cn(inputCls, "w-full sm:w-[132px]")}
                   />
                 </td>
-                <td className={cn(miniTd, "pr-2")}>
+                <td className={cn(miniTd, "pr-2 max-sm:order-2")}>
                   <input
                     type="date"
                     aria-label={`${term.name} ${D.ends}`}
                     value={term.endDate}
                     onChange={(e) => onChange(updateTerm(draft, i, { endDate: e.target.value }))}
-                    className={cn(inputCls, "w-[132px]")}
+                    className={cn(inputCls, "w-full sm:w-[132px]")}
                   />
                 </td>
-                <td className={cn(miniTd, "text-right whitespace-nowrap")}>
+                <td className={cn(miniTd, "text-right whitespace-nowrap max-sm:order-1")}>
                   <input
                     type="number"
                     inputMode="numeric"
@@ -550,15 +553,15 @@ function Terms({ draft, termOneLater, onChange }: { draft: TemplateDraft; termOn
                 </td>
               </tr>
             ))}
-            <tr>
-              <td className="pt-[7px] text-ink-2">{D.finalResult}</td>
-              <td colSpan={3} className="pt-[7px] text-right text-muted-foreground">
-                {draft.terms.map((term) => `${term.name} ${term.weightage}%`).join(" · ")}
+            <tr className="max-sm:block">
+              <td className="pt-[7px] text-ink-2 max-sm:block">{D.finalResult}</td>
+              <td colSpan={3} className="pt-[7px] text-right text-muted-foreground max-sm:block max-sm:pt-0.5 max-sm:text-left">
+                {termOneNever ? D.termOneNever : draft.terms.map((term) => `${term.name} ${term.weightage}%`).join(" · ")}
               </td>
             </tr>
           </tbody>
         </table>
-        {problems.weightOff ? <Info>{D.weightSum(problems.sum)}</Info> : null}
+        {problems.weightOff && !termOneNever ? <Info>{D.weightSum(problems.sum)}</Info> : null}
         {problems.badDates ? <Info>{D.badDates}</Info> : null}
         {termOneLater ? <Info calm>{D.termOneLater}</Info> : null}
       </Mini>

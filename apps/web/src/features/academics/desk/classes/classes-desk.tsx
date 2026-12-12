@@ -84,10 +84,22 @@ export function ClassesDesk() {
 
   // Open the first class when none is named; ?create=1 (the sidebar's + Add class) opens the form.
   useEffect(() => {
-    if (!selectedId && classes.rows.length > 0) router.replace(`/classes/${classes.rows[0]!.id}${search.get("create") ? "?create=1" : ""}`);
+    if (!selectedId && classes.rows.length > 0) router.replace(`/classes/${classes.rows[0]!.id}${search.get("create") ? `?create=${search.get("create")}` : ""}`);
   }, [selectedId, classes.rows, router, search]);
+  // ?create=section and ?create=subjects (setup) open the first class that has none.
   useEffect(() => {
-    if (search.get("create") && has("class:create") && classes.data) {
+    const what = search.get("create");
+    if (what !== "section" && what !== "subjects") return;
+    const loaded = what === "section" ? sections.data : mappings.data;
+    if (!classes.data || !loaded) return;
+    const by = what === "section" ? sections.byClass : mappings.byClass;
+    const bare = classes.rows.find((x) => !by.has(x.id));
+    if (bare && has(what === "section" ? "section:create" : "subject:create")) setDialog(what === "section" ? { kind: "section", row: null } : { kind: "addSubjects" });
+    const to = bare?.id ?? selectedId;
+    router.replace(to ? `/classes/${to}` : "/classes");
+  }, [search, has, classes.data, classes.rows, sections.data, sections.byClass, mappings.data, mappings.byClass, router, selectedId]);
+  useEffect(() => {
+    if (search.get("create") === "1" && has("class:create") && classes.data) {
       setDialog(classes.rows.length === 0 ? { kind: "ladder" } : { kind: "class", row: null });
       router.replace(selectedId ? `/classes/${selectedId}` : "/classes");
     }

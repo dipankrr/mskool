@@ -248,4 +248,16 @@ describe("fees for a school that joins mid-session (ADR-087)", () => {
       `${w.startYear + 1}-01`,
     );
   });
+
+  it("a school counting from the session start: fees taken in the run-up aren't billed to students already in", async () => {
+    await db.update(academicYears).set({ onMskoolFrom: null }).where(eq(academicYears.id, w.yearId));
+    const before = await student("March", `${w.startYear}-04-01`);
+    const after = await student("May", `${w.startYear}-05-02`);
+    const onceOf = async (st: { id: string; enrollmentId: string }) => {
+      await feesBillingService.billEnrollment(w.scope, { enrollmentId: st.enrollmentId }, w.adminId);
+      return (await duesOf(st.id)).filter((d) => d.feeHeadId === w.annualId).length;
+    };
+    expect(await onceOf(before)).toBe(0);
+    expect(await onceOf(after)).toBe(1);
+  });
 });

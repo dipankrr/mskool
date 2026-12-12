@@ -110,3 +110,16 @@ describe("setup steps: next-release steps settled by an answer", () => {
     expect(s.later).toBe(false);
   });
 });
+
+describe("setup steps: money from before, for a school that started with the session", () => {
+  it("old dues and fees taken show when answered yes, without the joined-partway tag", () => {
+    const start = { ...empty, session, answered: true, answers: { oldDues: "yes" as const, feesCollected: "yes" as const } };
+    const s = byKey(start);
+    expect(s["before.oldDues"]?.midYear).toBe(false);
+    expect(s["before.feesTaken"]).toBeDefined();
+    expect(s["before.attendance"]).toBeUndefined();
+    const no = byKey({ ...start, answers: { oldDues: "no" as const, feesCollected: "no" as const } });
+    expect(no["before.oldDues"]).toBeUndefined();
+    expect(no["before.feesTaken"]).toBeUndefined();
+  });
+});

@@ -5,6 +5,7 @@
  */
 export const setupFlowCopy = {
   messageUs: "Stuck? Message us",
+  leave: "Finish later",
   messageUsHref: "mailto:support@mskool.in?subject=School%20setup",
 
   steps: {

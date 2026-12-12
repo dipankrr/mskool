@@ -28,6 +28,7 @@ import { sampleInput } from "@/features/report-cards/sample";
 import { useRemoveDesign, useReportCardDesigns } from "@/features/report-cards/use-report-cards";
 import { useActiveContext } from "@/features/session/active-context";
 import { cn } from "@/lib/utils";
+import { useCreateParam } from "@/lib/use-create-param";
 
 import { printCopy } from "./copy";
 import { Card, CardHead, DeskDialog, Field, NoAccess, PageHead, RowMenu, Skeleton, Tag, btn, inputClass } from "./ui";
@@ -245,6 +246,9 @@ function ReportDesigns() {
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
   const canEdit = has("exam:update") && Boolean(schoolId);
   const rows = designs.data ?? [];
+  useCreateParam(canEdit, (what) => {
+    if (what === "report") setPicking(true);
+  });
 
   return (
     <Card className="pb-4" >

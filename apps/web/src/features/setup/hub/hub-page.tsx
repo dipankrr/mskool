@@ -34,10 +34,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Card, Skeleton, Tag, btn } from "@/features/fees/desk/ui";
+import { ConfirmDialog } from "@/features/academics/desk/classes/dialogs";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
+
+import { startGuide } from "../guide/guide-state";
 
 import { MODULES, STEPS, setupCopy as t } from "./copy";
 import { useSetupStatus, type SetupStatus, type SetupStepRow } from "./use-setup-status";
@@ -110,18 +113,18 @@ function Hub({ data, school, canWrite }: { data: SetupStatus; school: string; ca
         </div>
       </div>
 
-      {!data.session ? <Gate title={t.noSession.title} body={t.noSession.body} cta={t.noSession.cta} href="/sessions" /> : null}
+      {!data.session || !data.answered ? <Gate title={t.firstLogin.title} body={t.firstLogin.body} cta={t.firstLogin.cta} href="/setup/start" /> : null}
 
       {milestone ? <Milestone text={milestone.text} onClose={milestone.dismiss} /> : null}
 
-      <Card className="mb-4 flex items-center gap-6 px-[22px] py-[18px]">
+      <Card className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3 px-[22px] py-[18px]">
         <div className="flex items-baseline gap-1.5 whitespace-nowrap">
           <span className="font-heading text-[40px] leading-none font-semibold tabular-nums">{doneN + skipN}</span>
           <span className="text-[17px] text-muted-foreground">
             {t.of} {data.total}
           </span>
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-56">
           <div className="flex gap-[3px]" aria-hidden>
             {counted.map((s, i) => (
               <span
@@ -137,18 +140,18 @@ function Hub({ data, school, canWrite }: { data: SetupStatus; school: string; ca
             <Legend className="bg-primary" label={t.done} />
             <Legend className="bg-primary/35" label={t.skipped} />
             <Legend className="bg-neutral-tint" label={t.left} />
-            {defN ? <span className="ml-auto">{t.defaults(defN)}</span> : null}
+            {defN ? <span className="sm:ml-auto">{t.defaults(defN)}</span> : null}
           </div>
         </div>
       </Card>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="flex flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-3">
           {mods.map((m) => (
-            <ModuleCard key={m.key} mod={m} startOpen={nextStep?.module === m.key} canWrite={canWrite} />
+            <ModuleCard key={m.key} mod={m} startOpen={nextStep?.module === m.key} canWrite={canWrite} midYear={data.midYear} />
           ))}
         </div>
-        <aside className="flex flex-col gap-4 lg:sticky lg:top-4">
+        <aside className="order-first flex flex-col gap-4 lg:sticky lg:top-[76px] lg:order-none">
           <NextUp step={nextStep} />
           <Works steps={data.steps} />
         </aside>
@@ -222,7 +225,7 @@ function Milestone({ text, onClose }: { text: string; onClose: () => void }) {
 
 type Mod = (typeof MODULES)[number] & { steps: SetupStepRow[] };
 
-function ModuleCard({ mod, startOpen, canWrite }: { mod: Mod; startOpen: boolean; canWrite: boolean }) {
+function ModuleCard({ mod, startOpen, canWrite, midYear }: { mod: Mod; startOpen: boolean; canWrite: boolean; midYear: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const [showSettled, setShowSettled] = useState(false);
   useEffect(() => setOpen(startOpen), [startOpen]);
@@ -262,7 +265,7 @@ function ModuleCard({ mod, startOpen, canWrite }: { mod: Mod; startOpen: boolean
         <span className="min-w-0">
           <span className="flex items-center gap-2 text-[15px] font-semibold">
             {mod.name}
-            {mod.key === "before" ? <Tag tone="cau">{t.joinedPartway}</Tag> : null}
+            {mod.key === "before" && midYear ? <Tag tone="cau">{t.joinedPartway}</Tag> : null}
           </span>
           <span className="mt-0.5 block text-[12.5px] text-muted-foreground">
             {sum.map((part, i) => (
@@ -280,7 +283,7 @@ function ModuleCard({ mod, startOpen, canWrite }: { mod: Mod; startOpen: boolean
               {t.allDone}
             </Tag>
           ) : (
-            <span className="h-1.5 w-[70px] overflow-hidden rounded-full bg-neutral-tint" aria-hidden>
+            <span className="hidden h-1.5 w-[70px] sm:block overflow-hidden rounded-full bg-neutral-tint" aria-hidden>
               <span className="block h-full rounded-full bg-primary" style={{ width: `${doneShare * 100}%` }} />
             </span>
           )}
@@ -357,36 +360,43 @@ function Mark({ state }: { state: SetupStepRow["state"] }) {
 function StepTags({ step }: { step: SetupStepRow }) {
   return (
     <>
-      {step.midYear ? <Tag tone="cau" className="ml-2 leading-[20px]">{t.joinedPartway}</Tag> : null}
-      {step.later ? <Tag tone="neu" className="ml-2 leading-[20px]">{t.later}</Tag> : null}
+      {step.midYear ? <>{" "}<Tag tone="cau" className="mx-1 leading-[20px]">{t.joinedPartway}</Tag></> : null}
+      {step.later ? <>{" "}<Tag tone="neu" className="mr-1 leading-[20px]">{t.later}</Tag></> : null}
     </>
   );
 }
 
 function ActionRow({ step, canWrite }: { step: SetupStepRow; canWrite: boolean }) {
+  const { schoolId } = useActiveContext();
   const c = STEPS[step.key];
   const isNext = step.state === "next";
   return (
-    <div className={cn("grid grid-cols-[28px_1fr_auto] items-center gap-3 border-t border-line px-[18px] py-[13px] pl-[22px] first:border-t-0", isNext && "bg-primary-tint/40 shadow-[inset_3px_0_0_var(--color-primary)]")}>
+    <div className={cn("grid grid-cols-[28px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-t border-line px-[18px] py-[13px] pl-[22px] first:border-t-0 sm:grid-cols-[28px_minmax(0,1fr)_auto]", isNext && "bg-primary-tint/40 shadow-[inset_3px_0_0_var(--color-primary)]")}>
       <Mark state={step.state} />
       <div className="min-w-0">
         <b className="text-[14px] font-semibold">
           {c?.title ?? step.key}
-          <StepTags step={step} />
+          {step.later ? <StepTags step={step} /> : null}
         </b>
         <div className={cn("text-[13px]", step.warn ? "text-caution" : "text-muted-foreground")}>{step.fact}</div>
-        {c?.why ? <div className="mt-0.5 text-[12.5px] text-ink-2">{c.why}</div> : null}
+        {isNext && c?.why ? <div className="mt-0.5 text-[12.5px] text-ink-2">{c.why}</div> : null}
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="col-start-2 flex items-center gap-1.5 sm:col-start-auto">
         {c?.time ? (
           <span className="mr-1 inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-muted-foreground">
             <ClockIcon className="size-3.5" aria-hidden />
             {c.time}
           </span>
         ) : null}
-        <Link href={`${c?.href ?? "/"}`} className={cn(isNext ? btn.pri : btn.secSm, isNext && "h-[30px] rounded-lg px-2.5 text-[12.5px]")}>
-          {t.doIt}
-        </Link>
+        {c ? (
+          <Link
+            href={c.act(step)}
+            onClick={() => startGuide(schoolId, step.key)}
+            className={cn(isNext ? btn.pri : btn.secSm, "order-first sm:order-none", isNext && "h-[30px] rounded-lg px-2.5 text-[12.5px]")}
+          >
+            {c.cta}
+          </Link>
+        ) : null}
         {canWrite ? <SkipMenu step={step} /> : null}
       </div>
     </div>
@@ -394,9 +404,10 @@ function ActionRow({ step, canWrite }: { step: SetupStepRow; canWrite: boolean }
 }
 
 function LaterRow({ step }: { step: SetupStepRow }) {
+  const { schoolId } = useActiveContext();
   const c = STEPS[step.key];
   return (
-    <div className="grid grid-cols-[28px_1fr] items-center gap-3 border-t border-line px-[18px] py-[11px] pl-[22px] first:border-t-0">
+    <div className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-3 border-t border-line px-[18px] py-[11px] pl-[22px] first:border-t-0">
       <span className="grid size-[22px] place-items-center rounded-full bg-neutral-tint text-faint">
         <ClockIcon className="size-3" aria-hidden />
       </span>
@@ -407,6 +418,11 @@ function LaterRow({ step }: { step: SetupStepRow }) {
         </b>
         <div className="text-[12.5px] text-muted-foreground">{step.fact}</div>
       </div>
+      {c ? (
+        <Link href={c.act(step)} onClick={() => startGuide(schoolId, step.key)} className={btn.ghostSm}>
+          {c.cta}
+        </Link>
+      ) : null}
     </div>
   );
 }
@@ -414,7 +430,7 @@ function LaterRow({ step }: { step: SetupStepRow }) {
 function SettledRow({ step, canWrite }: { step: SetupStepRow; canWrite: boolean }) {
   const c = STEPS[step.key];
   const utils = trpc.useUtils();
-  const { scopeArgs } = useActiveContext();
+  const { scopeArgs, schoolId } = useActiveContext();
   const unskip = trpc.setup.unskip.useMutation({
     onSuccess: () => void utils.setup.status.invalidate(),
     onError: (e) => toast.error(errorMessage(e)),
@@ -438,7 +454,7 @@ function SettledRow({ step, canWrite }: { step: SetupStepRow; canWrite: boolean 
             </button>
           ) : null
         ) : (
-          <Link href={c?.href ?? "/"} className={btn.ghostSm}>
+          <Link href={c?.href ?? "/"} onClick={() => startGuide(schoolId, step.key)} className={btn.ghostSm}>
             {step.state === "def" ? t.review : t.open}
           </Link>
         )}
@@ -468,8 +484,15 @@ const SKIPPABLE = new Set([
 function SkipMenu({ step }: { step: SetupStepRow }) {
   const utils = trpc.useUtils();
   const { scopeArgs } = useActiveContext();
-  const skip = trpc.setup.skip.useMutation({
+  const unskip = trpc.setup.unskip.useMutation({
     onSuccess: () => void utils.setup.status.invalidate(),
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const skip = trpc.setup.skip.useMutation({
+    onSuccess: () => {
+      void utils.setup.status.invalidate();
+      toast(t.skippedToast(titleOf(step.key)), { action: { label: t.undo, onClick: () => unskip.mutate({ ...scopeArgs(), step: step.key }) } });
+    },
     onError: (e) => toast.error(errorMessage(e)),
   });
   if (!SKIPPABLE.has(step.key)) return <span className="size-[30px]" aria-hidden />;
@@ -490,6 +513,7 @@ function HubMenu({ data }: { data: SetupStatus }) {
   const utils = trpc.useUtils();
   const { scopeArgs } = useActiveContext();
   const done = { onSuccess: () => void utils.setup.status.invalidate(), onError: (e: unknown) => toast.error(errorMessage(e)) };
+  const [asking, setAsking] = useState(false);
   const hide = trpc.setup.setHidden.useMutation(done);
   const over = trpc.setup.startOver.useMutation({
     ...done,
@@ -499,6 +523,7 @@ function HubMenu({ data }: { data: SetupStatus }) {
     },
   });
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger className={btn.secSm} aria-label="Setup options">
         <MoreHorizontalIcon aria-hidden />
@@ -510,9 +535,7 @@ function HubMenu({ data }: { data: SetupStatus }) {
         <DropdownMenuItem
           variant="destructive"
           disabled={!data.canStartOver || over.isPending}
-          onClick={() => {
-            if (window.confirm(t.menu.overConfirm)) over.mutate(scopeArgs());
-          }}
+          onClick={() => setAsking(true)}
         >
           <span className="flex flex-col">
             {t.menu.over}
@@ -521,10 +544,15 @@ function HubMenu({ data }: { data: SetupStatus }) {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    {asking ? (
+      <ConfirmDialog title={t.menu.overTitle} body={t.menu.overBody} confirm={t.menu.overDo} danger onClose={() => setAsking(false)} onConfirm={() => over.mutateAsync(scopeArgs())} />
+    ) : null}
+    </>
   );
 }
 
 function NextUp({ step }: { step: SetupStepRow | null }) {
+  const { schoolId } = useActiveContext();
   if (!step) {
     return (
       <section className="rounded-[14px] bg-primary px-5 py-5 text-white">
@@ -534,8 +562,9 @@ function NextUp({ step }: { step: SetupStepRow | null }) {
     );
   }
   const c = STEPS[step.key];
+  // On a phone the row right below already offers it.
   return (
-    <section className="rounded-[14px] bg-[linear-gradient(160deg,#137A47,#0E6339)] px-5 py-5 text-white shadow-card">
+    <section className="hidden rounded-[14px] lg:block bg-[linear-gradient(160deg,#137A47,#0E6339)] px-5 py-5 text-white shadow-card">
       <div className="text-[11.5px] font-semibold tracking-[0.06em] text-white/70 uppercase">
         {t.nextUp}
         {c?.time ? ` · ${c.time}` : ""}
@@ -543,10 +572,11 @@ function NextUp({ step }: { step: SetupStepRow | null }) {
       <h3 className="mt-1.5 font-heading text-[22px] leading-tight font-semibold">{c?.title ?? step.key}</h3>
       <p className="mt-2 text-[13.5px] text-white/85">{c?.why ?? step.fact}</p>
       <Link
-        href={c?.href ?? "/"}
+        href={c?.act(step) ?? "/"}
+        onClick={() => startGuide(schoolId, step.key)}
         className="mt-4 flex h-10 items-center justify-center gap-2 rounded-[10px] bg-white text-[14px] font-semibold text-primary-strong hover:bg-white/90"
       >
-        {t.continue}
+        {c?.cta ?? t.continue}
         <ArrowRightIcon className="size-4" aria-hidden />
       </Link>
       {SUPPORT ? (
@@ -566,7 +596,7 @@ function Works({ steps }: { steps: SetupStepRow[] }) {
   const state = useMemo(() => new Map(steps.map((s) => [s.key, s.state])), [steps]);
   const ok = (keys: readonly string[]) => keys.every((k) => !state.has(k) || SETTLED.has(state.get(k)!));
   return (
-    <Card className="px-[18px] py-4">
+    <Card className="hidden px-[18px] py-4 lg:block">
       <h3 className="mb-3 text-sm font-semibold">{t.works}</h3>
       <ul className="flex flex-col gap-3">
         {t.worksRows.map((r) => {

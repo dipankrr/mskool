@@ -57,6 +57,11 @@ export function StaffListPage() {
     }
   }, [search, has, router]);
 
+  useEffect(() => {
+    const asked = search.get("tab") as StaffTab | null;
+    if (asked) setTab(asked);
+  }, [search]);
+
   // "/" jumps to search.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

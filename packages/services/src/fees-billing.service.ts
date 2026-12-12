@@ -535,6 +535,11 @@ export async function cancelReopenedForTimeAway(
   return cancelled;
 }
 
+/** The calendar day after an ISO date. */
+function nextDay(iso: string): string {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
 export class FeesBillingService {
   // -------------------------------------------------------------------------
   // Which structure a student is on
@@ -1214,7 +1219,9 @@ export class FeesBillingService {
    * The fees this school took before its first day on mskool (ADR-087), when
    * they apply to this student: only someone who joined before that day (by
    * admission date, else enrollment date) paid them already. A student
-   * admitted on or after it is charged them as usual.
+   * admitted on or after it is charged them as usual. A school that counts from
+   * the session start (no first day) took them in the run-up to the session, so
+   * they cover lines starting on that day and students in by then.
    */
   private async takenBeforeFor(
     exec: Executor,
@@ -1224,6 +1231,7 @@ export class FeesBillingService {
     const [row] = await exec
       .select({
         onMskoolFrom: academicYears.onMskoolFrom,
+        startDate: academicYears.startDate,
         takenBeforeMskool: feeSessionSettings.takenBeforeMskool,
       })
       .from(academicYears)
@@ -1235,9 +1243,9 @@ export class FeesBillingService {
         ),
       )
       .where(eq(academicYears.id, assignment.academicYearId));
-    const from = row?.onMskoolFrom ?? null;
     const heads = row?.takenBeforeMskool ?? [];
-    if (!from || heads.length === 0) return null;
+    if (!row || heads.length === 0) return null;
+    const from = row.onMskoolFrom ?? nextDay(row.startDate);
     const joinedOn = enrollment?.admissionDate ?? enrollment?.enrollmentDate ?? null;
     if (joinedOn && joinedOn >= from) return null;
     return { headIds: new Set(heads), from };

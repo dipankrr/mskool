@@ -71,6 +71,19 @@ export function clampIso(iso: string, min: string, max: string): string {
   return iso < min ? min : iso > max ? max : iso;
 }
 
+/** `2026-04-01` to `2027-03-31` → `2026-27`; inside one year → `2026`. */
+export function sessionName(start: string, end: string): string {
+  const a = start.slice(0, 4);
+  const b = end.slice(0, 4);
+  return b > a ? `${a}-${b.slice(2)}` : a;
+}
+
+/** The last day of the year that starts on `start`. */
+export function yearFrom(start: string): string {
+  const { y, m, d } = parts(start);
+  return new Date(Date.UTC(y + 1, m - 1, d - 1)).toISOString().slice(0, 10);
+}
+
 export type StartView = {
   /** The first day is after the session start: section 3 shows. */
   gap: boolean;

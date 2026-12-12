@@ -210,7 +210,7 @@ async function loadFacts(schoolId: string) {
         .select({ classId: feeStructures.classId, started: feeStructures.billingStartedAt })
         .from(feeStructures)
         .where(and(inYear(feeStructures), eq(feeStructures.isActive, true))),
-      db.select({ taken: feeSessionSettings.takenBeforeMskool }).from(feeSessionSettings).where(inYear(feeSessionSettings)),
+      db.select({ taken: feeSessionSettings.takenBeforeMskool, months: feeSessionSettings.chargedMonths }).from(feeSessionSettings).where(inYear(feeSessionSettings)),
       db.select({ n: receiptNumberSequences.lastNumber }).from(receiptNumberSequences).where(inYear(receiptNumberSequences)),
       db
         .select({ total: countDistinct(openingBalances.studentId) })
@@ -239,7 +239,8 @@ async function loadFacts(schoolId: string) {
     facts.classesNoFeePlan = classIds.filter((id) => sectioned.has(id) && !planned.has(id)).length;
     facts.feePlans = plans.length;
     facts.feePlansBilling = plans.filter((p) => p.started != null).length;
-    facts.feeSettingsSaved = feeSettings.length > 0;
+    // Saving only "taken before mskool" makes the row too; the months are chosen when they're listed.
+    facts.feeSettingsSaved = (feeSettings[0]?.months.length ?? 0) > 0;
     facts.takenBeforeCount = feeSettings[0]?.taken.length ?? 0;
     facts.receiptNumberSet = receipt.length > 0;
     facts.oldDuesStudents = num(oldDues);

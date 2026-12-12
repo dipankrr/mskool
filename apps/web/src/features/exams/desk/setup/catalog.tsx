@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
+import { useCreateParam } from "@/lib/use-create-param";
 import { cn } from "@/lib/utils";
 
 import { examsCopy as e } from "../copy";
@@ -29,6 +30,7 @@ export function ScalesSection() {
   const [editing, setEditing] = useState<ScaleRow | "new" | null>(null);
   const canEdit = has("exam:update");
   const list = (scales.data ?? []).filter((s) => s.isActive);
+  useCreateParam(Boolean(scales.data) && canEdit, () => setEditing("new"));
 
   return (
     <Card>
@@ -115,7 +117,7 @@ function ScaleDialog({ scale, onClose }: { scale: ScaleRow | null; onClose: () =
   const create = trpc.exam.gradingScales.create.useMutation();
   const update = trpc.exam.gradingScales.update.useMutation();
   const replace = trpc.exam.gradingScales.replaceBands.useMutation();
-  const [name, setName] = useState(scale?.name ?? "");
+  const [name, setName] = useState(scale?.name ?? c.scales.starterName);
   const [bands, setBands] = useState<Band[]>(
     scale
       ? [...scale.bands].sort((a, b) => Number(b.minMarks) - Number(a.minMarks)).map((b) => ({ grade: b.gradeLabel, from: plain(b.minMarks), point: b.gradePoint ? plain(b.gradePoint) : "", descriptor: b.descriptor ?? "" }))
@@ -251,6 +253,7 @@ export function TypesSection() {
   const canEdit = has("exam:update");
   const list = types.data ?? [];
   const refresh = () => utils.exam.subjectTypes.list.invalidate();
+  const addPreset = () => void preset.mutateAsync(base).then(refresh).catch((err) => toast.error(errorMessage(err)));
 
   return (
     <Card>
@@ -260,16 +263,6 @@ export function TypesSection() {
         right={
           canEdit ? (
             <>
-              {list.length === 0 ? (
-                <button
-                  type="button"
-                  className={btn.secSm}
-                  disabled={preset.isPending}
-                  onClick={() => void preset.mutateAsync(base).then(refresh).catch((err) => toast.error(errorMessage(err)))}
-                >
-                  {c.types.presets}
-                </button>
-              ) : null}
               <button type="button" className={cn(btn.pri, "h-[30px] rounded-lg px-3 text-[12.5px]")} onClick={() => setEditing("new")}>
                 <PlusIcon className="size-3.5" />
                 {c.types.add}
@@ -283,7 +276,14 @@ export function TypesSection() {
           <Skeleton className="h-24" />
         </div>
       ) : list.length === 0 ? (
-        <p className="px-[18px] py-8 text-[13.5px] text-muted-foreground">{c.types.none}</p>
+        <div className="grid justify-items-center gap-3 px-[18px] py-10 text-center text-[13.5px] text-muted-foreground">
+          <p>{c.types.none}</p>
+          {canEdit ? (
+            <button type="button" className={btn.pri} disabled={preset.isPending} onClick={addPreset}>
+              {c.types.presets}
+            </button>
+          ) : null}
+        </div>
       ) : (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-[13.5px]">

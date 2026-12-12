@@ -19,6 +19,7 @@ export const setupCopy = {
     },
     services: { title: "Bus and other services", sub: (n: number) => (n ? `${n} ${n === 1 ? "student uses" : "students use"} a service` : "None yet") },
     late: { title: "Late fee", none: "No late fee" },
+    taken: { title: "Fees already collected", sub: (n: number) => (n ? `${n} ${n === 1 ? "type" : "types"} not billed again` : "None") },
     prev: { title: "Last session's dues", sub: (n: number, amount: string) => (n ? `${n} ${n === 1 ? "student" : "students"} · ${amount}` : "None") },
     dues: { title: "Monthly dues", auto: "Automatic", manual: "By hand", upTo: (m: string) => `up to ${m}`, none: "none made yet" },
     receipts: { title: "Receipts", sub: (next: string, layout: string) => `${next} next · ${layout}` },
@@ -64,6 +65,7 @@ export const setupCopy = {
     billMissed: (n: number) => `Bill the ${n} missed`,
     notStarted: "This plan isn't billing anyone yet",
     notStartedSub: (n: number) => `${n} ${n === 1 ? "student is" : "students are"} waiting. Start billing to make their dues.`,
+    fromFirstDay: (day: string) => `Billing counts from ${day}, your first day on mskool: earlier months, and fees ticked as already collected, aren't billed.`,
     start: "Start billing",
     changeNote: "A change here only affects months not billed yet.",
     emptyClass: "This class has no fee plan yet.",
@@ -165,6 +167,24 @@ export const setupCopy = {
     amount: "Amount",
     grace: "Grace days",
     cap: "Up to (optional)",
+  },
+
+  taken: {
+    title: "Fees already collected",
+    meta: (day: string | null) => (day ? `· before ${day}, your first day on mskool` : "· before the session started"),
+    lead: "Tick the fees you had already taken from families. They won't be billed again.",
+    who: (day: string | null) =>
+      day
+        ? `Only for students who joined before ${day}. Anyone admitted later is charged as usual.`
+        : "Only for students already admitted when the session began. Anyone admitted later is charged as usual.",
+    monthly: "Monthly fees don't need a tick: months before your first day are never billed.",
+    monthlyStart: "Monthly fees don't need a tick. If a family paid some months ahead, record that payment from Collect fee.",
+    notInPlan: "Not in a plan yet",
+    empty: "Add your fee types first, then tick the ones you had already taken.",
+    billed: "Some fees are already billed. Ticking a fee here doesn't remove bills already made.",
+    save: "Save",
+    saved: "Saved. Those fees won't be billed again.",
+    cleared: "Saved. Every fee will be billed.",
   },
 
   prev: {

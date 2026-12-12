@@ -41,6 +41,40 @@ import { termService } from "./term.service";
 
 const norm = (s: string) => s.trim().toLowerCase();
 
+/** Hundredths that add up to exactly 100: 3 terms → 33.33, 33.33, 33.34. */
+function evenShare(index: number, n: number): string {
+  const each = Math.floor(10000 / n);
+  return ((index === n - 1 ? 10000 - each * (n - 1) : each) / 100).toFixed(2);
+}
+
+/**
+ * The final result as the draft shows it: each term by its weight. Not for one
+ * term, nor for a school that will never bring in Term 1 marks: there the
+ * default (the last term alone) is the answer it was promised.
+ */
+async function saveFinalWeights(scope: DataScope, userId: string, yearId: string, made: { id: string; weight: number }[]) {
+  const used = made.filter((t) => t.weight > 0);
+  if (used.length < 2 || used.reduce((a, t) => a + t.weight, 0) !== 100) return;
+  const [row] = await db.select({ answers: schoolSetup.answers }).from(schoolSetup).where(eq(schoolSetup.schoolId, requireSchoolId(scope)));
+  if (row?.answers.examHeld === "yes" && row.answers.termOneMarks === "never") return;
+  await resultSetupService.saveSetup(scope, userId, {
+    academicYearId: yearId,
+    forClassId: null,
+    kind: "final",
+    termId: null,
+    examId: null,
+    choice: "weighted",
+    lines: used.map((t) => ({ sources: [{ termId: t.id }], best: null, partNames: null, subjectIds: null, weight: String(t.weight), mustPass: false })),
+    display: "full_marks",
+    rankBy: "percent",
+    rankTies: "competition",
+    showRank: true,
+    passRuleId: null,
+    noPassFail: false,
+    final: { whenFailed: "not_promoted", compartmentMaxSubjects: null, minAttendancePercent: null },
+  });
+}
+
 export const setupTemplateService = {
   async applyTemplate(scope: DataScope, userId: string, draft: TemplateDraft): Promise<ApplyTemplateOutput> {
     const schoolId = requireSchoolId(scope);
@@ -181,17 +215,22 @@ export const setupTemplateService = {
     // Terms, only into an empty session.
     const [anyTerm] = await db.select({ id: terms.id }).from(terms).where(eq(terms.academicYearId, year.id)).limit(1);
     if (!anyTerm) {
+      const made: { id: string; weight: number }[] = [];
       for (const [i, t] of draft.terms.entries()) {
-        await termService.createTerm(scope, {
+        const row = await termService.createTerm(scope, {
           academicYearId: year.id,
           name: t.name,
           sequenceNumber: i + 1,
           startDate: t.startDate,
           endDate: t.endDate,
-          weightage: String(t.weightage),
+          // `terms.weightage` is the term's share of the year's FEES: an even split.
+          // The draft's weights belong to the final result, below.
+          weightage: evenShare(i, draft.terms.length),
         });
+        made.push({ id: row.id, weight: t.weightage });
         out.terms++;
       }
+      await saveFinalWeights(scope, userId, year.id, made);
     }
 
     // A grading scale and a pass rule, only if the school has none.
@@ -214,7 +253,12 @@ export const setupTemplateService = {
       .where(and(eq(passRules.schoolId, schoolId), eq(passRules.isActive, true)))
       .limit(1);
     if (!anyRule) {
-      await resultSetupService.applyPassRulePreset(scope, userId, "simple_33");
+      const rule = await resultSetupService.applyPassRulePreset(scope, userId, "simple_33");
+      // Every class uses it, unless the school already chose its defaults.
+      const defaults = await resultSetupService.listClassDefaults(scope, year.id);
+      if (!defaults.some((d) => d.classId === null)) {
+        await resultSetupService.saveClassDefaults(scope, userId, { academicYearId: year.id, forClassId: null, passRuleId: rule.id, gradingScaleId: null });
+      }
       out.passRule = true;
     }
 

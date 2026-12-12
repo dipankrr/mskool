@@ -82,7 +82,7 @@ export function TopBar({
 }
 
 const chipClass =
-  "inline-flex h-[34px] items-center gap-1.5 rounded-full border border-border bg-card px-3 text-[13px] font-medium text-ink-2 transition-colors";
+  "inline-flex shrink-0 whitespace-nowrap h-[34px] items-center gap-1.5 rounded-full border border-border bg-card px-3 text-[13px] font-medium text-ink-2 transition-colors";
 
 /** The running session, as a chip; a picker only for those who may see history. */
 function SessionChip() {

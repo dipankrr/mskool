@@ -158,6 +158,11 @@ export function sessionMonths(start: string | undefined, end: string | undefined
   return out;
 }
 
+/** The months the school charges. None saved means every month, as billing reads it. */
+export function chargedMonthsOf(settings: Pick<SessionSettings, "chargedMonths"> | undefined, session: { startDate: string; endDate: string } | null | undefined): string[] {
+  return settings?.chargedMonths.length ? settings.chargedMonths : sessionMonths(session?.startDate, session?.endDate);
+}
+
 /** The fee month a period bills for: the month it starts in. */
 export function periodMonth(period: Pick<Period, "startDate">): string {
   return String(period.startDate).slice(0, 7);

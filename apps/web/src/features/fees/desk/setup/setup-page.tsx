@@ -14,10 +14,11 @@ import { longDate, monthShort, monthSpan, paise, printHtml, rupeesOf } from "../
 import { Card, Skeleton, btn } from "../ui";
 import { setupCopy } from "./copy";
 import { DuesPanel, LatePanel, MonthsPanel, PrevPanel, ReceiptsPanel, ServicesPanel, TypesPanel } from "./other-panels";
+import { TakenPanel } from "./taken-panel";
 import { PlansPanel } from "./plans-panel";
-import { currentSchoolRule, useSetup, useSetupWrites } from "./use-setup";
+import { chargedMonthsOf, currentSchoolRule, useSetup, useSetupWrites } from "./use-setup";
 
-const STEPS = ["months", "types", "plans", "services", "late", "prev", "dues", "receipts"] as const;
+const STEPS = ["months", "types", "plans", "services", "late", "taken", "prev", "dues", "receipts"] as const;
 type Step = (typeof STEPS)[number];
 type State = "ok" | "todo" | "plain";
 
@@ -57,7 +58,7 @@ export function SetupPage() {
   const made = (desk?.months ?? []).filter((m) => m.students > 0).map((m) => m.month);
   const lastMade = made[made.length - 1];
   const prevLeft = (desk?.previous ?? []).reduce((sum, r) => sum + paise(r.balance), 0n);
-  const charged = settings?.chargedMonths ?? [];
+  const charged = settings ? chargedMonthsOf(settings, data.session) : [];
   const code = (data.session?.startDate ?? "").slice(2, 7).replace("-", "");
 
   const items: Record<Step, { title: string; sub: string; state: State }> = {
@@ -84,6 +85,11 @@ export function SetupPage() {
         : s.late.none,
       state: rule ? "ok" : "plain",
     },
+    taken: {
+      title: s.taken.title,
+      sub: s.taken.sub(settings?.takenBeforeMskool.length ?? 0),
+      state: settings?.takenBeforeMskool.length ? "ok" : "plain",
+    },
     prev: { title: s.prev.title, sub: s.prev.sub(desk?.previous.length ?? 0, rupeesOf(prevLeft)), state: desk?.previous.length ? "ok" : "plain" },
     dues: {
       title: s.dues.title,
@@ -99,7 +105,15 @@ export function SetupPage() {
 
   const firstStart = (structures ?? []).map((x) => x.billingStartedAt).filter(Boolean).map((d) => String(d).slice(0, 10)).sort()[0];
   const left = missing.map((c) => setupCopy.newPlanMissing(c.name));
-  const current = classId ?? status?.classes.find((c) => c.hasStructure)?.id ?? null;
+  // Setup's links ask for a class by what it's missing: no plan yet, or a plan not billing.
+  const find = params.get("find");
+  const found =
+    find === "missing"
+      ? status?.classes.find((c) => !c.hasStructure)?.id
+      : find === "unbilled"
+        ? (structures ?? []).find((x) => !x.billingStartedAt)?.classId
+        : undefined;
+  const current = classId ?? found ?? status?.classes.find((c) => c.hasStructure)?.id ?? null;
   const chartPlan = (structures ?? []).find((x) => x.classId === current) ?? structures?.[0];
 
   const printChart = async () => {
@@ -153,6 +167,7 @@ export function SetupPage() {
                 <StepButton key={x} on={step === x} item={items[x]} onClick={() => go({ step: x })} />
               ))}
               <Group>{setupCopy.groups.before}</Group>
+              <StepButton on={step === "taken"} item={items.taken} onClick={() => go({ step: "taken" })} />
               <StepButton on={step === "prev"} item={items.prev} onClick={() => go({ step: "prev" })} />
               <Group>{setupCopy.groups.counter}</Group>
               {(["dues", "receipts"] as const).map((x) => (
@@ -177,6 +192,8 @@ export function SetupPage() {
             <ServicesPanel data={data} writes={writes} />
           ) : step === "late" ? (
             <LatePanel data={data} writes={writes} />
+          ) : step === "taken" ? (
+            <TakenPanel data={data} writes={writes} />
           ) : step === "prev" ? (
             <PrevPanel data={data} writes={writes} />
           ) : step === "dues" ? (

@@ -127,6 +127,7 @@ export const setupCopy = {
   },
 
   scales: {
+    starterName: "9-point (A1 to E)",
     title: "Grading scales",
     sub: "Bands from percentage to grade. A subject or a class can use its own; otherwise the default.",
     add: "New scale",
@@ -157,7 +158,7 @@ export const setupCopy = {
     title: "Subject types",
     sub: "How a subject is entered and whether it counts toward the result. Each class subject has a type.",
     add: "New type",
-    presets: "Add the four ready-made types",
+    presets: "Add the three ready-made types",
     none: "No subject types yet.",
     entered: "Entered",
     enteredOpts: { exam: "In exam papers", term_grade: "Once a term" },

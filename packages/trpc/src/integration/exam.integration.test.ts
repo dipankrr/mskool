@@ -715,7 +715,7 @@ describe("exams integration: exam-edit guards (counting flip, negative floor)", 
     ).rejects.toThrow(/negative marking/);
   });
 
-  it("rebalances two scheduled exams' weights in two edits; marks entry refuses a sum off 100", async () => {
+  it("rebalances two scheduled exams' weights in two edits", async () => {
     const scope = scopeOf(world);
     // A term of its own, so the shared term's weights stay untouched.
     const [term] = await db
@@ -754,9 +754,7 @@ describe("exams integration: exam-edit guards (counting flip, negative floor)", 
 
     // 50/50 → 60/40: the first edit leaves the sum at 110 for a moment.
     await examConfigService.updateExam(scope, a.id, { weightageInTerm: "60.00" });
-    await expect(
-      examConfigService.transition(scope, { id: a.id, target: "marks_entry" }),
-    ).rejects.toThrow(/sum to exactly 100/);
+    // Weights no longer gate marks entry: they belong to the term's result setup (the exam-result-rules ADR).
     await examConfigService.updateExam(scope, b.id, { weightageInTerm: "40.00" });
     const rows = await db
       .select({ w: exams.weightageInTerm })

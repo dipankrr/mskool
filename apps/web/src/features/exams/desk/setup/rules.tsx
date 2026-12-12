@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
+import { useCreateParam } from "@/lib/use-create-param";
 import { cn } from "@/lib/utils";
 
 import { examsCopy as e } from "../copy";
@@ -33,6 +34,7 @@ export function RulesSection() {
   const names = useNames();
   const canEdit = has("exam:update");
   const active = (rules.data ?? []).filter((r) => r.isActive);
+  useCreateParam(Boolean(rules.data) && canEdit, () => setEditing("new"));
   const subjectsAll = useYearMappings();
   const subjectName = (id: string) => names.subjectName(id) || id.slice(0, 6);
 
@@ -159,7 +161,7 @@ function RuleDialog({ rule, subjects, subjectName, onClose }: { rule: PassRule |
   const { base } = useExamBase();
   const utils = trpc.useUtils();
   const save = trpc.exam.resultsV2.passRules.save.useMutation();
-  const [name, setName] = useState(rule?.name ?? "");
+  const [name, setName] = useState(rule?.name ?? c.rules.presetNames.simple_33 ?? "");
   const [pass, setPass] = useState(rule?.subjectPassPercent ? plain(rule.subjectPassPercent) : "33");
   const [min, setMin] = useState(rule?.minSubjects ? String(rule.minSubjects) : "");
   const [must, setMust] = useState<string[]>(rule?.mustPassSubjectIds ?? []);

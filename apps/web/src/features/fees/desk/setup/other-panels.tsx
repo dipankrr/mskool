@@ -10,6 +10,7 @@ import { Pick, Text } from "@/features/students/profile/fields";
 import { todayIso } from "@/lib/format";
 import { prepareImage, putToUploadLink } from "@/lib/image-upload";
 import { isMoneyString } from "@/lib/money";
+import { useCreateParam } from "@/lib/use-create-param";
 import { cn } from "@/lib/utils";
 
 import { useStudentSearch } from "../collect/use-collect";
@@ -17,7 +18,7 @@ import { longDate, monthShort, paise, rupees, rupeesOf, shortDate } from "../for
 import { Shell } from "../student/dialogs";
 import { Card, CardHead, Seg, Skeleton, Tag, btn, td, th } from "../ui";
 import { setupCopy } from "./copy";
-import { currentSchoolRule, monthEnd, sessionMonths, type Head, type SetupData, type SetupWrites } from "./use-setup";
+import { chargedMonthsOf, currentSchoolRule, monthEnd, sessionMonths, type Head, type SetupData, type SetupWrites } from "./use-setup";
 
 const fld = "h-9 rounded-[9px] border border-line-strong bg-card px-2.5 text-[13.5px] outline-none focus:border-primary focus:ring-3 focus:ring-primary/15";
 const lab = "mb-[7px] flex items-center text-xs font-semibold text-muted-foreground";
@@ -40,16 +41,16 @@ function Toggle({ on, onChange, children, disabled }: { on: boolean; onChange: (
 export function MonthsPanel({ data, writes }: { data: SetupData; writes: SetupWrites }) {
   const w = setupCopy.months;
   const months = sessionMonths(data.session?.startDate, data.session?.endDate);
-  const [charged, setCharged] = useState<string[]>(data.settings?.chargedMonths ?? []);
+  const [charged, setCharged] = useState<string[]>(() => chargedMonthsOf(data.settings, data.session));
   const [day, setDay] = useState(data.settings?.dueDay ?? 10);
   const [apply, setApply] = useState(true);
   const [other, setOther] = useState(false);
   useEffect(() => {
     if (!data.settings) return;
-    setCharged(data.settings.chargedMonths);
+    setCharged(chargedMonthsOf(data.settings, data.session));
     setDay(data.settings.dueDay);
-  }, [data.settings]);
-  const dirty = data.settings && (day !== data.settings.dueDay || [...charged].sort().join() !== [...data.settings.chargedMonths].sort().join());
+  }, [data.settings, data.session]);
+  const dirty = data.settings && (day !== data.settings.dueDay || [...charged].sort().join() !== [...chargedMonthsOf(data.settings, data.session)].sort().join() || data.settings.chargedMonths.length === 0);
 
   const save = async () => {
     const out = await writes.setSession.mutateAsync({ ...writes.scope(), academicYearId: data.yearId, data: { chargedMonths: [...charged].sort(), dueDay: day, applyToFees: apply } });
@@ -131,6 +132,7 @@ export function TypesPanel({ data, writes }: { data: SetupData; writes: SetupWri
   const w = setupCopy.types;
   const [edit, setEdit] = useState<Head | "new" | null>(null);
   const heads = (data.heads ?? []).filter((h) => h.isActive && !h.isSystem);
+  useCreateParam(data.can.heads, () => setEdit("new"));
   const use = (id: string) => data.desk?.headUse.find((u) => u.feeHeadId === id);
 
   return (
@@ -650,6 +652,7 @@ export function PrevPanel({ data, writes }: { data: SetupData; writes: SetupWrit
   const [cancelling, setCancelling] = useState<(typeof rows)[number] | null>(null);
   const [reason, setReason] = useState("");
   const left = rows.reduce((s, r) => s + paise(r.balance), 0n);
+  useCreateParam(data.can.structure, () => setAdding(true));
 
   return (
     <Card className="overflow-hidden">
@@ -770,7 +773,7 @@ function PrevDialog({ data, writes, onClose }: { data: SetupData; writes: SetupW
 
 export function DuesPanel({ data, writes }: { data: SetupData; writes: SetupWrites }) {
   const w = setupCopy.dues;
-  const months = sessionMonths(data.session?.startDate, data.session?.endDate).filter((m) => !data.settings || data.settings.chargedMonths.includes(m));
+  const months = sessionMonths(data.session?.startDate, data.session?.endDate).filter((m) => chargedMonthsOf(data.settings, data.session).includes(m));
   const made = new Set((data.desk?.months ?? []).filter((m) => m.students > 0).map((m) => m.month));
   const next = months.find((m) => !made.has(m)) ?? null;
   const auto = data.mode === "monthly_auto";

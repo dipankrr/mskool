@@ -5,7 +5,6 @@
 export const startCopy = {
   steps: {
     after: "You can leave at any point. Nothing is saved until you press",
-    afterButton: "Save and go to setup",
   },
 
   title: "Where is your school right now?",
@@ -14,7 +13,12 @@ export const startCopy = {
   session: {
     heading: "Your session",
     name: "Session",
-    runs: "Runs",
+    nameHint: "How it shows on report cards and receipts.",
+    running: "Session",
+    starts: "Session starts",
+    ends: "Session ends",
+    endsEarly: "The session ends before it starts. Check the dates.",
+    change: "Change",
     firstDay: "First day on mskool",
     firstDayHint: "Today, unless you start later.",
     pickDay: "Pick your first day on mskool",
@@ -55,13 +59,14 @@ export const startCopy = {
   left: (n: number) => `Answer ${n} more ${n === 1 ? "question" : "questions"} to go on.`,
   readOnly: "You can see these answers but not change them.",
   save: "Save and go to setup",
+  saveNext: "Save and continue",
   saving: "Saving…",
 
   live: {
     heading: "Your setup will include",
     foot: "This list changes as you answer.",
     basics: "Classes, subjects, terms and grading",
-    basicsHint: "Set up from the Setup page",
+    basicsHint: "Drafted for you to check",
     oldDues: "Old dues",
     oldDuesHint: "Entered student by student in Fee setup",
     oldDuesLater: "Old dues, decided later",

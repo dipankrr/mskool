@@ -9,7 +9,8 @@ import {
   LayersIcon,
 } from "lucide-react";
 import Link from "next/link";
-import type { ComponentType } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, type ComponentType } from "react";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -52,6 +53,12 @@ type Step = {
   /** Blocked steps say what to do first rather than linking somewhere useless. */
   blockedBy?: string;
 };
+
+function ToSetup() {
+  const router = useRouter();
+  useEffect(() => router.replace("/setup"), [router]);
+  return <Skeleton className="h-24 w-full" />;
+}
 
 export default function HomePage() {
   const {
@@ -146,6 +153,9 @@ export default function HomePage() {
   ];
 
   const setupComplete = steps.every((step) => step.done);
+
+  // Whoever can set the school up goes to the setup hub, which does this job properly (ADR-087).
+  if (!setupComplete && has("academic_year:create")) return <ToSetup />;
 
   if (!setupComplete) {
     return (

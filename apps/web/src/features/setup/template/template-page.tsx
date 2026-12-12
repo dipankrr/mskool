@@ -55,7 +55,9 @@ type Status = inferRouterOutputs<AppRouter>["setup"]["status"];
 type Session = NonNullable<Status["session"]>;
 
 function Flow({ status, session }: { status: Status; session: Session }) {
-  const stored = status.answers.template;
+  const { schools, schoolId } = useActiveContext();
+  // Answered here before, else the board on the school's own record.
+  const stored = status.answers.template ?? (schools.find((s) => s.id === schoolId) as { board?: string } | undefined)?.board;
   const [answers, setAnswers] = useState<TemplateAnswers>(() => ({
     ...DEFAULT_TEMPLATE_ANSWERS,
     board: (BOARDS as readonly string[]).includes(stored ?? "") ? (stored as Board) : DEFAULT_TEMPLATE_ANSWERS.board,
@@ -76,13 +78,14 @@ function Flow({ status, session }: { status: Status; session: Session }) {
   if (step === "draft" && draft) {
     return (
       <SetupLayer width="max-w-[1320px]">
-        <div className="grid w-full max-w-[1320px] grid-cols-[240px_minmax(0,1fr)] items-start gap-7">
+        <div className="grid w-full max-w-[1320px] grid-cols-[minmax(0,1fr)] items-start gap-5 lg:gap-7 xl:grid-cols-[240px_minmax(0,1fr)]">
           <SetupSteps current={3} after={t.draft.after} />
           <DraftStep
             draft={draft.draft}
             third={draft.third}
             sectionsPerClass={answers.sectionsPerClass}
             termOneLater={status.answers.examHeld === "yes" && status.answers.termOneMarks === "later"}
+            termOneNever={status.answers.examHeld === "yes" && status.answers.termOneMarks === "never"}
             onChange={(next, third) => setDraft((d) => (d ? { ...d, draft: next, third: third === undefined ? d.third : third } : d))}
             onBack={() => setStep("school")}
           />
@@ -93,7 +96,7 @@ function Flow({ status, session }: { status: Status; session: Session }) {
 
   return (
     <SetupLayer width="max-w-[1240px]">
-      <div className="grid w-full max-w-[1240px] grid-cols-[240px_minmax(0,1fr)] items-start gap-7">
+      <div className="grid w-full max-w-[1240px] grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-7">
         <SetupSteps
           current={2}
           after={
@@ -102,7 +105,7 @@ function Flow({ status, session }: { status: Status; session: Session }) {
             </>
           }
         />
-        <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-5">
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
           <SchoolCard answers={answers} onChange={setAnswers} onNext={toDraft} />
           <Makes draft={preview} />
         </div>
@@ -115,7 +118,7 @@ function SchoolCard({ answers: a, onChange, onNext }: { answers: TemplateAnswers
   const set = <K extends keyof TemplateAnswers>(key: K) => (value: TemplateAnswers[K]) => onChange({ ...a, [key]: value });
   const S = t.school;
   return (
-    <Card className="px-[30px] py-7">
+    <Card className="px-5 py-6 sm:px-[30px] sm:py-7">
       <h1 className="mb-1.5 font-heading text-[28px] leading-[1.15] font-semibold tracking-[-.01em]">{S.title}</h1>
       <p className="mb-[22px] text-[14.5px] text-muted-foreground">{S.lead}</p>
 
@@ -187,7 +190,7 @@ function SchoolCard({ answers: a, onChange, onNext }: { answers: TemplateAnswers
         />
       </Row>
 
-      <div className="mt-3 flex items-center gap-2.5 border-t pt-[18px]">
+      <div className="mt-3 flex flex-wrap items-center gap-2.5 border-t pt-[18px]">
         <Link href="/setup/start" className={btn.ghost}>
           <ArrowLeftIcon aria-hidden />
           {S.back}
@@ -207,7 +210,7 @@ function SchoolCard({ answers: a, onChange, onNext }: { answers: TemplateAnswers
 
 function Row({ label, hint, last, children }: { label: string; hint?: string; last?: boolean; children: ReactNode }) {
   return (
-    <div className={cn("grid grid-cols-[200px_minmax(0,1fr)] items-center gap-4 py-3.5", !last && "border-b")}>
+    <div className={cn("grid items-center gap-x-4 gap-y-2 py-3.5 sm:grid-cols-[200px_minmax(0,1fr)]", !last && "border-b")}>
       <div className="text-[13.5px] font-semibold">
         {label}
         {hint ? <small className="mt-0.5 block text-xs font-medium text-muted-foreground">{hint}</small> : null}
@@ -268,7 +271,7 @@ function Makes({ draft }: { draft: TemplateDraft }) {
 
 function Loading() {
   return (
-    <div className="grid w-full max-w-[1240px] grid-cols-[240px_minmax(0,1fr)_300px] items-start gap-7">
+    <div className="grid w-full max-w-[1240px] grid-cols-[minmax(0,1fr)] items-start gap-7 lg:grid-cols-[220px_minmax(0,1fr)]">
       <div className="space-y-3">
         <Skeleton className="h-6 w-44" />
         <Skeleton className="h-12 w-full" />

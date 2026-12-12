@@ -12,7 +12,7 @@ import {
   terms,
   user,
 } from "@repo/db/schema";
-import { academicService, organizationService, setupService, setupTemplateService } from "@repo/services";
+import { academicService, organizationService, resultSetupService, setupService, setupTemplateService } from "@repo/services";
 import { and, count, eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -79,6 +79,19 @@ describe("Create all of it", () => {
     expect(await n(terms)).toBe(2);
   });
 
+  it("puts the 40/60 weights on the final result, not on the terms' fee share", async () => {
+    const made = await db.select({ id: terms.id, share: terms.weightage }).from(terms).where(eq(terms.academicYearId, w.yearId)).orderBy(terms.sequenceNumber);
+    expect(made.map((t) => t.share)).toEqual(["50.00", "50.00"]);
+    const final = await resultSetupService.getSetup(w.scope, { academicYearId: w.yearId, forClassId: null, kind: "final", termId: null, examId: null });
+    expect(final?.choice).toBe("weighted");
+    expect(final?.lines.map((l) => [l.sources[0], Number(l.weight)])).toEqual([
+      [{ termId: made[0]!.id }, 40],
+      [{ termId: made[1]!.id }, 60],
+    ]);
+    const defaults = await resultSetupService.listClassDefaults(w.scope, w.yearId);
+    expect(defaults.find((d) => d.classId === null)?.passRuleId).toBeTruthy();
+  });
+
   it("a second run creates nothing", async () => {
     const before = { classes: await n(classes), subjects: await n(subjects) };
     const out = await setupTemplateService.applyTemplate(w.scope, w.adminId, draft);
@@ -99,6 +112,30 @@ describe("Create all of it", () => {
     expect(state["session.classSubjects"]).toBe("done");
     expect(state["session.terms"]).toBe("done");
     expect(state["exams.grading"]).toBe("done");
+  });
+
+  it("skipping a step settles it, and starting over clears skips and answers", async () => {
+    const state = async (key: string) => (await setupService.getStatus(w.scope)).steps.find((s) => s.key === key)?.state;
+    expect(["todo", "next"]).toContain(await state("school.details"));
+    await setupService.skip(w.scope, w.adminId, { step: "school.details" });
+    expect(await state("school.details")).toBe("skip");
+    await setupService.unskip(w.scope, { step: "school.details" });
+    expect(["todo", "next"]).toContain(await state("school.details"));
+    await expect(setupService.skip(w.scope, w.adminId, { step: "session.create" })).rejects.toThrow();
+
+    await setupService.saveAnswers(w.scope, w.adminId, { answers: { oldDues: "yes", feesCollected: "yes" }, onMskoolFrom: "2026-12-15" });
+    const mid = await setupService.getStatus(w.scope);
+    expect(mid.midYear).toBe(true);
+    expect(mid.session?.onMskoolFrom).toBe("2026-12-15");
+    await setupService.setHidden(w.scope, true);
+    expect((await setupService.getStatus(w.scope)).hidden).toBe(true);
+
+    await setupService.skip(w.scope, w.adminId, { step: "school.details" });
+    await setupService.startOver(w.scope);
+    const over = await setupService.getStatus(w.scope);
+    expect(over.answered).toBe(false);
+    expect(over.steps.find((s) => s.key === "school.details")?.state).not.toBe("skip");
+    expect(over.steps.find((s) => s.key === "session.classes")?.state).toBe("done");
   });
 
   it("refuses terms outside the session", async () => {

@@ -173,7 +173,7 @@ export const SETUP_STEPS: StepDef[] = [
     base: (f) =>
       f.staffCount > 1
         ? { state: "done", fact: n(f.staffCount, "staff member") }
-        : { state: "todo", fact: "None yet · type them in or paste a list" },
+        : { state: "todo", fact: "No one added yet" },
   },
   {
     key: "people.students",
@@ -207,14 +207,15 @@ export const SETUP_STEPS: StepDef[] = [
         : { state: "todo", fact: `${n(f.sectionsNoClassTeacher, "section")} without a class teacher` },
   },
 
-  // Before mskool (only for a school that joined partway)
+  // Before mskool: what came before the first day. Money steps also show for a
+  // school that started with the session but answered yes (fees taken in March).
   {
     key: "before.oldDues",
     module: "before",
     title: "Old dues",
     midYear: true,
     needs: ["people.students"],
-    show: (f) => isMidYear(f) && f.answers.oldDues !== "no",
+    show: (f) => (isMidYear(f) ? f.answers.oldDues !== "no" : f.answers.oldDues === "yes" || f.answers.oldDues === "unsure"),
     base: (f) =>
       f.oldDuesStudents > 0
         ? { state: "done", fact: `${n(f.oldDuesStudents, "student")} owe money from before mskool` }
@@ -226,7 +227,7 @@ export const SETUP_STEPS: StepDef[] = [
     title: "Fees taken before mskool",
     midYear: true,
     needs: ["fees.heads"],
-    show: (f) => isMidYear(f) && f.answers.feesCollected === "yes",
+    show: (f) => f.answers.feesCollected === "yes",
     base: (f) =>
       f.takenBeforeCount > 0
         ? { state: "done", fact: `${n(f.takenBeforeCount, "fee type")} won't be billed again` }
@@ -395,7 +396,7 @@ export function buildSetupSteps(facts: SetupFacts, skipped: ReadonlySet<string>)
       fact: b.fact,
       warn: Boolean(b.warn) && (s === "todo" || s === "next"),
       waitsOn,
-      midYear: Boolean(d.midYear),
+      midYear: Boolean(d.midYear) && isMidYear(facts),
       optional: Boolean(d.optional),
       // A "next release" step the school settled with a default isn't waiting on anything.
       later: Boolean(d.later) && b.state !== "def",

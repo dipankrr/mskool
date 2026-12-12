@@ -20,6 +20,7 @@ import {
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { SetupGuideBar } from "@/features/setup/guide/guide-bar";
 import { ActiveContextGate, useActiveContextState } from "@/features/session/active-context";
 
 /**
@@ -95,7 +96,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="flex min-w-0 flex-col">
           <TopBar current={current} onMenu={() => setMenuOpen(true)} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
           <main className="w-full max-w-[1400px] flex-1 px-4 pt-1.5 pb-16 md:px-8">
-            <ActiveContextGate>{children}</ActiveContextGate>
+            <ActiveContextGate>
+              <SetupGuideBar />
+              {children}
+            </ActiveContextGate>
           </main>
         </div>
       </div>

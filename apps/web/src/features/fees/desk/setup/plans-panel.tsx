@@ -1,7 +1,8 @@
 "use client";
 
 import { CheckIcon, CopyIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useMemo, useState, useEffect, useRef } from "react";
 import { toast } from "sonner";
 
 import {
@@ -14,6 +15,7 @@ import {
 import { Check, Pick, Text } from "@/features/students/profile/fields";
 import { isMoneyString } from "@/lib/money";
 import { trpc } from "@/lib/trpc/client";
+import { useCreateParam } from "@/lib/use-create-param";
 import { cn } from "@/lib/utils";
 
 import { longDate, monthShort, paise, rupees, rupeesOf } from "../format";
@@ -55,6 +57,8 @@ export function PlansPanel({
   const { status, desk, structures } = data;
   const [planId, setPlanId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+
+  useCreateParam(data.can.structure, () => setDialog({ kind: "newPlan" }));
 
   const classes = status?.classes ?? [];
   const colourOf = useMemo(() => {
@@ -204,6 +208,14 @@ function PlanView({
   const lines = trpc.fees.structure.listLines.useQuery({ ...writes.scope(), id: plan.id }, { staleTime: 60 * 1000 });
   const [who, setWho] = useState<"old" | "new">("old");
   const [billing, setBilling] = useState(false);
+  const firstDay = data.session?.onMskoolFrom;
+  const midYear = firstDay && firstDay > (data.session?.startDate ?? "") ? firstDay : null;
+  // Setup's "Start billing" link: straight to the button, below the long fee table.
+  const toBilling = useSearchParams().get("find") === "unbilled" && Boolean(lines.data);
+  const billingBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (toBilling) billingBox.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [toBilling]);
   const info = data.desk?.structures.find((s) => s.id === plan.id);
   const status = data.status?.structures.find((s) => s.id === plan.id);
   const sectionsOfClass = data.desk?.classes.find((c) => c.id === plan.classId)?.sections ?? [];
@@ -469,10 +481,13 @@ function PlanView({
           ) : null}
         </div>
       ) : (
-        <div className="mx-5 mb-5 flex flex-wrap items-center gap-3.5 rounded-xl bg-caution-tint px-[18px] py-3.5">
+        <div ref={billingBox} className="mx-5 mb-5 flex flex-wrap items-center gap-3.5 rounded-xl bg-caution-tint px-[18px] py-3.5">
           <div className="min-w-0 flex-1">
             <b className="block font-semibold text-caution">{t.notStarted}</b>
-            <span className="text-[12.5px] text-ink-2">{t.notStartedSub(waiting)}</span>
+            <span className="text-[12.5px] text-ink-2">
+              {t.notStartedSub(waiting)}
+              {midYear ? ` ${t.fromFirstDay(longDate(midYear))}` : ""}
+            </span>
           </div>
           {data.can.bill ? (
             <button type="button" className={cn(btn.pri, "h-[30px] px-3 text-[12.5px]")} disabled={billing || !lines.data?.length} onClick={() => void bill()}>

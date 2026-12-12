@@ -3,6 +3,7 @@
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import { ArrowRightIcon, CalendarIcon, InfoIcon, MinusIcon, PlusIcon } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -22,7 +23,9 @@ import {
   clampIso,
   dayLabel,
   liveList,
+  sessionName,
   viewOf,
+  yearFrom,
   type AttendanceBefore,
   type Owe,
   type StartAnswers,
@@ -41,14 +44,15 @@ import {
  * answer adds. Saving goes to the hub.
  */
 export function StartPage() {
-  const { scopeArgs, has } = useActiveContext();
+  const { scopeArgs, has, sessions } = useActiveContext();
   const status = trpc.setup.status.useQuery(scopeArgs(), { enabled: has("academic_year:create"), staleTime: 60_000 });
 
   let body: ReactNode;
   if (status.isPending) body = <Loading />;
   else if (status.isError || !status.data) body = <SetupLoadError onRetry={() => void status.refetch()} message={status.error ? errorMessage(status.error) : null} />;
-  else if (!status.data.session) body = <SetupNoSession />;
-  else body = <Questions key={status.data.session.id} status={status.data} session={status.data.session} />;
+  // Sessions exist but none is running: that choice is made on the Sessions page.
+  else if (!status.data.session && sessions.length > 0) body = <SetupNoSession />;
+  else body = <Questions key={status.data.session?.id ?? "new"} status={status.data} session={status.data.session} />;
 
   return <SetupLayer width="max-w-[1280px]">{body}</SetupLayer>;
 }
@@ -56,11 +60,23 @@ export function StartPage() {
 type Status = inferRouterOutputs<AppRouter>["setup"]["status"];
 type Session = NonNullable<Status["session"]>;
 
-function Questions({ status, session }: { status: Status; session: Session }) {
+/** A new school's first session, until the admin changes it: April to March around today. */
+function firstSession(): Pick<Session, "name" | "startDate" | "endDate" | "onMskoolFrom"> {
+  const today = todayIso();
+  const year = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) >= 4 ? 0 : 1);
+  return { name: sessionName(`${year}-04-01`, `${year + 1}-03-31`), startDate: `${year}-04-01`, endDate: `${year + 1}-03-31`, onMskoolFrom: null };
+}
+
+function Questions({ status, session: running }: { status: Status; session: Session | null }) {
   const router = useRouter();
   const utils = trpc.useUtils();
   const { scopeArgs, has } = useActiveContext();
-  const canWrite = has("school_settings:update");
+  // A new school has no session yet: it is made here, with the answers.
+  const fresh = running === null;
+  const [draft, setDraft] = useState(firstSession);
+  const session = running ?? draft;
+  const badDates = fresh && session.endDate <= session.startDate;
+  const canWrite = has("school_settings:update") && (!fresh || has("academic_year:create"));
 
   const stored = status.answers;
   const [a, setA] = useState<StartAnswers>(() => ({
@@ -74,59 +90,105 @@ function Questions({ status, session }: { status: Status; session: Session }) {
   const [firstDay, setFirstDay] = useState(() =>
     clampIso(session.onMskoolFrom ?? (status.answered ? session.startDate : todayIso()), session.startDate, session.endDate),
   );
+  const moveSession = (next: { startDate?: string; endDate?: string }) => {
+    const dates = { startDate: draft.startDate, endDate: draft.endDate, ...next };
+    if (next.startDate) dates.endDate = yearFrom(next.startDate);
+    setDraft((d) => ({ ...d, ...dates, name: sessionName(dates.startDate, dates.endDate) }));
+    if (dates.endDate > dates.startDate) setFirstDay((x) => clampIso(x, dates.startDate, dates.endDate));
+  };
   const set = <K extends keyof StartAnswers>(key: K) => (value: NonNullable<StartAnswers[K]>) => setA((prev) => ({ ...prev, [key]: value }));
 
   const v = useMemo(() => viewOf(a, session.startDate, firstDay), [a, session.startDate, firstDay]);
   const live = useMemo(() => liveList(a, v, session.startDate, firstDay), [a, v, session.startDate, firstDay]);
   const day = dayLabel(firstDay);
+  // No classes yet: saving goes on to "What your school looks like" (the template).
+  const noClasses = status.steps.find((step) => step.key === "session.classes")?.state !== "done";
 
+  const createYear = trpc.academic.year.create.useMutation();
+  const made = useRef(false);
   const save = trpc.setup.saveAnswers.useMutation({
     onSuccess: async () => {
+      if (made.current) await Promise.all([utils.academic.year.invalidate(), utils.me.invalidate()]);
       await utils.setup.invalidate();
-      // No classes yet: on to "What your school looks like" (the template).
-      const classes = status.steps.find((step) => step.key === "session.classes");
-      router.push(classes && classes.state !== "done" ? "/setup/template" : "/setup");
+      router.push(noClasses ? "/setup/template" : "/setup");
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
-  const onSave = () =>
+  const busy = save.isPending || createYear.isPending;
+  const onSave = async () => {
+    try {
+      // Remembered, so trying again after a failed save doesn't make a second session.
+      if (fresh && !made.current) {
+        await createYear.mutateAsync({ ...scopeArgs(), data: { name: session.name.trim(), startDate: session.startDate, endDate: session.endDate } });
+        made.current = true;
+      }
+    } catch (e) {
+      toast.error(errorMessage(e));
+      return;
+    }
     save.mutate({
       ...scopeArgs(),
       answers: { ...answersToSave(a, v), template: stored.template },
       onMskoolFrom: v.savedFirstDay,
     });
+  };
 
   return (
-    <div className="grid w-full max-w-[1280px] grid-cols-[220px_minmax(0,1fr)_290px] items-start gap-7">
+    <div className="grid w-full max-w-[1280px] grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-7 xl:grid-cols-[220px_minmax(0,1fr)_290px]">
       <SetupSteps
         current={1}
         after={
           <>
-            {t.steps.after} <b className="font-semibold text-ink-2">{t.steps.afterButton}</b>.
+            {t.steps.after} <b className="font-semibold text-ink-2">{noClasses ? t.saveNext : t.save}</b>.
           </>
         }
       />
 
-      <Card className="px-[30px] py-7">
+      <Card className="px-5 py-6 sm:px-[30px] sm:py-7">
         <h1 className="mb-1.5 font-heading text-[28px] leading-[1.15] font-semibold tracking-[-.01em]">{t.title}</h1>
         <p className="mb-[22px] text-[14.5px] text-muted-foreground">{t.lead}</p>
 
-        <fieldset disabled={!canWrite || save.isPending} className="contents">
+        <fieldset disabled={!canWrite || busy} className="contents">
           <Sec n={1} title={t.session.heading} first>
-            <div className="grid grid-cols-3 gap-3.5 pl-8">
-              <Field label={t.session.name}>
-                <Box>{session.name}</Box>
-              </Field>
-              <Field label={t.session.runs}>
-                <Box>
-                  {dayLabel(session.startDate, true)} – {dayLabel(session.endDate, true)}
-                  <CalendarIcon className="ml-auto size-[15px] text-muted-foreground" aria-hidden />
-                </Box>
-              </Field>
-              <Field label={t.session.firstDay} hint={t.session.firstDayHint}>
-                <DayPicker value={firstDay} min={session.startDate} max={session.endDate} onChange={setFirstDay} />
-              </Field>
-            </div>
+            {fresh ? (
+              <div className="grid gap-3.5 sm:grid-cols-2 sm:pl-8">
+                <Field label={t.session.starts}>
+                  <DayPicker label={t.session.starts} value={session.startDate} onChange={(startDate) => moveSession({ startDate })} />
+                </Field>
+                <Field label={t.session.ends} error={badDates ? t.session.endsEarly : undefined}>
+                  <DayPicker label={t.session.ends} value={session.endDate} min={session.startDate} onChange={(endDate) => moveSession({ endDate })} />
+                </Field>
+                <Field label={t.session.name} hint={t.session.nameHint}>
+                  <input
+                    className={cn(boxClass, "outline-none focus:shadow-[inset_0_0_0_1.5px_var(--primary)]")}
+                    aria-label={t.session.name}
+                    value={session.name}
+                    maxLength={20}
+                    onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+                  />
+                </Field>
+                <Field label={t.session.firstDay} hint={t.session.firstDayHint}>
+                  <DayPicker label={t.session.pickDay} value={firstDay} min={session.startDate} max={session.endDate} onChange={setFirstDay} />
+                </Field>
+              </div>
+            ) : (
+              <div className="grid gap-3.5 sm:grid-cols-2 sm:pl-8">
+                <Field label={t.session.running}>
+                  <p className="pt-1 text-[14px]">
+                    <b className="font-semibold">{session.name}</b>
+                    <span className="block text-[13px] text-muted-foreground">
+                      {dayLabel(session.startDate, true)} – {dayLabel(session.endDate, true)} ·{" "}
+                      <Link href="/sessions" className={btn.link}>
+                        {t.session.change}
+                      </Link>
+                    </span>
+                  </p>
+                </Field>
+                <Field label={t.session.firstDay} hint={t.session.firstDayHint}>
+                  <DayPicker label={t.session.pickDay} value={firstDay} min={session.startDate} max={session.endDate} onChange={setFirstDay} />
+                </Field>
+              </div>
+            )}
           </Sec>
 
           <Sec n={2} title={t.money.heading}>
@@ -199,21 +261,20 @@ function Questions({ status, session }: { status: Status; session: Session }) {
           ) : null}
         </fieldset>
 
-        <div className="mt-2 flex items-center gap-2.5 border-t pt-[18px]">
-          <span className="text-[13px] text-muted-foreground">
-            {!canWrite ? t.readOnly : v.left > 0 ? t.left(v.left) : t.foot}
+        <div className="sticky bottom-0 z-[6] -mx-5 mt-2 -mb-6 flex flex-wrap items-center gap-2.5 rounded-b-[14px] border-t bg-card/95 px-5 py-4 backdrop-blur-[8px] sm:-mx-[30px] sm:-mb-7 sm:px-[30px]">
+          <span className="min-w-0 flex-1 basis-52 text-[13px] text-muted-foreground" aria-live="polite">
+            {!canWrite ? t.readOnly : badDates ? t.session.endsEarly : v.left > 0 ? t.left(v.left) : t.foot}
           </span>
-          <span className="flex-1" />
           {canWrite ? (
-            <button type="button" className={cn(btn.pri, "h-[42px] rounded-[11px] px-[18px] text-sm")} disabled={v.left > 0 || save.isPending} onClick={onSave}>
-              {save.isPending ? t.saving : t.save}
+            <button type="button" className={cn(btn.pri, "h-[42px] rounded-[11px] px-[18px] text-sm")} disabled={v.left > 0 || busy || badDates || session.name.trim().length < 4} onClick={() => void onSave()}>
+              {busy ? t.saving : noClasses ? t.saveNext : t.save}
               <ArrowRightIcon aria-hidden />
             </button>
           ) : null}
         </div>
       </Card>
 
-      <Card className="sticky top-6 px-[18px] pt-[18px] pb-3.5">
+      <Card className="px-[18px] pt-[18px] pb-3.5 lg:col-start-2 xl:sticky xl:top-6 xl:col-start-auto">
         <h4 className="mb-3 text-xs font-semibold tracking-[.05em] text-muted-foreground uppercase">{t.live.heading}</h4>
         <ul className="flex flex-col gap-[11px]" aria-live="polite">
           {live.map((item) => (
@@ -262,8 +323,8 @@ function Q({ title, hint, sub, children }: { title: string; hint?: string; sub?:
   return (
     <div
       className={cn(
-        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-6 py-3",
-        sub ? "ml-8 border-l-2 pl-4" : "pl-8",
+        "grid items-center gap-x-6 gap-y-2.5 py-3 md:grid-cols-[minmax(0,1fr)_auto]",
+        sub ? "border-l-2 pl-4 sm:ml-8" : "sm:pl-8",
       )}
     >
       <div>
@@ -277,7 +338,7 @@ function Q({ title, hint, sub, children }: { title: string; hint?: string; sub?:
 
 function Note({ tag, children }: { tag?: ReactNode; children: ReactNode }) {
   return (
-    <p className="-mt-1 mb-1 ml-8 flex items-center gap-2 text-[12.5px] text-ink-2">
+    <p className="-mt-1 mb-1 flex sm:ml-8 items-center gap-2 text-[12.5px] text-ink-2">
       <InfoIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       <span>{children}</span>
       {tag}
@@ -285,12 +346,12 @@ function Note({ tag, children }: { tag?: ReactNode; children: ReactNode }) {
   );
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: ReactNode }) {
   return (
     <div>
       <span className="mb-1.5 block text-[12.5px] font-semibold text-ink-2">{label}</span>
       {children}
-      {hint ? <small className="mt-[5px] block text-xs text-muted-foreground">{hint}</small> : null}
+      {error ? <small className="mt-[5px] block text-xs text-danger">{error}</small> : hint ? <small className="mt-[5px] block text-xs text-muted-foreground">{hint}</small> : null}
     </div>
   );
 }
@@ -298,11 +359,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 const boxClass =
   "flex h-[38px] w-full items-center gap-2 rounded-[10px] bg-card px-3 text-[13.5px] font-medium whitespace-nowrap shadow-[inset_0_0_0_1px_var(--line-strong)]";
 
-function Box({ children }: { children: ReactNode }) {
-  return <div className={boxClass}>{children}</div>;
-}
-
-function DayPicker({ value, min, max, onChange }: { value: string; min: string; max: string; onChange: (iso: string) => void }) {
+function DayPicker({ label, value, min, max, onChange }: { label: string; value: string; min?: string; max?: string; onChange: (iso: string) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const open = () => {
     const el = input.current;
@@ -314,7 +371,7 @@ function DayPicker({ value, min, max, onChange }: { value: string; min: string; 
     }
   };
   return (
-    <button type="button" onClick={open} aria-label={t.session.pickDay} className={cn(boxClass, "relative text-left hover:bg-sunk disabled:hover:bg-card")}>
+    <button type="button" onClick={open} aria-label={`${label}: ${dayLabel(value, true)}`} className={cn(boxClass, "relative text-left hover:bg-sunk disabled:hover:bg-card")}>
       {dayLabel(value, true)}
       <CalendarIcon className="ml-auto size-[15px] text-muted-foreground" aria-hidden />
       <input
@@ -326,7 +383,7 @@ function DayPicker({ value, min, max, onChange }: { value: string; min: string; 
         value={value}
         min={min}
         max={max}
-        onChange={(e) => e.target.value && onChange(clampIso(e.target.value, min, max))}
+        onChange={(e) => e.target.value && onChange(clampIso(e.target.value, min ?? e.target.value, max ?? e.target.value))}
       />
     </button>
   );
@@ -334,7 +391,7 @@ function DayPicker({ value, min, max, onChange }: { value: string; min: string; 
 
 function Loading() {
   return (
-    <div className="grid w-full max-w-[1280px] grid-cols-[220px_minmax(0,1fr)_290px] items-start gap-7">
+    <div className="grid w-full max-w-[1280px] grid-cols-[minmax(0,1fr)] items-start gap-7 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_290px]">
       <div className="space-y-3">
         <Skeleton className="h-6 w-44" />
         <Skeleton className="h-12 w-full" />

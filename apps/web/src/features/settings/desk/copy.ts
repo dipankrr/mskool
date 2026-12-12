@@ -14,6 +14,7 @@ export const settingsCopy = {
     sub: (org: string, n: number) => `${org} · ${plural(n, "branch", "branches")}`,
     add: "Add branch",
     addTitle: "Add a branch",
+    addAndSetUp: "Add and set up",
     editTitle: (name: string) => `Edit ${name}`,
     youAreHere: "You're working here",
     switchTo: "Work in this branch",

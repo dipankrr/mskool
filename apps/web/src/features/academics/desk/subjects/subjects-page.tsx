@@ -66,6 +66,11 @@ export function SubjectsPage() {
     }
   }, [search, has, router]);
 
+  // Arriving from another link while already here (setup's "Next") switches too.
+  useEffect(() => {
+    if (search.get("view") === "grid") setView("grid");
+  }, [search]);
+
   const switchView = (v: View) => {
     setView(v);
     router.replace(v === "grid" ? "/subjects?view=grid" : "/subjects");
