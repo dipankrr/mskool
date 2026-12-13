@@ -115,3 +115,10 @@ integration files by name; `pnpm check:openapi`; a browser walk of every hub ste
   copying the Main Campus: 12 of 21 steps done, all 12 fee lines equal to the source.
 - 2026-12-13 staff list shows organisation-wide people in every branch, marked "All branches" and
   not counted there (they keep one record, ADR-074).
+- 2026-12-13 the draft holds the whole setup. Six tabs: classes and subjects, subject types (the
+  same three questions as Exam setup), terms (names and dates only), calendar (normal week, week
+  changes, holidays), results and grading (each term's share of the final result now sits here),
+  and fees (amount per class and fee type, how often, who pays, due day, months, late fee, or
+  "leave for later"). Both starts fill them; a template never guesses an amount or a festival
+  date. `setup.applyFees` writes the draft's fees and replaces `copyFees`. Walked copying the Main
+  Campus (fee lines equal month by month, billing off) and a ready-made school with typed fees.

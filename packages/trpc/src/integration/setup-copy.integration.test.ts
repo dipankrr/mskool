@@ -1,7 +1,7 @@
 import { DEFAULT_TEMPLATE_ANSWERS, buildTemplateDraft, templateDraftSchema } from "@repo/contracts/setup-template";
 import { db } from "@repo/db";
-import { academicYears, classes, classSubjectMappings, feeHeads, feeLinePeriods, feeStructureLines, feeStructures, gradingScaleBands, roleAssignments, staff, subjects, subjectTypes, terms, user } from "@repo/db/schema";
-import { feesBillingService, feesService, organizationService, setupCopyService, setupTemplateService, staffService } from "@repo/services";
+import { academicCalendar, academicYears, attendanceWeekPatterns, classes, classSubjectMappings, feeHeads, feeLinePeriods, feeStructureLines, feeStructures, gradingScaleBands, roleAssignments, staff, subjects, subjectTypes, terms, user } from "@repo/db/schema";
+import { feesBillingService, feesService, organizationService, setupCopyService, setupFeesService, setupTemplateService, staffService } from "@repo/services";
 import { and, asc, eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -36,11 +36,21 @@ beforeAll(async () => {
   w.admin = admin!.id;
 
   const draft = buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, from: 1, to: 2, secondLanguage: "Urdu" }, { startDate: "2025-04-01", endDate: "2026-03-31" });
-  draft.subjectTypes = [...draft.subjectTypes, { name: "Vocational", kind: "extra" }];
+  draft.subjectTypes = [...draft.subjectTypes, { name: "Vocational", entered: "term_grade", marks: "number", counts: true }];
   draft.typeOf["Computer"] = "Vocational";
   draft.grading = { name: "Ours", bands: [{ gradeLabel: "Good", minMarks: 50, gradePoint: null, descriptor: "" }, { gradeLabel: "Low", minMarks: 0, gradePoint: null, descriptor: "Try again" }] };
   draft.passRule = { percent: 40, minSubjects: null, overallPercent: null, grace: { perSubject: 3, total: 5 } };
   draft.classes[0]!.electives = ["Art"];
+  draft.calendar = {
+    week: ["weekend", "working", "working", "working", "working", "working", "weekend"],
+    weekChanges: [{ from: "2025-11-16", to: "2026-03-31", week: ["weekend", "working", "half_day", "working", "working", "working", "weekend"] }],
+    days: [
+      { from: "2025-08-15", to: "2025-08-15", dayType: "holiday", name: "Independence Day" },
+      // Monday to the next Tuesday: one break, with a weekend inside it.
+      { from: "2025-10-20", to: "2025-10-28", dayType: "holiday", name: "Diwali break" },
+      { from: "2025-12-24", to: "2025-12-24", dayType: "half_day", name: "Christmas Eve" },
+    ],
+  };
   await setupTemplateService.applyTemplate(w.a, w.admin, draft);
 
   const one = await db.select({ id: classes.id }).from(classes).where(and(eq(classes.schoolId, w.a.schoolId!), eq(classes.numericOrder, 1)));
@@ -62,8 +72,16 @@ describe("copying another branch", () => {
   });
 
   it("reads it as a draft moved into this session, and creates it", async () => {
-    const draft = await setupCopyService.draftFrom(w.b, w.a.schoolId!);
+    const draft = await setupCopyService.draftFrom(w.b, w.a.schoolId!, true);
     expect(templateDraftSchema.safeParse(draft).success).toBe(true);
+    expect(draft.subjectTypes.find((t) => t.name === "Vocational")).toEqual({ name: "Vocational", entered: "term_grade", marks: "number", counts: true });
+    expect(draft.calendar.week[6]).toBe("weekend");
+    expect(draft.calendar.weekChanges).toEqual([{ from: "2026-11-16", to: "2027-03-31", week: ["weekend", "working", "half_day", "working", "working", "working", "weekend"] }]);
+    expect(draft.calendar.days).toEqual([
+      { from: "2026-08-15", to: "2026-08-15", dayType: "holiday", name: "Independence Day" },
+      { from: "2026-10-20", to: "2026-10-28", dayType: "holiday", name: "Diwali break", check: true },
+      { from: "2026-12-24", to: "2026-12-24", dayType: "half_day", name: "Christmas Eve", check: true },
+    ]);
     expect(draft.subjects).toContain("Urdu");
     expect(draft.typeOf["Computer"]).toBe("Vocational");
     expect(draft.classes[0]!.electives).toEqual(["Art"]);
@@ -75,7 +93,14 @@ describe("copying another branch", () => {
     expect(draft.passRule).toMatchObject({ percent: 40, grace: { perSubject: 3, total: 5 } });
 
     const out = await setupTemplateService.applyTemplate(w.b, w.admin, draft);
-    expect(out).toMatchObject({ classes: 2, sections: 4, terms: 2, gradingScale: true, passRule: true });
+    expect(out).toMatchObject({ classes: 2, sections: 4, terms: 2, gradingScale: true, passRule: true, calendar: true });
+    const [week] = await db.select().from(attendanceWeekPatterns).where(eq(attendanceWeekPatterns.schoolId, w.b.schoolId!));
+    expect(week!.weekdays[6]).toBe("weekend");
+    const days = await db.select({ date: academicCalendar.date, type: academicCalendar.dayType }).from(academicCalendar).where(eq(academicCalendar.schoolId, w.b.schoolId!));
+    expect(days).toHaveLength(365);
+    expect(days.find((d) => d.date === "2026-10-22")?.type).toBe("holiday");
+    // Tuesdays: a full day before the change, a half day after it.
+    expect(["2026-11-10", "2026-11-17"].map((x) => days.find((d) => d.date === x)?.type)).toEqual(["working", "half_day"]);
     const maps = await db
       .select({ subject: subjects.name, type: subjectTypes.name, elective: classSubjectMappings.isElective })
       .from(classSubjectMappings)
@@ -89,30 +114,46 @@ describe("copying another branch", () => {
   }, 120_000);
 
   it("copies fee plans with their months and amounts, once, and starts no billing", async () => {
-    const out = await setupCopyService.copyFees(w.b, w.admin, w.a.schoolId!);
-    expect(out).toEqual({ feeTypes: 2, plans: 1, skipped: [] });
+    const draft = await setupCopyService.draftFrom(w.b, w.a.schoolId!, true);
+    expect(draft.fees).toMatchObject({ dueDay: 10, months: [0, 3, 9] });
+    const [theirs] = draft.fees.plans;
+    expect(theirs).toMatchObject({ className: "Class 1", sections: [] });
+    expect(theirs!.lines.find((l) => l.type === "Annual")).toMatchObject({ frequency: "term_wise", amount: 2000, periods: null });
+    expect(theirs!.lines.find((l) => l.type === "Tuition")?.periods).toEqual([900, null, null, 900, null, null, null, null, null, 1100, null, null]);
+    // Someone who can't read fees there gets the blank starter instead.
+    expect((await setupCopyService.draftFrom(w.b, w.a.schoolId!, false)).fees.plans).toEqual([]);
+
+    // One typed by hand for the class that had none.
+    draft.fees.plans.push({ className: "Class 2", name: "Class 2 fees", sections: [], lines: [{ type: "Tuition", frequency: "monthly", whoPays: "everyone", amount: 950.5, periods: null }] });
+    expect(await setupFeesService.applyFees(w.b, w.admin, { ...draft, fees: { ...draft.fees, on: false } })).toEqual({ feeTypes: 0, plans: 0, skipped: [] });
+    const out = await setupFeesService.applyFees(w.b, w.admin, draft);
+    expect(out).toEqual({ feeTypes: 2, plans: 2, skipped: [] });
     const [plan] = await db.select().from(feeStructures).where(eq(feeStructures.schoolId, w.b.schoolId!));
     expect(plan!.academicYearId).toBe(w.bYear);
     expect(plan!.billingStartedAt).toBeNull();
     const periods = await db
-      .select({ head: feeHeads.name, key: feeLinePeriods.periodKey, amount: feeLinePeriods.amount, due: feeLinePeriods.dueDate, school: feeHeads.schoolId })
+      .select({ head: feeHeads.name, key: feeLinePeriods.periodKey, amount: feeLinePeriods.amount, edited: feeLinePeriods.amountEdited, plan: feeStructures.name, due: feeLinePeriods.dueDate, school: feeHeads.schoolId })
       .from(feeLinePeriods)
       .innerJoin(feeStructureLines, eq(feeStructureLines.id, feeLinePeriods.feeStructureLineId))
+      .innerJoin(feeStructures, eq(feeStructures.id, feeStructureLines.feeStructureId))
       .innerJoin(feeHeads, eq(feeHeads.id, feeStructureLines.feeHeadId))
       .where(eq(feeLinePeriods.schoolId, w.b.schoolId!))
       .orderBy(asc(feeLinePeriods.startDate));
     expect(periods.every((p) => p.school === w.b.schoolId)).toBe(true);
-    expect(periods.filter((p) => p.head === "Tuition").map((p) => [p.key, p.amount, p.due])).toEqual([
+    expect(periods.filter((p) => p.head === "Tuition" && p.plan === "Class 1 fees").map((p) => [p.key, p.amount, p.due])).toEqual([
       ["2026-04", "900.00", "2026-04-10"],
       ["2026-07", "900.00", "2026-07-10"],
       ["2027-01", "1100.00", "2027-01-10"],
     ]);
+    expect(periods.filter((p) => p.edited).map((p) => p.key)).toEqual(["2027-01"]);
+    // The typed one charges the same months the school does.
+    expect(periods.filter((p) => p.plan === "Class 2 fees").map((p) => [p.key, p.amount])).toEqual([["2026-04", "950.50"], ["2026-07", "950.50"], ["2027-01", "950.50"]]);
     const ours = await db.select({ id: terms.id }).from(terms).where(eq(terms.academicYearId, w.bYear)).orderBy(asc(terms.sequenceNumber));
     expect(periods.filter((p) => p.head === "Annual").map((p) => p.key)).toEqual(ours.map((t) => `term:${t.id}`));
     expect((await feesBillingService.getSessionSettings(w.b, w.bYear)).chargedMonths).toEqual(["2026-04", "2026-07", "2027-01"]);
 
-    const again = await setupCopyService.copyFees(w.b, w.admin, w.a.schoolId!);
-    expect(again).toEqual({ feeTypes: 0, plans: 0, skipped: [{ name: "Class 1", why: "has_plan" }] });
+    const again = await setupFeesService.applyFees(w.b, w.admin, draft);
+    expect(again).toEqual({ feeTypes: 0, plans: 0, skipped: [{ name: "Class 1", why: "has_plan" }, { name: "Class 2", why: "has_plan" }] });
   }, 120_000);
 
   it("someone who runs every branch shows in the other branch's staff, with no second record", async () => {
@@ -133,8 +174,7 @@ describe("copying another branch", () => {
   it("never reads another organisation's branch", async () => {
     const other = await organizationService.createOrganization({ name: `${RUN}-x`, legalName: "X", slug: `${RUN}-x` });
     const x = await branch(other.id, "Other trust", "OT", "2026-04-01", "2027-03-31");
-    await expect(setupCopyService.draftFrom(x.scope, w.a.schoolId!)).rejects.toThrow("not found");
+    await expect(setupCopyService.draftFrom(x.scope, w.a.schoolId!, true)).rejects.toThrow("not found");
     expect(await setupCopyService.listSources(other.id, [w.a.schoolId!])).toEqual([]);
-    expect((await setupCopyService.copyFees(x.scope, w.admin, w.a.schoolId!)).plans).toBe(0);
   });
 });

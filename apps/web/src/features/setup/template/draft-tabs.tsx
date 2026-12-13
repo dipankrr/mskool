@@ -1,37 +1,38 @@
 "use client";
 
-import { GRADING_PRESETS, SUBJECT_KINDS, gradingPreset, type GradingPreset, type SubjectKind, type TemplateDraft } from "@repo/contracts/setup-template";
-import { ChevronDownIcon, InfoIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import Link from "next/link";
+import { GRADING_PRESETS, gradingPreset, type DraftSubjectType, type GradingPreset, type TemplateDraft } from "@repo/contracts/setup-template";
+import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { btn } from "@/features/fees/desk/ui";
+import { setupCopy } from "@/features/exams/desk/setup/copy";
 import { cn } from "@/lib/utils";
 
 import { Seg } from "../shared/ui";
 
 import { templateCopy as t } from "./copy";
+import { Box, Have, Info, KeptName, Pick, addBtn, binBtn, cell, head, inputCls } from "./draft-bits";
 import {
   addGrade,
   addTerm,
   addType,
+  freshTypeName,
   gradeRange,
   removeGrade,
   removeTerm,
   removeType,
   renameType,
   setSubjectType,
-  setTypeKind,
   termProblems,
   typeOfSubject,
   updateGrade,
   updateTerm,
+  updateType,
   type Edit,
 } from "./logic";
 
 /**
- * The draft's tabs after the class grid: terms, grading and passing, subject
- * types. Everything on them can be changed before it's created. Where the
+ * The draft's smaller tabs: subject types, terms, and results (how much each
+ * term counts, grades, passing). Everything on them can be changed before it's created. Where the
  * school already has its own, the tab says so instead of taking edits that
  * creating would ignore.
  */
@@ -39,58 +40,15 @@ import {
 const D = t.draft;
 type Change = (draft: TemplateDraft) => void;
 
-const inputCls =
-  "h-8 rounded-lg bg-card px-2 text-[13px] font-medium text-foreground shadow-[inset_0_0_0_1px_var(--line-strong)] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25";
-const cell = "border-b py-[7px] align-middle pr-2";
-const head = "pb-1.5 pr-2 text-left text-xs font-semibold text-muted-foreground";
-const addBtn =
-  "mt-2.5 inline-flex items-center gap-1 rounded-[7px] px-2 py-1 text-[12.5px] font-semibold text-primary-strong hover:bg-primary-tint disabled:opacity-40 [&_svg]:size-[13px]";
-const binBtn = cn(btn.iconSm, "text-muted-foreground hover:bg-danger-tint hover:text-danger");
-
-function Box({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
-  return (
-    <div className="rounded-xl px-[18px] py-4 shadow-[inset_0_0_0_1px_var(--border)]">
-      <h4 className="text-[13.5px] font-semibold">{title}</h4>
-      {note ? <p className="mt-0.5 text-[12.5px] text-muted-foreground">{note}</p> : null}
-      <div className="mt-3">{children}</div>
-    </div>
-  );
-}
-
-export function Info({ calm, children }: { calm?: boolean; children: ReactNode }) {
-  return (
-    <div className={cn("mt-3.5 flex gap-2.5 rounded-[11px] px-3.5 py-3 text-[13px]", calm ? "bg-sunk text-ink-2" : "bg-caution-tint text-[#7A2E0E]")}>
-      <InfoIcon className={cn("mt-px size-[15px] shrink-0", calm ? "text-muted-foreground" : "text-caution")} aria-hidden />
-      <span>{children}</span>
-    </div>
-  );
-}
-
-/** The school has its own already: say where to change it. */
-function Have({ text, href, link }: { text: string; href: string; link: string }) {
-  return (
-    <Info calm>
-      {text}{" "}
-      <Link href={href} className={btn.link}>
-        {link}
-      </Link>
-    </Info>
-  );
-}
-
 // --------------------------------------------------------------------- terms
 
 export function TermsTab({
   draft,
   have,
-  termOneLater,
-  termOneNever,
   onChange,
 }: {
   draft: TemplateDraft;
   have: boolean;
-  termOneLater: boolean;
-  termOneNever: boolean;
   onChange: Change;
 }) {
   if (have) {
@@ -111,7 +69,6 @@ export function TermsTab({
               <th className={head}>{D.termName}</th>
               <th className={head}>{D.starts}</th>
               <th className={head}>{D.ends}</th>
-              <th className={cn(head, "text-right")}>{D.weightage}</th>
               <th className="w-9" />
             </tr>
           </thead>
@@ -121,7 +78,7 @@ export function TermsTab({
                 key={i}
                 className="max-sm:grid max-sm:grid-cols-[1fr_1fr_auto] max-sm:gap-x-2 max-sm:border-b max-sm:py-2 max-sm:[&>td]:border-0 max-sm:[&>td]:py-1 max-sm:[&>td]:pr-0"
               >
-                <td className={cell}>
+                <td className={cn(cell, "max-sm:col-span-2")}>
                   <input
                     aria-label={D.termNameLabel(i)}
                     value={term.name}
@@ -148,19 +105,6 @@ export function TermsTab({
                     className={cn(inputCls, "w-full sm:w-[132px]")}
                   />
                 </td>
-                <td className={cn(cell, "text-right whitespace-nowrap max-sm:order-1")}>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    max={100}
-                    aria-label={`${term.name} ${D.weightage}`}
-                    value={term.weightage}
-                    onChange={(e) => onChange(updateTerm(draft, i, { weightage: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) }))}
-                    className={cn(inputCls, "w-16 text-right tabular-nums")}
-                  />
-                  <span className="ml-1 text-muted-foreground">%</span>
-                </td>
                 <td className="border-b text-right max-sm:order-1">
                   <button
                     type="button"
@@ -176,29 +120,76 @@ export function TermsTab({
             ))}
           </tbody>
         </table>
-        <div className="flex flex-wrap items-center justify-between gap-x-4">
-          <button type="button" className={addBtn} disabled={draft.terms.length >= 6} onClick={() => onChange(addTerm(draft))}>
-            <PlusIcon aria-hidden />
-            {D.addTerm}
-          </button>
-          <p className="mt-2.5 text-[13px] text-muted-foreground">
-            {D.finalResult}: {termOneNever ? D.termOneNever : draft.terms.map((term) => `${term.name} ${term.weightage}%`).join(" · ")}
-          </p>
-        </div>
-        {problems.weightOff && !termOneNever ? <Info>{D.weightSum(problems.sum)}</Info> : null}
+        <button type="button" className={addBtn} disabled={draft.terms.length >= 6} onClick={() => onChange(addTerm(draft))}>
+          <PlusIcon aria-hidden />
+          {D.addTerm}
+        </button>
         {problems.badDates ? <Info>{D.badDates}</Info> : problems.overlap ? <Info>{D.overlap}</Info> : null}
-        {termOneLater ? <Info calm>{D.termOneLater}</Info> : null}
       </Box>
     </div>
   );
 }
 
-// --------------------------------------------------------- grading and passing
+// ------------------------------------------------------- results and grading
+
+/** How much each term counts in the final result. A result question, so it sits here and not with the terms' dates. */
+function FinalResult({ draft, termOneLater, termOneNever, onChange }: { draft: TemplateDraft; termOneLater: boolean; termOneNever: boolean; onChange: Change }) {
+  const problems = termProblems(draft);
+  const one = draft.terms.length < 2;
+  return (
+    <Box title={D.finalResult} note={termOneNever || one ? undefined : D.finalNote}>
+      {termOneNever || one ? (
+        <p className="text-[13px]">{one ? D.oneTerm : D.termOneNever}</p>
+      ) : (
+        <ul className="space-y-1.5 text-[13px]">
+          {draft.terms.map((term, i) => (
+            <li key={i}>
+              <label className="flex items-center justify-between gap-3">
+                <span className="min-w-0 truncate">{term.name}</span>
+                <span className="whitespace-nowrap">
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={100}
+                    value={term.weightage}
+                    onChange={(e) => onChange(updateTerm(draft, i, { weightage: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) }))}
+                    className={cn(inputCls, "w-16 text-right tabular-nums")}
+                  />
+                  <span className="ml-1 text-muted-foreground">%</span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+      {problems.weightOff && !termOneNever ? <Info>{D.weightSum(problems.sum)}</Info> : null}
+      {termOneLater ? <Info calm>{D.termOneLater}</Info> : null}
+    </Box>
+  );
+}
+
 
 const PRESETS = Object.keys(GRADING_PRESETS) as GradingPreset[];
 const presetKey = (g: TemplateDraft["grading"]) => PRESETS.find((k) => JSON.stringify(gradingPreset(k)) === JSON.stringify(g));
 
-export function GradingTab({ draft, haveScale, haveRule, onChange }: { draft: TemplateDraft; haveScale: boolean; haveRule: boolean; onChange: Change }) {
+export function GradingTab({
+  draft,
+  haveTerms,
+  haveScale,
+  haveRule,
+  termOneLater,
+  termOneNever,
+  onChange,
+}: {
+  draft: TemplateDraft;
+  haveTerms: boolean;
+  haveScale: boolean;
+  haveRule: boolean;
+  termOneLater: boolean;
+  termOneNever: boolean;
+  onChange: Change;
+}) {
   const g = draft.grading;
   const C = D.gradeCols;
   const p = draft.passRule;
@@ -320,7 +311,15 @@ export function GradingTab({ draft, haveScale, haveRule, onChange }: { draft: Te
         )}
       </Box>
 
-      <Box title={D.passing}>
+      <div className="space-y-4">
+        {haveTerms ? (
+          <Box title={D.finalResult}>
+            <Have text={D.haveFinal} href="/exams/setup?tab=made" link={D.openFinal} />
+          </Box>
+        ) : (
+          <FinalResult draft={draft} termOneLater={termOneLater} termOneNever={termOneNever} onChange={onChange} />
+        )}
+        <Box title={D.passing}>
         {haveRule ? (
           <Have text={D.haveRule} href="/exams/setup?tab=rules" link={D.openRules} />
         ) : (
@@ -350,133 +349,126 @@ export function GradingTab({ draft, haveScale, haveRule, onChange }: { draft: Te
             <p className="text-[12.5px] text-muted-foreground">{D.passNote}</p>
           </div>
         )}
-      </Box>
+        </Box>
+      </div>
     </div>
   );
 }
 
 // ------------------------------------------------------------- subject types
 
-function Pick<T extends string>({ label, value, options, onChange, className }: { label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (v: T) => void; className?: string }) {
-  return (
-    <span className={cn("relative inline-flex", className)}>
-      <select
-        aria-label={label}
-        value={value}
-        onChange={(e) => onChange(e.target.value as T)}
-        className={cn(inputCls, "w-full appearance-none pr-7 hover:bg-sunk")}
-      >
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-    </span>
-  );
-}
+const E = setupCopy.types;
 
-/** Keeps what's typed until it's left, so a half-typed name never clashes. */
-function TypeName({ name, onRename }: { name: string; onRename: (name: string) => void }) {
-  const [value, setValue] = useState(name);
-  return (
-    <input
-      aria-label={D.types.rename(name)}
-      value={value}
-      maxLength={100}
-      onChange={(e) => setValue(e.target.value)}
-      onBlur={() => {
-        setValue(value.trim() || name);
-        onRename(value);
-      }}
-      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      className={cn(inputCls, "w-full min-w-28 font-semibold")}
-    />
-  );
-}
-
+/** Subject types, asked the way Exam setup asks: how it's entered, number or grade, and whether it counts. */
 export function TypesTab({ draft, onChange, run }: { draft: TemplateDraft; onChange: Change; run: (edit: Edit) => void }) {
   const T = D.types;
-  const [adding, setAdding] = useState("");
-  const add = () => {
-    if (!adding.trim()) return;
-    run(addType(draft, adding));
-    setAdding("");
-  };
+  const [fresh, setFresh] = useState<string | null>(null);
   const typeOptions = draft.subjectTypes.map((x) => ({ value: x.name, label: x.name }));
+  const add = () => {
+    const name = freshTypeName(draft);
+    setFresh(name);
+    run(addType(draft, name));
+  };
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 pt-5 lg:grid-cols-2">
+    <div className="space-y-4 pt-5">
       <Box title={T.title} note={T.lead}>
         <table className="w-full border-collapse text-[13px]">
-          <thead className="max-sm:hidden">
+          <thead className="max-lg:hidden">
             <tr>
-              <th className={head}>{T.name}</th>
-              <th className={head}>{T.kind}</th>
+              <th className={head}>{E.name}</th>
+              <th className={head}>{E.entered}</th>
+              <th className={head}>{E.marks}</th>
+              <th className={head}>{E.counts}</th>
               <th className="w-9" />
             </tr>
           </thead>
           <tbody>
-            {draft.subjectTypes.map((x) => (
-              <tr key={x.name} className="max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:border-b max-sm:py-1.5 max-sm:[&>td]:border-0 max-sm:[&>td]:py-1">
-                <td className={cell}>
-                  <TypeName name={x.name} onRename={(name) => run(renameType(draft, x.name, name))} />
-                </td>
-                <td className={cn(cell, "max-sm:order-2 max-sm:col-span-2")}>
-                  <Pick<SubjectKind>
-                    label={`${x.name}: ${T.kind}`}
-                    value={x.kind}
-                    onChange={(kind) => onChange(setTypeKind(draft, x.name, kind))}
-                    options={SUBJECT_KINDS.map((k) => ({ value: k, label: T.kinds[k] }))}
-                    className="w-full"
-                  />
-                </td>
-                <td className="border-b text-right">
-                  <button
-                    type="button"
-                    className={cn(binBtn, draft.subjectTypes.length === 1 && "invisible")}
-                    title={T.remove(x.name)}
-                    aria-label={T.remove(x.name)}
-                    onClick={() => onChange(removeType(draft, x.name))}
-                  >
-                    <Trash2Icon aria-hidden />
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {draft.subjectTypes.map((x) => {
+              const set = (patch: Partial<DraftSubjectType>) => onChange(updateType(draft, x.name, patch));
+              return (
+                <tr
+                  key={x.name}
+                  className="max-lg:grid max-lg:grid-cols-[1fr_auto] max-lg:items-center max-lg:gap-x-3 max-lg:border-b max-lg:py-2.5 max-lg:[&>td]:border-0 max-lg:[&>td]:py-1 max-lg:[&>td]:pr-0"
+                >
+                  <td className={cell}>
+                    <KeptName name={x.name} label={T.rename(x.name)} autoFocus={x.name === fresh} onRename={(name) => run(renameType(draft, x.name, name))} />
+                  </td>
+                  <Answer label={E.entered}>
+                    <Seg
+                      label={`${x.name}: ${E.entered}`}
+                      value={x.entered}
+                      onChange={(entered) => set({ entered })}
+                      options={(["exam", "term_grade"] as const).map((v) => ({ value: v, label: E.enteredOpts[v] }))}
+                    />
+                  </Answer>
+                  <Answer label={E.marks}>
+                    <Seg
+                      label={`${x.name}: ${E.marks}`}
+                      value={x.marks}
+                      onChange={(marks) => set({ marks })}
+                      options={(["number", "grade"] as const).map((v) => ({ value: v, label: E.marksOpts[v] }))}
+                    />
+                  </Answer>
+                  <Answer label={E.counts}>
+                    {x.marks === "grade" ? (
+                      <span className="text-[12.5px] text-muted-foreground">{T.gradeNo}</span>
+                    ) : (
+                      <Seg
+                        label={`${x.name}: ${E.counts}`}
+                        value={x.counts ? "yes" : "no"}
+                        onChange={(v) => set({ counts: v === "yes" })}
+                        options={(["yes", "no"] as const).map((v) => ({ value: v, label: E.countsOpts[v] }))}
+                      />
+                    )}
+                  </Answer>
+                  <td className="border-b text-right max-lg:col-start-2 max-lg:row-start-1">
+                    <button
+                      type="button"
+                      className={cn(binBtn, draft.subjectTypes.length === 1 && "invisible")}
+                      title={T.remove(x.name)}
+                      aria-label={T.remove(x.name)}
+                      onClick={() => onChange(removeType(draft, x.name))}
+                    >
+                      <Trash2Icon aria-hidden />
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
-        <div className="mt-3 flex gap-2">
-          <input
-            aria-label={T.addPlaceholder}
-            placeholder={T.addPlaceholder}
-            value={adding}
-            maxLength={100}
-            onChange={(e) => setAdding(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && add()}
-            className={cn(inputCls, "min-w-0 flex-1")}
-          />
-          <button type="button" className={btn.secSm} disabled={!adding.trim()} onClick={add}>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+          <button type="button" className={addBtn} onClick={add}>
             <PlusIcon aria-hidden />
-            {T.add}
+            {E.add}
           </button>
+          <p className="mt-2.5 text-[12.5px] text-muted-foreground">{T.keep}</p>
         </div>
-        <p className="mt-3 text-[12.5px] text-muted-foreground">{T.keep}</p>
       </Box>
 
       <Box title={T.subjects}>
-        <ul className="-my-1.5 divide-y">
+        <ul className="grid gap-x-8 sm:grid-cols-2 xl:grid-cols-3">
           {draft.subjects.map((s) => (
-            <li key={s} className="flex items-center gap-3 py-1.5 text-[13px]">
+            <li key={s} className="flex items-center gap-3 border-b py-1.5 text-[13px]">
               <span className="min-w-0 flex-1">
                 <b className="block truncate font-semibold">{s}</b>
                 <small className="text-xs text-muted-foreground">{T.inClasses(draft.classes.filter((c) => c.subjects.includes(s)).length)}</small>
               </span>
-              <Pick label={T.typeFor(s)} value={typeOfSubject(draft, s)} options={typeOptions} onChange={(type) => onChange(setSubjectType(draft, s, type))} className="w-[46%]" />
+              <Pick label={T.typeFor(s)} value={typeOfSubject(draft, s)} options={typeOptions} onChange={(type) => onChange(setSubjectType(draft, s, type))} className="w-[50%]" />
             </li>
           ))}
         </ul>
       </Box>
     </div>
+  );
+}
+
+/** One of the three answers: a column on a wide screen, a labelled line on a narrow one. */
+function Answer({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <td className={cn(cell, "max-lg:col-span-2 max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:justify-between max-lg:gap-x-3")}>
+      <span className="text-[12.5px] text-muted-foreground lg:hidden">{label}</span>
+      {children}
+    </td>
   );
 }

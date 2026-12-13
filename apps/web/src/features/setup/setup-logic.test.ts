@@ -7,6 +7,11 @@ import type { SetupStepRow } from "./hub/use-setup-status";
 import { sessionName, yearFrom } from "./start/logic";
 import {
   addGrade,
+  removeClass,
+  schoolDays,
+  freshTypeName,
+  addType,
+  addDay,
   addTerm,
   draftProblem,
   gradeRange,
@@ -18,12 +23,25 @@ import {
   renameSubject,
   renameType,
   setSubjectType,
-  setTypeKind,
   termProblems,
   typeOfSubject,
   updateGrade,
+  updateDay,
   updateTerm,
+  updateType,
 } from "./template/logic";
+import {
+  cellNote,
+  classesWithoutFees,
+  feeRows,
+  fillColumn,
+  plansMade,
+  renameFeeType,
+  setAmount,
+  toggleMonth,
+  updateFeeType,
+  yearTotals,
+} from "./template/fees-logic";
 
 const step = (key: string, module: string, state: SetupStepRow["state"], later = false) =>
   ({ key, module, state, later }) as unknown as SetupStepRow;
@@ -79,9 +97,10 @@ describe("a new school's session", () => {
 });
 
 describe("the template draft", () => {
+  const session = { startDate: "2026-04-01", endDate: "2027-03-31" };
   const draft = buildTemplateDraft(
     { ...DEFAULT_TEMPLATE_ANSWERS, from: 1, to: 2, sectionsPerClass: 2 },
-    { startDate: "2026-04-01", endDate: "2027-03-31" },
+    session,
   );
   const ok = (e: ReturnType<typeof renameClass>) => {
     if ("error" in e) throw new Error(e.error);
@@ -120,16 +139,16 @@ describe("the template draft", () => {
   });
 
   it("edits the grading scale and says what's wrong with it, and where", () => {
-    const none = { terms: false, weights: false, grading: false };
+    const none = { terms: false, weights: false, grading: false, calendar: false };
     expect(gradeRange(draft, 0)).toBe("91–100");
     expect(gradeRange(draft, 7)).toBe("0–32");
     expect(gradeRange(updateGrade(draft, 0, { minMarks: 90 }), 1)).toBe("81–89");
     const added = addGrade(draft);
     expect(added.grading.bands).toHaveLength(9);
-    expect(draftProblem(added, none)?.tab).toBe("grading"); // it has no name yet
-    expect(draftProblem(added, { ...none, grading: true })).toBeNull();
+    expect(draftProblem(added, none, session)?.tab).toBe("grading"); // it has no name yet
+    expect(draftProblem(added, { ...none, grading: true }, session)).toBeNull();
     expect(removeGrade(draft, 7).grading.bands.at(-1)).toMatchObject({ gradeLabel: "D", minMarks: 0 });
-    expect(draftProblem(updateGrade(draft, 1, { minMarks: 95 }), none)?.tab).toBe("grading");
+    expect(draftProblem(updateGrade(draft, 1, { minMarks: 95 }), none, session)?.tab).toBe("grading");
   });
 
   it("keeps subjects on their type through renames, kind changes and removals", () => {
@@ -137,7 +156,7 @@ describe("the template draft", () => {
     const moved = setSubjectType(draft, "Computer", "Co-curricular");
     const named = ok(renameType(moved, "Co-curricular", "Activities"));
     expect(typeOfSubject(named, "Computer")).toBe("Activities");
-    expect(typeOfSubject(setTypeKind(named, "Main Subjects", "extra"), "English")).toBe("Main Subjects");
+    expect(typeOfSubject(updateType(named, "Main Subjects", { counts: false }), "English")).toBe("Main Subjects");
     expect(typeOfSubject(removeType(named, "Activities"), "Art")).toBe("Main Subjects");
     expect(typeOfSubject(ok(renameSubject(moved, "Computer", "IT")), "IT")).toBe("Co-curricular");
     expect(renameType(named, "Activities", "main subjects")).toHaveProperty("error");
@@ -146,5 +165,64 @@ describe("the template draft", () => {
   it("flags weights that don't add up to 100", () => {
     expect(termProblems(draft).weightOff).toBe(false);
     expect(termProblems(updateTerm(draft, 0, { weightage: 50 }))).toMatchObject({ weightOff: true, sum: 110 });
+  });
+
+  it("never lets a grade count, and names new types apart", () => {
+    const graded = updateType(draft, "Main Subjects", { marks: "grade" });
+    expect(graded.subjectTypes[0]).toMatchObject({ marks: "grade", counts: false });
+    const two = ok(addType(ok(addType(draft, freshTypeName(draft))), "X"));
+    expect(freshTypeName(two)).toBe("New type 2");
+  });
+
+  it("sends a wrong final result to the results tab, not to terms", () => {
+    const none = { terms: false, weights: false, grading: false, calendar: false };
+    expect(draftProblem(draft, none, session)).toBeNull();
+    expect(draftProblem(updateTerm(draft, 0, { weightage: 50 }), none, session)?.tab).toBe("grading");
+  });
+
+  it("edits the calendar and counts the school days", () => {
+    const none = { terms: false, weights: false, grading: false, calendar: false };
+    expect(draft.calendar.days.map((d) => d.from)).toEqual(["2026-08-15", "2026-10-02", "2027-01-26"]);
+    const before = schoolDays(draft, session);
+    const added = addDay(draft, session);
+    expect(draftProblem(added, none, session)?.tab).toBe("calendar"); // no name yet
+    // Monday to Sunday: six school days, Sunday was off anyway.
+    const named = updateDay(updateDay(added, 3, { name: "Diwali break", from: "2026-11-09" }), 3, { to: "2026-11-15" });
+    expect(named.calendar.days[3]).toMatchObject({ from: "2026-11-09", to: "2026-11-15" });
+    expect(schoolDays(named, session)).toBe(before - 6);
+    expect(draftProblem(named, none, session)).toBeNull();
+    expect(draftProblem(updateDay(named, 3, { to: "2027-04-02" }), none, session)?.tab).toBe("calendar");
+  });
+
+  it("builds fee plans from the amounts typed, and adds up the year", () => {
+    const [tuition, admission] = draft.fees.types;
+    const row = (d: typeof draft, i = 0) => feeRows(d)[i]!;
+    expect(plansMade(draft)).toBe(0);
+    let d = setAmount(draft, row(draft), tuition!, 900);
+    d = setAmount(d, row(d), admission!, 5000);
+    expect(row(d).key).toBe(row(draft).key); // the cursor stays put
+    expect(yearTotals(d.fees.plans[0], d, session)).toEqual({ everyone: 10800, fresh: 5000 });
+    expect(yearTotals(d.fees.plans[0], toggleMonth(d, 1, 12), session).everyone).toBe(9900);
+    expect(classesWithoutFees(d)).toBe(1);
+    const full = fillColumn(d, tuition!);
+    expect(classesWithoutFees(full)).toBe(0);
+    expect(full.fees.plans[1]).toMatchObject({ className: "Class 2", lines: [{ type: "Tuition Fee", amount: 900 }] });
+    // Renaming and removing a class or a fee takes its amounts along.
+    expect(ok(renameClass(full, "Class 2", "II")).fees.plans[1]!.className).toBe("II");
+    expect(removeClass(full, "Class 2").fees.plans).toHaveLength(1);
+    expect(ok(renameFeeType(full, "Tuition Fee", "Tuition")).fees.plans[0]!.lines.some((l) => l.type === "Tuition")).toBe(true);
+    const quarterly = updateFeeType(full, "Tuition Fee", { frequency: "quarterly" });
+    expect(yearTotals(quarterly.fees.plans[1], quarterly, session).everyone).toBe(3600);
+    // Cleared again: no plan is made for it.
+    expect(plansMade(setAmount(full, row(full, 1), tuition!, null))).toBe(1);
+  });
+
+  it("keeps months set by hand while an amount is typed over", () => {
+    const [tuition] = draft.fees.types;
+    const line = { type: "Tuition Fee", frequency: "monthly" as const, whoPays: "everyone" as const, amount: 900, periods: [900, null, ...Array<number>(9).fill(900), 1100] };
+    let d = { ...draft, fees: { ...draft.fees, plans: [{ className: "Class 1", name: "Class 1 fees", sections: [], lines: [line] }] } };
+    expect(cellNote(line, tuition!)).toBe("1 amount set by hand");
+    for (const typed of [1, 11, 110, 1100, 11000]) d = setAmount(d, feeRows(d)[0]!, tuition!, typed, line) as typeof d;
+    expect(d.fees.plans[0]!.lines[0]!.periods).toEqual([11000, null, ...Array<number>(9).fill(11000), 1100]);
   });
 });

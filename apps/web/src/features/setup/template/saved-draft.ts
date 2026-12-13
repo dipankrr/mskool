@@ -9,13 +9,12 @@ export type Work = {
   source: "template" | "copy";
   answers: TemplateAnswers;
   branchId: string | null;
-  fees: boolean;
   step: "school" | "draft";
   /** `from` is what the draft was made from: changing those answers makes a new one. */
   draft: { from: string; draft: TemplateDraft; third: string | null } | null;
 };
 
-const key = (sessionId: string) => `mskool.setup-draft.v2.${sessionId}`;
+const key = (sessionId: string) => `mskool.setup-draft.v3.${sessionId}`;
 
 export function loadWork(sessionId: string): Work | null {
   try {
@@ -25,7 +24,7 @@ export function loadWork(sessionId: string): Work | null {
     if (!work.answers || (work.source !== "template" && work.source !== "copy")) return null;
     // A half-finished edit is fine to bring back; a shape this version can't draw is not.
     const shape = work.draft?.draft;
-    if (shape && !(Array.isArray(shape.classes) && Array.isArray(shape.terms) && Array.isArray(shape.subjectTypes) && shape.grading && shape.passRule && shape.typeOf)) {
+    if (shape && !(Array.isArray(shape.classes) && Array.isArray(shape.terms) && Array.isArray(shape.subjectTypes) && shape.grading && shape.passRule && shape.typeOf && shape.calendar?.weekChanges && shape.fees)) {
       return { ...work, step: "school", draft: null };
     }
     return work;

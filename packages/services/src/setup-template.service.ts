@@ -1,7 +1,8 @@
 import type { DataScope } from "@repo/authz";
-import type { ApplyTemplateOutput, SubjectKind, TemplateDraft } from "@repo/contracts/setup-template";
+import { mainSubjectType, type ApplyTemplateOutput, type TemplateDraft } from "@repo/contracts/setup-template";
 import { db } from "@repo/db";
 import {
+  academicCalendar,
   academicYears,
   classes,
   classSubjectMappings,
@@ -16,6 +17,7 @@ import {
 } from "@repo/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { requireSchoolId } from "./academic.service";
+import { attendanceService } from "./attendance.service";
 import { examConfigService } from "./exam-config.service";
 import { resultSetupService } from "./result-setup.service";
 import { refuse } from "./service-error";
@@ -24,8 +26,8 @@ import { termService } from "./term.service";
 
 /**
  * CREATE ALL OF IT (ADR-087): the school's checked template draft becomes real
- * classes, sections, subjects, class subjects, terms, a grading scale and a
- * pass rule.
+ * classes, sections, subjects, class subjects, terms, a calendar, a grading
+ * scale and a pass rule. Its fees follow in their own call, `applyFees`.
  *
  * MERGE, NEVER OVERWRITE. Each thing is matched to what the school already has
  * (a class by name or position, a subject or section by name) and only the
@@ -41,14 +43,6 @@ import { termService } from "./term.service";
 
 const norm = (s: string) => s.trim().toLowerCase();
 
-/** What each kind of subject means to the results engine (ADR-032). */
-const KIND_FLAGS: Record<SubjectKind, { countsTowardResult: boolean; isGradedOnly: boolean; assessmentMode: "exam" | "term_grade" }> = {
-  marks: { countsTowardResult: true, isGradedOnly: false, assessmentMode: "exam" },
-  extra: { countsTowardResult: false, isGradedOnly: false, assessmentMode: "exam" },
-  graded: { countsTowardResult: false, isGradedOnly: true, assessmentMode: "exam" },
-  term_grade: { countsTowardResult: false, isGradedOnly: true, assessmentMode: "term_grade" },
-};
-
 /**
  * The draft's subject types, by lower-case name. One the school already has is
  * used as it is; a retired one comes back; only missing ones are made. The
@@ -63,13 +57,18 @@ async function ensureSubjectTypes(scope: DataScope, schoolId: string, draft: Tem
   for (const [i, t] of draft.subjectTypes.entries()) {
     const old = have.find((x) => norm(x.name) === norm(t.name));
     if (old && !old.isActive) await examConfigService.updateSubjectType(scope, old.id, { isActive: true });
-    const row = old ?? (await examConfigService.createSubjectType(scope, { name: t.name, ...KIND_FLAGS[t.kind], sequence: i }));
+    const row = old ?? (await examConfigService.createSubjectType(scope, {
+        name: t.name,
+        assessmentMode: t.entered,
+        isGradedOnly: t.marks === "grade",
+        countsTowardResult: t.counts,
+        sequence: i,
+      }));
     if (!row) throw new Error("Failed to create a subject type.");
     ids.set(norm(t.name), row.id);
   }
   if (!have.some((x) => x.isDefault)) {
-    const main = draft.subjectTypes.find((t) => t.kind === "marks") ?? draft.subjectTypes[0]!;
-    await examConfigService.makeDefaultSubjectType(scope, ids.get(norm(main.name))!);
+    await examConfigService.makeDefaultSubjectType(scope, ids.get(norm(mainSubjectType(draft.subjectTypes).name))!);
   }
   return ids;
 }
@@ -126,15 +125,21 @@ export const setupTemplateService = {
     for (let i = 1; i < sorted.length; i++) {
       if (sorted[i]!.startDate <= sorted[i - 1]!.endDate) throw refuse("BAD_REQUEST", `${sorted[i - 1]!.name} and ${sorted[i]!.name} overlap.`);
     }
+    for (const d of draft.calendar.days) {
+      if (d.from < year.startDate || d.to > year.endDate) throw refuse("BAD_REQUEST", `${d.name} must fall inside the session (${year.startDate} to ${year.endDate}).`);
+    }
+    if (draft.calendar.weekChanges.some((c) => c.from < year.startDate || c.to > year.endDate)) {
+      throw refuse("BAD_REQUEST", "A change of week falls outside the session.");
+    }
     const names = draft.classes.map((c) => norm(c.name));
     if (new Set(names).size !== names.length) throw refuse("BAD_REQUEST", "Two classes in the draft have the same name.");
     const orders = draft.classes.map((c) => c.order);
     if (new Set(orders).size !== orders.length) throw refuse("BAD_REQUEST", "Two classes in the draft sit at the same position.");
 
-    const out: ApplyTemplateOutput = { classes: 0, sections: 0, subjects: 0, classSubjects: 0, terms: 0, gradingScale: false, passRule: false };
+    const out: ApplyTemplateOutput = { classes: 0, sections: 0, subjects: 0, classSubjects: 0, terms: 0, gradingScale: false, passRule: false, calendar: false };
 
     const typeIds = await ensureSubjectTypes(scope, schoolId, draft);
-    const mainType = typeIds.get(norm((draft.subjectTypes.find((t) => t.kind === "marks") ?? draft.subjectTypes[0]!).name))!;
+    const mainType = typeIds.get(norm(mainSubjectType(draft.subjectTypes).name))!;
     const typeBySubject = new Map(Object.entries(draft.typeOf).map(([subject, type]) => [norm(subject), typeIds.get(norm(type))]));
 
     // Everything below that has no rules of its own beyond uniqueness goes in as
@@ -241,76 +246,118 @@ export const setupTemplateService = {
       }
     });
 
-    // Terms, only into an empty session.
-    const [anyTerm] = await db.select({ id: terms.id }).from(terms).where(eq(terms.academicYearId, year.id)).limit(1);
-    if (!anyTerm) {
-      const made: { id: string; weight: number }[] = [];
-      for (const [i, t] of draft.terms.entries()) {
-        const row = await termService.createTerm(scope, {
-          academicYearId: year.id,
-          name: t.name,
-          sequenceNumber: i + 1,
-          startDate: t.startDate,
-          endDate: t.endDate,
-          // `terms.weightage` is the term's share of the year's FEES: an even split.
-          // The draft's weights belong to the final result, below.
-          weightage: evenShare(i, draft.terms.length),
-        });
-        made.push({ id: row.id, weight: t.weightage });
-        out.terms++;
+    // What's left doesn't depend on each other, so it runs side by side: one
+    // after the other took 18 s against a database far away. All of it settles
+    // before an error is passed on, so a retry never meets writes in flight.
+    const addTerms = async () => {
+      // Terms, only into an empty session.
+      const [anyTerm] = await db.select({ id: terms.id }).from(terms).where(eq(terms.academicYearId, year.id)).limit(1);
+      if (!anyTerm) {
+        const made: { id: string; weight: number }[] = [];
+        for (const [i, t] of draft.terms.entries()) {
+          const row = await termService.createTerm(scope, {
+            academicYearId: year.id,
+            name: t.name,
+            sequenceNumber: i + 1,
+            startDate: t.startDate,
+            endDate: t.endDate,
+            // `terms.weightage` is the term's share of the year's FEES: an even split.
+            // The draft's weights belong to the final result, below.
+            weightage: evenShare(i, draft.terms.length),
+          });
+          made.push({ id: row.id, weight: t.weightage });
+          out.terms++;
+        }
+        await saveFinalWeights(scope, userId, year.id, made);
       }
-      await saveFinalWeights(scope, userId, year.id, made);
-    }
+    };
+
+    const addCalendar = async () => {
+      // The calendar, only if this session has none.
+      const [anyDay] = await db
+        .select({ id: academicCalendar.id })
+        .from(academicCalendar)
+        .where(and(eq(academicCalendar.schoolId, schoolId), eq(academicCalendar.academicYearId, year.id)))
+        .limit(1);
+      if (!anyDay) {
+        await attendanceService.setupCalendar(
+          scope,
+          {
+            academicYearId: year.id,
+            weekdays: draft.calendar.week,
+            entries: draft.calendar.days.map((d) => ({ from: d.from, to: d.to, dayType: d.dayType, reason: d.name })),
+          },
+          userId,
+        );
+        for (const c of draft.calendar.weekChanges) {
+          await attendanceService.changeWeekPattern(scope, { academicYearId: year.id, weekdays: c.week, from: c.from, to: c.to }, userId);
+        }
+        out.calendar = true;
+      }
+    };
 
     // A grading scale and a pass rule, only if the school has none.
-    const [anyScale] = await db
-      .select({ id: gradingScales.id })
-      .from(gradingScales)
-      .where(and(eq(gradingScales.schoolId, schoolId), eq(gradingScales.isActive, true)))
-      .limit(1);
-    if (!anyScale) {
-      await examConfigService.createGradingScale(scope, {
-        name: draft.grading.name,
-        isDefault: true,
-        // Each grade runs up to where the one above it starts.
-        bands: draft.grading.bands.map((b, i) => ({
-          gradeLabel: b.gradeLabel,
-          minMarks: String(b.minMarks),
-          maxMarks: String(i === 0 ? 100 : draft.grading.bands[i - 1]!.minMarks),
-          gradePoint: b.gradePoint === null ? undefined : String(b.gradePoint),
-          descriptor: b.descriptor || undefined,
-          sequenceNumber: i,
-        })),
-      });
-      out.gradingScale = true;
-    }
-    const [anyRule] = await db
-      .select({ id: passRules.id })
-      .from(passRules)
-      .where(and(eq(passRules.schoolId, schoolId), eq(passRules.isActive, true)))
-      .limit(1);
-    if (!anyRule) {
-      const p = draft.passRule;
-      const rule = await resultSetupService.savePassRule(scope, userId, {
-        name: p.percent === null ? "Pass each paper" : `Pass at ${p.percent}%`,
-        subjectPassPercent: p.percent === null ? null : String(p.percent),
-        minSubjects: p.minSubjects,
-        mustPassSubjectIds: [],
-        failingGrades: [],
-        overallPercentMin: p.overallPercent === null ? null : String(p.overallPercent),
-        grace: p.grace ? { perSubject: String(p.grace.perSubject), total: String(p.grace.total) } : null,
-        absentFailsPaper: true,
-        exemptLeavesFullMarks: true,
-      });
-      // Every class uses it, unless the school already chose its defaults.
-      const defaults = await resultSetupService.listClassDefaults(scope, year.id);
-      if (!defaults.some((d) => d.classId === null)) {
-        await resultSetupService.saveClassDefaults(scope, userId, { academicYearId: year.id, forClassId: null, passRuleId: rule.id, gradingScaleId: null });
+    const addScale = async () => {
+      const [anyScale] = await db
+        .select({ id: gradingScales.id })
+        .from(gradingScales)
+        .where(and(eq(gradingScales.schoolId, schoolId), eq(gradingScales.isActive, true)))
+        .limit(1);
+      if (!anyScale) {
+        await examConfigService.createGradingScale(scope, {
+          name: draft.grading.name,
+          isDefault: true,
+          // Each grade runs up to where the one above it starts.
+          bands: draft.grading.bands.map((b, i) => ({
+            gradeLabel: b.gradeLabel,
+            minMarks: String(b.minMarks),
+            maxMarks: String(i === 0 ? 100 : draft.grading.bands[i - 1]!.minMarks),
+            gradePoint: b.gradePoint === null ? undefined : String(b.gradePoint),
+            descriptor: b.descriptor || undefined,
+            sequenceNumber: i,
+          })),
+        });
+        out.gradingScale = true;
       }
-      out.passRule = true;
-    }
+    };
 
-    if (draft.classTeachers) await teachingOverviewService.setClassTeachersEnabled(scope, true);
+    const addRule = async () => {
+      const [anyRule] = await db
+        .select({ id: passRules.id })
+        .from(passRules)
+        .where(and(eq(passRules.schoolId, schoolId), eq(passRules.isActive, true)))
+        .limit(1);
+      if (!anyRule) {
+        const p = draft.passRule;
+        const rule = await resultSetupService.savePassRule(scope, userId, {
+          name: p.percent === null ? "Pass each paper" : `Pass at ${p.percent}%`,
+          subjectPassPercent: p.percent === null ? null : String(p.percent),
+          minSubjects: p.minSubjects,
+          mustPassSubjectIds: [],
+          failingGrades: [],
+          overallPercentMin: p.overallPercent === null ? null : String(p.overallPercent),
+          grace: p.grace ? { perSubject: String(p.grace.perSubject), total: String(p.grace.total) } : null,
+          absentFailsPaper: true,
+          exemptLeavesFullMarks: true,
+        });
+        // Every class uses it, unless the school already chose its defaults.
+        const defaults = await resultSetupService.listClassDefaults(scope, year.id);
+        if (!defaults.some((d) => d.classId === null)) {
+          await resultSetupService.saveClassDefaults(scope, userId, { academicYearId: year.id, forClassId: null, passRuleId: rule.id, gradingScaleId: null });
+        }
+        out.passRule = true;
+      }
+    };
+
+    const done = await Promise.allSettled([
+      addTerms(),
+      addCalendar(),
+      addScale(),
+      addRule(),
+      draft.classTeachers ? teachingOverviewService.setClassTeachersEnabled(scope, true) : null,
+    ]);
+    const failed = done.find((d) => d.status === "rejected");
+    if (failed) throw failed.reason;
 
     // Remember which template was used (for our own view later; nothing links to it).
     await db

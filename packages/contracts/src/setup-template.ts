@@ -2,10 +2,12 @@ import { z } from "zod";
 
 /**
  * SCHOOL TEMPLATES (ADR-087). A template is a recipe: a few answers become an
- * editable draft of classes, sections, subjects, terms and grading. The school
+ * editable draft of classes, sections, subjects, subject types, terms, the
+ * calendar, grading and fees. The school
  * changes the draft, then creates it in one go. Creating merges into what
  * exists (nothing is overwritten) and the school is not linked to the
- * template afterwards. Fee amounts are never part of a template.
+ * template afterwards. A template never guesses a fee amount: the school types
+ * them in the draft, or they come across from another branch.
  *
  * Shared by the web (to draw the draft) and the server (to check and create it).
  */
@@ -109,15 +111,60 @@ const PLANS: Record<Board, Plan> = {
 
 // ------------------------------------------------------------- subject types
 
-/** How a kind of subject is assessed, in the words a school uses. */
-export const SUBJECT_KINDS = ["marks", "extra", "graded", "term_grade"] as const;
-export type SubjectKind = (typeof SUBJECT_KINDS)[number];
+/** The same three answers Exam setup asks for (ADR-055). A grade never counts: letters can't be added up. */
+export type DraftSubjectType = { name: string; entered: "exam" | "term_grade"; marks: "number" | "grade"; counts: boolean };
 
-export const STARTER_SUBJECT_TYPES: { name: string; kind: SubjectKind }[] = [
-  { name: "Main Subjects", kind: "marks" },
-  { name: "Co-curricular", kind: "graded" },
-  { name: "Personality", kind: "term_grade" },
+export const STARTER_SUBJECT_TYPES: DraftSubjectType[] = [
+  { name: "Main Subjects", entered: "exam", marks: "number", counts: true },
+  { name: "Co-curricular", entered: "exam", marks: "grade", counts: false },
+  { name: "Personality", entered: "term_grade", marks: "grade", counts: false },
 ];
+
+/** The type a subject has when none is picked: the first one with exam marks that count. */
+export const mainSubjectType = (types: readonly DraftSubjectType[]): DraftSubjectType =>
+  types.find((t) => t.counts && t.entered === "exam") ?? types.find((t) => t.counts) ?? types[0]!;
+
+// ------------------------------------------------------------------ calendar
+
+export type DraftWeekDay = "working" | "half_day" | "weekend";
+/** Index = weekday, 0 = Sunday, as the calendar stores it. */
+export const DEFAULT_WEEK: readonly DraftWeekDay[] = ["weekend", "working", "working", "working", "working", "working", "half_day"];
+
+/** The three days every school in India is closed, on the same date each year. */
+const NATIONAL_DAYS = [
+  ["01-26", "Republic Day"],
+  ["08-15", "Independence Day"],
+  ["10-02", "Gandhi Jayanti"],
+] as const;
+
+export function nationalHolidays(session: { startDate: string; endDate: string }): TemplateDraft["calendar"]["days"] {
+  const out: TemplateDraft["calendar"]["days"] = [];
+  for (let y = Number(session.startDate.slice(0, 4)); y <= Number(session.endDate.slice(0, 4)); y++) {
+    for (const [day, name] of NATIONAL_DAYS) {
+      const date = `${y}-${day}`;
+      if (date >= session.startDate && date <= session.endDate) out.push({ from: date, to: date, dayType: "holiday", name });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------- fees
+
+export const FEE_FREQUENCIES = ["monthly", "quarterly", "half_yearly", "term_wise", "once"] as const;
+export type FeeFrequency = (typeof FEE_FREQUENCIES)[number];
+
+/** Every school has these two; the rest are offered as suggestions. */
+export const starterFees = (): TemplateDraft["fees"] => ({
+  on: true,
+  dueDay: 1,
+  months: [],
+  lateFee: null,
+  types: [
+    { name: "Tuition Fee", category: "regular", frequency: "monthly", whoPays: "everyone" },
+    { name: "Admission Fee", category: "one_time", frequency: "once", whoPays: "new_students" },
+  ],
+  plans: [],
+});
 
 // ------------------------------------------------------------------- grading
 
@@ -135,6 +182,12 @@ export function gradingProblem(bands: readonly DraftBand[]): "empty" | "label" |
 // ---------------------------------------------------------------- the draft
 
 const isoDate = z.iso.date();
+const weekSchema = z
+  .array(z.enum(["working", "half_day", "weekend"]))
+  .length(7)
+  .refine((w) => w.some((d) => d !== "weekend"), "Pick at least one day the school is open.");
+/** Rupees, to the paisa. */
+const money = z.number().min(0).max(9_999_999).refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, "Amounts go down to the paisa.");
 export const templateDraftSchema = z.object({
   board: z.enum(BOARDS),
   classTeachers: z.boolean(),
@@ -158,16 +211,45 @@ export const templateDraftSchema = z.object({
         name: z.string().trim().min(1).max(100),
         startDate: isoDate,
         endDate: isoDate,
+        /** How much the term counts in the year's final result. Nothing to do with the term itself. */
         weightage: z.number().int().min(0).max(100),
       }),
     )
     .max(20),
+  calendar: z.object({
+    week: weekSchema,
+    /** Parts of the year with a different week: "half-day Tuesdays from November". */
+    weekChanges: z.array(z.object({ from: isoDate, to: isoDate, week: weekSchema }).refine((r) => r.from <= r.to, "A week change ends before it starts.")).max(20),
+    days: z
+      .array(
+        z
+          .object({
+            from: isoDate,
+            to: isoDate,
+            dayType: z.enum(["holiday", "half_day", "exam_day"]),
+            name: z.string().trim().min(1).max(255),
+            /** A festival moved from another year: its date needs a look. */
+            check: z.boolean().optional(),
+          })
+          .refine((d) => d.from <= d.to, "A holiday ends before it starts."),
+      )
+      .max(200),
+  }),
   subjectTypes: z
-    .array(z.object({ name: z.string().trim().min(1).max(100), kind: z.enum(SUBJECT_KINDS) }))
+    .array(
+      z
+        .object({
+          name: z.string().trim().min(1).max(100),
+          entered: z.enum(["exam", "term_grade"]),
+          marks: z.enum(["number", "grade"]),
+          counts: z.boolean(),
+        })
+        .refine((t) => t.marks === "number" || !t.counts, "A grade can't count toward the result."),
+    )
     .min(1)
     .max(60)
     .refine((t) => new Set(t.map((x) => x.name.toLowerCase())).size === t.length, "Two subject types have the same name."),
-  /** Subject name → subject type name. One not listed takes the first type. */
+  /** Subject name → subject type name. One not listed takes the main type. */
   typeOf: z.record(z.string(), z.string()),
   grading: z.object({
     name: z.string().trim().min(1).max(100),
@@ -190,6 +272,60 @@ export const templateDraftSchema = z.object({
     overallPercent: z.number().min(0).max(100).nullable(),
     grace: z.object({ perSubject: z.number().positive(), total: z.number().positive() }).nullable(),
   }),
+  fees: z.object({
+    /** false = "set fees up later": nothing about fees is created. */
+    on: z.boolean(),
+    dueDay: z.number().int().min(1).max(31),
+    /** Months charged, by place in the session (0 = its first month). Empty = every month. */
+    months: z.array(z.number().int().min(0).max(35)).max(36),
+    lateFee: z
+      .object({
+        gracePeriodDays: z.number().int().min(0).max(365),
+        calculationType: z.enum(["flat", "per_day", "percentage"]),
+        value: money,
+        maxLateFee: money.nullable(),
+        applyPer: z.enum(["month", "fee"]),
+      })
+      .nullable(),
+    types: z
+      .array(
+        z.object({
+          name: z.string().trim().min(1).max(150),
+          category: z.enum(["regular", "one_time", "optional", "fine", "refundable"]),
+          shortCode: z.string().max(20).nullish(),
+          description: z.string().max(255).nullish(),
+          taxPercentage: z.number().min(0).max(100).nullish(),
+          /** What a new amount of this type gets; a class's own line can differ. */
+          frequency: z.enum(FEE_FREQUENCIES),
+          whoPays: z.enum(["everyone", "new_students"]),
+        }),
+      )
+      .max(60)
+      .refine((t) => new Set(t.map((x) => x.name.toLowerCase())).size === t.length, "Two fee types have the same name."),
+    plans: z
+      .array(
+        z.object({
+          /** The draft class it belongs to, by name. */
+          className: z.string().trim().min(1).max(100),
+          name: z.string().trim().min(1).max(150),
+          /** Sections it is for; empty = the whole class. */
+          sections: z.array(z.string().trim().min(1).max(50)).max(60),
+          lines: z
+            .array(
+              z.object({
+                type: z.string().trim().min(1).max(150),
+                frequency: z.enum(FEE_FREQUENCIES),
+                whoPays: z.enum(["everyone", "new_students"]),
+                amount: money,
+                /** Amount of each period in order, null where it isn't charged. Left null when every charged period costs `amount`. */
+                periods: z.array(money.nullable()).max(36).nullable(),
+              }),
+            )
+            .max(60),
+        }),
+      )
+      .max(300),
+  }),
 });
 export type TemplateDraft = z.infer<typeof templateDraftSchema>;
 
@@ -201,6 +337,7 @@ export const applyTemplateOutputSchema = z.object({
   terms: z.number().int(),
   gradingScale: z.boolean(),
   passRule: z.boolean(),
+  calendar: z.boolean(),
 });
 export type ApplyTemplateOutput = z.infer<typeof applyTemplateOutputSchema>;
 
@@ -218,13 +355,14 @@ export type CopySource = z.infer<typeof copySourceSchema>;
 
 export const copyDraftOutputSchema = z.object({ draft: templateDraftSchema });
 
-export const copyFeesOutputSchema = z.object({
+/** What creating the draft's fees made. */
+export const applyFeesOutputSchema = z.object({
   feeTypes: z.number().int(),
   plans: z.number().int(),
-  /** Classes of the other branch whose plan was left out, and why. */
+  /** Classes whose plan was left out, and why. */
   skipped: z.array(z.object({ name: z.string(), why: z.enum(["no_class", "has_plan", "sections"]) })),
 });
-export type CopyFeesOutput = z.infer<typeof copyFeesOutputSchema>;
+export type ApplyFeesOutput = z.infer<typeof applyFeesOutputSchema>;
 
 export const sectionNames = (n: number) => "ABCDEFGHIJKL".slice(0, Math.max(1, Math.min(12, n))).split("");
 
@@ -290,10 +428,12 @@ export function buildTemplateDraft(a: TemplateAnswers, session: { startDate: str
     subjects,
     classes,
     terms: termsFor(a.exams, session),
+    calendar: { week: [...DEFAULT_WEEK], weekChanges: [], days: nationalHolidays(session) },
     subjectTypes: STARTER_SUBJECT_TYPES.map((t) => ({ ...t })),
     typeOf: Object.fromEntries(subjects.filter((s) => GRADED_ONLY_SUBJECTS.has(s)).map((s) => [s, "Co-curricular"])),
     grading: gradingPreset(a.board === "state_wb" ? "wb_7" : "cbse_9"),
     passRule: { percent: a.board === "state_wb" ? 25 : 33, minSubjects: null, overallPercent: null, grace: null },
+    fees: starterFees(),
   };
 }
 

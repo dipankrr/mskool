@@ -31,7 +31,7 @@ import { SetupLayer, SetupLoadError, SetupNoSession, SetupSteps, Seg } from "../
 
 import { templateCopy as t } from "./copy";
 import { DraftStep, type Already } from "./draft-step";
-import { MAX_SECTIONS, MIN_SECTIONS, counts, rangeEnds, thirdLanguageSubject } from "./logic";
+import { MAX_SECTIONS, MIN_SECTIONS, counts, rangeEnds, thirdLanguageSubject, type DraftTab } from "./logic";
 import { clearWork, loadWork, saveWork, type Work } from "./saved-draft";
 
 /**
@@ -66,7 +66,7 @@ type Session = NonNullable<Status["session"]>;
 type Source = Work["source"] | "empty";
 
 function Flow({ status, session, branches }: { status: Status; session: Session; branches: CopySource[] }) {
-  const { schools, schoolId, scopeArgs, has } = useActiveContext();
+  const { schools, schoolId, scopeArgs } = useActiveContext();
 
   const [saved] = useState(() => loadWork(session.id));
   // Answered here before, else the board on the school's own record.
@@ -80,11 +80,9 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
   const source: Source = picked === "copy" && branches.length === 0 ? "template" : (picked ?? (branches.length ? "copy" : "template"));
   const [pickedBranch, setBranch] = useState<string | null>(saved?.branchId ?? null);
   const branch = branches.find((b) => b.id === pickedBranch) ?? [...branches].sort((a, b) => b.classes - a.classes)[0] ?? null;
-  const [fees, setFees] = useState(saved?.fees ?? true);
-  const mayCopyFees = has("fee_structure:create");
-  const withFees = source === "copy" && fees && mayCopyFees && Boolean(branch?.feePlans);
 
   const [step, setStep] = useState<Work["step"]>(saved?.draft ? saved.step : "school");
+  const [tab, setTab] = useState<DraftTab>("grid");
   // The draft keeps its edits while what it was made from stays the same.
   const [draft, setDraft] = useState<Work["draft"]>(saved?.draft ?? null);
 
@@ -97,11 +95,11 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
 
   useEffect(() => {
     if (picked === null && !draft) return;
-    saveWork(session.id, { source: source === "copy" ? "copy" : "template", answers, branchId: branch?.id ?? pickedBranch, fees, step, draft });
-  }, [session.id, picked, source, answers, branch?.id, pickedBranch, fees, step, draft]);
+    saveWork(session.id, { source: source === "copy" ? "copy" : "template", answers, branchId: branch?.id ?? pickedBranch, step, draft });
+  }, [session.id, picked, source, answers, branch?.id, pickedBranch, step, draft]);
 
   const isDone = (key: string) => status.steps.find((s) => s.key === key)?.state === "done";
-  const already: Already = { terms: isDone("session.terms"), scale: isDone("exams.grading"), rule: isDone("exams.passRules") };
+  const already: Already = { terms: isDone("session.terms"), scale: isDone("exams.grading"), rule: isDone("exams.passRules"), calendar: isDone("session.calendar"), feeSettings: isDone("fees.settings") };
 
   const toDraft = () => {
     if (!preview) return;
@@ -109,6 +107,7 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
     const from = source === "copy" ? `copy:${branch!.id}` : JSON.stringify(answers);
     if (draft?.from !== from) setDraft({ from, draft: preview, third: source === "copy" ? null : thirdLanguageSubject(answers, preview) });
     setStep("draft");
+    setTab("grid");
     document.querySelector("[data-setup-layer]")?.scrollTo({ top: 0 });
   };
 
@@ -116,17 +115,19 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
     return (
       <SetupLayer width="max-w-[1320px]">
         <div className="grid w-full max-w-[1320px] grid-cols-[minmax(0,1fr)] items-start gap-5 lg:gap-7 xl:grid-cols-[240px_minmax(0,1fr)]">
-          <SetupSteps current={3} after={t.draft.after} />
+          <SetupSteps current={3} after={t.draft.after[tab]} />
           <DraftStep
             draft={draft.draft}
+            session={session}
             third={draft.third}
             branch={draft.from.startsWith("copy:") ? (branch?.name ?? null) : null}
-            fees={withFees && branch ? { fromSchoolId: branch.id, plans: branch.feePlans } : null}
             sectionsPerClass={answers.sectionsPerClass}
             already={already}
             termOneLater={status.answers.examHeld === "yes" && status.answers.termOneMarks === "later"}
             termOneNever={status.answers.examHeld === "yes" && status.answers.termOneMarks === "never"}
             onChange={(next, third) => setDraft((d) => (d ? { ...d, draft: next, third: third === undefined ? d.third : third } : d))}
+            tab={tab}
+            onTab={setTab}
             onBack={() => setStep("school")}
             onCreated={() => clearWork(session.id)}
           />
@@ -157,9 +158,6 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
                   branches={branches}
                   branch={branch}
                   onBranch={setBranch}
-                  fees={fees}
-                  onFees={setFees}
-                  mayCopyFees={mayCopyFees}
                 />
               ) : source === "template" ? (
                 <TemplateQuestions answers={answers} onChange={setAnswers} />
@@ -199,7 +197,7 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
               </button>
             </Card>
           ) : (
-            <Makes draft={preview} copying={source === "copy"} feePlans={withFees ? (branch?.feePlans ?? 0) : 0} />
+            <Makes draft={preview} copying={source === "copy"} />
           )}
         </div>
       </div>
@@ -248,16 +246,10 @@ function CopyQuestions({
   branches,
   branch,
   onBranch,
-  fees,
-  onFees,
-  mayCopyFees,
 }: {
   branches: CopySource[];
   branch: CopySource | null;
   onBranch: (id: string) => void;
-  fees: boolean;
-  onFees: (on: boolean) => void;
-  mayCopyFees: boolean;
 }) {
   return (
     <>
@@ -280,21 +272,6 @@ function CopyQuestions({
           ))}
         </div>
       </Row>
-      {mayCopyFees ? (
-        <Row label={S.fees} hint={S.feesHint}>
-          {branch?.feePlans ? (
-            <label className="flex cursor-pointer items-start gap-2.5 text-[13.5px]">
-              <input type="checkbox" checked={fees} onChange={(e) => onFees(e.target.checked)} className="mt-0.5 size-4 accent-[var(--primary)]" />
-              <span>
-                {S.feesLabel(branch.feePlans)}
-                <small className="mt-0.5 block text-[12.5px] text-muted-foreground">{S.feesNote}</small>
-              </span>
-            </label>
-          ) : (
-            <span className="text-[13.5px] text-muted-foreground">{S.feesNone}</span>
-          )}
-        </Row>
-      ) : null}
       <p className="pt-3.5 text-[13px] text-muted-foreground">{S.notCopied}</p>
     </>
   );
@@ -450,7 +427,7 @@ function ClassSelect({ label, value, onChange }: { label: string; value: number;
 }
 
 /** "We'll draft", or "Comes across" for a copy: live counts. */
-function Makes({ draft, copying, feePlans }: { draft: TemplateDraft | null; copying: boolean; feePlans: number }) {
+function Makes({ draft, copying }: { draft: TemplateDraft | null; copying: boolean }) {
   const M = t.makes;
   if (!draft) {
     return (
@@ -466,9 +443,10 @@ function Makes({ draft, copying, feePlans }: { draft: TemplateDraft | null; copy
     { n: n.classes, label: M.classes(ends.from, ends.to) },
     { n: n.sections, label: M.sections(n.sections) },
     { n: n.subjects, label: M.subjects(n.subjects) },
-    { n: n.terms, label: M.terms(n.terms, draft.terms.map((term) => term.weightage).join(" / ")) },
+    { n: n.terms, label: M.terms(n.terms) },
+    ...(draft.calendar.days.length ? [{ n: draft.calendar.days.length, label: M.holidays(draft.calendar.days.length) }] : []),
     { n: 1, label: M.grading(draft.grading.name) },
-    ...(feePlans ? [{ n: feePlans, label: M.feePlans(feePlans) }] : []),
+    ...(draft.fees.plans.length ? [{ n: draft.fees.plans.length, label: M.feePlans(draft.fees.plans.length) }] : []),
   ];
   return (
     <Card className="sticky top-6 p-5">

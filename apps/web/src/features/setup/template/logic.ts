@@ -3,10 +3,11 @@ import {
   CLASS_LADDER,
   bandOf,
   gradingProblem,
+  mainSubjectType,
   sectionNames,
   type ApplyTemplateOutput,
   type Band,
-  type SubjectKind,
+  type DraftSubjectType,
   type TemplateAnswers,
   type TemplateDraft,
 } from "@repo/contracts/setup-template";
@@ -108,7 +109,9 @@ export function renameClass(draft: TemplateDraft, from: string, raw: string): Ed
   if (name.length > 100) return { error: t.draft.tooLong };
   const dup = draft.classes.find((c) => c.name !== from && same(c.name, name));
   if (dup) return { error: t.draft.duplicateClass(dup.name) };
-  return { draft: mapClass(draft, from, (c) => ({ ...c, name })) };
+  // Its fee plans follow.
+  const plans = draft.fees.plans.map((p) => (same(p.className, from) ? { ...p, className: name } : p));
+  return { draft: mapClass({ ...draft, fees: { ...draft.fees, plans } }, from, (c) => ({ ...c, name })) };
 }
 
 export function renameSection(draft: TemplateDraft, className: string, from: string, raw: string): Edit {
@@ -118,7 +121,9 @@ export function renameSection(draft: TemplateDraft, className: string, from: str
   const cls = draft.classes.find((c) => c.name === className);
   const dup = cls?.sections.find((x) => x !== from && same(x, name));
   if (dup) return { error: t.draft.duplicateSection(dup, className) };
-  return { draft: mapClass(draft, className, (c) => ({ ...c, sections: c.sections.map((x) => (x === from ? name : x)) })) };
+  const swap = (x: string) => (same(x, from) ? name : x);
+  const plans = draft.fees.plans.map((p) => (same(p.className, className) ? { ...p, sections: p.sections.map(swap) } : p));
+  return { draft: mapClass({ ...draft, fees: { ...draft.fees, plans } }, className, (c) => ({ ...c, sections: c.sections.map(swap) })) };
 }
 
 export function addSubject(draft: TemplateDraft, raw: string): Edit {
@@ -181,7 +186,8 @@ export function addClass(draft: TemplateDraft, raw: string, sections: number): E
 }
 
 export function removeClass(draft: TemplateDraft, className: string): TemplateDraft {
-  return { ...draft, classes: draft.classes.filter((c) => c.name !== className) };
+  const plans = draft.fees.plans.filter((p) => !same(p.className, className));
+  return { ...draft, classes: draft.classes.filter((c) => c.name !== className), fees: { ...draft.fees, plans } };
 }
 
 export function updateTerm(draft: TemplateDraft, index: number, patch: Partial<Term>): TemplateDraft {
@@ -270,17 +276,26 @@ export function gradeRange(draft: TemplateDraft, index: number): string {
 // ------------------------------------------------------------- subject types
 
 export const typeOfSubject = (draft: TemplateDraft, subject: string): string =>
-  draft.typeOf[subject] ?? (draft.subjectTypes.find((x) => x.kind === "marks") ?? draft.subjectTypes[0])?.name ?? "";
+  draft.typeOf[subject] ?? mainSubjectType(draft.subjectTypes).name;
 
 export function setSubjectType(draft: TemplateDraft, subject: string, type: string): TemplateDraft {
   return { ...draft, typeOf: { ...draft.typeOf, [subject]: type } };
+}
+
+/** "New type", then "New type 2"… to be typed over. */
+export function freshTypeName(draft: TemplateDraft): string {
+  const base = t.draft.types.fresh;
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? base : `${base} ${n}`;
+    if (!draft.subjectTypes.some((x) => same(x.name, name))) return name;
+  }
 }
 
 export function addType(draft: TemplateDraft, raw: string): Edit {
   const name = raw.trim();
   if (draft.subjectTypes.some((x) => same(x.name, name))) return { error: t.draft.types.duplicate(name) };
   if (draft.subjectTypes.length >= MAX_TYPES) return { error: t.draft.types.tooMany };
-  return { draft: { ...draft, subjectTypes: [...draft.subjectTypes, { name, kind: "marks" }] } };
+  return { draft: { ...draft, subjectTypes: [...draft.subjectTypes, { name, entered: "exam", marks: "number", counts: true }] } };
 }
 
 export function renameType(draft: TemplateDraft, from: string, raw: string): Edit {
@@ -296,11 +311,14 @@ export function renameType(draft: TemplateDraft, from: string, raw: string): Edi
   };
 }
 
-export function setTypeKind(draft: TemplateDraft, name: string, kind: SubjectKind): TemplateDraft {
-  // A subject with no type of its own follows the first one that counts. Pin them, so changing a kind never moves subjects.
+export function updateType(draft: TemplateDraft, name: string, patch: Partial<Omit<DraftSubjectType, "name">>): TemplateDraft {
+  // A subject with no type of its own follows the first one that counts. Pin them, so changing an answer never moves subjects.
   const pinned = Object.fromEntries(draft.subjects.map((s) => [s, typeOfSubject(draft, s)]));
-  return { ...draft, typeOf: pinned, subjectTypes: draft.subjectTypes.map((x) => (x.name === name ? { ...x, kind } : x)) };
+  return { ...draft, typeOf: pinned, subjectTypes: draft.subjectTypes.map((x) => (x.name === name ? settle({ ...x, ...patch }) : x)) };
 }
+
+/** Letters can't be added up, so a grade never counts. */
+const settle = (x: DraftSubjectType): DraftSubjectType => (x.marks === "grade" ? { ...x, counts: false } : x);
 
 /** Its subjects go to the main type. */
 export function removeType(draft: TemplateDraft, name: string): TemplateDraft {
@@ -312,12 +330,59 @@ export function removeType(draft: TemplateDraft, name: string): TemplateDraft {
   };
 }
 
+// ----------------------------------------------------------------- calendar
+
+type Day = TemplateDraft["calendar"]["days"][number];
+export type SessionDates = { startDate: string; endDate: string };
+const withDays = (draft: TemplateDraft, days: Day[]): TemplateDraft => ({ ...draft, calendar: { ...draft.calendar, days } });
+
+/** A blank holiday, after the ones already there. */
+export function addDay(draft: TemplateDraft, session: SessionDates): TemplateDraft {
+  const date = draft.calendar.days.at(-1)?.to || session.startDate;
+  return withDays(draft, [...draft.calendar.days, { from: date, to: date, dayType: "holiday", name: "" }]);
+}
+
+export function updateDay(draft: TemplateDraft, index: number, patch: Partial<Day>): TemplateDraft {
+  return withDays(
+    draft,
+    draft.calendar.days.map((d, i) => {
+      if (i !== index) return d;
+      const next = { ...d, ...patch };
+      // A new start pulls the end along, so a one-day holiday needs one date.
+      if (patch.from && (d.from === d.to || next.to < patch.from)) next.to = patch.from;
+      if (patch.from || patch.to) delete next.check;
+      return next;
+    }),
+  );
+}
+
+export const removeDay = (draft: TemplateDraft, index: number): TemplateDraft => withDays(draft, draft.calendar.days.filter((_, i) => i !== index));
+
+/** Days the school is open in the session: the week, less the holidays. */
+export function schoolDays(draft: TemplateDraft, session: SessionDates): number {
+  const { week, weekChanges, days } = draft.calendar;
+  const at = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+  let n = 0;
+  for (let ms = at(session.startDate); ms <= at(session.endDate); ms += 86_400_000) {
+    const iso = new Date(ms).toISOString().slice(0, 10);
+    // The last entry over a day wins, as it does when the calendar is made.
+    const named = days.filter((d) => d.from <= iso && iso <= d.to).at(-1);
+    const now = weekChanges.filter((c) => c.from <= iso && iso <= c.to).at(-1)?.week ?? week;
+    if (named ? named.dayType !== "holiday" : now[new Date(ms).getUTCDay()] !== "weekend") n++;
+  }
+  return n;
+}
+
 // ------------------------------------------------------------ what's in the way
 
-export type DraftTab = "grid" | "terms" | "grading" | "types";
+export type DraftTab = "grid" | "types" | "terms" | "calendar" | "grading" | "fees";
 
 /** The first thing that stops Create, and the tab to fix it on. */
-export function draftProblem(draft: TemplateDraft, skip: { terms: boolean; weights: boolean; grading: boolean }): { tab: DraftTab; text: string } | null {
+export function draftProblem(
+  draft: TemplateDraft,
+  skip: { terms: boolean; weights: boolean; grading: boolean; calendar: boolean },
+  session: SessionDates,
+): { tab: DraftTab; text: string } | null {
   const D = t.draft;
   if (draft.classes.length === 0) return { tab: "grid", text: D.noClasses };
   if (!skip.terms) {
@@ -325,7 +390,19 @@ export function draftProblem(draft: TemplateDraft, skip: { terms: boolean; weigh
     if (p.emptyName) return { tab: "terms", text: D.emptyTermName };
     if (p.badDates) return { tab: "terms", text: D.badDates };
     if (p.overlap) return { tab: "terms", text: D.overlap };
-    if (p.weightOff && !skip.weights) return { tab: "terms", text: D.weightSum(p.sum) };
+    if (draft.terms.some((x) => x.startDate < session.startDate || x.endDate > session.endDate)) return { tab: "terms", text: D.termOutside };
+  }
+  if (!skip.calendar) {
+    const { week, weekChanges, days } = draft.calendar;
+    if ([week, ...weekChanges.map((c) => c.week)].some((w) => w.every((d) => d === "weekend"))) return { tab: "calendar", text: D.calendar.noDays };
+    if (days.some((d) => !d.name.trim())) return { tab: "calendar", text: D.calendar.needName };
+    if (days.some((d) => !d.from || !d.to || d.to < d.from)) return { tab: "calendar", text: D.calendar.badDates };
+    const out = days.find((d) => d.from < session.startDate || d.to > session.endDate);
+    if (out) return { tab: "calendar", text: D.calendar.outside(out.name) };
+  }
+  if (!skip.terms && !skip.weights) {
+    const p = termProblems(draft);
+    if (p.weightOff) return { tab: "grading", text: D.weightSum(p.sum) };
   }
   if (!skip.grading) {
     const g = gradingProblem(draft.grading.bands);
@@ -357,6 +434,7 @@ export function createdMessage(out: ApplyTemplateOutput): string {
     out.subjects ? p(out.subjects, "subject") : null,
     out.classSubjects ? p(out.classSubjects, "class subject") : null,
     out.terms ? p(out.terms, "term") : null,
+    out.calendar ? t.created.calendar : null,
     out.gradingScale ? t.created.gradingScale : null,
     out.passRule ? t.created.passRule : null,
   ].filter((x): x is string => Boolean(x));

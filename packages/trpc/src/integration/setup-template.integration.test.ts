@@ -95,7 +95,7 @@ describe("Create all of it", () => {
   it("a second run creates nothing", async () => {
     const before = { classes: await n(classes), subjects: await n(subjects) };
     const out = await setupTemplateService.applyTemplate(w.scope, w.adminId, draft);
-    expect(out).toEqual({ classes: 0, sections: 0, subjects: 0, classSubjects: 0, terms: 0, gradingScale: false, passRule: false });
+    expect(out).toEqual({ classes: 0, sections: 0, subjects: 0, classSubjects: 0, terms: 0, gradingScale: false, passRule: false, calendar: false });
     expect(await n(classes)).toBe(before.classes);
     expect(await n(subjects)).toBe(before.subjects);
     const maps = await db.select({ c: count() }).from(classSubjectMappings).where(eq(classSubjectMappings.academicYearId, w.yearId));
@@ -112,6 +112,7 @@ describe("Create all of it", () => {
     expect(state["session.classSubjects"]).toBe("done");
     expect(state["session.terms"]).toBe("done");
     expect(state["exams.grading"]).toBe("done");
+    expect(state["session.calendar"]).toBe("done");
   });
 
   it("skipping a step settles it, and starting over clears skips and answers", async () => {

@@ -5,13 +5,13 @@ import {
 } from "@repo/contracts";
 import { can, loadScopeNode, type Permission } from "@repo/authz";
 import {
+  applyFeesOutputSchema,
   applyTemplateOutputSchema,
   copyDraftOutputSchema,
-  copyFeesOutputSchema,
   copySourceSchema,
   templateDraftSchema,
 } from "@repo/contracts/setup-template";
-import { organizationService, setupCopyService, setupService, setupTemplateService } from "@repo/services";
+import { organizationService, setupCopyService, setupFeesService, setupService, setupTemplateService } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { router, staffProcedure } from "../trpc";
@@ -90,22 +90,20 @@ export const setupRouter = router({
       return setupCopyService.listSources(ctx.organizationId, ids.filter((_, i) => allowed[i]));
     }),
 
-  /** Another branch's classes, subjects, terms, grading and pass rule as a draft to check. */
+  /** The draft's fee types and plans, with the amounts typed or copied. Billing is not started. */
+  applyFees: staffProcedure("fee_structure:create")
+    .input(z.object({ ...atSchool, draft: templateDraftSchema }))
+    .output(applyFeesOutputSchema)
+    .mutation(({ ctx, input }) => setupFeesService.applyFees(ctx.scope, ctx.userId, input.draft)),
+
+  /** Another branch's whole setup as a draft to check; its fees too, if the caller may see them there. */
   copyDraft: staffProcedure("school_settings:update")
     .input(fromBranch)
     .output(copyDraftOutputSchema)
     .query(async ({ ctx, input }) => {
       await requireAt(ctx, input.fromSchoolId, ["academic_year:create"]);
-      return { draft: await setupCopyService.draftFrom(ctx.scope, input.fromSchoolId) };
-    }),
-
-  /** Another branch's fee types and plans, with amounts. Billing is not started. */
-  copyFees: staffProcedure("fee_structure:create")
-    .input(fromBranch)
-    .output(copyFeesOutputSchema)
-    .mutation(async ({ ctx, input }) => {
-      await requireAt(ctx, input.fromSchoolId, ["academic_year:create", "fee_structure:read"]);
-      return setupCopyService.copyFees(ctx.scope, ctx.userId, input.fromSchoolId);
+      const withFees = await mayAt(ctx, input.fromSchoolId, "fee_structure:read");
+      return { draft: await setupCopyService.draftFrom(ctx.scope, input.fromSchoolId, withFees) };
     }),
 
   startOver: staffProcedure("school_settings:update")

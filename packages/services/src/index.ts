@@ -164,3 +164,4 @@ export * from "./home.service";
 export * from "./setup.service";
 export * from "./setup-template.service";
 export * from "./setup-copy.service";
+export * from "./setup-fees.service";

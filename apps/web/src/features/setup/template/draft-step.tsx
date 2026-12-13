@@ -3,7 +3,7 @@
 import { templateDraftSchema, type TemplateDraft } from "@repo/contracts/setup-template";
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, MinusIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Card, btn } from "@/features/fees/desk/ui";
@@ -12,8 +12,11 @@ import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
+import { CalendarTab } from "./calendar-tab";
 import { templateCopy as t } from "./copy";
-import { GradingTab, Info, TermsTab, TypesTab } from "./draft-tabs";
+import { GradingTab, TermsTab, TypesTab } from "./draft-tabs";
+import { plansMade } from "./fees-logic";
+import { FeesTab } from "./fees-tab";
 import {
   MAX_SECTIONS,
   MIN_SECTIONS,
@@ -32,46 +35,50 @@ import {
   toggleSubject,
   type DraftTab,
   type Edit,
+  type SessionDates,
 } from "./logic";
 
 const D = t.draft;
 
-const TAB_ORDER: DraftTab[] = ["grid", "terms", "grading", "types"];
+const TAB_ORDER: DraftTab[] = ["grid", "types", "terms", "calendar", "grading", "fees"];
 
 /** What the school already has, which creating leaves alone. */
-export type Already = { terms: boolean; scale: boolean; rule: boolean };
+export type Already = { terms: boolean; calendar: boolean; scale: boolean; rule: boolean; feeSettings: boolean };
 
 /**
  * "Check the draft" (mockup frame "draft"): the classes × subjects grid, then
- * terms, grading and passing, and subject types, each a tab the main button
+ * subject types, terms, calendar, results and fees, each a tab the main button
  * walks through, and one Create. Creating merges: what the school already has
  * is kept as it is.
  */
 export function DraftStep({
   draft,
+  session,
   third,
   branch,
-  fees,
   sectionsPerClass,
   already,
   termOneLater,
   termOneNever,
+  tab,
+  onTab: setTab,
   onChange,
   onBack,
   onCreated,
 }: {
   draft: TemplateDraft;
+  session: SessionDates;
   /** The third-language subject's name, labelled "3rd lang." in its column. */
   third: string | null;
   /** The branch it was copied from, if it was. */
   branch: string | null;
-  /** Fee plans to copy from that branch once the classes exist. */
-  fees: { fromSchoolId: string; plans: number } | null;
   sectionsPerClass: number;
   already: Already;
   termOneLater: boolean;
   termOneNever: boolean;
   onChange: (draft: TemplateDraft, third?: string | null) => void;
+  tab: DraftTab;
+  onTab: (tab: DraftTab) => void;
   onBack: () => void;
   onCreated: () => void;
 }) {
@@ -79,14 +86,19 @@ export function DraftStep({
   const utils = trpc.useUtils();
   const { scopeArgs, has } = useActiveContext();
   const canWrite = has("school_settings:update");
-  const [tab, setTab] = useState<DraftTab>("grid");
+  // On a phone the strip scrolls: keep the open tab in it.
+  const openTab = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    openTab.current?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [tab]);
   const next = TAB_ORDER[TAB_ORDER.indexOf(tab) + 1];
 
   const apply = trpc.setup.applyTemplate.useMutation();
-  const copyFees = trpc.setup.copyFees.useMutation();
+  const applyFees = trpc.setup.applyFees.useMutation();
+  const mayFees = has("fee_structure:create");
   const [busy, setBusy] = useState(false);
 
-  const problem = draftProblem(draft, { terms: already.terms, weights: termOneNever, grading: already.scale });
+  const problem = draftProblem(draft, { terms: already.terms, weights: termOneNever, grading: already.scale, calendar: already.calendar }, session);
 
   /** The classes first, then the fee plans that hang off them. */
   const onCreate = async () => {
@@ -103,9 +115,9 @@ export function DraftStep({
       setBusy(false);
       return;
     }
-    if (fees) {
+    if (mayFees && parsed.data.fees.on) {
       try {
-        const out = await copyFees.mutateAsync({ ...scopeArgs(), fromSchoolId: fees.fromSchoolId });
+        const out = await applyFees.mutateAsync({ ...scopeArgs(), draft: parsed.data });
         if (out.plans || out.feeTypes) toast.success(t.created.fees(out));
         if (out.skipped.length) toast.info(t.created.feesSkipped([...new Set(out.skipped.map((x) => x.name))].join(", ")));
       } catch (e) {
@@ -128,11 +140,6 @@ export function DraftStep({
       <p className="mb-3.5 text-[14.5px] text-muted-foreground">
         {branch ? D.leadCopy(branch) : D.lead(draft.board)} {D.merge}
       </p>
-      {fees ? (
-        <div className="mb-3.5">
-          <Info calm>{D.feesToo(fees.plans)}</Info>
-        </div>
-      ) : null}
 
       <div role="tablist" className="-mx-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] px-5 sm:-mx-[30px] sm:px-[30px]">
         {TAB_ORDER.map((key) => (
@@ -141,6 +148,7 @@ export function DraftStep({
             type="button"
             role="tab"
             aria-selected={tab === key}
+            ref={tab === key ? openTab : undefined}
             onClick={() => setTab(key)}
             className={cn(
               "-mb-px mr-[18px] flex h-[42px] shrink-0 items-center gap-1.5 border-b-2 border-transparent px-1 font-semibold whitespace-nowrap text-muted-foreground",
@@ -157,9 +165,21 @@ export function DraftStep({
         {tab === "grid" ? (
           <Grid draft={draft} third={third} sectionsPerClass={sectionsPerClass} onChange={onChange} run={run} />
         ) : tab === "terms" ? (
-          <TermsTab draft={draft} have={already.terms} termOneLater={termOneLater} termOneNever={termOneNever} onChange={onChange} />
+          <TermsTab draft={draft} have={already.terms} onChange={onChange} />
+        ) : tab === "calendar" ? (
+          <CalendarTab draft={draft} have={already.calendar} session={session} onChange={onChange} />
         ) : tab === "grading" ? (
-          <GradingTab draft={draft} haveScale={already.scale} haveRule={already.rule} onChange={onChange} />
+          <GradingTab
+            draft={draft}
+            haveTerms={already.terms}
+            haveScale={already.scale}
+            haveRule={already.rule}
+            termOneLater={termOneLater}
+            termOneNever={termOneNever}
+            onChange={onChange}
+          />
+        ) : tab === "fees" ? (
+          <FeesTab draft={draft} session={session} mayCreate={mayFees} haveSettings={already.feeSettings} onChange={onChange} run={run} />
         ) : (
           <TypesTab draft={draft} onChange={onChange} run={run} />
         )}
@@ -179,7 +199,7 @@ export function DraftStep({
               ) : null}
             </span>
           ) : (
-            <Summary draft={draft} already={already} />
+            <Summary draft={draft} already={already} feePlans={mayFees ? plansMade(draft) : 0} />
           )}
         </span>
         <button type="button" className={btn.ghost} onClick={onBack} disabled={busy}>
@@ -193,7 +213,7 @@ export function DraftStep({
             disabled={Boolean(problem) || busy}
             onClick={() => void onCreate()}
           >
-            {copyFees.isPending ? D.copyingFees : busy ? D.creating : D.create}
+            {applyFees.isPending ? D.addingFees : busy ? D.creating : D.create}
             {next ? null : <ArrowRightIcon aria-hidden />}
           </button>
         ) : null}
@@ -208,9 +228,9 @@ export function DraftStep({
   );
 }
 
-function Summary({ draft, already }: { draft: TemplateDraft; already: Already }) {
+function Summary({ draft, already, feePlans }: { draft: TemplateDraft; already: Already; feePlans: number }) {
   const all = summaryParts(draft);
-  const parts = [...(already.terms ? all.slice(0, -1) : all), ...(already.scale ? [] : [D.oneGradingScale])];
+  const parts = [...(already.terms ? all.slice(0, -1) : all), ...(already.calendar ? [] : [D.oneCalendar]), ...(already.scale ? [] : [D.oneGradingScale]), ...(feePlans ? [t.plural(feePlans, "fee plan")] : [])];
   return (
     <>
       {D.creates}{" "}

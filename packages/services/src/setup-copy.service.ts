@@ -1,30 +1,29 @@
 import type { DataScope } from "@repo/authz";
 import {
+  DEFAULT_WEEK,
   GRADED_ONLY_SUBJECTS,
+  STARTER_SUBJECT_TYPES,
   gradingPreset,
   moveTerms,
+  nationalHolidays,
+  shiftDate,
+  starterFees,
   termsFor,
   type Board,
-  type CopyFeesOutput,
   type CopySource,
-  type SubjectKind,
   type TemplateDraft,
 } from "@repo/contracts/setup-template";
 import { db } from "@repo/db";
 import {
+  academicCalendar,
   academicYears,
+  attendanceWeekPatterns,
   classes,
   classResultDefaults,
   classSubjectMappings,
-  feeHeads,
-  feeLinePeriods,
-  feeSessionSettings,
-  feeStructureLines,
   feeStructures,
-  feeStructureSections,
   gradingScaleBands,
   gradingScales,
-  lateFeeRules,
   passRules,
   resultSetupLines,
   resultSetupLineSources,
@@ -37,21 +36,21 @@ import {
 } from "@repo/db/schema";
 import { and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
 import { requireSchoolId } from "./academic.service";
-import { monthKey, monthsBetween, periodOptions } from "./fees-maths";
+import { datesBetween, isFixedDate } from "./calendar-tools";
 import { refuse } from "./service-error";
+import { setupFeesService } from "./setup-fees.service";
 
 /**
  * COPY FROM ANOTHER BRANCH (ADR-087, D9). A trust's second school usually runs
  * like its first, so its setup is read into the same editable draft a template
  * makes: nothing is written until "Create all of it", and creating merges.
- * Fee plans are the one thing copied straight across, because their amounts
- * are the trust's own; billing is never started by a copy.
+ * Fees come with their amounts, because those are the trust's own; billing is
+ * never started by a copy.
  *
  * The router checks the caller's rights at BOTH branches.
  */
 
 type Session = { id: string; startDate: string; endDate: string };
-const norm = (s: string) => s.trim().toLowerCase();
 
 /** The branch's running session, else its latest. */
 async function sessionOf(schoolId: string): Promise<Session | null> {
@@ -70,10 +69,55 @@ function wholeWeights(n: number): number[] {
   return Array.from({ length: n }, (_, i) => (i === n - 1 ? 100 - each * (n - 1) : each));
 }
 
-function kindOf(t: { countsTowardResult: boolean; isGradedOnly: boolean; assessmentMode: string }): SubjectKind {
-  if (t.assessmentMode === "term_grade") return "term_grade";
-  if (t.isGradedOnly) return "graded";
-  return t.countsTowardResult ? "marks" : "extra";
+/** The branch's normal week and its holidays, moved into the new session. */
+async function calendarOf(schoolId: string, from: Session, to: Session): Promise<TemplateDraft["calendar"]> {
+  const [patterns, rows] = await Promise.all([
+    db
+      .select({ from: attendanceWeekPatterns.fromDate, to: attendanceWeekPatterns.toDate, weekdays: attendanceWeekPatterns.weekdays })
+      .from(attendanceWeekPatterns)
+      .where(and(eq(attendanceWeekPatterns.schoolId, schoolId), eq(attendanceWeekPatterns.academicYearId, from.id))),
+    db
+      .select({ date: academicCalendar.date, dayType: academicCalendar.dayType, reason: academicCalendar.reason })
+      .from(academicCalendar)
+      .where(and(eq(academicCalendar.schoolId, schoolId), eq(academicCalendar.academicYearId, from.id)))
+      .orderBy(asc(academicCalendar.date)),
+  ]);
+  if (rows.length === 0) return { week: [...DEFAULT_WEEK], weekChanges: [], days: nationalHolidays(to) };
+  // A week changed for part of the year (Saturdays off in December): the one in force longest is the normal one, the rest are changes to it.
+  const length = (p: { from: string; to: string }) => Date.parse(p.to) - Date.parse(p.from);
+  const main = [...patterns].sort((x, y) => length(y) - length(x))[0];
+  const plain = (days: readonly string[]) => days.map((d) => (d === "working" || d === "half_day" ? d : "weekend"));
+  const week = main ? plain(main.weekdays) : [...DEFAULT_WEEK];
+  const weekChanges = patterns
+    .filter((p) => p !== main && p.weekdays.join() !== main?.weekdays.join())
+    .map((p) => ({
+      from: p.from <= from.startDate ? to.startDate : shiftDate(p.from, from, to),
+      to: p.to >= from.endDate ? to.endDate : shiftDate(p.to, from, to),
+      week: plain(p.weekdays),
+    }))
+    .filter((p) => p.from >= to.startDate && p.to <= to.endDate && p.from <= p.to)
+    .sort((a, b) => a.from.localeCompare(b.from));
+
+  const sameYear = from.startDate.slice(0, 4) === to.startDate.slice(0, 4);
+  const off = new Set(rows.filter((r) => r.dayType === "weekend").map((r) => r.date));
+  const days: TemplateDraft["calendar"]["days"] = [];
+  let last: { to: string; type: string; name: string } | null = null;
+  for (const r of rows) {
+    // An unnamed half day is just the normal week's Saturday.
+    if (r.dayType === "working" || r.dayType === "weekend" || (r.dayType === "half_day" && !r.reason)) continue;
+    const name = r.reason ?? (r.dayType === "exam_day" ? "Exam" : "Holiday");
+    const date = shiftDate(r.date, from, to);
+    if (date < to.startDate || date > to.endDate) continue;
+    // A break is one entry, weekends inside it included.
+    const gap = last ? datesBetween(last.to, r.date).slice(1, -1) : [];
+    if (last && last.type === r.dayType && last.name === name && gap.length <= 3 && gap.every((d) => off.has(d))) {
+      days[days.length - 1]!.to = date;
+    } else {
+      days.push({ from: date, to: date, dayType: r.dayType, name, ...(sameYear || isFixedDate(r.date) ? {} : { check: true }) });
+    }
+    last = { to: r.date, type: r.dayType, name };
+  }
+  return { week, weekChanges, days: days.slice(0, 200) };
 }
 
 /** Each term's weight in the school-wide weighted final result, if it has one. */
@@ -135,7 +179,7 @@ export const setupCopyService = {
   },
 
   /** The other branch's setup as an editable draft, its dates moved into this branch's session. */
-  async draftFrom(scope: DataScope, fromSchoolId: string): Promise<TemplateDraft> {
+  async draftFrom(scope: DataScope, fromSchoolId: string, withFees: boolean): Promise<TemplateDraft> {
     const schoolId = requireSchoolId(scope);
     const [to, from] = await Promise.all([sessionOf(schoolId), sessionOf(fromSchoolId)]);
     if (!to) throw refuse("BAD_REQUEST", "Create the session first: classes and subjects belong to a session.");
@@ -146,7 +190,7 @@ export const setupCopyService = {
     if (!source) throw refuse("NOT_FOUND", "That branch was not found.");
 
     const yearId = from?.id;
-    const [classRows, sectionRows, mapRows, typeRows, termRows, weights, scaleRows, defaults] = await Promise.all([
+    const [classRows, sectionRows, mapRows, typeRows, termRows, weights, scaleRows, defaults, calendar, fees] = await Promise.all([
       db
         .select({ id: classes.id, name: classes.name, order: classes.numericOrder })
         .from(classes)
@@ -204,6 +248,8 @@ export const setupCopyService = {
               ),
             )
         : [],
+      from ? calendarOf(fromSchoolId, from, to) : { week: [...DEFAULT_WEEK], weekChanges: [], days: nationalHolidays(to) },
+      from && withFees ? setupFeesService.readFees(scope.organizationId, fromSchoolId, from) : starterFees(),
     ]);
     if (classRows.length === 0) throw refuse("BAD_REQUEST", "That branch has no classes to copy.");
 
@@ -220,11 +266,13 @@ export const setupCopyService = {
       votes.set(m.subject, v);
     }
     const types: TemplateDraft["subjectTypes"] = typeRows.length
-      ? typeRows.map((t) => ({ name: t.name, kind: kindOf(t) }))
-      : [
-          { name: "Main Subjects", kind: "marks" },
-          { name: "Co-curricular", kind: "graded" },
-        ];
+      ? typeRows.map((t) => ({
+          name: t.name,
+          entered: t.assessmentMode === "term_grade" ? "term_grade" : "exam",
+          marks: t.isGradedOnly ? "grade" : "number",
+          counts: t.countsTowardResult && !t.isGradedOnly,
+        }))
+      : STARTER_SUBJECT_TYPES.slice(0, 2);
     const typeOf: Record<string, string> = {};
     for (const s of names) {
       const top = [...(votes.get(s) ?? [])].sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -264,6 +312,7 @@ export const setupCopyService = {
         };
       }),
       terms: from ? moveTerms(termList, from, to) : termsFor("two_terms", to),
+      calendar,
       subjectTypes: types,
       typeOf,
       grading:
@@ -289,208 +338,7 @@ export const setupCopyService = {
                 : null,
           }
         : { percent: 33, minSubjects: null, overallPercent: null, grace: null },
+      fees,
     };
-  },
-
-  /**
-   * Fee types, months and due day, late fee, and each class's fee plan with its
-   * amounts. Merges: a fee type is matched by name, and a class that already
-   * has a plan this session keeps it. Billing is left for the school to start.
-   */
-  async copyFees(scope: DataScope, userId: string, fromSchoolId: string): Promise<CopyFeesOutput> {
-    const schoolId = requireSchoolId(scope);
-    const tenant = { organizationId: scope.organizationId, schoolId };
-    const [to, from] = await Promise.all([sessionOf(schoolId), sessionOf(fromSchoolId)]);
-    if (!to) throw refuse("BAD_REQUEST", "Create the session first: fee plans belong to a session.");
-    if (!from) return { feeTypes: 0, plans: 0, skipped: [] };
-
-    const plansOf = (id: string, yearId: string) =>
-      and(eq(feeStructures.schoolId, id), eq(feeStructures.academicYearId, yearId), eq(feeStructures.isActive, true));
-    const settingsOf = (id: string, yearId: string) => and(eq(feeSessionSettings.schoolId, id), eq(feeSessionSettings.academicYearId, yearId));
-    const classCols = { id: classes.id, name: classes.name, order: classes.numericOrder };
-    const sectionCols = { id: sections.id, classId: sections.classId, name: sections.name };
-
-    const [theirHeads, ourHeads, theirPlans, ourPlans, theirClasses, ourClasses, theirTerms, ourTerms] = await Promise.all([
-      db
-        .select()
-        .from(feeHeads)
-        .where(
-          and(
-            eq(feeHeads.schoolId, fromSchoolId),
-            eq(feeHeads.organizationId, scope.organizationId),
-            eq(feeHeads.isActive, true),
-            eq(feeHeads.isSystem, false),
-          ),
-        ),
-      db.select({ id: feeHeads.id, name: feeHeads.name, isActive: feeHeads.isActive }).from(feeHeads).where(eq(feeHeads.schoolId, schoolId)),
-      db.select().from(feeStructures).where(plansOf(fromSchoolId, from.id)),
-      db.select({ classId: feeStructures.classId }).from(feeStructures).where(plansOf(schoolId, to.id)),
-      db.select(classCols).from(classes).where(eq(classes.schoolId, fromSchoolId)),
-      db.select(classCols).from(classes).where(and(eq(classes.schoolId, schoolId), eq(classes.isActive, true))),
-      db.select().from(terms).where(eq(terms.academicYearId, from.id)).orderBy(asc(terms.sequenceNumber)),
-      db.select().from(terms).where(eq(terms.academicYearId, to.id)).orderBy(asc(terms.sequenceNumber)),
-    ]);
-    const planIds = theirPlans.map((p) => p.id);
-    const [theirSettings, ourSettings, theirSections, ourSections, theirLate, ourLate, theirLines, theirLinks] = await Promise.all([
-      db.select().from(feeSessionSettings).where(settingsOf(fromSchoolId, from.id)),
-      db.select().from(feeSessionSettings).where(settingsOf(schoolId, to.id)),
-      db.select(sectionCols).from(sections).where(eq(sections.academicYearId, from.id)),
-      db.select(sectionCols).from(sections).where(and(eq(sections.academicYearId, to.id), eq(sections.status, "active"))),
-      db
-        .select()
-        .from(lateFeeRules)
-        .where(and(eq(lateFeeRules.schoolId, fromSchoolId), eq(lateFeeRules.isActive, true), isNull(lateFeeRules.feeStructureId))),
-      db
-        .select({ id: lateFeeRules.id })
-        .from(lateFeeRules)
-        .where(and(eq(lateFeeRules.schoolId, schoolId), eq(lateFeeRules.isActive, true)))
-        .limit(1),
-      planIds.length ? db.select().from(feeStructureLines).where(inArray(feeStructureLines.feeStructureId, planIds)) : [],
-      planIds.length ? db.select().from(feeStructureSections).where(inArray(feeStructureSections.feeStructureId, planIds)) : [],
-    ]);
-    const lineIds = theirLines.map((l) => l.id);
-    const theirPeriods = lineIds.length ? await db.select().from(feeLinePeriods).where(inArray(feeLinePeriods.feeStructureLineId, lineIds)) : [];
-
-    // Months by place in the session, so October is October whichever year it is.
-    const monthKeys = (s: Session) => monthsBetween(s.startDate, s.endDate).map((m) => monthKey(m.year, m.month));
-    const theirMonths = monthKeys(from);
-    const ourMonths = monthKeys(to);
-    const dueDay = ourSettings[0]?.dueDay ?? theirSettings[0]?.dueDay ?? 1;
-    const theirShape = { startDate: from.startDate, endDate: from.endDate, terms: theirTerms };
-    const ourShape = { startDate: to.startDate, endDate: to.endDate, terms: ourTerms };
-
-    // Which plans come across, and to which class here.
-    const skipped: CopyFeesOutput["skipped"] = [];
-    const planned = new Set(ourPlans.map((p) => p.classId));
-    const coming: { plan: (typeof theirPlans)[number]; classId: string; sectionIds: string[] }[] = [];
-    for (const plan of theirPlans) {
-      const theirs = theirClasses.find((c) => c.id === plan.classId);
-      const ours = theirs && (ourClasses.find((c) => c.order === theirs.order) ?? ourClasses.find((c) => norm(c.name) === norm(theirs.name)));
-      if (!ours) {
-        skipped.push({ name: theirs?.name ?? plan.name, why: "no_class" });
-        continue;
-      }
-      if (planned.has(ours.id)) {
-        skipped.push({ name: ours.name, why: "has_plan" });
-        continue;
-      }
-      // A plan for some sections needs the same sections here, or it would bill the whole class.
-      const wanted = theirLinks
-        .filter((l) => l.feeStructureId === plan.id)
-        .map((l) => norm(theirSections.find((x) => x.id === l.sectionId)?.name ?? ""));
-      const sectionIds = ourSections.filter((x) => x.classId === ours.id && wanted.includes(norm(x.name))).map((x) => x.id);
-      if (wanted.length > 0 && sectionIds.length === 0) {
-        skipped.push({ name: plan.name, why: "sections" });
-        continue;
-      }
-      coming.push({ plan, classId: ours.id, sectionIds });
-    }
-
-    return db.transaction(async (tx) => {
-      const headId = new Map(ourHeads.map((h) => [norm(h.name), h.id]));
-      const retired = ourHeads.filter((h) => !h.isActive && theirHeads.some((x) => norm(x.name) === norm(h.name))).map((h) => h.id);
-      if (retired.length) await tx.update(feeHeads).set({ isActive: true }).where(inArray(feeHeads.id, retired));
-      const newHeads = theirHeads.filter((h) => !headId.has(norm(h.name)));
-      if (newHeads.length) {
-        const rows = await tx
-          .insert(feeHeads)
-          .values(
-            newHeads.map((h) => ({
-              ...tenant,
-              name: h.name,
-              shortCode: h.shortCode,
-              description: h.description,
-              category: h.category,
-              isTaxable: h.isTaxable,
-              taxPercentage: h.taxPercentage,
-              createdBy: userId,
-            })),
-          )
-          .returning({ id: feeHeads.id, name: feeHeads.name });
-        for (const r of rows) headId.set(norm(r.name), r.id);
-      }
-      const headOf = new Map(theirHeads.map((h) => [h.id, headId.get(norm(h.name))!]));
-
-      if (theirSettings[0] && !ourSettings[0]) {
-        await tx.insert(feeSessionSettings).values({
-          ...tenant,
-          academicYearId: to.id,
-          dueDay,
-          chargedMonths: theirSettings[0].chargedMonths.flatMap((k) => ourMonths[theirMonths.indexOf(k)] ?? []),
-        });
-      }
-      if (theirLate.length && !ourLate.length) {
-        await tx.insert(lateFeeRules).values(
-          theirLate.map((r) => ({
-            ...tenant,
-            gracePeriodDays: r.gracePeriodDays,
-            calculationType: r.calculationType,
-            value: r.value,
-            maxLateFee: r.maxLateFee,
-            applyPer: r.applyPer,
-            effectiveFrom: to.startDate,
-            createdBy: userId,
-          })),
-        );
-      }
-      if (coming.length === 0) return { feeTypes: newHeads.length, plans: 0, skipped };
-
-      const made = await tx
-        .insert(feeStructures)
-        .values(coming.map((c) => ({ ...tenant, academicYearId: to.id, classId: c.classId, name: c.plan.name, createdBy: userId })))
-        .returning({ id: feeStructures.id, classId: feeStructures.classId, name: feeStructures.name });
-      const idOf = (c: (typeof coming)[number]) => made.find((m) => m.classId === c.classId && m.name === c.plan.name)!.id;
-      const links = coming.flatMap((c) => c.sectionIds.map((sectionId) => ({ feeStructureId: idOf(c), sectionId })));
-      if (links.length) await tx.insert(feeStructureSections).values(links);
-
-      const lines = coming.flatMap((c) =>
-        theirLines
-          .filter((l) => l.feeStructureId === c.plan.id && headOf.has(l.feeHeadId) && (l.frequency !== "term_wise" || ourTerms.length > 0))
-          .map((from) => ({ from, feeStructureId: idOf(c), feeHeadId: headOf.get(from.feeHeadId)! })),
-      );
-      if (lines.length === 0) return { feeTypes: newHeads.length, plans: coming.length, skipped };
-      const rows = await tx
-        .insert(feeStructureLines)
-        .values(
-          lines.map((l) => ({
-            ...tenant,
-            feeStructureId: l.feeStructureId,
-            feeHeadId: l.feeHeadId,
-            frequency: l.from.frequency,
-            amount: l.from.amount,
-            whoPays: l.from.whoPays,
-          })),
-        )
-        .returning({ id: feeStructureLines.id, feeStructureId: feeStructureLines.feeStructureId, feeHeadId: feeStructureLines.feeHeadId });
-
-      const periods = lines.flatMap((l) => {
-        const lineId = rows.find((r) => r.feeStructureId === l.feeStructureId && r.feeHeadId === l.feeHeadId)!.id;
-        const theirs = periodOptions(l.from.frequency, theirShape, dueDay);
-        const ours = periodOptions(l.from.frequency, ourShape, dueDay);
-        const own = theirPeriods.filter((p) => p.feeStructureLineId === l.from.id);
-        // Sessions cut differently (two terms there, three here): charge every period at the plan's amount.
-        const matched = theirs.length === ours.length && own.length > 0;
-        return ours.flatMap((o, i) => {
-          const p = matched ? own.find((x) => x.periodKey === theirs[i]!.key) : undefined;
-          if (matched && !p) return [];
-          return [
-            {
-              ...tenant,
-              feeStructureLineId: lineId,
-              periodKey: o.key,
-              label: o.label,
-              startDate: o.startDate,
-              endDate: o.endDate,
-              dueDate: o.dueDate,
-              termId: o.termId,
-              amount: p?.amount ?? l.from.amount,
-              amountEdited: p?.amountEdited ?? false,
-            },
-          ];
-        });
-      });
-      if (periods.length) await tx.insert(feeLinePeriods).values(periods);
-      return { feeTypes: newHeads.length, plans: coming.length, skipped };
-    });
   },
 };
