@@ -91,6 +91,7 @@ export const RESOURCE_MIN_SCOPE: Record<Resource, ScopeType> = {
   school: "org",
   staff: "school",
   leave: "school",
+  staff_attendance: "school",
   payroll: "school",
   announcement: "school",
   class: "school",

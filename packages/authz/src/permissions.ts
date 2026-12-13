@@ -37,6 +37,11 @@ export const RESOURCE_ACTIONS = {
   // ── Staff ─────────────────────────────────────────────────────────────────
   staff: ["create", "read", "update", "delete", "export"],
   leave: ["create", "read", "update", "delete", "approve"],
+  // Who came to work, staff leave and the staff calendar (ADR-089). For the
+  // office: `leave:*` above is held by teachers for their own requests, so it
+  // must not open everyone's. `mark` saves days and records leave; `manage`
+  // changes the calendar, the working week and leave types.
+  staff_attendance: ["read", "mark", "manage"],
   // Salaries (ADR-088). Seeing them is its own permission, apart from `staff:*`:
   // only the org admin starts with it. `manage` types salaries, advances and a
   // month's amount; `pay` records and cancels payments, so one person can
@@ -153,7 +158,7 @@ export const RESOURCE_CATEGORIES: Record<string, Resource[]> = {
     "fee_refund",
     "fee_report",
   ],
-  Staff: ["staff", "leave", "payroll"],
+  Staff: ["staff", "staff_attendance", "leave", "payroll"],
   Communication: ["announcement"],
   Structure: [
     "school", "class", "section", "subject", "academic_year", "exam",
