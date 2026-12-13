@@ -4104,3 +4104,34 @@ later part and builds on these tables.
 
 **Not in this part:** full payroll, staff attendance and its calendar, phone check-in, staff seeing
 their own slips, payroll on the phone, payroll in the school setup hub.
+
+## ADR-089 - Staff attendance: store the facts, work out the rest
+
+**Context.** The office marks who came, records leave, and staff often work on days students don't.
+Rules: `docs/design/staff-pay-rules.md` (A, L and C rows). Mockup:
+`docs/design/web/prototype/staff-pay.html`.
+
+**Decision.**
+
+- **Only facts are stored**: a mark somebody made, a leave somebody recorded, a day the office
+  changed, a working week from a date. A day off, "not marked", paid or unpaid leave and days left are
+  worked out when read (`staff-attendance-maths.ts`). A holiday added late hides the marks under it and
+  gives the leave back; taking it away brings both back. There is nothing to recount.
+- **The staff calendar is the school calendar plus the office's changes**, not a second copy. A day is
+  decided by the first that applies: a staff change for that date, a school holiday, the person's own
+  week, their group's week. Two groups: teaching and office. Students' attendance is never touched.
+- **A day nobody marked is "not marked", never absent.**
+- **Half days and leave are leave records**; everything else is a mark. Coming in on a leave day is a
+  mark that speaks for that day, and the rest of the leave stays.
+- **Paid days are used oldest first** within the leave year (April to March). Fewer days for someone who
+  joined part-way. Earned days don't lapse.
+- **Saving a day sends what the screen showed.** If someone else changed it since, nothing is saved and
+  they are named; the person then keeps theirs or saves over it. Saves in a branch run one at a time.
+- Every mark is also added to `staff_attendance_history`, which a trigger keeps append-only. A changed
+  leave is cancelled and written again.
+- **Its own permission**, `staff_attendance:read`, `:mark` and `:manage`, for a whole branch only. The
+  older `leave:*` is held by teachers for their own requests, so it must not open everyone's leave.
+- **Attendance doesn't change pay** while payroll only tracks payments (ADR-088).
+
+**Not in this part:** staff checking in on their phone, staff attendance on the phone, staff asking for
+leave, full payroll.
