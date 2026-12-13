@@ -31,6 +31,7 @@ import { and, asc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 
 import { assignmentIsCurrent } from "./assignment-access.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
+import { loadTakers } from "./subject-lookup";
 import { feesDashboardService } from "./fees-dashboard.service";
 import { staffLoginService } from "./staff-login.service";
 
@@ -352,61 +353,37 @@ export class HomeService {
     }
 
     const scheduleIds = [...new Set(openPapers.map((o) => o.paper.scheduleId))];
-    const sectionIds = [...new Set(openPapers.map((o) => o.pair.sectionId))];
-    const yearIds = [...new Set(openPapers.map((o) => o.pair.academicYearId))];
+    const years = [...new Set(openPapers.map((o) => o.pair.academicYearId))];
 
-    const [componentRows, enrolledRows, enteredRows] = await Promise.all([
+    const [componentRows, takersOf, enteredRows] = await Promise.all([
       db
         .select({ scheduleId: examComponents.scheduleId, n: sql<number>`count(*)::int` })
         .from(examComponents)
         .where(inArray(examComponents.scheduleId, scheduleIds))
         .groupBy(examComponents.scheduleId),
+      // Only the students who take the subject are waited for (ADR-079).
+      Promise.all(
+        years.map((academicYearId) =>
+          loadTakers(db, {
+            schoolId: input.schoolId,
+            academicYearId,
+            classIds: [...new Set(openPapers.filter((o) => o.pair.academicYearId === academicYearId).map((o) => o.pair.classId))],
+          }),
+        ),
+      ).then((r) => r.flat()),
       db
-        .select({ sectionId: studentEnrollments.sectionId, n: sql<number>`count(*)::int` })
-        .from(studentEnrollments)
-        .where(
-          and(
-            inArray(studentEnrollments.sectionId, sectionIds),
-            inArray(studentEnrollments.academicYearId, yearIds),
-            inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
-          ),
-        )
-        .groupBy(studentEnrollments.sectionId),
-      db
-        .select({
-          scheduleId: studentComponentResults.scheduleId,
-          sectionId: studentEnrollments.sectionId,
-          studentId: studentComponentResults.studentId,
-          n: sql<number>`count(*)::int`,
-        })
+        .select({ scheduleId: studentComponentResults.scheduleId, studentId: studentComponentResults.studentId, n: sql<number>`count(*)::int` })
         .from(studentComponentResults)
-        .innerJoin(
-          studentEnrollments,
-          and(
-            eq(studentEnrollments.studentId, studentComponentResults.studentId),
-            inArray(studentEnrollments.academicYearId, yearIds),
-            inArray(studentEnrollments.sectionId, sectionIds),
-            inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
-          ),
-        )
-        .where(
-          and(
-            inArray(studentComponentResults.scheduleId, scheduleIds),
-            ne(studentComponentResults.resultStatus, "draft"),
-          ),
-        )
-        .groupBy(studentComponentResults.scheduleId, studentEnrollments.sectionId, studentComponentResults.studentId),
+        .where(and(inArray(studentComponentResults.scheduleId, scheduleIds), ne(studentComponentResults.resultStatus, "draft")))
+        .groupBy(studentComponentResults.scheduleId, studentComponentResults.studentId),
     ]);
 
     const components = new Map(componentRows.map((r) => [r.scheduleId, r.n]));
-    const enrolled = new Map(enrolledRows.map((r) => [r.sectionId ?? "", r.n]));
-    const entered = new Map<string, number>();
-    for (const row of enteredRows) {
-      const need = components.get(row.scheduleId) ?? 1;
-      if (row.n < need) continue;
-      const key = `${row.scheduleId}:${row.sectionId}`;
-      entered.set(key, (entered.get(key) ?? 0) + 1);
-    }
+    const complete = new Set(enteredRows.filter((r) => r.n >= (components.get(r.scheduleId) ?? 1)).map((r) => `${r.scheduleId}:${r.studentId}`));
+    const countsOf = ({ pair, paper }: (typeof openPapers)[number]) => {
+      const sitting = takersOf.filter((t) => t.sectionId === pair.sectionId && t.takes.has(pair.subjectId));
+      return { students: sitting.length, entered: sitting.filter((t) => complete.has(`${paper.scheduleId}:${t.studentId}`)).length };
+    };
 
     return {
       open: openPapers.map(({ pair, paper }) => ({
@@ -419,8 +396,7 @@ export class HomeService {
         subjectId: pair.subjectId,
         subjectName: pair.subjectName,
         examDate: paper.examDate,
-        students: enrolled.get(pair.sectionId) ?? 0,
-        entered: entered.get(`${paper.scheduleId}:${pair.sectionId}`) ?? 0,
+        ...countsOf({ pair, paper }),
       })),
       upcoming: upcoming.sort((a, b) => a.examDate.localeCompare(b.examDate)),
     };

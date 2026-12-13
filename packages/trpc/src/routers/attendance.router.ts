@@ -6,7 +6,7 @@ import {
   attendanceTrendRowSchema,
   attendanceTrendSchema,
   attendancePolicySelectSchema,
-  attendanceSummarySelectSchema,
+  attendanceSummaryRowSchema,
   calendarDaySelectSchema,
   calendarUsageSchema,
   changePatternSchema,
@@ -600,7 +600,7 @@ export const attendanceRouter = router({
       },
     })
     .input(listSummariesSchema)
-    .output(z.array(attendanceSummarySelectSchema))
+    .output(z.array(attendanceSummaryRowSchema))
     .query(async ({ ctx, input }) =>
       attendanceService.listSummaries(ctx.scopes, input),
     ),

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_TEMPLATE_ANSWERS, GRADING_PRESETS, boardOfSchool, buildTemplateDraft, passRuleName, schoolBoardOf, gradingProblem, moveTerms, shiftDate, templateDraftSchema, termsFor } from "@repo/contracts/setup-template";
+import { moveFees } from "./setup-copy.service";
+
+import { DEFAULT_TEMPLATE_ANSWERS, GRADING_PRESETS, boardOfSchool, buildTemplateDraft, passRuleName, schoolBoardOf, gradingProblem, classKey, coversDay, fitPeriods, matchClasses, moveTerms, placeClasses, sameDayIn, shiftDate, templateDraftSchema, termsFor } from "@repo/contracts/setup-template";
 
 const session = { startDate: "2026-04-01", endDate: "2027-03-31" };
 
@@ -60,7 +62,7 @@ describe("school templates", () => {
   it("names what is wrong with a grading scale", () => {
     const b = (gradeLabel: string, minMarks: number) => ({ gradeLabel, minMarks, gradePoint: null, descriptor: "" });
     expect(gradingProblem([b("A", 60), b("B", 60), b("C", 0)])).toBe("order");
-    expect(gradingProblem([b("A", 60), b("a", 0)])).toBe("duplicate");
+    expect(gradingProblem([b("A", 60), b("A ", 0)])).toBe("duplicate");
     expect(gradingProblem([b("A", 60), b("B", 30)])).toBe("zero");
     expect(gradingProblem([])).toBe("empty");
   });
@@ -106,5 +108,94 @@ describe("school templates", () => {
   it("from and to can be given either way round", () => {
     const d = buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, from: 12, to: 9 }, session);
     expect(d.classes.map((c) => c.order)).toEqual([9, 10, 11, 12]);
+  });
+});
+
+describe("matching a draft's classes to the school's own", () => {
+  const row = (name: string, order: number) => ({ id: name, name, order });
+  const want = (name: string, order: number) => ({ name, order });
+
+  it("knows one class written several ways, and never goes by number alone", () => {
+    expect(["Class 1", "Grade I", "1st", " STD 1 "].map(classKey)).toEqual(["1", "1", "1", "1"]);
+    // Numbered from Nursery = 1: LKG sits at 2, and is not Class 2.
+    const own = [row("Nursery", 1), row("LKG", 2), row("UKG", 3), row("Class I", 4)];
+    const { match, fresh, moves } = placeClasses(own, [want("LKG", -2), want("Class 1", 1), want("Class 2", 2)]);
+    expect([...match]).toEqual([["LKG", "LKG"], ["Class 1", "Class I"]]);
+    expect(fresh).toEqual([{ name: "Class 2", order: 5 }]);
+    expect(moves).toEqual([]);
+  });
+
+  it("takes each of the school's classes once, the exact name first", () => {
+    const m = matchClasses([row("I", 1), row("Class 1", 2)], [want("Class 1", 1), want("Grade 1", 2)]);
+    expect([...m]).toEqual([["Class 1", "Class 1"], ["Grade 1", "I"]]);
+  });
+
+  it("makes room in the middle by moving the later ones up", () => {
+    const { fresh, moves } = placeClasses([row("Class 1", 1), row("Class 3", 2)], [want("Class 2", 2)]);
+    expect(fresh).toEqual([{ name: "Class 2", order: 2 }]);
+    expect(moves).toEqual([{ id: "Class 3", order: 3 }]);
+  });
+
+  it("puts Play Group before Nursery", () => {
+    expect(placeClasses([row("Nursery", -3), row("Class 10", 10)], [want("Play Group", 11)]).fresh).toEqual([{ name: "Play Group", order: -4 }]);
+  });
+});
+
+describe("dates and months in another session", () => {
+  const april = { startDate: "2026-04-01", endDate: "2027-03-31" };
+  const january = { startDate: "2027-01-01", endDate: "2027-12-31" };
+
+  it("keeps a holiday on its own date whenever the session starts", () => {
+    expect(sameDayIn("2026-12-25", january)).toBe("2027-12-25");
+    expect(sameDayIn("2027-01-26", april)).toBe("2027-01-26");
+  });
+
+  it("an exam range leaves the Sundays inside it off; a holiday and a single day don't", () => {
+    const exams = { from: "2026-09-12", to: "2026-09-20", dayType: "exam_day" };
+    expect(coversDay(exams, "2026-09-13", false)).toBe(false);
+    expect(coversDay(exams, "2026-09-14", true)).toBe(true);
+    expect(coversDay({ ...exams, dayType: "holiday" }, "2026-09-13", false)).toBe(true);
+    expect(coversDay({ ...exams, from: "2026-09-13", to: "2026-09-13" }, "2026-09-13", false)).toBe(true);
+  });
+
+  it("a fee taken twice a year never becomes one taken every month", () => {
+    const twice = Array.from({ length: 12 }, (_, i) => (i === 5 || i === 11 ? 300 : null));
+    expect(fitPeriods(twice, 14, 300)).toEqual([...twice, null, null]);
+    expect(fitPeriods([500, 500, null], 5, 500)).toEqual([500, 500, null, 500, 500]);
+    expect(fitPeriods([500, 500, 500], 2, 500)).toEqual([500, 500]);
+  });
+
+  it("free months and twice-a-year fees keep their calendar month", () => {
+    const line = (periods: (number | null)[]) => ({ type: "Fee", frequency: "monthly" as const, whoPays: "everyone" as const, amount: 300, periods });
+    const exam = Array.from({ length: 12 }, (_, i) => (i === 5 || i === 11 ? 300 : null)); // September and March
+    const fees = {
+      on: true, dueDay: 10, lateFee: null, types: [],
+      months: [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], // all but May
+      plans: [{ className: "Class 1", name: "x", sections: [], lines: [line(exam)] }],
+    };
+    const out = moveFees(fees, april, january);
+    expect(out.months).toEqual([0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11]);
+    expect(out.plans[0]!.lines[0]!.periods!.flatMap((p, i) => (p === null ? [] : [i]))).toEqual([2, 8]);
+  });
+
+  it("a short session gets terms that fit inside it", () => {
+    const short = { startDate: "2026-11-15", endDate: "2027-03-31" };
+    for (const t of termsFor("two_terms", short)) expect(t.startDate >= short.startDate && t.endDate <= short.endDate && t.startDate < t.endDate).toBe(true);
+    expect(termsFor("two_terms", april).map((t) => t.startDate)).toEqual(["2026-04-01", "2026-10-01"]);
+  });
+});
+
+describe("grades a scale can and can't hold", () => {
+  const band = (gradeLabel: string, minMarks: number, gradePoint: number | null = null) => ({ gradeLabel, minMarks, gradePoint, descriptor: "" });
+  it("allows a grade for full marks, and A beside a", () => {
+    expect(gradingProblem([band("A*", 100), band("A", 50), band("a", 0)])).toBeNull();
+  });
+  it("catches what the database would refuse", () => {
+    expect(gradingProblem([band("A", 33.333), band("B", 0)])).toBe("decimals");
+    expect(gradingProblem([band("A", 50, 100), band("B", 0)])).toBe("point");
+  });
+  it("english typed as the second language is the English already there", () => {
+    const d = buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, secondLanguage: "english" }, session);
+    expect(d.subjects.filter((x) => x.toLowerCase() === "english")).toEqual(["English"]);
   });
 });

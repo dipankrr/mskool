@@ -6,8 +6,10 @@ import {
   STARTER_SUBJECT_TYPES,
   boardOfSchool,
   gradingPreset,
+  mostlyCharged,
   moveTerms,
   nationalHolidays,
+  sameDayIn,
   shiftDate,
   starterFees,
   termsFor,
@@ -38,6 +40,7 @@ import {
 import { and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
 import { requireSchoolId } from "./academic.service";
 import { datesBetween, isFixedDate } from "./calendar-tools";
+import { monthsBetween } from "./fees-maths";
 import { refuse } from "./service-error";
 import { setupFeesService } from "./setup-fees.service";
 
@@ -92,14 +95,13 @@ async function calendarOf(schoolId: string, from: Session, to: Session): Promise
   const weekChanges = patterns
     .filter((p) => p !== main && p.weekdays.join() !== main?.weekdays.join())
     .map((p) => ({
-      from: p.from <= from.startDate ? to.startDate : shiftDate(p.from, from, to),
-      to: p.to >= from.endDate ? to.endDate : shiftDate(p.to, from, to),
+      from: p.from <= from.startDate ? to.startDate : sameDayIn(p.from, to),
+      to: p.to >= from.endDate ? to.endDate : sameDayIn(p.to, to),
       week: plain(p.weekdays),
     }))
     .filter((p) => p.from >= to.startDate && p.to <= to.endDate && p.from <= p.to)
     .sort((a, b) => a.from.localeCompare(b.from));
 
-  const sameYear = from.startDate.slice(0, 4) === to.startDate.slice(0, 4);
   const off = new Set(rows.filter((r) => r.dayType === "weekend").map((r) => r.date));
   const days: TemplateDraft["calendar"]["days"] = [];
   let last: { to: string; type: string; name: string } | null = null;
@@ -107,18 +109,20 @@ async function calendarOf(schoolId: string, from: Session, to: Session): Promise
     // An unnamed half day is just the normal week's Saturday.
     if (r.dayType === "working" || r.dayType === "weekend" || (r.dayType === "half_day" && !r.reason)) continue;
     const name = r.reason ?? (r.dayType === "exam_day" ? "Exam" : "Holiday");
-    const date = shiftDate(r.date, from, to);
+    // Christmas stays on 25 December, whenever either session starts.
+    const date = sameDayIn(r.date, to);
     if (date < to.startDate || date > to.endDate) continue;
     // A break is one entry, weekends inside it included.
     const gap = last ? datesBetween(last.to, r.date).slice(1, -1) : [];
-    if (last && last.type === r.dayType && last.name === name && gap.length <= 3 && gap.every((d) => off.has(d))) {
-      days[days.length - 1]!.to = date;
+    const open = days[days.length - 1];
+    if (open && last && last.type === r.dayType && last.name === name && date > open.to && gap.length <= 3 && gap.every((d) => off.has(d))) {
+      open.to = date;
     } else {
-      days.push({ from: date, to: date, dayType: r.dayType, name, ...(sameYear || isFixedDate(r.date) ? {} : { check: true }) });
+      days.push({ from: date, to: date, dayType: r.dayType, name, ...(date === r.date || isFixedDate(r.date) ? {} : { check: true }) });
     }
     last = { to: r.date, type: r.dayType, name };
   }
-  return { week, weekChanges, days: days.slice(0, 200) };
+  return { week, weekChanges, days: days.sort((a, b) => a.from.localeCompare(b.from)).slice(0, 200) };
 }
 
 /** Each term's weight in the school-wide weighted final result, if it has one. */
@@ -138,6 +142,36 @@ async function finalWeights(schoolId: string, yearId: string): Promise<Map<strin
       ),
     );
   return new Map(rows.flatMap((r) => (r.termId && r.weight !== null ? [[r.termId, Number(r.weight)] as const] : [])));
+}
+
+/**
+ * Fees priced month by month, laid on the new session's months by name: free
+ * in May stays free in May, and an exam fee in September and March stays in
+ * those two, however long either session is and whenever it starts.
+ */
+export function moveFees(fees: TemplateDraft["fees"], from: Pick<Session, "startDate" | "endDate">, to: Pick<Session, "startDate" | "endDate">): TemplateDraft["fees"] {
+  const months = (s: Pick<Session, "startDate" | "endDate">) => monthsBetween(s.startDate, s.endDate).map((m) => m.month);
+  const old = months(from);
+  // The place each new month had in the old session; -1 for one it didn't have.
+  const was = months(to).map((m) => old.indexOf(m));
+  const kept = was.flatMap((j, i) => (j < 0 || fees.months.includes(j) ? [i] : []));
+  const inside = (iso: string) => (iso >= to.startDate && iso <= to.endDate ? iso : null);
+  return {
+    ...fees,
+    months: fees.months.length === 0 || kept.length === was.length ? [] : kept,
+    plans: fees.plans.map((p) => ({
+      ...p,
+      lines: p.lines.map((l) => {
+        if (l.frequency !== "monthly") return { ...l, ...(l.dueDates ? { dueDates: l.dueDates.map((d) => d && inside(shiftDate(d, from, to))) } : {}) };
+        const rest = l.periods && mostlyCharged(l.periods) ? l.amount : null;
+        return {
+          ...l,
+          periods: l.periods ? was.map((j) => (j < 0 ? rest : (l.periods![j] ?? null))) : null,
+          ...(l.dueDates ? { dueDates: was.map((j) => (j >= 0 && l.dueDates![j] ? inside(sameDayIn(l.dueDates![j]!, to)) : null)) } : {}),
+        };
+      }),
+    })),
+  };
 }
 
 export const setupCopyService = {
@@ -180,7 +214,7 @@ export const setupCopyService = {
   },
 
   /** The other branch's setup as an editable draft, its dates moved into this branch's session. */
-  async draftFrom(scope: DataScope, fromSchoolId: string, withFees: boolean): Promise<TemplateDraft> {
+  async draftFrom(scope: DataScope, fromSchoolId: string, withFees: boolean): Promise<{ draft: TemplateDraft; left: string[] }> {
     const schoolId = requireSchoolId(scope);
     const [to, from] = await Promise.all([sessionOf(schoolId), sessionOf(fromSchoolId)]);
     if (!to) throw refuse("BAD_REQUEST", "Create the session first: classes and subjects belong to a session.");
@@ -193,7 +227,7 @@ export const setupCopyService = {
     if (!source || !own) throw refuse("NOT_FOUND", "That branch was not found.");
 
     const yearId = from?.id;
-    const [classRows, sectionRows, mapRows, typeRows, termRows, weights, scaleRows, defaults, calendar, fees] = await Promise.all([
+    const [classRows, sectionRows, mapRows, allTypes, termRows, weights, scaleRows, ruleRows, defaults, calendar, copiedFees] = await Promise.all([
       db
         .select({ id: classes.id, name: classes.name, order: classes.numericOrder })
         .from(classes)
@@ -222,7 +256,7 @@ export const setupCopyService = {
       db
         .select()
         .from(subjectTypes)
-        .where(and(eq(subjectTypes.schoolId, fromSchoolId), eq(subjectTypes.isActive, true)))
+        .where(eq(subjectTypes.schoolId, fromSchoolId))
         .orderBy(desc(subjectTypes.isDefault), asc(subjectTypes.sequence)),
       yearId
         ? db
@@ -236,28 +270,37 @@ export const setupCopyService = {
         .select()
         .from(gradingScales)
         .where(and(eq(gradingScales.schoolId, fromSchoolId), eq(gradingScales.isActive, true)))
-        .orderBy(desc(gradingScales.isDefault))
-        .limit(1),
+        .orderBy(desc(gradingScales.isDefault)),
+      db
+        .select()
+        .from(passRules)
+        .where(and(eq(passRules.schoolId, fromSchoolId), eq(passRules.isActive, true))),
       yearId
         ? db
-            .select({ rule: passRules })
+            .select({ classId: classResultDefaults.classId, passRuleId: classResultDefaults.passRuleId, gradingScaleId: classResultDefaults.gradingScaleId })
             .from(classResultDefaults)
-            .innerJoin(passRules, eq(passRules.id, classResultDefaults.passRuleId))
-            .where(
-              and(
-                eq(classResultDefaults.schoolId, fromSchoolId),
-                eq(classResultDefaults.academicYearId, yearId),
-                isNull(classResultDefaults.classId),
-              ),
-            )
+            .where(and(eq(classResultDefaults.schoolId, fromSchoolId), eq(classResultDefaults.academicYearId, yearId)))
         : [],
       from ? calendarOf(fromSchoolId, from, to) : { week: [...DEFAULT_WEEK], weekChanges: [], days: nationalHolidays(to) },
-      from && withFees ? setupFeesService.readFees(scope.organizationId, fromSchoolId, from) : starterFees(),
+      from && withFees ? setupFeesService.readFees(scope.organizationId, fromSchoolId, from) : null,
     ]);
     if (classRows.length === 0) throw refuse("BAD_REQUEST", "That branch has no classes to copy.");
 
+    const left = [...(copiedFees?.left ?? [])];
+
+    // A retired type still on a class's subject comes too: without it, a subject
+    // that is only graded would start counting in results.
+    const onSubjects = new Set(mapRows.map((m) => m.typeId));
+    const kept: typeof allTypes = [];
+    const sameType = new Map<string, string>();
+    for (const t of allTypes.filter((x) => x.isActive || onSubjects.has(x.id))) {
+      const twin = kept.find((x) => x.name.trim().toLowerCase() === t.name.trim().toLowerCase());
+      if (!twin) kept.push(t);
+      sameType.set(t.id, (twin ?? t).name);
+    }
+    const typeRows = kept;
     // A subject's type is set per class; the draft keeps one per subject, so take the commonest.
-    const typeName = new Map(typeRows.map((t) => [t.id, t.name]));
+    const typeName = sameType;
     const votes = new Map<string, Map<string, number>>();
     const names: string[] = [];
     for (const m of mapRows) {
@@ -293,16 +336,19 @@ export const setupCopyService = {
       weightage: usable ? (known[i] ?? 0) : even[i]!,
     }));
 
-    const [scale] = scaleRows;
+    // What Exam setup says every class uses, as results read it; else the scale marked as usual.
+    const everywhere = defaults.find((d) => d.classId === null);
+    const scale = scaleRows.find((x) => x.id === everywhere?.gradingScaleId) ?? scaleRows[0];
+    if (defaults.some((d) => d.classId !== null)) left.push("A pass rule or grading scale only some classes use.");
     const bands = scale
       ? await db.select().from(gradingScaleBands).where(eq(gradingScaleBands.gradingScaleId, scale.id)).orderBy(desc(gradingScaleBands.minMarks))
       : [];
-    const rule = defaults[0]?.rule;
+    const rule = ruleRows.find((r) => r.id === everywhere?.passRuleId);
     const mustPass = rule?.mustPassSubjectIds.length
       ? (await db.select({ name: subjects.name }).from(subjects).where(inArray(subjects.id, rule.mustPassSubjectIds))).map((x) => x.name).filter((x) => names.includes(x))
       : [];
 
-    return {
+    const draft: TemplateDraft = {
       // This branch's own board, picked when it was made: copying a setup doesn't change it.
       board: boardOfSchool(own.board),
       classTeachers: source.classTeachers,
@@ -350,7 +396,8 @@ export const setupCopyService = {
                 : null,
           }
         : { ...PLAIN_PASS_RULE },
-      fees,
+      fees: copiedFees && from ? moveFees(copiedFees.fees, from, to) : starterFees(),
     };
+    return { draft, left };
   },
 };

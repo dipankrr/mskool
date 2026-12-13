@@ -43,6 +43,7 @@ import { cn } from "@/lib/utils";
 
 import { isFinishingLater, startGuide } from "../guide/guide-state";
 import { isUntouched } from "../guide/logic";
+import { SetupLoadError } from "../shared/ui";
 
 import { MODULES, STEPS, setupCopy as t } from "./copy";
 import { useSetupStatus, type SetupStatus, type SetupStepRow } from "./use-setup-status";
@@ -80,8 +81,8 @@ const titleOf = (key: string) => STEPS[key]?.title ?? key;
  */
 export function SetupHubPage() {
   const router = useRouter();
-  const { activeSession, schools, schoolId, has, sessions, sessionsLoading } = useActiveContext();
-  const { data, isLoading, allowed } = useSetupStatus();
+  const { activeSession, schools, schoolId, has, sessions, sessionsLoading, selectSession } = useActiveContext();
+  const { data, isLoading, isError, error, refetch, allowed } = useSetupStatus();
   const school = schools.find((s) => s.id === schoolId)?.name ?? "";
 
   // A new branch opens on its first questions, however it was reached.
@@ -91,7 +92,15 @@ export function SetupHubPage() {
     if (begin) router.replace("/setup/start");
   }, [begin, router]);
 
+  // Setup is about the running session, so its pages must open on that one too.
+  const running = data?.session?.id;
+  const elsewhere = Boolean(running && activeSession && activeSession.id !== running);
+  useEffect(() => {
+    if (elsewhere) selectSession(null);
+  }, [elsewhere, selectSession]);
+
   if (!allowed) return <p className="mt-10 text-sm text-muted-foreground">{t.noAccess}</p>;
+  if (isError && !data) return <SetupLoadError onRetry={() => void refetch()} message={errorMessage(error)} />;
   if (isLoading || !data || begin) return <HubSkeleton />;
   return <Hub data={data} school={school} canWrite={has("school_settings:update")} sessionName={activeSession?.name ?? ""} />;
 }
@@ -204,7 +213,7 @@ function Gate({ title, body, cta, href }: { title: string; body: string; cta: st
 function useMilestone(data: SetupStatus) {
   const finished = MODULES.filter((m) => {
     const steps = data.steps.filter((s) => s.module === m.key && !s.later);
-    return steps.length > 0 && steps.every((s) => SETTLED.has(s.state)) && t.milestone[m.key];
+    return steps.length > 0 && steps.every((s) => s.state === "done" || s.state === "def") && t.milestone[m.key];
   }).map((m) => m.key);
   const latest = finished.at(-1);
   const storeKey = latest ? `setup-milestone:${data.session?.id ?? ""}:${latest}` : "";
@@ -398,13 +407,14 @@ function ActionRow({ step, canWrite }: { step: SetupStepRow; canWrite: boolean }
         {isNext && c?.why ? <div className="mt-0.5 text-[12.5px] text-ink-2">{c.why}</div> : null}
       </div>
       <div className="col-start-2 flex items-center gap-1.5 sm:col-start-auto">
-        {c?.time ? (
+        {step.locked ? <span className="text-[12.5px] text-muted-foreground">{t.locked}</span> : null}
+        {c?.time && !step.locked ? (
           <span className="mr-1 inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-muted-foreground">
             <ClockIcon className="size-3.5" aria-hidden />
             {c.time}
           </span>
         ) : null}
-        {c ? (
+        {c && !step.locked ? (
           <Link
             href={c.act(step)}
             onClick={() => startGuide(schoolId, step.key)}
@@ -413,7 +423,7 @@ function ActionRow({ step, canWrite }: { step: SetupStepRow; canWrite: boolean }
             {c.cta}
           </Link>
         ) : null}
-        {canWrite ? <SkipMenu step={step} /> : null}
+        {canWrite && !step.locked ? <SkipMenu step={step} /> : null}
       </div>
     </div>
   );
@@ -616,13 +626,14 @@ function NextUp({ step }: { step: SetupStepRow | null }) {
 
 function Works({ steps }: { steps: SetupStepRow[] }) {
   const state = useMemo(() => new Map(steps.map((s) => [s.key, s.state])), [steps]);
-  const ok = (keys: readonly string[]) => keys.every((k) => !state.has(k) || SETTLED.has(state.get(k)!));
+  const ok = (keys: readonly string[]) => keys.every((k) => !state.has(k) || state.get(k) === "done" || state.get(k) === "def");
   return (
     <Card className="hidden px-[18px] py-4 lg:block">
       <h3 className="mb-3 text-sm font-semibold">{t.works}</h3>
       <ul className="flex flex-col gap-3">
         {t.worksRows.map((r) => {
           const on = ok(r.req);
+          const skipped = r.req.some((k) => state.get(k) === "skip");
           return (
             <li key={r.key} className="flex gap-2.5 text-[13px]">
               <span className={cn("mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full", on ? "bg-primary-tint text-primary-strong" : "text-faint")}>
@@ -630,7 +641,7 @@ function Works({ steps }: { steps: SetupStepRow[] }) {
               </span>
               <span>
                 <span className={cn("block font-medium", !on && "text-ink-2")}>{r.label}</span>
-                <span className="block text-xs text-muted-foreground">{on ? r.ok : r.needs}</span>
+                <span className="block text-xs text-muted-foreground">{on ? r.ok : skipped ? t.worksSkipped : r.needs}</span>
               </span>
             </li>
           );

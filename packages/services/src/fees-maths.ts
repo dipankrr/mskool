@@ -258,11 +258,63 @@ export interface PlanInput {
   awayRanges: { from: string; to: string | null }[];
   /**
    * Fees the school already took before its first day on mskool (ADR-087): for
-   * these heads, a one-time or per-term line whose period starts before `from`
-   * is not billed. Monthly lines are left alone: months before the fee start
-   * are skipped anyway. Absent or null when it does not apply.
+   * these heads, a line whose period starts before `from` is not billed: the
+   * one-time fee, the term, and the month the first day falls in. Absent or
+   * null when it does not apply.
    */
   takenBefore?: { headIds: ReadonlySet<string>; from: string } | null;
+}
+
+/** The calendar day after an ISO date. */
+export function nextDay(iso: string): string {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
+/** What the school knows about when a student came. */
+export interface JoinFacts {
+  admissionDate: string | null;
+  enrollmentDate: string;
+  /** The day the record was typed in (India time). */
+  typedOn: string;
+  /** Staff's answer at admission; null when nobody said. */
+  isNewAdmission: boolean | null;
+  /** Typed in after Start billing. */
+  admittedAfterStart: boolean;
+}
+
+/**
+ * The day a student came, when the records really say it: the admission date,
+ * else a joining date somebody chose. A joining date equal to the day the
+ * record was typed in is only the form's default, so it says nothing.
+ */
+export function knownJoinDate(j: Pick<JoinFacts, "admissionDate" | "enrollmentDate" | "typedOn">): string | null {
+  return j.admissionDate ?? (j.enrollmentDate === j.typedOn ? null : j.enrollmentDate);
+}
+
+/**
+ * Was this student already at the school before `day` (ADR-087)? A known date
+ * decides. Without one, a student marked as not a new admission was, and so was
+ * anyone typed in before Start billing: they are the school being brought in,
+ * not someone joining it.
+ */
+export function wasHereBefore(day: string, j: JoinFacts): boolean {
+  const known = knownJoinDate(j);
+  if (known) return known < day;
+  if (j.enrollmentDate < day) return true;
+  return j.isNewAdmission === false || !j.admittedAfterStart;
+}
+
+/**
+ * The first day a student's fees run from, when nobody picked one. Students
+ * brought in with the school start on its first day; one known to have come
+ * after that starts on the day they came.
+ */
+export function feeStartOf(firstDay: string, onMskoolFrom: string | null, j: JoinFacts): string {
+  if (j.admittedAfterStart) {
+    return onMskoolFrom && wasHereBefore(onMskoolFrom, j) ? onMskoolFrom : j.enrollmentDate;
+  }
+  const known = knownJoinDate(j);
+  return known && known > firstDay ? known : firstDay;
 }
 
 /** One due this student should have, before the database sees it. */
@@ -291,8 +343,8 @@ export interface PlannedDue {
  *   months attended, floored.
  * - `term_wise`: a term that ended before they joined is not theirs to pay; the
  *   term they join in is charged in full.
- * - `takenBefore`: heads the school collected before mskool skip their one-time
- *   and per-term lines that start before its first day.
+ * - `takenBefore`: heads the school collected before mskool skip their lines
+ *   that start before its first day.
  */
 export function planDues(input: PlanInput): PlannedDue[] {
   const out: PlannedDue[] = [];
@@ -304,7 +356,6 @@ export function planDues(input: PlanInput): PlannedDue[] {
     if (row.whoPays === "new_students" && !input.isNewStudent) continue;
     if (
       input.takenBefore &&
-      row.frequency !== "monthly" &&
       input.takenBefore.headIds.has(row.feeHeadId) &&
       row.startDate < input.takenBefore.from
     ) {

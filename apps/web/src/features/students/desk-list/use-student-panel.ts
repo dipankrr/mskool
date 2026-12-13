@@ -1,5 +1,6 @@
 "use client";
 
+import { soFar } from "@/features/attendance/so-far";
 import { useActiveContext } from "@/features/session/active-context";
 import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
@@ -92,7 +93,7 @@ export function useStudentPanel(row: RosterRow | null) {
     });
   })();
 
-  const summaryRows = summary.data ?? [];
+  const summaryRows = (summary.data ?? []).map(soFar);
   const months = summaryRows
     .filter((r) => r.periodType === "monthly" && r.month != null && r.year != null)
     .sort((a, b) => (a.year ?? 0) - (b.year ?? 0) || (a.month ?? 0) - (b.month ?? 0));

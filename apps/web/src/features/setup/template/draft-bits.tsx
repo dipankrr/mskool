@@ -90,6 +90,12 @@ export function KeptName({
   onRename: (name: string) => void;
 }) {
   const [value, setValue] = useState(name);
+  const [left, setLeft] = useState(false);
+  // Refused (the name is taken): once it's left, the box shows the name it still has.
+  if (left) {
+    setLeft(false);
+    if (value !== name) setValue(name);
+  }
   return (
     <input
       aria-label={label}
@@ -99,8 +105,8 @@ export function KeptName({
       onFocus={(e) => autoFocus && e.currentTarget.select()}
       onChange={(e) => setValue(e.target.value)}
       onBlur={() => {
-        setValue(value.trim() || name);
         onRename(value);
+        setLeft(true);
       }}
       onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
       className={cn(inputCls, "w-full min-w-28 font-semibold")}

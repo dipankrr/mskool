@@ -62,6 +62,8 @@ export const setupStepSkips = pgTable(
     schoolId: uuid()
       .notNull()
       .references(() => schools.id),
+    // The session it was skipped in: next year's terms and plans are asked again.
+    academicYearId: uuid().references(() => academicYears.id),
     step: varchar({ length: 60 }).notNull(),
     reason: varchar({ length: 255 }),
     skippedBy: text().references(() => user.id),

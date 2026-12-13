@@ -103,7 +103,7 @@ export const setupRouter = router({
     .query(async ({ ctx, input }) => {
       await requireAt(ctx, input.fromSchoolId, ["academic_year:create"]);
       const withFees = await mayAt(ctx, input.fromSchoolId, "fee_structure:read");
-      return { draft: await setupCopyService.draftFrom(ctx.scope, input.fromSchoolId, withFees) };
+      return setupCopyService.draftFrom(ctx.scope, input.fromSchoolId, withFees);
     }),
 
   startOver: staffProcedure("school_settings:update")

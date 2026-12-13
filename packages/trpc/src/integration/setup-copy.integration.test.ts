@@ -1,7 +1,7 @@
 import { DEFAULT_TEMPLATE_ANSWERS, buildTemplateDraft, templateDraftSchema } from "@repo/contracts/setup-template";
 import { db } from "@repo/db";
-import { academicCalendar, academicYears, attendanceWeekPatterns, classes, classSubjectMappings, feeHeads, feeLinePeriods, feeStructureLines, feeStructures, gradingScaleBands, roleAssignments, schools, staff, subjects, subjectTypes, terms, user } from "@repo/db/schema";
-import { feesBillingService, feesService, organizationService, resultSetupService, setupCopyService, setupFeesService, setupTemplateService, staffService } from "@repo/services";
+import { academicCalendar, academicYears, attendanceWeekPatterns, classes, classSubjectMappings, feeHeads, feeLinePeriods, feeStructureLines, feeStructures, gradingScaleBands, gradingScales, lateFeeRules, roleAssignments, schools, staff, subjects, subjectTypes, terms, user } from "@repo/db/schema";
+import { examConfigService, feesBillingService, feesService, organizationService, resultSetupService, setupCopyService, setupFeesService, setupTemplateService, staffService } from "@repo/services";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -60,6 +60,15 @@ beforeAll(async () => {
   const plan = await feesService.createFeeStructure(w.a, { academicYearId: w.aYear, classId: one[0]!.id, name: "Class 1 fees" } as never, w.admin);
   const line = await feesService.createFeeStructureLine(w.a, plan.id, { feeHeadId: tuition.id, frequency: "monthly", amount: "900.00" } as never);
   await feesService.createFeeStructureLine(w.a, plan.id, { feeHeadId: annual.id, frequency: "term_wise", amount: "2000.00" } as never);
+  await db.update(feeLinePeriods).set({ dueDate: "2025-07-20", dueDateEdited: true }).where(and(eq(feeLinePeriods.feeStructureLineId, line.id), eq(feeLinePeriods.periodKey, "2025-07")));
+  await db.insert(lateFeeRules).values({ organizationId: w.a.organizationId, schoolId: w.a.schoolId!, calculationType: "flat", value: "50", gracePeriodDays: 5, effectiveFrom: "2025-04-01", effectiveTo: "2025-12-31", isActive: true });
+  // The scale every class uses isn't the one marked as usual.
+  const [ours] = await db.select({ id: gradingScales.id }).from(gradingScales).where(eq(gradingScales.schoolId, w.a.schoolId!));
+  const [everywhere] = (await resultSetupService.listClassDefaults(w.a, w.aYear)).filter((d) => d.classId === null);
+  await resultSetupService.saveClassDefaults(w.a, w.admin, { academicYearId: w.aYear, forClassId: null, passRuleId: everywhere!.passRuleId, gradingScaleId: ours!.id });
+  await examConfigService.createGradingScale(w.a, { name: "Old", isDefault: true, bands: [{ gradeLabel: "X", minMarks: "0", maxMarks: "100" }] } as never);
+  // A type switched off while a class still uses it: Computer must not start counting as a plain subject.
+  await db.update(subjectTypes).set({ isActive: false }).where(and(eq(subjectTypes.schoolId, w.a.schoolId!), eq(subjectTypes.name, "Vocational")));
   // One month costs more, set by hand.
   await db.update(feeLinePeriods).set({ amount: "1100.00", amountEdited: true }).where(and(eq(feeLinePeriods.feeStructureLineId, line.id), eq(feeLinePeriods.periodKey, "2026-01")));
 }, 120_000);
@@ -72,7 +81,9 @@ describe("copying another branch", () => {
   });
 
   it("reads it as a draft moved into this session, and creates it", async () => {
-    const draft = await setupCopyService.draftFrom(w.b, w.a.schoolId!, true);
+    // An older scale is marked as usual, but Exam setup says every class uses "Ours".
+    const { draft, left } = await setupCopyService.draftFrom(w.b, w.a.schoolId!, true);
+    expect(left).toEqual([]);
     expect(templateDraftSchema.safeParse(draft).success).toBe(true);
     expect(draft.subjectTypes.find((t) => t.name === "Vocational")).toEqual({ name: "Vocational", entered: "term_grade", marks: "number", counts: true });
     expect(draft.calendar.week[6]).toBe("weekend");
@@ -120,14 +131,17 @@ describe("copying another branch", () => {
   }, 120_000);
 
   it("copies fee plans with their months and amounts, once, and starts no billing", async () => {
-    const draft = await setupCopyService.draftFrom(w.b, w.a.schoolId!, true);
+    const { draft } = await setupCopyService.draftFrom(w.b, w.a.schoolId!, true);
     expect(draft.fees).toMatchObject({ dueDay: 10, months: [0, 3, 9] });
     const [theirs] = draft.fees.plans;
     expect(theirs).toMatchObject({ className: "Class 1", sections: [] });
     expect(theirs!.lines.find((l) => l.type === "Annual")).toMatchObject({ frequency: "term_wise", amount: 2000, periods: null });
     expect(theirs!.lines.find((l) => l.type === "Tuition")?.periods).toEqual([900, null, null, 900, null, null, null, null, null, 1100, null, null]);
+    // The due date somebody set by hand comes too; the late fee that has ended doesn't.
+    expect(theirs!.lines.find((l) => l.type === "Tuition")?.dueDates?.[3]).toBe("2026-07-20");
+    expect(draft.fees.lateFee).toBeNull();
     // Someone who can't read fees there gets the blank starter instead.
-    expect((await setupCopyService.draftFrom(w.b, w.a.schoolId!, false)).fees.plans).toEqual([]);
+    expect((await setupCopyService.draftFrom(w.b, w.a.schoolId!, false)).draft.fees.plans).toEqual([]);
 
     // One typed by hand for the class that had none.
     draft.fees.plans.push({ className: "Class 2", name: "Class 2 fees", sections: [], lines: [{ type: "Tuition", frequency: "monthly", whoPays: "everyone", amount: 950.5, periods: null }] });
@@ -148,7 +162,7 @@ describe("copying another branch", () => {
     expect(periods.every((p) => p.school === w.b.schoolId)).toBe(true);
     expect(periods.filter((p) => p.head === "Tuition" && p.plan === "Class 1 fees").map((p) => [p.key, p.amount, p.due])).toEqual([
       ["2026-04", "900.00", "2026-04-10"],
-      ["2026-07", "900.00", "2026-07-10"],
+      ["2026-07", "900.00", "2026-07-20"],
       ["2027-01", "1100.00", "2027-01-10"],
     ]);
     expect(periods.filter((p) => p.edited).map((p) => p.key)).toEqual(["2027-01"]);

@@ -13,9 +13,9 @@ import { setupCopy } from "./copy";
 import type { SetupData, SetupWrites } from "./use-setup";
 
 /**
- * FEES ALREADY COLLECTED (ADR-087): the one-time and per-term fees the school
- * took before mskool. Ticked here, they aren't billed again to students who
- * were already in. Monthly fees need no tick: billing starts at the first day.
+ * FEES ALREADY COLLECTED (ADR-087): the fees the school took before mskool.
+ * Ticked here, they aren't billed again to students who were already in: the
+ * one-time fee, the term, or the month the first day falls in.
  */
 export function TakenPanel({ data, writes }: { data: SetupData; writes: SetupWrites }) {
   const w = setupCopy.taken;

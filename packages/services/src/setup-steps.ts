@@ -12,6 +12,8 @@ import type { SetupAnswersInput, SetupModuleKey, SetupStep, SetupStepState } fro
 export type SetupFacts = {
   session: { id: string; name: string; startDate: string; endDate: string; onMskoolFrom: string | null } | null;
   answered: boolean;
+  /** Already marking attendance or billing in this session. */
+  live: boolean;
   answers: SetupAnswersInput;
   school: { phone: boolean; address: boolean; admissionFormatSet: boolean; classTeachersEnabled: boolean };
   termCount: number;
@@ -20,6 +22,7 @@ export type SetupFacts = {
   subjectCount: number;
   classesNoSubjects: number;
   hasCalendar: boolean;
+  /** People besides the admins and the principal who run the school. */
   staffCount: number;
   staffWithLogin: number;
   studentCount: number;
@@ -171,7 +174,7 @@ export const SETUP_STEPS: StepDef[] = [
     module: "people",
     title: "Teachers",
     base: (f) =>
-      f.staffCount > 1
+      f.staffCount > 0
         ? { state: "done", fact: n(f.staffCount, "staff member") }
         : { state: "todo", fact: "No one added yet" },
   },
@@ -243,6 +246,8 @@ export const SETUP_STEPS: StepDef[] = [
     base: (f) =>
       f.answers.attendanceBefore === "totals"
         ? { state: "todo", fact: "Bringing in totals per term comes in the next release" }
+        : f.answers.attendanceBefore === "mark"
+          ? { state: "def", fact: "You mark those days yourself, from the attendance register" }
         : { state: "def", fact: "Left out: report cards show “—” for those days" },
   },
   {
@@ -273,6 +278,7 @@ export const SETUP_STEPS: StepDef[] = [
     key: "fees.heads",
     module: "fees",
     title: "Fee types",
+    needs: ["session.create"],
     base: (f) =>
       f.feeHeadCount > 0 ? { state: "done", fact: n(f.feeHeadCount, "fee type") } : { state: "todo", fact: "Tuition, admission, exam fee…" },
   },
@@ -282,9 +288,9 @@ export const SETUP_STEPS: StepDef[] = [
     title: "Fee plans",
     needs: ["fees.heads", "session.sections"],
     base: (f) =>
-      f.classesNoFeePlan === 0 && f.classCount > 0
+      f.classesNoFeePlan === 0 && f.classCount > 0 && f.feePlans > 0
         ? { state: "done", fact: `Every class has a plan · ${n(f.feePlans, "plan")}` }
-        : { state: "todo", fact: `${n(f.classesNoFeePlan, "class", "classes")} without a plan`, warn: f.feePlans > 0 },
+        : { state: "todo", fact: f.classCount === 0 ? "Add classes first" : `${n(f.classesNoFeePlan, "class", "classes")} without a plan`, warn: f.feePlans > 0 },
   },
   {
     key: "fees.receipt",
@@ -343,7 +349,7 @@ export const SETUP_STEPS: StepDef[] = [
     title: "Staff can sign in",
     needs: ["people.teachers"],
     base: (f) =>
-      f.staffWithLogin > 1
+      f.staffWithLogin > 0
         ? { state: "done", fact: `${n(f.staffWithLogin, "staff member")} signed in` }
         : { state: "todo", fact: "Teachers join with a code from the Staff page" },
   },
@@ -356,6 +362,12 @@ export const SETUP_STEPS: StepDef[] = [
     base: () => ({ state: "todo", fact: "Families sign in with the guardian's phone · printed letters come next" }),
   },
 ];
+
+/**
+ * Skipped for good, not just for the session it was skipped in: these belong
+ * to the school, so a new session doesn't ask for them again.
+ */
+export const SCHOOL_STEPS = new Set(["school.details", "fees.heads", "exams.subjectTypes", "exams.grading", "exams.passRules", "exams.reportCard", "golive.staffLogins"]);
 
 const SETTLED: SetupStepState[] = ["done", "def", "skip"];
 

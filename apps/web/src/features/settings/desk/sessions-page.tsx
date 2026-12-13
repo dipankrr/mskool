@@ -354,7 +354,7 @@ function SessionDialog({ year, latest, onClose }: { year: Year | null; latest: Y
 }
 
 function RunDialog({ year, onClose }: { year: Year; onClose: () => void }) {
-  const { organizationId } = useActiveContext();
+  const { organizationId, selectSession } = useActiveContext();
   const utils = trpc.useUtils();
   const run = trpc.academic.year.setCurrent.useMutation();
   return (
@@ -365,6 +365,8 @@ function RunDialog({ year, onClose }: { year: Year; onClose: () => void }) {
       onClose={onClose}
       onConfirm={async () => {
         await run.mutateAsync({ organizationId, schoolId: year.schoolId, id: year.id });
+        // Drop a session picked earlier, so every page moves to the new running one.
+        selectSession(null);
         await Promise.all([utils.academic.year.invalidate(), utils.me.invalidate()]);
         toast.success(c.runDone(year.name));
       }}

@@ -61,6 +61,7 @@ export class TeachingOverviewService {
         and(
           eq(sections.schoolId, schoolId),
           eq(sections.academicYearId, academicYearId),
+          eq(sections.status, "active"),
           scopeWhere(wide, { organizationId: sections.organizationId, schoolId: sections.schoolId }),
         ),
       )

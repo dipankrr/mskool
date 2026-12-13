@@ -41,6 +41,101 @@ export const CLASS_LADDER: readonly { name: string; order: number; band: Band }[
     band: (i < 5 ? "primary" : i < 8 ? "middle" : i < 10 ? "secondary" : "senior") as Band,
   })),
 ];
+
+// ------------------------------------------------------------ naming classes
+
+const ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"];
+const plainName = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+
+/**
+ * One key for the ways a class is written: "Class 1", "Grade I", "1st" and "1"
+ * are one class; "Class 2" never is LKG, whatever number each sits at.
+ */
+export function classKey(name: string): string {
+  const bare = plainName(name).replace(/^(class|grade|std\.?|standard)\s*/, "").replace(/^(\d+)(st|nd|rd|th)\b/, "$1");
+  const [first = "", ...rest] = bare.split(" ");
+  const roman = ROMAN.indexOf(first);
+  return [roman >= 0 ? String(roman + 1) : first, ...rest].join(" ") || plainName(name);
+}
+
+/** Where a class stands on the way up the school, when its name says so: before Nursery is below -3. */
+export function classRank(name: string): number | null {
+  const key = classKey(name);
+  if (/^(play ?(group|school|way)|toddlers?|day ?care)\b/.test(key)) return -5;
+  if (/^pre[- ]?(nursery|kg|lkg)\b/.test(key)) return -4;
+  if (/^(nursery|nur)\b/.test(key)) return -3;
+  if (/^(lkg|l\.k\.g|kg ?1|lower kg)\b/.test(key)) return -2;
+  if (/^(ukg|u\.k\.g|kg ?2|upper kg)\b/.test(key)) return -1;
+  const n = /^(\d{1,2})\b/.exec(key);
+  return n && Number(n[1]) >= 1 && Number(n[1]) <= 12 ? Number(n[1]) : null;
+}
+
+type ClassRow = { id: string; name: string; order: number };
+type ClassWanted = { name: string; order: number };
+
+/** Draft class name → the class the school already has for it. Each is taken once. */
+export function matchClasses(existing: readonly ClassRow[], wanted: readonly ClassWanted[]): Map<string, string> {
+  const free = new Set(existing.map((e) => e.id));
+  const out = new Map<string, string>();
+  for (const by of [plainName, classKey]) {
+    for (const w of wanted) {
+      if (out.has(w.name)) continue;
+      const have = existing.find((e) => free.has(e.id) && by(e.name) === by(w.name));
+      if (!have) continue;
+      out.set(w.name, have.id);
+      free.delete(have.id);
+    }
+  }
+  return out;
+}
+
+/**
+ * Which classes to make and at what position. New ones keep the draft's
+ * position where it falls right; a school that numbered its own (Nursery 1,
+ * LKG 2, UKG 3, Class 1 4) gets Class 2 at 5. `moves` are the school's own
+ * classes pushed up to make room, always upwards.
+ */
+export function placeClasses(existing: readonly ClassRow[], wanted: readonly ClassWanted[]) {
+  const match = matchClasses(existing, wanted);
+  type Item = { id: string | null; name: string; order: number; rank: number | null };
+  const items: Item[] = [...existing].sort((a, b) => a.order - b.order).map((e) => ({ ...e, rank: classRank(e.name) }));
+  let before: Item | null = null;
+  for (const w of [...wanted].sort((a, b) => a.order - b.order)) {
+    const id = match.get(w.name);
+    if (id) {
+      before = items.find((x) => x.id === id)!;
+      continue;
+    }
+    const item: Item = { id: null, name: w.name, order: w.order, rank: classRank(w.name) };
+    const { rank } = item;
+    let at = -1;
+    if (rank !== null && items.some((x) => x.rank !== null)) {
+      const below = items.reduce((last, x, i) => (x.rank !== null && x.rank < rank ? i : last), -1);
+      at = below >= 0 ? below + 1 : items.findIndex((x) => x.rank !== null && x.rank > rank);
+    } else if (before) at = items.indexOf(before) + 1;
+    else at = items.findIndex((x) => x.order > w.order);
+    items.splice(at < 0 ? items.length : at, 0, item);
+    before = item;
+  }
+  const fresh: ClassWanted[] = [];
+  const moves: { id: string; order: number }[] = [];
+  let last: number | null = null;
+  items.forEach((x, i) => {
+    let order = x.order;
+    if (x.id === null) {
+      const next = items.slice(i + 1).find((y) => y.id !== null)?.order;
+      const fits = (last === null || order > last) && (next === undefined || order < next);
+      if (!fits) order = last !== null ? last + 1 : next! - 1;
+      fresh.push({ name: x.name, order });
+    } else if (last !== null && order <= last) {
+      order = last + 1;
+      moves.push({ id: x.id, order });
+    }
+    last = order;
+  });
+  return { match, fresh, moves };
+}
+
 export type Band = "pre" | "primary" | "middle" | "secondary" | "senior";
 export const BAND_NAMES: Record<Band, string> = {
   pre: "Pre-primary",
@@ -192,12 +287,17 @@ export const starterFees = (): TemplateDraft["fees"] => ({
 
 export type DraftBand = { gradeLabel: string; minMarks: number; gradePoint: number | null; descriptor: string };
 
+const twoDecimals = (n: number) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
+
 /** Why a scale can't be saved, or null. Bands run highest first; each starts at its `minMarks`. */
-export function gradingProblem(bands: readonly DraftBand[]): "empty" | "label" | "duplicate" | "order" | "zero" | null {
+export function gradingProblem(bands: readonly DraftBand[]): "empty" | "label" | "duplicate" | "order" | "zero" | "decimals" | "point" | null {
   if (bands.length === 0) return "empty";
   if (bands.some((b) => !b.gradeLabel.trim())) return "label";
-  if (new Set(bands.map((b) => b.gradeLabel.trim().toLowerCase())).size !== bands.length) return "duplicate";
-  if (bands.some((b, i) => b.minMarks >= (i === 0 ? 100 : bands[i - 1]!.minMarks))) return "order";
+  if (new Set(bands.map((b) => b.gradeLabel.trim())).size !== bands.length) return "duplicate";
+  if (bands.some((b) => !twoDecimals(b.minMarks))) return "decimals";
+  if (bands.some((b) => b.gradePoint !== null && (b.gradePoint > 99.99 || !twoDecimals(b.gradePoint)))) return "point";
+  // The top grade may be for full marks alone.
+  if (bands.some((b, i) => (i === 0 ? b.minMarks > 100 : b.minMarks >= bands[i - 1]!.minMarks))) return "order";
   return bands[bands.length - 1]!.minMarks === 0 ? null : "zero";
 }
 
@@ -227,6 +327,23 @@ const weekSchema = z
   .array(z.enum(["working", "half_day", "weekend"]))
   .length(7)
   .refine((w) => w.some((d) => d !== "weekend"), "Pick at least one day the school is open.");
+/** What a fee costs in each period, when it isn't the same all year. */
+type Periods = (number | null)[];
+
+/** Charged in most of the year, so a period nobody priced is charged too. */
+export const mostlyCharged = (periods: Periods): boolean => periods.filter((p) => p !== null).length * 2 > periods.length;
+
+/**
+ * Period prices for a year cut into `n` periods. Ones that no longer exist go;
+ * new ones are charged only if the fee is charged most of the year, so an exam
+ * fee taken twice never turns into one taken every month.
+ */
+export function fitPeriods(periods: Periods, n: number, amount: number): Periods {
+  if (periods.length === n) return periods;
+  const rest = mostlyCharged(periods) ? amount : null;
+  return Array.from({ length: n }, (_, i) => (i < periods.length ? periods[i]! : rest));
+}
+
 /** Rupees, to the paisa. */
 const money = z.number().min(0).max(9_999_999).refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, "Amounts go down to the paisa.");
 export const templateDraftSchema = z.object({
@@ -298,7 +415,7 @@ export const templateDraftSchema = z.object({
       .array(
         z.object({
           gradeLabel: z.string().trim().min(1).max(10),
-          minMarks: z.number().min(0).max(99.99),
+          minMarks: z.number().min(0).max(100),
           gradePoint: z.number().min(0).max(100).nullable(),
           descriptor: z.string().trim().max(100),
         }),
@@ -349,6 +466,8 @@ export const templateDraftSchema = z.object({
           /** What a new amount of this type gets; a class's own line can differ. */
           frequency: z.enum(FEE_FREQUENCIES),
           whoPays: z.enum(["everyone", "new_students"]),
+          /** What it was before "only some students", so switching back restores it. */
+          was: z.enum(["regular", "one_time", "optional", "fine", "refundable"]).optional(),
         }),
       )
       .max(60)
@@ -370,6 +489,10 @@ export const templateDraftSchema = z.object({
                 amount: money,
                 /** Amount of each period in order, null where it isn't charged. Left null when every charged period costs `amount`. */
                 periods: z.array(money.nullable()).max(36).nullable(),
+                /** Due dates somebody set by hand, period by period; null where the usual one holds. */
+                dueDates: z.array(isoDate.nullable()).max(36).nullish(),
+                /** Prices of months switched off in the draft, by place, so switching one back on restores it. */
+                off: z.record(z.string(), money.nullable()).optional(),
               }),
             )
             .max(60),
@@ -404,14 +527,18 @@ export const copySourceSchema = z.object({
 });
 export type CopySource = z.infer<typeof copySourceSchema>;
 
-export const copyDraftOutputSchema = z.object({ draft: templateDraftSchema });
+export const copyDraftOutputSchema = z.object({
+  draft: templateDraftSchema,
+  /** What this branch has that a copy can't bring, in plain words. */
+  left: z.array(z.string()),
+});
 
 /** What creating the draft's fees made. */
 export const applyFeesOutputSchema = z.object({
   feeTypes: z.number().int(),
   plans: z.number().int(),
   /** Classes whose plan was left out, and why. */
-  skipped: z.array(z.object({ name: z.string(), why: z.enum(["no_class", "has_plan", "sections"]) })),
+  skipped: z.array(z.object({ name: z.string(), why: z.enum(["no_class", "has_plan", "sections", "optional"]) })),
 });
 export type ApplyFeesOutput = z.infer<typeof applyFeesOutputSchema>;
 
@@ -429,32 +556,35 @@ function dayBefore(iso: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Terms for an exam pattern, cut from the session's own dates (months from its start). */
+/** Terms for an exam pattern, sharing out the session's own months: 12 makes 6 and 6, or 4, 4 and 4. */
 export function termsFor(exams: ExamPattern, session: { startDate: string; endDate: string }): TemplateDraft["terms"] {
-  const cuts: { name: string; months: number; weightage: number }[] =
+  const pattern: { name: string; weightage: number }[] =
     exams === "three_terms"
       ? [
-          { name: "Term 1", months: 4, weightage: 30 },
-          { name: "Term 2", months: 4, weightage: 30 },
-          { name: "Term 3", months: 4, weightage: 40 },
+          { name: "Term 1", weightage: 30 },
+          { name: "Term 2", weightage: 30 },
+          { name: "Term 3", weightage: 40 },
         ]
       : exams === "half_annual"
         ? [
-            { name: "Half-yearly", months: 6, weightage: 40 },
-            { name: "Annual", months: 6, weightage: 60 },
+            { name: "Half-yearly", weightage: 40 },
+            { name: "Annual", weightage: 60 },
           ]
         : [
-            { name: "Term 1", months: 6, weightage: 40 },
-            { name: "Term 2", months: 6, weightage: 60 },
+            { name: "Term 1", weightage: 40 },
+            { name: "Term 2", weightage: 60 },
           ];
-  let start = session.startDate;
-  return cuts.map((c, i) => {
-    const last = i === cuts.length - 1;
-    const end = last ? session.endDate : dayBefore(addMonths(start, c.months));
-    const term = { name: c.name, startDate: start, endDate: end, weightage: c.weightage };
-    start = addMonths(start, c.months);
-    return term;
-  });
+  const at = (iso: string) => Number(iso.slice(0, 4)) * 12 + Number(iso.slice(5, 7));
+  const months = at(session.endDate) - at(session.startDate) + 1;
+  // A session of a month or two can't hold them all.
+  const cuts = months >= pattern.length ? pattern : [{ name: "Term 1", weightage: 100 }];
+  const starts = cuts.map((_, i) => (i === 0 ? session.startDate : addMonths(session.startDate, Math.round((i * months) / cuts.length))));
+  return cuts.map((c, i) => ({
+    name: c.name,
+    startDate: starts[i]!,
+    endDate: i === cuts.length - 1 ? session.endDate : dayBefore(starts[i + 1]!),
+    weightage: c.weightage,
+  }));
 }
 
 /** The recipe: answers → an editable draft. */
@@ -465,10 +595,13 @@ export function buildTemplateDraft(a: TemplateAnswers, session: { startDate: str
   const second = a.secondLanguage.trim();
   const third = a.thirdLanguage?.name.trim() ? a.thirdLanguage : null;
   const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
+  // "english" typed as the second language is the English already there.
+  const known = [...new Set(CLASS_LADDER.flatMap((c) => plan[c.band]))].filter((s) => s !== SECOND);
+  const named = (x: string) => known.find((s) => same(s, x)) ?? x;
   const classes = CLASS_LADDER.filter((c) => c.order >= lo && c.order <= hi).map((c) => {
-    const subjects = plan[c.band].flatMap((s) => (s !== SECOND ? [s] : second ? [second] : []));
+    const subjects = [...new Set(plan[c.band].flatMap((s) => (s !== SECOND ? [s] : second ? [named(second)] : [])))];
     const inThird = third && c.order >= Math.min(third.from, third.to) && c.order <= Math.max(third.from, third.to);
-    if (inThird && !subjects.some((s) => same(s, third.name.trim()))) subjects.splice(2, 0, third.name.trim());
+    if (inThird && !subjects.some((s) => same(s, third.name.trim()))) subjects.splice(2, 0, same(third.name.trim(), second) ? named(second) : named(third.name.trim()));
     const picks = c.band === "senior" ? [...new Set(a.streams.flatMap((s) => STREAM_SUBJECTS[s]))].filter((s) => !subjects.some((x) => same(x, s))) : [];
     return { name: c.name, order: c.order, sections: sectionNames(a.sectionsPerClass), subjects: [...subjects, ...picks], ...(picks.length ? { electives: picks } : {}) };
   });
@@ -555,6 +688,26 @@ export function shiftDate(date: string, from: Pick<Dates, "startDate">, to: Pick
   // 29 Feb in a year without one.
   if (date.slice(5) === "02-29" && new Date(Date.UTC(year, 1, 29)).getUTCMonth() !== 1) return `${year}-02-28`;
   return `${year}${date.slice(4)}`;
+}
+
+/**
+ * The same date of the year in another session: Christmas is 25 December
+ * whenever the session starts. One the session doesn't reach falls outside it.
+ */
+export function sameDayIn(date: string, to: Dates): string {
+  const first = Number(to.startDate.slice(0, 4));
+  for (let year = first; year <= Number(to.endDate.slice(0, 4)); year++) {
+    const leap = new Date(Date.UTC(year, 1, 29)).getUTCMonth() === 1;
+    const out = `${year}${date.slice(5) === "02-29" && !leap ? "-02-28" : date.slice(4)}`;
+    if (out >= to.startDate) return out;
+  }
+  return `${first}${date.slice(4)}`;
+}
+
+/** Is a named day of the calendar in force on this date? An exam or half day covers only the days the school is open. */
+export function coversDay(day: { from: string; to: string; dayType: string }, iso: string, open: boolean): boolean {
+  if (iso < day.from || iso > day.to) return false;
+  return open || day.dayType === "holiday" || day.from === day.to;
 }
 
 /**

@@ -90,6 +90,10 @@ export const academicYears = pgTable(
     // the session start. Attendance counts and fee billing start here; screens
     // mark the days before it "before mskool" instead of showing them empty.
     onMskoolFrom: date(),
+    // The school chose to mark the days before its first day on mskool
+    // (ADR-087): attendance then counts from its first mark, while fees still
+    // start on the first day.
+    attendanceFromStart: boolean().notNull().default(false),
 
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true })

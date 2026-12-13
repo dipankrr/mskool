@@ -25,6 +25,8 @@ export const setupCopy = {
     receipts: { title: "Receipts", sub: (next: string, layout: string) => `${next} next · ${layout}` },
   },
 
+  noSession: { title: "Create your session first", body: "Fees are set up for a running session. Add one, then come back here.", action: "Go to Sessions" },
+
   freq: { monthly: "Monthly", quarterly: "Quarterly", half_yearly: "Half-yearly", term_wise: "Each term", once: "Once" } as Record<string, string>,
   who: { everyone: "Everyone", new_students: "New students" } as Record<string, string>,
 
@@ -177,8 +179,8 @@ export const setupCopy = {
       day
         ? `Only for students who joined before ${day}. Anyone admitted later is charged as usual.`
         : "Only for students already admitted when the session began. Anyone admitted later is charged as usual.",
-    monthly: "Monthly fees don't need a tick: months before your first day are never billed.",
-    monthlyStart: "Monthly fees don't need a tick. If a family paid some months ahead, record that payment from Collect fee.",
+    monthly: "Months before your first day are never billed. Tick a monthly fee only if you had already taken it for the month your first day falls in.",
+    monthlyStart: "Tick a monthly fee only if you had already taken it for the session's first month. If a family paid some months ahead, record that payment from Collect fee.",
     notInPlan: "Not in a plan yet",
     empty: "Add your fee types first, then tick the ones you had already taken.",
     billed: "Some fees are already billed. Ticking a fee here doesn't remove bills already made.",

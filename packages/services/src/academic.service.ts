@@ -22,6 +22,7 @@ import {
   classes,
   sections,
   studentEnrollments,
+  studentFeeAssignments,
   students,
   subjectTypes,
   subjects,
@@ -53,6 +54,22 @@ async function enrolledCount(where: { classId?: string; sectionId?: string }): P
       ),
     );
   return row?.total ?? 0;
+}
+
+/**
+ * The first day on mskool decides which months families are billed for, so it
+ * stays put once a student of the session has been billed (ADR-087): moving it
+ * would leave classmates with different bills.
+ */
+export async function assertFirstDayFree(exec: Pick<typeof db, "select">, academicYearId: string) {
+  const [billed] = await exec
+    .select({ id: studentFeeAssignments.id })
+    .from(studentFeeAssignments)
+    .where(eq(studentFeeAssignments.academicYearId, academicYearId))
+    .limit(1);
+  if (billed) {
+    throw refuse("CONFLICT", "Billing has already started from your first day on mskool, so that day can't change now.");
+  }
 }
 
 const children = (n: number) => (n === 1 ? "1 child" : `${n} children`);
@@ -425,6 +442,7 @@ export class AcademicService {
             : ON_MSKOOL_OUTSIDE,
         );
       }
+      if (onMskoolFrom !== before.onMskoolFrom) await assertFirstDayFree(tx, academicYearId);
       if (startDate !== before.startDate || endDate !== before.endDate) {
         const outside = await tx
           .select({ name: terms.name })

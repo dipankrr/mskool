@@ -88,6 +88,7 @@ function Questions({ status, session: running }: { status: Status; session: Sess
     termOneMarks: stored.termOneMarks,
   }));
   const [firstDay, setFirstDay] = useState(() =>
+    // A school already marking or billing isn't starting today: `answered` covers it.
     clampIso(session.onMskoolFrom ?? (status.answered ? session.startDate : todayIso()), session.startDate, session.endDate),
   );
   const moveSession = (next: { startDate?: string; endDate?: string }) => {
@@ -228,7 +229,7 @@ function Questions({ status, session: running }: { status: Status; session: Sess
                   ]}
                 />
               </Q>
-              {v.attendance === "mark" ? <Note>{t.gap.markNote(dayLabel(session.startDate))}</Note> : null}
+              {v.attendance === "mark" ? <Note>{t.gap.markNote(dayLabel(session.startDate), day)}</Note> : null}
               {v.attendance === "totals" ? (
                 <Note tag={<Tag tone="cau">{t.gap.nextRelease}</Tag>}>{t.gap.totalsNote}</Note>
               ) : null}

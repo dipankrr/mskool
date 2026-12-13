@@ -1,10 +1,12 @@
 "use client";
 
 import { CheckIcon, PrinterIcon } from "lucide-react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
@@ -48,6 +50,19 @@ export function SetupPage() {
 
   const { status, desk, heads, settings, structures } = data;
   const s = setupCopy.steps;
+  // Plans, months and dues all belong to a session: without one there's nothing to load.
+  const { sessionsLoading } = useActiveContext();
+  if (!data.yearId && !sessionsLoading) {
+    return (
+      <Card className="mt-6 max-w-[520px] px-[30px] py-7">
+        <h1 className="mb-1.5 font-heading text-[24px] leading-[1.15] font-semibold">{setupCopy.noSession.title}</h1>
+        <p className="mb-5 text-[14px] text-muted-foreground">{setupCopy.noSession.body}</p>
+        <Link href="/sessions" className={btn.pri}>
+          {setupCopy.noSession.action}
+        </Link>
+      </Card>
+    );
+  }
 
   // What each step says, and whether it's done.
   const liveClasses = (status?.classes ?? []).filter((c) => (desk?.classes.find((x) => x.id === c.id)?.students ?? 0) > 0);

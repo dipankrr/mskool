@@ -5,6 +5,7 @@ import { buildSetupSteps, isMidYear, type SetupFacts } from "./setup-steps";
 const empty: SetupFacts = {
   session: null,
   answered: false,
+  live: false,
   answers: {},
   school: { phone: false, address: false, admissionFormatSet: false, classTeachersEnabled: false },
   termCount: 0,
@@ -13,8 +14,8 @@ const empty: SetupFacts = {
   subjectCount: 0,
   classesNoSubjects: 0,
   hasCalendar: false,
-  staffCount: 1,
-  staffWithLogin: 1,
+  staffCount: 0,
+  staffWithLogin: 0,
   studentCount: 0,
   sectionCount: 0,
   teachingPairs: 0,

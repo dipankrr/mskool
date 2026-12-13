@@ -1,5 +1,5 @@
 import type { DataScope } from "@repo/authz";
-import { starterFees, type ApplyFeesOutput, type FeeFrequency, type TemplateDraft } from "@repo/contracts/setup-template";
+import { fitPeriods, matchClasses, starterFees, type ApplyFeesOutput, type FeeFrequency, type TemplateDraft } from "@repo/contracts/setup-template";
 import { db } from "@repo/db";
 import {
   academicYears,
@@ -14,8 +14,9 @@ import {
   sections,
   terms,
 } from "@repo/db/schema";
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { requireSchoolId } from "./academic.service";
+import { todayInIst } from "./enrollment-status";
 import { monthKey, monthsBetween, periodOptions } from "./fees-maths";
 import { refuse } from "./service-error";
 
@@ -64,7 +65,7 @@ function commonest<T extends string>(values: T[], fallback: T): T {
 
 export const setupFeesService = {
   /** Another branch's fees as the draft holds them. The caller has checked the right to read them. */
-  async readFees(organizationId: string, schoolId: string, session: Session): Promise<Fees> {
+  async readFees(organizationId: string, schoolId: string, session: Session): Promise<{ fees: Fees; left: string[] }> {
     const [allHeads, plans, [settings], late, termRows, classRows, sectionRows] = await Promise.all([
       db
         .select()
@@ -76,9 +77,8 @@ export const setupFeesService = {
       db
         .select()
         .from(lateFeeRules)
-        .where(and(eq(lateFeeRules.schoolId, schoolId), eq(lateFeeRules.isActive, true), isNull(lateFeeRules.feeStructureId)))
-        .orderBy(desc(lateFeeRules.effectiveFrom))
-        .limit(1),
+        .where(and(eq(lateFeeRules.schoolId, schoolId), eq(lateFeeRules.isActive, true)))
+        .orderBy(desc(lateFeeRules.effectiveFrom)),
       db.select().from(terms).where(eq(terms.academicYearId, session.id)).orderBy(asc(terms.sequenceNumber)),
       db
         .select({ id: classes.id, name: classes.name })
@@ -97,7 +97,21 @@ export const setupFeesService = {
     // A retired type still on a live plan comes too: leaving it out would quietly drop its amounts.
     const used = new Set(lines.map((l) => l.feeHeadId));
     const heads = allHeads.filter((h) => h.isActive || used.has(h.id));
-    const headName = new Map(heads.map((h) => [h.id, h.name]));
+    // Two types told apart only by capitals ("Exam fee", "Exam Fee") stay two.
+    const headName = new Map<string, string>();
+    for (const h of heads) {
+      const taken = new Set([...headName.values()].map(norm));
+      let name = h.name;
+      for (let i = 2; taken.has(norm(name)); i++) name = `${h.name} (${i})`;
+      headName.set(h.id, name);
+    }
+    // The school-wide late fee in force today: not one that has ended or is yet to start.
+    const today = todayInIst();
+    const live = late.filter((r) => r.effectiveTo === null || r.effectiveTo >= today);
+    const rule = live.find((r) => r.feeStructureId === null && r.effectiveFrom <= today);
+    const left: string[] = [];
+    if (live.some((r) => r.feeStructureId !== null)) left.push("Late fee rules made for one plan only.");
+    if (live.some((r) => r.feeStructureId === null && r.effectiveFrom > today)) left.push("A change of late fee that starts later.");
     const months = keysOf(session);
     const charged = settings?.chargedMonths ?? [];
     const shape = { startDate: session.startDate, endDate: session.endDate, terms: termRows };
@@ -110,15 +124,22 @@ export const setupFeesService = {
       const usual = usualPeriods(l.frequency, options, charged);
       const amount = Number(l.amount);
       const plain = own.size === 0 || options.every((o, i) => amounts[i] === (usual.has(o.key) ? amount : null));
-      return { type: headName.get(l.feeHeadId)!, frequency: l.frequency, whoPays: l.whoPays, amount, periods: plain ? null : amounts };
+      const due = new Map(periodRows.filter((p) => p.feeStructureLineId === l.id && p.dueDateEdited).map((p) => [p.periodKey, p.dueDate]));
+      return {
+        type: headName.get(l.feeHeadId)!,
+        frequency: l.frequency,
+        whoPays: l.whoPays,
+        amount,
+        periods: plain ? null : amounts,
+        ...(due.size ? { dueDates: options.map((o) => due.get(o.key) ?? null) } : {}),
+      };
     };
 
     const types: Fees["types"] = [];
     for (const h of heads) {
-      if (types.some((t) => norm(t.name) === norm(h.name))) continue;
       const own = lines.filter((l) => l.feeHeadId === h.id);
       types.push({
-        name: h.name,
+        name: headName.get(h.id)!,
         category: h.category,
         shortCode: h.shortCode,
         description: h.description,
@@ -128,17 +149,17 @@ export const setupFeesService = {
       });
     }
 
-    return {
+    const fees: Fees = {
       on: true,
       dueDay,
       months: charged.map((k) => months.indexOf(k)).filter((i) => i >= 0),
-      lateFee: late[0]
+      lateFee: rule
         ? {
-            gracePeriodDays: late[0].gracePeriodDays,
-            calculationType: late[0].calculationType,
-            value: Number(late[0].value),
-            maxLateFee: late[0].maxLateFee === null ? null : Number(late[0].maxLateFee),
-            applyPer: late[0].applyPer,
+            gracePeriodDays: rule.gracePeriodDays,
+            calculationType: rule.calculationType,
+            value: Number(rule.value),
+            maxLateFee: rule.maxLateFee === null ? null : Number(rule.maxLateFee),
+            applyPer: rule.applyPer,
           }
         : null,
       // A branch that never set fees up: start from the usual two, not an empty table.
@@ -151,6 +172,7 @@ export const setupFeesService = {
         return [{ className: cls.name, name: p.name, sections: names, lines: own }];
       }),
     };
+    return { fees, left };
   },
 
   /** Writes the draft's fees. Run after the classes, sections and terms exist. */
@@ -166,7 +188,7 @@ export const setupFeesService = {
     if (!year) throw refuse("BAD_REQUEST", "Create the session first: fee plans belong to a session.");
 
     const [heads, ourPlans, [settings], ourLate, ourClasses, ourSections, termRows] = await Promise.all([
-      db.select({ id: feeHeads.id, name: feeHeads.name, isActive: feeHeads.isActive }).from(feeHeads).where(eq(feeHeads.schoolId, schoolId)),
+      db.select({ id: feeHeads.id, name: feeHeads.name, category: feeHeads.category, isActive: feeHeads.isActive }).from(feeHeads).where(eq(feeHeads.schoolId, schoolId)),
       db.select({ classId: feeStructures.classId }).from(feeStructures).where(plansOf(schoolId, year.id)),
       db.select().from(feeSessionSettings).where(settingsOf(schoolId, year.id)),
       db.select({ id: lateFeeRules.id }).from(lateFeeRules).where(and(eq(lateFeeRules.schoolId, schoolId), eq(lateFeeRules.isActive, true))).limit(1),
@@ -183,22 +205,37 @@ export const setupFeesService = {
 
     const months = keysOf(year);
     const picked = [...new Set(fees.months)].sort((a, b) => a - b).flatMap((i) => months[i] ?? []);
-    // What the school already chose wins.
-    const dueDay = settings?.dueDay ?? fees.dueDay;
-    const charged = settings?.chargedMonths ?? picked;
+    // What the school already chose wins. A row with no months in it was only
+    // made for something else (fees taken before mskool), so nothing was chosen.
+    const chosen = Boolean(settings && (settings.chargedMonths.length > 0 || ourPlans.length > 0));
+    const dueDay = chosen ? settings!.dueDay : fees.dueDay;
+    const charged = chosen ? settings!.chargedMonths : picked;
     const shape = { startDate: year.startDate, endDate: year.endDate, terms: termRows };
     // An optional type (transport) is never on a plan: students opt in to it as a service.
     const onPlans = new Set(fees.types.filter((t) => t.category !== "optional").map((t) => norm(t.name)));
+    // One this school already offers as a service isn't put on everyone's plan.
+    const services = new Set(heads.filter((h) => h.category === "optional").map((h) => norm(h.name)));
+    /** The line's prices over this session's own periods; null where it isn't charged. */
+    const priced = (line: Fees["plans"][number]["lines"][number]) => {
+      const options = periodOptions(line.frequency, shape, dueDay);
+      const usual = usualPeriods(line.frequency, options, charged);
+      const own = line.periods ? fitPeriods(line.periods, options.length, line.amount) : null;
+      const dues = line.dueDates?.length === options.length ? line.dueDates : null;
+      return options.map((o, i) => ({ ...o, amount: own ? own[i]! : usual.has(o.key) ? line.amount : null, due: dues?.[i] ?? null }));
+    };
 
     const skipped: ApplyFeesOutput["skipped"] = [];
     const planned = new Set(ourPlans.map((p) => p.classId));
     const coming: { plan: Fees["plans"][number]; classId: string; sectionIds: string[] }[] = [];
+    const classOf = matchClasses(ourClasses, draft.classes);
     for (const raw of fees.plans) {
-      const plan = { ...raw, lines: raw.lines.filter((l) => onPlans.has(norm(l.type)) && (l.frequency !== "term_wise" || termRows.length > 0)) };
+      if (raw.lines.some((l) => onPlans.has(norm(l.type)) && services.has(norm(l.type)))) skipped.push({ name: raw.className, why: "optional" });
+      // A fee with every month switched off charges nothing, so it isn't on the plan.
+      const plan = { ...raw, lines: raw.lines.filter((l) => onPlans.has(norm(l.type)) && !services.has(norm(l.type)) && priced(l).some((p) => p.amount !== null)) };
       if (plan.lines.length === 0) continue;
-      // The class the draft's class became: by name, else by position, as applyTemplate matched it.
-      const order = draft.classes.find((c) => norm(c.name) === norm(plan.className))?.order;
-      const cls = ourClasses.find((c) => norm(c.name) === norm(plan.className)) ?? ourClasses.find((c) => c.order === order);
+      // The class the draft's class became, matched as applyTemplate did.
+      const drafted = draft.classes.find((c) => norm(c.name) === norm(plan.className))?.name;
+      const cls = ourClasses.find((c) => c.id === (drafted && classOf.get(drafted)));
       if (!cls) {
         skipped.push({ name: plan.className, why: "no_class" });
         continue;
@@ -242,6 +279,7 @@ export const setupFeesService = {
       }
 
       if (!settings) await tx.insert(feeSessionSettings).values({ ...tenant, academicYearId: year.id, dueDay, chargedMonths: picked });
+      else if (!chosen) await tx.update(feeSessionSettings).set({ dueDay, chargedMonths: picked }).where(settingsOf(schoolId, year.id));
       if (fees.lateFee && fees.lateFee.value > 0 && ourLate.length === 0) {
         const r = fees.lateFee;
         await tx.insert(lateFeeRules).values({
@@ -282,13 +320,10 @@ export const setupFeesService = {
 
       const periods = lines.flatMap((l) => {
         const feeStructureLineId = rows.find((r) => r.feeStructureId === l.feeStructureId && r.feeHeadId === l.feeHeadId)!.id;
-        const options = periodOptions(l.line.frequency, shape, dueDay);
-        const usual = usualPeriods(l.line.frequency, options, charged);
-        // Period by period only while the year is still cut the same way: a term added in the draft charges the plain amount.
-        const own = l.line.periods?.length === options.length && l.line.periods.some((a) => a !== null) ? l.line.periods : null;
-        return options.flatMap((o, i) => {
-          const amount = own ? own[i]! : usual.has(o.key) ? l.line.amount : null;
+        return priced(l.line).flatMap((o) => {
+          const { amount } = o;
           if (amount === null) return [];
+          const due = o.due !== null && o.due >= year.startDate && o.due <= year.endDate ? o.due : null;
           return [
             {
               ...tenant,
@@ -297,7 +332,8 @@ export const setupFeesService = {
               label: o.label,
               startDate: o.startDate,
               endDate: o.endDate,
-              dueDate: o.dueDate,
+              dueDate: due ?? o.dueDate,
+              dueDateEdited: due !== null && due !== o.dueDate,
               termId: o.termId,
               amount: money(amount),
               amountEdited: amount !== l.line.amount,

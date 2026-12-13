@@ -9,6 +9,7 @@ import {
   isoOf,
   monthKey,
   monthsBetween,
+  nextDay,
   parseIso,
   toCents,
 } from "./fees-maths";
@@ -39,6 +40,7 @@ import {
   feeLinePeriods,
   feePayments,
   feeRefunds,
+  feeSessionSettings,
   feeStructureLines,
   feeStructureSections,
   feeStructures,
@@ -249,6 +251,31 @@ export class FeesDashboardService {
       .from(schools)
       .where(eq(schools.id, session.schoolId));
     if (school?.mode !== "monthly_manual") return null;
+    const [year] = await db
+      .select({ startDate: academicYears.startDate, onMskoolFrom: academicYears.onMskoolFrom, taken: feeSessionSettings.takenBeforeMskool })
+      .from(academicYears)
+      .leftJoin(
+        feeSessionSettings,
+        and(eq(feeSessionSettings.academicYearId, academicYears.id), eq(feeSessionSettings.schoolId, session.schoolId)),
+      )
+      .where(eq(academicYears.id, session.id));
+    const taken = year?.taken ?? [];
+    // Fees collected before mskool are never billed to a student who was there by
+    // then: `takenBeforeFor` and `wasHereBefore` in the billing engine, as SQL.
+    const from = year ? (year.onMskoolFrom ?? nextDay(year.startDate)) : "";
+    const typedOn = sql`(${studentEnrollments.createdAt} at time zone 'Asia/Kolkata')::date`;
+    const known = sql`coalesce(${students.admissionDate}, case when ${studentEnrollments.enrollmentDate} = ${typedOn} then null else ${studentEnrollments.enrollmentDate} end)`;
+    const alreadyTaken = taken.length
+      ? sql`(
+          ${inArray(feeStructureLines.feeHeadId, taken)}
+          and ${feeLinePeriods.startDate} < ${from}
+          and case
+            when ${known} is not null then ${known} < ${from}
+            when ${studentEnrollments.enrollmentDate} < ${from} then true
+            else ${studentEnrollments.isNewAdmission} is false or ${studentEnrollments.createdAt} <= ${feeStructures.billingStartedAt}
+          end
+        ) is not true`
+      : undefined;
     const [missing] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(studentFeeAssignments)
@@ -258,10 +285,13 @@ export class FeesDashboardService {
         eq(feeStructureLines.feeStructureId, studentFeeAssignments.feeStructureId),
       )
       .innerJoin(feeLinePeriods, eq(feeLinePeriods.feeStructureLineId, feeStructureLines.id))
+      .innerJoin(students, eq(students.id, studentFeeAssignments.studentId))
+      .innerJoin(feeStructures, eq(feeStructures.id, studentFeeAssignments.feeStructureId))
       .where(
         and(
           eq(studentFeeAssignments.academicYearId, session.id),
           eq(studentFeeAssignments.status, "active"),
+          alreadyTaken,
           inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
           sql`${feeLinePeriods.dueDate} <= ${monthEnd}`,
           sql`${feeLinePeriods.endDate} >= ${studentFeeAssignments.feeEffectiveFrom}`,

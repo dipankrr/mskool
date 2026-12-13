@@ -276,6 +276,7 @@ export const examsCopy = {
     studentsOf: (of: number) => `of ${n(of)} student papers`,
     notStarted: "Papers not started",
     toCheck: "Waiting for a check",
+    nobodyPicked: (papers: string) => `Nobody is picked yet for ${papers}. Choose who takes it in Exam setup. The exam can't move to Results until then.`,
     grid: "Every paper",
     gridHint: "Each cell is a paper for one section. Click it to open its marks sheet.",
     legend: { done: "All in", checked: "Checked", part: "Partly in", none: "Not started", later: "Not written yet" },

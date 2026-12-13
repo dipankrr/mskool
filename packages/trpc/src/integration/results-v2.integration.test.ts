@@ -512,7 +512,12 @@ describe("papers link parts; a subject turned optional keeps its students", () =
     const students = (await classSubjectSetupService.studentSubjects(scope, { academicYearId: ids.year!, classId: ids.klass! })).students.map((s) => s.studentId);
     const totals = async () => (await examMarksService.progress(scope, exam!.id, false))!.rows.reduce((a, x) => ({ students: a.students + x.students, entered: a.entered + x.entered }), { students: 0, entered: 0 });
     await assignmentService.updateClassSubjectMapping(scope, mapping, { isElective: true });
-    for (const s of students) if (s !== ids.Riya) await choose(s, false);
+    // Nobody picked yet: the paper is named, not passed as finished.
+    for (const s of students) await choose(s, false);
+    expect(await totals()).toEqual({ students: 0, entered: 0 });
+    expect((await examMarksService.progress(scope, exam!.id, false))!.rows.length).toBeGreaterThan(0);
+    await expect(examConfigService.transition(scope, { id: exam!.id, target: "under_verification" })).rejects.toThrow(/Nobody is picked yet for Biology/);
+    await choose(ids.Riya!, true);
     expect(await totals()).toEqual({ students: 1, entered: 0 });
     await expect(examConfigService.transition(scope, { id: exam!.id, target: "under_verification" })).rejects.toThrow("1 mark entries");
 

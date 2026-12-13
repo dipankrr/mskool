@@ -41,8 +41,7 @@ export const startCopy = {
     attendance: "Attendance so far",
     attendanceHint: "Mark the days on mskool, bring in totals per student, or leave it out",
     attendanceOptions: { mark: "Mark those days", totals: "Bring in totals", leave: "Leave out" },
-    markNote: (start: string) =>
-      `Your first day on mskool becomes ${start}, the session start: attendance and billing count from then.`,
+    markNote: (start: string, day: string) => `Attendance counts from the first day you mark, as far back as ${start}. Fees are still billed from ${day}.`,
     totalsNote: "Bringing in totals comes in the next release. It stays on your setup list until then.",
     nextRelease: "Next release",
     exams: "Exams already held",

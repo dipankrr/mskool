@@ -2,11 +2,13 @@
 
 import { FEE_FREQUENCIES, type FeeFrequency, type TemplateDraft } from "@repo/contracts/setup-template";
 import { ArrowDownToLineIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { rupees } from "@/features/fees/desk/format";
 import { setupCopy as feeSetup } from "@/features/fees/desk/setup/copy";
 import { btn } from "@/features/fees/desk/ui";
+import { useActiveContext } from "@/features/session/active-context";
+import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { Seg } from "../shared/ui";
@@ -48,6 +50,8 @@ export function FeesTab({
   session,
   mayCreate,
   haveSettings,
+  haveTerms,
+  yearId,
   onChange,
   run,
 }: {
@@ -55,10 +59,29 @@ export function FeesTab({
   session: { startDate: string; endDate: string };
   mayCreate: boolean;
   haveSettings: boolean;
+  haveTerms: boolean;
+  yearId: string;
   onChange: (draft: TemplateDraft) => void;
   run: (edit: Edit) => void;
 }) {
   const fees = draft.fees;
+  // What the school already chose is what gets charged, so the year adds up by it.
+  const { scopeArgs, has } = useActiveContext();
+  const year = { ...scopeArgs(), academicYearId: yearId };
+  const reads = { enabled: mayCreate && has("fee_structure:read") };
+  const settings = trpc.fees.settings.getSession.useQuery(year, reads);
+  const plans = trpc.fees.structure.list.useQuery({ ...year, includeHistory: false }, reads);
+  const terms = trpc.academic.term.list.useQuery(year, { enabled: haveTerms && has("academic_year:read") });
+  const hasPlans = Boolean(plans.data?.length);
+  const charged = useMemo(() => {
+    const keys = sessionMonths(session).map((m) => m.key);
+    const own = haveSettings || hasPlans ? settings.data?.chargedMonths : undefined;
+    return {
+      ...draft,
+      terms: haveTerms && terms.data?.length ? terms.data.map((x) => ({ name: x.name, startDate: x.startDate, endDate: x.endDate, weightage: 0 })) : draft.terms,
+      fees: own ? { ...fees, months: own.map((k) => keys.indexOf(k)).filter((i) => i >= 0) } : fees,
+    };
+  }, [draft, fees, session, haveSettings, hasPlans, haveTerms, settings.data, terms.data]);
   if (!mayCreate) return <Info calm>{F.noRight}</Info>;
   return (
     <div className="space-y-4 pt-5">
@@ -76,8 +99,8 @@ export function FeesTab({
       </div>
       {fees.on ? (
         <>
-          <Amounts draft={draft} session={session} onChange={onChange} run={run} />
-          <Due draft={draft} session={session} have={haveSettings} onChange={onChange} />
+          <Amounts draft={draft} charged={charged} session={session} onChange={onChange} run={run} />
+          <Due draft={draft} session={session} have={haveSettings || hasPlans} onChange={onChange} />
         </>
       ) : null}
     </div>
@@ -91,11 +114,14 @@ const firstCol = "sticky left-0 z-[1] min-w-[96px] bg-card pl-0 sm:min-w-[130px]
 
 function Amounts({
   draft,
+  charged,
   session,
   onChange,
   run,
 }: {
   draft: TemplateDraft;
+  /** The draft with the school's own months and terms, for adding up the year. */
+  charged: TemplateDraft;
   session: { startDate: string; endDate: string };
   onChange: (draft: TemplateDraft) => void;
   run: (edit: Edit) => void;
@@ -155,7 +181,7 @@ function Amounts({
           <tbody>
             {rows.map((r) => {
               const plan = r.plan === null ? undefined : fees.plans[r.plan];
-              const year = yearTotals(plan, draft, session);
+              const year = yearTotals(plan, charged, session);
               return (
                 <tr key={r.key}>
                   <td className={cn("border-b py-2 pr-2 align-top leading-8 font-semibold", firstCol)}>

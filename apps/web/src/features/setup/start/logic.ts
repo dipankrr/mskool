@@ -89,9 +89,9 @@ export type StartView = {
   gap: boolean;
   gapDays: number;
   attendance: AttendanceBefore;
-  /** The first day that will really be saved (null = the session start). */
+  /** The first day that will be saved (null = the session start). */
   savedFirstDay: string | null;
-  /** The day counting and billing start from, for the live list. */
+  /** The day billing starts from, for the live list. */
   countFrom: string;
   /** Visible questions not answered yet. */
   left: number;
@@ -101,7 +101,9 @@ export function viewOf(a: StartAnswers, sessionStart: string, firstDay: string):
   const gap = firstDay > sessionStart;
   const gapDays = gap ? workingDaysBetween(sessionStart, firstDay) : 0;
   const attendance = a.attendanceBefore ?? defaultAttendance(gapDays);
-  const savedFirstDay = gap && attendance !== "mark" ? firstDay : null;
+  // Marking the earlier days only moves where attendance counts from: billing
+  // still starts on the first day.
+  const savedFirstDay = gap ? firstDay : null;
 
   let left = 0;
   if (!a.oldDues) left += 1;

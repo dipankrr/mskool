@@ -405,6 +405,11 @@ export type ListSummariesInput = z.infer<typeof listSummariesSchema>;
 export const attendanceSummarySelectSchema = createSelectSchema(attendanceSummary);
 export type AttendanceSummary = z.infer<typeof attendanceSummarySelectSchema>;
 
+/** A stored row covers its whole period; `soFar` stops at today. Only when one student is asked for. */
+export const attendanceSummaryRowSchema = attendanceSummarySelectSchema.extend({
+  soFar: z.object({ workingDays: z.number().int(), percentage: z.string() }).nullable().optional(),
+});
+
 // ---------------------------------------------------------------------------
 // Office reads for the web desk (ADR-086): who was where on a day, the recent
 // trend, and each section month by month. All read the authoritative

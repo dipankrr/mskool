@@ -4,6 +4,7 @@ import {
   feesBillingService,
   feesService,
   organizationService,
+  setupService,
   studentService,
   todayInIst,
 } from "@repo/services";
@@ -45,7 +46,7 @@ const w = {} as {
 };
 
 let counter = 0;
-async function student(tag: string, enrollmentDate: string, admissionDate?: string) {
+async function student(tag: string, enrollmentDate?: string, admissionDate?: string, isNewAdmission?: boolean) {
   counter += 1;
   const row = await studentService.createStudent(w.scope, {
     admissionNumber: `${RUN}-${tag}-${counter}`,
@@ -59,7 +60,8 @@ async function student(tag: string, enrollmentDate: string, admissionDate?: stri
     studentId: row.id,
     academicYearId: w.yearId,
     classId: w.classId,
-    enrollmentDate,
+    ...(enrollmentDate ? { enrollmentDate } : {}),
+    ...(isNewAdmission === undefined ? {} : { isNewAdmission }),
   } as Parameters<typeof enrollmentService.createEnrollment>[1]);
   return { id: row.id, enrollmentId: enrollment.id };
 }
@@ -247,6 +249,44 @@ describe("fees for a school that joins mid-session (ADR-087)", () => {
     expect(dues.filter((d) => d.feeHeadId === w.tuitionId)[0]?.periodKey).toBe(
       `${w.startYear + 1}-01`,
     );
+  });
+
+  it("an existing student typed in late with no dates is not billed again for fees already taken", async () => {
+    const bill = async (st: { id: string; enrollmentId: string }) => {
+      const { assignment } = await feesBillingService.billEnrollment(w.scope, { enrollmentId: st.enrollmentId }, w.adminId);
+      return { assignment, dues: await duesOf(st.id) };
+    };
+    // Typed in after Start billing, no admission date, "not a new admission".
+    await db.update(academicYears).set({ onMskoolFrom: `${w.startYear}-04-05` }).where(eq(academicYears.id, w.yearId));
+    const blank = await student("Blank", undefined, undefined, false);
+    const { assignment, dues } = await bill(blank);
+    expect(assignment).toMatchObject({ isNewStudent: false, feeEffectiveFrom: `${w.startYear}-04-05` });
+    expect(dues.some((d) => d.feeHeadId === w.annualId)).toBe(false);
+    // The same record marked as a new admission pays it.
+    const fresh = await bill(await student("BlankNew", undefined, undefined, true));
+    expect(fresh.assignment.isNewStudent).toBe(true);
+    expect(fresh.dues.some((d) => d.feeHeadId === w.annualId)).toBe(true);
+    await db.update(academicYears).set({ onMskoolFrom: w.firstDay }).where(eq(academicYears.id, w.yearId));
+  });
+
+  it("a monthly fee ticked as taken skips only the month the first day falls in", async () => {
+    await feesBillingService.setSessionSettings(w.scope, w.yearId, { takenBeforeMskool: [w.annualId, w.tuitionId] });
+    const st = await student("Ticked", `${w.startYear}-04-01`, `${w.startYear}-04-01`);
+    await feesBillingService.billEnrollment(w.scope, { enrollmentId: st.enrollmentId }, w.adminId);
+    expect((await duesOf(st.id)).filter((d) => d.feeHeadId === w.tuitionId).map((d) => d.periodKey.slice(5))).toEqual(["01", "02", "03"]);
+    await feesBillingService.setSessionSettings(w.scope, w.yearId, { takenBeforeMskool: [w.annualId] });
+  });
+
+  it("the first day can't move once anyone is billed", async () => {
+    await expect(academicService.updateAcademicYear(w.scope, w.yearId, { onMskoolFrom: `${w.startYear}-09-01` })).rejects.toThrow(/already started/);
+    const answers = { attendanceBefore: "mark" as const };
+    await expect(setupService.saveAnswers(w.scope, w.adminId, { answers, onMskoolFrom: `${w.startYear}-09-01` })).rejects.toThrow(/already started/);
+    // The same day again is fine, and marking the days before doesn't move it.
+    await setupService.saveAnswers(w.scope, w.adminId, { answers, onMskoolFrom: w.firstDay });
+    const [year] = await db.select().from(academicYears).where(eq(academicYears.id, w.yearId));
+    expect(year).toMatchObject({ onMskoolFrom: w.firstDay, attendanceFromStart: true });
+    const status = await setupService.getStatus(w.scope);
+    expect(status).toMatchObject({ live: true, answered: true, midYear: true });
   });
 
   it("a school counting from the session start: fees taken in the run-up aren't billed to students already in", async () => {

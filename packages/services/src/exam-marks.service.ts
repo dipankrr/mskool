@@ -1,5 +1,5 @@
 import { byRoll } from "./roll-order";
-import { loadSubjectsTaken, loadTakers, sitsPaper } from "./subject-lookup";
+import { inPaperClass, loadSubjectsTaken, loadTakers, sitsPaper } from "./subject-lookup";
 import { assignmentIsCurrent } from "./assignment-access.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { attendanceToDate } from "./attendance-to-date";
@@ -944,46 +944,45 @@ export class ExamMarksService {
       .where(and(eq(exams.id, examId), eq(exams.schoolId, schoolId)));
     if (!exam) return null;
 
-    const schedules = await db
-      .select({ id: examSubjectSchedules.id, sectionId: examSubjectSchedules.sectionId })
+    const papers = await db
+      .select({ id: examSubjectSchedules.id, classId: examSubjectSchedules.classId, sectionId: examSubjectSchedules.sectionId, subjectId: examSubjectSchedules.subjectId })
       .from(examSubjectSchedules)
       .where(and(eq(examSubjectSchedules.examId, examId), eq(examSubjectSchedules.classId, classId)));
-
+    const paperIds = papers.map((p) => p.id);
+    const [takers, parts, entries] = await Promise.all([
+      loadTakers(db, { schoolId, academicYearId: exam.academicYearId, classIds: [classId] }),
+      paperIds.length === 0
+        ? []
+        : db
+            .select({ scheduleId: examComponents.scheduleId, count: sql<number>`count(*)::int` })
+            .from(examComponents)
+            .where(inArray(examComponents.scheduleId, paperIds))
+            .groupBy(examComponents.scheduleId),
+      paperIds.length === 0
+        ? []
+        : db
+            .select({
+              scheduleId: studentComponentResults.scheduleId,
+              studentId: studentComponentResults.studentId,
+              entered: sql<number>`count(*) FILTER (WHERE ${studentComponentResults.resultStatus} <> 'draft')::int`,
+              verified: sql<number>`count(*) FILTER (WHERE ${studentComponentResults.resultStatus} = 'verified')::int`,
+            })
+            .from(studentComponentResults)
+            .where(inArray(studentComponentResults.scheduleId, paperIds))
+            .groupBy(studentComponentResults.scheduleId, studentComponentResults.studentId),
+    ]);
     let expectedEntries = 0;
     let enteredEntries = 0;
     let verifiedEntries = 0;
-    for (const schedule of schedules) {
-      const cohortWhere = schedule.sectionId
-        ? eq(studentEnrollmentsSection.sectionId, schedule.sectionId)
-        : eq(studentEnrollmentsSection.classId, classId);
-      const [cohort] = await db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(studentEnrollmentsSection)
-        .where(
-          and(
-            eq(studentEnrollmentsSection.classId, classId),
-            eq(studentEnrollmentsSection.academicYearId, exam.academicYearId),
-            inArray(studentEnrollmentsSection.enrollmentStatus, [...ENROLLED_STATUSES]),
-            cohortWhere,
-          ),
-        );
-      const [components] = await db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(examComponents)
-        .where(eq(examComponents.scheduleId, schedule.id));
-      expectedEntries += (cohort?.count ?? 0) * (components?.count ?? 0);
-
-      const [entryCounts] = await db
-        .select({
-          entered: sql<number>`count(*) FILTER (WHERE ${studentComponentResults.resultStatus} <> 'draft')::int`,
-          verified: sql<number>`count(*) FILTER (WHERE ${studentComponentResults.resultStatus} = 'verified')::int`,
-        })
-        .from(studentComponentResults)
-        .where(eq(studentComponentResults.scheduleId, schedule.id));
-      enteredEntries += entryCounts?.entered ?? 0;
-      verifiedEntries += entryCounts?.verified ?? 0;
+    for (const p of papers) {
+      const sitting = new Set(takers.filter((t) => sitsPaper(t, p)).map((t) => t.studentId));
+      expectedEntries += sitting.size * (parts.find((x) => x.scheduleId === p.id)?.count ?? 0);
+      for (const e of entries) {
+        if (e.scheduleId !== p.id || !sitting.has(e.studentId)) continue;
+        enteredEntries += e.entered;
+        verifiedEntries += e.verified;
+      }
     }
-
 
     // Below-bar, scoped to THIS class: eligibility rows carry no class, so
     // join the year's enrollment — a sibling class's below-bar students
@@ -1182,9 +1181,10 @@ export class ExamMarksService {
         if (own) own.n++;
         else cohorts.push({ sectionId: t.sectionId, n: 1 });
       }
-      // A section paper whose section has nobody enrolled still gets its row.
-      if (schedule.sectionId !== null && cohorts.length === 0) {
-        cohorts.push({ sectionId: schedule.sectionId, n: 0 });
+      // A paper nobody takes yet still gets its rows, so it can't go unseen.
+      if (cohorts.length === 0) {
+        const where = schedule.sectionId !== null ? [schedule.sectionId] : [...new Set(takers.filter((t) => inPaperClass(t, schedule)).map((t) => t.sectionId))];
+        cohorts.push(...where.map((sectionId) => ({ sectionId, n: 0 })));
       }
       for (const cohort of cohorts) {
         const k = key(schedule.id, cohort.sectionId);

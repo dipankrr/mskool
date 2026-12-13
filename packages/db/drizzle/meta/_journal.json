@@ -568,6 +568,13 @@
       "when": 1796936176460,
       "tag": "0080_school_setup",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1797167899525,
+      "tag": "0081_setup_by_session",
+      "breakpoints": true
     }
   ]
 }

@@ -238,10 +238,10 @@ describe("planDues: rules", () => {
     expect(halves).toHaveLength(0);
   });
 
-  it("fees taken before mskool leave monthly lines and other heads alone", () => {
+  it("fees taken before mskool skip the month mskool starts in, and leave other heads alone", () => {
     const takenBefore = { headIds: new Set(["tuition"]), from: "2026-12-15" };
     const monthly = plan(schedule("monthly", 100000n), { effectiveFrom: "2026-12-15", takenBefore });
-    expect(monthly.map((d) => d.periodKey)).toEqual(["2026-12", "2027-01", "2027-02", "2027-03"]);
+    expect(monthly.map((d) => d.periodKey)).toEqual(["2027-01", "2027-02", "2027-03"]);
 
     const other = { headIds: new Set(["annual"]), from: "2026-12-15" };
     expect(plan(schedule("once", 500000n), { takenBefore: other })).toHaveLength(1);

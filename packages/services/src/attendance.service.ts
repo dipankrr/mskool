@@ -46,7 +46,7 @@ import {
 } from "@repo/db/schema";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 
-import { countAttendance, monthBounds } from "./attendance-counting";
+import { attendancePercent, countAttendance, hasAttendanceMarks, monthBounds } from "./attendance-counting";
 import {
   SCHOOL_DAY_TYPES,
   applyRange,
@@ -62,6 +62,7 @@ import {
   shiftYears,
   type PatternDay,
 } from "./calendar-tools";
+import { coversDay } from "@repo/contracts/setup-template";
 import { loadCountingInputs } from "./attendance-to-date";
 import { todayInIst } from "./enrollment-status";
 
@@ -496,31 +497,47 @@ export class AttendanceService {
    * missing date from it (from `startFrom` when the school joins mid-session),
    * then lay the holidays and exam days on top.
    */
-  async setupCalendar(scope: DataScope, input: SetupCalendarInput, actorId: string | null) {
+  async setupCalendar(
+    scope: DataScope,
+    input: SetupCalendarInput & {
+      /** Parts of the session with a different week, written with it or not at all. */
+      weekChanges?: readonly { from: string; to: string; weekdays: PatternDay[] }[];
+    },
+    actorId: string | null,
+  ) {
     const year = await this.yearForCalendar(scope, input.academicYearId);
     const schoolId = requireSchoolId(scope);
     const organizationId = scope.organizationId;
     if (input.startFrom && (input.startFrom < year.startDate || input.startFrom > year.endDate)) {
       throw refuse("BAD_REQUEST", "Pick a start date inside this session.");
     }
+    const ranges = fitToSession(
+      (input.weekChanges ?? []).reduce<WeekRange[]>((all, change) => applyRange(all, { ...change, weekdays: [...change.weekdays] }), [
+        { from: year.startDate, to: year.endDate, weekdays: [...input.weekdays] },
+      ]),
+      year.startDate,
+      year.endDate,
+    );
     const entryDates = new Map<string, { dayType: SetCalendarDaysInput["dayType"]; reason: string | null }>();
     for (const entry of input.entries) {
       if (entry.from < year.startDate || entry.to > year.endDate) {
         throw refuse("BAD_REQUEST", `"${entry.reason ?? entry.from}" falls outside this session (${year.startDate} to ${year.endDate}).`);
       }
       for (const iso of datesBetween(entry.from, entry.to)) {
+        // A run of exam or half days keeps the Sundays inside it off.
+        if (!coversDay(entry, iso, patternDayType(weekAt(ranges, iso)!, iso) !== "weekend")) continue;
         entryDates.set(iso, { dayType: entry.dayType, reason: entry.reason ?? null });
       }
     }
 
     return db.transaction(async (tx) => {
-      await saveWeekPattern(tx, organizationId, schoolId, year, input.weekdays, actorId);
+      await saveRanges(tx, organizationId, schoolId, year.id, ranges, actorId);
       const generated = await fillFromPattern(
         tx,
         organizationId,
         schoolId,
         year.id,
-        () => input.weekdays,
+        (iso) => weekAt(ranges, iso)!,
         datesBetween(input.startFrom ?? year.startDate, year.endDate),
         actorId,
       );
@@ -1723,7 +1740,7 @@ export class AttendanceService {
   }
 
   async listSummaries(scopes: DataScope[], input: ListSummariesInput) {
-    return db
+    const rows = await db
       .select({ summary: attendanceSummary })
       .from(attendanceSummary)
       .innerJoin(
@@ -1745,7 +1762,34 @@ export class AttendanceService {
           scopeWhere(scopes, ENROLLMENT_SCOPE_COLUMNS),
         ),
       )
-      .then((rows) => rows.map((r) => r.summary));
+      .then((found) => found.map((r) => r.summary));
+    const [first] = rows;
+    if (!input.studentId || !first) return rows;
+
+    // The stored rows count every working day of their period, the ones still
+    // to come too. One student's page shows how they stand today (ADR-061).
+    const inputs = await loadCountingInputs(db, { schoolId: first.schoolId, academicYearId: input.academicYearId, studentIds: [input.studentId] });
+    const asOf = todayInIst();
+    return rows.map((row) => {
+      const term = inputs.terms.find((t) => t.id === row.termId);
+      const span =
+        row.periodType === "monthly"
+          ? monthBounds(`${row.year}-${String(row.month).padStart(2, "0")}`)
+          : row.periodType === "term"
+            ? term && { from: term.startDate, to: term.endDate }
+            : inputs.year && { from: inputs.year.startDate, to: inputs.year.endDate };
+      if (!span) return { ...row, soFar: null };
+      const counts = countAttendance({
+        workingDates: inputs.workingDates,
+        statuses: inputs.statusesByStudent.get(row.studentId) ?? [],
+        ranges: inputs.rangesByStudent.get(row.studentId) ?? [],
+        ...span,
+        asOf,
+        lateCountsAsPresent: inputs.lateCountsAsPresent,
+      });
+      const soFar = hasAttendanceMarks(counts) ? { workingDays: counts.workingDays, percentage: attendancePercent(counts.daysAttended, counts.workingDays) } : null;
+      return { ...row, soFar };
+    });
   }
 
   /**

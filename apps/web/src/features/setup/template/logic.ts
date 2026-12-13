@@ -1,9 +1,16 @@
 import {
   BAND_NAMES,
   CLASS_LADDER,
+  DEFAULT_WEEK,
+  PLAIN_PASS_RULE,
   bandOf,
+  classKey,
+  classRank,
+  coversDay,
+  gradingPreset,
   gradingProblem,
   mainSubjectType,
+  placeClasses,
   sectionNames,
   type ApplyTemplateOutput,
   type Band,
@@ -24,7 +31,6 @@ export const MIN_SECTIONS = 1;
 export const MAX_SECTIONS = 8;
 const MAX_SUBJECTS = 60;
 const MAX_CLASSES = 25;
-const MAX_ORDER = 20;
 const MAX_TERMS = 6;
 const MAX_GRADES = 20;
 const MAX_TYPES = 12;
@@ -59,11 +65,14 @@ export function thirdLanguageSubject(a: TemplateAnswers, draft: TemplateDraft): 
   return draft.subjects.find((s) => same(s, name)) ?? null;
 }
 
+/** The stage its name says, else the one its position falls in: a school may number Class 1 as 4. */
+const stageOf = (c: Pick<Class, "name" | "order">): Band => bandOf(classRank(c.name) ?? c.order);
+
 /** Classes in order, cut into bands (Pre-primary, Primary…) for the grid's header rows. */
 export function bands(draft: TemplateDraft): { band: Band; name: string; classes: Class[] }[] {
   const out: { band: Band; name: string; classes: Class[] }[] = [];
   for (const c of [...draft.classes].sort((x, y) => x.order - y.order)) {
-    const band = bandOf(c.order);
+    const band = stageOf(c);
     const last = out[out.length - 1];
     if (last && last.band === band) last.classes.push(c);
     else out.push({ band, name: BAND_NAMES[band], classes: [c] });
@@ -91,8 +100,10 @@ export function toggleSubject(draft: TemplateDraft, className: string, subject: 
  * new section takes the first letter not used yet (A, B, C…).
  */
 export function setSections(draft: TemplateDraft, className: string, n: number): TemplateDraft {
-  const count = Math.max(MIN_SECTIONS, Math.min(MAX_SECTIONS, n));
-  return mapClass(draft, className, (c) => {
+  const now = draft.classes.find((c) => c.name === className)?.sections.length ?? 0;
+  // A copied class may hold more than + allows; − still takes one at a time.
+  const count = Math.max(MIN_SECTIONS, n > now ? Math.min(Math.max(MAX_SECTIONS, now), n) : n);
+  const next = mapClass(draft, className, (c) => {
     const sections = c.sections.slice(0, count);
     for (const letter of sectionNames(12)) {
       if (sections.length >= count) break;
@@ -101,6 +112,15 @@ export function setSections(draft: TemplateDraft, className: string, n: number):
     for (let i = sections.length + 1; sections.length < count; i++) sections.push(String(i));
     return { ...c, sections };
   });
+  const left = next.classes.find((c) => c.name === className)?.sections ?? [];
+  // A plan for some sections lets go of one that's gone. With none left it goes
+  // too: an empty list would make it everyone's.
+  const plans = draft.fees.plans.flatMap((p) => {
+    if (!same(p.className, className) || p.sections.length === 0) return [p];
+    const sections = p.sections.filter((x) => left.some((y) => same(x, y)));
+    return sections.length ? [{ ...p, sections }] : [];
+  });
+  return { ...next, fees: { ...draft.fees, plans } };
 }
 
 export function renameClass(draft: TemplateDraft, from: string, raw: string): Edit {
@@ -166,25 +186,45 @@ export function removeSubject(draft: TemplateDraft, subject: string): TemplateDr
 }
 
 /**
- * A new class goes after the highest one, unless its name is on the ladder
- * ("Class 11") and that place is free.
+ * A new class goes where its name says ("Class 11", "Play Group"), with the
+ * classes above it moved up if they're in the way; else after the highest one.
  */
 export function addClass(draft: TemplateDraft, raw: string, sections: number): Edit {
   const name = raw.trim();
   const dup = draft.classes.find((c) => same(c.name, name));
   if (dup) return { error: t.draft.duplicateClass(dup.name) };
   if (draft.classes.length >= MAX_CLASSES) return { error: t.draft.tooManyClasses };
-  const taken = new Set(draft.classes.map((c) => c.order));
+  // The same class written another way ("Class 1" beside "Grade 1") is already there.
+  const twin = draft.classes.find((c) => classKey(c.name) === classKey(name));
+  if (twin) return { error: t.draft.duplicateClass(twin.name) };
   const ladder = CLASS_LADDER.find((c) => same(c.name, name));
   const highest = draft.classes.reduce((m, c) => Math.max(m, c.order), 0);
-  const order = ladder && !taken.has(ladder.order) ? ladder.order : Math.min(MAX_ORDER, highest + 1);
+  const placed = placeClasses(
+    draft.classes.map((c) => ({ id: c.name, name: c.name, order: c.order })),
+    [...draft.classes.map(({ name, order }) => ({ name, order })), { name, order: classRank(name) ?? highest + 1 }],
+  );
+  const order = placed.fresh[0]!.order;
+  const moved = new Map(placed.moves.map((m) => [m.id, m.order]));
   // It starts with the subjects of the nearest class at the same stage (Class 12 takes Class 11's), else none.
-  const band = bandOf(order);
+  const band = stageOf({ name, order });
   const near = [...draft.classes]
-    .filter((c) => bandOf(c.order) === band)
+    .filter((c) => stageOf(c) === band)
     .sort((x, y) => Math.abs(x.order - order) - Math.abs(y.order - order))[0];
   const added: Class = { name: ladder?.name ?? name, order, sections: sectionNames(sections), subjects: near ? [...near.subjects] : [], electives: near?.electives ? [...near.electives] : [] };
-  return { draft: { ...draft, classes: [...draft.classes, added].sort((x, y) => x.order - y.order) } };
+  const others = draft.classes.map((c) => ({ ...c, order: moved.get(c.name) ?? c.order }));
+  return { draft: { ...draft, classes: [...others, added].sort((x, y) => x.order - y.order) } };
+}
+
+/** Swaps a class with the one above (-1) or below (1) it. */
+export function moveClass(draft: TemplateDraft, className: string, by: -1 | 1): TemplateDraft {
+  const classes = [...draft.classes].sort((x, y) => x.order - y.order);
+  const i = classes.findIndex((c) => c.name === className);
+  const a = classes[i];
+  const b = classes[i + by];
+  if (!a || !b) return draft;
+  classes[i] = { ...b, order: a.order };
+  classes[i + by] = { ...a, order: b.order };
+  return { ...draft, classes };
 }
 
 export function removeClass(draft: TemplateDraft, className: string): TemplateDraft {
@@ -399,9 +439,10 @@ export function schoolDays(draft: TemplateDraft, session: SessionDates): number 
   for (let ms = at(session.startDate); ms <= at(session.endDate); ms += 86_400_000) {
     const iso = new Date(ms).toISOString().slice(0, 10);
     // The last entry over a day wins, as it does when the calendar is made.
-    const named = days.filter((d) => d.from <= iso && iso <= d.to).at(-1);
     const now = weekChanges.filter((c) => c.from <= iso && iso <= c.to).at(-1)?.week ?? week;
-    if (named ? named.dayType !== "holiday" : now[new Date(ms).getUTCDay()] !== "weekend") n++;
+    const open = now[new Date(ms).getUTCDay()] !== "weekend";
+    const named = days.filter((d) => coversDay(d, iso, open)).at(-1);
+    if (named ? named.dayType !== "holiday" : open) n++;
   }
   return n;
 }
@@ -448,6 +489,24 @@ export function draftProblem(
   const late = draft.fees.lateFee;
   if (draft.fees.on && late && !(late.value > 0)) return { tab: "fees", text: D.fees.badLate };
   return null;
+}
+
+/**
+ * The draft to send. Creating leaves alone what the school already has, and
+ * the tabs for it are hidden, so a half-finished edit left there must not stop
+ * everything else.
+ */
+export function forCreate(draft: TemplateDraft, have: { terms: boolean; calendar: boolean; scale: boolean; rule: boolean }, session: SessionDates): TemplateDraft {
+  const none = { terms: true, weights: true, grading: true, calendar: true, rule: true };
+  const fees = { ...draft.fees, on: false };
+  const bad = (check: Partial<typeof none>) => draftProblem({ ...draft, fees }, { ...none, ...check }, session) !== null;
+  return {
+    ...draft,
+    terms: have.terms && bad({ terms: false }) ? [] : draft.terms,
+    calendar: have.calendar && bad({ calendar: false }) ? { week: [...DEFAULT_WEEK], weekChanges: [], days: [] } : draft.calendar,
+    grading: have.scale && bad({ grading: false }) ? gradingPreset("five") : draft.grading,
+    passRule: have.rule && bad({ rule: false }) ? { ...PLAIN_PASS_RULE } : draft.passRule,
+  };
 }
 
 /** Soft and hard problems with the terms. Hard ones stop Create. */

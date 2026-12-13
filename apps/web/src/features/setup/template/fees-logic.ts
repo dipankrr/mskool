@@ -1,4 +1,4 @@
-import type { FeeFrequency, TemplateDraft } from "@repo/contracts/setup-template";
+import { fitPeriods, mostlyCharged, type FeeFrequency, type TemplateDraft } from "@repo/contracts/setup-template";
 
 import { templateCopy as t } from "./copy";
 import type { Edit } from "./logic";
@@ -31,11 +31,19 @@ export function feeRows(draft: TemplateDraft): FeeRow[] {
   return [...draft.classes]
     .sort((a, b) => a.order - b.order)
     .flatMap((c): FeeRow[] => {
-      const own = draft.fees.plans.flatMap((p, i) => (same(p.className, c.name) ? [{ sections: p.sections, plan: i }] : []));
-      // The first row keeps one key whether or not it has a plan, so typing its first amount never loses the cursor.
-      return own.length
-        ? own.map((p, n) => ({ ...p, key: n ? `${c.name}|${p.plan}` : c.name, className: c.name }))
-        : [{ key: c.name, className: c.name, sections: [], plan: null }];
+      const own: { sections: string[]; plan: number | null }[] = draft.fees.plans.flatMap((p, i) => (same(p.className, c.name) ? [{ sections: p.sections, plan: i }] : []));
+      // Plans for some sections only: the sections nobody planned for get a row of their own.
+      const uncovered = own.some((p) => p.sections.length === 0) ? [] : c.sections.filter((s) => !own.some((p) => p.sections.some((x) => same(x, s))));
+      if (own.length === 0) own.push({ sections: [], plan: null });
+      else if (uncovered.length) own.push({ sections: uncovered, plan: null });
+      // A row keeps its key whether or not it has a plan, so typing its first amount never loses the cursor.
+      const seen = new Map<string, number>();
+      return own.map((p) => {
+        const base = [c.name, ...p.sections].join("|");
+        const n = seen.get(base) ?? 0;
+        seen.set(base, n + 1);
+        return { ...p, key: n ? `${base}#${n}` : base, className: c.name };
+      });
     });
 }
 
@@ -56,10 +64,10 @@ export const lineOf = (plan: FeePlan | undefined, type: string): FeeLine | undef
  * began: months set by hand are told apart by its amount, and not by one
  * half typed. A plan left with no amounts stays, and isn't created.
  */
-export function setAmount(draft: TemplateDraft, row: Pick<FeeRow, "className" | "plan">, type: FeeType, amount: number | null, base?: FeeLine): TemplateDraft {
+export function setAmount(draft: TemplateDraft, row: Pick<FeeRow, "className" | "plan" | "sections">, type: FeeType, amount: number | null, base?: FeeLine): TemplateDraft {
   const plans = [...draft.fees.plans];
   const at = row.plan ?? plans.length;
-  const plan: FeePlan = plans[at] ?? { className: row.className, name: t.draft.fees.planName(row.className), sections: [], lines: [] };
+  const plan: FeePlan = plans[at] ?? { className: row.className, name: t.draft.fees.planName([row.className, ...row.sections].join(" ")), sections: [...row.sections], lines: [] };
   const now = lineOf(plan, type.name);
   if (amount === null && !now) return draft;
   const from = base ?? now;
@@ -67,7 +75,7 @@ export function setAmount(draft: TemplateDraft, row: Pick<FeeRow, "className" | 
     amount === null
       ? null
       : from
-        ? { ...from, type: type.name, amount, periods: from.periods?.map((p) => (p === from.amount ? amount : p)) ?? null }
+        ? { ...from, type: type.name, amount, periods: from.periods?.map((p) => (p === from.amount ? amount : p)) ?? null, ...(from.off ? { off: Object.fromEntries(Object.entries(from.off).map(([i, p]) => [i, p === from.amount ? amount : p])) } : {}) }
         : { type: type.name, frequency: type.frequency, whoPays: type.whoPays, amount, periods: null };
   const rest = plan.lines.filter((l) => l !== now);
   plans[at] = { ...plan, lines: line ? [...rest, line] : rest };
@@ -98,15 +106,15 @@ const mapLines = (draft: TemplateDraft, type: string, fn: (l: FeeLine) => FeeLin
 export function updateFeeType(draft: TemplateDraft, name: string, patch: Partial<Pick<FeeType, "frequency" | "whoPays">>): TemplateDraft {
   return withFees(draft, {
     types: draft.fees.types.map((x) => (x.name === name ? { ...x, ...patch } : x)),
-    plans: mapLines(draft, name, (l) => ({ ...l, ...patch, periods: patch.frequency && patch.frequency !== l.frequency ? null : l.periods })),
+    plans: mapLines(draft, name, (l) => ({ ...l, ...patch, ...(patch.frequency && patch.frequency !== l.frequency ? { periods: null, dueDates: null, off: undefined } : {}) })),
   });
 }
 
 export function setWhoPays(draft: TemplateDraft, name: string, who: WhoPays): TemplateDraft {
   const type = draft.fees.types.find((x) => x.name === name);
   if (!type) return draft;
-  const category = who === "some" ? "optional" : isOptional(type) ? (type.frequency === "once" ? "one_time" : "regular") : type.category;
-  const next = withFees(draft, { types: draft.fees.types.map((x) => (x.name === name ? { ...x, category } : x)) });
+  const category = who === "some" ? "optional" : isOptional(type) ? (type.was ?? (type.frequency === "once" ? "one_time" : "regular")) : type.category;
+  const next = withFees(draft, { types: draft.fees.types.map((x) => (x.name === name ? { ...x, category, was: who !== "some" ? undefined : isOptional(type) ? type.was : type.category } : x)) });
   return who === "some" ? next : updateFeeType(next, name, { whoPays: who });
 }
 
@@ -155,9 +163,17 @@ export function toggleMonth(draft: TemplateDraft, index: number, total: number):
     // A line priced month by month follows too.
     plans: draft.fees.plans.map((p) => ({
       ...p,
-      lines: p.lines.map((l) =>
-        l.frequency === "monthly" && l.periods?.length === total ? { ...l, periods: l.periods.map((a, i) => (i === index ? (on ? null : l.amount) : a)) } : l,
-      ),
+      lines: p.lines.map((l) => {
+        if (l.frequency !== "monthly" || l.periods?.length !== total) return l;
+        const { [index]: was, ...off } = l.off ?? {};
+        // Back on: what it cost before, or the amount if this fee is charged most months.
+        const back = was !== undefined ? was : mostlyCharged(now.map((i) => l.periods![i] ?? null)) ? l.amount : null;
+        return {
+          ...l,
+          periods: l.periods.map((a, i) => (i === index ? (on ? null : back) : a)),
+          off: on ? { ...off, [index]: l.periods[index]! } : off,
+        };
+      }),
     })),
   });
 }
@@ -179,7 +195,7 @@ const SIZE = { monthly: 1, quarterly: 3, half_yearly: 6 } as const;
 /** What a line adds up to over the year. */
 export function yearOf(line: FeeLine, draft: TemplateDraft, session: Session): number {
   const flags = usual(line.frequency, draft, session);
-  if (line.periods?.length === flags.length) return line.periods.reduce<number>((n, p) => n + (p ?? 0), 0);
+  if (line.periods) return fitPeriods(line.periods, flags.length, line.amount).reduce<number>((n, p) => n + (p ?? 0), 0);
   return flags.filter(Boolean).length * line.amount;
 }
 
@@ -198,10 +214,12 @@ export function cellNote(line: FeeLine | undefined, type: FeeType): string | nul
     line.frequency !== type.frequency ? F.freq[line.frequency] : null,
     line.whoPays !== type.whoPays ? F.who[line.whoPays] : null,
     changed ? F.changed(changed) : null,
+    line.dueDates?.some(Boolean) ? F.ownDates : null,
   ].filter((x): x is string => Boolean(x));
   return parts.length ? parts.join(" · ") : null;
 }
 
 export const plansMade = (draft: TemplateDraft): number => (draft.fees.on ? draft.fees.plans.filter((p) => planned(p, draft.fees).length > 0).length : 0);
-export const classesWithoutFees = (draft: TemplateDraft): number => 
-  draft.classes.filter((c) => !draft.fees.plans.some((p) => same(p.className, c.name) && planned(p, draft.fees).length > 0)).length;
+/** Classes with a row, the whole class or some of its sections, that no plan will cover. */
+export const classesWithoutFees = (draft: TemplateDraft): number =>
+  new Set(feeRows(draft).filter((r) => planned(r.plan === null ? undefined : draft.fees.plans[r.plan], draft.fees).length === 0).map((r) => r.className)).size;

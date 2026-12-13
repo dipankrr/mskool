@@ -100,7 +100,9 @@ export const setupCopy = {
     overBody: "This clears your day-one answers and skipped steps. Classes, subjects and the rest stay as they are.",
     overDo: "Start over",
   },
+  locked: "An organisation admin does this one",
   works: "What works already",
+  worksSkipped: "You skipped a step this needs",
   worksRows: [
     { key: "students", label: "Adding students", ok: "Classes and sections are ready", needs: "Needs classes and sections", req: ["session.sections"] },
     { key: "attendance", label: "Marking attendance", ok: "Working days are set", needs: "Needs students and working days", req: ["people.students", "session.calendar"] },

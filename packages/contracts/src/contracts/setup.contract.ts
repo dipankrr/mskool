@@ -63,6 +63,8 @@ export const setupStatusOutputSchema = z.object({
     .nullable(),
   /** The first-login questions were answered. */
   answered: z.boolean(),
+  /** The school already marks attendance or bills in this session. */
+  live: z.boolean(),
   answers: setupAnswersSchema,
   hidden: z.boolean(),
   /** The school joined partway through the session (first day after the session start). */

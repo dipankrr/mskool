@@ -35,6 +35,12 @@ export function MarksTab({ detail, names, progress }: { detail: Detail; names: N
   const all: Paper[] = useMemo(() => [...detail.papers, ...detail.termGrades], [detail.papers, detail.termGrades]);
   const paperById = useMemo(() => new Map(all.map((p) => [p.id, p])), [all]);
   const rows = useMemo(() => (progress.data?.rows ?? []).filter((r) => r.students > 0 && paperById.has(r.scheduleId)), [progress.data, paperById]);
+  // Papers a whole class sits that no student has been picked for: the exam can't reach Results with one.
+  const nobody = useMemo(() => {
+    const taken = new Set((progress.data?.rows ?? []).filter((r) => r.students > 0).map((r) => r.scheduleId));
+    const empty = new Set((progress.data?.rows ?? []).map((r) => r.scheduleId).filter((id) => !taken.has(id)));
+    return all.filter((p) => p.sectionId === null && empty.has(p.id));
+  }, [progress.data, all]);
   const classIds = useMemo(() => classesOf(all, names), [all, names]);
 
   if (papersEditable(exam.status)) return <Note tone="info">{c.marksTab.notYet}</Note>;
@@ -71,6 +77,7 @@ export function MarksTab({ detail, names, progress }: { detail: Detail; names: N
 
   return (
     <div className="grid gap-4">
+      {nobody.length ? <Note tone="cau">{c.marksTab.nobodyPicked(nobody.map((p) => `${names.subjectName(p.subjectId)} (${names.className(p.classId)})`).join(", "))}</Note> : null}
       <Card className="grid grid-cols-2 gap-6 px-6 py-5 md:grid-cols-4">
         <Stat value={`${ready}/${rows.length}`} label={c.marksTab.summaryReady} sub={c.marksTab.readyOf(rows.length, exam.checkMarks)} tone={ready === rows.length && rows.length > 0 ? "pos" : undefined} />
         <Stat value={studentsAll ? `${Math.round((studentsIn / studentsAll) * 100)}%` : c.none} label={c.marksTab.studentsIn} sub={c.marksTab.studentsOf(studentsAll)} />

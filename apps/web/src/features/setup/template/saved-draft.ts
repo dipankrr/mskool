@@ -11,7 +11,7 @@ export type Work = {
   branchId: string | null;
   step: "school" | "draft";
   /** `from` is what the draft was made from: changing those answers makes a new one. */
-  draft: { from: string; draft: TemplateDraft; third: string | null } | null;
+  draft: { from: string; draft: TemplateDraft; third: string | null; /** Changed by hand since it was made. */ touched?: boolean } | null;
 };
 
 const key = (sessionId: string) => `mskool.setup-draft.v3.${sessionId}`;

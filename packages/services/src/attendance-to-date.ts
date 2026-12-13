@@ -94,7 +94,7 @@ export async function loadCountingInputs(
          FROM ${attendancePolicies} p
         WHERE p.school_id = ${input.schoolId}) AS late,
       (SELECT json_build_object('startDate', y.start_date, 'endDate', y.end_date,
-                                'onMskoolFrom', y.on_mskool_from)
+                                'onMskoolFrom', CASE WHEN y.attendance_from_start THEN NULL ELSE y.on_mskool_from END)
          FROM ${academicYears} y
         WHERE y.id = ${input.academicYearId}
           AND y.school_id = ${input.schoolId}) AS year,
@@ -149,7 +149,8 @@ export async function loadCountingInputs(
   // child's working days, so an existing child is not shown at 15%. A school
   // that marked from the session's first day is unaffected; a section that
   // fell behind after the school started still shows its unmarked days.
-  // A first day on mskool set on the session (ADR-087) replaces the first mark.
+  // A first day on mskool set on the session (ADR-087) replaces the first mark,
+  // unless the school is marking the days before it too.
   const schoolStart = schoolCountingStart(row?.year?.onMskoolFrom ?? null, row?.school_first_mark ?? null);
 
   const rangesByStudent = new Map<string, DateRange[]>();
@@ -251,12 +252,14 @@ export async function loadMskoolCoverage(
       startDate: academicYears.startDate,
       endDate: academicYears.endDate,
       onMskoolFrom: academicYears.onMskoolFrom,
+      fromStart: academicYears.attendanceFromStart,
     })
     .from(academicYears)
     .where(and(eq(academicYears.id, input.academicYearId), eq(academicYears.schoolId, input.schoolId)));
   if (!year) return null;
-  const coverage = mskoolCoverage(input.from ?? year.startDate, input.to ?? year.endDate, year.onMskoolFrom);
-  return { coverage, since: coverage === "fully" ? null : year.onMskoolFrom };
+  const from = year.fromStart ? null : year.onMskoolFrom;
+  const coverage = mskoolCoverage(input.from ?? year.startDate, input.to ?? year.endDate, from);
+  return { coverage, since: coverage === "fully" ? null : from };
 }
 
 /** What the SQL so-far figure needs about one school year, read once per request. */
@@ -289,7 +292,7 @@ export async function loadAttendanceSoFarContext(
     SELECT
       y.start_date::text AS start_date,
       y.end_date::text AS end_date,
-      y.on_mskool_from::text AS on_mskool_from,
+      (CASE WHEN y.attendance_from_start THEN NULL ELSE y.on_mskool_from END)::text AS on_mskool_from,
       (SELECT p.late_counts_as_present
          FROM ${attendancePolicies} p
         WHERE p.school_id = ${input.schoolId}) AS late,

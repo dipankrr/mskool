@@ -9,6 +9,8 @@ import {
   monthKey,
   monthsBetween,
   periodSpanOf,
+  feeStartOf,
+  nextDay,
   planDues,
   toCents,
   wholeInsideAway,
@@ -16,6 +18,8 @@ import {
   type LineFrequency,
   type PlannedDue,
   type ScheduleRow,
+  wasHereBefore,
+  type JoinFacts,
 } from "./fees-maths";
 import { refuse } from "./service-error";
 import { scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
@@ -535,11 +539,6 @@ export async function cancelReopenedForTimeAway(
   return cancelled;
 }
 
-/** The calendar day after an ISO date. */
-function nextDay(iso: string): string {
-  return new Date(Date.parse(`${iso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-}
-
 export class FeesBillingService {
   // -------------------------------------------------------------------------
   // Which structure a student is on
@@ -640,8 +639,10 @@ export class FeesBillingService {
         enrollmentStatus: studentEnrollments.enrollmentStatus,
         createdAt: studentEnrollments.createdAt,
         isNewAdmission: studentEnrollments.isNewAdmission,
+        admissionDate: students.admissionDate,
       })
       .from(studentEnrollments)
+      .innerJoin(students, eq(students.id, studentEnrollments.studentId))
       .where(
         and(
           eq(studentEnrollments.id, input.enrollmentId),
@@ -690,13 +691,14 @@ export class FeesBillingService {
     const startedAt = structure.billingStartedAt;
     const admittedAfterStart = Boolean(startedAt && enrollment.createdAt > startedAt);
     const firstDay = onMskoolFrom ?? year?.startDate ?? enrollment.enrollmentDate;
-    const effectiveFrom =
-      input.feeEffectiveFrom ??
-      (admittedAfterStart
-        ? onMskoolFrom && enrollment.enrollmentDate < onMskoolFrom
-          ? onMskoolFrom
-          : enrollment.enrollmentDate
-        : firstDay);
+    const joined: JoinFacts = {
+      admissionDate: enrollment.admissionDate,
+      enrollmentDate: enrollment.enrollmentDate,
+      typedOn: istDateOf(enrollment.createdAt),
+      isNewAdmission: enrollment.isNewAdmission,
+      admittedAfterStart,
+    };
+    const effectiveFrom = input.feeEffectiveFrom ?? feeStartOf(firstDay, onMskoolFrom, joined);
     const joiningMonthFullCharge = input.joiningMonthFullCharge ?? true;
 
     // Staff's answer at admission wins; the rule is only the guess (decision 13).
@@ -706,9 +708,8 @@ export class FeesBillingService {
         schoolId,
         studentId: enrollment.studentId,
         academicYearId: enrollment.academicYearId,
-        admittedAfterStart,
         onMskoolFrom,
-        enrollmentDate: enrollment.enrollmentDate,
+        joined,
       }));
 
     const [assignment] = await exec
@@ -740,8 +741,8 @@ export class FeesBillingService {
    * because the app is. Next April they have an earlier enrollment anyway.
    *
    * A school that joined part-way (ADR-087) adds classes after Start billing
-   * too, so in its first billed session a student who joined before its first
-   * day on mskool (admission date, else enrollment date) is not new either.
+   * too, so in its first billed session a student who was there before its first
+   * day on mskool is not new either, and one known to have come after it is.
    */
   private async isNewStudent(
     exec: Executor,
@@ -749,9 +750,8 @@ export class FeesBillingService {
       schoolId: string;
       studentId: string;
       academicYearId: string;
-      admittedAfterStart: boolean;
       onMskoolFrom: string | null;
-      enrollmentDate: string;
+      joined: JoinFacts;
     },
   ): Promise<boolean> {
     const [earlierEnrollment] = await exec
@@ -778,15 +778,8 @@ export class FeesBillingService {
       )
       .limit(1);
 
-    if (!billedBefore && args.onMskoolFrom) {
-      const [student] = await exec
-        .select({ admissionDate: students.admissionDate })
-        .from(students)
-        .where(and(eq(students.id, args.studentId), eq(students.schoolId, args.schoolId)));
-      const joinedOn = student?.admissionDate ?? args.enrollmentDate;
-      if (joinedOn < args.onMskoolFrom) return false;
-    }
-    if (args.admittedAfterStart) return true;
+    if (!billedBefore && args.onMskoolFrom) return !wasHereBefore(args.onMskoolFrom, args.joined);
+    if (args.joined.admittedAfterStart) return true;
     return Boolean(billedBefore);
   }
 
@@ -1186,6 +1179,8 @@ export class FeesBillingService {
       .select({
         leavingHistory: studentEnrollments.leavingHistory,
         enrollmentDate: studentEnrollments.enrollmentDate,
+        createdAt: studentEnrollments.createdAt,
+        isNewAdmission: studentEnrollments.isNewAdmission,
         admissionDate: students.admissionDate,
       })
       .from(studentEnrollments)
@@ -1193,9 +1188,20 @@ export class FeesBillingService {
       .where(eq(studentEnrollments.id, assignment.enrollmentId));
 
     const awayRanges = awayRangesOf(enrollment?.leavingHistory ?? [], assignment.pauses);
-    const takenBefore = await this.takenBeforeFor(exec, assignment, enrollment ?? null);
-
     const startedAt = structure?.billingStartedAt ?? null;
+    const takenBefore = await this.takenBeforeFor(
+      exec,
+      assignment,
+      enrollment
+        ? {
+            admissionDate: enrollment.admissionDate,
+            enrollmentDate: enrollment.enrollmentDate,
+            typedOn: istDateOf(enrollment.createdAt),
+            isNewAdmission: enrollment.isNewAdmission,
+            admittedAfterStart: Boolean(startedAt && enrollment.createdAt > startedAt),
+          }
+        : null,
+    );
     const planned = planDues({
       rows: rows.map(
         (row): ScheduleRow => ({
@@ -1217,8 +1223,8 @@ export class FeesBillingService {
 
   /**
    * The fees this school took before its first day on mskool (ADR-087), when
-   * they apply to this student: only someone who joined before that day (by
-   * admission date, else enrollment date) paid them already. A student
+   * they apply to this student: only someone who was there before that day
+   * (`wasHereBefore`) paid them already. A student
    * admitted on or after it is charged them as usual. A school that counts from
    * the session start (no first day) took them in the run-up to the session, so
    * they cover lines starting on that day and students in by then.
@@ -1226,7 +1232,7 @@ export class FeesBillingService {
   private async takenBeforeFor(
     exec: Executor,
     assignment: AssignmentRow,
-    enrollment: { enrollmentDate: string; admissionDate: string | null } | null,
+    joined: JoinFacts | null,
   ): Promise<{ headIds: Set<string>; from: string } | null> {
     const [row] = await exec
       .select({
@@ -1246,8 +1252,7 @@ export class FeesBillingService {
     const heads = row?.takenBeforeMskool ?? [];
     if (!row || heads.length === 0) return null;
     const from = row.onMskoolFrom ?? nextDay(row.startDate);
-    const joinedOn = enrollment?.admissionDate ?? enrollment?.enrollmentDate ?? null;
-    if (joinedOn && joinedOn >= from) return null;
+    if (joined && !wasHereBefore(from, joined)) return null;
     return { headIds: new Set(heads), from };
   }
 
@@ -1274,7 +1279,18 @@ export class FeesBillingService {
       .from(academicYears)
       .where(eq(academicYears.id, assignment.academicYearId));
     if (!year) return [];
-    const dueDay = await this.dueDayOf(exec, assignment.schoolId, assignment.academicYearId);
+    const [settings] = await exec
+      .select({ dueDay: feeSessionSettings.dueDay, chargedMonths: feeSessionSettings.chargedMonths })
+      .from(feeSessionSettings)
+      .where(
+        and(
+          eq(feeSessionSettings.schoolId, assignment.schoolId),
+          eq(feeSessionSettings.academicYearId, assignment.academicYearId),
+        ),
+      );
+    const dueDay = settings?.dueDay ?? 1;
+    // "Months you charge for" holds for services too; none saved means every month.
+    const charged = new Set(settings?.chargedMonths ?? []);
 
     const out: PlannedDue[] = [];
     for (const sub of subscriptions) {
@@ -1283,6 +1299,7 @@ export class FeesBillingService {
       if (!from || from > to) continue;
       for (const m of monthsBetween(from, to)) {
         const key = monthKey(m.year, m.month);
+        if (charged.size > 0 && !charged.has(key)) continue;
         const span = periodSpanOf(key, year, new Map());
         if (span && wholeInsideAway(span, awayRanges)) continue;
         out.push({

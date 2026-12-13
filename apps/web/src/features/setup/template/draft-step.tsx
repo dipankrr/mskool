@@ -1,7 +1,7 @@
 "use client";
 
 import { templateDraftSchema, type TemplateDraft } from "@repo/contracts/setup-template";
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, MinusIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CheckIcon, MinusIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -25,6 +25,8 @@ import {
   bands,
   createdMessage,
   draftProblem,
+  forCreate,
+  moveClass,
   removeClass,
   removeSubject,
   renameClass,
@@ -67,7 +69,7 @@ export function DraftStep({
   onCreated,
 }: {
   draft: TemplateDraft;
-  session: SessionDates;
+  session: SessionDates & { id: string };
   /** The third-language subject's name, labelled "3rd lang." in its column. */
   third: string | null;
   /** The branch it was copied from, if it was. */
@@ -102,7 +104,7 @@ export function DraftStep({
 
   /** The classes first, then the fee plans that hang off them. */
   const onCreate = async () => {
-    const parsed = templateDraftSchema.safeParse(draft);
+    const parsed = templateDraftSchema.safeParse(forCreate(draft, already, session));
     if (!parsed.success) {
       toast.error(D.invalid);
       return;
@@ -121,7 +123,12 @@ export function DraftStep({
         if (out.plans || out.feeTypes) toast.success(t.created.fees(out));
         if (out.skipped.length) toast.info(t.created.feesSkipped([...new Set(out.skipped.map((x) => x.name))].join(", ")));
       } catch (e) {
-        toast.error(`${t.created.feesFailed} ${errorMessage(e)}`);
+        // Stay here with everything typed: creating again skips what's there and adds the fees.
+        toast.error(`${t.created.feesFailed} ${errorMessage(e)}`, { duration: 12_000 });
+        setBusy(false);
+        setTab("fees");
+        await utils.setup.invalidate();
+        return;
       }
     }
     onCreated();
@@ -182,7 +189,7 @@ export function DraftStep({
             onChange={onChange}
           />
         ) : tab === "fees" ? (
-          <FeesTab draft={draft} session={session} mayCreate={mayFees} haveSettings={already.feeSettings} onChange={onChange} run={run} />
+          <FeesTab draft={draft} session={session} mayCreate={mayFees} haveSettings={already.feeSettings} haveTerms={already.terms} yearId={session.id} onChange={onChange} run={run} />
         ) : (
           <TypesTab draft={draft} onChange={onChange} run={run} />
         )}
@@ -478,7 +485,23 @@ function Grid({
                       </td>
                     );
                   })}
-                  <td className={tdBase}>
+                  <td className={cn(tdBase, "whitespace-nowrap")}>
+                    {([-1, 1] as const).map((by) => {
+                      const Icon = by < 0 ? ArrowUpIcon : ArrowDownIcon;
+                      const label = by < 0 ? D.moveUp(c.name) : D.moveDown(c.name);
+                      return (
+                        <button
+                          key={by}
+                          type="button"
+                          className={cn(btn.iconSm, "text-faint opacity-0 group-hover:opacity-100 focus-visible:opacity-100")}
+                          title={label}
+                          aria-label={label}
+                          onClick={() => onChange(moveClass(draft, c.name, by))}
+                        >
+                          <Icon aria-hidden />
+                        </button>
+                      );
+                    })}
                     <button
                       type="button"
                       className={cn(btn.iconSm, "text-faint opacity-0 group-hover:opacity-100 focus-visible:opacity-100")}

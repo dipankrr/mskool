@@ -128,6 +128,23 @@ integration files by name; `pnpm check:openapi`; a browser walk of every hub ste
   a different week for part of the year; the picked board saved to the school; a "state" board
   school no longer starts on CBSE. Results check and progress now expect marks only from students
   who take the subject (`loadTakers`).
+- 2026-12-13 bug hunt: 35 problems found across setup, billing and results, all fixed with tests.
+  Billing: a blank admission date or a ticked monthly fee no longer bills what was already
+  collected; billing starts in the month a student joined; marking earlier days keeps the first
+  day (`attendance_from_start`); the first day can't move once anyone is billed; optional
+  services skip uncharged months. Results: an exam can't reach Results while a subject has no
+  students picked. Create: classes match by name in any spelling, never by position
+  (`matchClasses`, `placeClasses`); a Create that stopped halfway is finished by creating again;
+  parts the school already has are not checked. Copy: dates and fee months keep their calendar
+  month, hand-set due dates come, only the late fee in force today, the scale every class really
+  uses, switched-off subject types still in use; what can't come is listed. Draft: months switch
+  off and on without changing fees, typed fees stay if saving them fails, a warning before a
+  changed answer replaces edits, browser Back steps back, classes can be reordered. Hub: answers
+  and skips belong to one session (migration 0081), steps you have no right to are locked, the
+  facts load together. Profile attendance stops at today on the web (`soFar`). Walked on a
+  throwaway branch, since closed.
+- Waiting on the owner: a simpler Results & grading tab, and how a copied or ready-made final
+  result is saved (ready-made still saves 40/60; a copy that isn't weighted becomes an even split).
 - Still open from release 1: Add many old dues column and class split; check the totals before
   billing; teacher codes sheet; family letters; "before mskool" wording. Paid ahead is asked but
   not used yet. A copy leaves behind report card designs, per-class rules and scales, section

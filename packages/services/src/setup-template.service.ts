@@ -1,5 +1,5 @@
 import type { DataScope } from "@repo/authz";
-import { mainSubjectType, passRuleName, schoolBoardOf, type ApplyTemplateOutput, type TemplateDraft } from "@repo/contracts/setup-template";
+import { mainSubjectType, passRuleName, placeClasses, schoolBoardOf, type ApplyTemplateOutput, type TemplateDraft } from "@repo/contracts/setup-template";
 import { db } from "@repo/db";
 import {
   academicCalendar,
@@ -8,6 +8,7 @@ import {
   classSubjectMappings,
   gradingScales,
   passRules,
+  resultSetups,
   schools,
   schoolSetup,
   scopeNodes,
@@ -16,7 +17,7 @@ import {
   subjectTypes,
   terms,
 } from "@repo/db/schema";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { requireSchoolId } from "./academic.service";
 import { attendanceService } from "./attendance.service";
 import { examConfigService } from "./exam-config.service";
@@ -31,15 +32,16 @@ import { termService } from "./term.service";
  * scale and a pass rule. Its fees follow in their own call, `applyFees`.
  *
  * MERGE, NEVER OVERWRITE. Each thing is matched to what the school already has
- * (a class by name or position, a subject or section by name) and only the
+ * (a class by its name however it's written, a subject or section by name) and only the
  * missing ones are created; nothing existing is changed or removed. So running
  * it twice creates nothing the second time, and a failure halfway is mended by
  * running it again. Every create goes through the same service the matching
  * screen uses, so the rules (scope nodes for classes and sections, hard rule 12)
  * are the same.
  *
- * Terms are created only when the session has none: adding a template's terms
- * beside the school's own would overlap them.
+ * Terms are created only when the session has none, or only some of these very
+ * ones (a run that stopped halfway): adding a template's terms beside the
+ * school's own would overlap them.
  */
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -86,6 +88,12 @@ function evenShare(index: number, n: number): string {
  * default (the last term alone) is the answer it was promised.
  */
 async function saveFinalWeights(scope: DataScope, userId: string, yearId: string, made: { id: string; weight: number }[]) {
+  const [chosen] = await db
+    .select({ id: resultSetups.id })
+    .from(resultSetups)
+    .where(and(eq(resultSetups.schoolId, requireSchoolId(scope)), eq(resultSetups.academicYearId, yearId), eq(resultSetups.kind, "final"), isNull(resultSetups.classId)))
+    .limit(1);
+  if (chosen) return;
   const used = made.filter((t) => t.weight > 0);
   if (used.length < 2 || used.reduce((a, t) => a + t.weight, 0) !== 100) return;
   const [row] = await db.select({ answers: schoolSetup.answers }).from(schoolSetup).where(eq(schoolSetup.schoolId, requireSchoolId(scope)));
@@ -117,19 +125,35 @@ export const setupTemplateService = {
       .where(and(eq(academicYears.schoolId, schoolId), eq(academicYears.isCurrent, true)));
     if (!year) throw refuse("BAD_REQUEST", "Create the session first: classes and subjects belong to a session.");
 
-    for (const t of draft.terms) {
+    // What the school already has wins, so only a part that will be written is checked.
+    const [ourTerms, [ourDay]] = await Promise.all([
+      db.select({ id: terms.id, name: terms.name, startDate: terms.startDate, endDate: terms.endDate }).from(terms).where(eq(terms.academicYearId, year.id)),
+      db
+        .select({ id: academicCalendar.id })
+        .from(academicCalendar)
+        .where(and(eq(academicCalendar.schoolId, schoolId), eq(academicCalendar.academicYearId, year.id)))
+        .limit(1),
+    ]);
+    const ourTerm = (t: TemplateDraft["terms"][number]) =>
+      ourTerms.find((x) => norm(x.name) === norm(t.name) && x.startDate === t.startDate && x.endDate === t.endDate);
+    const writesTerms = ourTerms.length === 0 || draft.terms.filter(ourTerm).length === ourTerms.length;
+    const writesCalendar = !ourDay;
+    const draftTerms = writesTerms ? draft.terms : [];
+    const draftCalendar = writesCalendar ? draft.calendar : { days: [], weekChanges: [] };
+
+    for (const t of draftTerms) {
       if (t.startDate < year.startDate || t.endDate > year.endDate || t.endDate < t.startDate) {
         throw refuse("BAD_REQUEST", `${t.name} must fall inside the session (${year.startDate} to ${year.endDate}).`);
       }
     }
-    const sorted = [...draft.terms].sort((x, y) => x.startDate.localeCompare(y.startDate));
+    const sorted = [...draftTerms].sort((x, y) => x.startDate.localeCompare(y.startDate));
     for (let i = 1; i < sorted.length; i++) {
       if (sorted[i]!.startDate <= sorted[i - 1]!.endDate) throw refuse("BAD_REQUEST", `${sorted[i - 1]!.name} and ${sorted[i]!.name} overlap.`);
     }
-    for (const d of draft.calendar.days) {
+    for (const d of draftCalendar.days) {
       if (d.from < year.startDate || d.to > year.endDate) throw refuse("BAD_REQUEST", `${d.name} must fall inside the session (${year.startDate} to ${year.endDate}).`);
     }
-    if (draft.calendar.weekChanges.some((c) => c.from < year.startDate || c.to > year.endDate)) {
+    if (draftCalendar.weekChanges.some((c) => c.from < year.startDate || c.to > year.endDate)) {
       throw refuse("BAD_REQUEST", "A change of week falls outside the session.");
     }
     const names = draft.classes.map((c) => norm(c.name));
@@ -169,7 +193,8 @@ export const setupTemplateService = {
       // Subjects, by name. A retired subject with the same name comes back.
       const subjectId = new Map(existingSubjects.map((x) => [norm(x.name), x.id]));
       const retired = existingSubjects.filter((x) => !x.isActive);
-      const wanted = [...new Set([...draft.subjects, ...draft.classes.flatMap((c) => c.subjects)].map((x) => x.trim()))];
+      const every = [...draft.subjects, ...draft.classes.flatMap((c) => c.subjects)].map((x) => x.trim());
+      const wanted = every.filter((x, i) => every.findIndex((y) => norm(y) === norm(x)) === i);
       const revive = retired.filter((x) => wanted.some((w) => norm(w) === norm(x.name))).map((x) => x.id);
       if (revive.length) await tx.update(subjects).set({ isActive: true }).where(inArray(subjects.id, revive));
       const newSubjects = wanted.filter((name) => !subjectId.has(norm(name)));
@@ -182,13 +207,13 @@ export const setupTemplateService = {
         out.subjects = rows.length;
       }
 
-      // Classes, by name or position.
-      const classOf = new Map<string, string>();
-      const newClasses = [];
-      for (const c of draft.classes) {
-        const have = existingClasses.find((e) => norm(e.name) === norm(c.name)) ?? existingClasses.find((e) => e.order === c.order);
-        if (have) classOf.set(c.name, have.id);
-        else newClasses.push(c);
+      // Classes, by name. New ones find their place among the school's own.
+      const placed = placeClasses(existingClasses, draft.classes);
+      const classOf = new Map(placed.match);
+      const newClasses = placed.fresh;
+      // Upwards only, so the highest goes first and no two ever share a place.
+      for (const m of [...placed.moves].sort((a, b) => b.order - a.order)) {
+        await tx.update(classes).set({ numericOrder: m.order }).where(eq(classes.id, m.id));
       }
       if (newClasses.length) {
         const rows = await tx
@@ -204,7 +229,7 @@ export const setupTemplateService = {
       const haveSection = new Set(existingSections.map((x) => `${x.classId}|${norm(x.name)}`));
       const newSections = draft.classes.flatMap((c) => {
         const classId = classOf.get(c.name)!;
-        return [...new Set(c.sections.map((x) => x.trim()))]
+        return [...new Map(c.sections.map((x) => [norm(x), x.trim()])).values()]
           .filter((name) => !haveSection.has(`${classId}|${norm(name)}`))
           .map((name) => ({ organizationId: org, schoolId, academicYearId: year.id, classId, name }));
       });
@@ -251,12 +276,10 @@ export const setupTemplateService = {
     // after the other took 18 s against a database far away. All of it settles
     // before an error is passed on, so a retry never meets writes in flight.
     const addTerms = async () => {
-      // Terms, only into an empty session.
-      const [anyTerm] = await db.select({ id: terms.id }).from(terms).where(eq(terms.academicYearId, year.id)).limit(1);
-      if (!anyTerm) {
+      if (draftTerms.length > 0) {
         const made: { id: string; weight: number }[] = [];
-        for (const [i, t] of draft.terms.entries()) {
-          const row = await termService.createTerm(scope, {
+        for (const [i, t] of draftTerms.entries()) {
+          const row = ourTerm(t) ?? await termService.createTerm(scope, {
             academicYearId: year.id,
             name: t.name,
             sequenceNumber: i + 1,
@@ -267,7 +290,7 @@ export const setupTemplateService = {
             weightage: evenShare(i, draft.terms.length),
           });
           made.push({ id: row.id, weight: t.weightage });
-          out.terms++;
+          if (!ourTerm(t)) out.terms++;
         }
         await saveFinalWeights(scope, userId, year.id, made);
       }
@@ -275,24 +298,17 @@ export const setupTemplateService = {
 
     const addCalendar = async () => {
       // The calendar, only if this session has none.
-      const [anyDay] = await db
-        .select({ id: academicCalendar.id })
-        .from(academicCalendar)
-        .where(and(eq(academicCalendar.schoolId, schoolId), eq(academicCalendar.academicYearId, year.id)))
-        .limit(1);
-      if (!anyDay) {
+      if (writesCalendar) {
         await attendanceService.setupCalendar(
           scope,
           {
             academicYearId: year.id,
             weekdays: draft.calendar.week,
+            weekChanges: draft.calendar.weekChanges.map((c) => ({ from: c.from, to: c.to, weekdays: c.week })),
             entries: draft.calendar.days.map((d) => ({ from: d.from, to: d.to, dayType: d.dayType, reason: d.name })),
           },
           userId,
         );
-        for (const c of draft.calendar.weekChanges) {
-          await attendanceService.changeWeekPattern(scope, { academicYearId: year.id, weekdays: c.week, from: c.from, to: c.to }, userId);
-        }
         out.calendar = true;
       }
     };
@@ -323,13 +339,21 @@ export const setupTemplateService = {
     };
 
     const addRule = async () => {
-      const [anyRule] = await db
-        .select({ id: passRules.id })
+      const ourRules = await db
+        .select({ id: passRules.id, name: passRules.name })
         .from(passRules)
-        .where(and(eq(passRules.schoolId, schoolId), eq(passRules.isActive, true)))
-        .limit(1);
-      if (!anyRule) {
-        const p = draft.passRule;
+        .where(and(eq(passRules.schoolId, schoolId), eq(passRules.isActive, true)));
+      const p = draft.passRule;
+      // Every class uses it, unless the school already chose its defaults.
+      const useEverywhere = async (passRuleId: string) => {
+        const defaults = await resultSetupService.listClassDefaults(scope, year.id);
+        if (defaults.some((d) => d.classId === null)) return;
+        await resultSetupService.saveClassDefaults(scope, userId, { academicYearId: year.id, forClassId: null, passRuleId, gradingScaleId: null });
+      };
+      // This very rule with no class using it: an earlier run stopped halfway.
+      const [only] = ourRules;
+      if (only && ourRules.length === 1 && norm(only.name) === norm(passRuleName(p))) await useEverywhere(only.id);
+      if (!only) {
         const must = new Set(p.mustPass.map(norm));
         const ours = must.size ? await db.select({ id: subjects.id, name: subjects.name }).from(subjects).where(and(eq(subjects.schoolId, schoolId), eq(subjects.isActive, true))) : [];
         const rule = await resultSetupService.savePassRule(scope, userId, {
@@ -343,11 +367,7 @@ export const setupTemplateService = {
           absentFailsPaper: p.absentFailsPaper,
           exemptLeavesFullMarks: p.exemptLeavesFullMarks,
         });
-        // Every class uses it, unless the school already chose its defaults.
-        const defaults = await resultSetupService.listClassDefaults(scope, year.id);
-        if (!defaults.some((d) => d.classId === null)) {
-          await resultSetupService.saveClassDefaults(scope, userId, { academicYearId: year.id, forClassId: null, passRuleId: rule.id, gradingScaleId: null });
-        }
+        await useEverywhere(rule.id);
         out.passRule = true;
       }
     };

@@ -21,9 +21,11 @@ import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, ChevronDownIcon, CopyIcon, FilePlus2Icon, LayoutTemplateIcon, MinusIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import { ConfirmDialog } from "@/features/academics/desk/classes/dialogs";
 import { Card, Skeleton, btn } from "@/features/fees/desk/ui";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
@@ -68,6 +70,9 @@ type Session = NonNullable<Status["session"]>;
 
 type Source = Work["source"] | "empty";
 
+const SCHOOL_URL = "/setup/template";
+const DRAFT_URL = `${SCHOOL_URL}?step=draft`;
+
 function Flow({ status, session, branches }: { status: Status; session: Session; branches: CopySource[] }) {
   const { schools, schoolId, scopeArgs } = useActiveContext();
 
@@ -84,10 +89,21 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
   const [pickedBranch, setBranch] = useState<string | null>(saved?.branchId ?? null);
   const branch = branches.find((b) => b.id === pickedBranch) ?? [...branches].sort((a, b) => b.classes - a.classes)[0] ?? null;
 
-  const [step, setStep] = useState<Work["step"]>(saved?.draft ? saved.step : "school");
+  // The step is in the address, so the browser's Back goes back one step.
+  const router = useRouter();
+  const params = useSearchParams();
+  const [asking, setAsking] = useState(false);
+  const [resume] = useState(saved?.draft && saved.step === "draft" && params.get("step") !== "draft");
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!resume || resumed.current) return;
+    resumed.current = true;
+    router.replace(DRAFT_URL);
+  }, [resume, router]);
   const [tab, setTab] = useState<DraftTab>("grid");
   // The draft keeps its edits while what it was made from stays the same.
   const [draft, setDraft] = useState<Work["draft"]>(saved?.draft ?? null);
+  const step: Work["step"] = params.get("step") === "draft" && draft ? "draft" : "school";
 
   const copied = trpc.setup.copyDraft.useQuery(
     { ...scopeArgs(), fromSchoolId: branch?.id ?? "" },
@@ -104,14 +120,19 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
   const isDone = (key: string) => status.steps.find((s) => s.key === key)?.state === "done";
   const already: Already = { terms: isDone("session.terms"), scale: isDone("exams.grading"), rule: isDone("exams.passRules"), calendar: isDone("session.calendar"), feeSettings: isDone("fees.settings") };
 
+  const from = source === "copy" ? `copy:${branch?.id}` : JSON.stringify(answers);
+  // Another answer makes another draft, so one changed by hand is never swapped out unasked.
+  const replaces = Boolean(draft?.touched && draft.from !== from);
+  const open = () => {
+    setTab("grid");
+    router.push(DRAFT_URL);
+    document.querySelector("[data-setup-layer]")?.scrollTo({ top: 0 });
+  };
   const toDraft = () => {
     if (!preview) return;
     setSource(source);
-    const from = source === "copy" ? `copy:${branch!.id}` : JSON.stringify(answers);
     if (draft?.from !== from) setDraft({ from, draft: preview, third: source === "copy" ? null : thirdLanguageSubject(answers, preview) });
-    setStep("draft");
-    setTab("grid");
-    document.querySelector("[data-setup-layer]")?.scrollTo({ top: 0 });
+    open();
   };
 
   if (step === "draft" && draft) {
@@ -128,10 +149,10 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
             already={already}
             termOneLater={status.answers.examHeld === "yes" && status.answers.termOneMarks === "later"}
             termOneNever={status.answers.examHeld === "yes" && status.answers.termOneMarks === "never"}
-            onChange={(next, third) => setDraft((d) => (d ? { ...d, draft: next, third: third === undefined ? d.third : third } : d))}
+            onChange={(next, third) => setDraft((d) => (d ? { ...d, touched: true, draft: next, third: third === undefined ? d.third : third } : d))}
             tab={tab}
             onTab={setTab}
-            onBack={() => setStep("school")}
+            onBack={() => router.push(SCHOOL_URL)}
             onCreated={() => clearWork(session.id)}
           />
         </div>
@@ -161,6 +182,7 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
                   branches={branches}
                   branch={branch}
                   onBranch={setBranch}
+                  left={copied.data?.left ?? []}
                 />
               ) : source === "template" ? (
                 <TemplateQuestions answers={answers} onChange={setAnswers} />
@@ -168,6 +190,23 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
                 <p className="py-5 text-[13.5px] text-ink-2">{S.emptyBody}</p>
               )}
             </div>
+            {replaces ? (
+              <p className="mt-3 text-[13px] text-ink-2">
+                {S.editing}{" "}
+                <button type="button" className={btn.link} onClick={open}>
+                  {S.openDraft}
+                </button>
+              </p>
+            ) : null}
+            {asking ? (
+              <ConfirmDialog
+                title={S.replaceTitle}
+                body={S.replaceBody}
+                confirm={S.replaceDo}
+                onClose={() => setAsking(false)}
+                onConfirm={async () => toDraft()}
+              />
+            ) : null}
             <div className="mt-3 flex flex-wrap items-center gap-2.5 border-t pt-[18px]">
               <Link href="/setup/start" className={btn.ghost}>
                 <ArrowLeftIcon aria-hidden />
@@ -184,7 +223,7 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
                   type="button"
                   className={cn(btn.pri, "h-[42px] rounded-[11px] px-[18px] text-sm")}
                   disabled={!preview}
-                  onClick={toDraft}
+                  onClick={() => (replaces ? setAsking(true) : toDraft())}
                 >
                   {S.next}
                   <ArrowRightIcon aria-hidden />
@@ -249,10 +288,13 @@ function CopyQuestions({
   branches,
   branch,
   onBranch,
+  left,
 }: {
   branches: CopySource[];
   branch: CopySource | null;
   onBranch: (id: string) => void;
+  /** What this branch has that can't come across. */
+  left: string[];
 }) {
   return (
     <>
@@ -275,6 +317,16 @@ function CopyQuestions({
           ))}
         </div>
       </Row>
+      {left.length ? (
+        <div className="mt-3.5 rounded-[10px] bg-caution-tint px-3.5 py-3 text-[13px]">
+          <b className="font-semibold">{S.alsoLeft}</b>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            {left.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <p className="pt-3.5 text-[13px] text-muted-foreground">{S.notCopied}</p>
     </>
   );

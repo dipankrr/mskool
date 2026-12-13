@@ -113,6 +113,10 @@ export async function loadTakers(exec: DbLike, input: { schoolId: string; academ
   return perClass.flat();
 }
 
+/** In the class (or the one section) a paper is for, whether or not they take the subject. */
+export const inPaperClass = (t: Taker, paper: { classId: string; sectionId: string | null }): boolean =>
+  t.classId === paper.classId && (paper.sectionId === null || t.sectionId === paper.sectionId);
+
 /** Who sits a paper: its class (or one section of it), less those who don't take the subject. */
 export const sitsPaper = (t: Taker, paper: { classId: string; sectionId: string | null; subjectId: string }): boolean =>
-  t.classId === paper.classId && (paper.sectionId === null || t.sectionId === paper.sectionId) && t.takes.has(paper.subjectId);
+  inPaperClass(t, paper) && t.takes.has(paper.subjectId);

@@ -1,13 +1,17 @@
-import { DEFAULT_TEMPLATE_ANSWERS, buildTemplateDraft } from "@repo/contracts/setup-template";
+import { DEFAULT_TEMPLATE_ANSWERS, buildTemplateDraft, templateDraftSchema } from "@repo/contracts/setup-template";
 import { describe, expect, it } from "vitest";
 
 import { isUntouched, nextAfter } from "./guide/logic";
 import { STEPS } from "./hub/copy";
-import type { SetupStepRow } from "./hub/use-setup-status";
+import { withRights, type SetupStepRow } from "./hub/use-setup-status";
 import { sessionName, yearFrom } from "./start/logic";
 import {
+  addClass,
   addGrade,
+  forCreate,
+  moveClass,
   removeClass,
+  setSections,
   schoolDays,
   freshTypeName,
   addType,
@@ -68,6 +72,16 @@ describe("the setup guide's next step", () => {
 
   it("is nothing once every step is settled", () => {
     expect(nextAfter([step("a", "x", "done"), step("b", "x", "skip"), step("c", "x", "def")], "a")).toBeNull();
+  });
+});
+
+describe("steps a person has no right to do", () => {
+  it("are marked, and the next thing they can do is offered instead", () => {
+    const steps = [step("fees.heads", "fees", "next"), step("exams.grading", "exams", "todo"), step("exams.passRules", "exams", "todo")];
+    const out = withRights(steps, () => false);
+    expect(out.map((s) => [s.state, Boolean(s.locked)])).toEqual([["todo", true], ["next", false], ["todo", false]]);
+    expect(nextAfter(out, "exams.grading")?.key).toBe("exams.passRules");
+    expect(withRights(steps, () => true)).toEqual(steps);
   });
 });
 
@@ -268,5 +282,52 @@ describe("the template draft", () => {
     expect([plansMade(some), yearTotals(some.fees.plans[0], some, session).everyone]).toEqual([0, 0]);
     const back = setWhoPays(some, type.name, "everyone");
     expect([plansMade(back), yearTotals(back.fees.plans[0], back, session).everyone]).toEqual([1, 9600]);
+  });
+
+  it("a month switched off and on again changes nothing", () => {
+    const only = (...on: number[]) => Array.from({ length: 12 }, (_, i) => (on.includes(i) ? 300 : null));
+    const line = (type: string, periods: (number | null)[]) => ({ type, frequency: "monthly" as const, whoPays: "everyone" as const, amount: 300, periods });
+    const lines = [line("Exam", only(5, 11)), line("Tuition Fee", [...Array<number>(11).fill(300), 450])];
+    const d = { ...draft, fees: { ...draft.fees, plans: [{ className: "Class 1", name: "x", sections: [], lines }] } };
+    const periods = (x: typeof draft) => x.fees.plans[0]!.lines.map((l) => l.periods);
+    let t = d as typeof draft;
+    for (const i of [5, 2, 11]) t = toggleMonth(toggleMonth(t, i, 12), i, 12);
+    expect(periods(t)).toEqual(periods(d));
+    expect(t.fees.months).toEqual([]);
+  });
+
+  it("a plan for one section follows that section", () => {
+    const line = { type: "Tuition Fee", frequency: "monthly" as const, whoPays: "everyone" as const, amount: 300, periods: null };
+    const d = { ...draft, fees: { ...draft.fees, plans: [{ className: "Class 1", name: "x", sections: ["B"], lines: [line] }] } } as typeof draft;
+    // Nobody planned for A: it has a row of its own, so it can't be missed.
+    expect(feeRows(d).filter((r) => r.className === "Class 1").map((r) => [r.sections, r.plan])).toEqual([[["B"], 0], [["A"], null]]);
+    const typed = setAmount(d, feeRows(d)[1]!, draft.fees.types[0]!, 500);
+    expect(typed.fees.plans[1]!.sections).toEqual(["A"]);
+    expect(ok(renameSection(d, "Class 1", "B", "Blue")).fees.plans[0]!.sections).toEqual(["Blue"]);
+    // B gone: its plan goes too, and never turns into the whole class's.
+    expect(setSections(d, "Class 1", 1).fees.plans).toEqual([]);
+  });
+
+  it("minus takes one section away, however many were copied", () => {
+    const many = { ...draft, classes: draft.classes.map((c, i) => (i ? c : { ...c, sections: [..."ABCDEFGHIJ"] })) };
+    expect(setSections(many, "Class 1", 9).classes[0]!.sections).toHaveLength(9);
+  });
+
+  it("a new class goes where its name says, and classes can be moved", () => {
+    const d = ok(addClass(draft, "Play Group", 1));
+    expect(d.classes[0]!.name).toBe("Play Group");
+    expect("error" in addClass(draft, "Class I", 1)).toBe(true); // Class 1 again
+    const moved = moveClass(d, "Play Group", 1);
+    expect(moved.classes.map((c) => c.name).slice(0, 2)).toEqual([d.classes[1]!.name, "Play Group"]);
+    expect(new Set(moved.classes.map((c) => c.order)).size).toBe(moved.classes.length);
+  });
+
+  it("something hidden because the school has it never stops Create", () => {
+    const have = { terms: true, calendar: true, scale: true, rule: true };
+    const bad = updateGrade(updateTerm(draft, 0, { name: "" }), 0, { gradeLabel: "" });
+    const sent = forCreate(bad, have, session);
+    expect(templateDraftSchema.safeParse(sent).success).toBe(true);
+    // One the school doesn't have is left as it is, to be fixed on its tab.
+    expect(forCreate(bad, { ...have, scale: false }, session).grading).toEqual(bad.grading);
   });
 });
