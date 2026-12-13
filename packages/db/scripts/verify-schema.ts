@@ -195,6 +195,16 @@ async function main() {
   `;
   report("the payroll ledger append-only trigger exists", payrollTriggers.length === 1, `found ${payrollTriggers.length}/1`);
 
+  // The history of a staff mark is only ever added to (ADR-089).
+  const staffHistoryTriggers = await sql<{ tgname: string }[]>`
+    SELECT tg.tgname FROM pg_trigger tg
+    JOIN pg_class rel ON rel.oid = tg.tgrelid
+    WHERE rel.relname = 'staff_attendance_history'
+      AND tg.tgname = 'staff_attendance_history_append_only_trg'
+      AND NOT tg.tgisinternal
+  `;
+  report("the staff attendance history append-only trigger exists", staffHistoryTriggers.length === 1, `found ${staffHistoryTriggers.length}/1`);
+
   // Phase 5's ADR-013 pair: marks can never exceed their component max, and
   // a grading scale locks on first use by a computed result. Same
   // invisible-to-drizzle-kit class, same catalog check.

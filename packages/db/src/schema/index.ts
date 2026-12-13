@@ -54,3 +54,6 @@ export * from "./setup";
 // Payroll (ADR-088): salaries, monthly slips, payments, advances and their
 // own append-only ledger. Never touches the fee ledger.
 export * from "./payroll";
+
+// Staff attendance (ADR-089): marks, leave, the staff calendar and working weeks.
+export * from "./staff-attendance";

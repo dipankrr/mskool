@@ -582,6 +582,13 @@
       "when": 1797185148206,
       "tag": "0082_payroll",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1797190389008,
+      "tag": "0083_staff_attendance",
+      "breakpoints": true
     }
   ]
 }
