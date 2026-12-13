@@ -122,3 +122,13 @@ integration files by name; `pnpm check:openapi`; a browser walk of every hub ste
   "leave for later"). Both starts fill them; a template never guesses an amount or a festival
   date. `setup.applyFees` writes the draft's fees and replaces `copyFees`. Walked copying the Main
   Campus (fee lines equal month by month, billing off) and a ready-made school with typed fees.
+- 2026-12-13 full check of the draft against the normal screens. Fixed: every pass rule field
+  (must-pass subjects, grace, failing grades, absent, exempt) in the draft and in a copy; core or
+  elective per class; Class 11 and 12 streams; "only some students" fees (Bus); late fee editable;
+  a different week for part of the year; the picked board saved to the school; a "state" board
+  school no longer starts on CBSE. Results check and progress now expect marks only from students
+  who take the subject (`loadTakers`).
+- Still open from release 1: Add many old dues column and class split; check the totals before
+  billing; teacher codes sheet; family letters; "before mskool" wording. Paid ahead is asked but
+  not used yet. A copy leaves behind report card designs, per-class rules and scales, section
+  room/seats/shift/stream and subject short names.

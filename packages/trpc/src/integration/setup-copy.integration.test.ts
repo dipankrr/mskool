@@ -1,8 +1,8 @@
 import { DEFAULT_TEMPLATE_ANSWERS, buildTemplateDraft, templateDraftSchema } from "@repo/contracts/setup-template";
 import { db } from "@repo/db";
-import { academicCalendar, academicYears, attendanceWeekPatterns, classes, classSubjectMappings, feeHeads, feeLinePeriods, feeStructureLines, feeStructures, gradingScaleBands, roleAssignments, staff, subjects, subjectTypes, terms, user } from "@repo/db/schema";
-import { feesBillingService, feesService, organizationService, setupCopyService, setupFeesService, setupTemplateService, staffService } from "@repo/services";
-import { and, asc, eq } from "drizzle-orm";
+import { academicCalendar, academicYears, attendanceWeekPatterns, classes, classSubjectMappings, feeHeads, feeLinePeriods, feeStructureLines, feeStructures, gradingScaleBands, roleAssignments, schools, staff, subjects, subjectTypes, terms, user } from "@repo/db/schema";
+import { feesBillingService, feesService, organizationService, resultSetupService, setupCopyService, setupFeesService, setupTemplateService, staffService } from "@repo/services";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -15,8 +15,8 @@ const RUN = `sc-${randomUUID().slice(0, 8)}`;
 type Scope = Parameters<typeof setupTemplateService.applyTemplate>[0];
 const w = {} as { a: Scope; b: Scope; aYear: string; bYear: string; admin: string };
 
-async function branch(orgId: string, name: string, code: string, startDate: string, endDate: string) {
-  const school = await organizationService.createSchool(orgId, { name, legalName: name, code, board: "cbse" });
+async function branch(orgId: string, name: string, code: string, startDate: string, endDate: string, board: "cbse" | "state" = "cbse") {
+  const school = await organizationService.createSchool(orgId, { name, legalName: name, code, board });
   const [year] = await db
     .insert(academicYears)
     .values({ organizationId: orgId, schoolId: school.id, name: startDate.slice(0, 4), startDate, endDate, originalEndDate: endDate, isCurrent: true, status: "active" })
@@ -27,7 +27,7 @@ async function branch(orgId: string, name: string, code: string, startDate: stri
 beforeAll(async () => {
   const org = await organizationService.createOrganization({ name: RUN, legalName: `${RUN} Trust`, slug: RUN });
   const a = await branch(org.id, "Main", "MN", "2025-04-01", "2026-03-31");
-  const b = await branch(org.id, "Second", "SC", "2026-04-01", "2027-03-31");
+  const b = await branch(org.id, "Second", "SC", "2026-04-01", "2027-03-31", "state");
   Object.assign(w, { a: a.scope, b: b.scope, aYear: a.yearId, bYear: b.yearId });
   const [admin] = await db
     .insert(user)
@@ -39,7 +39,7 @@ beforeAll(async () => {
   draft.subjectTypes = [...draft.subjectTypes, { name: "Vocational", entered: "term_grade", marks: "number", counts: true }];
   draft.typeOf["Computer"] = "Vocational";
   draft.grading = { name: "Ours", bands: [{ gradeLabel: "Good", minMarks: 50, gradePoint: null, descriptor: "" }, { gradeLabel: "Low", minMarks: 0, gradePoint: null, descriptor: "Try again" }] };
-  draft.passRule = { percent: 40, minSubjects: null, overallPercent: null, grace: { perSubject: 3, total: 5 } };
+  draft.passRule = { name: "Our rule", percent: 40, minSubjects: 5, overallPercent: 35, mustPass: ["English", "Urdu"], failingGrades: ["Low"], grace: { perSubject: 3, total: 5 }, absentFailsPaper: false, exemptLeavesFullMarks: false };
   draft.classes[0]!.electives = ["Art"];
   draft.calendar = {
     week: ["weekend", "working", "working", "working", "working", "working", "weekend"],
@@ -90,10 +90,16 @@ describe("copying another branch", () => {
       ["2026-10-01", "2027-03-31", 60],
     ]);
     expect(draft.grading.bands.map((b) => [b.gradeLabel, b.minMarks])).toEqual([["Good", 50], ["Low", 0]]);
-    expect(draft.passRule).toMatchObject({ percent: 40, grace: { perSubject: 3, total: 5 } });
+    expect({ ...draft.passRule, mustPass: [...draft.passRule.mustPass].sort() }).toEqual({ name: "Our rule", percent: 40, minSubjects: 5, overallPercent: 35, mustPass: ["English", "Urdu"], failingGrades: ["Low"], grace: { perSubject: 3, total: 5 }, absentFailsPaper: false, exemptLeavesFullMarks: false });
+    expect(draft.board).toBe("state_wb"); // its own, not the other branch's
 
     const out = await setupTemplateService.applyTemplate(w.b, w.admin, draft);
     expect(out).toMatchObject({ classes: 2, sections: 4, terms: 2, gradingScale: true, passRule: true, calendar: true });
+    const [rule] = (await resultSetupService.listPassRules(w.b)).filter((x) => x.isActive);
+    const must = await db.select({ name: subjects.name }).from(subjects).where(and(eq(subjects.schoolId, w.b.schoolId!), inArray(subjects.id, rule!.mustPassSubjectIds)));
+    expect(must.map((x) => x.name).sort()).toEqual(["English", "Urdu"]);
+    expect(rule).toMatchObject({ name: "Our rule", minSubjects: 5, failingGrades: ["Low"], absentFailsPaper: false, exemptLeavesFullMarks: false });
+    expect((await db.select({ board: schools.board }).from(schools).where(eq(schools.id, w.b.schoolId!)))[0]!.board).toBe("state");
     const [week] = await db.select().from(attendanceWeekPatterns).where(eq(attendanceWeekPatterns.schoolId, w.b.schoolId!));
     expect(week!.weekdays[6]).toBe("weekend");
     const days = await db.select({ date: academicCalendar.date, type: academicCalendar.dayType }).from(academicCalendar).where(eq(academicCalendar.schoolId, w.b.schoolId!));

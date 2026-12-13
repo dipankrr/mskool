@@ -15,6 +15,12 @@ import { z } from "zod";
 export const BOARDS = ["cbse", "icse", "state_wb", "other"] as const;
 export type Board = (typeof BOARDS)[number];
 
+/** The recipe for a school's own board: its record says "state", "ib" or "unaffiliated", which aren't recipes. */
+export const boardOfSchool = (board: string | null | undefined): Board =>
+  board === "state" ? "state_wb" : (BOARDS as readonly string[]).includes(board ?? "") ? (board as Board) : board ? "other" : "cbse";
+/** What picking a recipe says about the school's record. "Other" could be any board, so it says nothing. */
+export const schoolBoardOf = (board: Board): "cbse" | "icse" | "state" | null => (board === "state_wb" ? "state" : board === "other" ? null : board);
+
 export const EXAM_PATTERNS = ["two_terms", "three_terms", "half_annual"] as const;
 export type ExamPattern = (typeof EXAM_PATTERNS)[number];
 
@@ -44,6 +50,9 @@ export const BAND_NAMES: Record<Band, string> = {
   senior: "Senior secondary",
 };
 
+export const STREAMS = ["science", "commerce", "arts"] as const;
+export type Stream = (typeof STREAMS)[number];
+
 export type TemplateAnswers = {
   board: Board;
   /** Lowest and highest class, by `order`. */
@@ -54,6 +63,8 @@ export type TemplateAnswers = {
   secondLanguage: string;
   /** null = the school doesn't teach one. Never assumed. */
   thirdLanguage: ThirdLanguage | null;
+  /** What Classes 11 and 12 offer. Asked only when the school runs them. */
+  streams: Stream[];
   exams: ExamPattern;
   classTeachers: boolean;
 };
@@ -65,6 +76,7 @@ export const DEFAULT_TEMPLATE_ANSWERS: TemplateAnswers = {
   sectionsPerClass: 2,
   secondLanguage: "Hindi",
   thirdLanguage: null,
+  streams: [...STREAMS],
   exams: "two_terms",
   classTeachers: true,
 };
@@ -84,29 +96,39 @@ const PLANS: Record<Board, Plan> = {
     primary: ["English", SECOND, "Mathematics", "EVS", "Computer", "General Knowledge", "Art", "Physical Education"],
     middle: ["English", SECOND, "Mathematics", "Science", "Social Science", "Computer", "Art", "Physical Education"],
     secondary: ["English", SECOND, "Mathematics", "Science", "Social Science", "Computer", "Physical Education"],
-    senior: ["English", "Physics", "Chemistry", "Mathematics", "Biology", "Computer Science", "Physical Education"],
+    senior: ["English"],
   },
   icse: {
     pre: ["English", SECOND, "Mathematics", "EVS", "Art"],
     primary: ["English", SECOND, "Mathematics", "EVS", "Computer", "General Knowledge", "Art", "Physical Education"],
     middle: ["English", SECOND, "Mathematics", "Physics", "Chemistry", "Biology", "History & Civics", "Geography", "Computer", "Art"],
     secondary: ["English", SECOND, "Mathematics", "Physics", "Chemistry", "Biology", "History & Civics", "Geography", "Computer Applications", "Physical Education"],
-    senior: ["English", "Physics", "Chemistry", "Mathematics", "Biology", "Computer Science", "Physical Education"],
+    senior: ["English"],
   },
   state_wb: {
     pre: [SECOND, "English", "Mathematics", "EVS", "Art"],
     primary: [SECOND, "English", "Mathematics", "EVS", "Art", "Physical Education"],
     middle: [SECOND, "English", "Mathematics", "Science", "History", "Geography", "Art", "Physical Education"],
     secondary: [SECOND, "English", "Mathematics", "Physical Science", "Life Science", "History", "Geography", "Physical Education"],
-    senior: [SECOND, "English", "Physics", "Chemistry", "Mathematics", "Biology"],
+    senior: [SECOND, "English"],
   },
   other: {
     pre: ["English", SECOND, "Mathematics", "EVS", "Art"],
     primary: ["English", SECOND, "Mathematics", "EVS", "Computer", "Art", "Physical Education"],
     middle: ["English", SECOND, "Mathematics", "Science", "Social Science", "Computer", "Art", "Physical Education"],
     secondary: ["English", SECOND, "Mathematics", "Science", "Social Science", "Computer", "Physical Education"],
-    senior: ["English", "Physics", "Chemistry", "Mathematics", "Biology", "Computer Science"],
+    senior: ["English"],
   },
+};
+
+/**
+ * Classes 11 and 12 on top of what everyone there takes. A student picks from
+ * these, so every one is an elective: the school ticks who takes what later.
+ */
+const STREAM_SUBJECTS: Record<Stream, string[]> = {
+  science: ["Physics", "Chemistry", "Mathematics", "Biology", "Computer Science"],
+  commerce: ["Accountancy", "Business Studies", "Economics", "Mathematics"],
+  arts: ["History", "Political Science", "Geography", "Economics"],
 };
 
 // ------------------------------------------------------------- subject types
@@ -178,6 +200,25 @@ export function gradingProblem(bands: readonly DraftBand[]): "empty" | "label" |
   if (bands.some((b, i) => b.minMarks >= (i === 0 ? 100 : bands[i - 1]!.minMarks))) return "order";
   return bands[bands.length - 1]!.minMarks === 0 ? null : "zero";
 }
+
+// ------------------------------------------------------------------ passing
+
+/** 33% in every subject that counts, nothing more. */
+export const PLAIN_PASS_RULE: TemplateDraft["passRule"] = {
+  name: "",
+  percent: 33,
+  minSubjects: null,
+  overallPercent: null,
+  mustPass: [],
+  failingGrades: [],
+  grace: null,
+  absentFailsPaper: true,
+  exemptLeavesFullMarks: true,
+};
+
+/** What a rule is called when the school didn't name it. */
+export const passRuleName = (p: Pick<TemplateDraft["passRule"], "name" | "percent">): string =>
+  p.name.trim() || (p.percent === null ? "Pass each paper" : `Pass at ${p.percent}%`);
 
 // ---------------------------------------------------------------- the draft
 
@@ -265,12 +306,22 @@ export const templateDraftSchema = z.object({
       .max(40)
       .refine((b) => gradingProblem(b) === null, "The grades must run from 0 to 100 with no gaps."),
   }),
+  /** Every field of a pass rule as Exam setup has it; subjects by name. */
   passRule: z.object({
+    /** "" = named after its pass mark. */
+    name: z.string().trim().max(100),
     /** null = each paper's own pass mark. */
     percent: z.number().min(0).max(100).nullable(),
     minSubjects: z.number().int().min(1).max(30).nullable(),
     overallPercent: z.number().min(0).max(100).nullable(),
-    grace: z.object({ perSubject: z.number().positive(), total: z.number().positive() }).nullable(),
+    mustPass: z.array(z.string().trim().min(1).max(150)).max(30),
+    failingGrades: z.array(z.string().trim().min(1).max(10)).max(20),
+    grace: z
+      .object({ perSubject: z.number().positive().max(999), total: z.number().positive().max(999) })
+      .refine((g) => g.total >= g.perSubject, "Grace marks in all can't be less than for one subject.")
+      .nullable(),
+    absentFailsPaper: z.boolean(),
+    exemptLeavesFullMarks: z.boolean(),
   }),
   fees: z.object({
     /** false = "set fees up later": nothing about fees is created. */
@@ -418,7 +469,8 @@ export function buildTemplateDraft(a: TemplateAnswers, session: { startDate: str
     const subjects = plan[c.band].flatMap((s) => (s !== SECOND ? [s] : second ? [second] : []));
     const inThird = third && c.order >= Math.min(third.from, third.to) && c.order <= Math.max(third.from, third.to);
     if (inThird && !subjects.some((s) => same(s, third.name.trim()))) subjects.splice(2, 0, third.name.trim());
-    return { name: c.name, order: c.order, sections: sectionNames(a.sectionsPerClass), subjects };
+    const picks = c.band === "senior" ? [...new Set(a.streams.flatMap((s) => STREAM_SUBJECTS[s]))].filter((s) => !subjects.some((x) => same(x, s))) : [];
+    return { name: c.name, order: c.order, sections: sectionNames(a.sectionsPerClass), subjects: [...subjects, ...picks], ...(picks.length ? { electives: picks } : {}) };
   });
   const subjects: string[] = [];
   for (const c of classes) for (const s of c.subjects) if (!subjects.includes(s)) subjects.push(s);
@@ -432,7 +484,7 @@ export function buildTemplateDraft(a: TemplateAnswers, session: { startDate: str
     subjectTypes: STARTER_SUBJECT_TYPES.map((t) => ({ ...t })),
     typeOf: Object.fromEntries(subjects.filter((s) => GRADED_ONLY_SUBJECTS.has(s)).map((s) => [s, "Co-curricular"])),
     grading: gradingPreset(a.board === "state_wb" ? "wb_7" : "cbse_9"),
-    passRule: { percent: a.board === "state_wb" ? 25 : 33, minSubjects: null, overallPercent: null, grace: null },
+    passRule: { ...PLAIN_PASS_RULE, percent: a.board === "state_wb" ? 25 : 33 },
     fees: starterFees(),
   };
 }

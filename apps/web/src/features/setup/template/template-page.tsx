@@ -7,6 +7,9 @@ import {
   EXAM_PATTERNS,
   LANGUAGES,
   SECOND_LANGUAGE,
+  STREAMS,
+  bandOf,
+  boardOfSchool,
   buildTemplateDraft,
   sectionNames,
   type Board,
@@ -16,7 +19,7 @@ import {
 } from "@repo/contracts/setup-template";
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
-import { ArrowLeftIcon, ArrowRightIcon, ChevronDownIcon, CopyIcon, FilePlus2Icon, LayoutTemplateIcon, MinusIcon, PlusIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, ChevronDownIcon, CopyIcon, FilePlus2Icon, LayoutTemplateIcon, MinusIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -72,7 +75,7 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
   // Answered here before, else the board on the school's own record.
   const stored = status.answers.template ?? (schools.find((s) => s.id === schoolId) as { board?: string } | undefined)?.board;
   const [answers, setAnswers] = useState<TemplateAnswers>(() => {
-    const board = (BOARDS as readonly string[]).includes(stored ?? "") ? (stored as Board) : DEFAULT_TEMPLATE_ANSWERS.board;
+    const board = boardOfSchool(stored);
     return saved?.answers ?? { ...DEFAULT_TEMPLATE_ANSWERS, board, secondLanguage: SECOND_LANGUAGE[board] };
   });
   // Nothing picked yet: a trust with another school to copy from most likely wants that.
@@ -306,6 +309,30 @@ function TemplateQuestions({ answers: a, onChange }: { answers: TemplateAnswers;
           <ClassSelect label={S.classesTo} value={a.to} onChange={(to) => onChange({ ...a, to, from: Math.min(a.from, to) })} />
         </div>
       </Row>
+      {bandOf(a.to) === "senior" ? (
+        <Row label={S.streams} hint={S.streamsHint}>
+          <div role="group" aria-label={S.streams} className="flex flex-wrap gap-2">
+            {STREAMS.map((x) => {
+              const on = a.streams.includes(x);
+              return (
+                <button
+                  key={x}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => set("streams")(STREAMS.filter((y) => (y === x ? !on : a.streams.includes(y))))}
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13.5px] font-semibold text-ink-2 shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-sunk",
+                    on && "bg-primary-tint text-primary-strong shadow-[inset_0_0_0_1.5px_var(--primary)] hover:bg-primary-tint",
+                  )}
+                >
+                  {on ? <CheckIcon className="size-3.5" strokeWidth={2.4} aria-hidden /> : null}
+                  {S.streamNames[x]}
+                </button>
+              );
+            })}
+          </div>
+        </Row>
+      ) : null}
       <Row label={S.sections} hint={S.sectionsHint}>
         <div className="flex items-center gap-2.5 text-muted-foreground">
           <span className="inline-flex h-9 items-center rounded-[10px] bg-card shadow-[inset_0_0_0_1px_var(--line-strong)]">

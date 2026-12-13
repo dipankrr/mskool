@@ -13,6 +13,13 @@ import {
   addType,
   addDay,
   addTerm,
+  addWeekChange,
+  countingSubjects,
+  removeSubject,
+  toggleMustPass,
+  toggleSubject,
+  updatePassRule,
+  updateWeekChange,
   draftProblem,
   gradeRange,
   removeGrade,
@@ -38,6 +45,7 @@ import {
   plansMade,
   renameFeeType,
   setAmount,
+  setWhoPays,
   toggleMonth,
   updateFeeType,
   yearTotals,
@@ -224,5 +232,41 @@ describe("the template draft", () => {
     expect(cellNote(line, tuition!)).toBe("1 amount set by hand");
     for (const typed of [1, 11, 110, 1100, 11000]) d = setAmount(d, feeRows(d)[0]!, tuition!, typed, line) as typeof d;
     expect(d.fees.plans[0]!.lines[0]!.periods).toEqual([11000, null, ...Array<number>(9).fill(11000), 1100]);
+  });
+
+  it("a box goes from not taught, to core, to elective, and round again", () => {
+    const name = draft.classes[0]!.name;
+    const at = (d: typeof draft) => [d.classes[0]!.subjects.includes("Mathematics"), d.classes[0]!.electives?.includes("Mathematics") ?? false];
+    const elective = toggleSubject(draft, name, "Mathematics");
+    const none = toggleSubject(elective, name, "Mathematics");
+    expect([draft, elective, none, toggleSubject(none, name, "Mathematics")].map(at)).toEqual([[true, false], [true, true], [false, false], [true, false]]);
+  });
+
+  it("must-pass subjects follow a rename and go with a removed subject", () => {
+    const must = toggleMustPass(draft, "Mathematics");
+    expect(ok(renameSubject(must, "Mathematics", "Maths")).passRule.mustPass).toEqual(["Maths"]);
+    expect(removeSubject(must, "Mathematics").passRule.mustPass).toEqual([]);
+    expect(countingSubjects(draft)).not.toContain("Art"); // a grade never decides a pass
+  });
+
+  it("stops at grace marks, a late fee or a week change that can't be saved", () => {
+    const none = { terms: false, weights: false, grading: false, calendar: false };
+    expect(draftProblem(updatePassRule(draft, { grace: { perSubject: 5, total: 3 } }), none, session)?.tab).toBe("grading");
+    const late = { calculationType: "flat" as const, value: 0, gracePeriodDays: 5, maxLateFee: null, applyPer: "month" as const };
+    expect(draftProblem({ ...draft, fees: { ...draft.fees, lateFee: late } }, none, session)?.tab).toBe("fees");
+    const changed = addWeekChange(draft, session, "2026-12-13");
+    expect(changed.calendar.weekChanges[0]).toMatchObject({ from: "2026-12-13", to: "2027-03-31" });
+    expect(draftProblem(changed, none, session)).toBeNull();
+    expect(draftProblem(updateWeekChange(changed, 0, { to: "2026-11-01" }), none, session)?.tab).toBe("calendar");
+  });
+
+  it("a fee only some pay stays off every class's plan, and keeps its amounts if changed back", () => {
+    const type = draft.fees.types[0]!;
+    const priced = setAmount(draft, feeRows(draft)[0]!, type, 800);
+    expect(plansMade(priced)).toBe(1);
+    const some = setWhoPays(priced, type.name, "some");
+    expect([plansMade(some), yearTotals(some.fees.plans[0], some, session).everyone]).toEqual([0, 0]);
+    const back = setWhoPays(some, type.name, "everyone");
+    expect([plansMade(back), yearTotals(back.fees.plans[0], back, session).everyone]).toEqual([1, 9600]);
   });
 });

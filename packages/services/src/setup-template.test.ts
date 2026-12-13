@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_TEMPLATE_ANSWERS, GRADING_PRESETS, buildTemplateDraft, gradingProblem, moveTerms, shiftDate, templateDraftSchema, termsFor } from "@repo/contracts/setup-template";
+import { DEFAULT_TEMPLATE_ANSWERS, GRADING_PRESETS, boardOfSchool, buildTemplateDraft, passRuleName, schoolBoardOf, gradingProblem, moveTerms, shiftDate, templateDraftSchema, termsFor } from "@repo/contracts/setup-template";
 
 const session = { startDate: "2026-04-01", endDate: "2027-03-31" };
 
@@ -36,6 +36,25 @@ describe("school templates", () => {
       expect(templateDraftSchema.safeParse(buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, board, to: 12 }, session)).success).toBe(true);
     }
     for (const p of Object.values(GRADING_PRESETS)) expect(gradingProblem(p.bands)).toBeNull();
+  });
+
+  it("Classes 11 and 12 get their streams as electives, and only the streams picked", () => {
+    const d = buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, from: 10, to: 12, streams: ["commerce", "arts"] }, session);
+    const eleven = d.classes.find((c) => c.name === "Class 11")!;
+    expect(eleven.subjects).toEqual(["English", "Accountancy", "Business Studies", "Economics", "Mathematics", "History", "Political Science", "Geography"]);
+    expect(eleven.electives).toEqual(eleven.subjects.slice(1));
+    expect(d.classes[0]!.electives).toBeUndefined();
+  });
+
+  it("reads every board a school can have, and writes back only what it knows", () => {
+    expect(["cbse", "icse", "state", "ib", "unaffiliated", undefined].map(boardOfSchool)).toEqual(["cbse", "icse", "state_wb", "other", "other", "cbse"]);
+    expect((["cbse", "icse", "state_wb", "other"] as const).map(schoolBoardOf)).toEqual(["cbse", "icse", "state", null]);
+  });
+
+  it("names a pass rule after its mark until the school names it", () => {
+    expect(passRuleName({ name: " ", percent: 40 })).toBe("Pass at 40%");
+    expect(passRuleName({ name: "", percent: null })).toBe("Pass each paper");
+    expect(passRuleName({ name: "Ours", percent: 40 })).toBe("Ours");
   });
 
   it("names what is wrong with a grading scale", () => {

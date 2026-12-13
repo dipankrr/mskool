@@ -5,28 +5,31 @@ import { ArrowDownToLineIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { rupees } from "@/features/fees/desk/format";
+import { setupCopy as feeSetup } from "@/features/fees/desk/setup/copy";
 import { btn } from "@/features/fees/desk/ui";
 import { cn } from "@/lib/utils";
 
 import { Seg } from "../shared/ui";
 
 import { templateCopy as t } from "./copy";
-import { Box, Have, Info, KeptName, Pick, addBtn, inputCls } from "./draft-bits";
+import { Box, Have, Info, KeptName, NumberBox, Pick, addBtn, inputCls } from "./draft-bits";
 import {
   addFeeType,
   canFill,
   cellNote,
   classesWithoutFees,
-  feeColumns,
   feeRows,
   fillColumn,
+  isOptional,
   lineOf,
   removeFeeType,
   renameFeeType,
   sessionMonths,
   setAmount,
+  setWhoPays,
   toggleMonth,
   updateFeeType,
+  whoPaysOf,
   yearTotals,
   type FeeLine,
 } from "./fees-logic";
@@ -98,9 +101,9 @@ function Amounts({
   run: (edit: Edit) => void;
 }) {
   const { fees } = draft;
-  const columns = feeColumns(fees);
+  const columns = fees.types;
   const rows = feeRows(draft);
-  const optional = fees.types.filter((x) => x.category === "optional").map((x) => x.name);
+  const optional = fees.types.filter(isOptional).map((x) => x.name);
   const blank = classesWithoutFees(draft);
   // The line as it was when its box was entered; see setAmount.
   const base = useRef<FeeLine | undefined>(undefined);
@@ -127,18 +130,20 @@ function Amounts({
                         <Trash2Icon aria-hidden />
                       </button>
                     </span>
-                    <Pick<FeeFrequency>
-                      label={`${x.name}: ${F.often}`}
-                      value={x.frequency}
-                      options={FEE_FREQUENCIES.map((f) => ({ value: f, label: F.freq[f] }))}
-                      onChange={(frequency) => onChange(updateFeeType(draft, x.name, { frequency }))}
-                      className="w-full"
-                    />
+                    {isOptional(x) ? null : (
+                      <Pick<FeeFrequency>
+                        label={`${x.name}: ${F.often}`}
+                        value={x.frequency}
+                        options={FEE_FREQUENCIES.map((f) => ({ value: f, label: F.freq[f] }))}
+                        onChange={(frequency) => onChange(updateFeeType(draft, x.name, { frequency }))}
+                        className="w-full"
+                      />
+                    )}
                     <Pick
                       label={`${x.name}: ${F.whoPays}`}
-                      value={x.whoPays}
-                      options={(["everyone", "new_students"] as const).map((w) => ({ value: w, label: F.who[w] }))}
-                      onChange={(whoPays) => onChange(updateFeeType(draft, x.name, { whoPays }))}
+                      value={whoPaysOf(x)}
+                      options={(["everyone", "new_students", "some"] as const).map((w) => ({ value: w, label: F.who[w] }))}
+                      onChange={(who) => onChange(setWhoPays(draft, x.name, who))}
                       className="w-full"
                     />
                   </div>
@@ -158,6 +163,13 @@ function Amounts({
                     {r.sections.length ? <small className="block text-xs leading-4 font-medium text-muted-foreground">{r.sections.join(", ")}</small> : null}
                   </td>
                   {columns.map((x) => {
+                    if (isOptional(x)) {
+                      return (
+                        <td key={x.name} className="border-b px-2 py-2 align-top text-[12.5px] leading-8 text-faint">
+                          {F.perStudent}
+                        </td>
+                      );
+                    }
                     const line = lineOf(plan, x.name);
                     const note = cellNote(line, x);
                     return (
@@ -186,10 +198,12 @@ function Amounts({
               <td className={cn("pt-2", firstCol)} />
               {columns.map((x) => (
                 <td key={x.name} className="px-2 pt-2">
-                  <button type="button" className={cn(addBtn, "mt-0")} disabled={!canFill(draft, x)} title={F.fillTitle} onClick={() => onChange(fillColumn(draft, x))}>
-                    <ArrowDownToLineIcon aria-hidden />
-                    {F.fill}
-                  </button>
+                  {isOptional(x) ? null : (
+                    <button type="button" className={cn(addBtn, "mt-0")} disabled={!canFill(draft, x)} title={F.fillTitle} onClick={() => onChange(fillColumn(draft, x))}>
+                      <ArrowDownToLineIcon aria-hidden />
+                      {F.fill}
+                    </button>
+                  )}
                 </td>
               ))}
               <td />
@@ -197,7 +211,7 @@ function Amounts({
           </tbody>
         </table>
       </div>
-      <AddFeeType hints={hints} onAdd={(name, frequency) => run(addFeeType(draft, name, frequency))} />
+      <AddFeeType hints={hints} onAdd={(name, frequency, some) => run(addFeeType(draft, name, frequency, some))} />
       {optional.length ? <Info calm>{F.optional(optional.join(", "))}</Info> : null}
       {blank ? <Info calm>{F.blank(blank)}</Info> : null}
     </Box>
@@ -257,7 +271,7 @@ function Amount({
   );
 }
 
-function AddFeeType({ hints, onAdd }: { hints: readonly { name: string; frequency: FeeFrequency }[]; onAdd: (name: string, frequency?: FeeFrequency) => void }) {
+function AddFeeType({ hints, onAdd }: { hints: readonly { name: string; frequency: FeeFrequency; some?: boolean }[]; onAdd: (name: string, frequency?: FeeFrequency, some?: boolean) => void }) {
   const [name, setName] = useState("");
   const add = () => {
     if (!name.trim()) return;
@@ -280,7 +294,7 @@ function AddFeeType({ hints, onAdd }: { hints: readonly { name: string; frequenc
         {F.add}
       </button>
       {hints.map((h) => (
-        <button key={h.name} type="button" className={cn(addBtn, "mt-0")} onClick={() => onAdd(h.name, h.frequency)}>
+        <button key={h.name} type="button" className={cn(addBtn, "mt-0")} onClick={() => onAdd(h.name, h.frequency, h.some)}>
           <PlusIcon aria-hidden />
           {h.name}
         </button>
@@ -302,9 +316,9 @@ function Due({
 }) {
   const { fees } = draft;
   const months = sessionMonths(session);
-  const late = fees.lateFee;
   return (
-    <Box title={F.due}>
+    <>
+      <Box title={F.due}>
       {have ? (
         <Have text={F.haveSettings} href="/fees/setup" link={F.openSettings} />
       ) : (
@@ -344,16 +358,47 @@ function Due({
           </div>
         </div>
       )}
+      </Box>
+      <LateFee late={fees.lateFee} onChange={(lateFee) => onChange({ ...draft, fees: { ...fees, lateFee } })} />
+    </>
+  );
+}
+
+type Late = NonNullable<TemplateDraft["fees"]["lateFee"]>;
+const L = feeSetup.late;
+
+/** The same sentence Fee setup asks with. */
+function LateFee({ late, onChange }: { late: Late | null; onChange: (late: Late | null) => void }) {
+  const set = (patch: Partial<Late>) => late && onChange({ ...late, ...patch });
+  return (
+    <Box title={F.late} note={F.lateKept}>
+      <Seg
+        label={F.late}
+        value={late ? "yes" : "no"}
+        onChange={(v) => onChange(v === "no" ? null : (late ?? { calculationType: "flat", value: 50, gracePeriodDays: 5, maxLateFee: null, applyPer: "month" }))}
+        options={[
+          { value: "no", label: F.lateNo },
+          { value: "yes", label: F.lateYes },
+        ]}
+      />
       {late ? (
-        <p className="mt-3.5 flex flex-wrap items-center gap-x-2 text-[13px]">
-          {F.late(late.calculationType, late.calculationType === "percentage" ? `${late.value}%` : inr(late.value), late.gracePeriodDays, late.maxLateFee === null ? null : inr(late.maxLateFee))}
-          <button type="button" className={btn.link} onClick={() => onChange({ ...draft, fees: { ...fees, lateFee: null } })}>
-            {F.lateRemove}
-          </button>
-        </p>
-      ) : (
-        <p className="mt-3.5 text-[12.5px] text-muted-foreground">{F.lateNone}</p>
-      )}
+        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2.5 text-[13.5px] text-ink-2">
+          {L.charge}
+          {late.calculationType === "percentage" ? null : " ₹"}
+          <NumberBox label={L.amount} value={late.value} max={late.calculationType === "percentage" ? 100 : 9_999_999} onChange={(value) => set({ value: value ?? 0 })} className="w-20" />
+          <Pick
+            label={F.lateHow}
+            value={late.calculationType}
+            options={(["flat", "percentage", "per_day"] as const).map((k) => ({ value: k, label: L.types[k]! }))}
+            onChange={(calculationType) => set({ calculationType, value: calculationType === "percentage" ? Math.min(100, late.value) : late.value })}
+          />
+          <Pick label={F.latePer} value={late.applyPer} options={(["month", "fee"] as const).map((k) => ({ value: k, label: L.per[k]! }))} onChange={(applyPer) => set({ applyPer })} />
+          {L.after}
+          <NumberBox label={L.grace} whole value={late.gracePeriodDays} max={365} onChange={(n) => set({ gracePeriodDays: n ?? 0 })} className="w-14" />
+          {L.days} {L.ofDue}, {L.upTo} ₹
+          <NumberBox label={L.cap} value={late.maxLateFee} max={9_999_999} placeholder={L.noCap} onChange={(maxLateFee) => set({ maxLateFee })} className="w-24" />
+        </div>
+      ) : null}
     </Box>
   );
 }

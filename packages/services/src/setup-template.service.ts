@@ -1,5 +1,5 @@
 import type { DataScope } from "@repo/authz";
-import { mainSubjectType, type ApplyTemplateOutput, type TemplateDraft } from "@repo/contracts/setup-template";
+import { mainSubjectType, passRuleName, schoolBoardOf, type ApplyTemplateOutput, type TemplateDraft } from "@repo/contracts/setup-template";
 import { db } from "@repo/db";
 import {
   academicCalendar,
@@ -8,6 +8,7 @@ import {
   classSubjectMappings,
   gradingScales,
   passRules,
+  schools,
   schoolSetup,
   scopeNodes,
   sections,
@@ -329,16 +330,18 @@ export const setupTemplateService = {
         .limit(1);
       if (!anyRule) {
         const p = draft.passRule;
+        const must = new Set(p.mustPass.map(norm));
+        const ours = must.size ? await db.select({ id: subjects.id, name: subjects.name }).from(subjects).where(and(eq(subjects.schoolId, schoolId), eq(subjects.isActive, true))) : [];
         const rule = await resultSetupService.savePassRule(scope, userId, {
-          name: p.percent === null ? "Pass each paper" : `Pass at ${p.percent}%`,
+          name: passRuleName(p),
           subjectPassPercent: p.percent === null ? null : String(p.percent),
           minSubjects: p.minSubjects,
-          mustPassSubjectIds: [],
-          failingGrades: [],
+          mustPassSubjectIds: ours.filter((x) => must.has(norm(x.name))).map((x) => x.id),
+          failingGrades: p.failingGrades,
           overallPercentMin: p.overallPercent === null ? null : String(p.overallPercent),
           grace: p.grace ? { perSubject: String(p.grace.perSubject), total: String(p.grace.total) } : null,
-          absentFailsPaper: true,
-          exemptLeavesFullMarks: true,
+          absentFailsPaper: p.absentFailsPaper,
+          exemptLeavesFullMarks: p.exemptLeavesFullMarks,
         });
         // Every class uses it, unless the school already chose its defaults.
         const defaults = await resultSetupService.listClassDefaults(scope, year.id);
@@ -349,12 +352,15 @@ export const setupTemplateService = {
       }
     };
 
+    const board = schoolBoardOf(draft.board);
     const done = await Promise.allSettled([
       addTerms(),
       addCalendar(),
       addScale(),
       addRule(),
       draft.classTeachers ? teachingOverviewService.setClassTeachersEnabled(scope, true) : null,
+      // The board they picked is the school's board: it shows on the branch and its papers.
+      board ? db.update(schools).set({ board }).where(and(eq(schools.id, schoolId), eq(schools.organizationId, scope.organizationId))) : null,
     ]);
     const failed = done.find((d) => d.status === "rejected");
     if (failed) throw failed.reason;

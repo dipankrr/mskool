@@ -76,14 +76,14 @@ const mapClass = (draft: TemplateDraft, name: string, fn: (c: Class) => Class): 
   classes: draft.classes.map((c) => (c.name === name ? fn(c) : c)),
 });
 
+/** One box, round and round: not taught, core (everyone takes it), elective (some do). */
 export function toggleSubject(draft: TemplateDraft, className: string, subject: string): TemplateDraft {
-  return mapClass(draft, className, (c) => ({
-    ...c,
-    subjects: c.subjects.includes(subject)
-      ? c.subjects.filter((s) => s !== subject)
-      : draft.subjects.filter((s) => s === subject || c.subjects.includes(s)),
-    electives: c.electives?.filter((s) => s !== subject),
-  }));
+  return mapClass(draft, className, (c) => {
+    const others = (c.electives ?? []).filter((s) => s !== subject);
+    if (!c.subjects.includes(subject)) return { ...c, subjects: draft.subjects.filter((s) => s === subject || c.subjects.includes(s)), electives: others };
+    if (!c.electives?.includes(subject)) return { ...c, electives: [...others, subject] };
+    return { ...c, subjects: c.subjects.filter((s) => s !== subject), electives: others };
+  });
 }
 
 /**
@@ -146,6 +146,7 @@ export function renameSubject(draft: TemplateDraft, from: string, raw: string): 
       subjects: draft.subjects.map(swap),
       classes: draft.classes.map((c) => ({ ...c, subjects: c.subjects.map(swap), electives: c.electives?.map(swap) })),
       typeOf: Object.fromEntries(Object.entries(draft.typeOf).map(([s, type]) => [swap(s), type])),
+      passRule: { ...draft.passRule, mustPass: draft.passRule.mustPass.map(swap) },
     },
   };
 }
@@ -160,6 +161,7 @@ export function removeSubject(draft: TemplateDraft, subject: string): TemplateDr
       electives: c.electives?.filter((s) => s !== subject),
     })),
     typeOf: Object.fromEntries(Object.entries(draft.typeOf).filter(([s]) => s !== subject)),
+    passRule: { ...draft.passRule, mustPass: draft.passRule.mustPass.filter((s) => s !== subject) },
   };
 }
 
@@ -181,7 +183,7 @@ export function addClass(draft: TemplateDraft, raw: string, sections: number): E
   const near = [...draft.classes]
     .filter((c) => bandOf(c.order) === band)
     .sort((x, y) => Math.abs(x.order - order) - Math.abs(y.order - order))[0];
-  const added: Class = { name: ladder?.name ?? name, order, sections: sectionNames(sections), subjects: near ? [...near.subjects] : [] };
+  const added: Class = { name: ladder?.name ?? name, order, sections: sectionNames(sections), subjects: near ? [...near.subjects] : [], electives: near?.electives ? [...near.electives] : [] };
   return { draft: { ...draft, classes: [...draft.classes, added].sort((x, y) => x.order - y.order) } };
 }
 
@@ -273,6 +275,23 @@ export function gradeRange(draft: TemplateDraft, index: number): string {
   return Number.isInteger(next) && Number.isInteger(from) ? `${from}–${next - 1}` : `${from} to below ${next}`;
 }
 
+// ------------------------------------------------------------------ passing
+
+type PassRule = TemplateDraft["passRule"];
+
+export const updatePassRule = (draft: TemplateDraft, patch: Partial<PassRule>): TemplateDraft => ({ ...draft, passRule: { ...draft.passRule, ...patch } });
+
+export function toggleMustPass(draft: TemplateDraft, subject: string): TemplateDraft {
+  const { mustPass } = draft.passRule;
+  return updatePassRule(draft, { mustPass: mustPass.includes(subject) ? mustPass.filter((s) => s !== subject) : [...mustPass, subject] });
+}
+
+/** Subjects that can decide a pass: the ones whose type counts toward the result. */
+export function countingSubjects(draft: TemplateDraft): string[] {
+  const counts = new Set(draft.subjectTypes.filter((x) => x.counts).map((x) => x.name));
+  return draft.subjects.filter((s) => counts.has(typeOfSubject(draft, s)) || draft.passRule.mustPass.includes(s));
+}
+
 // ------------------------------------------------------------- subject types
 
 export const typeOfSubject = (draft: TemplateDraft, subject: string): string =>
@@ -332,6 +351,20 @@ export function removeType(draft: TemplateDraft, name: string): TemplateDraft {
 
 // ----------------------------------------------------------------- calendar
 
+type WeekChange = TemplateDraft["calendar"]["weekChanges"][number];
+
+/** A change starts as the normal week, from `today` (or the session start) to the session's end. */
+export function addWeekChange(draft: TemplateDraft, session: SessionDates, today: string): TemplateDraft {
+  const from = today > session.startDate && today < session.endDate ? today : session.startDate;
+  const change = { from, to: session.endDate, week: [...draft.calendar.week] };
+  return { ...draft, calendar: { ...draft.calendar, weekChanges: [...draft.calendar.weekChanges, change] } };
+}
+
+export const updateWeekChange = (draft: TemplateDraft, index: number, patch: Partial<WeekChange>): TemplateDraft => ({
+  ...draft,
+  calendar: { ...draft.calendar, weekChanges: draft.calendar.weekChanges.map((c, i) => (i === index ? { ...c, ...patch } : c)) },
+});
+
 type Day = TemplateDraft["calendar"]["days"][number];
 export type SessionDates = { startDate: string; endDate: string };
 const withDays = (draft: TemplateDraft, days: Day[]): TemplateDraft => ({ ...draft, calendar: { ...draft.calendar, days } });
@@ -380,7 +413,7 @@ export type DraftTab = "grid" | "types" | "terms" | "calendar" | "grading" | "fe
 /** The first thing that stops Create, and the tab to fix it on. */
 export function draftProblem(
   draft: TemplateDraft,
-  skip: { terms: boolean; weights: boolean; grading: boolean; calendar: boolean },
+  skip: { terms: boolean; weights: boolean; grading: boolean; calendar: boolean; rule?: boolean },
   session: SessionDates,
 ): { tab: DraftTab; text: string } | null {
   const D = t.draft;
@@ -395,6 +428,7 @@ export function draftProblem(
   if (!skip.calendar) {
     const { week, weekChanges, days } = draft.calendar;
     if ([week, ...weekChanges.map((c) => c.week)].some((w) => w.every((d) => d === "weekend"))) return { tab: "calendar", text: D.calendar.noDays };
+    if (weekChanges.some((c) => !c.from || !c.to || c.to < c.from || c.from < session.startDate || c.to > session.endDate)) return { tab: "calendar", text: D.calendar.badChange };
     if (days.some((d) => !d.name.trim())) return { tab: "calendar", text: D.calendar.needName };
     if (days.some((d) => !d.from || !d.to || d.to < d.from)) return { tab: "calendar", text: D.calendar.badDates };
     const out = days.find((d) => d.from < session.startDate || d.to > session.endDate);
@@ -409,6 +443,10 @@ export function draftProblem(
     if (g) return { tab: "grading", text: D.gradingIssue[g] };
     if (!draft.grading.name.trim()) return { tab: "grading", text: D.gradingIssue.name };
   }
+  const { grace } = draft.passRule;
+  if (!skip.rule && grace && !(grace.perSubject > 0 && grace.total >= grace.perSubject)) return { tab: "grading", text: D.badGrace };
+  const late = draft.fees.lateFee;
+  if (draft.fees.on && late && !(late.value > 0)) return { tab: "fees", text: D.fees.badLate };
   return null;
 }
 

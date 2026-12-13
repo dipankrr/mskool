@@ -1,4 +1,4 @@
-import { templateDraftSchema, type TemplateAnswers, type TemplateDraft } from "@repo/contracts/setup-template";
+import { DEFAULT_TEMPLATE_ANSWERS, PLAIN_PASS_RULE, templateDraftSchema, type TemplateAnswers, type TemplateDraft } from "@repo/contracts/setup-template";
 
 /**
  * The draft being checked, kept in this browser until it's created. Leaving
@@ -22,6 +22,9 @@ export function loadWork(sessionId: string): Work | null {
     if (!raw) return null;
     const work = JSON.parse(raw) as Work;
     if (!work.answers || (work.source !== "template" && work.source !== "copy")) return null;
+    // Questions and fields added since it was saved take their usual answer.
+    work.answers = { ...DEFAULT_TEMPLATE_ANSWERS, ...work.answers };
+    if (work.draft?.draft?.passRule) work.draft.draft.passRule = { ...PLAIN_PASS_RULE, ...work.draft.draft.passRule };
     // A half-finished edit is fine to bring back; a shape this version can't draw is not.
     const shape = work.draft?.draft;
     if (shape && !(Array.isArray(shape.classes) && Array.isArray(shape.terms) && Array.isArray(shape.subjectTypes) && shape.grading && shape.passRule && shape.typeOf && shape.calendar?.weekChanges && shape.fees)) {

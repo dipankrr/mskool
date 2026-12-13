@@ -2,14 +2,15 @@ import type { DataScope } from "@repo/authz";
 import {
   DEFAULT_WEEK,
   GRADED_ONLY_SUBJECTS,
+  PLAIN_PASS_RULE,
   STARTER_SUBJECT_TYPES,
+  boardOfSchool,
   gradingPreset,
   moveTerms,
   nationalHolidays,
   shiftDate,
   starterFees,
   termsFor,
-  type Board,
   type CopySource,
   type TemplateDraft,
 } from "@repo/contracts/setup-template";
@@ -183,11 +184,13 @@ export const setupCopyService = {
     const schoolId = requireSchoolId(scope);
     const [to, from] = await Promise.all([sessionOf(schoolId), sessionOf(fromSchoolId)]);
     if (!to) throw refuse("BAD_REQUEST", "Create the session first: classes and subjects belong to a session.");
-    const [source] = await db
-      .select({ board: schools.board, classTeachers: schools.classTeachersEnabled })
+    const both = await db
+      .select({ id: schools.id, board: schools.board, classTeachers: schools.classTeachersEnabled })
       .from(schools)
-      .where(and(eq(schools.id, fromSchoolId), eq(schools.organizationId, scope.organizationId)));
-    if (!source) throw refuse("NOT_FOUND", "That branch was not found.");
+      .where(and(inArray(schools.id, [fromSchoolId, schoolId]), eq(schools.organizationId, scope.organizationId)));
+    const source = both.find((s) => s.id === fromSchoolId);
+    const own = both.find((s) => s.id === schoolId);
+    if (!source || !own) throw refuse("NOT_FOUND", "That branch was not found.");
 
     const yearId = from?.id;
     const [classRows, sectionRows, mapRows, typeRows, termRows, weights, scaleRows, defaults, calendar, fees] = await Promise.all([
@@ -295,9 +298,13 @@ export const setupCopyService = {
       ? await db.select().from(gradingScaleBands).where(eq(gradingScaleBands.gradingScaleId, scale.id)).orderBy(desc(gradingScaleBands.minMarks))
       : [];
     const rule = defaults[0]?.rule;
+    const mustPass = rule?.mustPassSubjectIds.length
+      ? (await db.select({ name: subjects.name }).from(subjects).where(inArray(subjects.id, rule.mustPassSubjectIds))).map((x) => x.name).filter((x) => names.includes(x))
+      : [];
 
     return {
-      board: source.board as Board,
+      // This branch's own board, picked when it was made: copying a setup doesn't change it.
+      board: boardOfSchool(own.board),
       classTeachers: source.classTeachers,
       subjects: names,
       classes: classRows.map((c) => {
@@ -329,6 +336,11 @@ export const setupCopyService = {
           : gradingPreset("cbse_9"),
       passRule: rule
         ? {
+            name: rule.name,
+            mustPass,
+            failingGrades: rule.failingGrades,
+            absentFailsPaper: rule.absentFailsPaper,
+            exemptLeavesFullMarks: rule.exemptLeavesFullMarks,
             percent: rule.subjectPassPercent === null ? null : Number(rule.subjectPassPercent),
             minSubjects: rule.minSubjects,
             overallPercent: rule.overallPercentMin === null ? null : Number(rule.overallPercentMin),
@@ -337,7 +349,7 @@ export const setupCopyService = {
                 ? { perSubject: Number(rule.gracePerSubject), total: Number(rule.graceTotal) }
                 : null,
           }
-        : { percent: 33, minSubjects: null, overallPercent: null, grace: null },
+        : { ...PLAIN_PASS_RULE },
       fees,
     };
   },

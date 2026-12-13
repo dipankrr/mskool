@@ -39,7 +39,15 @@ export function feeRows(draft: TemplateDraft): FeeRow[] {
     });
 }
 
-export const feeColumns = (fees: Fees): FeeType[] => fees.types.filter((x) => x.category !== "optional");
+/** Paid only by the students who use it, like the bus: priced per student later, never on a class's plan. */
+export const isOptional = (type: FeeType): boolean => type.category === "optional";
+
+export type WhoPays = FeeType["whoPays"] | "some";
+export const whoPaysOf = (type: FeeType): WhoPays => (isOptional(type) ? "some" : type.whoPays);
+
+/** The lines a plan will be created with. Amounts typed before a fee became optional are kept, but not used. */
+const planned = (plan: FeePlan | undefined, fees: Fees): FeeLine[] =>
+  (plan?.lines ?? []).filter((l) => !fees.types.some((x) => isOptional(x) && same(x.name, l.type)));
 
 export const lineOf = (plan: FeePlan | undefined, type: string): FeeLine | undefined => plan?.lines.find((l) => same(l.type, type));
 
@@ -94,7 +102,15 @@ export function updateFeeType(draft: TemplateDraft, name: string, patch: Partial
   });
 }
 
-export function addFeeType(draft: TemplateDraft, raw: string, frequency: FeeFrequency = "monthly"): Edit {
+export function setWhoPays(draft: TemplateDraft, name: string, who: WhoPays): TemplateDraft {
+  const type = draft.fees.types.find((x) => x.name === name);
+  if (!type) return draft;
+  const category = who === "some" ? "optional" : isOptional(type) ? (type.frequency === "once" ? "one_time" : "regular") : type.category;
+  const next = withFees(draft, { types: draft.fees.types.map((x) => (x.name === name ? { ...x, category } : x)) });
+  return who === "some" ? next : updateFeeType(next, name, { whoPays: who });
+}
+
+export function addFeeType(draft: TemplateDraft, raw: string, frequency: FeeFrequency = "monthly", some = false): Edit {
   const name = raw.trim();
   if (!name) return { draft };
   const dup = draft.fees.types.find((x) => same(x.name, name));
@@ -102,7 +118,7 @@ export function addFeeType(draft: TemplateDraft, raw: string, frequency: FeeFreq
   if (draft.fees.types.length >= MAX_FEE_TYPES) return { error: t.draft.fees.tooMany(MAX_FEE_TYPES) };
   return {
     draft: withFees(draft, {
-      types: [...draft.fees.types, { name, category: frequency === "once" ? "one_time" : "regular", frequency, whoPays: "everyone" }],
+      types: [...draft.fees.types, { name, category: some ? "optional" : frequency === "once" ? "one_time" : "regular", frequency, whoPays: "everyone" }],
     }),
   };
 }
@@ -169,7 +185,7 @@ export function yearOf(line: FeeLine, draft: TemplateDraft, session: Session): n
 
 /** A class's year: what everyone pays, and what a new student pays on top. */
 export function yearTotals(plan: FeePlan | undefined, draft: TemplateDraft, session: Session): { everyone: number; fresh: number } {
-  const sum = (who: FeeLine["whoPays"]) => (plan?.lines ?? []).filter((l) => l.whoPays === who).reduce((n, l) => n + yearOf(l, draft, session), 0);
+  const sum = (who: FeeLine["whoPays"]) => planned(plan, draft.fees).filter((l) => l.whoPays === who).reduce((n, l) => n + yearOf(l, draft, session), 0);
   return { everyone: sum("everyone"), fresh: sum("new_students") };
 }
 
@@ -186,6 +202,6 @@ export function cellNote(line: FeeLine | undefined, type: FeeType): string | nul
   return parts.length ? parts.join(" · ") : null;
 }
 
-export const plansMade = (draft: TemplateDraft): number => (draft.fees.on ? draft.fees.plans.filter((p) => p.lines.length > 0).length : 0);
+export const plansMade = (draft: TemplateDraft): number => (draft.fees.on ? draft.fees.plans.filter((p) => planned(p, draft.fees).length > 0).length : 0);
 export const classesWithoutFees = (draft: TemplateDraft): number => 
-  draft.classes.filter((c) => !draft.fees.plans.some((p) => same(p.className, c.name) && p.lines.length > 0)).length;
+  draft.classes.filter((c) => !draft.fees.plans.some((p) => same(p.className, c.name) && planned(p, draft.fees).length > 0)).length;

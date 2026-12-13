@@ -98,7 +98,7 @@ export function DraftStep({
   const mayFees = has("fee_structure:create");
   const [busy, setBusy] = useState(false);
 
-  const problem = draftProblem(draft, { terms: already.terms, weights: termOneNever, grading: already.scale, calendar: already.calendar }, session);
+  const problem = draftProblem(draft, { terms: already.terms, weights: termOneNever, grading: already.scale, calendar: already.calendar, rule: already.rule }, session);
 
   /** The classes first, then the fee plans that hang off them. */
   const onCreate = async () => {
@@ -163,7 +163,10 @@ export function DraftStep({
 
       <fieldset disabled={busy} className="contents">
         {tab === "grid" ? (
-          <Grid draft={draft} third={third} sectionsPerClass={sectionsPerClass} onChange={onChange} run={run} />
+          <>
+            <Legend />
+            <Grid draft={draft} third={third} sectionsPerClass={sectionsPerClass} onChange={onChange} run={run} />
+          </>
         ) : tab === "terms" ? (
           <TermsTab draft={draft} have={already.terms} onChange={onChange} />
         ) : tab === "calendar" ? (
@@ -230,7 +233,7 @@ export function DraftStep({
 
 function Summary({ draft, already, feePlans }: { draft: TemplateDraft; already: Already; feePlans: number }) {
   const all = summaryParts(draft);
-  const parts = [...(already.terms ? all.slice(0, -1) : all), ...(already.calendar ? [] : [D.oneCalendar]), ...(already.scale ? [] : [D.oneGradingScale]), ...(feePlans ? [t.plural(feePlans, "fee plan")] : [])];
+  const parts = [...(already.terms ? all.slice(0, -1) : all), ...(already.calendar ? [] : [D.oneCalendar]), ...(already.scale ? [] : [D.oneGradingScale]), ...(already.rule ? [] : [D.onePassRule]), ...(feePlans ? [t.plural(feePlans, "fee plan")] : [])];
   return (
     <>
       {D.creates}{" "}
@@ -276,8 +279,33 @@ const tdBase = "h-11 border-b p-0 text-center";
 const clsCell = "sticky left-0 z-[1] min-w-[84px] bg-card pl-1 text-left font-semibold shadow-[-20px_0_0_0_var(--color-card)] sm:min-w-[110px] sm:shadow-[-30px_0_0_0_var(--color-card)]";
 const addBtn =
   "inline-flex items-center gap-1 rounded-[7px] px-2 py-1 text-[12.5px] font-semibold text-primary-strong hover:bg-primary-tint [&_svg]:size-[13px]";
+const electiveBox = "bg-primary-tint text-primary-strong shadow-[inset_0_0_0_1.5px_var(--primary)] hover:bg-primary-tint hover:shadow-[inset_0_0_0_1.5px_var(--primary)]";
 const chipBtn =
   "grid size-[26px] place-items-center rounded-[7px] text-muted-foreground shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-sunk hover:text-foreground [&_svg]:size-[13px]";
+
+/** What the two kinds of tick mean. */
+function Legend() {
+  return (
+    <p className="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-3.5 text-[12.5px] text-muted-foreground">
+      <span className="inline-flex items-center gap-1.5">
+        <span className="grid size-[18px] shrink-0 place-items-center rounded-[5px] bg-primary text-white" aria-hidden>
+          <CheckIcon className="size-2.5" strokeWidth={2.6} />
+        </span>
+        <span>
+          <b className="font-semibold text-foreground">{D.core}</b>: {D.coreNote}
+        </span>
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className={cn("grid size-[18px] shrink-0 place-items-center rounded-[5px] text-[10px] font-bold", electiveBox)} aria-hidden>
+          E
+        </span>
+        <span>
+          <b className="font-semibold text-foreground">{D.elective}</b>: {D.electiveNote}
+        </span>
+      </span>
+    </p>
+  );
+}
 
 function Grid({
   draft,
@@ -430,23 +458,22 @@ function Grid({
                   </td>
                   {draft.subjects.map((s) => {
                     const on = c.subjects.includes(s);
-                    const optional = on && c.electives?.includes(s);
+                    const elective = on && Boolean(c.electives?.includes(s));
+                    const state = elective ? D.elective : on ? D.core : D.off;
                     return (
                       <td key={s} className={tdBase}>
                         <button
                           type="button"
-                          role="checkbox"
-                          aria-checked={on}
-                          aria-label={D.toggle(s, c.name)}
-                          title={optional ? D.optional : undefined}
+                          aria-label={`${D.toggle(s, c.name)}: ${state}`}
+                          title={state}
                           onClick={() => onChange(toggleSubject(draft, c.name, s))}
                           className={cn(
                             "inline-grid size-7 place-items-center rounded-lg text-white shadow-[inset_0_0_0_1.5px_var(--line-strong)] transition-[background-color,box-shadow] duration-100 hover:shadow-[inset_0_0_0_1.5px_rgb(16_24_40/0.3)]",
                             on && "bg-primary shadow-none hover:bg-primary-strong hover:shadow-none",
-                            optional && "bg-primary-tint text-primary-strong hover:bg-primary-tint",
+                            elective && electiveBox,
                           )}
                         >
-                          <CheckIcon className={cn("size-[13px]", !on && "opacity-0")} strokeWidth={2.4} aria-hidden />
+                          {elective ? <b className="text-[12px] font-bold">E</b> : <CheckIcon className={cn("size-[13px]", !on && "opacity-0")} strokeWidth={2.4} aria-hidden />}
                         </button>
                       </td>
                     );

@@ -107,3 +107,47 @@ export function KeptName({
     />
   );
 }
+
+/** A number, or empty. Keeps what's being typed ("33."), and takes only what fits. */
+export function NumberBox({
+  label,
+  value,
+  max,
+  whole,
+  placeholder,
+  onChange,
+  className,
+}: {
+  label: string;
+  value: number | null;
+  max: number;
+  whole?: boolean;
+  placeholder?: string;
+  onChange: (n: number | null) => void;
+  className?: string;
+}) {
+  const show = (n: number | null) => (n === null ? "" : String(n));
+  const [text, setText] = useState(show(value));
+  const [seen, setSeen] = useState(value);
+  // Changed from outside: show that, unless it's what is being typed.
+  if (seen !== value) {
+    setSeen(value);
+    if ((Number(text) || 0) !== (value ?? 0)) setText(show(value));
+  }
+  return (
+    <input
+      inputMode={whole ? "numeric" : "decimal"}
+      aria-label={label}
+      placeholder={placeholder}
+      value={text}
+      onChange={(e) => {
+        const raw = e.target.value;
+        if (!(whole ? /^\d*$/ : /^\d*(\.\d{0,2})?$/).test(raw) || Number(raw) > max) return;
+        setText(raw);
+        onChange(raw === "" || raw === "." ? null : Number(raw));
+      }}
+      onBlur={() => setText(show(value))}
+      className={cn(inputCls, "text-right tabular-nums placeholder:font-normal placeholder:text-faint", className)}
+    />
+  );
+}

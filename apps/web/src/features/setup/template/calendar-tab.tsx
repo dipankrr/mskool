@@ -5,11 +5,11 @@ import { PlusIcon, Trash2Icon } from "lucide-react";
 
 import { attendanceCopy } from "@/features/attendance/desk/copy";
 import { cn } from "@/lib/utils";
-import { longDate as fmtDate } from "@/features/fees/desk/format";
+import { todayIso } from "@/lib/format";
 
 import { templateCopy as t } from "./copy";
 import { Box, Have, Info, Pick, addBtn, binBtn, cell, head, inputCls } from "./draft-bits";
-import { addDay, removeDay, schoolDays, updateDay } from "./logic";
+import { addDay, addWeekChange, removeDay, schoolDays, updateDay, updateWeekChange } from "./logic";
 
 const C = t.draft.calendar;
 const WEEK = attendanceCopy.calendar;
@@ -48,16 +48,25 @@ export function CalendarTab({
           </p>
         </div>
         {weekChanges.map((c, i) => (
-          <div key={`${c.from}-${i}`} className="mt-3.5 border-t pt-3">
-            <p className="mb-1.5 text-[13px] font-semibold">{C.change(fmtDate(c.from), fmtDate(c.to))}</p>
+          <div key={i} className="mt-3.5 border-t pt-3">
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-[13px]">
+              <b className="mr-1 font-semibold">{C.changeTitle}</b>
+              <input type="date" min={session.startDate} max={session.endDate} aria-label={`${C.changeTitle} ${i + 1}: ${C.from}`} value={c.from} onChange={(e) => onChange(updateWeekChange(draft, i, { from: e.target.value }))} className={cn(inputCls, "w-[132px]")} />
+              {C.changeTo}
+              <input type="date" min={c.from || session.startDate} max={session.endDate} aria-label={`${C.changeTitle} ${i + 1}: ${C.to}`} value={c.to} onChange={(e) => onChange(updateWeekChange(draft, i, { to: e.target.value }))} className={cn(inputCls, "w-[132px]")} />
+            </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <WeekRow week={c.week} onChange={(next) => set({ weekChanges: weekChanges.map((x, j) => (j === i ? { ...x, week: next } : x)) })} />
+              <WeekRow week={c.week} onChange={(next) => onChange(updateWeekChange(draft, i, { week: next }))} />
               <button type="button" className={binBtn} title={C.removeChange} aria-label={C.removeChange} onClick={() => set({ weekChanges: weekChanges.filter((_, j) => j !== i) })}>
                 <Trash2Icon aria-hidden />
               </button>
             </div>
           </div>
         ))}
+        <button type="button" className={addBtn} disabled={weekChanges.length >= 20} onClick={() => onChange(addWeekChange(draft, session, todayIso()))}>
+          <PlusIcon aria-hidden />
+          {C.addChange}
+        </button>
       </Box>
 
       <Box title={C.days} note={C.daysNote}>
