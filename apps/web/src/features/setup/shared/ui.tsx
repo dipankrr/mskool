@@ -9,6 +9,8 @@ import { useActiveContext } from "@/features/session/active-context";
 import { copy } from "@/lib/copy";
 import { cn } from "@/lib/utils";
 
+import { finishLater } from "../guide/guide-state";
+
 import { setupFlowCopy as t } from "./copy";
 
 /**
@@ -51,7 +53,7 @@ function Brand({ className }: { className: string }) {
           {me.user.name}
           {role ? ` · ${role}` : ""}
         </span>
-        <Link href="/setup" className={btn.secSm}>
+        <Link href="/setup" className={btn.secSm} onClick={() => finishLater(schoolId)}>
           {t.leave}
         </Link>
       </span>

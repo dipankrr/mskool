@@ -40,7 +40,8 @@ import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
-import { startGuide } from "../guide/guide-state";
+import { isFinishingLater, startGuide } from "../guide/guide-state";
+import { isUntouched } from "../guide/logic";
 
 import { MODULES, STEPS, setupCopy as t } from "./copy";
 import { useSetupStatus, type SetupStatus, type SetupStepRow } from "./use-setup-status";
@@ -77,12 +78,20 @@ const titleOf = (key: string) => STEPS[key]?.title ?? key;
  * wait on; done, default and skipped steps fold into one line.
  */
 export function SetupHubPage() {
-  const { activeSession, schools, schoolId, has } = useActiveContext();
+  const router = useRouter();
+  const { activeSession, schools, schoolId, has, sessions, sessionsLoading } = useActiveContext();
   const { data, isLoading, allowed } = useSetupStatus();
   const school = schools.find((s) => s.id === schoolId)?.name ?? "";
 
+  // A new branch opens on its first questions, however it was reached.
+  const begin =
+    Boolean(data) && !sessionsLoading && has("school_settings:update") && isUntouched(data!, sessions.length) && !isFinishingLater(schoolId);
+  useEffect(() => {
+    if (begin) router.replace("/setup/start");
+  }, [begin, router]);
+
   if (!allowed) return <p className="mt-10 text-sm text-muted-foreground">{t.noAccess}</p>;
-  if (isLoading || !data) return <HubSkeleton />;
+  if (isLoading || !data || begin) return <HubSkeleton />;
   return <Hub data={data} school={school} canWrite={has("school_settings:update")} sessionName={activeSession?.name ?? ""} />;
 }
 

@@ -37,6 +37,29 @@ export function endGuide() {
   emit();
 }
 
+/**
+ * "Finish later" on the first questions: for the rest of this visit the hub
+ * opens instead of sending this school back to them.
+ */
+const laterKey = (schoolId: string | null) => `mskool.setup-later.${schoolId ?? ""}`;
+
+export function finishLater(schoolId: string | null) {
+  try {
+    window.sessionStorage.setItem(laterKey(schoolId), "1");
+  } catch {
+    // No storage: the hub would ask again, so remember nothing.
+  }
+}
+
+export function isFinishingLater(schoolId: string | null): boolean {
+  try {
+    return window.sessionStorage.getItem(laterKey(schoolId)) === "1";
+  } catch {
+    // Can't remember the choice, so never send anyone round in a circle.
+    return true;
+  }
+}
+
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => void listeners.delete(l);

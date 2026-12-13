@@ -1,7 +1,7 @@
 import { DEFAULT_TEMPLATE_ANSWERS, buildTemplateDraft } from "@repo/contracts/setup-template";
 import { describe, expect, it } from "vitest";
 
-import { nextAfter } from "./guide/logic";
+import { isUntouched, nextAfter } from "./guide/logic";
 import { STEPS } from "./hub/copy";
 import type { SetupStepRow } from "./hub/use-setup-status";
 import { sessionName, yearFrom } from "./start/logic";
@@ -24,6 +24,23 @@ describe("the setup guide's next step", () => {
 
   it("is nothing once every step is settled", () => {
     expect(nextAfter([step("a", "x", "done"), step("b", "x", "skip"), step("c", "x", "def")], "a")).toBeNull();
+  });
+});
+
+describe("a branch nobody has started on", () => {
+  const session = { id: "s" } as never;
+  const fresh = { answered: false, hidden: false, session: null, steps: [step("session.classes", "session", "todo")] };
+
+  it("opens on the first questions, with or without a session", () => {
+    expect(isUntouched(fresh, 0)).toBe(true);
+    expect(isUntouched({ ...fresh, session }, 1)).toBe(true);
+  });
+
+  it("leaves everyone else on the hub", () => {
+    expect(isUntouched({ ...fresh, answered: true }, 0)).toBe(false);
+    expect(isUntouched({ ...fresh, hidden: true }, 0)).toBe(false);
+    expect(isUntouched({ ...fresh, session, steps: [step("session.classes", "session", "done")] }, 1)).toBe(false);
+    expect(isUntouched(fresh, 2)).toBe(false);
   });
 });
 
