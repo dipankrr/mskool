@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_TEMPLATE_ANSWERS, buildTemplateDraft, termsFor } from "@repo/contracts/setup-template";
+import { DEFAULT_TEMPLATE_ANSWERS, GRADING_PRESETS, buildTemplateDraft, gradingProblem, moveTerms, shiftDate, templateDraftSchema, termsFor } from "@repo/contracts/setup-template";
 
 const session = { startDate: "2026-04-01", endDate: "2027-03-31" };
 
@@ -13,14 +13,37 @@ describe("school templates", () => {
     expect(d.classes.every((c) => c.sections.join() === "A,B")).toBe(true);
   });
 
-  it("the third language goes only into Classes 6 to 8", () => {
-    const d = buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, thirdLanguage: "bengali" }, session);
+  it("a third language goes only into the classes the school names, and is never assumed", () => {
+    const d = buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, thirdLanguage: { name: "Bengali", from: 6, to: 8 } }, session);
     const by = Object.fromEntries(d.classes.map((c) => [c.name, c.subjects]));
     expect(by["Class 7"]).toContain("Bengali");
     expect(by["Class 5"]).not.toContain("Bengali");
     expect(by["Class 9"]).not.toContain("Bengali");
-    const none = buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, thirdLanguage: "none" }, session);
-    expect(none.subjects).not.toContain("Sanskrit");
+    expect(buildTemplateDraft(DEFAULT_TEMPLATE_ANSWERS, session).subjects).not.toContain("Sanskrit");
+  });
+
+  it("the second language is the school's own, or none", () => {
+    const urdu = buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, secondLanguage: "Urdu" }, session);
+    expect(urdu.subjects).toContain("Urdu");
+    expect(urdu.subjects).not.toContain("Hindi");
+    const none = buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, secondLanguage: " " }, session);
+    expect(none.subjects.slice(0, 2)).toEqual(["English", "Mathematics"]);
+    expect(none.subjects.every((s) => s.trim() && !s.includes("\u0000"))).toBe(true);
+  });
+
+  it("every board's draft is one the server accepts, and every preset scale covers 0 to 100", () => {
+    for (const board of ["cbse", "icse", "state_wb", "other"] as const) {
+      expect(templateDraftSchema.safeParse(buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, board, to: 12 }, session)).success).toBe(true);
+    }
+    for (const p of Object.values(GRADING_PRESETS)) expect(gradingProblem(p.bands)).toBeNull();
+  });
+
+  it("names what is wrong with a grading scale", () => {
+    const b = (gradeLabel: string, minMarks: number) => ({ gradeLabel, minMarks, gradePoint: null, descriptor: "" });
+    expect(gradingProblem([b("A", 60), b("B", 60), b("C", 0)])).toBe("order");
+    expect(gradingProblem([b("A", 60), b("a", 0)])).toBe("duplicate");
+    expect(gradingProblem([b("A", 60), b("B", 30)])).toBe("zero");
+    expect(gradingProblem([])).toBe("empty");
   });
 
   it("the subject list is every subject any class studies, once", () => {
@@ -40,6 +63,25 @@ describe("school templates", () => {
       ["2026-04-01", "2026-09-30"],
       ["2026-10-01", "2027-03-31"],
     ]);
+  });
+
+  it("a copied branch's terms move into this branch's session", () => {
+    const last = { startDate: "2025-04-01", endDate: "2026-03-31" };
+    expect(shiftDate("2025-10-01", last, session)).toBe("2026-10-01");
+    expect(shiftDate("2028-02-29", { startDate: "2027-04-01" }, { startDate: "2026-04-01" })).toBe("2027-02-28");
+    const terms = [
+      { name: "Half-yearly", startDate: "2025-04-01", endDate: "2025-09-20", weightage: 30 },
+      { name: "Annual", startDate: "2025-09-21", endDate: "2026-03-31", weightage: 70 },
+    ];
+    expect(moveTerms(terms, last, session)).toEqual([
+      { name: "Half-yearly", startDate: "2026-04-01", endDate: "2026-09-20", weightage: 30 },
+      { name: "Annual", startDate: "2026-09-21", endDate: "2027-03-31", weightage: 70 },
+    ]);
+    // Terms that overlap there still overlap here: shown, not swapped for made-up ones.
+    const clash = [terms[0]!, { ...terms[1]!, startDate: "2025-09-01" }];
+    expect(moveTerms(clash, last, session).map((x) => x.name)).toEqual(["Half-yearly", "Annual"]);
+    // A six-month session can't hold them: two even terms instead.
+    expect(moveTerms(terms, last, { startDate: "2026-04-01", endDate: "2026-09-30" })).toHaveLength(2);
   });
 
   it("from and to can be given either way round", () => {

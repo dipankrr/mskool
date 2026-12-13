@@ -8,6 +8,7 @@ import {
   ChevronDownIcon,
   ClipboardCheckIcon,
   ClockIcon,
+  CopyIcon,
   FlagIcon,
   HistoryIcon,
   LayersIcon,
@@ -117,6 +118,12 @@ function Hub({ data, school, canWrite }: { data: SetupStatus; school: string; ca
               <CalendarClockIcon className="size-3.5" aria-hidden />
               {t.joined(day(data.session.onMskoolFrom))}
             </Tag>
+          ) : null}
+          {canWrite ? (
+            <Link href="/setup/template" className={btn.secSm}>
+              <CopyIcon aria-hidden />
+              {t.template}
+            </Link>
           ) : null}
           {canWrite ? <HubMenu data={data} /> : null}
         </div>
@@ -523,7 +530,13 @@ function HubMenu({ data }: { data: SetupStatus }) {
   const { scopeArgs } = useActiveContext();
   const done = { onSuccess: () => void utils.setup.status.invalidate(), onError: (e: unknown) => toast.error(errorMessage(e)) };
   const [asking, setAsking] = useState(false);
-  const hide = trpc.setup.setHidden.useMutation(done);
+  const hide = trpc.setup.setHidden.useMutation({
+    ...done,
+    onSuccess: (_, { hidden }) => {
+      done.onSuccess();
+      if (hidden) toast.success(t.hidden);
+    },
+  });
   const over = trpc.setup.startOver.useMutation({
     ...done,
     onSuccess: () => {

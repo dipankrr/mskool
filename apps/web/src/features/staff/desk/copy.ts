@@ -21,6 +21,11 @@ export const staffCopy = {
     search: "Search by name, code or phone",
     tabs: { all: "Everyone", teaching: "Teaching", office: "Office", notOnApp: "Not on the app", left: "Left" },
     cols: { name: "Name", job: "Job", teaches: "Teaches", phone: "Phone", app: "App", status: "Status" },
+    across: {
+      tag: "All branches",
+      based: (branch: string) => `Based at ${branch}`,
+      note: "Works across every branch. Not counted in this branch's numbers.",
+    },
     open: "Open",
     empty: "No one here yet.",
     emptySearch: (q: string) => `No one matches "${q}".`,

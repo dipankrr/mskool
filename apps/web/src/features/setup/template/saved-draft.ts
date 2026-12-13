@@ -1,0 +1,53 @@
+import { templateDraftSchema, type TemplateAnswers, type TemplateDraft } from "@repo/contracts/setup-template";
+
+/**
+ * The draft being checked, kept in this browser until it's created. Leaving
+ * setup halfway ("Finish later", another page, a closed tab) and coming back
+ * opens it where it was left. One per session, so branches never mix.
+ */
+export type Work = {
+  source: "template" | "copy";
+  answers: TemplateAnswers;
+  branchId: string | null;
+  fees: boolean;
+  step: "school" | "draft";
+  /** `from` is what the draft was made from: changing those answers makes a new one. */
+  draft: { from: string; draft: TemplateDraft; third: string | null } | null;
+};
+
+const key = (sessionId: string) => `mskool.setup-draft.v2.${sessionId}`;
+
+export function loadWork(sessionId: string): Work | null {
+  try {
+    const raw = window.localStorage.getItem(key(sessionId));
+    if (!raw) return null;
+    const work = JSON.parse(raw) as Work;
+    if (!work.answers || (work.source !== "template" && work.source !== "copy")) return null;
+    // A half-finished edit is fine to bring back; a shape this version can't draw is not.
+    const shape = work.draft?.draft;
+    if (shape && !(Array.isArray(shape.classes) && Array.isArray(shape.terms) && Array.isArray(shape.subjectTypes) && shape.grading && shape.passRule && shape.typeOf)) {
+      return { ...work, step: "school", draft: null };
+    }
+    return work;
+  } catch {
+    return null;
+  }
+}
+
+export function saveWork(sessionId: string, work: Work): void {
+  try {
+    window.localStorage.setItem(key(sessionId), JSON.stringify(work));
+  } catch {
+    // No storage: the draft still works, it just isn't there next time.
+  }
+}
+
+export function clearWork(sessionId: string): void {
+  try {
+    window.localStorage.removeItem(key(sessionId));
+  } catch {
+    // Nothing was stored.
+  }
+}
+
+export const isReady = (draft: TemplateDraft): boolean => templateDraftSchema.safeParse(draft).success;

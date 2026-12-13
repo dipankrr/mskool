@@ -2,10 +2,11 @@ import {
   BAND_NAMES,
   CLASS_LADDER,
   bandOf,
-  buildTemplateDraft,
+  gradingProblem,
   sectionNames,
   type ApplyTemplateOutput,
   type Band,
+  type SubjectKind,
   type TemplateAnswers,
   type TemplateDraft,
 } from "@repo/contracts/setup-template";
@@ -23,8 +24,10 @@ export const MAX_SECTIONS = 8;
 const MAX_SUBJECTS = 60;
 const MAX_CLASSES = 25;
 const MAX_ORDER = 20;
+const MAX_TERMS = 6;
+const MAX_GRADES = 20;
+const MAX_TYPES = 12;
 
-type Session = { startDate: string; endDate: string };
 type Class = TemplateDraft["classes"][number];
 type Term = TemplateDraft["terms"][number];
 export type Edit = { draft: TemplateDraft } | { error: string };
@@ -49,10 +52,10 @@ export function rangeEnds(draft: TemplateDraft): { from: string; to: string } {
 }
 
 /** The subject the third-language answer added (shown as "3rd lang."), if any. */
-export function thirdLanguageSubject(a: TemplateAnswers, session: Session): string | null {
-  if (a.thirdLanguage === "none") return null;
-  const without = buildTemplateDraft({ ...a, thirdLanguage: "none" }, session).subjects;
-  return buildTemplateDraft(a, session).subjects.find((s) => !without.includes(s)) ?? null;
+export function thirdLanguageSubject(a: TemplateAnswers, draft: TemplateDraft): string | null {
+  const name = a.thirdLanguage?.name.trim();
+  if (!name || same(name, a.secondLanguage)) return null;
+  return draft.subjects.find((s) => same(s, name)) ?? null;
 }
 
 /** Classes in order, cut into bands (Pre-primary, Primary…) for the grid's header rows. */
@@ -78,6 +81,7 @@ export function toggleSubject(draft: TemplateDraft, className: string, subject: 
     subjects: c.subjects.includes(subject)
       ? c.subjects.filter((s) => s !== subject)
       : draft.subjects.filter((s) => s === subject || c.subjects.includes(s)),
+    electives: c.electives?.filter((s) => s !== subject),
   }));
 }
 
@@ -135,7 +139,8 @@ export function renameSubject(draft: TemplateDraft, from: string, raw: string): 
     draft: {
       ...draft,
       subjects: draft.subjects.map(swap),
-      classes: draft.classes.map((c) => ({ ...c, subjects: c.subjects.map(swap) })),
+      classes: draft.classes.map((c) => ({ ...c, subjects: c.subjects.map(swap), electives: c.electives?.map(swap) })),
+      typeOf: Object.fromEntries(Object.entries(draft.typeOf).map(([s, type]) => [swap(s), type])),
     },
   };
 }
@@ -144,7 +149,12 @@ export function removeSubject(draft: TemplateDraft, subject: string): TemplateDr
   return {
     ...draft,
     subjects: draft.subjects.filter((s) => s !== subject),
-    classes: draft.classes.map((c) => ({ ...c, subjects: c.subjects.filter((s) => s !== subject) })),
+    classes: draft.classes.map((c) => ({
+      ...c,
+      subjects: c.subjects.filter((s) => s !== subject),
+      electives: c.electives?.filter((s) => s !== subject),
+    })),
+    typeOf: Object.fromEntries(Object.entries(draft.typeOf).filter(([s]) => s !== subject)),
   };
 }
 
@@ -178,13 +188,162 @@ export function updateTerm(draft: TemplateDraft, index: number, patch: Partial<T
   return { ...draft, terms: draft.terms.map((term, i) => (i === index ? { ...term, ...patch } : term)) };
 }
 
+/** A term more takes the second half of the last one, and the weights are shared out again. */
+export function addTerm(draft: TemplateDraft): TemplateDraft {
+  const last = draft.terms[draft.terms.length - 1];
+  if (!last || draft.terms.length >= MAX_TERMS) return draft;
+  const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+  const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+  const start = day(last.startDate);
+  const end = day(last.endDate);
+  if (!(end > start)) return draft;
+  const DAY = 86_400_000;
+  const mid = start + Math.floor((end - start) / DAY / 2) * DAY;
+  const names = new Set(draft.terms.map((term) => term.name.trim().toLowerCase()));
+  let n = draft.terms.length + 1;
+  while (names.has(`term ${n}`)) n++;
+  return evenWeights({
+    ...draft,
+    terms: [
+      ...draft.terms.slice(0, -1),
+      { ...last, endDate: iso(mid) },
+      { name: `Term ${n}`, startDate: iso(mid + DAY), endDate: last.endDate, weightage: 0 },
+    ],
+  });
+}
+
+/** The term next to it grows over the gap, when the two touch. Overlapping ones keep their dates. */
+export function removeTerm(draft: TemplateDraft, index: number): TemplateDraft {
+  if (draft.terms.length <= 1) return draft;
+  const gone = draft.terms[index]!;
+  const terms = draft.terms.filter((_, i) => i !== index);
+  const heir = index > 0 ? index - 1 : 0;
+  const next = terms[heir]!;
+  const follows = (a: string, b: string) => Date.parse(b) - Date.parse(a) === 86_400_000;
+  if (index > 0 && follows(next.endDate, gone.startDate)) terms[heir] = { ...next, endDate: gone.endDate };
+  if (index === 0 && follows(gone.endDate, next.startDate)) terms[heir] = { ...next, startDate: gone.startDate };
+  return evenWeights({ ...draft, terms });
+}
+
+function evenWeights(draft: TemplateDraft): TemplateDraft {
+  const n = draft.terms.length;
+  const each = Math.floor(100 / n);
+  return { ...draft, terms: draft.terms.map((term, i) => ({ ...term, weightage: i === n - 1 ? 100 - each * (n - 1) : each })) };
+}
+
+// ------------------------------------------------------------------- grading
+
+type Bands = TemplateDraft["grading"]["bands"];
+const withBands = (draft: TemplateDraft, bands: Bands): TemplateDraft => ({ ...draft, grading: { ...draft.grading, bands } });
+
+export function updateGrade(draft: TemplateDraft, index: number, patch: Partial<Bands[number]>): TemplateDraft {
+  return withBands(draft, draft.grading.bands.map((b, i) => (i === index ? { ...b, ...patch } : b)));
+}
+
+/** A new grade goes just above the lowest one, halfway to the one above it. */
+export function addGrade(draft: TemplateDraft): TemplateDraft {
+  const bands = draft.grading.bands;
+  if (bands.length >= MAX_GRADES) return draft;
+  const above = bands.length > 1 ? bands[bands.length - 2]!.minMarks : 100;
+  const below = bands[bands.length - 1]?.minMarks ?? 0;
+  const fresh = { gradeLabel: "", minMarks: Math.round((above + below) / 2), gradePoint: null, descriptor: "" };
+  return withBands(draft, [...bands.slice(0, -1), fresh, ...bands.slice(-1)]);
+}
+
+/** The lowest grade always reaches 0, so dropping it stretches the next one down. */
+export function removeGrade(draft: TemplateDraft, index: number): TemplateDraft {
+  const bands = draft.grading.bands.filter((_, i) => i !== index);
+  if (bands.length === 0) return draft;
+  bands[bands.length - 1] = { ...bands[bands.length - 1]!, minMarks: 0 };
+  return withBands(draft, bands);
+}
+
+/** "91–100", or "0–32" for the lowest. */
+export function gradeRange(draft: TemplateDraft, index: number): string {
+  const bands = draft.grading.bands;
+  const from = bands[index]!.minMarks;
+  if (index === 0) return `${from}–100`;
+  const next = bands[index - 1]!.minMarks;
+  return Number.isInteger(next) && Number.isInteger(from) ? `${from}–${next - 1}` : `${from} to below ${next}`;
+}
+
+// ------------------------------------------------------------- subject types
+
+export const typeOfSubject = (draft: TemplateDraft, subject: string): string =>
+  draft.typeOf[subject] ?? (draft.subjectTypes.find((x) => x.kind === "marks") ?? draft.subjectTypes[0])?.name ?? "";
+
+export function setSubjectType(draft: TemplateDraft, subject: string, type: string): TemplateDraft {
+  return { ...draft, typeOf: { ...draft.typeOf, [subject]: type } };
+}
+
+export function addType(draft: TemplateDraft, raw: string): Edit {
+  const name = raw.trim();
+  if (draft.subjectTypes.some((x) => same(x.name, name))) return { error: t.draft.types.duplicate(name) };
+  if (draft.subjectTypes.length >= MAX_TYPES) return { error: t.draft.types.tooMany };
+  return { draft: { ...draft, subjectTypes: [...draft.subjectTypes, { name, kind: "marks" }] } };
+}
+
+export function renameType(draft: TemplateDraft, from: string, raw: string): Edit {
+  const name = raw.trim();
+  if (!name || name === from) return { draft };
+  if (draft.subjectTypes.some((x) => x.name !== from && same(x.name, name))) return { error: t.draft.types.duplicate(name) };
+  return {
+    draft: {
+      ...draft,
+      subjectTypes: draft.subjectTypes.map((x) => (x.name === from ? { ...x, name } : x)),
+      typeOf: Object.fromEntries(Object.entries(draft.typeOf).map(([s, type]) => [s, type === from ? name : type])),
+    },
+  };
+}
+
+export function setTypeKind(draft: TemplateDraft, name: string, kind: SubjectKind): TemplateDraft {
+  // A subject with no type of its own follows the first one that counts. Pin them, so changing a kind never moves subjects.
+  const pinned = Object.fromEntries(draft.subjects.map((s) => [s, typeOfSubject(draft, s)]));
+  return { ...draft, typeOf: pinned, subjectTypes: draft.subjectTypes.map((x) => (x.name === name ? { ...x, kind } : x)) };
+}
+
+/** Its subjects go to the main type. */
+export function removeType(draft: TemplateDraft, name: string): TemplateDraft {
+  if (draft.subjectTypes.length <= 1) return draft;
+  return {
+    ...draft,
+    subjectTypes: draft.subjectTypes.filter((x) => x.name !== name),
+    typeOf: Object.fromEntries(Object.entries(draft.typeOf).filter(([, type]) => type !== name)),
+  };
+}
+
+// ------------------------------------------------------------ what's in the way
+
+export type DraftTab = "grid" | "terms" | "grading" | "types";
+
+/** The first thing that stops Create, and the tab to fix it on. */
+export function draftProblem(draft: TemplateDraft, skip: { terms: boolean; weights: boolean; grading: boolean }): { tab: DraftTab; text: string } | null {
+  const D = t.draft;
+  if (draft.classes.length === 0) return { tab: "grid", text: D.noClasses };
+  if (!skip.terms) {
+    const p = termProblems(draft);
+    if (p.emptyName) return { tab: "terms", text: D.emptyTermName };
+    if (p.badDates) return { tab: "terms", text: D.badDates };
+    if (p.overlap) return { tab: "terms", text: D.overlap };
+    if (p.weightOff && !skip.weights) return { tab: "terms", text: D.weightSum(p.sum) };
+  }
+  if (!skip.grading) {
+    const g = gradingProblem(draft.grading.bands);
+    if (g) return { tab: "grading", text: D.gradingIssue[g] };
+    if (!draft.grading.name.trim()) return { tab: "grading", text: D.gradingIssue.name };
+  }
+  return null;
+}
+
 /** Soft and hard problems with the terms. Hard ones stop Create. */
 export function termProblems(draft: TemplateDraft) {
   const sum = draft.terms.reduce((n, term) => n + term.weightage, 0);
+  const byStart = [...draft.terms].sort((a, b) => a.startDate.localeCompare(b.startDate));
   return {
     sum,
     weightOff: draft.terms.length > 0 && sum !== 100,
     badDates: draft.terms.some((term) => !term.startDate || !term.endDate || term.endDate < term.startDate),
+    overlap: byStart.some((term, i) => i > 0 && term.startDate <= byStart[i - 1]!.endDate),
     emptyName: draft.terms.some((term) => !term.name.trim()),
   };
 }

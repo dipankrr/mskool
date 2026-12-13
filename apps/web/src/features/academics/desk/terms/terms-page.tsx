@@ -137,7 +137,7 @@ export function TermsPage() {
                       </td>
                       <td className={cn(td, "pr-3 text-right")}>
                         {has("academic_year:update") ? (
-                          <button type="button" className={cn(btn.ghostSm, "opacity-0 group-hover:opacity-100 focus:opacity-100")} onClick={(e) => { e.stopPropagation(); setDialog({ row: r }); }}>
+                          <button type="button" className={btn.secSm} onClick={(e) => { e.stopPropagation(); setDialog({ row: r }); }}>
                             <PencilIcon />
                             {c.edit}
                           </button>

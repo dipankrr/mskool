@@ -37,6 +37,22 @@ export type StaffWithPhoto = z.infer<typeof staffWithPhotoSchema>;
 const teachingSectionSchema = z.object({ className: z.string(), sectionName: z.string() });
 
 /** A staff list row: the staff row plus what they teach this session. */
+/**
+ * Someone who runs every branch (an organisation-wide role) but whose one staff
+ * record sits in another (ADR-074). Shown in each branch's list so it never
+ * looks as if nobody is there; only what a colleague would know, no contact details.
+ */
+export const staffAcrossSchema = z.object({
+  id: z.uuid(),
+  firstName: z.string(),
+  middleName: z.string().nullable(),
+  lastName: z.string(),
+  designation: z.string().nullable(),
+  homeBranch: z.string(),
+  homeSchoolId: z.uuid(),
+  photo: imageRefSchema.nullable(),
+});
+
 export const staffListItemSchema = staffWithPhotoSchema.extend({
   teaching: z.object({
     classTeacherOf: teachingSectionSchema.nullable(),

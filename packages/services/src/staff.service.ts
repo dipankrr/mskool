@@ -18,7 +18,7 @@ import {
   staffPendingRoles,
   user,
 } from "@repo/db/schema";
-import { and, asc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, ilike, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { invalidateUserAuthCache } from "@repo/authz";
 
 import { assignmentAccessService } from "./assignment-access.service";
@@ -147,6 +147,38 @@ export class StaffService {
                 );
               })()
             : undefined,
+        ),
+      )
+      .orderBy(asc(staff.lastName), asc(staff.firstName));
+  }
+
+  /**
+   * Current staff whose live role covers the whole organisation and whose own
+   * record is in another branch. They work here too, without a second record
+   * (ADR-074: one login, one current staff record).
+   */
+  async listAcrossBranches(organizationId: string, schoolId: string) {
+    return db
+      .selectDistinct({
+        id: staff.id,
+        firstName: staff.firstName,
+        middleName: staff.middleName,
+        lastName: staff.lastName,
+        designation: staff.designation,
+        homeBranch: schools.name,
+        homeSchoolId: staff.schoolId,
+      })
+      .from(staff)
+      .innerJoin(schools, eq(schools.id, staff.schoolId))
+      .innerJoin(roleAssignments, and(eq(roleAssignments.userId, staff.userId), eq(roleAssignments.organizationId, staff.organizationId)))
+      .where(
+        and(
+          eq(staff.organizationId, organizationId),
+          ne(staff.schoolId, schoolId),
+          inArray(staff.status, ["active", "on_leave"]),
+          eq(roleAssignments.scopeType, "org"),
+          isNull(roleAssignments.revokedAt),
+          or(isNull(roleAssignments.expiresAt), gt(roleAssignments.expiresAt, new Date())),
         ),
       )
       .orderBy(asc(staff.lastName), asc(staff.firstName));

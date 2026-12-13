@@ -57,6 +57,8 @@ export const MODULES: { key: SetupModuleKey; name: string; hue: string }[] = [
 export const setupCopy = {
   title: (school: string) => `Set up ${school}`,
   lede: "Each step shows what's true in your school right now. Do them in any order.",
+  template: "Templates and copying",
+  hidden: "Hidden from the sidebar. Open it any time from School settings, under School setup.",
   joined: (day: string) => `Joined partway · ${day}`,
   of: "of",
   done: "Done",

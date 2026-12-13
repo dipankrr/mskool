@@ -5,18 +5,21 @@ import {
   CLASS_LADDER,
   DEFAULT_TEMPLATE_ANSWERS,
   EXAM_PATTERNS,
-  THIRD_LANGUAGES,
+  LANGUAGES,
+  SECOND_LANGUAGE,
   buildTemplateDraft,
   sectionNames,
   type Board,
+  type CopySource,
   type TemplateAnswers,
   type TemplateDraft,
 } from "@repo/contracts/setup-template";
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
-import { ArrowLeftIcon, ArrowRightIcon, ChevronDownIcon, MinusIcon, PlusIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, ChevronDownIcon, CopyIcon, FilePlus2Icon, LayoutTemplateIcon, MinusIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 
 import { Card, Skeleton, btn } from "@/features/fees/desk/ui";
 import { useActiveContext } from "@/features/session/active-context";
@@ -27,26 +30,32 @@ import { cn } from "@/lib/utils";
 import { SetupLayer, SetupLoadError, SetupNoSession, SetupSteps, Seg } from "../shared/ui";
 
 import { templateCopy as t } from "./copy";
-import { DraftStep } from "./draft-step";
+import { DraftStep, type Already } from "./draft-step";
 import { MAX_SECTIONS, MIN_SECTIONS, counts, rangeEnds, thirdLanguageSubject } from "./logic";
+import { clearWork, loadWork, saveWork, type Work } from "./saved-draft";
 
 /**
  * SCHOOL TEMPLATE steps of setup (ADR-087). Mockup:
  * docs/design/web/prototype/setup-v4.html, frames "school" and "draft".
  *
- * Step 2 asks what the school looks like; step 3 shows the draft those
- * answers make, to change and then create in one go. Everything stays in
- * memory until "Create all of it": leaving loses nothing that was saved.
+ * Step 2 asks where to start: another branch of the trust, a ready-made
+ * school drawn from a few answers, or nothing. Step 3 shows the draft that
+ * makes, to change and then create in one go. Nothing reaches the server until
+ * "Create all of it"; the draft is kept in this browser, so leaving and coming
+ * back (from the setup page, any time) picks it up again.
  */
 export function TemplatePage() {
   const { scopeArgs, has } = useActiveContext();
   const status = trpc.setup.status.useQuery(scopeArgs(), { enabled: has("academic_year:create"), staleTime: 60_000 });
+  const mayCopy = has("school_settings:update");
+  const sources = trpc.setup.copySources.useQuery(scopeArgs(), { enabled: mayCopy, staleTime: 60_000 });
 
   let body: ReactNode;
-  if (status.isPending) body = <Loading />;
+  // The branches to copy from decide the first choice on the page, so wait for them too.
+  if (status.isPending || (mayCopy && sources.isPending)) body = <Loading />;
   else if (status.isError || !status.data) body = <SetupLoadError onRetry={() => void status.refetch()} message={status.error ? errorMessage(status.error) : null} />;
   else if (!status.data.session) body = <SetupNoSession />;
-  else return <Flow key={status.data.session.id} status={status.data} session={status.data.session} />;
+  else return <Flow key={status.data.session.id} status={status.data} session={status.data.session} branches={sources.data ?? []} />;
 
   return <SetupLayer width="max-w-[1240px]">{body}</SetupLayer>;
 }
@@ -54,23 +63,51 @@ export function TemplatePage() {
 type Status = inferRouterOutputs<AppRouter>["setup"]["status"];
 type Session = NonNullable<Status["session"]>;
 
-function Flow({ status, session }: { status: Status; session: Session }) {
-  const { schools, schoolId } = useActiveContext();
+type Source = Work["source"] | "empty";
+
+function Flow({ status, session, branches }: { status: Status; session: Session; branches: CopySource[] }) {
+  const { schools, schoolId, scopeArgs, has } = useActiveContext();
+
+  const [saved] = useState(() => loadWork(session.id));
   // Answered here before, else the board on the school's own record.
   const stored = status.answers.template ?? (schools.find((s) => s.id === schoolId) as { board?: string } | undefined)?.board;
-  const [answers, setAnswers] = useState<TemplateAnswers>(() => ({
-    ...DEFAULT_TEMPLATE_ANSWERS,
-    board: (BOARDS as readonly string[]).includes(stored ?? "") ? (stored as Board) : DEFAULT_TEMPLATE_ANSWERS.board,
-  }));
-  const [step, setStep] = useState<"school" | "draft">("school");
-  // The draft keeps its edits while the answers it was made from stay the same.
-  const [draft, setDraft] = useState<{ from: string; draft: TemplateDraft; third: string | null } | null>(null);
+  const [answers, setAnswers] = useState<TemplateAnswers>(() => {
+    const board = (BOARDS as readonly string[]).includes(stored ?? "") ? (stored as Board) : DEFAULT_TEMPLATE_ANSWERS.board;
+    return saved?.answers ?? { ...DEFAULT_TEMPLATE_ANSWERS, board, secondLanguage: SECOND_LANGUAGE[board] };
+  });
+  // Nothing picked yet: a trust with another school to copy from most likely wants that.
+  const [picked, setSource] = useState<Source | null>(saved?.source ?? null);
+  const source: Source = picked === "copy" && branches.length === 0 ? "template" : (picked ?? (branches.length ? "copy" : "template"));
+  const [pickedBranch, setBranch] = useState<string | null>(saved?.branchId ?? null);
+  const branch = branches.find((b) => b.id === pickedBranch) ?? [...branches].sort((a, b) => b.classes - a.classes)[0] ?? null;
+  const [fees, setFees] = useState(saved?.fees ?? true);
+  const mayCopyFees = has("fee_structure:create");
+  const withFees = source === "copy" && fees && mayCopyFees && Boolean(branch?.feePlans);
 
-  const preview = useMemo(() => buildTemplateDraft(answers, session), [answers, session]);
+  const [step, setStep] = useState<Work["step"]>(saved?.draft ? saved.step : "school");
+  // The draft keeps its edits while what it was made from stays the same.
+  const [draft, setDraft] = useState<Work["draft"]>(saved?.draft ?? null);
+
+  const copied = trpc.setup.copyDraft.useQuery(
+    { ...scopeArgs(), fromSchoolId: branch?.id ?? "" },
+    { enabled: source === "copy" && Boolean(branch), staleTime: 60_000 },
+  );
+  const made = useMemo(() => buildTemplateDraft(answers, session), [answers, session]);
+  const preview: TemplateDraft | null = source === "template" ? made : source === "copy" ? (copied.data?.draft ?? null) : null;
+
+  useEffect(() => {
+    if (picked === null && !draft) return;
+    saveWork(session.id, { source: source === "copy" ? "copy" : "template", answers, branchId: branch?.id ?? pickedBranch, fees, step, draft });
+  }, [session.id, picked, source, answers, branch?.id, pickedBranch, fees, step, draft]);
+
+  const isDone = (key: string) => status.steps.find((s) => s.key === key)?.state === "done";
+  const already: Already = { terms: isDone("session.terms"), scale: isDone("exams.grading"), rule: isDone("exams.passRules") };
 
   const toDraft = () => {
-    const from = JSON.stringify(answers);
-    if (draft?.from !== from) setDraft({ from, draft: preview, third: thirdLanguageSubject(answers, session) });
+    if (!preview) return;
+    setSource(source);
+    const from = source === "copy" ? `copy:${branch!.id}` : JSON.stringify(answers);
+    if (draft?.from !== from) setDraft({ from, draft: preview, third: source === "copy" ? null : thirdLanguageSubject(answers, preview) });
     setStep("draft");
     document.querySelector("[data-setup-layer]")?.scrollTo({ top: 0 });
   };
@@ -83,11 +120,15 @@ function Flow({ status, session }: { status: Status; session: Session }) {
           <DraftStep
             draft={draft.draft}
             third={draft.third}
+            branch={draft.from.startsWith("copy:") ? (branch?.name ?? null) : null}
+            fees={withFees && branch ? { fromSchoolId: branch.id, plans: branch.feePlans } : null}
             sectionsPerClass={answers.sectionsPerClass}
+            already={already}
             termOneLater={status.answers.examHeld === "yes" && status.answers.termOneMarks === "later"}
             termOneNever={status.answers.examHeld === "yes" && status.answers.termOneMarks === "never"}
             onChange={(next, third) => setDraft((d) => (d ? { ...d, draft: next, third: third === undefined ? d.third : third } : d))}
             onBack={() => setStep("school")}
+            onCreated={() => clearWork(session.id)}
           />
         </div>
       </SetupLayer>
@@ -105,33 +146,185 @@ function Flow({ status, session }: { status: Status; session: Session }) {
             </>
           }
         />
-        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
-          <SchoolCard answers={answers} onChange={setAnswers} onNext={toDraft} />
-          <Makes draft={preview} />
+        <div className={cn("grid grid-cols-[minmax(0,1fr)] items-start gap-5", source !== "empty" && "xl:grid-cols-[minmax(0,1fr)_300px]")}>
+          <Card className="px-5 py-6 sm:px-[30px] sm:py-7">
+            <h1 className="mb-1.5 font-heading text-[28px] leading-[1.15] font-semibold tracking-[-.01em]">{S.title}</h1>
+            <p className="mb-5 text-[14.5px] text-muted-foreground">{S.lead}</p>
+            <Sources value={source} canCopy={branches.length > 0} onChange={setSource} />
+            <div className="mt-2">
+              {source === "copy" ? (
+                <CopyQuestions
+                  branches={branches}
+                  branch={branch}
+                  onBranch={setBranch}
+                  fees={fees}
+                  onFees={setFees}
+                  mayCopyFees={mayCopyFees}
+                />
+              ) : source === "template" ? (
+                <TemplateQuestions answers={answers} onChange={setAnswers} />
+              ) : (
+                <p className="py-5 text-[13.5px] text-ink-2">{S.emptyBody}</p>
+              )}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2.5 border-t pt-[18px]">
+              <Link href="/setup/start" className={btn.ghost}>
+                <ArrowLeftIcon aria-hidden />
+                {S.back}
+              </Link>
+              <span className="flex-1" />
+              {source === "empty" ? (
+                <Link href="/setup" className={cn(btn.pri, "h-[42px] rounded-[11px] px-[18px] text-sm")}>
+                  {S.emptyGo}
+                  <ArrowRightIcon aria-hidden />
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  className={cn(btn.pri, "h-[42px] rounded-[11px] px-[18px] text-sm")}
+                  disabled={!preview}
+                  onClick={toDraft}
+                >
+                  {S.next}
+                  <ArrowRightIcon aria-hidden />
+                </button>
+              )}
+            </div>
+          </Card>
+          {source === "empty" ? null : copied.isError && source === "copy" ? (
+            <Card className="p-5 text-[13.5px]">
+              <p className="mb-3 text-muted-foreground">{errorMessage(copied.error)}</p>
+              <button type="button" className={btn.secSm} onClick={() => void copied.refetch().then((r) => r.error && toast.error(errorMessage(r.error)))}>
+                {t.retry}
+              </button>
+            </Card>
+          ) : (
+            <Makes draft={preview} copying={source === "copy"} feePlans={withFees ? (branch?.feePlans ?? 0) : 0} />
+          )}
         </div>
       </div>
     </SetupLayer>
   );
 }
 
-function SchoolCard({ answers: a, onChange, onNext }: { answers: TemplateAnswers; onChange: (a: TemplateAnswers) => void; onNext: () => void }) {
-  const set = <K extends keyof TemplateAnswers>(key: K) => (value: TemplateAnswers[K]) => onChange({ ...a, [key]: value });
-  const S = t.school;
-  return (
-    <Card className="px-5 py-6 sm:px-[30px] sm:py-7">
-      <h1 className="mb-1.5 font-heading text-[28px] leading-[1.15] font-semibold tracking-[-.01em]">{S.title}</h1>
-      <p className="mb-[22px] text-[14.5px] text-muted-foreground">{S.lead}</p>
+const S = t.school;
+const ICONS = { copy: CopyIcon, template: LayoutTemplateIcon, empty: FilePlus2Icon };
 
+/** Where the school starts from: three cards, one picked. */
+function Sources({ value, canCopy, onChange }: { value: Source; canCopy: boolean; onChange: (s: Source) => void }) {
+  const list: Source[] = canCopy ? ["copy", "template", "empty"] : ["template", "empty"];
+  return (
+    <div role="radiogroup" aria-label={S.startFrom} className={cn("grid gap-2.5", canCopy ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+      {list.map((key) => {
+        const Icon = ICONS[key];
+        const on = key === value;
+        return (
+          <button
+            key={key}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => onChange(key)}
+            className={cn(
+              "flex items-start gap-3 rounded-xl p-3.5 text-left shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-sunk sm:flex-col sm:gap-2.5",
+              on && "bg-primary-tint shadow-[inset_0_0_0_2px_var(--primary)] hover:bg-primary-tint",
+            )}
+          >
+            <span className={cn("grid size-8 shrink-0 place-items-center rounded-[9px] bg-neutral-tint text-ink-2", on && "bg-primary text-white")}>
+              <Icon className="size-4" aria-hidden />
+            </span>
+            <span>
+              <b className="block text-[14px] font-semibold">{S.sources[key].title}</b>
+              <small className="mt-0.5 block text-[12.5px] leading-[1.4] text-muted-foreground">{S.sources[key].body}</small>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function CopyQuestions({
+  branches,
+  branch,
+  onBranch,
+  fees,
+  onFees,
+  mayCopyFees,
+}: {
+  branches: CopySource[];
+  branch: CopySource | null;
+  onBranch: (id: string) => void;
+  fees: boolean;
+  onFees: (on: boolean) => void;
+  mayCopyFees: boolean;
+}) {
+  return (
+    <>
+      <Row label={S.branch} top>
+        <div role="radiogroup" aria-label={S.branch} className="flex max-h-[280px] flex-col gap-1.5 overflow-y-auto p-px">
+          {branches.map((b) => (
+            <label
+              key={b.id}
+              className={cn(
+                "flex cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2.5 shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-sunk",
+                b.id === branch?.id && "shadow-[inset_0_0_0_1.5px_var(--primary)]",
+              )}
+            >
+              <input type="radio" name="copy-branch" checked={b.id === branch?.id} onChange={() => onBranch(b.id)} className="size-4 accent-[var(--primary)]" />
+              <span className="min-w-0">
+                <b className="block truncate text-[13.5px] font-semibold">{b.name}</b>
+                <small className="text-[12.5px] text-muted-foreground">{S.branchHas(b.classes, b.subjects)}</small>
+              </span>
+            </label>
+          ))}
+        </div>
+      </Row>
+      {mayCopyFees ? (
+        <Row label={S.fees} hint={S.feesHint}>
+          {branch?.feePlans ? (
+            <label className="flex cursor-pointer items-start gap-2.5 text-[13.5px]">
+              <input type="checkbox" checked={fees} onChange={(e) => onFees(e.target.checked)} className="mt-0.5 size-4 accent-[var(--primary)]" />
+              <span>
+                {S.feesLabel(branch.feePlans)}
+                <small className="mt-0.5 block text-[12.5px] text-muted-foreground">{S.feesNote}</small>
+              </span>
+            </label>
+          ) : (
+            <span className="text-[13.5px] text-muted-foreground">{S.feesNone}</span>
+          )}
+        </Row>
+      ) : null}
+      <p className="pt-3.5 text-[13px] text-muted-foreground">{S.notCopied}</p>
+    </>
+  );
+}
+
+const textBox =
+  "h-9 w-40 rounded-[10px] bg-card px-3 text-[13.5px] font-semibold text-foreground shadow-[inset_0_0_0_1px_var(--line-strong)] outline-none placeholder:font-normal placeholder:text-faint focus-visible:ring-[3px] focus-visible:ring-ring/25";
+
+function TemplateQuestions({ answers: a, onChange }: { answers: TemplateAnswers; onChange: (a: TemplateAnswers) => void }) {
+  const set = <K extends keyof TemplateAnswers>(key: K) => (value: TemplateAnswers[K]) => onChange({ ...a, [key]: value });
+  const third = a.thirdLanguage;
+  return (
+    <>
+      <datalist id="setup-languages">
+        {LANGUAGES.map((l) => (
+          <option key={l} value={l} />
+        ))}
+      </datalist>
       <Row label={S.board}>
-        <Seg<Board> label={S.board} value={a.board} onChange={set("board")} options={BOARDS.map((b) => ({ value: b, label: t.boards[b] }))} />
+        <Seg<Board>
+          label={S.board}
+          value={a.board}
+          // The usual second language follows the board until the school types its own.
+          onChange={(board) => onChange({ ...a, board, secondLanguage: a.secondLanguage === SECOND_LANGUAGE[a.board] ? SECOND_LANGUAGE[board] : a.secondLanguage })}
+          options={BOARDS.map((b) => ({ value: b, label: t.boards[b] }))}
+        />
       </Row>
       <Row label={S.classes} hint={S.classesHint}>
         <div className="flex items-center gap-2.5 text-muted-foreground">
-          <ClassSelect
-            label={S.classesFrom}
-            value={a.from}
-            onChange={(from) => onChange({ ...a, from, to: Math.max(from, a.to) })}
-          />
+          <ClassSelect label={S.classesFrom} value={a.from} onChange={(from) => onChange({ ...a, from, to: Math.max(from, a.to) })} />
           {S.to}
           <ClassSelect label={S.classesTo} value={a.to} onChange={(to) => onChange({ ...a, to, from: Math.min(a.from, to) })} />
         </div>
@@ -164,18 +357,48 @@ function SchoolCard({ answers: a, onChange, onNext }: { answers: TemplateAnswers
           {sectionNames(a.sectionsPerClass).join(", ")}
         </div>
       </Row>
-      {/* Only asked when Classes 6 to 8 are in the range: it goes only into those. */}
-      {Math.min(a.from, a.to) <= 8 && Math.max(a.from, a.to) >= 6 ? (
-        <Row label={S.thirdLanguage} hint={S.thirdLanguageHint}>
+      <Row label={S.secondLanguage} hint={S.secondLanguageHint}>
+        <input
+          list="setup-languages"
+          aria-label={S.secondLanguage}
+          value={a.secondLanguage}
+          maxLength={60}
+          onChange={(e) => set("secondLanguage")(e.target.value)}
+          className={textBox}
+        />
+      </Row>
+      <Row label={S.thirdLanguage} hint={S.thirdLanguageHint}>
+        <div className="flex flex-wrap items-center gap-2.5 text-muted-foreground">
           <Seg
             label={S.thirdLanguage}
-            value={a.thirdLanguage}
-            onChange={set("thirdLanguage")}
-            options={THIRD_LANGUAGES.map((l) => ({ value: l, label: t.thirdLanguages[l] }))}
+            value={third ? "yes" : "no"}
+            onChange={(v) => set("thirdLanguage")(v === "yes" ? (third ?? { name: "", from: 6, to: 8 }) : null)}
+            options={[
+              { value: "no", label: S.no },
+              { value: "yes", label: S.yes },
+            ]}
           />
-        </Row>
-      ) : null}
-      <Row label={S.exams}>
+          {third ? (
+            <span className="flex flex-wrap items-center gap-2.5">
+              <input
+                list="setup-languages"
+                autoFocus={!third.name}
+                aria-label={S.whichLanguage}
+                placeholder={S.whichLanguage}
+                value={third.name}
+                maxLength={60}
+                onChange={(e) => set("thirdLanguage")({ ...third, name: e.target.value })}
+                className={textBox}
+              />
+              {S.inClasses}
+              <ClassSelect label={S.classesFrom} value={third.from} onChange={(from) => set("thirdLanguage")({ ...third, from, to: Math.max(from, third.to) })} />
+              {S.to}
+              <ClassSelect label={S.classesTo} value={third.to} onChange={(to) => set("thirdLanguage")({ ...third, to, from: Math.min(third.from, to) })} />
+            </span>
+          ) : null}
+        </div>
+      </Row>
+      <Row label={S.exams} hint={S.examsHint}>
         <Seg label={S.exams} value={a.exams} onChange={set("exams")} options={EXAM_PATTERNS.map((e) => ({ value: e, label: t.exams[e] }))} />
       </Row>
       <Row label={S.classTeachers} hint={S.classTeachersHint} last>
@@ -189,28 +412,13 @@ function SchoolCard({ answers: a, onChange, onNext }: { answers: TemplateAnswers
           ]}
         />
       </Row>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2.5 border-t pt-[18px]">
-        <Link href="/setup/start" className={btn.ghost}>
-          <ArrowLeftIcon aria-hidden />
-          {S.back}
-        </Link>
-        <span className="flex-1" />
-        <Link href="/setup" className={cn(btn.link, "mr-3 text-[13.5px]")}>
-          {S.startEmpty}
-        </Link>
-        <button type="button" className={cn(btn.pri, "h-[42px] rounded-[11px] px-[18px] text-sm")} onClick={onNext}>
-          {S.next}
-          <ArrowRightIcon aria-hidden />
-        </button>
-      </div>
-    </Card>
+    </>
   );
 }
 
-function Row({ label, hint, last, children }: { label: string; hint?: string; last?: boolean; children: ReactNode }) {
+function Row({ label, hint, last, top, children }: { label: string; hint?: string; last?: boolean; top?: boolean; children: ReactNode }) {
   return (
-    <div className={cn("grid items-center gap-x-4 gap-y-2 py-3.5 sm:grid-cols-[200px_minmax(0,1fr)]", !last && "border-b")}>
+    <div className={cn("grid gap-x-4 gap-y-2 py-3.5 sm:grid-cols-[200px_minmax(0,1fr)]", top ? "items-start" : "items-center", !last && "border-b")}>
       <div className="text-[13.5px] font-semibold">
         {label}
         {hint ? <small className="mt-0.5 block text-xs font-medium text-muted-foreground">{hint}</small> : null}
@@ -241,30 +449,39 @@ function ClassSelect({ label, value, onChange }: { label: string; value: number;
   );
 }
 
-/** "We'll draft": live counts from the answers. */
-function Makes({ draft }: { draft: TemplateDraft }) {
+/** "We'll draft", or "Comes across" for a copy: live counts. */
+function Makes({ draft, copying, feePlans }: { draft: TemplateDraft | null; copying: boolean; feePlans: number }) {
+  const M = t.makes;
+  if (!draft) {
+    return (
+      <Card className="space-y-3 p-5" aria-label={S.loadingBranch}>
+        <Skeleton className="h-4 w-32" />
+        <Skeleton className="h-24 w-full" />
+      </Card>
+    );
+  }
   const n = counts(draft);
   const ends = rangeEnds(draft);
-  const M = t.makes;
   const rows: { n: number; label: string }[] = [
     { n: n.classes, label: M.classes(ends.from, ends.to) },
     { n: n.sections, label: M.sections(n.sections) },
     { n: n.subjects, label: M.subjects(n.subjects) },
     { n: n.terms, label: M.terms(n.terms, draft.terms.map((term) => term.weightage).join(" / ")) },
-    { n: 1, label: M.grading },
+    { n: 1, label: M.grading(draft.grading.name) },
+    ...(feePlans ? [{ n: feePlans, label: M.feePlans(feePlans) }] : []),
   ];
   return (
     <Card className="sticky top-6 p-5">
-      <h4 className="mb-1 text-[13px] font-semibold tracking-[.05em] text-muted-foreground uppercase">{M.heading}</h4>
-      <ul className="mt-3 mb-3.5 flex flex-col gap-[9px]" aria-live="polite">
-        {rows.map((r) => (
-          <li key={r.label.split(",")[0]} className="flex items-baseline gap-2.5">
+      <h4 className="mb-1 text-[13px] font-semibold tracking-[.05em] text-muted-foreground uppercase">{copying ? M.copyHeading : M.heading}</h4>
+      <ul className="mt-3 flex flex-col gap-[9px]" aria-live="polite">
+        {rows.map((r, i) => (
+          <li key={i} className="flex items-baseline gap-2.5">
             <b className="min-w-[34px] text-right font-heading text-[20px] font-semibold">{r.n}</b>
             <span className="text-ink-2">{r.label}</span>
           </li>
         ))}
       </ul>
-      <div className="border-t pt-3 text-[12.5px] text-muted-foreground">{M.note}</div>
+      {copying ? null : <div className="mt-3.5 border-t pt-3 text-[12.5px] text-muted-foreground">{M.note}</div>}
     </Card>
   );
 }

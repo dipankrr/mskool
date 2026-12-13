@@ -152,6 +152,15 @@ export class OrganizationService {
       );
   }
 
+  /** Every open branch of the organisation, ids only. The caller checks rights at each. */
+  async schoolIds(organizationId: string): Promise<string[]> {
+    const rows = await db
+      .select({ id: schools.id })
+      .from(schools)
+      .where(and(eq(schools.organizationId, organizationId), eq(schools.isActive, true)));
+    return rows.map((r) => r.id);
+  }
+
   /**
    * Reads one school, still filtered by scope. Fetching by id alone would let
    * a principal at one branch read another branch by guessing an id.

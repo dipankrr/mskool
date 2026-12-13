@@ -104,3 +104,14 @@ integration files by name; `pnpm check:openapi`; a browser walk of every hub ste
   Class 1 → Create: 13 classes, 27 sections + nodes, 96 class subjects, 2 terms, scale, pass
   rule, class teachers on. Create takes ~20 s against Neon. Fixed: a school with no session
   now gets "Session" as next.
+- 2026-12-13 copy from another branch (D9) and a fully editable draft. Step 2 starts from another
+  branch, a ready-made school or nothing; the draft has tabs for classes, terms (add and remove),
+  grading and passing (edit every grade, three starter scales, pass mark) and subject types. No
+  third language is assumed; the second language is a question. Fee types, months, due day, late
+  fee and plans copy with their amounts, never billing. The caller needs `academic_year:create` at
+  the other branch too, and `fee_structure:read` there for fees. Must-pass subjects, per-class
+  results, report card designs and optional-subject groups are not copied. The draft is kept in the
+  browser; "Templates and copying" on the hub reopens it any time. Walked on "Walk Branch One"
+  copying the Main Campus: 12 of 21 steps done, all 12 fee lines equal to the source.
+- 2026-12-13 staff list shows organisation-wide people in every branch, marked "All branches" and
+  not counted there (they keep one record, ADR-074).

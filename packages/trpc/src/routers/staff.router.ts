@@ -11,6 +11,7 @@ import {
   staffInviteSchema,
   staffPhoneCheckSchema,
   staffSelectSchema,
+  staffAcrossSchema,
   staffListItemSchema,
   staffWithPhotoSchema,
   updateStaffSchema,
@@ -91,6 +92,15 @@ export const staffRouter = router({
         joinState: states.get(row.id) ?? "not_invited",
         teaching: teaching.get(row.id) ?? { classTeacherOf: null, subjects: [] },
       }));
+    }),
+
+  /** People who run every branch and are based in another: listed here too, marked so. */
+  acrossBranches: staffListProcedure("staff:read")
+    .output(z.array(staffAcrossSchema))
+    .query(async ({ ctx, input }) => {
+      const rows = await staffService.listAcrossBranches(ctx.organizationId, input.schoolId);
+      const photos = await staffPhotoService.many(ctx.organizationId, rows.map((row) => row.id));
+      return rows.map((row) => ({ ...row, photo: photos.get(row.id) ?? null }));
     }),
 
   byId: staffProcedure("staff:read", {

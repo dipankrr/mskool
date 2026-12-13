@@ -49,6 +49,12 @@ export function StaffListPage() {
     { enabled: Boolean(schoolId) && has("role_assignment:read"), staleTime: 60_000 },
   );
 
+  // People who run every branch have one record, at their home branch: show them here too.
+  const across = trpc.staff.acrossBranches.useQuery(
+    { organizationId, schoolId: schoolId ?? "" },
+    { enabled: Boolean(schoolId) && has("staff:read"), staleTime: 60_000 },
+  );
+
   // The sidebar's "+ Add staff" lands here with ?create=1.
   useEffect(() => {
     if (search.get("create") && has("staff:create")) {
@@ -84,6 +90,11 @@ export function StaffListPage() {
         .filter((r) => (q ? matches(r, q) && (tab === "left" ? hasLeft(r) : true) : inTab(r, tab)))
         .sort((a, b) => Number(hasLeft(a)) - Number(hasLeft(b)) || fullName(a).localeCompare(fullName(b))),
     [rows, q, tab],
+  );
+
+  const runners = useMemo(
+    () => (tab !== "all" && !q ? [] : (across.data ?? []).filter((r) => tab !== "left" && (!q || fullName(r).toLowerCase().includes(q.toLowerCase())))),
+    [across.data, tab, q],
   );
 
   if (!has("staff:read")) return <NoAccess />;
@@ -260,9 +271,46 @@ export function StaffListPage() {
                       </tr>
                     );
                   })}
+              {list.isLoading
+                ? null
+                : runners.map((r) => {
+                    const name = fullName(r);
+                    // Their page lives in their own branch, so only someone who can open that branch gets a link.
+                    const opens = schools.some((s) => s.id === r.homeSchoolId);
+                    return (
+                      <tr
+                        key={r.id}
+                        onClick={opens ? () => router.push(`/staff/${r.id}`) : undefined}
+                        className={cn(opens && "cursor-pointer hover:bg-sunk/70")}
+                      >
+                        <td className={cn(td, "pl-[18px]")}>
+                          <div className="flex items-center gap-3">
+                            <StaffFace name={name} id={r.id} photo={r.photo} size={34} />
+                            <span className="min-w-0">
+                              <span className="flex items-center gap-1.5">
+                                {opens ? (
+                                  <Link href={`/staff/${r.id}`} onClick={(e) => e.stopPropagation()} className="font-semibold text-foreground hover:underline">
+                                    {name}
+                                  </Link>
+                                ) : (
+                                  <span className="font-semibold">{name}</span>
+                                )}
+                                <span className="rounded-md bg-foreground px-1.5 text-[11.5px] leading-5 font-semibold text-white">{c.list.across.tag}</span>
+                              </span>
+                              <span className="text-xs text-muted-foreground">{c.list.across.based(r.homeBranch)}</span>
+                            </span>
+                          </div>
+                        </td>
+                        <td className={td}>{r.designation ?? <span className="text-faint">{c.none}</span>}</td>
+                        <td className={cn(td, "whitespace-normal text-muted-foreground")} colSpan={5}>
+                          {c.list.across.note}
+                        </td>
+                      </tr>
+                    );
+                  })}
             </tbody>
           </table>
-          {!list.isLoading && visible.length === 0 ? (
+          {!list.isLoading && visible.length === 0 && runners.length === 0 ? (
             <p className="px-6 py-12 text-center text-[13.5px] text-muted-foreground">
               {q ? c.list.emptySearch(q) : tab === "left" ? c.list.emptyLeft : tab === "notOnApp" ? c.list.emptyNotOnApp : c.list.empty}
             </p>

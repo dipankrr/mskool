@@ -1,9 +1,9 @@
 "use client";
 
-import { STARTER_GRADING, templateDraftSchema, type TemplateDraft } from "@repo/contracts/setup-template";
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, InfoIcon, MinusIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { templateDraftSchema, type TemplateDraft } from "@repo/contracts/setup-template";
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, MinusIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { Fragment, useRef, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Card, btn } from "@/features/fees/desk/ui";
@@ -13,6 +13,7 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { templateCopy as t } from "./copy";
+import { GradingTab, Info, TermsTab, TypesTab } from "./draft-tabs";
 import {
   MAX_SECTIONS,
   MIN_SECTIONS,
@@ -20,6 +21,7 @@ import {
   addSubject,
   bands,
   createdMessage,
+  draftProblem,
   removeClass,
   removeSubject,
   renameClass,
@@ -27,70 +29,92 @@ import {
   renameSubject,
   setSections,
   summaryParts,
-  termProblems,
   toggleSubject,
-  updateTerm,
+  type DraftTab,
   type Edit,
 } from "./logic";
 
 const D = t.draft;
 
+const TAB_ORDER: DraftTab[] = ["grid", "terms", "grading", "types"];
+
+/** What the school already has, which creating leaves alone. */
+export type Already = { terms: boolean; scale: boolean; rule: boolean };
+
 /**
- * "Check the draft" (mockup frame "draft"): the classes × subjects grid, the
- * terms and grading, and one Create. Creating merges: what the school already
- * has is kept as it is.
+ * "Check the draft" (mockup frame "draft"): the classes × subjects grid, then
+ * terms, grading and passing, and subject types, each a tab the main button
+ * walks through, and one Create. Creating merges: what the school already has
+ * is kept as it is.
  */
 export function DraftStep({
   draft,
   third,
+  branch,
+  fees,
   sectionsPerClass,
+  already,
   termOneLater,
   termOneNever,
   onChange,
   onBack,
+  onCreated,
 }: {
   draft: TemplateDraft;
   /** The third-language subject's name, labelled "3rd lang." in its column. */
   third: string | null;
+  /** The branch it was copied from, if it was. */
+  branch: string | null;
+  /** Fee plans to copy from that branch once the classes exist. */
+  fees: { fromSchoolId: string; plans: number } | null;
   sectionsPerClass: number;
+  already: Already;
   termOneLater: boolean;
   termOneNever: boolean;
   onChange: (draft: TemplateDraft, third?: string | null) => void;
   onBack: () => void;
+  onCreated: () => void;
 }) {
   const router = useRouter();
   const utils = trpc.useUtils();
   const { scopeArgs, has } = useActiveContext();
   const canWrite = has("school_settings:update");
-  const [tab, setTab] = useState<"grid" | "terms">("grid");
+  const [tab, setTab] = useState<DraftTab>("grid");
+  const next = TAB_ORDER[TAB_ORDER.indexOf(tab) + 1];
 
-  const apply = trpc.setup.applyTemplate.useMutation({
-    onSuccess: async (out) => {
-      toast.success(createdMessage(out));
-      await utils.invalidate();
-      router.push("/setup");
-    },
-    onError: (e) => toast.error(errorMessage(e)),
-  });
+  const apply = trpc.setup.applyTemplate.useMutation();
+  const copyFees = trpc.setup.copyFees.useMutation();
+  const [busy, setBusy] = useState(false);
 
-  const problems = termProblems(draft);
-  const blocker =
-    draft.classes.length === 0
-      ? D.noClasses
-      : problems.emptyName
-        ? D.emptyTermName
-        : problems.badDates
-          ? D.badDates
-          : problems.weightOff && !termOneNever
-            ? D.weightSum(problems.sum)
-          : !templateDraftSchema.safeParse(draft).success
-            ? D.invalid
-            : null;
+  const problem = draftProblem(draft, { terms: already.terms, weights: termOneNever, grading: already.scale });
 
-  const onCreate = () => {
+  /** The classes first, then the fee plans that hang off them. */
+  const onCreate = async () => {
     const parsed = templateDraftSchema.safeParse(draft);
-    if (!parsed.success) return;
-    apply.mutate({ ...scopeArgs(), draft: parsed.data });
+    if (!parsed.success) {
+      toast.error(D.invalid);
+      return;
+    }
+    setBusy(true);
+    try {
+      toast.success(createdMessage(await apply.mutateAsync({ ...scopeArgs(), draft: parsed.data })));
+    } catch (e) {
+      toast.error(errorMessage(e));
+      setBusy(false);
+      return;
+    }
+    if (fees) {
+      try {
+        const out = await copyFees.mutateAsync({ ...scopeArgs(), fromSchoolId: fees.fromSchoolId });
+        if (out.plans || out.feeTypes) toast.success(t.created.fees(out));
+        if (out.skipped.length) toast.info(t.created.feesSkipped([...new Set(out.skipped.map((x) => x.name))].join(", ")));
+      } catch (e) {
+        toast.error(`${t.created.feesFailed} ${errorMessage(e)}`);
+      }
+    }
+    onCreated();
+    await utils.invalidate();
+    router.push("/setup");
   };
 
   const run = (edit: Edit, third?: string | null) => {
@@ -102,11 +126,16 @@ export function DraftStep({
     <Card className="px-5 pt-6 pb-7 sm:px-[30px] sm:pt-7">
       <h1 className="mb-1.5 font-heading text-[28px] leading-[1.15] font-semibold tracking-[-.01em]">{D.title}</h1>
       <p className="mb-3.5 text-[14.5px] text-muted-foreground">
-        {D.lead(draft.board)} {D.merge}
+        {branch ? D.leadCopy(branch) : D.lead(draft.board)} {D.merge}
       </p>
+      {fees ? (
+        <div className="mb-3.5">
+          <Info calm>{D.feesToo(fees.plans)}</Info>
+        </div>
+      ) : null}
 
-      <div role="tablist" className="-mx-5 flex gap-1 border-b px-5 sm:-mx-[30px] sm:px-[30px]">
-        {(["grid", "terms"] as const).map((key) => (
+      <div role="tablist" className="-mx-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] px-5 sm:-mx-[30px] sm:px-[30px]">
+        {TAB_ORDER.map((key) => (
           <button
             key={key}
             type="button"
@@ -114,45 +143,63 @@ export function DraftStep({
             aria-selected={tab === key}
             onClick={() => setTab(key)}
             className={cn(
-              "-mb-px mr-[18px] h-[42px] shrink-0 border-b-2 whitespace-nowrap border-transparent px-1 font-semibold text-muted-foreground",
+              "-mb-px mr-[18px] flex h-[42px] shrink-0 items-center gap-1.5 border-b-2 border-transparent px-1 font-semibold whitespace-nowrap text-muted-foreground",
               tab === key && "border-primary text-foreground",
             )}
           >
             {D.tabs[key]}
+            {problem?.tab === key ? <span className="size-1.5 rounded-full bg-caution" aria-hidden /> : null}
           </button>
         ))}
       </div>
 
-      <fieldset disabled={apply.isPending} className="contents">
+      <fieldset disabled={busy} className="contents">
         {tab === "grid" ? (
           <Grid draft={draft} third={third} sectionsPerClass={sectionsPerClass} onChange={onChange} run={run} />
+        ) : tab === "terms" ? (
+          <TermsTab draft={draft} have={already.terms} termOneLater={termOneLater} termOneNever={termOneNever} onChange={onChange} />
+        ) : tab === "grading" ? (
+          <GradingTab draft={draft} haveScale={already.scale} haveRule={already.rule} onChange={onChange} />
         ) : (
-          <Terms draft={draft} termOneLater={termOneLater} termOneNever={termOneNever} onChange={onChange} />
+          <TypesTab draft={draft} onChange={onChange} run={run} />
         )}
       </fieldset>
 
-      <div className="sticky bottom-0 z-[6] -mx-5 mt-5 -mb-7 flex flex-wrap items-center justify-end gap-3 rounded-b-[14px] border-t bg-white/95 px-5 py-4 sm:-mx-[30px] sm:px-[30px] backdrop-blur-[8px]">
-        <span className="min-w-0 flex-1 basis-64 text-ink-2" aria-live="polite">
+      <div className="sticky bottom-0 z-[6] -mx-5 mt-5 -mb-7 flex flex-wrap items-center justify-end gap-3 rounded-b-[14px] border-t bg-white/95 px-5 py-4 backdrop-blur-[8px] sm:-mx-[30px] sm:px-[30px]">
+        <span className={cn("min-w-0 flex-1 basis-64 text-ink-2", canWrite && !problem && "max-sm:hidden")} aria-live="polite">
           {!canWrite ? (
             D.readOnly
-          ) : blocker ? (
-            <span className="text-caution">{blocker}</span>
+          ) : problem ? (
+            <span className="text-caution">
+              {problem.text}{" "}
+              {problem.tab !== tab ? (
+                <button type="button" className={btn.link} onClick={() => setTab(problem.tab)}>
+                  {D.fix}
+                </button>
+              ) : null}
+            </span>
           ) : (
-            <Summary draft={draft} />
+            <Summary draft={draft} already={already} />
           )}
         </span>
-        <button type="button" className={btn.ghost} onClick={onBack} disabled={apply.isPending}>
+        <button type="button" className={btn.ghost} onClick={onBack} disabled={busy}>
           <ArrowLeftIcon aria-hidden />
           {D.back}
         </button>
         {canWrite ? (
           <button
             type="button"
-            className={cn(btn.pri, "h-[42px] rounded-[11px] px-[18px] text-sm")}
-            disabled={Boolean(blocker) || apply.isPending}
-            onClick={onCreate}
+            className={cn(next ? btn.sec : btn.pri, "h-[42px] rounded-[11px] px-[18px] text-sm")}
+            disabled={Boolean(problem) || busy}
+            onClick={() => void onCreate()}
           >
-            {apply.isPending ? D.creating : D.create}
+            {copyFees.isPending ? D.copyingFees : busy ? D.creating : D.create}
+            {next ? null : <ArrowRightIcon aria-hidden />}
+          </button>
+        ) : null}
+        {next ? (
+          <button type="button" className={cn(btn.pri, "h-[42px] rounded-[11px] px-[18px] text-sm")} disabled={busy} onClick={() => setTab(next)}>
+            {D.nextTab(D.tabs[next])}
             <ArrowRightIcon aria-hidden />
           </button>
         ) : null}
@@ -161,18 +208,18 @@ export function DraftStep({
   );
 }
 
-function Summary({ draft }: { draft: TemplateDraft }) {
-  const parts = summaryParts(draft);
+function Summary({ draft, already }: { draft: TemplateDraft; already: Already }) {
+  const all = summaryParts(draft);
+  const parts = [...(already.terms ? all.slice(0, -1) : all), ...(already.scale ? [] : [D.oneGradingScale])];
   return (
     <>
       {D.creates}{" "}
       {parts.map((p, i) => (
         <Fragment key={p}>
           <b className="font-semibold text-foreground">{p}</b>
-          {i < parts.length - 1 ? ", " : " and "}
+          {i < parts.length - 2 ? ", " : i === parts.length - 2 ? " and " : "."}
         </Fragment>
       ))}
-      <b className="font-semibold text-foreground">{D.oneGradingScale}</b>.
     </>
   );
 }
@@ -195,7 +242,7 @@ function NameButton({ children, title, onClick, className }: { children: string;
       title={title}
       aria-label={title}
       onClick={onClick}
-      className={cn("group/name inline-flex cursor-text items-center gap-1 rounded-md px-1.5 py-[3px] hover:bg-sunk", className)}
+      className={cn("group/name inline-flex cursor-text items-center gap-1 rounded-md px-1.5 py-[3px] text-left hover:bg-sunk", className)}
     >
       {children}
       <PencilIcon className="size-3 shrink-0 text-faint opacity-0 transition-opacity group-hover/name:opacity-100 group-focus-visible/name:opacity-100" aria-hidden />
@@ -363,6 +410,7 @@ function Grid({
                   </td>
                   {draft.subjects.map((s) => {
                     const on = c.subjects.includes(s);
+                    const optional = on && c.electives?.includes(s);
                     return (
                       <td key={s} className={tdBase}>
                         <button
@@ -370,10 +418,12 @@ function Grid({
                           role="checkbox"
                           aria-checked={on}
                           aria-label={D.toggle(s, c.name)}
+                          title={optional ? D.optional : undefined}
                           onClick={() => onChange(toggleSubject(draft, c.name, s))}
                           className={cn(
                             "inline-grid size-7 place-items-center rounded-lg text-white shadow-[inset_0_0_0_1.5px_var(--line-strong)] transition-[background-color,box-shadow] duration-100 hover:shadow-[inset_0_0_0_1.5px_rgb(16_24_40/0.3)]",
                             on && "bg-primary shadow-none hover:bg-primary-strong hover:shadow-none",
+                            optional && "bg-primary-tint text-primary-strong hover:bg-primary-tint",
                           )}
                         >
                           <CheckIcon className={cn("size-[13px]", !on && "opacity-0")} strokeWidth={2.4} aria-hidden />
@@ -483,129 +533,5 @@ function InlineName({
         </button>
       ) : null}
     </span>
-  );
-}
-
-// ------------------------------------------------------------ terms & grading
-
-const inputCls =
-  "h-8 rounded-lg bg-card px-2 text-[13px] font-medium text-foreground shadow-[inset_0_0_0_1px_var(--line-strong)] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25";
-const miniTd = "border-b py-[7px] align-middle";
-
-function Terms({ draft, termOneLater, termOneNever, onChange }: { draft: TemplateDraft; termOneLater: boolean; termOneNever: boolean; onChange: (draft: TemplateDraft) => void }) {
-  const problems = termProblems(draft);
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 pt-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-      <Mini title={D.terms}>
-        <table className="w-full border-collapse text-[13px]">
-          <thead className="max-sm:hidden">
-            <tr className="text-left text-xs font-semibold text-muted-foreground">
-              <th className="pb-1.5 font-semibold">{D.termName}</th>
-              <th className="pb-1.5 font-semibold">{D.starts}</th>
-              <th className="pb-1.5 font-semibold">{D.ends}</th>
-              <th className="pb-1.5 text-right font-semibold">{D.weightage}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {draft.terms.map((term, i) => (
-              <tr key={i} className="max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-2 max-sm:border-b max-sm:py-2 max-sm:[&>td]:border-0 max-sm:[&>td]:py-1 max-sm:[&>td]:pr-0">
-                <td className={cn(miniTd, "pr-2")}>
-                  <input
-                    aria-label={D.termNameLabel(i)}
-                    value={term.name}
-                    maxLength={100}
-                    onChange={(e) => onChange(updateTerm(draft, i, { name: e.target.value }))}
-                    className={cn(inputCls, "w-full font-semibold")}
-                  />
-                </td>
-                <td className={cn(miniTd, "pr-2 max-sm:order-2")}>
-                  <input
-                    type="date"
-                    aria-label={`${term.name} ${D.starts}`}
-                    value={term.startDate}
-                    onChange={(e) => onChange(updateTerm(draft, i, { startDate: e.target.value }))}
-                    className={cn(inputCls, "w-full sm:w-[132px]")}
-                  />
-                </td>
-                <td className={cn(miniTd, "pr-2 max-sm:order-2")}>
-                  <input
-                    type="date"
-                    aria-label={`${term.name} ${D.ends}`}
-                    value={term.endDate}
-                    onChange={(e) => onChange(updateTerm(draft, i, { endDate: e.target.value }))}
-                    className={cn(inputCls, "w-full sm:w-[132px]")}
-                  />
-                </td>
-                <td className={cn(miniTd, "text-right whitespace-nowrap max-sm:order-1")}>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    max={100}
-                    aria-label={`${term.name} ${D.weightage}`}
-                    value={term.weightage}
-                    onChange={(e) =>
-                      onChange(updateTerm(draft, i, { weightage: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) }))
-                    }
-                    className={cn(inputCls, "w-16 text-right tabular-nums")}
-                  />
-                  <span className="ml-1 text-muted-foreground">%</span>
-                </td>
-              </tr>
-            ))}
-            <tr className="max-sm:block">
-              <td className="pt-[7px] text-ink-2 max-sm:block">{D.finalResult}</td>
-              <td colSpan={3} className="pt-[7px] text-right text-muted-foreground max-sm:block max-sm:pt-0.5 max-sm:text-left">
-                {termOneNever ? D.termOneNever : draft.terms.map((term) => `${term.name} ${term.weightage}%`).join(" · ")}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        {problems.weightOff && !termOneNever ? <Info>{D.weightSum(problems.sum)}</Info> : null}
-        {problems.badDates ? <Info>{D.badDates}</Info> : null}
-        {termOneLater ? <Info calm>{D.termOneLater}</Info> : null}
-      </Mini>
-
-      <Mini title={D.grading}>
-        <table className="w-full border-collapse text-[13px]">
-          <tbody>
-            {STARTER_GRADING.map((g, i) => (
-              <tr key={g.gradeLabel}>
-                <td className={cn("py-[7px]", i < STARTER_GRADING.length - 1 && "border-b")}>{g.gradeLabel}</td>
-                <td className={cn("py-[7px] text-right text-muted-foreground", i < STARTER_GRADING.length - 1 && "border-b")}>
-                  {Number(g.minMarks) === 0
-                    ? D.andBelow(String(Number(g.maxMarks) - 1), g.descriptor)
-                    : `${g.minMarks}–${Number(g.maxMarks) === 100 ? 100 : Number(g.maxMarks) - 1}`}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <Info calm>{D.gradingNote}</Info>
-      </Mini>
-    </div>
-  );
-}
-
-function Mini({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="rounded-xl px-[18px] py-4 shadow-[inset_0_0_0_1px_var(--border)]">
-      <h4 className="mb-2.5 text-[13.5px] font-semibold">{title}</h4>
-      {children}
-    </div>
-  );
-}
-
-function Info({ calm, children }: { calm?: boolean; children: ReactNode }) {
-  return (
-    <div
-      className={cn(
-        "mt-3.5 flex gap-2.5 rounded-[11px] px-3.5 py-3 text-[13px]",
-        calm ? "bg-sunk text-ink-2" : "bg-caution-tint text-[#7A2E0E]",
-      )}
-    >
-      <InfoIcon className={cn("mt-px size-[15px] shrink-0", calm ? "text-muted-foreground" : "text-caution")} aria-hidden />
-      <span>{children}</span>
-    </div>
   );
 }

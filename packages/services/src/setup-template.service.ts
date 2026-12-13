@@ -1,5 +1,5 @@
 import type { DataScope } from "@repo/authz";
-import { GRADED_ONLY_SUBJECTS, STARTER_GRADING, type ApplyTemplateOutput, type TemplateDraft } from "@repo/contracts/setup-template";
+import type { ApplyTemplateOutput, SubjectKind, TemplateDraft } from "@repo/contracts/setup-template";
 import { db } from "@repo/db";
 import {
   academicYears,
@@ -40,6 +40,39 @@ import { termService } from "./term.service";
  */
 
 const norm = (s: string) => s.trim().toLowerCase();
+
+/** What each kind of subject means to the results engine (ADR-032). */
+const KIND_FLAGS: Record<SubjectKind, { countsTowardResult: boolean; isGradedOnly: boolean; assessmentMode: "exam" | "term_grade" }> = {
+  marks: { countsTowardResult: true, isGradedOnly: false, assessmentMode: "exam" },
+  extra: { countsTowardResult: false, isGradedOnly: false, assessmentMode: "exam" },
+  graded: { countsTowardResult: false, isGradedOnly: true, assessmentMode: "exam" },
+  term_grade: { countsTowardResult: false, isGradedOnly: true, assessmentMode: "term_grade" },
+};
+
+/**
+ * The draft's subject types, by lower-case name. One the school already has is
+ * used as it is; a retired one comes back; only missing ones are made. The
+ * first type that counts becomes the default when the school has none (ADR-055).
+ */
+async function ensureSubjectTypes(scope: DataScope, schoolId: string, draft: TemplateDraft): Promise<Map<string, string>> {
+  const have = await db
+    .select({ id: subjectTypes.id, name: subjectTypes.name, isActive: subjectTypes.isActive, isDefault: subjectTypes.isDefault })
+    .from(subjectTypes)
+    .where(eq(subjectTypes.schoolId, schoolId));
+  const ids = new Map<string, string>();
+  for (const [i, t] of draft.subjectTypes.entries()) {
+    const old = have.find((x) => norm(x.name) === norm(t.name));
+    if (old && !old.isActive) await examConfigService.updateSubjectType(scope, old.id, { isActive: true });
+    const row = old ?? (await examConfigService.createSubjectType(scope, { name: t.name, ...KIND_FLAGS[t.kind], sequence: i }));
+    if (!row) throw new Error("Failed to create a subject type.");
+    ids.set(norm(t.name), row.id);
+  }
+  if (!have.some((x) => x.isDefault)) {
+    const main = draft.subjectTypes.find((t) => t.kind === "marks") ?? draft.subjectTypes[0]!;
+    await examConfigService.makeDefaultSubjectType(scope, ids.get(norm(main.name))!);
+  }
+  return ids;
+}
 
 /** Hundredths that add up to exactly 100: 3 terms → 33.33, 33.33, 33.34. */
 function evenShare(index: number, n: number): string {
@@ -100,15 +133,9 @@ export const setupTemplateService = {
 
     const out: ApplyTemplateOutput = { classes: 0, sections: 0, subjects: 0, classSubjects: 0, terms: 0, gradingScale: false, passRule: false };
 
-    // Subject types: the starter set (Main, Co-curricular, Personality) — it adds only what's missing.
-    await examConfigService.applyCbsePreset(scope, userId);
-    const types = await db
-      .select({ id: subjectTypes.id, name: subjectTypes.name })
-      .from(subjectTypes)
-      .where(and(eq(subjectTypes.schoolId, schoolId), eq(subjectTypes.isActive, true)));
-    const mainType = types.find((t) => t.name === "Main Subjects") ?? types[0];
-    const gradedType = types.find((t) => t.name === "Co-curricular") ?? mainType;
-    if (!mainType) throw new Error("No subject type to put subjects under.");
+    const typeIds = await ensureSubjectTypes(scope, schoolId, draft);
+    const mainType = typeIds.get(norm((draft.subjectTypes.find((t) => t.kind === "marks") ?? draft.subjectTypes[0]!).name))!;
+    const typeBySubject = new Map(Object.entries(draft.typeOf).map(([subject, type]) => [norm(subject), typeIds.get(norm(type))]));
 
     // Everything below that has no rules of its own beyond uniqueness goes in as
     // bulk inserts in ONE transaction: a round trip per row took over 30 s for
@@ -187,6 +214,7 @@ export const setupTemplateService = {
       const haveMap = new Set(existingMappings.map((m) => `${m.classId}|${m.subjectId}`));
       const newMaps = draft.classes.flatMap((c) => {
         const classId = classOf.get(c.name)!;
+        const electives = new Set((c.electives ?? []).map(norm));
         return c.subjects.flatMap((name, seq) => {
           const sid = subjectId.get(norm(name));
           const key = `${classId}|${sid}`;
@@ -199,7 +227,8 @@ export const setupTemplateService = {
               academicYearId: year.id,
               classId,
               subjectId: sid,
-              subjectTypeId: (GRADED_ONLY_SUBJECTS.has(name.trim()) ? gradedType : mainType)!.id,
+              subjectTypeId: typeBySubject.get(norm(name)) ?? mainType,
+              isElective: electives.has(norm(name)),
               sequenceNumber: seq + 1,
               createdBy: userId,
             },
@@ -241,9 +270,17 @@ export const setupTemplateService = {
       .limit(1);
     if (!anyScale) {
       await examConfigService.createGradingScale(scope, {
-        name: "9-point (A1 to E)",
+        name: draft.grading.name,
         isDefault: true,
-        bands: STARTER_GRADING.map((b, i) => ({ ...b, sequenceNumber: i })),
+        // Each grade runs up to where the one above it starts.
+        bands: draft.grading.bands.map((b, i) => ({
+          gradeLabel: b.gradeLabel,
+          minMarks: String(b.minMarks),
+          maxMarks: String(i === 0 ? 100 : draft.grading.bands[i - 1]!.minMarks),
+          gradePoint: b.gradePoint === null ? undefined : String(b.gradePoint),
+          descriptor: b.descriptor || undefined,
+          sequenceNumber: i,
+        })),
       });
       out.gradingScale = true;
     }
@@ -253,7 +290,18 @@ export const setupTemplateService = {
       .where(and(eq(passRules.schoolId, schoolId), eq(passRules.isActive, true)))
       .limit(1);
     if (!anyRule) {
-      const rule = await resultSetupService.applyPassRulePreset(scope, userId, "simple_33");
+      const p = draft.passRule;
+      const rule = await resultSetupService.savePassRule(scope, userId, {
+        name: p.percent === null ? "Pass each paper" : `Pass at ${p.percent}%`,
+        subjectPassPercent: p.percent === null ? null : String(p.percent),
+        minSubjects: p.minSubjects,
+        mustPassSubjectIds: [],
+        failingGrades: [],
+        overallPercentMin: p.overallPercent === null ? null : String(p.overallPercent),
+        grace: p.grace ? { perSubject: String(p.grace.perSubject), total: String(p.grace.total) } : null,
+        absentFailsPaper: true,
+        exemptLeavesFullMarks: true,
+      });
       // Every class uses it, unless the school already chose its defaults.
       const defaults = await resultSetupService.listClassDefaults(scope, year.id);
       if (!defaults.some((d) => d.classId === null)) {

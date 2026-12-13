@@ -114,12 +114,12 @@ export function RulesSection() {
                     <td className={td}>{r.grace ? c.rules.graceLine(plain(r.grace.perSubject), plain(r.grace.total)) : <span className="text-muted-foreground">{c.rules.noGrace}</span>}</td>
                     <td className={cn(td, "w-10 pr-3 text-right")}>
                       {canEdit ? (
-                        <RowMenu
-                          items={[
-                            { label: e.edit, onClick: () => setEditing(r) },
-                            { label: c.rules.retire, danger: true, onClick: () => setRetiring(r) },
-                          ]}
-                        />
+                        <span className="inline-flex items-center gap-1">
+                          <button type="button" className={btn.secSm} onClick={() => setEditing(r)}>
+                            {e.edit}
+                          </button>
+                          <RowMenu items={[{ label: c.rules.retire, danger: true, onClick: () => setRetiring(r) }]} />
+                        </span>
                       ) : null}
                     </td>
                   </tr>

@@ -63,10 +63,13 @@ export function ScalesSection() {
                   {s.isDefault ? <Tag tone="pos">{c.scales.default}</Tag> : null}
                   {s.isLocked ? <Tag tone="neu">{c.scales.used}</Tag> : null}
                   {canEdit ? (
+                    <button type="button" className={cn(btn.secSm, "ml-auto")} onClick={() => setEditing(s)}>
+                        {c.scales.edit}
+                      </button>
+                  ) : null}
+                  {canEdit && !s.isDefault ? (
                     <RowMenu
-                      className="ml-auto"
                       items={[
-                        { label: c.scales.edit, onClick: () => setEditing(s) },
                         !s.isDefault
                           ? {
                               label: c.scales.makeDefault,
@@ -307,10 +310,15 @@ export function TypesSection() {
                   <td className={td}>{t.isGradedOnly ? c.types.marksOpts.grade : c.types.marksOpts.number}</td>
                   <td className={td}>{t.countsTowardResult ? <Tag tone="pos">{c.types.countsOpts.yes}</Tag> : <Tag tone="neu">{c.types.countsOpts.no}</Tag>}</td>
                   <td className={cn(td, "w-10 pr-3 text-right")}>
+                    <span className="inline-flex items-center gap-1">
                     {canEdit ? (
+                      <button type="button" className={btn.secSm} onClick={() => setEditing(t)}>
+                        {e.edit}
+                      </button>
+                    ) : null}
+                    {canEdit && !t.isDefault ? (
                       <RowMenu
                         items={[
-                          { label: e.edit, onClick: () => setEditing(t) },
                           !t.isDefault
                             ? {
                                 label: c.types.makeDefault,
@@ -325,6 +333,7 @@ export function TypesSection() {
                         ]}
                       />
                     ) : null}
+                    </span>
                   </td>
                 </tr>
               ))}
