@@ -1,0 +1,602 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staff attendance, leave and payroll (phone)</title>
+<style>
+/* ============================================================
+   Staff attendance, leave and payroll on the phone (2026-12-13).
+   Mockup only, no app code. Rules and figures come from
+   docs/design/staff-pay-rules.md (draft). Tokens are the staff
+   app's: attendance-marking-v2.html, more-v3.html, tab-bar-v6.html.
+   Phones are 360 x 760.
+   ============================================================ */
+@font-face { font-family: Clash; font-weight: 400; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Regular.ttf); }
+@font-face { font-family: Clash; font-weight: 500; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Medium.ttf); }
+@font-face { font-family: Clash; font-weight: 600; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Semibold.ttf); }
+@font-face { font-family: Clash; font-weight: 700; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Bold.ttf); }
+:root {
+  --canvas: #F2F3F7; --surface: #FFFFFF; --ink: #101828; --muted: #5D6674;
+  --hair: rgba(16,24,40,.08); --line: rgba(16,24,40,.16);
+  --accent: #0F7A44; --deep: #0B6B3A; --tint: #E8F5EE;
+  --field: #ECEEF3; --chev: #98A2B3; --grab: #D5DAE2; --scrim: rgba(16,24,40,.45);
+  --amb: #B54708; --amb-t: #FFFAEB; --red: #B42318; --red-t: #FEF3F2; --slate: #475467; --slate-t: #F2F4F7;
+  --teal: #0E6E86; --teal-t: #E3F5F8; --blue: #1D58B8; --blue-t: #E8F1FD; --ind: #4F46E5; --ind-t: #EEEDFD; --vio: #6941C6; --vio-t: #F1ECFD;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { color-scheme: light; }
+body { background: #DADBD6; color: var(--ink); font-family: Clash, system-ui, sans-serif; font-size: 15px; padding: 32px 16px 64px; }
+button { font: inherit; color: inherit; border: 0; background: none; text-align: left; letter-spacing: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; flex: none; }
+svg.s { width: 16px; height: 16px; } svg.xs { width: 13px; height: 13px; stroke-width: 2.6; }
+.tnum { font-variant-numeric: tabular-nums; }
+.grow { flex: 1; min-width: 0; }
+.clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* page */
+.wrap { max-width: 1520px; margin: 0 auto; }
+.intro h1 { font-size: 30px; font-weight: 700; letter-spacing: -.6px; }
+.intro p { margin-top: 6px; color: #3C4450; max-width: 800px; line-height: 1.5; }
+.jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.jump a { min-height: 44px; padding: 0 16px; border-radius: 999px; background: rgba(255,255,255,.7); color: var(--ink); text-decoration: none; font-size: 14px; font-weight: 600; display: flex; align-items: center; }
+.h2 { margin: 48px 0 4px; font-size: 22px; font-weight: 700; letter-spacing: -.4px; }
+.h2s { color: #3C4450; margin-bottom: 18px; max-width: 760px; line-height: 1.45; }
+.frames { display: flex; flex-wrap: wrap; gap: 40px 24px; align-items: flex-start; }
+figure { width: 360px; max-width: 100%; }
+figcaption { margin-top: 12px; font-size: 13px; color: #3C4450; line-height: 1.5; }
+figcaption b { font-weight: 600; color: var(--ink); }
+figcaption i { font-style: normal; font-weight: 600; color: var(--teal); white-space: nowrap; }
+.live { display: inline-block; padding: 0 7px; border-radius: 99px; background: var(--ink); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; }
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+.notes div { background: rgba(255,255,255,.6); border-radius: 14px; padding: 12px 16px; font-size: 14px; line-height: 1.5; color: #3C4450; }
+.notes b { color: var(--ink); font-weight: 600; display: block; }
+
+/* phone */
+.phone { position: relative; width: 360px; height: 760px; max-width: 100%; background: var(--canvas); border-radius: 32px; overflow: hidden; box-shadow: 0 0 0 1px rgba(16,24,40,.1), 0 14px 34px rgba(16,24,40,.12); display: flex; flex-direction: column; }
+.status { height: 32px; flex: none; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; position: relative; z-index: 1; }
+.status i { width: 40px; height: 8px; border-radius: 999px; background: var(--ink); opacity: .75; }
+.nav { flex: none; height: 52px; display: flex; align-items: center; padding: 0 8px; gap: 2px; }
+.ib { width: 44px; height: 44px; border-radius: 999px; display: grid; place-items: center; flex: none; }
+.nav .t { font-size: 20px; font-weight: 700; letter-spacing: -.4px; }
+.nav .r { margin-left: auto; display: flex; align-items: center; }
+.nav .tx { height: 44px; padding: 0 10px; font-size: 15px; font-weight: 600; color: var(--deep); display: flex; align-items: center; gap: 4px; }
+.scr { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; padding: 0 16px 24px; }
+.scr::-webkit-scrollbar, .sheet::-webkit-scrollbar { display: none; }
+.scr.hasfoot { padding-bottom: 104px; } .scr.foot2 { padding-bottom: 146px; } .scr.hastab { padding-bottom: 104px; }
+.foot { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; padding: 22px 16px 20px; background: linear-gradient(to top, var(--canvas) calc(100% - 20px), rgba(242,243,247,0)); }
+.foot .hint { text-align: center; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.btn { width: 100%; height: 54px; border-radius: 999px; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; font-weight: 600; white-space: nowrap; }
+.btn.sec { background: var(--field); color: var(--ink); }
+.foot .btn.sec { background: #E2E5EC; }
+.btn.off { background: #E2E5EC; color: var(--muted); }
+.two { display: flex; gap: 8px; } .two .btn { flex: 1; }
+.sm { min-height: 44px; padding: 0 14px; border-radius: 999px; background: var(--field); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; flex: none; }
+.sm.go { background: var(--tint); color: var(--deep); }
+.sm.tx2 { background: none; color: var(--deep); padding: 0 6px; }
+
+/* smoked glass tab bar (v6, as built) */
+.bar { position: absolute; left: 14px; right: 14px; bottom: 18px; height: 66px; z-index: 7; border-radius: 999px; padding: 6px; display: flex; gap: 1px; background: linear-gradient(180deg, rgba(28,34,48,.74), rgba(10,14,22,.84)); backdrop-filter: blur(22px) saturate(1.9); box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 0 0 1px rgba(255,255,255,.08), 0 16px 34px -6px rgba(10,14,21,.38); }
+.bar span { flex: 1 1 0; min-width: 0; border-radius: 999px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; font-weight: 600; letter-spacing: -.3px; color: rgba(255,255,255,.66); }
+.bar span.on { flex-grow: 1.15; color: #fff; background: linear-gradient(180deg, rgba(255,255,255,.3), rgba(255,255,255,.1)); box-shadow: inset 0 1px 0 rgba(255,255,255,.45); }
+
+/* More: area tabs */
+.band { flex: none; margin-top: -32px; padding-top: 32px; background: linear-gradient(180deg, #CFEAF0, #E3F2F5); }
+.band.ink { background: linear-gradient(180deg, #D4D9E4, #E4E7EE); }
+.atabs { display: flex; align-items: flex-end; gap: 8px; padding: 8px 16px 0; }
+.at { flex: none; width: 76px; height: 88px; border-radius: 22px 22px 0 0; background: rgba(255,255,255,.5); display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 7px; padding-bottom: 9px; font-size: 12.5px; font-weight: 500; }
+.at.on { height: 96px; background: var(--canvas); font-weight: 700; }
+.at em { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; color: #fff; }
+
+/* pieces */
+.card { background: var(--surface); border-radius: 16px; }
+.card + .card { margin-top: 12px; }
+.card.list { overflow: hidden; }
+.pad { padding: 14px 16px; }
+.sec:not(.btn) { display: flex; align-items: center; justify-content: space-between; padding: 18px 4px 8px; font-size: 12px; font-weight: 600; letter-spacing: .8px; text-transform: uppercase; color: var(--muted); }
+.sec.first:not(.btn) { padding-top: 4px; }
+.sec:not(.btn) span { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.meta { font-size: 13px; color: var(--muted); line-height: 1.4; }
+.row { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 9px 12px; position: relative; }
+.row + .row::before { content: ""; position: absolute; top: 0; left: 60px; right: 0; height: 1px; background: var(--hair); }
+.row.flat + .row.flat::before { left: 16px; } .row.flat { padding-left: 16px; padding-right: 14px; }
+.nm { font-size: 16px; font-weight: 600; letter-spacing: -.2px; line-height: 1.25; }
+.rs { font-size: 13px; color: var(--muted); line-height: 1.35; margin-top: 2px; }
+.amt { font-size: 16px; font-weight: 600; text-align: right; white-space: nowrap; flex: none; }
+.av { width: 36px; height: 36px; border-radius: 999px; display: grid; place-items: center; font-size: 13px; font-weight: 600; flex: none; background: var(--teal-t); color: var(--teal); }
+.av.o { background: var(--vio-t); color: var(--vio); } .av.l { width: 48px; height: 48px; font-size: 17px; }
+.ic { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; flex: none; }
+.pill { height: 24px; padding: 0 9px; border-radius: 99px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; flex: none; }
+.g { background: var(--tint); color: var(--deep); } .a { background: var(--amb-t); color: var(--amb); } .rd { background: var(--red-t); color: var(--red); }
+.sl { background: var(--slate-t); color: var(--slate); } .tl { background: var(--teal-t); color: var(--teal); } .bl { background: var(--blue-t); color: var(--blue); } .in { background: var(--ind-t); color: var(--ind); } .vi { background: var(--vio-t); color: var(--vio); }
+.cg { color: var(--deep); } .cr { color: var(--red); } .ca { color: var(--amb); }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.ch { min-height: 44px; padding: 0 14px; border-radius: 999px; background: var(--field); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.scr > .chips .ch { background: var(--surface); }
+.ch.on, .scr > .chips .ch.on { background: var(--ink); color: #fff; }
+.daybar { display: flex; align-items: center; background: var(--surface); border-radius: 999px; height: 44px; }
+.daybar b { flex: 1; font-weight: 600; font-size: 15px; display: flex; gap: 7px; align-items: center; justify-content: center; }
+.banner { border-radius: 14px; padding: 10px 12px; display: flex; gap: 10px; align-items: center; font-size: 13.5px; line-height: 1.4; font-weight: 500; width: 100%; min-height: 48px; }
+.banner b { font-weight: 600; }
+.inp { height: 54px; border-radius: 14px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); padding: 0 14px; display: flex; align-items: center; justify-content: space-between; font-size: 16px; font-weight: 600; gap: 8px; white-space: nowrap; }
+.inp.big { height: 64px; font-size: 26px; font-weight: 700; letter-spacing: -.5px; } .inp.foc { box-shadow: inset 0 0 0 2px var(--accent); } .inp.bad { box-shadow: inset 0 0 0 2px var(--red); }
+.pair { display: flex; gap: 8px; } .pair > * { flex: 1; min-width: 0; }
+.lab { font-size: 13px; font-weight: 600; color: var(--muted); margin: 16px 4px 7px; display: flex; justify-content: space-between; } .lab span { font-weight: 500; }
+.opt { width: 100%; display: flex; gap: 12px; align-items: flex-start; padding: 13px 14px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.opt.one { align-items: center; min-height: 50px; } .opt.one .rad { margin: 0; }
+.opt + .opt { margin-top: 8px; } .opt.on { box-shadow: inset 0 0 0 2px var(--accent); } .opt.dis { opacity: .55; cursor: default; }
+.rad { width: 20px; height: 20px; border-radius: 99px; box-shadow: inset 0 0 0 2px var(--chev); flex: none; margin-top: 1px; } .opt.on .rad { box-shadow: inset 0 0 0 6px var(--accent); }
+.opt b { font-weight: 600; display: block; line-height: 1.3; }
+.sw { width: 46px; height: 28px; border-radius: 99px; background: var(--grab); position: relative; flex: none; } .sw::after { content: ""; position: absolute; width: 22px; height: 22px; left: 3px; top: 3px; border-radius: 99px; background: #fff; } .sw.on { background: var(--accent); } .sw.on::after { left: 21px; }
+.ck { width: 24px; height: 24px; border-radius: 8px; box-shadow: inset 0 0 0 2px var(--chev); flex: none; display: grid; place-items: center; color: #fff; } .ck.on { background: var(--accent); box-shadow: none; }
+
+/* marking */
+.tally { display: flex; padding: 6px 4px; margin-top: 10px; }
+.tally div { flex: 1; text-align: center; } .tally b { display: block; font-size: 21px; font-weight: 600; line-height: 1.15; } .tally span { font-size: 11.5px; font-weight: 500; color: var(--muted); white-space: nowrap; } .tally .z b { color: var(--chev); }
+.hs { display: flex; align-items: center; gap: 3px; margin-top: 4px; min-width: 0; }
+.hs i { width: 17px; height: 17px; border-radius: 5px; font-style: normal; font-size: 9.5px; font-weight: 700; display: grid; place-items: center; flex: none; }
+.hs em { font-style: normal; font-size: 12.5px; color: var(--muted); } .hs i + em { margin-left: 5px; } .hs em.w { color: var(--amb); font-weight: 500; }
+.st { min-width: 76px; height: 36px; padding: 0 8px; border-radius: 10px; display: grid; place-items: center; font-size: 13px; font-weight: 600; flex: none; white-space: nowrap; }
+.st.A { background: var(--red); color: #fff; }
+.row.out { background: var(--red-t); } .row.out .hs i { background: #fff; }
+.save { width: 100%; height: 54px; border-radius: 999px; position: relative; overflow: hidden; background: #fff; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; font-weight: 600; color: var(--deep); box-shadow: 0 8px 22px rgba(16,24,40,.14); }
+.save::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--accent); }
+.save .mf { position: absolute; inset: 0; display: flex; } .save > b, .save > svg { position: relative; font-weight: 600; }
+.mf .P { background: rgba(15,122,68,.2); } .mf .A { background: rgba(180,35,24,.22); } .mf .L { background: rgba(181,71,8,.24); } .mf .O { background: rgba(71,84,103,.22); }
+.cbar { display: flex; height: 10px; border-radius: 99px; overflow: hidden; gap: 2px; margin: 14px 0 4px; }
+
+/* sheets */
+.scrim { position: absolute; inset: 0; background: var(--scrim); z-index: 8; width: 100%; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 712px; overflow-y: auto; scrollbar-width: none; background: var(--surface); border-radius: 24px 24px 0 0; z-index: 9; padding: 8px 16px 20px; }
+.grab { width: 36px; height: 5px; border-radius: 99px; background: var(--grab); margin: 0 auto 12px; }
+.sh { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; } .sh .nm, .st1 { font-size: 20px; font-weight: 700; letter-spacing: -.4px; line-height: 1.2; }
+.six { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.so { height: 54px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); padding: 0 12px; display: flex; align-items: center; gap: 10px; font-weight: 600; } .so i { width: 30px; height: 30px; border-radius: 9px; font-style: normal; font-size: 12px; font-weight: 700; display: grid; place-items: center; flex: none; } .so.on { box-shadow: inset 0 0 0 2px var(--ink); }
+.gap { height: 16px; } .gap8 { height: 8px; }
+
+/* month calendar */
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.dw { text-align: center; font-size: 11px; font-weight: 600; color: var(--muted); padding-bottom: 2px; }
+.cd { height: 44px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; line-height: 1.1; } .cd small { font-size: 9.5px; font-weight: 600; letter-spacing: -.1px; }
+.cd.off { color: #7C8798; } .cd.sel { box-shadow: inset 0 0 0 2px var(--ink); }
+.cd.tri { height: 52px; background: var(--surface); justify-content: flex-start; padding: 5px 5px 0; gap: 3px; box-shadow: inset 0 0 0 1px var(--hair); } .cd.tri.diff { box-shadow: inset 0 0 0 2px var(--ink); }
+.cd.tri u { display: block; width: 100%; height: 5px; border-radius: 3px; background: #E3E6EC; }
+.cd.tri u.u1, .lg u.u1 { background: var(--accent); } .cd.tri u.u2, .lg u.u2 { background: #2AA3BE; } .cd.tri u.u3, .lg u.u3 { background: #8C63E0; }
+.lg { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--muted); margin-top: 12px; } .lg span { display: flex; align-items: center; gap: 5px; } .lg u { width: 14px; height: 6px; border-radius: 3px; background: #E3E6EC; } .lg s { width: 10px; height: 10px; border-radius: 3px; }
+.dots { display: grid; grid-template-columns: repeat(30, 1fr); gap: 1.5px; margin-top: 7px; } .dots i { height: 12px; border-radius: 2px; background: #BFE3CF; } .dots i.x { background: transparent; box-shadow: inset 0 0 0 1px rgba(16,24,40,.12); } .dots i.A { background: #D9483B; } .dots i.L, .dots i.H { background: #E9A23B; } .dots i.O { background: #8592A6; } .dots i.N { background: #fff; box-shadow: inset 0 0 0 2px var(--amb); } .dots i.W { background: var(--teal); } .dots i.b { background: transparent; }
+.stat { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; } .stat.s3 { grid-template-columns: repeat(3, 1fr); } .stat b { display: block; font-size: 21px; font-weight: 600; line-height: 1.15; } .stat span { font-size: 12px; color: var(--muted); }
+
+/* payroll */
+.hero { border-radius: 22px; padding: 18px; color: #fff; background: linear-gradient(135deg, #101828, #2B3A55); position: relative; overflow: hidden; } .hero::before { content: ""; position: absolute; width: 190px; height: 190px; border-radius: 999px; right: -60px; top: -80px; background: rgba(255,255,255,.08); } .hero > * { position: relative; }
+.hero.staff { background: linear-gradient(135deg, #0E6E86, #1F879F); } .hero.ok { background: linear-gradient(135deg, #0B6B3A, #1F8552); } .hero.top { margin-top: 14px; }
+.hero .k { font-size: 12px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; opacity: .88; } .hero .v { font-size: 34px; font-weight: 700; letter-spacing: -.9px; margin-top: 3px; line-height: 1.1; } .hero .m { font-size: 13.5px; opacity: .94; margin-top: 4px; line-height: 1.4; }
+.hero .btn { margin-top: 14px; height: 48px; background: #fff; color: var(--ink); } .hero.staff .btn { color: var(--teal); }
+.hsplit { display: flex; gap: 28px; margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.18); } .hsplit b { display: block; font-size: 16px; font-weight: 600; } .hsplit span { font-size: 12px; opacity: .86; }
+.steps { display: flex; margin: 14px 4px 2px; } .steps div { flex: 1; font-size: 12px; font-weight: 600; color: var(--muted); } .steps div::before { content: ""; display: block; height: 5px; border-radius: 99px; background: #D5DAE2; margin: 0 4px 6px 0; } .steps .d { color: var(--deep); } .steps .d::before { background: var(--accent); } .steps .n { color: var(--ink); } .steps .n::before { background: linear-gradient(90deg, #E9A23B 50%, #D5DAE2 50%); }
+.ln { width: 100%; display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px 11px 16px; min-height: 48px; } .ln + .ln { border-top: 1px solid var(--hair); } .ln.sum { background: var(--slate-t); } .ln b { font-weight: 600; } .ln .meta, .ln .how { display: block; } .ln .how { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: var(--blue-t); color: var(--blue); font-size: 13px; line-height: 1.4; font-weight: 500; }
+.chv { color: var(--chev); margin-top: 2px; width: 16px; flex: none; }
+.total { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; padding: 0 4px; } .total.last { margin: 0; } .total b { font-size: 26px; font-weight: 700; letter-spacing: -.6px; }
+.slip { background: #fff; border-radius: 6px; padding: 18px 16px; font-size: 13px; box-shadow: 0 2px 10px rgba(16,24,40,.12); } .slip h4 { font-size: 17px; font-weight: 700; } .slip hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0; } .slip p { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; } .slip .b { font-weight: 600; } .slip .net { font-size: 17px; font-weight: 700; padding: 6px 0 0; }
+.empty { text-align: center; padding: 34px 12px 0; } .empty .ic { width: 64px; height: 64px; border-radius: 20px; margin: 0 auto 14px; } .empty .ic svg { width: 30px; height: 30px; } .empty h3 { font-size: 22px; font-weight: 700; letter-spacing: -.4px; line-height: 1.2; } .empty p { color: var(--muted); margin-top: 6px; line-height: 1.45; }
+/* second pass */
+.hero.due { background: linear-gradient(135deg, #7A3206, #A84A0A); }
+.sdot { width: 26px; height: 26px; border-radius: 99px; flex: none; display: grid; place-items: center; box-shadow: inset 0 0 0 2px var(--chev); margin: 0 5px; } .sdot.d { background: var(--accent); color: #fff; box-shadow: none; } .sdot.f, .sdot.l { background: var(--slate-t); color: var(--slate); box-shadow: none; }
+.pbar { height: 6px; border-radius: 99px; background: #D5DAE2; overflow: hidden; } .pbar i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+.stp { height: 60px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); display: flex; align-items: center; justify-content: space-between; padding: 0 8px; } .stp b { font-size: 26px; font-weight: 700; } .stp .ib { background: var(--field); }
+.ybars { display: grid; grid-template-columns: repeat(12, 1fr); gap: 5px; align-items: end; height: 84px; margin-top: 10px; } .ybars i { border-radius: 5px 5px 2px 2px; background: var(--ind); } .ybars .no { background: #E3E6EC; } .ybars .dr { background: repeating-linear-gradient(45deg, #A9A5F3 0 4px, #CFCDF9 4px 8px); }
+.ymon { display: grid; grid-template-columns: repeat(12, 1fr); gap: 5px; margin-top: 5px; font-size: 11px; font-weight: 600; color: var(--muted); text-align: center; }
+.why { display: flex; gap: 10px; align-items: flex-start; padding: 10px 16px; font-size: 14px; } .why + .why { border-top: 1px solid var(--hair); } .why i { width: 22px; height: 22px; border-radius: 99px; background: var(--slate-t); color: var(--slate); font-style: normal; font-size: 12px; font-weight: 700; display: grid; place-items: center; flex: none; } .why.on i { background: var(--ink); color: #fff; } .why.on { font-weight: 600; }
+/* third pass: check-in, tracking payments, ledger */
+.hero.wait { background: linear-gradient(135deg, #3B3A8F, #5B55D6); } .hero.far { background: linear-gradient(135deg, #7A3206, #A84A0A); }
+.hero.staff .btn.big { height: 60px; font-size: 18px; }
+.eq { display: grid; grid-template-columns: 1fr auto; gap: 9px 12px; font-size: 14px; } .eq b { font-weight: 600; text-align: right; } .eq .t { border-top: 1px solid var(--line); padding-top: 9px; font-weight: 600; } .eq b.t { font-size: 20px; }
+.area { height: 170px; border-radius: 16px; background: #E6EAF0; position: relative; overflow: hidden; } .area::before, .area::after { content: ""; position: absolute; background: #fff; } .area::before { left: 0; right: 0; top: 118px; height: 12px; } .area::after { top: 0; bottom: 0; left: 252px; width: 12px; }
+.area i { position: absolute; left: 50%; top: 50%; width: 130px; height: 130px; margin: -65px; border-radius: 50%; background: rgba(15,122,68,.15); box-shadow: inset 0 0 0 2px var(--accent); z-index: 1; } .area em { position: absolute; left: 50%; top: 50%; margin: -19px; width: 38px; height: 38px; border-radius: 12px; background: var(--accent); color: #fff; display: grid; place-items: center; z-index: 2; }
+.ry { padding: 12px; } .ry + .ry { border-top: 1px solid var(--hair); } .ry .row { padding: 0; min-height: 44px; } .ry .two { margin-top: 10px; } .ry .two .sm { flex: 1; }
+@media (prefers-reduced-motion: no-preference) { .sheet.anim { animation: up .22s ease-out; } @keyframes up { from { transform: translateY(40px); opacity: .4; } } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="intro">
+    <h1>Staff attendance, leave and payroll · phone</h1>
+    <p>Mockup for review. No app code has changed, and nothing here is agreed yet. The rules and the sample month come from <code>docs/design/staff-pay-rules.md</code>, and each caption names the rules it shows. The web version is <code>web/prototype/staff-pay.html</code>.</p>
+    <p>It is drawn for one hand on a cheap phone: everyone starts as present, one tap opens a person, and the main button is always at the bottom. Frames marked <span class="live">Tap it</span> respond to taps. Long screens scroll.</p>
+    <div class="jump" id="jump"></div>
+  </div>
+  <div id="out"></div>
+  <div class="h2" id="notes">Open choices</div>
+  <div class="h2s">What the mockup assumes. Each one can still change.</div>
+  <div class="notes">
+    <div><b>Too far away can still be sent (K5)</b>With a note, and the office decides. The stricter choice is to refuse it.</div>
+    <div><b>Only arriving is recorded (K20)</b>Checking out comes later.</div>
+    <div><b>Due on the 1st (T1)</b>When a school just tracks payments, last month's salaries are added on the 1st. The day can be changed.</div>
+    <div><b>PF and tax in the ledger (B9)</b>Shown as deducted. Whether the school has paid them on is not tracked.</div>
+    <div><b>Two staff groups (C5)</b>Teaching and office. Guards and helpers count as office, with their own week where needed. Do some schools need a third group?</div>
+    <div><b>Late does not cut pay (A6)</b>It is counted and shown. "3 lates = half a day" could be a setting later.</div>
+    <div><b>Days off inside leave are free (L3)</b>A switch in settings counts them, for schools that do.</div>
+    <div><b>Staff see leave but can't ask for it yet (L13)</b>The office records it. Asking in the app needs approval and notifications.</div>
+    <div><b>PF, ESI and tax are typed (S6)</b>mskool does not work them out or file them.</div>
+    <div><b>One day's pay (P1)</b>The school picks days in the month, 30 or 26. The sample month has 30 days, so the first two give the same answer.</div>
+    <div><b>Payroll is its own tab in More (W2)</b>Not a card inside Staff. Without the permission the tab isn't there, and nothing looks missing.</div>
+    <div><b>A tap opens choices</b>Student marking changes the mark on each tap. Staff marks affect pay and often need a detail (minutes, kind of leave), so a tap opens a sheet. Present, On duty and Absent close it at once.</div>
+    <div><b>Old dues stay against their own month (D1)</b>They are paid from Salary due and never added to the next slip.</div>
+    <div><b>Staff see a part-paid month (W8)</b>They see what was paid and what is still to come. Some schools may not want this.</div>
+    <div><b>First month of payroll (G7)</b>Started in the first week: this month, and the days before count as worked. Later: next month.</div>
+    <div><b>Unused leave on leaving (S11)</b>Not paid unless the school turns it on. Then it is casual leave only, for the months worked.</div>
+    <div><b>Someone on leave doesn't start as present (A3)</b>So today opens with 12 present and 1 on leave, not 13 present.</div>
+  </div>
+</div>
+
+<script>
+/* ---------- icons ---------- */
+const I = {
+  minus: '<path d="M5 12h14"/>', back: '<path d="m15 5-7 7 7 7"/>', right: '<path d="m9 6 6 6-6 6"/>', left: '<path d="m15 6-6 6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', plus: '<path d="M12 5v14M5 12h14"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/>',
+  cal: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', warn: '<path d="M12 4 3 19.5h18z"/><path d="M12 10v4M12 17h.01"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.5a6 6 0 0 1 3 5.5"/>', roll: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.5 12 2.5 2.5 4.5-5"/>', leaf: '<path d="M5 19c0-9 5-14 15-14 0 10-5 15-13 14M5 19l7-7"/>',
+  wallet: '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 14.5h2"/>', rupee: '<path d="M7 5h10M7 9h10M7 5h3a4 4 0 0 1 0 8H7l7 7"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+  share: '<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>', hist: '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4M12 8v4l3 2"/>', lock: '<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', nonet: '<path d="M3 3l18 18M5 12.5a10 10 0 0 1 4-2.4M19 12.5a10 10 0 0 0-4-2.4M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>',
+  home: '<path d="M4 10.5 12 4l8 6.5V20h-5v-6H9v6H4z"/>', book: '<path d="M5 4.5h10a4 4 0 0 1 4 4V20H9a4 4 0 0 1-4-4z"/><path d="M5 16a4 4 0 0 1 4-4h10"/>', layers: '<path d="m12 4 9 4.5-9 4.5-9-4.5z"/><path d="m3 13 9 4.5 9-4.5"/>', school: '<path d="M4 20V9l8-5 8 5v11zM10 20v-6h4v6"/>',
+  pin: '<path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>', phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>', bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>',
+  doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M9 11h6M9 15h6"/>', rain: '<path d="M7 15a4 4 0 0 1 .5-8A5 5 0 0 1 17 8a3.5 3.5 0 0 1 0 7M9 18l-1 2M13 18l-1 2M17 18l-1 2"/>', send: '<path d="M20 4 4 11l6 3 3 6z"/>', medal: '<circle cx="12" cy="9" r="5"/><path d="m9 13-1.5 7 4.5-2.5 4.5 2.5L15 13"/>',
+};
+const ic = (n, c = "") => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const inr = n => "₹" + Math.abs(n).toLocaleString("en-IN");
+const sgn = v => (v < 0 ? "−" : "") + inr(v);
+const ini = n => n.split(" ").map(w => w[0]).join("");
+const hf = n => n % 1 ? (n > 1 ? Math.floor(n) : "") + "½" : String(n);
+
+/* ---------- people (rules doc: sample month) ---------- */
+const ALL = [["Ritika Roy","T","English",30050],["Arjun Sen","T","Maths",31650],["Farah Khan","T","Science",31400],["Kavita Nair","T","Computer",29000],["Sourav Ganguly","T","Social science",28050],["Mou Saha","T","Nursery",19610],["Sunita Das","T","Hindi",13230],["Imran Sheikh","T","PE",10430],["Neha Gupta","T","Art",null],["Priya Bose","O","Principal",56000],["Tapan Ghosh","O","Accountant",26640],["Mina Pal","O","Office assistant",16790],["Bimal Mondal","O","Guard",11690],["Ramesh Das","O","Bus helper",8550]].map(([n, g, j, pay]) => ({ n, g, j, pay }));
+const P = ALL.filter(p => p.n !== "Sunita Das"); // left on 20 Nov
+const by = n => ALL.find(p => p.n === n);
+const av = (n, c = "") => `<span class="av ${by(n).g === "O" ? "o" : ""} ${c}">${ini(n)}</span>`;
+/* leave balances are sample values: casual, sick */
+const bal = { "Ritika Roy": [7, 8], "Arjun Sen": [4, 5], "Farah Khan": [0, 0], "Kavita Nair": [6, 7], "Sourav Ganguly": [6, 8], "Mou Saha": [9, 8], "Imran Sheikh": [4, 3.5], "Neha Gupta": [4, 3.5], "Priya Bose": [5, 8], "Tapan Ghosh": [7.5, 6], "Mina Pal": [3.5, 4], "Bimal Mondal": [6, 8], "Ramesh Das": [0, 0] };
+
+/* ---------- pieces ---------- */
+const status = (t = "9:12") => `<div class="status"><span>${t}</span><i></i></div>`;
+const nav = (t, r = "", b = "back") => `<div class="nav"><button class="ib" aria-label="${b === "x" ? "Close" : "Back"}">${ic(b)}</button><span class="t clip">${t}</span><span class="r">${r}</span></div>`;
+const ibtn = (i, l) => `<button class="ib" aria-label="${l}">${ic(i)}</button>`;
+const tabs = `<div class="bar">${[["home", "Home"], ["roll", "Attendance"], ["users", "Students"], ["book", "Homework"], ["rupee", "Fees"], ["more", "More"]].map(([i, l]) => `<span class="${l === "More" ? "on" : ""}">${ic(i)}${l}</span>`).join("")}</div>`;
+const phone = (h, t) => `<div class="phone">${status(t)}${h}</div>`;
+const scr = (h, c = "") => `<div class="scr ${c}">${h}</div>`;
+const foot = (h, hint = "") => `<div class="foot">${hint}${h}</div>`;
+const total = (l, v, c = "") => `<div class="total ${c}"><span class="meta">${l}</span><b class="tnum">${v}</b></div>`;
+const btn = (l, c = "", i = "") => `<button class="btn ${c}">${i ? ic(i) : ""}${l}</button>`;
+const sheet = h => `<div class="scrim"></div><div class="sheet"><div class="grab"></div>${h}</div>`;
+const sec = (l, r = "", c = "") => `<div class="sec ${c}">${l}<span>${r}</span></div>`;
+const ban = (c, i, h, st = "") => `<div class="banner ${c}" style="${st}">${ic(i)}<div class="grow">${h}</div></div>`;
+const chev = `<span style="color:var(--chev)">${ic("right", "s")}</span>`;
+const li = (lead, n, s = "", r = chev) => `<div class="row ${lead ? "" : "flat"}">${lead}<div class="grow"><div class="nm">${n}</div>${s ? `<div class="rs">${s}</div>` : ""}</div>${r}</div>`;
+const icn = (i, c) => `<span class="ic ${c}">${ic(i)}</span>`;
+const opt = (on, t, s, c = "") => `<button class="opt ${on ? "on" : ""} ${c}"><span class="rad"></span><span class="grow"><b>${t}</b><span class="meta">${s}</span></span></button>`;
+const day = (t, tag = "") => `<div class="daybar">${ibtn("left", "Back one")}<b>${t}${tag}</b>${ibtn("right", "Forward one")}</div>`;
+const chips = (a, on = 0, st = "") => `<div class="chips" style="${st}">${a.map((x, i) => `<button class="ch ${i === on ? "on" : ""}">${x}</button>`).join("")}</div>`;
+const areas = (on, pay = true) => `<div class="atabs">${[["medal", "Exams", "#C4520A"], ["layers", "Academics", "#6941C6"], ["users", "Staff", "#0E6E86"], ...(pay ? [["wallet", "Payroll", "#2B3A55"]] : []), ["school", "School", "#1D58B8"]].slice(-4).map(([i, l, c]) => `<div class="at ${l === on ? "on" : ""}"><em style="background:${c}">${ic(i)}</em>${l}</div>`).join("")}</div>`;
+
+/* ---------- marking (live) ---------- */
+const S = { P: ["Present", "g", "P"], D: ["On duty", "g", "D"], L: ["Late", "a", "L"], H: ["Half day", "a", "½"], A: ["Absent", "rd", "A"], O: ["On leave", "sl", "OL"] };
+const last5 = n => ({ "Farah Khan": "PPPOO", "Sourav Ganguly": "OPPPP", "Priya Bose": "PPOPP" }[n] || "PPPPP").split("");
+const START = () => Object.fromEntries(P.map(p => [p.n, p.n === "Farah Khan" ? { s: "O", ty: "Unpaid", note: "to 4 Dec" } : { s: "P" }]));
+const EXC = () => ({ ...START(), "Arjun Sen": { s: "A" }, "Kavita Nair": { s: "H", half: "Second", ty: "Casual" }, "Bimal Mondal": { s: "L", min: 20 } });
+const detail = m => m.s === "L" ? (m.min ? `${m.min} min late` : "") : m.s === "H" ? `${m.half === "First" ? "1st" : "2nd"} half off` : m.s === "O" ? (m.note || `${m.ty}`) : "";
+const cnt = (m, k) => Object.values(m).filter(x => k.includes(x.s)).length;
+const tally = m => `<div class="card tally">${[["PD", "Present", "cg"], ["L", "Late", "ca"], ["H", "Half day", "ca"], ["A", "Absent", "cr"], ["O", "On leave", ""]].map(([k, l, c]) => { const n = cnt(m, k); return `<div class="${n ? "" : "z"}"><b class="tnum ${n ? c : ""}">${n}</b><span>${l}</span></div>`; }).join("")}</div>`;
+const fill = m => `<span class="mf">${[["P", "PD"], ["L", "LH"], ["A", "A"], ["O", "O"]].map(([c, k]) => `<i class="${c}" style="width:${cnt(m, k) / P.length * 100}%"></i>`).join("")}</span>`;
+function markRow(p, m, o = {}) {
+  const d = detail(m);
+  return `<button class="row ${m.s === "A" ? "out" : ""}" ${o.live ? `data-p="${p.n}"` : ""}>${av(p.n)}<span class="grow"><span class="nm clip" style="display:block">${p.n}</span><span class="hs">${o.plain ? "" : last5(p.n).map(k => `<i class="${S[k][1]}">${S[k][2]}</i>`).join("")}<em class="clip ${d ? "w" : ""}">${d || (o.plain ? p.j : "")}</em></span></span><span class="st ${S[m.s][1]} ${m.s === "A" ? "A" : ""}">${S[m.s][0]}</span></button>`;
+}
+function markHTML(st) {
+  const m = st.m, inn = cnt(m, "PDLH"), out = cnt(m, "AO");
+  const g = (k, l) => sec(l, k === "T" ? "last 5 days" : "") + `<div class="card list">${P.filter(p => p.g === k).map(p => markRow(p, m[p.n], { live: true })).join("")}</div>`;
+  return status(st.off ? "9:26" : "9:12") + nav("Staff today", ibtn("more", "More"))
+    + scr(day("Thu 3 Dec", '<span class="pill g">Today</span>') + (st.saved ? "" : st.top || "") + tally(m) + g("T", "Teaching") + g("O", "Office"), st.hint ? "foot2" : "hasfoot")
+    + (st.saved ? foot(`<button class="btn" data-edit="1">${ic("check")}Saved · ${inn} in, ${out} out</button>`) : foot(`<button class="save" data-save="1">${fill(m)}${ic("check")}<b>Save · ${inn} in, ${out} out</b></button>`, st.hint ? `<div class="hint">${st.hint}</div>` : ""))
+    + (st.open ? statusSheet(st) : "");
+}
+function statusSheet(st) {
+  const n = st.open, p = by(n), m = st.m[n], b = bal[n], types = m.s === "H" || m.s === "O";
+  return `<button class="scrim" data-shut="1" aria-label="Close"></button><div class="sheet ${st.anim ? "anim" : ""}"><div class="grab"></div><div class="sh">${av(n, "l")}<div class="grow"><div class="nm">${n}</div><div class="meta">${p.j} · Thu 3 Dec</div></div></div>
+  <div class="six">${["P", "D", "L", "H", "A", "O"].map(k => `<button class="so ${m.s === k ? "on" : ""}" data-s="${k}"><i class="${S[k][1]}">${S[k][2]}</i>${S[k][0]}</button>`).join("")}</div>
+  ${m.s === "L" ? `<div class="lab">How late?<span>Optional</span></div><div class="chips" style="gap:6px">${[10, 20, 30, 60].map(x => `<button class="ch ${m.min === x ? "on" : ""}" data-min="${x}">${x} min</button>`).join("")}</div><div class="meta" style="margin:10px 4px 0">Late is counted. It does not cut pay.</div>` : ""}
+  ${m.s === "H" ? `<div class="lab">Which half is off?</div><div class="chips">${["First", "Second"].map(x => `<button class="ch ${m.half === x ? "on" : ""}" data-half="${x}">${x} half</button>`).join("")}</div>` : ""}
+  ${types ? `<div class="lab">${m.s === "H" ? "That half is" : "Which leave?"}</div>${[["Casual", b[0]], ["Sick", b[1]], ["Unpaid", null]].map(([t, v]) => `<button class="opt one ${m.ty === t ? "on" : ""} ${v === 0 ? "dis" : ""}" ${v === 0 ? "disabled" : ""} data-ty="${t}"><span class="rad"></span><b class="grow">${t}</b><span class="meta">${v === 0 ? "None left" : v === null ? "Cuts pay" : hf(v) + " left"}</span></button>`).join("")}` : ""}
+  <button class="btn" data-shut="1" style="margin-top:16px">Done</button></div>`;
+}
+const marks = [], pays = [];
+const markPhone = st => `<div class="phone" data-mark="${marks.push(st) - 1}">${markHTML(st)}</div>`;
+
+/* ---------- one person's pay (live) ---------- */
+const PAY = {
+  "Kavita Nair": { top: ["18", "working days", "17½", "worked", "½", "unpaid"], lines: [
+    ["Salary, 1–15 Nov", "₹30,000 a month", 15000, "₹30,000 ÷ 30 days × 15 days = ₹15,000"],
+    ["Salary, 16–30 Nov", "₹33,000 a month, after the raise", 16500, "₹33,000 ÷ 30 days × 15 days = ₹16,500"],
+    ["Half day, unpaid", "Thu 19 Nov", -550, "One day is ₹33,000 ÷ 30 = ₹1,100. Half is ₹550."]],
+    ded: [["PF", "Typed amount", -1800], ["Professional tax", "Typed amount", -150]] },
+  "Sunita Das": { left: true, top: ["20", "days employed", "11", "days worked", "0", "unpaid"], lines: [
+    ["Salary", "₹27,000 a month", 27000, "One day is ₹27,000 ÷ 30 = ₹900."],
+    ["After leaving, 21–30 Nov", "10 days not paid", -9000, "₹900 × 10 days = ₹9,000"]],
+    ded: [["PF", "Typed amount", -1620], ["Professional tax", "Typed amount", -150], ["Advance still owed", "All of it, on leaving", -3000, "Sunita still owed ₹3,000. It comes out now because there is no next month."]] },
+};
+function payHTML(st) {
+  const d = PAY[st.n], L = [...d.lines, ...(st.extra || []).map(x => [x[0], "This month only", x[1], null, true])];
+  const sum = a => a.reduce((t, x) => t + x[2], 0), earned = sum(L), ded = sum(d.ded);
+  let i = 0;
+  const ln = x => { const k = i++, on = st.open === k && x[3]; return `<button class="ln" data-ln="${k}" style="${x[3] || x[4] ? "" : "cursor:default"}"><span class="grow"><b>${x[0]}</b><span class="meta">${x[1]}</span>${on ? `<span class="how">${x[3]}</span>` : ""}</span><span class="amt tnum ${x[2] < 0 ? "cr" : ""}">${sgn(x[2])}</span><span class="chv">${x[4] ? ic("x", "s") : x[3] ? ic("down", "s") : ""}</span></button>`; };
+  return status("10:05") + nav(st.n, `<button class="tx">Hold</button>`)
+    + scr((d.left ? ban("sl", "users", "<b>Left on 20 Nov.</b> This is the last month.", "margin-bottom:12px;background:#E6E9EF") : "")
+      + `<div class="card pad"><div class="stat s3">${[0, 2, 4].map(k => `<div><b class="tnum ${k === 4 && d.top[4] !== "0" ? "cr" : ""}">${d.top[k]}</b><span>${d.top[k + 1]}</span></div>`).join("")}</div></div>`
+      + sec("November", "Tap a line to see the sum") + `<div class="card list">${L.map(ln).join("")}<div class="ln sum"><b class="grow">Earned</b><span class="amt tnum">${inr(earned)}</span><span class="chv"></span></div></div>`
+      + `<button class="sm tx2" style="margin-top:4px" data-add="1">${ic("plus", "s")}One-time amount</button>`
+      + sec("Taken off", "", "first") + `<div class="card list">${d.ded.map(ln).join("")}</div>`
+      + (d.left ? `<div class="meta" style="margin:12px 4px 0">This school doesn't pay out unused leave.</div>` : ""), "foot2")
+    + foot(btn("Next person", "sec"), total("To pay", inr(earned + ded)))
+    + (st.add ? `<button class="scrim" data-cancel="1" aria-label="Close"></button><div class="sheet anim"><div class="grab"></div><div class="st1">One-time amount</div><div class="meta" style="margin:4px 0 14px">On November only. Other months don't change.</div>${[["Festival bonus", 2000], ["Exam duty", 500], ["Uniform", -600]].map(([a, b]) => `<button class="opt one" data-ex="${a}|${b}"><b class="grow">${a}</b><span class="amt tnum ${b < 0 ? "cr" : ""}">${sgn(b)}</span></button>`).join("")}<button class="btn sec" style="margin-top:14px" data-cancel="1">Cancel</button></div>` : "");
+}
+const payPhone = st => `<div class="phone" data-pay="${pays.push(st) - 1}">${payHTML(st)}</div>`;
+
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-mark],[data-pay]"), t = e.target.closest("button");
+  if (!el || !t) return;
+  const d = t.dataset, top = el.querySelector(".scr").scrollTop;
+  if (el.dataset.mark) {
+    const st = marks[+el.dataset.mark]; st.anim = false;
+    if (d.p) { if (st.saved) return; st.open = d.p; st.anim = true; }
+    else if (d.s) { const ty = bal[st.open][0] ? "Casual" : "Unpaid"; st.m[st.open] = d.s === "H" ? { s: "H", half: "Second", ty } : d.s === "O" ? { s: "O", ty } : { s: d.s }; if ("PDA".includes(d.s)) st.open = null; }
+    else if (d.min) st.m[st.open].min = st.m[st.open].min === +d.min ? 0 : +d.min;
+    else if (d.half) st.m[st.open].half = d.half;
+    else if (d.ty) { st.m[st.open].ty = d.ty; delete st.m[st.open].note; }
+    else if (d.shut) st.open = null;
+    else if (d.save) { st.saved = true; st.hint = ""; }
+    else if (d.edit) st.saved = false;
+    else return;
+    el.innerHTML = markHTML(st);
+  } else {
+    const st = pays[+el.dataset.pay], n = PAY[st.n].lines.length; st.extra ||= [];
+    if (d.ln) { const k = +d.ln; if (k >= n && k < n + st.extra.length) st.extra.splice(k - n, 1); else st.open = st.open === k ? null : k; }
+    else if (d.add) st.add = true;
+    else if (d.cancel) st.add = false;
+    else if (d.ex) { const [a, b] = d.ex.split("|"); st.extra.push([a, +b]); st.add = false; st.open = null; }
+    else return;
+    el.innerHTML = payHTML(st);
+  }
+  el.querySelector(".scr").scrollTop = top;
+});
+
+/* ---------- November 2026 (1 Nov is a Sunday) ---------- */
+const offT = d => d % 7 === 1 || (d >= 9 && d <= 14) || d === 24, offO = d => d % 7 === 1 || (d >= 9 && d <= 11) || d === 24, offS = d => offT(d) || d === 28;
+const monthGrid = f => `<div class="cal">${"SMTWTFS".split("").map(d => `<div class="dw">${d}</div>`).join("")}${Array.from({ length: 30 }, (_, i) => f(i + 1)).join("")}</div>`;
+const fk = { 23: ["sl", "Sick"], 25: ["sl", "Sick"], 26: ["rd", "Unpaid"] };
+const farah = sel => monthGrid(d => offT(d) ? `<div class="cd off">${d}${d === 24 ? "<small>Holiday</small>" : d >= 9 && d <= 14 ? "<small>Diwali</small>" : ""}</div>` : fk[d] ? `<div class="cd ${fk[d][0]} ${sel === d ? "sel" : ""}">${d}<small>${fk[d][1]}</small></div>` : `<div class="cd g">${d}</div>`);
+const farahStat = `<div class="stat"><div><b class="cg">15</b><span>In</span></div><div><b>2</b><span>Paid leave</span></div><div><b class="cr">1</b><span>Unpaid</span></div><div><b>18</b><span>Work days</span></div></div>`;
+const MON = [["Ritika Roy", {}, "18 in"], ["Arjun Sen", { 17: "A", 18: "A", 3: "L", 6: "L", 25: "L" }, "16 in, 2 absent, late 3 times"], ["Farah Khan", { 23: "O", 25: "O", 26: "O" }, "15 in, 3 on leave"], ["Kavita Nair", { 19: "H" }, "17½ in, ½ unpaid"], ["Sourav Ganguly", { 27: "O" }, "17 in, 1 on leave"], ["Mou Saha", {}, "18 in"], ["Sunita Das", { to: 20 }, "11 in, left 20 Nov"], ["Imran Sheikh", { from: 16 }, "11 in, joined 16 Nov"], ["Neha Gupta", {}, "18 in"], ["Priya Bose", { 30: "O" }, "20 in, 1 on leave"], ["Tapan Ghosh", { 3: "L", 20: "N" }, "20 in, late once, 1 not marked"], ["Mina Pal", { 18: "H", 20: "N" }, "19½ in, ½ on leave, 1 not marked"], ["Bimal Mondal", { 9: "W", 15: "W", 20: "N" }, "20 in, 2 extra, 1 not marked"], ["Ramesh Das", { 5: "A", 6: "A" }, "19 in, 2 absent"]];
+const strip = (g, m) => `<div class="dots">${Array.from({ length: 30 }, (_, i) => { const d = i + 1; return `<i class="${(m.from && d < m.from) || (m.to && d > m.to) ? "b" : m[d] || ((g === "T" ? offT(d) : offO(d)) ? "x" : "")}"></i>`; }).join("")}</div>`;
+
+/* ---------- frames ---------- */
+const G = [];
+const group = (id, t, s, f) => G.push({ id, t, s, f });
+const F = (html, cap) => `<figure>${html}<figcaption>${cap}</figcaption></figure>`;
+const LIVE = '<span class="live">Tap it</span>';
+const today = day("Thu 3 Dec", '<span class="pill g">Today</span>');
+
+group("a", "Marking the day", "For whoever does it in the office. A normal morning is: open, two or three taps, Save.", [
+  F(phone(`<div class="band">${areas("Staff")}</div>` + scr(`<div class="hero staff top"><div class="k">Thu 3 Dec</div><div class="v">Not marked yet</div><div class="m">13 staff · Farah Khan is on leave</div>${btn("Mark staff", "", "roll")}</div>
+    ${sec("Needs you")}<div class="card list">${li(icn("warn", "a"), "20 Nov is not marked", "For 3 office staff")}</div>
+    ${sec("Open")}<div class="card list">${li(icn("users", "tl"), "People", "13 staff")}${li(icn("cal", "g"), "Attendance by month")}${li(icn("leaf", "sl"), "Leave", "1 away today")}${li(icn("cal", "in"), "Staff calendar")}</div>`, "hastab") + tabs, "9:10"),
+    `<b>The way in.</b> More, then Staff. Today's job leads. The missed day sits under it until someone fills it in. <i>A2 W1</i>`),
+  F(markPhone({ m: START(), top: `<button class="banner a" style="margin-top:10px">${ic("warn")}<span class="grow"><b>20 Nov</b> is not marked for 3 people</span>${ic("right", "s")}</button>` }),
+    `<b>Opens ready.</b> ${LIVE} Twelve are present and Farah is already on leave, so nobody enters that again. Tap a person to change them. The small squares are the last 5 working days. Nothing counts until Save. <i>A1 A2 A3</i>`),
+  F(markPhone({ m: EXC() }), `<b>Three people changed.</b> ${LIVE} The counts and the Save button follow: 11 in, 2 out. Late and half day count as in. <i>A1 A5 A6</i>`),
+  F(markPhone({ m: EXC(), open: "Bimal Mondal" }), `<b>One person, late.</b> ${LIVE} Present, On duty and Absent close the sheet at once. Minutes can be skipped. <i>A6 A18</i>`),
+  F(markPhone({ m: EXC(), open: "Kavita Nair" }), `<b>One person, half day.</b> ${LIVE} Pick the half, then what it counts as. Days left show beside each kind of leave. On leave uses the same list. <i>A5 L1</i>`),
+  F(phone(nav("Staff today", ibtn("more", "More")) + scr(today + `<div class="card pad" style="margin-top:12px"><div style="display:flex;align-items:center;gap:12px"><span class="ic" style="background:var(--accent);color:#fff;border-radius:99px">${ic("check")}</span><div class="grow"><div class="nm" style="font-size:18px">11 in, 2 out</div><div class="meta">Saved by Tapan Ghosh, 9:14</div></div><button class="sm">Change</button></div><div class="cbar">${[[9, "#3DA873"], [2, "#E9A23B"], [1, "#D9483B"], [1, "#8592A6"]].map(([n, c]) => `<i style="flex:${n};background:${c}"></i>`).join("")}</div></div>
+    ${sec("Out today")}<div class="card list">${li(av("Arjun Sen"), "Arjun Sen", "Absent", `<button class="sm go">${ic("plus", "s")}Add leave</button>`)}${li(av("Farah Khan"), "Farah Khan", "Unpaid leave to 4 Dec", "")}</div>${sec("Part of the day")}<div class="card list">${li(av("Kavita Nair"), "Kavita Nair", "Second half off, casual leave", "")}${li(av("Bimal Mondal"), "Bimal Mondal", "20 minutes late", "")}</div>`), "9:14"),
+    `<b>After saving.</b> Only the people who differ, by name. If Arjun's leave letter comes later, Add leave turns his absence into leave. <i>A1 L10</i>`),
+  F(phone(nav("Fri 20 Nov") + scr(ban("a", "warn", "Not marked for these 3 people. It doesn't count as absent.") + sec("Office", "3 of 5") + `<div class="card list">${["Tapan Ghosh", "Mina Pal", "Bimal Mondal"].map(n => markRow(by(n), { s: "P" }, { plain: true })).join("")}</div><div class="meta" style="margin:12px 4px 0">Priya Bose and Ramesh Das are already marked for this day.</div>`, "hasfoot") + foot(btn("Save 20 Nov · 3 in", "", "check")), "9:16"),
+    `<b>A day nobody finished.</b> Only the people with a gap show. They start as present, and nothing is written until Save. <i>A2 A9 P3</i>`),
+  F(phone(nav("Staff") + scr(day("Sun 15 Nov") + `<div class="empty" style="padding:20px 12px 0"><h3>A day off</h3><p>Only mark someone who worked.</p></div>${sec("Worked on a day off")}<div class="card pad"><div style="display:flex;gap:12px;align-items:center">${av("Bimal Mondal")}<div class="grow"><div class="nm">Bimal Mondal</div><div class="rs">Guard</div></div>${ibtn("x", "Remove")}</div><div class="lab" style="margin-top:10px">For this day</div>${opt(true, "Pay one extra day", "₹400 in November")}${opt(false, "Give a day off back", "Adds 1 day of leave")}${opt(false, "Just note it", "No pay, no day off")}</div><button class="sm tx2" style="margin-top:8px">${ic("plus", "s")}Add another person</button>`, "hasfoot") + foot(btn("Save · 1 worked", "", "check")), "9:20"),
+    `<b>Working on a Sunday or holiday.</b> The list starts empty. Bimal's 9 and 15 Nov make the ₹800 extra on his November pay. <i>A7</i>`),
+  F(markPhone({ m: EXC(), off: true, top: ban("a", "nonet", "<b>Not saved yet.</b> No internet. Your marks are kept on this phone.", "margin-top:10px"), hint: "You can close the app and save later." }),
+    `<b>No network.</b> ${LIVE} Marking still works, and the warning stays until Save goes through. (Save always works in this mockup.) <i>A11</i>`),
+  F(phone(nav("Staff today") + scr(today + tally(EXC()) + sec("Teaching") + `<div class="card list">${P.slice(0, 5).map(p => markRow(p, EXC()[p.n])).join("")}</div>`) + sheet(`<div class="st1">Priya Bose already saved today</div><div class="meta" style="margin:6px 0 14px">At 9:11. Two people are different from yours.</div><div class="card list" style="box-shadow:inset 0 0 0 1px var(--hair)">${[["Arjun Sen", "Present", "Absent"], ["Bimal Mondal", "Present", "20 min late"]].map(([n, a, b]) => li(av(n), n, `Priya: ${a} · You: <span style="color:var(--ink);font-weight:600">${b}</span>`, "")).join("")}</div><div class="gap"></div>${btn("Use mine for these 2")}<div class="gap8"></div>${btn("Keep Priya's", "sec")}`), "9:13"),
+    `<b>Two people marking.</b> The second Save shows only what differs, and asks. Both versions stay in the history. <i>A10 A16</i>`),
+]);
+
+group("b", "People and months", "To check a person, correct a past day, or look over everyone before payroll.", [
+  F(phone(nav("November", `<button class="tx">${ic("share", "s")}Share</button>`) + scr(chips(["All 14", "Not marked 3", "Absent 2"], 0, "flex-wrap:nowrap") + `<div class="lg" style="margin:12px 4px">${[["background:#BFE3CF", "In"], ["background:#E9A23B", "Late or half"], ["background:#D9483B", "Absent"], ["background:#8592A6", "Leave"], ["background:var(--teal)", "Worked a day off"], ["box-shadow:inset 0 0 0 2px var(--amb)", "Not marked"]].map(([s, l]) => `<span><s style="${s}"></s>${l}</span>`).join("")}</div><div class="card list">${MON.map(([n, m, t]) => `<div class="row" style="min-height:80px">${av(n)}<div class="grow"><div class="nm">${n}</div><div class="rs">${t}</div>${strip(by(n).g, m)}</div></div>`).join("")}</div>`), "9:40"),
+    `<b>Everyone's month.</b> One thin box per date, so gaps stand out without a wide table. Empty boxes are days off; blank space is before joining or after leaving. Teachers had 18 working days, office staff 21. <i>A12 C5</i>`),
+  F(phone(nav("Farah Khan") + scr(day("November 2026") + `<div class="card pad" style="margin-top:12px">${farahStat}</div><div class="card pad">${farah()}</div><div class="card pad"><div class="nm">Sick leave, 23, 25 and 26 Nov</div><div class="rs">2 days were left, so the third is unpaid. 24 Nov was a holiday and isn't counted.</div></div>`), "9:41"),
+    `<b>One person's month.</b> Tap a day to see or correct it. The note says why one sick day is unpaid. <i>A9 L2 L3</i>`),
+  F(phone(nav("Farah Khan") + scr(day("November 2026") + `<div class="card pad" style="margin-top:12px">${farah(26)}</div>`) + sheet(`<div class="st1">Thu 26 Nov</div><div class="meta" style="margin:4px 0 0">Now: sick leave, unpaid</div><div class="lab">Change to</div><div class="six">${["P", "L", "H", "A"].map(k => `<button class="so"><i class="${S[k][1]}">${S[k][2]}</i>${S[k][0]}</button>`).join("")}</div><div class="lab">History</div><div class="card list" style="background:var(--slate-t)">${li("", "Sick leave, unpaid", "Priya Bose · 27 Nov, 10:05", "")}${li("", "Absent", "Tapan Ghosh · 26 Nov, 9:12", "")}</div><div class="meta" style="margin:12px 4px 14px;display:flex;gap:8px">${ic("lock", "s")}<span>Can be changed until November pay is finalised.</span></div>${btn("Close", "sec")}`), "9:42"),
+    `<b>Correcting a past day.</b> Old marks stay, with who and when. After the month is finalised the choices go away and only the history shows. <i>A9 L10 P5</i>`),
+]);
+
+group("c", "Leave", "The office records it. The phone does the counting.", [
+  F(phone(nav("Leave", ibtn("gear", "Leave settings")) + scr(sec("Away today", "", "first") + `<div class="card list">${li(av("Farah Khan"), "Farah Khan", "Unpaid, 1–4 Dec", '<span class="pill sl">All day</span>')}${li(av("Kavita Nair"), "Kavita Nair", "Casual, second half", '<span class="pill a">Half day</span>')}</div>${sec("Days left", "Casual&ensp;&nbsp;&nbsp;Sick&nbsp;")}<div class="card list">${P.map(p => `<div class="row" style="min-height:56px">${av(p.n)}<div class="grow nm">${p.n}</div>${p.n === "Ramesh Das" ? '<span class="meta">Paid by the day</span>' : (p.n === "Kavita Nair" ? [5.5, 7] : bal[p.n]).map(v => `<span class="tnum ${v ? "" : "cr"}" style="font-weight:600;width:32px;text-align:right">${hf(v)}</span>`).join("")}</div>`).join("")}</div>`, "hasfoot") + foot(btn("Record leave", "", "plus")), "9:30"),
+    `<b>Who is away, and what is left.</b> Imran joined in November, so his year starts smaller. Ramesh is paid by the day and has no paid leave here. Arjun is absent, not on leave, so he isn't listed. <i>L1 L6 S4</i>`),
+  F(phone(nav("Record leave", "", "x") + scr(`<div class="card list">${li(av("Mina Pal"), "Mina Pal", "Office assistant", '<button class="sm tx2">Change</button>')}</div><div class="lab">Kind of leave</div>${chips(["Casual · 3½ left", "Sick · 4 left", "Unpaid"], 0, "gap:6px")}<div class="pair"><div><div class="lab">First day</div><div class="inp">Mon 21 Dec${ic("cal", "s")}</div></div><div><div class="lab">Last day</div><div class="inp">Sat 26 Dec${ic("cal", "s")}</div></div></div><div class="card pad" style="margin-top:16px"><div style="display:flex;justify-content:space-between;align-items:baseline"><div class="nm" style="font-size:18px">5 days of leave</div><span class="meta">Fri 25 is a holiday</span></div><div class="cal" style="grid-template-columns:repeat(6,1fr);margin-top:12px">${[["M", 21, "g", "Paid"], ["T", 22, "g", "Paid"], ["W", 23, "g", "Paid"], ["T", 24, "a", "Half"], ["F", 25, "off", "Holiday"], ["S", 26, "rd", "Unpaid"]].map(([w, d, c, l]) => `<div><div class="dw">${w}</div><div class="cd ${c}" style="height:48px">${d}<small>${l}</small></div></div>`).join("")}</div><div class="stat s3" style="margin-top:14px;grid-template-columns:1fr 1fr 2fr"><div><b class="cg">3½</b><span>paid</span></div><div><b class="cr">1½</b><span>unpaid</span></div><div><b class="cr tnum">−₹871</b><span>from December pay</span></div></div></div>`, "hasfoot") + foot(btn("Save leave")), "9:32"),
+    `<b>The split shows before saving.</b> Paid days go first, then unpaid, with what it does to the pay (₹18,000 ÷ 31 × 1½). Christmas is skipped. <i>L2 L3</i>`),
+  F(phone(nav("Record leave", "", "x") + scr(`<div class="card list">${li(av("Farah Khan"), "Farah Khan", "Science", '<button class="sm tx2">Change</button>')}</div><div class="lab">Kind of leave</div>${chips(["Casual · 0", "Sick · 0", "Unpaid"], 2)}<div class="pair"><div><div class="lab">First day</div><div class="inp bad">Fri 4 Dec${ic("cal", "s")}</div></div><div><div class="lab">Last day</div><div class="inp">Tue 8 Dec${ic("cal", "s")}</div></div></div><div class="card pad" style="margin-top:16px;background:var(--red-t)"><div class="nm cr">Already on leave on 4 Dec</div><div class="meta" style="margin-top:4px">Unpaid leave, 1–4 Dec. Make that one longer instead of adding a second.</div><button class="sm" style="margin-top:12px;background:#fff">Open 1–4 Dec leave</button></div>`, "hasfoot") + foot(btn("Save leave", "off")), "9:34"),
+    `<b>Overlap.</b> Refused, with the way out right there. Opening the old leave lets you move its last day. <i>L8 L7</i>`),
+]);
+
+group("d", "Staff calendar", "The school makes its academic calendar first. The staff one starts as a copy, and the office changes the days that differ.", [
+  F(phone(nav("Staff calendar", ibtn("gear", "Working week")) + scr(day("November 2026") + `<div style="margin-top:12px">${monthGrid(d => `<div class="cd tri ${offS(d) !== offT(d) || offS(d) !== offO(d) ? "diff" : ""}"><span>${d}</span><u class="${offS(d) ? "" : "u1"}"></u><u class="${offT(d) ? "" : "u2"}"></u><u class="${offO(d) ? "" : "u3"}"></u></div>`)}</div><div class="lg"><span><u class="u1"></u>Students</span><span><u class="u2"></u>Teaching</span><span><u class="u3"></u>Office</span><span><u></u>Off</span></div>${sec("Days staff differ")}<div class="card list">${li(icn("cal", "vi"), "12–14 Nov", "Office staff work. Students and teachers are off for Diwali.")}${li(icn("cal", "tl"), "Sat 28 Nov", "Teacher training. All staff work, students are off.")}</div>${sec("Off for all")}<div class="card list">${li(icn("cal", "rd"), "9–11 Nov", "Diwali")}${li(icn("cal", "rd"), "Tue 24 Nov", "Holiday")}</div>`), "9:50"),
+    `<b>Three bars a day.</b> Coloured means working, grey means off. A dark outline marks a day where staff and students differ. <i>C1 C3 C5</i>`),
+  F(phone(nav("Staff calendar") + scr(day("November 2026")) + sheet(`<div class="st1">Sat 28 Nov</div><div class="meta" style="margin:4px 0 0">School calendar: students off</div>${["Teaching staff", "Office staff"].map(a => `<div class="lab">${a}</div>${chips(["Work", "Half day", "Off"])}`).join("")}<div class="lab">Name</div><div class="inp">Teacher training</div><button class="row flat" style="padding:12px 4px;margin:6px 0"><span class="grow"><span class="nm" style="display:block">Someone different?</span><span class="rs" style="display:block">Change one person for this day</span></span>${chev}</button>${btn("Save")}<div class="gap8"></div>${btn("Follow the school calendar", "sec")}`), "9:51"),
+    `<b>Changing a day for staff.</b> Each group has its own answer. The last button removes the staff change. <i>C3 C4 C5 C6</i>`),
+  F(phone(nav("School calendar") + scr(day("December 2026") + `<div class="card pad" style="margin-top:12px"><div class="nm">Cyclone warning</div><div class="rs">Fri 4 Dec · Holiday</div></div>`) + sheet(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:14px">${icn("rain", "bl")}<div><div class="st1">Who is off on Fri 4 Dec?</div><div class="meta">Cyclone warning</div></div></div>${opt(true, "Everyone", "Students and all staff")}${opt(false, "Students and teaching staff", "Office staff work")}${opt(false, "Students only", "All staff work")}${ban("bl", "leaf", "<b>Farah Khan</b> is on unpaid leave that day. It stops counting, so that day's pay isn't cut.", "margin-top:12px")}<div class="gap"></div>${btn("Save holiday")}`), "4:40"),
+    `<b>A sudden holiday.</b> The question comes as part of adding the holiday, and the answer goes on both calendars. What changes is shown first. <i>C2 C8</i>`),
+]);
+
+const WHY = { "Ritika Roy": "Full month", "Arjun Sen": "2 days absent, −₹2,400", "Farah Khan": "1 day unpaid, −₹1,150", "Kavita Nair": "Raise 16 Nov, ½ day unpaid", "Sourav Ganguly": "Full month", "Mou Saha": "Full month", "Sunita Das": "Left 20 Nov, advance −₹3,000", "Imran Sheikh": "Joined 16 Nov", "Neha Gupta": "Not in the total", "Priya Bose": "Full month", "Tapan Ghosh": "1 day not marked", "Mina Pal": "1 day not marked", "Bimal Mondal": "2 extra days, 1 not marked", "Ramesh Das": "19 days at ₹450" };
+const ORDER = ["Neha Gupta", "Tapan Ghosh", "Mina Pal", "Bimal Mondal", "Arjun Sen", "Farah Khan", "Kavita Nair", "Sunita Das", "Imran Sheikh", "Ramesh Das", "Ritika Roy", "Sourav Ganguly", "Mou Saha", "Priya Bose"];
+const BANK = ["Ritika Roy", "Farah Khan", "Kavita Nair", "Sourav Ganguly", "Mou Saha", "Sunita Das", "Imran Sheikh", "Priya Bose", "Tapan Ghosh", "Mina Pal"];
+const money = n => `<span class="amt tnum">${inr(by(n).pay)}</span>`;
+const payRow = (n, on, s) => `<div class="row"><span class="ck ${on ? "on" : ""}">${on ? ic("check", "xs") : ""}</span><div class="grow"><div class="nm">${n}</div><div class="rs">${s}</div></div>${money(n)}</div>`;
+const paidHero = `<div class="hero ok"><div class="k">Finalised · 5 Dec</div><div class="v tnum">₹3,03,090</div><div class="m">paid of ₹3,13,090</div><div style="height:7px;border-radius:99px;background:rgba(255,255,255,.25);margin-top:14px"><i style="display:block;width:96.8%;height:100%;border-radius:99px;background:#fff"></i></div></div>`;
+const slipTop = `<h4>Demo Public School</h4><div class="meta">Salary slip · November 2026</div><hr><p><span>Kavita Nair</span><span>Computer teacher</span></p><p><span>Days worked</span><span>17½ of 18</span></p>`;
+
+G.find(g => g.id === "d").f.push(F(phone(nav("Staff calendar") + scr(day("November 2026")) + sheet(`<div class="st1">Thu 12 Nov</div><div class="meta" style="margin:4px 0 14px">Diwali break</div><div class="card list" style="background:var(--slate-t)">${li("", "Students", "School calendar", '<span class="pill sl">Off</span>')}${li(icn("users", "tl"), "Teaching staff", "Holiday in the school calendar", '<span class="pill sl">Off</span>')}${li(icn("users", "vi"), "Office staff", "Staff change for this date", '<span class="pill g">In</span>')}</div>${sec("How a staff day is decided", "First that applies")}<div class="card" style="box-shadow:inset 0 0 0 1px var(--hair)">${["A staff change for that date", "A holiday in the school calendar", "The person's own week", "Their group's week"].map((t, i) => `<div class="why ${i < 2 ? "on" : ""}"><i>${i + 1}</i>${t}</div>`).join("")}</div><div class="gap"></div>${btn("Change this day", "sec")}`), "9:50"),
+  `<b>One day, and why.</b> The school calendar gives the holiday; a staff change on top brings the office back. Nothing here changes student attendance. <i>C3 C11 C12 C13</i>`));
+
+group("e", "Payroll", "November, from draft to paid. It has 30 days, so one day is the salary divided by 30.", [
+  F(phone(`<div class="band ink">${areas("Payroll")}</div>` + scr(`<div class="hero top"><div class="k">November · draft</div><div class="v tnum">₹3,13,090</div><div class="m">to pay 13 people</div><div class="hsplit"><div><b class="tnum">₹3,36,750</b><span>Earned</span></div><div><b class="tnum">₹23,660</b><span>Taken off</span></div></div></div><div class="steps"><div class="n">Check</div><div>Finalise</div><div>Pay</div></div>${sec("Needs fixing", "2 left")}<div class="card list">${li(icn("warn", "a"), "20 Nov is not marked", "3 people, counted as worked for now")}${li(icn("rupee", "a"), "Neha Gupta has no salary", "Set it, or put on hold")}</div>${sec("From earlier months")}<div class="card list">${li(icn("clock", "a"), "Salary due", "4 people, not in November's total", '<span class="amt tnum ca">₹39,240</span>')}</div>${sec("Open")}<div class="card list">${li(icn("users", "tl"), "People", "14 this month")}${li(icn("wallet", "bl"), "Salaries")}${li(icn("rupee", "vi"), "Advances", "2 people this month")}${li(icn("book", "g"), "Ledger", "Everything added and paid")}${li(icn("doc", "sl"), "The whole year", "Since August")}</div>`, "hastab") + tabs, "10:00"),
+    `<b>The month at a glance.</b> The total follows attendance while it is a draft. Two things stand in the way, each one tap from its fix. Pay still due from before has its own line, so it is never mixed into the month. <i>P2 P3 S5 D1</i>`),
+  F(phone(nav("November", ibtn("more", "More")) + scr(chips(["All 14", "To fix 4", "Full month 4"], 0, "flex-wrap:nowrap;margin-bottom:12px") + `<div class="card list">${ORDER.map(n => `<div class="row">${av(n)}<div class="grow"><div class="nm clip">${n}</div><div class="rs">${WHY[n]}</div></div>${by(n).pay ? money(n) : '<span class="pill a">No salary</span>'}</div>`).join("")}</div>`, "hasfoot") + foot(total("To pay 13 people", "₹3,13,090", "last")), "10:02"),
+    `<b>Check by exception.</b> The line under each name says why the amount differs. People to fix come first, then changes; full months sink to the bottom. <i>P2 P4 S4 S5</i>`),
+  F(payPhone({ n: "Kavita Nair", open: 1 }), `<b>One person, with a raise in the middle.</b> ${LIVE} Tap a line to see the sum. Add a one-time amount and To pay changes. <i>S1 S2 S7 P13</i>`),
+  F(payPhone({ n: "Sunita Das" }), `<b>One person, last month.</b> ${LIVE} Ten unpaid days after leaving, and the advance still owed comes out now. <i>S10 A12</i>`),
+  F(phone(nav("Neha Gupta", "", "x") + scr(chips(["Monthly", "By the day"]) + `<div class="lab">Salary a month</div><div class="inp big foc">₹22,000</div><div class="lab">From</div><div class="inp">1 Nov 2026${ic("cal", "s")}</div><div class="lab">Taken off every month<span>Optional</span></div><div class="card list">${li("", "PF", "", '<span class="amt" style="color:var(--muted)">₹0</span>')}${li("", "Professional tax", "", '<span class="amt" style="color:var(--muted)">₹0</span>')}<button class="row flat cg nm">${ic("plus", "s")}ESI, TDS or other</button></div><div class="meta" style="margin:10px 4px 0">Type the amounts your accountant gives you. mskool doesn't work them out.</div>`, "hasfoot") + foot(btn("Save salary")), "10:08"),
+    `<b>First salary.</b> Opened from Needs fixing. Saving adds Neha to November. ₹22,000 is only an example being typed, so it is in no total. <i>S4 S5 S6</i>`),
+  F(phone(nav("Ritika Roy", "", "x") + scr(`<div class="card pad"><div class="meta">Now</div><div class="nm" style="font-size:20px">₹32,000 a month</div></div><div class="lab">New salary a month</div><div class="inp big foc">₹35,000</div><div class="meta" style="margin:8px 4px 0"><b class="cg" style="font-weight:600">₹3,000 more</b> a month</div><div class="lab">Starts on</div>${chips(["1 Dec", "1 Jan", "Other date"])}${ban("bl", "hist", "November and earlier stay at ₹32,000.", "margin-top:16px")}`, "hasfoot") + foot(btn("Save raise")), "10:12"),
+    `<b>A raise.</b> It has a start date and never rewrites old months. If the date falls in a finalised month, this note offers the difference as arrears instead. <i>S1 S3 W4</i>`),
+  F(phone(nav("Give an advance", "", "x") + scr(`<div class="card list">${li(av("Mina Pal"), "Mina Pal", "₹18,000 a month", '<button class="sm tx2">Change</button>')}</div><div class="lab">Amount given</div><div class="inp big foc">₹6,000</div><div class="lab">Take back each month</div>${chips(["₹1,000", "₹2,000", "₹3,000", "Other"], 0, "gap:6px")}<div class="card pad" style="margin-top:16px"><div class="nm">6 months, December to May</div><div style="display:flex;gap:4px;margin-top:12px">${["Dec", "Jan", "Feb", "Mar", "Apr", "May"].map(m => `<div class="vi" style="flex:1;text-align:center;font-size:12px;font-weight:600;border-radius:8px;padding:8px 0">${m}</div>`).join("")}</div><div class="meta" style="margin-top:12px">You can skip or change any month. An advance never takes pay below zero.</div></div>`, "hasfoot") + foot(btn("Save advance")), "10:15"),
+    `<b>An advance.</b> The months show straight away. This is a new one, so it is not in November. <i>S8 S9</i>`),
+  F(phone(nav("November") + scr(`<div class="hero"><div class="k">November · draft</div><div class="v tnum">₹3,13,090</div><div class="m">to pay 13 people</div></div>`) + sheet(`<div class="st1">Finalise November?</div><div class="meta" style="margin:4px 0 14px">13 slips, ₹3,13,090 to pay</div><div class="card list" style="background:var(--slate-t)">${[["check", "cg", "20 Nov is now marked for all 3"], ["users", "ca", "Neha Gupta is on hold. Finalise this one later."], ["lock", "", "Slips and November attendance are locked"], ["doc", "", "Staff can see their own slip"]].map(([i, c, t]) => `<div class="row flat" style="min-height:52px"><span class="${c}">${ic(i)}</span><span class="grow" style="font-weight:500;line-height:1.35">${t}</span></div>`).join("")}</div><div class="meta" style="margin:12px 4px 16px">Until someone is paid, you can reopen it with a reason.</div>${btn("Finalise 13 slips", "", "lock")}<div class="gap8"></div>${btn("Not yet", "sec")}`), "11:02"),
+    `<b>Finalise.</b> Says what locks and who is left out. The total hasn't moved, because the 3 gaps were already counted as worked. <i>P4 P5 P6 W3 W5</i>`),
+  F(phone(nav("Pay November", `<button class="tx">Clear</button>`) + scr(`<div class="pair"><div class="inp">Bank transfer${ic("down", "s")}</div><div class="inp">Sat 5 Dec${ic("cal", "s")}</div></div>${sec("13 people", "10 picked")}<div class="card list">${BANK.map(n => payRow(n, true, "Bank transfer")).join("")}${payRow("Arjun Sen", false, "Paying in parts")}${payRow("Bimal Mondal", false, "Usually cash")}${payRow("Ramesh Das", false, "Usually cash")}</div>`, "foot2") + foot(btn("Mark 10 as paid"), total("10 people", "₹2,61,200")), "11:20"),
+    `<b>Pay many at once.</b> Pick the people paid the same way on the same day. mskool writes down the payment; it does not send money. <i>P8</i>`),
+  F(phone(nav("Pay Arjun Sen", "", "x") + scr(`<div class="card pad" style="display:flex;justify-content:space-between;align-items:center"><span class="meta">November pay</span><span class="amt tnum" style="font-size:20px">₹31,650</span></div><div class="lab">Paying now</div><div class="inp big foc tnum">₹21,650</div>${ban("a", "clock", "<b>₹10,000 still to pay.</b> Stays on the list until then.", "margin-top:12px")}<div class="lab">How</div>${chips(["Bank", "Cash", "UPI", "Cheque"])}<div class="lab">Date</div><div class="inp">Sat 5 Dec${ic("cal", "s")}</div><div class="lab">Reference<span>Optional</span></div><div class="inp" style="font-weight:500;color:var(--muted)">Bank or cheque number</div>`, "hasfoot") + foot(btn("Mark ₹21,650 as paid")), "11:24"),
+    `<b>Paid in parts.</b> Change the amount and the rest is worked out. A payment marked by mistake can be cancelled with a reason; the record stays. <i>P9 P10</i>`),
+  F(phone(nav("November", ibtn("more", "More")) + scr(paidHero + `<div class="steps"><div class="d">Checked</div><div class="d">Finalised</div><div class="n">Pay</div></div>${sec("Still open")}<div class="card list">${li(av("Arjun Sen"), "Arjun Sen", "₹10,000 still to pay", '<button class="sm go">Pay</button>')}${li(av("Neha Gupta"), "Neha Gupta", "On hold, no salary", '<button class="sm">Fix</button>')}</div>${sec("Paid in full", "12 people")}<div class="card list">${[...BANK, "Bimal Mondal", "Ramesh Das"].map((n, i) => li(av(n), n, `${i > 9 ? "Cash" : "Bank"} · 5 Dec`, money(n))).join("")}</div>`, "hasfoot") + foot(btn("Share slips", "", "share")), "4:15"),
+    `<b>Finalised and nearly done.</b> What is left comes first. Paid and still to pay always add up to the month's total. <i>P5 P8 P9 P14</i>`),
+  F(phone(nav("November") + scr(paidHero) + sheet(`<div class="st1">Something wrong in November?</div><div class="meta" style="margin:4px 0 14px">People have been paid, so November stays as it is.</div>${opt(true, "Correct it in December", "Adds a line to their December pay")}${opt(false, "Reopen November", "Only before anyone is paid", "dis")}<div class="lab">Who</div><div class="inp">Arjun Sen${ic("down", "s")}</div><div class="lab">Amount to add</div><div class="inp">₹1,200</div><div class="lab">Reason</div><div class="inp">On duty 18 Nov, not absent</div><div class="gap"></div>${btn("Add to December")}`), "4:20"),
+    `<b>A mistake found after paying.</b> Nothing already paid is rewritten. The fix goes in the next month with its reason. <i>P6 P7 C10</i>`),
+  F(phone(nav("Salary slip") + scr(`<div class="slip">${slipTop}<hr><p><span>Salary, 1–15 Nov</span><span class="tnum">15,000</span></p><p><span>Salary, 16–30 Nov</span><span class="tnum">16,500</span></p><p><span>Half day unpaid, 19 Nov</span><span class="tnum">−550</span></p><p class="b"><span>Earned</span><span class="tnum">30,950</span></p><hr><p><span>PF</span><span class="tnum">1,800</span></p><p><span>Professional tax</span><span class="tnum">150</span></p><p class="b"><span>Taken off</span><span class="tnum">1,950</span></p><hr><p class="net"><span>Paid</span><span class="tnum">₹29,000</span></p><div class="meta" style="margin-top:6px">Twenty-nine thousand rupees only<br>Bank transfer, 5 Dec 2026</div></div>`, "hasfoot") + foot(`<div class="two">${btn("Print", "sec")}${btn("WhatsApp", "", "send")}</div>`), "4:22"),
+    `<b>The slip.</b> A PDF, made the same way as fee receipts. Every line is a whole rupee, so it adds up by hand. <i>P13 W6</i>`),
+  F(phone(nav("Salary slip") + scr(`<div class="slip">${slipTop}</div>`) + sheet(`<div class="st1">Send Kavita's slip</div><div class="lab">WhatsApp number</div><div class="inp tnum">98300 00000</div>${ban("a", "warn", "<b>This isn't the number on record.</b> Kavita's ends in 412. The slip shows the salary.", "margin-top:10px")}<div class="gap"></div>${btn("Use the number on record")}<div class="gap8"></div>${btn("Send to this number anyway", "sec")}`), "4:23"),
+    `<b>Sending it.</b> The number on record is filled in. The warning only shows if someone types another. <i>W7</i>`),
+]);
+
+/* ---------- second pass: salary due, the year, setup ---------- */
+const amt = (v, c = "") => `<span class="amt tnum ${c}">${v}</span>`;
+const two = (a, b, c = "") => `<span style="text-align:right;flex:none"><span class="amt tnum" style="display:block">${a}</span><span class="meta ${c}" style="font-weight:600">${b}</span></span>`;
+const dot = k => `<span class="sdot ${k}">${k === "d" ? ic("check", "xs") : k === "l" ? ic("lock", "xs") : k === "f" ? ic("gear", "xs") : ""}</span>`;
+const step = (k, n, s) => li(dot(k), n, s, k === "l" ? "" : chev);
+const DUE = [["Tapan Ghosh", "Before mskool, part of March", 8500], ["Mou Saha", "October, on hold", 19610], ["Sunita Das", "October, ₹15,000 paid", 7230], ["Ramesh Das", "October, ₹6,000 paid", 3900]];
+const nogrid = t => ban("in", "doc", t, "margin-bottom:12px");
+const dueHero = `<div class="hero due"><div class="k">Salary due</div><div class="v tnum">₹39,240</div><div class="m">to 4 people, from before November</div><div class="hsplit"><div><b class="tnum">₹19,630</b><span>Can be paid now</span></div><div><b class="tnum">₹19,610</b><span>On hold</span></div></div></div>`;
+
+group("s", "Salary due and the year", "What the school still owes from earlier months, and every month at a glance. Neither is part of November's ₹3,13,090.", [
+  F(phone(nav("Salary due", ibtn("plus", "Add an old amount")) + scr(dueHero + sec("Pay these", "Oldest first") + `<div class="card list">${DUE.map(([n, w, v]) => li(av(n), n, w, two(inr(v), w.includes("hold") ? "On hold" : "Pay", w.includes("hold") ? "" : "cg"))).join("")}</div>${sec("The other way")}<div class="card list">${li(icn("rupee", "vi"), "Staff owe the school", "Advances, 2 people", two("₹6,000", "", ""))}</div><div class="meta" style="margin:12px 4px 0">The two are never set against each other, except when someone leaves.</div>`), "10:20"),
+    `<b>Who is still owed.</b> An unpaid month stays here, against its own month, until it is paid. It is never added to the next slip. <i>D1 D2 D3 D6</i>`),
+  F(phone(nav("Salary due") + scr(dueHero) + sheet(`<div class="sh">${av("Ramesh Das", "l")}<div class="grow"><div class="nm">Ramesh Das</div><div class="meta">October, ₹3,900 due</div></div></div><div class="card list" style="background:var(--slate-t)">${li("", "October pay", "22 days worked", amt("₹9,900"))}${li("", "Paid on 5 Nov", "Cash", amt("−₹6,000"))}</div><div class="lab">Paying now</div><div class="inp big foc tnum">₹3,900</div><div class="lab">How</div>${chips(["Cash", "Bank", "UPI"])}<div class="gap"></div>${btn("Mark ₹3,900 as paid")}`), "10:21"),
+    `<b>Pay the rest of a month.</b> It shows what was already paid. Typing more than is due is refused, because extra money is an advance. <i>D4 D5 P9</i>`),
+  F(phone(nav("Salary due") + scr(dueHero) + sheet(`<div class="sh">${av("Mou Saha", "l")}<div class="grow"><div class="nm">Mou Saha</div><div class="meta">October, ₹19,610</div></div></div>${ban("sl", "lock", "<b>On hold since 1 Nov.</b> Waiting for new bank details. Put on hold by Priya Bose.")}<div class="gap"></div>${btn("Remove hold and pay")}<div class="gap8"></div>${btn("See the slip", "sec", "doc")}`), "10:22"),
+    `<b>Someone on hold.</b> The reason is right there, so whoever opens it knows what to wait for. <i>D2 P4</i>`),
+  F(phone(nav("Old salary owed", "", "x") + scr(`<div class="card list">${li(av("Tapan Ghosh"), "Tapan Ghosh", "Accountant", '<button class="sm tx2">Change</button>')}</div><div class="lab">Amount still owed</div><div class="inp big foc tnum">₹8,500</div><div class="lab">What is it for</div><div class="inp" style="font-weight:500">Part of March 2026</div>${ban("bl", "hist", "This is from before mskool, so it doesn't count as pay earned this year.", "margin-top:16px")}`, "hasfoot") + foot(btn("Save")), "10:24"),
+    `<b>Owed from before mskool.</b> One amount and a note. It can be changed until something is paid from it. <i>D3 D9</i>`),
+  F(phone(nav("Payroll year", ibtn("more", "More")) + scr(day("April 2026 to March 2027") + `<div class="card pad" style="margin-top:12px"><div class="meta">Net pay, finalised months</div><div class="tnum" style="font-size:28px;font-weight:700;letter-spacing:-.6px">₹9,29,009</div><div class="ybars">${[0, 0, 0, 0, 319, 316, 294, 313, 0, 0, 0, 0].map((v, i) => `<i class="${v ? (i === 7 ? "dr" : "") : "no"}" style="height:${v ? v / 4 : 6}px"></i>`).join("")}</div><div class="ymon">${"AMJJASONDJFM".split("").map(m => `<span>${m}</span>`).join("")}</div></div>
+    <div class="card list" style="margin-top:12px">${li("", "November", "14 people, 2 things to fix", two("₹3,13,090", "Draft", "ca"))}${li("", "October", "11 people, 1 on hold", two("₹2,94,039", "₹30,740 due", "ca"))}${li("", "September", "12 people", two("₹3,15,710", "Paid", "cg"))}${li("", "August", "12 people", two("₹3,19,260", "Paid", "cg"))}</div><div class="meta" style="margin:12px 4px 0">Payroll began in August. Earlier salaries are in your old records.</div>${sec("By person")}<div class="card list">${li(av("Ritika Roy"), "Ritika Roy", "3 months", amt("₹90,150"))}${li(av("Arjun Sen"), "Arjun Sen", "3 months", amt("₹1,00,989"))}${li(av("Farah Khan"), "Farah Khan", "3 months", amt("₹97,650"))}<button class="row flat cg nm">All 14 people</button></div>`), "10:26"),
+    `<b>The whole year.</b> Twelve columns don't fit a phone, so it is months first, then people. The web version shows the full grid. Totals leave out the draft and anyone on hold. <i>D10 D11</i>`),
+  F(phone(nav("Sunita Das") + scr(`<div class="card pad"><div class="stat s3"><div><b class="tnum" style="font-size:18px">₹69,690</b><span>This year</span></div><div><b class="tnum ca" style="font-size:18px">₹7,230</b><span>Due</span></div><div><b class="tnum" style="font-size:18px">₹3,000</b><span>Advance</span></div></div></div>${ban("sl", "users", "<b>Left on 20 Nov.</b> Everything still open is on one page.", "margin:12px 0;background:#E6E9EF")}${btn("Open final settlement", "sec", "doc")}${sec("Month by month")}<div class="card list">${li("", "November", "11 days worked", two("₹13,230", "Draft", "ca"))}${li("", "October", "Full month", two("₹22,230", "₹7,230 due", "ca"))}${li("", "September", "Full month", two("₹22,230", "Paid", "cg"))}${li("", "August", "Full month", two("₹25,230", "Paid", "cg"))}</div>`), "10:27"),
+    `<b>One person's year.</b> Opened from the year, from People or from Salary due. <i>D10 W6</i>`),
+  F(phone(nav("Final settlement") + scr(`<div class="slip"><h4>Demo Public School</h4><div class="meta">Sunita Das · EMP-007 · left 20 Nov 2026</div><hr><p class="b"><span>November</span><span></span></p><p><span>Salary</span><span class="tnum">27,000</span></p><p><span>After leaving, 10 days</span><span class="tnum">−9,000</span></p><p><span>PF and professional tax</span><span class="tnum">−1,770</span></p><p><span>Advance, all of it</span><span class="tnum">−3,000</span></p><p class="b"><span>Last pay</span><span class="tnum">13,230</span></p><hr><p><span>October, still due</span><span class="tnum">7,230</span></p><hr><p class="net"><span>To pay</span><span class="tnum">₹20,460</span></p><div class="meta" style="margin-top:6px">Twenty thousand four hundred sixty rupees only</div></div><div class="meta" style="margin:12px 4px 0">This school doesn't pay out unused leave. A school that does gets a line for it here.</div>`, "foot2") + foot(`<div class="two">${btn("Print", "sec")}${btn("Record ₹20,460")}</div>`, '<div class="hint">November is finalised</div>'), "4:30"),
+    `<b>Someone leaves.</b> The last pay, the old due and the advance in one sum, on a page they can sign. Each part is still recorded against its own month. <i>D7 D8 S10 S11</i>`),
+]);
+
+group("f", "For each staff member", "Opened from the account popup. Read only, and never anyone else's. Drawn as Farah Khan, then Ramesh Das.", [
+  F(phone(nav("My attendance") + scr(day("November 2026") + `<div class="card pad" style="margin-top:12px">${farahStat}</div><div class="card pad">${farah()}</div>${sec("My leave")}<div class="card list">${li("", "Casual", "10 a year", '<span class="amt">0 left</span>')}${li("", "Sick", "8 a year", '<span class="amt">0 left</span>')}${li("", "On leave now", "Unpaid, 1–4 Dec", "")}</div><div class="meta" style="margin:12px 4px 0">Something wrong? Tell the office.</div>`), "6:10"),
+    `<b>My attendance and leave.</b> The same calendar the office sees. Asking for leave in the app comes later. <i>W5 L13</i>`),
+  F(phone(nav("My salary slips") + scr(`<div class="hero"><div class="k">November</div><div class="v tnum">₹31,400</div><div class="m">1 unpaid day, −₹1,150 · Paid 5 Dec</div>${btn("Open slip", "", "doc")}</div>${sec("Earlier")}<div class="card list">${["October", "September", "August"].map(m => li(icn("doc", "sl"), m, "Full month", '<span class="amt tnum">₹32,550</span>')).join("")}</div><div class="meta" style="margin:12px 4px 0">A slip shows here once the school finalises the month.</div>`), "6:12"),
+    `<b>My slips.</b> Drafts never show. Earlier months are sample values: ₹34,500 less PF and tax. <i>W5 W6</i>`),
+  F(phone(nav("My salary slips") + scr(`<div class="hero"><div class="k">October</div><div class="v tnum">₹9,900</div><div class="m">22 days worked</div><div class="hsplit"><div><b class="tnum">₹6,000</b><span>Paid 5 Nov, cash</span></div><div><b class="tnum">₹3,900</b><span>Still to come</span></div></div>${btn("Open slip", "", "doc")}</div>${sec("Other months")}<div class="card list">${li(icn("clock", "sl"), "November", "Not ready yet", "")}${li(icn("doc", "sl"), "September", "24 days worked", amt("₹10,800"))}${li(icn("doc", "sl"), "August", "23 days worked", amt("₹10,350"))}</div>`), "6:20"),
+    `<b>A part-paid month, as Ramesh sees it.</b> Both sides see the same two figures, so there is nothing to argue about. A month on hold says "Not ready yet" and gives no reason. <i>W8 D1</i>`),
+]);
+
+group("g", "Settings", "Few settings, each saying what it does.", [
+  F(phone(nav("Attendance and leave") + scr(sec("Working week", "", "first") + `<div class="card list">${li(icn("users", "tl"), "Teaching staff", "Mon to Sat")}${li(icn("users", "vi"), "Office staff", "Mon to Sat")}${li(icn("users", "sl"), "Their own week", "Nobody yet")}</div>${sec("Phone check-in")}<div class="card list">${li(icn("phone", "g"), "Check in on their own phone", "Off. The office marks everyone", '<span class="sw"></span>')}</div>${sec("Leave", "Year starts in April")}<div class="card list">${li("", "Casual", "10 days, paid, half days allowed")}${li("", "Sick", "8 days, paid, half days allowed")}${li("", "Maternity", "182 days, paid, counts every day")}${li("", "Unpaid", "No limit")}<button class="row flat cg nm">${ic("plus", "s")}Add a kind of leave</button></div>${sec("Rules")}<div class="card list">${li("", "Count days off inside leave", "Leave from Friday to Monday would use up the Sunday too", '<span class="sw"></span>')}${li("", "Late cuts pay", "For now, late is only counted", '<span class="pill sl">Later</span>')}</div>`), "9:55"),
+    `<b>Attendance and leave.</b> Two groups, the kinds of leave and one switch. Days a year are sample values. <i>C4 C6 L1 L3 L9 A6</i>`),
+  F(phone(nav("Sick leave", "", "x") + scr(`<div class="lab" style="margin-top:4px">Name</div><div class="inp">Sick</div><div class="lab">Days a year</div><div class="inp">8</div><div class="card list" style="margin-top:16px">${li("", "Paid", "", '<span class="sw on"></span>')}${li("", "Half days allowed", "", '<span class="sw on"></span>')}${li("", "Count every calendar day", "For long leave, like maternity", '<span class="sw"></span>')}${li("", "Carry unused days forward", "Off: unused days end in March", '<span class="sw"></span>')}</div><div class="meta" style="margin:12px 4px 0">Someone who joins mid-year gets fewer days. Joining in November makes 8 a year into 3½.</div>`, "hasfoot") + foot(btn("Save")), "9:56"),
+    `<b>One kind of leave.</b> Imran's 3½ sick days come from that last line. <i>L1 L6 L9 L12</i>`),
+  F(phone(nav("Payroll settings") + scr(`<div class="nm" style="font-size:18px;margin:2px 4px 4px">What is one day's pay?</div><div class="meta" style="margin:0 4px 12px">Used to work out unpaid days and extra days.</div>${opt(true, "Days in the month", "Salary ÷ 28, 29, 30 or 31")}${opt(false, "Always 30", "The same in every month")}${opt(false, "Always 26", "Working days only, so each day is worth more")}<div class="card pad bl" style="margin-top:12px"><div style="font-size:13px;font-weight:600">Arjun, ₹36,000, 2 unpaid days in November</div><div class="stat s3" style="margin-top:8px;color:var(--ink)">${[["−₹2,400", "In the month"], ["−₹2,400", "Always 30"], ["−₹2,769", "Always 26"]].map(([a, b]) => `<div><b class="tnum" style="font-size:18px">${a}</b><span>${b}</span></div>`).join("")}</div></div>${sec("More")}<div class="card list">${li("", "Unpaid days", "From staff attendance")}${li("", "Pay out unused leave", "When someone leaves", '<span class="sw"></span>')}</div>`), "9:58"),
+    `<b>Payroll settings.</b> The sums use a real person, so the choice is easy to judge. <i>P1 P12 S10</i>`),
+  F(phone(`<div class="band">${areas("Staff", false)}</div>` + scr(`<div class="hero staff top"><div class="k">Thu 3 Dec</div><div class="v">11 in, 2 out</div><div class="m">Saved by Tapan Ghosh, 9:14</div>${btn("See today", "", "roll")}</div>${sec("Open")}<div class="card list">${li(icn("users", "tl"), "People", "13 staff")}${li(icn("cal", "g"), "Attendance by month")}${li(icn("leaf", "sl"), "Leave", "2 away today")}${li(icn("cal", "in"), "Staff calendar")}</div>`, "hastab") + tabs, "9:30"),
+    `<b>No payroll permission.</b> There is no Payroll tab: no lock and no "ask an admin". Compare with frame 1. Salaries show nowhere else either. <i>W1 W2</i>`),
+]);
+
+group("h", "Setting it up", "Two groups inside the school's own setup guide, not a second guide. The first visit to Staff or Payroll shows the same steps.", [
+  F(phone(nav("Set up your school") + scr(`<div class="card list">${li(dot("d"), "Classes, students and fees", "All done")}</div>
+    ${sec("Staff attendance", "0 of 3 done")}<div class="card list">${step("", "Staff calendar", "A copy of your academic calendar")}${step("", "Leave already taken", "Since April, for each person")}${step("", "First day", "Days before it stay blank")}${step("f", "Working days, leave types", "Using the defaults")}</div>
+    ${sec("Payroll", "0 of 4 done")}<div class="card list">${step("", "How you run payroll", "Just track payments, or full payroll")}${step("", "Salaries and old balances", "0 of 13 typed")}${step("", "First month", "Earlier pay stays in your old records")}${step("l", "Check against last month", "Opens when salaries are typed")}${step("f", "One day's pay, who can see", "Using the defaults")}</div><button class="sm tx2" style="margin-top:8px">Not using payroll</button>`), "9:40"),
+    `<b>The setup guide.</b> Seven things need an answer, or six if you just track payments. The rest has a default. Payroll can be turned off. <i>G1 G2 G3 G11 G14</i>`),
+  F(phone(nav("Staff calendar", "", "x") + scr(`<div class="nm" style="font-size:18px;margin:2px 4px 4px">Do staff have the same holidays?</div><div class="meta" style="margin:0 4px 12px">It starts as a copy of your academic calendar.</div>${opt(false, "Yes, the same", "Change a day later if staff have to come in")}${opt(true, "Not all of them", "Choose the holidays when staff come in")}${sec("Who comes in?", "Tap to change")}<div class="card list">${[["Christmas", "25 Dec", "Nobody"], ["Winter break", "26–31 Dec", "Office"], ["Republic Day", "26 Jan", "Nobody"], ["Spring break", "1–6 Mar", "Nobody"]].map(([n, d, w]) => li("", n, d, `<span class="pill ${w === "Nobody" ? "sl" : "g"}">${w}</span>${chev}`)).join("")}</div>`, "hasfoot") + foot(btn("Make the staff calendar")), "9:41"),
+    `<b>The staff calendar, made once.</b> Most schools tap "Yes, the same" and are done. After that the office changes a day whenever it needs to. <i>C1 C3 C14 G13</i>`),
+  F(phone(nav("How you run payroll", "", "x") + scr(`<div class="meta" style="margin:2px 4px 12px">You can change this from any later month.</div>${opt(true, "Just track payments", "Every month, salaries are added as due by themselves. You mark who is paid. Absent days don't change pay.")}${opt(false, "Full payroll", "Unpaid days, leave and one-time amounts change the pay. You check and finalise each month.")}${sec("When is a month added?")}${chips(["1st of next month", "Last day"])}`, "hasfoot") + foot(btn("Save")), "9:48"),
+    `<b>Simple or full.</b> The first choice skips the check against last month: type the salaries, pick a month, start. The same choice is in Payroll settings. <i>G14 T1 T11</i>`),
+
+  F(phone(nav("Leave already taken", '<span class="meta" style="padding-right:10px">3 of 13</span>') + scr(`<div class="pbar"><i style="width:23%"></i></div><div class="sh" style="margin-top:14px">${av("Farah Khan", "l")}<div class="grow"><div class="nm">Farah Khan</div><div class="meta">Science · since 1 April</div></div></div><div class="lab">Casual days taken<span>of 10</span></div><div class="stp"><button class="ib" aria-label="One less">${ic("minus")}</button><b class="tnum">10</b><button class="ib" aria-label="One more">${ic("plus")}</button></div><div class="meta ca" style="margin:6px 4px 0">None left</div><div class="lab">Sick days taken<span>of 8</span></div><div class="stp"><button class="ib" aria-label="One less">${ic("minus")}</button><b class="tnum">6</b><button class="ib" aria-label="One more">${ic("plus")}</button></div><div class="meta" style="margin:6px 4px 0">2 left</div>`, "foot2") + foot(`<div class="two">${btn("None taken", "sec")}${btn("Next person")}</div>`, '<div class="hint">Saved as you go</div>'), "9:42"),
+    `<b>Leave already taken.</b> One person at a time, with buttons for whole days; tap the number to type a half. Someone who joined mid-year already shows fewer days. <i>G4 G5 L6 L11</i>`),
+  F(phone(nav("Staff attendance") + scr(`<div class="empty"><span class="ic tl">${ic("roll")}</span><h3>Start marking staff</h3><p>Everyone starts as present. You only change who is late, away or on leave.</p></div><div class="lab" style="margin-top:22px">Count attendance from</div><div class="inp">Thu 3 Dec 2026${ic("cal", "s")}</div><div class="meta" style="margin:8px 4px 0">Days before this never show as absent.</div><div class="card list" style="margin-top:16px">${li(icn("users", "tl"), "13 staff", "8 teaching, 5 office")}${li(icn("cal", "in"), "Works Mon to Sat", "Holidays from the school calendar")}</div>`, "hasfoot") + foot(btn("Start with today")), "9:45"),
+    `<b>The first day.</b> A start date stops old days from filling up with gaps. <i>A13 A17 C7</i>`),
+  F(phone(nav("Salaries", '<span class="meta" style="padding-right:10px">2 of 13</span>') + scr(nogrid("<b>Have them in Excel?</b> On a computer you can paste all 13 at once.") + `<div class="pbar"><i style="width:15%"></i></div>${sec("To type", "11 people")}<div class="card list">${["Farah Khan", "Kavita Nair", "Sourav Ganguly", "Mou Saha", "Imran Sheikh"].map(n => li(av(n), n, by(n).j, '<span class="sm go">Type</span>')).join("")}</div>${sec("Typed")}<div class="card list">${li(av("Ritika Roy"), "Ritika Roy", "PF and tax typed", amt("₹32,000"))}${li(av("Arjun Sen"), "Arjun Sen", "PF and tax typed", amt("₹36,000"))}</div>`, "hasfoot") + foot(btn("Go on with Farah Khan")), "9:50"),
+    `<b>Salaries.</b> The button always opens the next person, so thirteen people is one long run. The grid with paste is on the web. <i>G4 S5</i>`),
+  F(phone(nav("Bimal Mondal", '<span class="meta" style="padding-right:10px">12 of 13</span>') + scr(chips(["Monthly", "By the day"]) + `<div class="lab">Salary a month</div><div class="inp big foc tnum">₹12,000</div><div class="pair"><div><div class="lab">PF</div><div class="inp" style="color:var(--muted)">None</div></div><div><div class="lab">Prof. tax</div><div class="inp tnum">₹110</div></div></div>${sec("From before mskool", "Leave empty if none")}<div class="card list">${li("", "Advance still owed by Bimal", "", amt("₹3,000"))}${li("", "Salary you still owe", "", '<span class="amt" style="color:var(--muted)">None</span>')}</div>${sec("To check")}<div class="card list">${li("", "You paid last month", "", amt("₹11,890"))}</div>`, "foot2") + foot(btn("Next person"), total("A usual month", "₹11,890")), "9:58"),
+    `<b>One person, all at once.</b> Salary, old balances and last month's pay are on one screen, so nobody is opened twice. <i>G3 G6 G8 S6</i>`),
+  F(phone(nav("First month", "", "x") + scr(`<div class="nm" style="font-size:18px;margin:2px 4px 4px">Which month do you pay first?</div><div class="meta" style="margin:0 4px 12px">Staff attendance started on Thu 3 Dec.</div>${opt(true, "December 2026 · suggested", "You started in the first week, so 1 and 2 Dec count as worked")}${opt(false, "January 2027", "Pay December the old way, and start with a full month")}${sec("Unpaid days")}${opt(true, "Take them from staff attendance", "13 staff are being marked")}${opt(false, "I'll type them each month", "For schools that don't mark staff here")}`, "hasfoot") + foot(btn("Save")), "10:05"),
+    `<b>The first month.</b> Started later than the first week? Then next month is suggested instead. It works without attendance too. <i>G7 G10 P12</i>`),
+  F(phone(nav("Check last month") + scr(`<div class="card pad"><div class="nm" style="font-size:18px">3 don't match</div><div class="meta">A usual month here, beside what you paid last month</div></div>${sec("Needs a reason")}<div class="card list">${li(av("Arjun Sen"), "Arjun Sen", "₹34,050 here, you paid ₹31,650", amt("+₹2,400", "ca"))}${li(av("Imran Sheikh"), "Imran Sheikh", "₹22,430 here, you paid ₹10,430", amt("+₹12,000", "ca"))}${li(av("Mina Pal"), "Mina Pal", "₹17,870 here, you paid ₹16,790", amt("+₹1,080", "ca"))}</div>${sec("Matches", "9 people")}<div class="card list">${["Ritika Roy", "Farah Khan", "Priya Bose"].map((n, i) => li(av(n), n, "The same", amt(["₹30,050", "₹32,550", "₹56,000"][i]))).join("")}<button class="row flat cg nm">Show all 9</button></div><div class="meta" style="margin:12px 4px 0">Ramesh Das is paid by the day, so there is nothing to compare.</div>`, "foot2") + foot(btn("Start payroll", "off"), '<div class="hint">Explain the 3 differences first</div>'), "10:10"),
+    `<b>Before the first payday.</b> A wrong first salary costs trust, so every difference needs a fix or a reason. <i>G8 G9</i>`),
+  F(phone(nav("Check last month") + scr("") + sheet(`<div class="sh">${av("Mina Pal", "l")}<div class="grow"><div class="nm">Mina Pal</div><div class="meta">₹1,080 more than last month</div></div></div>${ban("a", "warn", "<b>No PF is typed.</b> ₹1,080 is 6% of the salary, so it may be missing.")}<div class="gap"></div>${btn("Fix the salary")}${sec("Or it is right, because")}${["Unpaid days last month", "A bonus or cut last month only", "The salary changes this month"].map(t => `<button class="opt one"><span class="rad"></span><b class="grow">${t}</b></button>`).join("")}`), "10:11"),
+    `<b>One difference.</b> Here the check caught a mistake: PF was left out. The reason someone picks is kept. <i>G8</i>`),
+  F(phone(`<div class="band ink">${areas("Payroll")}</div>` + scr(`<div class="hero ok top"><div class="k">Payroll is ready</div><div class="v">December</div><div class="m">First month. The draft fills as staff are marked, and you finalise it at the end of the month.</div>${btn("See the draft", "", "wallet")}</div>${sec("Open")}<div class="card list">${li(icn("users", "tl"), "Salaries", "13 people")}${li(icn("rupee", "vi"), "Advances", "1 person, ₹3,000")}${li(icn("clock", "a"), "Salary due", "₹8,500, from before mskool")}</div>`, "hastab") + tabs, "10:20"),
+    `<b>Ready.</b> The old balances typed in setup are already where they belong. <i>G6 D3</i>`),
+]);
+
+/* ---------- third pass: check-in, tracking payments, ledger ---------- */
+const home = (h, t) => phone(nav("Good morning", ibtn("bell", "Notifications")).replace(/<button class="ib" aria-label="Back">.*?<\/button>/, '<span style="width:8px"></span>') + scr(h + `${sec("Today")}<div class="card list">${li(icn("book", "or bl"), "Period 1, Class 9 B", "Science, 9:15")}${li(icn("roll", "g"), "Class 9 B attendance", "Not marked yet")}</div>`, "hastab") + tabs.replace('class="on"', 'class=""').replace('<span class="">', '<span class="on">'), t);
+const CI = [["Ritika Roy", "8:41", 40], ["Kavita Nair", "8:52", 30], ["Sourav Ganguly", "8:47", 25], ["Mou Saha", "8:39", 55], ["Priya Bose", "8:30", 20], ["Tapan Ghosh", "8:44", 35], ["Mina Pal", "8:57", 45], ["Bimal Mondal", "9:20", 30]];
+const odd = (n, t, why, note) => `<div class="ry"><div class="row">${av(n)}<div class="grow"><div class="nm">${n}</div><div class="rs"><b class="ca" style="font-weight:600">${why}</b> · ${t}</div></div></div>${note ? `<div class="meta" style="margin:6px 0 0 48px">${note}</div>` : ""}<div class="two"><button class="sm">Say no</button><button class="sm go">${ic("check", "s")}Approve</button></div></div>`;
+const ODD = odd("Imran Sheikh", "8:58", "640 m away", "“With Class 9 at the sports ground”") + odd("Neha Gupta", "8:55", "A different phone", "Approving makes this the new phone");
+
+group("k", "Checking in on their own phone", "One switch, off at the start. When it is on, the school picks: it counts by itself, or the office checks it first.", [
+  F(phone(nav("Phone check-in") + scr(`<div class="card list">${li("", "Staff check in on their own phone", "The office can still mark anyone", '<span class="sw on"></span>')}</div>${sec("After someone taps")}${opt(true, "It counts by itself", "Saved at once as present or late. Anything odd still waits for you.")}${opt(false, "The office checks it first", "It counts only after you approve it")}${sec("School area", "150 metres")}<div class="area"><i></i><em>${ic("school")}</em></div><div style="height:10px"></div>${chips(["100", "150", "200", "300 m"], 1)}${sec("Late")}<div class="card list">${li("", "Day starts for staff", "", amt("9:00"))}${li("", "Spare minutes", "Late after 9:10", amt("10"))}</div>`), "9:55"),
+    `<b>The switch and the two ways.</b> Everything below the switch shows only when it is on. Phones can be 20 to 50 m off indoors, so the area shouldn't be too small. <i>K1 K2 K3 K10</i>`),
+  F(home(`<div class="hero staff"><div class="k">Thu 3 Dec</div><div class="v">You're at school</div><div class="m">40 m from the gate. The day starts at 9:00.</div>${btn("I'm here", "big", "pin")}</div>`, "8:41"),
+    `<b>Arriving.</b> One card at the top of a staff member's Home, one tap. Location is read only at that moment. <i>K2 K19</i>`),
+  F(home(`<div class="hero ok"><div class="k">Thu 3 Dec</div><div class="v">Present</div><div class="m">Checked in at 8:41</div></div>`, "8:41"),
+    `<b>When it counts by itself.</b> Saved at once. After 9:10 it would say Late, with the minutes. <i>K2 K10</i>`),
+  F(home(`<div class="hero wait"><div class="k">Thu 3 Dec</div><div class="v">Sent at 8:41</div><div class="m">Waiting for the office to approve it. You don't need to do anything.</div></div>`, "8:41"),
+    `<b>When the office checks first.</b> The same tap, but it says plainly that it isn't counted yet. <i>K3</i>`),
+  F(phone(nav("Good morning") + scr(`<div class="hero far"><div class="k">Thu 3 Dec</div><div class="v">640 m away</div></div>`) + sheet(`<div class="st1">You're not at the school</div><div class="meta" style="margin:4px 0 14px">The phone puts you 640 m away. You can still send it, and the office will decide.</div><div class="lab">Where are you?</div><div class="inp foc" style="font-weight:500">With Class 9 at the sports ground</div><div class="gap"></div>${btn("Send to the office", "", "send")}<div class="gap8"></div>${btn("Try again", "sec", "pin")}`), "8:58"),
+    `<b>Too far away.</b> It always waits for the office, in both ways. <i>K4 K5</i>`),
+  F(phone(nav("Good morning") + scr("") + sheet(`<div class="empty" style="padding-top:8px"><span class="ic a">${ic("pin")}</span><h3>Location is off</h3><p>Turn it on so the phone can check you're at the school. It is read only when you tap.</p></div><div class="gap"></div>${btn("Open phone settings")}<div class="gap8"></div>${btn("Not now", "sec")}<div class="meta" style="text-align:center;margin-top:12px">Can't get it to work? The office can mark you.</div>`), "8:40"),
+    `<b>Location is off.</b> Nothing is sent and nobody becomes absent. Without network the tap is kept, sent later, and waits for the office. <i>K8 K9 K15</i>`),
+  F(phone(nav("Staff today", ibtn("gear", "Settings")) + scr(today + `<div class="card pad" style="margin-top:12px"><div class="nm" style="font-size:18px">8 in, 2 to check</div><div class="meta">2 not in yet, 1 on leave</div></div>${sec("To check", "2")}<div class="card">${ODD}</div>${sec("Not in yet", "Tap to mark")}<div class="card list">${li(av("Arjun Sen"), "Arjun Sen", "No check-in", '<span class="sm">Mark</span>')}${li(av("Ramesh Das"), "Ramesh Das", "No smartphone", '<span class="sm">Mark</span>')}</div>${sec("In", "Saved by themselves")}<div class="card list">${CI.map(([n, t, d]) => li(av(n), n, `${t} · ${d} m`, n === "Bimal Mondal" ? '<span class="pill a">20 min late</span>' : '<span class="pill g">Present</span>')).join("")}</div>`), "9:25"),
+    `<b>The office, when it counts by itself.</b> Only four people need a tap, out of thirteen. <i>K4 K6 K11 K15</i>`),
+  F(phone(nav("Staff today", ibtn("gear", "Settings")) + scr(today + `<div class="card pad" style="margin-top:12px"><div class="nm" style="font-size:18px">10 to check</div><div class="meta">None of them count yet. 2 not in yet, 1 on leave</div></div>${sec("Look at these", "2")}<div class="card">${ODD}</div>${sec("These look right", "8")}<div class="card list">${CI.map(([n, t, d]) => li(av(n), n, `${t} · ${d} m${n === "Bimal Mondal" ? " · 20 min late" : ""}`, ibtn("check", "Approve " + n))).join("")}</div>`, "hasfoot") + foot(btn("Approve the 8 that look right", "", "check")), "9:25"),
+    `<b>The office, when it checks first.</b> The odd ones are on top. The button leaves them out, so approving fast is still safe. <i>K3 K4 K16</i>`),
+  F(phone(nav("Staff today") + scr(today) + sheet(`<div class="sh">${av("Neha Gupta", "l")}<div class="grow"><div class="nm">Say no to this check-in?</div><div class="meta">Neha Gupta, 8:55, a different phone</div></div></div><div class="lab" style="margin-top:0">Why</div>${chips(["Use your own phone", "Not at school", "Other"], 0, "gap:6px")}<div class="meta" style="margin:14px 4px 16px">Neha sees this reason. The day goes back to "not in yet", not absent.</div>${btn("Say no")}<div class="gap8"></div>${btn("Back", "sec")}`), "9:27"),
+    `<b>Saying no.</b> It needs a reason, and the person can check in again or ask the office. <i>K6 K14</i>`),
+]);
+
+group("t", "Just tracking payments", "For a school that only wants to know who is paid. Every month adds itself. Nothing to prepare or finalise.", [
+  F(phone(`<div class="band ink">${areas("Payroll")}</div>` + scr(`<div class="hero top"><div class="k">November</div><div class="v tnum">₹3,07,840</div><div class="m">to pay 12 people · added on 1 Dec</div>${btn("Mark who is paid", "", "check")}</div>${sec("Not added yet", "2")}<div class="card list">${li(av("Ramesh Das"), "Ramesh Das", "Type the days worked")}${li(av("Neha Gupta"), "Neha Gupta", "No salary typed")}</div>${sec("From earlier months")}<div class="card list">${li(icn("clock", "a"), "Salary due", "4 people", amt("₹39,240", "ca"))}</div>${sec("Open")}<div class="card list">${li(icn("wallet", "bl"), "Salaries", "Type once, repeats every month")}${li(icn("book", "g"), "Ledger", "Everything added and paid")}${li(icn("rupee", "vi"), "Advances", "2 people")}</div>`, "hastab") + tabs, "10:00"),
+    `<b>The 1st of the month.</b> Last month is already there. Two people can't be added by themselves, and the rest don't wait for them. <i>T1 T6 T7</i>`),
+  F(phone(nav("November", ibtn("more", "More")) + scr(chips(["All 12", "To pay 10", "Paid 2"], 0, "flex-wrap:nowrap;margin-bottom:12px") + `<div class="card list">${[["Ritika Roy", "Paid 1 Dec, bank", 30050, "p"], ["Arjun Sen", "2 days absent, usually ₹34,050", 31650], ["Farah Khan", "", 32550], ["Kavita Nair", "Raise from 16 Nov", 29550], ["Sourav Ganguly", "Paid 1 Dec, bank", 28050, "p"], ["Mou Saha", "", 19610], ["Sunita Das", "Left 20 Nov, advance taken back", 13230], ["Imran Sheikh", "Joined 16 Nov", 10430], ["Priya Bose", "", 56000], ["Tapan Ghosh", "", 26640], ["Mina Pal", "", 16790], ["Bimal Mondal", "Advance −₹1,000", 10890]].map(([n, w, v, p]) => li(av(n), n, w, two(inr(v), p ? "Paid" : "To pay", p ? "cg" : "ca"))).join("")}</div>`, "foot2") + foot(btn("Mark the other 10 as paid"), total("Still to pay", "₹2,47,340")), "10:02"),
+    `<b>Who is paid.</b> Tap a person to pay them, pay a part, or change the amount. The button does everyone left at once. <i>T2 T4 T5</i>`),
+  F(phone(nav("November") + scr("") + sheet(`<div class="sh">${av("Arjun Sen", "l")}<div class="grow"><div class="nm">Arjun Sen</div><div class="meta">Usually ₹34,050</div></div></div><div class="lab" style="margin-top:0">Amount for November</div><div class="inp big foc tnum">₹31,650</div><div class="meta" style="margin:8px 4px 0"><b class="cr" style="font-weight:600">₹2,400 less</b> than usual</div><div class="lab">Why</div><div class="inp" style="font-weight:500">2 days absent</div><div class="meta" style="margin:12px 4px 16px">Only November changes. December goes back to ₹34,050.</div>${btn("Save")}`), "10:03"),
+    `<b>One person gets less, or more.</b> The office types the amount and the reason. mskool doesn't cut anything for absence in this mode. <i>T3 T8 T12</i>`),
+]);
+
+const lrow = (d, t, sub, v, c, bal) => `<div class="row flat"><span class="meta tnum" style="width:46px;flex:none">${d}</span><div class="grow"><div class="nm" style="font-size:15px">${t}</div><div class="rs">${sub}</div></div>${two(`<span class="${c}">${v}</span>`, bal)}</div>`;
+group("l", "Payroll ledger", "Everything that was added, paid or given early, in one list. The same in both ways of running payroll.", [
+  F(phone(nav("Ledger", ibtn("share", "Share")) + scr(`<div class="card pad eq"><span>Owed at the start</span><b class="tnum">₹8,500</b><span>+ Pay added</span><b class="tnum">₹9,48,619</b><span>− Paid</span><b class="tnum">₹9,17,879</b><span class="t">= Salary due</span><b class="t tnum ca">₹39,240</b></div>${ban("bl", "doc", "November is a draft. It joins when you finalise it.", "margin:12px 0")}${chips(["By person", "Every line"], 0)}<div class="card list" style="margin-top:12px">${[["Mou Saha", "Added 58,830, paid 39,220", 19610], ["Tapan Ghosh", "Added 79,920, paid 79,920", 8500], ["Sunita Das", "Added 69,690, paid 62,460", 7230], ["Ramesh Das", "Added 31,050, paid 27,150", 3900], ["Ritika Roy", "Added 90,150, paid 90,150", 0], ["Arjun Sen", "Added 1,00,989, paid 1,00,989", 0]].map(([n, w, v]) => li(av(n), n, w, v ? amt(inr(v), "ca") : '<span class="meta">Nothing due</span>')).join("")}<button class="row flat cg nm">All 12 people</button></div>`), "10:30"),
+    `<b>The sum in four lines.</b> It always ends on the same figure as Salary due. People with something due come first. <i>B1 B2 B4 B5</i>`),
+  F(phone(nav("Sunita Das", ibtn("share", "Share")) + scr(`<div class="card pad"><div class="stat" style="grid-template-columns:1fr 1fr"><div><b class="tnum ca">₹7,230</b><span>Salary due</span></div><div><b class="tnum">₹3,000</b><span>Advance still owed to the school</span></div></div></div>${sec("Every line", "Salary due after")}<div class="card list">${lrow("5 Nov", "Paid", "October pay, bank", "−₹15,000", "", "₹7,230")}${lrow("31 Oct", "October pay", "₹3,000 of advance taken back", "+₹22,230", "cg", "₹22,230")}${lrow("5 Oct", "Paid", "September pay, bank", "−₹22,230", "", "₹0")}${lrow("30 Sep", "September pay", "₹3,000 of advance taken back", "+₹22,230", "cg", "₹22,230")}${lrow("5 Sep", "Paid", "August pay, bank", "−₹25,230", "", "₹0")}${lrow("31 Aug", "August pay", "Full month", "+₹25,230", "cg", "₹25,230")}${lrow("12 Aug", "Advance given", "₹9,000, family wedding", "Advance", "ca", "₹0")}</div><div class="meta" style="margin:12px 4px 0">Lines can't be edited. A mistake is put right with a new line.</div>`), "10:31"),
+    `<b>One person's ledger.</b> Newest first, with what was due after each line. The advance has its own balance on top. <i>B3 B8 B10 B11</i>`),
+  F(phone(nav("Ledger", ibtn("share", "Share")) + scr(chips(["By person", "Every line"], 1) + `<div style="height:10px"></div>` + chips(["All", "Pay added", "Paid", "Advances"], 0, "flex-wrap:nowrap;gap:6px") + `${sec("3 Dec")}<div class="card list">${lrow("", "Ritika Roy", "Payment cancelled: wrong person", "+₹30,050", "cg", "Put back").replace('<span class="meta tnum" style="width:46px;flex:none"></span>', "")}${lrow("", "Ritika Roy", "Paid, November pay, bank", "−₹30,050", "", "Cancelled").replace('<span class="meta tnum" style="width:46px;flex:none"></span>', "")}</div>${sec("5 Nov", "11 payments")}<div class="card list">${[["Ramesh Das", "cash", 6000], ["Bimal Mondal", "cash", 10890], ["Mina Pal", "bank", 16790], ["Tapan Ghosh", "bank", 26640], ["Priya Bose", "bank", 56000]].map(([n, h, v]) => li(av(n), n, `Paid, October pay, ${h}`, amt("−" + inr(v)))).join("")}</div>`), "10:33"),
+    `<b>Every line, and a cancelled payment.</b> Nothing is erased: the payment and the line that puts it back both stay. Drawn after November was finalised. <i>B6 B12</i>`),
+]);
+
+const ORD = "akbcdtelsfgh"; G.sort((a, b) => ORD.indexOf(a.id) - ORD.indexOf(b.id));
+document.getElementById("jump").innerHTML = G.map(g => `<a href="#${g.id}">${g.t}</a>`).join("") + '<a href="#notes">Open choices</a>';
+document.getElementById("out").innerHTML = G.map(g => `<section id="${g.id}"><div class="h2">${g.t}</div><div class="h2s">${g.s}</div><div class="frames">${g.f.join("")}</div></section>`).join("");
+document.querySelectorAll("figcaption").forEach((c, i) => c.insertAdjacentHTML("afterbegin", `${i + 1}. `));
+</script>
+</body>
+</html>

@@ -4071,3 +4071,36 @@ order, or why a screen is empty. Most schools join partway through a session. Th
 
 **Not in this release:** generated attendance, bulk Term 1 marks, "paid up to", promotion and year
 end, the mobile hub, our own cross-school progress view.
+
+## ADR-088 - Payroll: just tracking salary payments, with its own ledger
+
+**Context.** Many schools want only one thing from payroll: whose salary is due and who has been
+paid. Rules: `docs/design/staff-pay-rules.md` (T1-T12, B1-B13). Mockup:
+`docs/design/web/prototype/staff-pay.html`. Full payroll (unpaid days, leave, finalising) is a
+later part and builds on these tables.
+
+**Decision.**
+
+- **The month adds itself.** On the school's day (1st of the next month by default, 1 to 28), every
+  person with a salary gets a slip for the month that ended. The fees worker and cron do it; the
+  first person to open Payroll does it too, so a missed run never leaves a school behind.
+- **Attendance never changes pay here.** One month's amount can be changed with a reason. The next
+  month goes back to the usual pay.
+- **Nobody is guessed.** No salary, paid by the day, or suspended: the person waits in "Not added
+  yet" until someone types the figure. A month already added never gains people on its own.
+- **PF, ESI, professional tax and TDS are typed amounts.** mskool doesn't work them out or file them.
+- **Two kinds of rows.** Slips, old amounts, advances and payments are the working rows.
+  `payroll_ledger_entries` is append-only (a database trigger refuses update and delete) and every
+  write adds its lines in the same transaction. Salary due = owed at the start + pay added - paid,
+  per person. The integration test compares the ledger with the working rows after every step.
+- **A payment always belongs to one month** (or to an old amount). Money for several months is split
+  oldest first. A wrong payment is cancelled with a reason; nothing is deleted. A repeated save with
+  the same batch id records once.
+- **Writes are taken one at a time per branch** with an advisory lock.
+- **Three permissions**: `payroll:read`, `payroll:manage` (salaries, advances, amounts, settings)
+  and `payroll:pay` (record and cancel payments). Only the org admin has them at first. They work for
+  a whole branch, never for a class. Nobody but the org admin changes their own pay.
+- mskool records payments. It never sends money.
+
+**Not in this part:** full payroll, staff attendance and its calendar, phone check-in, staff seeing
+their own slips, payroll on the phone, payroll in the school setup hub.
