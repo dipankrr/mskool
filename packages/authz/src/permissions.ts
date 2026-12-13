@@ -37,6 +37,11 @@ export const RESOURCE_ACTIONS = {
   // ── Staff ─────────────────────────────────────────────────────────────────
   staff: ["create", "read", "update", "delete", "export"],
   leave: ["create", "read", "update", "delete", "approve"],
+  // Salaries (ADR-088). Seeing them is its own permission, apart from `staff:*`:
+  // only the org admin starts with it. `manage` types salaries, advances and a
+  // month's amount; `pay` records and cancels payments, so one person can
+  // prepare and another can pay.
+  payroll: ["read", "manage", "pay"],
 
   // ── Communication ─────────────────────────────────────────────────────────
   announcement: ["create", "read", "update", "delete", "publish"],
@@ -148,7 +153,7 @@ export const RESOURCE_CATEGORIES: Record<string, Resource[]> = {
     "fee_refund",
     "fee_report",
   ],
-  Staff: ["staff", "leave"],
+  Staff: ["staff", "leave", "payroll"],
   Communication: ["announcement"],
   Structure: [
     "school", "class", "section", "subject", "academic_year", "exam",
@@ -192,6 +197,9 @@ export const SENSITIVE_PERMISSIONS = new Set<Permission>([
   // Staff logins ride on staff:update (ADR-035): provisioning and resets mint
   // and re-issue credentials, so a revoked grant must bite immediately here.
   "staff:update",
+  // Who may change what a person is paid, and record money leaving the school.
+  "payroll:manage",
+  "payroll:pay",
 ]);
 
 /**
