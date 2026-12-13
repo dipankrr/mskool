@@ -1,5 +1,5 @@
 import { byRoll } from "./roll-order";
-import { loadSubjectsTaken } from "./subject-lookup";
+import { loadSubjectsTaken, loadTakers, sitsPaper } from "./subject-lookup";
 import { assignmentIsCurrent } from "./assignment-access.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { attendanceToDate } from "./attendance-to-date";
@@ -1066,7 +1066,7 @@ export class ExamMarksService {
     const scheduleIds = schedules.map((row) => row.id);
     const classIds = [...new Set(schedules.map((row) => row.classId))];
 
-    const [componentRows, cohortRows, studentRows] = await Promise.all([
+    const [componentRows, takers, studentRows] = await Promise.all([
       db
         .select({
           scheduleId: examComponents.scheduleId,
@@ -1075,25 +1075,13 @@ export class ExamMarksService {
         .from(examComponents)
         .where(inArray(examComponents.scheduleId, scheduleIds))
         .groupBy(examComponents.scheduleId),
-      db
-        .select({
-          classId: studentEnrollments.classId,
-          sectionId: studentEnrollments.sectionId,
-          n: sql<number>`count(*)::int`,
-        })
-        .from(studentEnrollments)
-        .where(
-          and(
-            eq(studentEnrollments.academicYearId, exam.academicYearId),
-            inArray(studentEnrollments.classId, classIds),
-            inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
-          ),
-        )
-        .groupBy(studentEnrollments.classId, studentEnrollments.sectionId),
+      // Only students who take the subject sit its paper (ADR-079).
+      loadTakers(db, { schoolId, academicYearId: exam.academicYearId, classIds }),
       // Per student per paper: how many parts are entered, how many verified.
       db
         .select({
           scheduleId: studentComponentResults.scheduleId,
+          studentId: studentComponentResults.studentId,
           sectionId: studentEnrollments.sectionId,
           entered: sql<number>`count(*) FILTER (WHERE ${studentComponentResults.resultStatus} <> 'draft')::int`,
           verified: sql<number>`count(*) FILTER (WHERE ${studentComponentResults.resultStatus} IN ('verified', 'published', 'locked'))::int`,
@@ -1127,9 +1115,13 @@ export class ExamMarksService {
       `${scheduleId}|${sectionId ?? ""}`;
     const entered = new Map<string, number>();
     const verified = new Map<string, number>();
+    const paperOf = new Map(schedules.map((p) => [p.id, p]));
+    const takerOf = new Map(takers.map((t) => [t.studentId, t]));
     for (const row of studentRows) {
       const need = parts.get(row.scheduleId) ?? 0;
-      if (need === 0) continue;
+      // Marks of someone who has since dropped the subject don't count as done.
+      const taker = takerOf.get(row.studentId);
+      if (need === 0 || !taker || !sitsPaper(taker, paperOf.get(row.scheduleId)!)) continue;
       const k = key(row.scheduleId, row.sectionId);
       if (row.entered >= need) entered.set(k, (entered.get(k) ?? 0) + 1);
       if (row.verified >= need) verified.set(k, (verified.get(k) ?? 0) + 1);
@@ -1139,7 +1131,7 @@ export class ExamMarksService {
     const allTeachers = new Map<string, { firstName: string; userId: string | null }[]>();
     if (withTeachers) {
       const sectionIds = [
-        ...new Set(cohortRows.map((row) => row.sectionId).filter((id): id is string => id !== null)),
+        ...new Set(takers.map((row) => row.sectionId).filter((id): id is string => id !== null)),
       ];
       if (sectionIds.length > 0) {
         const rows = await db
@@ -1183,14 +1175,16 @@ export class ExamMarksService {
       teachers: { firstName: string; userId: string | null }[];
     }[] = [];
     for (const schedule of schedules) {
-      const cohorts = cohortRows.filter(
-        (row) =>
-          row.classId === schedule.classId &&
-          (schedule.sectionId === null || row.sectionId === schedule.sectionId),
-      );
+      const cohorts: { sectionId: string | null; n: number }[] = [];
+      for (const t of takers) {
+        if (!sitsPaper(t, schedule)) continue;
+        const own = cohorts.find((c) => c.sectionId === t.sectionId);
+        if (own) own.n++;
+        else cohorts.push({ sectionId: t.sectionId, n: 1 });
+      }
       // A section paper whose section has nobody enrolled still gets its row.
       if (schedule.sectionId !== null && cohorts.length === 0) {
-        cohorts.push({ classId: schedule.classId, sectionId: schedule.sectionId, n: 0 });
+        cohorts.push({ sectionId: schedule.sectionId, n: 0 });
       }
       for (const cohort of cohorts) {
         const k = key(schedule.id, cohort.sectionId);

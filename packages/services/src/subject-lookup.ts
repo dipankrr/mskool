@@ -1,5 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { classSubjectMappings, studentSubjectExceptions } from "@repo/db/schema";
+import { classSubjectMappings, studentEnrollments, studentSubjectExceptions } from "@repo/db/schema";
+import { ENROLLED_STATUSES } from "./enrollment-status";
 import type { DbLike } from "./exam-shared";
 
 /**
@@ -79,3 +80,39 @@ export async function loadSubjectsTaken(
   ]);
   return subjectsTaken(classSubjects, input.studentIds, exceptions);
 }
+
+export interface Taker {
+  studentId: string;
+  classId: string;
+  sectionId: string | null;
+  /** The subjects they take this year. */
+  takes: Set<string>;
+}
+
+/** Everyone studying in these classes, each with the subjects they take. */
+export async function loadTakers(exec: DbLike, input: { schoolId: string; academicYearId: string; classIds: readonly string[] }): Promise<Taker[]> {
+  if (input.classIds.length === 0) return [];
+  const enrolled = await exec
+    .select({ studentId: studentEnrollments.studentId, classId: studentEnrollments.classId, sectionId: studentEnrollments.sectionId })
+    .from(studentEnrollments)
+    .where(
+      and(
+        eq(studentEnrollments.schoolId, input.schoolId),
+        eq(studentEnrollments.academicYearId, input.academicYearId),
+        inArray(studentEnrollments.classId, [...input.classIds]),
+        inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
+      ),
+    );
+  const perClass = await Promise.all(
+    [...new Set(enrolled.map((e) => e.classId))].map(async (classId) => {
+      const own = enrolled.filter((e) => e.classId === classId);
+      const taken = await loadSubjectsTaken(exec, { ...input, classId, studentIds: own.map((e) => e.studentId) });
+      return own.map((e) => ({ ...e, takes: taken.get(e.studentId) ?? new Set<string>() }));
+    }),
+  );
+  return perClass.flat();
+}
+
+/** Who sits a paper: its class (or one section of it), less those who don't take the subject. */
+export const sitsPaper = (t: Taker, paper: { classId: string; sectionId: string | null; subjectId: string }): boolean =>
+  t.classId === paper.classId && (paper.sectionId === null || t.sectionId === paper.sectionId) && t.takes.has(paper.subjectId);

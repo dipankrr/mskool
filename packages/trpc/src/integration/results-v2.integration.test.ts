@@ -502,6 +502,33 @@ describe("papers link parts; a subject turned optional keeps its students", () =
     expect(internal!.partId).not.toBeNull();
   }, 60_000);
 
+  it("a paper waits only for the students who take its subject", async () => {
+    const mapping = ids["Biology:m"]!;
+    const choose = (studentId: string, takes: boolean) => classSubjectSetupService.setStudentSubjects(scope, USER, { academicYearId: ids.year!, classId: ids.klass!, changes: [{ studentId, mappingId: mapping, takes }] });
+    const base = { organizationId: scope.organizationId, schoolId: scope.schoolId! };
+    const [exam] = await db.insert(exams).values({ ...base, academicYearId: ids.year!, termId: ids.term!, name: "Elective test", status: "marks_entry", createdBy: USER }).returning();
+    const [paper] = await db.insert(examSubjectSchedules).values({ ...base, examId: exam!.id, classId: ids.klass!, subjectId: ids.Biology!, examDate: "2038-09-28", startTime: "09:00:00", durationMinutes: 60, passMarks: "33.00" }).returning();
+    const [part] = await db.insert(examComponents).values({ ...base, scheduleId: paper!.id, name: "Written", maxMarks: "100.00", passMarks: "33.00", weightagePercentage: "100.00" }).returning();
+    const students = (await classSubjectSetupService.studentSubjects(scope, { academicYearId: ids.year!, classId: ids.klass! })).students.map((s) => s.studentId);
+    const totals = async () => (await examMarksService.progress(scope, exam!.id, false))!.rows.reduce((a, x) => ({ students: a.students + x.students, entered: a.entered + x.entered }), { students: 0, entered: 0 });
+    await assignmentService.updateClassSubjectMapping(scope, mapping, { isElective: true });
+    for (const s of students) if (s !== ids.Riya) await choose(s, false);
+    expect(await totals()).toEqual({ students: 1, entered: 0 });
+    await expect(examConfigService.transition(scope, { id: exam!.id, target: "under_verification" })).rejects.toThrow("1 mark entries");
+
+    // A mark left from someone who has since dropped it doesn't stand in for hers.
+    const mark = { ...base, examId: exam!.id, scheduleId: paper!.id, componentId: part!.id, marksObtained: "50.00", resultStatus: "entered" as const };
+    await db.insert(studentComponentResults).values({ ...mark, studentId: ids.Arun! });
+    expect(await totals()).toEqual({ students: 1, entered: 0 });
+    await expect(examConfigService.transition(scope, { id: exam!.id, target: "under_verification" })).rejects.toThrow("1 mark entries");
+    await db.insert(studentComponentResults).values({ ...mark, studentId: ids.Riya! });
+    expect(await totals()).toEqual({ students: 1, entered: 1 });
+    expect((await examConfigService.transition(scope, { id: exam!.id, target: "under_verification" }))?.status).toBe("under_verification");
+
+    for (const s of students) await choose(s, true);
+    await assignmentService.updateClassSubjectMapping(scope, mapping, { isElective: false });
+  }, 60_000);
+
   it("turning a subject optional ticks every current student", async () => {
     await assignmentService.updateClassSubjectMapping(scope, ids["Biology:m"]!, { isElective: true });
     const choices = await classSubjectSetupService.studentSubjects(scope, { academicYearId: ids.year!, classId: ids.klass! });

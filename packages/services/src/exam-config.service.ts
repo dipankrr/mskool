@@ -5,6 +5,7 @@ import {
   yearVisibilityWhere,
 } from "./academic.service";
 import { refuse } from "./service-error";
+import { loadTakers, sitsPaper } from "./subject-lookup";
 import { examMarksService } from "./exam-marks.service";
 import { scopeWhere, type DataScope } from "@repo/authz";
 import { fromHundredths, toHundredths, weightedDefaultPassMark, describeSchedulePartitionViolations, findSchedulePartitionViolations } from "./exams-maths";
@@ -976,7 +977,7 @@ export class ExamConfigService {
       }
 
       if (input.target === "under_verification") {
-        const gaps = await this.findEntryGaps(tx, exam.id, exam.academicYearId);
+        const gaps = await this.findEntryGaps(tx, exam.schoolId, exam.id, exam.academicYearId);
         if (gaps > 0) {
           throw new Error(
             `${gaps} mark entries are still missing — every student must have every component entered (or marked absent) before results.`,
@@ -985,7 +986,7 @@ export class ExamConfigService {
         // ADR-078: an exam that asks for checking opens Results only when
         // every entered mark is verified.
         if (exam.checkMarks) {
-          const unchecked = await this.findEntryGaps(tx, exam.id, exam.academicYearId, true);
+          const unchecked = await this.findEntryGaps(tx, exam.schoolId, exam.id, exam.academicYearId, true);
           if (unchecked > 0) {
             throw new Error(
               `${unchecked} marks are not checked yet — this exam asks for every mark to be checked before results.`,
@@ -1087,11 +1088,6 @@ export class ExamConfigService {
       .map((m) => ({ classId: m.classId, subjectId: m.subjectId }));
   }
 
-  /**
-   * Entry gaps: cohort students (active enrollments of each schedule's class
-   * — section NULL means all sections of the class) missing a component
-   * result row, plus rows still in draft.
-   */
   /** ADR-078: the school's default for new exams' checking switch. */
   async examDefaults(scope: DataScope) {
     const schoolId = requireSchoolId(scope);
@@ -1112,60 +1108,59 @@ export class ExamConfigService {
     return { checkMarksDefault: row?.checkMarksDefault ?? false };
   }
 
+  /**
+   * Marks still missing: for each paper, the parts not entered for every
+   * student who takes the subject (ADR-079). A student who left it out, or who
+   * has left the school, is neither expected nor counted.
+   */
   private async findEntryGaps(
     tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+    schoolId: string,
     examId: string,
     academicYearId: string,
     /** Count only checked (verified or later) rows as done. */
     checkedOnly = false,
   ): Promise<number> {
-    const schedules = await tx
+    const papers = await tx
       .select({
         id: examSubjectSchedules.id,
         classId: examSubjectSchedules.classId,
         sectionId: examSubjectSchedules.sectionId,
+        subjectId: examSubjectSchedules.subjectId,
       })
       .from(examSubjectSchedules)
       .where(eq(examSubjectSchedules.examId, examId));
-    if (schedules.length === 0) return 0;
+    if (papers.length === 0) return 0;
 
+    const paperIds = papers.map((p) => p.id);
+    const takers = await loadTakers(tx, { schoolId, academicYearId, classIds: [...new Set(papers.map((p) => p.classId))] });
+    const parts = await tx
+      .select({ scheduleId: examComponents.scheduleId, count: sql<number>`count(*)::int` })
+      .from(examComponents)
+      .where(inArray(examComponents.scheduleId, paperIds))
+      .groupBy(examComponents.scheduleId);
+    const entered = await tx
+      .select({ scheduleId: studentComponentResults.scheduleId, studentId: studentComponentResults.studentId, count: sql<number>`count(*)::int` })
+      .from(studentComponentResults)
+      .where(
+        and(
+          inArray(studentComponentResults.scheduleId, paperIds),
+          checkedOnly
+            ? sql`${studentComponentResults.resultStatus} IN ('verified', 'published', 'locked')`
+            : sql`${studentComponentResults.resultStatus} <> 'draft'`,
+        ),
+      )
+      .groupBy(studentComponentResults.scheduleId, studentComponentResults.studentId);
+
+    const partsOf = new Map(parts.map((p) => [p.scheduleId, p.count]));
+    const done = new Map(entered.map((e) => [`${e.scheduleId}|${e.studentId}`, e.count]));
     let gaps = 0;
-    for (const schedule of schedules) {
-      const cohortWhere = schedule.sectionId
-        ? eq(studentEnrollments.sectionId, schedule.sectionId)
-        : eq(studentEnrollments.classId, schedule.classId);
-      const [cohort] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(studentEnrollments)
-        .where(
-          and(
-            eq(studentEnrollments.classId, schedule.classId),
-            eq(studentEnrollments.academicYearId, academicYearId),
-            inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
-            cohortWhere,
-          ),
-        );
-      const [entered] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(studentComponentResults)
-        .where(
-          and(
-            eq(studentComponentResults.scheduleId, schedule.id),
-            checkedOnly
-              ? sql`${studentComponentResults.resultStatus} IN ('verified', 'published', 'locked')`
-              : sql`${studentComponentResults.resultStatus} <> 'draft'`,
-          ),
-        );
-      const [components] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(examComponents)
-        .where(eq(examComponents.scheduleId, schedule.id));
-      const componentCount = components?.count ?? 0;
-      // ROWS, not distinct students: one entered cell per student is still
-      // a half-empty grid. A partially-entered class must not verify.
-      const expected = (cohort?.count ?? 0) * componentCount;
-      const actual = entered?.count ?? 0;
-      gaps += Math.max(0, expected - actual);
+    // PARTS, not students: one part entered per student is still a half-empty
+    // grid, and a partly entered class must not move on.
+    for (const p of papers) {
+      for (const t of takers) {
+        if (sitsPaper(t, p)) gaps += Math.max(0, (partsOf.get(p.id) ?? 0) - (done.get(`${p.id}|${t.studentId}`) ?? 0));
+      }
     }
     return gaps;
   }
