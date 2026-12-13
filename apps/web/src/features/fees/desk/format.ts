@@ -120,10 +120,10 @@ export function printHtml(html: string, onBlocked: () => void) {
   setTimeout(go, 600);
 }
 
-/** CSV text, Excel-friendly (BOM, CRLF); a leading = + - @ can't run as a formula. */
+/** CSV text, Excel-friendly (BOM, CRLF); a leading = + - @ can't run as a formula, while a plain minus figure stays a number. */
 export function toCsv(header: readonly string[], lines: readonly (readonly string[])[]): string {
   const escape = (cell: string) => {
-    const safe = /^[=+\-@]/.test(cell) ? `'${cell}` : cell;
+    const safe = /^[=+\-@]/.test(cell) && !/^-\d+(\.\d+)?$/.test(cell) ? `'${cell}` : cell;
     return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
   };
   return `${String.fromCharCode(0xfeff)}${[header, ...lines].map((line) => line.map(escape).join(",")).join("\r\n")}\r\n`;
