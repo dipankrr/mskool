@@ -278,7 +278,7 @@ describe("tracking salary payments", () => {
     clock("2026-12-31");
     await expect(payrollService.addMonthNow(scope, admin, "2027-01")).rejects.toThrow(/Add December first/);
     clock("2027-01-01");
-    await payrollService.runDueSweep({ schoolId: scope.schoolId! });
+    await payrollService.runDueSweep([scope.schoolId!, otherScope.schoolId!]);
     const info = await payrollBooksService.info(scope);
     expect(info.latestMonth).toBe("2026-12");
     const { dues } = await payrollBooksService.dues(scope, adminUserId);
@@ -309,7 +309,7 @@ describe("tracking salary payments", () => {
     // December is already in the first branch, so the second adds nothing for her.
     expect((await payrollBooksService.month(otherScope, adminUserId, {})).slips).toEqual([]);
     clock("2027-02-01");
-    await payrollService.runDueSweep({ schoolId: scope.schoolId! });
+    await payrollService.runDueSweep([scope.schoolId!, otherScope.schoolId!]);
     expect((await payrollBooksService.month(otherScope, adminUserId, {})).slips).toMatchObject([{ staffId: ids.Mina, advance: "2000.00", net: "14790.00" }]);
     expect((await month()).slips.some((s) => s.staffId === ids.Mina)).toBe(false);
     expect((await payrollBooksService.advances(scope, adminUserId)).advances.find((a) => a.staffId === ids.Mina)?.owed).toBe("0.00");

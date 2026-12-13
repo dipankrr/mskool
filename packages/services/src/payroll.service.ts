@@ -571,7 +571,7 @@ export class PayrollService {
   // -------------------------------------------------------------------------
 
   /** Every branch with a month whose day has come. One branch failing never stops the rest. */
-  async runDueSweep(only?: { schoolId: string }): Promise<{ added: number; failed: number; summary: string }> {
+  async runDueSweep(only?: readonly string[]): Promise<{ added: number; failed: number; summary: string }> {
     const today = todayInIst();
     const branches = await db
       .select({
@@ -581,7 +581,7 @@ export class PayrollService {
         dueDay: payrollSettings.dueDay,
       })
       .from(payrollSettings)
-      .where(only ? eq(payrollSettings.schoolId, only.schoolId) : undefined);
+      .where(only ? inArray(payrollSettings.schoolId, [...only]) : undefined);
     const months = await db.select({ schoolId: payrollMonths.schoolId, month: payrollMonths.month }).from(payrollMonths);
     const have = new Set(months.map((m) => `${m.schoolId}|${m.month}`));
     let added = 0;
