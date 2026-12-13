@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import express, { type Request, type Response } from "express";
-import { academicService, feesBillingService, feesIntegrityService } from "@repo/services";
+import { academicService, feesBillingService, feesIntegrityService, payrollService } from "@repo/services";
 import { env } from "./env";
 
 /**
@@ -12,11 +12,12 @@ import { env } from "./env";
  * `Authorization: Bearer <CRON_SECRET>`. Without the secret configured the
  * route does not exist.
  *
- * One call does both jobs:
+ * One call does three jobs:
  *   1. the monthly sweep: every automatic school's dues up to this month
  *      (idempotent, so calling it hourly or daily is fine);
  *   2. the money check: every fee rule that can be read from stored rows, for
- *      every school with fee data.
+ *      every school with fee data;
+ *   3. payroll's month: salaries whose day has come are added as due (ADR-088).
  *
  * It answers 500 when anything failed or any rule is broken, so the
  * scheduler's "notify on failure" email is the alert. The body says what.
@@ -52,10 +53,11 @@ feesCronRouter.post("/api/cron/fees", async (req: Request, res: Response) => {
     const sessions = await academicService.activateStartedSessions();
     const sweep = await feesBillingService.runMonthlySweep();
     const check = await feesIntegrityService.checkAll();
+    const payroll = await payrollService.runDueSweep();
     feesCronHealth.lastRunAt = new Date();
     feesCronHealth.lastSweep = sweep.summary;
     feesCronHealth.lastBreakCount = check.breaks.length;
-    const ok = sweep.failed === 0 && check.breaks.length === 0;
+    const ok = sweep.failed === 0 && payroll.failed === 0 && check.breaks.length === 0;
     if (!ok) {
       console.error(
         `[fees-cron] ${sweep.summary}; ${check.breaks.length} fee rule break(s) across ${check.schools} school(s)`,
@@ -67,6 +69,7 @@ feesCronRouter.post("/api/cron/fees", async (req: Request, res: Response) => {
     res.status(ok ? 200 : 500).json({
       ok,
       sweep: sweep.summary,
+      payroll: payroll.summary,
       sessionsActivated: sessions.activated,
       schoolsChecked: check.schools,
       breakCount: check.breaks.length,

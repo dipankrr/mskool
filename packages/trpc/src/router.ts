@@ -13,6 +13,7 @@ import { homeworkRouter, portalHomeworkRouter } from "./routers/homework.router"
 import { idCardRouter } from "./routers/id_card.router";
 import { publicSiteRouter } from "./routers/public_site.router";
 import { meRouter } from "./routers/me.router";
+import { payrollRouter } from "./routers/payroll.router";
 import { portalAccessRouter } from "./routers/portal-access.router";
 import { portalAttendanceRouter } from "./routers/portal-attendance.router";
 import { portalFeesRouter } from "./routers/portal-fees.router";
@@ -64,6 +65,8 @@ export const appRouter = router({
   // fee.installment.* (dues + waive), fee.payment.* (record + transitions +
   // refunds), fee.ledger.* (the ledger + opening balances).
   fees: feesRouter,
+  // Payroll (ADR-088): payroll.* and nothing of it in fees. Its own permissions.
+  payroll: payrollRouter,
   // The student portal: portal.enrollment.* — ownership only, no can(). More
   // portal domains join this sub-router as they land.
   portal: portalRouter,

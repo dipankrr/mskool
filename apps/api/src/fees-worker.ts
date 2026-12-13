@@ -1,4 +1,4 @@
-import { feesBillingService } from "@repo/services";
+import { feesBillingService, payrollService } from "@repo/services";
 import { env } from "./env";
 
 /**
@@ -11,6 +11,10 @@ import { env } from "./env";
  * creates that month's dues. Correctness lives in the service (insert-only
  * generator, Redis lease); this file owns the clock, the in-flight guard,
  * the kill switch and graceful shutdown — the homework sweeper's shape.
+ *
+ * Payroll's monthly job (ADR-088) rides on the same tick: it also adds what
+ * became due on the 1st, also only fills gaps, and one clock is easier to keep
+ * running than two.
  *
  * Disabled by default for the same reason as the homework sweeper: test
  * suites drive the sweep directly and must never race a live tick.
@@ -42,6 +46,8 @@ export function startFeesWorker(): FeesWorkerHandle | null {
       if (result.inserted > 0) {
         console.log(`🧾 fees sweep: ${result.summary} (${Date.now() - beganAt}ms)`);
       }
+      const pay = await payrollService.runDueSweep();
+      if (pay.added > 0 || pay.failed > 0) console.log(`💼 payroll sweep: ${pay.summary}`);
     } catch (err) {
       // Logged and retried next tick; the sweep only ever fills gaps.
       console.error("[fees-worker] sweep failed:", err);
