@@ -223,6 +223,17 @@ describe("a day", () => {
   });
 });
 
+it("catching up marks only who has no mark, and never a day off", async () => {
+  const dates = ["2026-11-25", "2026-11-28", "2026-11-29"];
+  const before = (await day("2026-11-25")).people.filter((p) => p.state.kind === "unmarked").length;
+  // The 25th has some marks already, the 28th has none, the 29th is a Sunday.
+  expect(await staffAttendanceService.fillDays(scope, office, dates)).toEqual({ marks: before + 8 });
+  expect((await stateOf("Arjun", "2026-11-25")).kind).toBe("late");
+  expect((await stateOf("Farah", "2026-11-25")).kind).toBe("leave");
+  expect((await stateOf("Bimal", "2026-11-29")).kind).toBe("off");
+  expect(await staffAttendanceService.fillDays(scope, office, dates)).toEqual({ marks: 0 });
+});
+
 describe("leave", () => {
   it("shows the paid and unpaid split before saving, and saves the same (L2, G5)", async () => {
     await staffLeaveService.saveBalances(scope, office, { year: 2026, rows: [{ staffId: ids.Arjun!, typeId: typeId.Casual!, takenBefore: 8 }] });
@@ -299,8 +310,8 @@ describe("the staff calendar", () => {
   it("closing a marked day hides its marks and gives leave back; opening it again brings them back (C8, C9)", async () => {
     const before = (await left("Farah", "Casual")).left!;
     const closed = { from: "2026-11-25", to: "2026-11-25", groups: { teaching: false, office: false } };
-    // Present: Ritika, Arjun, Tapan, Mina. On leave: Farah one day, Kavita half.
-    expect(await staffCalendarService.preview(scope, office, closed)).toEqual({ marksHidden: 4, leaveBack: 1.5, toMark: 0 });
+    // Marked: everyone but Farah and Kavita. On leave: Farah one day, Kavita half.
+    expect(await staffCalendarService.preview(scope, office, closed)).toEqual({ marksHidden: 6, leaveBack: 1.5, toMark: 0 });
     await staffCalendarService.setDays(scope, office, { ...closed, name: "Rain holiday" });
     expect((await stateOf("Arjun", "2026-11-25")).kind).toBe("off");
     expect((await left("Farah", "Casual")).left).toBe(before + 1);
@@ -331,8 +342,8 @@ describe("the register and settings", () => {
   it("adds up, and includes the person who left", async () => {
     const reg = await staffAttendanceService.register(scope, office, "2026-11");
     const row = (name: string) => reg.rows.find((r) => r.person.staffId === ids[name])!;
-    // 25th present, 26th present, two days sick.
-    expect(row("Ritika").totals).toMatchObject({ worked: 2, leave: 2, unpaid: 0 });
+    // Present on the 25th, 26th and 28th, two days sick.
+    expect(row("Ritika").totals).toMatchObject({ worked: 3, leave: 2, unpaid: 0 });
     expect(row("Gone").states[20]).toEqual({ kind: "out" });
     expect(reg.off.teaching.filter((x) => !x)).toHaveLength(19);
     expect(reg.off.office.filter((x) => !x)).toHaveLength(22);

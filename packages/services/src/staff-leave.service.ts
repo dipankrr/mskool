@@ -9,7 +9,7 @@ import { todayInIst } from "./enrollment-status";
 import type { Branch, Reader } from "./payroll-store";
 import { refuse } from "./service-error";
 import { PersonDays, employedOn, leaveDays, leaveYearEnd, leaveYearOf, leaveYearStart, ruleFor, type Leave } from "./staff-attendance-maths";
-import { bare, cancelLeaves, inAttendance, openBook, staffBranch, writeMarks, type Book } from "./staff-attendance-store";
+import { bare, cancelLeaves, inAttendance, openBook, shownTypes, staffBranch, writeMarks, type Book } from "./staff-attendance-store";
 
 const DAY = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 const say = (date: string) => DAY.format(new Date(`${date}T00:00:00Z`)).replace(",", "");
@@ -37,7 +37,7 @@ export class StaffLeaveService {
       year,
       years: Array.from({ length: last - first + 1 }, (_, i) => first + i),
       people: people.map((p) => bare(p, today)),
-      types: book.types,
+      types: shownTypes(book),
       balances: people.flatMap((p) => book.types.map((t) => ({ staffId: p.staffId, typeId: t.id, ...book.of(p.staffId)!.balance(t.id, year) }))),
       typed: people.flatMap((p) =>
         p.balances.filter((x) => x.year === year).map((x) => ({ staffId: p.staffId, typeId: x.typeId, takenBefore: x.takenBefore, allowance: x.allowance })),

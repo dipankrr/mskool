@@ -2,6 +2,7 @@ import {
   archiveLeaveTypeInput,
   cancelStaffLeaveInput,
   clearStaffDaysInput,
+  fillStaffDaysInput,
   saveLeaveBalancesInput,
   saveLeaveTypeInput,
   saveStaffDayInput,
@@ -70,6 +71,10 @@ export const staffAttendanceRouter = router({
     .input(saveStaffDayInput)
     .output(saveStaffDayResultSchema)
     .mutation(({ ctx, input }) => staffAttendanceService.saveDay(ctx.scope, ctx.userId, input)),
+  fillDays: mark()
+    .input(fillStaffDaysInput)
+    .output(z.object({ marks: z.number().int() }))
+    .mutation(({ ctx, input }) => staffAttendanceService.fillDays(ctx.scope, ctx.userId, input.dates)),
 
   // ── Leave ────────────────────────────────────────────────────────────────
   leave: router({

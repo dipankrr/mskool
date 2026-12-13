@@ -57,6 +57,8 @@ export const staffLeaveTypeSchema = z.object({
   halfDays: z.boolean(),
   everyDay: z.boolean(),
   carryLimit: z.number(),
+  /** Removed, but still on leave that was recorded before. Never offered for new leave. */
+  archived: z.boolean(),
 });
 export type StaffLeaveTypeRow = z.infer<typeof staffLeaveTypeSchema>;
 
@@ -284,6 +286,9 @@ export const saveStaffDayResultSchema = z.object({
   /** Not saved: someone else changed these since the screen opened. */
   conflicts: z.array(z.object({ staffId: z.uuid(), name: z.string(), by: z.string().nullable(), state: staffDayStateSchema })),
 });
+
+/** Mark everyone who has no mark on these days present. */
+export const fillStaffDaysInput = z.object({ dates: z.array(isoDate).min(1).max(92) });
 
 export const saveStaffLeaveInput = leaveShape.extend({ note: text(255).optional() });
 export type SaveStaffLeaveInput = z.infer<typeof saveStaffLeaveInput>;

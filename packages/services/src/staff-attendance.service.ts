@@ -20,6 +20,7 @@ import {
   inAttendance,
   leftOn,
   openBook,
+  shownTypes,
   staffBranch,
   writeMarks,
   type Book,
@@ -104,7 +105,7 @@ export class StaffAttendanceService {
           if (state.kind === "out") return [];
           return [{ ...bare(p, date), state, seen: fingerprint(state), left: leftOn(book, days, date), recordSaysAway: p.recordSaysAway }];
         }),
-      types: book.types,
+      types: shownTypes(book),
       lastSaved: last ? { by: last.by, at: last.at.toISOString() } : null,
       gaps: gapsIn(book, later(book.settings.startsOn, back), dayShift(today, -1)).filter((g) => g.date !== date),
     };
@@ -125,7 +126,7 @@ export class StaffAttendanceService {
       dates,
       off: { teaching: teaching.map((r) => r.off), office: office.map((r) => r.off) },
       names: dates.map((_, i) => teaching[i]!.name ?? office[i]!.name),
-      types: book.types,
+      types: shownTypes(book),
       rows: book.people.flatMap((p) => {
         const days = book.of(p.staffId)!;
         const states = dates.map((d) => days.state(d));
@@ -162,7 +163,8 @@ export class StaffAttendanceService {
       off: { off: rule.off, name: rule.name },
       left: leftOn(book, days, date),
       history: [
-        ...marks.map(({ row, by }) => ({
+        // Recording leave takes the old mark off in the same save. That is one thing, so it is one line.
+        ...marks.filter(({ row }) => row.status !== null || !leaves.some((l) => l.row.createdAt.getTime() === row.createdAt.getTime())).map(({ row, by }) => ({
           at: row.createdAt.toISOString(),
           by,
           self: isSelf(row.markedBy),
@@ -211,6 +213,8 @@ export class StaffAttendanceService {
       if (conflicts.length) return { saved: 0, conflicts };
 
       const writes: MarkWrite[] = [];
+      const taken: (typeof staffLeaves.$inferInsert)[] = [];
+      const cancelled: string[] = [];
       for (const { staffId, mark } of todo) {
         const leave = book.leaves.find((l) => l.staffId === staffId && l.fromDate <= date && l.toDate >= date);
         const hasMark = book.of(staffId)!.person.marks.has(date);
@@ -219,11 +223,11 @@ export class StaffAttendanceService {
           if (hasMark) writes.push({ staffId, date, mark: null });
           if (leave && leave.typeId === mark.typeId && leave.half === half) continue;
           if (leave) await carve(tx, b, userId, leave, date);
-          await tx.insert(staffLeaves).values({ ...b, staffId, typeId: mark.typeId, fromDate: date, toDate: date, half, createdBy: userId });
+          taken.push({ ...b, staffId, typeId: mark.typeId, fromDate: date, toDate: date, half, createdBy: userId });
           continue;
         }
         // A one-day leave goes away with the new mark. A longer one stays, and the mark speaks for this day (A4).
-        if (leave && leave.fromDate === leave.toDate) await cancelLeaves(tx, b, userId, [leave.id]);
+        if (leave && leave.fromDate === leave.toDate) cancelled.push(leave.id);
         if (mark.kind === "clear") {
           if (leave && leave.fromDate !== leave.toDate && !hasMark) await carve(tx, b, userId, leave, date);
           if (hasMark) writes.push({ staffId, date, mark: null });
@@ -233,8 +237,32 @@ export class StaffAttendanceService {
           mark.kind === "late" ? { status: "late", minutes: mark.minutes } : mark.kind === "worked_off" ? { status: "worked_off", choice: mark.choice } : { status: mark.kind };
         writes.push({ staffId, date, mark: next });
       }
+      await cancelLeaves(tx, b, userId, cancelled);
+      if (taken.length) await tx.insert(staffLeaves).values(taken);
       await writeMarks(tx, b, userId, writes);
       return { saved: input.people.length, conflicts };
+    });
+  }
+
+  /**
+   * Catching up: everyone who has no mark on these days was present. For a
+   * school that starts part-way, or missed a week. Marks and leave already
+   * there are never touched, and someone whose record says they are away is
+   * left for a person to decide.
+   */
+  async fillDays(scope: DataScope, userId: string, dates: readonly string[]) {
+    const b = staffBranch(scope);
+    const sorted = [...new Set(dates)].sort();
+    return inAttendance(b, async (tx) => {
+      const book = await openBook(tx, b, userId, { from: sorted[0]!, to: sorted.at(-1)! });
+      const writes: MarkWrite[] = [];
+      for (const p of book.people) {
+        if (p.suspended || p.recordSaysAway) continue;
+        const days = book.of(p.staffId)!;
+        for (const date of sorted) if (days.state(date).kind === "unmarked") writes.push({ staffId: p.staffId, date, mark: { status: "present" } });
+      }
+      await writeMarks(tx, b, userId, writes);
+      return { marks: writes.length };
     });
   }
 

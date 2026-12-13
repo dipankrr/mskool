@@ -28,7 +28,6 @@ import {
   type Calendar,
   type Group,
   type Leave,
-  type LeaveType,
   type Mark,
   type Person,
 } from "./staff-attendance-maths";
@@ -85,6 +84,7 @@ const toLeaveType = (r: typeof staffLeaveTypes.$inferSelect): StaffLeaveTypeRow 
   halfDays: r.halfDays,
   everyDay: r.everyDay,
   carryLimit: Number(r.carryLimit),
+  archived: r.archivedAt !== null,
 });
 
 const LEFT: readonly string[] = ["resigned", "retired", "terminated"];
@@ -177,7 +177,7 @@ export type Book = {
   /** The types people can still be given, in order. */
   types: StaffLeaveTypeRow[];
   /** Every type a leave may point to, the ones no longer used included. */
-  allTypes: LeaveType[];
+  allTypes: StaffLeaveTypeRow[];
   people: BookPerson[];
   leaves: LeaveRow[];
   /** `null` for someone who isn't on this branch's staff. */
@@ -301,6 +301,12 @@ export const bare = (p: BookPerson, date: string): AttendancePerson => ({
   leftOn: p.leftOn,
   isMe: p.isMe,
 });
+
+/** What a screen needs to name every leave on it: the types in use, and removed ones that old leave still has. */
+export function shownTypes(book: Book): StaffLeaveTypeRow[] {
+  const ids = new Set([...book.types.map((t) => t.id), ...book.leaves.map((l) => l.typeId)]);
+  return book.allTypes.filter((t) => ids.has(t.id));
+}
 
 /** Days there are to use on one date: what is left, plus what this day's own leave already takes. */
 export function leftOn(book: Book, days: PersonDays, date: string) {
