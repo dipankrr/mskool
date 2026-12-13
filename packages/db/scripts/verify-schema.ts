@@ -185,6 +185,16 @@ async function main() {
   `;
   report("the ledger append-only trigger exists", ledgerTriggers.length === 1, `found ${ledgerTriggers.length}/1`);
 
+  // The payroll ledger keeps the same promise (ADR-088).
+  const payrollTriggers = await sql<{ tgname: string }[]>`
+    SELECT tg.tgname FROM pg_trigger tg
+    JOIN pg_class rel ON rel.oid = tg.tgrelid
+    WHERE rel.relname = 'payroll_ledger_entries'
+      AND tg.tgname = 'payroll_ledger_append_only_trg'
+      AND NOT tg.tgisinternal
+  `;
+  report("the payroll ledger append-only trigger exists", payrollTriggers.length === 1, `found ${payrollTriggers.length}/1`);
+
   // Phase 5's ADR-013 pair: marks can never exceed their component max, and
   // a grading scale locks on first use by a computed result. Same
   // invisible-to-drizzle-kit class, same catalog check.

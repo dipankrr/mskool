@@ -50,3 +50,7 @@ export * from "./homework";
 
 // School setup (ADR-087): day-one answers and steps skipped on purpose.
 export * from "./setup";
+
+// Payroll (ADR-088): salaries, monthly slips, payments, advances and their
+// own append-only ledger. Never touches the fee ledger.
+export * from "./payroll";
