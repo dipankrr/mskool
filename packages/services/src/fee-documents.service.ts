@@ -260,6 +260,16 @@ export class FeeDocumentsService {
     };
   }
 
+  /**
+   * The school's name, address and logo for papers that are not about fees
+   * (salary slips). The extra lines and footer a school typed for its fee
+   * papers stay on its fee papers.
+   */
+  async schoolHeading(scope: DataScope): Promise<PrintIdentity> {
+    const identity = await this.identity(scope, await this.getPrintSettings(scope));
+    return { ...identity, headerLines: [], subLines: [], footerLines: [], titles: {} };
+  }
+
   /** A receipt prints what was recorded on the payment, never a recalculation. */
   async receipt(
     scope: DataScope,

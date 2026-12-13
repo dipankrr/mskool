@@ -106,3 +106,6 @@ export * from "./contracts/student_draft.contract";
 
 // School setup (ADR-087): the setup hub read and its writes.
 export * from "./contracts/setup.contract";
+
+// Payroll: salaries, monthly slips, payments, advances and the payroll ledger (ADR-088).
+export * from "./contracts/payroll.contract";
