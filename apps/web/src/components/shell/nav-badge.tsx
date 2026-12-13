@@ -1,6 +1,7 @@
 "use client";
 
 import { useSetupHealth } from "@/features/academics/desk/data";
+import { usePayrollInfo } from "@/features/payroll/desk/data";
 import { useActiveContextState } from "@/features/session/active-context";
 
 import { shellCopy as t } from "./copy";
@@ -15,19 +16,29 @@ export function NavBadge({ id, on }: { id: NavBadgeKey; on: boolean }) {
   // The sidebar draws before the session context resolves; count only once it has.
   const state = useActiveContextState();
   if (state.status !== "ready") return null;
-  return <Count id={id} on={on} />;
+  return id === "payWaiting" || id === "salaryDue" ? <PayrollCount id={id} on={on} /> : <SetupCount id={id} on={on} />;
 }
 
-function Count({ id, on }: { id: NavBadgeKey; on: boolean }) {
+function PayrollCount({ id, on }: { id: "payWaiting" | "salaryDue"; on: boolean }) {
+  const info = usePayrollInfo().data;
+  const n = (id === "payWaiting" ? info?.waiting : info?.duePeople) ?? 0;
+  return <Pill n={n} on={on} hint={id === "payWaiting" ? t.payWaitingHint(n) : t.salaryDueHint(n)} />;
+}
+
+function SetupCount({ id, on }: { id: "classSetup" | "teachingGaps"; on: boolean }) {
   const health = useSetupHealth();
   const n =
     id === "classSetup"
       ? (health.noSections?.length ?? 0) + (health.noSubjects?.length ?? 0)
       : (health.noTeacher ?? 0) + (health.noClassTeacher ?? 0);
+  return <Pill n={n} on={on} hint={t.badgeHint(n)} />;
+}
+
+function Pill({ n, on, hint }: { n: number; on: boolean; hint: string }) {
   if (!n) return null;
   return (
     <span
-      title={t.badgeHint(n)}
+      title={hint}
       className={
         on
           ? "ml-auto rounded-full bg-[#F5B544]/25 px-[7px] text-[11px] leading-[18px] font-semibold text-[#FFD48A]"

@@ -1,0 +1,117 @@
+"use client";
+
+import type { AppRouter } from "@repo/trpc";
+import type { inferRouterInputs, inferRouterOutputs } from "@trpc/server";
+import { useCallback, useState } from "react";
+import { toast } from "sonner";
+
+import { longDate, monthLong, monthLongYear, paise, printHtml, rupees, rupeesOf, shortDate } from "@/features/fees/desk/format";
+import { useActiveContext } from "@/features/session/active-context";
+import { errorMessage } from "@/lib/errors";
+import { trpc } from "@/lib/trpc/client";
+
+import { payrollCopy as c } from "./copy";
+import type { PayTarget } from "./logic";
+
+export { longDate, monthLong, monthLongYear, paise, rupees, rupeesOf, shortDate };
+
+type Out = inferRouterOutputs<AppRouter>["payroll"];
+export type PayrollInfo = Out["info"];
+export type PayrollHome = Out["home"];
+export type PayMonth = Out["month"];
+export type PayPerson = PayMonth["people"][number];
+export type PaySlip = PayMonth["slips"][number];
+export type PayWaiting = PayMonth["waiting"][number];
+export type PayPayment = PayMonth["payments"][number];
+export type PayDue = Out["dues"]["dues"][number];
+export type SalaryRow = Out["salaries"]["current"][number];
+export type PayPersonPage = Out["person"];
+export type PayAdvance = Out["advances"]["advances"][number];
+export type LedgerLine = Out["ledger"]["lines"]["lines"][number];
+export type PayMode = inferRouterInputs<AppRouter>["payroll"]["recordPayments"]["mode"];
+
+/** The branch every payroll call names, and what this person may do in it. */
+export function usePayrollScope() {
+  const { organizationId, schoolId, schools, membership, has } = useActiveContext();
+  const isOrgAdmin = membership.roleTypes.includes("org_admin");
+  return {
+    scope: { organizationId, schoolId: schoolId ?? "" },
+    isOrgAdmin,
+    /** Nobody changes their own pay except the org admin, so anyone else's own row has no actions. */
+    isLocked: (person: { isMe: boolean } | undefined) => Boolean(person?.isMe) && !isOrgAdmin,
+    branch: schools.find((s) => s.id === schoolId)?.name ?? "",
+    enabled: Boolean(schoolId) && has("payroll:read"),
+    can: { read: has("payroll:read"), manage: has("payroll:manage"), pay: has("payroll:pay") },
+  };
+}
+
+/** Where payroll stands. Shared by every page and the sidebar counts. */
+export function usePayrollInfo() {
+  const { scope, enabled } = usePayrollScope();
+  return trpc.payroll.info.useQuery(scope, { enabled, staleTime: 60_000 });
+}
+
+/** Every payroll figure can move with any payroll write, so they refresh together. */
+export function useRefreshPayroll() {
+  const utils = trpc.useUtils();
+  return useCallback(() => utils.payroll.invalidate(), [utils]);
+}
+
+/**
+ * One save: run it, refresh, say what happened, close. The page behind is up to
+ * date before the dialog goes, so nobody just paid still reads "To pay". A
+ * refusal keeps the dialog open with everything typed still there.
+ */
+export function useSave(onDone: () => void) {
+  const refresh = useRefreshPayroll();
+  const [pending, setPending] = useState(false);
+  const save = async <T,>(work: () => Promise<T>, said: string | ((result: T) => string)) => {
+    if (pending) return;
+    setPending(true);
+    try {
+      const result = await work();
+      await refresh();
+      toast.success(typeof said === "string" ? said : said(result));
+      onDone();
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setPending(false);
+    }
+  };
+  return { pending, save };
+}
+
+/** Salary slips or a ledger, opened in a print window. */
+export function usePayrollPrint() {
+  const { scope } = usePayrollScope();
+  const utils = trpc.useUtils();
+  const slips = trpc.payroll.print.slips.useMutation();
+  const [busy, setBusy] = useState(false);
+  const run = async (load: () => Promise<{ html: string }>) => {
+    setBusy(true);
+    try {
+      printHtml((await load()).html, () => toast.error(c.popup));
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return {
+    busy,
+    printSlips: (slipIds: string[]) => run(() => slips.mutateAsync({ ...scope, slipIds })),
+    printLedger: (staffId: string, year: number) => run(() => utils.payroll.print.ledger.fetch({ ...scope, staffId, year }, { staleTime: 0 })),
+  };
+}
+
+export const byId = <T extends { staffId: string }>(rows: readonly T[]): Map<string, T> => new Map(rows.map((r) => [r.staffId, r]));
+
+/** Unpaid and not on hold: what a payment may be recorded against. */
+export const payable = (slip: Pick<PaySlip, "left" | "held">) => !slip.held && paise(slip.left) > 0n;
+
+export const slipTarget = (slip: PaySlip, name: string): PayTarget => ({ kind: "month", id: slip.id, staffId: slip.staffId, name, month: slip.month, left: slip.left });
+export const dueTarget = (due: PayDue, name: string): PayTarget => ({ kind: due.kind, id: due.id, staffId: due.staffId, name, month: due.month, left: due.left });
+
+/** Their job, or that they left, under a name. */
+export const jobLine = (p: PayPerson) => (p.leftOn ? c.left(shortDate(p.leftOn)) : (p.designation ?? p.employeeCode));

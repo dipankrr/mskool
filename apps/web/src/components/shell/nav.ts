@@ -1,4 +1,5 @@
 import {
+  BanknoteIcon,
   BriefcaseIcon,
   CalendarCheckIcon,
   ClipboardCheckIcon,
@@ -49,7 +50,7 @@ export type NavPage = {
   match?: readonly string[];
 };
 
-export type NavBadgeKey = "classSetup" | "teachingGaps";
+export type NavBadgeKey = "classSetup" | "teachingGaps" | "payWaiting" | "salaryDue";
 
 export type NavAction = { label: string; href: string; permission?: NavPermission };
 
@@ -200,6 +201,22 @@ export const NAV: readonly NavGroup[] = [
           { label: t.pages.staffAttendance, soon: true, permission: "staff:read" },
         ],
         action: { label: t.actions.addStaff, href: "/staff?create=1", permission: "staff:create" },
+      },
+      {
+        // Without `payroll:read` the whole area is missing, not greyed out (rule W2).
+        id: "payroll",
+        label: t.areas.payroll,
+        icon: BanknoteIcon,
+        hue: "staff",
+        pages: [
+          { label: t.pages.payOverview, href: "/payroll", permission: "payroll:read" },
+          { label: t.pages.payMonth, href: "/payroll/month", permission: "payroll:read", badge: "payWaiting" },
+          { label: t.pages.salaryDue, href: "/payroll/due", permission: "payroll:read", badge: "salaryDue" },
+          { label: t.pages.payLedger, href: "/payroll/ledger", permission: "payroll:read", match: ["/payroll/ledger/"] },
+          { label: t.pages.salaries, href: "/payroll/salaries", permission: "payroll:read", match: ["/payroll/salaries/"] },
+          { label: t.pages.advances, href: "/payroll/advances", permission: "payroll:read" },
+          { label: t.pages.paySettings, href: "/payroll/settings", permission: "payroll:read" },
+        ],
       },
       {
         id: "settings",
