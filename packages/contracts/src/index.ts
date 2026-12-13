@@ -109,3 +109,6 @@ export * from "./contracts/setup.contract";
 
 // Payroll: salaries, monthly slips, payments, advances and the payroll ledger (ADR-088).
 export * from "./contracts/payroll.contract";
+
+// Staff attendance, leave and the staff calendar (ADR-089).
+export * from "./contracts/staff-attendance.contract";

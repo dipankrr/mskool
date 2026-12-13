@@ -171,3 +171,8 @@ export * from "./payroll.service";
 export * from "./payroll-money.service";
 export * from "./payroll-books.service";
 export type { PayActor } from "./payroll-store";
+
+// Staff attendance (ADR-089): the day and the register, leave, the staff calendar.
+export * from "./staff-attendance.service";
+export * from "./staff-leave.service";
+export * from "./staff-calendar.service";
