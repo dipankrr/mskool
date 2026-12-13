@@ -50,7 +50,7 @@ export type NavPage = {
   match?: readonly string[];
 };
 
-export type NavBadgeKey = "classSetup" | "teachingGaps" | "payWaiting" | "salaryDue";
+export type NavBadgeKey = "classSetup" | "teachingGaps" | "payWaiting" | "salaryDue" | "staffUnmarked";
 
 export type NavAction = { label: string; href: string; permission?: NavPermission };
 
@@ -197,8 +197,10 @@ export const NAV: readonly NavGroup[] = [
             permission: ["staff:read", "role_assignment:read"] as const satisfies readonly Permission[],
             match: ["/staff/"],
           },
+          { label: t.pages.staffAttendance, href: "/staff/attendance", permission: "staff_attendance:read", match: ["/staff/attendance/"], badge: "staffUnmarked" },
+          { label: t.pages.staffLeave, href: "/staff/leave", permission: "staff_attendance:read", match: ["/staff/leave/"] },
+          { label: t.pages.staffCalendar, href: "/staff/calendar", permission: "staff_attendance:read" },
           { label: t.pages.roles, href: "/roles", permission: "role_permission:read", match: ["/roles/"] },
-          { label: t.pages.staffAttendance, soon: true, permission: "staff:read" },
         ],
         action: { label: t.actions.addStaff, href: "/staff?create=1", permission: "staff:create" },
       },

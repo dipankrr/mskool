@@ -3,6 +3,7 @@
 import { useSetupHealth } from "@/features/academics/desk/data";
 import { usePayrollInfo } from "@/features/payroll/desk/data";
 import { useActiveContextState } from "@/features/session/active-context";
+import { useAttInfo } from "@/features/staff-attendance/desk/data";
 
 import { shellCopy as t } from "./copy";
 import type { NavBadgeKey } from "./nav";
@@ -16,7 +17,13 @@ export function NavBadge({ id, on }: { id: NavBadgeKey; on: boolean }) {
   // The sidebar draws before the session context resolves; count only once it has.
   const state = useActiveContextState();
   if (state.status !== "ready") return null;
+  if (id === "staffUnmarked") return <StaffUnmarked on={on} />;
   return id === "payWaiting" || id === "salaryDue" ? <PayrollCount id={id} on={on} /> : <SetupCount id={id} on={on} />;
+}
+
+function StaffUnmarked({ on }: { on: boolean }) {
+  const n = useAttInfo().data?.unmarkedDays ?? 0;
+  return <Pill n={n} on={on} hint={t.staffUnmarkedHint(n)} />;
 }
 
 function PayrollCount({ id, on }: { id: "payWaiting" | "salaryDue"; on: boolean }) {

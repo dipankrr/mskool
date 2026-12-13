@@ -85,6 +85,7 @@ const RESOURCE_LABELS: Record<string, string> = {
   fee_structure: "Fee plans",
   student_fee_assignment: "Fees per student",
   staff: "Staff",
+  staff_attendance: "Staff attendance and leave",
   leave: "Leave",
   payroll: "Salaries",
   announcement: "Notices",
@@ -133,6 +134,8 @@ const ACTION_OVERRIDES: Record<string, string> = {
   "fee_refund:create": "Refund",
   "homework:create": "Give",
   "staff:delete": "Mark as left",
+  "staff_attendance:mark": "Mark and record leave",
+  "staff_attendance:manage": "Calendar and settings",
 };
 
 export const resourceLabel = (resource: string) => RESOURCE_LABELS[resource] ?? resource.replace(/_/g, " ");

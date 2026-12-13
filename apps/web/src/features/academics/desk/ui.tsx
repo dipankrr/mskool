@@ -45,6 +45,7 @@ export function DeskDialog({
   children,
   confirm,
   dismiss,
+  aside,
   pending,
   danger,
   disabled,
@@ -58,6 +59,8 @@ export function DeskDialog({
   confirm: string;
   /** The way out, when "Cancel" would read as the action itself. */
   dismiss?: string;
+  /** A second, quieter action on the left of the buttons. */
+  aside?: ReactNode;
   pending: boolean;
   danger?: boolean;
   disabled?: boolean;
@@ -81,6 +84,7 @@ export function DeskDialog({
         >
           {children}
           <div className="mt-1 flex justify-end gap-2">
+            {aside ? <span className="mr-auto -ml-3.5">{aside}</span> : null}
             <button type="button" className={btn.ghost} onClick={onClose} disabled={pending}>
               {dismiss ?? c.cancel}
             </button>
