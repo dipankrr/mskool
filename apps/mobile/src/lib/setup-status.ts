@@ -14,7 +14,9 @@ export type SetupStepKey =
   | "subjects"
   | "subjectTypes"
   | "classSubjects"
-  | "workingDays";
+  | "workingDays"
+  | "staffAttendance"
+  | "payroll";
 
 export type SetupStep = {
   key: SetupStepKey;
@@ -25,6 +27,8 @@ export type SetupStep = {
   detail: string;
   icon: AppIconName;
   route: string;
+  /** A school can run without it: listed while it's to do, never holding setup open. */
+  optional?: boolean;
 };
 
 /**
@@ -155,8 +159,35 @@ export function buildSetupSteps(
     ),
   ];
 
-  return steps.filter((item): item is SetupStep => item !== null);
+  // "Not now" in the setup hub leaves a module out here too.
+  const modules = [
+    status.staffAttendance !== "skip" &&
+      step(
+        "staffAttendance",
+        "staff_attendance:manage",
+        status.staffAttendance === "done",
+        waitingFor([status.staffCount > 0, text.needsStaff]),
+        status.staffAttendance === "done" ? text.staffAttendance.done : text.staffAttendance.todo,
+        "attendance",
+        "/staff-days",
+      ),
+    status.payroll !== "skip" &&
+      step(
+        "payroll",
+        "payroll:manage",
+        status.payroll === "done",
+        waitingFor([status.staffCount > 0, text.needsStaff]),
+        status.payroll === "done" ? text.payroll.done : text.payroll.todo,
+        "wallet",
+        "/payroll",
+      ),
+  ].map((item) => (item ? { ...item, optional: true } : null));
+
+  return [...steps, ...modules].filter((item): item is SetupStep => item !== null);
 }
+
+/** What setup needs before the school is ready. */
+export const neededSteps = (steps: readonly SetupStep[]) => steps.filter((step) => !step.optional);
 
 /** The first unfinished step that isn't waiting on another. */
 export function nextSetupStep(steps: readonly SetupStep[]): SetupStep | null {
@@ -164,5 +195,5 @@ export function nextSetupStep(steps: readonly SetupStep[]): SetupStep | null {
 }
 
 export function setupFinished(steps: readonly SetupStep[]): boolean {
-  return steps.every((step) => step.state === "done");
+  return neededSteps(steps).every((step) => step.state === "done");
 }

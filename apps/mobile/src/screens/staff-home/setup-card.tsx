@@ -13,7 +13,7 @@ import { useActiveBranchName, useActiveContext } from "../../hooks/use-active-co
 import { useMe } from "../../hooks/use-me";
 import { usePermissions } from "../../hooks/use-permissions";
 import { copy } from "../../lib/copy";
-import { buildSetupSteps, nextSetupStep, setupFinished } from "../../lib/setup-status";
+import { buildSetupSteps, neededSteps, nextSetupStep, setupFinished } from "../../lib/setup-status";
 import type { SetupStep } from "../../lib/setup-status";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
@@ -120,8 +120,9 @@ export function SetupCard() {
 
   if (!steps || finished) return null;
 
-  const doneCount = steps.filter((step) => step.state === "done").length;
-  const next = nextSetupStep(steps);
+  const needed = neededSteps(steps);
+  const doneCount = needed.filter((step) => step.state === "done").length;
+  const next = nextSetupStep(needed);
 
   return (
     <>
@@ -132,10 +133,10 @@ export function SetupCard() {
               {copy.setup.title(branchName)}
             </ThemedText>
             <ThemedText variant="meta">
-              {copy.setup.progress(doneCount, steps.length)}
+              {copy.setup.progress(doneCount, needed.length)}
             </ThemedText>
           </View>
-          <Meter steps={steps} />
+          <Meter steps={needed} />
         </View>
 
         {expanded ? (
@@ -213,9 +214,9 @@ export function SetupCard() {
         >
           <ThemedText variant="meta">{copy.setup.popupBody(branchName)}</ThemedText>
           <View style={styles.popupMeter}>
-            <Meter steps={steps} />
+            <Meter steps={needed} />
             <ThemedText variant="meta">
-              {copy.setup.progress(doneCount, steps.length)}
+              {copy.setup.progress(doneCount, needed.length)}
             </ThemedText>
           </View>
           <View style={styles.popupSteps}>

@@ -12,6 +12,9 @@ const fresh: SetupStatus = {
   subjectTypeCount: 0,
   classesWithoutSubjects: [],
   hasCalendar: false,
+  staffCount: 0,
+  staffAttendance: "todo",
+  payroll: "todo",
 };
 
 const finished: SetupStatus = {
@@ -23,6 +26,9 @@ const finished: SetupStatus = {
   subjectTypeCount: 3,
   classesWithoutSubjects: [],
   hasCalendar: true,
+  staffCount: 4,
+  staffAttendance: "done",
+  payroll: "done",
 };
 
 const states = (status: SetupStatus, has = everything) =>
@@ -39,7 +45,19 @@ describe("buildSetupSteps", () => {
       subjectTypes: "todo",
       classSubjects: "locked",
       workingDays: "locked",
+      staffAttendance: "locked",
+      payroll: "locked",
     });
+  });
+
+  it("staff attendance and payroll are offered but never hold setup open", () => {
+    const steps = buildSetupSteps({ ...finished, staffAttendance: "todo", payroll: "todo" }, everything);
+    expect(steps.filter((step) => step.optional).map((step) => step.state)).toEqual(["todo", "todo"]);
+    expect(setupFinished(steps)).toBe(true);
+  });
+
+  it("leaves out a module the school said not now to", () => {
+    expect(states({ ...finished, payroll: "skip" })).not.toHaveProperty("payroll");
   });
 
   it("says what a locked step is waiting for", () => {

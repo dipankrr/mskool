@@ -592,6 +592,19 @@ export const copy = {
       needsClasses: "Needs classes first",
       needsSubjects: "Needs subjects first",
       needsSubjectTypes: "Needs subject types first",
+      needsStaff: "Needs staff first",
+      staffAttendance: {
+        title: "Staff attendance",
+        action: "Start staff attendance",
+        todo: "Optional. A minute a day for the office",
+        done: "Running",
+      },
+      payroll: {
+        title: "Payroll",
+        action: "Set up payroll",
+        todo: "Optional. Track payments or run full payroll",
+        done: "Running",
+      },
       session: {
         title: "Session",
         action: "Create the session",
