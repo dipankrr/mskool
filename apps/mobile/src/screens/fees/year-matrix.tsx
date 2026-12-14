@@ -8,7 +8,7 @@ import { feesCopy } from "../../lib/fees-copy";
 import { formatMoney, isPositiveMoney } from "../../lib/money";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, spacing, touch } from "../../theme/tokens";
-import type { DashboardRowData } from "./dashboard-row";
+import type { DashboardRowData } from "./types";
 
 const words = feesCopy.year;
 const LEFT = new Set(["transferred_out", "withdrawn", "expelled"]);
@@ -24,55 +24,48 @@ type Month = { key: string; label: string; current: boolean };
  * Colour is never the only signal: cleared boxes carry a tick, unpaid ones a
  * cross, part paid is split, and each row reads its months aloud. A month after
  * the current one is drawn lighter: its dues exist but aren't owed yet.
+ *
+ * `bare` is the header letters and rows alone, for a screen that has its own
+ * title and card around them.
  */
 export function YearMatrix({
-  title,
+  title = "",
   months,
   rows,
-  showCleared,
+  showCleared = false,
+  bare = false,
+  highlight,
   onOpen,
 }: {
-  title: string;
+  /** Not shown when `bare`. */
+  title?: string;
   months: Month[];
   rows: DashboardRowData[];
   /** Off when the list has more pages: one page can't speak for the class. */
-  showCleared: boolean;
+  showCleared?: boolean;
+  bare?: boolean;
+  /** The month column to wash blue when it isn't the current one: the month being looked at. */
+  highlight?: string;
   onOpen: (row: DashboardRowData) => void;
 }) {
   const current = months.find((month) => month.current);
   const currentIndex = months.findIndex((month) => month.current);
-  const cleared = showCleared ? clearedInMonth(months, rows) : null;
+  const cleared = showCleared && !bare ? clearedInMonth(months, rows) : null;
+  const washed = months.find((month) => month.key === highlight)?.key ?? current?.key;
 
-  return (
-    <Card padless style={styles.card} testID="fees-year">
-      <View style={styles.head}>
-        <View style={styles.headLine}>
-          <ThemedText variant="name">{title}</ThemedText>
-          {current && cleared ? (
-            <ThemedText variant="meta" testID="fees-year-cleared">
-              {words.cleared(current.label, cleared.cleared, cleared.total)}
-            </ThemedText>
-          ) : null}
-        </View>
-        <View style={styles.legend} importantForAccessibility="no-hide-descendants">
-          <Legend state="due" label={words.legend.due} />
-          <Legend state="paid" label={words.legend.paid} />
-          <Legend state="partial" label={words.legend.partial} />
-          <Legend state="upcoming" label={words.legend.upcoming} />
-        </View>
-      </View>
-
+  const body = (
+    <>
       <View style={styles.line} importantForAccessibility="no-hide-descendants">
         <View style={styles.cells}>
           {months.map((month) => (
             <View
               key={month.key}
-              style={[styles.letterCell, month.current ? styles.currentHead : null]}
+              style={[styles.letterCell, month.key === washed ? styles.currentHead : null]}
             >
               <ThemedText
                 variant="tab"
-                color={month.current ? colors.ink : undefined}
-                style={month.current ? styles.currentLetter : null}
+                color={month.key === washed ? colors.ink : undefined}
+                style={month.key === washed ? styles.currentLetter : null}
               >
                 {month.label.slice(0, 1)}
               </ThemedText>
@@ -102,7 +95,7 @@ export function YearMatrix({
               {months.map((month, index) => (
                 <View
                   key={month.key}
-                  style={[styles.cell, month.current ? styles.currentColumn : null]}
+                  style={[styles.cell, month.key === washed ? styles.currentColumn : null]}
                 >
                   <Box
                     state={row.monthStates?.[index] ?? "none"}
@@ -119,6 +112,8 @@ export function YearMatrix({
               <ThemedText
                 variant="caption"
                 numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
                 maxFontSizeMultiplier={1.2}
                 color={amount.color}
               >
@@ -128,16 +123,43 @@ export function YearMatrix({
           </Pressable>
         );
       })}
+    </>
+  );
+
+  if (bare) return <View testID="fees-year">{body}</View>;
+
+  return (
+    <Card padless style={styles.card} testID="fees-year">
+      <View style={styles.head}>
+        <View style={styles.headLine}>
+          <ThemedText variant="name">{title}</ThemedText>
+          {current && cleared ? (
+            <ThemedText variant="meta" testID="fees-year-cleared">
+              {words.cleared(current.label, cleared.cleared, cleared.total)}
+            </ThemedText>
+          ) : null}
+        </View>
+        <View style={styles.legend} importantForAccessibility="no-hide-descendants">
+          <Legend state="due" label={words.legend.due} />
+          <Legend state="paid" label={words.legend.paid} />
+          <Legend state="partial" label={words.legend.partial} />
+          <Legend state="upcoming" label={words.legend.upcoming} />
+        </View>
+      </View>
+
+      {body}
     </Card>
   );
 }
 
 function amountLine(row: DashboardRowData): { text: string; color: string } {
-  const owes = isPositiveMoney(row.dueNow);
+  // Asked about one month, the list says what's owed for that month alone.
+  const due = row.monthDue ?? row.dueNow;
+  const owes = isPositiveMoney(due);
   if (LEFT.has(row.enrollmentStatus) && owes) {
-    return { text: words.left(formatMoney(row.dueNow)), color: colors.tone.critical.fg };
+    return { text: words.left(formatMoney(due)), color: colors.tone.critical.fg };
   }
-  if (owes) return { text: formatMoney(row.dueNow), color: colors.tone.critical.fg };
+  if (owes) return { text: formatMoney(due), color: colors.tone.critical.fg };
   if (!row.billed) return { text: words.notBilled, color: colors.muted };
   return { text: words.paidUp, color: colors.tone.positive.fg };
 }

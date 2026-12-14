@@ -609,13 +609,4 @@ export const feesCopy = {
     save: "Save",
     saved: "Saved.",
   },
-  collectSearch: {
-    title: "Collect payment",
-    meta: "Choose a student",
-    placeholder: "Name or admission number",
-    prompt: "Search for the student who is paying.",
-    empty: "No student matches that.",
-    owes: (amount: string) => `Owes ${amount}`,
-    nothingDue: "Nothing due",
-  },
 } as const;

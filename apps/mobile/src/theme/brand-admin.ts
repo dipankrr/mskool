@@ -149,6 +149,18 @@ export const colors = {
   onBandMuted: palette.bandMuted,
   onBandWash: palette.bandWash,
   onBandLine: palette.bandLine,
+  /**
+   * The Fees tab's mint top (owner, 2026-12-14). On it and in its charts green is
+   * always money received and red is always money due; the pair is checked for
+   * colour-blind separation, and amounts beside it are always written out.
+   */
+  feesTop: "#D3F0DF",
+  onFeesTop: palette.ink,
+  onFeesTopMuted: "rgba(16, 24, 40, 0.72)",
+  onFeesTopWash: "rgba(16, 24, 40, 0.08)",
+  onFeesTopLine: "rgba(16, 24, 40, 0.16)",
+  feesReceived: "#0E5A35",
+  feesDue: "#DB4B35",
   /** Sheet grabber. */
   grabber: palette.grabber,
   tone,

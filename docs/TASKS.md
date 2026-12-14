@@ -25,7 +25,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **Results v2 (ADR-079)**: rules in `docs/design/exam-result-rules.md`; mobile slice plan `docs/design/mobile/07-exams-results-v2.md`. Built on `feat/exam-results-v2` (not pushed): backend (engine, 0063-0065, loader, setup, batch marks, publish / re-issue / correct / lock / unlock, remarks, holds, adjustments, term grades in the carrying exam) and staff mobile M1-M6 (results screen for exam, term and final; batched marks with Medical and remark; pass rules; how results are made; class subject parts / combined / scale; exam form term-grades switch; student subjects and stream; withhold, remark, adjust, lock / unlock); old term-grade screens removed. Open: lock / unlock not walked on a phone (no v2-published exam in demo data); teacher-only login walk; board check A-C through the screens; 40 marks with the network cut; family side reading v2 cards and holds; hub readiness by the lookup; remove old result tables and `term_assessments`; web.
 - **Exams after setup (ADR-078)**: Marks → Results → Published built from `exams-marks-to-publish.html` with the bead stage track. Not walked: a full save from the number pad, checking ticks with checking on, publish from the new sheet, a correction re-issue, iOS, a teacher-only login. Results still need Recalculate; background calculation and hosting the API near the database are open.
 - **Payroll (ADR-088), staff attendance (ADR-089) and phone check-in (ADR-090)**: built on the web and on the phone; staff see their own days, leave and slips. What was not walked is in the three `.kilo/plans/2026-12-14-*.md` files. Needs a new app build (`expo-location`). Next parts: full payroll, staff asking for leave, a "Phones in use" list.
-- **Fees tab redesign**: mockup `docs/design/mobile/prototype/fees-dashboard.html`. Waiting on the owner's answers to 5 questions. Not built.
+- **Fees tab (phone, `fees-tab-v7.html` in the Mint colours of `fees-tab-colors.html`)**: built, see the Done log. Not walked: iOS, TalkBack, a real phone, a closed session, paused dues, a teacher without `fee_report:read`. Open ideas: remind everyone who owes in one go; whether the Students tab takes the mint too. In Android menus the clock turns white on the mint while a menu is open.
 - **Students tab (phone, `students-tab-v7.html`)**: built, see the Done log. Not walked: iOS, TalkBack, a real phone, a school with over 50 students in one list on the new side labels. A phone search skips a parent's second number.
 - **Timetable**: mockup `docs/design/mobile/prototype/timetable.html` (typed-in grid, clash checks, no rooms). Whether bell times are in scope is still open. There is no screen or backend for it yet.
 - **Family app, the other tabs**: Attendance, Homework, Fees and Exams are unchanged since before the Home rebuild. They need backend that does not exist yet: timetable reads, class diary, exam marks for families, notices.
@@ -68,6 +68,22 @@ What is still open, one line each. Last checked against git and the code on 2026
 ---
 
 ## Done log (newest first)
+
+### 2026-12-15 — Fees tab on the phone, rebuilt around who owes and who is paying
+
+- Home: this month's due and the total due are the switch. The month shows a ring (received of billed); the total shows
+  one bar per month, received in green and due in red, with last session as "Old". Tapping a month changes the list
+  below to who hasn't paid for it. "Who is paying?" with Collect stays on screen while scrolling.
+- Students not billed, classes without a fee plan, paused dues and unfinished setup share one solid red block under
+  Collect. It shows only when something is wrong.
+- Highest dues keeps the full year of month boxes (`year-matrix.tsx`). Today shows the cash and UPI split, payments to
+  clear and the latest three.
+- Collect opens a list of every student: class, section, All / Owes / Paid up / Not billed with counts, four sorts,
+  search, list or year view, and it keeps loading as you scroll. `collect-search.tsx` is gone.
+- Server: `fees.dashboard.list` gains `month`, `cursor` and the `class` sort; `desk` gains `previous.paid` and the time
+  of each recent payment. Independent reads in `overview`, `desk` and `list` now run together.
+- Fixed on the way: cancelling, bouncing or reversing a payment left the Fees tab's totals old; Collect named late-made
+  dues by the day they were made ("November" eight times instead of April to November), so Pay on one month missed them.
 
 ### 2026-12-14 — Students tab on the phone, rebuilt as a class register
 

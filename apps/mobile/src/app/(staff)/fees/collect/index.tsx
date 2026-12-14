@@ -1,5 +1,5 @@
-import { CollectSearchScreen } from "../../../../screens/fees/collect-search";
+import { FeesListScreen } from "../../../../screens/fees/list";
 
-export default function CollectSearchRoute() {
-  return <CollectSearchScreen />;
+export default function FeesListRoute() {
+  return <FeesListScreen />;
 }

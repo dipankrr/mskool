@@ -1,0 +1,1005 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fees Tab Revamp</title>
+<style>
+/* ============================================================
+   Fees tab revamp (2026-11-17). Mockup only, no app code.
+   Tokens from apps/mobile/src/theme: Clash Grotesk, type
+   {11,12,13,14,15,16,20,30}, 4-pt spacing, radii 12/16/24/full,
+   one emerald accent, red/amber/slate only as status.
+   Phones are 360 wide. Every money figure on this page adds up:
+   To collect 81,450 = overdue 52,950 + November 28,500;
+   November 2,94,000 billed - 2,65,500 paid = 28,500;
+   the month bars sum to 81,450; class rows sum to 81,450 and 31.
+   ============================================================ */
+@font-face { font-family: Clash; font-weight: 400; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Regular.ttf); }
+@font-face { font-family: Clash; font-weight: 500; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Medium.ttf); }
+@font-face { font-family: Clash; font-weight: 600; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Semibold.ttf); }
+@font-face { font-family: Clash; font-weight: 700; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Bold.ttf); }
+:root {
+  --canvas: #F2F3F7; --surface: #FFFFFF; --ink: #101828; --muted: #5D6674;
+  --hair: rgba(16, 24, 40, 0.08); --line: rgba(16, 24, 40, 0.16);
+  --accent: #0F7A44; --deep: #0B6B3A; --tint: #E8F5EE;
+  --field: #ECEEF3; --chip: #E9EDF3; --chev: #98A2B3;
+  --scrim: rgba(16, 24, 40, 0.45); --grab: #D5DAE2;
+  --amb: #B54708; --amb-t: #FFFAEB; --red: #B42318; --red-t: #FEF3F2; --red-soft: rgba(180, 35, 24, 0.22);
+  --slate: #475467; --slate-t: #F2F4F7;
+  --smoke: rgba(20, 24, 32, 0.94);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { color-scheme: light; }
+body { background: #DADBD6; color: var(--ink); font-family: Clash, system-ui, sans-serif; font-size: 15px; padding: 32px 16px 64px; }
+svg { display: block; flex: none; }
+.i { width: 20px; height: 20px; }
+.i-s { width: 16px; height: 16px; }
+.i-l { width: 22px; height: 22px; }
+
+/* ---------- page around the phones ---------- */
+.wrap { max-width: 1180px; margin: 0 auto; }
+.intro h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.6px; }
+.intro p { margin-top: 6px; color: #3C4450; max-width: 780px; line-height: 1.5; }
+.h2 { margin: 40px 0 14px; font-size: 12px; font-weight: 600; letter-spacing: 0.8px; text-transform: uppercase; color: #3C4450; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
+.grid div { background: rgba(255,255,255,.6); border-radius: 14px; padding: 12px 16px; font-size: 14px; line-height: 1.45; color: #3C4450; }
+.grid b { display: block; color: var(--ink); font-weight: 600; font-size: 15px; margin-bottom: 3px; }
+.grid em { font-style: normal; color: var(--amb); font-weight: 600; }
+.frames { display: flex; flex-wrap: wrap; gap: 36px 24px; align-items: flex-start; }
+figure { width: 360px; max-width: 100%; }
+figcaption { margin-top: 12px; font-size: 13px; color: #3C4450; line-height: 1.5; }
+figcaption b { font-weight: 600; color: var(--ink); }
+figcaption em { font-style: normal; color: var(--amb); font-weight: 600; }
+.notes { display: flex; flex-direction: column; gap: 10px; max-width: 780px; }
+.notes div { background: rgba(255,255,255,.6); border-radius: 14px; padding: 12px 16px; font-size: 14px; line-height: 1.5; color: #3C4450; }
+.notes b { color: var(--ink); font-weight: 600; }
+.notes .n { display: inline-flex; width: 22px; height: 22px; border-radius: 999px; background: var(--amb-t); color: var(--amb); font-size: 12px; font-weight: 700; align-items: center; justify-content: center; margin-right: 6px; }
+.notes .rec { color: var(--deep); font-weight: 600; }
+
+/* ---------- phone ---------- */
+.phone { position: relative; width: 360px; height: 760px; max-width: 100%; background: var(--canvas); border-radius: 32px; overflow: hidden; box-shadow: 0 0 0 1px rgba(16,24,40,.1), 0 14px 34px rgba(16,24,40,.12); }
+.phone.tall { height: auto; padding-bottom: 96px; }
+.status { height: 32px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; }
+.status i { width: 40px; height: 8px; border-radius: 999px; background: var(--ink); opacity: .75; }
+.px { padding: 0 16px; }
+.meta { font-size: 13px; color: var(--muted); }
+.tnum { font-variant-numeric: tabular-nums; }
+.grow { flex: 1; min-width: 0; }
+.clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card { background: var(--surface); border-radius: 16px; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.lbl { font-size: 12px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+.red { color: var(--red); } .amb { color: var(--amb); } .grn { color: var(--deep); } .mut { color: var(--muted); }
+
+/* title row */
+.top { display: flex; align-items: center; gap: 8px; padding: 8px 16px 12px; }
+.top h2 { font-size: 30px; font-weight: 700; letter-spacing: -0.6px; line-height: 1.1; }
+.ib { width: 40px; height: 40px; border-radius: 999px; background: var(--surface); display: flex; align-items: center; justify-content: center; color: var(--ink); flex: none; }
+.top.small { padding: 6px 16px 10px; }
+.top.small h2 { font-size: 20px; letter-spacing: -0.3px; }
+
+/* needs you */
+.need { display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 60px; }
+.need + .need { border-top: 1px solid var(--hair); }
+.need .dot { width: 36px; height: 36px; border-radius: 12px; display: flex; align-items: center; justify-content: center; flex: none; }
+.need b { display: block; font-size: 15px; font-weight: 600; line-height: 1.25; }
+.need span { font-size: 13px; color: var(--muted); }
+.tone-c .dot { background: var(--amb-t); color: var(--amb); } .tone-c b { color: var(--amb); }
+.tone-n .dot { background: var(--slate-t); color: var(--slate); }
+.tone-p .dot { background: var(--tint); color: var(--deep); }
+.chev { color: var(--chev); }
+
+/* money in */
+.money { padding: 14px 16px; }
+.money .cols { display: flex; gap: 0; margin-top: 8px; }
+.money .col { flex: 1; min-width: 0; }
+.money .col + .col { border-left: 1px solid var(--hair); padding-left: 14px; }
+.big { font-size: 30px; font-weight: 700; letter-spacing: -0.6px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.mid { font-size: 20px; font-weight: 600; letter-spacing: -0.3px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.modes { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+.mode { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--field); font-size: 12px; font-weight: 600; color: var(--slate); }
+.mode i { width: 6px; height: 6px; border-radius: 99px; background: var(--slate); }
+
+/* to collect */
+.owe { padding: 14px 16px 16px; }
+.split { display: flex; height: 10px; border-radius: 99px; overflow: hidden; gap: 2px; margin: 12px 0 8px; }
+.split i:nth-child(1) { background: var(--red); }
+.split i:nth-child(2) { background: var(--ink); }
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 8px; height: 8px; border-radius: 3px; }
+.legend b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bars { display: flex; align-items: flex-end; gap: 6px; height: 72px; margin-top: 16px; padding-bottom: 18px; position: relative; }
+.bars div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; position: relative; }
+.bars div i { width: 100%; border-radius: 4px 4px 2px 2px; background: var(--red-soft); }
+.bars div.now i { background: var(--ink); }
+.bars div.old i { background: repeating-linear-gradient(135deg, var(--red-soft) 0 3px, rgba(180,35,24,.10) 3px 6px); }
+.bars div span { position: absolute; bottom: -18px; font-size: 11px; color: var(--muted); font-weight: 500; }
+.bars div.now span { color: var(--ink); font-weight: 600; }
+.bars div.sel i { outline: 2px solid var(--ink); outline-offset: 1px; }
+.tip { position: absolute; top: -30px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: 8px; white-space: nowrap; }
+.rule { height: 1px; background: var(--hair); margin: 14px 0 12px; }
+.prog { height: 6px; border-radius: 99px; background: var(--field); overflow: hidden; margin: 8px 0 6px; }
+.prog i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.row2 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+
+/* v3 money overview: one hero, flat deep green */
+.hero { background: #0A4F2C; color: #fff; border-radius: 24px; padding: 20px 8px 8px; }
+.hm { display: flex; align-items: center; gap: 18px; padding: 0 12px 20px; }
+.ring { position: relative; width: 132px; height: 132px; flex: none; }
+.ring > div { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ring b { font-size: 28px; font-weight: 600; letter-spacing: -0.4px; line-height: 1.1; }
+.ring span { font-size: 12px; color: rgba(255,255,255,.75); }
+.hl { display: flex; align-items: center; gap: 6px; font-size: 13px; color: rgba(255,255,255,.78); }
+.hl i { width: 8px; height: 8px; border-radius: 3px; }
+.h1n { font-size: 32px; font-weight: 600; letter-spacing: -0.6px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.h2n { font-size: 18px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.ht { display: grid; grid-template-columns: 148px 1fr; background: rgba(255,255,255,.10); border-radius: 16px; padding: 12px 14px; }
+.quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.quick div { background: var(--surface); border-radius: 16px; padding: 12px; }
+.quick b { display: block; margin-top: 2px; font-size: 15px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* v4: the Fees home rethought */
+#v4 .scr, #v5 .scr, #v6 .scr { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; padding-bottom: 92px; }
+#v4 .scr::-webkit-scrollbar, #v5 .scr::-webkit-scrollbar, #v6 .scr::-webkit-scrollbar { display: none; }
+.st4 { position: absolute; top: 0; left: 0; right: 0; height: 32px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; background: #0A4F2C; color: #fff; z-index: 5; }
+.st4 i { width: 40px; height: 8px; border-radius: 99px; background: #fff; opacity: .8; }
+.band { background: #0A4F2C; color: #fff; padding: 36px 20px 16px; }
+.bt { display: flex; align-items: center; gap: 8px; }
+.bt h2 { font-size: 20px; font-weight: 600; }
+.gb { width: 40px; height: 40px; border-radius: 99px; background: rgba(255,255,255,.12); display: flex; align-items: center; justify-content: center; }
+.say { margin-top: 14px; font-size: 15px; color: rgba(255,255,255,.8); }
+.huge { font-size: 48px; font-weight: 600; letter-spacing: -1px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.pb { height: 12px; border-radius: 99px; background: #FDB022; overflow: hidden; margin: 12px 0 8px; }
+.pb i { display: block; height: 100%; background: #fff; border-right: 3px solid #0A4F2C; transition: width .3s; }
+.got { display: flex; justify-content: space-between; font-size: 15px; color: rgba(255,255,255,.8); } .got b { color: #fff; font-weight: 600; }
+.sky { display: flex; align-items: flex-end; gap: 6px; height: 92px; margin-top: 16px; }
+.sky button { flex: 1; height: 100%; border: 0; background: none; font: inherit; color: rgba(255,255,255,.7); font-size: 12px; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: 2px; cursor: pointer; padding: 0; }
+.sky i { display: block; } .sky .cap { background: rgba(253,176,34,.42); border-radius: 5px 5px 0 0; transition: background .2s; }
+.sky span { margin-top: 5px; } .sky .on .cap { background: #FDB022; } .sky .on { color: #fff; font-weight: 600; }
+.oth { width: 100%; min-height: 48px; margin-top: 12px; border: 0; border-top: 1px solid rgba(255,255,255,.16); background: none; color: #fff; font: inherit; font-size: 15px; display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 0; }
+.oth b { font-weight: 600; margin-left: auto; font-variant-numeric: tabular-nums; }
+.sky button:focus-visible, .oth:focus-visible { outline: 2px solid #FDB022; outline-offset: 2px; border-radius: 6px; }
+.pay { margin-top: -1px; position: sticky; top: 32px; z-index: 4; padding: 0 16px; background: linear-gradient(#0A4F2C 50%, var(--canvas) 50%); }
+.pay div { height: 60px; border-radius: 20px; background: #fff; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 16px; font-size: 16px; color: var(--muted); box-shadow: 0 4px 14px rgba(16,24,40,.10); }
+.pay em { font-style: normal; height: 44px; padding: 0 18px; border-radius: 14px; background: var(--accent); color: #fff; font-weight: 600; display: flex; align-items: center; }
+.body4 { padding: 12px 16px 0; }
+.todo { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px; font-size: 15px; font-weight: 500; color: var(--amb); }
+.hd { display: flex; align-items: center; justify-content: space-between; margin: 12px 4px 8px; }
+.body4 .list + .hd { margin-top: 22px; }
+.hd h3 { font-size: 20px; font-weight: 600; letter-spacing: -.2px; } .hd h3 b { font-weight: 600; color: var(--deep); margin-left: 4px; }
+.hd span { font-size: 15px; font-weight: 600; color: var(--deep); }
+.pr { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 12px 8px 14px; }
+.pr + .pr { border-top: 1px solid var(--hair); }
+.pr .nm { font-size: 16px; font-weight: 600; line-height: 1.3; } .pr > b { font-size: 16px; font-weight: 600; }
+.call { width: 44px; height: 44px; border-radius: 99px; background: var(--tint); color: var(--deep); display: flex; align-items: center; justify-content: center; flex: none; }
+
+/* v5 hero: two dues as the switch, one picture each */
+#v5 .band, #v6 .band { padding-bottom: 20px; }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+.duo button { border: 0; background: none; font: inherit; color: #fff; text-align: left; padding: 0 0 10px; cursor: pointer; border-bottom: 2px solid rgba(255,255,255,.16); opacity: .62; transition: opacity .2s, border-color .2s; }
+.duo button.on { opacity: 1; border-color: #FDB022; }
+.duo span { display: block; font-size: 14px; } .duo b { display: block; font-size: 32px; font-weight: 600; letter-spacing: -.6px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.duo button:focus-visible { outline: 2px solid #FDB022; outline-offset: 4px; border-radius: 6px; }
+.plot { margin-top: 16px; } .plot svg { width: 100%; height: auto; overflow: visible; }
+.plot text { font-family: Clash, system-ui, sans-serif; fill: rgba(255,255,255,.75); font-size: 12.5px; } .plot .b { fill: #fff; font-weight: 600; font-size: 15px; } .plot .k { fill: #101828; font-weight: 600; font-size: 13px; }
+
+/* v5: the year boxes from year-matrix.tsx */
+.ym { padding: 8px 12px 4px; }
+.yr { display: flex; min-height: 44px; } .yr + .yr { border-top: 1px solid var(--hair); } .yh { min-height: 24px; } .yh + .yr { border-top: 0; }
+.yc { flex: 1; display: flex; } .yc span { flex: 1; padding: 0 1px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 500; color: var(--muted); }
+.yc .now { background: rgba(21,112,239,.10); } .yh .now { color: var(--ink); font-weight: 700; border-radius: 4px 4px 0 0; }
+.yb { width: 100%; height: 20px; border-radius: 4px; display: flex; align-items: center; justify-content: center; } .yb svg { width: 13px; height: 13px; }
+.yb.p { background: var(--accent); color: rgba(255,255,255,.6); } .yb.d { background: var(--red); color: rgba(255,255,255,.6); } .yb.u { background: rgba(180,35,24,.10); color: rgba(180,35,24,.2); }
+.yn { width: 96px; padding-left: 10px; display: flex; flex-direction: column; justify-content: center; } .yn b { font-size: 13px; font-weight: 600; } .yn em { font-style: normal; font-size: 13px; font-weight: 500; color: var(--red); font-variant-numeric: tabular-nums; }
+
+/* v6: the picture drives the list, search works */
+#v6 .plot [data-m] { cursor: pointer; } #v6 .plot [data-m] rect { transition: opacity .2s; } #v6 .plot [data-m].off rect { opacity: .38; } #v6 .plot [data-m].on text { fill: #fff; font-weight: 600; }
+#v6 .plot [data-all] { cursor: pointer; fill: #FDB022; font-weight: 600; }
+.pay input { flex: 1; min-width: 0; height: 44px; border: 0; outline: 0; background: none; font: inherit; font-size: 16px; color: var(--ink); } .pay input::placeholder { color: var(--muted); opacity: 1; }
+#v6 .pay div:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 4px 14px rgba(16,24,40,.10); } #v6 .pay em { cursor: pointer; } #v6 .pay em.x { background: none; color: var(--deep); padding: 0 12px; }
+.found { padding: 12px 16px 0; min-height: 640px; } .found[hidden] { display: none; } .found .meta { margin: 0 4px 8px; } .found + .body4[hidden] { display: none; }
+.wr { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 8px 8px 8px 14px; } .wr + .wr { border-top: 1px solid var(--hair); } .wh { min-height: 26px; padding-top: 6px; padding-bottom: 0; } .wh + .wr { border-top: 0; }
+.wr .w1 { flex: 1; min-width: 0; } .wr .nm { font-size: 15px; font-weight: 600; } .wr .w1 b { font-size: 14px; font-weight: 600; color: var(--red); font-variant-numeric: tabular-nums; }
+.wr .yc { flex: none; width: 138px; } .wr .yb { height: 22px; } .wr .call, .wh i { width: 44px; flex: none; }
+.chq { color: var(--amb); min-height: 52px; }
+
+/* students section */
+.sec { padding: 20px 16px 8px; display: flex; align-items: baseline; justify-content: space-between; }
+.sec h3 { font-size: 20px; font-weight: 600; letter-spacing: -0.3px; }
+.search { height: 48px; border-radius: 12px; background: var(--field); display: flex; align-items: center; gap: 10px; padding: 0 14px; color: var(--muted); font-size: 16px; }
+.search.on { background: var(--surface); box-shadow: inset 0 0 0 2px var(--accent); color: var(--ink); }
+.search .caret { width: 2px; height: 20px; background: var(--accent); margin-left: -8px; }
+.seg { display: flex; background: var(--field); border-radius: 999px; padding: 3px; gap: 2px; }
+.seg span { flex: 1; height: 36px; border-radius: 999px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.seg span em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.seg span.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(16,24,40,.08); }
+.seg span.on em { color: var(--ink); }
+.tools { display: flex; align-items: center; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--hair); font-size: 14px; font-weight: 500; white-space: nowrap; color: var(--ink); }
+.chip.on { background: var(--tint); border-color: var(--accent); color: var(--deep); }
+.views { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--field); margin-left: auto; }
+.views span { width: 34px; height: 32px; border-radius: 999px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.views span.on { background: var(--surface); color: var(--deep); }
+.count { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); padding: 0 2px; }
+.count b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* student rows */
+.list { background: var(--surface); border-radius: 16px; overflow: hidden; }
+.st { display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 68px; }
+.st + .st { border-top: 1px solid var(--hair); }
+.av { width: 40px; height: 40px; border-radius: 999px; background: var(--chip); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; color: var(--slate); flex: none; }
+.st .nm { font-size: 16px; font-weight: 600; letter-spacing: -0.2px; line-height: 1.25; }
+.st .amt { text-align: right; flex: none; }
+.st .amt b { display: block; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.st .amt span { font-size: 13px; color: var(--muted); }
+.st.pressed { background: var(--field); }
+.cbtn { height: 36px; padding: 0 14px; border-radius: 999px; background: var(--tint); color: var(--deep); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.more-load { display: flex; align-items: center; gap: 12px; padding: 14px; border-top: 1px solid var(--hair); }
+.sk { background: var(--field); border-radius: 6px; height: 12px; }
+
+/* class rows */
+.cl { display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 60px; }
+.cl + .cl { border-top: 1px solid var(--hair); }
+.cl .nm { font-size: 16px; font-weight: 600; width: 74px; flex: none; }
+.cl .bar { height: 6px; border-radius: 99px; background: var(--field); overflow: hidden; margin-top: 6px; }
+.cl .bar i { display: block; height: 100%; background: var(--red); border-radius: 99px; opacity: .8; }
+.cl .amt { text-align: right; width: 86px; flex: none; }
+.cl .amt b { display: block; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cl.zero .nm, .cl.zero .amt b { color: var(--muted); }
+
+/* floating collect + tab bar */
+.fab { position: absolute; right: 16px; bottom: 96px; height: 52px; padding: 0 22px 0 18px; border-radius: 999px; background: var(--accent); color: #fff; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; box-shadow: 0 6px 16px rgba(16,24,40,.22); z-index: 5; }
+.fab.low { bottom: 20px; }
+.tabbar { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 64px; border-radius: 24px; background: var(--smoke); display: flex; align-items: center; justify-content: space-around; padding: 0 6px; z-index: 6; box-shadow: 0 10px 30px rgba(16,24,40,.22); }
+.tabbar span { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 4px; min-width: 50px; font-size: 10.5px; font-weight: 600; color: rgba(255,255,255,.6); border-radius: 16px; }
+.tabbar span.on { color: #fff; background: rgba(255,255,255,.14); }
+.tall .tabbar, .tall .fab { position: absolute; }
+
+/* sticky header (scrolled) */
+.stick { background: var(--canvas); padding-bottom: 10px; box-shadow: 0 1px 0 var(--hair); position: relative; z-index: 3; }
+
+/* sheets */
+.scrim { position: absolute; inset: 0; background: var(--scrim); z-index: 7; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface); border-radius: 24px 24px 0 0; z-index: 8; padding: 8px 16px 24px; }
+.grab { width: 40px; height: 5px; border-radius: 99px; background: var(--grab); margin: 0 auto 14px; }
+.brk { background: var(--canvas); border-radius: 12px; padding: 4px 14px; margin: 14px 0; }
+.brk div { display: flex; justify-content: space-between; padding: 9px 0; font-size: 15px; }
+.brk div + div { border-top: 1px solid var(--hair); }
+.brk div b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.brk .tot { font-weight: 600; }
+.primary { height: 52px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.act { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 2px; font-size: 16px; font-weight: 500; }
+.act + .act { border-top: 1px solid var(--hair); }
+.act .dot { width: 36px; height: 36px; border-radius: 12px; background: var(--field); display: flex; align-items: center; justify-content: center; color: var(--ink); flex: none; }
+.act span { display: block; font-size: 13px; color: var(--muted); font-weight: 400; }
+
+/* keyboard */
+.kb { position: absolute; left: 0; right: 0; bottom: 0; height: 252px; background: #D3D6DD; padding: 8px 4px 20px; display: grid; grid-template-rows: repeat(4, 1fr); gap: 8px; z-index: 6; }
+.kb div { display: flex; gap: 5px; justify-content: center; }
+.kb i { flex: 1; max-width: 32px; background: #fff; border-radius: 6px; box-shadow: 0 1px 0 rgba(0,0,0,.18); }
+.kb .sp { max-width: 180px; }
+.kb .wd { max-width: 48px; background: #ADB3BE; }
+
+/* empty */
+.empty { padding: 28px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.empty .ico { width: 56px; height: 56px; border-radius: 18px; display: flex; align-items: center; justify-content: center; margin-bottom: 4px; }
+.empty b { font-size: 16px; font-weight: 600; }
+.empty p { font-size: 14px; color: var(--muted); line-height: 1.45; max-width: 260px; }
+.sbtn { margin-top: 8px; height: 40px; padding: 0 16px; border-radius: 999px; background: var(--tint); color: var(--deep); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.steps { display: flex; gap: 4px; margin-top: 8px; }
+.steps i { flex: 1; height: 4px; border-radius: 99px; background: var(--field); }
+.steps i.d { background: var(--accent); }
+.ghost { opacity: .45; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></symbol>
+    <symbol id="receipt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
+    <symbol id="dots" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></symbol>
+    <symbol id="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></symbol>
+    <symbol id="userx" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="8" r="4"/><path d="M3 20c0-3.5 3-6 7-6s7 2.5 7 6M17 8l4 4M21 8l-4 4"/></symbol>
+    <symbol id="rupee" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h11M7 9h11M7 4h3a4.5 4.5 0 0 1 0 9H7l8 7"/></symbol>
+    <symbol id="phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2"/></symbol>
+    <symbol id="msg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1.4-4A8 8 0 1 1 8 18.6z"/></symbol>
+    <symbol id="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+    <symbol id="vlist" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="vclass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+    <symbol id="vyear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="cross" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 7l10 10M17 7 7 17"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="print" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 9V3h10v6M7 17H4v-8h16v8h-3"/><rect x="7" y="14" width="10" height="7"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 4h-6a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z"/></symbol>
+    <symbol id="sort" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m3.5 12.1-1.4 1.4L12 13.4l-2.1 2.1-1.4-1.4 2.1-2.1-2.1-2.1 1.4-1.4 2.1 2.1 2.1-2.1 1.4 1.4-2.1 2.1z"/></symbol>
+    <symbol id="t-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/></symbol>
+    <symbol id="t-att" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="m8 13 3 3 5-6M8 2v4M16 2v4"/></symbol>
+    <symbol id="t-stu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="4"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6M16 4a4 4 0 0 1 0 8M19 14c2 1 3 3 3 6"/></symbol>
+    <symbol id="t-fee" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M16 15h2"/><path d="M6 6l9-3 1 3"/></symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <div class="intro">
+    <h1>Fees tab revamp</h1>
+    <p>Mockup for review, no app code changed. Built from what the tab does today (<code>apps/mobile/src/screens/fees/index.tsx</code>) and the owner's sketch, re-ordered around the two people who open it all day: the accountant at the counter, who needs to find a student and take money in a few seconds, and the principal, who needs to know how much came in and who still owes. Same palette, type and components as the rest of the staff app.</p>
+  </div>
+
+  <div class="h2">The thinking</div>
+  <div class="grid">
+    <div><b>Counter first</b>Search sits with the list and stays pinned once you scroll, so it is one tap from anywhere on the tab. While searching, every student shows (paid ones too, for paying ahead) with a Collect button on the row.</div>
+    <div><b>Money in, then money owed</b>Two cards that never mix: what came in (today, this month, by mode) and what is still to collect (overdue plus this month). Today's takings, which the server already returns, finally show.</div>
+    <div><b>Nothing hides in a carousel</b>Cheques to clear, paused dues and unbilled students are a short stacked list, not swipe cards with dots. Paused dues can't be missed.</div>
+    <div><b>Lines that add up by eye</b>To collect = Overdue + November. November billed − paid = November due. Bars by month sum to the total. Each figure has one meaning on the tab.</div>
+    <div><b>Less chrome</b>No collapse chevron (the summary scrolls away by itself), no pager (the list loads more as you scroll), one ⋯ menu for Print and Setup instead of three header buttons.</div>
+    <div><b>Follow-up built in</b>A Classes view shows where the money is stuck. Press and hold a student for Collect, call the parent or send a reminder, without opening the fee page.</div>
+  </div>
+
+  <div class="h2">Frames</div>
+  <div class="frames">
+
+    <!-- ============ 1. Whole tab ============ -->
+    <figure>
+      <div class="phone tall">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top">
+          <div class="grow"><h2>Fees</h2><div class="meta">Main Campus · 2026-27</div></div>
+          <div class="ib" title="Payments"><svg class="i"><use href="#receipt"/></svg></div>
+          <div class="ib" title="More"><svg class="i"><use href="#dots"/></svg></div>
+        </div>
+        <div class="px stack">
+          <div class="card">
+            <div class="need tone-c"><div class="dot"><svg class="i"><use href="#clock"/></svg></div><div class="grow"><b>2 cheques to clear</b><span>₹9,000 · mark cleared or bounced</span></div><svg class="i-s chev"><use href="#chev"/></svg></div>
+            <div class="need tone-n"><div class="dot"><svg class="i"><use href="#userx"/></svg></div><div class="grow"><b>4 students have no fees</b><span>Give them a fee plan to bill them</span></div><svg class="i-s chev"><use href="#chev"/></svg></div>
+          </div>
+
+          <div class="card money">
+            <div class="row2"><span class="lbl">Collected</span><svg class="i-s chev"><use href="#chev"/></svg></div>
+            <div class="cols">
+              <div class="col"><div class="meta">Today</div><div class="big">₹12,450</div><div class="meta">7 receipts</div></div>
+              <div class="col"><div class="meta">November</div><div class="mid" style="margin-top:6px">₹2,71,300</div><div class="meta">142 receipts</div></div>
+            </div>
+            <div class="modes"><span class="mode"><i></i>Cash ₹7,200</span><span class="mode"><i></i>UPI ₹5,250</span></div>
+          </div>
+
+          <div class="card owe">
+            <div class="row2"><span class="lbl">To collect</span><span class="meta">31 students</span></div>
+            <div class="big" style="margin-top:6px">₹81,450</div>
+            <div class="split"><i style="flex:52950"></i><i style="flex:28500"></i></div>
+            <div class="legend">
+              <span><i style="background:var(--red)"></i>Overdue <b>₹52,950</b></span>
+              <span><i style="background:var(--ink)"></i>November <b>₹28,500</b></span>
+            </div>
+            <div class="bars" aria-label="Unpaid by month">
+              <div class="old"><i style="height:21%"></i><span>Old</span></div>
+              <div><i style="height:4%"></i><span>Apr</span></div>
+              <div><i style="height:9%"></i><span>May</span></div>
+              <div><i style="height:17%"></i><span>Jun</span></div>
+              <div><i style="height:26%"></i><span>Jul</span></div>
+              <div><i style="height:34%"></i><span>Aug</span></div>
+              <div><i style="height:35%"></i><span>Sep</span></div>
+              <div><i style="height:40%"></i><span>Oct</span></div>
+              <div class="now"><i style="height:100%"></i><span>Nov</span></div>
+            </div>
+            <div class="rule"></div>
+            <div class="row2"><span style="font-size:15px;font-weight:600">November fees</span><span class="grn" style="font-size:14px;font-weight:600">90% paid</span></div>
+            <div class="prog"><i style="width:90.3%"></i></div>
+            <div class="meta tnum">₹2,65,500 paid of ₹2,94,000 billed</div>
+          </div>
+        </div>
+
+        <div class="sec"><h3>Students</h3></div>
+        <div class="px stack" style="gap:10px">
+          <div class="search"><svg class="i"><use href="#search"/></svg>Name or admission no.</div>
+          <div class="seg"><span class="on">Owe <em>31</em></span><span>Paid up <em>89</em></span><span>No fees <em>4</em></span></div>
+          <div class="tools">
+            <span class="chip">All classes <svg class="i-s mut"><use href="#down"/></svg></span>
+            <span class="chip"><svg class="i-s mut"><use href="#sort"/></svg>Oldest</span>
+            <div class="views"><span class="on"><svg class="i-s"><use href="#vlist"/></svg></span><span><svg class="i-s"><use href="#vclass"/></svg></span><span><svg class="i-s"><use href="#vyear"/></svg></span></div>
+          </div>
+          <div class="count"><b>31 students</b>· ₹81,450</div>
+          <div class="list">
+            <div class="st"><div class="av">RD</div><div class="grow"><div class="nm clip">Rohan Das</div><div class="meta">7 B · Roll 14</div></div><div class="amt"><b class="red">₹9,600</b><span class="red">3 months late</span></div></div>
+            <div class="st"><div class="av">PM</div><div class="grow"><div class="nm clip">Priya Mondal</div><div class="meta">4 A · Roll 3</div></div><div class="amt"><b class="red">₹7,950</b><span class="red">3 months late</span></div></div>
+            <div class="st"><div class="av">AS</div><div class="grow"><div class="nm clip">Arjun Saha</div><div class="meta">9 A · Roll 22</div></div><div class="amt"><b class="red">₹6,200</b><span class="red">2 months late</span></div></div>
+            <div class="st"><div class="av">IP</div><div class="grow"><div class="nm clip">Ishita Paul</div><div class="meta">LKG A · Roll 11</div></div><div class="amt"><b class="red">₹1,800</b><span class="red">From last year</span></div></div>
+            <div class="st"><div class="av">SR</div><div class="grow"><div class="nm clip">Sneha Roy</div><div class="meta">2 B · Roll 8</div></div><div class="amt"><b class="red">₹3,400</b><span class="red">1 month late</span></div></div>
+            <div class="st"><div class="av">AS</div><div class="grow"><div class="nm clip">Aditi Sharma</div><div class="meta">6 A · Roll 1</div></div><div class="amt"><b>₹2,450</b><span>Due this month</span></div></div>
+            <div class="more-load"><div class="av" style="background:var(--field)"></div><div class="grow"><div class="sk" style="width:60%"></div><div class="sk" style="width:35%;margin-top:8px"></div></div></div>
+          </div>
+        </div>
+        <div class="fab"><svg class="i"><use href="#rupee"/></svg>Collect</div>
+        <div class="tabbar">
+          <span><svg class="i-l"><use href="#t-home"/></svg>Home</span>
+          <span><svg class="i-l"><use href="#t-att"/></svg>Attendance</span>
+          <span><svg class="i-l"><use href="#t-stu"/></svg>Students</span>
+          <span><svg class="i-l"><use href="#book"/></svg>Homework</span>
+          <span class="on"><svg class="i-l"><use href="#t-fee"/></svg>Fees</span>
+          <span><svg class="i-l"><use href="#dots"/></svg>More</span>
+        </div>
+      </div>
+      <figcaption><b>1 · v1, the whole tab.</b> Needs you (only when something does), Collected, To collect, then Students. The Collected card opens Payments filtered to today. Tapping a month bar filters the list to students owing for that month. The list loads 25 at a time as you reach the end, with a skeleton row instead of page buttons. Collect floats over everything as today. <em>Needs: receipts this month, today by mode, previous-session total apart.</em></figcaption>
+    </figure>
+
+    <!-- ============ 1B. Whole tab, v3 ============ -->
+    <figure>
+      <div class="phone tall">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top">
+          <div class="grow"><h2>Fees</h2><div class="meta">Main Campus · 2026-27</div></div>
+          <div class="ib" title="Payments"><svg class="i"><use href="#receipt"/></svg></div>
+          <div class="ib" title="More"><svg class="i"><use href="#dots"/></svg></div>
+        </div>
+        <div class="px stack">
+          <div class="hero">
+            <div class="hm">
+              <div class="ring" role="img" aria-label="November: 90% received">
+                <svg viewBox="0 0 132 132" width="132" height="132" fill="none" stroke-width="16">
+                  <circle cx="66" cy="66" r="56" stroke="#FFFFFF" stroke-dasharray="313.7 351.9" transform="rotate(-90 66 66)"/>
+                  <circle cx="66" cy="66" r="56" stroke="#FDB022" stroke-dasharray="30.1 351.9" stroke-dashoffset="-317.7" transform="rotate(-90 66 66)"/>
+                </svg>
+                <div><b>90%</b><span>received</span></div>
+              </div>
+              <div class="grow">
+                <div class="hl"><i style="background:#FDB022"></i>November due</div>
+                <div class="h1n">₹28,500</div>
+                <div class="hl" style="margin-top:14px"><i style="background:#fff"></i>Received</div>
+                <div class="h2n">₹2,65,500</div>
+              </div>
+            </div>
+            <div class="ht">
+              <div><div class="hl">Total received</div><div class="h2n">₹23,78,550</div></div>
+              <div><div class="hl">Total due</div><div class="h2n">₹81,450</div></div>
+            </div>
+          </div>
+          <div class="quick">
+            <div><span class="meta">Taken today</span><b>₹12,450</b></div>
+            <div><span class="meta">To clear</span><b>2 cheques</b></div>
+            <div><span class="meta">No fees</span><b>4 students</b></div>
+          </div>
+        </div>
+
+        <div class="sec"><h3>Students</h3></div>
+        <div class="px stack" style="gap:10px">
+          <div class="search"><svg class="i"><use href="#search"/></svg>Name or admission no.</div>
+          <div class="seg"><span class="on">Owe <em>31</em></span><span>Paid up <em>89</em></span><span>No fees <em>4</em></span></div>
+          <div class="tools">
+            <span class="chip">All classes <svg class="i-s mut"><use href="#down"/></svg></span>
+            <span class="chip"><svg class="i-s mut"><use href="#sort"/></svg>Oldest</span>
+            <div class="views"><span class="on"><svg class="i-s"><use href="#vlist"/></svg></span><span><svg class="i-s"><use href="#vclass"/></svg></span><span><svg class="i-s"><use href="#vyear"/></svg></span></div>
+          </div>
+          <div class="count"><b>31 students</b>· ₹81,450</div>
+          <div class="list">
+            <div class="st"><div class="av">RD</div><div class="grow"><div class="nm clip">Rohan Das</div><div class="meta">7 B · Roll 14</div></div><div class="amt"><b class="red">₹9,600</b><span class="red">3 months late</span></div></div>
+            <div class="st"><div class="av">PM</div><div class="grow"><div class="nm clip">Priya Mondal</div><div class="meta">4 A · Roll 3</div></div><div class="amt"><b class="red">₹7,950</b><span class="red">3 months late</span></div></div>
+            <div class="st"><div class="av">AS</div><div class="grow"><div class="nm clip">Arjun Saha</div><div class="meta">9 A · Roll 22</div></div><div class="amt"><b class="red">₹6,200</b><span class="red">2 months late</span></div></div>
+            <div class="st"><div class="av">IP</div><div class="grow"><div class="nm clip">Ishita Paul</div><div class="meta">LKG A · Roll 11</div></div><div class="amt"><b class="red">₹1,800</b><span class="red">From last year</span></div></div>
+            <div class="st"><div class="av">SR</div><div class="grow"><div class="nm clip">Sneha Roy</div><div class="meta">2 B · Roll 8</div></div><div class="amt"><b class="red">₹3,400</b><span class="red">1 month late</span></div></div>
+            <div class="st"><div class="av">AS</div><div class="grow"><div class="nm clip">Aditi Sharma</div><div class="meta">6 A · Roll 1</div></div><div class="amt"><b>₹2,450</b><span>Due this month</span></div></div>
+            <div class="more-load"><div class="av" style="background:var(--field)"></div><div class="grow"><div class="sk" style="width:60%"></div><div class="sk" style="width:35%;margin-top:8px"></div></div></div>
+          </div>
+        </div>
+        <div class="fab"><svg class="i"><use href="#rupee"/></svg>Collect</div>
+        <div class="tabbar">
+          <span><svg class="i-l"><use href="#t-home"/></svg>Home</span>
+          <span><svg class="i-l"><use href="#t-att"/></svg>Attendance</span>
+          <span><svg class="i-l"><use href="#t-stu"/></svg>Students</span>
+          <span><svg class="i-l"><use href="#book"/></svg>Homework</span>
+          <span class="on"><svg class="i-l"><use href="#t-fee"/></svg>Fees</span>
+          <span><svg class="i-l"><use href="#dots"/></svg>More</span>
+        </div>
+      </div>
+      <figcaption><b>1 · v3, one picture.</b> The ring is November: white has come in, yellow is still due. The total sits under it, with both due figures in one column. Today, cheques and students without fees become three small tiles, shown only when there is something to show. Each part opens its own list. <em>Needs: total received till now from the server.</em></figcaption>
+    </figure>
+
+    <!-- ============ 1C. v4, rethought ============ -->
+    <figure>
+      <div class="phone" id="v4">
+        <div class="scr">
+          <div class="band">
+            <div class="bt"><h2>Fees</h2><span class="grow"></span><div class="gb" aria-label="Payments"><svg class="i"><use href="#receipt"/></svg></div><div class="gb" aria-label="More"><svg class="i"><use href="#dots"/></svg></div></div>
+            <div class="say"><span data-l></span></div>
+            <div class="huge" data-due></div>
+            <div class="pb"><i data-bar></i></div>
+            <div class="got"><span><b data-rec></b> received</span><span data-pc></span></div>
+            <div class="sky" data-sky></div>
+            <button class="oth" data-oth></button>
+          </div>
+          <div class="pay"><div><svg class="i-l"><use href="#search"/></svg><span class="grow">Who is paying?</span><em>Collect</em></div></div>
+          <div class="body4">
+            <div class="todo"><svg class="i"><use href="#clock"/></svg><span class="grow">2 cheques to clear</span><svg class="i-s"><use href="#chev"/></svg></div>
+            <div class="hd"><h3>Follow up</h3><span>All 31</span></div>
+            <div class="list">
+            <div class="pr"><div class="av" style="background:#F1ECFD;color:#6941C6">RD</div><div class="grow"><div class="nm clip">Rohan Das</div><div class="meta">3 months late</div></div><b class="tnum">₹9,600</b><div class="call" role="button" aria-label="Call Rohan Das's parent"><svg class="i"><use href="#phone"/></svg></div></div>
+            <div class="pr"><div class="av" style="background:#FFF0E3;color:#C4520A">PM</div><div class="grow"><div class="nm clip">Priya Mondal</div><div class="meta">3 months late</div></div><b class="tnum">₹7,950</b><div class="call" role="button" aria-label="Call Priya Mondal's parent"><svg class="i"><use href="#phone"/></svg></div></div>
+            <div class="pr"><div class="av" style="background:#E3F5F8;color:#0E7490">AS</div><div class="grow"><div class="nm clip">Arjun Saha</div><div class="meta">2 months late</div></div><b class="tnum">₹6,200</b><div class="call" role="button" aria-label="Call Arjun Saha's parent"><svg class="i"><use href="#phone"/></svg></div></div>
+            </div>
+            <div class="hd"><h3>Today <b>₹12,450</b></h3><span>All 7</span></div>
+            <div class="list">
+            <div class="pr"><div class="grow"><div class="nm clip">Nikhil Barua</div><div class="meta">11:42 · UPI</div></div><b class="tnum grn">+ ₹2,450</b></div>
+            <div class="pr"><div class="grow"><div class="nm clip">Fatima Sheikh</div><div class="meta">11:10 · Cash</div></div><b class="tnum grn">+ ₹1,800</b></div>
+            <div class="pr"><div class="grow"><div class="nm clip">Kabir Ghosh</div><div class="meta">10:35 · Cash</div></div><b class="tnum grn">+ ₹2,400</b></div>
+            </div>
+          </div>
+        </div>
+        <div class="st4"><span>9:41</span><i></i></div>
+        <div class="tabbar">
+          <span><svg class="i-l"><use href="#t-home"/></svg>Home</span>
+          <span><svg class="i-l"><use href="#t-att"/></svg>Attendance</span>
+          <span><svg class="i-l"><use href="#t-stu"/></svg>Students</span>
+          <span><svg class="i-l"><use href="#book"/></svg>Homework</span>
+          <span class="on"><svg class="i-l"><use href="#t-fee"/></svg>Fees</span>
+          <span><svg class="i-l"><use href="#dots"/></svg>More</span>
+        </div>
+      </div>
+      <figcaption><b>1 · v4, the Fees home rethought.</b> Try it: tap a month, tap Total, scroll. One question on top (how much is still due), then the two things people come here to do: take a payment and follow up. Yellow is always due, white is always received. The columns show which month the due money belongs to, and they add up to the total. The full student list with its filters moves to its own screen behind "All 31" (frame 2). <em>Needs: received by month, today's latest receipts, the parent's phone.</em></figcaption>
+    </figure>
+
+    <!-- ============ 1D. v5 ============ -->
+    <figure>
+      <div class="phone" id="v5">
+        <div class="scr">
+          <div class="band">
+            <div class="bt"><h2>Fees</h2><span class="grow"></span><div class="gb" aria-label="Payments"><svg class="i"><use href="#receipt"/></svg></div><div class="gb" aria-label="More"><svg class="i"><use href="#dots"/></svg></div></div>
+            <div class="duo" role="tablist">
+              <button role="tab" data-t="0"><span>November due</span><b>₹28,500</b></button>
+              <button role="tab" data-t="1"><span>Total due</span><b>₹81,450</b></button>
+            </div>
+            <div class="plot" data-plot></div>
+          </div>
+          <div class="pay"><div><svg class="i-l"><use href="#search"/></svg><span class="grow">Who is paying?</span><em>Collect</em></div></div>
+          <div class="body4">
+            <div class="todo"><svg class="i"><use href="#clock"/></svg><span class="grow">2 cheques to clear</span><svg class="i-s"><use href="#chev"/></svg></div>
+            <div class="hd"><h3>Highest dues</h3><span>All 31</span></div>
+            <div class="list ym">
+              <div class="yr yh"><div class="yc"><span>A</span><span>M</span><span>J</span><span>J</span><span>A</span><span>S</span><span>O</span><span class="now">N</span><span>D</span><span>J</span><span>F</span><span>M</span></div><div class="yn"></div></div>
+              <div class="yr" aria-label="Rohan Das, ₹9,600 due"><div class="yc"><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb d"><svg><use href="#cross"/></svg></i></span><span><i class="yb d"><svg><use href="#cross"/></svg></i></span><span><i class="yb d"><svg><use href="#cross"/></svg></i></span><span class="now"><i class="yb d"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span></div><div class="yn"><b class="clip">Rohan Das</b><em>₹9,600</em></div></div>
+              <div class="yr" aria-label="Priya Mondal, ₹7,950 due"><div class="yc"><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb d"><svg><use href="#cross"/></svg></i></span><span><i class="yb d"><svg><use href="#cross"/></svg></i></span><span class="now"><i class="yb d"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span></div><div class="yn"><b class="clip">Priya Mondal</b><em>₹7,950</em></div></div>
+              <div class="yr" aria-label="Arjun Saha, ₹6,200 due"><div class="yc"><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb d"><svg><use href="#cross"/></svg></i></span><span class="now"><i class="yb d"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span></div><div class="yn"><b class="clip">Arjun Saha</b><em>₹6,200</em></div></div>
+              <div class="yr" aria-label="Sneha Roy, ₹3,400 due"><div class="yc"><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb d"><svg><use href="#cross"/></svg></i></span><span class="now"><i class="yb d"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span></div><div class="yn"><b class="clip">Sneha Roy</b><em>₹3,400</em></div></div>
+              <div class="yr" aria-label="Sourav Dey, ₹2,650 due"><div class="yc"><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span><i class="yb p"><svg><use href="#check"/></svg></i></span><span class="now"><i class="yb d"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span><span><i class="yb u"><svg><use href="#cross"/></svg></i></span></div><div class="yn"><b class="clip">Sourav Dey</b><em>₹2,650</em></div></div>
+            </div>
+            <div class="hd"><h3>Today <b>₹12,450</b></h3><span>All 7</span></div>
+            <div class="list">
+            <div class="pr"><div class="grow"><div class="nm clip">Nikhil Barua</div><div class="meta">11:42 · UPI</div></div><b class="tnum grn">+ ₹2,450</b></div>
+            <div class="pr"><div class="grow"><div class="nm clip">Fatima Sheikh</div><div class="meta">11:10 · Cash</div></div><b class="tnum grn">+ ₹1,800</b></div>
+            <div class="pr"><div class="grow"><div class="nm clip">Kabir Ghosh</div><div class="meta">10:35 · Cash</div></div><b class="tnum grn">+ ₹2,400</b></div>
+            </div>
+          </div>
+        </div>
+        <div class="st4"><span>9:41</span><i></i></div>
+        <div class="tabbar">
+          <span><svg class="i-l"><use href="#t-home"/></svg>Home</span>
+          <span><svg class="i-l"><use href="#t-att"/></svg>Attendance</span>
+          <span><svg class="i-l"><use href="#t-stu"/></svg>Students</span>
+          <span><svg class="i-l"><use href="#book"/></svg>Homework</span>
+          <span class="on"><svg class="i-l"><use href="#t-fee"/></svg>Fees</span>
+          <span><svg class="i-l"><use href="#dots"/></svg>More</span>
+        </div>
+      </div>
+      <figcaption><b>1 · v5.</b> Try it: tap November due or Total due, scroll. Both dues are always on screen; the one you tap drives the picture. November shows the month so far: white (received) fills up and yellow (due) shrinks. Total shows which months the dues are stuck in. Highest dues uses the year boxes already built, for the five students who owe most; tap one to open their fee page, hold to call or collect. "All 31" opens the full list with its List, Classes and Year views. <em>Needs: money received day by day this month, and in total; today's latest receipts.</em></figcaption>
+    </figure>
+
+    <!-- ============ 1E. v6 ============ -->
+    <figure>
+      <div class="phone" id="v6">
+        <div class="scr">
+          <div class="band">
+            <div class="bt"><h2>Fees</h2><span class="grow"></span><div class="gb" aria-label="Payments"><svg class="i"><use href="#receipt"/></svg></div><div class="gb" aria-label="More"><svg class="i"><use href="#dots"/></svg></div></div>
+            <div class="duo" role="tablist">
+              <button role="tab" data-t="0"><span>November due</span><b>₹28,500</b></button>
+              <button role="tab" data-t="1"><span>Total due</span><b>₹81,450</b></button>
+            </div>
+            <div class="plot" data-plot></div>
+          </div>
+          <div class="pay"><div><svg class="i-l"><use href="#search"/></svg><input aria-label="Who is paying?" placeholder="Who is paying?" autocomplete="off" spellcheck="false"><em role="button" tabindex="0" data-go>Collect</em></div></div>
+          <div class="found" data-found hidden></div>
+          <div class="body4">
+            <div data-who></div>
+            <div class="hd" style="margin-bottom:2px"><h3>Today <b>₹12,450</b></h3><span>All 7</span></div>
+            <div class="meta tnum" style="margin:0 4px 10px">Cash ₹7,200 · UPI ₹5,250</div>
+            <div class="list">
+            <div class="pr chq"><svg class="i"><use href="#clock"/></svg><div class="grow"><div class="nm">2 cheques to clear</div></div><b class="tnum">₹9,000</b><svg class="i-s chev"><use href="#chev"/></svg></div>
+            <div class="pr"><div class="grow"><div class="nm clip">Nikhil Barua</div><div class="meta">11:42 · UPI</div></div><b class="tnum grn">+ ₹2,450</b></div>
+            <div class="pr"><div class="grow"><div class="nm clip">Fatima Sheikh</div><div class="meta">11:10 · Cash</div></div><b class="tnum grn">+ ₹1,800</b></div>
+            <div class="pr"><div class="grow"><div class="nm clip">Kabir Ghosh</div><div class="meta">10:35 · Cash</div></div><b class="tnum grn">+ ₹2,400</b></div>
+            </div>
+          </div>
+        </div>
+        <div class="st4"><span>9:41</span><i></i></div>
+        <div class="tabbar">
+          <span><svg class="i-l"><use href="#t-home"/></svg>Home</span>
+          <span><svg class="i-l"><use href="#t-att"/></svg>Attendance</span>
+          <span><svg class="i-l"><use href="#t-stu"/></svg>Students</span>
+          <span><svg class="i-l"><use href="#book"/></svg>Homework</span>
+          <span class="on"><svg class="i-l"><use href="#t-fee"/></svg>Fees</span>
+          <span><svg class="i-l"><use href="#dots"/></svg>More</span>
+        </div>
+      </div>
+      <figcaption><b>1 · v6.</b> Try it: tap Total due, then tap August; type "ro" in Who is paying?. The picture now drives the list: tap a month and you see who owes for it. November says whether you are ahead of last month. The boxes show the last six months only, so call fits back on the row. Cash and UPI are split for the end-of-day count, and cheques sit with today's payments. <em>Needs, on top of v5: last month's received by this day, and a list filter for one month.</em></figcaption>
+    </figure>
+
+    <!-- ============ 2. Scrolled ============ -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="stick">
+          <div class="top small">
+            <div class="grow"><h2>Fees</h2></div>
+            <div class="ib"><svg class="i"><use href="#receipt"/></svg></div>
+            <div class="ib"><svg class="i"><use href="#dots"/></svg></div>
+          </div>
+          <div class="px stack" style="gap:10px">
+            <div class="search"><svg class="i"><use href="#search"/></svg>Name or admission no.</div>
+            <div class="seg"><span class="on">Owe <em>5</em></span><span>Paid up <em>4</em></span><span>No fees <em>0</em></span></div>
+          </div>
+        </div>
+        <div class="px stack" style="gap:10px;margin-top:10px">
+          <div class="tools">
+            <span class="chip on">Class 7 <svg class="i-s"><use href="#x"/></svg></span>
+            <span class="chip"><svg class="i-s mut"><use href="#sort"/></svg>Oldest</span>
+            <div class="views"><span class="on"><svg class="i-s"><use href="#vlist"/></svg></span><span><svg class="i-s"><use href="#vclass"/></svg></span><span><svg class="i-s"><use href="#vyear"/></svg></span></div>
+          </div>
+          <div class="count"><b>5 students</b>· ₹17,050</div>
+          <div class="list">
+            <div class="st"><div class="av">RD</div><div class="grow"><div class="nm clip">Rohan Das</div><div class="meta">7 B · Roll 14</div></div><div class="amt"><b class="red">₹9,600</b><span class="red">3 months late</span></div></div>
+            <div class="st"><div class="av">TB</div><div class="grow"><div class="nm clip">Tanmoy Biswas</div><div class="meta">7 A · Roll 6</div></div><div class="amt"><b class="red">₹2,400</b><span class="red">1 month late</span></div></div>
+            <div class="st"><div class="av">MK</div><div class="grow"><div class="nm clip">Meher Khan</div><div class="meta">7 A · Roll 19</div></div><div class="amt"><b>₹2,400</b><span>Due this month</span></div></div>
+            <div class="st"><div class="av">DN</div><div class="grow"><div class="nm clip">Debanjan Nath</div><div class="meta">7 B · Roll 2</div></div><div class="amt"><b>₹2,400</b><span>Due this month</span></div></div>
+            <div class="st"><div class="av">RB</div><div class="grow"><div class="nm clip">Riya Bose</div><div class="meta">7 B · Roll 21</div></div><div class="amt"><b>₹250</b><span>Due this month</span></div></div>
+          </div>
+        </div>
+        <div class="fab low"><svg class="i"><use href="#rupee"/></svg>Collect</div>
+      </div>
+      <figcaption><b>2 · Scrolled, filtered to Class 7.</b> The title shrinks and search with the Owe / Paid up / No fees switch pins to the top, so the list gets the screen without a collapse button. The tab bar hides on scroll (as now) and Collect drops with it. The counts on the switch follow the class filter. <em>Needs: the list to return all three counts, not just its own total.</em></figcaption>
+    </figure>
+
+    <!-- ============ 3. Search at the counter ============ -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="stick">
+          <div class="top small">
+            <div class="grow"><h2>Collect</h2></div>
+            <span class="meta" style="font-size:15px;color:var(--deep);font-weight:600">Cancel</span>
+          </div>
+          <div class="px"><div class="search on"><svg class="i"><use href="#search"/></svg>ro<span class="caret"></span><span class="grow"></span><svg class="i-s mut"><use href="#x"/></svg></div></div>
+        </div>
+        <div class="px stack" style="gap:10px;margin-top:10px">
+          <div class="count">All students · 3 found</div>
+          <div class="list">
+            <div class="st"><div class="av">RD</div><div class="grow"><div class="nm clip"><u>Ro</u>han Das</div><div class="meta"><span class="red">₹9,600 due</span> · 7 B</div></div><span class="cbtn">Collect</span></div>
+            <div class="st"><div class="av">RS</div><div class="grow"><div class="nm clip"><u>Ro</u>hit Sen</div><div class="meta"><span class="grn">Paid up</span> · 5 A</div></div><span class="cbtn">Collect</span></div>
+            <div class="st"><div class="av">AR</div><div class="grow"><div class="nm clip">Anika <u>Ro</u>y</div><div class="meta">No fees yet · UKG A</div></div><svg class="i-s chev"><use href="#chev"/></svg></div>
+          </div>
+          <div class="meta" style="padding:0 4px">Admission numbers work too: <b style="color:var(--ink);font-weight:600">DEMO-0014</b></div>
+        </div>
+        <div class="kb">
+          <div><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div><i class="wd"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="wd"></i></div>
+          <div><i class="wd"></i><i class="sp"></i><i class="wd"></i></div>
+        </div>
+      </div>
+      <figcaption><b>3 · At the counter.</b> Tapping Collect (or the search box) puts the tab into search with the keyboard up. Results ignore the Owe filter, so a paid-up student can pay ahead. Collect on the row goes straight to the Collect screen for that student; tapping the name opens their fee page. One search for the tab and for Collect, instead of two. <em>Owner call: see question 1.</em></figcaption>
+    </figure>
+
+    <!-- ============ 4. Hold for actions ============ -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top small"><div class="grow"><h2>Fees</h2></div></div>
+        <div class="px stack" style="gap:10px">
+          <div class="list">
+            <div class="st pressed"><div class="av">RD</div><div class="grow"><div class="nm clip">Rohan Das</div><div class="meta">7 B · Roll 14</div></div><div class="amt"><b class="red">₹9,600</b><span class="red">3 months late</span></div></div>
+            <div class="st"><div class="av">PM</div><div class="grow"><div class="nm clip">Priya Mondal</div><div class="meta">4 A · Roll 3</div></div><div class="amt"><b class="red">₹7,950</b><span class="red">3 months late</span></div></div>
+          </div>
+        </div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div style="display:flex;align-items:center;gap:12px">
+            <div class="av">RD</div>
+            <div class="grow"><div style="font-size:20px;font-weight:600;letter-spacing:-.3px">Rohan Das</div><div class="meta">7 B · Roll 14 · DEMO-0014</div></div>
+          </div>
+          <div class="brk">
+            <div><span>Aug, Sep, Oct</span><b class="red">₹7,200</b></div>
+            <div><span>November</span><b>₹2,400</b></div>
+            <div class="tot"><span>Total due</span><b>₹9,600</b></div>
+          </div>
+          <div class="primary"><svg class="i"><use href="#rupee"/></svg>Collect ₹9,600</div>
+          <div style="margin-top:8px">
+            <div class="act"><div class="dot"><svg class="i"><use href="#phone"/></svg></div><div class="grow">Call father<span>Sanjay Das · 98300 41276</span></div></div>
+            <div class="act"><div class="dot"><svg class="i"><use href="#msg"/></svg></div><div class="grow">Send a reminder<span>WhatsApp, with the amount and months</span></div></div>
+            <div class="act"><div class="dot"><svg class="i"><use href="#open"/></svg></div><div class="grow">Open fee page</div><svg class="i-s chev"><use href="#chev"/></svg></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>4 · Press and hold a student.</b> A plain tap opens the fee page (one step, not expand-then-open). Holding gives the breakdown that rows used to expand into, Collect for the full amount (still editable on the Collect screen), and the follow-up a principal does from a list of defaulters: call or remind. <em>Needs: guardian name and phone on list rows; the reminder text is new (question 4).</em></figcaption>
+    </figure>
+
+    <!-- ============ 5. Classes view ============ -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="stick">
+          <div class="top small">
+            <div class="grow"><h2>Fees</h2></div>
+            <div class="ib"><svg class="i"><use href="#receipt"/></svg></div>
+            <div class="ib"><svg class="i"><use href="#dots"/></svg></div>
+          </div>
+          <div class="px stack" style="gap:10px">
+            <div class="search"><svg class="i"><use href="#search"/></svg>Name or admission no.</div>
+            <div class="seg"><span class="on">Owe <em>31</em></span><span>Paid up <em>89</em></span><span>No fees <em>4</em></span></div>
+          </div>
+        </div>
+        <div class="px stack" style="gap:10px;margin-top:10px">
+          <div class="tools">
+            <span class="chip"><svg class="i-s mut"><use href="#sort"/></svg>Class order</span>
+            <div class="views"><span><svg class="i-s"><use href="#vlist"/></svg></span><span class="on"><svg class="i-s"><use href="#vclass"/></svg></span><span><svg class="i-s"><use href="#vyear"/></svg></span></div>
+          </div>
+          <div class="list">
+            <div class="cl"><div class="nm">Nursery</div><div class="grow"><div class="meta">1 of 10 owe</div><div class="bar"><i style="width:11%"></i></div></div><div class="amt"><b>₹1,800</b></div></div>
+            <div class="cl"><div class="nm">LKG</div><div class="grow"><div class="meta">2 of 9 owe</div><div class="bar"><i style="width:21%"></i></div></div><div class="amt"><b>₹3,600</b></div></div>
+            <div class="cl"><div class="nm">UKG</div><div class="grow"><div class="meta">1 of 9 owe</div><div class="bar"><i style="width:14%"></i></div></div><div class="amt"><b>₹2,450</b></div></div>
+            <div class="cl"><div class="nm">Class 1</div><div class="grow"><div class="meta">3 of 10 owe</div><div class="bar"><i style="width:33%"></i></div></div><div class="amt"><b>₹5,700</b></div></div>
+            <div class="cl"><div class="nm">Class 2</div><div class="grow"><div class="meta">2 of 9 owe</div><div class="bar"><i style="width:34%"></i></div></div><div class="amt"><b>₹5,850</b></div></div>
+            <div class="cl zero"><div class="nm">Class 3</div><div class="grow"><div class="meta grn">All paid · 9</div><div class="bar"><i style="width:0"></i></div></div><div class="amt"><b>₹0</b></div></div>
+            <div class="cl"><div class="nm">Class 4</div><div class="grow"><div class="meta">3 of 10 owe</div><div class="bar"><i style="width:67%"></i></div></div><div class="amt"><b>₹11,350</b></div></div>
+            <div class="cl"><div class="nm">Class 5</div><div class="grow"><div class="meta">2 of 9 owe</div><div class="bar"><i style="width:29%"></i></div></div><div class="amt"><b>₹4,900</b></div></div>
+            <div class="cl"><div class="nm">Class 6</div><div class="grow"><div class="meta">3 of 9 owe</div><div class="bar"><i style="width:37%"></i></div></div><div class="amt"><b>₹6,350</b></div></div>
+          </div>
+        </div>
+        <div class="fab low"><svg class="i"><use href="#rupee"/></svg>Collect</div>
+      </div>
+      <figcaption><b>5 · Classes view.</b> A third view beside List and Year: each class with what it owes and how many students. The bar is the class's due against the biggest one, so the stuck classes stand out. Tapping a class opens the student list filtered to it (frame 2). Below the fold: 7 ₹17,050 (5 of 9), 8 ₹6,900 (3 of 9), 9 ₹10,600 (4 of 9), 10 ₹4,900 (2 of 9). <em>Needs: a per-class summary read (question 3).</em></figcaption>
+    </figure>
+
+    <!-- ============ 6. More menu ============ -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top">
+          <div class="grow"><h2>Fees</h2><div class="meta">Main Campus · 2026-27</div></div>
+          <div class="ib"><svg class="i"><use href="#receipt"/></svg></div>
+          <div class="ib" style="box-shadow:inset 0 0 0 2px var(--ink)"><svg class="i"><use href="#dots"/></svg></div>
+        </div>
+        <div class="px stack ghost">
+          <div class="card money" style="height:150px"></div>
+          <div class="card owe" style="height:300px"></div>
+        </div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div style="font-size:20px;font-weight:600;letter-spacing:-.3px;margin-bottom:6px">Fees</div>
+          <div class="act"><div class="dot"><svg class="i"><use href="#receipt"/></svg></div><div class="grow">Payments and receipts<span>Find, reprint, cancel a receipt</span></div><svg class="i-s chev"><use href="#chev"/></svg></div>
+          <div class="act"><div class="dot"><svg class="i"><use href="#print"/></svg></div><div class="grow">Print lists<span>Dues by class, day's collection</span></div><svg class="i-s chev"><use href="#chev"/></svg></div>
+          <div class="act"><div class="dot"><svg class="i"><use href="#book"/></svg></div><div class="grow">Ledger<span>Every entry, for the auditor</span></div><svg class="i-s chev"><use href="#chev"/></svg></div>
+          <div class="act"><div class="dot"><svg class="i"><use href="#sliders"/></svg></div><div class="grow">Fee setup<span>Fee types, plans, late fees</span></div><svg class="i-s chev"><use href="#chev"/></svg></div>
+        </div>
+      </div>
+      <figcaption><b>6 · The ⋯ menu.</b> The header keeps one labelled-by-icon shortcut, Payments (the receipt icon, used daily), and moves Print and Setup, which are weekly or once a term, into one sheet with a line saying what each holds. Each item is shown only with its permission, as now.</figcaption>
+    </figure>
+
+    <!-- ============ 7. New school ============ -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="top">
+          <div class="grow"><h2>Fees</h2><div class="meta">North Campus · 2026-27</div></div>
+          <div class="ib"><svg class="i"><use href="#dots"/></svg></div>
+        </div>
+        <div class="px stack">
+          <div class="card">
+            <div class="need tone-p" style="align-items:flex-start;padding:14px">
+              <div class="dot"><svg class="i"><use href="#sliders"/></svg></div>
+              <div class="grow"><b style="color:var(--deep)">Finish fee setup</b><span>1 of 3 done · next, make a fee plan for a class</span>
+                <div class="steps"><i class="d"></i><i></i><i></i></div>
+              </div>
+              <svg class="i-s chev" style="margin-top:10px"><use href="#chev"/></svg>
+            </div>
+          </div>
+          <div class="card">
+            <div class="empty">
+              <div class="ico" style="background:var(--tint);color:var(--deep)"><svg class="i-l"><use href="#t-fee"/></svg></div>
+              <b>No fees billed yet</b>
+              <p>Once a class has a fee plan, what came in and who owes will show here.</p>
+              <span class="sbtn"><svg class="i-s"><use href="#sliders"/></svg>Set up fees</span>
+            </div>
+          </div>
+        </div>
+        <div class="tabbar">
+          <span><svg class="i-l"><use href="#t-home"/></svg>Home</span>
+          <span><svg class="i-l"><use href="#t-att"/></svg>Attendance</span>
+          <span><svg class="i-l"><use href="#t-stu"/></svg>Students</span>
+          <span><svg class="i-l"><use href="#book"/></svg>Homework</span>
+          <span class="on"><svg class="i-l"><use href="#t-fee"/></svg>Fees</span>
+          <span><svg class="i-l"><use href="#dots"/></svg>More</span>
+        </div>
+      </div>
+      <figcaption><b>7 · A branch with no fees yet.</b> Empty money cards would read as "₹0 collected", which is wrong, so they are replaced by one empty state. Setup shows its steps and names the next one. No Collect button until there is something to collect.</figcaption>
+    </figure>
+
+    <!-- ============ 8. All paid ============ -->
+    <figure>
+      <div class="phone">
+        <div class="status"><span>9:41</span><i></i></div>
+        <div class="stick">
+          <div class="top small">
+            <div class="grow"><h2>Fees</h2></div>
+            <div class="ib"><svg class="i"><use href="#receipt"/></svg></div>
+            <div class="ib"><svg class="i"><use href="#dots"/></svg></div>
+          </div>
+          <div class="px stack" style="gap:10px">
+            <div class="search"><svg class="i"><use href="#search"/></svg>Name or admission no.</div>
+            <div class="seg"><span class="on">Owe <em>0</em></span><span>Paid up <em>9</em></span><span>No fees <em>0</em></span></div>
+          </div>
+        </div>
+        <div class="px stack" style="gap:10px;margin-top:10px">
+          <div class="tools">
+            <span class="chip on">Class 3 <svg class="i-s"><use href="#x"/></svg></span>
+            <div class="views"><span class="on"><svg class="i-s"><use href="#vlist"/></svg></span><span><svg class="i-s"><use href="#vclass"/></svg></span><span><svg class="i-s"><use href="#vyear"/></svg></span></div>
+          </div>
+          <div class="card">
+            <div class="empty">
+              <div class="ico" style="background:var(--tint);color:var(--deep)"><svg class="i-l"><use href="#check"/></svg></div>
+              <b>Class 3 owes nothing</b>
+              <p>All 9 students are paid up to November.</p>
+              <span class="sbtn">See who paid</span>
+            </div>
+          </div>
+        </div>
+        <div class="fab low"><svg class="i"><use href="#rupee"/></svg>Collect</div>
+      </div>
+      <figcaption><b>8 · Nothing owed under a filter.</b> The empty state says what the filter found ("owes nothing") and offers the useful next view instead of only "Clear filters". The same pattern covers search with no match ("No student called …, try the admission number").</figcaption>
+    </figure>
+  </div>
+
+  <div class="h2">What changes from today</div>
+  <div class="notes">
+    <div><span class="n">1</span><b>Order.</b> Today: attention carousel → Total due this month → All-time due / Students with due → collapse chevron → search → chips → list. Proposed: Needs you (stacked) → Collected → To collect → pinned search and Owe / Paid up / No fees → list.</div>
+    <div><span class="n">2</span><b>Figures.</b> "Total due this month" becomes one part of To collect, next to Overdue, so the two add up to the headline. "All-time due" is renamed To collect. "Students with due 30/120" becomes the Owe count on the switch. Collected today (already in the API) is new on screen.</div>
+    <div><span class="n">3</span><b>Status filter.</b> Today's chips turn off when tapped again, which shows everyone without saying so. A three-way switch with counts always says what you are looking at; search is where "everyone" lives.</div>
+    <div><span class="n">4</span><b>Rows.</b> Today a tap expands the row, then you pick Collect or Open. Proposed: tap opens the fee page; hold gives the breakdown and quick actions; in search, Collect sits on the row.</div>
+    <div><span class="n">5</span><b>Paging.</b> Previous / Next buttons go; the list loads more at the end. The year view keeps its own layout.</div>
+    <div><span class="n">6</span><b>Unchanged.</b> Every number still comes from the server; no Collect rules move; permissions gate the same things; future months stay out of totals (owner decision of 2026-11-02).</div>
+  </div>
+
+  <div class="h2">Server reads this would need</div>
+  <div class="notes">
+    <div><b>Overview, v3:</b> total billed and received till now (April to this month, plus last year's dues). The server sends only the due part today. November billed, received and due are already there.</div>
+    <div><b>Overview:</b> receipts count for the month; today's total by payment mode; the previous-sessions amount as its own field (it is inside All-time due today, needed for the "Old" bar). The Overdue / November split and the month bars already come out of the existing fields.</div>
+    <div><b>List:</b> counts for all three statuses under the current class / search filter; guardian name and phone per row (for frame 4).</div>
+    <div><b>New:</b> a per-class summary (due, students owing, students billed) for the Classes view. Tapping a month bar needs a "owes for month X" filter on the list.</div>
+  </div>
+
+  <div class="h2">Questions for the owner</div>
+  <div class="notes">
+    <div><span class="n">1</span><b>One search or two?</b> Today Collect opens its own search screen. Proposed: Collect puts the tab's search into Collect mode (frame 3). <span class="rec">Recommend one search</span>: the accountant learns one place, and paid-up students are findable for paying ahead.</div>
+    <div><span class="n">2</span><b>Tap to open, or tap to expand?</b> Expanding lets two students be compared in place; opening is one tap shorter for the usual job. <span class="rec">Recommend tap opens, hold for the breakdown.</span></div>
+    <div><span class="n">3</span><b>Classes view now or later?</b> Needs one new read. It is the principal's main question after "how much". <span class="rec">Recommend in this build.</span></div>
+    <div><span class="n">4</span><b>Call and reminder on the hold sheet?</b> Call needs only the phone number. The WhatsApp reminder needs agreed wording and maybe a per-school switch. <span class="rec">Recommend Call now, reminder later.</span></div>
+    <div><span class="n">5</span><b>Month bars tappable?</b> Nice for "who owes for August", but needs a list filter. Could ship as a plain picture first.</div>
+  </div>
+</div>
+<script>
+(() => {
+  // [month, short, billed, due]
+  const M = [['last year','Old',48000,6000],['April','Apr',390000,1200],['May','May',288000,2450],['June','Jun',288000,4900],['July','Jul',288000,7350],['August','Aug',288000,9800],['September','Sep',288000,9850],['October','Oct',288000,11400],['November','Nov',294000,28500]];
+  const sum = i => M.reduce((a, m) => a + m[i], 0), T = { billed: sum(2), due: sum(3) };
+  const rs = n => '₹' + n.toLocaleString('en-IN'), root = document.getElementById('v4'), q = s => root.querySelector(s);
+  const top = Math.max(...M.map(m => m[3])), H = 70;
+  let last = 8;
+  q('[data-sky]').innerHTML = M.map((m, i) => '<button data-i="' + i + '" aria-label="' + m[0] + ', ' + rs(m[3]) + ' due"><i class="cap" style="height:' + Math.max(2, m[3] / top * H) + 'px"></i><span>' + m[1] + '</span></button>').join('');
+  const show = i => {
+    const all = i === 'all', m = all ? null : M[i];
+    if (!all) last = i;
+    q('[data-l]').textContent = all ? 'Total due till now' : (i ? 'Due for ' : 'Due from ') + m[0];
+    q('[data-due]').textContent = rs(all ? T.due : m[3]);
+    q('[data-rec]').textContent = rs(all ? T.billed - T.due : m[2] - m[3]);
+    const pc = Math.round((all ? 1 - T.due / T.billed : 1 - m[3] / m[2]) * 1000) / 10;
+    q('[data-bar]').style.width = pc + '%'; q('[data-pc]').textContent = Math.floor(pc) + '%';
+    root.querySelectorAll('[data-i]').forEach((b, k) => { b.classList.toggle('on', all || k === i); b.setAttribute('aria-pressed', all || k === i); });
+    const o = q('[data-oth]');
+    o.innerHTML = all ? M[last][0] + '<b>' + rs(M[last][3]) + ' due</b>' : 'Total till now<b>' + rs(T.due) + ' due</b>';
+    o.innerHTML += '<svg class="i-s"><use href="#chev"/></svg>';
+    o.onclick = () => show(all ? last : 'all');
+  };
+  q('[data-sky]').onclick = e => { const b = e.target.closest('[data-i]'); if (b) show(+b.dataset.i); };
+  show(8);
+})();
+</script>
+<script>
+(() => {
+  const root = document.getElementById('v5'), B = 118, TOP = 22, Y = '#FDB022', rs = n => '₹' + n.toLocaleString('en-IN');
+  const head = (got, fees) => '<text x="0" y="11"><tspan class="w b">' + rs(got) + '</tspan> received</text><text x="320" y="11" text-anchor="end">of ' + rs(fees) + '</text>';
+  // November: share of the month's fees received by each day, up to today (the 17th)
+  const month = () => {
+    const pts = [[0,.04],[.07,.15],[.14,.33],[.2,.46],[.27,.6],[.34,.71],[.41,.8],[.48,.865],[.55,.9031]].map(a => [a[0] / .55 * 320, B - a[1] * (B - TOP)]), e = pts[pts.length - 1];
+    let d = '';
+    for (let i = 1; i < pts.length; i++) { const m = (pts[i-1][0] + pts[i][0]) / 2, n = (pts[i-1][1] + pts[i][1]) / 2; d += (i === 1 ? 'L' : 'Q' + pts[i-1] + ' ') + m + ',' + n; }
+    d += 'L' + e;
+    return head(265500, 294000) +
+      '<clipPath id="v5c"><rect x="0" y="' + TOP + '" width="320" height="' + (B - TOP) + '" rx="10"/></clipPath><g clip-path="url(#v5c)">' +
+      '<rect x="0" y="' + TOP + '" width="320" height="' + (B - TOP) + '" fill="' + Y + '"/>' +
+      '<path d="M' + pts[0] + d + 'L320,' + B + 'L0,' + B + 'Z" fill="#fff" stroke="#0A4F2C" stroke-width="3"/></g>' +
+      '<text x="12" y="42" class="k">Due</text><text x="308" y="106" text-anchor="end" class="k">Received</text>' +
+      '<text x="0" y="136">1 Nov</text><text x="320" y="136" text-anchor="end">Today</text>';
+  };
+  // Total: which month the due money belongs to
+  const total = () => {
+    const M = [['Old',6000],['Apr',1200],['May',2450],['Jun',4900],['Jul',7350],['Aug',9800],['Sep',9850],['Oct',11400],['Nov',28500]], w = 30, g = (320 - 9 * w) / 8;
+    return head(2378550, 2460000) + M.map((m, i) => { const H = Math.max(3, m[1] / 28500 * (B - TOP - 4)), x = i * (w + g);
+      return '<rect x="' + x + '" y="' + (B - H) + '" width="' + w + '" height="' + H + '" rx="' + Math.min(5, H / 2) + '" fill="' + Y + '"/><text x="' + (x + w / 2) + '" y="136" text-anchor="middle">' + m[0] + '</text>'; }).join('');
+  };
+  const draw = k => {
+    root.querySelector('[data-plot]').innerHTML = '<svg viewBox="0 0 320 140" role="img" aria-label="' + (k ? 'Total due by month' : 'November: received and due, day by day') + '">' + (k ? total() : month()) + '</svg>';
+    root.querySelectorAll('[data-t]').forEach((b, i) => { b.classList.toggle('on', i === k); b.setAttribute('aria-selected', i === k); });
+  };
+  root.querySelectorAll('[data-t]').forEach(b => b.onclick = () => draw(+b.dataset.t));
+  draw(0);
+})();
+</script>
+<script>
+(() => {
+  const root = document.getElementById('v6'), q = s => root.querySelector(s), B = 118, TOP = 22, Y = '#FDB022', rs = n => '₹' + n.toLocaleString('en-IN');
+  const MS = ['Old','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov'], FULL = ['last year','April','May','June','July','August','September','October','November'];
+  // Every student who owes: name, class, { month index: amount }. Columns, totals and counts are all added up from this.
+  const S = [['Rohan Das','7 B',{5:2400,6:2400,7:2400,8:2400}],['Priya Mondal','4 A',{6:2650,7:2650,8:2650}],['Arjun Saha','9 A',{7:3100,8:3100}],['Sneha Roy','2 B',{7:1700,8:1700}],['Sourav Dey','9 B',{8:2650}],
+    ['Ishita Paul','LKG A',{0:1800}],['Rahul Shaw','8 A',{0:2400}],['Mitali Kar','1 B',{0:1800}],['Joy Biswas','UKG A',{1:1200}],['Nisha Gupta','5 A',{2:2450}],['Farhan Ali','8 B',{3:2450}],['Puja Das','10 A',{3:2450}],
+    ['Tania Das','7 A',{4:2450}],['Subho Pal','6 B',{4:2450}],['Ayan Dutta','9 B',{4:2450}],['Imran Ali','8 A',{5:2500}],['Diya Sen','1 A',{5:2450}],['Rupa Ghosh','5 B',{5:2450}],['Akash Singh','7 A',{6:2400}],['Moumita Jana','4 B',{6:2400}],['Vivek Rao','1 A',{7:1550}],
+    ['Aditi Sharma','6 A',{8:2450}],['Meher Khan','7 A',{8:2400}],['Debanjan Nath','7 B',{8:2400}],['Kabir Bose','10 A',{8:2250}],['Riya Paul','LKG A',{8:2000}],['Om Prakash','Nursery',{8:1500}],['Sana Parvin','2 A',{8:1000}],['Tuhin Roy','4 A',{8:900}],['Ankita Deb','6 A',{8:850}],['Riya Bose','7 B',{8:250}]]
+    .map(a => ({ n: a[0], c: a[1], m: a[2], due: Object.values(a[2]).reduce((x, y) => x + y, 0) }));
+  const PAID = [['Rohit Sen','5 A'],['Nikhil Barua','3 A'],['Fatima Sheikh','2 A'],['Kabir Ghosh','10 A']].map(a => ({ n: a[0], c: a[1], m: {}, due: 0 }));
+  const col = MS.map((_, i) => S.reduce((a, s) => a + (s.m[i] || 0), 0)), TOTAL = col.reduce((a, b) => a + b, 0);
+  let tab = 0, sel = null;
+  const head = (got, fees) => '<text x="0" y="11"><tspan class="b">' + rs(got) + '</tspan> received</text><text x="320" y="11" text-anchor="end">of ' + rs(fees) + '</text>';
+  const month = () => {
+    const pts = [[0,.04],[.07,.15],[.14,.33],[.2,.46],[.27,.6],[.34,.71],[.41,.8],[.48,.865],[.55,1 - col[8] / 294000]].map(a => [a[0] / .55 * 320, B - a[1] * (B - TOP)]);
+    let d = 'M' + pts[0];
+    for (let i = 1; i < pts.length; i++) d += (i === 1 ? 'L' : 'Q' + pts[i-1] + ' ') + (pts[i-1][0] + pts[i][0]) / 2 + ',' + (pts[i-1][1] + pts[i][1]) / 2;
+    return head(294000 - col[8], 294000) + '<clipPath id="v6c"><rect y="22" width="320" height="96" rx="10"/></clipPath><g clip-path="url(#v6c)"><rect y="22" width="320" height="96" fill="' + Y + '"/><path d="' + d + 'L' + pts[8] + 'L320,118L0,118Z" fill="#fff" stroke="#0A4F2C" stroke-width="3"/></g>' +
+      '<text x="12" y="42" class="k">Due</text><text x="308" y="106" text-anchor="end" class="k">Received</text><text x="0" y="137"><tspan class="b" style="font-size:13px">₹18,000 more</tspan> than by this day in October</text>';
+  };
+  const total = () => {
+    const w = 30, g = (320 - 9 * w) / 8, mx = Math.max(...col);
+    return (sel === null ? head(2460000 - TOTAL, 2460000) : '<text x="0" y="11"><tspan class="b">' + rs(col[sel]) + '</tspan> due ' + (sel ? 'for ' : 'from ') + FULL[sel] + '</text><text data-all x="320" y="11" text-anchor="end">Show all</text>') +
+      MS.map((m, i) => { const H = Math.max(3, col[i] / mx * 92), x = i * (w + g);
+        return '<g data-m="' + i + '" class="' + (sel === null ? '' : sel === i ? 'on' : 'off') + '" role="button" aria-label="' + FULL[i] + ', ' + rs(col[i]) + ' due"><rect x="' + (x - 3) + '" y="18" width="36" height="124" style="opacity:0"/><rect x="' + x + '" y="' + (B - H) + '" width="' + w + '" height="' + H + '" rx="' + Math.min(5, H / 2) + '" fill="' + Y + '"/><text x="' + (x + 15) + '" y="136" text-anchor="middle">' + m + '</text></g>'; }).join('');
+  };
+  const box = due => '<i class="yb ' + (due ? 'd' : 'p') + '"><svg><use href="#' + (due ? 'cross' : 'check') + '"/></svg></i>';
+  const who = () => {
+    const all = S.filter(s => sel === null || s.m[sel]).sort((a, b) => sel === null ? b.due - a.due : b.m[sel] - a.m[sel]);
+    const from = sel === null || sel === 0 ? 3 : Math.min(3, sel), win = [0,1,2,3,4,5].map(i => from + i), now = sel === null ? 8 : sel, c = i => i === now ? ' class="now"' : '';
+    q('[data-who]').innerHTML = '<div class="hd"><h3>' + (sel === null ? 'Highest dues' : sel ? 'Not paid for ' + FULL[sel] : 'Due from last year') + '</h3><span>All ' + all.length + '</span></div><div class="list">' +
+      '<div class="wr wh"><div class="w1"></div><div class="yc yh">' + win.map(i => '<span' + c(i) + '>' + MS[i] + '</span>').join('') + '</div><i></i></div>' +
+      all.slice(0, 5).map(s => '<div class="wr"><div class="w1"><div class="nm clip">' + s.n + '</div><b>' + rs(sel === null ? s.due : s.m[sel]) + '</b> <span class="meta">' + s.c + '</span></div><div class="yc">' + win.map(i => '<span' + c(i) + '>' + box(s.m[i]) + '</span>').join('') + '</div><div class="call" role="button" aria-label="Call the parent of ' + s.n + '"><svg class="i"><use href="#phone"/></svg></div></div>').join('') + '</div>';
+  };
+  const draw = () => {
+    q('[data-plot]').innerHTML = '<svg viewBox="0 0 320 142" role="group" aria-label="' + (tab ? 'Due by month' : 'November, received and due') + '">' + (tab ? total() : month()) + '</svg>';
+    root.querySelectorAll('[data-t]').forEach((b, i) => { b.classList.toggle('on', i === tab); b.setAttribute('aria-selected', i === tab); });
+    who();
+  };
+  root.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tab = +b.dataset.t; sel = null; draw(); });
+  q('[data-plot]').onclick = e => { const m = e.target.closest('[data-m]'); if (m) { sel = sel === +m.dataset.m ? null : +m.dataset.m; draw(); } else if (e.target.closest('[data-all]')) { sel = null; draw(); } };
+  const inp = q('input'), go = q('[data-go]'), found = q('[data-found]'), body = q('.body4'), scr = q('.scr');
+  const open = on => { found.hidden = !on; body.hidden = on; go.textContent = on ? 'Cancel' : 'Collect'; go.classList.toggle('x', on); if (on) { find(); scr.scrollTop = q('.band').offsetHeight - 33; } else { inp.value = ''; inp.blur(); scr.scrollTop = 0; } };
+  const find = () => {
+    const t = inp.value.trim().toLowerCase(), r = t ? S.concat(PAID).filter(s => s.n.toLowerCase().split(' ').some(w => w.startsWith(t))) : S.slice(0, 5);
+    found.innerHTML = '<div class="meta">' + (t ? (r.length ? r.length + ' found' : 'No student called "' + inp.value.replace(/[<&]/g, '') + '". Try the admission number.') : 'Name or admission number') + '</div>' + (r.length ? '<div class="list">' + r.slice(0, 7).map(s => '<div class="pr"><div class="grow"><div class="nm clip">' + s.n + '</div><div class="meta">' + s.c + ' · ' + (s.due ? '<span class="red">' + rs(s.due) + ' due</span>' : '<span class="grn">Paid up</span>') + '</div></div><span class="cbtn" style="height:44px">Collect</span></div>').join('') + '</div>' : '');
+  };
+  inp.onfocus = () => open(true); inp.oninput = find; go.onclick = () => found.hidden ? inp.focus({ preventScroll: true }) : open(false);
+  go.onkeydown = e => { if (e.key === 'Enter') go.click(); };
+  root._check = { n: S.length, col, TOTAL };
+  draw();
+})();
+</script>
+</body>
+</html>

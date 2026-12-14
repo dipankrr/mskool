@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fees Tab v7</title>
+<style>
+/* Fees tab v7 (2026-12-14). Mockup only. One design, two hero colourings.
+   Received is always green, due is always red. Every figure is added up from
+   one made-up set of students. Collect uses the Students tab's pickers. */
+@font-face { font-family: Clash; font-weight: 400; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Regular.ttf); }
+@font-face { font-family: Clash; font-weight: 500; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Medium.ttf); }
+@font-face { font-family: Clash; font-weight: 600; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Semibold.ttf); }
+@font-face { font-family: Clash; font-weight: 700; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Bold.ttf); }
+:root { --ink: #101828; --muted: #5D6674; --line: #E6E9EE; --green: #0B5C33; --act: #0F7A44; --tint: #E8F5EE; --red: #B42318; --amb: #9A3F06; --bg: #F4F6F8; --field: #ECEEF3; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { color-scheme: light; }
+body { background: #DADBD6; color: var(--ink); font-family: Clash, system-ui, sans-serif; font-size: 15px; padding: 28px 16px 56px; }
+button { font: inherit; color: inherit; background: none; border: 0; text-align: left; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
+[hidden] { display: none !important; }
+svg { display: block; flex: none; } .i { width: 20px; height: 20px; } .i-s { width: 16px; height: 16px; }
+.num { font-variant-numeric: tabular-nums; } .clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .grow { flex: 1; min-width: 0; }
+.frames { display: flex; flex-wrap: wrap; gap: 32px 28px; justify-content: center; }
+figure { width: 360px; max-width: 100%; } figcaption { margin: 0 0 10px 6px; font-size: 16px; font-weight: 600; }
+.phone { position: relative; width: 360px; max-width: 100%; height: 780px; border-radius: 36px; overflow: hidden; background: var(--bg); box-shadow: 0 0 0 1px rgba(16,24,40,.12), 0 18px 40px rgba(16,24,40,.18); }
+.clock { position: absolute; top: 0; left: 0; right: 0; height: 32px; padding: 4px 26px 0; display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; color: #fff; background: var(--green); z-index: 9; }
+.clock i { width: 38px; height: 8px; border-radius: 9px; background: currentColor; opacity: .85; }
+.scr { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; padding-bottom: 92px; } .scr::-webkit-scrollbar { display: none; }
+
+/* top */
+.top { background: var(--green); color: #fff; padding: 36px 16px 0; }
+.ttl { height: 48px; display: flex; align-items: center; gap: 8px; } .ttl h1 { font-size: 24px; font-weight: 700; letter-spacing: -.4px; }
+.rb { width: 40px; height: 40px; border-radius: 99px; background: rgba(255,255,255,.14); display: flex; align-items: center; justify-content: center; }
+
+/* hero: received green, due red. Colours come from the variant. */
+.deep { --rc: #B5F0CF; --du: #FF7F66; --t1: #fff; --t2: rgba(255,255,255,.78); --ln: rgba(255,255,255,.18); }
+.lite { --rc: #3FB27A; --du: #C9483A; --t1: var(--ink); --t2: var(--muted); --ln: var(--line); }
+.hero { color: var(--t1); } .deep .hero { padding: 8px 4px 18px; } .lite .hero { background: #fff; border-radius: 22px; padding: 14px 16px; margin: 12px 16px 0; }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.duo button { padding-bottom: 9px; border-bottom: 2px solid var(--ln); color: var(--t2); } .duo span { display: block; font-size: 13px; } .duo b { display: block; font-size: 24px; font-weight: 600; letter-spacing: -.4px; line-height: 32px; }
+.duo .on { border-color: var(--t1); color: var(--t1); } .duo .on b { font-size: 28px; }
+.pic { height: 148px; padding-top: 14px; }
+.ringv { display: flex; align-items: center; gap: 22px; height: 100%; }
+.ring { position: relative; width: 124px; height: 124px; flex: none; }
+.ring div { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; color: var(--t2); }
+.ring b { font-size: 28px; font-weight: 600; letter-spacing: -.5px; line-height: 1.05; color: var(--t1); }
+.kv { font-size: 13px; color: var(--t2); } .kv b { display: block; font-size: 20px; font-weight: 600; line-height: 1.25; color: var(--t1); } .kv + .kv { margin-top: 10px; }
+.key { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; }
+.ln { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--t2); height: 18px; white-space: nowrap; } .ln b { font-weight: 600; color: var(--t1); }
+.bars { display: flex; gap: 7px; height: 110px; margin-top: 6px; }
+.bars button { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; text-align: center; font-size: 12px; color: var(--t2); }
+.bars span { margin-top: 5px; line-height: 15px; } .bars i { display: block; transition: opacity .2s; }
+.bars .d { background: var(--du); border-radius: 6px 6px 2px 2px; margin-bottom: 2px; } .bars .r { background: var(--rc); border-radius: 2px 2px 6px 6px; } .bars .r:first-child { border-radius: 6px; }
+.bars .now span, .bars .on span { color: var(--t1); font-weight: 600; } .bars .off i { opacity: .35; }
+
+/* who is paying */
+.pay { position: sticky; top: 32px; z-index: 4; padding: 0 16px; margin-top: -1px; background: linear-gradient(var(--green) 50%, var(--bg) 50%); }
+.pay button { width: 100%; height: 56px; border-radius: 18px; background: #fff; display: flex; align-items: center; gap: 10px; padding: 0 7px 0 16px; font-size: 16px; color: var(--muted); box-shadow: 0 3px 12px rgba(16,24,40,.10); }
+.pay em { font-style: normal; height: 42px; padding: 0 20px; border-radius: 13px; background: var(--act); color: #fff; font-weight: 600; display: flex; align-items: center; }
+
+/* body */
+.hd { display: flex; align-items: baseline; justify-content: space-between; padding: 18px 20px 8px; } .hd h2 { font-size: 18px; font-weight: 600; letter-spacing: -.2px; } .hd h2 b { color: var(--act); font-weight: 600; margin-left: 4px; } .hd button { font-size: 14px; font-weight: 600; color: var(--act); padding: 6px 0; }
+.sub { font-size: 13px; color: var(--muted); padding: 0 20px 8px; margin-top: -6px; }
+.list { background: #fff; border-radius: 16px; margin: 0 16px; overflow: hidden; }
+.wr { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 6px 4px 14px; } .wr + .wr { border-top: 1px solid var(--line); } .wh { min-height: 24px; padding-top: 6px; padding-bottom: 0; } .wh + .wr { border-top: 0; }
+.nm { font-size: 15px; font-weight: 600; line-height: 1.25; } .mt { font-size: 13px; color: var(--muted); } .mt b { font-weight: 600; color: var(--red); } .ok { color: var(--act); }
+.yc { width: 138px; display: flex; flex: none; } .yc span { flex: 1; padding: 0 1px; display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); } .wh .now { color: var(--ink); font-weight: 700; }
+.yb { width: 100%; height: 20px; border-radius: 5px; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,.75); } .yb svg { width: 13px; height: 13px; }
+.yb.p { background: var(--act); } .yb.d { background: var(--red); } .yb.h { background: linear-gradient(90deg, var(--act) 50%, var(--red) 50%); }
+.call { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--act); flex: none; }
+.pr { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 4px 14px; width: 100%; } .pr + .pr { border-top: 1px solid var(--line); } .pr > b { font-size: 15px; font-weight: 600; } .chq { color: var(--amb); font-weight: 600; }
+.tabbar { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 62px; border-radius: 24px; background: rgba(20,24,32,.95); display: flex; align-items: center; justify-content: space-around; padding: 0 5px; z-index: 6; }
+.tabbar span { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 3px; min-width: 48px; font-size: 10.5px; font-weight: 600; color: rgba(255,255,255,.62); border-radius: 16px; } .tabbar .on { color: #fff; background: rgba(255,255,255,.14); } .tabbar svg { width: 21px; height: 21px; }
+
+/* Collect: every student, with the Students tab's pickers */
+.col { position: absolute; inset: 0; z-index: 8; background: var(--green); display: flex; flex-direction: column; }
+.ch { color: #fff; padding: 34px 16px 12px; flex: none; } .ch .ttl { gap: 4px; } .bk { width: 40px; height: 44px; margin-left: -10px; display: flex; align-items: center; justify-content: center; }
+.find { height: 42px; border-radius: 13px; background: rgba(255,255,255,.16); display: flex; align-items: center; gap: 10px; padding: 0 4px 0 14px; } .find:focus-within { background: rgba(255,255,255,.25); }
+.find input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: #fff; font: inherit; font-size: 16px; } .find input::placeholder { color: rgba(255,255,255,.85); } .find button { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
+.drops { display: flex; gap: 8px; margin-top: 8px; }
+.drops button { flex: 1; min-width: 0; height: 42px; border-radius: 13px; background: #fff; color: var(--ink); font-weight: 600; font-size: 16px; padding: 0 12px 0 14px; display: flex; align-items: center; justify-content: space-between; }
+.drops button:disabled { background: rgba(255,255,255,.12); color: rgba(255,255,255,.65); cursor: default; } .drops [aria-expanded=true] svg { transform: rotate(180deg); }
+.cb { position: relative; flex: 1; min-height: 0; background: var(--bg); border-radius: 24px 24px 0 0; overflow: hidden; display: flex; flex-direction: column; }
+.chips { display: flex; gap: 6px; padding: 12px 16px 0; } .chips button { height: 36px; padding: 0 13px; border-radius: 99px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; font-weight: 500; } .chips b { font-weight: 600; color: var(--muted); margin-left: 3px; }
+.chips .on { background: var(--ink); color: #fff; box-shadow: none; } .chips .on b { color: rgba(255,255,255,.75); }
+.cnt { display: flex; align-items: center; justify-content: space-between; padding: 0 16px 0 18px; font-size: 13px; color: var(--muted); } .cnt button { display: flex; align-items: center; gap: 5px; min-height: 44px; font-weight: 600; font-size: 14px; color: var(--act); }
+.rows { flex: 1; overflow-y: auto; scrollbar-width: none; background: #fff; border-top: 1px solid var(--line); padding-bottom: 20px; } .rows::-webkit-scrollbar { display: none; }
+.sr { width: 100%; min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 4px 12px 4px 16px; } .sr + .sr { border-top: 1px solid var(--line); } .sr:hover { background: #F8FAFB; } .sr svg { color: #98A2B3; }
+.am { text-align: right; font-weight: 600; font-size: 15px; } .am.r { color: var(--red); } .am.g { color: var(--act); font-size: 14px; }
+.rl { width: 34px; height: 34px; border-radius: 99px; background: var(--field); font-size: 13px; font-weight: 600; color: #475467; display: flex; align-items: center; justify-content: center; flex: none; }
+.menu { position: absolute; z-index: 3; background: #fff; border-radius: 18px; box-shadow: 0 12px 32px rgba(16,24,40,.22); padding: 10px; }
+.menu.gr { left: 12px; right: 12px; top: 6px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .menu.gr button { height: 44px; border-radius: 12px; background: var(--bg); text-align: center; font-weight: 600; } .menu.gr .all { grid-column: 1 / -1; }
+.menu.so { right: 12px; top: 92px; width: 190px; } .menu.so button { display: block; width: 100%; height: 44px; padding: 0 12px; border-radius: 10px; font-weight: 500; } .menu button.on { background: var(--tint); color: var(--act); }
+.none { padding: 40px 30px; text-align: center; color: var(--muted); line-height: 1.45; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></symbol>
+    <symbol id="receipt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
+    <symbol id="dots" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></symbol>
+    <symbol id="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></symbol>
+    <symbol id="userx" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="8" r="4"/><path d="M3 20c0-3.5 3-6 7-6s7 2.5 7 6M17 8l4 4M21 8l-4 4"/></symbol>
+    <symbol id="rupee" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h11M7 9h11M7 4h3a4.5 4.5 0 0 1 0 9H7l8 7"/></symbol>
+    <symbol id="phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2"/></symbol>
+    <symbol id="msg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1.4-4A8 8 0 1 1 8 18.6z"/></symbol>
+    <symbol id="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+    <symbol id="vlist" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="vclass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+    <symbol id="vyear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="cross" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 7l10 10M17 7 7 17"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="print" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 9V3h10v6M7 17H4v-8h16v8h-3"/><rect x="7" y="14" width="10" height="7"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 4h-6a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z"/></symbol>
+    <symbol id="sort" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m3.5 12.1-1.4 1.4L12 13.4l-2.1 2.1-1.4-1.4 2.1-2.1-2.1-2.1 1.4-1.4 2.1 2.1 2.1-2.1 1.4 1.4-2.1 2.1z"/></symbol>
+    <symbol id="t-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/></symbol>
+    <symbol id="t-att" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="m8 13 3 3 5-6M8 2v4M16 2v4"/></symbol>
+    <symbol id="t-stu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="4"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6M16 4a4 4 0 0 1 0 8M19 14c2 1 3 3 3 6"/></symbol>
+    <symbol id="t-fee" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M16 15h2"/><path d="M6 6l9-3 1 3"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5M11 6l-6 6 6 6"/></symbol>
+  </defs>
+</svg>
+<div class="frames">
+  <figure><figcaption>v7, deep green</figcaption><div class="phone deep" data-look="deep"></div></figure>
+  <figure><figcaption>v7, white</figcaption><div class="phone lite" data-look="lite"></div></figure>
+</div>
+<script>
+(() => {
+  // ---------- one made-up school: 13 classes, two sections, 8 students each ----------
+  let seed = 11;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = a => a[Math.floor(rnd() * a.length)], add = a => a.reduce((x, y) => x + y, 0);
+  const F = 'Aditi Rohan Priya Arjun Sneha Sourav Ishita Rahul Mitali Joy Nisha Farhan Puja Tania Subho Ayan Imran Diya Rupa Akash Moumita Vivek Meher Debanjan Kabir Riya Sana Tuhin Ankita Nikhil Fatima Rohit Anika Dev Zoya Manav Kavya Irfan Trisha Neel'.split(' ');
+  const N = 'Das Mondal Saha Roy Sharma Paul Shaw Kar Biswas Gupta Ali Pal Dutta Sen Ghosh Singh Jana Rao Khan Nath Bose Parvin Deb Barua Sheikh Verma'.split(' ');
+  const CL = ['Nursery','LKG','UKG','1','2','3','4','5','6','7','8','9','10'];
+  const MS = ['Old','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov'], FULL = ['Last year','April','May','June','July','August','September','October','November'];
+  const used = new Set(), S = [];
+  CL.forEach((c, ci) => ['A','B'].forEach(sec => {
+    for (let r = 1; r <= 8; r++) {
+      let n; do n = pick(F) + ' ' + pick(N); while (used.has(n));
+      used.add(n);
+      const fee = 1500 + Math.floor(ci / 2) * 200, s = { n, c, ci, sec, r, adm: 'DP-' + (S.length + 101), bill: [0], due: Array(9).fill(0) };
+      for (let m = 1; m < 9; m++) s.bill[m] = fee;
+      const x = rnd(), back = x < .64 ? 0 : x < .83 ? 1 : x < .92 ? 2 : x < .955 ? 3 : 4 + Math.floor(rnd() * 4);
+      for (let m = 9 - back; m < 9; m++) s.due[m] = fee;
+      if (back === 1 && rnd() < .25) s.due[8] = fee / 2;
+      if (rnd() < .07) { s.bill[0] = fee * 2; s.due[0] = rnd() < .5 ? fee : 0; }
+      s.t = add(s.due); S.push(s);
+    }
+  }));
+  const BILL = MS.map((_, m) => add(S.map(s => s.bill[m]))), DUE = MS.map((_, m) => add(S.map(s => s.due[m]))), TB = add(BILL), TD = add(DUE);
+  const rs = n => '₹' + n.toLocaleString('en-IN'), OWE = S.filter(s => s.t), cls = s => (s.ci < 3 ? s.c : 'Class ' + s.c) + ' ' + s.sec;
+  const ic = (n, c) => '<svg class="' + (c || 'i') + '" aria-hidden="true"><use href="#' + n + '"/></svg>', key = c => '<i class="key" style="background:var(--' + c + ')"></i>';
+  const today = S.filter(s => !s.t).filter((_, i) => i % 19 === 3).slice(0, 7).map((s, i) => ({ s, a: s.bill[8], by: i % 3 === 0 ? 'UPI' : 'Cash', at: ['11:42','11:10','10:35','10:20','9:58','9:40','9:22'][i] }));
+  const tsum = w => add(today.filter(t => !w || t.by === w).map(t => t.a));
+
+  document.querySelectorAll('.phone').forEach(root => {
+    const lite = root.dataset.look === 'lite', q = s => root.querySelector(s), qa = s => [...root.querySelectorAll(s)];
+    const hero = '<div class="hero"><div class="duo num"><button data-t="0"><span>' + key('du') + 'November due</span><b>' + rs(DUE[8]) + '</b></button><button data-t="1"><span>' + key('du') + 'Total due</span><b>' + rs(TD) + '</b></button></div><div class="pic num" data-pic></div></div>';
+    root.innerHTML =
+      '<div class="scr"><div class="top"><div class="ttl"><h1 class="grow">Fees</h1><button class="rb" aria-label="Payments">' + ic('receipt') + '</button><button class="rb" aria-label="More">' + ic('dots') + '</button></div>' + (lite ? '<div style="height:6px"></div>' : hero) + '</div>' +
+      '<div class="pay"><button>' + ic('search') + '<span class="grow">Who is paying?</span><em>Collect</em></button></div>' + (lite ? hero : '') + '<div data-who></div>' +
+      '<div class="hd"><h2>Today <b class="num">' + rs(tsum()) + '</b></h2><button>All ' + today.length + '</button></div><div class="sub num">Cash ' + rs(tsum('Cash')) + ' · UPI ' + rs(tsum('UPI')) + '</div>' +
+      '<div class="list"><button class="pr chq">' + ic('clock') + '<span class="grow">2 cheques to clear</span><b class="num">₹5,200</b></button>' +
+      today.slice(0, 3).map(t => '<div class="pr"><div class="grow"><div class="nm">' + t.s.n + '</div><div class="mt">' + t.at + ' · ' + t.by + '</div></div><b class="num ok">+ ' + rs(t.a) + '</b></div>').join('') + '</div></div>' +
+      '<div class="clock"><span>9:41</span><i></i></div><div class="tabbar">' + [['t-home','Home'],['t-att','Attendance'],['t-stu','Students'],['book','Homework'],['t-fee','Fees'],['dots','More']].map(t => '<span' + (t[1] === 'Fees' ? ' class="on"' : '') + '>' + ic(t[0]) + t[1] + '</span>').join('') + '</div><div class="col" data-col hidden></div>';
+
+    // ---------- hero ----------
+    let tab = 0, sel = null;
+    const ring = () => {
+      const C = 2 * Math.PI * 54, p = DUE[8] / BILL[8], d = p * C, pc = Math.round((1 - p) * 100);
+      return '<div class="ringv"><div class="ring" role="img" aria-label="' + pc + '% of November received"><svg viewBox="0 0 124 124" width="124" height="124" fill="none" stroke-width="15"><g transform="rotate(-90 62 62)"><circle cx="62" cy="62" r="54" stroke="var(--rc)" stroke-dasharray="' + (C - d - 3) + ' ' + C + '"/><circle cx="62" cy="62" r="54" stroke="var(--du)" stroke-dasharray="' + (d - 3) + ' ' + C + '" stroke-dashoffset="' + (d - C) + '"/></g></svg><div><b>' + pc + '%</b>received</div></div>' +
+        '<div><div class="kv">' + key('rc') + 'Received<b>' + rs(BILL[8] - DUE[8]) + '</b></div><div class="kv">Out of<b>' + rs(BILL[8]) + '</b></div></div></div>';
+    };
+    const bars = () => {
+      const mx = Math.max(...BILL), H = 88, b = sel === null ? TB : BILL[sel], d = sel === null ? TD : DUE[sel];
+      return '<div class="ln"><span>' + key('rc') + '<b>' + rs(b - d) + '</b> received</span><span>' + (sel === null ? 'out of ' + rs(b) : key('du') + '<b>' + rs(d) + '</b> due') + '</span></div><div class="bars">' +
+        MS.map((m, i) => '<button data-m="' + i + '" class="' + (sel === null ? (i === 8 ? 'now' : '') : sel === i ? 'on' : 'off') + '" aria-label="' + FULL[i] + ': ' + rs(BILL[i] - DUE[i]) + ' received, ' + rs(DUE[i]) + ' due">' + (DUE[i] ? '<i class="d" style="height:' + Math.max(3, DUE[i] / mx * H) + 'px"></i>' : '') + '<i class="r" style="height:' + (BILL[i] - DUE[i]) / mx * H + 'px"></i><span>' + m + '</span></button>').join('') + '</div>';
+    };
+    const who = () => {
+      const all = OWE.filter(s => sel === null || s.due[sel]).sort((a, b) => sel === null ? b.t - a.t : b.due[sel] - a.due[sel]);
+      const from = sel ? Math.min(3, sel) : 3, win = [0,1,2,3,4,5].map(i => from + i), now = sel === null ? 8 : sel;
+      const box = (s, i) => { const k = !s.due[i] ? 'p' : s.due[i] < s.bill[i] && i ? 'h' : 'd'; return '<i class="yb ' + k + '">' + (k === 'h' ? '' : ic(k === 'p' ? 'check' : 'cross')) + '</i>'; };
+      q('[data-who]').innerHTML = '<div class="hd"><h2>' + (sel === null ? 'Highest dues' : sel ? 'Not paid for ' + FULL[sel] : 'Due from last year') + '</h2><button data-all>All ' + all.length + '</button></div><div class="list"><div class="wr wh"><div class="grow"></div><div class="yc">' + win.map(i => '<span' + (i === now ? ' class="now"' : '') + '>' + MS[i] + '</span>').join('') + '</div><div style="width:44px"></div></div>' +
+        all.slice(0, 5).map(s => '<div class="wr"><div class="grow"><div class="nm clip">' + s.n + '</div><div class="mt num clip"><b>' + rs(sel === null ? s.t : s.due[sel]) + '</b> ' + s.c + ' ' + s.sec + '</div></div><div class="yc">' + win.map(i => '<span>' + box(s, i) + '</span>').join('') + '</div><button class="call" aria-label="Call the parent of ' + s.n + '">' + ic('phone') + '</button></div>').join('') + '</div>';
+      q('[data-all]').onclick = () => open(false, 'owe', sel);
+    };
+    const draw = () => {
+      q('[data-pic]').innerHTML = tab ? bars() : ring();
+      qa('[data-t]').forEach((b, i) => { b.classList.toggle('on', i === tab); b.setAttribute('aria-pressed', i === tab); });
+      qa('[data-m]').forEach(b => b.onclick = () => { sel = sel === +b.dataset.m ? null : +b.dataset.m; draw(); });
+      who();
+    };
+    qa('[data-t]').forEach(b => b.onclick = () => { tab = +b.dataset.t; sel = null; draw(); });
+
+    // ---------- Collect ----------
+    const col = q('[data-col]'), k = s => col.querySelector(s), SORT = { due: 'Highest due', old: 'Oldest due', name: 'Name', roll: 'Class and roll' };
+    let f;
+    const open = (focus, st, mon = null) => {
+      f = { c: null, sec: null, st: st || 'all', so: st ? 'due' : 'roll', t: '', menu: null, mon };
+      col.hidden = false;
+      col.innerHTML = '<div class="ch"><div class="ttl"><button class="bk" data-x aria-label="Back">' + ic('back') + '</button><h1>Collect</h1></div><div class="find">' + ic('search') + '<input placeholder="Name or admission number" aria-label="Find a student" autocomplete="off" spellcheck="false"><button data-clr hidden aria-label="Clear">' + ic('x') + '</button></div><div class="drops"><button data-d="c"></button><button data-d="sec"></button></div></div><div class="cb"><div class="chips"></div><div class="cnt"></div><div class="rows"></div><div data-menu></div></div>';
+      const inp = k('input');
+      inp.oninput = () => { f.t = inp.value; f.menu = null; list(); };
+      k('[data-x]').onclick = () => { col.hidden = true; };
+      k('[data-clr]').onclick = () => { inp.value = f.t = ''; list(); inp.focus(); };
+      col.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { f.menu = f.menu === b.dataset.d ? null : b.dataset.d; list(); });
+      list();
+      if (focus) inp.focus({ preventScroll: true });
+    };
+    const list = () => {
+      const t = f.t.trim().toLowerCase(), owed = s => f.mon === null ? s.t : s.due[f.mon];
+      const base = S.filter(s => (f.c === null || s.ci === f.c) && (!f.sec || s.sec === f.sec) && (!t || [...s.n.toLowerCase().split(' '), s.n.toLowerCase()].some(w => w.startsWith(t)) || s.adm.toLowerCase().includes(t)));
+      const nO = base.filter(owed).length, first = s => { const i = s.due.findIndex(Boolean); return i < 0 ? 99 : i; };
+      const r = base.filter(s => f.st === 'all' || (f.st === 'owe') === !!owed(s)), roll = (a, b) => a.ci - b.ci || a.sec.localeCompare(b.sec) || a.r - b.r;
+      r.sort({ due: (a, b) => owed(b) - owed(a) || roll(a, b), old: (a, b) => first(a) - first(b) || b.t - a.t || roll(a, b), name: (a, b) => a.n.localeCompare(b.n), roll }[f.so]);
+      const total = add(r.map(owed)), drop = (el, label, on) => { el.innerHTML = '<span class="clip">' + label + '</span>' + ic('down', 'i-s'); el.setAttribute('aria-expanded', on); };
+      drop(k('[data-d=c]'), f.c === null ? 'All classes' : f.c < 3 ? CL[f.c] : 'Class ' + CL[f.c], f.menu === 'c');
+      drop(k('[data-d=sec]'), f.sec ? 'Section ' + f.sec : 'All sections', f.menu === 'sec');
+      k('[data-d=sec]').disabled = f.c === null; k('[data-clr]').hidden = !f.t;
+      k('.chips').innerHTML = [['all','All',base.length],['owe', f.mon === null ? 'Owes' : 'Owes for ' + MS[f.mon],nO],['ok','Paid up',base.length - nO]].map(c => '<button class="num' + (f.st === c[0] ? ' on' : '') + '" data-s="' + c[0] + '" aria-pressed="' + (f.st === c[0]) + '">' + c[1] + ' <b>' + c[2] + '</b></button>').join('');
+      k('.cnt').innerHTML = '<span class="num">' + r.length + (r.length === 1 ? ' student' : ' students') + (total ? ' · ' + rs(total) + ' due' : '') + '</span><button data-so aria-expanded="' + (f.menu === 'so') + '">' + ic('sort', 'i-s') + SORT[f.so] + '</button>';
+      k('.rows').innerHTML = r.length ? r.map(s => '<button class="sr"><span class="rl num">' + s.r + '</span><span class="grow"><span class="nm clip" style="display:block">' + s.n + '</span><span class="mt">' + cls(s) + '</span></span><span class="am num ' + (owed(s) ? 'r">' + rs(owed(s)) : 'g">Paid up') + '</span>' + ic('chev', 'i-s') + '</button>').join('') : '<div class="none">No student matches. Check the spelling, or pick another class.</div>';
+      k('.rows').scrollTop = 0;
+      const opt = (v, label, on, all) => '<button class="' + (on ? 'on ' : '') + (all ? 'all' : '') + '" data-v="' + v + '">' + label + '</button>';
+      k('[data-menu]').innerHTML = f.menu === 'c' ? '<div class="menu gr">' + opt('', 'All classes', f.c === null, 1) + CL.map((c, i) => opt(i, c, f.c === i)).join('') + '</div>'
+        : f.menu === 'sec' ? '<div class="menu gr">' + opt('', 'All sections', !f.sec, 1) + ['A','B'].map(c => opt(c, c, f.sec === c)).join('') + '</div>'
+        : f.menu === 'so' ? '<div class="menu so">' + Object.entries(SORT).map(e => opt(e[0], e[1], f.so === e[0])).join('') + '</div>' : '';
+      col.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
+        const v = b.dataset.v;
+        if (f.menu === 'c') { f.c = v === '' ? null : +v; f.sec = null; } else if (f.menu === 'sec') f.sec = v || null; else f.so = v;
+        f.menu = null; list();
+      });
+      k('[data-so]').onclick = () => { f.menu = f.menu === 'so' ? null : 'so'; list(); };
+      col.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { f.st = b.dataset.s; f.menu = null; list(); });
+    };
+    q('.pay').onclick = e => open(!e.target.closest('em'));
+    draw();
+  });
+  window._sums = { students: S.length, owe: OWE.length, BILL, DUE, TB, TD, perStudent: add(S.map(s => s.t)), today: tsum() };
+})();
+</script>
+</body>
+</html>

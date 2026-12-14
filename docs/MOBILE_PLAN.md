@@ -662,7 +662,7 @@ short, repeated teacher task before the more complex assignment workflow.
 | 2 | Students + academic setup (§7) | `student` 7 · `enrollment` 6 · `guardian` 4 · `portalAccess` 4 · `academic` classes 5 + sections 5 · `subject` 5 · `term` 4 · `assignment` 10 | open |
 | 3 | Attendance (§8) | `attendance.*` 13 | complete (mark/status walked 2026-10-18; summary + section switcher 2026-10-19; calendar generate/days, policy, periods 2026-10-20; report exports remain open) |
 | 4 | Homework manage (§9) | `homework.*` staff | **reopened 2026-11-08** — backend rebuilt (ADR-064, chunk H1); the old screens are removed and the tab hidden until H2 (Home, Give, Check) |
-| 5 | Fees (§10) | `fees.*` | rebuilt on ADR-058, merged 2026-11-02; printed documents on ADR-059 (`feat/fees-pdf`); see `.kilo/plans/2026-11-01-fees-overhaul.md` section 10 and `.kilo/plans/2026-11-02-fees-pdf.md` |
+| 5 | Fees (§10) | `fees.*` | rebuilt on ADR-058, merged 2026-11-02; printed documents on ADR-059 (`feat/fees-pdf`); see `.kilo/plans/2026-11-01-fees-overhaul.md` section 10 and `.kilo/plans/2026-11-02-fees-pdf.md`; tab and Collect list rebuilt 2026-12-15 from `fees-tab-v7.html`, see `docs/TASKS.md` |
 | 6 | Staff + roles + ID cards + feed (§11) | `staff` 8 · `role` 8 · `idCard` 10 | open |
 | 7 | Exams + marks (§12) | `exam.*` staff 46 | **7A + 7B built and device-walked 2026-10-26/27; 7C (core arc) and 7D built; 7E + 7F built and Android-walked 2026-10-28** on `feat/mobile-exams-7a` (plan: `.kilo/plans/2026-10-26-mobile-exams.md`); 7C/7D walk remainders and iOS open |
 | 8 | Remaining staff parity closeout | Any mobile-scoped staff workflows found by route audit | open |
