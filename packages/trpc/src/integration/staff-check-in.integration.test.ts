@@ -30,7 +30,7 @@ let casual: string;
 const ids: Record<string, string> = {};
 const login: Record<string, string> = {};
 
-const tap = (who: string, over: Partial<Parameters<typeof staffCheckInService.checkIn>[1]> = {}) =>
+const send = (who: string, over: Partial<Parameters<typeof staffCheckInService.checkIn>[1]> = {}) =>
   staffCheckInService.checkIn(login[who]!, {
     organizationId: scope.organizationId,
     tapId: randomUUID(),
@@ -39,8 +39,10 @@ const tap = (who: string, over: Partial<Parameters<typeof staffCheckInService.ch
     fakeLocation: false,
     phoneId: `phone-of-${who}-${RUN}`,
     phoneName: "Redmi 9",
+    evenIfFar: true,
     ...over,
   });
+const tap = async (...args: Parameters<typeof send>) => (await send(...args)).checkIn!;
 const on = async (who: string, date: string) => (await staffAttendanceService.day(scope, office, date)).people.find((p) => p.staffId === ids[who])!;
 const today = (who: string) => staffCheckInService.today(scope.organizationId, login[who]!);
 
@@ -101,6 +103,12 @@ describe("counts by itself", () => {
     clock("2026-12-03T08:55:00");
     expect(await tap("Bimal")).toMatchObject({ state: "counted", lateMinutes: 55 });
     expect((await on("Bimal", "2026-12-03")).state).toMatchObject({ kind: "late", minutes: 55 });
+  });
+  it("too far asks first, and saves nothing until they say so (K4)", async () => {
+    const asked = await send("Imran", { place: ground, evenIfFar: false });
+    expect(asked.checkIn).toBeNull();
+    expect(asked.distance).toBeGreaterThan(600);
+    expect((await today("Imran"))!.latest).toBeNull();
   });
   it("too far, or another person's phone, waits and counts for nothing (K4 to K6)", async () => {
     expect(await tap("Imran", { place: ground, note: "At the sports ground" })).toMatchObject({ state: "waiting", reasons: ["far"], note: "At the sports ground" });
@@ -215,7 +223,7 @@ describe("your own, and nobody else's (W5)", () => {
   it("someone who isn't on the staff gets nothing", async () => {
     const api = await call(outsider);
     expect(await api.staffAttendance.my.today(org())).toBeNull();
-    await expect(staffCheckInService.checkIn(outsider, { ...org(), tapId: randomUUID(), place: gate, accuracy: 5, fakeLocation: false, phoneId: "phone-outside" })).rejects.toThrow(/staff list/);
+    await expect(staffCheckInService.checkIn(outsider, { ...org(), tapId: randomUUID(), place: gate, accuracy: 5, fakeLocation: false, phoneId: "phone-outside", evenIfFar: false })).rejects.toThrow(/staff list/);
   });
   it("one mark per person per day, whatever happened above", async () => {
     const rows = await db.select().from(staffAttendanceMarks).where(and(eq(staffAttendanceMarks.schoolId, scope.schoolId!), eq(staffAttendanceMarks.date, "2026-12-03")));

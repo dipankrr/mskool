@@ -428,8 +428,16 @@ export const staffCheckInInput = z.object({
   phoneId: z.string().trim().min(8).max(64),
   phoneName: text(80).optional(),
   note: text(255).optional(),
+  /** They have seen that they are too far away, and send it to the office anyway (K4). */
+  evenIfFar: z.boolean().default(false),
 });
 export type StaffCheckInInput = z.infer<typeof staffCheckInInput>;
+export const staffCheckInResultSchema = z.object({
+  /** Null = nothing is saved yet: they are too far away and haven't said to send it. */
+  checkIn: staffCheckInSchema.nullable(),
+  distance: z.number().int(),
+});
+export type StaffCheckInResult = z.infer<typeof staffCheckInResultSchema>;
 
 export const approveCheckInsInput = z.object({
   ids: z.array(z.uuid()).min(1).max(500),

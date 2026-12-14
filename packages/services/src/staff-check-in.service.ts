@@ -1,6 +1,6 @@
 import type { DataScope } from "@repo/authz";
 import type { DayOffChoice } from "./staff-attendance-maths";
-import type { CheckInSettings, MyStaffDay, MyStaffMonth, StaffCheckIn, StaffCheckInInput, StaffMarkInput, UpdateCheckInInput } from "@repo/contracts";
+import type { CheckInSettings, MyStaffDay, MyStaffMonth, StaffCheckInInput, StaffCheckInResult, StaffMarkInput, UpdateCheckInInput } from "@repo/contracts";
 import { db } from "@repo/db";
 import { staffAttendanceSettings, staffCheckIns } from "@repo/db/schema";
 import { and, between, eq, inArray, ne } from "drizzle-orm";
@@ -107,7 +107,7 @@ export class StaffCheckInService {
   }
 
   /** "I'm here" (K2 to K13). */
-  async checkIn(userId: string, input: StaffCheckInInput): Promise<StaffCheckIn> {
+  async checkIn(userId: string, input: StaffCheckInInput): Promise<StaffCheckInResult> {
     const me = await staffOfUser(db, input.organizationId, userId);
     if (!me || me.suspended) throw refuse("NOT_FOUND", "You aren't on this school's staff list. Ask the office.");
     if (input.accuracy > MAX_ACCURACY) throw refuse("CONFLICT", "The phone isn't sure where it is. Go near a window or outside and try again.");
@@ -117,7 +117,7 @@ export class StaffCheckInService {
         .select()
         .from(staffCheckIns)
         .where(and(eq(staffCheckIns.organizationId, b.organizationId), eq(staffCheckIns.staffId, staffId), eq(staffCheckIns.tapId, input.tapId)));
-      if (again) return toCheckIn(again, null);
+      if (again) return { checkIn: toCheckIn(again, null), distance: again.distance };
       const s = await startedSettings(tx, b);
       if (s.checkInWay === "off" || s.placeLat === null || s.placeLng === null) throw refuse("CONFLICT", "Your school marks attendance itself now. You don't need to check in.");
 
@@ -130,7 +130,7 @@ export class StaffCheckInService {
       if (date < s.startsOn || date < dayShift(dayOfTap(now), -OLDEST_TAP_DAYS)) throw refuse("CONFLICT", "That check-in is too old to send. Ask the office to mark that day.");
 
       const standing = (await checkInsOn(tx, b, date, staffId)).get(staffId);
-      if (standing && standing.state !== "refused") return standing;
+      if (standing && standing.state !== "refused") return { checkIn: standing, distance: standing.distance };
 
       const book = await openBook(tx, b, userId, { from: date, to: date, staffIds: [staffId] });
       const days = book.of(staffId);
@@ -151,6 +151,8 @@ export class StaffCheckInService {
         day: day === "off" ? "off" : day === "leave" ? "leave" : "working",
       });
       const open = day === "unmarked" || day === "off" || day === "leave";
+      // A tap kept on the phone can't be asked about any more, so it goes to the office as it is.
+      if (open && reasons.includes("far") && !input.evenIfFar && !sentLater) return { checkIn: null, distance };
       const state = !open ? "noted" : reasons.length > 0 || s.checkInWay === "office" ? "waiting" : "counted";
       const lateMinutes = day === "off" ? null : lateBy(at, startOf(s, groupOn(days.person, date)), s.spareMinutes);
       const phone = { phoneId: input.phoneId, phoneName: input.phoneName || null };
@@ -162,7 +164,7 @@ export class StaffCheckInService {
         await writeMarks(tx, b, userId, [{ staffId, date, mark: lateMinutes === null ? { status: "present" } : { status: "late", minutes: lateMinutes } }]);
         await setPhone(tx, b, staffId, phone);
       }
-      return toCheckIn(row!, null);
+      return { checkIn: toCheckIn(row!, null), distance };
     });
   }
 

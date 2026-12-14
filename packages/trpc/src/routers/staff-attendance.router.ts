@@ -23,7 +23,7 @@ import {
   staffCellInput,
   staffCellSchema,
   staffCheckInInput,
-  staffCheckInSchema,
+  staffCheckInResultSchema,
   staffDayInput,
   staffDaySchema,
   staffLeavePageInput,
@@ -98,7 +98,7 @@ export const staffAttendanceRouter = router({
       .query(({ ctx, input }) => staffCheckInService.month(input.organizationId, ctx.session.user.id, input.month)),
     checkIn: protectedProcedure
       .input(staffCheckInInput)
-      .output(staffCheckInSchema)
+      .output(staffCheckInResultSchema)
       .mutation(({ ctx, input }) => staffCheckInService.checkIn(ctx.session.user.id, input)),
   }),
   checkIns: router({
