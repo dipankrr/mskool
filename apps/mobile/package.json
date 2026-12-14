@@ -29,6 +29,7 @@
     "expo-image-picker": "~57.0.20",
     "expo-linking": "~57.0.12",
     "expo-localization": "~57.0.2",
+    "expo-location": "~57.0.24",
     "expo-network": "~57.0.2",
     "expo-print": "~57.0.2",
     "expo-router": "~57.0.26",

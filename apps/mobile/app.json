@@ -36,6 +36,12 @@
         }
       ],
       "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Staff tap \"I'm here\" to check in. Your location is read at that moment to see how far you are from the school."
+        }
+      ],
       "expo-image-picker",
       "./plugins/with-cmake-path-limit",
       "expo-sharing",
