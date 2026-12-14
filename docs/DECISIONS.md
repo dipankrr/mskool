@@ -4162,3 +4162,14 @@ Rules: `docs/design/staff-pay-rules.md` (K rows).
   found from their login, with no extra permission.
 
 **Accepted:** a fake-location app that hides itself is not caught. Checking out is not recorded.
+
+## ADR-091 — Full payroll: a draft worked out on every read, then finalised
+
+**Status:** Accepted, 2026-12-14. Builds on ADR-088 and ADR-089.
+
+- The way (track or full) is kept per month. A change counts from the first month that hasn't started.
+- A draft is worked out on each read from salaries, attendance and leave. Only what the office types is stored: holds, typed days, suspended pay, this month's advance, one-time lines.
+- Finalising copies every line into the slip and locks that month's attendance and leave. It sends the people and total seen, and is refused if they moved. It needs `payroll:pay`; preparing needs `payroll:manage`.
+- A final slip is never edited. A mistake goes into the next month as a line. Only the newest month can be reopened, and only while nobody is paid; its slips are voided, not deleted.
+- A raise dated in a final month becomes an arrears line in the next one.
+- PF, ESI, tax and TDS are typed amounts. mskool doesn't work them out, file them or send money.
