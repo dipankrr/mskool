@@ -6,7 +6,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
-  Alert,
   FlatList,
   InputAccessoryView,
   Keyboard,
@@ -32,6 +31,7 @@ import { Skeleton } from "../../components/skeleton";
 import { StatusMeter } from "../../components/status-meter";
 import { ThemedText } from "../../components/themed-text";
 import { useUnsavedChanges } from "../../hooks/use-unsaved-changes";
+import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import {
   PaperDraft,

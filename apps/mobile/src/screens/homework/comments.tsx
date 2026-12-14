@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 
 import { Avatar } from "../../components/avatar";
@@ -11,6 +11,7 @@ import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
+import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
 import { formatDue } from "../../lib/homework";

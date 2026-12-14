@@ -2,7 +2,6 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import {
   AccessibilityInfo,
-  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -25,6 +24,7 @@ import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { useSessionOpen } from "../../hooks/use-session-open";
+import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import {
   CONCESSION_TYPE_LABEL,

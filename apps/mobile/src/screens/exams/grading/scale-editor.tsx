@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@repo/trpc";
@@ -19,6 +19,7 @@ import { ThemedText } from "../../../components/themed-text";
 import { useBranchMeta } from "../../../hooks/use-active-context";
 import { usePermissions } from "../../../hooks/use-permissions";
 import { useUnsavedChanges } from "../../../hooks/use-unsaved-changes";
+import { Alert } from "../../../lib/alert";
 import { copy } from "../../../lib/copy";
 import { errorMessage } from "../../../lib/errors";
 import {

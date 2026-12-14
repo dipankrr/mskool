@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
 
@@ -9,6 +9,7 @@ import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { usePermissions } from "../../hooks/use-permissions";
 import { alertError } from "../exams/stage-ui";
+import { Alert } from "../../lib/alert";
 import { printDocument } from "../../lib/fee-print";
 import { printCopy as c } from "../../lib/print-copy";
 import { trpc } from "../../lib/trpc";

@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
-import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 
 import { AppIcon } from "../../components/app-icon";
 import type { AppIconName } from "../../components/app-icon";
 import { CapsuleButton } from "../../components/capsule-button";
+import { DateTimePicker } from "../../components/date-time-picker";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
 import { formatClock, isoToLocalDate, localDateToIso } from "../../lib/format";
@@ -97,7 +97,7 @@ export function DueChips({
         />
         <Chip label={formatClock(time)} icon="clock" on={false} onPress={() => setOpen(open === "time" ? null : "time")} testID="due-pick-time" />
       </View>
-      {open && Platform.OS === "android" ? (
+      {open && Platform.OS !== "ios" ? (
         <DateTimePicker
           value={open === "date" ? dateValue : timeValue}
           mode={open}

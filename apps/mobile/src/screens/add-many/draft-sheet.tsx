@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Animated, KeyboardAvoidingView, Pressable, Share, StyleSheet, View } from "react-native";
+import { Animated, KeyboardAvoidingView, Pressable, Share, StyleSheet, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
@@ -14,6 +14,7 @@ import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { usePermissions } from "../../hooks/use-permissions";
 import { useUnsavedChanges } from "../../hooks/use-unsaved-changes";
+import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
 import { colors } from "../../theme/brand-admin";

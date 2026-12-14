@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@repo/trpc";
@@ -11,6 +11,7 @@ import { FormField } from "../../components/form-field";
 import { FormSheet } from "../../components/form-sheet";
 import { Notice } from "../../components/notice";
 import { ThemedText } from "../../components/themed-text";
+import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
 import { trpc } from "../../lib/trpc";

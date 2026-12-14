@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
 import type { ComesBack, GradingMode } from "@repo/contracts";
@@ -12,6 +12,7 @@ import { StepProgress } from "../../components/step-progress";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { useUnsavedChanges } from "../../hooks/use-unsaved-changes";
+import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
 import {

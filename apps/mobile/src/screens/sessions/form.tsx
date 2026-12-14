@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import type { ReactNode } from "react";
 
@@ -22,6 +22,7 @@ import {
 } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { useUnsavedChanges } from "../../hooks/use-unsaved-changes";
+import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
 import {

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Alert, StyleSheet } from "react-native";
+import { StyleSheet } from "react-native";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@repo/trpc";
 
@@ -7,6 +7,7 @@ import { CapsuleButton } from "../../components/capsule-button";
 import { FormField } from "../../components/form-field";
 import { FormSheet } from "../../components/form-sheet";
 import { Notice } from "../../components/notice";
+import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
 import { trpc } from "../../lib/trpc";

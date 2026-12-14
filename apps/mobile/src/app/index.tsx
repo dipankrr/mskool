@@ -1,7 +1,8 @@
 import { useEffect } from "react";
-import { Alert, Button, StyleSheet, Text, View } from "react-native";
+import { Button, StyleSheet, Text, View } from "react-native";
 import { Redirect } from "expo-router";
 
+import { Alert } from "../lib/alert";
 import { discardDeadSession, logout } from "../lib/auth";
 import { copy } from "../lib/copy";
 import { thrownMessage, toFriendlyError } from "../lib/errors";

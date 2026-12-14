@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Alert, StyleSheet, TextInput, View } from "react-native";
+import { StyleSheet, TextInput, View } from "react-native";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 
 import { CapsuleButton } from "../../components/capsule-button";
 import { Card } from "../../components/card";
 import { ScreenFrame } from "../../components/screen-frame";
 import { ThemedText } from "../../components/themed-text";
+import { Alert } from "../../lib/alert";
 import { authClient, changePassword } from "../../lib/auth";
 import { copy } from "../../lib/copy";
 import { looksTechnical } from "../../lib/errors";

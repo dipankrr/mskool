@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
-import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 
 import { formatReadableDate, isoToLocalDate, localDateToIso } from "../lib/format";
 import { copy } from "../lib/copy";
@@ -8,6 +7,7 @@ import { colors } from "../theme/brand-admin";
 import { radius, spacing } from "../theme/tokens";
 import { AppIcon } from "./app-icon";
 import { CapsuleButton } from "./capsule-button";
+import { DateTimePicker } from "./date-time-picker";
 import { ThemedText } from "./themed-text";
 
 /** Today at local midnight — the picker's starting point when no value exists. */
@@ -103,7 +103,7 @@ export function DateField({
         </ThemedText>
       ) : null}
 
-      {open && Platform.OS === "android" ? (
+      {open && Platform.OS !== "ios" ? (
         <DateTimePicker
           value={current}
           mode="date"

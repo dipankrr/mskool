@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Alert, Pressable, Share, StyleSheet, Switch, View } from "react-native";
+import { Pressable, Share, StyleSheet, Switch, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 
 import { AppIcon } from "../../components/app-icon";
@@ -11,6 +11,7 @@ import { ErrorCard } from "../../components/error-card";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
+import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { examCopy } from "../../lib/exam-copy";
 import { stageMoves } from "../../lib/exams";

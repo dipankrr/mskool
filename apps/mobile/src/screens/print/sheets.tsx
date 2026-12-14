@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, View } from "react-native";
-import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 
 import { AppIcon } from "../../components/app-icon";
 import type { AppIconName } from "../../components/app-icon";
+import { DateTimePicker } from "../../components/date-time-picker";
 import { Notice } from "../../components/notice";
 import { ThemedText } from "../../components/themed-text";
 import { dayMonth, monthDay, weekdayDayMonth, type DuesDayChoice } from "../../lib/admit-print";

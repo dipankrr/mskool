@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { AppIcon } from "../../components/app-icon";
 import { CapsuleButton } from "../../components/capsule-button";
@@ -7,6 +7,7 @@ import { FormField } from "../../components/form-field";
 import { Notice } from "../../components/notice";
 import { SwitchRow } from "../../components/switch-row";
 import { ThemedText } from "../../components/themed-text";
+import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { draftFromSnapshot, totalQuestionMarks, type QuestionDraft } from "../../lib/homework-questions";
 import { HomeworkBankPickerSheet } from "./bank-picker-sheet";

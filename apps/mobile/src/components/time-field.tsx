@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
-import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 
 import { formatClock } from "../lib/format";
 import { copy } from "../lib/copy";
@@ -8,6 +7,7 @@ import { colors } from "../theme/brand-admin";
 import { radius, spacing } from "../theme/tokens";
 import { AppIcon } from "./app-icon";
 import { CapsuleButton } from "./capsule-button";
+import { DateTimePicker } from "./date-time-picker";
 import { ThemedText } from "./themed-text";
 
 /** A `HH:mm` value on today's date, in the reader's calendar. */
@@ -100,7 +100,7 @@ export function TimeField({
         </ThemedText>
       ) : null}
 
-      {open && Platform.OS === "android" ? (
+      {open && Platform.OS !== "ios" ? (
         <DateTimePicker
           value={current}
           mode="time"

@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
-  Alert,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -35,6 +34,7 @@ import {
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
+import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { errorMessage } from "../../lib/errors";
 import { formatShortWeekday, todayIso } from "../../lib/format";

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 import { useNavigation } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
 import type { NavigationAction } from "expo-router/react-navigation";
 
+import { Alert } from "../lib/alert";
 import { copy } from "../lib/copy";
 
 /**

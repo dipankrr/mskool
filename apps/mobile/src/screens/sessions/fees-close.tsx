@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { CapsuleButton } from "../../components/capsule-button";
 import { FormField } from "../../components/form-field";
@@ -7,6 +7,7 @@ import { FormSheet } from "../../components/form-sheet";
 import { Notice } from "../../components/notice";
 import { type AcademicYear } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
+import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
 import { formatMoney } from "../../lib/money";

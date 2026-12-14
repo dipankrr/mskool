@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@repo/trpc";
 
@@ -17,6 +17,7 @@ import { Skeleton } from "../../../components/skeleton";
 import { StatusPill } from "../../../components/status-pill";
 import { SwitchRow } from "../../../components/switch-row";
 import { ThemedText } from "../../../components/themed-text";
+import { Alert } from "../../../lib/alert";
 import { copy } from "../../../lib/copy";
 import { errorMessage } from "../../../lib/errors";
 import {

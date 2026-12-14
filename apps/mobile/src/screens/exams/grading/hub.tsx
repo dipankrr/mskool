@@ -1,4 +1,4 @@
-import { Alert, Pressable, StyleSheet, Switch, View } from "react-native";
+import { Pressable, StyleSheet, Switch, View } from "react-native";
 import type { ReactNode } from "react";
 import { router } from "expo-router";
 
@@ -13,6 +13,7 @@ import { ScreenFrame } from "../../../components/screen-frame";
 import { Skeleton } from "../../../components/skeleton";
 import { ThemedText } from "../../../components/themed-text";
 import { useBranchMeta } from "../../../hooks/use-active-context";
+import { Alert } from "../../../lib/alert";
 import { copy } from "../../../lib/copy";
 import { colors } from "../../../theme/brand-admin";
 import { spacing } from "../../../theme/tokens";

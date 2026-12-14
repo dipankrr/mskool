@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
-import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 
 import { AppIcon } from "../../../components/app-icon";
 import { CapsuleButton } from "../../../components/capsule-button";
+import { DateTimePicker } from "../../../components/date-time-picker";
 import { ThemedText } from "../../../components/themed-text";
 import { copy } from "../../../lib/copy";
 import { colors } from "../../../theme/brand-admin";
@@ -84,7 +84,7 @@ export function TimeField({
           </ThemedText>
         </Pressable>
       ) : null}
-      {open && Platform.OS === "android" ? (
+      {open && Platform.OS !== "ios" ? (
         <DateTimePicker
           value={dateFromTime(value)}
           mode="time"

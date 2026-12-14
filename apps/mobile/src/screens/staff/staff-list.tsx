@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@repo/trpc";
-import { Alert, Linking, Pressable, StyleSheet, Switch, TextInput, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Switch, TextInput, View } from "react-native";
 import { router } from "expo-router";
 
 import { AppIcon } from "../../components/app-icon";
@@ -13,6 +13,7 @@ import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext, useActiveBranchName } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
+import { Alert } from "../../lib/alert";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, radius, spacing } from "../../theme/tokens";

@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { draftField, readDate, type DraftFieldKey } from "@repo/contracts/student-draft";
 
 import { AppIcon } from "../../components/app-icon";
 import { CapsuleButton } from "../../components/capsule-button";
+import { DateTimePicker } from "../../components/date-time-picker";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
 import { isoToLocalDate, localDateToIso } from "../../lib/format";

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import {
   BottomSheetModal,
@@ -18,6 +18,7 @@ import { ThemedText } from "../../components/themed-text";
 import { useActiveBranchName, useActiveContext } from "../../hooks/use-active-context";
 import { useMe } from "../../hooks/use-me";
 import { usePermissions } from "../../hooks/use-permissions";
+import { Alert } from "../../lib/alert";
 import { logout } from "../../lib/auth";
 import { copy } from "../../lib/copy";
 import { thrownMessage } from "../../lib/errors";

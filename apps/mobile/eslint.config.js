@@ -33,6 +33,17 @@ module.exports = defineConfig([
     ignores: ["dist/*"],
   },
   {
+    // Both draw nothing in a browser; the wrappers have a web version.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/lib/alert.ts", "src/components/date-time-picker*.tsx"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: [
+        { name: "react-native", importNames: ["Alert"], message: "Use src/lib/alert: React Native's Alert does nothing on web." },
+        { name: "@expo/ui/community/datetime-picker", message: "Use src/components/date-time-picker: this one is empty on web." },
+      ] }],
+    },
+  },
+  {
     files: familyFiles,
     ignores: [...familyTheme, ...familyTests],
     rules: {

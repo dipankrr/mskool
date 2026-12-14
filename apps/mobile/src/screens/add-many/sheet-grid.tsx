@@ -10,10 +10,10 @@ import {
   type KeyboardTypeOptions,
 } from "react-native";
 import { Image } from "expo-image";
-import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { readDate } from "@repo/contracts/student-draft";
 
 import { AppIcon, type AppIconName } from "../../components/app-icon";
+import { DateTimePicker } from "../../components/date-time-picker";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
 import { isoToLocalDate, localDateToIso } from "../../lib/format";
@@ -559,7 +559,7 @@ export function FieldBar({
           {nextLabel ? <Mini label={`Next: ${nextLabel}`} icon="chevronRight" onPress={onNext} /> : null}
         </ScrollView>
       ) : null}
-      {picking && Platform.OS === "android" ? (
+      {picking && Platform.OS !== "ios" ? (
         <DateTimePicker
           value={isoToLocalDate(iso) ?? new Date(new Date().getFullYear() - 10, 0, 1)}
           mode="date"

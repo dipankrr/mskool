@@ -1,10 +1,10 @@
 import { useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
-import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { draftField, readDate, showDate, type DraftFieldKey } from "@repo/contracts/student-draft";
 
 import { AppIcon } from "../../components/app-icon";
 import { CapsuleButton } from "../../components/capsule-button";
+import { DateTimePicker } from "../../components/date-time-picker";
 import { EmptyState } from "../../components/empty-state";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";

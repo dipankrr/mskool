@@ -2,13 +2,13 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from "react-native";
 import type { StyleProp, TextInputProps, ViewStyle } from "react-native";
-import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppIcon } from "../../components/app-icon";
 import type { AppIconName } from "../../components/app-icon";
 import { initials } from "../../components/avatar";
 import { CapsuleButton } from "../../components/capsule-button";
+import { DateTimePicker } from "../../components/date-time-picker";
 import { ThemedText } from "../../components/themed-text";
 import { isoToLocalDate, localDateToIso } from "../../lib/format";
 import { colors } from "../../theme/brand-admin";
