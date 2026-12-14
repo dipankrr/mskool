@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react";
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import * as Haptics from "expo-haptics";
 
 import { AppIcon } from "../../components/app-icon";
 import type { AppIconName } from "../../components/app-icon";
-import { BottomSheetModal, BottomSheetScrollView } from "../../components/bottom-sheet";
+import { BottomSheetModal } from "../../components/bottom-sheet";
+import { SheetScrollView } from "../../components/sheet-scroll-view";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
 import { weekdayShort } from "../../lib/format";
@@ -53,7 +54,6 @@ export function StatusSheet({
   onOpenProfile?: (studentId: string) => void;
 }) {
   const ref = useRef<BottomSheetModal>(null);
-  const { height } = useWindowDimensions();
   const open = student !== null;
   const words = copy.attendance.marking;
 
@@ -70,8 +70,8 @@ export function StatusSheet({
       backgroundStyle={{ backgroundColor: colors.surface }}
       handleIndicatorStyle={{ backgroundColor: colors.grabber }}
     >
-      <BottomSheetScrollView
-        style={{ maxHeight: Math.round(height * 0.86) }}
+      <SheetScrollView
+        opensAt={0.86}
         contentContainerStyle={styles.content}
       >
         {student ? (
@@ -193,7 +193,7 @@ export function StatusSheet({
             ) : null}
           </>
         ) : null}
-      </BottomSheetScrollView>
+      </SheetScrollView>
     </BottomSheetModal>
   );
 }

@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import * as Haptics from "expo-haptics";
 
-import { BottomSheetModal, BottomSheetScrollView, BottomSheetView } from "./bottom-sheet";
+import { BottomSheetModal, BottomSheetView } from "./bottom-sheet";
+import { SheetScrollView } from "./sheet-scroll-view";
 import { colors } from "../theme/brand-admin";
 import { radius, spacing } from "../theme/tokens";
 import { AppIcon } from "./app-icon";
@@ -43,7 +44,6 @@ export function ChoiceSheet({
   testIDPrefix: string;
 }) {
   const ref = useRef<BottomSheetModal>(null);
-  const { height } = useWindowDimensions();
 
   useEffect(() => {
     if (visible) {
@@ -63,8 +63,9 @@ export function ChoiceSheet({
     >
       <BottomSheetView style={styles.content}>
         <SectionLabel style={styles.title}>{title}</SectionLabel>
-        <BottomSheetScrollView
-          style={{ maxHeight: Math.round(height * 0.55) }}
+        <SheetScrollView
+          opensAt={0.55}
+          below={spacing.huge}
           contentContainerStyle={styles.list}
         >
           {options.map((option) => {
@@ -110,7 +111,7 @@ export function ChoiceSheet({
               </Pressable>
             );
           })}
-        </BottomSheetScrollView>
+        </SheetScrollView>
       </BottomSheetView>
     </BottomSheetModal>
   );

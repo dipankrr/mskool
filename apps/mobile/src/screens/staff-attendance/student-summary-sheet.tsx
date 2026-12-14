@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { Avatar } from "../../components/avatar";
-import { BottomSheetModal, BottomSheetScrollView } from "../../components/bottom-sheet";
+import { BottomSheetModal } from "../../components/bottom-sheet";
+import { SheetScrollView } from "../../components/sheet-scroll-view";
 import { CapsuleButton } from "../../components/capsule-button";
 import { SectionLabel } from "../../components/section-label";
 import { StatusMeter } from "../../components/status-meter";
@@ -38,7 +39,6 @@ export function StudentSummarySheet({
   onDismiss: () => void;
 }) {
   const ref = useRef<BottomSheetModal>(null);
-  const { height } = useWindowDimensions();
 
   useEffect(() => {
     if (visible) {
@@ -89,9 +89,9 @@ export function StudentSummarySheet({
       backgroundStyle={{ backgroundColor: colors.surface }}
       handleIndicatorStyle={{ backgroundColor: colors.grabber }}
     >
-      <BottomSheetScrollView
+      <SheetScrollView
         testID="summary-detail-sheet"
-        style={{ maxHeight: Math.round(height * 0.78) }}
+        opensAt={0.78}
         contentContainerStyle={styles.content}
       >
         <View style={styles.identity}>
@@ -203,7 +203,7 @@ export function StudentSummarySheet({
           style={styles.close}
           testID="summary-detail-close"
         />
-      </BottomSheetScrollView>
+      </SheetScrollView>
     </BottomSheetModal>
   );
 }

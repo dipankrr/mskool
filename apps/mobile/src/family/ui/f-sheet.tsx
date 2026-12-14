@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
-import { useWindowDimensions } from "react-native";
 import type { ReactNode } from "react";
 
-import { BottomSheetModal, BottomSheetScrollView, BottomSheetView } from "../../components/bottom-sheet";
+import { BottomSheetModal, BottomSheetView } from "../../components/bottom-sheet";
+import { SheetScrollView } from "../../components/sheet-scroll-view";
 import { useFamilyTheme } from "../theme";
 import { FText } from "./f-text";
 
@@ -24,7 +24,6 @@ export function FSheet({
   const ref = useRef<BottomSheetModal>(null);
   const theme = useFamilyTheme();
   const k = theme.components.sheet;
-  const { height } = useWindowDimensions();
 
   useEffect(() => {
     if (visible) ref.current?.present();
@@ -45,12 +44,13 @@ export function FSheet({
             {title}
           </FText>
         ) : null}
-        <BottomSheetScrollView
-          style={{ maxHeight: Math.round(height * 0.6) }}
+        <SheetScrollView
+          opensAt={0.6}
+          below={theme.space.huge}
           contentContainerStyle={{ gap: theme.components.row.stackGap }}
         >
           {children}
-        </BottomSheetScrollView>
+        </SheetScrollView>
       </BottomSheetView>
     </BottomSheetModal>
   );

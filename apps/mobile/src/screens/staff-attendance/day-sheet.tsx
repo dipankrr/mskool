@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { AppIcon } from "../../components/app-icon";
-import { BottomSheetModal, BottomSheetScrollView } from "../../components/bottom-sheet";
+import { BottomSheetModal } from "../../components/bottom-sheet";
+import { SheetScrollView } from "../../components/sheet-scroll-view";
 import { ErrorCard } from "../../components/error-card";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
@@ -55,7 +56,7 @@ export function DaySheet({
 }) {
   const ref = useRef<BottomSheetModal>(null);
   const { organizationId, schoolId, academicYear } = useActiveContext();
-  const { width, height } = useWindowDimensions();
+  const { width } = useWindowDimensions();
   const start = academicYear?.startDate ?? null;
   const end = academicYear?.endDate ?? null;
   const boundedAnchor = start && end ? clampMonth(anchor, start, end) : shiftMonth(anchor, 0);
@@ -142,8 +143,8 @@ export function DaySheet({
       backgroundStyle={{ backgroundColor: colors.surface }}
       handleIndicatorStyle={{ backgroundColor: colors.grabber }}
     >
-      <BottomSheetScrollView
-        style={{ maxHeight: Math.round(height * 0.92) }}
+      <SheetScrollView
+        opensAt={0.92}
         contentContainerStyle={[styles.content, compact ? styles.contentCompact : null]}
         showsVerticalScrollIndicator={false}
       >
@@ -337,7 +338,7 @@ export function DaySheet({
             </View>
           </>
         )}
-      </BottomSheetScrollView>
+      </SheetScrollView>
     </BottomSheetModal>
   );
 }

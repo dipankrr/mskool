@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import * as Haptics from "expo-haptics";
 
 import { AppIcon } from "../../components/app-icon";
-import { BottomSheetModal, BottomSheetScrollView, BottomSheetTextInput } from "../../components/bottom-sheet";
+import { BottomSheetModal, BottomSheetTextInput } from "../../components/bottom-sheet";
+import { SheetScrollView } from "../../components/sheet-scroll-view";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
 import { colors } from "../../theme/brand-admin";
@@ -43,7 +44,6 @@ export function SectionSheet({
   onDismiss: () => void;
 }) {
   const ref = useRef<BottomSheetModal>(null);
-  const { height } = useWindowDimensions();
   const [query, setQuery] = useState("");
   const words = copy.attendance.section;
 
@@ -73,8 +73,8 @@ export function SectionSheet({
       backgroundStyle={{ backgroundColor: colors.surface }}
       handleIndicatorStyle={{ backgroundColor: colors.grabber }}
     >
-      <BottomSheetScrollView
-        style={{ maxHeight: Math.round(height * 0.8) }}
+      <SheetScrollView
+        opensAt={0.8}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         stickyHeaderIndices={searchable ? [1] : undefined}
@@ -170,7 +170,7 @@ export function SectionSheet({
             })}
           </View>
         )}
-      </BottomSheetScrollView>
+      </SheetScrollView>
     </BottomSheetModal>
   );
 }

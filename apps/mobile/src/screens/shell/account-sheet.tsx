@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import * as Haptics from "expo-haptics";
 
 import { AppIcon } from "../../components/app-icon";
-import { BottomSheetModal, BottomSheetScrollView, BottomSheetView } from "../../components/bottom-sheet";
+import { BottomSheetModal, BottomSheetView } from "../../components/bottom-sheet";
+import { SheetScrollView } from "../../components/sheet-scroll-view";
 import { Card } from "../../components/card";
 import { FactRow } from "../../components/fact-row";
 import { IconTile } from "../../components/icon-tile";
@@ -54,7 +55,6 @@ export function AccountSheet({
   onChangePassword: () => void;
 }) {
   const ref = useRef<BottomSheetModal>(null);
-  const { height } = useWindowDimensions();
   const { me } = useMe();
   const { has } = usePermissions();
   const {
@@ -228,8 +228,8 @@ export function AccountSheet({
       handleIndicatorStyle={{ backgroundColor: colors.grabber }}
     >
       <BottomSheetView>
-        <BottomSheetScrollView
-          style={{ maxHeight: Math.round(height * 0.82) }}
+        <SheetScrollView
+          opensAt={0.82}
           contentContainerStyle={styles.content}
         >
           <View style={styles.who}>
@@ -296,7 +296,7 @@ export function AccountSheet({
               </ThemedText>
             </Pressable>
           </Card>
-        </BottomSheetScrollView>
+        </SheetScrollView>
       </BottomSheetView>
     </BottomSheetModal>
   );

@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import * as Haptics from "expo-haptics";
 
-import { BottomSheetModal, BottomSheetScrollView, BottomSheetView } from "./bottom-sheet";
+import { BottomSheetModal, BottomSheetView } from "./bottom-sheet";
+import { SheetScrollView } from "./sheet-scroll-view";
 import type { AcademicYear } from "../hooks/use-active-context";
 import { copy } from "../lib/copy";
 import { formatReadableDateRange } from "../lib/format";
@@ -14,6 +15,9 @@ import { AppIcon } from "./app-icon";
 import { CapsuleButton } from "./capsule-button";
 import { StatusPill } from "./status-pill";
 import { ThemedText } from "./themed-text";
+
+/** The "back to this session" button and the gap over it. */
+const BACK_BUTTON = 54 + spacing.lg;
 
 /** The status chip on a past or upcoming row. Closed outranks the calendar. */
 function chipOf(year: AcademicYear): { label: string; tone: Tone } | null {
@@ -53,7 +57,6 @@ export function SessionSheet({
   onDismiss: () => void;
 }) {
   const ref = useRef<BottomSheetModal>(null);
-  const { height } = useWindowDimensions();
 
   useEffect(() => {
     if (visible) ref.current?.present();
@@ -82,8 +85,9 @@ export function SessionSheet({
           {copy.sessionSheet.lead}
         </ThemedText>
 
-        <BottomSheetScrollView
-          style={{ maxHeight: Math.round(height * 0.6) }}
+        <SheetScrollView
+          opensAt={0.6}
+          below={spacing.huge + (viewingPast ? BACK_BUTTON : 0)}
           contentContainerStyle={styles.list}
         >
           {currentYear ? (
@@ -146,7 +150,7 @@ export function SessionSheet({
               </Pressable>
             );
           })}
-        </BottomSheetScrollView>
+        </SheetScrollView>
 
         {viewingPast ? (
           <CapsuleButton

@@ -1,14 +1,16 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
-import { StyleSheet, useWindowDimensions } from "react-native";
+import { StyleSheet } from "react-native";
 
-import { BottomSheetModal, BottomSheetScrollView } from "../../../components/bottom-sheet";
+import { BottomSheetModal } from "../../../components/bottom-sheet";
+import { SheetScrollView } from "../../../components/sheet-scroll-view";
 import { colors } from "../../../theme/brand-admin";
 import { spacing } from "../../../theme/tokens";
 
 /**
  * The profile's read-and-pick sheets (More, recent homework, all details): the same
- * bottom sheet ChoiceSheet uses, driven by `visible`, scrolling past 78% of the screen.
+ * bottom sheet ChoiceSheet uses, driven by `visible`. It opens at up to 78% of the
+ * screen and rises when scrolled.
  */
 export function ProfileSheet({
   visible,
@@ -22,7 +24,6 @@ export function ProfileSheet({
   children: ReactNode;
 }) {
   const ref = useRef<BottomSheetModal>(null);
-  const { height } = useWindowDimensions();
 
   useEffect(() => {
     if (visible) ref.current?.present();
@@ -37,13 +38,9 @@ export function ProfileSheet({
       backgroundStyle={{ backgroundColor: colors.surface }}
       handleIndicatorStyle={{ backgroundColor: colors.grabber }}
     >
-      <BottomSheetScrollView
-        testID={testID}
-        style={{ maxHeight: Math.round(height * 0.78) }}
-        contentContainerStyle={styles.content}
-      >
+      <SheetScrollView testID={testID} opensAt={0.78} contentContainerStyle={styles.content}>
         {children}
-      </BottomSheetScrollView>
+      </SheetScrollView>
     </BottomSheetModal>
   );
 }
