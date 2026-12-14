@@ -5,7 +5,7 @@ import type { StaffMarkInput } from "@repo/contracts";
 import { db } from "@repo/db";
 import { orgRolePermissions, payrollLedgerEntries, salarySlips, staff } from "@repo/db/schema";
 import { payrollBooksService, payrollMoneyService, payrollRunService, payrollService, staffAttendanceService, staffCalendarService, staffLeaveService, type PayActor } from "@repo/services";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { appRouter } from "../router";
@@ -257,7 +257,7 @@ describe("finalising", () => {
     await mark("2026-11-18", "Arjun", { kind: "present" });
     await finalise(NOV);
     expect(await slipOf("Arjun")).toMatchObject({ earned: "34800.00", net: "34850.00" });
-    const lines = await db.select({ kind: payrollLedgerEntries.kind }).from(payrollLedgerEntries).where(and(eq(payrollLedgerEntries.schoolId, scope.schoolId!), eq(payrollLedgerEntries.staffId, ids.Arjun!)));
+    const lines = await db.select({ kind: payrollLedgerEntries.kind }).from(payrollLedgerEntries).where(and(eq(payrollLedgerEntries.schoolId, scope.schoolId!), eq(payrollLedgerEntries.staffId, ids.Arjun!))).orderBy(asc(payrollLedgerEntries.createdAt), asc(payrollLedgerEntries.id));
     expect(lines.map((l) => l.kind)).toEqual(["month_added", "month_reopened", "month_added"]);
   });
 
