@@ -78,7 +78,7 @@ export function noteLine(parts: readonly (string | null | undefined)[]): string 
 
 // ── Setting up ─────────────────────────────────────────────────────────────
 
-export type SetupRow = { kind: "monthly" | "daily" | "none"; amount: string; pf: string; tax: string; advance: string; back: string; owed: string };
+export type SetupRow = { kind: "monthly" | "daily" | "none"; amount: string; pf: string; tax: string; advance: string; back: string; owed: string; last?: string; why?: string };
 export type SetupRows = Readonly<Record<string, SetupRow>>;
 export const EMPTY_ROW: SetupRow = { kind: "monthly", amount: "", pf: "", tax: "", advance: "", back: "", owed: "" };
 
@@ -92,3 +92,17 @@ export function rowProblem(row: SetupRow): "cuts" | "back" | "salary" | null {
 }
 /** A normal month's pay: what the person types against what they paid last month. */
 export const usualOf = (row: SetupRow): bigint => paise(row.amount) - paise(row.pf) - paise(row.tax);
+
+/**
+ * A usual month here against what the school paid last month (rules G8, G9).
+ * Paid by the day depends on the days worked, so it isn't compared. A reason
+ * answers one exact difference: change a figure and it is asked again.
+ */
+export function lastCheck(row: SetupRow | undefined): { state: "none" | "same" | "answered" | "open"; diff: bigint } {
+  if (!row || row.kind !== "monthly" || !row.last || !rowIsSet(row)) return { state: "none", diff: ZERO };
+  const diff = paise(row.amount) - paise(row.pf) - paise(row.tax) - paise(row.last);
+  if (diff === ZERO) return { state: "same", diff };
+  return { state: reasonOf(row, diff) ? "answered" : "open", diff };
+}
+export const reasonFor = (reason: string, diff: bigint): string => (reason ? `${diff}|${reason}` : "");
+export const reasonOf = (row: SetupRow, diff: bigint): string => (row.why?.startsWith(`${diff}|`) ? row.why.slice(String(diff).length + 1) : "");

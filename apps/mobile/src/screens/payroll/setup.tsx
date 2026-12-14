@@ -17,7 +17,7 @@ import { Big, CardBox, Face, Hint, Line, Option, Pills, Refusal, Section, SmallB
 import { payrollCopy as c } from "./copy";
 import { groupOf, jobLine, usePayScope } from "./data";
 import type { PayPerson, PayWay } from "./data";
-import { EMPTY_ROW, ZERO, dueDate, paise, rowIsSet, rowProblem, rupees, shiftMonth, usualOf } from "./logic";
+import { EMPTY_ROW, ZERO, dueDate, lastCheck, paise, reasonFor, reasonOf, rowIsSet, rowProblem, rupees, shiftMonth, usualOf } from "./logic";
 import type { SetupRow } from "./logic";
 import { DueDay, readDay } from "./due-day";
 import { Foot } from "./parts";
@@ -129,8 +129,8 @@ function Run({ today, people, saved, isLocked }: { today: string; people: readon
                   last={i === typed.length - 1}
                   leading={<Face name={p.name} group={groupOf(p)} />}
                   title={p.name}
-                  sub={problem ? t.problem[problem] : jobLine(p)}
-                  subTone={problem ? colors.tone.critical.fg : undefined}
+                  sub={problem ? t.problem[problem] : lastCheck(row).state === "open" ? t.differs : jobLine(p)}
+                  subTone={problem ? colors.tone.critical.fg : lastCheck(row).state === "open" ? colors.tone.caution.fg : undefined}
                   right={<ThemedText variant="bodyStrong">{row.kind === "none" ? c.salaries.notPaid : rupees(row.amount)}</ThemedText>}
                   onPress={() => setAt(p.staffId)}
                   testID={`typed-${p.employeeCode}`}
@@ -162,6 +162,7 @@ function One({ person, at, of, row, onChange, onBack, onNext, last }: { person: 
   const problem = rowProblem(row);
   const paid = row.kind !== "none";
   const ready = rowIsSet(row) && !problem;
+  const { state: check, diff } = lastCheck(row);
   return (
     <ScreenFrame
       title={person.name}
@@ -198,6 +199,24 @@ function One({ person, at, of, row, onChange, onBack, onNext, last }: { person: 
       <Amount label={t.advance} placeholder={t.none} value={row.advance} onChange={(advance) => set({ advance, ...(advance ? {} : { back: "" }) })} testID="setup-advance" />
       {paise(row.advance) > ZERO ? <Amount label={t.back} placeholder={row.advance} value={row.back} onChange={(back) => set({ back })} error={problem === "back" ? t.problem.back : null} testID="setup-back-amount" /> : null}
       <Amount label={t.owed} placeholder={t.none} value={row.owed} onChange={(owed) => set({ owed })} testID="setup-owed" />
+      {row.kind === "monthly" ? (
+        <>
+          <Section title={t.check} />
+          <Amount label={t.lastPaid} placeholder={t.none} value={row.last ?? ""} onChange={(value) => set({ last: value })} testID="setup-last" />
+          {check === "open" || check === "answered" ? (
+            <>
+              <Hint>{t.lastDiff(rupees(diff > ZERO ? diff : -diff), diff > ZERO)}</Hint>
+              <View style={styles.why}>
+                {t.reasons.map((reason) => (
+                  <Option key={reason} title={reason} on={reasonOf(row, diff) === reason} onPress={() => set({ why: reasonFor(reason, diff) })} testID={`why-${reason}`} />
+                ))}
+              </View>
+            </>
+          ) : (
+            <Hint>{check === "same" ? t.lastSame : t.lastNote}</Hint>
+          )}
+        </>
+      ) : null}
     </ScreenFrame>
   );
 }
@@ -219,6 +238,8 @@ function FirstMonth({ today, people, rows, onBack }: { today: string; people: re
   const last = shiftMonth(now, -1);
   const next = shiftMonth(now, 1);
   const full = way === "full";
+  // Only full payroll works the pay out, so only there can a wrong salary hide (G14).
+  const open = full ? set.filter((p) => lastCheck(rows[p.staffId]).state === "open") : [];
   const added = (m: string) => full ? t.fullNow(monthOnly(m)) : t.nowSub(dayShort(dueDate(m, n ?? 1)));
   return (
     <ScreenFrame
@@ -232,7 +253,7 @@ function FirstMonth({ today, people, rows, onBack }: { today: string; people: re
           <Big
             title={t.start}
             loading={pending || start.isSuccess}
-            disabled={n === null && !full}
+            disabled={(n === null && !full) || open.length > 0}
             onPress={() =>
               void save(() =>
                 start.mutateAsync({
@@ -275,6 +296,7 @@ function FirstMonth({ today, people, rows, onBack }: { today: string; people: re
         </Section>
       )}
       {people.length > set.length ? <Hint>{t.later(people.length - set.length)}</Hint> : null}
+      {open.length ? <Strip tone="caution" icon="info" title={t.openTitle(open.length)} text={t.openSub(open.map((p) => p.name).join(", "))} onPress={onBack} testID="check-last" /> : null}
       <Refusal text={error} />
     </ScreenFrame>
   );
@@ -290,4 +312,5 @@ const styles = StyleSheet.create({
   ask: { marginBottom: spacing.md },
   askNext: { marginTop: spacing.xl, marginBottom: spacing.md },
   options: { gap: spacing.sm },
+  why: { gap: spacing.sm, marginTop: spacing.sm },
 });

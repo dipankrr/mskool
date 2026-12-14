@@ -1,4 +1,4 @@
-import { EMPTY_ROW, digitsOnly, dueDate, monthsOfYear, monthsToReturn, normalPay, noteLine, payForDays, paise, readHalves, rowIsSet, rowProblem, shiftMonth, spread, usualOf } from "./logic";
+import { EMPTY_ROW, lastCheck, reasonFor, reasonOf, digitsOnly, dueDate, monthsOfYear, monthsToReturn, normalPay, noteLine, payForDays, paise, readHalves, rowIsSet, rowProblem, shiftMonth, spread, usualOf } from "./logic";
 import type { PayTarget } from "./logic";
 
 const target = (id: string, left: string): PayTarget => ({ kind: "month", id, staffId: "s", name: "Bimal", month: "2026-11", left });
@@ -59,5 +59,22 @@ describe("setting up", () => {
     expect(rowProblem(row({ amount: "12000", advance: "500", back: "600" }))).toBe("back");
     expect(rowProblem(row({ owed: "2000" }))).toBe("salary");
     expect(rowProblem(row({ amount: "12000", advance: "3000", back: "1000" }))).toBeNull();
+  });
+});
+
+describe("last month's pay beside a usual month", () => {
+  const row = { ...EMPTY_ROW, amount: "32000", pf: "1800", tax: "150" };
+  it("compares only a monthly salary with a figure to compare", () => {
+    expect(lastCheck(row).state).toBe("none");
+    expect(lastCheck({ ...row, last: "30050" }).state).toBe("same");
+    expect(lastCheck({ ...row, kind: "daily", last: "9000" }).state).toBe("none");
+  });
+  it("a reason answers that difference only", () => {
+    const open = lastCheck({ ...row, last: "29000" });
+    expect(open).toEqual({ state: "open", diff: BigInt(105000) });
+    const answered = { ...row, last: "29000", why: reasonFor("A bonus", open.diff) };
+    expect(lastCheck(answered).state).toBe("answered");
+    expect(reasonOf(answered, open.diff)).toBe("A bonus");
+    expect(lastCheck({ ...answered, amount: "33000" }).state).toBe("open");
   });
 });
