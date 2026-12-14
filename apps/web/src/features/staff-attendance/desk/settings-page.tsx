@@ -4,6 +4,7 @@ import { PlusIcon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import { useAhead } from "@/hooks/use-ahead";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
@@ -47,7 +48,8 @@ function Row({ title, sub, children }: { title: string; sub: string; children: R
   );
 }
 
-function SettingsBody({ data }: { data: SettingsPage }) {
+function SettingsBody({ data: stored }: { data: SettingsPage }) {
+  const { shown: data, showWhile } = useAhead(stored);
   const { scope, can } = useAttScope();
   const update = trpc.staffAttendance.settings.update.useMutation();
   const setWeek = trpc.staffAttendance.settings.setGroupWeek.useMutation();
@@ -59,7 +61,7 @@ function SettingsBody({ data }: { data: SettingsPage }) {
 
   const changeWeek = (group: Group, weekdays: boolean[], day: number) => {
     if (!weekdays.some(Boolean)) return void toast.error(t.oneDay);
-    void save(() => setWeek.mutateAsync({ ...scope, group, weekdays }), t.weekSaved(c.group[group], c.weekdays[day]!, weekdays[day]!));
+    void showWhile({ weeks: { ...data.weeks, [group]: weekdays } }, save(() => setWeek.mutateAsync({ ...scope, group, weekdays }), t.weekSaved(c.group[group], c.weekdays[day]!, weekdays[day]!)));
   };
   const own = data.people.filter((p) => p.week);
   const moved = data.people.filter((p) => p.groupChosen);
@@ -152,7 +154,7 @@ function SettingsBody({ data }: { data: SettingsPage }) {
               { value: "no", title: t.sandwichNo, sub: t.sandwichNoSub },
               { value: "yes", title: t.sandwichYes, sub: t.sandwichYesSub },
             ]}
-            onChange={(v) => void save(() => update.mutateAsync({ ...scope, countDaysOffInLeave: v === "yes" }), t.saved)}
+            onChange={(v) => void showWhile({ countDaysOffInLeave: v === "yes" }, save(() => update.mutateAsync({ ...scope, countDaysOffInLeave: v === "yes" }), t.saved))}
           />
           <p className="mt-2 text-[12.5px] text-muted-foreground">{t.sandwichNote}</p>
         </Row>
@@ -164,7 +166,7 @@ function SettingsBody({ data }: { data: SettingsPage }) {
             disabled={locked}
             value={data.dayOffChoice}
             options={(["pay", "off", "note"] as const).map((v) => ({ value: v, title: c.choice[v], sub: t.choiceSub[v] }))}
-            onChange={(dayOffChoice) => void save(() => update.mutateAsync({ ...scope, dayOffChoice }), t.saved)}
+            onChange={(dayOffChoice) => void showWhile({ dayOffChoice }, save(() => update.mutateAsync({ ...scope, dayOffChoice }), t.saved))}
           />
         </Row>
 

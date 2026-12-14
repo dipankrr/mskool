@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 
 import { useActiveContext } from "@/features/session/active-context";
 import { roleLabel } from "@/features/staff/desk/roles-meta";
+import { useAhead } from "@/hooks/use-ahead";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
@@ -46,7 +47,7 @@ function SettingsBody({ info }: { info: ReadyInfo }) {
   /** The first month whose pay would be added by itself. */
   const tracked = nextWay?.way === "track" ? nextWay.month : info.nextMonth.month;
   const locked = !can.manage || pending;
-  const change = (part: SettingsChange) => void save(() => update.mutateAsync({ ...scope, ...part }), t.saved);
+  const change = (part: SettingsChange) => save(() => update.mutateAsync({ ...scope, ...part }), t.saved);
   const [day, setDay] = useState(dueDay);
   const thisMonth = info.today.slice(0, 7);
 
@@ -64,7 +65,7 @@ function SettingsBody({ info }: { info: ReadyInfo }) {
             <p className="mt-3 flex flex-wrap items-center gap-2 rounded-[10px] bg-area-classes-tint px-4 py-2 text-[13px]">
               {t.nextWay(t[nextWay.way], monthLongYear(nextWay.month))}
               {can.manage ? (
-                <button type="button" className={btn.link} disabled={pending} onClick={() => change({ way })}>
+                <button type="button" className={btn.link} disabled={pending} onClick={() => void change({ way })}>
                   {t.undoWay}
                 </button>
               ) : null}
@@ -172,8 +173,10 @@ const EXAMPLE = 30_000;
 const each = (days: number) => rupees(`${Math.round(EXAMPLE / days)}.00`);
 
 /** What only matters once unpaid days change the pay. */
-function FullRows({ info, locked, change }: { info: ReadyInfo; locked: boolean; change: (part: SettingsChange) => void }) {
-  const { dayBasis, unpaidFrom, unusedLeaveTypeId } = info.settings;
+function FullRows({ info, locked, change: save }: { info: ReadyInfo; locked: boolean; change: (part: SettingsChange) => Promise<unknown> }) {
+  const { shown, showWhile } = useAhead(info.settings);
+  const { dayBasis, unpaidFrom, unusedLeaveTypeId } = shown;
+  const change = (part: Pick<SettingsChange, "dayBasis" | "unpaidFrom" | "unusedLeaveTypeId">) => void showWhile(part, save(part));
   const types = info.payOutTypes;
   const basis = [
     ["month", t.basisMonth, t.basisMonthSub(each(30))],

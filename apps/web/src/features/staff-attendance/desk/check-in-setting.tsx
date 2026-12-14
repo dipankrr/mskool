@@ -3,6 +3,7 @@
 import { ExternalLinkIcon } from "lucide-react";
 import { useState } from "react";
 
+import { useAhead } from "@/hooks/use-ahead";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +18,8 @@ const RADII = [100, 150, 200, 300];
 const SPARE = [0, 5, 10, 15, 20, 30];
 
 /** Phone check-in: on or off, what a tap does, how near, and from when it is late (K1 to K13). */
-export function CheckInSetting({ saved }: { saved: Saved }) {
+export function CheckInSetting({ saved: stored }: { saved: Saved }) {
+  const { shown: saved, showWhile } = useAhead(stored);
   const { scope, can } = useAttScope();
   const update = trpc.staffAttendance.settings.updateCheckIn.useMutation();
   const { pending, save } = useSave();
@@ -26,7 +28,7 @@ export function CheckInSetting({ saved }: { saved: Saved }) {
   const [moving, setMoving] = useState(false);
   const on = saved.way !== "off" || turningOn;
   const locked = !can.manage || pending;
-  const set = (change: Partial<Omit<Saved, "place">> & { place?: { lat: number; lng: number } }, said: string = c.settings.saved) => save(() => update.mutateAsync({ ...scope, ...change }), said);
+  const set = (change: Partial<Omit<Saved, "place">> & { place?: { lat: number; lng: number } }, said: string = c.settings.saved) => showWhile(change, save(() => update.mutateAsync({ ...scope, ...change }), said));
 
   const toggle = (next: boolean) => {
     if (!next) {
