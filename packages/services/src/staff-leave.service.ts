@@ -126,7 +126,7 @@ export class StaffLeaveService {
     });
   }
 
-  private useOf(book: Book, staffId: string, leaveId: string) {
+  useOf(book: Book, staffId: string, leaveId: string) {
     const days = book.of(staffId)!;
     const leave = days.person.leaves.find((l) => l.id === leaveId)!;
     return count(days, leave);

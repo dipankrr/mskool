@@ -1,4 +1,4 @@
-import { dayOffChoiceEnum, leaveHalfEnum, leaveTypeKindEnum, staffGroupEnum } from "@repo/db/schema";
+import { checkInStateEnum, checkInWayEnum, dayOffChoiceEnum, leaveHalfEnum, leaveTypeKindEnum, staffGroupEnum } from "@repo/db/schema";
 import { z } from "zod";
 
 /** STAFF ATTENDANCE (ADR-089): marking, the register, leave and the staff calendar. */
@@ -72,6 +72,39 @@ export const leaveBalanceSchema = z.object({
   unpaid: z.number(),
 });
 
+// ── Checking in on a phone (K1 to K20) ──────────────────────────────────────
+
+export const checkInWaySchema = z.enum(checkInWayEnum.enumValues);
+export const checkInReasonSchema = z.enum(["far", "new_phone", "shared_phone", "fake_location", "sent_later", "day_off", "on_leave"]);
+export const staffCheckInSchema = z.object({
+  id: z.uuid(),
+  at: z.string(),
+  state: z.enum(checkInStateEnum.enumValues),
+  /** Metres from the school. */
+  distance: z.number().int(),
+  phoneName: z.string().nullable(),
+  /** Whose phone it is, for `shared_phone`. */
+  phoneOwner: z.string().nullable(),
+  /** Why the office has to look at it. Empty = it looks right. */
+  reasons: z.array(checkInReasonSchema),
+  note: z.string().nullable(),
+  lateMinutes: z.number().int().nullable(),
+  refusal: z.string().nullable(),
+});
+export type StaffCheckIn = z.infer<typeof staffCheckInSchema>;
+
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 09:00.");
+const groupClocksSchema = z.object({ teaching: clock, office: clock });
+const placeSchema = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
+export const checkInSettingsSchema = z.object({
+  way: checkInWaySchema,
+  place: placeSchema.nullable(),
+  radius: z.number().int(),
+  startsAt: groupClocksSchema,
+  spareMinutes: z.number().int(),
+});
+export type CheckInSettings = z.infer<typeof checkInSettingsSchema>;
+
 const groupWeeksSchema = z.object({ teaching: week, office: week });
 
 // ---------------------------------------------------------------------------
@@ -84,6 +117,9 @@ export const staffAttendanceInfoSchema = z.object({
   settings: z.object({ startsOn: z.string(), countDaysOffInLeave: z.boolean(), dayOffChoice: dayOffChoiceSchema }).nullable(),
   /** Past working days with someone not marked, in the last 60 days. For the menu. */
   unmarkedDays: z.number().int(),
+  checkInWay: checkInWaySchema,
+  /** Check-ins waiting for the office, any day. */
+  toCheck: z.number().int(),
   groups: z.object({ teaching: z.number().int(), office: z.number().int() }),
   /** What the working week starts as: the students' week, or Monday to Saturday. */
   suggestedWeek: week,
@@ -107,8 +143,14 @@ export const staffDaySchema = z.object({
       left: z.array(z.object({ typeId: z.uuid(), days: z.number().nullable() })),
       /** Their staff record says they are away. */
       recordSaysAway: z.boolean(),
+      /** Their newest check-in for the day. */
+      checkIn: staffCheckInSchema.nullable(),
     }),
   ),
+  /** Staff were checking in on their phones that day, so nobody starts as present. */
+  checkIn: z.object({ way: checkInWaySchema }).nullable(),
+  /** Other days with check-ins still waiting, newest first. */
+  waiting: z.array(z.object({ date: z.string(), count: z.number().int() })),
   types: z.array(staffLeaveTypeSchema),
   lastSaved: z.object({ by: z.string().nullable(), at: z.string() }).nullable(),
   /** Earlier working days with someone not marked, newest first. */
@@ -142,6 +184,7 @@ export const staffCellSchema = z.object({
   seen: z.string(),
   off: z.object({ off: z.boolean(), name: z.string().nullable() }),
   left: z.array(z.object({ typeId: z.uuid(), days: z.number().nullable() })),
+  checkIn: staffCheckInSchema.nullable(),
   history: z.array(
     z.object({
       at: z.string(),
@@ -245,8 +288,37 @@ export const staffAttendanceSettingsPageSchema = z.object({
   weeks: groupWeeksSchema,
   people: z.array(attendancePersonSchema.extend({ week: week.nullable(), groupChosen: z.boolean() })),
   types: z.array(staffLeaveTypeSchema),
+  checkIn: checkInSettingsSchema,
 });
 export type StaffAttendanceSettingsPage = z.infer<typeof staffAttendanceSettingsPageSchema>;
+
+/** One person's own day, for the card on their Home. */
+export const myStaffDaySchema = z.object({
+  today: z.string(),
+  startsOn: z.string(),
+  state: staffDayStateSchema,
+  off: z.object({ off: z.boolean(), name: z.string().nullable() }),
+  leaveName: z.string().nullable(),
+  /** Null when the school marks everyone itself. */
+  checkIn: z.object({ way: checkInWaySchema, startsAt: z.string(), spareMinutes: z.number().int() }).nullable(),
+  latest: staffCheckInSchema.nullable(),
+});
+export type MyStaffDay = z.infer<typeof myStaffDaySchema>;
+
+/** One person's own month and leave (W5). */
+export const myStaffMonthSchema = z.object({
+  month: z.string(),
+  today: z.string(),
+  startsOn: z.string(),
+  joinedOn: z.string().nullable(),
+  days: z.array(z.object({ date: z.string(), state: staffDayStateSchema, off: z.boolean(), name: z.string().nullable(), checkedInAt: z.string().nullable() })),
+  totals: z.object({ worked: z.number(), leave: z.number(), unpaid: z.number(), late: z.number(), unmarked: z.number() }),
+  types: z.array(staffLeaveTypeSchema),
+  balances: z.array(leaveBalanceSchema),
+  /** Leave today and after. */
+  ahead: z.array(staffLeaveSchema),
+});
+export type MyStaffMonth = z.infer<typeof myStaffMonthSchema>;
 
 // ---------------------------------------------------------------------------
 // Writes
@@ -333,3 +405,36 @@ export const saveLeaveBalancesInput = z.object({
     .max(5000),
 });
 export type SaveLeaveBalancesInput = z.infer<typeof saveLeaveBalancesInput>;
+
+export const updateCheckInInput = z.object({
+  way: checkInWaySchema.optional(),
+  place: placeSchema.optional(),
+  radius: z.number().int().min(50).max(1000).optional(),
+  startsAt: groupClocksSchema.optional(),
+  spareMinutes: z.number().int().min(0).max(120).optional(),
+});
+export type UpdateCheckInInput = z.infer<typeof updateCheckInInput>;
+
+/** "I'm here". Where they are is used to work out the distance, and not kept. */
+export const staffCheckInInput = z.object({
+  organizationId: z.uuid(),
+  /** Made once per tap, so sending it again is the same check-in. */
+  tapId: z.uuid(),
+  /** Only for a tap kept on the phone while there was no network. */
+  tappedAt: z.iso.datetime().optional(),
+  place: placeSchema,
+  accuracy: z.number().min(0).max(1_000_000),
+  fakeLocation: z.boolean().default(false),
+  phoneId: z.string().trim().min(8).max(64),
+  phoneName: text(80).optional(),
+  note: text(255).optional(),
+});
+export type StaffCheckInInput = z.infer<typeof staffCheckInInput>;
+
+export const approveCheckInsInput = z.object({
+  ids: z.array(z.uuid()).min(1).max(500),
+  /** For a day off. Left out: what the school picked in settings. */
+  dayOffChoice: dayOffChoiceSchema.optional(),
+});
+export const refuseCheckInInput = z.object({ id: z.uuid(), reason: z.string().trim().min(2, "Type a short reason.").max(255) });
+export const mySalarySlipInput = z.object({ organizationId: z.uuid(), slipId: z.uuid() });

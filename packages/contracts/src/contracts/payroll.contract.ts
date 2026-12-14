@@ -299,6 +299,15 @@ export const payrollLedgerLinesSchema = z.object({
   lines: z.array(payrollLedgerLineSchema),
 });
 
+/** A person's own pay, newest month first (W5, W8). On hold it isn't ready, and no reason is given. */
+export const mySalarySchema = z.object({
+  months: z.array(z.object({ month: z.string(), slip: salarySlipSchema.nullable(), payments: z.array(salaryPaymentSchema) })),
+  advanceOwed: z.string(),
+  /** Owed to them from before mskool, and not paid yet. */
+  oldDue: z.string(),
+});
+export type MySalary = z.infer<typeof mySalarySchema>;
+
 export const payrollAccessSchema = z.array(
   z.object({ name: z.string(), role: z.string(), read: z.boolean(), manage: z.boolean(), pay: z.boolean() }),
 );

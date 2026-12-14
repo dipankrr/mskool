@@ -1,6 +1,7 @@
 import type { DataScope } from "@repo/authz";
 import type {
   FeeDocument,
+  MySalary,
   PayrollInfo,
   PayrollLedgerLinesInput,
   PayrollMonth,
@@ -24,6 +25,8 @@ import { feeDocumentsService } from "./fee-documents.service";
 import { fromCents, toCents } from "./fees-maths";
 import { dueDateOf, monthEnd, monthsDue, monthStart, shiftMonth, usualPay, yearOf } from "./payroll-maths";
 import { renderPersonLedger, renderSlips } from "./payroll-documents";
+import { refuse } from "./service-error";
+import { staffOfUser } from "./staff-attendance-store";
 import {
   addedMonths,
   advancesWhere,
@@ -483,6 +486,44 @@ export class PayrollBooksService {
           .map((s) => ({ person, slip: toSlip(s), payments: payments.filter((p) => p.slipId === s.id).reverse() })),
       ),
     );
+  }
+
+  /** My own slips. Found from the login, across the branches they worked in. */
+  async mine(organizationId: string, userId: string): Promise<MySalary | null> {
+    const me = await staffOfUser(db, organizationId, userId);
+    if (!me || !(await settingsOf(db, me.branch))) return null;
+    const [slips, payments, advances, dues] = await Promise.all([
+      db
+        .select()
+        .from(salarySlips)
+        .where(and(eq(salarySlips.organizationId, organizationId), eq(salarySlips.staffId, me.staffId)))
+        .orderBy(desc(salarySlips.month)),
+      this.paymentsWhere(and(eq(salaryPayments.organizationId, organizationId), eq(salaryPayments.staffId, me.staffId), isNull(salaryPayments.cancelledAt))!),
+      advancesWhere(db, me.branch, and(eq(staffAdvances.staffId, me.staffId), isNull(staffAdvances.closedAt))!),
+      duesOf(db, me.branch, null, me.staffId),
+    ]);
+    return {
+      months: slips.map((row) => {
+        const slip = toSlip(row);
+        return slip.held
+          ? { month: slip.month, slip: null, payments: [] }
+          : { month: slip.month, slip, payments: payments.filter((p) => p.slipId === slip.id).map((p) => ({ ...p, by: null })) };
+      }),
+      advanceOwed: total(advances.map((a) => a.owed)),
+      oldDue: total(dues.filter((d) => d.kind === "opening").map((d) => d.left)),
+    };
+  }
+
+  async printMine(organizationId: string, userId: string, slipId: string): Promise<FeeDocument> {
+    const me = await staffOfUser(db, organizationId, userId);
+    const [slip] = me
+      ? await db
+          .select({ schoolId: salarySlips.schoolId, heldAt: salarySlips.heldAt })
+          .from(salarySlips)
+          .where(and(eq(salarySlips.organizationId, organizationId), eq(salarySlips.id, slipId), eq(salarySlips.staffId, me.staffId)))
+      : [];
+    if (!slip || slip.heldAt) throw refuse("NOT_FOUND", "That slip isn't ready.");
+    return this.printSlips({ organizationId, schoolId: slip.schoolId, classId: null, sectionId: null }, userId, [slipId]);
   }
 
   async printLedger(scope: DataScope, userId: string, input: { staffId: string; year?: number }): Promise<FeeDocument> {

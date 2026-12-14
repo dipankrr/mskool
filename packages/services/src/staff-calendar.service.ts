@@ -20,6 +20,7 @@ import { monthEnd, monthStart } from "./payroll-maths";
 import { inBranch, type Branch, type Tx } from "./payroll-store";
 import { refuse } from "./service-error";
 import { PersonDays, dayRule, groupWeekOn, leaveYearOf, leaveYearStart, type Calendar, type Group, type Week } from "./staff-attendance-maths";
+import { checkInSettingsOf } from "./staff-check-in.service";
 import { attendanceSettings, bare, calendarOf, dayShift, inAttendance, openBook, staffBranch, startedSettings, type Book } from "./staff-attendance-store";
 
 const GROUPS = ["teaching", "office"] as const satisfies readonly Group[];
@@ -93,6 +94,7 @@ export class StaffCalendarService {
           return { ...bare(p, today), week: own?.weekdays ? [...own.weekdays] : null, groupChosen: Boolean(own?.group) };
         }),
       types: book.types,
+      checkIn: checkInSettingsOf(book.settings),
     };
   }
 

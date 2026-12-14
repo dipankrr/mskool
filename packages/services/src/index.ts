@@ -176,3 +176,4 @@ export type { PayActor } from "./payroll-store";
 export * from "./staff-attendance.service";
 export * from "./staff-leave.service";
 export * from "./staff-calendar.service";
+export { staffCheckInService } from "./staff-check-in.service";

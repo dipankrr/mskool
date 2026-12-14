@@ -7,9 +7,10 @@ import { and, desc, eq, gte, isNotNull, lte, sql } from "drizzle-orm";
 import { datesBetween } from "./calendar-tools";
 import { todayInIst } from "./enrollment-status";
 import { monthEnd, monthStart } from "./payroll-maths";
-import { inBranch, type Branch, type Reader } from "./payroll-store";
+import { inBranch, type Branch, type Reader, type Tx } from "./payroll-store";
 import { refuse } from "./service-error";
 import { dayRule, fingerprint, ruleFor, totalsOf, type Mark } from "./staff-attendance-maths";
+import { checkInsOn, countWaiting, noteWaiting, waitingByDay } from "./staff-check-in-store";
 import {
   attendanceSettings,
   bare,
@@ -51,7 +52,8 @@ export class StaffAttendanceService {
   async info(scope: DataScope, userId: string): Promise<StaffAttendanceInfo> {
     const b = staffBranch(scope);
     const today = todayInIst();
-    const [settings, counts, patterns, school] = await Promise.all([
+    const [settings, counts, patterns, school, toCheck] = await Promise.all([
+
       attendanceSettings(db, b),
       db
         .select({ teaches: staff.teachesClasses, n: sql<number>`count(*)::int` })
@@ -60,14 +62,17 @@ export class StaffAttendanceService {
         .groupBy(staff.teachesClasses),
       db.select().from(attendanceWeekPatterns).where(inBranch(attendanceWeekPatterns, b)).orderBy(desc(attendanceWeekPatterns.fromDate)),
       db.select({ id: academicCalendar.id }).from(academicCalendar).where(inBranch(academicCalendar, b)).limit(1),
+      countWaiting(db, b),
     ]);
     const pattern = patterns.find((p) => p.fromDate <= today) ?? patterns.at(-1);
     const from = settings ? later(settings.startsOn, dayShift(today, -LOOK_BACK)) : today;
     const unmarkedDays = from < today ? gapsIn(await openBook(db, b, userId, { from, to: today }), from, dayShift(today, -1)).length : 0;
     return {
       today,
-      settings,
+      settings: settings && { startsOn: settings.startsOn, countDaysOffInLeave: settings.countDaysOffInLeave, dayOffChoice: settings.dayOffChoice },
       unmarkedDays,
+      checkInWay: settings?.checkInWay ?? "off",
+      toCheck,
       groups: { teaching: counts.find((c) => c.teaches)?.n ?? 0, office: counts.find((c) => !c.teaches)?.n ?? 0 },
       suggestedWeek: pattern ? pattern.weekdays.map((d) => d !== "weekend" && d !== "holiday") : [false, true, true, true, true, true, true],
       hasSchoolCalendar: school.length > 0,
@@ -78,7 +83,8 @@ export class StaffAttendanceService {
     const b = staffBranch(scope);
     const today = todayInIst();
     const back = dayShift(today, -LOOK_BACK);
-    const [book, [last]] = await Promise.all([
+    const [book, [last], checkIns, waiting] = await Promise.all([
+
       openBook(db, b, userId, { from: date < back ? date : back, to: later(date, today) }),
       db
         .select({ by: user.name, at: staffAttendanceMarks.updatedAt })
@@ -87,7 +93,10 @@ export class StaffAttendanceService {
         .where(and(inBranch(staffAttendanceMarks, b), eq(staffAttendanceMarks.date, date), isNotNull(staffAttendanceMarks.status)))
         .orderBy(desc(staffAttendanceMarks.updatedAt))
         .limit(1),
+      checkInsOn(db, b, date),
+      waitingByDay(db, b),
     ]);
+    const { checkInWay, checkInSince } = book.settings;
     const ruleOf = (group: "teaching" | "office") => {
       const { off, name } = dayRule(book.cal, group, date);
       return { off, name };
@@ -103,8 +112,10 @@ export class StaffAttendanceService {
           const days = book.of(p.staffId)!;
           const state = days.state(date);
           if (state.kind === "out") return [];
-          return [{ ...bare(p, date), state, seen: fingerprint(state), left: leftOn(book, days, date), recordSaysAway: p.recordSaysAway }];
+          return [{ ...bare(p, date), state, seen: fingerprint(state), left: leftOn(book, days, date), recordSaysAway: p.recordSaysAway, checkIn: checkIns.get(p.staffId) ?? null }];
         }),
+      checkIn: checkInWay !== "off" && checkInSince && date >= checkInSince ? { way: checkInWay } : null,
+      waiting: waiting.filter((w) => w.date !== date),
       types: shownTypes(book),
       lastSaved: last ? { by: last.by, at: last.at.toISOString() } : null,
       gaps: gapsIn(book, later(book.settings.startsOn, back), dayShift(today, -1)).filter((g) => g.date !== date),
@@ -141,7 +152,8 @@ export class StaffAttendanceService {
     const book = await openBook(db, b, userId, { from: date, to: date, staffIds: [staffId] });
     const days = book.of(staffId);
     if (!days) throw refuse("NOT_FOUND", "Staff member not found.");
-    const [marks, leaves, [owner]] = await Promise.all([
+    const [marks, leaves, [owner], checkIns] = await Promise.all([
+
       db
         .select({ row: staffAttendanceHistory, by: user.name })
         .from(staffAttendanceHistory)
@@ -153,6 +165,7 @@ export class StaffAttendanceService {
         .leftJoin(user, eq(user.id, staffLeaves.createdBy))
         .where(and(eq(staffLeaves.organizationId, b.organizationId), eq(staffLeaves.staffId, staffId), lte(staffLeaves.fromDate, date), gte(staffLeaves.toDate, date))),
       db.select({ userId: staff.userId }).from(staff).where(and(eq(staff.organizationId, b.organizationId), eq(staff.id, staffId))),
+      checkInsOn(db, b, date, staffId),
     ]);
     const state = days.state(date);
     const rule = ruleFor(book.cal, days.person, date);
@@ -162,6 +175,7 @@ export class StaffAttendanceService {
       seen: fingerprint(state),
       off: { off: rule.off, name: rule.name },
       left: leftOn(book, days, date),
+      checkIn: checkIns.get(staffId) ?? null,
       history: [
         // Recording leave takes the old mark off in the same save. That is one thing, so it is one line.
         ...marks.filter(({ row }) => row.status !== null || !leaves.some((l) => l.row.createdAt.getTime() === row.createdAt.getTime())).map(({ row, by }) => ({
@@ -211,44 +225,51 @@ export class StaffAttendanceService {
         todo.push(row);
       }
       if (conflicts.length) return { saved: 0, conflicts };
-
-      const writes: MarkWrite[] = [];
-      const taken: (typeof staffLeaves.$inferInsert)[] = [];
-      const cancelled: string[] = [];
-      for (const { staffId, mark } of todo) {
-        const leave = book.leaves.find((l) => l.staffId === staffId && l.fromDate <= date && l.toDate >= date);
-        const hasMark = book.of(staffId)!.person.marks.has(date);
-        if (mark.kind === "leave" || mark.kind === "half") {
-          const half = mark.kind === "half" ? mark.half : null;
-          if (hasMark) writes.push({ staffId, date, mark: null });
-          if (leave && leave.typeId === mark.typeId && leave.half === half) continue;
-          if (leave) await carve(tx, b, userId, leave, date);
-          taken.push({ ...b, staffId, typeId: mark.typeId, fromDate: date, toDate: date, half, createdBy: userId });
-          continue;
-        }
-        // A one-day leave goes away with the new mark. A longer one stays, and the mark speaks for this day (A4).
-        if (leave && leave.fromDate === leave.toDate) cancelled.push(leave.id);
-        if (mark.kind === "clear") {
-          if (leave && leave.fromDate !== leave.toDate && !hasMark) await carve(tx, b, userId, leave, date);
-          if (hasMark) writes.push({ staffId, date, mark: null });
-          continue;
-        }
-        const next: Mark =
-          mark.kind === "late" ? { status: "late", minutes: mark.minutes } : mark.kind === "worked_off" ? { status: "worked_off", choice: mark.choice } : { status: mark.kind };
-        writes.push({ staffId, date, mark: next });
-      }
-      await cancelLeaves(tx, b, userId, cancelled);
-      if (taken.length) await tx.insert(staffLeaves).values(taken);
-      await writeMarks(tx, b, userId, writes);
+      await this.applyMarks(tx, b, userId, book, date, todo);
+      // The office has answered for these people, so a check-in still waiting is only a time to show (K12).
+      await noteWaiting(tx, b, userId, date, todo.filter((t) => t.mark.kind !== "clear").map((t) => t.staffId));
       return { saved: input.people.length, conflicts };
     });
+  }
+
+  /** Write marks that have been checked: the only place a day's marks and its leave are kept in step. */
+  async applyMarks(tx: Tx, b: Branch, userId: string, book: Book, date: string, todo: readonly { staffId: string; mark: StaffMarkInput }[]) {
+    const writes: MarkWrite[] = [];
+    const taken: (typeof staffLeaves.$inferInsert)[] = [];
+    const cancelled: string[] = [];
+    for (const { staffId, mark } of todo) {
+      const leave = book.leaves.find((l) => l.staffId === staffId && l.fromDate <= date && l.toDate >= date);
+      const hasMark = book.of(staffId)!.person.marks.has(date);
+      if (mark.kind === "leave" || mark.kind === "half") {
+        const half = mark.kind === "half" ? mark.half : null;
+        if (hasMark) writes.push({ staffId, date, mark: null });
+        if (leave && leave.typeId === mark.typeId && leave.half === half) continue;
+        if (leave) await carve(tx, b, userId, leave, date);
+        taken.push({ ...b, staffId, typeId: mark.typeId, fromDate: date, toDate: date, half, createdBy: userId });
+        continue;
+      }
+      // A one-day leave goes away with the new mark. A longer one stays, and the mark speaks for this day (A4).
+      if (leave && leave.fromDate === leave.toDate) cancelled.push(leave.id);
+      if (mark.kind === "clear") {
+        if (leave && leave.fromDate !== leave.toDate && !hasMark) await carve(tx, b, userId, leave, date);
+        if (hasMark) writes.push({ staffId, date, mark: null });
+        continue;
+      }
+      const next: Mark =
+        mark.kind === "late" ? { status: "late", minutes: mark.minutes } : mark.kind === "worked_off" ? { status: "worked_off", choice: mark.choice } : { status: mark.kind };
+      writes.push({ staffId, date, mark: next });
+    }
+    await cancelLeaves(tx, b, userId, cancelled);
+    if (taken.length) await tx.insert(staffLeaves).values(taken);
+    await writeMarks(tx, b, userId, writes);
   }
 
   /**
    * Catching up: everyone who has no mark on these days was present. For a
    * school that starts part-way, or missed a week. Marks and leave already
-   * there are never touched, and someone whose record says they are away is
-   * left for a person to decide.
+   * there are never touched, a check-in still waiting is left for its own
+   * answer, and someone whose record says they are away is left for a person
+   * to decide.
    */
   async fillDays(scope: DataScope, userId: string, dates: readonly string[]) {
     const b = staffBranch(scope);
@@ -256,10 +277,12 @@ export class StaffAttendanceService {
     return inAttendance(b, async (tx) => {
       const book = await openBook(tx, b, userId, { from: sorted[0]!, to: sorted.at(-1)! });
       const writes: MarkWrite[] = [];
+      const waiting = await waitingByDay(tx, b);
+      const asked = new Set(waiting.flatMap((w) => w.staffIds.map((id) => `${id}|${w.date}`)));
       for (const p of book.people) {
         if (p.suspended || p.recordSaysAway) continue;
         const days = book.of(p.staffId)!;
-        for (const date of sorted) if (days.state(date).kind === "unmarked") writes.push({ staffId: p.staffId, date, mark: { status: "present" } });
+        for (const date of sorted) if (days.state(date).kind === "unmarked" && !asked.has(`${p.staffId}|${date}`)) writes.push({ staffId: p.staffId, date, mark: { status: "present" } });
       }
       await writeMarks(tx, b, userId, writes);
       return { marks: writes.length };

@@ -64,10 +64,32 @@ export async function attendanceSettings(tx: Reader, b: Branch) {
       startsOn: staffAttendanceSettings.startsOn,
       countDaysOffInLeave: staffAttendanceSettings.countDaysOffInLeave,
       dayOffChoice: staffAttendanceSettings.dayOffChoice,
+      checkInWay: staffAttendanceSettings.checkInWay,
+      checkInSince: staffAttendanceSettings.checkInSince,
+      placeLat: staffAttendanceSettings.placeLat,
+      placeLng: staffAttendanceSettings.placeLng,
+      placeRadius: staffAttendanceSettings.placeRadius,
+      teachingStartsAt: staffAttendanceSettings.teachingStartsAt,
+      officeStartsAt: staffAttendanceSettings.officeStartsAt,
+      spareMinutes: staffAttendanceSettings.spareMinutes,
     })
     .from(staffAttendanceSettings)
     .where(inBranch(staffAttendanceSettings, b));
   return row ?? null;
+}
+
+/**
+ * The staff record behind a login, for the pages about yourself (W5). It may
+ * be in another branch than the one the app is showing. Someone who left has
+ * none.
+ */
+export async function staffOfUser(tx: Reader, organizationId: string, userId: string) {
+  const [row] = await tx
+    .select({ staffId: staff.id, schoolId: staff.schoolId, status: staff.status })
+    .from(staff)
+    .where(and(eq(staff.organizationId, organizationId), eq(staff.userId, userId), sql`${staff.status} not in ('resigned', 'retired', 'terminated')`))
+    .limit(1);
+  return row ? { staffId: row.staffId, suspended: row.status === "suspended", branch: { organizationId, schoolId: row.schoolId } satisfies Branch } : null;
 }
 
 export async function startedSettings(tx: Reader, b: Branch) {
