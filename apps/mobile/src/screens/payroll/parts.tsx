@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { AppIcon } from "../../components/app-icon";
 import { ThemedText } from "../../components/themed-text";
 import { colors } from "../../theme/brand-admin";
+import { gradient } from "../../theme/gradient";
 import { radius, spacing } from "../../theme/tokens";
 
 export type BoxFigure = { key: string; value: string; label: string };
@@ -12,7 +13,7 @@ export type BoxFigure = { key: string; value: string; label: string };
 export function MoneyHero({ kicker, value, sub, figures, look = "pay", bar, children, testID }: { kicker: string; value: string; sub?: string | null; figures?: readonly BoxFigure[]; look?: "pay" | "due" | "done"; bar?: number | null; children?: ReactNode; testID?: string }) {
   const [from, to] = { pay: ["#151E33", "#33456B"], due: ["#8A3A06", "#BC5A14"], done: ["#0B6B3A", "#2A9660"] }[look];
   return (
-    <View style={[styles.hero, { experimental_backgroundImage: `linear-gradient(120deg, ${from}, ${to})` }]} testID={testID}>
+    <View style={[styles.hero, gradient(`linear-gradient(120deg, ${from}, ${to})`)]} testID={testID}>
       <View style={styles.blob} />
       <ThemedText variant="caption" color={colors.onBandMuted} style={styles.kicker}>
         {kicker}

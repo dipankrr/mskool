@@ -8,6 +8,7 @@ import { useActiveContext } from "../../hooks/use-active-context";
 import { formatClock } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
+import { gradient } from "../../theme/gradient";
 import { fontFamily, radius, spacing } from "../../theme/tokens";
 import { metres, staffDaysCopy as c } from "./copy";
 import { dayName, timeOf } from "./data";
@@ -87,7 +88,7 @@ export function HereCard() {
         accessibilityLabel={words.button ? undefined : `${words.title}. ${c.mine.title}`}
         disabled={Boolean(words.button)}
         onPress={() => router.push("/my-attendance")}
-        style={[styles.card, { experimental_backgroundImage: `linear-gradient(120deg, ${from}, ${to})` }]}
+        style={[styles.card, gradient(`linear-gradient(120deg, ${from}, ${to})`)]}
         testID="here-card"
       >
         <View style={styles.blob} />
