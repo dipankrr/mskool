@@ -9,8 +9,9 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { longDate, monthLongYear, paise, payable, rupees, rupeesOf, slipTarget, usePayrollPrint, usePayrollScope, type PayPayment, type PayPerson, type PaySlip } from "./data";
+import { longDate, monthLong, monthLongYear, paise, payable, rupees, rupeesOf, slipTarget, usePayrollPrint, usePayrollScope, type PayPayment, type PayPerson, type PaySlip } from "./data";
 import { CancelPaymentDialog, ChangeSlipDialog, HoldDialog, PayDialog, changeOf, useReleaseHold } from "./dialogs";
+import { DayStrip, SlipLines, daysLine } from "./slip-lines";
 import { Face, RowMenu, Skeleton, SlipStatus, btn } from "./ui";
 
 /**
@@ -58,7 +59,10 @@ function SlipBody({ slip, person, payments, today }: { slip: PaySlip; person: Pa
   const change = changeOf(slip);
   const minus = (amount: string) => `−${rupees(amount)}`;
   const part = slip.payKind === "monthly" && slip.days < slip.daysInMonth;
-  const canChange = can.manage && !isLocked(person);
+  const days = slip.detail ? daysLine(slip.detail) : null;
+  const mine = can.manage && !isLocked(person);
+  // A finalised slip is never edited. What was wrong goes into the next month, from that month's page.
+  const canChange = mine && !slip.detail;
 
   return (
     <>
@@ -82,6 +86,13 @@ function SlipBody({ slip, person, payments, today }: { slip: PaySlip; person: Pa
         </div>
         {slip.held ? <p className="mt-3 rounded-[10px] bg-neutral-tint px-3.5 py-2.5 text-[13px]">{c.slip.held(slip.heldReason ?? "")}</p> : null}
 
+        {slip.detail ? (
+          <div className="mt-3">
+            {slip.detail.strip ? <DayStrip strip={slip.detail.strip} /> : null}
+            {days ? <p className="mt-2 mb-1 text-[12.5px] text-muted-foreground">{days}.</p> : null}
+            <SlipLines slip={{ ...slip, detail: slip.detail }} net={c.slip.net} />
+          </div>
+        ) : (
         <div className="mt-4 text-[13.5px]">
           <Line
             label={
@@ -96,6 +107,7 @@ function SlipBody({ slip, person, payments, today }: { slip: PaySlip; person: Pa
           {change !== 0n ? <Line label={slip.changeReason ?? (change > 0n ? c.slip.added : c.slip.cut)} value={change > 0n ? `+${rupeesOf(change)}` : rupeesOf(change)} /> : null}
           <Line strong label={c.slip.net} value={rupees(slip.net)} />
         </div>
+        )}
 
         <h3 className="mt-6 text-sm font-semibold">{c.slip.payments}</h3>
         {!payments ? (
@@ -136,13 +148,18 @@ function SlipBody({ slip, person, payments, today }: { slip: PaySlip; person: Pa
           />
         ) : null}
         <span className="flex-1" />
+        {slip.detail ? (
+          <Link href={`/payroll/month?month=${slip.month}`} className={btn.sec}>
+            {c.home.openMonth(monthLong(slip.month))}
+          </Link>
+        ) : null}
         {canChange ? (
           <button type="button" className={btn.sec} onClick={() => setDialog("change")}>
             <PencilIcon />
             {c.slip.change}
           </button>
         ) : null}
-        {can.pay && slip.held && canChange ? (
+        {slip.detail && slip.held ? null : can.pay && slip.held && canChange ? (
           <button type="button" className={btn.pri} disabled={pending} onClick={() => release(slip.id)}>
             {c.slip.release}
           </button>

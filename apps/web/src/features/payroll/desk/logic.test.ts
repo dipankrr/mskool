@@ -55,7 +55,7 @@ describe("the setup grid", () => {
 });
 
 it("earned less deductions is always the net pay", () => {
-  const slip = { id: "1", staffId: "s", month: "2026-11", net: "31650.00", earned: "36000.00", pf: "1800.00", esi: "0.00", professionalTax: "150.00", tds: "0.00", advance: "0.00", change: "-2400.00", left: "0.00", held: false };
+  const slip = { id: "1", staffId: "s", month: "2026-11", net: "31650.00", earned: "36000.00", pf: "1800.00", esi: "0.00", professionalTax: "150.00", tds: "0.00", advance: "0.00", change: "-2400.00", left: "0.00", held: false, detail: null };
   for (const s of [slip, { ...slip, change: "500.00", net: "34550.00" }]) {
     expect(slipFigure(s, "earned") - slipFigure(s, "cuts")).toBe(slipFigure(s, "net"));
     expect(slipFigure(s, "cuts") >= 0n).toBe(true);

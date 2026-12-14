@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2Icon, DownloadIcon, PrinterIcon, UserMinusIcon } from "lucide-react";
+import { CheckCircle2Icon, DownloadIcon, LockOpenIcon, PrinterIcon, UserMinusIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -14,9 +14,10 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { byId, dueTarget, longDate, monthLongYear, paise, rupeesOf, shortDate, usePayrollPrint, usePayrollScope, type LedgerLine } from "./data";
+import { byId, dueTarget, longDate, monthLong, monthLongYear, paise, rupeesOf, shortDate, usePayrollPrint, usePayrollScope, type LedgerLine } from "./data";
 import { PayDialog } from "./dialogs";
 import { signed, sum } from "./logic";
+import { SettlementDialog } from "./paper";
 import { PayrollReady, type ReadyInfo } from "./ready";
 import { SlipSheet } from "./slip-sheet";
 import { Card, Failed, Notice, PageHead, PageSkeleton, PersonCell, SearchBox, Seg, Skeleton, TableSkeleton, btn, rowOpens, td, th } from "./ui";
@@ -39,6 +40,7 @@ export function lineLabel(l: LedgerLine): string {
   const month = l.month ? monthLongYear(l.month) : "";
   if (l.kind === "month_added") return t.monthPay(month);
   if (l.kind === "month_changed") return t.monthChanged(month);
+  if (l.kind === "month_reopened") return t.monthReopened(month);
   if (l.kind === "payment") return month ? t.paidFor(month) : t.paidOld;
   return t.kinds[l.kind] ?? l.kind;
 }
@@ -148,6 +150,18 @@ function LedgerBody({ info }: { info: ReadyInfo }) {
           </>
         }
       />
+      {info.nextMonth.way === "full" && `${info.nextMonth.month}-01` <= info.today ? (
+        <Notice
+          icon={<LockOpenIcon />}
+          action={
+            <Link href={`/payroll/month?month=${info.nextMonth.month}`} className={btn.secSm}>
+              {c.home.openMonth(monthLong(info.nextMonth.month))}
+            </Link>
+          }
+        >
+          <b className="font-semibold">{t.draft(monthLong(info.nextMonth.month))}</b> {t.draftSub}
+        </Notice>
+      ) : null}
       <Equation totals={data?.totals} year={data?.year ?? 0} first={data?.year === data?.years[0]} />
 
       <div className="mb-3 flex flex-wrap items-center gap-3">
@@ -318,6 +332,7 @@ function PersonBody({ info, staffId }: { info: ReadyInfo; staffId: string }) {
   const { busy, printLedger } = usePayrollPrint();
   const [slip, setSlip] = useState<{ staffId: string; id: string } | null>(null);
   const [paying, setPaying] = useState(false);
+  const [settling, setSettling] = useState(false);
   if (ledger.error && !ledger.data) return <Failed onRetry={() => void ledger.refetch()} />;
   const data = ledger.data;
   const person = data?.people[0];
@@ -355,11 +370,19 @@ function PersonBody({ info, staffId }: { info: ReadyInfo; staffId: string }) {
         }
       />
       {person.leftOn && page.data ? (
-        <Notice icon={owed > 0n || owes > 0n ? <UserMinusIcon /> : <CheckCircle2Icon />}>
+        <Notice
+          icon={owed > 0n || owes > 0n ? <UserMinusIcon /> : <CheckCircle2Icon />}
+          action={
+            <button type="button" className={btn.secSm} onClick={() => setSettling(true)}>
+              {c.home.settle}
+            </button>
+          }
+        >
           <b className="font-semibold">{t.settleTitle(longDate(person.leftOn))}</b> {owed > 0n ? t.settlePay(rupeesOf(owed)) : null} {owes > 0n ? t.settleOwes(rupeesOf(owes)) : null}
           {owed === 0n && owes === 0n ? t.settleDone : null}
         </Notice>
       ) : null}
+      {settling ? <SettlementDialog staffId={staffId} today={info.today} onClose={() => setSettling(false)} /> : null}
       <Equation totals={data.totals} year={data.year} first={data.year === data.years[0]} />
       <Card className={cn("overflow-hidden transition-opacity", ledger.isPlaceholderData && "opacity-60")}>
         <div className="overflow-x-auto">

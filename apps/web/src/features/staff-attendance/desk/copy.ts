@@ -77,6 +77,13 @@ export const staffAttCopy = {
     addStaff: "Open staff",
   },
 
+  /** Full payroll locks a month's attendance once its pay is final (D12). */
+  closed: {
+    title: "This month's pay is final.",
+    sub: "Its attendance can't change. A correction goes into the next month's pay.",
+    link: "Open payroll",
+    cell: "This month's pay is final, so this day can't change.",
+  },
   day: {
     title: "Staff attendance",
     sub: (day: string, n: number) => `${day} · ${n} staff`,

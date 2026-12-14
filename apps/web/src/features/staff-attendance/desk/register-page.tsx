@@ -16,7 +16,7 @@ import { GROUPS, addMonths, dayLong, dayName, jobLine, matches, monthName, spanO
 import { describe, draftOf, leftOf, letterOf, lettersOf, pickable, sameDraft } from "./logic";
 import { AttendanceReady, type ReadyInfo } from "./ready";
 import { registerHtml, registerSheet } from "./register-print";
-import { AttTabs, Card, Failed, Nothing, PageHead, SearchBox, Skeleton, Stepper, btn } from "./ui";
+import { AttTabs, Card, ClosedStrip, Failed, Nothing, PageHead, SearchBox, Skeleton, Stepper, btn } from "./ui";
 
 const t = c.register;
 type Cell = { staffId: string; name: string; date: string; anchor: HTMLElement };
@@ -61,7 +61,7 @@ function RegisterBody({ info }: { info: ReadyInfo }) {
     <div className="pb-12">
       <PageHead
         title={t.title}
-        sub={(can.mark ? t.sub : t.subRead)(monthName(month))}
+        sub={(can.mark && !data?.closed ? t.sub : t.subRead)(monthName(month))}
         right={
           <>
             <Stepper
@@ -91,6 +91,7 @@ function RegisterBody({ info }: { info: ReadyInfo }) {
         }
       />
       <AttTabs on="register" />
+      {data?.closed && !page.isPlaceholderData ? <ClosedStrip date={`${month}-01`} /> : null}
       <div className="mb-3.5">
         <SearchBox value={query} onChange={setQuery} />
       </div>
@@ -299,8 +300,8 @@ function CellPopover({ cell, types, today, onClose }: { cell: Cell; types: Leave
                     {data.checkIn.state === "waiting" ? `. ${c.phones.cellWaiting}` : data.checkIn.state === "refused" ? `. ${c.phones.saidNo(data.checkIn.refusal)}` : ""}
                   </p>
                 ) : null}
-                {future ? (
-                  <p className="mt-2 text-[12.5px] text-muted-foreground">{t.futureNote}</p>
+                {future || data.closed ? (
+                  <p className="mt-2 text-[12.5px] text-muted-foreground">{data.closed ? c.closed.cell : t.futureNote}</p>
                 ) : can.mark ? (
                   <>
                     {data.off.off ? <p className="mt-1 text-[12.5px] text-muted-foreground">{t.offAsk}</p> : null}

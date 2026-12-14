@@ -16,7 +16,7 @@ import { staffAttCopy as c } from "./copy";
 import { GROUPS, addDays, dayLong, dayName, dayShort, jobLine, matches, useAttScope, useSave, whenSaved, type Day, type DayPerson, type Group, type LeaveType, type StaffMark } from "./data";
 import { MARKS, describe, describeDraft, draftOf, firstDraft, firstType, isChange, isMarked, leftNote, pickable, sameDraft, sortCheckIns, type Draft, type MarkKind } from "./logic";
 import { AttendanceReady, type ReadyInfo } from "./ready";
-import { AttTabs, Card, DeskDialog, Failed, Nothing, PageHead, PersonCell, SaveBar, SearchBox, Skeleton, Stepper, Strip, Tag, btn, inputClass } from "./ui";
+import { AttTabs, Card, ClosedStrip, DeskDialog, Failed, Nothing, PageHead, PersonCell, SaveBar, SearchBox, Skeleton, Stepper, Strip, Tag, btn, inputClass } from "./ui";
 
 const t = c.day;
 type DayOffChoice = ReadyInfo["settings"]["dayOffChoice"];
@@ -144,9 +144,9 @@ function DayBody({ data, dayOffChoice, onGo, onDirty }: { data: Day; dayOffChoic
   const missing = people.some((p) => p.state.kind === "unmarked");
   const expected = people.filter((p) => p.state.kind !== "off" && p.state.kind !== "worked_off").length;
   /** Staff check in by themselves, so nobody starts as present and only what is left needs marking (K15). */
-  const onPhones = data.checkIn !== null && !future && expected > 0;
+  const onPhones = data.checkIn !== null && !future && !data.closed && expected > 0;
   /** A finished day is read first and changed on purpose, so a stray click can't alter it. */
-  const reading = !can.mark || (!onPhones && someSaved && !missing && !editing && !future && expected > 0);
+  const reading = !can.mark || data.closed || (!onPhones && someSaved && !missing && !editing && !future && expected > 0);
 
   const start = useCallback((p: DayPerson): Draft => (reading || onPhones ? draftOf(p.state) : firstDraft(p)), [reading, onPhones]);
   const draftFor = useCallback((p: DayPerson): Draft => (p.staffId in edits ? edits[p.staffId]!.mark : start(p)), [edits, start]);
@@ -216,7 +216,9 @@ function DayBody({ data, dayOffChoice, onGo, onDirty }: { data: Day; dayOffChoic
           {moreGaps.length ? `, ${t.gapMore(moreGaps.length)}` : ""}
         </Strip>
       ) : null}
-      {future ? (
+      {data.closed ? (
+        <ClosedStrip date={date} />
+      ) : future ? (
         <Strip tone="info" icon={<InfoIcon />} title={t.future}>
           {t.futureSub}
         </Strip>

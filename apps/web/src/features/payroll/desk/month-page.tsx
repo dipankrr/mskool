@@ -1,6 +1,6 @@
 "use client";
 
-import { BanknoteIcon, CalendarDaysIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, PauseIcon, PrinterIcon, UserPlusIcon } from "lucide-react";
+import { BanknoteIcon, CalendarDaysIcon, CheckIcon, PauseIcon, PrinterIcon, UserPlusIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -12,9 +12,10 @@ import { payrollCopy as c } from "./copy";
 import { byId, jobLine, longDate, monthLong, monthLongYear, paise, payable, rupees, rupeesOf, shortDate, slipTarget, usePayrollPrint, usePayrollScope, useSave, type PayMonth, type PayPerson, type PaySlip, type PayWaiting } from "./data";
 import { AddToMonthDialog, ChangeSlipDialog, PayDialog, SalaryDialog } from "./dialogs";
 import { sum } from "./logic";
+import { MonthArrows, RunBody } from "./run-page";
 import { PayrollReady, type ReadyInfo } from "./ready";
 import { SlipSheet } from "./slip-sheet";
-import { Card, DeskDialog, Failed, Figure, Figures, PageHead, PersonCell, SearchBox, Seg, SlipStatus, TableSkeleton, Tick, btn, orDash, rowOpens, td, th } from "./ui";
+import { Card, DeskDialog, Failed, Figure, Figures, PageHead, PageSkeleton, PersonCell, SearchBox, Seg, SlipStatus, TableSkeleton, Tick, btn, orDash, rowOpens, td, th } from "./ui";
 
 type Tab = "all" | "toPay" | "paid";
 type Open =
@@ -39,17 +40,25 @@ function noteFor(slip: PaySlip, person: PayPerson, raisedOn: string | null): str
   return paise(slip.advance) > 0n ? n.advance : null;
 }
 
+/** A month by its address. Which page it gets depends on how that month is run, not on how the branch runs now. */
 function MonthBody({ info }: { info: ReadyInfo }) {
-  const { scope, can, isLocked } = usePayrollScope();
-  const router = useRouter();
+  const { scope } = usePayrollScope();
   const asked = useSearchParams().get("month") ?? undefined;
   const page = trpc.payroll.month.useQuery({ ...scope, month: asked }, { placeholderData: (prev) => prev });
+  if (page.error && !page.data) return <Failed onRetry={() => void page.refetch()} />;
+  if (page.data ? page.data.way === "full" : info.settings.way === "full") {
+    return page.data ? <RunBody key={page.data.month} info={info} data={page.data} stale={page.isPlaceholderData} /> : <PageSkeleton />;
+  }
+  return <TrackedMonth info={info} data={page.data} asked={asked} stale={page.isPlaceholderData} />;
+}
+
+function TrackedMonth({ info, data, asked, stale }: { info: ReadyInfo; data: PayMonth | undefined; asked: string | undefined; stale: boolean }) {
+  const { can, isLocked } = usePayrollScope();
   const { busy, printSlips } = usePayrollPrint();
   const [tab, setTab] = useState<Tab>("all");
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<Open | null>(null);
-  const data = page.data;
   const month = data?.month ?? asked ?? info.latestMonth ?? info.nextMonth.month;
   useEffect(() => setPicked(new Set()), [month]);
 
@@ -59,15 +68,12 @@ function MonthBody({ info }: { info: ReadyInfo }) {
     () => (data?.slips ?? []).filter((s) => people.has(s.staffId)).sort((a, b) => people.get(a.staffId)!.name.localeCompare(people.get(b.staffId)!.name)),
     [data, people],
   );
-  if (page.error && !data) return <Failed onRetry={() => void page.refetch()} />;
 
   const q = query.trim().toLowerCase();
   const shown = slips.filter((s) => (tab === "all" || (tab === "paid" ? paise(s.left) === 0n : paise(s.left) > 0n)) && (!q || people.get(s.staffId)!.name.toLowerCase().includes(q)));
   const openSlips = slips.filter(payable);
   const chosen = openSlips.filter((s) => picked.has(s.id));
   const name = (staffId: string) => people.get(staffId)?.name ?? "";
-  const at = data ? data.months.indexOf(data.month) : -1;
-  const go = (m: string | undefined) => m && router.replace(`/payroll/month?month=${m}`, { scroll: false });
   const toggle = (id: string) =>
     setPicked((was) => {
       const next = new Set(was);
@@ -80,19 +86,12 @@ function MonthBody({ info }: { info: ReadyInfo }) {
   const sub = !data ? " " : !data.added ? c.month.soon(longDate(data.dueOn)) : data.byItself ? c.month.byItself(longDate(data.addedOn)) : c.month.added(longDate(data.addedOn));
 
   return (
-    <div className={cn("pb-24 transition-opacity", page.isPlaceholderData && "opacity-60")}>
+    <div className={cn("pb-24 transition-opacity", stale && "opacity-60")}>
       <PageHead
         title={
           <>
             {c.month.title(monthLongYear(month))}
-            <span className="flex gap-0.5">
-              <button type="button" className={btn.iconSm} aria-label={c.month.previous} title={c.month.previous} disabled={at <= 0} onClick={() => go(data?.months[at - 1])}>
-                <ChevronLeftIcon />
-              </button>
-              <button type="button" className={btn.iconSm} aria-label={c.month.next} title={c.month.next} disabled={!data || at >= data.months.length - 1} onClick={() => go(data?.months[at + 1])}>
-                <ChevronRightIcon />
-              </button>
-            </span>
+            <MonthArrows months={data?.months ?? []} month={month} />
           </>
         }
         sub={sub}
@@ -216,7 +215,7 @@ function MonthBody({ info }: { info: ReadyInfo }) {
               </table>
             </div>
           </Card>
-          {data ? <p className="mt-3 text-[12.5px] text-muted-foreground">{data.isLatest ? c.month.foot(monthLong(info.nextMonth.month), longDate(info.nextMonth.dueOn)) : c.month.footOld}</p> : null}
+          {data ? <p className="mt-3 text-[12.5px] text-muted-foreground">{!data.isLatest ? c.month.footOld : info.nextMonth.way === "full" ? c.run.footFinal(monthLong(info.nextMonth.month), longDate(info.nextMonth.dueOn)) : c.month.foot(monthLong(info.nextMonth.month), longDate(info.nextMonth.dueOn))}</p> : null}
         </>
       )}
 

@@ -1,10 +1,11 @@
 "use client";
 
-import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, LockIcon, SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { useRef, type ReactNode } from "react";
 
 import { Card, Face, Skeleton, btn, inputClass } from "@/features/academics/desk/ui";
+import { useActiveContext } from "@/features/session/active-context";
 import { cn } from "@/lib/utils";
 
 import { staffAttCopy as c } from "./copy";
@@ -77,6 +78,27 @@ export function Strip({ tone, icon, title, children, action }: { tone: keyof typ
       </span>
       {action}
     </div>
+  );
+}
+
+/** A month whose pay is final. Everyone here may see it, but only payroll's own people get the way there. */
+export function ClosedStrip({ date }: { date: string }) {
+  const { has } = useActiveContext();
+  return (
+    <Strip
+      tone="info"
+      icon={<LockIcon />}
+      title={c.closed.title}
+      action={
+        has("payroll:read") ? (
+          <Link href={`/payroll/month?month=${date.slice(0, 7)}`} className={btn.secSm}>
+            {c.closed.link}
+          </Link>
+        ) : null
+      }
+    >
+      {c.closed.sub}
+    </Strip>
   );
 }
 

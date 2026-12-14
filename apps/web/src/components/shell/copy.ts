@@ -81,6 +81,7 @@ export const shellCopy = {
   },
   soon: "Soon",
   badgeHint: (n: number) => (n === 1 ? "1 thing to set up" : `${n} things to set up`),
+  payFixHint: (n: number) => (n === 1 ? "1 thing to do before payday" : `${n} things to do before payday`),
   payWaitingHint: (n: number) => (n === 1 ? "1 person not added yet" : `${n} people not added yet`),
   staffUnmarkedHint: (days: number, toCheck: number) =>
     [toCheck ? `${toCheck} phone ${toCheck === 1 ? "check-in" : "check-ins"} to check` : null, days ? `${days} past ${days === 1 ? "day" : "days"} with someone not marked` : null].filter(Boolean).join(", "),

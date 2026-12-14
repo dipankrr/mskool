@@ -159,13 +159,19 @@ export type YearSlip = {
   change: string;
   left: string;
   held: boolean;
+  detail: { unpaid: number; earnings: readonly { amount: string }[]; deductions: readonly { amount: string }[] } | null;
 };
-export type YearView = "net" | "earned" | "cuts";
+export type YearView = "net" | "earned" | "cuts" | "unpaid";
 
-/** What a slip shows in the year grid. Earned and deductions always differ by the net pay. */
-export function slipFigure(slip: YearSlip, view: YearView): bigint {
+/**
+ * What a slip shows in the year grid. Earned and deductions always differ by
+ * the net pay. Unpaid days come as half days, so they add up like money does.
+ */
+export function slipFigure(slip: Omit<YearSlip, "id">, view: YearView): bigint {
   const net = toPaise(slip.net);
+  if (view === "unpaid") return BigInt(Math.round((slip.detail?.unpaid ?? 0) * 2));
   if (view === "net") return net;
+  if (slip.detail) return sum((view === "earned" ? slip.detail.earnings : slip.detail.deductions).map((l) => l.amount));
   const up = !slip.change.startsWith("-");
   const change = toPaise(slip.change.replace("-", ""));
   const earned = toPaise(slip.earned) + (up ? change : ZERO);
@@ -178,3 +184,11 @@ export function signed(amount: string): bigint {
 }
 
 export const sum = (amounts: readonly string[]): bigint => amounts.reduce((n, a) => n + signed(a), ZERO);
+
+/** "18.5" → 18.5. Null when it isn't days in halves, up to `max`. */
+export function readDays(raw: string, max: number): number | null {
+  const text = raw.trim();
+  if (!/^\d{1,2}(\.[05])?$|^\.5$/.test(text)) return null;
+  const n = Number(text);
+  return n <= max ? n : null;
+}

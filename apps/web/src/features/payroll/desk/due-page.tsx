@@ -8,14 +8,15 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { byId, dueTarget, monthLong, monthLongYear, paise, rupees, rupeesOf, shortDate, usePayrollScope, type PayDue } from "./data";
+import { byId, dueTarget, longDate, monthLong, monthLongYear, paise, rupees, rupeesOf, shortDate, usePayrollScope, type PayDue } from "./data";
 import { CloseOldDueDialog, OldDueDialog, PayDialog, useReleaseHold } from "./dialogs";
 import { sum } from "./logic";
+import { SettlementDialog } from "./paper";
 import { PayrollReady, type ReadyInfo } from "./ready";
 import { SlipSheet } from "./slip-sheet";
 import { Card, Failed, Figure, Figures, Notice, PageHead, PersonCell, RowMenu, TableSkeleton, Tag, btn, orDash, td, th } from "./ui";
 
-type Open = { kind: "pay"; dues: PayDue[] } | { kind: "slip" | "change" | "close"; due: PayDue } | { kind: "add" };
+type Open = { kind: "pay"; dues: PayDue[] } | { kind: "slip" | "change" | "close"; due: PayDue } | { kind: "add" } | { kind: "settle"; staffId: string };
 
 export function SalaryDuePage() {
   return <PayrollReady>{(info) => <DueBody info={info} />}</PayrollReady>;
@@ -80,9 +81,9 @@ function DueBody({ info }: { info: ReadyInfo }) {
           key={p!.staffId}
           icon={<UserMinusIcon />}
           action={
-            <Link href={`/payroll/ledger/${p!.staffId}`} className={btn.secSm}>
+            <button type="button" className={btn.secSm} onClick={() => setOpen({ kind: "settle", staffId: p!.staffId })}>
               {c.home.settle}
-            </Link>
+            </button>
           }
         >
           <b className="font-semibold">{c.home.leaver(p!.name, shortDate(p!.leftOn))}</b>
@@ -168,7 +169,8 @@ function DueBody({ info }: { info: ReadyInfo }) {
           </div>
         </Card>
       )}
-      {info.latestMonth ? <p className="mt-3 text-[12.5px] text-muted-foreground">{c.due.foot(monthLong(info.latestMonth), monthLong(info.nextMonth.month))}</p> : null}
+      {open?.kind === "settle" ? <SettlementDialog staffId={open.staffId} today={info.today} onClose={close} /> : null}
+      {info.latestMonth ? <p className="mt-3 text-[12.5px] text-muted-foreground">{info.nextMonth.way === "full" ? c.due.footFull(monthLong(info.latestMonth), longDate(info.nextMonth.dueOn), monthLong(info.nextMonth.month)) : c.due.foot(monthLong(info.latestMonth), monthLong(info.nextMonth.month))}</p> : null}
 
       {open?.kind === "pay" ? <PayDialog targets={open.dues.map((d) => dueTarget(d, name(d)))} today={info.today} onClose={close} /> : null}
       {open?.kind === "slip" ? <SlipSheet staffId={open.due.staffId} slipId={open.due.id} today={info.today} onClose={close} /> : null}

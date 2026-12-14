@@ -9,9 +9,9 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { longDate, monthLong, rupees, usePayrollScope, useSave, type PayPerson } from "./data";
+import { longDate, monthLong, rupees, type PayWay, usePayrollScope, useSave, type PayPerson } from "./data";
 import { dueDate, EMPTY_ROW, GRID_COLS, gridTotals, pasteInto, readRupees, rowIsSet, rowProblem, shiftMonth, type Grid, type GridCol, type GridRow } from "./logic";
-import { Card, Failed, PageHead, PersonCell, TableSkeleton, btn, inputClass, th } from "./ui";
+import { Card, Choice, Failed, PageHead, PersonCell, TableSkeleton, btn, inputClass, th } from "./ui";
 
 const t = c.setup;
 const keyOf = (schoolId: string) => `mskool.payroll-setup.${schoolId}`;
@@ -72,6 +72,7 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
   const [firstMonth, setFirstMonth] = useState(now);
   // Someone who left part way through the first month is still owed for those days.
   const people = useMemo(() => everyone?.filter((p) => !p.leftOn || p.leftOn >= `${firstMonth}-01`), [everyone, firstMonth]);
+  const [way, setWay] = useState<PayWay>("track");
   const [dueDay, setDueDay] = useState(1);
   const [pasted, setPasted] = useState(0);
   const table = useRef<HTMLTableElement>(null);
@@ -107,6 +108,7 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
         start.mutateAsync({
           ...scope,
           firstMonth,
+          way,
           dueDay,
           people: order.flatMap((staffId) => {
             const row = grid[staffId];
@@ -123,38 +125,33 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
   const last = shiftMonth(now, -1);
   const next = shiftMonth(now, 1);
   const options = [
-    { month: last, label: t.firstOptions.last(monthLong(last)), sub: dueDate(last, dueDay) <= today ? t.firstOptions.lastSub : t.firstOptions.nowSub(longDate(dueDate(last, dueDay))) },
-    { month: now, label: t.firstOptions.now(monthLong(now)), sub: t.firstOptions.nowSub(longDate(dueDate(now, dueDay))) },
-    { month: next, label: t.firstOptions.next(monthLong(next)), sub: t.firstOptions.nextSub(longDate(dueDate(next, dueDay))) },
+    { month: last, label: t.firstOptions.last(monthLong(last)), sub: way === "full" ? t.fullLast(monthLong(last)) : dueDate(last, dueDay) <= today ? t.firstOptions.lastSub : t.firstOptions.nowSub(longDate(dueDate(last, dueDay))) },
+    { month: now, label: t.firstOptions.now(monthLong(now)), sub: way === "full" ? t.fullNow(monthLong(now)) : t.firstOptions.nowSub(longDate(dueDate(now, dueDay))) },
+    { month: next, label: t.firstOptions.next(monthLong(next)), sub: way === "full" ? t.fullNow(monthLong(next)) : t.firstOptions.nextSub(longDate(dueDate(next, dueDay))) },
   ];
 
   return (
     <div className="pb-28">
-      <PageHead title={t.title} sub={<span className="block max-w-[78ch]">{t.sub}</span>} />
+      <PageHead title={t.title} sub={<span className="block max-w-[78ch]">{way === "full" ? t.subFull : t.sub}</span>} />
+
+      <Card className="mb-4 px-[18px] py-4">
+        <h2 className="text-sm font-semibold">{t.how}</h2>
+        <div role="radiogroup" aria-label={t.how} className="mt-3 grid gap-3 sm:grid-cols-2">
+          {(["track", "full"] as const).map((v) => (
+            <Choice key={v} on={v === way} title={c.settings[v]} sub={c.settings[`${v}Sub`]} onPick={() => setWay(v)} />
+          ))}
+        </div>
+        <p className="mt-3 text-[12.5px] text-muted-foreground">{t.howNote}</p>
+      </Card>
 
       <Card className="mb-4 px-[18px] py-4">
         <h2 className="text-sm font-semibold">{t.first}</h2>
         <div role="radiogroup" aria-label={t.first} className="mt-3 grid gap-3 sm:grid-cols-3">
-          {options.map((o) => {
-            const on = o.month === firstMonth;
-            return (
-              <button
-                key={o.month}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => setFirstMonth(o.month)}
-                className={cn("flex gap-3 rounded-xl px-4 py-3 text-left shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-sunk", on && "bg-primary-tint/60 shadow-[inset_0_0_0_1.5px_var(--primary)] hover:bg-primary-tint/60")}
-              >
-                <span className={cn("mt-[3px] size-4 shrink-0 rounded-full shadow-[inset_0_0_0_1.5px_#C3C9D3]", on && "shadow-[inset_0_0_0_5px_var(--primary)]")} aria-hidden />
-                <span>
-                  <b className="block text-[13.5px] font-semibold">{o.label}</b>
-                  <span className="mt-0.5 block text-[12.5px] text-muted-foreground">{o.sub}</span>
-                </span>
-              </button>
-            );
-          })}
+          {options.map((o) => (
+            <Choice key={o.month} on={o.month === firstMonth} title={o.label} sub={o.sub} onPick={() => setFirstMonth(o.month)} />
+          ))}
         </div>
+        {way === "track" ? (
         <label className="mt-3.5 flex items-center gap-2.5 text-[13.5px] text-muted-foreground">
           {t.day}
           <select className={cn(inputClass, "h-8 w-[68px] text-foreground")} value={dueDay} onChange={(e) => setDueDay(Number(e.target.value))}>
@@ -166,6 +163,7 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
           </select>
           {t.daySub}
         </label>
+        ) : null}
       </Card>
 
       <Card className="overflow-hidden">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { fromPaise } from "@/lib/money";
 import { trpc } from "@/lib/trpc/client";
@@ -8,12 +8,14 @@ import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
 import {
+  lineMoney,
   longDate,
   monthLong,
   monthLongYear,
   paise,
   rupees,
   rupeesOf,
+  usePayrollInfo,
   usePayrollScope,
   useSave,
   type PayAdvance,
@@ -23,6 +25,7 @@ import {
   type PayPerson,
   type PaySlip,
   type PayWaiting,
+  type SalaryPreview,
   type SalaryRow,
 } from "./data";
 import { firstNames, monthsToReturn, shiftMonth, signed, spread, sum, type PayTarget } from "./logic";
@@ -148,7 +151,7 @@ export function PayDialog({ targets, today, onClose }: { targets: readonly PayTa
 }
 
 /** One question with a typed reason: cancel, hold, close. */
-function ReasonDialog({ title, body, placeholder, confirm, dismiss, danger, pending, onClose, onSave }: { title: string; body: string; placeholder: string; confirm: string; dismiss?: string; danger?: boolean; pending: boolean; onClose: () => void; onSave: (reason: string) => void }) {
+export function ReasonDialog({ title, body, placeholder, confirm, dismiss, danger, pending, onClose, onSave }: { title: string; body: string; placeholder: string; confirm: string; dismiss?: string; danger?: boolean; pending: boolean; onClose: () => void; onSave: (reason: string) => void }) {
   const [reason, setReason] = useState("");
   return (
     <DeskDialog title={title} body={body} confirm={confirm} dismiss={dismiss} danger={danger} pending={pending} disabled={reason.trim().length < 3} onClose={onClose} onSubmit={() => onSave(reason.trim())}>
@@ -348,8 +351,9 @@ export function AddToMonthDialog({ waiting, name, month, onClose }: { waiting: P
 const digits = (amount: string | undefined) => (amount && paise(amount) > 0n ? String(paise(amount) / 100n) : "");
 
 /** A first salary, a raise or a correction. Old months keep what they had. */
-export function SalaryDialog({ person, current, latestMonth, today, onClose }: { person: PayPerson; current: SalaryRow | null; latestMonth: string | null; today: string; onClose: () => void }) {
+export function SalaryDialog({ person, current, latestMonth, startMonth, today, onClose }: { person: PayPerson; current: SalaryRow | null; latestMonth: string | null; /** The month it was opened from, when that one is waiting for it. */ startMonth?: string; today: string; onClose: () => void }) {
   const { scope } = usePayrollScope();
+  const info = usePayrollInfo();
   const set = trpc.payroll.setSalary.useMutation();
   const { pending, save } = useSave(onClose);
   const [kind, setKind] = useState<SalaryRow["payKind"]>(current?.payKind ?? "monthly");
@@ -358,7 +362,7 @@ export function SalaryDialog({ person, current, latestMonth, today, onClose }: {
   // A raise usually starts with the month that isn't added yet. A first salary
   // starts with the month they are waiting on, so they join it.
   const [from, setFrom] = useState(() => {
-    const month = latestMonth ? (current ? shiftMonth(latestMonth, 1) : latestMonth) : today.slice(0, 7);
+    const month = startMonth ?? (latestMonth ? (current || info.data?.settings?.way === "full" ? shiftMonth(latestMonth, 1) : latestMonth) : today.slice(0, 7));
     const start = `${month}-01`;
     return !current && person.joinedOn && person.joinedOn > start ? person.joinedOn : start;
   });
@@ -366,6 +370,23 @@ export function SalaryDialog({ person, current, latestMonth, today, onClose }: {
   const cut = sum(Object.values(cuts).map((v) => v || "0"));
   const tooMuch = kind === "monthly" && paise(amount || "0") > 0n && cut > paise(amount);
   const ready = Boolean(from) && !tooMuch && (kind === "none" || paise(amount || "0") > 0n);
+  const terms = {
+    staffId: person.staffId,
+    payKind: kind,
+    amount: amount || "0",
+    pf: cuts.pf || "0",
+    esi: cuts.esi || "0",
+    professionalTax: cuts.professionalTax || "0",
+    tds: cuts.tds || "0",
+    effectiveFrom: from,
+  };
+  // What it does to a draft, and what a finalised month would still owe. Asked
+  // once typing stops, and only where months are finalised.
+  const settings = info.data?.settings;
+  const full = settings?.way === "full" || settings?.nextWay?.way === "full";
+  const now = JSON.stringify(terms);
+  const asked = useSettled(now);
+  const preview = trpc.payroll.salaryPreview.useQuery({ ...scope, ...(JSON.parse(asked) as typeof terms) }, { enabled: full && ready && asked === now, placeholderData: (prev) => prev });
 
   return (
     <DeskDialog
@@ -381,17 +402,10 @@ export function SalaryDialog({ person, current, latestMonth, today, onClose }: {
           () =>
             set.mutateAsync({
               ...scope,
-              staffId: person.staffId,
-              payKind: kind,
-              amount: amount || "0",
-              pf: cuts.pf || "0",
-              esi: cuts.esi || "0",
-              professionalTax: cuts.professionalTax || "0",
-              tds: cuts.tds || "0",
-              effectiveFrom: from,
+              ...terms,
               note: note.trim() || undefined,
             }),
-          (r) => (r.addedTo ? c.salary.savedAdded(person.name, monthLong(r.addedTo)) : c.salary.saved(person.name)),
+          (r) => (r.arrears ? c.salary.savedArrears(person.name, lineMoney(r.arrears.amount), monthLong(r.arrears.month)) : r.addedTo ? c.salary.savedAdded(person.name, monthLong(r.addedTo)) : c.salary.saved(person.name)),
         )
       }
     >
@@ -426,8 +440,34 @@ export function SalaryDialog({ person, current, latestMonth, today, onClose }: {
       <Field label={c.salary.reason}>
         <input className={inputClass} value={note} maxLength={255} placeholder={c.salary.reasonPlaceholder} onChange={(e) => setNote(e.target.value)} />
       </Field>
-      {current && latestMonth && from && from.slice(0, 7) <= latestMonth ? <p className="rounded-[10px] bg-area-classes-tint px-4 py-2.5 text-[13px]">{c.salary.keeps(monthLongYear(latestMonth))}</p> : null}
+      {full && ready && preview.data ? <SalaryPreviewBox preview={preview.data} /> : null}
+      {!full && current && latestMonth && from && from.slice(0, 7) <= latestMonth ? <p className="rounded-[10px] bg-area-classes-tint px-4 py-2.5 text-[13px]">{c.salary.keeps(monthLongYear(latestMonth))}</p> : null}
     </DeskDialog>
+  );
+}
+
+/** A value once it has stopped changing. */
+function useSettled(value: string, wait = 400): string {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), wait);
+    return () => clearTimeout(timer);
+  }, [value, wait]);
+  return settled;
+}
+
+/** What saving would do, before it is saved. */
+function SalaryPreviewBox({ preview }: { preview: SalaryPreview }) {
+  const { draft, arrears } = preview;
+  const p = c.salary.preview;
+  if (!draft && !arrears) return null;
+  const month = draft ? monthLong(draft.month) : "";
+  const line = !draft ? null : draft.after === null || draft.before === draft.after ? p.same(month) : draft.before === null ? p.first(month, rupees(draft.after)) : p.from(month, rupees(draft.before), rupees(draft.after));
+  return (
+    <div className="rounded-[10px] bg-area-classes-tint px-4 py-2.5 text-[13px]" role="status">
+      {line ? <b className="block font-semibold tabular-nums">{line}</b> : null}
+      {arrears ? <span className="mt-0.5 block text-ink-2">{p.arrears(lineMoney(arrears.amount), monthLong(arrears.month), signed(arrears.amount) > 0n ? p.up : p.down)}</span> : null}
+    </div>
   );
 }
 

@@ -11,7 +11,7 @@ import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 
 import { payrollCopy as c } from "./copy";
-import type { PayTarget } from "./logic";
+import { signed, type PayTarget } from "./logic";
 
 export { longDate, monthLong, monthLongYear, paise, rupees, rupeesOf, shortDate };
 
@@ -21,6 +21,14 @@ export type PayrollHome = Out["home"];
 export type PayMonth = Out["month"];
 export type PayPerson = PayMonth["people"][number];
 export type PaySlip = PayMonth["slips"][number];
+/** A slip as every screen reads it. A draft has no id yet. */
+export type SlipLike = Omit<PaySlip, "id"> & { id?: string };
+export type PayDraft = NonNullable<PayMonth["draft"]>;
+export type DraftPerson = PayDraft["people"][number];
+export type PayLine = DraftPerson["lines"][number];
+export type PayWay = PayMonth["way"];
+export type Settlement = Out["settlement"];
+export type SalaryPreview = Out["salaryPreview"];
 export type PayWaiting = PayMonth["waiting"][number];
 export type PayPayment = PayMonth["payments"][number];
 export type PayDue = Out["dues"]["dues"][number];
@@ -29,6 +37,9 @@ export type PayPersonPage = Out["person"];
 export type PayAdvance = Out["advances"]["advances"][number];
 export type LedgerLine = Out["ledger"]["lines"]["lines"][number];
 export type PayMode = inferRouterInputs<AppRouter>["payroll"]["recordPayments"]["mode"];
+
+/** A signed amount as a slip line shows it: "₹2,400" or "−₹2,400". */
+export const lineMoney = (amount: string) => rupeesOf(signed(amount));
 
 /** The branch every payroll call names, and what this person may do in it. */
 export function usePayrollScope() {
@@ -101,6 +112,7 @@ export function usePayrollPrint() {
   return {
     busy,
     printSlips: (slipIds: string[]) => run(() => slips.mutateAsync({ ...scope, slipIds })),
+    printSettlement: (staffId: string) => run(() => utils.payroll.print.settlement.fetch({ ...scope, staffId }, { staleTime: 0 })),
     printLedger: (staffId: string, year: number) => run(() => utils.payroll.print.ledger.fetch({ ...scope, staffId, year }, { staleTime: 0 })),
   };
 }
@@ -110,7 +122,7 @@ export const byId = <T extends { staffId: string }>(rows: readonly T[]): Map<str
 /** Unpaid and not on hold: what a payment may be recorded against. */
 export const payable = (slip: Pick<PaySlip, "left" | "held">) => !slip.held && paise(slip.left) > 0n;
 
-export const slipTarget = (slip: PaySlip, name: string): PayTarget => ({ kind: "month", id: slip.id, staffId: slip.staffId, name, month: slip.month, left: slip.left });
+export const slipTarget = (slip: Pick<PaySlip, "id" | "staffId" | "month" | "left">, name: string): PayTarget => ({ kind: "month", id: slip.id, staffId: slip.staffId, name, month: slip.month, left: slip.left });
 export const dueTarget = (due: PayDue, name: string): PayTarget => ({ kind: due.kind, id: due.id, staffId: due.staffId, name, month: due.month, left: due.left });
 
 /** Their job, or that they left, under a name. */

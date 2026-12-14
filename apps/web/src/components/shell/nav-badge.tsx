@@ -30,7 +30,7 @@ function StaffUnmarked({ on }: { on: boolean }) {
 function PayrollCount({ id, on }: { id: "payWaiting" | "salaryDue"; on: boolean }) {
   const info = usePayrollInfo().data;
   const n = (id === "payWaiting" ? info?.waiting : info?.duePeople) ?? 0;
-  return <Pill n={n} on={on} hint={id === "payWaiting" ? t.payWaitingHint(n) : t.salaryDueHint(n)} />;
+  return <Pill n={n} on={on} hint={id === "payWaiting" ? (info?.settings?.way === "full" ? t.payFixHint(n) : t.payWaitingHint(n)) : t.salaryDueHint(n)} />;
 }
 
 function SetupCount({ id, on }: { id: "classSetup" | "teachingGaps"; on: boolean }) {

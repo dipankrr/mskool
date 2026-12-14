@@ -11,8 +11,9 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { byId, jobLine, longDate, monthLong, monthLongYear, paise, rupees, rupeesOf, shortDate, usePayrollScope, type PayDue, type PayPerson, type PayrollHome, type PaySlip } from "./data";
+import { byId, jobLine, longDate, monthLong, monthLongYear, paise, rupees, rupeesOf, shortDate, usePayrollScope, type DraftPerson, type PayDue, type PayPerson, type PayrollHome, type PaySlip } from "./data";
 import { monthsOfYear, slipFigure, sum, type YearView } from "./logic";
+import { SettlementDialog } from "./paper";
 import { PayrollReady, type ReadyInfo } from "./ready";
 import { SlipSheet } from "./slip-sheet";
 import { Card, Failed, Notice, PageHead, PageSkeleton, Seg, Tag, Tick, btn } from "./ui";
@@ -29,6 +30,7 @@ function HomeBody({ info }: { info: ReadyInfo }) {
   const [year, setYear] = useState<number>();
   const home = trpc.payroll.home.useQuery({ ...scope, year }, { placeholderData: (prev) => prev });
   const [slip, setSlip] = useState<PaySlip | null>(null);
+  const [settling, setSettling] = useState<string | null>(null);
   if (home.error && !home.data) return <Failed onRetry={() => void home.refetch()} />;
   const data = home.data;
   if (!data) return <PageSkeleton />;
@@ -45,14 +47,15 @@ function HomeBody({ info }: { info: ReadyInfo }) {
         }
       />
       <div className="mb-4 grid gap-4 lg:grid-cols-[1.15fr_1fr]">
-        {data.latest ? <LatestCard latest={data.latest} /> : <SoonCard info={info} />}
+        {data.draft && (data.draft.open || !data.latest) ? <DraftCard draft={data.draft} people={data.people} /> : data.latest ? <LatestCard latest={data.latest} /> : <SoonCard info={info} />}
         <DueCard data={data} />
       </div>
-      <Leavers data={data} />
+      <Leavers data={data} onOpen={setSettling} />
       <div className={cn("transition-opacity", home.isPlaceholderData && "opacity-60")}>
         <YearGrid data={data} firstMonth={info.settings.firstMonth} onYear={setYear} onSlip={setSlip} />
       </div>
       {slip ? <SlipSheet staffId={slip.staffId} slipId={slip.id} known={{ slip, person: data.people.find((p) => p.staffId === slip.staffId) }} today={info.today} onClose={() => setSlip(null)} /> : null}
+      {settling ? <SettlementDialog staffId={settling} today={info.today} onClose={() => setSettling(null)} /> : null}
     </div>
   );
 }
@@ -65,12 +68,13 @@ function LatestCard({ latest }: { latest: NonNullable<PayrollHome["latest"]> }) 
   const paid = paise(latest.paid);
   const left = net - paid;
   const done = left === 0n;
+  const href = `/payroll/month?month=${latest.month}`;
   return (
     <Card className="flex flex-col">
       <div className="flex-1 px-[18px] pt-4 pb-5">
         <div className="flex items-center gap-2">
           <h2 className="text-sm font-semibold">{monthLongYear(latest.month)}</h2>
-          <Tag tone={done ? "pos" : "info"}>{done ? c.home.allPaid : c.home.due}</Tag>
+          <Tag tone={done ? "pos" : "info"}>{done ? c.home.allPaid : latest.way === "full" ? c.home.finalised : c.home.due}</Tag>
         </div>
         <div className={bigClass}>{rupeesOf(done ? net : left)}</div>
         <p className="mt-1 text-[13.5px] text-muted-foreground">{done ? c.home.doneSub(rupeesOf(net), latest.people) : c.home.toPay(latest.people - latest.paidPeople)}</p>
@@ -84,13 +88,61 @@ function LatestCard({ latest }: { latest: NonNullable<PayrollHome["latest"]> }) 
         ) : null}
       </div>
       <div className={footClass}>
-        {latest.waiting.length ? (
-          <Link href="/payroll/month" className="font-semibold text-caution hover:underline">
-            {c.home.waiting(latest.waiting.length)}
+        {latest.waiting.length || latest.leftOut ? (
+          <Link href={href} className="font-semibold text-caution hover:underline">
+            {latest.way === "full" ? c.home.leftOut(latest.leftOut) : c.home.waiting(latest.waiting.length)}
           </Link>
         ) : null}
-        <Link href="/payroll/month" className={cn(done ? btn.sec : btn.pri, "ml-auto")}>
+        <Link href={href} className={cn(done ? btn.sec : btn.pri, "ml-auto")}>
           {done ? c.home.see : c.home.record}
+        </Link>
+      </div>
+    </Card>
+  );
+}
+
+/** Full payroll's month before it is final: what it comes to, and the first things in its way. */
+function DraftCard({ draft, people }: { draft: NonNullable<PayrollHome["draft"]>; people: PayPerson[] }) {
+  const names = byId(people);
+  const held = draft.people.filter((p) => p.heldReason).length;
+  const month = monthLong(draft.month);
+  const href = `/payroll/month?month=${draft.month}`;
+  const name = (id: string) => names.get(id)?.name ?? "";
+  const fixes = [
+    ...(draft.countUnmarked ? [] : draft.unmarked.map((d) => ({ key: d.date, text: c.home.notMarked(shortDate(d.date)), href: `/staff/attendance?date=${d.date}`, label: c.home.mark, red: false }))),
+    ...draft.people.flatMap((p) => {
+      if (!p.problem || p.heldReason) return [];
+      const text = { no_salary: c.home.noSalary, needs_days: c.home.needsDays, suspended: c.home.suspended, short: c.home.short }[p.problem](name(p.staffId));
+      return [{ key: p.staffId, text, href, label: c.open, red: p.problem === "no_salary" || p.problem === "short" }];
+    }),
+  ];
+  return (
+    <Card className="flex flex-col">
+      <div className="flex-1 px-[18px] pt-4">
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-semibold">{monthLongYear(draft.month)}</h2>
+          <Tag tone="cau">{c.home.draft}</Tag>
+        </div>
+        <div className={bigClass}>{rupees(draft.net)}</div>
+        <p className="mt-1 pb-4 text-[13.5px] text-muted-foreground">{c.home.draftSub(draft.ready, held)}</p>
+        {fixes.length ? (
+          <ul className="-mx-[18px] text-[13.5px]">
+            {fixes.slice(0, 3).map((x) => (
+              <li key={x.key} className="flex items-center gap-2.5 border-t px-[18px] py-2">
+                <i className={cn("size-2 shrink-0 rounded-full", x.red ? "bg-danger" : "bg-caution")} aria-hidden />
+                <span className="min-w-0 flex-1 truncate">{x.text}</span>
+                <Link href={x.href} className={btn.link}>
+                  {x.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      <div className={footClass}>
+        <span>{draft.toFix ? c.home.fixFirst(draft.toFix) : draft.open ? c.home.readyToFinalise : c.home.finaliseFrom(longDate(draft.opensOn))}</span>
+        <Link href={href} className={cn(btn.pri, "ml-auto")}>
+          {c.home.openMonth(month)}
         </Link>
       </div>
     </Card>
@@ -102,19 +154,21 @@ function SoonCard({ info }: { info: ReadyInfo }) {
   const { scope } = usePayrollScope();
   const month = trpc.payroll.month.useQuery({ ...scope, month: info.nextMonth.month });
   const ready = (month.data?.waiting ?? []).filter((w) => w.reason === "ready");
-  const rest = (month.data?.waiting.length ?? 0) - ready.length;
+  const draft = month.data?.draft;
+  const rest = draft ? draft.toFix : (month.data?.waiting.length ?? 0) - ready.length;
+  const full = info.settings.way === "full";
   return (
     <Card className="flex flex-col">
       <div className="flex-1 px-[18px] pt-4 pb-5">
         <div className="flex items-center gap-2">
           <h2 className="text-sm font-semibold">{monthLongYear(info.nextMonth.month)}</h2>
-          <Tag tone="neu">{c.home.soon(longDate(info.nextMonth.dueOn))}</Tag>
+          {full ? null : <Tag tone="neu">{c.home.soon(longDate(info.nextMonth.dueOn))}</Tag>}
         </div>
-        <div className={bigClass}>{month.data ? rupeesOf(sum(ready.map((w) => w.net ?? "0"))) : " "}</div>
-        <p className="mt-1 text-[13.5px] text-muted-foreground">{month.data ? c.home.soonSub(ready.length) : " "}</p>
+        <div className={bigClass}>{draft ? rupees(draft.net) : month.data ? rupeesOf(sum(ready.map((w) => w.net ?? "0"))) : " "}</div>
+        <p className="mt-1 text-[13.5px] text-muted-foreground">{month.data ? c.home.soonSub(draft?.ready ?? ready.length) : " "}</p>
       </div>
       <div className={footClass}>
-        {rest > 0 ? <span className="font-semibold text-caution">{c.home.waiting(rest)}</span> : <span>{c.home.soonNote}</span>}
+        {full ? <span>{c.home.finaliseFrom(longDate(info.nextMonth.dueOn))}</span> : rest > 0 ? <span className="font-semibold text-caution">{c.home.waiting(rest)}</span> : <span>{c.home.soonNote}</span>}
         <Link href="/payroll/month" className={cn(btn.sec, "ml-auto")}>
           {c.home.seeSoon}
         </Link>
@@ -175,31 +229,33 @@ function DueCard({ data }: { data: PayrollHome }) {
 }
 
 /** Someone who left and is still owed something, the newest month included. */
-function Leavers({ data }: { data: PayrollHome }) {
-  const owed = new Map<string, bigint>();
-  const put = (id: string, n: bigint) => owed.set(id, (owed.get(id) ?? 0n) + n);
-  for (const d of data.dues) put(d.staffId, paise(d.left));
-  for (const s of data.slips) if (s.month === data.latest?.month) put(s.staffId, paise(s.left));
-  return data.people
-    .filter((p) => p.leftOn && (owed.get(p.staffId) ?? 0n) > 0n)
-    .map((p) => (
+function Leavers({ data, onOpen }: { data: PayrollHome; onOpen: (staffId: string) => void }) {
+  const people = byId(data.people);
+  return data.leavers.map(({ staffId, toPay }) => {
+    const person = people.get(staffId);
+    return person ? (
       <Notice
-        key={p.staffId}
+        key={staffId}
         icon={<UserMinusIcon />}
         action={
-          <Link href={`/payroll/ledger/${p.staffId}`} className={btn.secSm}>
+          <button type="button" className={btn.secSm} onClick={() => onOpen(staffId)}>
             {c.home.settle}
-          </Link>
+          </button>
         }
       >
-        <b className="font-semibold">{c.home.leaver(p.name, shortDate(p.leftOn))}</b> {c.home.leaverOwed(rupeesOf(owed.get(p.staffId)!))}
+        <b className="font-semibold">{c.home.leaver(person.name, shortDate(person.leftOn))}</b> {c.home.leaverOwed(rupees(toPay))}
       </Notice>
-    ));
+    ) : null;
+  });
 }
 
 // ── The whole year ─────────────────────────────────────────────────────────
 
-const WAIT = { no_salary: c.year.noSalary, needs_days: c.year.needsDays, suspended: c.year.suspended, ready: c.year.ready };
+const WAIT = { no_salary: c.year.noSalary, needs_days: c.year.needsDays, suspended: c.year.suspended, ready: c.year.ready, short: c.year.short };
+/** A figure in the grid: rupees, or days when unpaid days are shown. */
+const shownAs = (view: YearView, n: bigint) => (view === "unpaid" ? (n ? String(Number(n) / 2) : c.nothing) : bare(n));
+/** On hold in full payroll is never in a total (D11). */
+const inTotal = (s: PaySlip) => !(s.held && s.detail);
 const headCell = "border-b bg-card px-2.5 py-2 text-right align-top text-xs font-semibold text-muted-foreground";
 const cell = "h-11 border-b px-1 text-right tabular-nums";
 
@@ -215,16 +271,22 @@ function YearGrid({ data, firstMonth, onYear, onSlip }: { data: PayrollHome; fir
     return out;
   }, [data.dues]);
   const latest = data.latest?.month ?? "";
-  const waiting = new Map(data.latest?.waiting.map((w) => [w.staffId, w.reason]) ?? []);
+  const waiting = new Map<string, keyof typeof WAIT>(data.latest?.waiting.map((w) => [w.staffId, w.reason]) ?? []);
+  const draft = data.draft;
+  const drafted = byId(draft?.people ?? []);
+  const anyFull = Boolean(draft) || data.slips.some((s) => s.detail);
+  const views: YearView[] = anyFull ? ["net", "earned", "cuts", "unpaid"] : ["net", "earned", "cuts"];
+  const figure = (list: readonly PaySlip[]) => list.filter(inTotal).reduce((n, s) => n + slipFigure(s, view), 0n);
   const people = data.people.filter((p) => !onlyDue || dueNow.has(p.staffId));
   const inMonth = (m: string) => data.slips.filter((s) => s.month === m);
-  const open = (m: string) => m >= firstMonth && m <= latest;
+  const open = (m: string) => m >= firstMonth && (m <= latest || m === draft?.month);
 
   const exportCsv = () => {
+    const plain = (n: bigint) => (view === "unpaid" ? String(Number(n) / 2) : fromPaise(n));
     const rows = people.map((p) => [p.name, p.employeeCode, ...months.map((m) => {
       const s = at.get(`${p.staffId}|${m}`);
-      return s ? fromPaise(slipFigure(s, view)) : "";
-    }), fromPaise(data.slips.filter((s) => s.staffId === p.staffId).reduce((n, s) => n + slipFigure(s, view), 0n)), fromPaise(dueNow.get(p.staffId) ?? 0n)]);
+      return s ? plain(slipFigure(s, view)) : "";
+    }), plain(figure(data.slips.filter((s) => s.staffId === p.staffId))), fromPaise(dueNow.get(p.staffId) ?? 0n)]);
     downloadText(c.year.file(data.year), toCsv([c.year.person, "Code", ...months.map(monthLongYear), `${c.year.total} (${c.year.views[view]})`, c.year.dueNow], rows));
   };
 
@@ -241,7 +303,7 @@ function YearGrid({ data, firstMonth, onYear, onSlip }: { data: PayrollHome; fir
             <Tick on={onlyDue} />
             {c.year.onlyDue}
           </button>
-          <Seg value={view} label={c.year.show} onChange={setView} options={(["net", "earned", "cuts"] as const).map((v) => ({ value: v, label: c.year.views[v] }))} />
+          <Seg value={view} label={c.year.show} onChange={setView} options={views.map((v) => ({ value: v, label: c.year.views[v] }))} />
           <button type="button" className={btn.secSm} onClick={exportCsv}>
             <DownloadIcon />
             {c.download}
@@ -256,7 +318,7 @@ function YearGrid({ data, firstMonth, onYear, onSlip }: { data: PayrollHome; fir
               {months.map((m) => {
                 const slips = inMonth(m);
                 const left = sum(slips.map((s) => s.left));
-                const note = !slips.length ? null : left === 0n ? c.year.headPaid : m === latest ? c.year.headToPay : c.year.headDue(bare(left));
+                const note = m === draft?.month ? c.year.draft : !slips.length ? null : left === 0n ? c.year.headPaid : m === latest ? c.year.headToPay : c.year.headDue(bare(left));
                 const label = (
                   <>
                     {monthShort(m)}
@@ -300,10 +362,12 @@ function YearGrid({ data, firstMonth, onYear, onSlip }: { data: PayrollHome; fir
                     </td>
                     {months.map((m) => (
                       <td key={m} className={cn(cell, !open(m) && "border-b-transparent bg-sunk")}>
-                        {open(m) ? <YearCell person={p} slip={at.get(`${p.staffId}|${m}`)} latest={m === latest} waiting={m === latest ? waiting.get(p.staffId) : undefined} view={view} onSlip={onSlip} /> : null}
+                        {m === draft?.month ? (
+                          <DraftCell month={m} person={p} draft={drafted.get(p.staffId)} view={view} />
+                        ) : open(m) ? <YearCell person={p} slip={at.get(`${p.staffId}|${m}`)} latest={m === latest} waiting={m === latest ? waiting.get(p.staffId) : undefined} view={view} onSlip={onSlip} /> : null}
                       </td>
                     ))}
-                    <td className={cn(cell, "pr-2.5 pl-4 font-semibold", !mine.length && "text-faint")}>{mine.length ? bare(mine.reduce((n, s) => n + slipFigure(s, view), 0n)) : c.nothing}</td>
+                    <td className={cn(cell, "pr-2.5 pl-4 font-semibold", !mine.length && "text-faint")}>{mine.length ? shownAs(view, figure(mine)) : c.nothing}</td>
                     <td className={cn(cell, "pr-[18px] font-semibold", due > 0n ? "text-caution" : "text-faint")}>{due > 0n ? bare(due) : c.nothing}</td>
                   </tr>
                 );
@@ -315,17 +379,27 @@ function YearGrid({ data, firstMonth, onYear, onSlip }: { data: PayrollHome; fir
               <td className="sticky left-0 z-10 pl-[18px]">{c.year.sum}</td>
               {months.map((m) => (
                 <td key={m} className="px-2.5 text-right tabular-nums">
-                  {inMonth(m).length ? bare(inMonth(m).filter((s) => people.some((p) => p.staffId === s.staffId)).reduce((n, s) => n + slipFigure(s, view), 0n)) : null}
+                  {inMonth(m).length ? shownAs(view, figure(inMonth(m).filter((s) => people.some((p) => p.staffId === s.staffId)))) : null}
                 </td>
               ))}
-              <td className="px-2.5 text-right tabular-nums">{bare(data.slips.filter((s) => people.some((p) => p.staffId === s.staffId)).reduce((n, s) => n + slipFigure(s, view), 0n))}</td>
+              <td className="px-2.5 text-right tabular-nums">{shownAs(view, figure(data.slips.filter((s) => people.some((p) => p.staffId === s.staffId))))}</td>
               <td className="pr-[18px] text-right tabular-nums">{bare(sum(data.dues.map((d) => d.left)))}</td>
             </tr>
           </tfoot>
         </table>
       </div>
-      <p className="px-[18px] py-3 text-[12.5px] text-muted-foreground">{c.year.note(monthLongYear(firstMonth))}</p>
+      <p className="px-[18px] py-3 text-[12.5px] text-muted-foreground">{c.year.note(monthLongYear(firstMonth))} {anyFull ? c.year.noteFull : null}</p>
     </Card>
+  );
+}
+
+/** The open month in the year grid. It opens the month, where it can still change. */
+function DraftCell({ month, person, draft, view }: { month: string; person: PayPerson; draft: DraftPerson | undefined; view: YearView }) {
+  if (!draft) return <span className="px-1.5 text-faint">{c.nothing}</span>;
+  return (
+    <Link href={`/payroll/month?month=${month}`} aria-label={`${person.name}, ${monthLongYear(month)}, ${c.year.draft}`} className={cn("block rounded-[7px] px-1.5 py-0.5 hover:bg-foreground/5", draft.problem && !draft.heldReason ? "text-xs font-semibold text-danger" : "text-muted-foreground")}>
+      {draft.heldReason ? c.status.held : draft.problem ? WAIT[draft.problem] : draft.slip ? shownAs(view, slipFigure(draft.slip, view)) : c.nothing}
+    </Link>
   );
 }
 
@@ -349,7 +423,7 @@ function YearCell({ person, slip, latest, waiting, view, onSlip }: { person: Pay
       aria-label={`${person.name}, ${monthLongYear(slip.month)}`}
       className={cn("block w-full rounded-[7px] px-1.5 py-0.5 text-right hover:bg-foreground/5", slip.held ? "bg-neutral-tint text-muted-foreground" : left > 0n && "bg-caution-tint")}
     >
-      {bare(slipFigure(slip, view))}
+      {shownAs(view, slipFigure(slip, view))}
       {note ? <span className={cn("block text-[11px] leading-[14px] font-semibold", slip.held ? "text-muted-foreground" : "text-caution")}>{note}</span> : null}
     </button>
   );

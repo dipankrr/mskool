@@ -152,6 +152,22 @@ export function RupeeInput({ value, onChange, label, autoFocus, invalid, classNa
   );
 }
 
+/** One of a few ways to do something, each with a line saying what it means. */
+export function Choice({ on, title, sub, disabled, onPick, children }: { on: boolean; title: string; sub: string; disabled?: boolean; onPick: () => void; children?: ReactNode }) {
+  return (
+    <div className={cn("rounded-xl shadow-[inset_0_0_0_1px_var(--line-strong)]", on ? "bg-primary-tint/60 shadow-[inset_0_0_0_1.5px_var(--primary)]" : !disabled && "hover:bg-sunk")}>
+      <button type="button" role="radio" aria-checked={on} disabled={disabled} onClick={on ? undefined : onPick} className="flex w-full gap-3 rounded-xl px-4 py-3 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25 disabled:opacity-60">
+        <span className={cn("mt-[3px] size-4 shrink-0 rounded-full shadow-[inset_0_0_0_1.5px_#C3C9D3]", on && "shadow-[inset_0_0_0_5px_var(--primary)]")} aria-hidden />
+        <span>
+          <b className="block text-[13.5px] font-semibold">{title}</b>
+          <span className="mt-0.5 block text-[12.5px] text-muted-foreground">{sub}</span>
+        </span>
+      </button>
+      {children}
+    </div>
+  );
+}
+
 /** A quiet coloured line with one thing to do. */
 export function Notice({ icon, children, action }: { icon?: ReactNode; children: ReactNode; action?: ReactNode }) {
   return (
