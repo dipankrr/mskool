@@ -142,7 +142,7 @@ export function StudentAttendanceMap({
         />
       ) : (
         <>
-          <View style={[styles.weekRow, { width: cellWidth * 7 + gap * 6 }]}>
+          <View style={[styles.weekRow, { width: cellWidth * 7 + gap * 6, columnGap: gap }]}>
             {weekdays.map((weekday, index) => (
               <View key={`${weekday}-${index}`} style={{ width: cellWidth }}>
                 <ThemedText variant="caption" color={colors.muted} style={styles.weekdayLabel}>
