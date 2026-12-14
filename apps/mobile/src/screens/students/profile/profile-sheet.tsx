@@ -1,11 +1,8 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { StyleSheet, useWindowDimensions } from "react-native";
-import {
-  BottomSheetModal,
-  BottomSheetScrollView,
-} from "@expo/ui/community/bottom-sheet";
 
+import { BottomSheetModal, BottomSheetScrollView } from "../../../components/bottom-sheet";
 import { colors } from "../../../theme/brand-admin";
 import { spacing } from "../../../theme/tokens";
 

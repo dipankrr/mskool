@@ -599,7 +599,7 @@ export const styles = StyleSheet.create({
   ctaText: { fontFamily: fontFamily.semibold, fontSize: fontSize.callout, color: colors.onAccent },
 
   sheetWrap: { flex: 1, justifyContent: "flex-end" },
-  scrim: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.scrim },
+  scrim: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.scrim, outlineStyle: "solid", outlineWidth: 0 },
   sheet: { backgroundColor: colors.surface, borderTopLeftRadius: 26, borderTopRightRadius: 26, boxShadow: shadow.sheet },
   grab: { alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: colors.grabber, marginTop: spacing.sm, marginBottom: 14 },
   sheetBody: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },

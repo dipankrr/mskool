@@ -1,12 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useWindowDimensions } from "react-native";
 import type { ReactNode } from "react";
-import {
-  BottomSheetModal,
-  BottomSheetScrollView,
-  BottomSheetView,
-} from "@expo/ui/community/bottom-sheet";
 
+import { BottomSheetModal, BottomSheetScrollView, BottomSheetView } from "../../components/bottom-sheet";
 import { useFamilyTheme } from "../theme";
 import { FText } from "./f-text";
 

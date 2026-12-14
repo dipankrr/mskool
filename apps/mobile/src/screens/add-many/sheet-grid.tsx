@@ -818,7 +818,7 @@ const styles = StyleSheet.create({
   mbDark: { backgroundColor: colors.ink, borderColor: colors.ink },
   mbText: { fontSize: fontSize.fine, fontFamily: fontFamily.semibold },
   pressed: { opacity: 0.7 },
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim, outlineStyle: "solid", outlineWidth: 0 },
   iosPicker: {
     position: "absolute",
     left: spacing.lg,

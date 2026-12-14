@@ -855,7 +855,7 @@ const styles = StyleSheet.create({
   hint: { fontSize: fontSize.fine, fontFamily: fontFamily.regular, color: colors.muted, textAlign: "center" },
 
   sheetWrap: { flex: 1, justifyContent: "flex-end" },
-  scrim: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.scrim },
+  scrim: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.scrim, outlineStyle: "solid", outlineWidth: 0 },
   sheet: {
     backgroundColor: colors.surface,
     borderTopLeftRadius: 26,

@@ -106,6 +106,9 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     backgroundColor: "rgba(15, 23, 42, 0.45)",
+    // A browser focuses it first; a ring round the whole page says nothing.
+    outlineStyle: "solid",
+    outlineWidth: 0,
   },
   sheet: {
     maxHeight: "88%",

@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
-import { BottomSheetModal, BottomSheetScrollView } from "@expo/ui/community/bottom-sheet";
 import * as Haptics from "expo-haptics";
 
 import { AppIcon } from "../../components/app-icon";
 import type { AppIconName } from "../../components/app-icon";
+import { BottomSheetModal, BottomSheetScrollView } from "../../components/bottom-sheet";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
 import { weekdayShort } from "../../lib/format";

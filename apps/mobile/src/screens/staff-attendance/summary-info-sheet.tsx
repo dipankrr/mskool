@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
-import { BottomSheetModal, BottomSheetView } from "@expo/ui/community/bottom-sheet";
 
+import { BottomSheetModal, BottomSheetView } from "../../components/bottom-sheet";
 import { CapsuleButton } from "../../components/capsule-button";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";

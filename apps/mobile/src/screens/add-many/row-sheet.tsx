@@ -298,7 +298,7 @@ function Seg({ label, on, onPress }: { label: string; on: boolean; onPress: () =
 
 const styles = StyleSheet.create({
   flex: { flex: 1, justifyContent: "flex-end" },
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim, outlineStyle: "solid", outlineWidth: 0 },
   sheet: {
     height: "90%",
     backgroundColor: colors.canvas,

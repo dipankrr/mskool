@@ -1,13 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import * as Haptics from "expo-haptics";
-import {
-  BottomSheetModal,
-  BottomSheetScrollView,
-  BottomSheetView,
-} from "@expo/ui/community/bottom-sheet";
 
 import { AppIcon } from "../../components/app-icon";
+import { BottomSheetModal, BottomSheetScrollView, BottomSheetView } from "../../components/bottom-sheet";
 import { Card } from "../../components/card";
 import { FactRow } from "../../components/fact-row";
 import { IconTile } from "../../components/icon-tile";

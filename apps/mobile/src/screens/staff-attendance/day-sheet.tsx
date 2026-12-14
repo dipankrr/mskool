@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
-import { BottomSheetModal, BottomSheetScrollView } from "@expo/ui/community/bottom-sheet";
 
 import { AppIcon } from "../../components/app-icon";
+import { BottomSheetModal, BottomSheetScrollView } from "../../components/bottom-sheet";
 import { ErrorCard } from "../../components/error-card";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";

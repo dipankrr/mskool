@@ -1,12 +1,8 @@
 import { useEffect, useRef } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import * as Haptics from "expo-haptics";
-import {
-  BottomSheetModal,
-  BottomSheetScrollView,
-  BottomSheetView,
-} from "@expo/ui/community/bottom-sheet";
 
+import { BottomSheetModal, BottomSheetScrollView, BottomSheetView } from "./bottom-sheet";
 import { colors } from "../theme/brand-admin";
 import { radius, spacing } from "../theme/tokens";
 import { AppIcon } from "./app-icon";

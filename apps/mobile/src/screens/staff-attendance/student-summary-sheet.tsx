@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import { BottomSheetModal, BottomSheetScrollView } from "@expo/ui/community/bottom-sheet";
 
 import { Avatar } from "../../components/avatar";
+import { BottomSheetModal, BottomSheetScrollView } from "../../components/bottom-sheet";
 import { CapsuleButton } from "../../components/capsule-button";
 import { SectionLabel } from "../../components/section-label";
 import { StatusMeter } from "../../components/status-meter";

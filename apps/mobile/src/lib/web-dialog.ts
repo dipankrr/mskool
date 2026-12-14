@@ -104,6 +104,8 @@ export function openWebDialog({
     if (event.key !== "Escape" || dialogs[dialogs.length - 1] !== dialog) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    // Sheets close on the key coming back up; this press was ours.
+    window.addEventListener("keyup", (up) => up.stopImmediatePropagation(), { capture: true, once: true });
     if (escape) press(escape);
   }
   window.addEventListener("keydown", onKeyDown, true);
