@@ -5,6 +5,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   numeric,
   pgEnum,
   pgTable,
@@ -17,6 +18,7 @@ import {
 import { user } from "./auth";
 import { organizations, schools } from "./organization";
 import { staff } from "./people";
+import { staffLeaveTypes } from "./staff-attendance";
 
 /**
  * PAYROLL (ADR-088): what the school owes its staff, what it paid, and what
@@ -34,6 +36,12 @@ import { staff } from "./people";
  *   out. The integration suite proves that after every kind of write.
  *
  * A pay month is "2026-11". Amounts are whole rupees, stored as numeric.
+ *
+ * A branch either just TRACKS payments or runs FULL payroll (ADR-091), and may
+ * switch from a later month. A full month is a draft until it is finalised. The
+ * draft is worked out on every read and never stored; only what a person typed
+ * about it is (`payroll_answers`, `payroll_lines`). Finalising copies it into
+ * the same `salary_slips` tracking uses, so everything after that is shared.
  */
 const money = () => numeric({ precision: 12, scale: 2 });
 const payMonth = () => varchar({ length: 7 });
@@ -58,6 +66,12 @@ const tenant = {
 export const payKindEnum = pgEnum("pay_kind", ["monthly", "daily", "none"]);
 export const salaryPaymentModeEnum = pgEnum("salary_payment_mode", ["bank_transfer", "cash", "upi", "cheque"]);
 
+/** `track`: salaries are added by themselves. `full`: attendance changes pay, and each month is finalised. */
+export const payrollWayEnum = pgEnum("payroll_way", ["track", "full"]);
+/** What one day's pay is the salary divided by (rule P1). */
+export const payDayBasisEnum = pgEnum("pay_day_basis", ["month", "fixed_30", "fixed_26"]);
+export const unpaidDaysFromEnum = pgEnum("unpaid_days_from", ["attendance", "typed"]);
+
 /** One row per branch once payroll is started. No row means not set up. */
 export const payrollSettings = pgTable(
   "payroll_settings",
@@ -67,6 +81,13 @@ export const payrollSettings = pgTable(
     firstMonth: payMonth().notNull(),
     /** A month's pay becomes due on this day of the NEXT month. */
     dueDay: integer().notNull().default(1),
+    // Full payroll only. They apply to the open draft; finalised months keep their figures.
+    dayBasis: payDayBasisEnum().notNull().default("month"),
+    unpaidFrom: unpaidDaysFromEnum().notNull().default("attendance"),
+    /** Leave paid out to someone who leaves (rule S11). Null: unused leave isn't paid. */
+    unusedLeaveTypeId: uuid().references(() => staffLeaveTypes.id),
+    /** The one month whose unmarked days the office agreed to count as worked (rule P3). */
+    countUnmarkedIn: payMonth(),
     startedBy: text().references(() => user.id),
     ...stamps,
   },
@@ -76,6 +97,19 @@ export const payrollSettings = pgTable(
     check("payroll_settings_due_day_range", sql`"due_day" BETWEEN 1 AND 28`),
     check("payroll_settings_first_month_shape", sql`"first_month" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
   ],
+);
+
+/** Which way the branch runs payroll, from a month on. No row: it just tracks. */
+export const payrollWays = pgTable(
+  "payroll_ways",
+  {
+    ...tenant,
+    fromMonth: payMonth().notNull(),
+    way: payrollWayEnum().notNull(),
+    createdBy: text().references(() => user.id),
+    ...stamps,
+  },
+  (t) => [uniqueIndex("payroll_ways_school_from_uq").on(t.schoolId, t.fromMonth), index("payroll_ways_org_idx").on(t.organizationId)],
 );
 
 /**
@@ -117,7 +151,11 @@ export const staffSalaries = pgTable(
   ],
 );
 
-/** A pay month whose salaries have been added as due. */
+/**
+ * A pay month whose salaries have been added as due: by itself when the branch
+ * tracks, by finalising when it runs full payroll. A reopened month keeps its
+ * row and reason; finalising it again makes a new one.
+ */
 export const payrollMonths = pgTable(
   "payroll_months",
   {
@@ -126,18 +164,44 @@ export const payrollMonths = pgTable(
     addedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     /** Null when the month was added by itself on its due day. */
     addedBy: text().references(() => user.id),
+    way: payrollWayEnum().notNull().default("track"),
+    reopenedAt: timestamp({ withTimezone: true }),
+    reopenedBy: text().references(() => user.id),
+    reopenReason: varchar({ length: 255 }),
   },
   (t) => [
-    uniqueIndex("payroll_months_school_month_uq").on(t.schoolId, t.month),
+    uniqueIndex("payroll_months_school_month_uq").on(t.schoolId, t.month).where(sql`${t.reopenedAt} IS NULL`),
     index("payroll_months_org_idx").on(t.organizationId),
   ],
 );
+
+/** One line of a slip. Money is a decimal string, and cuts from the salary are negative. */
+export type SlipLine = { label: string; note: string | null; amount: string };
+/** How a full month's pay was worked out, kept with the slip so it can always be explained. */
+export type SlipDetail = {
+  /** The month's salary before anything is cut, and the part of it for the days employed. */
+  full: string;
+  employed: string;
+  earnings: SlipLine[];
+  deductions: SlipLine[];
+  /** Null where attendance wasn't used. */
+  worked: number | null;
+  paidLeave: number | null;
+  late: number | null;
+  unpaid: number;
+  /** Days of the month before joining or after leaving. */
+  notEmployed: number;
+  /** One letter per day of the month, for the small strip on screen. */
+  strip: string | null;
+};
 
 /**
  * One person's pay for one month. The figures are copied in when the month is
  * added, so a later raise never changes an old month.
  *
  *   net = earned - PF - ESI - professional tax - TDS - advance + change
+ *
+ * Reopening a full month voids its slips; every read asks for live ones.
  */
 export const salarySlips = pgTable(
   "salary_slips",
@@ -166,13 +230,17 @@ export const salarySlips = pgTable(
     paid: money().notNull().default("0"),
     heldAt: timestamp({ withTimezone: true }),
     heldReason: varchar({ length: 255 }),
+    /** Set for full payroll only. */
+    detail: jsonb().$type<SlipDetail>(),
+    voidedAt: timestamp({ withTimezone: true }),
     createdBy: text().references(() => user.id),
     ...stamps,
   },
   (t) => [
     // One slip per person per month, across branches: a person who moved is
     // paid by one of them.
-    uniqueIndex("salary_slips_staff_month_uq").on(t.staffId, t.month),
+    uniqueIndex("salary_slips_staff_month_uq").on(t.staffId, t.month).where(sql`${t.voidedAt} IS NULL`),
+    check("salary_slips_voided_unpaid", sql`"voided_at" IS NULL OR "paid" = 0`),
     index("salary_slips_school_month_idx").on(t.schoolId, t.month),
     index("salary_slips_org_idx").on(t.organizationId),
     check("salary_slips_paid_capped", sql`"paid" >= 0 AND "paid" <= "net"`),
@@ -180,6 +248,65 @@ export const salarySlips = pgTable(
       "salary_slips_adds_up",
       sql`"net" = "earned" - "pf" - "esi" - "professional_tax" - "tds" - "advance" + "change"`,
     ),
+  ],
+);
+
+export const suspendedPayEnum = pgEnum("suspended_pay", ["full", "half", "none"]);
+
+/** What the office typed about one person's draft month. Nothing typed, no row. */
+export const payrollAnswers = pgTable(
+  "payroll_answers",
+  {
+    ...tenant,
+    staffId: uuid()
+      .notNull()
+      .references(() => staff.id),
+    month: payMonth().notNull(),
+    heldReason: varchar({ length: 255 }),
+    /** Unpaid days, or days worked for someone paid by the day. Used where attendance doesn't say. */
+    typedDays: numeric({ precision: 4, scale: 1 }),
+    suspendedPay: suspendedPayEnum(),
+    /** Advance to take back this month, instead of the usual amount. */
+    advance: money(),
+    updatedBy: text().references(() => user.id),
+    ...stamps,
+  },
+  (t) => [
+    uniqueIndex("payroll_answers_staff_month_uq").on(t.staffId, t.month),
+    index("payroll_answers_school_month_idx").on(t.schoolId, t.month),
+    index("payroll_answers_org_idx").on(t.organizationId),
+    check("payroll_answers_valid", sql`"typed_days" BETWEEN 0 AND 31 AND "advance" >= 0`),
+  ],
+);
+
+export const payrollLineKindEnum = pgEnum("payroll_line_kind", ["one_time", "arrears", "correction"]);
+
+/** An amount added to or cut from one month's slip (rules S3, S7, P7). Removed, never deleted. */
+export const payrollLines = pgTable(
+  "payroll_lines",
+  {
+    ...tenant,
+    staffId: uuid()
+      .notNull()
+      .references(() => staff.id),
+    month: payMonth().notNull(),
+    kind: payrollLineKindEnum().notNull(),
+    /** The finalised month it puts right. Null for a one-time amount. */
+    forMonth: payMonth(),
+    label: varchar({ length: 60 }).notNull(),
+    note: varchar({ length: 120 }),
+    /** Signed. */
+    amount: money().notNull(),
+    createdBy: text().references(() => user.id),
+    removedAt: timestamp({ withTimezone: true }),
+    removedBy: text().references(() => user.id),
+    ...stamps,
+  },
+  (t) => [
+    index("payroll_lines_school_month_idx").on(t.schoolId, t.month),
+    index("payroll_lines_staff_idx").on(t.staffId),
+    index("payroll_lines_org_idx").on(t.organizationId),
+    check("payroll_lines_amount_set", sql`"amount" <> 0`),
   ],
 );
 
@@ -300,6 +427,7 @@ export const payrollEntryKindEnum = pgEnum("payroll_entry_kind", [
   "opening_due_closed",
   "month_added",
   "month_changed",
+  "month_reopened",
   "payment",
   "payment_cancelled",
   "advance_opening",
