@@ -7,12 +7,13 @@ import { toast } from "sonner";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
+import { CheckInSetting } from "./check-in-setting";
 import { num, staffAttCopy as c } from "./copy";
 import { GROUPS, dayFull, useAttScope, useSave, type Group, type LeaveType, type SettingsPage } from "./data";
 import { DaysInput } from "./leave-dialogs";
 import { readDays } from "./logic";
 import { AttendanceReady } from "./ready";
-import { AttTabs, Card, ChoiceCards, DeskDialog, Failed, Field, PageHead, RowMenu, Seg, Skeleton, Switch, Tag, WeekPicker, btn, inputClass } from "./ui";
+import { AttTabs, Card, ChoiceCards, DeskDialog, Failed, Field, PageHead, RowMenu, Seg, Skeleton, Tag, WeekPicker, btn, inputClass } from "./ui";
 
 const t = c.settings;
 type Open = { kind: "person"; staffId?: string } | { kind: "type"; type?: LeaveType } | { kind: "remove"; type: LeaveType };
@@ -84,12 +85,8 @@ function SettingsBody({ data }: { data: SettingsPage }) {
   return (
     <>
       <Card>
-        <Row title={t.checkIn} sub={t.checkInSub}>
-          <div className="flex items-center gap-3 text-[13.5px]">
-            <Switch on={false} disabled onChange={() => undefined} label={t.checkIn} />
-            <span className="text-muted-foreground">{t.checkInOff}</span>
-            <Tag tone="neu">{t.later}</Tag>
-          </div>
+        <Row title={c.checkIn.title} sub={c.checkIn.sub}>
+          <CheckInSetting saved={data.checkIn} />
         </Row>
 
         <Row title={t.week} sub={t.weekSub}>

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { num } from "./copy";
+import { metres, num } from "./copy";
 import type { CalendarDay, LeaveType } from "./data";
-import { calendarRuns, draftOf, firstDraft, firstType, isChange, leftNote, letterOf, lettersOf, pasteDays, readDays, staffDiffer } from "./logic";
+import { addMinutes, calendarRuns, draftOf, firstDraft, firstType, isChange, leftNote, letterOf, lettersOf, parsePlace, pasteDays, readDays, sortCheckIns, staffDiffer } from "./logic";
 
 const type = (id: string, over: Partial<LeaveType> = {}): LeaveType => ({ id, name: id, kind: "normal", daysPerYear: 10, halfDays: true, everyDay: false, carryLimit: 0, archived: false, ...over });
 const casual = type("Casual");
@@ -67,4 +67,31 @@ it("a break reads as one entry, and splits where staff differ or a working day c
   ]);
   expect(runs.map((r) => [r.from.date, r.to.date])).toEqual([["2026-11-06", "2026-11-08"], ["2026-11-09", "2026-11-09"], ["2026-11-11", "2026-11-11"]]);
   expect(runs.map((r) => staffDiffer(r.from))).toEqual([false, true, true]);
+});
+
+describe("phone check-in", () => {
+  it("reads a place out of a pasted Google Maps address", () => {
+    const pin = { lat: 22.5726, lng: 88.3639 };
+    expect(parsePlace("https://www.google.com/maps/place/My+School/@22.6,88.4,17z/data=!3m1!4b1!4m6!3m5!1s0x3a!8m2!3d22.5726!4d88.3639!16s")).toEqual(pin);
+    expect(parsePlace("https://www.google.com/maps/@22.5726,88.3639,17z")).toEqual(pin);
+    expect(parsePlace("https://maps.google.com/?q=22.5726%2C88.3639")).toEqual(pin);
+    expect(parsePlace(" 22.5726, 88.3639 ")).toEqual(pin);
+    expect(parsePlace("-33.8,151.2")).toEqual({ lat: -33.8, lng: 151.2 });
+  });
+  it("says what is wrong with one it can't read", () => {
+    expect(parsePlace("https://maps.app.goo.gl/AbC123")).toBe("short");
+    expect(parsePlace("My school, Kolkata")).toBeNull();
+    expect(parsePlace("122.5, 88.3")).toBeNull();
+    expect(parsePlace("100% school")).toBeNull();
+  });
+  it("puts everyone in one list only", () => {
+    const person = (kind: string, checkIn?: string) => ({ state: { kind }, checkIn: checkIn ? { state: checkIn } : null }) as never;
+    const s = sortCheckIns([person("unmarked", "waiting"), person("leave", "waiting"), person("unmarked", "refused"), person("unmarked"), person("present", "counted"), person("absent"), person("leave"), person("off")]);
+    expect([s.waiting, s.notIn, s.marked, s.leave, s.off].map((x) => x.length)).toEqual([2, 2, 2, 1, 1]);
+  });
+  it("writes times and distances", () => {
+    expect(addMinutes("09:00", 10)).toBe("09:10");
+    expect(addMinutes("23:55", 10)).toBe("00:05");
+    expect([metres(40), metres(1900), metres(13_000)]).toEqual(["40 m", "1.9 km", "13 km"]);
+  });
 });

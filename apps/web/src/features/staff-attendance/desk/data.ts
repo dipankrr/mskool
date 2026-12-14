@@ -17,6 +17,7 @@ export type Info = Out["info"];
 export type Day = Out["day"];
 export type DayPerson = Day["people"][number];
 export type StaffDayState = DayPerson["state"];
+export type CheckIn = NonNullable<DayPerson["checkIn"]>;
 export type LeaveType = Day["types"][number];
 export type StaffMark = In["saveDay"]["people"][number]["mark"];
 export type Register = Out["register"];
@@ -93,6 +94,12 @@ export const monthName = (month: string) => MONTH(`${month}-01`);
 
 const WHEN = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
 export const whenSaved = (iso: string) => WHEN.format(new Date(iso));
+
+const TIME = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
+/** "8:41 am" */
+export const timeOf = (iso: string) => TIME.format(new Date(iso));
+/** "09:00" as "9:00 am". */
+export const clock = (hm: string) => timeOf(`2000-01-01T${hm}:00+05:30`);
 
 export const addDays = (iso: string, n: number): string => {
   const d = new Date(`${iso}T00:00:00Z`);

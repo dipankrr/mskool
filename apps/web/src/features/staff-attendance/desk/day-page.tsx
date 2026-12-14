@@ -1,6 +1,7 @@
 "use client";
 
-import { AlertTriangleIcon, CalendarIcon, CheckIcon, InfoIcon, PencilIcon, Undo2Icon } from "lucide-react";
+import { AlertTriangleIcon, CalendarIcon, CheckIcon, InfoIcon, PencilIcon, SmartphoneIcon, Undo2Icon } from "lucide-react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { keepPreviousData } from "@tanstack/react-query";
@@ -10,9 +11,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
+import { MarkedLine, Section, ToCheck } from "./check-in-day";
 import { staffAttCopy as c } from "./copy";
 import { GROUPS, addDays, dayLong, dayName, dayShort, jobLine, matches, useAttScope, useSave, whenSaved, type Day, type DayPerson, type Group, type LeaveType, type StaffMark } from "./data";
-import { MARKS, describe, describeDraft, draftOf, firstDraft, firstType, isChange, isMarked, leftNote, pickable, sameDraft, type Draft, type MarkKind } from "./logic";
+import { MARKS, describe, describeDraft, draftOf, firstDraft, firstType, isChange, isMarked, leftNote, pickable, sameDraft, sortCheckIns, type Draft, type MarkKind } from "./logic";
 import { AttendanceReady, type ReadyInfo } from "./ready";
 import { AttTabs, Card, DeskDialog, Failed, Nothing, PageHead, PersonCell, SaveBar, SearchBox, Skeleton, Stepper, Strip, Tag, btn, inputClass } from "./ui";
 
@@ -136,14 +138,18 @@ function DayBody({ data, dayOffChoice, onGo, onDirty }: { data: Day; dayOffChoic
   const [catching, setCatching] = useState(false);
 
   const { people, types, date, today } = data;
+  const [correcting, setCorrecting] = useState<ReadonlySet<string>>(new Set());
   const future = date > today;
   const someSaved = people.some((p) => isMarked(p.state));
   const missing = people.some((p) => p.state.kind === "unmarked");
   const expected = people.filter((p) => p.state.kind !== "off" && p.state.kind !== "worked_off").length;
+  /** Staff check in by themselves, so nobody starts as present and only what is left needs marking (K15). */
+  const onPhones = data.checkIn !== null && !future && expected > 0;
   /** A finished day is read first and changed on purpose, so a stray click can't alter it. */
-  const reading = !can.mark || (someSaved && !missing && !editing && !future && expected > 0);
+  const reading = !can.mark || (!onPhones && someSaved && !missing && !editing && !future && expected > 0);
 
-  const draftFor = useCallback((p: DayPerson): Draft => (p.staffId in edits ? edits[p.staffId]!.mark : reading ? draftOf(p.state) : firstDraft(p)), [edits, reading]);
+  const start = useCallback((p: DayPerson): Draft => (reading || onPhones ? draftOf(p.state) : firstDraft(p)), [reading, onPhones]);
+  const draftFor = useCallback((p: DayPerson): Draft => (p.staffId in edits ? edits[p.staffId]!.mark : start(p)), [edits, start]);
   const drafts = useMemo(() => new Map(people.map((p) => [p.staffId, draftFor(p)])), [people, draftFor]);
   const changed = useMemo(() => (reading ? [] : people.filter((p) => isChange(p.state, drafts.get(p.staffId) ?? null))), [people, drafts, reading]);
 
@@ -157,7 +163,7 @@ function DayBody({ data, dayOffChoice, onGo, onDirty }: { data: Day; dayOffChoic
     setEdits((was) => {
       const next = { ...was, [p.staffId]: { mark, seen: was[p.staffId]?.seen ?? p.seen } };
       // Clicking back to where it started is not a change.
-      if (sameDraft(mark, firstDraft(p))) delete next[p.staffId];
+      if (sameDraft(mark, start(p))) delete next[p.staffId];
       return next;
     });
 
@@ -174,6 +180,7 @@ function DayBody({ data, dayOffChoice, onGo, onDirty }: { data: Day; dayOffChoic
     setClash(null);
     setEdits({});
     setEditing(false);
+    setCorrecting(new Set());
     setOnly(null);
   };
   const payload = () =>
@@ -217,7 +224,7 @@ function DayBody({ data, dayOffChoice, onGo, onDirty }: { data: Day; dayOffChoic
         <Strip tone="info" icon={<CalendarIcon />} title={t.offTitle(offName)}>
           {t.offSub}
         </Strip>
-      ) : someSaved && (reading || (missing && !touched && !changed.length)) ? (
+      ) : !onPhones && someSaved && (reading || (missing && !touched && !changed.length)) ? (
         <Strip
           tone="good"
           icon={<CheckIcon />}
@@ -239,7 +246,10 @@ function DayBody({ data, dayOffChoice, onGo, onDirty }: { data: Day; dayOffChoic
         </Strip>
       ) : null}
 
-      {expected > 0 ? (
+      {onPhones ? <PhoneStrips data={data} onGo={onGo} /> : null}
+      {onPhones ? (
+        <PhoneCounts people={people} />
+      ) : expected > 0 ? (
         <Card className="mb-3.5 overflow-hidden">
           <div role="group" aria-label={c.find} className="grid grid-cols-3 gap-px bg-border md:grid-cols-6">
             {MARKS.map((k) => {
@@ -274,14 +284,26 @@ function DayBody({ data, dayOffChoice, onGo, onDirty }: { data: Day; dayOffChoic
           </button>
         ) : null}
         {touched || editing ? (
-          <button type="button" className={cn(btn.ghost, "ml-auto")} onClick={() => (setEdits({}), setEditing(false))}>
+          <button type="button" className={cn(btn.ghost, "ml-auto")} onClick={() => (setEdits({}), setEditing(false), setCorrecting(new Set()))}>
             <Undo2Icon />
             {t.undo}
           </button>
         ) : null}
       </div>
 
-      {shown.length ? (
+      {!shown.length ? (
+        <Nothing title={c.noMatch} sub={c.noMatchSub} />
+      ) : onPhones ? (
+        <PhoneSections
+          data={data}
+          people={shown}
+          drafts={drafts}
+          correcting={correcting}
+          dayOffChoice={dayOffChoice}
+          onCorrect={(id) => setCorrecting((was) => new Set([...was, id]))}
+          onSet={set}
+        />
+      ) : (
         GROUPS.map((group) => (
           <GroupCard key={group} group={group} people={shown.filter((p) => p.group === group)} off={data.groups[group]}>
             {(p) => (
@@ -300,8 +322,6 @@ function DayBody({ data, dayOffChoice, onGo, onDirty }: { data: Day; dayOffChoic
             )}
           </GroupCard>
         ))
-      ) : (
-        <Nothing title={c.noMatch} sub={c.noMatchSub} />
       )}
 
       {reading || (!changed.length && !touched) ? null : (
@@ -345,6 +365,130 @@ function DayBody({ data, dayOffChoice, onGo, onDirty }: { data: Day; dayOffChoic
   );
 }
 
+/** How check-ins work today, and other days that still have some waiting. */
+function PhoneStrips({ data, onGo }: { data: Day; onGo: (date: string) => void }) {
+  const { can } = useAttScope();
+  const p = c.phones;
+  const auto = data.checkIn!.way !== "office";
+  const [other, ...more] = data.waiting;
+  return (
+    <>
+      <Strip
+        tone="info"
+        icon={<SmartphoneIcon />}
+        title={auto ? p.auto : p.office}
+        action={
+          can.manage ? (
+            <Link href="/staff/attendance/settings" className={btn.secSm}>
+              {p.change}
+            </Link>
+          ) : null
+        }
+      >
+        {auto ? p.autoSub : p.officeSub}
+      </Strip>
+      {other ? (
+        <Strip
+          tone="warn"
+          icon={<AlertTriangleIcon />}
+          title={p.otherDays(dayName(other.date), other.count, more.length)}
+          action={
+            <button type="button" className={btn.secSm} onClick={() => onGo(other.date)}>
+              {p.openDay}
+            </button>
+          }
+        />
+      ) : null}
+    </>
+  );
+}
+
+function PhoneCounts({ people }: { people: DayPerson[] }) {
+  const s = c.phones.stat;
+  const sorted = sortCheckIns(people);
+  const of = (...kinds: string[]) => sorted.marked.filter((p) => kinds.includes(p.state.kind)).length;
+  const items: [string, number, string][] = [
+    [s.in, of("present", "on_duty", "worked_off"), "bg-present"],
+    [s.late, of("late", "half"), DOT.late],
+    [s.check, sorted.waiting.length, "bg-caution"],
+    [s.notIn, sorted.notIn.length, "bg-faint"],
+    [s.absent, of("absent"), DOT.absent],
+    [s.leave, sorted.leave.length, DOT.leave],
+  ];
+  return (
+    <Card className="mb-3.5 overflow-hidden">
+      <dl className="grid grid-cols-3 gap-px bg-border md:grid-cols-6">
+        {items.map(([label, n, dot]) => (
+          <div key={label} className="flex flex-col-reverse justify-end bg-card px-[18px] py-3">
+            <dt className="mt-0.5 flex items-center gap-1.5 text-[12.5px] whitespace-nowrap text-muted-foreground">
+              <i className={cn("size-2 shrink-0 rounded-[3px]", dot)} aria-hidden />
+              {label}
+            </dt>
+            <dd className={cn("font-heading text-[25px] leading-[1.1] font-medium tabular-nums", !n && "text-faint")}>{n}</dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
+  );
+}
+
+/** A check-in day, in the order it needs somebody: to check, not in yet, then everyone already answered. */
+function PhoneSections({
+  data,
+  people,
+  drafts,
+  correcting,
+  dayOffChoice,
+  onCorrect,
+  onSet,
+}: {
+  data: Day;
+  people: DayPerson[];
+  drafts: ReadonlyMap<string, Draft>;
+  correcting: ReadonlySet<string>;
+  dayOffChoice: DayOffChoice;
+  onCorrect: (staffId: string) => void;
+  onSet: (p: DayPerson, mark: Draft) => void;
+}) {
+  const { can } = useAttScope();
+  const p = c.phones;
+  const auto = data.checkIn!.way !== "office";
+  const s = sortCheckIns(people);
+  // Someone just told no is not "the rest": the office decides about them one by one.
+  const rest = s.notIn.filter((x) => !drafts.get(x.staffId) && !x.recordSaysAway && x.checkIn?.state !== "refused");
+  const row = (x: DayPerson, idle?: string) => (
+    <Row key={x.staffId} person={x} draft={drafts.get(x.staffId) ?? null} types={data.types} date={data.date} future={false} reading={!can.mark} partly={false} dayOffChoice={dayOffChoice} idle={idle} onSet={(mark) => onSet(x, mark)} />
+  );
+  const answered = (x: DayPerson) => (correcting.has(x.staffId) ? row(x) : <MarkedLine key={x.staffId} person={x} types={data.types} onChange={can.mark ? () => onCorrect(x.staffId) : null} />);
+  return (
+    <>
+      <ToCheck people={s.waiting} auto={auto} worked={c.choiceDone[dayOffChoice].toLowerCase()} />
+      {s.notIn.length ? (
+        <Section
+          title={p.notIn}
+          meta={p.notInSub}
+          action={
+            can.mark && rest.length > 1 ? (
+              <button type="button" className={btn.secSm} onClick={() => rest.forEach((x) => onSet(x, { kind: "present" }))}>
+                {p.restPresent}
+              </button>
+            ) : null
+          }
+        >
+          {s.notIn.map((x) => row(x, x.checkIn?.state === "refused" ? p.saidNo(x.checkIn.refusal) : p.noCheckIn))}
+        </Section>
+      ) : null}
+      {s.marked.length ? (
+        <Section title={p.marked} meta={c.people(s.marked.length)}>
+          {s.marked.map(answered)}
+        </Section>
+      ) : null}
+      {s.leave.length ? <Section title={p.stat.leave}>{s.leave.map(answered)}</Section> : null}
+      {s.off.length ? <Section title={p.dayOff}>{s.off.map((x) => row(x))}</Section> : null}
+    </>
+  );
+}
+
 function GroupCard({ group, people, off, children }: { group: Group; people: DayPerson[]; off: { off: boolean; name: string | null }; children: (p: DayPerson) => React.ReactNode }) {
   if (!people.length) return null;
   return (
@@ -370,6 +514,7 @@ function Row({
   reading,
   partly,
   dayOffChoice,
+  idle,
   onSet,
 }: {
   person: DayPerson;
@@ -380,6 +525,8 @@ function Row({
   reading: boolean;
   partly: boolean;
   dayOffChoice: DayOffChoice;
+  /** What to say while nothing is chosen. */
+  idle?: string;
   onSet: (mark: Draft) => void;
 }) {
   const dayOff = p.state.kind === "off" || p.state.kind === "worked_off";
@@ -417,7 +564,7 @@ function Row({
         <Marks person={p} draft={draft} types={types} future={future} onSet={onSet} />
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
-        <Detail person={p} draft={draft} types={types} reading={reading} partly={partly} onSet={onSet} />
+        <Detail person={p} draft={draft} types={types} reading={reading} partly={partly} idle={idle} onSet={onSet} />
       </div>
     </div>
   );
@@ -482,7 +629,7 @@ function Marks({ person: p, draft, types, future, onSet }: { person: DayPerson; 
   );
 }
 
-function Detail({ person: p, draft, types, reading, partly, onSet }: { person: DayPerson; draft: Draft; types: LeaveType[]; reading: boolean; partly: boolean; onSet: (mark: Draft) => void }) {
+function Detail({ person: p, draft, types, reading, partly, idle, onSet }: { person: DayPerson; draft: Draft; types: LeaveType[]; reading: boolean; partly: boolean; idle?: string; onSet: (mark: Draft) => void }) {
   if (reading) {
     const text = describe(p.state, types);
     return text === c.status[p.state.kind] ? null : <span>{text}</span>;
@@ -546,7 +693,7 @@ function Detail({ person: p, draft, types, reading, partly, onSet }: { person: D
     case "present":
       return partly && p.state.kind === "unmarked" ? <span className="text-caution">{t.wasUnmarked}</span> : p.isMe ? <span className="text-faint">{t.you}</span> : null;
     default:
-      return p.recordSaysAway && p.state.kind === "unmarked" ? <span className="text-caution">{t.away}</span> : null;
+      return p.recordSaysAway && p.state.kind === "unmarked" ? <span className="text-caution">{t.away}</span> : idle ? <span>{idle}</span> : null;
   }
 }
 

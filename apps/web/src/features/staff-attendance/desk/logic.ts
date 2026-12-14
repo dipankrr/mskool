@@ -39,6 +39,14 @@ export function firstDraft(p: Pick<DayPerson, "state" | "recordSaysAway">): Draf
   return draftOf(p.state);
 }
 
+/** Where everyone stands on a day staff check in on their phones. */
+export function sortCheckIns<T extends Pick<DayPerson, "state" | "checkIn">>(people: readonly T[]) {
+  const waiting = people.filter((p) => p.checkIn?.state === "waiting");
+  const rest = people.filter((p) => p.checkIn?.state !== "waiting");
+  const is = (...kinds: StaffDayState["kind"][]) => rest.filter((p) => kinds.includes(p.state.kind));
+  return { waiting, notIn: is("unmarked"), marked: is("present", "late", "half", "on_duty", "absent", "worked_off"), leave: is("leave"), off: is("off") };
+}
+
 const key = (d: Draft) =>
   d === null ? "" : [d.kind, "minutes" in d ? (d.minutes ?? "") : "", "typeId" in d ? d.typeId : "", "half" in d ? d.half : "", "choice" in d ? d.choice : ""].join(":");
 export const sameDraft = (a: Draft, b: Draft) => key(a) === key(b);
@@ -164,6 +172,32 @@ export function pasteDays(
       }),
     );
   return { grid: next, cells };
+}
+
+/** "09:00" and 10 is "09:10". */
+export function addMinutes(time: string, add: number): string {
+  const total = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + add;
+  return `${String(Math.floor(total / 60) % 24).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/**
+ * The place in a pasted Google Maps address, or in "22.57, 88.36". A short link
+ * holds no place until it is opened. The pin (!3d!4d) wins over the middle of
+ * the map (@), because the map may have been dragged away from it.
+ */
+export function parsePlace(text: string): { lat: number; lng: number } | "short" | null {
+  let t = text.trim();
+  try {
+    t = decodeURIComponent(t);
+  } catch {
+    // A stray % is not an address; read it as it is.
+  }
+  const n = "(-?\\d{1,3}(?:\\.\\d+)?)";
+  const pins = [...t.matchAll(new RegExp(`!3d${n}!4d${n}`, "g"))];
+  const hit = pins.at(-1) ?? t.match(new RegExp(`[?&](?:q|query|ll|destination)=(?:loc:)?${n},[\\s+]*${n}`)) ?? t.match(new RegExp(`@${n},${n}`)) ?? t.match(new RegExp(`^${n}\\s*,\\s*${n}$`));
+  if (!hit) return /^(https?:\/\/)?(maps\.app\.goo\.gl|goo\.gl)\//.test(t) ? "short" : null;
+  const [lat, lng] = [Number(hit[1]), Number(hit[2])];
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
 }
 
 type CalDay = { date: string; students: string; name: string | null; groups: Record<"teaching" | "office", { in: boolean; why: string }> };

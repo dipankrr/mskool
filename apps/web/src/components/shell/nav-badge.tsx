@@ -22,8 +22,9 @@ export function NavBadge({ id, on }: { id: NavBadgeKey; on: boolean }) {
 }
 
 function StaffUnmarked({ on }: { on: boolean }) {
-  const n = useAttInfo().data?.unmarkedDays ?? 0;
-  return <Pill n={n} on={on} hint={t.staffUnmarkedHint(n)} />;
+  const info = useAttInfo().data;
+  const [check, unmarked] = [info?.toCheck ?? 0, info?.unmarkedDays ?? 0];
+  return <Pill n={check + unmarked} on={on} hint={t.staffUnmarkedHint(unmarked, check)} />;
 }
 
 function PayrollCount({ id, on }: { id: "payWaiting" | "salaryDue"; on: boolean }) {
