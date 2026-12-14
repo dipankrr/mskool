@@ -62,7 +62,7 @@ export function ViewToggle({
             }}
             style={({ pressed }) => [
               styles.segment,
-              compact ? styles.segmentCompact : null,
+              compact ? styles.segmentCompact : styles.segmentFull,
               selected ? (compact ? styles.segmentOnCompact : styles.segmentOn) : null,
               pressed && !selected ? styles.segmentPressed : null,
             ]}
@@ -90,17 +90,18 @@ const styles = StyleSheet.create({
     backgroundColor: colors.field,
   },
   segment: {
-    flex: 1,
     minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radius.full,
   },
+  /** Full width only. Undoing it with `flex: 0` leaves the label no width in a browser. */
+  segmentFull: { flex: 1 },
   segmentOn: {
     backgroundColor: colors.accentTint,
   },
   barCompact: { marginTop: 0, alignSelf: "center" },
-  segmentCompact: { flex: 0, minHeight: 34, paddingHorizontal: spacing.md },
+  segmentCompact: { minHeight: 34, paddingHorizontal: spacing.md },
   segmentOnCompact: { backgroundColor: colors.surface, boxShadow: "0 1px 2px rgba(16, 24, 40, 0.12)" },
   segmentPressed: {
     backgroundColor: colors.surface,
