@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { isUntouched, nextAfter } from "./guide/logic";
 import { STEPS } from "./hub/copy";
-import { withRights, type SetupStepRow } from "./hub/use-setup-status";
+import { withRights, type SetupStepRow } from "./hub/rights";
 import { sessionName, yearFrom } from "./start/logic";
 import {
   addClass,
