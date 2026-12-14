@@ -151,6 +151,17 @@ describe("the office answers", () => {
     await staffAttendanceService.saveDay(scope, office, { date: "2026-12-04", replace: false, people: [{ staffId: ids.Imran!, seen: row.seen, mark: { kind: "absent" } }] });
     expect((await on("Imran", "2026-12-04")).checkIn!.state).toBe("noted");
   });
+  it("changing how near counts from the next tap, and leaves the ones already sent (K4)", async () => {
+    const away = { place: ground, evenIfFar: false };
+    expect((await send("Farah", away)).checkIn).toBeNull();
+    await staffCheckInService.updateSettings(scope, { radius: 1000 });
+    expect((await staffCalendarService.settings(scope, office)).checkIn).toMatchObject({ radius: 1000, way: "auto", place: gate });
+    expect(await tap("Farah", away)).toMatchObject({ state: "counted", reasons: [] });
+    await staffCheckInService.updateSettings(scope, { radius: 100 });
+    expect((await send("Kavita", away)).checkIn).toBeNull();
+    expect((await on("Farah", "2026-12-04")).checkIn!.state).toBe("counted");
+    await staffCheckInService.updateSettings(scope, { radius: 150 });
+  });
   it("a new phone waits once, then is theirs (K6)", async () => {
     const asked = await tap("Ritika", { phoneId: `ritika-new-phone-${RUN}` });
     expect(asked.reasons).toEqual(["new_phone"]);
