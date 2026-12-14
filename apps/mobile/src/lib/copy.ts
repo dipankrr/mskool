@@ -19,6 +19,13 @@ const common = {
 
 export const copy = {
   common,
+  /** Only in a browser, where a PDF comes out of the print window. */
+  browserPdf: {
+    title: "Save it as a PDF",
+    body: "In the next window, choose \u201cSave as PDF\u201d in place of a printer. Then send the file to anyone.",
+    go: "Continue",
+    cancel: common.cancel,
+  },
   /** Read by `lib/errors.ts`. Nothing else should phrase a failure. */
   errors: {
     signedOut: "Your session expired. Please sign in again.",

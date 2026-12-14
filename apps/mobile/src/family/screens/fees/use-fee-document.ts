@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { printDocument, shareDocument } from "../../../lib/fee-print";
 import { trpc } from "../../../lib/trpc";
@@ -13,6 +14,7 @@ type Request =
  */
 export function useFeeDocument() {
   const utils = trpc.useUtils();
+  const { t } = useTranslation("fees");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
 
@@ -38,7 +40,14 @@ export function useFeeDocument() {
     busy,
     error,
     share: (request: Request, dialogTitle: string) =>
-      run(async () => shareDocument(await fetchDocument(request), dialogTitle)),
+      run(async () =>
+        shareDocument(await fetchDocument(request), dialogTitle, {
+          title: t("browserPdf.title"),
+          body: t("browserPdf.body"),
+          go: t("browserPdf.go"),
+          cancel: t("browserPdf.cancel"),
+        }),
+      ),
     print: (request: Request) => run(async () => printDocument(await fetchDocument(request))),
   };
 }

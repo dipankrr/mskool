@@ -65,6 +65,12 @@
     "shareTitle": "Fee receipt",
     "lateFeeRow": "Late fee"
   },
+  "browserPdf": {
+    "title": "Save it as a PDF",
+    "body": "In the next window, choose “Save as PDF” in place of a printer. Then send the file to anyone.",
+    "go": "Continue",
+    "cancel": "Cancel"
+  },
   "documentFailed": "Couldn't make the PDF. Try again.",
   "dueTitle": "{{head}} · {{month}}",
   "hero": {

@@ -5,6 +5,7 @@ import * as Sharing from "expo-sharing";
 /**
  * Turns a fee document from the API into a PDF on this phone. The API owns the
  * layout, so nothing here knows what a receipt looks like.
+ * `fee-print.web.ts` is the browser's version.
  */
 
 export type PrintableDocument = {
@@ -38,7 +39,12 @@ export async function printDocument(document: PrintableDocument): Promise<void> 
   }
 }
 
-export async function shareDocument(document: PrintableDocument, dialogTitle: string): Promise<void> {
+export async function shareDocument(
+  document: PrintableDocument,
+  dialogTitle: string,
+  /** Only a browser explains itself first; see fee-print.web.ts. */
+  _browserWords?: { title: string; body: string; go: string; cancel: string },
+): Promise<void> {
   const uri = await makePdf(document);
   await Sharing.shareAsync(uri, {
     mimeType: "application/pdf",
