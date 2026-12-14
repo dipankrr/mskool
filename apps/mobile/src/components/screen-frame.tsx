@@ -61,6 +61,7 @@ export function ScreenFrame({
   meta,
   titleTestID,
   backAccessibilityLabel,
+  onBack,
   backTestID = "screen-back",
   padForTabBar = false,
   action,
@@ -83,6 +84,8 @@ export function ScreenFrame({
   titleTestID?: string;
   /** Omit to hide the back control entirely. */
   backAccessibilityLabel?: string;
+  /** In place of leaving the page: a step inside it. */
+  onBack?: () => void;
   backTestID?: string;
   padForTabBar?: boolean;
   action?: HeaderAction;
@@ -188,7 +191,7 @@ export function ScreenFrame({
                   accessibilityRole="button"
                   accessibilityLabel={backAccessibilityLabel}
                   hitSlop={8}
-                  onPress={() => router.back()}
+                  onPress={onBack ?? (() => router.back())}
                   style={({ pressed }) => [
                     styles.back,
                     pressed ? styles.pressed : null,

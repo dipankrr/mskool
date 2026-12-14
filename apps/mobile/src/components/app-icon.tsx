@@ -98,6 +98,7 @@ const iconMap = {
   warningCircle: { ios: "exclamationmark.circle.fill", android: "error" },
   share: { ios: "square.and.arrow.up", android: "share" },
   print: { ios: "printer", android: "print" },
+  document: { ios: "doc.text", android: "description" },
   /** The Print screen's document types (ADR-077). */
   admitCard: { ios: "person.text.rectangle", android: "assignment-ind" },
   reportCard: { ios: "chart.bar.doc.horizontal", android: "insert-chart" },
@@ -146,6 +147,13 @@ const iconMap = {
   whatsapp: { ios: "message.fill", android: "chat" },
   upload: { ios: "square.and.arrow.down", android: "file-upload" },
   pin: { ios: "pin.fill", android: "push-pin" },
+  // Staff attendance and payroll (ADR-088 to ADR-090).
+  wallet: { ios: "wallet.pass.fill", android: "account-balance-wallet" },
+  place: { ios: "mappin.and.ellipse", android: "place" },
+  placeOff: { ios: "location.slash.fill", android: "location-off" },
+  phone: { ios: "iphone", android: "smartphone" },
+  send: { ios: "paperplane.fill", android: "send" },
+  offline: { ios: "wifi.slash", android: "wifi-off" },
 } as const satisfies Record<
   string,
   { ios: SFSymbol; android: keyof typeof MaterialIcons.glyphMap }
