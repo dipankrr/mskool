@@ -6,6 +6,7 @@ import { AppIcon } from "../../components/app-icon";
 import { ErrorCard } from "../../components/error-card";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
+import { useAhead } from "../../hooks/use-ahead";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
@@ -46,7 +47,8 @@ function Loader() {
 
 type Open = { kind: "week"; group: Group } | { kind: "pick" } | { kind: "person"; staffId: string } | { kind: "people" } | { kind: "worked" } | { kind: "start" } | null;
 
-function Settings({ page }: { page: SettingsPage }) {
+function Settings({ page: stored }: { page: SettingsPage }) {
+  const { shown: page, showWhile } = useAhead(stored);
   const { scope, can } = useAttScope();
   const update = trpc.staffAttendance.settings.update.useMutation();
   const { pending, error, save } = useSave();
@@ -113,7 +115,7 @@ function Settings({ page }: { page: SettingsPage }) {
 
       <Section title={t.other}>
         <CardBox>
-          <Toggle title={t.sandwich} sub={t.sandwichSub} value={page.countDaysOffInLeave} disabled={!can.manage || pending} last={false} onChange={(on) => void save(() => update.mutateAsync({ ...scope, countDaysOffInLeave: on }))} testID="sandwich" />
+          <Toggle title={t.sandwich} sub={t.sandwichSub} value={page.countDaysOffInLeave} disabled={!can.manage || pending} last={false} onChange={(on) => void showWhile({ countDaysOffInLeave: on }, save(() => update.mutateAsync({ ...scope, countDaysOffInLeave: on })))} testID="sandwich" />
           <Line title={t.worked} sub={c.choice[page.dayOffChoice]} onPress={tap({ kind: "worked" })} testID="worked" />
           {can.manage ? <Line title={t.taken} onPress={() => router.push("/staff-days/taken")} testID="taken" /> : null}
           <Line last title={t.start} sub={`${dayName(page.startsOn)} ${page.startsOn.slice(0, 4)}`} onPress={tap({ kind: "start" })} testID="starts-on" />

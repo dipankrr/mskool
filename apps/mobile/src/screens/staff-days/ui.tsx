@@ -339,6 +339,7 @@ export function Pills<T extends string>({
   onWhite,
   scroll,
   label,
+  disabled,
   testIDPrefix,
 }: {
   options: readonly PillOption<T>[];
@@ -347,6 +348,7 @@ export function Pills<T extends string>({
   onWhite?: boolean;
   scroll?: boolean;
   label?: string;
+  disabled?: boolean;
   testIDPrefix?: string;
 }) {
   const pills = options.map((o) => {
@@ -355,9 +357,10 @@ export function Pills<T extends string>({
       <Pressable
         key={o.value}
         accessibilityRole="radio"
-        accessibilityState={{ selected: on }}
+        accessibilityState={{ selected: on, disabled: Boolean(disabled) }}
+        disabled={disabled}
         onPress={() => onChange(o.value)}
-        style={({ pressed }) => [styles.pill, { backgroundColor: on ? colors.ink : onWhite ? colors.field : colors.surface }, pressed ? styles.dim : null]}
+        style={({ pressed }) => [styles.pill, { backgroundColor: on ? colors.ink : onWhite ? colors.field : colors.surface }, pressed || (disabled && !on) ? styles.dim : null]}
         testID={testIDPrefix ? `${testIDPrefix}-${o.value}` : undefined}
       >
         <ThemedText variant="chip" color={on ? colors.onAccent : colors.ink} numberOfLines={1} maxFontSizeMultiplier={1.4}>

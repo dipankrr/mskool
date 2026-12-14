@@ -9,6 +9,7 @@ import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { usePermissions } from "../../hooks/use-permissions";
 import { roleLabel } from "../../lib/labels";
+import { useAhead } from "../../hooks/use-ahead";
 import { trpc } from "../../lib/trpc";
 import { spacing } from "../../theme/tokens";
 import { dayShort, useSave } from "../staff-days/data";
@@ -40,7 +41,7 @@ function Settings({ info }: { info: PayReady }) {
   const { way, nextWay } = info.settings;
   const full = way === "full" || nextWay?.way === "full";
   const locked = !can.manage || pending;
-  const change = (part: Change) => void save(() => update.mutateAsync({ ...scope, ...part }));
+  const change = (part: Change) => save(() => update.mutateAsync({ ...scope, ...part }));
   const n = readDay(day);
   const now = info.today.slice(0, 7);
   const firsts = [...new Set([info.settings.firstMonth, shiftMonth(now, -1), now, shiftMonth(now, 1)])].sort();
@@ -63,7 +64,7 @@ function Settings({ info }: { info: PayReady }) {
         </View>
         {nextWay ? (
           <CardBox style={styles.note}>
-            <Line last title={t.nextWay(t[nextWay.way], monthAndYear(nextWay.month))} lines={3} right={can.manage ? <SmallButton title={t.undoWay} disabled={pending} onPress={() => change({ way })} testID="way-undo" /> : null} />
+            <Line last title={t.nextWay(t[nextWay.way], monthAndYear(nextWay.month))} lines={3} right={can.manage ? <SmallButton title={t.undoWay} disabled={pending} onPress={() => void change({ way })} testID="way-undo" /> : null} />
           </CardBox>
         ) : null}
       </Section>
@@ -139,8 +140,10 @@ const EXAMPLE = 36_000;
 const twoDays = (days: number) => `−${rupees(`${Math.round((EXAMPLE / days) * 2)}.00`)}`;
 
 /** What only matters once unpaid days change the pay (frame 44). The sums use one salary, so the choice is easy to judge. */
-function FullSettings({ info, locked, change }: { info: PayReady; locked: boolean; change: (part: Change) => void }) {
-  const { dayBasis, unpaidFrom, unusedLeaveTypeId } = info.settings;
+function FullSettings({ info, locked, change: save }: { info: PayReady; locked: boolean; change: (part: Change) => Promise<unknown> }) {
+  const { shown, showWhile } = useAhead(info.settings);
+  const { dayBasis, unpaidFrom, unusedLeaveTypeId } = shown;
+  const change = (part: Pick<Change, "dayBasis" | "unpaidFrom" | "unusedLeaveTypeId">) => void showWhile(part, save(part));
   const types = info.payOutTypes;
   const basis = [
     ["month", t.basisMonth, t.basisMonthSub],
@@ -177,7 +180,7 @@ function FullSettings({ info, locked, change }: { info: PayReady; locked: boolea
           <Toggle title={t.unused} sub={t.unusedSub} value={Boolean(unusedLeaveTypeId)} disabled={locked} onChange={(on) => change({ unusedLeaveTypeId: on ? types[0]!.id : null })} testID="pay-unused" />
         </CardBox>
       ) : null}
-      {unusedLeaveTypeId && types.length > 1 ? <Pills scroll label={t.unusedWhich} value={unusedLeaveTypeId} onChange={(id) => change({ unusedLeaveTypeId: id })} options={types.map((x) => ({ value: x.id, label: x.name }))} testIDPrefix="unused" /> : null}
+      {unusedLeaveTypeId && types.length > 1 ? <Pills scroll label={t.unusedWhich} disabled={locked} value={unusedLeaveTypeId} onChange={(id) => change({ unusedLeaveTypeId: id })} options={types.map((x) => ({ value: x.id, label: x.name }))} testIDPrefix="unused" /> : null}
     </>
   );
 }

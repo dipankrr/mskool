@@ -7,6 +7,7 @@ import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { TimeField } from "../../components/time-field";
 import { formatClock } from "../../lib/format";
+import { useAhead } from "../../hooks/use-ahead";
 import { trpc } from "../../lib/trpc";
 import { whereAmI } from "../../lib/where-am-i";
 import { colors } from "../../theme/brand-admin";
@@ -53,20 +54,20 @@ function Body({ saved: stored }: { saved: SettingsPage["checkIn"] }) {
   const update = trpc.staffAttendance.settings.updateCheckIn.useMutation();
   const { pending, error, setError, save } = useSave();
   const utils = trpc.useUtils();
-  /** Shown at once, and dropped when the saved settings arrive or the save is refused. */
-  const [ahead, setAhead] = useState<Change>({});
-  const saved = { ...stored, ...ahead };
+  const { shown: saved, showWhile } = useAhead(stored);
   /** Switched on, but the school's place comes first (K1). */
   const [turningOn, setTurningOn] = useState(false);
   const [finding, setFinding] = useState(false);
   const [trouble, setTrouble] = useState<LocationTrouble | null>(null);
   const on = saved.way !== "off" || turningOn;
   const set = (change: Change) => {
-    setAhead(change);
-    void save(async () => {
-      await update.mutateAsync({ ...scope, ...change, place: change.place ?? undefined });
-      await utils.staffAttendance.settings.page.invalidate();
-    }).finally(() => setAhead({}));
+    void showWhile(
+      change,
+      save(async () => {
+        await update.mutateAsync({ ...scope, ...change, place: change.place ?? undefined });
+        await utils.staffAttendance.settings.page.invalidate();
+      }),
+    );
   };
   const frozen = !can.manage || pending;
 
@@ -116,7 +117,7 @@ function Body({ saved: stored }: { saved: SettingsPage["checkIn"] }) {
             {saved.place ? (
               <>
                 <View style={styles.row}>
-                  <Pills label={t.area} value={String(saved.radius)} onChange={(r) => set({ radius: Number(r) })} options={RADII.map((r) => ({ value: String(r), label: `${r} m` }))} testIDPrefix="radius" />
+                  <Pills label={t.area} disabled={frozen} value={String(saved.radius)} onChange={(r) => set({ radius: Number(r) })} options={[...new Set([...RADII, saved.radius])].sort((a, b) => a - b).map((r) => ({ value: String(r), label: `${r} m` }))} testIDPrefix="radius" />
                 </View>
                 <Hint>{t.small}</Hint>
                 {can.manage ? (
@@ -151,7 +152,7 @@ function Body({ saved: stored }: { saved: SettingsPage["checkIn"] }) {
                 ))}
               </View>
               <Label text={t.spare} right={t.lateAfter(formatClock(plusMinutes(saved.startsAt.teaching, saved.spareMinutes)))} />
-              <Pills label={t.spare} value={String(saved.spareMinutes)} onChange={(n) => set({ spareMinutes: Number(n) })} options={[...new Set([...SPARE, saved.spareMinutes])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: String(n) }))} testIDPrefix="spare" />
+              <Pills label={t.spare} disabled={frozen} value={String(saved.spareMinutes)} onChange={(n) => set({ spareMinutes: Number(n) })} options={[...new Set([...SPARE, saved.spareMinutes])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: String(n) }))} testIDPrefix="spare" />
             </Section>
           ) : null}
           <Hint>{t.noOut}</Hint>
