@@ -15,6 +15,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { BottomTabBarProps } from "expo-router/js-tabs";
 
+import { gradient } from "../theme/gradient";
 import { motion, radius, spacing } from "../theme/tokens";
 import { PAST_BANNER_HEIGHT, PastSessionBanner, usePastBannerShown } from "./past-session-banner";
 import { ThemedText } from "./themed-text";
@@ -366,21 +367,21 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   smoke: {
-    experimental_backgroundImage: glass.fill,
+    ...gradient(glass.fill),
   },
   smokeSolid: {
-    experimental_backgroundImage: glass.fillSolid,
+    ...gradient(glass.fillSolid),
   },
   gloss: {
     ...StyleSheet.absoluteFill,
-    experimental_backgroundImage: glass.gloss,
+    ...gradient(glass.gloss),
   },
   pill: {
     position: "absolute",
     top: BAR_PADDING,
     bottom: BAR_PADDING,
     borderRadius: PILL_RADIUS,
-    experimental_backgroundImage: glass.pill,
+    ...gradient(glass.pill),
     boxShadow: glass.pillEdges,
   },
   tab: {

@@ -3,6 +3,7 @@ import type { StyleProp, ViewStyle } from "react-native";
 import type { ReactNode } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { gradient } from "../../theme/gradient";
 import { useFamilyTheme } from "../theme";
 
 /**
@@ -38,7 +39,7 @@ export function FScreen({
   const frame = [
     styles.fill,
     { backgroundColor: s.bg },
-    s.wash ? { experimental_backgroundImage: s.wash } : null,
+    s.wash ? gradient(s.wash) : null,
   ];
   const padding = {
     paddingTop: insets.top + theme.space.sm,

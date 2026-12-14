@@ -6,6 +6,7 @@ import { AppIcon } from "../../components/app-icon";
 import type { AppIconName } from "../../components/app-icon";
 import type { LoginChoice } from "../../lib/login-choice";
 import { Enter } from "../motion";
+import { gradient } from "../../theme/gradient";
 import { FamilyThemeProvider, useFamilyTheme } from "../theme";
 import { FMascot, FText } from "../ui";
 
@@ -54,7 +55,7 @@ function Screen({ onChoose }: { onChoose: (choice: LoginChoice) => void }) {
   return (
     <View
       testID="welcome"
-      style={[styles.fill, { backgroundColor: theme.color.canvas, experimental_backgroundImage: w.wash }]}
+      style={[styles.fill, { backgroundColor: theme.color.canvas, ...gradient(w.wash) }]}
     >
       <ScrollView contentContainerStyle={styles.grow} bounces={false} showsVerticalScrollIndicator={false}>
         <Enter
@@ -182,7 +183,7 @@ function RoleCard({
             borderRadius: c.radius,
             borderWidth: 1,
             borderColor: c.rim,
-            experimental_backgroundImage: c.face,
+            ...gradient(c.face),
             paddingHorizontal: theme.space.lg,
             paddingVertical: theme.space.md,
             gap: theme.space.md,

@@ -11,6 +11,7 @@ import { isEntryOpen, sortExams } from "../../lib/exams";
 import { printCopy } from "../../lib/print-copy";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
+import { gradient } from "../../theme/gradient";
 import { radius, spacing } from "../../theme/tokens";
 import { stageLabel } from "../exams/meta";
 import { useExamList } from "../exams/use-exam-data";
@@ -437,7 +438,7 @@ export function OverviewArea({
                       ? styles.tileWide
                       : null,
                     {
-                      experimental_backgroundImage: `linear-gradient(160deg, #FFFFFF 35%, ${look.band})`,
+                      ...gradient(`linear-gradient(160deg, #FFFFFF 35%, ${look.band})`),
                     },
                     pressed ? styles.pressed : null,
                   ]}
@@ -447,7 +448,7 @@ export function OverviewArea({
                     style={[
                       styles.tileIcon,
                       {
-                        experimental_backgroundImage: `linear-gradient(150deg, ${look.h1}, ${look.h0})`,
+                        ...gradient(`linear-gradient(150deg, ${look.h1}, ${look.h0})`),
                       },
                     ]}
                   >
@@ -618,7 +619,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    experimental_backgroundImage: "linear-gradient(150deg, #3A4A66, #101828)",
+    ...gradient("linear-gradient(150deg, #3A4A66, #101828)"),
   },
   docs: {
     flexDirection: "row",

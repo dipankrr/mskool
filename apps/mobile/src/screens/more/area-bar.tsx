@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppIcon } from "../../components/app-icon";
 import { ThemedText } from "../../components/themed-text";
 import { colors } from "../../theme/brand-admin";
+import { gradient } from "../../theme/gradient";
 import { spacing } from "../../theme/tokens";
 import { AREAS } from "./areas";
 import type { AreaKey } from "./areas";
@@ -102,7 +103,7 @@ export function AreaBar({
       style={[
         styles.band,
         style,
-        { paddingTop: insets.top, experimental_backgroundImage: `linear-gradient(180deg, ${look.band}, ${look.band2})` },
+        { paddingTop: insets.top, ...gradient(`linear-gradient(180deg, ${look.band}, ${look.band2})`) },
       ]}
     >
       <View style={styles.rule} />
@@ -181,7 +182,7 @@ function Tab({
           style={[
             styles.icon,
             {
-              experimental_backgroundImage: `linear-gradient(150deg, ${look.h1}, ${look.h0})`,
+              ...gradient(`linear-gradient(150deg, ${look.h1}, ${look.h0})`),
             },
             picture,
           ]}
@@ -289,7 +290,7 @@ const styles = StyleSheet.create({
     right: 0,
     top: 0,
     height: "55%",
-    experimental_backgroundImage: "linear-gradient(180deg, rgba(255,255,255,0.42), rgba(255,255,255,0))",
+    ...gradient("linear-gradient(180deg, rgba(255,255,255,0.42), rgba(255,255,255,0))"),
   },
   labelRow: {
     flexDirection: "row",

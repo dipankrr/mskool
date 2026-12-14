@@ -6,6 +6,7 @@ import { AppIcon } from "../../components/app-icon";
 import type { AppIconName } from "../../components/app-icon";
 import { ThemedText } from "../../components/themed-text";
 import { colors } from "../../theme/brand-admin";
+import { gradient } from "../../theme/gradient";
 import { radius, spacing, touch } from "../../theme/tokens";
 
 /**
@@ -51,7 +52,7 @@ export function Hero({
       style={[
         styles.hero,
         {
-          experimental_backgroundImage: `linear-gradient(135deg, ${h0}, ${h1})`,
+          ...gradient(`linear-gradient(135deg, ${h0}, ${h1})`),
         },
       ]}
     >
