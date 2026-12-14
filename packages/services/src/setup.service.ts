@@ -15,6 +15,8 @@ import {
   gradingScales,
   openingBalances,
   passRules,
+  payrollSettings,
+  payrollWays,
   receiptNumberSequences,
   reportCardTemplates,
   roleAssignments,
@@ -24,13 +26,18 @@ import {
   sectionTeacherAssignments,
   setupStepSkips,
   staff,
+  staffAttendanceSettings,
+  staffCalendarChanges,
+  staffLeaveBalances,
+  staffLeaveTypes,
+  staffSalaries,
   studentEnrollments,
   studentFeeAssignments,
   subjects,
   subjectTypes,
   terms,
 } from "@repo/db/schema";
-import { and, count, countDistinct, eq, exists, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, exists, gt, inArray, isNotNull, isNull, ne, notExists, sql } from "drizzle-orm";
 import { assertFirstDayFree, requireSchoolId } from "./academic.service";
 import { assignmentIsCurrent } from "./assignment-access.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
@@ -56,6 +63,44 @@ async function currentSession(schoolId: string) {
     .from(academicYears)
     .where(and(eq(academicYears.schoolId, schoolId), eq(academicYears.isCurrent, true)));
   return row ?? null;
+}
+
+/** Staff attendance and payroll, which run on their own years, not the session's. */
+async function staffPayFacts(schoolId: string): Promise<Pick<SetupFacts, "staffAttendance" | "payroll">> {
+  const [[att], taken, changes, types, [pay], [way], noSalary] = await Promise.all([
+    db
+      .select({ startsOn: staffAttendanceSettings.startsOn, way: staffAttendanceSettings.checkInWay })
+      .from(staffAttendanceSettings)
+      .where(eq(staffAttendanceSettings.schoolId, schoolId)),
+    db
+      .select({ total: countDistinct(staffLeaveBalances.staffId) })
+      .from(staffLeaveBalances)
+      .where(and(eq(staffLeaveBalances.schoolId, schoolId), gt(staffLeaveBalances.takenBefore, "0"))),
+    db
+      .select({ total: countDistinct(staffCalendarChanges.date) })
+      .from(staffCalendarChanges)
+      .where(and(eq(staffCalendarChanges.schoolId, schoolId), isNull(staffCalendarChanges.removedAt))),
+    db.select({ total: count() }).from(staffLeaveTypes).where(and(eq(staffLeaveTypes.schoolId, schoolId), isNull(staffLeaveTypes.archivedAt))),
+    db
+      .select({ firstMonth: payrollSettings.firstMonth, dayBasis: payrollSettings.dayBasis, dueDay: payrollSettings.dueDay })
+      .from(payrollSettings)
+      .where(eq(payrollSettings.schoolId, schoolId)),
+    db.select({ way: payrollWays.way }).from(payrollWays).where(eq(payrollWays.schoolId, schoolId)).orderBy(desc(payrollWays.fromMonth)).limit(1),
+    db
+      .select({ total: count() })
+      .from(staff)
+      .where(
+        and(
+          eq(staff.schoolId, schoolId),
+          inArray(staff.status, ["active", "on_leave"]),
+          notExists(db.select({ one: sql`1` }).from(staffSalaries).where(and(eq(staffSalaries.staffId, staff.id), isNull(staffSalaries.replacedAt)))),
+        ),
+      ),
+  ]);
+  return {
+    staffAttendance: att ? { startsOn: att.startsOn, leaveTakenPeople: num(taken), calendarChanges: num(changes), leaveTypes: num(types), checkIn: att.way !== "off" } : null,
+    payroll: pay ? { ...pay, full: way?.way === "full", noSalary: num(noSalary) } : null,
+  };
 }
 
 async function loadFacts(schoolId: string) {
@@ -84,6 +129,7 @@ async function loadFacts(schoolId: string) {
     staffCount,
     staffWithLogin,
     payments,
+    staffPay,
   ] = await Promise.all([
     currentSession(schoolId),
     db
@@ -114,6 +160,7 @@ async function loadFacts(schoolId: string) {
       db.select({ total: count() }).from(staff).where(working),
       db.select({ total: count() }).from(staff).where(and(working, isNotNull(staff.userId))),
       db.select({ total: count() }).from(feePayments).where(bySchool(feePayments)),
+      staffPayFacts(schoolId),
     ]);
   const classIds = activeClasses.map((c) => c.id);
   const paymentCount = num(payments);
@@ -156,6 +203,7 @@ async function loadFacts(schoolId: string) {
     gradingScaleCount: num(gradingScaleCount),
     passRuleCount: num(passRuleCount),
     reportCardDesigns: 0,
+    ...staffPay,
   };
 
   if (session) {

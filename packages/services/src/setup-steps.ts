@@ -42,6 +42,9 @@ export type SetupFacts = {
   gradingScaleCount: number;
   passRuleCount: number;
   reportCardDesigns: number;
+  /** Null until the office starts it. */
+  staffAttendance: { startsOn: string; leaveTakenPeople: number; calendarChanges: number; leaveTypes: number; checkIn: boolean } | null;
+  payroll: { firstMonth: string; full: boolean; noSalary: number; dayBasis: "month" | "fixed_26" | "fixed_30"; dueDay: number } | null;
 };
 
 type Base = { state: "done" | "todo" | "def"; fact: string; warn?: boolean };
@@ -63,6 +66,10 @@ type StepDef = {
 const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const day = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+
+const monthName = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+/** Started more than a week into a leave year (April to March), so some leave was used before. */
+const startedMidLeaveYear = (f: SetupFacts) => Boolean(f.staffAttendance && f.staffAttendance.leaveTypes > 0 && !/-04-0[1-7]$/.test(f.staffAttendance.startsOn));
 
 /** The school joined after the session started. */
 export function isMidYear(f: Pick<SetupFacts, "session">): boolean {
@@ -361,13 +368,97 @@ export const SETUP_STEPS: StepDef[] = [
     later: true,
     base: () => ({ state: "todo", fact: "Families sign in with the guardian's phone · printed letters come next" }),
   },
+
+  // Staff attendance and payroll: a school can run without either, so "not now"
+  // on the first step leaves the rest out. The other steps show once it starts.
+  {
+    key: "staffAttendance.start",
+    module: "staffAttendance",
+    title: "Start staff attendance",
+    needs: ["people.teachers"],
+    base: (f) =>
+      f.staffAttendance
+        ? { state: "done", fact: `Running from ${day(f.staffAttendance.startsOn)}` }
+        : { state: "todo", fact: "The first day, and which days teachers and office staff work" },
+  },
+  {
+    key: "staffAttendance.leaveTaken",
+    module: "staffAttendance",
+    title: "Leave already taken this year",
+    show: startedMidLeaveYear,
+    base: (f) =>
+      f.staffAttendance!.leaveTakenPeople > 0
+        ? { state: "done", fact: `Typed for ${n(f.staffAttendance!.leaveTakenPeople, "person", "people")}` }
+        : { state: "todo", fact: "Days each person used since April. Skip it if nobody took any" },
+  },
+  {
+    key: "staffAttendance.calendar",
+    module: "staffAttendance",
+    title: "Staff calendar",
+    show: (f) => f.staffAttendance !== null,
+    base: (f) =>
+      f.staffAttendance!.calendarChanges > 0
+        ? { state: "done", fact: `The school calendar, with ${n(f.staffAttendance!.calendarChanges, "day")} changed for staff` }
+        : { state: "def", fact: "The same holidays as the school calendar" },
+  },
+  {
+    key: "staffAttendance.leaveTypes",
+    module: "staffAttendance",
+    title: "Leave types",
+    show: (f) => f.staffAttendance !== null,
+    base: (f) => ({ state: "def", fact: f.staffAttendance!.leaveTypes ? n(f.staffAttendance!.leaveTypes, "leave type") : "No leave types" }),
+  },
+  {
+    key: "staffAttendance.checkIn",
+    module: "staffAttendance",
+    title: "Check-in on their own phone",
+    show: (f) => f.staffAttendance !== null,
+    base: (f) => (f.staffAttendance!.checkIn ? { state: "done", fact: "On" } : { state: "def", fact: "Off. The office marks everyone" }),
+  },
+  {
+    key: "payroll.start",
+    module: "payroll",
+    title: "Salaries and first month",
+    needs: ["people.teachers"],
+    base: (f) =>
+      f.payroll
+        ? { state: "done", fact: `${f.payroll.full ? "Full payroll" : "Tracking payments"} from ${monthName(f.payroll.firstMonth)}` }
+        : { state: "todo", fact: "Type each salary once, then track payments or run full payroll" },
+  },
+  {
+    key: "payroll.salaries",
+    module: "payroll",
+    title: "A salary for everyone",
+    show: (f) => f.payroll !== null,
+    base: (f) =>
+      f.payroll!.noSalary === 0
+        ? { state: "done", fact: "Nobody is missing one" }
+        : { state: "todo", fact: `${n(f.payroll!.noSalary, "person has", "people have")} no salary yet`, warn: true },
+  },
+  {
+    key: "payroll.dayBasis",
+    module: "payroll",
+    title: "One day's pay",
+    show: (f) => Boolean(f.payroll?.full),
+    base: (f) => ({ state: "def", fact: f.payroll!.dayBasis === "month" ? "Salary ÷ days in the month" : `Salary ÷ ${f.payroll!.dayBasis === "fixed_26" ? 26 : 30}` }),
+  },
+  {
+    key: "payroll.dueDay",
+    module: "payroll",
+    title: "Pay day",
+    show: (f) => f.payroll !== null,
+    base: (f) => ({ state: "def", fact: `Due on day ${f.payroll!.dueDay} of the next month` }),
+  },
 ];
 
 /**
  * Skipped for good, not just for the session it was skipped in: these belong
  * to the school, so a new session doesn't ask for them again.
  */
-export const SCHOOL_STEPS = new Set(["school.details", "fees.heads", "exams.subjectTypes", "exams.grading", "exams.passRules", "exams.reportCard", "golive.staffLogins"]);
+export const SCHOOL_STEPS = new Set(["school.details", "fees.heads", "exams.subjectTypes", "exams.grading", "exams.passRules", "exams.reportCard", "golive.staffLogins", "staffAttendance.start", "payroll.start"]);
+
+/** The first step of a module a school can run without. */
+const MODULE_STARTS = new Set(["staffAttendance.start", "payroll.start"]);
 
 const SETTLED: SetupStepState[] = ["done", "def", "skip"];
 
@@ -412,7 +503,8 @@ export function buildSetupSteps(facts: SetupFacts, skipped: ReadonlySet<string>)
       optional: Boolean(d.optional),
       // A "next release" step the school settled with a default isn't waiting on anything.
       later: Boolean(d.later) && b.state !== "def",
-      counted: !d.later && b.state !== "def",
+      // "Not now" leaves a whole module out, so it isn't work done either.
+      counted: !d.later && b.state !== "def" && !(s === "skip" && MODULE_STARTS.has(d.key)),
     });
   }
   return out;
@@ -435,4 +527,7 @@ export const SKIPPABLE = new Set([
   "exams.passRules",
   "exams.reportCard",
   "golive.staffLogins",
+  "staffAttendance.start",
+  "staffAttendance.leaveTaken",
+  "payroll.start",
 ]);

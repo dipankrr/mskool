@@ -17,7 +17,7 @@ export const setupStepStateSchema = z.enum([
 ]);
 export type SetupStepState = z.infer<typeof setupStepStateSchema>;
 
-export const setupModuleKeySchema = z.enum(["school", "session", "people", "before", "fees", "exams", "golive"]);
+export const setupModuleKeySchema = z.enum(["school", "session", "people", "before", "fees", "exams", "golive", "staffAttendance", "payroll"]);
 export type SetupModuleKey = z.infer<typeof setupModuleKeySchema>;
 
 export const setupStepSchema = z.object({

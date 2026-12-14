@@ -35,6 +35,10 @@ export const setupStatusSchema = z.object({
   subjectTypeCount: z.number().int(),
   classesWithoutSubjects: z.array(z.uuid()),
   hasCalendar: z.boolean(),
+  staffCount: z.number().int(),
+  /** Two modules a school may run without: "skip" is "not now", said in the setup hub. */
+  staffAttendance: z.enum(["done", "todo", "skip"]),
+  payroll: z.enum(["done", "todo", "skip"]),
 });
 export type SetupStatus = z.infer<typeof setupStatusSchema>;
 

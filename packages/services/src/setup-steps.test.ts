@@ -33,6 +33,8 @@ const empty: SetupFacts = {
   gradingScaleCount: 0,
   passRuleCount: 0,
   reportCardDesigns: 0,
+  staffAttendance: null,
+  payroll: null,
 };
 const session = { id: "y", name: "2026-27", startDate: "2026-04-01", endDate: "2027-03-31", onMskoolFrom: null };
 const byKey = (f: SetupFacts, skipped: string[] = []) =>
@@ -83,6 +85,43 @@ describe("setup steps", () => {
     const f = { ...empty, session, feePlans: 3, feePlansBilling: 2 };
     expect(byKey(f)["fees.billing"]!.state).not.toBe("done");
     expect(byKey({ ...f, feePlansBilling: 3 })["fees.billing"]!.state).toBe("done");
+  });
+});
+
+describe("setup steps: staff attendance and payroll", () => {
+  const withStaff = { ...empty, staffCount: 3 };
+  const att = { startsOn: "2026-11-02", leaveTakenPeople: 0, calendarChanges: 0, leaveTypes: 3, checkIn: false };
+  const pay = { firstMonth: "2026-11", full: true, noSalary: 2, dayBasis: "month" as const, dueDay: 1 };
+  const group = (f: SetupFacts, m: string, skipped: string[] = []) => Object.values(byKey(f, skipped)).filter((s) => s.module === m);
+
+  it("one step each until started, and it waits for staff", () => {
+    expect(group(empty, "staffAttendance").map((s) => [s.key, s.state])).toEqual([["staffAttendance.start", "wait"]]);
+    expect(group(withStaff, "payroll").map((s) => [s.key, s.state])).toEqual([["payroll.start", "todo"]]);
+  });
+
+  it("not now settles the whole group and stops counting it", () => {
+    expect(group(withStaff, "payroll", ["payroll.start"]).map((s) => [s.state, s.counted])).toEqual([["skip", false]]);
+  });
+
+  it("starting later shows as done, even after not now", () => {
+    expect(byKey({ ...withStaff, payroll: { ...pay, noSalary: 0 } }, ["payroll.start"])["payroll.start"]!.state).toBe("done");
+  });
+
+  it("asks for leave already taken only when started partway through the leave year", () => {
+    expect(byKey({ ...withStaff, staffAttendance: att })["staffAttendance.leaveTaken"]!.state).toBe("todo");
+    expect(byKey({ ...withStaff, staffAttendance: { ...att, startsOn: "2026-04-01" } })["staffAttendance.leaveTaken"]).toBeUndefined();
+    expect(byKey({ ...withStaff, staffAttendance: { ...att, leaveTakenPeople: 1 } })["staffAttendance.leaveTaken"]!.fact).toBe("Typed for 1 person");
+  });
+
+  it("defaults don't count as work to do", () => {
+    const s = byKey({ ...withStaff, staffAttendance: att, payroll: pay });
+    expect(["staffAttendance.calendar", "staffAttendance.leaveTypes", "staffAttendance.checkIn", "payroll.dayBasis", "payroll.dueDay"].map((k) => [s[k]!.state, s[k]!.counted])).toEqual(Array(5).fill(["def", false]));
+    expect(s["payroll.start"]!.fact).toBe("Full payroll from November 2026");
+    expect(s["payroll.salaries"]!).toMatchObject({ state: "todo", fact: "2 people have no salary yet" });
+  });
+
+  it("just tracking payments has no day's pay to set", () => {
+    expect(byKey({ ...withStaff, payroll: { ...pay, full: false } })["payroll.dayBasis"]).toBeUndefined();
   });
 });
 

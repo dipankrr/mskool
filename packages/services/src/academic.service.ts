@@ -25,6 +25,10 @@ import {
   studentFeeAssignments,
   students,
   subjectTypes,
+  payrollSettings,
+  setupStepSkips,
+  staff,
+  staffAttendanceSettings,
   subjects,
   terms,
 } from "@repo/db/schema";
@@ -569,6 +573,18 @@ export class AcademicService {
     });
   }
 
+  /** Staff attendance and payroll: running, still to set up, or "not now" in the setup hub. */
+  private async staffModules(schoolId: string): Promise<Pick<SetupStatus, "staffCount" | "staffAttendance" | "payroll">> {
+    const [[people], attendance, payroll, skips] = await Promise.all([
+      db.select({ total: count() }).from(staff).where(and(eq(staff.schoolId, schoolId), inArray(staff.status, ["active", "on_leave"]))),
+      db.select({ id: staffAttendanceSettings.id }).from(staffAttendanceSettings).where(eq(staffAttendanceSettings.schoolId, schoolId)),
+      db.select({ id: payrollSettings.id }).from(payrollSettings).where(eq(payrollSettings.schoolId, schoolId)),
+      db.select({ step: setupStepSkips.step }).from(setupStepSkips).where(eq(setupStepSkips.schoolId, schoolId)),
+    ]);
+    const stateOf = (started: unknown[], step: string) => (started.length ? "done" : skips.some((s) => s.step === step) ? "skip" : "todo");
+    return { staffCount: people?.total ?? 0, staffAttendance: stateOf(attendance, "staffAttendance.start"), payroll: stateOf(payroll, "payroll.start") };
+  }
+
   /**
    * One school's setup progress, read from its real data every time: there is
    * no stored flag to drift. Per-session facts read the running session, so a
@@ -601,6 +617,7 @@ export class AcademicService {
       classCount: classIds.length,
       subjectCount: subjectTotal?.total ?? 0,
       subjectTypeCount: typeTotal?.total ?? 0,
+      ...(await this.staffModules(schoolId)),
     };
     if (!session) {
       return {
