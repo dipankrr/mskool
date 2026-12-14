@@ -684,6 +684,7 @@ export const payrollCopy = {
     pick: "Pick a person",
   },
 
+  copyBranch: { title: "Same as another branch", sub: "For a second branch that works the same way.", body: "One day's pay, where unpaid days come from, the pay day, and leave paid out to someone who leaves. Salaries are never copied.", done: "Copied from the other branch." },
   settings: {
     title: "Payroll settings",
     sub: "How this branch runs payroll",

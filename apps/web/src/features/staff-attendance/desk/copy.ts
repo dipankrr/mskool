@@ -342,6 +342,7 @@ export const staffAttCopy = {
     sameAsNow: "Staff already work like this, so there is nothing to change.",
   },
 
+  copyBranch: { body: "Leave types, the rule for days off inside a leave, and start times come over. A leave type with the same name takes the other branch's rules. Your own stay, and so does leave already recorded.", done: "Copied from the other branch." },
   settings: {
     title: "Attendance and leave settings",
     sub: "Changes count from today. Past days stay as they are.",

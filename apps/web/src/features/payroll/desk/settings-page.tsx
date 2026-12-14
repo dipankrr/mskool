@@ -5,6 +5,7 @@ import type { inferRouterInputs } from "@trpc/server";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
+import { CopyBranch } from "@/components/copy-branch";
 import { useActiveContext } from "@/features/session/active-context";
 import { roleLabel } from "@/features/staff/desk/roles-meta";
 import { useAhead } from "@/hooks/use-ahead";
@@ -40,6 +41,8 @@ function SettingsBody({ info }: { info: ReadyInfo }) {
   const { has } = useActiveContext();
   const access = trpc.payroll.access.useQuery(scope);
   const update = trpc.payroll.updateSettings.useMutation();
+  const others = trpc.payroll.copySources.useQuery(scope, { enabled: can.manage, staleTime: 60_000 });
+  const copyFrom = trpc.payroll.copySettingsFrom.useMutation();
   const { pending, save } = useSave(() => undefined);
   const { firstMonth, dueDay, way, nextWay } = info.settings;
   const [to, setTo] = useState<PayWay | null>(null);
@@ -111,6 +114,24 @@ function SettingsBody({ info }: { info: ReadyInfo }) {
             </select>
           )}
         </Row>
+
+        {others.data?.length ? (
+          <Row title={c.copyBranch.title} sub={c.copyBranch.sub}>
+            <CopyBranch
+              branches={others.data}
+              body={c.copyBranch.body}
+              pending={pending}
+              onCopy={async (fromSchoolId) => {
+                let done = false;
+                await save(async () => {
+                  await copyFrom.mutateAsync({ ...scope, fromSchoolId });
+                  done = true;
+                }, c.copyBranch.done);
+                return done;
+              }}
+            />
+          </Row>
+        ) : null}
 
         <Row title={t.cuts} sub={t.cutsSub}>
           <p className="max-w-[68ch] text-[13.5px] text-ink-2">{t.cutsBody}</p>

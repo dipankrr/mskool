@@ -4,6 +4,7 @@ import { PlusIcon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import { CopyBranch } from "@/components/copy-branch";
 import { useAhead } from "@/hooks/use-ahead";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
@@ -55,6 +56,8 @@ function SettingsBody({ data: stored }: { data: SettingsPage }) {
   const setWeek = trpc.staffAttendance.settings.setGroupWeek.useMutation();
   const setProfile = trpc.staffAttendance.settings.setProfile.useMutation();
   const archive = trpc.staffAttendance.settings.archiveType.useMutation();
+  const others = trpc.staffAttendance.settings.copySources.useQuery(scope, { enabled: can.manage, staleTime: 60_000 });
+  const copyFrom = trpc.staffAttendance.settings.copyFrom.useMutation();
   const [open, setOpen] = useState<Open | null>(null);
   const { pending, save } = useSave(() => setOpen(null));
   const locked = !can.manage || pending;
@@ -142,6 +145,9 @@ function SettingsBody({ data: stored }: { data: SettingsPage }) {
 
         <Row title={t.types} sub={t.typesSub}>
           <LeaveTypes types={data.types} canManage={can.manage} onOpen={setOpen} />
+          <div className="mt-3 empty:hidden">
+            <CopyBranch branches={others.data} body={c.copyBranch.body} pending={pending} onCopy={async (fromSchoolId) => Boolean(await save(() => copyFrom.mutateAsync({ ...scope, fromSchoolId }), c.copyBranch.done))} />
+          </div>
         </Row>
 
         <Row title={t.sandwich} sub={t.sandwichSub}>
