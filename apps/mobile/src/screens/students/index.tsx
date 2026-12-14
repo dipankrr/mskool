@@ -26,7 +26,12 @@ import { CapsuleButton } from "../../components/capsule-button";
 import { EmptyState } from "../../components/empty-state";
 import { ErrorCard } from "../../components/error-card";
 import { Skeleton } from "../../components/skeleton";
-import { useHideTabBarOnScroll, useTabBarSpace } from "../../components/tab-bar";
+import {
+  TAB_BAR_HEIGHT,
+  useFollowTabBarCapped,
+  useHideTabBarOnScroll,
+  useTabBarSpace,
+} from "../../components/tab-bar";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext, useBranchMeta } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
@@ -35,17 +40,17 @@ import { studentsListCopy as words } from "../../lib/students-tab-copy";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, shadow, spacing } from "../../theme/tokens";
-import { IdCardPrintSheet } from "./id-card-print-sheet";
 import { FilterSheet } from "./list/filter-sheet";
 import {
+  ADD_SIZE,
   AddButton,
+  BackButton,
   BandIconButton,
   CHIPS_HEIGHT,
   CountLine,
   MissingChips,
   PickerButton,
   SearchField,
-  TITLE_HEIGHT,
   TitleRow,
 } from "./list/header";
 import { AnchoredMenu, ClassGrid, MenuRow, useAnchoredMenu } from "./list/menu";
@@ -100,8 +105,7 @@ const NOTICE_MS = 3000;
  * do the common jobs (call a parent, choose a section) without leaving the list.
  *
  * Search covers the whole school whatever is picked, except a short number, which is
- * a roll number in the picked class. Scrolling slides the title, the chips and the tab
- * bar away; search, the pickers and the count stay. Class and section names run down
+ * a roll number in the picked class. Scrolling slides the chips and the tab bar away; search, the pickers and the count stay. Class and section names run down
  * the side of their rows, or head them when the school's names are too long for that.
  *
  * Photos in rows are a deliberate exception to the initials-only rule (ADR-057).
@@ -112,6 +116,7 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
   const tabSpace = useTabBarSpace();
+  const followTabBar = useFollowTabBarCapped(TAB_BAR_HEIGHT);
   const hideTabBarOnScroll = useHideTabBarOnScroll();
   const { has } = usePermissions();
 
@@ -119,7 +124,6 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
   const canCreate = has("student:create");
   const canPhoto = has("student:update");
   const canPlace = has("enrollment:update");
-  const canPrint = has("id_card:print");
   const canPick = has("class:read");
 
   const scale = Math.min(Math.max(fontScale, 1), MAX_SCALE);
@@ -137,7 +141,6 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
   const [filters, setFilters] = useState<RosterFilters>(emptyFilters);
   const [missing, setMissing] = useState<Missing | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [printOpen, setPrintOpen] = useState(false);
   const [opened, setOpened] = useState<RosterRow | null>(null);
   const [placing, setPlacing] = useState<RosterRow | null>(null);
   const [pulling, setPulling] = useState(false);
@@ -265,12 +268,15 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
     : [];
   const countHeight = Math.round(COUNT_HEIGHT * Math.min(scale, 1.3));
   const chipsHeight = chips.length > 0 ? CHIPS_HEIGHT : spacing.xs;
-  const bandHeight = insets.top + TITLE_HEIGHT + CONTROL_ROW * (canPick ? 2 : 1) + spacing.xxs;
+  const bandHeight = insets.top + spacing.sm + CONTROL_ROW * (canPick ? 2 : 1) + spacing.xxs;
   const headerHeight = bandHeight + chipsHeight + countHeight;
-  /** How far the header folds: the title, then the chips behind the green. */
-  const fold = TITLE_HEIGHT + chipsHeight;
+  /** How far the header folds: the chips go behind the green. */
+  const fold = chipsHeight;
   /** The line rows disappear under once it has folded. */
   const line = headerHeight - fold;
+
+  /** Where things floating over the list stand. */
+  const floor = variant === "tab" ? tabSpace : insets.bottom + spacing.lg;
 
   const scroll = useSharedValue(0);
   const listRef = useRef<FlatList<RosterItem<RosterRow>>>(null);
@@ -287,12 +293,6 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
       runOnJS(hideTabBarAt)(event.contentOffset.y);
     },
   });
-  const bandSlide = useAnimatedStyle(() => ({
-    transform: [{ translateY: -Math.min(Math.max(scroll.get(), 0), TITLE_HEIGHT) }],
-  }));
-  const titleFade = useAnimatedStyle(() => ({
-    opacity: 1 - Math.min(Math.max(scroll.get(), 0), TITLE_HEIGHT) / TITLE_HEIGHT,
-  }));
   const toolsSlide = useAnimatedStyle(
     () => ({ transform: [{ translateY: -Math.min(Math.max(scroll.get(), 0), fold) }] }),
     [fold],
@@ -530,7 +530,8 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
         keyboardDismissMode="on-drag"
         contentContainerStyle={{
           paddingTop: headerHeight,
-          paddingBottom: isTab ? tabSpace : insets.bottom + spacing.xxl,
+          // The last row clears the Add button too.
+          paddingBottom: floor + (canCreate ? ADD_SIZE + spacing.lg : spacing.sm),
         }}
         initialNumToRender={16}
         maxToRenderPerBatch={20}
@@ -628,24 +629,9 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
         </View>
       </Animated.View>
 
-      <Animated.View
-        style={[styles.band, { paddingTop: insets.top, height: bandHeight }, bandSlide]}
-      >
-        <Animated.View style={titleFade}>
-          <TitleRow onBack={onBack} meta={branchName}>
-            {canPrint ? (
-              <BandIconButton
-                icon="print"
-                label={copy.students.printCards.open}
-                hint={copy.students.printCards.openHint}
-                onPress={() => setPrintOpen(true)}
-                testID="students-print-cards"
-              />
-            ) : null}
-            {canCreate ? <AddButton attach={addMenu.attach} onPress={addMenu.open} /> : null}
-          </TitleRow>
-        </Animated.View>
+      <View style={[styles.band, { paddingTop: insets.top + spacing.sm, height: bandHeight }]}>
         <View style={styles.controls}>
+          {onBack ? <BackButton onPress={onBack} /> : null}
           <SearchField value={query} onChange={setQuery} />
           <BandIconButton
             icon="manage"
@@ -684,8 +670,16 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
             />
           </View>
         ) : null}
-      </Animated.View>
-      <View pointerEvents="none" style={[styles.statusCover, { height: insets.top }]} />
+      </View>
+
+      {canCreate ? (
+        <Animated.View
+          style={[styles.addSpot, { bottom: floor }, isTab ? followTabBar : null]}
+          pointerEvents="box-none"
+        >
+          <AddButton attach={addMenu.attach} onPress={addMenu.open} />
+        </Animated.View>
+      ) : null}
 
       {notice ? (
         <Animated.View
@@ -693,7 +687,7 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
           exiting={FadeOutDown}
           pointerEvents="none"
           accessibilityLiveRegion="polite"
-          style={[styles.notice, { bottom: isTab ? tabSpace : insets.bottom + spacing.lg }]}
+          style={[styles.notice, { bottom: floor + (canCreate ? ADD_SIZE + spacing.md : 0) }]}
           testID="students-notice"
         >
           <AppIcon name="checkCircle" size={20} color={colors.surface} />
@@ -766,6 +760,7 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
       </AnchoredMenu>
       <AnchoredMenu
         anchor={addMenu.anchor}
+        above
         span="end"
         minWidth={220}
         onClose={addMenu.close}
@@ -790,14 +785,6 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
         ) : null}
       </AnchoredMenu>
 
-      {printOpen && schoolId ? (
-        <IdCardPrintSheet
-          organizationId={organizationId}
-          schoolId={schoolId}
-          list={list}
-          onClose={() => setPrintOpen(false)}
-        />
-      ) : null}
       {filtersOpen ? (
         <FilterSheet
           filters={filters}
@@ -894,13 +881,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
   },
-  statusCover: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: colors.band,
-  },
+  addSpot: { position: "absolute", right: spacing.lg },
   tools: {
     position: "absolute",
     left: 0,

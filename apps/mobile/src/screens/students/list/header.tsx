@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import type { Ref } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 
 import { AppIcon, type AppIconName } from "../../../components/app-icon";
@@ -6,38 +6,35 @@ import { ThemedText } from "../../../components/themed-text";
 import { copy } from "../../../lib/copy";
 import { studentsListCopy as words } from "../../../lib/students-tab-copy";
 import { colors } from "../../../theme/brand-admin";
-import { fontFamily, fontSize, radius, spacing } from "../../../theme/tokens";
+import { fontFamily, fontSize, radius, shadow, spacing } from "../../../theme/tokens";
 import type { Missing } from "../roster-logic";
 
-/** The part of the green header that slides away while scrolling. */
-export const TITLE_HEIGHT = 46;
+/** Only on the screens that replace the list: no access, no session. */
+const TITLE_HEIGHT = 46;
+export const ADD_SIZE = 56;
 const SIDE = spacing.lg;
 /** Header text grows with the phone's text size, up to what its boxes can hold. */
 const GROW = 1.3;
 
-export function TitleRow({
-  onBack,
-  meta,
-  children,
-}: {
-  onBack?: () => void;
-  meta: string | null;
-  children?: ReactNode;
-}) {
+export function BackButton({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={copy.common.back}
+      hitSlop={6}
+      onPress={onPress}
+      style={styles.back}
+      testID="screen-back"
+    >
+      <AppIcon name="chevronLeft" size={24} color={colors.onBand} />
+    </Pressable>
+  );
+}
+
+export function TitleRow({ onBack, meta }: { onBack?: () => void; meta: string | null }) {
   return (
     <View style={styles.titleRow}>
-      {onBack ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={copy.common.back}
-          hitSlop={6}
-          onPress={onBack}
-          style={styles.back}
-          testID="screen-back"
-        >
-          <AppIcon name="chevronLeft" size={24} color={colors.onBand} />
-        </Pressable>
-      ) : null}
+      {onBack ? <BackButton onPress={onBack} /> : null}
       <View style={styles.titleText}>
         <ThemedText
           variant="title"
@@ -62,7 +59,6 @@ export function TitleRow({
           </ThemedText>
         ) : null}
       </View>
-      {children}
     </View>
   );
 }
@@ -117,7 +113,7 @@ export function BandIconButton({
   );
 }
 
-/** `attach` hands the button to its menu, which opens under it. */
+/** Floats over the list. `attach` hands it to its menu, which opens above it. */
 export function AddButton({ attach, onPress }: { attach: Ref<View>; onPress: () => void }) {
   return (
     <Pressable
@@ -126,15 +122,11 @@ export function AddButton({ attach, onPress }: { attach: Ref<View>; onPress: () 
       accessibilityRole="button"
       accessibilityLabel={copy.students.add}
       accessibilityHint={words.addHint}
-      hitSlop={5}
       onPress={onPress}
       style={({ pressed }) => [styles.add, pressed ? styles.dim : null]}
       testID="students-add"
     >
-      <AppIcon name="add" size={20} color={colors.accentDeep} />
-      <ThemedText variant="bodyStrong" color={colors.accentDeep} maxFontSizeMultiplier={GROW}>
-        {words.add}
-      </ThemedText>
+      <AppIcon name="add" size={28} color={colors.onAccent} />
     </Pressable>
   );
 }
@@ -392,14 +384,13 @@ const styles = StyleSheet.create({
   },
   badgeText: { fontFamily: fontFamily.bold, lineHeight: 14 },
   add: {
-    height: 34,
-    flexDirection: "row",
+    width: ADD_SIZE,
+    height: ADD_SIZE,
     alignItems: "center",
-    gap: spacing.xs,
-    paddingLeft: 10,
-    paddingRight: 14,
+    justifyContent: "center",
     borderRadius: radius.full,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.accent,
+    boxShadow: shadow.floating,
   },
   search: {
     flex: 1,

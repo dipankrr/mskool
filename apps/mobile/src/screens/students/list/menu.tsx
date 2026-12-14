@@ -7,20 +7,25 @@ import { ThemedText } from "../../../components/themed-text";
 import { colors } from "../../../theme/brand-admin";
 import { fontSize, radius, shadow, spacing } from "../../../theme/tokens";
 
-type Anchor = { top: number; left: number; right: number };
+type Anchor = { top: number; bottom: number; left: number; right: number };
 
 /** Opens a menu under the button that was pressed, wherever it is on screen. */
 export function useAnchoredMenu() {
   const [button, setButton] = useState<View | null>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   return {
     /** Give this to the button as its `ref`. */
     attach: setButton,
     anchor,
     open: () =>
       button?.measureInWindow((x, y, w, h) =>
-        setAnchor({ top: y + h + spacing.sm, left: x, right: width - x - w }),
+        setAnchor({
+          top: y + h + spacing.sm,
+          bottom: height - y + spacing.sm,
+          left: x,
+          right: width - x - w,
+        }),
       ),
     close: () => setAnchor(null),
   };
@@ -33,6 +38,7 @@ export function useAnchoredMenu() {
 export function AnchoredMenu({
   anchor,
   span,
+  above = false,
   minWidth,
   onClose,
   children,
@@ -41,6 +47,8 @@ export function AnchoredMenu({
   anchor: Anchor | null;
   /** `full` fills the screen's width; `start`/`end` line up with the button's side. */
   span: "full" | "start" | "end";
+  /** Opens upwards, for a button near the bottom of the screen. */
+  above?: boolean;
   minWidth?: number;
   onClose: () => void;
   children: ReactNode;
@@ -76,9 +84,11 @@ export function AnchoredMenu({
           styles.menu,
           place,
           {
-            top: anchor.top,
+            ...(above ? { bottom: anchor.bottom } : { top: anchor.top }),
             minWidth,
-            maxHeight: height - anchor.top - insets.bottom - spacing.xl,
+            maxHeight: above
+              ? height - anchor.bottom - insets.top - spacing.xl
+              : height - anchor.top - insets.bottom - spacing.xl,
           },
         ]}
       >
