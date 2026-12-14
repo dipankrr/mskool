@@ -46,6 +46,7 @@ export function FSheet({
         ) : null}
         <SheetScrollView
           opensAt={0.6}
+          sheetColor={k.bg}
           below={theme.space.huge}
           contentContainerStyle={{ gap: theme.components.row.stackGap }}
         >

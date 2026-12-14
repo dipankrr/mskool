@@ -230,6 +230,7 @@ export function AccountSheet({
       <BottomSheetView>
         <SheetScrollView
           opensAt={0.82}
+          sheetColor={colors.canvas}
           contentContainerStyle={styles.content}
         >
           <View style={styles.who}>

@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import type { ComponentProps } from "react";
-import { Keyboard, useWindowDimensions } from "react-native";
+import { Keyboard, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { colors } from "../theme/brand-admin";
+import { gradient } from "../theme/gradient";
 import { motion } from "../theme/tokens";
 import { BottomSheetScrollView } from "./bottom-sheet";
 
@@ -11,6 +13,10 @@ import { BottomSheetScrollView } from "./bottom-sheet";
 const HANDLE = 48;
 /** Less than this is a finger resting, not a scroll. */
 const SCROLL_STARTS = 4;
+/** Height of the fade that says there is more below. */
+const FADE = 44;
+/** The fade leaves over this much scrolling, so it is gone by the end. */
+const FADE_LEAVES = 32;
 
 /** How much of the screen the keyboard covers; 0 while it is away. */
 function useKeyboardHeight() {
@@ -30,10 +36,13 @@ function useKeyboardHeight() {
  * The scrolling part of a bottom sheet. The sheet opens no taller than `opensAt` of
  * the screen; once its content is scrolled it rises to just under the status bar.
  * Content that already fits never scrolls, so a short sheet stays short.
+ * While there is more below, the bottom edge fades out.
  */
 export function SheetScrollView({
   opensAt,
   below = 0,
+  sheetColor = colors.surface,
+  onLayout,
   onScroll,
   onContentSizeChange,
   ...scroll
@@ -42,6 +51,8 @@ export function SheetScrollView({
   opensAt: number;
   /** Space the sheet keeps under this view, such as its own bottom padding. */
   below?: number;
+  /** The sheet's own background, as a six-digit hex, for the fade to end in. */
+  sheetColor?: string;
 }) {
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -50,6 +61,8 @@ export function SheetScrollView({
   const [above, setAbove] = useState(0);
   const [contentHeight, setContentHeight] = useState(0);
   const risen = useSharedValue(0);
+  const offset = useSharedValue(0);
+  const shown = useSharedValue(0);
 
   const full = Math.round(height - insets.top - insets.bottom - keyboard - HANDLE - above - below);
   // Never past the room there is, or the end of the content would sit off the screen.
@@ -58,22 +71,44 @@ export function SheetScrollView({
   const top = Math.max(opened, Math.min(full, Math.ceil(contentHeight)));
   const cap = useAnimatedStyle(() => ({ maxHeight: opened + (top - opened) * risen.value }));
 
+  // Nothing to say until both heights are known.
+  const fade = useAnimatedStyle(() => {
+    const left = shown.value > 0 ? contentHeight - shown.value - offset.value : 0;
+    return { opacity: Math.min(1, Math.max(0, left / FADE_LEAVES)) };
+  });
+
   return (
     <Animated.View style={cap} onLayout={(event) => setAbove(event.nativeEvent.layout.y)}>
       <BottomSheetScrollView
         {...scroll}
+        onLayout={(event) => {
+          shown.value = event.nativeEvent.layout.height;
+          onLayout?.(event);
+        }}
         onContentSizeChange={(width, size) => {
           setContentHeight(size);
           onContentSizeChange?.(width, size);
         }}
         scrollEventThrottle={16}
         onScroll={(event) => {
+          offset.value = event.nativeEvent.contentOffset.y;
           if (risen.value === 0 && event.nativeEvent.contentOffset.y > SCROLL_STARTS) {
             risen.value = withTiming(1, { duration: motion.slow, easing: Easing.inOut(Easing.quad) });
           }
           onScroll?.(event);
         }}
       />
+      <Animated.View style={[styles.fade, fade]}>
+        <View style={[styles.fill, gradient(`linear-gradient(180deg, ${sheetColor}00, ${sheetColor})`)]} />
+        <View style={styles.edge} />
+      </Animated.View>
     </Animated.View>
   );
 }
+
+const styles = StyleSheet.create({
+  fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: FADE, pointerEvents: "none" },
+  fill: { flex: 1 },
+  // Still seen when the cut falls on empty space, where a fade alone would not be.
+  edge: { height: 1, backgroundColor: colors.hairline },
+});
