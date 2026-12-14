@@ -16,7 +16,7 @@ import { Frame } from "../staff-days/ready";
 import { Big, CardBox, Face, Hint, Line, Option, Pills, Refusal, Section, SmallButton, Strip, monthOnly } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
 import { groupOf, jobLine, usePayScope } from "./data";
-import type { PayPerson } from "./data";
+import type { PayPerson, PayWay } from "./data";
 import { EMPTY_ROW, ZERO, dueDate, paise, rowIsSet, rowProblem, rupees, shiftMonth, usualOf } from "./logic";
 import type { SetupRow } from "./logic";
 import { DueDay, readDay } from "./due-day";
@@ -212,12 +212,14 @@ function FirstMonth({ today, people, rows, onBack }: { today: string; people: re
   const now = today.slice(0, 7);
   const [first, setFirst] = useState(now);
   const [day, setDay] = useState("1");
+  const [way, setWay] = useState<PayWay>("track");
   const n = readDay(day);
   const set = people.filter((p) => rowIsSet(rows[p.staffId]));
   const monthly = set.reduce((sum, p) => (rows[p.staffId]!.kind === "monthly" ? sum + paise(rows[p.staffId]!.amount) : sum), ZERO);
   const last = shiftMonth(now, -1);
   const next = shiftMonth(now, 1);
-  const added = (m: string) => t.nowSub(dayShort(dueDate(m, n ?? 1)));
+  const full = way === "full";
+  const added = (m: string) => full ? t.fullNow(monthOnly(m)) : t.nowSub(dayShort(dueDate(m, n ?? 1)));
   return (
     <ScreenFrame
       title={t.first}
@@ -230,13 +232,14 @@ function FirstMonth({ today, people, rows, onBack }: { today: string; people: re
           <Big
             title={t.start}
             loading={pending || start.isSuccess}
-            disabled={n === null}
+            disabled={n === null && !full}
             onPress={() =>
               void save(() =>
                 start.mutateAsync({
                   ...scope,
+                  way,
                   firstMonth: first,
-                  dueDay: n!,
+                  dueDay: n ?? 1,
                   people: set.map((p) => {
                     const r = rows[p.staffId]!;
                     const paid = r.kind !== "none";
@@ -251,16 +254,26 @@ function FirstMonth({ today, people, rows, onBack }: { today: string; people: re
       }
     >
       <ThemedText variant="name" style={styles.ask}>
+        {c.settings.how}
+      </ThemedText>
+      <View style={styles.options}>
+        {(["track", "full"] as const).map((v) => (
+          <Option key={v} title={c.settings[v]} sub={c.settings[`${v}Sub`]} on={v === way} onPress={() => setWay(v)} testID={`way-${v}`} />
+        ))}
+      </View>
+      <ThemedText variant="name" style={styles.askNext}>
         {t.firstTitle}
       </ThemedText>
       <View style={styles.options}>
-        <Option title={t.last(monthOnly(last))} sub={dueDate(last, n ?? 1) <= today ? t.lastSub : added(last)} on={first === last} onPress={() => setFirst(last)} testID="first-last" />
+        <Option title={t.last(monthOnly(last))} sub={full ? t.fullLast(monthOnly(last)) : dueDate(last, n ?? 1) <= today ? t.lastSub : added(last)} on={first === last} onPress={() => setFirst(last)} testID="first-last" />
         <Option title={t.now(monthOnly(now))} sub={added(now)} on={first === now} onPress={() => setFirst(now)} testID="first-now" />
         <Option title={t.next(monthOnly(next))} sub={added(next)} on={first === next} onPress={() => setFirst(next)} testID="first-next" />
       </View>
-      <Section title={c.settings.day}>
-        <DueDay value={day} onChange={setDay} />
-      </Section>
+      {full ? null : (
+        <Section title={c.settings.day}>
+          <DueDay value={day} onChange={setDay} />
+        </Section>
+      )}
       {people.length > set.length ? <Hint>{t.later(people.length - set.length)}</Hint> : null}
       <Refusal text={error} />
     </ScreenFrame>
@@ -275,5 +288,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", gap: spacing.sm },
   own: { marginTop: spacing.lg },
   ask: { marginBottom: spacing.md },
+  askNext: { marginTop: spacing.xl, marginBottom: spacing.md },
   options: { gap: spacing.sm },
 });

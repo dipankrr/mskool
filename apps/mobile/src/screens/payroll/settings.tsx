@@ -1,3 +1,5 @@
+import type { AppRouter } from "@repo/trpc";
+import type { inferRouterInputs } from "@trpc/server";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
@@ -10,15 +12,17 @@ import { roleLabel } from "../../lib/labels";
 import { trpc } from "../../lib/trpc";
 import { spacing } from "../../theme/tokens";
 import { dayShort, useSave } from "../staff-days/data";
-import { Big, CardBox, Face, Hint, Line, Option, Pills, Refusal, Section, SmallButton, monthOnly } from "../staff-days/ui";
+import { Big, CardBox, Face, Figures, Hint, Line, Option, Pills, Refusal, Section, Sheet, SmallButton, Toggle, monthOnly } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
 import { monthAndYear, usePayScope } from "./data";
 import { DueDay, readDay } from "./due-day";
-import { dueDate, noteLine, shiftMonth } from "./logic";
+import type { PayWay } from "./data";
+import { dueDate, noteLine, rupees, shiftMonth } from "./logic";
 import { PayrollReady } from "./ready";
 import type { PayReady } from "./ready";
 
 const t = c.settings;
+type Change = Omit<inferRouterInputs<AppRouter>["payroll"]["updateSettings"], "organizationId" | "schoolId">;
 
 export function PaySettingsScreen() {
   return <PayrollReady title={t.title}>{(info) => <Settings info={info} />}</PayrollReady>;
@@ -32,11 +36,16 @@ function Settings({ info }: { info: PayReady }) {
   const { pending, error, save } = useSave();
   const [day, setDay] = useState(String(info.settings.dueDay));
   const [first, setFirst] = useState(info.settings.firstMonth);
+  const [to, setTo] = useState<PayWay | null>(null);
+  const { way, nextWay } = info.settings;
+  const full = way === "full" || nextWay?.way === "full";
+  const locked = !can.manage || pending;
+  const change = (part: Change) => void save(() => update.mutateAsync({ ...scope, ...part }));
   const n = readDay(day);
   const now = info.today.slice(0, 7);
   const firsts = [...new Set([info.settings.firstMonth, shiftMonth(now, -1), now, shiftMonth(now, 1)])].sort();
   const changed = n !== info.settings.dueDay || first !== info.settings.firstMonth;
-  const next = info.latestMonth ? info.nextMonth.month : first;
+  const next = nextWay?.way === "track" ? nextWay.month : info.latestMonth ? info.nextMonth.month : first;
 
   return (
     <ScreenFrame
@@ -48,14 +57,23 @@ function Settings({ info }: { info: PayReady }) {
     >
       <Section title={t.how} style={styles.top}>
         <View style={styles.options}>
-          <Option title={t.track} sub={t.trackSub} on onPress={() => undefined} />
-          <Option title={t.full} sub={t.fullSub} on={false} disabled onPress={() => undefined} />
+          {(["track", "full"] as const).map((v) => (
+            <Option key={v} title={t[v]} sub={t[`${v}Sub`]} on={v === way} disabled={locked || Boolean(nextWay)} onPress={() => (v === way ? undefined : setTo(v))} testID={`way-${v}`} />
+          ))}
         </View>
+        {nextWay ? (
+          <CardBox style={styles.note}>
+            <Line last title={t.nextWay(t[nextWay.way], monthAndYear(nextWay.month))} lines={3} right={can.manage ? <SmallButton title={t.undoWay} disabled={pending} onPress={() => change({ way })} testID="way-undo" /> : null} />
+          </CardBox>
+        ) : null}
       </Section>
-      <Section title={t.day}>
-        {can.manage ? <DueDay value={day} onChange={setDay} /> : null}
-        {n === null ? null : <Hint>{t.daySub(monthOnly(next), dayShort(dueDate(next, n)))}</Hint>}
-      </Section>
+      {full ? <FullSettings info={info} locked={locked} change={change} /> : null}
+      {way === "full" && !nextWay ? null : (
+        <Section title={t.day}>
+          {can.manage ? <DueDay value={day} onChange={setDay} /> : null}
+          {n === null ? null : <Hint>{t.daySub(monthOnly(next), dayShort(dueDate(next, n)))}</Hint>}
+        </Section>
+      )}
       <Section title={t.first}>
         {info.latestMonth || !can.manage ? (
           <>
@@ -88,8 +106,80 @@ function Settings({ info }: { info: PayReady }) {
           </View>
         ) : null}
       </Section>
+      {to ? <SwitchSheet to={to} from={info.settings.wayChangesFrom} onClose={() => setTo(null)} /> : null}
     </ScreenFrame>
   );
 }
 
-const styles = StyleSheet.create({ top: { marginTop: 0 }, options: { gap: spacing.sm }, link: { alignItems: "flex-start", marginTop: spacing.md } });
+/** Changing the way is a decision about the coming months, so it says which ones first. */
+function SwitchSheet({ to, from, onClose }: { to: PayWay; from: string; onClose: () => void }) {
+  const { scope } = usePayScope();
+  const update = trpc.payroll.updateSettings.useMutation();
+  const { pending, error, save } = useSave(onClose);
+  return (
+    <Sheet
+      title={t.switchTitle[to](monthOnly(from))}
+      onClose={onClose}
+      locked={pending}
+      testID="switch-way"
+      footer={
+        <>
+          <Big title={t.switchSave} loading={pending} onPress={() => void save(() => update.mutateAsync({ ...scope, way: to }))} testID="switch-go" />
+          <Big title={c.cancel} tone="plain" disabled={pending} onPress={onClose} />
+        </>
+      }
+    >
+      <Hint>{t.switchBody[to]}</Hint>
+      <Refusal text={error} />
+    </Sheet>
+  );
+}
+
+const EXAMPLE = 36_000;
+const twoDays = (days: number) => `−${rupees(`${Math.round((EXAMPLE / days) * 2)}.00`)}`;
+
+/** What only matters once unpaid days change the pay (frame 44). The sums use one salary, so the choice is easy to judge. */
+function FullSettings({ info, locked, change }: { info: PayReady; locked: boolean; change: (part: Change) => void }) {
+  const { dayBasis, unpaidFrom, unusedLeaveTypeId } = info.settings;
+  const types = info.payOutTypes;
+  const basis = [
+    ["month", t.basisMonth, t.basisMonthSub],
+    ["fixed_30", t.basis30, t.basis30Sub],
+    ["fixed_26", t.basis26, t.basis26Sub],
+  ] as const;
+  return (
+    <>
+      <Section title={t.basis}>
+        <View style={styles.options}>
+          {basis.map(([value, title, sub]) => (
+            <Option key={value} title={title} sub={sub} on={value === dayBasis} disabled={locked} onPress={() => (value === dayBasis ? undefined : change({ dayBasis: value }))} testID={`basis-${value}`} />
+          ))}
+        </View>
+        <Hint>{t.example(rupees(`${EXAMPLE}.00`))}</Hint>
+        <Figures
+          style={styles.note}
+          items={[
+            { key: "month", value: twoDays(30), label: t.exampleMonth },
+            { key: "30", value: twoDays(30), label: t.basis30 },
+            { key: "26", value: twoDays(26), label: t.basis26 },
+          ]}
+        />
+        {info.settings.way === "full" ? <Hint>{t.draftMoves(monthOnly(info.nextMonth.month))}</Hint> : null}
+      </Section>
+      <Section title={t.from}>
+        <View style={styles.options}>
+          <Option title={t.fromAttendance} sub={info.attendanceOn ? t.fromAttendanceSub : t.fromNotStarted} on={unpaidFrom === "attendance"} disabled={locked || !info.attendanceOn} onPress={() => change({ unpaidFrom: "attendance" })} testID="from-attendance" />
+          <Option title={t.fromTyped} sub={t.fromTypedSub} on={unpaidFrom === "typed"} disabled={locked} onPress={() => change({ unpaidFrom: "typed" })} testID="from-typed" />
+        </View>
+      </Section>
+      {types.length && unpaidFrom === "attendance" ? (
+        <CardBox style={styles.more}>
+          <Toggle title={t.unused} sub={t.unusedSub} value={Boolean(unusedLeaveTypeId)} disabled={locked} onChange={(on) => change({ unusedLeaveTypeId: on ? types[0]!.id : null })} testID="pay-unused" />
+        </CardBox>
+      ) : null}
+      {unusedLeaveTypeId && types.length > 1 ? <Pills scroll label={t.unusedWhich} value={unusedLeaveTypeId} onChange={(id) => change({ unusedLeaveTypeId: id })} options={types.map((x) => ({ value: x.id, label: x.name }))} testIDPrefix="unused" /> : null}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({ top: { marginTop: 0 }, options: { gap: spacing.sm }, note: { marginTop: spacing.sm }, more: { marginTop: spacing.lg, marginBottom: spacing.md }, link: { alignItems: "flex-start", marginTop: spacing.md } });

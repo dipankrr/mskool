@@ -183,6 +183,11 @@ export const staffDaysCopy = {
     refused: "Sent back with the reason.",
   },
 
+  closed: {
+    title: "This month's pay is final.",
+    sub: "Its attendance can't change. A correction goes into the next month's pay.",
+    cell: "This month's pay is final, so this day can't change.",
+  },
   month: {
     title: "By month",
     previous: "Month before",

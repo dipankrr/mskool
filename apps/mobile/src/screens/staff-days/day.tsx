@@ -26,7 +26,7 @@ import { MarkSheet } from "./mark-sheet";
 import { PickPerson } from "./pick-person";
 import { AttendanceReady } from "./ready";
 import type { ReadyInfo } from "./ready";
-import { Bar, Big, CardBox, Face, Figures, Label, Line, Option, Refusal, Section, Sheet, SmallButton, StepBar, Strip } from "./ui";
+import { Bar, Big, CardBox, ClosedStrip, Face, Figures, Label, Line, Option, Refusal, Section, Sheet, SmallButton, StepBar, Strip } from "./ui";
 
 const t = c.day;
 type Clash = { people: { staffId: string; seen: string; mark: StaffMark }[]; conflicts: { staffId: string; name: string; by: string | null; state: StaffDayState }[] };
@@ -119,10 +119,10 @@ function DayBody({ data, info, frame, go, say }: { data: Day; info: ReadyInfo; f
   const expected = people.filter((p) => !off.includes(p) && p.state.kind !== "out");
   const someSaved = expected.some((p) => isMarked(p.state));
   const missing = expected.filter((p) => p.state.kind === "unmarked");
-  const onPhones = data.checkIn !== null && !future && expected.length > 0;
+  const onPhones = data.checkIn !== null && !future && !data.closed && expected.length > 0;
   const touched = Object.keys(edits).length > 0;
   /** A finished day is read first and changed on purpose, so a stray tap can't alter it. */
-  const reading = !onPhones && (!can.mark || (someSaved && !missing.length && !editing && !touched));
+  const reading = !onPhones && (!can.mark || data.closed || (someSaved && !missing.length && !editing && !touched));
 
   const drafts = new Map(people.map((p): [string, Draft] => [p.staffId, p.staffId in edits ? edits[p.staffId]!.mark : reading || onPhones ? draftOf(p.state) : firstDraft(p)]));
   const draftOfPerson = (p: DayPerson) => drafts.get(p.staffId) ?? null;
@@ -173,6 +173,7 @@ function DayBody({ data, info, frame, go, say }: { data: Day; info: ReadyInfo; f
   const [gap, ...moreGaps] = data.gaps;
   const notices = (
     <>
+      {data.closed ? <ClosedStrip /> : null}
       {can.mark && gap ? (
         <Strip
           tone="caution"
@@ -238,7 +239,7 @@ function DayBody({ data, info, frame, go, say }: { data: Day; info: ReadyInfo; f
           </CardBox>
         </Section>
       ) : null}
-      {!reading && !future && can.mark && worked.length < off.length ? (
+      {!reading && !future && can.mark && !data.closed && worked.length < off.length ? (
         <Pressable accessibilityRole="button" onPress={() => setPicking(true)} style={styles.add} testID="add-worked">
           <AppIcon name="add" size={18} color={colors.accentDeep} />
           <ThemedText variant="bodyStrong" color={colors.accentDeep}>
@@ -419,7 +420,7 @@ function DayBody({ data, info, frame, go, say }: { data: Day; info: ReadyInfo; f
                 <ThemedText variant="name">{t.inOut(sums.in, sums.out)}</ThemedText>
                 {data.lastSaved ? <ThemedText variant="meta">{t.savedBy(data.lastSaved.by, whenOf(data.lastSaved.at, today))}</ThemedText> : null}
               </View>
-              {can.mark ? <SmallButton title={t.change} onPress={() => setEditing(true)} testID="change-day" /> : null}
+              {can.mark && !data.closed ? <SmallButton title={t.change} onPress={() => setEditing(true)} testID="change-day" /> : null}
             </View>
             <Bar parts={barParts(sums)} />
           </CardBox>
@@ -436,7 +437,7 @@ function DayBody({ data, info, frame, go, say }: { data: Day; info: ReadyInfo; f
                   title={p.name}
                   sub={describe(p.state, types)}
                   right={
-                    can.mark && p.state.kind === "absent" ? (
+                    can.mark && !data.closed && p.state.kind === "absent" ? (
                       <SmallButton title={t.addLeave} icon="add" tone="good" onPress={() => router.push({ pathname: "/staff-days/leave-form", params: { staffId: p.staffId, from: date } })} accessibilityLabel={`${t.addLeave}: ${p.name}`} />
                     ) : null
                   }

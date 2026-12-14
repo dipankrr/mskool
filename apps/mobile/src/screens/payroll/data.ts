@@ -21,10 +21,17 @@ export type PayrollHome = Out["home"];
 export type PayMonth = Out["month"];
 export type PayPerson = PayMonth["people"][number];
 export type PaySlip = PayMonth["slips"][number];
+/** A slip, or a draft of one: the draft has no id until the month is final. */
+export type SlipLike = Omit<PaySlip, "id"> & { id?: string };
+export type SlipDetail = NonNullable<SlipLike["detail"]>;
+export type PayDraft = NonNullable<PayMonth["draft"]>;
+export type DraftPerson = PayDraft["people"][number];
+export type PayWay = PayMonth["way"];
 export type PayWaiting = PayMonth["waiting"][number];
 export type PayPayment = PayMonth["payments"][number];
 export type PayDue = Out["dues"]["dues"][number];
 export type SalaryRow = Out["salaries"]["current"][number];
+export type SalaryPreview = Out["salaryPreview"];
 export type PersonPage = Out["person"];
 export type PayAdvance = Out["advances"]["advances"][number];
 export type LedgerLine = Out["ledger"]["lines"]["lines"][number];
@@ -78,7 +85,7 @@ export const byId = <T extends { staffId: string }>(rows: readonly T[]): Map<str
 
 /** Unpaid and not on hold: what a payment may be recorded against. */
 export const payable = (slip: Pick<PaySlip, "left" | "held">) => !slip.held && paise(slip.left) > ZERO;
-export const slipTarget = (slip: PaySlip, name: string): PayTarget => ({ kind: "month", id: slip.id, staffId: slip.staffId, name, month: slip.month, left: slip.left });
+export const slipTarget = (slip: Pick<PaySlip, "id" | "staffId" | "month" | "left">, name: string): PayTarget => ({ kind: "month", id: slip.id, staffId: slip.staffId, name, month: slip.month, left: slip.left });
 export const dueTarget = (due: PayDue, name: string): PayTarget => ({ kind: due.kind, id: due.id, staffId: due.staffId, name, month: due.month, left: due.left });
 
 /** "Paid 1 Dec, bank" for the newest payment that still counts. */
@@ -88,7 +95,7 @@ export function paidLine(payments: readonly PayPayment[], slipId: string): strin
 }
 
 /** Why someone's pay isn't the usual this month, in a few words. */
-export function slipNote(slip: PaySlip, person: PayPerson | undefined, usual?: { net: string | null; raisedOn: string | null }): string | null {
+export function slipNote(slip: SlipLike, person: PayPerson | undefined, usual?: { net: string | null; raisedOn: string | null }): string | null {
   const inMonth = (d: string | null | undefined) => d?.slice(0, 7) === slip.month;
   return noteLine([
     inMonth(person?.leftOn) ? c.left(dayShort(person!.leftOn!)) : inMonth(person?.joinedOn) ? c.joined(dayShort(person!.joinedOn!)) : null,

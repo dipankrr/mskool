@@ -21,7 +21,7 @@ import type { DayTone } from "./logic";
 import { AttendanceReady } from "./ready";
 import type { ReadyInfo } from "./ready";
 import { registerHtml } from "./register-html";
-import { CardBox, Face, Line, MonthBar, Pills, Refusal, Section, monthName } from "./ui";
+import { CardBox, ClosedStrip, Face, Line, MonthBar, Pills, Refusal, Section, monthName } from "./ui";
 
 const t = c.month;
 
@@ -89,6 +89,7 @@ function Month({ info }: { info: ReadyInfo }) {
         <EmptyState icon="calendar" title={t.empty} message={t.emptySub} style={styles.gap} />
       ) : (
         <>
+          {data.closed ? <ClosedStrip /> : null}
           <View style={styles.gap}>
             <Pills
               scroll

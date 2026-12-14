@@ -96,6 +96,11 @@ function Salary({ info, page, refreshing, onRefresh }: { info: PayReady; page: P
       </CardBox>
       {isLocked(person) && can.manage ? <Hint>{c.slip.own}</Hint> : null}
       {person.leftOn ? <Strip tone="neutral" icon="leave" text={t.leftNote(dayShort(person.leftOn))} /> : null}
+      {person.leftOn && (info.settings.way === "full" || slips.some((s) => s.detail)) ? (
+        <View style={styles.acts}>
+          <SmallButton title={c.settlement.open} icon="document" onPress={() => router.push({ pathname: "/payroll/settlement", params: { staffId: person.staffId } })} testID="salary-settlement" />
+        </View>
+      ) : null}
       <Figures
         style={styles.gap}
         items={[

@@ -7,15 +7,16 @@ import { ErrorCard } from "../../components/error-card";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
+import { useDebounced } from "../../hooks/use-debounced";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
 import { dayShort, useSave } from "../staff-days/data";
-import { Big, CardBox, DateBox, Field, Hint, Label, Pills, Refusal, SmallButton, Strip } from "../staff-days/ui";
+import { Big, CardBox, DateBox, Field, Hint, Label, Pills, Refusal, SmallButton, Strip, monthOnly } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
 import { monthAndYear, usePayScope } from "./data";
-import type { PersonPage, SalaryRow } from "./data";
-import { ZERO, paise, rupees, shiftMonth, sum, toDigits } from "./logic";
+import type { PersonPage, SalaryPreview, SalaryRow } from "./data";
+import { ZERO, paise, rupees, shiftMonth, signedRupees, sum, toDigits } from "./logic";
 import { PayrollReady } from "./ready";
 import type { PayReady } from "./ready";
 import { Amount } from "./sheets";
@@ -30,9 +31,9 @@ export function SalaryFormScreen() {
 
 function Loader({ info }: { info: PayReady }) {
   const { scope, can, isLocked } = usePayScope();
-  const { staffId } = useLocalSearchParams<{ staffId: string }>();
+  const { staffId, month } = useLocalSearchParams<{ staffId: string; month?: string }>();
   const page = trpc.payroll.person.useQuery({ ...scope, staffId });
-  if (page.data && can.manage && !isLocked(page.data.person)) return <Form info={info} page={page.data} />;
+  if (page.data && can.manage && !isLocked(page.data.person)) return <Form info={info} page={page.data} month={month} />;
   return (
     <ScreenFrame title={page.data?.person.name ?? c.salaries.title} titleInTopRow compactTitle backAccessibilityLabel={c.back}>
       {page.data ? <EmptyState icon="lock" title={c.slip.own} /> : page.error ? <ErrorCard cause={page.error} onRetry={() => void page.refetch()} /> : <Skeleton height={320} />}
@@ -40,7 +41,7 @@ function Loader({ info }: { info: PayReady }) {
   );
 }
 
-function Form({ info, page }: { info: PayReady; page: PersonPage }) {
+function Form({ info, page, month }: { info: PayReady; page: PersonPage; /** The draft waiting on a first salary. */ month?: string }) {
   const { scope } = usePayScope();
   const { person, salaries } = page;
   const current = salaries.find((s) => s.effectiveFrom <= info.today) ?? salaries[0] ?? null;
@@ -52,7 +53,8 @@ function Form({ info, page }: { info: PayReady; page: PersonPage }) {
   const [more, setMore] = useState(Boolean(cuts.esi || cuts.tds));
   // A raise usually starts with the month that isn't added yet. A first salary
   // starts with the month they are waiting on, so they join it.
-  const first = info.latestMonth ? (current ? shiftMonth(info.latestMonth, 1) : info.latestMonth) : info.today.slice(0, 7);
+  const full = info.settings.way === "full" || info.settings.nextWay?.way === "full";
+  const first = month ?? (info.nextMonth.way === "full" ? info.nextMonth.month : info.latestMonth ? (current ? shiftMonth(info.latestMonth, 1) : info.latestMonth) : info.today.slice(0, 7));
   const start = `${first}-01`;
   const [from, setFrom] = useState(!current && person.joinedOn && person.joinedOn > start ? person.joinedOn : start);
   const [note, setNote] = useState("");
@@ -63,6 +65,21 @@ function Form({ info, page }: { info: PayReady; page: PersonPage }) {
   const quick = current ? [start, `${shiftMonth(first, 1)}-01`] : [];
   const keeps = current && info.latestMonth && from.slice(0, 7) <= info.latestMonth ? info.latestMonth : current ? shiftMonth(from.slice(0, 7), -1) : null;
   const daily = kind === "daily";
+  const ready = !tooMuch && (kind === "none" || paise(amount) > ZERO);
+  const terms = {
+    staffId: person.staffId,
+    payKind: kind,
+    amount: kind === "none" ? "0" : amount,
+    pf: (kind !== "none" && cuts.pf) || "0",
+    esi: (kind !== "none" && cuts.esi) || "0",
+    professionalTax: (kind !== "none" && cuts.professionalTax) || "0",
+    tds: (kind !== "none" && cuts.tds) || "0",
+    effectiveFrom: from,
+  };
+  // What it does to a draft, and what a finalised month would still owe. Asked once typing stops.
+  const now = JSON.stringify(terms);
+  const asked = useDebounced(now, 500);
+  const preview = trpc.payroll.salaryPreview.useQuery({ ...scope, ...(JSON.parse(asked) as typeof terms) }, { enabled: full && ready && asked === now, placeholderData: (was) => was });
 
   const cutBox = (key: keyof typeof cuts) => (
     <Amount key={key} style={styles.grow} label={c.slip[key]} value={cuts[key]} placeholder={c.setup.none} onChange={(v) => setCuts((x) => ({ ...x, [key]: v }))} testID={`cut-${key}`} />
@@ -77,23 +94,8 @@ function Form({ info, page }: { info: PayReady; page: PersonPage }) {
         <Big
           title={t.save}
           loading={pending}
-          disabled={tooMuch || (kind !== "none" && paise(amount) <= ZERO)}
-          onPress={() =>
-            void save(() =>
-              set.mutateAsync({
-                ...scope,
-                staffId: person.staffId,
-                payKind: kind,
-                amount: kind === "none" ? "0" : amount,
-                pf: (kind !== "none" && cuts.pf) || "0",
-                esi: (kind !== "none" && cuts.esi) || "0",
-                professionalTax: (kind !== "none" && cuts.professionalTax) || "0",
-                tds: (kind !== "none" && cuts.tds) || "0",
-                effectiveFrom: from,
-                note: note.trim() || undefined,
-              }),
-            )
-          }
+          disabled={!ready}
+          onPress={() => void save(() => set.mutateAsync({ ...scope, ...terms, note: note.trim() || undefined }))}
           testID="salary-save"
         />
       }
@@ -131,6 +133,7 @@ function Form({ info, page }: { info: PayReady; page: PersonPage }) {
       <View style={styles.row}>
         <DateBox label={quick.length ? t.otherDate : t.from} value={from} text={longDay(from)} onChange={setFrom} testID="salary-from" />
       </View>
+      {full && ready && preview.data ? <Preview preview={preview.data} /> : null}
       {kind === "none" ? null : (
         <>
           <Label text={t.off} right={c.optional} />
@@ -152,16 +155,31 @@ function Form({ info, page }: { info: PayReady; page: PersonPage }) {
         </>
       )}
       <Field label={t.note} right={c.optional} placeholder={t.notePh} value={note} maxLength={255} onChangeText={setNote} testID="salary-note" />
-      {keeps ? <Strip tone="neutral" icon="history" text={t.keeps(monthAndYear(keeps))} /> : null}
+      {!full && keeps ? <Strip tone="neutral" icon="history" text={t.keeps(monthAndYear(keeps))} /> : null}
       <Refusal text={error} />
     </ScreenFrame>
   );
+}
+
+/** What saving would change, before it is saved: the draft's new pay, and what final months still owe. */
+function Preview({ preview }: { preview: SalaryPreview }) {
+  const { draft, arrears } = preview;
+  const p = t;
+  const month = draft ? monthOnly(draft.month) : "";
+  const line = !draft ? null : draft.after === null || draft.before === draft.after ? p.previewSame(month) : draft.before === null ? p.previewFirst(month, rupees(draft.after)) : p.preview(month, rupees(draft.before), rupees(draft.after));
+  const text = [line, arrears ? p.previewArrears(signedRupees(arrears.amount), monthOnly(arrears.month)) : null].filter(Boolean).join(" ");
+  return text ? (
+    <View style={styles.preview}>
+      <Strip tone="neutral" icon="history" text={text} testID="salary-preview" />
+    </View>
+  ) : null;
 }
 
 const styles = StyleSheet.create({
   grow: { flex: 1 },
   now: { padding: spacing.lg },
   gap: { marginTop: spacing.md },
+  preview: { marginTop: spacing.sm },
   gapLine: { marginTop: spacing.xs, marginLeft: spacing.xs },
   row: { flexDirection: "row", gap: spacing.sm },
   more: { alignItems: "flex-start", marginTop: spacing.md },

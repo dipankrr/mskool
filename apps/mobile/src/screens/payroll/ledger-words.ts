@@ -11,6 +11,7 @@ export function lineLabel(l: Pick<LedgerLine, "kind" | "month">): string {
   const month = l.month ? monthAndYear(l.month) : "";
   if (l.kind === "month_added") return t.monthPay(month);
   if (l.kind === "month_changed") return t.monthChanged(month);
+  if (l.kind === "month_reopened") return t.monthReopened(month);
   if (l.kind === "payment") return month ? t.paidFor(month) : t.paidOld;
   return t.kinds[l.kind] ?? l.kind;
 }

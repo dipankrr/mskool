@@ -40,6 +40,7 @@ function Year({ info }: { info: PayReady }) {
   const months = data ? monthsOfYear(data.year).map((month) => ({ month, slips: slips.filter((s) => s.month === month) })) : [];
   const netOf = (rows: readonly PaySlip[]) => sum(rows.map((s) => s.net));
   const top = months.reduce((n, m) => (netOf(m.slips) > n ? netOf(m.slips) : n), 1n);
+  const draft = data?.draft && monthsOfYear(data.year).includes(data.draft.month) ? data.draft : null;
   const added = months.filter((m) => m.slips.length).reverse();
   const rows = [...new Set(slips.map((s) => s.staffId))]
     .map((id) => ({ person: people.get(id), slips: slips.filter((s) => s.staffId === id) }))
@@ -81,6 +82,11 @@ function Year({ info }: { info: PayReady }) {
               })}
             </View>
           </CardBox>
+          {draft ? (
+            <CardBox style={styles.gap}>
+              <Line last title={monthOnly(draft.month)} sub={t.monthSub(draft.ready)} right={<MoneyEnd amount={rupees(draft.net)} word={t.draft} tone={colors.tone.caution.fg} />} onPress={() => router.push({ pathname: "/payroll", params: { month: draft.month } })} testID="year-draft" />
+            </CardBox>
+          ) : null}
           {added.length ? (
             <>
               <CardBox style={styles.gap}>
@@ -105,13 +111,14 @@ function Year({ info }: { info: PayReady }) {
                 <CardBox>
                   {rows.map((r, i) => {
                     const left = sum(r.slips.map((s) => s.left));
+                    const unpaid = r.slips.reduce((n, s) => n + (s.detail?.unpaid ?? 0), 0);
                     return (
                       <Line
                         key={r.person!.staffId}
                         last={i === rows.length - 1}
                         leading={<Face name={r.person!.name} group={groupOf(r.person!)} />}
                         title={r.person!.name}
-                        sub={t.count(r.slips.length)}
+                        sub={[t.count(r.slips.length), unpaid ? t.unpaid(unpaid) : null].filter(Boolean).join(" · ")}
                         right={<MoneyEnd amount={rupees(netOf(r.slips))} word={left > ZERO ? t.due(rupees(left)) : null} tone={colors.tone.caution.fg} />}
                         onPress={() => router.push({ pathname: "/payroll/salary", params: { staffId: r.person!.staffId } })}
                         testID={`year-person-${r.person!.employeeCode}`}
@@ -121,7 +128,7 @@ function Year({ info }: { info: PayReady }) {
                 </CardBox>
               </Section>
             </>
-          ) : (
+          ) : draft ? null : (
             <EmptyState icon="wallet" title={t.none} style={styles.gap} />
           )}
         </>

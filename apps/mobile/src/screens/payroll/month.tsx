@@ -13,11 +13,12 @@ import { dayShort, useSave, usePull } from "../staff-days/data";
 import { Big, CardBox, Face, Hint, Line, MonthBar, Pills, Refusal, Section, Sheet, Strip, monthOnly } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
 import { byId, groupOf, jobLine, paidLine, payable, slipNote, useDocument, usePayScope } from "./data";
-import type { PayMonth, PayPerson, PaySlip, PayWaiting } from "./data";
+import type { PayMonth, PayPerson, PayWaiting, SlipLike } from "./data";
 import { ZERO, paise, rupees, sum } from "./logic";
 import { Foot, MoneyEnd } from "./parts";
 import { PayrollReady } from "./ready";
 import type { PayReady } from "./ready";
+import { RunMonth } from "./run-month";
 import { AddToMonthSheet } from "./sheets";
 
 const t = c.month;
@@ -27,9 +28,12 @@ export function PayrollMonthScreen() {
   return <PayrollReady title={c.title}>{(info) => <Month info={info} />}</PayrollReady>;
 }
 
+/** In full payroll the page is about the draft from its last day on, or while there is nothing else. */
+const startMonth = (info: PayReady) => (!info.latestMonth || (info.nextMonth.way === "full" && info.nextMonth.dueOn <= info.today) ? info.nextMonth.month : info.latestMonth);
+
 export const openSlip = (staffId: string, month: string) => router.push({ pathname: "/payroll/slip", params: { staffId, month } });
 
-export function statusOf(slip: PaySlip): { word: string; tone: string } {
+export function statusOf(slip: SlipLike): { word: string; tone: string } {
   if (slip.held) return { word: c.status.held, tone: colors.tone.neutral.fg };
   if (paise(slip.left) <= ZERO) return paise(slip.net) > ZERO ? { word: c.status.paid, tone: colors.accentDeep } : { word: c.status.none, tone: colors.muted };
   return paise(slip.paid) > ZERO ? { word: c.status.part(rupees(slip.left)), tone: colors.tone.caution.fg } : { word: c.status.toPay, tone: colors.tone.caution.fg };
@@ -38,7 +42,7 @@ export function statusOf(slip: PaySlip): { word: string; tone: string } {
 function Month({ info }: { info: PayReady }) {
   const { scope, can, isLocked } = usePayScope();
   const params = useLocalSearchParams<{ month?: string }>();
-  const [month, setMonth] = useState(params.month ?? info.latestMonth ?? info.nextMonth.month);
+  const [month, setMonth] = useState(params.month ?? startMonth(info));
   const [show, setShow] = useState<"all" | "toPay" | "paid">("all");
   const [adding, setAdding] = useState<PayWaiting | null>(null);
   const [askAdd, setAskAdd] = useState(false);
@@ -53,6 +57,8 @@ function Month({ info }: { info: PayReady }) {
   const paid = slips.filter((s) => paise(s.left) <= ZERO);
   const shown = show === "toPay" ? slips.filter((s) => paise(s.left) > ZERO) : show === "paid" ? paid : slips;
   const left = sum(slips.map((s) => s.left));
+  // Each month keeps the way it was run, so going back through them can change the page.
+  if (data?.way === "full") return <RunMonth key={month} info={info} data={data} onMonth={setMonth} pull={pull} />;
 
   const footer = !data ? undefined : !data.added ? (
     can.manage && data.month === info.nextMonth.month && data.slips.length ? (

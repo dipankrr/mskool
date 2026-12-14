@@ -247,6 +247,9 @@ export function Strip({ tone, icon, title, text, onPress, testID }: { tone: "cau
   );
 }
 
+/** A month whose pay is final keeps its attendance as it was (ADR-091). */
+export const ClosedStrip = () => <Strip tone="neutral" icon="lock" title={c.closed.title} text={c.closed.sub} testID="closed-strip" />;
+
 /** The white bar with arrows either side: a day, or a month. */
 export function StepBar({
   label,

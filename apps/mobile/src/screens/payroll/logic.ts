@@ -11,6 +11,12 @@ export const paise = (amount: string | null | undefined): bigint => parseMoney(a
 export const wire = (amount: bigint): string => toMoneyString(amount);
 /** "₹32,000" */
 export const rupees = (amount: string | bigint): string => formatMoney(typeof amount === "bigint" ? toMoneyString(amount) : amount);
+/** A slip line can take away: "−₹2,400". */
+export const signedRupees = (amount: string | bigint, plus = false): string => {
+  const n = typeof amount === "bigint" ? amount : paise(amount);
+  // The joiner keeps "−₹550" on one line.
+  return n < ZERO ? `−\u2060${rupees(-n)}` : `${plus && n > ZERO ? "+" : ""}${rupees(n)}`;
+};
 export const sum = (amounts: readonly string[]): bigint => amounts.reduce((n, a) => n + paise(a), ZERO);
 
 /** Salaries are whole rupees, so a box keeps digits only: "₹32,000" and "32 000" both read as 32000. */

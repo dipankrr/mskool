@@ -18,7 +18,7 @@ import { MarkSheet } from "./mark-sheet";
 import { MonthGrid } from "./month-grid";
 import { AttendanceReady } from "./ready";
 import type { ReadyInfo } from "./ready";
-import { Big, Figures, Hint, Label, Line, MonthBar, Option, Refusal, Sheet, SmallButton } from "./ui";
+import { Big, ClosedStrip, Figures, Hint, Label, Line, MonthBar, Option, Refusal, Sheet, SmallButton } from "./ui";
 
 const t = c.person;
 
@@ -46,7 +46,7 @@ function PersonMonth({ info }: { info: ReadyInfo }) {
       backAccessibilityLabel={c.back}
       {...pull}
       footer={
-        can.mark && row ? (
+        can.mark && row && !data?.closed ? (
           <Big title={t.record} icon="add" onPress={() => router.push({ pathname: "/staff-days/leave-form", params: { staffId: params.staffId } })} testID="record-leave" />
         ) : undefined
       }
@@ -66,6 +66,7 @@ function PersonMonth({ info }: { info: ReadyInfo }) {
         <EmptyState icon="calendar" title={c.month.empty} message={c.month.emptySub} style={styles.gap} />
       ) : (
         <>
+          {data.closed ? <ClosedStrip /> : null}
           <Figures
             style={styles.gap}
             items={[
@@ -143,7 +144,8 @@ function DaySheet({ person, date, today, types, choice, onClose }: { person: Per
         <>
           {data.checkIn ? <Hint>{t.checkedIn(timeOf(data.checkIn.at), metres(data.checkIn.distance))}</Hint> : null}
           {date > today ? <Hint>{t.future}</Hint> : null}
-          {can.mark && date <= today ? (
+          {data.closed ? <Hint>{c.closed.cell}</Hint> : null}
+          {can.mark && date <= today && !data.closed ? (
             offDay ? (
               <>
                 <Label text={t.offAsk} />

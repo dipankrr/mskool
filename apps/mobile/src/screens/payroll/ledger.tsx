@@ -11,13 +11,14 @@ import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
 import { dayShort, usePull } from "../staff-days/data";
-import { CardBox, Face, Line, Pills, Section, SmallButton } from "../staff-days/ui";
+import { CardBox, Face, Line, Pills, Section, SmallButton, Strip, monthOnly } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
 import { byId, groupOf, usePayScope } from "./data";
 import { ZERO, paise, rupees } from "./logic";
 import { lineAmount, lineLabel } from "./ledger-words";
 import { MoneyEnd } from "./parts";
 import { PayrollReady } from "./ready";
+import type { PayReady } from "./ready";
 import { YearBar } from "./year-bar";
 
 const t = c.ledger;
@@ -25,12 +26,12 @@ const PAGE = 50;
 
 /** Everything added, paid or given early (frames 47 and 49). */
 export function PayLedgerScreen() {
-  return <PayrollReady title={t.title}>{() => <Ledger />}</PayrollReady>;
+  return <PayrollReady title={t.title}>{(info) => <Ledger info={info} />}</PayrollReady>;
 }
 
 export const openPersonLedger = (staffId: string) => router.push({ pathname: "/payroll/person-ledger", params: { staffId } });
 
-function Ledger() {
+function Ledger({ info }: { info: PayReady }) {
   const { scope } = usePayScope();
   const [year, setYear] = useState<number>();
   const [view, setView] = useState<"person" | "line">("person");
@@ -69,6 +70,9 @@ function Ledger() {
               </ThemedText>
             </View>
           </CardBox>
+          {info.nextMonth.way === "full" && info.nextMonth.month <= info.today.slice(0, 7) ? (
+            <Strip tone="neutral" icon="document" title={t.draft(monthOnly(info.nextMonth.month))} text={t.draftSub} onPress={() => router.push({ pathname: "/payroll", params: { month: info.nextMonth.month } })} testID="ledger-draft" />
+          ) : null}
           <View style={styles.pills}>
             <Pills
               value={view}
