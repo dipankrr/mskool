@@ -1,9 +1,9 @@
 import type { UploadTicket } from "@repo/contracts";
 import { fetch } from "expo/fetch";
-import { File } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 
 import { copy } from "./copy";
+import { openLocalFile } from "./local-file";
 
 /**
  * DIRECT UPLOADS (ADR-063). A picked image is shrunk on the phone to save
@@ -41,7 +41,7 @@ export async function prepareImage(
       : await rendered.saveAsync({ compress: 0.9, format: SaveFormat.JPEG });
   return {
     uri: saved.uri,
-    sizeBytes: new File(saved.uri).size,
+    sizeBytes: (await openLocalFile(saved.uri)).sizeBytes,
     contentType: format === "png" ? "image/png" : "image/jpeg",
   };
 }
@@ -58,10 +58,11 @@ export class UploadFailedError extends Error {
 export async function putToUploadLink(ticket: UploadTicket, image: PreparedImage): Promise<void> {
   let response: Response;
   try {
+    const { body } = await openLocalFile(image.uri);
     response = await fetch(ticket.url, {
       method: "PUT",
       headers: ticket.headers,
-      body: new File(image.uri),
+      body,
     });
   } catch (cause) {
     console.warn("[upload] PUT failed before a response", cause);
