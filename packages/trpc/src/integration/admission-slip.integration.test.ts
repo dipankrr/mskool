@@ -120,7 +120,7 @@ beforeAll(async () => {
 }, 180_000);
 
 describe("admission slip", () => {
-  it("reads the whole session: raised dues and the months still in the plan", async () => {
+  it("reads the rest of the session: raised dues and the months still in the plan", async () => {
     const s = await admitted("PLAN");
     expect(s.dues.length).toBeGreaterThan(0);
 
@@ -129,12 +129,12 @@ describe("admission slip", () => {
     expect(summary.className).toBe("Three");
     const fees = summary.fees!;
     expect(fees.hasPlan).toBe(true);
-    // The whole session: twelve months at 1,500, though billing raised only up to this month.
-    expect(fees.total).toBe("18000.00");
+    // Admitted today, in the sixth month of twelve: this month and the six after it, at 1,500. Billing raised only this one.
+    expect(fees.total).toBe("10500.00");
     expect(fees.paid).toBe("0.00");
-    expect(fees.balance).toBe("18000.00");
+    expect(fees.balance).toBe("10500.00");
     // More months in the plan than billing has raised.
-    expect(fees.lines.instalments).toBe(12);
+    expect(fees.lines.instalments).toBe(7);
     expect(fees.lines.instalments).toBeGreaterThan(s.dues.length);
     expect(fees.fitsHalf.admission).toBe(true);
     expect(fees.receiptsToday).toEqual([]);
@@ -169,7 +169,7 @@ describe("admission slip", () => {
     expect(doc.fileName).toContain(`${RUN}-PAID`);
     expect(doc.html).toContain(`${RUN}-PAID`);
     expect(doc.html).toContain(`Receipt ${payment.receiptNumber}`);
-    expect(doc.html).toContain("₹18,000");
+    expect(doc.html).toContain("₹10,500");
     expect(doc.html).toContain("OFFICE COPY");
     expect(doc.html).toContain('class="app"');
     // The months after this one print as one line: "Tuition, Jan to Mar".
@@ -193,7 +193,7 @@ describe("admission slip", () => {
     const s = await admitted("LIST");
     const list = await admissionSlipService.list(w.scope, { from: w.today, to: w.today }, true);
     const row = list.students.find((student) => student.studentId === s.id);
-    expect(row?.balance).toBe("18000.00");
+    expect(row?.balance).toBe("10500.00");
     expect(list.canSeeFees).toBe(true);
 
     const blind = await admissionSlipService.list(w.scope, { from: w.today, to: w.today, classId: w.classId }, false);
