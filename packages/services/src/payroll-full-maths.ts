@@ -128,11 +128,12 @@ export function fullPay(input: FullInput): FullResult {
   const [start, end, total] = [monthStart(month), monthEnd(month), lengthOf(month)];
   const from = input.joinedOn && input.joinedOn > start ? input.joinedOn : start;
   const to = input.leftOn && input.leftOn < end ? input.leftOn : end;
-  if (from > to) return { state: "not_employed" };
   const rows = inForce(input.salaries, month);
   const last = rows.at(-1);
+  // Amounts typed for a month with no pay of its own are still paid: a correction for somebody who left.
+  if (from > to) return input.lines.length ? { state: "ready", pay: linesOnly(input, last) } : { state: "not_employed" };
   if (!last) return { state: "no_salary" };
-  if (last.payKind === "none") return { state: "not_paid" };
+  if (last.payKind === "none") return input.lines.length ? { state: "ready", pay: linesOnly(input, last) } : { state: "not_paid" };
   const firstDay = Number(from.slice(8, 10));
   const lastDay = Number(to.slice(8, 10));
   const employedDays = lastDay - firstDay + 1;
@@ -265,6 +266,40 @@ export function fullPay(input: FullInput): FullResult {
       unmarked: days.filter((d) => d.unmarked).map((d) => d.date),
       strip: input.days ? days.map((d) => d.code).join("") : null,
     },
+  };
+}
+
+/** A month that is nothing but the amounts typed on it. */
+function linesOnly(input: FullInput, last: SalaryRow | undefined): FullPay {
+  const money = (l: ExtraLine): Line => ({ label: l.label, note: l.note ?? "One time", amount: l.amount < 0n ? -l.amount : l.amount });
+  const earnings = input.lines.filter((l) => l.amount > 0n).map(money);
+  const deductions = input.lines.filter((l) => l.amount < 0n).map(money);
+  const left = sum(input.lines);
+  return {
+    payKind: last?.payKind ?? "monthly",
+    salary: last?.amount ?? 0n,
+    days: 0,
+    daysInMonth: lengthOf(input.month),
+    full: 0n,
+    employed: 0n,
+    earned: 0n,
+    change: left,
+    changeReason: input.lines.map((l) => l.label).join(", ").slice(0, 255),
+    earnings,
+    deductions,
+    pf: 0n,
+    esi: 0n,
+    professionalTax: 0n,
+    tds: 0n,
+    beforeAdvance: left > 0n ? left : 0n,
+    short: left < 0n ? -left : 0n,
+    worked: null,
+    paidLeave: null,
+    late: null,
+    unpaid: 0,
+    notEmployed: lengthOf(input.month),
+    unmarked: [],
+    strip: null,
   };
 }
 

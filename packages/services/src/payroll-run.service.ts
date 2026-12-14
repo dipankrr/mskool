@@ -1,9 +1,10 @@
 import type { DataScope } from "@repo/authz";
 import type { AddPayrollLineInput, FinalisePayrollInput, PayrollAnswerInput } from "@repo/contracts";
 import { payrollAnswers, payrollLines, payrollMonths, payrollSettings, salarySlips } from "@repo/db/schema";
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import { fromCents, toCents } from "./fees-maths";
+import { arrearsOfHeld, dropArrears } from "./payroll-arrears";
 import { draftFor, openDraft, readyOf, toNewSlip, type DraftPerson } from "./payroll-draft";
 import { monthEnd, shiftMonth, type PayMonth } from "./payroll-maths";
 import { addSlips, voidSlips } from "./payroll-slips";
@@ -17,6 +18,7 @@ import {
   requireSettings,
   rs,
   standing,
+  wayOn,
   type Branch,
   type PayActor,
   type PersonFact,
@@ -167,6 +169,10 @@ export class PayrollRunService {
       if (!ready.length) throw refuse("CONFLICT", "Nobody has pay to finalise.");
       await tx.insert(payrollMonths).values({ ...b, month: input.month, way: "full", addedBy: actor.userId });
       await addSlips(tx, b, actor.userId, input.month, ready.map((d) => toNewSlip(d, d.answer?.heldReason ?? null)));
+      const next = shiftMonth(input.month, 1);
+      if (at.latest && wayOn(at.ways, next) === "full") {
+        await arrearsOfHeld(tx, b, at.settings, actor.userId, at.latest.month, next, (m) => `${monthName(m)}, salary changed while on hold`);
+      }
       return { people: view.ready, net: view.net };
     });
   }
@@ -202,6 +208,7 @@ export class PayrollRunService {
         if (!draft?.pay) throw refuse("CONFLICT", stopped(draft, person, month));
         if (draft.pay.figures.short > 0n) throw refuse("CONFLICT", `${person.name}'s deductions are ${rs(draft.pay.figures.short)} more than the pay. Put that right first.`);
         if (slip) await voidSlips(tx, b, actor.userId, [slip], "Worked out again after the hold");
+        if (slip) await dropArrears(tx, b, actor.userId, input.month, person.staffId);
         // The advance this slip had taken is owed again now, so the figures are asked for once more.
         const [fresh] = slip ? readyOf((await draftFor(tx, b, settings, input.month, [person])).people) : readyOf([draft]);
         await addSlips(tx, b, actor.userId, input.month, [toNewSlip(fresh!, null)]);
@@ -232,10 +239,7 @@ export class PayrollRunService {
         .set({ reopenedAt: new Date(), reopenedBy: actor.userId, reopenReason: input.reason })
         .where(and(inBranch(payrollMonths, b), eq(payrollMonths.month, input.month), isNull(payrollMonths.reopenedAt)));
       // A raise typed since then is in the draft itself again, so its arrears would pay it twice.
-      await tx
-        .update(payrollLines)
-        .set({ removedAt: new Date(), removedBy: actor.userId })
-        .where(and(inBranch(payrollLines, b), eq(payrollLines.kind, "arrears"), eq(payrollLines.forMonth, input.month), ne(payrollLines.month, input.month), isNull(payrollLines.removedAt)));
+      await dropArrears(tx, b, actor.userId, input.month);
       return OK;
     });
   }
@@ -259,9 +263,9 @@ function stopped(d: DraftPerson | undefined, person: PersonFact, month: string):
   }
 }
 
-function sameFigures(slip: typeof salarySlips.$inferSelect, f: { earned: bigint; pf: bigint; esi: bigint; professionalTax: bigint; tds: bigint; change: bigint }): boolean {
+function sameFigures(slip: typeof salarySlips.$inferSelect, f: { salary: bigint; earned: bigint; pf: bigint; esi: bigint; professionalTax: bigint; tds: bigint; change: bigint }): boolean {
   const is = (text: string, amount: bigint) => toCents(text) === amount;
-  return is(slip.earned, f.earned) && is(slip.pf, f.pf) && is(slip.esi, f.esi) && is(slip.professionalTax, f.professionalTax) && is(slip.tds, f.tds) && is(slip.change, f.change);
+  return is(slip.salary, f.salary) && is(slip.earned, f.earned) && is(slip.pf, f.pf) && is(slip.esi, f.esi) && is(slip.professionalTax, f.professionalTax) && is(slip.tds, f.tds) && is(slip.change, f.change);
 }
 
 export const payrollRunService = new PayrollRunService();

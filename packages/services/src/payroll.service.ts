@@ -10,6 +10,7 @@ import type {
 } from "@repo/contracts";
 import { db } from "@repo/db";
 import {
+  payrollAnswers,
   payrollLines,
   payrollMonths,
   payrollSettings,
@@ -20,15 +21,16 @@ import {
   staffAdvances,
   staffSalaries,
 } from "@repo/db/schema";
-import { and, eq, gte, inArray, isNull } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
 
 import { todayInIst } from "./enrollment-status";
 import { fromCents, toCents } from "./fees-maths";
 import { draftFor, withoutSlip } from "./payroll-draft";
-import { arrearsFor, dayName } from "./payroll-full-maths";
+import { addArrears, arrearsOf } from "./payroll-arrears";
+import { dayName } from "./payroll-full-maths";
 import { addSlips } from "./payroll-slips";
 import { attendanceSettings } from "./staff-attendance-store";
-import { monthsDue, monthStart, payFor, shiftMonth, spreadAcross, type PayMonth } from "./payroll-maths";
+import { inForce, monthsDue, monthStart, payFor, shiftMonth, spreadAcross, type PayMonth } from "./payroll-maths";
 import {
   addedMonths,
   advanceEffects,
@@ -74,6 +76,20 @@ const backEachMonth = (p: { advanceOwed: string; advanceMonthly?: string }): str
   return each > 0n && each < toCents(p.advanceOwed) ? fromCents(each) : p.advanceOwed;
 };
 type Changed = Quote & { change?: { amount: bigint; reason: string | null } };
+
+/**
+ * A day rate, or "not paid here", covers whole months: days worked aren't
+ * split between two rates, so a change part way through would pay some of them
+ * wrongly. Only a monthly salary is worked out by the part of the month.
+ */
+function splitsMonth(rows: readonly SalaryHistoryRow[], changed: string): boolean {
+  const oldest = [...rows].reverse();
+  return oldest.some((row, i) => {
+    const was = oldest[i - 1];
+    if (!was || row.effectiveFrom.endsWith("-01") || (row.effectiveFrom !== changed && was.effectiveFrom !== changed)) return false;
+    return row.payKind !== "monthly" || was.payKind === "daily";
+  });
+}
 
 /** Tracked months whose day has come, in order. A full month in between has to be finalised first. */
 function dueToAdd(settings: Settings, at: Standing): PayMonth[] {
@@ -268,6 +284,9 @@ export class PayrollService {
     if (person.leftOn && input.effectiveFrom > person.leftOn) throw refuse("BAD_REQUEST", `${person.name} left before that date.`);
     const cuts = toCents(input.pf) + toCents(input.esi) + toCents(input.professionalTax) + toCents(input.tds);
     if (input.payKind === "monthly" && cuts > toCents(input.amount)) throw refuse("BAD_REQUEST", "PF and tax come to more than the salary.");
+    if (splitsMonth(await this.salariesWith(tx, b, input), input.effectiveFrom)) {
+      throw refuse("BAD_REQUEST", "Start this from the 1st of a month. Only a monthly salary can change part way through one.");
+    }
     return person;
   }
 
@@ -284,23 +303,13 @@ export class PayrollService {
       const person = await this.checkSalary(tx, b, actor, input);
       const settings = await settingsOf(tx, b);
       const at = settings ? await standing(tx, b, settings) : null;
-      const late = at?.way === "full" ? await this.arrears(tx, b, at, person, input) : [];
+      const before = (await salariesOf(tx, b, [person.staffId])).get(person.staffId) ?? [];
+      const after = await this.salariesWith(tx, b, input);
+      const { lines: late, stuck } = settings && at?.way === "full" ? await arrearsOf(tx, b, settings, at, person, input.effectiveFrom, before, after) : { lines: [], stuck: null };
+      if (stuck) throw refuse("CONFLICT", `${person.name}'s pay for ${monthName(stuck)} is already final, so how they are paid can't change there. Start it from 1 ${monthName(at!.open)}.`);
       await this.writeSalaries(tx, b, actor, input.effectiveFrom, [input]);
-      if (late.length) {
-        await tx.insert(payrollLines).values(
-          late.map((l) => ({
-            ...b,
-            staffId: person.staffId,
-            month: at!.open,
-            kind: "arrears" as const,
-            forMonth: l.month,
-            label: l.amount > 0n ? "Arrears" : "Salary correction",
-            note: `${monthName(l.month)}, salary from ${dayName(input.effectiveFrom)}`,
-            amount: fromCents(l.amount),
-            createdBy: actor.userId,
-          })),
-        );
-      }
+      await this.forgetDays(tx, b, actor, input, before, after);
+      if (late.length) await addArrears(tx, b, actor.userId, person.staffId, at!.open, late.map((l) => ({ ...l, note: `${monthName(l.month)}, salary from ${dayName(input.effectiveFrom)}` })));
       const arrears = late.length ? { month: at!.open, amount: fromCents(late.reduce((n, l) => n + l.amount, 0n)) } : null;
 
       const latest = at?.latest;
@@ -323,10 +332,11 @@ export class PayrollService {
     if (!settings) return { draft: null, arrears: null };
     const [person, at] = await Promise.all([personIn(db, b, input.staffId, actor.userId), standing(db, b, settings)]);
     if (at.way !== "full") return { draft: null, arrears: null };
-    const [arrears, now, next] = await Promise.all([
-      this.arrears(db, b, at, person, input),
+    const [rows, after] = await Promise.all([salariesOf(db, b, [input.staffId]), this.salariesWith(db, b, input)]);
+    const [{ lines: arrears }, now, next] = await Promise.all([
+      arrearsOf(db, b, settings, at, person, input.effectiveFrom, rows.get(input.staffId) ?? [], after),
       draftFor(db, b, settings, at.open, [person]),
-      this.salariesWith(db, b, input).then((after) => draftFor(db, b, settings, at.open, [person], new Map([[person.staffId, after]]))),
+      draftFor(db, b, settings, at.open, [person], new Map([[person.staffId, after]])),
     ]);
     const late = arrears.reduce((n, l) => n + l.amount, 0n);
     const [before] = now.people;
@@ -346,25 +356,18 @@ export class PayrollService {
     return [...now.filter((r) => r.effectiveFrom !== input.effectiveFrom), row].sort((x, y) => y.effectiveFrom.localeCompare(x.effectiveFrom));
   }
 
-  /** The difference a salary makes to each month that is already final (S3). Pay by the day has none. */
-  private async arrears(tx: Reader, b: Branch, at: Standing, person: PersonFact, input: SetSalaryInput) {
-    const slips = await tx
-      .select()
-      .from(salarySlips)
-      .where(and(eq(salarySlips.organizationId, b.organizationId), eq(salarySlips.staffId, person.staffId), liveSlip, gte(salarySlips.month, input.effectiveFrom.slice(0, 7))));
-    if (!slips.length) return [];
-    const before = ((await salariesOf(tx, b, [person.staffId])).get(person.staffId) ?? []).map(asMaths);
-    const after = (await this.salariesWith(tx, b, input)).map(asMaths);
-    return slips.flatMap((s) => {
-      // Held in the newest month: "Finalise now" works the whole slip out again instead.
-      if (s.heldAt && s.month === at.latest?.month && s.detail) return [];
-      const months = [before, after].map((salaries) => payFor({ month: s.month, joinedOn: person.joinedOn, leftOn: person.leftOn, salaries }));
-      const [was, now] = months;
-      if (was?.state !== "ready" || now?.state !== "ready" || was.figures.payKind !== "monthly" || now.figures.payKind !== "monthly") return [];
-      const earned = toCents(s.earned);
-      const amount = arrearsFor({ earned, employed: s.detail ? toCents(s.detail.employed) : earned }, was.figures.earned, now.figures.earned);
-      return amount ? [{ month: s.month, amount }] : [];
-    });
+  /**
+   * Days typed for an open month mean days absent on a salary and days worked
+   * on a day rate, so a change from one to the other forgets them.
+   */
+  private async forgetDays(tx: Tx, b: Branch, actor: PayActor, input: SetSalaryInput, before: readonly SalaryHistoryRow[], after: readonly SalaryHistoryRow[]) {
+    const typed = await tx
+      .select({ id: payrollAnswers.id, month: payrollAnswers.month })
+      .from(payrollAnswers)
+      .where(and(eq(payrollAnswers.organizationId, b.organizationId), eq(payrollAnswers.staffId, input.staffId), gte(payrollAnswers.month, input.effectiveFrom.slice(0, 7)), isNotNull(payrollAnswers.typedDays)));
+    const kindIn = (rows: readonly SalaryHistoryRow[], month: PayMonth) => inForce(rows.map(asMaths), month).at(-1)?.payKind;
+    const gone = typed.filter((t) => kindIn(before, t.month) !== kindIn(after, t.month));
+    if (gone.length) await tx.update(payrollAnswers).set({ typedDays: null, updatedBy: actor.userId }).where(inArray(payrollAnswers.id, gone.map((t) => t.id)));
   }
 
   // -------------------------------------------------------------------------
