@@ -1,0 +1,103 @@
+import type { AppRouter } from "@repo/trpc";
+import type { inferRouterInputs, inferRouterOutputs } from "@trpc/server";
+import { useState } from "react";
+
+import { useActiveContext } from "../../hooks/use-active-context";
+import { useMe } from "../../hooks/use-me";
+import { usePermissions } from "../../hooks/use-permissions";
+import { errorMessage } from "../../lib/errors";
+import { printDocument, shareDocument } from "../../lib/fee-print";
+import type { PrintableDocument } from "../../lib/fee-print";
+import { trpc } from "../../lib/trpc";
+import { dayShort } from "../staff-days/data";
+import { monthOnly } from "../staff-days/ui";
+import { payrollCopy as c } from "./copy";
+import { ZERO, noteLine, paise } from "./logic";
+import type { PayTarget } from "./logic";
+
+type Out = inferRouterOutputs<AppRouter>["payroll"];
+export type PayrollInfo = Out["info"];
+export type PayrollHome = Out["home"];
+export type PayMonth = Out["month"];
+export type PayPerson = PayMonth["people"][number];
+export type PaySlip = PayMonth["slips"][number];
+export type PayWaiting = PayMonth["waiting"][number];
+export type PayPayment = PayMonth["payments"][number];
+export type PayDue = Out["dues"]["dues"][number];
+export type SalaryRow = Out["salaries"]["current"][number];
+export type PersonPage = Out["person"];
+export type PayAdvance = Out["advances"]["advances"][number];
+export type LedgerLine = Out["ledger"]["lines"]["lines"][number];
+export type MySalary = NonNullable<Out["my"]["slips"]>;
+export type PayMode = inferRouterInputs<AppRouter>["payroll"]["recordPayments"]["mode"];
+
+/** The branch every payroll call names, and what this person may do in it. */
+export function usePayScope() {
+  const { organizationId, schoolId } = useActiveContext();
+  const { has } = usePermissions();
+  const { me } = useMe();
+  const isOrgAdmin = me?.memberships.find((m) => m.organization.id === organizationId)?.roleTypes.includes("org_admin") ?? false;
+  return {
+    scope: { organizationId: organizationId ?? "", schoolId: schoolId ?? "" },
+    here: Boolean(organizationId && schoolId),
+    isOrgAdmin,
+    /** Nobody changes their own pay except the org admin, so anyone else's own row has no actions. */
+    isLocked: (person: { isMe: boolean } | undefined) => Boolean(person?.isMe) && !isOrgAdmin,
+    can: { read: has("payroll:read"), manage: has("payroll:manage"), pay: has("payroll:pay") },
+  };
+}
+
+export function usePayInfo() {
+  const { scope, here, can } = usePayScope();
+  return trpc.payroll.info.useQuery(scope, { enabled: here && can.read, staleTime: 60_000 });
+}
+
+/** Salary slips or a ledger, printed or shared as a PDF made on the phone. */
+export function useDocument() {
+  const [busy, setBusy] = useState<"print" | "share" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (how: "print" | "share", load: () => Promise<PrintableDocument>, title: string) => {
+    if (busy) return;
+    setBusy(how);
+    setError(null);
+    try {
+      const doc = await load();
+      await (how === "print" ? printDocument(doc) : shareDocument(doc, title));
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return { busy, error, run };
+}
+
+export const groupOf = (p: Pick<PayPerson, "teaching">) => (p.teaching ? ("teaching" as const) : ("office" as const));
+export const jobLine = (p: PayPerson) => (p.leftOn ? c.left(dayShort(p.leftOn)) : (p.designation ?? p.employeeCode));
+export const byId = <T extends { staffId: string }>(rows: readonly T[]): Map<string, T> => new Map(rows.map((r) => [r.staffId, r]));
+
+/** Unpaid and not on hold: what a payment may be recorded against. */
+export const payable = (slip: Pick<PaySlip, "left" | "held">) => !slip.held && paise(slip.left) > ZERO;
+export const slipTarget = (slip: PaySlip, name: string): PayTarget => ({ kind: "month", id: slip.id, staffId: slip.staffId, name, month: slip.month, left: slip.left });
+export const dueTarget = (due: PayDue, name: string): PayTarget => ({ kind: due.kind, id: due.id, staffId: due.staffId, name, month: due.month, left: due.left });
+
+/** "Paid 1 Dec, bank" for the newest payment that still counts. */
+export function paidLine(payments: readonly PayPayment[], slipId: string): string | null {
+  const last = payments.filter((p) => p.slipId === slipId && !p.cancelled).sort((a, b) => b.paidOn.localeCompare(a.paidOn))[0];
+  return last ? `Paid ${dayShort(last.paidOn)}, ${c.modeShort[last.mode].toLowerCase()}` : null;
+}
+
+/** Why someone's pay isn't the usual this month, in a few words. */
+export function slipNote(slip: PaySlip, person: PayPerson | undefined, usual?: { net: string | null; raisedOn: string | null }): string | null {
+  const inMonth = (d: string | null | undefined) => d?.slice(0, 7) === slip.month;
+  return noteLine([
+    inMonth(person?.leftOn) ? c.left(dayShort(person!.leftOn!)) : inMonth(person?.joinedOn) ? c.joined(dayShort(person!.joinedOn!)) : null,
+    inMonth(usual?.raisedOn) ? c.raised(dayShort(usual!.raisedOn!)) : null,
+    slip.payKind === "daily" ? c.days(slip.days) : null,
+    paise(slip.advance) > ZERO ? c.advanceBack : null,
+    slip.changeReason,
+  ]);
+}
+
+export const monthAndYear = (month: string) => `${monthOnly(month)} ${month.slice(0, 4)}`;
+export const yearName = (year: number) => `${year}-${String(year + 1).slice(2)}`;

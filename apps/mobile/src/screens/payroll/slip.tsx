@@ -1,0 +1,190 @@
+import { useState } from "react";
+import { StyleSheet, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+
+import { EmptyState } from "../../components/empty-state";
+import { ErrorCard } from "../../components/error-card";
+import { ScreenFrame } from "../../components/screen-frame";
+import { Skeleton } from "../../components/skeleton";
+import { ThemedText } from "../../components/themed-text";
+import { trpc } from "../../lib/trpc";
+import { colors } from "../../theme/brand-admin";
+import { radius, shadow, spacing } from "../../theme/tokens";
+import { dayShort, firstName, useSave, usePull } from "../staff-days/data";
+import { Big, CardBox, Face, Hint, Line, Refusal, Section, SmallButton, Strip } from "../staff-days/ui";
+import { payrollCopy as c } from "./copy";
+import { groupOf, jobLine, monthAndYear, payable, slipTarget, useDocument, usePayScope } from "./data";
+import type { PayPayment, PaySlip } from "./data";
+import { ZERO, paise, rupees, sum } from "./logic";
+import { statusOf } from "./month";
+import { PayrollReady } from "./ready";
+import type { PayReady } from "./ready";
+import { CancelPaymentSheet, ChangeSlipSheet, HoldSheet, PaySheet } from "./sheets";
+
+const t = c.slip;
+
+/** One person's month: the sum, what was paid, and everything that can be done about it (frame 45). */
+export function SlipScreen() {
+  return <PayrollReady title={t.title}>{(info) => <Slip info={info} />}</PayrollReady>;
+}
+
+function Slip({ info }: { info: PayReady }) {
+  const { scope, can, isLocked } = usePayScope();
+  const params = useLocalSearchParams<{ staffId: string; month: string }>();
+  const page = trpc.payroll.month.useQuery({ ...scope, month: params.month });
+  const pull = usePull(page.refetch);
+  const print = trpc.payroll.print.slips.useMutation();
+  const doc = useDocument();
+  const hold = trpc.payroll.holdSlip.useMutation();
+  const { pending, error, save } = useSave();
+  const [open, setOpen] = useState<"pay" | "change" | "hold" | PayPayment | null>(null);
+  const slip = page.data?.slips.find((s) => s.staffId === params.staffId);
+  const person = page.data?.people.find((p) => p.staffId === params.staffId);
+  const payments = (page.data?.payments ?? []).filter((p) => p.slipId === slip?.id);
+
+  if (!slip || !person) {
+    return (
+      <ScreenFrame title={t.title} titleInTopRow compactTitle backAccessibilityLabel={c.back}>
+        {page.error ? <ErrorCard cause={page.error} onRetry={() => void page.refetch()} /> : page.data ? <EmptyState icon="wallet" title={c.month.nobody} /> : <Skeleton height={420} />}
+      </ScreenFrame>
+    );
+  }
+  const locked = isLocked(person);
+  const canChange = can.manage && !locked;
+  const status = statusOf(slip);
+  const load = () => print.mutateAsync({ ...scope, slipIds: [slip.id] });
+  const release = () => void save(() => hold.mutateAsync({ ...scope, slipId: slip.id, reason: null }));
+
+  return (
+    <ScreenFrame
+      title={person.name}
+      titleInTopRow
+      compactTitle
+      backAccessibilityLabel={c.back}
+      {...pull}
+      footerVariant="floating"
+      footer={
+        slip.held && canChange ? (
+          <Big title={t.release} loading={pending} onPress={release} testID="slip-release" />
+        ) : can.pay && payable(slip) ? (
+          <Big title={t.pay} icon="check" onPress={() => setOpen("pay")} testID="slip-pay" />
+        ) : undefined
+      }
+    >
+      <View style={styles.paper} testID="slip-paper">
+        <View style={styles.top}>
+          <Face name={person.name} group={groupOf(person)} size={44} />
+          <View style={styles.grow}>
+            <ThemedText variant="name">{t.paySub(monthAndYear(slip.month))}</ThemedText>
+            <ThemedText variant="meta">{jobLine(person)}</ThemedText>
+          </View>
+          <ThemedText variant="chip" color={status.tone}>
+            {status.word}
+          </ThemedText>
+        </View>
+        <SlipLines slip={slip} />
+      </View>
+      {slip.held ? <Strip tone="neutral" icon="lock" text={t.held(slip.heldReason ?? "")} /> : null}
+      <Refusal text={error ?? doc.error} />
+
+      <View style={styles.acts}>
+        {canChange ? <SmallButton title={t.change} icon="edit" onPress={() => setOpen("change")} testID="slip-change" /> : null}
+        <SmallButton title={t.share} icon="share" disabled={doc.busy !== null} onPress={() => void doc.run("share", load, t.shareTitle(firstName(person.name)))} testID="slip-share" />
+        <SmallButton title={t.print} icon="print" disabled={doc.busy !== null} onPress={() => void doc.run("print", load, "")} testID="slip-print" />
+      </View>
+      {locked && can.manage ? <Hint>{t.own}</Hint> : null}
+
+      <Section title={t.payments}>
+        {payments.length ? (
+          <CardBox>
+            {payments.map((p, i) => (
+              <Line
+                key={p.id}
+                last={i === payments.length - 1}
+                title={rupees(p.amount)}
+                lines={2}
+                sub={p.cancelled ? [t.cancelled, p.cancelReason].filter(Boolean).join(": ") : [dayShort(p.paidOn), c.mode[p.mode], p.reference, p.by ? t.by(p.by) : null].filter(Boolean).join(" · ")}
+                right={p.cancelled ? <ThemedText variant="caption" color={colors.muted}>{t.cancelled}</ThemedText> : can.pay ? <SmallButton title={c.cancel} onPress={() => setOpen(p)} accessibilityLabel={`${c.cancelPay.go}, ${rupees(p.amount)}`} testID="cancel-payment" /> : null}
+              />
+            ))}
+          </CardBox>
+        ) : (
+          <Hint>{t.noPayments}</Hint>
+        )}
+      </Section>
+      <CardBox style={styles.links}>
+        {canChange && payable(slip) ? <Line title={t.hold} onPress={() => setOpen("hold")} testID="slip-hold" /> : null}
+        <Line last title={t.ledger} onPress={() => router.push({ pathname: "/payroll/person-ledger", params: { staffId: person.staffId } })} testID="slip-ledger" />
+      </CardBox>
+
+      {open === "pay" ? <PaySheet person={person} targets={[slipTarget(slip, person.name)]} today={info.today} onClose={() => setOpen(null)} /> : null}
+      {open === "change" ? <ChangeSlipSheet slip={slip} person={person} onClose={() => setOpen(null)} /> : null}
+      {open === "hold" ? <HoldSheet slip={slip} name={firstName(person.name)} onClose={() => setOpen(null)} /> : null}
+      {open && typeof open === "object" ? <CancelPaymentSheet payment={open} onClose={() => setOpen(null)} /> : null}
+    </ScreenFrame>
+  );
+}
+
+/** The sum, line by line, adding up by hand. Shared with a person's own slip. */
+export function SlipLines({ slip }: { slip: PaySlip }) {
+  const cuts = (["pf", "esi", "professionalTax", "tds", "advance"] as const).filter((k) => paise(slip[k]) > ZERO);
+  const change = paise(slip.change);
+  const part = slip.payKind === "monthly" && slip.days < slip.daysInMonth;
+  return (
+    <View>
+      <Rule />
+      <Row label={slip.payKind === "daily" ? t.daily(slip.days, rupees(slip.salary)) : t.salary} note={part ? t.partDays(slip.days, slip.daysInMonth) : null} value={rupees(slip.earned)} />
+      {change > ZERO ? <Row label={slip.changeReason ?? t.added} value={`+${rupees(change)}`} /> : null}
+      {cuts.length || change < ZERO ? <Rule /> : null}
+      {cuts.map((k) => (
+        <Row key={k} label={t[k]} value={`−${rupees(slip[k])}`} />
+      ))}
+      {change < ZERO ? <Row label={slip.changeReason ?? t.cut} value={`−${rupees(-change)}`} /> : null}
+      {cuts.length > 1 ? <Row strong label={t.off} value={`−${rupees(sum(cuts.map((k) => slip[k])) + (change < ZERO ? -change : ZERO))}`} /> : null}
+      <Rule />
+      <View style={styles.net}>
+        <ThemedText variant="name" style={styles.grow}>
+          {t.net}
+        </ThemedText>
+        <ThemedText variant="numeric" style={styles.netValue}>
+          {rupees(slip.net)}
+        </ThemedText>
+      </View>
+      {paise(slip.paid) > ZERO && paise(slip.left) > ZERO ? (
+        <>
+          <Row label={c.mine.paid} value={rupees(slip.paid)} />
+          <Row strong label={t.left} value={rupees(slip.left)} tone={colors.tone.caution.fg} />
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+const Rule = () => <View style={styles.rule} />;
+function Row({ label, note, value, strong, tone }: { label: string; note?: string | null; value: string; strong?: boolean; tone?: string }) {
+  return (
+    <View style={styles.row}>
+      <ThemedText variant={strong ? "bodyStrong" : "body"} color={tone ?? (strong ? colors.ink : colors.muted)} style={styles.grow}>
+        {label}
+        {note ? <ThemedText variant="meta">{`  ${note}`}</ThemedText> : null}
+      </ThemedText>
+      <ThemedText variant="bodyStrong" color={tone} style={styles.figure}>
+        {value}
+      </ThemedText>
+    </View>
+  );
+}
+
+
+const styles = StyleSheet.create({
+  grow: { flex: 1, minWidth: 0 },
+  paper: { padding: spacing.lg + 2, borderRadius: radius.sm, backgroundColor: colors.surface, boxShadow: shadow.soft },
+  top: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  rule: { height: 1, marginVertical: spacing.md, backgroundColor: "rgba(16, 24, 40, 0.1)" },
+  row: { flexDirection: "row", alignItems: "baseline", gap: spacing.md, paddingVertical: 4 },
+  figure: { fontVariant: ["tabular-nums"] },
+  net: { flexDirection: "row", alignItems: "center" },
+  netValue: { fontSize: 24 },
+  acts: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.md },
+  links: { marginTop: spacing.xl },
+});
