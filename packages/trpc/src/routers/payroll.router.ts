@@ -1,5 +1,6 @@
 import {
   addOpeningDueInput,
+  addPayrollLineInput,
   addPayrollMonthInput,
   addToMonthInput,
   cancelSalaryPaymentInput,
@@ -7,13 +8,17 @@ import {
   changeSlipInput,
   closeAdvanceInput,
   closeOpeningDueInput,
+  countUnmarkedInput,
   feeDocumentSchema,
+  finalisePayrollInput,
+  finalisePersonInput,
   giveAdvanceInput,
   holdSlipInput,
   mySalarySchema,
   mySalarySlipInput,
   payrollAccessSchema,
   payrollAdvancesSchema,
+  payrollAnswerInput,
   payrollDuesSchema,
   payrollHomeSchema,
   payrollLedgerLinesInput,
@@ -23,29 +28,34 @@ import {
   payrollMonthSchema,
   payrollPersonPageSchema,
   payrollSalariesSchema,
+  payrollSettlementInput,
+  payrollSettlementSchema,
   payrollSetupInfoSchema,
   payrollYearInput,
   printPayrollLedgerInput,
   printSlipsInput,
   recordSalaryPaymentsInput,
+  removePayrollLineInput,
+  reopenPayrollInput,
   returnAdvanceInput,
+  salaryPreviewSchema,
   setSalaryInput,
   startPayrollInput,
   updateAdvanceInput,
   updatePayrollSettingsInput,
 } from "@repo/contracts";
 import { isAssignmentExpired, type UserAuthCache } from "@repo/authz";
-import { payrollBooksService, payrollMoneyService, payrollService, type PayActor } from "@repo/services";
+import { payrollBooksService, payrollMoneyService, payrollRunService, payrollService, type PayActor } from "@repo/services";
 import { z } from "zod";
 import { protectedProcedure, router, staffProcedure } from "../trpc";
 
 /**
- * PAYROLL (ADR-088). Thin: gate, validate, call the service.
+ * PAYROLL (ADR-088, ADR-091). Thin: gate, validate, call the service.
  *
  * Three permissions, none of them `staff:*`:
  *   payroll:read    see salaries, months, dues and the ledger
- *   payroll:manage  type salaries, advances and a month's amount
- *   payroll:pay     record and cancel payments
+ *   payroll:manage  type salaries, advances and a month's amount; prepare a draft
+ *   payroll:pay     finalise and reopen a month; record and cancel payments
  *
  * Every call names the branch and uses the STRICT builder, the lists too. The
  * permissive list builder would answer a class-scoped grant with the part of
@@ -100,6 +110,15 @@ export const payrollRouter = router({
     .input(z.object({ staffId: z.uuid() }))
     .output(payrollPersonPageSchema)
     .query(({ ctx, input }) => payrollBooksService.person(ctx.scope, ctx.userId, input.staffId)),
+  settlement: read()
+    .input(payrollSettlementInput)
+    .output(payrollSettlementSchema)
+    .query(({ ctx, input }) => payrollBooksService.settlement(ctx.scope, ctx.userId, input.staffId)),
+  /** What saving a salary would do to the open month. Sent like the save, and saves nothing. */
+  salaryPreview: manage()
+    .input(setSalaryInput)
+    .output(salaryPreviewSchema)
+    .query(({ ctx, input }) => payrollService.previewSalary(ctx.scope, actorOf(ctx), input)),
   access: read().output(payrollAccessSchema).query(({ ctx }) => payrollBooksService.access(ctx.scope)),
 
   ledger: router({
@@ -118,6 +137,10 @@ export const payrollRouter = router({
       .input(printSlipsInput)
       .output(feeDocumentSchema)
       .mutation(({ ctx, input }) => payrollBooksService.printSlips(ctx.scope, ctx.userId, input.slipIds)),
+    settlement: read()
+      .input(payrollSettlementInput)
+      .output(feeDocumentSchema)
+      .query(({ ctx, input }) => payrollBooksService.printSettlement(ctx.scope, ctx.userId, input.staffId)),
     ledger: read()
       .input(printPayrollLedgerInput)
       .output(feeDocumentSchema)
@@ -132,10 +155,10 @@ export const payrollRouter = router({
   updateSettings: manage()
     .input(updatePayrollSettingsInput)
     .output(ok)
-    .mutation(({ ctx, input }) => payrollService.updateSettings(ctx.scope, input)),
+    .mutation(({ ctx, input }) => payrollService.updateSettings(ctx.scope, actorOf(ctx), input)),
   setSalary: manage()
     .input(setSalaryInput)
-    .output(z.object({ keptMonth: z.string().nullable(), addedTo: z.string().nullable() }))
+    .output(z.object({ keptMonth: z.string().nullable(), addedTo: z.string().nullable(), arrears: salaryPreviewSchema.shape.arrears }))
     .mutation(({ ctx, input }) => payrollService.setSalary(ctx.scope, actorOf(ctx), input)),
   /**
    * What the monthly job does, asked for by the page when the job hasn't run.
@@ -161,6 +184,38 @@ export const payrollRouter = router({
     .input(holdSlipInput)
     .output(ok)
     .mutation(({ ctx, input }) => payrollService.holdSlip(ctx.scope, actorOf(ctx), input.slipId, input.reason)),
+
+  // ── Full payroll: the draft, and making it final ─────────────────────────
+  draft: router({
+    answer: manage()
+      .input(payrollAnswerInput)
+      .output(ok)
+      .mutation(({ ctx, input }) => payrollRunService.answer(ctx.scope, actorOf(ctx), input)),
+    addLine: manage()
+      .input(addPayrollLineInput)
+      .output(ok)
+      .mutation(({ ctx, input }) => payrollRunService.addLine(ctx.scope, actorOf(ctx), input)),
+    removeLine: manage()
+      .input(removePayrollLineInput)
+      .output(ok)
+      .mutation(({ ctx, input }) => payrollRunService.removeLine(ctx.scope, actorOf(ctx), input.lineId)),
+    countUnmarked: manage()
+      .input(countUnmarkedInput)
+      .output(ok)
+      .mutation(({ ctx, input }) => payrollRunService.countUnmarked(ctx.scope, input)),
+    finalise: pay()
+      .input(finalisePayrollInput)
+      .output(z.object({ people: z.number().int(), net: z.string() }))
+      .mutation(({ ctx, input }) => payrollRunService.finalise(ctx.scope, actorOf(ctx), input)),
+    finalisePerson: pay()
+      .input(finalisePersonInput)
+      .output(ok)
+      .mutation(({ ctx, input }) => payrollRunService.finalisePerson(ctx.scope, actorOf(ctx), input)),
+    reopen: pay()
+      .input(reopenPayrollInput)
+      .output(ok)
+      .mutation(({ ctx, input }) => payrollRunService.reopen(ctx.scope, actorOf(ctx), input)),
+  }),
 
   // ── Money ────────────────────────────────────────────────────────────────
   recordPayments: pay()

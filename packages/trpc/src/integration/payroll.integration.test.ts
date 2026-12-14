@@ -137,7 +137,7 @@ afterAll(() => {
 
 describe("tracking salary payments", () => {
   it("starts once, with salaries and old balances", async () => {
-    await expect(payrollService.start(scope, admin, { firstMonth: "2026-08", dueDay: 1, people: [] })).rejects.toThrow(/last month/);
+    await expect(payrollService.start(scope, admin, { firstMonth: "2026-08", dueDay: 1, way: "track", people: [] })).rejects.toThrow(/last month/);
     const none = { pf: "0", esi: "0", professionalTax: "0", tds: "0", advanceOwed: "0", salaryOwed: "0" };
     const people = [
       ...PEOPLE.map(([name, amount, pf, tax]) => ({
@@ -153,8 +153,8 @@ describe("tracking salary payments", () => {
       { ...none, staffId: ids.Ramesh!, payKind: "daily" as const, amount: "450" },
       { ...none, staffId: ids.Owner!, payKind: "none" as const, amount: "0" },
     ];
-    await payrollService.start(scope, admin, { firstMonth: "2026-11", dueDay: 1, people });
-    await expect(payrollService.start(scope, admin, { firstMonth: "2026-11", dueDay: 1, people: [] })).rejects.toThrow(/already set up/);
+    await payrollService.start(scope, admin, { firstMonth: "2026-11", dueDay: 1, way: "track", people });
+    await expect(payrollService.start(scope, admin, { firstMonth: "2026-11", dueDay: 1, way: "track", people: [] })).rejects.toThrow(/already set up/);
 
     const info = await payrollBooksService.info(scope);
     expect(info).toMatchObject({ latestMonth: null, nextMonth: { month: "2026-11", dueOn: "2026-12-01" }, overdueMonths: [], duePeople: 1 });
@@ -189,9 +189,9 @@ describe("tracking salary payments", () => {
 
   it("people who were waiting join the month when their figure is typed", async () => {
     const neha = { staffId: ids.Neha!, payKind: "monthly" as const, pf: "0", esi: "0", professionalTax: "0", tds: "0" };
-    expect(await payrollService.setSalary(scope, admin, { ...neha, amount: "22000", effectiveFrom: "2026-11-01" })).toEqual({ keptMonth: null, addedTo: "2026-11" });
+    expect(await payrollService.setSalary(scope, admin, { ...neha, amount: "22000", effectiveFrom: "2026-11-01" })).toEqual({ keptMonth: null, addedTo: "2026-11", arrears: null });
     // A later raise leaves the added month alone and says so.
-    expect(await payrollService.setSalary(scope, admin, { ...neha, amount: "23000", effectiveFrom: "2026-11-01" })).toEqual({ keptMonth: "2026-11", addedTo: null });
+    expect(await payrollService.setSalary(scope, admin, { ...neha, amount: "23000", effectiveFrom: "2026-11-01" })).toEqual({ keptMonth: "2026-11", addedTo: null, arrears: null });
     expect((await slipOf("Neha")).net).toBe("22000.00");
 
     const add = (days?: number) => payrollService.addToMonth(scope, admin, { staffId: ids.Ramesh!, month: "2026-11", days });
@@ -305,7 +305,7 @@ describe("tracking salary payments", () => {
   it("a person who moved branch is paid once, and their advance follows them", async () => {
     await payrollMoneyService.giveAdvance(scope, admin, { staffId: ids.Mina!, amount: "2000", givenOn: "2027-01-01", monthly: "2000", takeBackFrom: "2027-01" });
     await db.update(staff).set({ schoolId: otherScope.schoolId! }).where(eq(staff.id, ids.Mina!));
-    await payrollService.start(otherScope, admin, { firstMonth: "2026-12", dueDay: 1, people: [] });
+    await payrollService.start(otherScope, admin, { firstMonth: "2026-12", dueDay: 1, way: "track", people: [] });
     // December is already in the first branch, so the second adds nothing for her.
     expect((await payrollBooksService.month(otherScope, adminUserId, {})).slips).toEqual([]);
     clock("2027-02-01");
