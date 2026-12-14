@@ -3,6 +3,7 @@ import type { AttendancePerson, StaffLeaveTypeRow } from "@repo/contracts";
 import { db } from "@repo/db";
 import {
   academicCalendar,
+  payrollMonths,
   staff,
   staffAttendanceHistory,
   staffAttendanceMarks,
@@ -47,10 +48,26 @@ export function staffBranch(scope: DataScope): Branch {
 /** Saves in one branch run one at a time, so "what did they see" is checked against what is really there. */
 export async function inAttendance<T>(b: Branch, work: (tx: Tx) => Promise<T>): Promise<T> {
   return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('staff_attendance'), hashtext(${b.schoolId}))`);
+    await lockAttendance(tx, b);
     return work(tx);
   });
 }
+
+/** Finalising a pay month takes this too, so no mark can land between reading the month and locking it. */
+export async function lockAttendance(tx: Tx, b: Branch) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('staff_attendance'), hashtext(${b.schoolId}))`);
+}
+
+/** Months whose pay is final (P5). Their marks and leave can't change; only the pay of a later month can. */
+export async function closedMonths(tx: Reader, b: Branch): Promise<ReadonlySet<string>> {
+  const rows = await tx
+    .select({ month: payrollMonths.month })
+    .from(payrollMonths)
+    .where(and(inBranch(payrollMonths, b), eq(payrollMonths.way, "full"), isNull(payrollMonths.reopenedAt)));
+  return new Set(rows.map((r) => r.month));
+}
+const MONTH = new Intl.DateTimeFormat("en-IN", { month: "long", timeZone: "UTC" });
+export const closedSaying = (date: string) => `${MONTH.format(new Date(`${date}T00:00:00Z`))}'s pay is final, so its attendance can't change.`;
 
 export const dayShift = (date: string, by: number): string => {
   const d = new Date(`${date}T00:00:00Z`);
@@ -202,6 +219,8 @@ export type Book = {
   allTypes: StaffLeaveTypeRow[];
   people: BookPerson[];
   leaves: LeaveRow[];
+  /** Is this day in a month whose pay is final? */
+  closed: (date: string) => boolean;
   /** `null` for someone who isn't on this branch's staff. */
   of: (staffId: string) => PersonDays | null;
 };
@@ -222,8 +241,9 @@ function byStaff<T extends { staffId: string }>(rows: readonly T[]): Map<string,
  * range, because a balance is the sum of all of them.
  */
 export async function openBook(tx: Reader, b: Branch, userId: string, range: { from: string; to: string; staffIds?: readonly string[] }): Promise<Book> {
-  const [settings, typeRows, people] = await Promise.all([
+  const [settings, closed, typeRows, people] = await Promise.all([
     startedSettings(tx, b),
+    closedMonths(tx, b),
     tx.select().from(staffLeaveTypes).where(eq(staffLeaveTypes.organizationId, b.organizationId)).orderBy(asc(staffLeaveTypes.position), asc(staffLeaveTypes.id)),
     peopleIn(tx, b, userId, range.staffIds),
   ]);
@@ -300,6 +320,7 @@ export async function openBook(tx: Reader, b: Branch, userId: string, range: { f
     allTypes,
     people: full,
     leaves,
+    closed: (date) => closed.has(date.slice(0, 7)),
     of(staffId) {
       const person = byId.get(staffId);
       if (!person) return null;
@@ -347,6 +368,8 @@ export function gapsIn(book: Book, from: string, to: string) {
   if (from > to) return [];
   const people = book.people.filter((p) => !p.suspended);
   return datesBetween(from, to)
+    // A change to the calendar can leave gaps in a month that is already final. There is nothing to do about them.
+    .filter((date) => !book.closed(date))
     .reverse()
     .map((date) => ({ date, names: people.filter((p) => book.of(p.staffId)!.state(date).kind === "unmarked").map((p) => p.name) }))
     .filter((g) => g.names.length > 0);
@@ -360,6 +383,10 @@ export type MarkWrite = { staffId: string; date: string; mark: Mark | null };
 
 /** The only writer of marks. Every save adds to the history. */
 export async function writeMarks(tx: Tx, b: Branch, userId: string, writes: readonly MarkWrite[]) {
+  if (!writes.length) return;
+  const closed = await closedMonths(tx, b);
+  const late = writes.find((w) => closed.has(w.date.slice(0, 7)));
+  if (late) throw refuse("CONFLICT", closedSaying(late.date));
   const rows = writes.map(({ staffId, date, mark }) => ({
     ...b,
     staffId,

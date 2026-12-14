@@ -2,6 +2,7 @@ import type { DataScope } from "@repo/authz";
 import type {
   PayrollEntryKind,
   PayrollPerson,
+  PayrollWay,
   SalaryDue,
   SalaryHistoryRow,
   SalarySlipRow,
@@ -12,11 +13,13 @@ import {
   payrollLedgerEntries,
   payrollMonths,
   payrollSettings,
+  payrollWays,
   salaryOpeningDues,
   salarySlips,
   staff,
   staffAdvanceReturns,
   staffAdvances,
+  staffLeaveTypes,
   staffSalaries,
   user,
 } from "@repo/db/schema";
@@ -24,7 +27,7 @@ import { and, asc, desc, eq, inArray, isNull, or, sql, type AnyColumn, type SQL 
 
 import { todayInIst } from "./enrollment-status";
 import { fromCents, toCents } from "./fees-maths";
-import { monthEnd, payFor, takeBack, type PayFigures, type PayMonth, type PayResult, type SalaryRow } from "./payroll-maths";
+import { monthEnd, payFor, shiftMonth, takeBack, type PayFigures, type PayMonth, type PayResult, type SalaryRow } from "./payroll-maths";
 import { refuse } from "./service-error";
 
 /**
@@ -66,13 +69,7 @@ export async function locked<T>(branch: Branch, work: (tx: Tx) => Promise<T>): P
 export const inBranch = (table: { organizationId: AnyColumn; schoolId: AnyColumn }, b: Branch): SQL =>
   and(eq(table.organizationId, b.organizationId), eq(table.schoolId, b.schoolId))!;
 
-/** "27000.00" → "₹27,000". Only for the sentences the server writes. */
-export function rs(amount: string | bigint): string {
-  const cents = typeof amount === "bigint" ? amount : toCents(amount);
-  const digits = ((cents < 0n ? -cents : cents) / 100n).toString();
-  const rest = digits.slice(0, -3);
-  return `${cents < 0n ? "-" : ""}₹${rest ? `${rest.replace(/\B(?=(\d{2})+(?!\d))/g, ",")},` : ""}${digits.slice(-3)}`;
-}
+export { rs } from "./payroll-maths";
 
 const PERSON = {
   staffId: staff.id,
@@ -163,12 +160,10 @@ export function assertNotOwn(person: { isMe: boolean }, actor: PayActor) {
 }
 
 export async function settingsOf(tx: Reader, b: Branch) {
-  const [row] = await tx
-    .select({ firstMonth: payrollSettings.firstMonth, dueDay: payrollSettings.dueDay })
-    .from(payrollSettings)
-    .where(inBranch(payrollSettings, b));
+  const [row] = await tx.select().from(payrollSettings).where(inBranch(payrollSettings, b));
   return row ?? null;
 }
+export type Settings = NonNullable<Awaited<ReturnType<typeof settingsOf>>>;
 
 export async function requireSettings(tx: Reader, b: Branch) {
   const settings = await settingsOf(tx, b);
@@ -176,13 +171,69 @@ export async function requireSettings(tx: Reader, b: Branch) {
   return settings;
 }
 
+/** Months in the books, oldest first. A reopened one is out of them until it is finalised again. */
 export async function addedMonths(tx: Reader, b: Branch) {
   return tx
-    .select({ month: payrollMonths.month, addedAt: payrollMonths.addedAt, addedBy: payrollMonths.addedBy })
+    .select({ month: payrollMonths.month, addedAt: payrollMonths.addedAt, addedBy: payrollMonths.addedBy, way: payrollMonths.way, by: user.name })
     .from(payrollMonths)
-    .where(inBranch(payrollMonths, b))
+    .leftJoin(user, eq(user.id, payrollMonths.addedBy))
+    .where(and(inBranch(payrollMonths, b), isNull(payrollMonths.reopenedAt)))
     .orderBy(asc(payrollMonths.month));
 }
+
+type WayRow = { fromMonth: string; way: PayrollWay };
+/** The changes of way, oldest first. */
+export async function waysOf(tx: Reader, b: Branch): Promise<WayRow[]> {
+  return tx
+    .select({ fromMonth: payrollWays.fromMonth, way: payrollWays.way })
+    .from(payrollWays)
+    .where(inBranch(payrollWays, b))
+    .orderBy(asc(payrollWays.fromMonth));
+}
+export const wayOn = (ways: readonly WayRow[], month: PayMonth): PayrollWay => ways.filter((w) => w.fromMonth <= month).at(-1)?.way ?? "track";
+
+/**
+ * Where the books stand. The open month is the one after the newest added. A
+ * full month becomes the current one on its last day, when it can be
+ * finalised, and what is unpaid from before it is then salary due (D1).
+ */
+export async function standing(tx: Reader, b: Branch, settings: Settings) {
+  const [months, ways] = await Promise.all([addedMonths(tx, b), waysOf(tx, b)]);
+  const latest = months.at(-1) ?? null;
+  const open = latest ? shiftMonth(latest.month, 1) : settings.firstMonth;
+  const way = wayOn(ways, open);
+  const today = todayInIst();
+  const canFinalise = way === "full" && monthEnd(open) <= today;
+  return {
+    months,
+    ways,
+    latest,
+    open,
+    way,
+    canFinalise,
+    current: canFinalise ? open : (latest?.month ?? (way === "full" ? open : null)),
+  };
+}
+export type Standing = Awaited<ReturnType<typeof standing>>;
+
+/** T11: a new way counts from a month that hasn't started, or from the first one while nothing is added yet. */
+export function wayChangesFrom(settings: Settings, at: Standing): PayMonth {
+  if (!at.latest) return settings.firstMonth;
+  const next = shiftMonth(todayInIst().slice(0, 7), 1);
+  return at.open > next ? at.open : next;
+}
+
+/** Leave with a number of days a year, which is what can be paid out (S11). */
+export async function payOutTypes(tx: Reader, b: Branch) {
+  return tx
+    .select({ id: staffLeaveTypes.id, name: staffLeaveTypes.name })
+    .from(staffLeaveTypes)
+    .where(and(inBranch(staffLeaveTypes, b), eq(staffLeaveTypes.kind, "normal"), eq(staffLeaveTypes.everyDay, false), sql`${staffLeaveTypes.daysPerYear} is not null`, isNull(staffLeaveTypes.archivedAt)))
+    .orderBy(asc(staffLeaveTypes.position), asc(staffLeaveTypes.id));
+}
+
+/** Slips that count. Reopening a month voids its slips and keeps them. */
+export const liveSlip = isNull(salarySlips.voidedAt);
 
 // ---------------------------------------------------------------------------
 // Salaries
@@ -334,7 +385,7 @@ export async function quotesFor(tx: Reader, b: Branch, month: PayMonth, people: 
 // Slips and dues
 // ---------------------------------------------------------------------------
 
-export function toSlip(r: typeof salarySlips.$inferSelect): SalarySlipRow {
+export function toSlip(r: SlipColumns): SalarySlipRow {
   return {
     id: r.id,
     staffId: r.staffId,
@@ -356,8 +407,11 @@ export function toSlip(r: typeof salarySlips.$inferSelect): SalarySlipRow {
     left: fromCents(toCents(r.net) - toCents(r.paid)),
     held: r.heldAt !== null,
     heldReason: r.heldReason,
+    detail: r.detail,
   };
 }
+
+type SlipColumns = Omit<typeof salarySlips.$inferSelect, "organizationId" | "schoolId" | "createdBy" | "createdAt" | "updatedAt" | "voidedAt">;
 
 /** Everything unpaid from months before `latest`, and from before mskool. Oldest first. */
 export async function duesOf(tx: Reader, b: Branch, latest: string | null, staffId?: string): Promise<SalaryDue[]> {
@@ -380,6 +434,7 @@ export async function duesOf(tx: Reader, b: Branch, latest: string | null, staff
         .where(
           and(
             inBranch(salarySlips, b),
+            liveSlip,
             sql`${salarySlips.month} < ${latest}`,
             sql`${salarySlips.paid} < ${salarySlips.net}`,
             staffId ? eq(salarySlips.staffId, staffId) : undefined,

@@ -150,7 +150,7 @@ export class StaffCheckInService {
         sentLater,
         day: day === "off" ? "off" : day === "leave" ? "leave" : "working",
       });
-      const open = day === "unmarked" || day === "off" || day === "leave";
+      const open = !book.closed(date) && (day === "unmarked" || day === "off" || day === "leave");
       // A tap kept on the phone can't be asked about any more, so it goes to the office as it is.
       if (open && reasons.includes("far") && !input.evenIfFar && !sentLater) return { checkIn: null, distance };
       const state = !open ? "noted" : reasons.length > 0 || s.checkInWay === "office" ? "waiting" : "counted";
@@ -187,7 +187,8 @@ export class StaffCheckInService {
         const todo: { staffId: string; mark: StaffMarkInput }[] = [];
         const noted: string[] = [];
         for (const r of onDate) {
-          const kind = book.of(r.staffId)?.state(date).kind;
+          // Their month's pay is final, so the tap is only a time to show.
+          const kind = book.closed(date) ? "out" : book.of(r.staffId)?.state(date).kind;
           if (kind === "off") todo.push({ staffId: r.staffId, mark: { kind: "worked_off", choice: input.dayOffChoice ?? book.settings.dayOffChoice } });
           else if (kind === "unmarked" || kind === "leave") todo.push({ staffId: r.staffId, mark: r.lateMinutes === null ? { kind: "present" } : { kind: "late", minutes: r.lateMinutes } });
           // Marked some other way since they tapped, which stays (K12).

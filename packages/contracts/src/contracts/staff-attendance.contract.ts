@@ -130,6 +130,8 @@ export type StaffAttendanceInfo = z.infer<typeof staffAttendanceInfoSchema>;
 export const staffDayInput = z.object({ date: isoDate });
 export const staffDaySchema = z.object({
   date: z.string(),
+  /** The month's pay is final, so nothing here can change any more. */
+  closed: z.boolean(),
   today: z.string(),
   startsOn: z.string(),
   /** Why a group is off, when it is: the holiday's name, or null for a weekly day off. */
@@ -161,6 +163,8 @@ export type StaffDay = z.infer<typeof staffDaySchema>;
 export const staffMonthInput = z.object({ month });
 export const staffRegisterSchema = z.object({
   month: z.string(),
+  /** The month's pay is final, so nothing here can change any more. */
+  closed: z.boolean(),
   today: z.string(),
   startsOn: z.string(),
   dates: z.array(z.string()),
@@ -180,6 +184,8 @@ export type StaffRegister = z.infer<typeof staffRegisterSchema>;
 
 export const staffCellInput = z.object({ staffId: z.uuid(), date: isoDate });
 export const staffCellSchema = z.object({
+  /** The month's pay is final, so nothing here can change any more. */
+  closed: z.boolean(),
   state: staffDayStateSchema,
   seen: z.string(),
   off: z.object({ off: z.boolean(), name: z.string().nullable() }),

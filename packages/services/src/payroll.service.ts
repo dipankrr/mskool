@@ -2,46 +2,64 @@ import type { DataScope } from "@repo/authz";
 import type {
   AddToMonthInput,
   ChangeSlipInput,
+  SalaryHistoryRow,
+  SalaryPreview,
   SetSalaryInput,
   StartPayrollInput,
   UpdatePayrollSettingsInput,
 } from "@repo/contracts";
 import { db } from "@repo/db";
 import {
+  payrollLines,
   payrollMonths,
   payrollSettings,
+  payrollWays,
   salaryOpeningDues,
   salarySlips,
   staffAdvanceReturns,
   staffAdvances,
   staffSalaries,
 } from "@repo/db/schema";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull } from "drizzle-orm";
 
 import { todayInIst } from "./enrollment-status";
 import { fromCents, toCents } from "./fees-maths";
+import { draftFor, withoutSlip } from "./payroll-draft";
+import { arrearsFor, dayName } from "./payroll-full-maths";
+import { addSlips } from "./payroll-slips";
+import { attendanceSettings } from "./staff-attendance-store";
 import { monthsDue, monthStart, payFor, shiftMonth, spreadAcross, type PayMonth } from "./payroll-maths";
 import {
   addedMonths,
   advanceEffects,
   advancesWhere,
+  asMaths,
   assertNotOwn,
   branchOf,
   inBranch,
+  liveSlip,
   locked,
   payDate,
+  payOutTypes,
   peopleOf,
   personIn,
   quotesFor,
   requireSettings,
   rs,
+  salariesOf,
   settingsOf,
+  standing,
+  wayChangesFrom,
+  wayOn,
   writeLedger,
   type Branch,
   type LedgerLine,
   type PayActor,
   type PersonFact,
   type Quote,
+  type Reader,
+  type Settings,
+  type Standing,
   type Tx,
 } from "./payroll-store";
 import { refuse } from "./service-error";
@@ -55,15 +73,26 @@ const backEachMonth = (p: { advanceOwed: string; advanceMonthly?: string }): str
   const each = toCents(p.advanceMonthly ?? "0");
   return each > 0n && each < toCents(p.advanceOwed) ? fromCents(each) : p.advanceOwed;
 };
-type NewSlip = Quote & { change?: { amount: bigint; reason: string | null } };
+type Changed = Quote & { change?: { amount: bigint; reason: string | null } };
+
+/** Tracked months whose day has come, in order. A full month in between has to be finalised first. */
+function dueToAdd(settings: Settings, at: Standing): PayMonth[] {
+  const out: PayMonth[] = [];
+  for (const month of monthsDue(at.open, settings.dueDay, todayInIst())) {
+    if (wayOn(at.ways, month) === "full") break;
+    out.push(month);
+  }
+  return out;
+}
 
 /**
  * PAYROLL, THE MONTH (ADR-088): starting payroll, salaries, adding a month's
  * pay as due, and changing one person's month. Money going out is
  * payroll-money.service; reading it all back is payroll-books.service.
  *
- * This is the "just track payments" way of running payroll (rules T1 to T12):
- * absence never changes pay, and nothing needs finalising.
+ * Months here are the "just track payments" way of running payroll (rules T1
+ * to T12): absence never changes pay, and nothing needs finalising. The other
+ * way is payroll-run.service (ADR-091). Settings and salaries serve both.
  */
 export class PayrollService {
   // -------------------------------------------------------------------------
@@ -90,6 +119,7 @@ export class PayrollService {
       await tx
         .insert(payrollSettings)
         .values({ ...b, firstMonth: input.firstMonth, dueDay: input.dueDay, startedBy: actor.userId });
+      if (input.way === "full") await tx.insert(payrollWays).values({ ...b, fromMonth: input.firstMonth, way: "full", createdBy: actor.userId });
       const from = monthStart(input.firstMonth);
       if (input.people.length) {
         await this.writeSalaries(tx, b, actor, from, input.people);
@@ -128,8 +158,8 @@ export class PayrollService {
         }
       }
       await writeLedger(tx, b, actor.userId, lines);
-      for (const month of monthsDue(input.firstMonth, input.dueDay, todayInIst())) {
-        await this.addMonth(tx, b, actor, month);
+      if (input.way === "track") {
+        for (const month of monthsDue(input.firstMonth, input.dueDay, todayInIst())) await this.addMonth(tx, b, actor, month);
       }
       return OK;
     });
@@ -142,21 +172,49 @@ export class PayrollService {
     }
   }
 
-  async updateSettings(scope: DataScope, input: UpdatePayrollSettingsInput) {
+  async updateSettings(scope: DataScope, actor: PayActor, input: UpdatePayrollSettingsInput) {
     const b = branchOf(scope);
     return locked(b, async (tx) => {
       const current = await requireSettings(tx, b);
+      const at = await standing(tx, b, current);
       const firstMonth = input.firstMonth ?? current.firstMonth;
       if (firstMonth !== current.firstMonth) {
-        if ((await addedMonths(tx, b)).length) {
-          throw refuse("CONFLICT", "A month has already been added, so the first month can't change.");
-        }
+        if (at.latest) throw refuse("CONFLICT", "A month has already been added, so the first month can't change.");
         this.checkFirstMonth(firstMonth);
+      }
+      if (input.unpaidFrom === "attendance" && !(await attendanceSettings(tx, b))) {
+        throw refuse("CONFLICT", "Staff attendance isn't started in this branch yet, so unpaid days have to be typed.");
+      }
+      if (input.unusedLeaveTypeId && !(await payOutTypes(tx, b)).some((t) => t.id === input.unusedLeaveTypeId)) {
+        throw refuse("NOT_FOUND", "That leave type isn't used any more. Open the page again.");
       }
       await tx
         .update(payrollSettings)
-        .set({ firstMonth, dueDay: input.dueDay ?? current.dueDay })
+        .set({
+          firstMonth,
+          dueDay: input.dueDay ?? current.dueDay,
+          dayBasis: input.dayBasis ?? current.dayBasis,
+          unpaidFrom: input.unpaidFrom ?? current.unpaidFrom,
+          unusedLeaveTypeId: input.unusedLeaveTypeId === undefined ? current.unusedLeaveTypeId : input.unusedLeaveTypeId,
+        })
         .where(inBranch(payrollSettings, b));
+
+      // T11: only from a month that hasn't started, or from the first one while nothing is added.
+      const from = wayChangesFrom({ ...current, firstMonth }, at);
+      if (input.way && input.way !== wayOn(at.ways, from)) {
+        if (input.way === "track") {
+          const [waiting] = await tx
+            .select({ id: payrollLines.id })
+            .from(payrollLines)
+            .where(and(inBranch(payrollLines, b), gte(payrollLines.month, from), isNull(payrollLines.removedAt)))
+            .limit(1);
+          if (waiting) throw refuse("CONFLICT", `Amounts are waiting for ${monthName(from)}. Remove them first, because just tracking payments doesn't use them.`);
+        }
+        await tx
+          .insert(payrollWays)
+          .values({ ...b, fromMonth: from, way: input.way, createdBy: actor.userId })
+          .onConflictDoUpdate({ target: [payrollWays.schoolId, payrollWays.fromMonth], set: { way: input.way, createdBy: actor.userId, updatedAt: new Date() } });
+      }
       return OK;
     });
   }
@@ -204,35 +262,108 @@ export class PayrollService {
     );
   }
 
+  private async checkSalary(tx: Reader, b: Branch, actor: PayActor, input: SetSalaryInput): Promise<PersonFact> {
+    const person = await personIn(tx, b, input.staffId, actor.userId);
+    assertNotOwn(person, actor);
+    if (person.leftOn && input.effectiveFrom > person.leftOn) throw refuse("BAD_REQUEST", `${person.name} left before that date.`);
+    const cuts = toCents(input.pf) + toCents(input.esi) + toCents(input.professionalTax) + toCents(input.tds);
+    if (input.payKind === "monthly" && cuts > toCents(input.amount)) throw refuse("BAD_REQUEST", "PF and tax come to more than the salary.");
+    return person;
+  }
+
   /**
    * A first salary, a raise, or a correction. Months already added keep what
-   * they have (rule S3): the answer names the newest one so the screen can say
-   * so. Someone the newest month was waiting on is added to it at once.
+   * they have (rule S3). With full payroll the difference goes into the open
+   * month as a line; when the school only tracks, the answer names the newest
+   * month so the screen can say it stays. Someone a tracked month was waiting
+   * on is added to it at once.
    */
   async setSalary(scope: DataScope, actor: PayActor, input: SetSalaryInput) {
     const b = branchOf(scope);
     return locked(b, async (tx) => {
-      const person = await personIn(tx, b, input.staffId, actor.userId);
-      assertNotOwn(person, actor);
-      if (person.leftOn && input.effectiveFrom > person.leftOn) {
-        throw refuse("BAD_REQUEST", `${person.name} left before that date.`);
-      }
-      const cuts = toCents(input.pf) + toCents(input.esi) + toCents(input.professionalTax) + toCents(input.tds);
-      if (input.payKind === "monthly" && cuts > toCents(input.amount)) {
-        throw refuse("BAD_REQUEST", "PF and tax come to more than the salary.");
-      }
+      const person = await this.checkSalary(tx, b, actor, input);
+      const settings = await settingsOf(tx, b);
+      const at = settings ? await standing(tx, b, settings) : null;
+      const late = at?.way === "full" ? await this.arrears(tx, b, at, person, input) : [];
       await this.writeSalaries(tx, b, actor, input.effectiveFrom, [input]);
+      if (late.length) {
+        await tx.insert(payrollLines).values(
+          late.map((l) => ({
+            ...b,
+            staffId: person.staffId,
+            month: at!.open,
+            kind: "arrears" as const,
+            forMonth: l.month,
+            label: l.amount > 0n ? "Arrears" : "Salary correction",
+            note: `${monthName(l.month)}, salary from ${dayName(input.effectiveFrom)}`,
+            amount: fromCents(l.amount),
+            createdBy: actor.userId,
+          })),
+        );
+      }
+      const arrears = late.length ? { month: at!.open, amount: fromCents(late.reduce((n, l) => n + l.amount, 0n)) } : null;
 
-      const latest = (await addedMonths(tx, b)).at(-1)?.month;
-      if (!latest) return { keptMonth: null, addedTo: null };
+      const latest = at?.latest;
+      if (!latest || at.way === "full") return { keptMonth: null, addedTo: null, arrears };
       const [has] = await tx
         .select({ id: salarySlips.id })
         .from(salarySlips)
-        .where(and(eq(salarySlips.staffId, person.staffId), eq(salarySlips.month, latest)));
-      if (has) return { keptMonth: input.effectiveFrom.slice(0, 7) <= latest ? latest : null, addedTo: null };
-      if (person.schoolId !== b.schoolId || person.suspended) return { keptMonth: null, addedTo: null };
-      const added = await this.addPeople(tx, b, actor, latest, await quotesFor(tx, b, latest, [person]));
-      return { keptMonth: null, addedTo: added ? latest : null };
+        .where(and(eq(salarySlips.staffId, person.staffId), liveSlip, eq(salarySlips.month, latest.month)));
+      if (has) return { keptMonth: input.effectiveFrom.slice(0, 7) <= latest.month ? latest.month : null, addedTo: null, arrears };
+      if (latest.way === "full" || person.schoolId !== b.schoolId || person.suspended) return { keptMonth: null, addedTo: null, arrears };
+      const added = await this.addPeople(tx, b, actor, latest.month, await quotesFor(tx, b, latest.month, [person]));
+      return { keptMonth: null, addedTo: added ? latest.month : null, arrears };
+    });
+  }
+
+  /** What setSalary would do to pay, before it does it. Nothing is saved. */
+  async previewSalary(scope: DataScope, actor: PayActor, input: SetSalaryInput): Promise<SalaryPreview> {
+    const b = branchOf(scope);
+    const settings = await settingsOf(db, b);
+    if (!settings) return { draft: null, arrears: null };
+    const [person, at] = await Promise.all([personIn(db, b, input.staffId, actor.userId), standing(db, b, settings)]);
+    if (at.way !== "full") return { draft: null, arrears: null };
+    const [arrears, now, next] = await Promise.all([
+      this.arrears(db, b, at, person, input),
+      draftFor(db, b, settings, at.open, [person]),
+      this.salariesWith(db, b, input).then((after) => draftFor(db, b, settings, at.open, [person], new Map([[person.staffId, after]]))),
+    ]);
+    const late = arrears.reduce((n, l) => n + l.amount, 0n);
+    const [before] = now.people;
+    const [then] = next.people;
+    const netOf = (d: typeof before) => (d?.pay ? d.pay.net : null);
+    const net = netOf(then);
+    return {
+      draft: before || then ? { month: at.open, before: netOf(before) === null ? null : fromCents(netOf(before)!), after: net === null ? null : fromCents(net + late > 0n ? net + late : 0n) } : null,
+      arrears: late ? { month: at.open, amount: fromCents(late) } : null,
+    };
+  }
+
+  /** Their salaries as they would be with this one saved, newest first. */
+  private async salariesWith(tx: Reader, b: Branch, input: SetSalaryInput): Promise<SalaryHistoryRow[]> {
+    const now = (await salariesOf(tx, b, [input.staffId])).get(input.staffId) ?? [];
+    const row: SalaryHistoryRow = { ...input, id: input.staffId, note: null, by: null };
+    return [...now.filter((r) => r.effectiveFrom !== input.effectiveFrom), row].sort((x, y) => y.effectiveFrom.localeCompare(x.effectiveFrom));
+  }
+
+  /** The difference a salary makes to each month that is already final (S3). Pay by the day has none. */
+  private async arrears(tx: Reader, b: Branch, at: Standing, person: PersonFact, input: SetSalaryInput) {
+    const slips = await tx
+      .select()
+      .from(salarySlips)
+      .where(and(eq(salarySlips.organizationId, b.organizationId), eq(salarySlips.staffId, person.staffId), liveSlip, gte(salarySlips.month, input.effectiveFrom.slice(0, 7))));
+    if (!slips.length) return [];
+    const before = ((await salariesOf(tx, b, [person.staffId])).get(person.staffId) ?? []).map(asMaths);
+    const after = (await this.salariesWith(tx, b, input)).map(asMaths);
+    return slips.flatMap((s) => {
+      // Held in the newest month: "Finalise now" works the whole slip out again instead.
+      if (s.heldAt && s.month === at.latest?.month && s.detail) return [];
+      const months = [before, after].map((salaries) => payFor({ month: s.month, joinedOn: person.joinedOn, leftOn: person.leftOn, salaries }));
+      const [was, now] = months;
+      if (was?.state !== "ready" || now?.state !== "ready" || was.figures.payKind !== "monthly" || now.figures.payKind !== "monthly") return [];
+      const earned = toCents(s.earned);
+      const amount = arrearsFor({ earned, employed: s.detail ? toCents(s.detail.employed) : earned }, was.figures.earned, now.figures.earned);
+      return amount ? [{ month: s.month, amount }] : [];
     });
   }
 
@@ -240,104 +371,25 @@ export class PayrollService {
   // Adding a month
   // -------------------------------------------------------------------------
 
-  /** Slips for everyone whose pay can be worked out, with their ledger lines. */
-  private async addPeople(tx: Tx, b: Branch, actor: PayActor | null, month: PayMonth, quotes: readonly NewSlip[]): Promise<number> {
-    const ready = quotes.flatMap((q) => (q.pay ? [{ person: q.person, pay: q.pay, change: q.change }] : []));
-    if (!ready.length) return 0;
-    const date = payDate(month);
-    const createdBy = actor?.userId ?? null;
-    const rows = await tx
-      .insert(salarySlips)
-      .values(
-        ready.map(({ person, pay, change }) => ({
-          ...b,
-          staffId: person.staffId,
-          month,
-          payKind: pay.figures.payKind,
-          salary: fromCents(pay.figures.salary),
-          days: String(pay.figures.days),
-          daysInMonth: pay.figures.daysInMonth,
-          earned: fromCents(pay.figures.earned),
-          pf: fromCents(pay.figures.pf),
-          esi: fromCents(pay.figures.esi),
-          professionalTax: fromCents(pay.figures.professionalTax),
-          tds: fromCents(pay.figures.tds),
-          advance: fromCents(pay.advance),
-          change: fromCents(change?.amount ?? 0n),
-          changeReason: change?.reason ?? null,
-          net: fromCents(pay.net + (change?.amount ?? 0n)),
-          createdBy,
-        })),
-      )
-      .returning({ id: salarySlips.id, staffId: salarySlips.staffId });
-    const slipOf = new Map(rows.map((r) => [r.staffId, r.id]));
-
-    const returns = ready.flatMap(({ person, pay }) =>
-      pay.advances.map((a) => ({
-        organizationId: b.organizationId,
-        schoolId: a.advance.schoolId,
-        advanceId: a.advance.id,
-        slipId: slipOf.get(person.staffId)!,
-        amount: fromCents(a.amount),
-        returnedOn: date,
-        createdBy,
-      })),
-    );
-    if (returns.length) await tx.insert(staffAdvanceReturns).values(returns);
-
-    await writeLedger(
+  /** Slips for everyone whose pay can be worked out. */
+  private async addPeople(tx: Tx, b: Branch, actor: PayActor | null, month: PayMonth, quotes: readonly Changed[]): Promise<number> {
+    return addSlips(
       tx,
       b,
-      createdBy,
-      ready.flatMap(({ person, pay, change }) => {
-        const slipId = slipOf.get(person.staffId)!;
-        const { here, elsewhere } = advanceEffects(b, pay.advances, month, slipId, date);
-        const cuts = pay.figures.earned - pay.net;
-        const note = [
-          `Earned ${rs(pay.figures.earned)}`,
-          cuts ? `deductions ${rs(cuts)}` : "",
-          change?.amount ? `changed by ${rs(change.amount)}: ${change.reason}` : "",
-        ];
-        return [
-          {
-            staffId: person.staffId,
-            kind: "month_added" as const,
-            due: pay.net + (change?.amount ?? 0n),
-            advance: -here,
-            month,
-            date,
-            note: note.filter(Boolean).join(", "),
-            slipId,
-          },
-          ...elsewhere,
-        ];
+      actor?.userId ?? null,
+      month,
+      quotes.flatMap(({ person, pay, change }) => {
+        if (!pay) return [];
+        const more = change?.amount ?? 0n;
+        return [{ person, figures: pay.figures, advances: pay.advances, change: more, changeReason: change?.reason ?? null, net: pay.net + more }];
       }),
     );
-    return rows.length;
-  }
-
-  /** People this branch pays who have no slip for a month in any branch. */
-  private async withoutSlip(tx: Tx, b: Branch, month: PayMonth, userId: string): Promise<PersonFact[]> {
-    const people = await peopleOf(tx, b, userId);
-    if (!people.length) return [];
-    const has = await tx
-      .select({ staffId: salarySlips.staffId })
-      .from(salarySlips)
-      .where(
-        and(
-          eq(salarySlips.organizationId, b.organizationId),
-          eq(salarySlips.month, month),
-          inArray(salarySlips.staffId, people.map((p) => p.staffId)),
-        ),
-      );
-    const done = new Set(has.map((r) => r.staffId));
-    return people.filter((p) => !done.has(p.staffId));
   }
 
   private async addMonth(tx: Tx, b: Branch, actor: PayActor | null, month: PayMonth): Promise<number> {
     await tx.insert(payrollMonths).values({ ...b, month, addedBy: actor?.userId ?? null });
     // A suspended person waits: the office decides what they get (rule A14).
-    const people = (await this.withoutSlip(tx, b, month, "")).filter((p) => !p.suspended);
+    const people = (await withoutSlip(tx, b, month, "")).filter((p) => !p.suspended);
     return this.addPeople(tx, b, actor, month, await quotesFor(tx, b, month, people));
   }
 
@@ -351,8 +403,7 @@ export class PayrollService {
     return locked(b, async (tx) => {
       const settings = await settingsOf(tx, b);
       if (!settings) return { months: [], people: 0 };
-      const have = new Set((await addedMonths(tx, b)).map((m) => m.month));
-      const months = monthsDue(settings.firstMonth, settings.dueDay, todayInIst()).filter((m) => !have.has(m));
+      const months = dueToAdd(settings, await standing(tx, b, settings));
       let people = 0;
       for (const month of months) people += await this.addMonth(tx, b, null, month);
       return { months, people };
@@ -364,8 +415,9 @@ export class PayrollService {
     const b = branchOf(scope);
     return locked(b, async (tx) => {
       const settings = await requireSettings(tx, b);
-      const latest = (await addedMonths(tx, b)).at(-1)?.month;
-      const next = latest ? shiftMonth(latest, 1) : settings.firstMonth;
+      const at = await standing(tx, b, settings);
+      const [latest, next] = [at.latest?.month, at.open];
+      if (at.way === "full") throw refuse("CONFLICT", `${monthName(next)} runs on full payroll, so it is finalised instead.`);
       if (latest && month <= latest) throw refuse("CONFLICT", `${monthName(month)} has already been added.`);
       if (month !== next) throw refuse("CONFLICT", `Add ${monthName(next)} first.`);
       if (monthStart(month) > todayInIst()) throw refuse("CONFLICT", `${monthName(month)} hasn't started yet.`);
@@ -380,10 +432,10 @@ export class PayrollService {
     return locked(b, async (tx) => {
       const person = await personIn(tx, b, input.staffId, actor.userId);
       assertNotOwn(person, actor);
-      if (!(await addedMonths(tx, b)).some((m) => m.month === input.month)) {
-        throw refuse("CONFLICT", `${month} hasn't been added yet.`);
-      }
-      if (!(await this.withoutSlip(tx, b, input.month, actor.userId)).some((p) => p.staffId === person.staffId)) {
+      const added = (await addedMonths(tx, b)).find((m) => m.month === input.month);
+      if (!added) throw refuse("CONFLICT", `${month} hasn't been added yet.`);
+      if (added.way === "full") throw refuse("CONFLICT", `Finalise ${person.name}'s pay for ${month} instead.`);
+      if (!(await withoutSlip(tx, b, input.month, actor.userId)).some((p) => p.staffId === person.staffId)) {
         throw refuse("CONFLICT", `${person.name} already has ${month}'s pay.`);
       }
       const [quote] = await quotesFor(tx, b, input.month, [person], input.days);
@@ -419,7 +471,7 @@ export class PayrollService {
   // -------------------------------------------------------------------------
 
   private async slipFor(tx: Tx, b: Branch, slipId: string) {
-    const [slip] = await tx.select().from(salarySlips).where(and(eq(salarySlips.id, slipId), inBranch(salarySlips, b)));
+    const [slip] = await tx.select().from(salarySlips).where(and(eq(salarySlips.id, slipId), liveSlip, inBranch(salarySlips, b)));
     if (!slip) throw refuse("NOT_FOUND", "That month's pay wasn't found.");
     return slip;
   }
@@ -435,6 +487,7 @@ export class PayrollService {
       const slip = await this.slipFor(tx, b, input.slipId);
       const person = await personIn(tx, b, slip.staffId, actor.userId);
       assertNotOwn(person, actor);
+      if (slip.detail) throw refuse("CONFLICT", `${monthName(slip.month)} is finalised. Add a line to the next month instead.`);
 
       let days = Number(slip.days);
       let earned = toCents(slip.earned);
@@ -555,6 +608,7 @@ export class PayrollService {
     return locked(b, async (tx) => {
       const slip = await this.slipFor(tx, b, slipId);
       assertNotOwn(await personIn(tx, b, slip.staffId, actor.userId), actor);
+      if (reason && slip.detail) throw refuse("CONFLICT", `${monthName(slip.month)} is finalised. Someone is held while it is a draft.`);
       if (reason && toCents(slip.paid) >= toCents(slip.net)) {
         throw refuse("CONFLICT", "This is already paid, so there is nothing to hold.");
       }
@@ -582,7 +636,7 @@ export class PayrollService {
       })
       .from(payrollSettings)
       .where(only ? inArray(payrollSettings.schoolId, [...only]) : undefined);
-    const months = await db.select({ schoolId: payrollMonths.schoolId, month: payrollMonths.month }).from(payrollMonths);
+    const months = await db.select({ schoolId: payrollMonths.schoolId, month: payrollMonths.month }).from(payrollMonths).where(isNull(payrollMonths.reopenedAt));
     const have = new Set(months.map((m) => `${m.schoolId}|${m.month}`));
     let added = 0;
     let failed = 0;

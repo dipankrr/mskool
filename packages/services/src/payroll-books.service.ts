@@ -5,13 +5,17 @@ import type {
   PayrollInfo,
   PayrollLedgerLinesInput,
   PayrollMonth,
+  PayrollSettlement,
   PayrollWaiting,
   SalaryPaymentRow,
 } from "@repo/contracts";
 import { db } from "@repo/db";
 import {
   orgRolePermissions,
+  payrollAnswers,
   payrollLedgerEntries,
+  payrollLines,
+  payrollMonths,
   roleAssignments,
   salaryPayments,
   salarySlips,
@@ -21,12 +25,13 @@ import {
 import { and, asc, desc, eq, gt, gte, inArray, isNull, like, lte, ne, or, sql, type SQL } from "drizzle-orm";
 
 import { todayInIst } from "./enrollment-status";
+import { attendanceSettings, staffOfUser } from "./staff-attendance-store";
 import { feeDocumentsService } from "./fee-documents.service";
 import { fromCents, toCents } from "./fees-maths";
 import { dueDateOf, monthEnd, monthsDue, monthStart, shiftMonth, usualPay, yearOf } from "./payroll-maths";
-import { renderPersonLedger, renderSlips } from "./payroll-documents";
+import { renderPersonLedger, renderSettlement, renderSlips } from "./payroll-documents";
+import { draftFor, draftSlip, draftView, openDraft, toLine, withoutSlip } from "./payroll-draft";
 import { refuse } from "./service-error";
-import { staffOfUser } from "./staff-attendance-store";
 import {
   addedMonths,
   advancesWhere,
@@ -34,6 +39,9 @@ import {
   branchOf,
   duesOf,
   inBranch,
+  liveSlip,
+  openAdvances,
+  payOutTypes,
   peopleOf,
   personIn,
   quotesFor,
@@ -41,10 +49,16 @@ import {
   salariesOf,
   salaryOn,
   settingsOf,
+  standing,
   toSlip,
+  wayChangesFrom,
+  wayOn,
   type AdvanceFact,
   type Branch,
   type PersonFact,
+  type Quote,
+  type Settings,
+  type Standing,
 } from "./payroll-store";
 
 const total = (amounts: readonly string[]) => fromCents(amounts.reduce((n, a) => n + toCents(a), 0n));
@@ -53,9 +67,37 @@ const distinct = (ids: readonly string[]) => new Set(ids).size;
 const bare = ({ schoolId: _s, ...person }: PersonFact) => person;
 const bareAdvance = ({ schoolId: _s, ...advance }: AdvanceFact) => advance;
 
+/** A tracked month nobody added yet, as the slip it would be. */
+function quoteSlip({ person, pay }: Quote, month: string): PayrollSettlement["slip"] {
+  if (!pay) return null;
+  const { figures: f, advance, net } = pay;
+  return {
+    staffId: person.staffId,
+    month,
+    payKind: f.payKind,
+    salary: fromCents(f.salary),
+    days: f.days,
+    daysInMonth: f.daysInMonth,
+    earned: fromCents(f.earned),
+    pf: fromCents(f.pf),
+    esi: fromCents(f.esi),
+    professionalTax: fromCents(f.professionalTax),
+    tds: fromCents(f.tds),
+    advance: fromCents(advance),
+    change: "0.00",
+    changeReason: null,
+    net: fromCents(net),
+    paid: "0.00",
+    left: fromCents(net),
+    held: false,
+    heldReason: null,
+    detail: null,
+  };
+}
+
 /** Lines that set where a person starts, rather than pay earned here. */
 const OPENING = ["opening_due", "opening_due_changed", "opening_due_closed"] as const;
-const PAY = ["month_added", "month_changed"] as const;
+const PAY = ["month_added", "month_changed", "month_reopened"] as const;
 const PAYMENTS = ["payment", "payment_cancelled"] as const;
 const ADVANCES = ["advance_opening", "advance_given", "advance_taken_back", "advance_returned", "advance_closed"] as const;
 
@@ -72,36 +114,49 @@ export class PayrollBooksService {
   async info(scope: DataScope): Promise<PayrollInfo> {
     const b = branchOf(scope);
     const today = todayInIst();
-    const settings = await settingsOf(db, b);
-    if (!settings) return { today, settings: null, latestMonth: null, nextMonth: null, overdueMonths: [], duePeople: 0, waiting: 0 };
-    const months = (await addedMonths(db, b)).map((m) => m.month);
-    const latestMonth = months.at(-1) ?? null;
-    const next = latestMonth ? shiftMonth(latestMonth, 1) : settings.firstMonth;
+    const [settings, attendance, payOut] = await Promise.all([settingsOf(db, b), attendanceSettings(db, b), payOutTypes(db, b)]);
+    const here = { today, attendanceOn: attendance !== null, payOutTypes: payOut };
+    if (!settings) return { ...here, settings: null, latestMonth: null, nextMonth: null, overdueMonths: [], duePeople: 0, waiting: 0 };
+    const at = await standing(db, b, settings);
+    const from = wayChangesFrom(settings, at);
+    const later = wayOn(at.ways, from);
     const [dues, waiting] = await Promise.all([
-      duesOf(db, b, latestMonth),
-      latestMonth ? this.waitingFor(b, latestMonth, "") : Promise.resolve([]),
+      duesOf(db, b, at.current),
+      // A draft is only worth a number in the menu once somebody can act on it.
+      at.canFinalise ? openDraft(db, b, settings, at, "").then((d) => Math.max(1, d.view.toFix)) : at.latest ? this.leftOut(b, settings, at.latest, "").then((w) => w.count) : 0,
     ]);
     return {
-      today,
-      settings,
-      latestMonth,
-      nextMonth: { month: next, dueOn: dueDateOf(next, settings.dueDay) },
-      overdueMonths: monthsDue(settings.firstMonth, settings.dueDay, today).filter((m) => !months.includes(m)),
+      ...here,
+      settings: {
+        firstMonth: settings.firstMonth,
+        dueDay: settings.dueDay,
+        way: at.way,
+        nextWay: later !== at.way ? { way: later, month: from } : null,
+        wayChangesFrom: from,
+        dayBasis: settings.dayBasis,
+        unpaidFrom: attendance ? settings.unpaidFrom : "typed",
+        unusedLeaveTypeId: settings.unusedLeaveTypeId,
+      },
+      latestMonth: at.latest?.month ?? null,
+      nextMonth: { month: at.open, dueOn: at.way === "full" ? monthEnd(at.open) : dueDateOf(at.open, settings.dueDay), way: at.way },
+      overdueMonths: at.way === "track" ? monthsDue(at.open, settings.dueDay, today).filter((m) => wayOn(at.ways, m) === "track") : [],
       duePeople: distinct(dues.map((d) => d.staffId)),
-      waiting: waiting.length,
+      waiting,
     };
   }
 
-  /** Who an added month is still waiting on, with what they would get. */
+  /** Who has no slip in an added month: waiting to be added when the school tracks, to be finalised when it doesn't. */
+  private async leftOut(b: Branch, settings: Settings, row: Standing["months"][number], userId: string) {
+    if (row.way === "track") {
+      const waiting = await this.waitingFor(b, row.month, userId);
+      return { waiting, draft: null, count: waiting.length };
+    }
+    const draft = await draftFor(db, b, settings, row.month, await withoutSlip(db, b, row.month, userId));
+    return { waiting: [], draft, count: draft.people.filter((d) => !d.answer?.heldReason).length };
+  }
+
   private async waitingFor(b: Branch, month: string, userId: string): Promise<PayrollWaiting[]> {
-    const people = await peopleOf(db, b, userId);
-    if (!people.length) return [];
-    const has = await db
-      .select({ staffId: salarySlips.staffId })
-      .from(salarySlips)
-      .where(and(eq(salarySlips.organizationId, b.organizationId), eq(salarySlips.month, month), inArray(salarySlips.staffId, people.map((p) => p.staffId))));
-    const done = new Set(has.map((h) => h.staffId));
-    const quotes = await quotesFor(db, b, month, people.filter((p) => !done.has(p.staffId)));
+    const quotes = await quotesFor(db, b, month, await withoutSlip(db, b, month, userId));
     return quotes.flatMap(({ person, result, pay }): PayrollWaiting[] => {
       const row = { staffId: person.staffId, rate: null, maxDays: null, net: pay ? fromCents(pay.net) : null };
       if (result.state === "no_salary") return [{ ...row, reason: "no_salary" }];
@@ -123,26 +178,38 @@ export class PayrollBooksService {
     const b = branchOf(scope);
     const settings = await requireSettings(db, b);
     const year = input.year ?? yearOf(todayInIst().slice(0, 7));
-    const latestMonth = (await addedMonths(db, b)).at(-1)?.month ?? null;
-    const [slips, latestSlips, dues, advances, waiting] = await Promise.all([
+    const at = await standing(db, b, settings);
+    const latestMonth = at.latest?.month ?? null;
+    const begun = at.way === "full" && monthStart(at.open) <= todayInIst();
+    const [slips, latestSlips, unpaid, advances, left, draft] = await Promise.all([
       db
         .select()
         .from(salarySlips)
-        .where(and(inBranch(salarySlips, b), gte(salarySlips.month, `${year}-04`), lte(salarySlips.month, `${year + 1}-03`)))
+        .where(and(inBranch(salarySlips, b), liveSlip, gte(salarySlips.month, `${year}-04`), lte(salarySlips.month, `${year + 1}-03`)))
         .orderBy(asc(salarySlips.month)),
       latestMonth
-        ? db.select({ net: salarySlips.net, paid: salarySlips.paid }).from(salarySlips).where(and(inBranch(salarySlips, b), eq(salarySlips.month, latestMonth)))
+        ? db.select({ net: salarySlips.net, paid: salarySlips.paid, heldAt: salarySlips.heldAt, detail: salarySlips.detail }).from(salarySlips).where(and(inBranch(salarySlips, b), liveSlip, eq(salarySlips.month, latestMonth)))
         : Promise.resolve([]),
-      duesOf(db, b, latestMonth),
+      this.unpaid(b, at),
       advancesWhere(db, b, and(eq(staffAdvances.schoolId, b.schoolId), isNull(staffAdvances.closedAt))!),
-      latestMonth ? this.waitingFor(b, latestMonth, userId) : Promise.resolve([]),
+      at.latest ? this.leftOut(b, settings, at.latest, userId) : null,
+      begun ? openDraft(db, b, settings, at, userId) : null,
     ]);
+    // In a full month, what is on hold is shown beside the total, never inside it (D11).
+    const dues = unpaid.filter((d) => d.month === null || d.month < (at.current ?? ""));
+    const counted = latestSlips.filter((s) => !(s.heldAt && s.detail));
     const open = advances.filter((a) => toCents(a.owed) > 0n);
-    const named = [...slips, ...dues].map((r) => r.staffId);
+    const named = [...slips, ...unpaid].map((r) => r.staffId);
     const inYear = new Set(named);
     const people = (await peopleOf(db, b, userId, named)).filter(
       (p) => inYear.has(p.staffId) || (p.schoolId === b.schoolId && (p.leftOn === null || p.leftOn >= monthStart(settings.firstMonth))),
     );
+    const owedTo = (staffId: string) =>
+      unpaid.filter((d) => d.staffId === staffId).reduce((n, d) => n + toCents(d.left), 0n) + (draft?.people.find((d) => d.person.staffId === staffId)?.pay?.net ?? 0n);
+    const leavers = people
+      .filter((p) => p.leftOn !== null && p.leftOn <= todayInIst())
+      .map((p) => ({ staffId: p.staffId, toPay: fromCents(owedTo(p.staffId)) }))
+      .filter((l) => toCents(l.toPay) > 0n);
     return {
       year,
       years: this.yearsOf(settings.firstMonth),
@@ -151,17 +218,28 @@ export class PayrollBooksService {
       latest: latestMonth
         ? {
             month: latestMonth,
-            net: total(latestSlips.map((s) => s.net)),
-            paid: total(latestSlips.map((s) => s.paid)),
-            people: latestSlips.length,
-            paidPeople: latestSlips.filter((s) => toCents(s.paid) >= toCents(s.net)).length,
-            waiting,
+            way: at.latest!.way,
+            net: total(counted.map((s) => s.net)),
+            paid: total(counted.map((s) => s.paid)),
+            people: counted.length,
+            paidPeople: counted.filter((s) => toCents(s.paid) >= toCents(s.net)).length,
+            held: latestSlips.length - counted.length,
+            waiting: left?.waiting ?? [],
+            leftOut: left?.draft ? left.count : 0,
           }
         : null,
+      draft: draft?.view ?? null,
+      currentMonth: at.current,
       dues,
       advancesOwed: total(open.map((a) => a.owed)),
       advancesPeople: distinct(open.map((a) => a.staffId)),
+      leavers,
     };
+  }
+
+  /** Everything the school owes, the newest month too. */
+  private unpaid(b: Branch, at: Standing, staffId?: string) {
+    return duesOf(db, b, at.latest ? shiftMonth(at.latest.month, 1) : null, staffId);
   }
 
   private async paymentsWhere(where: SQL): Promise<SalaryPaymentRow[]> {
@@ -189,44 +267,74 @@ export class PayrollBooksService {
 
   /**
    * One month. An added month shows its slips. The next one, not added yet,
-   * shows what it would add if it were added today.
+   * shows what it would add if it were added today; with full payroll that is
+   * its draft. A finalised month keeps a draft for whoever it left out.
    */
   async month(scope: DataScope, userId: string, input: { month?: string }): Promise<PayrollMonth> {
     const b = branchOf(scope);
     const settings = await requireSettings(db, b);
-    const added = await addedMonths(db, b);
-    const latest = added.at(-1)?.month ?? null;
-    const next = latest ? shiftMonth(latest, 1) : settings.firstMonth;
-    const months = [...added.map((m) => m.month), next];
-    const month = input.month && months.includes(input.month) ? input.month : (latest ?? next);
-    const row = added.find((m) => m.month === month);
+    const at = await standing(db, b, settings);
+    const months = [...at.months.map((m) => m.month), at.open];
+    const month = input.month && months.includes(input.month) ? input.month : (at.current ?? at.open);
+    const row = at.months.find((m) => m.month === month);
+    const way = row?.way ?? at.way;
 
     const base = {
       month,
       added: Boolean(row),
       addedOn: row ? new Date(row.addedAt.getTime() + 330 * 60_000).toISOString().slice(0, 10) : null,
       byItself: Boolean(row && row.addedBy === null),
-      dueOn: dueDateOf(month, settings.dueDay),
-      isLatest: month === latest,
+      dueOn: way === "full" ? monthEnd(month) : dueDateOf(month, settings.dueDay),
+      isLatest: Boolean(row) && month === at.current,
+      way,
+      by: row?.by ?? null,
+      draft: null,
+      reopen: null,
+      next: null,
       months,
     };
-    const dues = await duesOf(db, b, latest);
-    const earlier = { earlierDue: total(dues.map((d) => d.left)), earlierPeople: distinct(dues.map((d) => d.staffId)) };
+    const dues = await duesOf(db, b, at.current);
+    const earlier = {
+      earlierDue: total(dues.map((d) => d.left)),
+      earlierPeople: distinct(dues.map((d) => d.staffId)),
+      earlier: [...new Set(dues.map((d) => d.staffId))].map((staffId) => ({ staffId, left: total(dues.filter((d) => d.staffId === staffId).map((d) => d.left)) })),
+    };
 
+    if (!row && way === "full") {
+      const draft = await openDraft(db, b, settings, at, userId);
+      const people = draft.people.map((d) => d.person);
+      return { ...base, draft: draft.view, people: people.map(bare), slips: [], usual: await this.usualFor(b, people, month), waiting: [], payments: [], ...earlier };
+    }
     if (!row) {
       const people = (await peopleOf(db, b, userId)).filter((p) => p.leftOn === null || p.leftOn >= monthStart(month));
       const waiting = await this.waitingFor(b, month, userId);
       return { ...base, people: people.map(bare), slips: [], usual: await this.usualFor(b, people, month), waiting, payments: [], ...earlier };
     }
 
-    const [slips, waiting, payments] = await Promise.all([
-      db.select().from(salarySlips).where(and(inBranch(salarySlips, b), eq(salarySlips.month, month))),
-      this.waitingFor(b, month, userId),
+    const correcting = way === "full" && at.way === "full" && month === at.latest?.month;
+    const [slips, { waiting, draft }, payments, lines] = await Promise.all([
+      db.select().from(salarySlips).where(and(inBranch(salarySlips, b), liveSlip, eq(salarySlips.month, month))),
+      this.leftOut(b, settings, row, userId),
       this.paymentsWhere(and(inBranch(salaryPayments, b), eq(salarySlips.month, month))!),
+      correcting
+        ? db.select().from(payrollLines).where(and(inBranch(payrollLines, b), eq(payrollLines.month, at.open), isNull(payrollLines.removedAt))).orderBy(asc(payrollLines.id))
+        : [],
     ]);
-    const ids = new Set([...slips.map((s) => s.staffId), ...waiting.map((w) => w.staffId)]);
+    const paid = slips.some((s) => toCents(s.paid) > 0n);
+    const ids = new Set([...slips, ...waiting, ...lines].map((s) => s.staffId).concat(draft?.people.map((d) => d.person.staffId) ?? []));
     const people = (await peopleOf(db, b, userId, [...ids])).filter((p) => ids.has(p.staffId));
-    return { ...base, people: people.map(bare), slips: slips.map(toSlip), usual: await this.usualFor(b, people, month), waiting, payments, ...earlier };
+    return {
+      ...base,
+      people: people.map(bare),
+      slips: slips.map(toSlip),
+      usual: await this.usualFor(b, people, month),
+      waiting,
+      payments,
+      draft: draft ? draftView(settings, at, month, draft) : null,
+      reopen: way !== "full" ? null : month !== at.latest?.month ? "later" : paid ? "paid" : "yes",
+      next: correcting ? { month: at.open, lines: lines.map(toLine) } : null,
+      ...earlier,
+    };
   }
 
   /** What a normal month pays each person, and the date of a raise that fell inside this one. */
@@ -243,9 +351,9 @@ export class PayrollBooksService {
 
   async dues(scope: DataScope, userId: string) {
     const b = branchOf(scope);
-    const latest = (await addedMonths(db, b)).at(-1)?.month ?? null;
+    const at = await standing(db, b, await requireSettings(db, b));
     const [dues, advances] = await Promise.all([
-      duesOf(db, b, latest),
+      duesOf(db, b, at.current),
       advancesWhere(db, b, and(eq(staffAdvances.schoolId, b.schoolId), isNull(staffAdvances.closedAt))!),
     ]);
     return {
@@ -291,7 +399,7 @@ export class PayrollBooksService {
     const latest = (await addedMonths(db, b)).at(-1)?.month ?? null;
     const [salaries, slips, dues, payments, advances] = await Promise.all([
       salariesOf(db, b, [staffId]),
-      db.select().from(salarySlips).where(and(inBranch(salarySlips, b), eq(salarySlips.staffId, staffId))).orderBy(desc(salarySlips.month)),
+      db.select().from(salarySlips).where(and(inBranch(salarySlips, b), liveSlip, eq(salarySlips.staffId, staffId))).orderBy(desc(salarySlips.month)),
       // Everything unpaid, the newest month too: on a person's page it is all owed.
       duesOf(db, b, latest ? shiftMonth(latest, 1) : null, staffId),
       this.paymentsWhere(and(inBranch(salaryPayments, b), eq(salaryPayments.staffId, staffId))!),
@@ -373,9 +481,10 @@ export class PayrollBooksService {
 
     const [totalsRow] = await db.select(this.totalsSelect(year)).from(e).where(upTo);
     const query = db
-      .select({ entry: e, by: user.name, count: sql<number>`count(*) over ()::int` })
+      .select({ entry: e, by: user.name, voided: salarySlips.voidedAt, count: sql<number>`count(*) over ()::int` })
       .from(e)
       .leftJoin(user, eq(user.id, e.createdBy))
+      .leftJoin(salarySlips, eq(salarySlips.id, e.slipId))
       .where(inYear);
     const rows = input.staffId
       ? await query.orderBy(asc(e.entryDate), asc(e.id))
@@ -406,7 +515,7 @@ export class PayrollBooksService {
       },
       opening,
       total: rows[0]?.count ?? 0,
-      lines: rows.map(({ entry: l, by }) => {
+      lines: rows.map(({ entry: l, by, voided }) => {
         due += toCents(l.dueChange);
         advance += toCents(l.advanceChange);
         return {
@@ -418,7 +527,8 @@ export class PayrollBooksService {
           dueChange: l.dueChange,
           advanceChange: l.advanceChange,
           note: l.note,
-          slipId: l.slipId,
+          // A reopened month's old slip is kept for the record, not to open.
+          slipId: voided ? null : l.slipId,
           by,
           due: opening && input.show === "all" ? fromCents(due) : null,
           advance: opening && input.show === "all" ? fromCents(advance) : null,
@@ -472,7 +582,7 @@ export class PayrollBooksService {
   async printSlips(scope: DataScope, userId: string, slipIds: readonly string[]): Promise<FeeDocument> {
     const b = branchOf(scope);
     const [slips, payments, heading] = await Promise.all([
-      db.select().from(salarySlips).where(and(inBranch(salarySlips, b), inArray(salarySlips.id, [...slipIds]))),
+      db.select().from(salarySlips).where(and(inBranch(salarySlips, b), liveSlip, inArray(salarySlips.id, [...slipIds]))),
       this.paymentsWhere(and(inBranch(salaryPayments, b), inArray(salaryPayments.slipId, [...slipIds]), isNull(salaryPayments.cancelledAt))!),
       feeDocumentsService.schoolHeading(scope),
     ]);
@@ -492,26 +602,39 @@ export class PayrollBooksService {
   async mine(organizationId: string, userId: string): Promise<MySalary | null> {
     const me = await staffOfUser(db, organizationId, userId);
     if (!me || !(await settingsOf(db, me.branch))) return null;
-    const [slips, payments, advances, dues] = await Promise.all([
+    const [slips, payments, advances, dues, heldBack] = await Promise.all([
       db
         .select()
         .from(salarySlips)
-        .where(and(eq(salarySlips.organizationId, organizationId), eq(salarySlips.staffId, me.staffId)))
+        .where(and(eq(salarySlips.organizationId, organizationId), liveSlip, eq(salarySlips.staffId, me.staffId)))
         .orderBy(desc(salarySlips.month)),
       this.paymentsWhere(and(eq(salaryPayments.organizationId, organizationId), eq(salaryPayments.staffId, me.staffId), isNull(salaryPayments.cancelledAt))!),
       advancesWhere(db, me.branch, and(eq(staffAdvances.staffId, me.staffId), isNull(staffAdvances.closedAt))!),
       duesOf(db, me.branch, null, me.staffId),
+      this.heldBack(organizationId, me.staffId),
     ]);
+    const ready = slips.map((row) => {
+      const slip = toSlip(row);
+      return slip.held
+        ? { month: slip.month, slip: null, payments: [] }
+        : { month: slip.month, slip, payments: payments.filter((p) => p.slipId === slip.id).map((p) => ({ ...p, by: null })) };
+    });
+    const missing = heldBack.filter((month) => !slips.some((s) => s.month === month)).map((month) => ({ month, slip: null, payments: [] }));
     return {
-      months: slips.map((row) => {
-        const slip = toSlip(row);
-        return slip.held
-          ? { month: slip.month, slip: null, payments: [] }
-          : { month: slip.month, slip, payments: payments.filter((p) => p.slipId === slip.id).map((p) => ({ ...p, by: null })) };
-      }),
+      months: [...ready, ...missing].sort((x, y) => y.month.localeCompare(x.month)),
       advanceOwed: total(advances.map((a) => a.owed)),
       oldDue: total(dues.filter((d) => d.kind === "opening").map((d) => d.left)),
     };
+  }
+
+  /** Months that are final for the school while this person was held without a slip. They see "not ready yet" (W8). */
+  private async heldBack(organizationId: string, staffId: string): Promise<string[]> {
+    const rows = await db
+      .select({ month: payrollAnswers.month })
+      .from(payrollAnswers)
+      .innerJoin(payrollMonths, and(eq(payrollMonths.schoolId, payrollAnswers.schoolId), eq(payrollMonths.month, payrollAnswers.month), isNull(payrollMonths.reopenedAt)))
+      .where(and(eq(payrollAnswers.organizationId, organizationId), eq(payrollAnswers.staffId, staffId), sql`${payrollAnswers.heldReason} is not null`));
+    return rows.map((r) => r.month);
   }
 
   async printMine(organizationId: string, userId: string, slipId: string): Promise<FeeDocument> {
@@ -520,10 +643,57 @@ export class PayrollBooksService {
       ? await db
           .select({ schoolId: salarySlips.schoolId, heldAt: salarySlips.heldAt })
           .from(salarySlips)
-          .where(and(eq(salarySlips.organizationId, organizationId), eq(salarySlips.id, slipId), eq(salarySlips.staffId, me.staffId)))
+          .where(and(eq(salarySlips.organizationId, organizationId), eq(salarySlips.id, slipId), liveSlip, eq(salarySlips.staffId, me.staffId)))
       : [];
     if (!slip || slip.heldAt) throw refuse("NOT_FOUND", "That slip isn't ready.");
     return this.printSlips({ organizationId, schoolId: slip.schoolId, classId: null, sectionId: null }, userId, [slipId]);
+  }
+
+  /**
+   * The final settlement (D7): their last month, what is still unpaid from
+   * before it, and the advance they still owe. Before the last month is final
+   * it shows the draft, so the office can check it with them.
+   */
+  async settlement(scope: DataScope, userId: string, staffId: string): Promise<PayrollSettlement> {
+    const b = branchOf(scope);
+    const settings = await requireSettings(db, b);
+    const [person, at] = await Promise.all([personIn(db, b, staffId, userId), standing(db, b, settings)]);
+    if (!person.leftOn) throw refuse("CONFLICT", `${person.name} hasn't left, so there is nothing to settle.`);
+    const month = person.leftOn.slice(0, 7);
+    const [unpaid, advances, [row]] = await Promise.all([
+      this.unpaid(b, at, staffId),
+      openAdvances(db, b, [staffId]),
+      db.select().from(salarySlips).where(and(inBranch(salarySlips, b), liveSlip, eq(salarySlips.staffId, staffId), eq(salarySlips.month, month))),
+    ]);
+    let slip: PayrollSettlement["slip"] = row ? toSlip(row) : null;
+    if (!row && month >= at.open) {
+      if (wayOn(at.ways, month) === "full") {
+        const [draft] = (await draftFor(db, b, settings, month, [person])).people;
+        slip = draft ? draftSlip(draft, month) : null;
+      } else {
+        const [quote] = await quotesFor(db, b, month, [person]);
+        slip = quote ? quoteSlip(quote, month) : null;
+      }
+    }
+    const dues = unpaid.filter((d) => d.id !== row?.id);
+    const owed = total((advances.get(staffId) ?? []).map((a) => a.owed));
+    const advanceOwed = toCents(owed) - (row || !slip ? 0n : toCents(slip.advance));
+    return {
+      person: bare(person),
+      month,
+      slip,
+      slipId: row?.id ?? null,
+      finalised: Boolean(row),
+      dues,
+      advanceOwed: fromCents(advanceOwed),
+      total: fromCents((slip ? toCents(slip.left) : 0n) + dues.reduce((n, d) => n + toCents(d.left), 0n) - advanceOwed),
+      paysUnusedLeave: settings.unusedLeaveTypeId !== null,
+    };
+  }
+
+  async printSettlement(scope: DataScope, userId: string, staffId: string): Promise<FeeDocument> {
+    const [settlement, heading] = await Promise.all([this.settlement(scope, userId, staffId), feeDocumentsService.schoolHeading(scope)]);
+    return renderSettlement(heading, settlement);
   }
 
   async printLedger(scope: DataScope, userId: string, input: { staffId: string; year?: number }): Promise<FeeDocument> {

@@ -21,6 +21,7 @@ import {
   assertNotOwn,
   branchOf,
   inBranch,
+  liveSlip,
   locked,
   peopleOf,
   personIn,
@@ -78,7 +79,7 @@ export class PayrollMoneyService {
         throw refuse("BAD_REQUEST", "The same month is in the list twice.");
       }
       const slips = slipIds.length
-        ? await tx.select().from(salarySlips).where(and(inBranch(salarySlips, b), inArray(salarySlips.id, slipIds)))
+        ? await tx.select().from(salarySlips).where(and(inBranch(salarySlips, b), liveSlip, inArray(salarySlips.id, slipIds)))
         : [];
       const dues = dueIds.length
         ? await tx.select().from(salaryOpeningDues).where(and(inBranch(salaryOpeningDues, b), inArray(salaryOpeningDues.id, dueIds)))

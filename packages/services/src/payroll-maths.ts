@@ -1,4 +1,4 @@
-import { daysInMonth, isoOf } from "./fees-maths";
+import { daysInMonth, isoOf, toCents } from "./fees-maths";
 
 /**
  * PAYROLL MATHS (ADR-088). Pure: no database, no clock. Dates are ISO strings,
@@ -7,6 +7,14 @@ import { daysInMonth, isoOf } from "./fees-maths";
 
 export type PayMonth = string;
 export type PayKind = "monthly" | "daily" | "none";
+
+/** "27000.00" → "₹27,000". Only for the sentences the server writes. */
+export function rs(amount: string | bigint): string {
+  const cents = typeof amount === "bigint" ? amount : toCents(amount);
+  const digits = ((cents < 0n ? -cents : cents) / 100n).toString();
+  const rest = digits.slice(0, -3);
+  return `${cents < 0n ? "-" : ""}₹${rest ? `${rest.replace(/\B(?=(\d{2})+(?!\d))/g, ",")},` : ""}${digits.slice(-3)}`;
+}
 
 export function shiftMonth(month: PayMonth, by: number): PayMonth {
   const index = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + by;
@@ -75,13 +83,13 @@ export type PayResult =
   | { state: "not_employed" };
 
 /** Paise to the nearest whole rupee, halves up. `num / den` is an amount in paise. */
-function toRupee(num: bigint, den: bigint): bigint {
+export function toRupee(num: bigint, den: bigint): bigint {
   const unit = den * 100n;
   return ((num * 2n + unit) / (unit * 2n)) * 100n;
 }
 
 /** The salaries that count in a month, oldest first. */
-function inForce(salaries: readonly SalaryRow[], month: PayMonth): SalaryRow[] {
+export function inForce(salaries: readonly SalaryRow[], month: PayMonth): SalaryRow[] {
   const end = monthEnd(month);
   const start = monthStart(month);
   const upTo = salaries

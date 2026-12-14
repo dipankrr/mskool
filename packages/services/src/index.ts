@@ -169,6 +169,7 @@ export * from "./setup-fees.service";
 // Payroll (ADR-088): salaries and the pay month, the money, and reading it back.
 export * from "./payroll.service";
 export * from "./payroll-money.service";
+export * from "./payroll-run.service";
 export * from "./payroll-books.service";
 export type { PayActor } from "./payroll-store";
 

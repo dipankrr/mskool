@@ -6,10 +6,10 @@ import { and, eq, isNull } from "drizzle-orm";
 
 import { datesBetween } from "./calendar-tools";
 import { todayInIst } from "./enrollment-status";
-import type { Branch, Reader } from "./payroll-store";
+import type { Branch, Reader, Tx } from "./payroll-store";
 import { refuse } from "./service-error";
 import { PersonDays, employedOn, leaveDays, leaveYearEnd, leaveYearOf, leaveYearStart, ruleFor, type Leave } from "./staff-attendance-maths";
-import { bare, cancelLeaves, inAttendance, openBook, shownTypes, staffBranch, writeMarks, type Book } from "./staff-attendance-store";
+import { bare, cancelLeaves, closedSaying, inAttendance, openBook, shownTypes, staffBranch, writeMarks, type Book, type LeaveRow } from "./staff-attendance-store";
 
 const DAY = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 const say = (date: string) => DAY.format(new Date(`${date}T00:00:00Z`)).replace(",", "");
@@ -88,9 +88,20 @@ export class StaffLeaveService {
         .where(and(eq(staffLeaves.id, leaveId), eq(staffLeaves.organizationId, b.organizationId), isNull(staffLeaves.cancelledAt)));
       const book = row ? await openBook(tx, b, userId, { from: todayInIst(), to: todayInIst(), staffIds: [row.staffId] }) : null;
       if (!row || !book?.of(row.staffId)) throw refuse("NOT_FOUND", "That leave isn't there any more.");
-      await cancelLeaves(tx, b, userId, [leaveId]);
+      await this.cancelOpenDays(tx, b, userId, book, book.leaves.find((l) => l.id === leaveId)!);
       return { ok: true as const };
     });
+  }
+
+  /** Cancelling a leave that reaches back into a month whose pay is final keeps that part of it. */
+  private async cancelOpenDays(tx: Tx, b: Branch, userId: string, book: Book, leave: LeaveRow) {
+    const final = datesBetween(leave.fromDate, leave.toDate).filter((d) => book.closed(d));
+    const last = final.at(-1);
+    if (last === leave.toDate) throw refuse("CONFLICT", closedSaying(last));
+    await cancelLeaves(tx, b, userId, [leave.id]);
+    if (!last) return;
+    const { typeId, daysOff, note } = leave;
+    await tx.insert(staffLeaves).values({ ...b, staffId: leave.staffId, typeId, fromDate: leave.fromDate, toDate: last, half: leave.half, daysOff, note, createdBy: userId });
   }
 
   /** Days taken before mskool, and days of their own (G5, L6, L11). Many people at once. */
@@ -154,6 +165,14 @@ export class StaffLeaveService {
       const name = book.allTypes.find((t) => t.id === clash.typeId)?.name.toLowerCase() ?? "other";
       return no(`${person.name} already has ${name} leave ${span(clash.from, clash.to)}. Change that one instead.`, clash.id);
     }
+
+    // Days already paid for stay exactly as they were.
+    const covers = (l: Pick<Leave, "from" | "to" | "typeId" | "half"> | undefined, d: string) => (l && l.from <= d && l.to >= d ? `${l.typeId}|${l.half ?? ""}` : "");
+    const first = before && before.from < input.from ? before.from : input.from;
+    const until = before && before.to > input.to ? before.to : input.to;
+    const asked = { from: input.from, to: input.to, typeId: input.typeId, half: input.half ?? null };
+    const shut = datesBetween(first, until).find((d) => book.closed(d) && covers(before, d) !== covers(asked, d));
+    if (shut) return no(closedSaying(shut));
 
     const daysOff: Leave["daysOff"] = type.everyDay ? "all" : book.settings.countDaysOffInLeave && input.from !== input.to ? "inside" : "none";
     const leave: Leave = { id: NEW, typeId: input.typeId, from: input.from, to: input.to, half: input.half ?? null, daysOff };

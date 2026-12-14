@@ -15,6 +15,7 @@ import {
   attendanceSettings,
   bare,
   cancelLeaves,
+  closedSaying,
   carve,
   dayShift,
   gapsIn,
@@ -103,6 +104,7 @@ export class StaffAttendanceService {
     };
     return {
       date,
+      closed: book.closed(date),
       today,
       startsOn: book.settings.startsOn,
       groups: { teaching: ruleOf("teaching"), office: ruleOf("office") },
@@ -132,6 +134,7 @@ export class StaffAttendanceService {
     const asOf = to < book.cal.today ? to : book.cal.today;
     return {
       month,
+      closed: book.closed(from),
       today: book.cal.today,
       startsOn: book.settings.startsOn,
       dates,
@@ -171,6 +174,7 @@ export class StaffAttendanceService {
     const rule = ruleFor(book.cal, days.person, date);
     const isSelf = (who: string | null) => who !== null && who === owner?.userId;
     return {
+      closed: book.closed(date),
       state,
       seen: fingerprint(state),
       off: { off: rule.off, name: rule.name },
@@ -205,6 +209,7 @@ export class StaffAttendanceService {
     return inAttendance(b, async (tx) => {
       const book = await openBook(tx, b, userId, { from: date, to: date, staffIds: input.people.map((p) => p.staffId) });
       if (date < book.settings.startsOn) throw refuse("CONFLICT", "Staff attendance starts after this day.");
+      if (book.closed(date)) throw refuse("CONFLICT", closedSaying(date));
       const names = new Map(book.people.map((p) => [p.staffId, p.name]));
       const conflicts: { staffId: string; name: string; by: string | null; state: StaffDayState }[] = [];
       const todo: { staffId: string; mark: StaffMarkInput }[] = [];
