@@ -78,9 +78,26 @@ const area = {
 } as const;
 export type Area = keyof typeof area;
 
+/** Initials circles on the Students tab, so faces without a photo tell apart. Never status. */
+const person = [
+  { fg: "#0B5C33", bg: "#DCEFE3" },
+  { fg: "#4C36A6", bg: "#E6E3FA" },
+  { fg: "#97420E", bg: "#FBE3D3" },
+  { fg: "#1B5689", bg: "#DAEBF8" },
+  { fg: "#98264F", bg: "#FADFE8" },
+  { fg: "#6E5306", bg: "#F5EBC8" },
+] as const;
+
 export const colors = {
   /** Home's area hues (labels, not status). */
   area,
+  /** Initials circles for people without a photo. */
+  person,
+  /**
+   * Students tab chips for records missing something: yellow, and solid red for
+   * the one that stops a student's attendance and marks (no section).
+   */
+  missing: { fg: "#6B4700", bg: "#FFE08A", urgentFg: palette.white, urgentBg: "#D92D20" },
   /** App background behind cards. */
   canvas: palette.canvas,
   /** Cards, sheets, solid (Android) tab bar. */

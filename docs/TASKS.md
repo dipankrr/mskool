@@ -26,7 +26,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **Exams after setup (ADR-078)**: Marks → Results → Published built from `exams-marks-to-publish.html` with the bead stage track. Not walked: a full save from the number pad, checking ticks with checking on, publish from the new sheet, a correction re-issue, iOS, a teacher-only login. Results still need Recalculate; background calculation and hosting the API near the database are open.
 - **Payroll (ADR-088), staff attendance (ADR-089) and phone check-in (ADR-090)**: built on the web and on the phone; staff see their own days, leave and slips. What was not walked is in the three `.kilo/plans/2026-12-14-*.md` files. Needs a new app build (`expo-location`). Next parts: full payroll, staff asking for leave, a "Phones in use" list.
 - **Fees tab redesign**: mockup `docs/design/mobile/prototype/fees-dashboard.html`. Waiting on the owner's answers to 5 questions. Not built.
-- **Students tab redesign**: mockup `docs/design/mobile/prototype/students-tab.html`. Needs 3 small API additions. Not built.
+- **Students tab (phone, `students-tab-v7.html`)**: built, see the Done log. Not walked: iOS, TalkBack, a real phone, a school with over 50 students in one list on the new side labels. A phone search skips a parent's second number.
 - **Timetable**: mockup `docs/design/mobile/prototype/timetable.html` (typed-in grid, clash checks, no rooms). Whether bell times are in scope is still open. There is no screen or backend for it yet.
 - **Family app, the other tabs**: Attendance, Homework, Fees and Exams are unchanged since before the Home rebuild. They need backend that does not exist yet: timetable reads, class diary, exam marks for families, notices.
 - **Attendance, owner decisions**: Holidays tab with filter chips or holidays only; share the absentee list after a save; import a CSV/.ics file instead of paste (a file picker needs a native rebuild).
@@ -68,6 +68,17 @@ What is still open, one line each. Last checked against git and the code on 2026
 ---
 
 ## Done log (newest first)
+
+### 2026-12-14 — Students tab on the phone, rebuilt as a class register
+
+- Design `docs/design/mobile/prototype/students-tab-v7.html`, with the owner's two changes: section is a dropdown (names can be long), and the missing-something chips are yellow with "no section" in solid red. Code: `apps/mobile/src/screens/students/index.tsx` and `list/`.
+- Class and section pickers on top, search and pickers stay while the title, chips and tab bar slide away. Class and section names run down the side of their rows and stay in view; when a school's names are too long or would look alike, they become headings instead (`sideLabels`).
+- Search covers the whole school, people who left included, name matches first; 1 to 3 digits with a class picked is a roll number; 4 or more digits also finds a parent's phone. A row says which admission number or phone matched.
+- Place puts a student in a section from the list. The ⋮ sheet has the parents with call buttons, fees, attendance, results and homework, and the jobs people open a profile for (collect fee, ID card, edit, photo, roll no., class, app sign-in, slip, statement, leaving). Every job was opened on the emulator; nothing was saved from one, and a login with few permissions was not tried.
+- The list reopens on the class last used, kept per person, branch and session. A class teacher's first time opens their own section.
+- Server: `student.roster` takes `rollNumber` and `sort: "match"`, rows carry `enrollmentId` and `todayStatus`; `student.rosterSummary` gives `sections` and narrows `attention` to a class or section. 12 tests in `student-roster-tab.integration.test.ts`.
+- Walked on the emulator as admin and as a class teacher, at 1x and 1.5x text, with long and short class names, and in a browser. Placed one walk-test student (Walk10262) in 6-B on the dev database.
+- Found on the way: Android draws an empty row when a clipped view's rounded corners change after it mounts, so `StudentRow` remounts on a shape change.
 
 ### 2026-12-10 — Web Add many students desk (ADR-084 on the web)
 
