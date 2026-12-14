@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import type { ComponentProps } from "react";
-import { Keyboard, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Keyboard, StyleSheet, useWindowDimensions } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { colors } from "../theme/brand-admin";
 import { gradient } from "../theme/gradient";
 import { motion } from "../theme/tokens";
+import { AppIcon } from "./app-icon";
 import { BottomSheetScrollView } from "./bottom-sheet";
 
 /** The grabber and the space around it, which the platform draws above the content. */
@@ -14,7 +15,7 @@ const HANDLE = 48;
 /** Less than this is a finger resting, not a scroll. */
 const SCROLL_STARTS = 4;
 /** Height of the fade that says there is more below. */
-const FADE = 44;
+const FADE = 64;
 /** The fade leaves over this much scrolling, so it is gone by the end. */
 const FADE_LEAVES = 32;
 
@@ -36,7 +37,7 @@ function useKeyboardHeight() {
  * The scrolling part of a bottom sheet. The sheet opens no taller than `opensAt` of
  * the screen; once its content is scrolled it rises to just under the status bar.
  * Content that already fits never scrolls, so a short sheet stays short.
- * While there is more below, the bottom edge fades out.
+ * While there is more below, the bottom edge fades out under a small down arrow.
  */
 export function SheetScrollView({
   opensAt,
@@ -98,17 +99,26 @@ export function SheetScrollView({
           onScroll?.(event);
         }}
       />
-      <Animated.View style={[styles.fade, fade]}>
-        <View style={[styles.fill, gradient(`linear-gradient(180deg, ${sheetColor}00, ${sheetColor})`)]} />
-        <View style={styles.edge} />
+      {/* Solid well before the edge, so no sliver of the next line shows under the arrow. */}
+      <Animated.View
+        style={[styles.fade, gradient(`linear-gradient(180deg, ${sheetColor}00, ${sheetColor} 60%)`), fade]}
+      >
+        <AppIcon name="chevronDown" size={22} color={colors.muted} />
       </Animated.View>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: FADE, pointerEvents: "none" },
-  fill: { flex: 1 },
-  // Still seen when the cut falls on empty space, where a fade alone would not be.
-  edge: { height: 1, backgroundColor: colors.hairline },
+  fade: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: FADE,
+    alignItems: "center",
+    justifyContent: "flex-end",
+    // Touches go to the row underneath.
+    pointerEvents: "none",
+  },
 });
