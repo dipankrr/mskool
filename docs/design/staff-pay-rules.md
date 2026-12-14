@@ -100,8 +100,8 @@ One switch for the school, off at the start. When it is on, the school picks one
 | # | Case | What happens |
 |---|---|---|
 | S1 | A raise | Has a start date. Old months keep the old salary. |
-| S2 | A raise mid-month | Each part of the month uses its own salary. |
-| S3 | A raise dated in a finalised month | The difference is offered as "Arrears" in the next month. |
+| S2 | A raise mid-month | Each part of the month uses its own salary. A day rate, or a change between monthly, by the day and not paid, starts on the 1st. |
+| S3 | A raise dated in a finalised month | The difference is offered as "Arrears" in the next month, by the day too. For someone on hold, that month is worked out again when the hold goes; once the next month is final, the difference becomes arrears. |
 | S4 | Paid by the day (helper, guard) | Rate × days worked. Days off and leave are not paid **(choice)**. |
 | S5 | No salary set | They show under "Needs fixing". Set it, or put them on hold (P4). |
 | S6 | PF, ESI, professional tax, TDS | Amounts typed per person **(choice)**. mskool does not calculate or file them. |
@@ -122,7 +122,7 @@ One switch for the school, off at the start. When it is on, the school picks one
 | P4 | One person has a problem | Hold that person and finalise the rest. |
 | P5 | Finalised | Slips and that month's attendance are locked. |
 | P6 | A mistake found, nobody paid | Reopen with a reason. |
-| P7 | A mistake found after paying | The month stays. The correction is a line in the next month, with the reason. |
+| P7 | A mistake found after paying | The month stays. The correction is a line in the next month, with the reason. Someone who has left still gets it, as a slip with only that line. |
 | P8 | Paying | mskool records it; it does not send money. Date, method and reference per person, or many at once. |
 | P9 | Paid in parts | Each payment is recorded; "₹10,000 still to pay" stays on the list. |
 | P10 | A payment marked by mistake | Cancelled with a reason. The record stays. |
