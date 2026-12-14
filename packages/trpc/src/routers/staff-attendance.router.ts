@@ -1,8 +1,12 @@
 import {
+  approveCheckInsInput,
   archiveLeaveTypeInput,
   cancelStaffLeaveInput,
   clearStaffDaysInput,
   fillStaffDaysInput,
+  myStaffDaySchema,
+  myStaffMonthSchema,
+  refuseCheckInInput,
   saveLeaveBalancesInput,
   saveLeaveTypeInput,
   saveStaffDayInput,
@@ -18,6 +22,8 @@ import {
   staffCalendarSchema,
   staffCellInput,
   staffCellSchema,
+  staffCheckInInput,
+  staffCheckInSchema,
   staffDayInput,
   staffDaySchema,
   staffLeavePageInput,
@@ -27,11 +33,12 @@ import {
   staffMonthInput,
   staffRegisterSchema,
   startStaffAttendanceInput,
+  updateCheckInInput,
   updateStaffAttendanceInput,
 } from "@repo/contracts";
-import { staffAttendanceService, staffCalendarService, staffLeaveService } from "@repo/services";
+import { staffAttendanceService, staffCalendarService, staffCheckInService, staffLeaveService } from "@repo/services";
 import { z } from "zod";
-import { router, staffProcedure } from "../trpc";
+import { protectedProcedure, router, staffProcedure } from "../trpc";
 
 /**
  * STAFF ATTENDANCE (ADR-089). Thin: gate, validate, call the service.
@@ -42,6 +49,9 @@ import { router, staffProcedure } from "../trpc";
  *
  * The strict builder throughout, lists included: a class-scoped grant must not
  * open the branch's staff. `staffBranch` in the services refuses one.
+ *
+ * `my.*` needs no permission: it answers only about the staff record behind
+ * the login, and takes no staff id.
  */
 const atSchool = { schoolId: z.uuid() };
 const ok = z.object({ ok: z.literal(true) });
@@ -75,6 +85,32 @@ export const staffAttendanceRouter = router({
     .input(fillStaffDaysInput)
     .output(z.object({ marks: z.number().int() }))
     .mutation(({ ctx, input }) => staffAttendanceService.fillDays(ctx.scope, ctx.userId, input.dates)),
+
+  // ── Checking in on a phone ───────────────────────────────────────────────
+  my: router({
+    today: protectedProcedure
+      .input(z.object({ organizationId: z.uuid() }))
+      .output(myStaffDaySchema.nullable())
+      .query(({ ctx, input }) => staffCheckInService.today(input.organizationId, ctx.session.user.id)),
+    month: protectedProcedure
+      .input(staffMonthInput.extend({ organizationId: z.uuid() }))
+      .output(myStaffMonthSchema.nullable())
+      .query(({ ctx, input }) => staffCheckInService.month(input.organizationId, ctx.session.user.id, input.month)),
+    checkIn: protectedProcedure
+      .input(staffCheckInInput)
+      .output(staffCheckInSchema)
+      .mutation(({ ctx, input }) => staffCheckInService.checkIn(ctx.session.user.id, input)),
+  }),
+  checkIns: router({
+    approve: mark()
+      .input(approveCheckInsInput)
+      .output(z.object({ approved: z.number().int() }))
+      .mutation(({ ctx, input }) => staffCheckInService.approve(ctx.scope, ctx.userId, input)),
+    refuse: mark()
+      .input(refuseCheckInInput)
+      .output(ok)
+      .mutation(({ ctx, input }) => staffCheckInService.refuse(ctx.scope, ctx.userId, input)),
+  }),
 
   // ── Leave ────────────────────────────────────────────────────────────────
   leave: router({
@@ -133,6 +169,12 @@ export const staffAttendanceRouter = router({
       .output(ok)
       .mutation(({ ctx, input: { startsOn, countDaysOffInLeave, dayOffChoice } }) =>
         staffCalendarService.updateSettings(ctx.scope, { startsOn, countDaysOffInLeave, dayOffChoice }),
+      ),
+    updateCheckIn: manage()
+      .input(updateCheckInInput)
+      .output(ok)
+      .mutation(({ ctx, input: { way, place, radius, startsAt, spareMinutes } }) =>
+        staffCheckInService.updateSettings(ctx.scope, { way, place, radius, startsAt, spareMinutes }),
       ),
     setGroupWeek: manage()
       .input(setGroupWeekInput)

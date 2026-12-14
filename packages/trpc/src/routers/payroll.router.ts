@@ -10,6 +10,8 @@ import {
   feeDocumentSchema,
   giveAdvanceInput,
   holdSlipInput,
+  mySalarySchema,
+  mySalarySlipInput,
   payrollAccessSchema,
   payrollAdvancesSchema,
   payrollDuesSchema,
@@ -35,7 +37,7 @@ import {
 import { isAssignmentExpired, type UserAuthCache } from "@repo/authz";
 import { payrollBooksService, payrollMoneyService, payrollService, type PayActor } from "@repo/services";
 import { z } from "zod";
-import { router, staffProcedure } from "../trpc";
+import { protectedProcedure, router, staffProcedure } from "../trpc";
 
 /**
  * PAYROLL (ADR-088). Thin: gate, validate, call the service.
@@ -69,6 +71,18 @@ function actorOf(ctx: { userId: string; organizationId: string; authCache: UserA
 }
 
 export const payrollRouter = router({
+  // ── My own pay: the login's staff record and nobody else's (W5) ──────────
+  my: router({
+    slips: protectedProcedure
+      .input(z.object({ organizationId: z.uuid() }))
+      .output(mySalarySchema.nullable())
+      .query(({ ctx, input }) => payrollBooksService.mine(input.organizationId, ctx.session.user.id)),
+    print: protectedProcedure
+      .input(mySalarySlipInput)
+      .output(feeDocumentSchema)
+      .query(({ ctx, input }) => payrollBooksService.printMine(input.organizationId, ctx.session.user.id, input.slipId)),
+  }),
+
   // ── Reads ────────────────────────────────────────────────────────────────
   info: read().output(payrollSetupInfoSchema).query(({ ctx }) => payrollBooksService.info(ctx.scope)),
   home: read()
