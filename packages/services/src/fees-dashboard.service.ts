@@ -981,152 +981,154 @@ export class FeesDashboardService {
     const today = todayInIst();
     const dueScope = scopeWhere(scopes.map(atSchoolLevel), INSTALLMENT_SCOPE);
 
-    const [dues] = await db
-      .select({
-        dueThisMonth: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE} and ${FEE_MONTH} = ${month}), 0)::text`,
-        billedThisMonth: sql<string>`coalesce(sum(${feeInstallments.netAmount}) filter (where ${feeInstallments.paymentStatus} <> 'waived' and ${FEE_MONTH} = ${month}), 0)::text`,
-        paidOnThisMonth: sql<string>`coalesce(sum(${feeInstallments.paidAmount}) filter (where ${feeInstallments.paymentStatus} <> 'waived' and ${FEE_MONTH} = ${month}), 0)::text`,
-        upToNow: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE} and ${feeInstallments.dueDate} <= ${monthEnd}), 0)::text`,
-        later: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE} and ${feeInstallments.dueDate} > ${monthEnd}), 0)::text`,
-      })
-      .from(feeInstallments)
-      .where(
-        and(
-          eq(feeInstallments.academicYearId, session.id),
-          ne(feeInstallments.paymentStatus, "cancelled"),
-          dueScope,
-        ),
-      );
-
-    const [previous] = await db
-      .select({ balance: sql<string>`coalesce(sum(${OPENING_BALANCE}), 0)::text` })
-      .from(openingBalances)
-      .where(
-        and(
-          eq(openingBalances.academicYearId, session.id),
-          OPENING_OPEN,
-          scopeWhere(scopes.map(atSchoolLevel), OPENING_SCOPE),
-        ),
-      );
-
-    const [withDue] = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(
-        sql`(
-          select ${feeInstallments.studentId} as student_id from ${feeInstallments}
-          where ${feeInstallments.academicYearId} = ${session.id}
-            and ${OPEN_DUE} and ${BALANCE} > 0 and ${feeInstallments.dueDate} <= ${monthEnd}
-            and ${dueScope}
-          union
-          select ${openingBalances.studentId} from ${openingBalances}
-          where ${openingBalances.academicYearId} = ${session.id}
-            and ${OPENING_OPEN} and ${OPENING_BALANCE} > 0
-            and ${scopeWhere(scopes.map(atSchoolLevel), OPENING_SCOPE)}
-        ) as owing`,
-      );
-
-    // Everyone who could owe: billed, or carrying previous dues with no fee record.
-    // Counting only the billed could print "3 of 2".
-    const [billed] = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(
-        sql`(
-          select ${studentFeeAssignments.studentId} as student_id from ${studentFeeAssignments}
-          where ${studentFeeAssignments.academicYearId} = ${session.id}
-            and ${studentFeeAssignments.status} = 'active'
-            and ${scopeWhere(scopes.map(atSchoolLevel), ASSIGNMENT_SCOPE)}
-          union
-          select ${openingBalances.studentId} from ${openingBalances}
-          where ${openingBalances.academicYearId} = ${session.id}
-            and ${OPENING_OPEN} and ${OPENING_BALANCE} > 0
-            and ${scopeWhere(scopes.map(atSchoolLevel), OPENING_SCOPE)}
-        ) as counted`,
-      );
-
-    const [notBilled] = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(studentEnrollments)
-      .leftJoin(
-        studentFeeAssignments,
-        eq(studentFeeAssignments.enrollmentId, studentEnrollments.id),
-      )
-      .where(
-        and(
-          eq(studentEnrollments.academicYearId, session.id),
-          inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
-          sql`${studentFeeAssignments.id} IS NULL`,
-          scopeWhere(scopes, ENROLLMENT_SCOPE),
-        ),
-      );
-
     const paymentScope = scopeWhere(scopes.map(atSchoolLevel), PAYMENT_SCOPE);
-    const [cash] = await db
-      .select({
-        month: sql<string>`coalesce(sum(${feePayments.totalAmount}) filter (where ${feePayments.paymentStatus} = 'cleared' and ${feePayments.paymentDate} between ${monthStart} and ${monthEnd}), 0)::text`,
-        today: sql<string>`coalesce(sum(${feePayments.totalAmount}) filter (where ${feePayments.paymentStatus} in ('cleared', 'pending') and ${feePayments.paymentDate} = ${today}), 0)::text`,
-        receiptsToday: sql<number>`(count(*) filter (where ${feePayments.paymentStatus} in ('cleared', 'pending') and ${feePayments.paymentDate} = ${today}))::int`,
-        pendingCount: sql<number>`(count(*) filter (where ${feePayments.paymentStatus} = 'pending'))::int`,
-        pendingAmount: sql<string>`coalesce(sum(${feePayments.totalAmount}) filter (where ${feePayments.paymentStatus} = 'pending'), 0)::text`,
-      })
-      .from(feePayments)
-      .where(and(eq(feePayments.academicYearId, session.id), paymentScope));
 
-    const [refunds] = await db
-      .select({
-        total: sql<string>`coalesce(sum(${feeRefunds.refundAmount}) filter (where ${feeRefunds.refundDate} between ${monthStart} and ${monthEnd}), 0)::text`,
-      })
-      .from(feeRefunds)
-      .where(
-        and(
-          eq(feeRefunds.academicYearId, session.id),
-          scopeWhere(scopes.map(atSchoolLevel), REFUND_SCOPE),
+    // Nothing here depends on anything else here, and the database is a network
+    // trip away, so they go together, in two groups to leave the pool some room.
+    const [[dues], [previous], [withDue], [billed], [notBilled], paused] = await Promise.all([
+      db
+        .select({
+          dueThisMonth: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE} and ${FEE_MONTH} = ${month}), 0)::text`,
+          billedThisMonth: sql<string>`coalesce(sum(${feeInstallments.netAmount}) filter (where ${feeInstallments.paymentStatus} <> 'waived' and ${FEE_MONTH} = ${month}), 0)::text`,
+          paidOnThisMonth: sql<string>`coalesce(sum(${feeInstallments.paidAmount}) filter (where ${feeInstallments.paymentStatus} <> 'waived' and ${FEE_MONTH} = ${month}), 0)::text`,
+          upToNow: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE} and ${feeInstallments.dueDate} <= ${monthEnd}), 0)::text`,
+          later: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE} and ${feeInstallments.dueDate} > ${monthEnd}), 0)::text`,
+        })
+        .from(feeInstallments)
+        .where(
+          and(
+            eq(feeInstallments.academicYearId, session.id),
+            ne(feeInstallments.paymentStatus, "cancelled"),
+            dueScope,
+          ),
         ),
-      );
+      db
+        .select({ balance: sql<string>`coalesce(sum(${OPENING_BALANCE}), 0)::text` })
+        .from(openingBalances)
+        .where(
+          and(
+            eq(openingBalances.academicYearId, session.id),
+            OPENING_OPEN,
+            scopeWhere(scopes.map(atSchoolLevel), OPENING_SCOPE),
+          ),
+        ),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(
+          sql`(
+            select ${feeInstallments.studentId} as student_id from ${feeInstallments}
+            where ${feeInstallments.academicYearId} = ${session.id}
+              and ${OPEN_DUE} and ${BALANCE} > 0 and ${feeInstallments.dueDate} <= ${monthEnd}
+              and ${dueScope}
+            union
+            select ${openingBalances.studentId} from ${openingBalances}
+            where ${openingBalances.academicYearId} = ${session.id}
+              and ${OPENING_OPEN} and ${OPENING_BALANCE} > 0
+              and ${scopeWhere(scopes.map(atSchoolLevel), OPENING_SCOPE)}
+          ) as owing`,
+        ),
+      // Everyone who could owe: billed, or carrying previous dues with no fee record.
+      // Counting only the billed could print "3 of 2".
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(
+          sql`(
+            select ${studentFeeAssignments.studentId} as student_id from ${studentFeeAssignments}
+            where ${studentFeeAssignments.academicYearId} = ${session.id}
+              and ${studentFeeAssignments.status} = 'active'
+              and ${scopeWhere(scopes.map(atSchoolLevel), ASSIGNMENT_SCOPE)}
+            union
+            select ${openingBalances.studentId} from ${openingBalances}
+            where ${openingBalances.academicYearId} = ${session.id}
+              and ${OPENING_OPEN} and ${OPENING_BALANCE} > 0
+              and ${scopeWhere(scopes.map(atSchoolLevel), OPENING_SCOPE)}
+          ) as counted`,
+        ),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(studentEnrollments)
+        .leftJoin(
+          studentFeeAssignments,
+          eq(studentFeeAssignments.enrollmentId, studentEnrollments.id),
+        )
+        .where(
+          and(
+            eq(studentEnrollments.academicYearId, session.id),
+            inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
+            sql`${studentFeeAssignments.id} IS NULL`,
+            scopeWhere(scopes, ENROLLMENT_SCOPE),
+          ),
+        ),
+      this.pausedDues(session, monthEnd),
+    ]);
+
+    const [[cash], [refunds], trendRows, [heads], [structures]] = await Promise.all([
+      db
+        .select({
+          month: sql<string>`coalesce(sum(${feePayments.totalAmount}) filter (where ${feePayments.paymentStatus} = 'cleared' and ${feePayments.paymentDate} between ${monthStart} and ${monthEnd}), 0)::text`,
+          today: sql<string>`coalesce(sum(${feePayments.totalAmount}) filter (where ${feePayments.paymentStatus} in ('cleared', 'pending') and ${feePayments.paymentDate} = ${today}), 0)::text`,
+          receiptsToday: sql<number>`(count(*) filter (where ${feePayments.paymentStatus} in ('cleared', 'pending') and ${feePayments.paymentDate} = ${today}))::int`,
+          pendingCount: sql<number>`(count(*) filter (where ${feePayments.paymentStatus} = 'pending'))::int`,
+          pendingAmount: sql<string>`coalesce(sum(${feePayments.totalAmount}) filter (where ${feePayments.paymentStatus} = 'pending'), 0)::text`,
+        })
+        .from(feePayments)
+        .where(and(eq(feePayments.academicYearId, session.id), paymentScope)),
+      db
+        .select({
+          total: sql<string>`coalesce(sum(${feeRefunds.refundAmount}) filter (where ${feeRefunds.refundDate} between ${monthStart} and ${monthEnd}), 0)::text`,
+        })
+        .from(feeRefunds)
+        .where(
+          and(
+            eq(feeRefunds.academicYearId, session.id),
+            scopeWhere(scopes.map(atSchoolLevel), REFUND_SCOPE),
+          ),
+        ),
+      db
+        .select({
+          month: FEE_MONTH,
+          balance: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE}), 0)::text`,
+        })
+        .from(feeInstallments)
+        .where(
+          and(
+            eq(feeInstallments.academicYearId, session.id),
+            ne(feeInstallments.paymentStatus, "cancelled"),
+            dueScope,
+          ),
+        )
+        .groupBy(FEE_MONTH),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(feeHeads)
+        .where(
+          and(
+            eq(feeHeads.isActive, true),
+            eq(feeHeads.isSystem, false),
+            scopeWhere(scopes.map(atSchoolLevel), HEAD_SCOPE),
+          ),
+        ),
+      db
+        .select({
+          total: sql<number>`count(*)::int`,
+          notStarted: sql<number>`(count(*) filter (where ${feeStructures.billingStartedAt} is null))::int`,
+        })
+        .from(feeStructures)
+        .where(
+          and(
+            eq(feeStructures.academicYearId, session.id),
+            eq(feeStructures.isActive, true),
+            scopeWhere(scopes.map(atSchoolLevel), STRUCTURE_SCOPE),
+          ),
+        ),
+    ]);
 
     const sessionMonths = monthsBetween(session.startDate, session.endDate).map((m) =>
       monthKey(m.year, m.month),
     );
     const anchorIndex = sessionMonths.indexOf(month);
     const trendMonths = sessionMonths.slice(Math.max(0, anchorIndex - 5), anchorIndex + 1);
-    const trendRows = await db
-      .select({
-        month: FEE_MONTH,
-        balance: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE}), 0)::text`,
-      })
-      .from(feeInstallments)
-      .where(
-        and(
-          eq(feeInstallments.academicYearId, session.id),
-          ne(feeInstallments.paymentStatus, "cancelled"),
-          dueScope,
-        ),
-      )
-      .groupBy(FEE_MONTH);
     const trendOf = new Map(trendRows.map((row) => [row.month, row.balance]));
-
-    const [heads] = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(feeHeads)
-      .where(
-        and(
-          eq(feeHeads.isActive, true),
-          eq(feeHeads.isSystem, false),
-          scopeWhere(scopes.map(atSchoolLevel), HEAD_SCOPE),
-        ),
-      );
-    const [structures] = await db
-      .select({
-        total: sql<number>`count(*)::int`,
-        notStarted: sql<number>`(count(*) filter (where ${feeStructures.billingStartedAt} is null))::int`,
-      })
-      .from(feeStructures)
-      .where(
-        and(
-          eq(feeStructures.academicYearId, session.id),
-          eq(feeStructures.isActive, true),
-          scopeWhere(scopes.map(atSchoolLevel), STRUCTURE_SCOPE),
-        ),
-      );
 
     const upToNow = toCents(normal(dues?.upToNow));
     const previousCents = toCents(normal(previous?.balance));
@@ -1146,7 +1148,7 @@ export class FeesDashboardService {
       studentsWithDue: withDue?.count ?? 0,
       studentsBilled: billed?.count ?? 0,
       studentsNotBilled: notBilled?.count ?? 0,
-      paused: await this.pausedDues(session, monthEnd),
+      paused,
       pending: { count: cash?.pendingCount ?? 0, amount: normal(cash?.pendingAmount) },
       trend: trendMonths.map((key) => ({
         month: key,
@@ -1179,165 +1181,10 @@ export class FeesDashboardService {
     const dueScope = scopeWhere(scopes.map(atSchoolLevel), INSTALLMENT_SCOPE);
     const paymentScope = scopeWhere(scopes.map(atSchoolLevel), PAYMENT_SCOPE);
     const COUNTED_PAY = sql`${feePayments.paymentStatus} in ('cleared', 'pending')`;
+    const STILL_OWED = sql`(${OPENING_OPEN} and ${OPENING_BALANCE} > 0)`;
 
     // The last fourteen days, day by day.
     const from = shiftIso(today, -13);
-    const dayRows = await db
-      .select({
-        date: feePayments.paymentDate,
-        amount: sql<string>`coalesce(sum(${feePayments.totalAmount}), 0)::text`,
-        receipts: sql<number>`count(*)::int`,
-      })
-      .from(feePayments)
-      .where(
-        and(
-          eq(feePayments.academicYearId, session.id),
-          COUNTED_PAY,
-          sql`${feePayments.paymentDate} between ${from} and ${today}`,
-          paymentScope,
-        ),
-      )
-      .groupBy(feePayments.paymentDate);
-    const dayOf = new Map(dayRows.map((row) => [row.date, row]));
-    const daily = Array.from({ length: 14 }, (_, i) => {
-      const date = shiftIso(from, i);
-      const row = dayOf.get(date);
-      return { date, amount: normal(row?.amount), receipts: row?.receipts ?? 0 };
-    });
-
-    const [last] = await db
-      .select({ at: sql<Date | null>`max(${feePayments.createdAt})` })
-      .from(feePayments)
-      .where(and(eq(feePayments.academicYearId, session.id), COUNTED_PAY, eq(feePayments.paymentDate, today), paymentScope));
-
-    // Last month's pace, to the same day of the month.
-    const sessionMonths = monthsBetween(session.startDate, session.endDate).map((m) => monthKey(m.year, m.month));
-    const at = sessionMonths.indexOf(month);
-    const prevMonth = at > 0 ? sessionMonths[at - 1]! : null;
-    let lastMonth: FeeDeskOverview["lastMonth"] = null;
-    if (prevMonth) {
-      const day = Math.min(Number(today.slice(8, 10)), Number(endOfMonthOf(prevMonth).slice(8, 10)));
-      const sameDay = `${prevMonth}-${String(day).padStart(2, "0")}`;
-      const [billed] = await db
-        .select({
-          total: sql<string>`coalesce(sum(${feeInstallments.netAmount}) filter (where ${feeInstallments.paymentStatus} <> 'waived' and ${FEE_MONTH} = ${prevMonth}), 0)::text`,
-        })
-        .from(feeInstallments)
-        .where(and(eq(feeInstallments.academicYearId, session.id), ne(feeInstallments.paymentStatus, "cancelled"), dueScope));
-      const [paidBy] = await db
-        .select({ total: sql<string>`coalesce(sum(${feePayments.totalAmount}), 0)::text` })
-        .from(feePayments)
-        .where(
-          and(
-            eq(feePayments.academicYearId, session.id),
-            COUNTED_PAY,
-            sql`${feePayments.paymentDate} between ${`${prevMonth}-01`} and ${sameDay}`,
-            paymentScope,
-          ),
-        );
-      lastMonth = {
-        label: (MONTH_LABELS[Number(prevMonth.slice(5, 7)) - 1] ?? "").slice(0, 3),
-        billed: normal(billed?.total),
-        collectedBySameDay: normal(paidBy?.total),
-      };
-    }
-
-    // The session month by month: billed, paid, still owed.
-    const monthRows = await db
-      .select({
-        month: FEE_MONTH,
-        billed: sql<string>`coalesce(sum(${feeInstallments.netAmount}) filter (where ${feeInstallments.paymentStatus} <> 'waived'), 0)::text`,
-        paid: sql<string>`coalesce(sum(${feeInstallments.paidAmount}) filter (where ${feeInstallments.paymentStatus} <> 'waived'), 0)::text`,
-        owed: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE}), 0)::text`,
-      })
-      .from(feeInstallments)
-      .where(and(eq(feeInstallments.academicYearId, session.id), ne(feeInstallments.paymentStatus, "cancelled"), dueScope))
-      .groupBy(FEE_MONTH);
-    const monthOf = new Map(monthRows.map((row) => [row.month, row]));
-    const byMonth = sessionMonths.map((key) => {
-      const row = monthOf.get(key);
-      return {
-        month: key,
-        label: (MONTH_LABELS[Number(key.slice(5, 7)) - 1] ?? "").slice(0, 3),
-        billed: normal(row?.billed),
-        paid: normal(row?.paid),
-        owed: normal(row?.owed),
-        made: Boolean(row),
-      };
-    });
-
-    const [prev] = await db
-      .select({
-        amount: sql<string>`coalesce(sum(${OPENING_BALANCE}), 0)::text`,
-        students: sql<number>`count(distinct ${openingBalances.studentId})::int`,
-        fromSession: sql<string | null>`min(${academicYears.name})`,
-      })
-      .from(openingBalances)
-      .leftJoin(academicYears, eq(academicYears.id, openingBalances.originAcademicYearId))
-      .where(
-        and(
-          eq(openingBalances.academicYearId, session.id),
-          OPENING_OPEN,
-          sql`${OPENING_BALANCE} > 0`,
-          scopeWhere(scopes.map(atSchoolLevel), OPENING_SCOPE),
-        ),
-      );
-
-    // Today at the counter.
-    const byModeRows = await db
-      .select({ mode: feePayments.paymentMode, amount: sql<string>`coalesce(sum(${feePayments.totalAmount}), 0)::text` })
-      .from(feePayments)
-      .where(and(eq(feePayments.academicYearId, session.id), COUNTED_PAY, eq(feePayments.paymentDate, today), paymentScope))
-      .groupBy(feePayments.paymentMode);
-    const recentRows = await db
-      .select({
-        id: feePayments.id,
-        receiptNumber: feePayments.receiptNumber,
-        studentId: feePayments.studentId,
-        firstName: students.firstName,
-        middleName: students.middleName,
-        lastName: students.lastName,
-        className: classes.name,
-        sectionName: sections.name,
-        amount: sql<string>`${feePayments.totalAmount}::text`,
-        mode: feePayments.paymentMode,
-        status: feePayments.paymentStatus,
-      })
-      .from(feePayments)
-      .innerJoin(students, eq(students.id, feePayments.studentId))
-      .leftJoin(
-        studentEnrollments,
-        and(eq(studentEnrollments.studentId, feePayments.studentId), eq(studentEnrollments.academicYearId, session.id)),
-      )
-      .leftJoin(classes, eq(classes.id, studentEnrollments.classId))
-      .leftJoin(sections, eq(sections.id, studentEnrollments.sectionId))
-      .where(and(eq(feePayments.academicYearId, session.id), eq(feePayments.paymentDate, today), paymentScope))
-      .orderBy(desc(feePayments.createdAt))
-      .limit(6);
-    const recentIds = recentRows.map((row) => row.id);
-    const covered = recentIds.length
-      ? await db
-          .selectDistinct({ paymentId: paymentAllocations.paymentId, month: FEE_MONTH })
-          .from(paymentAllocations)
-          .innerJoin(feeInstallments, eq(feeInstallments.id, paymentAllocations.installmentId))
-          .where(inArray(paymentAllocations.paymentId, recentIds))
-      : [];
-    const previousPaid = recentRows.length
-      ? await db
-          .selectDistinct({ receiptNumber: financialTransactions.receiptNumber })
-          .from(financialTransactions)
-          .where(
-            and(
-              eq(financialTransactions.academicYearId, session.id),
-              eq(financialTransactions.transactionType, "opening_balance_payment"),
-              inArray(
-                financialTransactions.receiptNumber,
-                recentRows.map((row) => row.receiptNumber),
-              ),
-            ),
-          )
-      : [];
-    const paidPrev = new Set(previousPaid.map((row) => row.receiptNumber));
 
     // Each class: who owes, how much, and how much of what's billed is paid.
     const perStudent = db
@@ -1362,61 +1209,213 @@ export class FeesDashboardService {
       .groupBy(openingBalances.studentId)
       .as("carried_in");
     const owedNow = sql`(coalesce(${perStudent.upToNow}, 0) + coalesce(${carried.balance}, 0))`;
-    const classRows = await db
-      .select({
-        classId: classes.id,
-        className: classes.name,
-        students: sql<number>`(count(*) filter (where ${inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES])}))::int`,
-        left: sql<number>`(count(*) filter (where not ${inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES])}))::int`,
-        owe: sql<number>`(count(*) filter (where ${owedNow} > 0))::int`,
-        owed: sql<string>`coalesce(sum(${owedNow}), 0)::numeric(14,2)::text`,
-        billed: sql<string>`coalesce(sum(${perStudent.billed}), 0)::numeric(14,2)::text`,
-        paid: sql<string>`coalesce(sum(${perStudent.paid}), 0)::numeric(14,2)::text`,
-        oldest: sql<string | null>`min(${perStudent.oldest})`,
-      })
-      .from(studentEnrollments)
-      .innerJoin(classes, eq(classes.id, studentEnrollments.classId))
-      .leftJoin(perStudent, eq(perStudent.studentId, studentEnrollments.studentId))
-      .leftJoin(carried, eq(carried.studentId, studentEnrollments.studentId))
-      .where(
-        and(
-          eq(studentEnrollments.academicYearId, session.id),
-          // Students who left still owe what they were billed, so they stay in their class's row.
-          or(inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]), sql`${perStudent.billed} is not null`),
-          scopeWhere(scopes, ENROLLMENT_SCOPE),
-        ),
-      )
-      .groupBy(classes.id, classes.name)
-      .orderBy(sql`coalesce(sum(${owedNow}), 0) desc`, asc(classes.name));
-
-    const [pending] = await db
-      .select({ oldest: sql<string | null>`min(${feePayments.paymentDate})` })
-      .from(feePayments)
-      .where(and(eq(feePayments.academicYearId, session.id), eq(feePayments.paymentStatus, "pending"), paymentScope));
-
-    const planned = await db
-      .selectDistinct({ classId: feeStructures.classId })
-      .from(feeStructures)
-      .where(
-        and(
-          eq(feeStructures.academicYearId, session.id),
-          eq(feeStructures.isActive, true),
-          scopeWhere(scopes.map(atSchoolLevel), STRUCTURE_SCOPE),
-        ),
-      );
-    const hasPlan = new Set(planned.map((row) => row.classId));
-
     const schoolId = scopes.find((scope) => scope.schoolId)?.schoolId ?? null;
-    const [school] = schoolId
-      ? await db.select({ mode: schools.feeGenerationMode }).from(schools).where(eq(schools.id, schoolId))
-      : [];
+
+    // Last month's pace is taken to the same day of the month.
+    const sessionMonths = monthsBetween(session.startDate, session.endDate).map((m) => monthKey(m.year, m.month));
+    const anchorAt = sessionMonths.indexOf(month);
+    const prevMonth = anchorAt > 0 ? sessionMonths[anchorAt - 1]! : null;
+    const sameDay = prevMonth
+      ? `${prevMonth}-${String(Math.min(Number(today.slice(8, 10)), Number(endOfMonthOf(prevMonth).slice(8, 10)))).padStart(2, "0")}`
+      : null;
+
+    // Independent reads go together: the database is a network trip away.
+    const [[counter], dayRows, byModeRows, recentRows, monthRows] = await Promise.all([
+      db
+        .select({
+          last: sql<string | null>`max(${feePayments.createdAt}) filter (where ${COUNTED_PAY} and ${feePayments.paymentDate} = ${today})`,
+          paidBySameDay: sameDay
+            ? sql<string>`coalesce(sum(${feePayments.totalAmount}) filter (where ${COUNTED_PAY} and ${feePayments.paymentDate} between ${`${prevMonth}-01`} and ${sameDay}), 0)::text`
+            : sql<string>`'0'`,
+          pendingOldest: sql<string | null>`min(${feePayments.paymentDate}) filter (where ${feePayments.paymentStatus} = 'pending')`,
+        })
+        .from(feePayments)
+        .where(and(eq(feePayments.academicYearId, session.id), paymentScope)),
+      db
+        .select({
+          date: feePayments.paymentDate,
+          amount: sql<string>`coalesce(sum(${feePayments.totalAmount}), 0)::text`,
+          receipts: sql<number>`count(*)::int`,
+        })
+        .from(feePayments)
+        .where(
+          and(
+            eq(feePayments.academicYearId, session.id),
+            COUNTED_PAY,
+            sql`${feePayments.paymentDate} between ${from} and ${today}`,
+            paymentScope,
+          ),
+        )
+        .groupBy(feePayments.paymentDate),
+      // Today at the counter.
+      db
+        .select({ mode: feePayments.paymentMode, amount: sql<string>`coalesce(sum(${feePayments.totalAmount}), 0)::text` })
+        .from(feePayments)
+        .where(and(eq(feePayments.academicYearId, session.id), COUNTED_PAY, eq(feePayments.paymentDate, today), paymentScope))
+        .groupBy(feePayments.paymentMode),
+      db
+        .select({
+          id: feePayments.id,
+          receiptNumber: feePayments.receiptNumber,
+          studentId: feePayments.studentId,
+          firstName: students.firstName,
+          middleName: students.middleName,
+          lastName: students.lastName,
+          className: classes.name,
+          sectionName: sections.name,
+          amount: sql<string>`${feePayments.totalAmount}::text`,
+          mode: feePayments.paymentMode,
+          status: feePayments.paymentStatus,
+          at: feePayments.createdAt,
+        })
+        .from(feePayments)
+        .innerJoin(students, eq(students.id, feePayments.studentId))
+        .leftJoin(
+          studentEnrollments,
+          and(eq(studentEnrollments.studentId, feePayments.studentId), eq(studentEnrollments.academicYearId, session.id)),
+        )
+        .leftJoin(classes, eq(classes.id, studentEnrollments.classId))
+        .leftJoin(sections, eq(sections.id, studentEnrollments.sectionId))
+        .where(and(eq(feePayments.academicYearId, session.id), eq(feePayments.paymentDate, today), paymentScope))
+        .orderBy(desc(feePayments.createdAt))
+        .limit(6),
+      // The session month by month: billed, paid, still owed.
+      db
+        .select({
+          month: FEE_MONTH,
+          billed: sql<string>`coalesce(sum(${feeInstallments.netAmount}) filter (where ${feeInstallments.paymentStatus} <> 'waived'), 0)::text`,
+          paid: sql<string>`coalesce(sum(${feeInstallments.paidAmount}) filter (where ${feeInstallments.paymentStatus} <> 'waived'), 0)::text`,
+          owed: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE}), 0)::text`,
+        })
+        .from(feeInstallments)
+        .where(and(eq(feeInstallments.academicYearId, session.id), ne(feeInstallments.paymentStatus, "cancelled"), dueScope))
+        .groupBy(FEE_MONTH),
+    ]);
+
+    const recentIds = recentRows.map((row) => row.id);
+
+    const [[prev], classRows, planned, [school], covered, previousPaid] = await Promise.all([
+      db
+        .select({
+          amount: sql<string>`coalesce(sum(${OPENING_BALANCE}) filter (where ${STILL_OWED}), 0)::text`,
+          paid: sql<string>`coalesce(sum(${openingBalances.paidAmount}), 0)::text`,
+          students: sql<number>`(count(distinct ${openingBalances.studentId}) filter (where ${STILL_OWED}))::int`,
+          fromSession: sql<string | null>`min(${academicYears.name}) filter (where ${STILL_OWED})`,
+        })
+        .from(openingBalances)
+        .leftJoin(academicYears, eq(academicYears.id, openingBalances.originAcademicYearId))
+        .where(
+          and(
+            eq(openingBalances.academicYearId, session.id),
+            sql`${openingBalances.status} not in ('waived', 'cancelled')`,
+            scopeWhere(scopes.map(atSchoolLevel), OPENING_SCOPE),
+          ),
+        ),
+      db
+        .select({
+          classId: classes.id,
+          className: classes.name,
+          students: sql<number>`(count(*) filter (where ${inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES])}))::int`,
+          left: sql<number>`(count(*) filter (where not ${inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES])}))::int`,
+          owe: sql<number>`(count(*) filter (where ${owedNow} > 0))::int`,
+          owed: sql<string>`coalesce(sum(${owedNow}), 0)::numeric(14,2)::text`,
+          billed: sql<string>`coalesce(sum(${perStudent.billed}), 0)::numeric(14,2)::text`,
+          paid: sql<string>`coalesce(sum(${perStudent.paid}), 0)::numeric(14,2)::text`,
+          oldest: sql<string | null>`min(${perStudent.oldest})`,
+        })
+        .from(studentEnrollments)
+        .innerJoin(classes, eq(classes.id, studentEnrollments.classId))
+        .leftJoin(perStudent, eq(perStudent.studentId, studentEnrollments.studentId))
+        .leftJoin(carried, eq(carried.studentId, studentEnrollments.studentId))
+        .where(
+          and(
+            eq(studentEnrollments.academicYearId, session.id),
+            // Students who left still owe what they were billed, so they stay in their class's row.
+            or(inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]), sql`${perStudent.billed} is not null`),
+            scopeWhere(scopes, ENROLLMENT_SCOPE),
+          ),
+        )
+        .groupBy(classes.id, classes.name)
+        .orderBy(sql`coalesce(sum(${owedNow}), 0) desc`, asc(classes.name)),
+      db
+        .selectDistinct({ classId: feeStructures.classId })
+        .from(feeStructures)
+        .where(
+          and(
+            eq(feeStructures.academicYearId, session.id),
+            eq(feeStructures.isActive, true),
+            scopeWhere(scopes.map(atSchoolLevel), STRUCTURE_SCOPE),
+          ),
+        ),
+      schoolId
+        ? db.select({ mode: schools.feeGenerationMode }).from(schools).where(eq(schools.id, schoolId))
+        : [],
+      recentIds.length
+        ? db
+            .selectDistinct({ paymentId: paymentAllocations.paymentId, month: FEE_MONTH })
+            .from(paymentAllocations)
+            .innerJoin(feeInstallments, eq(feeInstallments.id, paymentAllocations.installmentId))
+            .where(inArray(paymentAllocations.paymentId, recentIds))
+        : [],
+      recentRows.length
+        ? db
+            .selectDistinct({ receiptNumber: financialTransactions.receiptNumber })
+            .from(financialTransactions)
+            .where(
+              and(
+                eq(financialTransactions.academicYearId, session.id),
+                eq(financialTransactions.transactionType, "opening_balance_payment"),
+                inArray(
+                  financialTransactions.receiptNumber,
+                  recentRows.map((row) => row.receiptNumber),
+                ),
+              ),
+            )
+        : [],
+    ]);
+
+    const dayOf = new Map(dayRows.map((row) => [row.date, row]));
+    const daily = Array.from({ length: 14 }, (_, i) => {
+      const date = shiftIso(from, i);
+      const row = dayOf.get(date);
+      return { date, amount: normal(row?.amount), receipts: row?.receipts ?? 0 };
+    });
+
+    const monthOf = new Map(monthRows.map((row) => [row.month, row]));
+    const byMonth = sessionMonths.map((key) => {
+      const row = monthOf.get(key);
+      return {
+        month: key,
+        label: (MONTH_LABELS[Number(key.slice(5, 7)) - 1] ?? "").slice(0, 3),
+        billed: normal(row?.billed),
+        paid: normal(row?.paid),
+        owed: normal(row?.owed),
+        made: Boolean(row),
+      };
+    });
+
+    const lastMonth: FeeDeskOverview["lastMonth"] = prevMonth
+      ? {
+          label: (MONTH_LABELS[Number(prevMonth.slice(5, 7)) - 1] ?? "").slice(0, 3),
+          billed: normal(monthOf.get(prevMonth)?.billed),
+          collectedBySameDay: normal(counter?.paidBySameDay),
+        }
+      : null;
+
+    const paidPrev = new Set(previousPaid.map((row) => row.receiptNumber));
+    const hasPlan = new Set(planned.map((row) => row.classId));
 
     return {
       daily,
-      lastReceiptAt: last?.at ? new Date(last.at) : null,
+      lastReceiptAt: counter?.last ? new Date(counter.last) : null,
       lastMonth,
       byMonth,
-      previous: { amount: normal(prev?.amount), students: prev?.students ?? 0, fromSession: prev?.fromSession ?? null },
+      previous: {
+        amount: normal(prev?.amount),
+        paid: normal(prev?.paid),
+        students: prev?.students ?? 0,
+        fromSession: prev?.fromSession ?? null,
+      },
       today: {
         byMode: byModeRows.map((row) => ({ mode: row.mode, amount: normal(row.amount) })).sort((a, b) => Number(toCents(b.amount) - toCents(a.amount))),
         recent: recentRows.map((row) => ({
@@ -1429,12 +1428,13 @@ export class FeesDashboardService {
           amount: normal(row.amount),
           mode: row.mode,
           status: row.status,
+          at: row.at,
           coverMonths: covered.filter((c) => c.paymentId === row.id).map((c) => c.month).sort(),
           coversPrevious: paidPrev.has(row.receiptNumber),
         })),
       },
       byClass: classRows.map((row) => ({ ...row, owed: normal(row.owed), billed: normal(row.billed), paid: normal(row.paid) })),
-      pendingOldest: pending?.oldest ?? null,
+      pendingOldest: counter?.pendingOldest ?? null,
       classesWithoutPlan: classRows.filter((row) => !hasPlan.has(row.classId)).map((row) => ({ id: row.classId, name: row.className })),
       generationMode: school?.mode === "monthly_manual" ? "monthly_manual" : "monthly_auto",
     };
@@ -1479,6 +1479,10 @@ export class FeesDashboardService {
           sql<string | null>`min(${feeInstallments.dueDate}) filter (where ${OPEN_DUE} and ${BALANCE} > 0 and ${feeInstallments.dueDate} <= ${monthEnd})`.as(
             "oldest",
           ),
+        forMonth: (input.month && input.month !== "previous"
+          ? sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE} and ${FEE_MONTH} = ${input.month}), 0)`
+          : sql<string>`0`
+        ).as("for_month"),
       })
       .from(feeInstallments)
       .where(eq(feeInstallments.academicYearId, session.id))
@@ -1500,10 +1504,21 @@ export class FeesDashboardService {
 
     const dueNow = sql`(coalesce(${dues.upToNow}, 0) + coalesce(${opening.balance}, 0))`;
     const billedFlag = sql`${studentFeeAssignments.id} IS NOT NULL`;
+    // What is owed for the chosen month, counted as `desk().byMonth` counts it.
+    const monthDue = !input.month
+      ? null
+      : input.month === "previous"
+        ? sql`coalesce(${opening.balance}, 0)`
+        : sql`coalesce(${dues.forMonth}, 0)`;
+    // The money the list is about: one month's, or everything owed by now.
+    const listedDue = monthDue ?? dueNow;
 
     const showWhere =
       input.show === "owes"
-        ? sql`${dueNow} > 0`
+        ? // A month still to come can be owed while nothing is due now.
+          monthDue
+          ? undefined
+          : sql`${dueNow} > 0`
         : input.show === "paid"
           ? sql`${billedFlag} AND ${dueNow} = 0`
           : input.show === "not_billed"
@@ -1521,7 +1536,7 @@ export class FeesDashboardService {
     const search = input.search?.trim();
     // The counter finds a family by the parent's phone too: any four or more digits.
     const digits = search?.replace(/\D/g, "") ?? "";
-    const baseWhere = and(
+    const filtered = and(
       eq(studentEnrollments.academicYearId, session.id),
       input.classId ? eq(studentEnrollments.classId, input.classId) : undefined,
       input.sectionId ? eq(studentEnrollments.sectionId, input.sectionId) : undefined,
@@ -1540,21 +1555,36 @@ export class FeesDashboardService {
               : undefined,
           )
         : undefined,
-      // Someone who left only stays on the list while they owe.
+      scopeWhere(scopes, ENROLLMENT_SCOPE),
+    );
+    // Someone who left only stays on the list while they owe.
+    const baseWhere = and(
+      filtered,
       or(
         inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
         sql`${dueNow} > 0`,
       ),
-      scopeWhere(scopes, ENROLLMENT_SCOPE),
     );
-    const where = and(baseWhere, showWhere, lateWhere);
+    // Owing for the chosen month keeps a leaver too, even when that month is still to come.
+    const where = and(monthDue ? and(filtered, sql`${monthDue} > 0`) : baseWhere, showWhere, lateWhere);
 
-    const order =
-      input.sort === "highest"
-        ? [desc(dueNow), asc(students.firstName)]
-        : input.sort === "name"
-          ? [asc(students.firstName), asc(students.lastName)]
-          : [sql`${dues.oldest} ASC NULLS LAST`, desc(dueNow), asc(students.firstName)];
+    // Roll numbers are text: whole numbers in number order, then the rest, then none.
+    const roll = sql`nullif(btrim(${studentEnrollments.rollNumber}), '')`;
+    // The id settles every tie, so pages never repeat or skip a student.
+    const order = {
+      oldest: [sql`${dues.oldest} ASC NULLS LAST`, desc(listedDue), asc(students.firstName)],
+      highest: [desc(listedDue), asc(students.firstName)],
+      name: [asc(students.firstName), asc(students.lastName)],
+      class: [
+        asc(classes.numericOrder),
+        asc(classes.name),
+        sql`${sections.name} ASC NULLS LAST`,
+        sql`(case when ${roll} ~ '^[0-9]+$' then ${roll}::numeric end) ASC NULLS LAST`,
+        sql`${roll} ASC NULLS LAST`,
+        asc(students.firstName),
+      ],
+    }[input.sort];
+    const page = input.cursor ?? input.page;
 
     const base = () =>
       db
@@ -1576,6 +1606,7 @@ export class FeesDashboardService {
           later: sql<string>`coalesce(${dues.later}, 0)::numeric(12,2)::text`,
           overdueMonths: sql<number>`coalesce(${dues.overdueMonths}, 0)::int`,
           oldestDueDate: sql<string | null>`${dues.oldest}`,
+          monthDue: sql<string>`${monthDue ?? sql`0`}::numeric(12,2)::text`,
         })
         .from(studentEnrollments)
         .innerJoin(students, eq(students.id, studentEnrollments.studentId))
@@ -1589,118 +1620,121 @@ export class FeesDashboardService {
         .leftJoin(opening, eq(opening.studentId, studentEnrollments.studentId))
         .where(where);
 
-    const [counted] = await db
-      .select({
-        total: sql<number>`count(*)::int`,
-        totalDue: sql<string>`coalesce(sum(${dueNow}), 0)::numeric(14,2)::text`,
-      })
-      .from(studentEnrollments)
-      .innerJoin(students, eq(students.id, studentEnrollments.studentId))
-      .leftJoin(
-        studentFeeAssignments,
-        eq(studentFeeAssignments.enrollmentId, studentEnrollments.id),
-      )
-      .leftJoin(dues, eq(dues.studentId, studentEnrollments.studentId))
-      .leftJoin(opening, eq(opening.studentId, studentEnrollments.studentId))
-      .where(where);
+    const [[counted], [tabs], agingRows, rows] = await Promise.all([
+      db
+        .select({
+          total: sql<number>`count(*)::int`,
+          totalDue: sql<string>`coalesce(sum(${listedDue}), 0)::numeric(14,2)::text`,
+        })
+        .from(studentEnrollments)
+        .innerJoin(students, eq(students.id, studentEnrollments.studentId))
+        .leftJoin(
+          studentFeeAssignments,
+          eq(studentFeeAssignments.enrollmentId, studentEnrollments.id),
+        )
+        .leftJoin(dues, eq(dues.studentId, studentEnrollments.studentId))
+        .leftJoin(opening, eq(opening.studentId, studentEnrollments.studentId))
+        .where(where),
+      db
+        .select({
+          owes: sql<number>`(count(*) filter (where ${dueNow} > 0))::int`,
+          paid: sql<number>`(count(*) filter (where ${billedFlag} and ${dueNow} = 0))::int`,
+          notBilled: sql<number>`(count(*) filter (where ${studentFeeAssignments.id} is null))::int`,
+          all: sql<number>`count(*)::int`,
+        })
+        .from(studentEnrollments)
+        .innerJoin(students, eq(students.id, studentEnrollments.studentId))
+        .leftJoin(studentFeeAssignments, eq(studentFeeAssignments.enrollmentId, studentEnrollments.id))
+        .leftJoin(dues, eq(dues.studentId, studentEnrollments.studentId))
+        .leftJoin(opening, eq(opening.studentId, studentEnrollments.studentId))
+        .where(baseWhere),
+      db
+        .select({
+          key: sql<string>`${bucket}`,
+          students: sql<number>`count(*)::int`,
+          amount: sql<string>`coalesce(sum(${dueNow}), 0)::numeric(14,2)::text`,
+        })
+        .from(studentEnrollments)
+        .innerJoin(students, eq(students.id, studentEnrollments.studentId))
+        .leftJoin(studentFeeAssignments, eq(studentFeeAssignments.enrollmentId, studentEnrollments.id))
+        .leftJoin(dues, eq(dues.studentId, studentEnrollments.studentId))
+        .leftJoin(opening, eq(opening.studentId, studentEnrollments.studentId))
+        .where(and(baseWhere, sql`${dueNow} > 0`))
+        .groupBy(sql`1`),
+      base()
+        .orderBy(...order, asc(students.id))
+        .limit(input.pageSize)
+        .offset((page - 1) * input.pageSize),
+    ]);
 
-    const [tabs] = await db
-      .select({
-        owes: sql<number>`(count(*) filter (where ${dueNow} > 0))::int`,
-        paid: sql<number>`(count(*) filter (where ${billedFlag} and ${dueNow} = 0))::int`,
-        notBilled: sql<number>`(count(*) filter (where ${studentFeeAssignments.id} is null))::int`,
-        all: sql<number>`count(*)::int`,
-      })
-      .from(studentEnrollments)
-      .innerJoin(students, eq(students.id, studentEnrollments.studentId))
-      .leftJoin(studentFeeAssignments, eq(studentFeeAssignments.enrollmentId, studentEnrollments.id))
-      .leftJoin(dues, eq(dues.studentId, studentEnrollments.studentId))
-      .leftJoin(opening, eq(opening.studentId, studentEnrollments.studentId))
-      .where(baseWhere);
-    const agingRows = await db
-      .select({
-        key: sql<string>`${bucket}`,
-        students: sql<number>`count(*)::int`,
-        amount: sql<string>`coalesce(sum(${dueNow}), 0)::numeric(14,2)::text`,
-      })
-      .from(studentEnrollments)
-      .innerJoin(students, eq(students.id, studentEnrollments.studentId))
-      .leftJoin(studentFeeAssignments, eq(studentFeeAssignments.enrollmentId, studentEnrollments.id))
-      .leftJoin(dues, eq(dues.studentId, studentEnrollments.studentId))
-      .leftJoin(opening, eq(opening.studentId, studentEnrollments.studentId))
-      .where(and(baseWhere, sql`${dueNow} > 0`))
-      .groupBy(sql`1`);
     const AGING = ["this_month", "one", "two_three", "four_plus"] as const;
     const aging = AGING.map((key) => {
       const row = agingRows.find((r) => r.key === key);
       return { key, students: row?.students ?? 0, amount: row?.amount ?? "0.00" };
     });
 
-    const rows = await base()
-      .orderBy(...order)
-      .limit(input.pageSize)
-      .offset((input.page - 1) * input.pageSize);
-
-    const lastPayments = rows.length
-      ? await db
-          .select({
-            studentId: feePayments.studentId,
-            date: sql<string>`max(${feePayments.paymentDate})`,
-            amount: sql<string>`(array_agg(${feePayments.totalAmount} order by ${feePayments.paymentDate} desc, ${feePayments.createdAt} desc))[1]::text`,
-          })
-          .from(feePayments)
-          .where(
-            and(
-              eq(feePayments.academicYearId, session.id),
-              inArray(
-                feePayments.studentId,
-                rows.map((row) => row.studentId),
+    const [lastPayments, parentRows, year] = await Promise.all([
+      rows.length
+        ? db
+            .select({
+              studentId: feePayments.studentId,
+              date: sql<string>`max(${feePayments.paymentDate})`,
+              amount: sql<string>`(array_agg(${feePayments.totalAmount} order by ${feePayments.paymentDate} desc, ${feePayments.createdAt} desc))[1]::text`,
+            })
+            .from(feePayments)
+            .where(
+              and(
+                eq(feePayments.academicYearId, session.id),
+                inArray(
+                  feePayments.studentId,
+                  rows.map((row) => row.studentId),
+                ),
+                inArray(feePayments.paymentStatus, ["pending", "cleared"]),
+                scopeWhere(scopes.map(atSchoolLevel), PAYMENT_SCOPE),
               ),
-              inArray(feePayments.paymentStatus, ["pending", "cleared"]),
-              scopeWhere(scopes.map(atSchoolLevel), PAYMENT_SCOPE),
-            ),
-          )
-          .groupBy(feePayments.studentId)
-      : [];
-    const lastOf = new Map(lastPayments.map((row) => [row.studentId, row]));
-
-    // The main parent per student: primary first, then the earliest added.
-    const parentRows = rows.length
-      ? await db
-          .select({
-            studentId: studentGuardians.studentId,
-            firstName: guardians.firstName,
-            lastName: guardians.lastName,
-            phone: guardians.phone,
-            isPrimary: studentGuardians.isPrimary,
-          })
-          .from(studentGuardians)
-          .innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
-          .where(
-            and(
-              inArray(
-                studentGuardians.studentId,
-                rows.map((row) => row.studentId),
+            )
+            .groupBy(feePayments.studentId)
+        : [],
+      // The main parent per student: primary first, then the earliest added.
+      rows.length
+        ? db
+            .select({
+              studentId: studentGuardians.studentId,
+              firstName: guardians.firstName,
+              lastName: guardians.lastName,
+              phone: guardians.phone,
+              isPrimary: studentGuardians.isPrimary,
+            })
+            .from(studentGuardians)
+            .innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
+            .where(
+              and(
+                inArray(
+                  studentGuardians.studentId,
+                  rows.map((row) => row.studentId),
+                ),
+                isNull(studentGuardians.endedOn),
               ),
-              isNull(studentGuardians.endedOn),
-            ),
-          )
-          .orderBy(desc(studentGuardians.isPrimary), asc(studentGuardians.createdAt))
-      : [];
-    const parentOf = new Map<string, (typeof parentRows)[number]>();
-    for (const row of parentRows) if (!parentOf.has(row.studentId)) parentOf.set(row.studentId, row);
-
-    const year =
+            )
+            .orderBy(desc(studentGuardians.isPrimary), asc(studentGuardians.createdAt))
+        : [],
       input.view === "year"
-        ? await this.yearMonths(
+        ? this.yearMonths(
             scopes,
             session,
             month,
             rows.map((row) => row.studentId),
           )
-        : null;
+        : null,
+    ]);
+
+    const lastOf = new Map(lastPayments.map((row) => [row.studentId, row]));
+
+    const parentOf = new Map<string, (typeof parentRows)[number]>();
+    for (const row of parentRows) if (!parentOf.has(row.studentId)) parentOf.set(row.studentId, row);
 
     const total = counted?.total ?? 0;
+    const totalPages = Math.max(1, Math.ceil(total / input.pageSize));
     return {
       rows: rows.map((row) => ({
         studentId: row.studentId,
@@ -1725,14 +1759,16 @@ export class FeesDashboardService {
           return parent ? [parent.firstName, parent.lastName].filter(Boolean).join(" ") : null;
         })(),
         parentPhone: parentOf.get(row.studentId)?.phone ?? null,
+        ...(monthDue ? { monthDue: row.monthDue } : {}),
         ...(year
           ? { monthStates: year.statesOf(row.studentId), monthPaid: year.paidOf(row.studentId) }
           : {}),
       })),
       total,
       totalDue: counted?.totalDue ?? "0.00",
-      page: input.page,
-      totalPages: Math.max(1, Math.ceil(total / input.pageSize)),
+      page,
+      totalPages,
+      nextCursor: page < totalPages ? page + 1 : null,
       tabs: tabs ?? { owes: 0, paid: 0, notBilled: 0, all: 0 },
       aging,
       ...(year ? { months: year.months } : {}),

@@ -1063,7 +1063,13 @@ export const feeDeskOverviewSchema = z.object({
   byMonth: z.array(
     z.object({ month: z.string(), label: z.string(), billed: z.string(), paid: z.string(), owed: z.string(), made: z.boolean() }),
   ),
-  previous: z.object({ amount: z.string(), students: z.number().int(), fromSession: z.string().nullable() }),
+  /** Last session's dues brought in: `amount` still owed, `paid` already cleared. */
+  previous: z.object({
+    amount: z.string(),
+    paid: z.string(),
+    students: z.number().int(),
+    fromSession: z.string().nullable(),
+  }),
   today: z.object({
     byMode: z.array(z.object({ mode: z.string(), amount: z.string() })),
     recent: z.array(
@@ -1077,6 +1083,8 @@ export const feeDeskOverviewSchema = z.object({
         amount: z.string(),
         mode: z.string(),
         status: z.string(),
+        /** When it was taken. */
+        at: z.date(),
         coverMonths: z.array(z.string()),
         coversPrevious: z.boolean(),
       }),
@@ -1315,8 +1323,11 @@ export const feeDashboardListInputSchema = feeDashboardInputSchema.extend({
   classId: z.uuid().optional(),
   sectionId: z.uuid().optional(),
   show: z.enum(["owes", "paid", "not_billed", "all"]).default("owes"),
-  sort: z.enum(["oldest", "highest", "name"]).default("oldest"),
+  /** `class` is class order, then section, then roll number. */
+  sort: z.enum(["oldest", "highest", "name", "class"]).default("oldest"),
   page: z.coerce.number().int().min(1).default(1),
+  /** The page to load, for a list that keeps scrolling. Wins over `page`. */
+  cursor: z.coerce.number().int().min(1).nullish(),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
   /** "year" adds each student's months, for the year view. The list itself is unchanged. */
   view: z.enum(["list", "year"]).default("list"),
@@ -1325,6 +1336,12 @@ export const feeDashboardListInputSchema = feeDashboardInputSchema.extend({
    * four or more (last session's dues count as four or more).
    */
   late: z.enum(["this_month", "one", "two_three", "four_plus"]).optional(),
+  /**
+   * Only students who still owe for this month ("YYYY-MM", the month the due
+   * charges for), or for last session ("previous"). Rows then carry `monthDue`,
+   * and `total`, `totalDue` and the highest-first order count that money only.
+   */
+  month: z.union([z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), z.literal("previous")]).optional(),
 });
 export type FeeDashboardListInput = z.infer<typeof feeDashboardListInputSchema>;
 
@@ -1358,6 +1375,8 @@ export const feeDashboardRowSchema = z.object({
   /** The student's main parent, when one is on record. */
   parentName: z.string().nullable(),
   parentPhone: z.string().nullable(),
+  /** With a `month` filter only: what is still owed for that month. */
+  monthDue: z.string().optional(),
   /** Year view only: one state per month in `months`, in the same order. */
   monthStates: z.array(feeYearMonthStateSchema).optional(),
   /** Year view only: how much of each month is paid, 0 to 100, same order as `monthStates`. */
@@ -1371,6 +1390,8 @@ export const feeDashboardListOutputSchema = z.object({
   totalDue: z.string(),
   page: z.number().int(),
   totalPages: z.number().int(),
+  /** The next `cursor`, or null on the last page. */
+  nextCursor: z.number().int().nullable(),
   /** How many students each tab holds, under the same class, section and search. */
   tabs: z.object({ owes: z.number().int(), paid: z.number().int(), notBilled: z.number().int(), all: z.number().int() }),
   /** Those who owe, by how late, under the same class, section and search. */
