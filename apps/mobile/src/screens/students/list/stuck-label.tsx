@@ -1,6 +1,5 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
-import { StyleSheet } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated, {
   runOnJS,
   useAnimatedReaction,
@@ -8,48 +7,79 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 
-import { stuckAt, type Block } from "../roster-logic";
+import { stuckAt, type SideLabel } from "../roster-logic";
+import { CLASS_WIDTH, SECTION_WIDTH, SideCell, SideText } from "./row";
+
+/** One class or section: where its rows are, its name, and the room the name takes. */
+export type LabelBlock = {
+  key: string;
+  top: number;
+  bottom: number;
+  name: SideLabel;
+  label: number;
+};
+
+type Side = { kind: "class" | "section"; left: number; blocks: readonly LabelBlock[] };
 
 /**
- * Keeps a block's label on screen while its rows scroll under it. FlatList can't
- * stretch one cell over many rows, so this lies over the list at the line the rows
- * disappear under, and the next block's label pushes it out.
+ * The names printed on the side columns, over as many rows as they need. They lie
+ * inside the list, so they scroll exactly with the rows.
  */
-export function StuckLabel<Row>({
+export function SideNames({ kind, left, blocks }: Side) {
+  const width = kind === "class" ? CLASS_WIDTH : SECTION_WIDTH;
+  return (
+    <>
+      {blocks.map((block) => (
+        <View
+          key={block.key}
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={[styles.name, { top: block.top, left, width, height: block.label }]}
+        >
+          <SideText kind={kind} label={block.name} height={block.label} />
+        </View>
+      ))}
+    </>
+  );
+}
+
+/**
+ * Keeps a block's name on screen while its rows scroll under it: the same cell, held
+ * at the line the rows disappear under, until the next block pushes it out.
+ */
+export function StuckName({
+  kind,
+  left,
   blocks,
   scroll,
   from,
   top,
-  left,
-  right,
-  height,
-  children,
-}: {
-  blocks: readonly Block<Row>[];
+}: Side & {
   scroll: SharedValue<number>;
   /** The scroll at which the first row meets the line. */
   from: number;
   top: number;
-  left: number;
-  right?: number;
-  height: number;
-  children: (row: Row) => ReactNode;
 }) {
   const [index, setIndex] = useState<number | null>(null);
-  // Only the numbers cross to the UI thread, not the students.
-  const spans = blocks.map((block) => ({ top: block.top, bottom: block.bottom }));
+  // Only the numbers cross to the UI thread.
+  const spans = blocks.map((block) => ({
+    top: block.top,
+    bottom: block.bottom,
+    label: block.label,
+  }));
 
   useAnimatedReaction(
-    () => stuckAt(spans, scroll.get() - from, height)?.index ?? null,
+    () => stuckAt(spans, scroll.get() - from)?.index ?? null,
     (now, before) => {
       if (now !== before) runOnJS(setIndex)(now);
     },
-    [blocks, from, height],
+    [blocks, from],
   );
   const slide = useAnimatedStyle(() => {
-    const at = stuckAt(spans, scroll.get() - from, height);
+    const at = stuckAt(spans, scroll.get() - from);
     return { opacity: at ? 1 : 0, transform: [{ translateY: at?.push ?? 0 }] };
-  }, [blocks, from, height]);
+  }, [blocks, from]);
 
   const block = index === null ? undefined : blocks[index];
   return (
@@ -57,13 +87,14 @@ export function StuckLabel<Row>({
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[styles.label, { top, left, right, height }, slide]}
+      style={[styles.stuck, { top, left }, slide]}
     >
-      {block ? children(block.row) : null}
+      {block ? <SideCell kind={kind} label={block.name} height={block.label} /> : null}
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  label: { position: "absolute", overflow: "hidden" },
+  name: { position: "absolute", alignItems: "center", justifyContent: "center" },
+  stuck: { position: "absolute", overflow: "hidden" },
 });

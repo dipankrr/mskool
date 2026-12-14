@@ -125,20 +125,50 @@ export function classWord(name: string): string {
 
 const SHORT = 3;
 
+/** What a side column says, and whether it reads across or runs up the column. */
+export type SideLabel = { text: string; across: boolean };
+
+/** Up to three letters fit across the column; anything longer runs up it, whole. */
+export function sectionSide(name: string): SideLabel {
+  const text = name.trim();
+  return { text, across: text.length <= SHORT };
+}
+
 /**
- * Names for the narrow label beside the rows, by id, or null when they don't fit:
- * a section called "Srinivasa Ramanujan" gets a heading line instead. A long class
- * name is cut to three letters ("Nursery" → "Nur") unless two would look the same.
+ * Labels for the columns beside the rows, by class or section id. A one-word class
+ * is cut to three letters ("Nursery" → "Nur") when no other class would look the same.
  */
 export function sideLabels(
   classes: readonly { id: string; name: string }[],
   sections: readonly { id: string; name: string }[],
-): Map<string, string> | null {
-  if (sections.some((section) => section.name.trim().length > SHORT)) return null;
-  const labels = new Map(classes.map((row) => [row.id, classWord(row.name).slice(0, SHORT)]));
-  if (new Set(labels.values()).size !== labels.size) return null;
-  for (const section of sections) labels.set(section.id, section.name.trim());
+): Map<string, SideLabel> {
+  const labels = new Map<string, SideLabel>();
+  const cuts = classes.map((row) => classWord(row.name).slice(0, SHORT).toLowerCase());
+  classes.forEach((row, index) => {
+    const word = classWord(row.name);
+    const cut = word.slice(0, SHORT);
+    const alone = cuts.filter((other) => other === cuts[index]).length === 1;
+    labels.set(
+      row.id,
+      word.length > SHORT && alone && /^\p{L}{4,8}$/u.test(word)
+        ? { text: cut, across: true }
+        : sectionSide(word),
+    );
+  });
+  for (const section of sections) labels.set(section.id, sectionSide(section.name));
   return labels;
+}
+
+/** Room for a label: one row across, or its own length up the column if the block has it. */
+export function sideLabelHeight(
+  label: SideLabel,
+  block: { top: number; bottom: number },
+  rowHeight: number,
+): number {
+  if (label.across) return rowHeight;
+  const letter = (rowHeight / 46) * 7.5;
+  const wanted = Math.max(rowHeight, Math.round(label.text.length * letter + 24));
+  return Math.min(block.bottom - block.top, wanted);
 }
 
 export type SectionCount = { classId: string; sectionId: string | null; count: number };
@@ -155,51 +185,35 @@ export function countIn(sections: readonly SectionCount[], place: Place): number
 
 type RowPlace = { id: string; classId: string | null; sectionId: string | null };
 
-export type RosterItem<Row> =
-  | { kind: "heading"; key: string; row: Row }
-  | {
-      kind: "student";
-      key: string;
-      row: Row;
-      /** The first row of its class or section block, which prints the label. */
-      classStart: boolean;
-      sectionStart: boolean;
-      classEnd: boolean;
-    };
+export type RosterItem<Row> = {
+  key: string;
+  row: Row;
+  /** The first row of its class or section block. */
+  classStart: boolean;
+  sectionStart: boolean;
+  classEnd: boolean;
+};
 
 /**
  * Rows in class order form blocks: one per class when the whole school shows,
- * one per section inside it. With `headings`, each block starts with a line
- * naming it, because the names are too long for the label at the side.
+ * one per section inside it.
  */
 export function rosterItems<Row extends RowPlace>(
   rows: readonly Row[],
-  { blocks, headings }: { blocks: boolean; headings: boolean },
+  { blocks }: { blocks: boolean },
 ): RosterItem<Row>[] {
-  const items: RosterItem<Row>[] = [];
-  rows.forEach((row, index) => {
+  return rows.map((row, index) => {
     const before = rows[index - 1];
     const after = rows[index + 1];
     const classStart = !before || (blocks && before.classId !== row.classId);
-    const sectionStart = classStart || (blocks && before?.sectionId !== row.sectionId);
-    const classEnd = !after || (blocks && after.classId !== row.classId);
-    const heading = blocks && headings && sectionStart;
-    if (heading) {
-      items.push({ kind: "heading", key: `heading-${row.id}`, row });
-      const last = items.at(-2);
-      // Under a heading each section is its own card, so the one above closes.
-      if (last?.kind === "student") last.classEnd = true;
-    }
-    items.push({
-      kind: "student",
+    return {
       key: row.id,
       row,
-      classStart: classStart || heading,
-      sectionStart,
-      classEnd,
-    });
+      classStart,
+      sectionStart: classStart || (blocks && before?.sectionId !== row.sectionId),
+      classEnd: !after || (blocks && after.classId !== row.classId),
+    };
   });
-  return items;
 }
 
 /**
@@ -224,9 +238,8 @@ export function listTotal({
  * the scroll position, and how far the next block pushes the label up.
  */
 export function stuckAt(
-  starts: readonly { top: number; bottom: number }[],
+  starts: readonly { top: number; bottom: number; label: number }[],
   y: number,
-  labelHeight: number,
 ): { index: number; push: number } | null {
   "worklet";
   if (y <= 0) return null;
@@ -238,7 +251,7 @@ export function stuckAt(
   if (found < 0) return null;
   const left = starts[found]!.bottom - y;
   if (left <= 0) return null;
-  return { index: found, push: Math.min(0, left - labelHeight) };
+  return { index: found, push: Math.min(0, left - starts[found]!.label) };
 }
 
 /** A run of rows under one label, in list pixels. */
@@ -247,37 +260,29 @@ export type Block<Row> = { key: string; top: number; bottom: number; row: Row };
 /** Where every row sits, so the list can jump and the side labels can follow. */
 export function measureList<Row>(
   items: readonly RosterItem<Row>[],
-  sizes: { row: number; heading: number; gap: number },
+  sizes: { row: number; gap: number },
 ): {
   offsets: number[];
   lengths: number[];
   classes: Block<Row>[];
   sections: Block<Row>[];
-  headings: Block<Row>[];
 } {
   const offsets: number[] = [];
   const lengths: number[] = [];
   const classes: Block<Row>[] = [];
   const sections: Block<Row>[] = [];
-  const headings: Block<Row>[] = [];
   let y = 0;
   for (const item of items) {
     const start = { key: item.key, top: y, bottom: y, row: item.row };
-    let length = sizes.heading;
-    if (item.kind === "heading") {
-      headings.push(start);
-    } else {
-      if (item.classStart) classes.push({ ...start });
-      if (item.sectionStart) sections.push({ ...start });
-      length = sizes.row + (item.classEnd ? sizes.gap : 0);
-    }
-    const drawn = y + (item.kind === "heading" ? sizes.heading : sizes.row);
-    for (const open of [classes.at(-1), sections.at(-1), headings.at(-1)]) {
-      if (open) open.bottom = drawn;
+    const length = sizes.row + (item.classEnd ? sizes.gap : 0);
+    if (item.classStart) classes.push({ ...start });
+    if (item.sectionStart) sections.push({ ...start });
+    for (const open of [classes.at(-1), sections.at(-1)]) {
+      if (open) open.bottom = y + sizes.row;
     }
     offsets.push(y);
     lengths.push(length);
     y += length;
   }
-  return { offsets, lengths, classes, sections, headings };
+  return { offsets, lengths, classes, sections };
 }

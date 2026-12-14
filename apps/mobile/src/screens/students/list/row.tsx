@@ -8,13 +8,13 @@ import { ThemedText } from "../../../components/themed-text";
 import { studentsListCopy as words } from "../../../lib/students-tab-copy";
 import { colors } from "../../../theme/brand-admin";
 import { fontFamily, fontSize, radius, spacing } from "../../../theme/tokens";
+import type { SideLabel } from "../roster-logic";
 import { StudentFace } from "./student-face";
 
 export type RosterRow = inferRouterOutputs<AppRouter>["student"]["roster"]["rows"][number];
 
 /** Rows share one height, so the labels at the side can follow the scroll. */
 export const ROW_HEIGHT = 46;
-export const HEADING_HEIGHT = 32;
 /** The gap between one class's card and the next. */
 export const BLOCK_GAP = 8;
 export const CLASS_WIDTH = 32;
@@ -34,7 +34,7 @@ export function SideCell({
   divide = false,
 }: {
   kind: "class" | "section";
-  label?: string | null;
+  label?: SideLabel;
   height: number;
   divide?: boolean;
 }) {
@@ -46,26 +46,67 @@ export function SideCell({
         { height },
       ]}
     >
-      {label ? (
-        <ThemedText
-          variant={label.length > 2 ? "caption" : "bodyStrong"}
-          color={kind === "class" ? colors.onBand : colors.accentDeep}
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.2}
-          style={styles.sideText}
-        >
-          {label}
-        </ThemedText>
-      ) : null}
+      {label ? <SideText kind={kind} label={label} height={height} /> : null}
+    </View>
+  );
+}
+
+/** Three letters sit across the column; a longer name runs up it. */
+export function SideText({
+  kind,
+  label,
+  height,
+}: {
+  kind: "class" | "section";
+  label: SideLabel;
+  height: number;
+}) {
+  const color = kind === "class" ? colors.onBand : colors.accentDeep;
+  if (label.across) {
+    return (
+      <ThemedText
+        variant={label.text.length > 2 ? "caption" : "bodyStrong"}
+        color={color}
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.2}
+        style={styles.sideText}
+      >
+        {label.text}
+      </ThemedText>
+    );
+  }
+  const width = kind === "class" ? CLASS_WIDTH : SECTION_WIDTH;
+  const length = height - spacing.sm;
+  return (
+    <View
+      style={{
+        position: "absolute",
+        left: (width - length) / 2,
+        top: (height - width) / 2,
+        width: length,
+        height: width,
+        justifyContent: "center",
+        transform: [{ rotate: "-90deg" }],
+      }}
+    >
+      <ThemedText
+        variant="caption"
+        color={color}
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.2}
+        style={styles.upText}
+      >
+        {label.text}
+      </ThemedText>
     </View>
   );
 }
 
 export type RowLook = {
   height: number;
-  /** Blocks' side columns. `undefined` draws no column, null an unlabelled one. */
-  classCell?: string | null;
-  sectionCell?: string | null;
+  /** The coloured side columns; their names lie over the list, across many rows. */
+  classColumn: boolean;
+  sectionColumn: boolean;
   /** "6-A" on each row, when the list isn't in class order. */
   placeCell?: string | null;
   /** The same in words, before the parent's name, when names are too long. */
@@ -85,8 +126,8 @@ export const StudentRow = memo(function StudentRow({
   onMore,
   onPlace,
   height,
-  classCell,
-  sectionCell,
+  classColumn,
+  sectionColumn,
   placeCell,
   placeText,
   matched,
@@ -130,10 +171,8 @@ export const StudentRow = memo(function StudentRow({
       key={`${top}-${bottom}`}
       style={[styles.row, { height }, top ? styles.top : null, bottom ? styles.bottom : null]}
     >
-      {classCell !== undefined ? <SideCell kind="class" label={classCell} height={height} /> : null}
-      {sectionCell !== undefined ? (
-        <SideCell kind="section" label={sectionCell} height={height} divide={divide && !top} />
-      ) : null}
+      {classColumn ? <SideCell kind="class" height={height} /> : null}
+      {sectionColumn ? <SideCell kind="section" height={height} divide={divide && !top} /> : null}
       {placeCell !== undefined ? (
         <View style={styles.placeCell}>
           <ThemedText
@@ -248,6 +287,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: colors.accentTint,
   },
+  upText: { fontFamily: fontFamily.bold, textAlign: "center" },
   sideText: { fontFamily: fontFamily.bold },
   placeCell: {
     width: 54,

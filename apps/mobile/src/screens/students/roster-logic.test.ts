@@ -10,6 +10,7 @@ import {
   rosterItems,
   rosterList,
   rosterVisibleViews,
+  sideLabelHeight,
   sideLabels,
   stuckAt,
   wholeSchool,
@@ -101,27 +102,39 @@ describe("sideLabels", () => {
     { id: "10", name: "Class 10" },
   ];
 
-  it("shortens names that fit beside the rows", () => {
+  it("writes short names across the column", () => {
     const labels = sideLabels(classes, [{ id: "a", name: "A" }]);
-    expect(labels?.get("n")).toBe("Nur");
-    expect(labels?.get("6")).toBe("6");
-    expect(labels?.get("a")).toBe("A");
+    expect(labels.get("n")).toEqual({ text: "Nur", across: true });
+    expect(labels.get("6")).toEqual({ text: "6", across: true });
+    expect(labels.get("a")).toEqual({ text: "A", across: true });
   });
 
-  it("gives up on a long section name", () => {
-    expect(sideLabels(classes, [{ id: "r", name: "Srinivasa Ramanujan" }])).toBeNull();
+  it("runs long names up the column, whole", () => {
+    const labels = sideLabels(
+      [{ id: "b", name: "Board A · Class 6" }],
+      [{ id: "r", name: "Srinivasa Ramanujan" }],
+    );
+    expect(labels.get("b")).toEqual({ text: "Board A · Class 6", across: false });
+    expect(labels.get("r")).toEqual({ text: "Srinivasa Ramanujan", across: false });
   });
 
-  it("gives up when two classes would look the same", () => {
-    expect(
-      sideLabels(
-        [
-          { id: "1", name: "Pre-Nursery" },
-          { id: "2", name: "Pre-Primary" },
-        ],
-        [],
-      ),
-    ).toBeNull();
+  it("never cuts two classes to the same letters", () => {
+    const labels = sideLabels(
+      [
+        { id: "1", name: "Primary" },
+        { id: "2", name: "Private" },
+      ],
+      [],
+    );
+    expect(labels.get("1")).toEqual({ text: "Primary", across: false });
+    expect(labels.get("2")).toEqual({ text: "Private", across: false });
+  });
+
+  it("gives a long name its length, but no more than its block", () => {
+    const name = { text: "Srinivasa Ramanujan", across: false };
+    expect(sideLabelHeight(name, { top: 0, bottom: 920 }, 46)).toBe(167);
+    expect(sideLabelHeight(name, { top: 0, bottom: 92 }, 46)).toBe(92);
+    expect(sideLabelHeight({ text: "A", across: true }, { top: 0, bottom: 920 }, 46)).toBe(46);
   });
 
   it("drops only a leading Class", () => {
@@ -135,12 +148,8 @@ describe("rosterItems", () => {
   const rows = [row("a", "6", "A"), row("b", "6", "A"), row("c", "6", "B"), row("d", "7", "A")];
 
   it("marks where each class and section starts", () => {
-    const items = rosterItems(rows, { blocks: true, headings: false });
-    expect(
-      items.map(
-        (item) => item.kind === "student" && [item.classStart, item.sectionStart, item.classEnd],
-      ),
-    ).toEqual([
+    const items = rosterItems(rows, { blocks: true });
+    expect(items.map((item) => [item.classStart, item.sectionStart, item.classEnd])).toEqual([
       [true, true, false],
       [false, false, false],
       [false, true, true],
@@ -148,26 +157,9 @@ describe("rosterItems", () => {
     ]);
   });
 
-  it("puts a heading above each section when names are long", () => {
-    const items = rosterItems(rows, { blocks: true, headings: true });
-    expect(items.map((item) => item.kind)).toEqual([
-      "heading",
-      "student",
-      "student",
-      "heading",
-      "student",
-      "heading",
-      "student",
-    ]);
-    expect(items[2]).toMatchObject({ key: "b", classEnd: true });
-    expect(items[4]).toMatchObject({ key: "c", classStart: true });
-  });
-
   it("makes one block of a list that isn't in class order", () => {
-    const items = rosterItems(rows, { blocks: false, headings: true });
-    expect(
-      items.map((item) => item.kind === "student" && [item.classStart, item.classEnd]),
-    ).toEqual([
+    const items = rosterItems(rows, { blocks: false });
+    expect(items.map((item) => [item.classStart, item.classEnd])).toEqual([
       [true, false],
       [false, false],
       [false, false],
@@ -198,18 +190,18 @@ describe("totals", () => {
 
 describe("stuckAt", () => {
   const blocks = [
-    { top: 0, bottom: 400 },
-    { top: 400, bottom: 800 },
+    { top: 0, bottom: 400, label: 46 },
+    { top: 400, bottom: 800, label: 46 },
   ];
 
   it("keeps no label at rest, when the block prints its own", () => {
-    expect(stuckAt(blocks, 0, 46)).toBeNull();
+    expect(stuckAt(blocks, 0)).toBeNull();
   });
 
   it("keeps the block's label until the next one pushes it out", () => {
-    expect(stuckAt(blocks, 100, 46)).toEqual({ index: 0, push: 0 });
-    expect(stuckAt(blocks, 380, 46)).toEqual({ index: 0, push: -26 });
-    expect(stuckAt(blocks, 401, 46)).toEqual({ index: 1, push: 0 });
+    expect(stuckAt(blocks, 100)).toEqual({ index: 0, push: 0 });
+    expect(stuckAt(blocks, 380)).toEqual({ index: 0, push: -26 });
+    expect(stuckAt(blocks, 401)).toEqual({ index: 1, push: 0 });
   });
 });
 
@@ -217,9 +209,8 @@ describe("measureList", () => {
   it("finds where each block starts and ends, leaving out the gap between classes", () => {
     const items = rosterItems([row("a", "6", "A"), row("c", "6", "B"), row("d", "7", "A")], {
       blocks: true,
-      headings: false,
     });
-    const at = measureList(items, { row: 46, heading: 32, gap: 8 });
+    const at = measureList(items, { row: 46, gap: 8 });
     expect(at.offsets).toEqual([0, 46, 100]);
     expect(at.lengths).toEqual([46, 54, 54]);
     expect(at.classes.map(({ top, bottom }) => [top, bottom])).toEqual([

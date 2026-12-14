@@ -58,16 +58,14 @@ import { PlaceSheet } from "./list/place-sheet";
 import {
   BLOCK_GAP,
   CLASS_WIDTH,
-  HEADING_HEIGHT,
   LIST_SIDE,
   MAX_SCALE,
   ROW_HEIGHT,
-  SideCell,
   StudentRow,
   studentName,
   type RosterRow,
 } from "./list/row";
-import { StuckLabel } from "./list/stuck-label";
+import { SideNames, StuckName, type LabelBlock } from "./list/stuck-label";
 import { StudentSheet } from "./list/student-sheet";
 import { usePlace } from "./list/use-place";
 import {
@@ -81,14 +79,18 @@ import {
   readSearch,
   rosterItems,
   rosterList,
+  sectionSide,
+  sideLabelHeight,
   sideLabels,
   wholeSchool,
+  type Block,
   type Missing,
   type Place,
   type RosterFilters,
   type RosterItem,
   type RosterSort,
   type SectionCount,
+  type SideLabel,
 } from "./roster-logic";
 
 const SORTS: RosterSort[] = ["class", "name", "newest"];
@@ -97,6 +99,8 @@ const NO_COUNTS: SectionCount[] = [];
 const COUNT_HEIGHT = 36;
 /** The search row and the pickers row, each 40 tall with 8 below. */
 const CONTROL_ROW = 48;
+/** The light sheet's round top, under the green. */
+const SHEET_RADIUS = 20;
 const NOTICE_MS = 3000;
 
 /**
@@ -106,7 +110,7 @@ const NOTICE_MS = 3000;
  *
  * Search covers the whole school whatever is picked, except a short number, which is
  * a roll number in the picked class. Scrolling slides the chips and the tab bar away; search, the pickers and the count stay. Class and section names run down
- * the side of their rows, or head them when the school's names are too long for that.
+ * the side of their rows, up the column when a name is too long to fit across it.
  *
  * Photos in rows are a deliberate exception to the initials-only rule (ADR-057).
  */
@@ -128,7 +132,6 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
 
   const scale = Math.min(Math.max(fontScale, 1), MAX_SCALE);
   const rowHeight = Math.round(ROW_HEIGHT * scale);
-  const headingHeight = Math.round(HEADING_HEIGHT * scale);
 
   const [query, setQuery] = useState("");
   const [typed, setTyped] = useState("");
@@ -239,23 +242,43 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
   const labels = inSchool ? sideLabels(classes, sections) : sideLabels(shownClasses, shownSections);
   const oneSection = !inSchool && place.sectionId !== null;
   const blocks = list.sort === "class" && !inSchool && !oneSection;
-  const headings = blocks && labels === null;
-  const classColumn = blocks && !headings && !place.classId;
-  const sectionColumn = blocks && !headings;
+  const classColumn = blocks && !place.classId;
+  const sectionColumn = blocks;
   /** No blocks to carry the name, so each row says its own class and section. */
   const eachPlace = !blocks && !oneSection;
 
-  const items = useMemo(() => rosterItems(rows, { blocks, headings }), [rows, blocks, headings]);
+  const items = useMemo(() => rosterItems(rows, { blocks }), [rows, blocks]);
   const measured = useMemo(
-    () => measureList(items, { row: rowHeight, heading: headingHeight, gap: BLOCK_GAP }),
-    [items, rowHeight, headingHeight],
+    () => measureList(items, { row: rowHeight, gap: BLOCK_GAP }),
+    [items, rowHeight],
   );
 
-  const classLabel = (row: RosterRow) =>
-    (row.classId && labels?.get(row.classId)) ||
-    (row.className ? classWord(row.className).slice(0, 3) : "–");
-  const sectionLabel = (row: RosterRow) =>
-    (row.sectionId && labels?.get(row.sectionId)) || row.sectionName?.slice(0, 3) || "–";
+  const classSide = (row: RosterRow): SideLabel =>
+    labels.get(row.classId ?? "") ?? sectionSide(classWord(row.className ?? "–"));
+  const sectionSideOf = (row: RosterRow): SideLabel =>
+    labels.get(row.sectionId ?? "") ?? sectionSide(row.sectionName ?? "–");
+  const named = (
+    spans: readonly Block<RosterRow>[],
+    nameOf: (row: RosterRow) => SideLabel,
+  ): LabelBlock[] =>
+    spans.map(({ key, top, bottom, row }) => {
+      const name = nameOf(row);
+      return { key, top, bottom, name, label: sideLabelHeight(name, { top, bottom }, rowHeight) };
+    });
+  const sides = [
+    ...(classColumn
+      ? [{ kind: "class" as const, left: LIST_SIDE, blocks: named(measured.classes, classSide) }]
+      : []),
+    ...(sectionColumn
+      ? [
+          {
+            kind: "section" as const,
+            left: LIST_SIDE + (classColumn ? CLASS_WIDTH : 0),
+            blocks: named(measured.sections, sectionSideOf),
+          },
+        ]
+      : []),
+  ];
 
   // ── Header geometry ───────────────────────────────────────────────────
   const perSection = summary.data?.sections ?? NO_COUNTS;
@@ -328,23 +351,11 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
     router.push(path);
   };
 
-  const renderHeading = (row: RosterRow) => {
-    const name = row.classId
-      ? [place.classId ? null : row.className, row.sectionName ?? words.noSectionYet]
-          .filter(Boolean)
-          .join(" · ")
-      : words.noClass;
-    // The numbers are for everyone in the section, so only the full list shows them.
-    const count = unfiltered
-      ? perSection.find((one) => one.classId === row.classId && one.sectionId === row.sectionId)
-          ?.count
-      : undefined;
-    return <Heading label={name} count={count} height={headingHeight} />;
-  };
-
   const renderItem = ({ item }: { item: RosterItem<RosterRow> }) => {
     const { row } = item;
-    if (item.kind === "heading") return renderHeading(row);
+    const sides = row.classId
+      ? [classSide(row), ...(row.sectionId ? [sectionSideOf(row)] : [])]
+      : [];
     return (
       <View style={item.classEnd ? styles.blockEnd : null}>
         <StudentRow
@@ -354,20 +365,15 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
           divide={item.sectionStart}
           bottom={item.classEnd}
           canPlace={canPlace}
-          classCell={classColumn ? (item.classStart ? classLabel(row) : null) : undefined}
-          sectionCell={sectionColumn ? (item.sectionStart ? sectionLabel(row) : null) : undefined}
+          classColumn={classColumn}
+          sectionColumn={sectionColumn}
           placeCell={
-            eachPlace && labels
-              ? row.classId
-                ? [classLabel(row), row.sectionId ? sectionLabel(row) : null]
-                    .filter(Boolean)
-                    .join("-")
-                : null
-              : undefined
+            eachPlace ? sides.map((side) => side.text.slice(0, 3)).join("-") || null : undefined
           }
+          // A name cut to fit its cell is said in full on the second line.
           placeText={
-            eachPlace && !labels
-              ? [row.className, row.sectionName].filter(Boolean).join(" ") || words.noClass
+            eachPlace && sides.some((side) => !side.across)
+              ? [row.className, row.sectionName].filter(Boolean).join(" ")
               : null
           }
           matched={
@@ -404,7 +410,7 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
   } else if (search.kind === "roll") {
     const where = [pickedClass?.name, pickedSection?.name].filter(Boolean).join(" ");
     detail = `, ${words.rollIn(search.roll, where)}`;
-  } else if (place.classId && !place.sectionId && unfiltered && labels) {
+  } else if (place.classId && !place.sectionId && unfiltered) {
     const parts = shownSections.map(
       (row) => `${row.name}: ${countIn(perSection, { classId: row.classId, sectionId: row.id })}`,
     );
@@ -557,6 +563,16 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
             tintColor={colors.accent}
           />
         }
+        ListHeaderComponent={
+          <>
+            {sides.map((side) => (
+              <SideNames key={side.kind} {...side} />
+            ))}
+          </>
+        }
+        // The names lie over the rows below them, so Android must not clip them away.
+        ListHeaderComponentStyle={styles.over}
+        removeClippedSubviews={false}
         ListFooterComponent={
           roster.isFetchingNextPage ? (
             <ActivityIndicator color={colors.accent} style={styles.more} />
@@ -566,47 +582,12 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
         testID="students-list"
       />
 
-      {headings ? (
-        <StuckLabel
-          blocks={measured.headings}
-          scroll={scroll}
-          from={fold}
-          top={line}
-          left={0}
-          right={0}
-          height={headingHeight}
-        >
-          {renderHeading}
-        </StuckLabel>
-      ) : null}
-      {classColumn ? (
-        <StuckLabel
-          blocks={measured.classes}
-          scroll={scroll}
-          from={fold}
-          top={line}
-          left={LIST_SIDE}
-          height={rowHeight}
-        >
-          {(row) => <SideCell kind="class" label={classLabel(row)} height={rowHeight} />}
-        </StuckLabel>
-      ) : null}
-      {sectionColumn ? (
-        <StuckLabel
-          blocks={measured.sections}
-          scroll={scroll}
-          from={fold}
-          top={line}
-          left={LIST_SIDE + (classColumn ? CLASS_WIDTH : 0)}
-          height={rowHeight}
-        >
-          {(row) => <SideCell kind="section" label={sectionLabel(row)} height={rowHeight} />}
-        </StuckLabel>
-      ) : null}
+      {sides.map((side) => (
+        <StuckName key={side.kind} {...side} scroll={scroll} from={fold} top={line} />
+      ))}
 
       <Animated.View style={[styles.tools, { top: bandHeight }, toolsSlide]}>
-        <View style={styles.toolsCorners} />
-        <View style={styles.toolsSheet}>
+        <View>
           {chips.length > 0 ? (
             <MissingChips
               counts={chips}
@@ -628,6 +609,11 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
           />
         </View>
       </Animated.View>
+
+      {/* The sheet's round top stays put; the chips and rows slide under it. */}
+      <View pointerEvents="none" style={[styles.corners, { top: bandHeight }]}>
+        <View style={styles.cornerRing} />
+      </View>
 
       <View style={[styles.band, { paddingTop: insets.top + spacing.sm, height: bandHeight }]}>
         <View style={styles.controls}>
@@ -815,36 +801,6 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
   );
 }
 
-/** Names the class and section above their rows, when they don't fit beside them. */
-function Heading({
-  label,
-  count,
-  height,
-}: {
-  label: string;
-  count: number | undefined;
-  height: number;
-}) {
-  return (
-    <View style={[styles.heading, { height }]} accessibilityRole="header">
-      <ThemedText
-        variant="chip"
-        color={colors.accentDeep}
-        numberOfLines={1}
-        maxFontSizeMultiplier={MAX_SCALE}
-        style={styles.headingLabel}
-      >
-        {label}
-      </ThemedText>
-      {count !== undefined ? (
-        <ThemedText variant="meta" maxFontSizeMultiplier={MAX_SCALE}>
-          {count}
-        </ThemedText>
-      ) : null}
-    </View>
-  );
-}
-
 const LOADING_WIDTHS = ["62%", "48%", "70%", "55%", "64%", "46%", "58%", "66%"] as const;
 
 function LoadingRows({ height }: { height: number }) {
@@ -888,30 +844,21 @@ const styles = StyleSheet.create({
     right: 0,
     backgroundColor: colors.canvas,
   },
-  // Green only behind the sheet's rounded corners, never at its lower edge.
-  toolsCorners: {
+  corners: { position: "absolute", left: 0, right: 0, height: SHEET_RADIUS, overflow: "hidden" },
+  // A thick green ring whose round inner edge is the sheet's top corners.
+  cornerRing: {
     position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: radius.xl,
-    backgroundColor: colors.band,
+    top: -SHEET_RADIUS,
+    left: -SHEET_RADIUS,
+    right: -SHEET_RADIUS,
+    height: SHEET_RADIUS * 6,
+    borderWidth: SHEET_RADIUS,
+    borderColor: colors.band,
+    borderRadius: SHEET_RADIUS * 2,
   },
-  toolsSheet: {
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    backgroundColor: colors.canvas,
-  },
+  over: { zIndex: 1 },
   waiting: { opacity: 0.35 },
   blockEnd: { paddingBottom: BLOCK_GAP },
-  heading: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    backgroundColor: colors.canvas,
-  },
-  headingLabel: { flex: 1 },
   more: { paddingVertical: spacing.lg },
   empty: { paddingHorizontal: LIST_SIDE, paddingTop: spacing.xs },
   loading: { borderRadius: radius.md, backgroundColor: colors.surface },
