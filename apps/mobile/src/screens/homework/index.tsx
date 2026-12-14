@@ -408,7 +408,7 @@ export function HomeworkScreen() {
                       <ThemedText variant="title" style={styles.classLabel}>
                         {c.label}
                       </ThemedText>
-                      <ThemedText variant="meta" numberOfLines={1} style={styles.grow}>
+                      <ThemedText variant="meta" numberOfLines={1} style={styles.classSubject}>
                         {c.subject}
                       </ThemedText>
                     </View>
@@ -664,8 +664,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     gap: spacing.xxs,
   },
-  classHead: { flexDirection: "row", alignItems: "baseline", gap: spacing.xs },
+  // Wraps: a long class name would otherwise leave the subject no room at all.
+  classHead: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: spacing.xs },
   classLabel: { fontSize: 22 },
+  classSubject: { flexShrink: 1 },
   classBar: { height: 4, borderRadius: 2, marginTop: spacing.sm, overflow: "hidden", backgroundColor: colors.field },
   classFill: { height: "100%", backgroundColor: colors.accent },
   draftLine: { flexDirection: "row", alignItems: "center", minHeight: 48, marginTop: spacing.lg, paddingHorizontal: spacing.xs },

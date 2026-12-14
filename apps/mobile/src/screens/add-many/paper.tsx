@@ -20,7 +20,7 @@ import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
-import { radius, spacing } from "../../theme/tokens";
+import { fontFamily, radius, spacing } from "../../theme/tokens";
 import { paperRows } from "./paper-rows";
 
 const t = copy.addMany.paper;
@@ -245,6 +245,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     backgroundColor: colors.field,
     padding: spacing.md,
+    fontFamily: fontFamily.regular,
     fontSize: 14,
     color: colors.ink,
   },

@@ -18,7 +18,7 @@ import { copy } from "../../lib/copy";
 import { dueLine, sectionLabel, type HomeworkSummary } from "../../lib/homework";
 import { trpc } from "../../lib/trpc";
 import { colors, type Tone } from "../../theme/brand-admin";
-import { radius, spacing } from "../../theme/tokens";
+import { fontFamily, radius, spacing } from "../../theme/tokens";
 import { InfoChip, KindTile, type Kind } from "./ui";
 
 const text = copy.homework.all;
@@ -197,7 +197,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.inputLine,
   },
-  searchInput: { flex: 1, color: colors.ink, fontSize: 16 },
+  searchInput: { flex: 1, color: colors.ink, fontFamily: fontFamily.regular, fontSize: 16 },
   filters: { gap: spacing.xs },
   filter: { minHeight: 36, paddingHorizontal: spacing.md, borderRadius: radius.full, justifyContent: "center", backgroundColor: colors.chip },
   filterOn: { backgroundColor: colors.accent },

@@ -21,7 +21,7 @@ import { toFriendlyError } from "../../lib/errors";
 import { formatDue, marksValid, sectionLabel, type RegisterRow } from "../../lib/homework";
 import { trpc } from "../../lib/trpc";
 import { colors, type Tone } from "../../theme/brand-admin";
-import { radius, spacing } from "../../theme/tokens";
+import { fontFamily, radius, spacing } from "../../theme/tokens";
 import { InfoChip, PhotoStrip } from "./ui";
 
 const text = copy.homework.review;
@@ -476,7 +476,7 @@ const styles = StyleSheet.create({
     borderColor: colors.inputLine,
     textAlign: "center",
     fontSize: 20,
-    fontWeight: "600",
+    fontFamily: fontFamily.semibold,
     color: colors.ink,
   },
   inputBad: { borderWidth: 1.5, borderColor: colors.tone.critical.fg },
@@ -490,6 +490,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.inputLine,
     color: colors.ink,
+    fontFamily: fontFamily.regular,
     textAlignVertical: "top",
   },
 });

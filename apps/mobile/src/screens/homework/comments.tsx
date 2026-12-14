@@ -17,7 +17,7 @@ import { toFriendlyError } from "../../lib/errors";
 import { formatDue } from "../../lib/homework";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
-import { radius, spacing } from "../../theme/tokens";
+import { fontFamily, radius, spacing } from "../../theme/tokens";
 
 const text = copy.homework.comments;
 
@@ -152,6 +152,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.inputLine,
     color: colors.ink,
+    fontFamily: fontFamily.regular,
   },
   message: {
     flexDirection: "row",

@@ -12,6 +12,7 @@ import { ActiveContextProvider, useActiveContext } from "../hooks/use-active-con
 import { useSessionBoundary } from "../hooks/use-session-boundary";
 import { useMe } from "../hooks/use-me";
 import { colors } from "../theme/brand-admin";
+import "../theme/web.css";
 
 SplashScreen.preventAutoHideAsync();
 

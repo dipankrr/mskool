@@ -1,0 +1,8 @@
+/* Browsers only; phones ignore this file. Any style a component sets wins over it. */
+
+/* A browser gives text boxes a width they refuse to go under, which pushes
+   whatever sits beside them off the screen. */
+input,
+textarea {
+  min-width: 0;
+}

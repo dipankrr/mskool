@@ -32,7 +32,7 @@ import {
 } from "../../lib/homework";
 import { trpc } from "../../lib/trpc";
 import { colors, type Tone } from "../../theme/brand-admin";
-import { radius, spacing } from "../../theme/tokens";
+import { fontFamily, radius, spacing } from "../../theme/tokens";
 
 const text = copy.homework.check;
 
@@ -627,6 +627,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.inputLine,
     color: colors.ink,
+    fontFamily: fontFamily.regular,
     textAlignVertical: "top",
   },
   clear: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },

@@ -16,7 +16,7 @@ import type { PaperDraft, PartCopy } from "../../lib/exam-setup";
 import { dayLabel, durationLabel, outOf, partsPass, plainNumber, weightsFromMax } from "../../lib/exam-view";
 import { formatClock } from "../../lib/format";
 import { colors } from "../../theme/brand-admin";
-import { radius, spacing } from "../../theme/tokens";
+import { fontFamily, radius, spacing } from "../../theme/tokens";
 
 import { pal } from "./palette";
 const c = examCopy.sheet;
@@ -642,6 +642,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     backgroundColor: colors.field,
     paddingHorizontal: spacing.sm,
+    fontFamily: fontFamily.regular,
     fontSize: 15,
     color: colors.ink,
   },

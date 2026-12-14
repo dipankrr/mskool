@@ -10,7 +10,7 @@ import { copy } from "../../lib/copy";
 import { formatClock, isoToLocalDate, localDateToIso } from "../../lib/format";
 import { shortDay } from "../../lib/homework";
 import { colors } from "../../theme/brand-admin";
-import { radius, spacing } from "../../theme/tokens";
+import { fontFamily, radius, spacing } from "../../theme/tokens";
 
 const text = copy.homework.give;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -253,7 +253,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: colors.canvas,
   },
-  stepInput: { minWidth: 56, height: 40, textAlign: "center", fontSize: 20, fontWeight: "700", color: colors.ink },
+  stepInput: { minWidth: 56, height: 40, textAlign: "center", fontSize: 20, fontFamily: fontFamily.bold, color: colors.ink },
   otherRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: spacing.sm },
   otherInput: {
     width: 88,
@@ -264,7 +264,7 @@ const styles = StyleSheet.create({
     borderColor: colors.inputLine,
     textAlign: "center",
     fontSize: 18,
-    fontWeight: "600",
+    fontFamily: fontFamily.semibold,
     color: colors.ink,
   },
 });
