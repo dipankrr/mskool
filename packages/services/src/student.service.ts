@@ -21,7 +21,9 @@ import type {
   CreateStudentInput,
   StudentRosterInput,
   StudentRosterOutput,
+  StudentRosterRow,
   StudentRosterSummary,
+  StudentRosterSummaryInput,
   UpdateStudentInput,
 } from "@repo/contracts";
 import { db } from "@repo/db";
@@ -29,6 +31,7 @@ import {
   academicYears,
   authzAuditLog,
   classes,
+  dailyAttendanceStatus,
   guardians,
   sections,
   studentEnrollments,
@@ -49,6 +52,7 @@ import {
   or,
   sql,
   type SQL,
+  type SQLWrapper,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
@@ -152,7 +156,12 @@ export function maskAadhaar(value: string | null): string | null {
  * caller holds no grant for it (or the year is not found).
  */
 type RosterFigures = {
-  attendance: { visible: SQL; percent: SQL<number | null> } | null;
+  attendance: {
+    visible: SQL;
+    percent: SQL<number | null>;
+    /** Today's mark. Null when today is outside the selected session. */
+    today: SQL<StudentRosterRow["todayStatus"]> | null;
+  } | null;
   fees: { visible: SQL; amount: SQL<string>; oldestDueDate: SQL<string | null> } | null;
 };
 
@@ -184,11 +193,16 @@ async function rosterFigures(
     figureScopes.fees.length > 0
       ? dueNowSql(students.id, academicYearId, dueNowMonthEnd(session))
       : null;
+  const today = todayInIst();
   return {
     attendance: attendanceContext
       ? {
           visible: studentsWithin(figureScopes.attendance, year),
           percent: attendancePercentSql(attendanceContext, students.id),
+          today:
+            session.startDate <= today && today <= session.endDate
+              ? sql<StudentRosterRow["todayStatus"]>`(select ${dailyAttendanceStatus.status} from ${dailyAttendanceStatus} where ${dailyAttendanceStatus.studentId} = ${students.id} and ${dailyAttendanceStatus.academicYearId} = ${academicYearId} and ${dailyAttendanceStatus.date} = ${today})`
+              : null,
         }
       : null,
     fees: dues ? { visible: studentsWithin(figureScopes.fees, year), ...dues } : null,
@@ -262,6 +276,39 @@ function fullNameMatches(pattern: string): SQL[] {
   ];
 }
 
+/** Fewer digits than this match too many phones to be a search. */
+const PHONE_SEARCH_MIN_DIGITS = 4;
+
+/**
+ * A typed phone number, or part of one, against the student's phone
+ * and their current guardians' phones. Nothing unless the text is a number.
+ * Compared on digits, without +91, 91 or 0 in front on either side. What is left
+ * after a typed prefix must start the number, so "0980…" can't match mid-number.
+ */
+function phoneMatches(q: string): SQL[] {
+  const typed = q.replace(/[\s\-()[\]]/g, "").replace(/^\+/, "");
+  if (!/^\d+$/.test(typed) || typed.length < PHONE_SEARCH_MIN_DIGITS) return [];
+  const afterPrefix = /^(?:91|0)(\d+)$/.exec(typed)?.[1] ?? "";
+
+  const matches = (phone: SQLWrapper) => {
+    const number = sql`regexp_replace(regexp_replace(${phone}, '[^0-9]', '', 'g'), '^(91|0)([0-9]{10})$', '\\2')`;
+    return afterPrefix.length >= PHONE_SEARCH_MIN_DIGITS
+      ? sql`(${number} like ${`%${typed}%`} or ${number} like ${`${afterPrefix}%`})`
+      : sql`${number} like ${`%${typed}%`}`;
+  };
+  return [
+    matches(students.phone),
+    sql`exists (select 1 from ${studentGuardians} inner join ${guardians} on ${guardians.id} = ${studentGuardians.guardianId} where ${studentGuardians.studentId} = ${students.id} and ${studentGuardians.endedOn} is null and ${matches(guardians.phone)})`,
+  ];
+}
+
+/** The whole roll number, where "7" and "07" are the same number. */
+function rollNumberIs(column: SQLWrapper, typed: string): SQL {
+  return /^\d+$/.test(typed)
+    ? sql`(${column} ~ '^[0-9]+$' and ltrim(${column}, '0') = ${typed.replace(/^0+/, "")})`
+    : sql`${column} = ${typed}`;
+}
+
 /**
  * The list's conditions and order, shared by the paged list and the ID-card print,
  * so a printed list is exactly the list the screen showed. Both queries join the
@@ -277,19 +324,29 @@ function rosterQueryParts(
   const rollNumber = sql<string | null>`case when ${year.id} is not null then ${year.rollNumber} else ${latest.rollNumber} end`;
   const pattern = input.q ? `%${escapeLike(input.q)}%` : null;
 
+  const byClass: SQL[] = [
+    sql`${classes.numericOrder} asc nulls last`,
+    sql`${sections.name} asc nulls last`,
+    sql`nullif(regexp_replace(${rollNumber}, '\\D', '', 'g'), '')::numeric asc nulls last`,
+    asc(students.firstName),
+    asc(students.lastName),
+  ];
   const orderBy: Record<StudentRosterInput["sort"], SQL[]> = {
-    class: [
-      sql`${classes.numericOrder} asc nulls last`,
-      sql`${sections.name} asc nulls last`,
-      sql`nullif(regexp_replace(${rollNumber}, '\\D', '', 'g'), '')::numeric asc nulls last`,
-      asc(students.firstName),
-      asc(students.lastName),
-    ],
+    class: byClass,
     name: [asc(students.firstName), asc(students.lastName)],
     newest: [
       sql`${admissionDay} desc nulls last`,
       desc(students.createdAt),
     ],
+    match: input.q
+      ? [
+          sql`case
+            when concat_ws(' ', ${students.firstName}, ${students.middleName}, ${students.lastName}) ilike ${`${escapeLike(input.q)}%`} then 0
+            when ${or(...fullNameMatches(pattern ?? ""))} then 1
+            else 2 end`,
+          ...byClass,
+        ]
+      : byClass,
   };
 
   const where = and(
@@ -302,8 +359,10 @@ function rosterQueryParts(
           ilike(students.lastName, pattern),
           ilike(students.admissionNumber, pattern),
           ...fullNameMatches(pattern),
+          ...phoneMatches(input.q ?? ""),
         )
       : undefined,
+    input.rollNumber ? rollNumberIs(year.rollNumber, input.rollNumber) : undefined,
     input.classId ? eq(year.classId, input.classId) : undefined,
     input.sectionId ? eq(year.sectionId, input.sectionId) : undefined,
     input.gender ? eq(students.gender, input.gender) : undefined,
@@ -770,6 +829,7 @@ export class StudentService {
         yearStatus: year.enrollmentStatus,
         latestStatus: latest.enrollmentStatus,
         leftOn: latest.leftOn,
+        enrollmentId: year.id,
         classId,
         className: classes.name,
         sectionId,
@@ -827,6 +887,7 @@ export class StudentService {
         photo: photoObjectId ? (photos.get(photoObjectId) ?? null) : null,
         guardian: guardianOf.get(row.id) ?? null,
         attendancePercent: figuresOf.get(row.id)?.attendancePercent ?? null,
+        todayStatus: figuresOf.get(row.id)?.todayStatus ?? null,
         dues: figuresOf.get(row.id)?.dues ?? null,
         // A student who has gone is described by how they left, even in an older
         // session's list; otherwise the selected year says what's happening.
@@ -876,7 +937,8 @@ export class StudentService {
   }
 
   /**
-   * Attendance so far and dues now for the students on a page, in one query.
+   * Attendance so far, today's mark and dues now for the students on a page, in
+   * one query.
    * A student outside the caller's attendance or fee grants gets null for it.
    */
   private async rosterFigureValues(
@@ -884,21 +946,10 @@ export class StudentService {
     academicYearId: string,
     figures: RosterFigures,
     year: YearEnrollment,
-  ): Promise<
-    Map<
-      string,
-      {
-        attendancePercent: number | null;
-        dues: { amount: string; oldestDueDate: string | null } | null;
-      }
-    >
-  > {
+  ): Promise<Map<string, Pick<StudentRosterRow, "attendancePercent" | "todayStatus" | "dues">>> {
     const out = new Map<
       string,
-      {
-        attendancePercent: number | null;
-        dues: { amount: string; oldestDueDate: string | null } | null;
-      }
+      Pick<StudentRosterRow, "attendancePercent" | "todayStatus" | "dues">
     >();
     if (studentIds.length === 0 || (!figures.attendance && !figures.fees)) return out;
     const { attendance, fees } = figures;
@@ -908,6 +959,11 @@ export class StudentService {
         attendancePercent: attendance
           ? sql<number | null>`case when ${attendance.visible} then ${attendance.percent} end`
           : sql<number | null>`null::int`,
+        todayStatus: attendance?.today
+          ? sql<
+              StudentRosterRow["todayStatus"]
+            >`case when ${attendance.visible} and ${inArray(year.enrollmentStatus, [...ENROLLED_STATUSES])} then ${attendance.today} end`
+          : sql<StudentRosterRow["todayStatus"]>`null::text`,
         duesVisible: fees ? sql<boolean>`coalesce(${fees.visible}, false)` : sql<boolean>`false`,
         duesAmount: fees
           ? sql<string | null>`case when ${fees.visible} then (${fees.amount})::numeric(12,2)::text end`
@@ -925,6 +981,7 @@ export class StudentService {
     for (const row of rows) {
       out.set(row.id, {
         attendancePercent: row.attendancePercent === null ? null : Number(row.attendancePercent),
+        todayStatus: row.todayStatus,
         dues:
           row.duesVisible && row.duesAmount !== null
             ? {
@@ -976,6 +1033,8 @@ export class StudentService {
     scopes: DataScope[],
     academicYearId: string,
     figureScopes: RosterFigureScopes = NO_FIGURES,
+    /** The class or section on screen: narrows `attention` and nothing else. */
+    attentionIn: Pick<StudentRosterSummaryInput, "classId" | "sectionId"> = {},
   ): Promise<StudentRosterSummary> {
     const { year, latest, scopeFilter, hasGuardian, views } = rosterSource(
       scopes,
@@ -986,6 +1045,11 @@ export class StudentService {
       condition
         ? sql<number>`count(*) filter (where ${condition})::int`
         : sql<number>`count(*)::int`;
+    const inAttention = and(
+      views.current,
+      attentionIn.classId ? eq(year.classId, attentionIn.classId) : undefined,
+      attentionIn.sectionId ? eq(year.sectionId, attentionIn.sectionId) : undefined,
+    );
 
     const [row] = await db
       .select({
@@ -994,9 +1058,9 @@ export class StudentService {
         left: count(views.left),
         alumni: count(views.alumni),
         all: count(undefined),
-        noSection: count(and(views.current, isNull(year.sectionId))),
-        noGuardian: count(and(views.current, sql`not ${hasGuardian}`)),
-        noPhoto: count(and(views.current, isNull(studentPhotos.id))),
+        noSection: count(and(inAttention, isNull(year.sectionId))),
+        noGuardian: count(and(inAttention, sql`not ${hasGuardian}`)),
+        noPhoto: count(and(inAttention, isNull(studentPhotos.id))),
         withDues: fees
           ? count(and(views.current, fees.visible, sql`${fees.amount} > 0`))
           : sql<number>`0`,
@@ -1022,7 +1086,23 @@ export class StudentService {
       .where(and(scopeFilter, isNotNull(admissionDay)))
       .orderBy(desc(admissionYear));
 
+    // `views.current` needs this year's enrollment, so the inner join drops nobody.
+    const sectionCounts = await db
+      .select({
+        classId: year.classId,
+        sectionId: year.sectionId,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(students)
+      .innerJoin(
+        year,
+        and(eq(year.studentId, students.id), eq(year.academicYearId, academicYearId)),
+      )
+      .where(and(scopeFilter, views.current))
+      .groupBy(year.classId, year.sectionId);
+
     return {
+      sections: sectionCounts,
       admissionYears: years.map((row) => row.year),
       withDues: fees ? (row?.withDues ?? 0) : null,
       newThisMonth: row?.newThisMonth ?? 0,

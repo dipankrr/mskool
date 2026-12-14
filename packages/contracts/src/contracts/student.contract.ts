@@ -1,3 +1,4 @@
+import { attendanceStatusSchema } from "./attendance.contract";
 import { enrollmentSelectSchema } from "./enrollment.contract";
 import { addGuardianInput, guardianViewSchema } from "./guardian.contract";
 import { imageRefSchema } from "./storage.contract";
@@ -61,14 +62,21 @@ export type CreateStudentInput = z.infer<typeof createStudentSchema>;
 export const studentRosterViews = ["current", "notPlaced", "left", "alumni", "all"] as const;
 export type StudentRosterView = (typeof studentRosterViews)[number];
 
-export const studentRosterSorts = ["class", "name", "newest"] as const;
+/** `match` is for a search: names starting with it, then names holding it, then the rest. */
+export const studentRosterSorts = ["class", "name", "newest", "match"] as const;
 export type StudentRosterSort = (typeof studentRosterSorts)[number];
 
 const rosterFilters = {
   academicYearId: z.uuid(),
+  /**
+   * A name part, a full name or an admission number. Four or more digits also
+   * match the student's phone and their current guardians' phones.
+   */
   q: z.string().min(1).max(100).optional(),
   classId: z.uuid().optional(),
   sectionId: z.uuid().optional(),
+  /** The selected year's roll number, whole: "7" finds "7" and "07", never "17". */
+  rollNumber: z.string().trim().min(1).max(20).optional(),
   gender: z.enum(["male", "female", "other"]).optional(),
   admissionYear: z.number().int().min(1900).max(2200).optional(),
   noSection: z.boolean().optional(),
@@ -108,6 +116,8 @@ export const studentRosterRow = z.object({
   /** This year's enrollment, or the latest one if there is none this year. */
   enrollmentStatus: z.string().nullable(),
   leftOn: z.string().nullable(),
+  /** The selected year's enrollment, never an older one. Null if there is none. */
+  enrollmentId: z.uuid().nullable(),
   classId: z.uuid().nullable(),
   className: z.string().nullable(),
   sectionId: z.uuid().nullable(),
@@ -130,6 +140,12 @@ export const studentRosterRow = z.object({
    * `attendance:read` or no day has been marked for the student yet.
    */
   attendancePercent: z.number().int().min(0).max(100).nullable(),
+  /**
+   * Today's mark (India's date), from the day-level status. Null when not
+   * marked, not enrolled in the selected year, today is outside that session,
+   * or the caller lacks `attendance:read` for the student.
+   */
+  todayStatus: attendanceStatusSchema.nullable(),
   /**
    * Fees due now: unpaid up to the end of this month (the fee matrix's
    * `dueNowAmount`), with the oldest unpaid due day. Null when the caller holds
@@ -162,7 +178,16 @@ export const studentRosterOutput = z.object({
 });
 export type StudentRosterOutput = z.infer<typeof studentRosterOutput>;
 
-export const studentRosterSummaryInput = z.object({ academicYearId: z.uuid() });
+export const studentRosterSummaryInput = z.object({
+  academicYearId: z.uuid(),
+  /** Narrow `attention` only. Every other figure stays whole-school. */
+  classId: z.uuid().optional(),
+  sectionId: z.uuid().optional(),
+});
+export type StudentRosterSummaryInput = z.infer<typeof studentRosterSummaryInput>;
+
+export const studentPhotoCoverageInput = z.object({ academicYearId: z.uuid() });
+
 export const studentRosterSummaryOutput = z.object({
   counts: z.object({
     current: z.number().int(),
@@ -171,7 +196,7 @@ export const studentRosterSummaryOutput = z.object({
     alumni: z.number().int(),
     all: z.number().int(),
   }),
-  /** Current students still missing something. */
+  /** Current students still missing something, in `classId`/`sectionId` if given. */
   attention: z.object({
     noSection: z.number().int(),
     noGuardian: z.number().int(),
@@ -185,6 +210,17 @@ export const studentRosterSummaryOutput = z.object({
   newThisMonth: z.number().int(),
   /** Years this caller's students were admitted in, newest first, for the filter. */
   admissionYears: z.array(z.number().int()),
+  /**
+   * Current students per class and section this year. `sectionId` is null for
+   * those not placed in a section yet. Empty sections are not listed.
+   */
+  sections: z.array(
+    z.object({
+      classId: z.uuid(),
+      sectionId: z.uuid().nullable(),
+      count: z.number().int(),
+    }),
+  ),
 });
 export type StudentRosterSummary = z.infer<typeof studentRosterSummaryOutput>;
 

@@ -17,6 +17,7 @@ import {
   studentRosterOutput,
   studentRosterSummaryInput,
   studentRosterSummaryOutput,
+  studentPhotoCoverageInput,
   studentPhotoCoverageOutput,
   studentSelectSchema,
   studentsByAdmissionsInput,
@@ -26,7 +27,7 @@ import {
   uploadRequestSchema,
   uploadTicketSchema,
 } from "@repo/contracts";
-import { can, loadScopeNode, type DataScope, type Permission } from "@repo/authz";
+import { can, getDataScopes, loadScopeNode, type DataScope, type Permission } from "@repo/authz";
 import { admissionService, admissionSlipService, idCardService, studentService } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -104,21 +105,32 @@ export const studentRouter = router({
       studentService.listRoster(ctx.scopes, input, rosterFigureScopes(ctx.scopesFor)),
     ),
 
+  // The list builder reads `classId` and `sectionId` as the addressed node and
+  // clips `ctx.scopes` to it. Here they narrow the attention counts only, so the
+  // caller's grants are taken from the whole branch again.
   rosterSummary: staffListProcedure("student:read")
     .input(studentRosterSummaryInput)
     .output(studentRosterSummaryOutput)
-    .query(({ ctx, input }) =>
-      studentService.rosterSummary(
-        ctx.scopes,
+    .query(({ ctx, input }) => {
+      const scopesFor = (p: Permission) =>
+        getDataScopes(ctx.authCache, p, {
+          organizationId: ctx.organizationId,
+          schoolId: ctx.schoolId,
+          classId: null,
+          sectionId: null,
+        });
+      return studentService.rosterSummary(
+        scopesFor("student:read"),
         input.academicYearId,
-        rosterFigureScopes(ctx.scopesFor),
-      ),
-    ),
+        rosterFigureScopes(scopesFor),
+        { classId: input.classId, sectionId: input.sectionId },
+      );
+    }),
 
   // The photo workbench's start screen: per section, how many have a photo.
   // Permissive like the roster; the service limits a teacher to her sections.
   photoCoverage: staffListProcedure("student:read")
-    .input(studentRosterSummaryInput)
+    .input(studentPhotoCoverageInput)
     .output(studentPhotoCoverageOutput)
     .query(({ ctx, input }) =>
       studentService.photoCoverage(ctx.scopes, input.academicYearId),
