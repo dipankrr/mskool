@@ -4135,3 +4135,30 @@ Rules: `docs/design/staff-pay-rules.md` (A, L and C rows). Mockup:
 
 **Not in this part:** staff checking in on their phone, staff attendance on the phone, staff asking for
 leave, full payroll.
+
+## ADR-090 - Phone check-in: the phone says where, the server decides
+
+**Context.** Some schools want staff to mark themselves on arriving. Some want the office to look first.
+Rules: `docs/design/staff-pay-rules.md` (K rows).
+
+**Decision.**
+
+- **One switch per branch, three ways**: off, counts by itself, office checks it first. It can't be on
+  before the school's place is saved, on the phone or from a Google Maps link on the web.
+- **The phone sends what it read; the server decides.** Distance, lateness and what looks odd are worked
+  out on the server (`staff-check-in-maths.ts`). Up to 50 m of the phone's own doubt is forgiven, and a
+  reading worse than 200 m is refused.
+- **Anything odd waits for the office, in both ways**: too far, another phone, someone else's phone, a
+  fake-location app, sent later, a day off, a leave day. Nothing waiting counts until it is answered.
+  Saying no needs a reason, and the person goes back to "not marked", never absent.
+- **A check-in is its own row** (`staff_check_ins`); what it counts as is an ordinary mark, written by the
+  same code as the office's. A mark the office already made stays.
+- **Each tap has an id made on the phone**, so sending it twice is one check-in. With no network the tap is
+  kept and sent later.
+- **One phone per person**, learnt from the first check-in. Approving a new phone makes it theirs.
+- **The exact place is not kept.** Only the distance is. Location is read at the tap, never in the
+  background.
+- Each person reads only their own attendance, leave and slips (`staffAttendance.my.*`, `payroll.my.*`),
+  found from their login, with no extra permission.
+
+**Accepted:** a fake-location app that hides itself is not caught. Checking out is not recorded.

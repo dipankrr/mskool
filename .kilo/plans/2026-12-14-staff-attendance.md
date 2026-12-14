@@ -25,8 +25,10 @@ covered by tests.
 
 ## Next
 
-1. Phone check-in (rules K1 to K20): needs the location module in the mobile app.
-2. Staff attendance and payroll on the phone; staff seeing their own and asking for leave.
-3. Full payroll: unpaid days cut pay by themselves.
-4. A staff attendance group in the school setup hub.
-5. Link "Add a holiday" back to the staff calendar after it is saved.
+Phone check-in and the phone screens are done: `2026-12-14-mobile-staff-pay.md`. On the web, check-in is
+in Settings, By day (To check, Not in yet, Marked) and the register's day box; walked the same day.
+
+1. Staff asking for leave.
+2. Full payroll: unpaid days cut pay by themselves.
+3. A staff attendance group in the school setup hub.
+4. Link "Add a holiday" back to the staff calendar after it is saved.
