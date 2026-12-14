@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Image } from "expo-image";
 import type { ImageRef } from "@repo/contracts";
 
 import { AppIcon } from "../../components/app-icon";
 import type { AppIconName } from "../../components/app-icon";
+import { PhotoPager } from "../../components/photo-pager";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
 import { colors, type Tone } from "../../theme/brand-admin";
@@ -97,24 +98,11 @@ export function PhotoStrip({ photos, size = 88 }: { photos: ImageRef[]; size?: n
 }
 
 function PhotoViewer({ photos, start, onClose }: { photos: ImageRef[]; start: number; onClose: () => void }) {
-  const { width, height } = useWindowDimensions();
   const [index, setIndex] = useState(start);
   return (
     <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <View style={styles.viewer}>
-        <ScrollView
-          horizontal
-          pagingEnabled
-          contentOffset={{ x: start * width, y: 0 }}
-          onMomentumScrollEnd={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
-          showsHorizontalScrollIndicator={false}
-        >
-          {photos.map((p) => (
-            <View key={p.id} style={{ width, height }}>
-              <Image source={{ uri: p.url }} cachePolicy="disk" recyclingKey={p.id} style={styles.fill} contentFit="contain" />
-            </View>
-          ))}
-        </ScrollView>
+        <PhotoPager photos={photos} start={start} onIndex={setIndex} />
         <View style={styles.viewerBar}>
           <ThemedText variant="bodyStrong" color={colors.onAccent}>
             {`${index + 1} / ${photos.length}`}

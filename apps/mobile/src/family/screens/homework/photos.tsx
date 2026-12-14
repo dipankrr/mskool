@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Image } from "expo-image";
 import { useTranslation } from "react-i18next";
 import type { ImageRef } from "@repo/contracts";
 
+import { PhotoPager } from "../../../components/photo-pager";
 import { AppIcon } from "../../../components/app-icon";
 import { useFamilyTheme } from "../../theme";
 import { FText } from "../../ui";
@@ -43,24 +44,11 @@ function Viewer({ photos, start, onClose }: { photos: ImageRef[]; start: number;
   const { t } = useTranslation("common");
   const { t: th } = useTranslation("homework");
   const theme = useFamilyTheme();
-  const { width, height } = useWindowDimensions();
   const [index, setIndex] = useState(start);
   return (
     <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <View style={[styles.fill, { backgroundColor: theme.color.ink }]}>
-        <ScrollView
-          horizontal
-          pagingEnabled
-          contentOffset={{ x: start * width, y: 0 }}
-          onMomentumScrollEnd={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
-          showsHorizontalScrollIndicator={false}
-        >
-          {photos.map((p) => (
-            <View key={p.id} style={{ width, height }}>
-              <Image source={{ uri: p.url }} cachePolicy="disk" recyclingKey={p.id} style={styles.fill} contentFit="contain" />
-            </View>
-          ))}
-        </ScrollView>
+        <PhotoPager photos={photos} start={start} onIndex={setIndex} />
         <View style={[styles.bar, { padding: theme.space.xl, paddingTop: theme.space.huge }]}>
           <FText variant="bodyStrong" color="onAccent">
             {th("detail.viewer", { n: index + 1, total: photos.length })}
