@@ -11,6 +11,7 @@ import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
 import { staffDaysCopy as c } from "./copy";
+import { CopyBranch } from "./copy-branch";
 import { GROUPS, dayName, jobOf, useAttScope, useSave } from "./data";
 import type { Group, SettingsPage } from "./data";
 import { weekText } from "./logic";
@@ -51,6 +52,8 @@ function Settings({ page: stored }: { page: SettingsPage }) {
   const { shown: page, showWhile } = useAhead(stored);
   const { scope, can } = useAttScope();
   const update = trpc.staffAttendance.settings.update.useMutation();
+  const others = trpc.staffAttendance.settings.copySources.useQuery(scope, { enabled: can.manage, staleTime: 60_000 });
+  const copyFrom = trpc.staffAttendance.settings.copyFrom.useMutation();
   const { pending, error, save } = useSave();
   const [open, setOpen] = useState<Open>(null);
   const different = page.people.filter((p) => p.week || p.groupChosen);
@@ -111,6 +114,7 @@ function Settings({ page: stored }: { page: SettingsPage }) {
             </Pressable>
           ) : null}
         </CardBox>
+        <CopyBranch branches={others.data} body={c.copyBranch.body} onCopy={(fromSchoolId) => copyFrom.mutateAsync({ ...scope, fromSchoolId })} />
       </Section>
 
       <Section title={t.other}>

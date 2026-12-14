@@ -395,6 +395,7 @@ export const staffDaysCopy = {
         .filter(Boolean)
         .join(", "),
   },
+  copyBranch: { title: "Copy from another branch", go: "Copy", body: "Leave types, the rule for days off inside a leave, and start times come over. A leave type with the same name takes the other branch's rules. Your own stay, and so does leave already recorded." },
   checkInSettings: {
     title: "Phone check-in",
     on: "Staff check in on their own phone",

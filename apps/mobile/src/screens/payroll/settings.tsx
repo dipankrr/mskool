@@ -12,6 +12,7 @@ import { roleLabel } from "../../lib/labels";
 import { useAhead } from "../../hooks/use-ahead";
 import { trpc } from "../../lib/trpc";
 import { spacing } from "../../theme/tokens";
+import { CopyBranch } from "../staff-days/copy-branch";
 import { dayShort, useSave } from "../staff-days/data";
 import { Big, CardBox, Face, Figures, Hint, Line, Option, Pills, Refusal, Section, Sheet, SmallButton, Toggle, monthOnly } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
@@ -32,8 +33,11 @@ export function PaySettingsScreen() {
 function Settings({ info }: { info: PayReady }) {
   const { scope, can } = usePayScope();
   const { has } = usePermissions();
+  const utils = trpc.useUtils();
   const access = trpc.payroll.access.useQuery(scope);
   const update = trpc.payroll.updateSettings.useMutation();
+  const others = trpc.payroll.copySources.useQuery(scope, { enabled: can.manage, staleTime: 60_000 });
+  const copyFrom = trpc.payroll.copySettingsFrom.useMutation();
   const { pending, error, save } = useSave();
   const [day, setDay] = useState(String(info.settings.dueDay));
   const [first, setFirst] = useState(info.settings.firstMonth);
@@ -88,6 +92,14 @@ function Settings({ info }: { info: PayReady }) {
         )}
       </Section>
       <Refusal text={error} />
+      <CopyBranch
+        branches={others.data}
+        body={c.copyBranch}
+        onCopy={async (fromSchoolId) => {
+          await copyFrom.mutateAsync({ ...scope, fromSchoolId });
+          setDay(String((await utils.payroll.info.fetch(scope)).settings?.dueDay ?? n ?? 1));
+        }}
+      />
       <Section title={t.who}>
         {access.data ? (
           <CardBox>

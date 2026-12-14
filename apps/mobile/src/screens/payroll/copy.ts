@@ -555,6 +555,7 @@ export const payrollCopy = {
     none: "No months added in this year.",
   },
 
+  copyBranch: "One day's pay, where unpaid days come from, the pay day, and leave paid out to someone who leaves. Salaries are never copied.",
   settings: {
     title: "Payroll settings",
     how: "How you run payroll",
