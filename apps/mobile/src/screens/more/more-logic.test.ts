@@ -20,6 +20,15 @@ describe("areasFor", () => {
     expect(areasFor(grants("exam:read"), true)).toEqual(["overview", "exams", "teaching"]);
   });
 
+  it("shows Payroll only to someone who may see salaries", () => {
+    expect(areasFor(grants("staff:read"), false)).toEqual(["overview", "staff"]);
+    expect(areasFor(grants("staff:read", "payroll:read"), false)).toEqual(["overview", "staff", "payroll"]);
+  });
+
+  it("gives someone who only marks staff the Staff area", () => {
+    expect(areasFor(grants("staff_attendance:read"), false)).toContain("staff");
+  });
+
   it("needs a write grant for School, as More did", () => {
     expect(areasFor(grants("school:read", "academic_year:read"), false)).toEqual(["overview"]);
   });

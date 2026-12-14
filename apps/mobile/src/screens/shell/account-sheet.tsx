@@ -22,6 +22,7 @@ import { logout } from "../../lib/auth";
 import { copy } from "../../lib/copy";
 import { thrownMessage } from "../../lib/errors";
 import { roleLabel } from "../../lib/labels";
+import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing, touch } from "../../theme/tokens";
 import { StaffAvatar, useMyPhoto } from "../staff/staff-photo";
@@ -42,6 +43,8 @@ export function AccountSheet({
   onDismiss,
   onOpenSessions,
   onOpenProfile,
+  onOpenAttendance,
+  onOpenSalary,
   onChangePassword,
 }: {
   visible: boolean;
@@ -49,6 +52,8 @@ export function AccountSheet({
   /** The session picker is its own sheet; the shell swaps this one for it. */
   onOpenSessions: () => void;
   onOpenProfile: () => void;
+  onOpenAttendance: () => void;
+  onOpenSalary: () => void;
   onChangePassword: () => void;
 }) {
   const ref = useRef<BottomSheetModal>(null);
@@ -71,6 +76,11 @@ export function AccountSheet({
   } = useActiveContext();
   const branchName = useActiveBranchName();
   const photo = useMyPhoto(organizationId);
+  // Only for someone on the staff list, and only once the school keeps these here.
+  const mine = { organizationId: organizationId ?? "" };
+  const asked = { enabled: visible && Boolean(organizationId), staleTime: 300_000, retry: false };
+  const myDay = trpc.staffAttendance.my.today.useQuery(mine, asked);
+  const mySlips = trpc.payroll.my.slips.useQuery(mine, asked);
   const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
@@ -259,6 +269,8 @@ export function AccountSheet({
               first
               testID="account-profile"
             />
+            {myDay.data ? <LinkRow title={copy.shell.account.myAttendance} icon="attendance" onPress={onOpenAttendance} testID="account-attendance" /> : null}
+            {mySlips.data ? <LinkRow title={copy.shell.account.mySalary} icon="wallet" onPress={onOpenSalary} testID="account-salary" /> : null}
             <LinkRow
               title={copy.shell.account.changePassword}
               icon="key"

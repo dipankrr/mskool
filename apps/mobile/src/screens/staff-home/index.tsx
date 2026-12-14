@@ -11,9 +11,11 @@ import { useActiveBranchName, useActiveContext } from "../../hooks/use-active-co
 import { useMe } from "../../hooks/use-me";
 import { copy } from "../../lib/copy";
 import { formatLongWeekday } from "../../lib/format";
+import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, spacing } from "../../theme/tokens";
 import { ShellBar } from "../shell/shell-bar";
+import { HereCard } from "../staff-days/here-card";
 import {
   attendanceMode,
   classTeacherOf,
@@ -75,6 +77,7 @@ export function StaffHomeScreen() {
   const [branchSheet, setBranchSheet] = useState(false);
   const hideTabBar = useHideTabBarOnScroll();
 
+  const utils = trpc.useUtils();
   const d = useHomeData({ allBranches });
   const offerAll = Boolean(d.membership?.scopeTypes.includes("org") && (d.membership?.schools.length ?? 0) >= 2);
   const showAll = offerAll && allBranches;
@@ -164,6 +167,7 @@ export function StaffHomeScreen() {
   const loading = !showAll && d.running && (d.mine.isPending || (d.can.readAttendance && d.attendance.isPending));
   const refreshing = false;
   const refetchAll = () => {
+    void utils.staffAttendance.my.invalidate();
     void d.mine.refetch();
     void d.attendance.refetch();
     if (d.papers.isFetched) void d.papers.refetch();
@@ -188,6 +192,8 @@ export function StaffHomeScreen() {
         contentContainerStyle={{ paddingTop: insets.top, paddingBottom: tabSpace + spacing.lg }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refetchAll} tintColor={colors.accent} />}
         scrollEventThrottle={32}
+        // A sheet opened from a card sits inside this scroll: without it the first tap only closes the keyboard.
+        keyboardShouldPersistTaps="handled"
         onScroll={(e) => {
           const next = e.nativeEvent.contentOffset.y > 8;
           if (next !== scrolled) setScrolled(next);
@@ -220,6 +226,7 @@ export function StaffHomeScreen() {
         </View>
 
         <View style={styles.body}>
+          {d.running && !showAll ? <HereCard /> : null}
           {d.past ? (
             <Card style={styles.past} testID="home-past-session">
               <ThemedText variant="bodyStrong">{c.pastTitle(academicYear?.name ?? "")}</ThemedText>

@@ -60,6 +60,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
         // picker; only clear the overlay if this sheet still owns it.
         onDismiss={() => setOverlay((current) => (current === "account" ? null : current))}
         onOpenSessions={() => setOverlay("sessions")}
+        onOpenAttendance={() => go("/my-attendance", false)}
+        onOpenSalary={() => go("/my-salary", false)}
         onOpenProfile={() => go("/profile", false)}
         onChangePassword={() =>
           go({ pathname: "/change-password", params: { returnTo: "/home" } }, false)

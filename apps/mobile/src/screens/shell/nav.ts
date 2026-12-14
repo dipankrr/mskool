@@ -275,8 +275,36 @@ export function buildNav(has: Has): NavGroup[] {
             { key: "staff-all", label: n.allStaff, href: "/staff-list", can: true },
             { key: "staff-add", label: n.addStaff, href: "/staff-form", action: true, can: has("staff:create") },
             // Per person: the staff list is where one is picked.
-            { key: "staff-leave", label: n.staffLeave, href: "/staff-list", action: true, can: has("staff:update") },
+            // With staff attendance, leave has dates and days left; without it, the staff record only says "on leave".
+            { key: "staff-leave", label: n.staffLeave, href: has("staff_attendance:mark") ? "/staff-days/leave-form" : "/staff-list", action: true, can: has("staff_attendance:mark") || has("staff:update") },
             { key: "staff-invite", label: n.inviteStaff, href: "/staff-list", action: true, can: has("staff:update") },
+          ],
+        },
+        {
+          key: "staff-attendance",
+          label: n.staffToday,
+          icon: "attendance",
+          can: has("staff_attendance:read"),
+          subs: [
+            { key: "staff-days", label: n.staffToday, href: "/staff-days", action: has("staff_attendance:mark"), can: true },
+            { key: "staff-days-month", label: n.staffMonth, href: "/staff-days/month", can: true },
+            { key: "staff-days-leave", label: n.staffLeaveList, href: "/staff-days/leave", can: true },
+            { key: "staff-days-calendar", label: n.staffCalendar, href: "/staff-days/calendar", can: true },
+            { key: "staff-days-settings", label: n.staffAttendanceSettings, href: "/staff-days/settings", can: has("staff_attendance:manage") },
+          ],
+        },
+        {
+          key: "payroll",
+          label: n.payroll,
+          icon: "wallet",
+          can: has("payroll:read"),
+          subs: [
+            { key: "payroll-month", label: n.payrollMonth, href: "/payroll", can: true },
+            { key: "payroll-due", label: n.payrollDue, href: "/payroll/due", can: true },
+            { key: "payroll-ledger", label: n.payrollLedger, href: "/payroll/ledger", can: true },
+            { key: "payroll-salaries", label: n.payrollSalaries, href: "/payroll/salaries", can: true },
+            { key: "payroll-advances", label: n.payrollAdvances, href: "/payroll/advances", can: true },
+            { key: "payroll-settings", label: n.payrollSettings, href: "/payroll/settings", can: has("payroll:manage") },
           ],
         },
         {

@@ -254,6 +254,8 @@ export function OverviewArea({
           : "People and roles";
       case "teaching":
         return ownLine ?? "Your classes";
+      case "payroll":
+        return "Salaries and payments";
       case "school":
         return academicYear ? `${academicYear.name} running` : "Branches and sessions";
       default:

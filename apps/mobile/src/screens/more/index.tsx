@@ -19,6 +19,7 @@ import { usePermissions } from "../../hooks/use-permissions";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
+import { PayrollArea } from "../payroll/area";
 import { AcademicsArea } from "./academics-area";
 import { AreaBar, BAR_FULL, BAR_SLIM } from "./area-bar";
 import { AREAS, areasFor } from "./areas";
@@ -117,6 +118,8 @@ export function MoreScreen() {
         key={shown}
         onScroll={onScroll}
         scrollEventThrottle={16}
+        // A sheet opened from a row sits inside this scroll: without it the first tap only closes the keyboard.
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.content,
           { paddingTop: (withBar ? insets.top + BAR_FULL : 0) + spacing.md + 2, paddingBottom: tabSpace + spacing.lg },
@@ -128,6 +131,7 @@ export function MoreScreen() {
         {shown === "academics" ? <AcademicsArea /> : null}
         {shown === "staff" ? <StaffArea /> : null}
         {shown === "teaching" ? <TeachingArea /> : null}
+        {shown === "payroll" ? <PayrollArea /> : null}
         {shown === "school" ? <SchoolArea /> : null}
       </Animated.ScrollView>
       {withBar ? <AreaBar areas={areas} active={shown} onChange={choose} slim={slim} style={styles.bar} /> : null}

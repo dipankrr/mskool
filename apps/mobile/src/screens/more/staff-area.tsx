@@ -15,6 +15,7 @@ import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
 import { fullName, hasLeft, staffCounts, staffGroups, teachingTags } from "../staff/staff-list-logic";
 import type { StaffTab } from "../staff/staff-list-logic";
+import { StaffTodayPart } from "../staff-days/area-parts";
 import { AREAS } from "./areas";
 import { Head, Hero, HeroNote, Panel, Row, Shortcuts, caution, neutral } from "./parts";
 import type { Hue, Shortcut } from "./parts";
@@ -34,12 +35,14 @@ export function StaffArea() {
   const { has } = usePermissions();
   const today = todayIso();
   const here = Boolean(organizationId && schoolId);
+  const canStaff = has("staff:read");
+  const marksStaff = has("staff_attendance:read");
   const running = Boolean(academicYear && currentYear && academicYear.id === currentYear.id);
   const [tab, setTab] = useState<StaffTab>("all");
 
   const list = trpc.staff.list.useQuery(
     { organizationId: organizationId ?? "", schoolId: schoolId ?? "", includeInactive: true },
-    { enabled: here, staleTime: 60_000 },
+    { enabled: here && canStaff, staleTime: 60_000 },
   );
   const overview = trpc.assignment.overview.useQuery(
     { organizationId: organizationId ?? "", schoolId: schoolId ?? "", academicYearId: academicYear?.id ?? "" },
@@ -57,6 +60,8 @@ export function StaffArea() {
     [rows, tab],
   );
 
+  // Someone who only marks staff has no staff list to show under it.
+  if (!canStaff) return <StaffTodayPart />;
   if (list.isPending && here) {
     return (
       <View style={styles.loading}>
@@ -120,7 +125,7 @@ export function StaffArea() {
     has("staff:create") ? { key: "add", label: "Add staff", icon: "personAdd", hue, add: true, onPress: () => router.push("/staff-form") } : null,
     has("teacher_assignment:create") ? { key: "assign", label: "Assign a teacher", icon: "school", hue, add: true, onPress: () => router.push("/teaching") } : null,
     has("role_assignment:assign") ? { key: "role", label: "Give a role", icon: "shield", hue, add: true, onPress: () => router.push("/roles") } : null,
-    has("staff:update") ? { key: "leave", label: "Record leave", icon: "calendar", hue, add: true, onPress: () => router.push("/staff-list") } : null,
+    has("staff:update") ? { key: "leave", label: "Record leave", icon: "calendar", hue, add: true, onPress: () => router.push(has("staff_attendance:mark") ? "/staff-days/leave-form" : "/staff-list") } : null,
     has("teacher_assignment:read") ? { key: "teaching", label: "Teaching", icon: "school", hue, onPress: () => router.push("/teaching") } : null,
     has("role_assignment:read") || has("role_permission:read") ? { key: "roles", label: "Roles", icon: "shield", hue, onPress: () => router.push("/roles") } : null,
   ].filter((item): item is Shortcut => item !== null);
@@ -132,6 +137,7 @@ export function StaffArea() {
 
   return (
     <View>
+      {marksStaff ? <StaffTodayPart /> : (
       <Hero
         h0={look.h0}
         h1={look.h1}
@@ -155,10 +161,11 @@ export function StaffArea() {
       >
         {away.length > 0 ? <HeroNote icon="calendar" text={awayNote} /> : null}
       </Hero>
+      )}
 
       {needs.length > 0 ? (
         <>
-          <Head title="Needs you" count={needs.length} />
+          <Head title={marksStaff ? "Staff records" : "Needs you"} count={needs.length} />
           <Panel>
             {needs.map((need, index) => (
               <Row key={need.key} first={index === 0} icon={need.icon} hue={need.hue} title={need.title} meta={need.meta} action={need.action} />
