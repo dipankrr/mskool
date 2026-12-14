@@ -589,6 +589,13 @@
       "when": 1797190389008,
       "tag": "0083_staff_attendance",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1797205058155,
+      "tag": "0084_staff_check_in",
+      "breakpoints": true
     }
   ]
 }

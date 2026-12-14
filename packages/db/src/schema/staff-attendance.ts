@@ -3,12 +3,14 @@ import {
   boolean,
   check,
   date,
+  doublePrecision,
   index,
   integer,
   numeric,
   pgEnum,
   pgTable,
   text,
+  time,
   timestamp,
   uniqueIndex,
   uuid,
@@ -56,6 +58,15 @@ export const leaveTypeKindEnum = pgEnum("staff_leave_type_kind", ["normal", "ear
 /** Which days off inside a leave are counted as leave. */
 export const leaveDaysOffEnum = pgEnum("staff_leave_days_off", ["none", "inside", "all"]);
 
+/** Off: the office marks everyone. Auto: a check-in counts by itself. Office: it counts once the office approves it. */
+export const checkInWayEnum = pgEnum("staff_check_in_way", ["off", "auto", "office"]);
+/**
+ * counted: saved by itself. waiting: the office has to answer. approved,
+ * refused: its answer. noted: the office had already marked the day, or marked
+ * it while this waited, so the time is only shown.
+ */
+export const checkInStateEnum = pgEnum("staff_check_in_state", ["counted", "waiting", "approved", "refused", "noted"]);
+
 /** One row per branch once staff attendance is started. No row means not started. */
 export const staffAttendanceSettings = pgTable(
   "staff_attendance_settings",
@@ -68,11 +79,26 @@ export const staffAttendanceSettings = pgTable(
     /** What "worked on a day off" starts as. */
     dayOffChoice: dayOffChoiceEnum().notNull().default("pay"),
     startedBy: text().references(() => user.id),
+    /** Staff checking in on their own phone (rules K1 to K20). */
+    checkInWay: checkInWayEnum().notNull().default("off"),
+    /** The day it was last turned on. Days before it are marked by the office alone. */
+    checkInSince: date(),
+    placeLat: doublePrecision(),
+    placeLng: doublePrecision(),
+    /** Metres around the place that count as being at school. */
+    placeRadius: integer().notNull().default(150),
+    teachingStartsAt: time().notNull().default("09:00"),
+    officeStartsAt: time().notNull().default("09:00"),
+    /** Minutes after the start that still count as on time. */
+    spareMinutes: integer().notNull().default(10),
     ...stamps,
   },
   (t) => [
     uniqueIndex("staff_attendance_settings_school_uq").on(t.schoolId),
     index("staff_attendance_settings_org_idx").on(t.organizationId),
+    check("staff_attendance_settings_place", sql`${t.checkInWay} = 'off' or (${t.placeLat} is not null and ${t.placeLng} is not null)`),
+    check("staff_attendance_settings_radius", sql`${t.placeRadius} between 50 and 1000`),
+    check("staff_attendance_settings_spare", sql`${t.spareMinutes} between 0 and 120`),
   ],
 );
 
@@ -274,5 +300,76 @@ export const staffLeaveBalances = pgTable(
     uniqueIndex("staff_leave_balances_uq").on(t.staffId, t.typeId, t.leaveYear),
     index("staff_leave_balances_school_idx").on(t.schoolId),
     index("staff_leave_balances_org_idx").on(t.organizationId),
+  ],
+);
+
+/**
+ * Somebody tapped "I'm here". The time, how far from the school and which phone
+ * are kept; where they were is not. A check-in is never edited, only answered.
+ * The mark it leads to is an ordinary one in `staff_attendance_marks`.
+ */
+export const staffCheckIns = pgTable(
+  "staff_check_ins",
+  {
+    ...tenant,
+    staffId: uuid()
+      .notNull()
+      .references(() => staff.id),
+    date: date().notNull(),
+    /** When they tapped: the server's clock, or the phone's for one sent later. */
+    tappedAt: timestamp({ withTimezone: true }).notNull(),
+    /** One id per tap, so a retry on a bad network is one check-in. */
+    tapId: uuid().notNull(),
+    distance: integer().notNull(),
+    accuracy: integer().notNull(),
+    phoneId: varchar({ length: 64 }).notNull(),
+    phoneName: varchar({ length: 80 }),
+    /** Somebody else's phone, when it is one the school already knows. */
+    phoneOwnerId: uuid().references(() => staff.id),
+    /** Why the office has to look at it. Empty = nothing is odd. */
+    reasons: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    note: varchar({ length: 255 }),
+    lateMinutes: integer(),
+    state: checkInStateEnum().notNull(),
+    decidedBy: text().references(() => user.id),
+    decidedAt: timestamp({ withTimezone: true }),
+    refusal: varchar({ length: 255 }),
+    ...stamps,
+  },
+  (t) => [
+    uniqueIndex("staff_check_ins_tap_uq").on(t.tapId),
+    // After a no they may try again; otherwise one a day.
+    uniqueIndex("staff_check_ins_live_uq")
+      .on(t.staffId, t.date)
+      .where(sql`${t.state} <> 'refused'`),
+    index("staff_check_ins_school_date_idx").on(t.schoolId, t.date),
+    index("staff_check_ins_waiting_idx")
+      .on(t.schoolId)
+      .where(sql`${t.state} = 'waiting'`),
+    index("staff_check_ins_org_idx").on(t.organizationId),
+  ],
+);
+
+/** The one phone each person checks in from (K6). A new one replaces it when the office approves it. */
+export const staffPhones = pgTable(
+  "staff_phones",
+  {
+    ...tenant,
+    staffId: uuid()
+      .notNull()
+      .references(() => staff.id),
+    phoneId: varchar({ length: 64 }).notNull(),
+    phoneName: varchar({ length: 80 }),
+    replacedAt: timestamp({ withTimezone: true }),
+    ...stamps,
+  },
+  (t) => [
+    uniqueIndex("staff_phones_live_uq")
+      .on(t.staffId)
+      .where(sql`${t.replacedAt} is null`),
+    index("staff_phones_phone_idx").on(t.organizationId, t.phoneId),
   ],
 );
