@@ -353,7 +353,7 @@ export function buildNav(has: Has): NavGroup[] {
           subs: (subs ?? []).filter((sub) => sub.can).map(({ can: _subCan, ...sub }) => sub),
         }))
         // Timetable is the only line allowed to lead nowhere, and it says so.
-        .filter((item) => item.soon || item.href || item.subs.length > 0)
+        .filter((item) => item.soon || item.href !== undefined || item.subs.length > 0)
         .map(collapseSingle),
     }))
     // A group the caller holds nothing in is left out, heading and all. A
