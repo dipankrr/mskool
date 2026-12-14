@@ -678,6 +678,7 @@ function TransitionSheet({
         utils.fees.matrix.cell.invalidate(),
         utils.fees.ledger.list.invalidate(),
         utils.fees.assignment.byStudent.invalidate(),
+        utils.fees.dashboard.invalidate(),
       ]);
 
       onDone(copy.fees.payment.done(spec.label));

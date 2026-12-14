@@ -788,6 +788,29 @@ export function monthKeyOf(isoDate: string): string {
   return isoDate.slice(0, 7);
 }
 
+/**
+ * The month collect files a due under: the month it charges for, as the year
+ * view and the student page do. A due made late is dated the day it was made,
+ * so its due date alone would call April's fee "November". What isn't owed yet
+ * keeps its due date's month, because the due date decides that.
+ */
+export function collectMonthOf(
+  due: {
+    dueDate: string;
+    periodKey: string;
+    periodYear?: number | null;
+    periodMonth?: number | null;
+  },
+  currentMonth: string,
+): string {
+  const dueMonth = monthKeyOf(due.dueDate);
+  const charged =
+    due.periodYear && due.periodMonth
+      ? `${due.periodYear}-${String(due.periodMonth).padStart(2, "0")}`
+      : (/^[qh]:(\d{4}-\d{2})$/.exec(due.periodKey)?.[1] ?? dueMonth);
+  return dueMonth <= currentMonth && charged <= currentMonth ? charged : dueMonth;
+}
+
 export type MonthSplit = {
   /** Unpaid in months before the current one. */
   overdue: string;
@@ -967,6 +990,8 @@ export function coverRows(lines: CollectLine[], amounts: Record<string, string>)
     }
     group.entries.push({ line, amount, balance });
   }
+  // Dues made late share a due date, so their months may not arrive in order.
+  groups.sort((left, right) => (left.month ?? "").localeCompare(right.month ?? ""));
 
   const paid = groups
     .map((group) => ({
@@ -1063,7 +1088,7 @@ export function collectShortcuts(
   const out: { id: string; label: string; amount: bigint }[] = [];
   const dueNow = sum(previous) + sum(before) + sum(now);
   if (dueNow > 0n) out.push({ id: "all", label: "All due", amount: dueNow });
-  const lastBefore = before[before.length - 1]?.month;
+  const lastBefore = before.map((line) => line.month ?? "").sort().at(-1);
   if (now.length > 0 && lastBefore) {
     out.push({
       id: "before",

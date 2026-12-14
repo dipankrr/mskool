@@ -1,4 +1,5 @@
 import {
+  collectMonthOf,
   collectShortcuts,
   coverRows,
   distributeAmount,
@@ -191,5 +192,39 @@ describe("feeNameOf and groupDues", () => {
       ["Tuition Fee", "1400.00", ["c", "a"]],
       ["Lab Fee", "200.00", ["d"]],
     ]);
+  });
+});
+
+describe("dues made late", () => {
+  const due = (dueDate: string, periodYear: number | null, periodMonth: number | null, periodKey = "x") => ({
+    dueDate,
+    periodKey,
+    periodYear,
+    periodMonth,
+  });
+
+  it("files a due under the month it charges for, not the day it was made", () => {
+    expect(collectMonthOf(due("2026-11-20", 2026, 4), "2026-12")).toBe("2026-04");
+    expect(collectMonthOf(due("2026-11-20", null, null, "q:2026-07"), "2026-12")).toBe("2026-07");
+    expect(collectMonthOf(due("2026-11-20", null, null, "one:admission"), "2026-12")).toBe("2026-11");
+  });
+
+  it("keeps the due date's month for what isn't owed yet, or is billed early", () => {
+    expect(collectMonthOf(due("2027-01-05", 2026, 12), "2026-12")).toBe("2027-01");
+    expect(collectMonthOf(due("2026-12-25", 2027, 1), "2026-12")).toBe("2026-12");
+  });
+
+  it("puts the months in order, whatever order the dues came in", () => {
+    const lines = ["2026-11", "2026-04", "2026-05"].map((key) => ({
+      key,
+      id: key,
+      month: key,
+      name: "Tuition Fee",
+      balance: "300.00",
+    }));
+    const rows = coverRows(lines, { "2026-11": "300", "2026-04": "300", "2026-05": "300" });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.label).toBe("April – November");
+    expect(focusAmounts(lines, "month:2026-04")).toEqual({ "2026-04": "300" });
   });
 });
