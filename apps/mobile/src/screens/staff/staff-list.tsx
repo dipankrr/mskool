@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@repo/trpc";
-import { Linking, Pressable, StyleSheet, Switch, TextInput, View } from "react-native";
+import { Linking, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { router } from "expo-router";
 
 import { AppIcon } from "../../components/app-icon";
@@ -10,6 +10,7 @@ import { ErrorCard } from "../../components/error-card";
 import { ScreenFrame } from "../../components/screen-frame";
 import { SegmentBar } from "../../components/segment-bar";
 import { Skeleton } from "../../components/skeleton";
+import { Switch } from "../../components/switch";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext, useActiveBranchName } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
@@ -295,7 +296,8 @@ function StaffRow({ row, first }: { row: Row; first: boolean }) {
         <Pill label="Invited" tone="neutral" />
       ) : row.phone ? (
         <Pressable
-          accessibilityRole="button"
+          // A phone link, not a button: the row around it is already one.
+          accessibilityRole="link"
           accessibilityLabel={`Call ${name}`}
           onPress={() =>
             void Linking.openURL(`tel:+91${row.phone}`).catch(() => Alert.alert("Couldn't start a call on this phone."))

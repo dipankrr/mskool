@@ -41,11 +41,16 @@ module.exports = defineConfig([
       "src/lib/files.ts",
       "src/lib/local-file.ts",
       "src/components/date-time-picker*.tsx",
+      "src/components/bottom-sheet.tsx",
+      "src/components/switch.tsx",
+      "src/components/switch.web.tsx",
     ],
     rules: {
       "no-restricted-imports": ["error", { paths: [
         { name: "react-native", importNames: ["Alert"], message: "Use src/lib/alert: React Native's Alert does nothing on web." },
+        { name: "react-native", importNames: ["Switch"], message: "Use src/components/switch: React Native's is teal on web." },
         { name: "@expo/ui/community/datetime-picker", message: "Use src/components/date-time-picker: this one is empty on web." },
+        { name: "@expo/ui/community/bottom-sheet", message: "Use src/components/bottom-sheet: on web this one opens under other sheets." },
         { name: "expo-print", message: "Use src/lib/fee-print: on web this prints the app's own screen." },
         { name: "expo-sharing", message: "Use src/lib/files or src/lib/fee-print: this can't share files on web." },
         { name: "expo-file-system", message: "Use src/lib/files or src/lib/local-file: this does nothing on web." },

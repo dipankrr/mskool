@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from "react-native";
 
 import { AppIcon } from "../../components/app-icon";
 import type { AppIconName } from "../../components/app-icon";
 import { DateTimePicker } from "../../components/date-time-picker";
 import { Notice } from "../../components/notice";
+import { Switch } from "../../components/switch";
 import { ThemedText } from "../../components/themed-text";
 import { dayMonth, monthDay, weekdayDayMonth, type DuesDayChoice } from "../../lib/admit-print";
 import type { AdmitDuesChoice } from "../../lib/admit-print-prefs";

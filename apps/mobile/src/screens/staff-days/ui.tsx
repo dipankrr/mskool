@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import type { StyleProp, TextInputProps, ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -9,6 +9,7 @@ import type { AppIconName } from "../../components/app-icon";
 import { initials } from "../../components/avatar";
 import { CapsuleButton } from "../../components/capsule-button";
 import { DateTimePicker } from "../../components/date-time-picker";
+import { Switch } from "../../components/switch";
 import { ThemedText } from "../../components/themed-text";
 import { isoToLocalDate, localDateToIso } from "../../lib/format";
 import { colors } from "../../theme/brand-admin";
@@ -686,7 +687,7 @@ const styles = StyleSheet.create({
   hintBlock: { marginTop: spacing.md, paddingHorizontal: spacing.xs },
 
   sheetRoom: { flex: 1, justifyContent: "flex-end" },
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim, outlineStyle: "solid", outlineWidth: 0 },
   sheet: { maxHeight: "90%", borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, backgroundColor: colors.surface },
   grabber: { alignSelf: "center", marginTop: 10, width: 38, height: 4, borderRadius: 2, backgroundColor: colors.grabber },
   sheetHead: { flexDirection: "row", alignItems: "center", gap: spacing.md + 2, paddingHorizontal: spacing.xl, paddingTop: spacing.lg },

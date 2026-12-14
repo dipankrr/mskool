@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { StyleSheet, Switch, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { AppIcon } from "../../components/app-icon";
 import { ScreenFrame } from "../../components/screen-frame";
+import { Switch } from "../../components/switch";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { thrownMessage } from "../../lib/errors";
