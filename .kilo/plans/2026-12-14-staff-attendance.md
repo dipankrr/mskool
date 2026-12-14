@@ -30,5 +30,5 @@ in Settings, By day (To check, Not in yet, Marked) and the register's day box; w
 
 1. Staff asking for leave.
 2. Full payroll: unpaid days cut pay by themselves.
-3. A staff attendance group in the school setup hub.
+3. Done 2026-12-14: a staff attendance group in the school setup hub.
 4. Link "Add a holiday" back to the staff calendar after it is saved.
