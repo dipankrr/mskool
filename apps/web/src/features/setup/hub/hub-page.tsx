@@ -2,7 +2,9 @@
 
 import {
   ArrowRightIcon,
+  BanknoteIcon,
   BuildingIcon,
+  CalendarCheckIcon,
   CalendarClockIcon,
   CheckIcon,
   ChevronDownIcon,
@@ -56,6 +58,8 @@ const ICON: Record<SetupModuleKey, LucideIcon> = {
   fees: WalletIcon,
   exams: ClipboardCheckIcon,
   golive: FlagIcon,
+  staffAttendance: CalendarCheckIcon,
+  payroll: BanknoteIcon,
 };
 const HUE: Record<SetupModuleKey, string> = {
   school: "bg-neutral-tint text-neutral",
@@ -65,7 +69,11 @@ const HUE: Record<SetupModuleKey, string> = {
   fees: "bg-area-fees-tint text-area-fees",
   exams: "bg-area-exams-tint text-area-exams",
   golive: "bg-area-staff-tint text-area-staff",
+  staffAttendance: "bg-primary-tint text-primary-strong",
+  payroll: "bg-area-fees-tint text-area-fees",
 };
+/** Skipping one of these leaves a whole module out, so it is a button of its own, not a menu line. */
+const NOT_NOW = new Set(["staffAttendance.start", "payroll.start"]);
 
 const SUPPORT = process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP ?? "";
 const SETTLED = new Set(["done", "def", "skip"]);
@@ -172,9 +180,14 @@ function Hub({ data, school, canWrite }: { data: SetupStatus; school: string; ca
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-3">
-          {mods.map((m) => (
-            <ModuleCard key={m.key} mod={m} startOpen={nextStep?.module === m.key} canWrite={canWrite} midYear={data.midYear} />
-          ))}
+          {mods.map((m) => {
+            const left = m.steps.find((s) => NOT_NOW.has(s.key) && s.state === "skip");
+            return left ? (
+              <LeftOutCard key={m.key} mod={m} step={left} canWrite={canWrite && !left.locked} />
+            ) : (
+              <ModuleCard key={m.key} mod={m} startOpen={nextStep?.module === m.key} canWrite={canWrite} midYear={data.midYear} />
+            );
+          })}
         </div>
         <aside className="order-first flex flex-col gap-4 lg:sticky lg:top-[76px] lg:order-none">
           <NextUp step={nextStep} />
@@ -249,6 +262,33 @@ function Milestone({ text, onClose }: { text: string; onClose: () => void }) {
 }
 
 type Mod = (typeof MODULES)[number] & { steps: SetupStepRow[] };
+
+/** A module the school said "not now" to: one line, and the way back. */
+function LeftOutCard({ mod, step, canWrite }: { mod: Mod; step: SetupStepRow; canWrite: boolean }) {
+  const utils = trpc.useUtils();
+  const { scopeArgs } = useActiveContext();
+  const unskip = trpc.setup.unskip.useMutation({
+    onSuccess: () => void utils.setup.status.invalidate(),
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const Icon = ICON[mod.key];
+  return (
+    <Card className="flex items-center gap-3.5 px-[18px] py-4">
+      <span className="grid size-8 shrink-0 place-items-center rounded-[9px] bg-neutral-tint text-neutral">
+        <Icon className="size-4" strokeWidth={1.9} aria-hidden />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-semibold text-ink-2">{mod.name}</span>
+        <span className="mt-0.5 block text-[12.5px] text-muted-foreground">{t.notUsed}</span>
+      </span>
+      {canWrite ? (
+        <button type="button" className={btn.secSm} disabled={unskip.isPending} onClick={() => unskip.mutate({ ...scopeArgs(), step: step.key })}>
+          {t.setItUp}
+        </button>
+      ) : null}
+    </Card>
+  );
+}
 
 function ModuleCard({ mod, startOpen, canWrite, midYear }: { mod: Mod; startOpen: boolean; canWrite: boolean; midYear: boolean }) {
   const [open, setOpen] = useState(startOpen);
@@ -505,6 +545,9 @@ const SKIPPABLE = new Set([
   "exams.passRules",
   "exams.reportCard",
   "golive.staffLogins",
+  "staffAttendance.start",
+  "staffAttendance.leaveTaken",
+  "payroll.start",
 ]);
 
 function SkipMenu({ step }: { step: SetupStepRow }) {
@@ -517,11 +560,19 @@ function SkipMenu({ step }: { step: SetupStepRow }) {
   const skip = trpc.setup.skip.useMutation({
     onSuccess: () => {
       void utils.setup.status.invalidate();
-      toast(t.skippedToast(titleOf(step.key)), { action: { label: t.undo, onClick: () => unskip.mutate({ ...scopeArgs(), step: step.key }) } });
+      const module = NOT_NOW.has(step.key) ? MODULES.find((m) => m.key === step.module)?.name : null;
+      toast(module ? t.notNowToast(module) : t.skippedToast(titleOf(step.key)), { action: { label: t.undo, onClick: () => unskip.mutate({ ...scopeArgs(), step: step.key }) } });
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
   if (!SKIPPABLE.has(step.key)) return <span className="size-[30px]" aria-hidden />;
+  if (NOT_NOW.has(step.key)) {
+    return (
+      <button type="button" className={btn.ghostSm} disabled={skip.isPending} onClick={() => skip.mutate({ ...scopeArgs(), step: step.key })}>
+        {t.notNow}
+      </button>
+    );
+  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className={btn.iconSm} aria-label={`More for ${titleOf(step.key)}`}>

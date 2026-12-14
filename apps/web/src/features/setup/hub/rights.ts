@@ -18,10 +18,18 @@ const NEEDS: Record<string, readonly Permission[]> = {
   "fees.receipt": ["fee_structure:update", "fee_structure:create"],
   "fees.billing": ["student_fee_assignment:create"],
 };
+/** Whole groups with a right of their own. Salaries are the org admin's until they give it to someone. */
+const MODULE_NEEDS: Record<string, readonly Permission[]> = {
+  staffAttendance: ["staff_attendance:manage"],
+  payroll: ["payroll:manage"],
+};
 
 /** Marks what this person can't do, and offers the next thing they can. */
 export function withRights(steps: Status["steps"], has: (p: Permission) => boolean): SetupStepRow[] {
-  const marked: SetupStepRow[] = steps.map((s) => (NEEDS[s.key] && !NEEDS[s.key]!.some(has) ? { ...s, locked: true, state: s.state === "next" ? "todo" : s.state } : s));
+  const marked: SetupStepRow[] = steps.map((s) => {
+    const needs = NEEDS[s.key] ?? MODULE_NEEDS[s.module];
+    return needs && !needs.some(has) ? { ...s, locked: true, state: s.state === "next" ? "todo" : s.state } : s;
+  });
   if (marked.some((s) => s.state === "next")) return marked;
   const first = marked.findIndex((s) => s.state === "todo" && !s.locked && !s.later);
   return marked.map((s, i) => (i === first ? { ...s, state: "next" } : s));

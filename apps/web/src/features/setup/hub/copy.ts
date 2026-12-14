@@ -42,6 +42,15 @@ export const STEPS: Record<string, StepCopy> = {
   "exams.reportCard": { title: "Report card design", cta: "Pick a design", act: () => "/print/designs?create=report", href: "/print/designs#report", time: "About 10 min", why: "Needed before the first report cards." },
   "golive.staffLogins": { title: "Staff can sign in", cta: "Give codes", act: () => "/staff?tab=notOnApp", href: "/staff?tab=notOnApp", time: "5 min", why: "Teachers mark attendance and marks from their phones." },
   "golive.families": { title: "Families can sign in", cta: "Open", act: () => "/students", href: "/students" },
+  "staffAttendance.start": { title: "Start staff attendance", cta: "Start", act: () => "/staff/attendance", href: "/staff/attendance", time: "2 min", why: "Everyone starts as present, so it takes about a minute a day." },
+  "staffAttendance.leaveTaken": { title: "Leave already taken this year", cta: "Type the days", act: () => "/staff/leave/taken", href: "/staff/leave/taken", time: "5 min", why: "So the leave each person has left is right." },
+  "staffAttendance.calendar": { title: "Staff calendar", cta: "Review", act: () => "/staff/calendar", href: "/staff/calendar" },
+  "staffAttendance.leaveTypes": { title: "Leave types", cta: "Review", act: () => "/staff/attendance/settings", href: "/staff/attendance/settings" },
+  "staffAttendance.checkIn": { title: "Check-in on their own phone", cta: "Review", act: () => "/staff/attendance/settings", href: "/staff/attendance/settings" },
+  "payroll.start": { title: "Salaries and first month", cta: "Type salaries", act: () => "/payroll", href: "/payroll", time: "About 10 min", why: "Best started at the beginning of a month. It works without staff attendance too." },
+  "payroll.salaries": { title: "A salary for everyone", cta: "Add salaries", act: () => "/payroll/salaries", href: "/payroll/salaries", time: "2 min", why: "Someone without a salary is left out of the month's pay." },
+  "payroll.dayBasis": { title: "One day's pay", cta: "Review", act: () => "/payroll/settings", href: "/payroll/settings" },
+  "payroll.dueDay": { title: "Pay day", cta: "Review", act: () => "/payroll/settings", href: "/payroll/settings" },
 };
 
 export const MODULES: { key: SetupModuleKey; name: string; hue: string }[] = [
@@ -52,6 +61,8 @@ export const MODULES: { key: SetupModuleKey; name: string; hue: string }[] = [
   { key: "fees", name: "Fees", hue: "fees" },
   { key: "exams", name: "Exams and report cards", hue: "exams" },
   { key: "golive", name: "Go live", hue: "staff" },
+  { key: "staffAttendance", name: "Staff attendance", hue: "attendance" },
+  { key: "payroll", name: "Payroll", hue: "fees" },
 ];
 
 export const setupCopy = {
@@ -71,6 +82,10 @@ export const setupCopy = {
   undo: "Undo",
   skippedToast: (title: string) => `Skipped: ${title}`,
   skip: "Skip: not something we do",
+  notNow: "Not now",
+  notUsed: "Not used for now. It doesn't count towards your setup.",
+  setItUp: "Set it up",
+  notNowToast: (module: string) => `${module} left out for now. You can start it any time.`,
   show: "Show",
   hide: "Hide",
   allDone: "Done",
@@ -108,6 +123,8 @@ export const setupCopy = {
     { key: "attendance", label: "Marking attendance", ok: "Working days are set", needs: "Needs students and working days", req: ["people.students", "session.calendar"] },
     { key: "fees", label: "Collecting fees", ok: "Fee plans are billing", needs: "Needs fee plans, students, then billing", req: ["fees.billing"] },
     { key: "marks", label: "Entering marks", ok: "Subjects and teachers are set", needs: "Needs subject teachers", req: ["session.classSubjects", "people.subjectTeachers"] },
+    { key: "staffAttendance", label: "Marking staff", ok: "Staff attendance has started", needs: "Needs a first day and working week", req: ["staffAttendance.start"] },
+    { key: "payroll", label: "Paying salaries", ok: "Payroll has started", needs: "Needs salaries and a first month", req: ["payroll.start"] },
     { key: "family", label: "The family app", ok: "Families can sign in", needs: "Needs students with a phone number", req: ["people.students"] },
   ],
   firstLogin: { title: "Start here: a few questions", body: "About 10 minutes. Tell us your session and where your school is now, and we'll draft your classes, subjects, terms and grading for you to check.", cta: "Start" },
@@ -117,6 +134,8 @@ export const setupCopy = {
     session: "Session and classes are done. You can bring in your students now.",
     people: "Your people are in. Attendance can start tomorrow.",
     fees: "Fees are billing. Families see their dues from today.",
+    staffAttendance: "Staff attendance is on. Mark who came each day, from Staff.",
+    payroll: "Payroll is ready. Each month's pay is waiting in Payroll.",
   } as Partial<Record<SetupModuleKey, string>>,
   navLabel: "Set up your school",
   navSub: (done: number, total: number) => `${done} of ${total} done`,
