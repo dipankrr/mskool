@@ -1,8 +1,6 @@
 import { useMemo, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { Directory, File, Paths } from "expo-file-system";
-import * as Sharing from "expo-sharing";
 import { DRAFT_FIELDS, readDate, readGender, readPhone, readRelation, readYesNo } from "@repo/contracts/student-draft";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@repo/trpc";
@@ -18,6 +16,7 @@ import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
+import { pickSpreadsheet, saveFile, shareFile } from "../../lib/files";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, radius, spacing } from "../../theme/tokens";
@@ -25,8 +24,9 @@ import { rememberColumns, rememberedColumns, withRemembered } from "./excel-colu
 import { excelRows } from "./excel-rows";
 
 const t = copy.addMany.excel;
+/** A browser only downloads, so one button is enough there. */
+const canShare = Platform.OS !== "web";
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-const PICK_TYPES = [XLSX, "application/vnd.ms-excel", "text/csv", "text/comma-separated-values", "application/octet-stream"];
 
 type FileRead = inferRouterOutputs<AppRouter>["studentDraft"]["readFile"];
 type Picked = { name: string; read: FileRead };
@@ -110,32 +110,21 @@ export function ExcelScreen() {
     }
   };
 
-  const template = () => utils.client.studentDraft.template.query(target);
+  const template = async () => {
+    const out = await utils.client.studentDraft.template.query(target);
+    return { name: out.fileName, mimeType: XLSX, uti: "org.openxmlformats.spreadsheetml.sheet", content: { base64: out.base64 } };
+  };
 
   const share = () =>
     run("share", async () => {
-      const out = await template();
-      const file = new File(Paths.cache, out.fileName);
-      if (file.exists) file.delete();
-      file.write(out.base64, { encoding: "base64" });
-      await Sharing.shareAsync(file.uri, { mimeType: XLSX, UTI: "org.openxmlformats.spreadsheetml.sheet", dialogTitle: out.fileName });
+      const file = await template();
+      await shareFile(file, file.name);
     });
 
   const download = () =>
     run("download", async () => {
-      const out = await template();
-      if (Platform.OS !== "android") {
-        // iOS saves through the share sheet's "Save to Files".
-        const file = new File(Paths.cache, out.fileName);
-        if (file.exists) file.delete();
-        file.write(out.base64, { encoding: "base64" });
-        await Sharing.shareAsync(file.uri, { mimeType: XLSX, UTI: "org.openxmlformats.spreadsheetml.sheet" });
-        return;
-      }
-      const dir = await Directory.pickDirectoryAsync();
-      const file = dir.createFile(out.fileName, XLSX);
-      file.write(out.base64, { encoding: "base64" });
-      setNote(t.saved(out.fileName));
+      const file = await template();
+      if (await saveFile(file)) setNote(t.saved(file.name));
     });
 
   const put = async (read: FileRead, chosen: (string | null)[]) => {
@@ -171,10 +160,9 @@ export function ExcelScreen() {
 
   const pick = () =>
     run("pick", async () => {
-      const res = await File.pickFileAsync({ mimeTypes: PICK_TYPES });
-      if (res.canceled) return;
-      const file = res.result;
-      const read = await readFile.mutateAsync({ ...target, fileName: file.name, base64: await file.base64() });
+      const file = await pickSpreadsheet();
+      if (!file) return;
+      const read = await readFile.mutateAsync({ ...target, fileName: file.name, base64: file.base64 });
       if (read.rows.length === 0) {
         setError(t.empty);
         return;
@@ -255,18 +243,20 @@ export function ExcelScreen() {
               ))}
             </View>
             <View style={styles.buttons}>
-              <View style={styles.grow}>
-                <CapsuleButton
-                  style={styles.wide}
-                  title={t.share}
-                  icon="share"
-                  variant="secondary"
-                  onPress={() => void share()}
-                  loading={busy === "share"}
-                  disabled={busy !== null}
-                  testID="add-many-excel-share"
-                />
-              </View>
+              {canShare ? (
+                <View style={styles.grow}>
+                  <CapsuleButton
+                    style={styles.wide}
+                    title={t.share}
+                    icon="share"
+                    variant="secondary"
+                    onPress={() => void share()}
+                    loading={busy === "share"}
+                    disabled={busy !== null}
+                    testID="add-many-excel-share"
+                  />
+                </View>
+              ) : null}
               <View style={styles.grow}>
                 <CapsuleButton
                   style={styles.wide}
@@ -278,9 +268,11 @@ export function ExcelScreen() {
                 />
               </View>
             </View>
-            <ThemedText variant="meta" style={styles.center}>
-              {t.shareHint}
-            </ThemedText>
+            {canShare ? (
+              <ThemedText variant="meta" style={styles.center}>
+                {t.shareHint}
+              </ThemedText>
+            ) : null}
           </View>
 
           {note ? <Notice tone="positive" icon="checkCircle" message={note} /> : null}

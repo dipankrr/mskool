@@ -1,7 +1,5 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { File, Paths } from "expo-file-system";
-import * as Sharing from "expo-sharing";
 
 import { CapsuleButton } from "../../components/capsule-button";
 import { FormSheet } from "../../components/form-sheet";
@@ -9,6 +7,7 @@ import { SwitchRow } from "../../components/switch-row";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveBranchName, useActiveContext } from "../../hooks/use-active-context";
 import { thrownMessage } from "../../lib/errors";
+import { shareFile } from "../../lib/files";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
@@ -33,12 +32,12 @@ export function StaffExportSheet({ count, onClose }: { count: number; onClose: (
     setError(null);
     try {
       const out = await exporter.mutateAsync({ organizationId, schoolId, teaching, roles, personal, includeLeft });
-      const file = new File(Paths.cache, out.fileName);
-      if (file.exists) file.delete();
-      file.create();
       // A byte-order mark so Excel reads names in Indian scripts correctly.
-      file.write(`﻿${out.csv}`);
-      await Sharing.shareAsync(file.uri, { mimeType: "text/csv", UTI: "public.comma-separated-values-text", dialogTitle: "Staff list" });
+      const text = `\uFEFF${out.csv}`;
+      await shareFile(
+        { name: out.fileName, mimeType: "text/csv", uti: "public.comma-separated-values-text", content: { text } },
+        "Staff list",
+      );
       onClose();
     } catch (cause) {
       setError(thrownMessage(cause));
