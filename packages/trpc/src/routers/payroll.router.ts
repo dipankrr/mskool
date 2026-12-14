@@ -45,8 +45,9 @@ import {
   updatePayrollSettingsInput,
 } from "@repo/contracts";
 import { isAssignmentExpired, type UserAuthCache } from "@repo/authz";
-import { payrollBooksService, payrollMoneyService, payrollRunService, payrollService, type PayActor } from "@repo/services";
+import { branchSettingsCopyService, payrollBooksService, payrollMoneyService, payrollRunService, payrollService, type PayActor } from "@repo/services";
 import { z } from "zod";
+import { branchListSchema, fromBranchInput, otherBranches, requireAt } from "../other-branch";
 import { protectedProcedure, router, staffProcedure } from "../trpc";
 
 /**
@@ -156,6 +157,17 @@ export const payrollRouter = router({
     .input(updatePayrollSettingsInput)
     .output(ok)
     .mutation(({ ctx, input }) => payrollService.updateSettings(ctx.scope, actorOf(ctx), input)),
+  /** Pay settings from another branch this person runs too. Never its salaries (G12). */
+  copySources: manage()
+    .output(branchListSchema)
+    .query(async ({ ctx, input }) => branchSettingsCopyService.sources(ctx.organizationId, await otherBranches(ctx, input.schoolId, "payroll:manage"), "payroll")),
+  copySettingsFrom: manage()
+    .input(fromBranchInput)
+    .output(ok)
+    .mutation(async ({ ctx, input }) => {
+      await requireAt(ctx, input.fromSchoolId, ["payroll:manage"]);
+      return branchSettingsCopyService.payroll(ctx.scope, actorOf(ctx), input.fromSchoolId);
+    }),
   setSalary: manage()
     .input(setSalaryInput)
     .output(z.object({ keptMonth: z.string().nullable(), addedTo: z.string().nullable(), arrears: salaryPreviewSchema.shape.arrears }))

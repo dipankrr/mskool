@@ -36,8 +36,9 @@ import {
   updateCheckInInput,
   updateStaffAttendanceInput,
 } from "@repo/contracts";
-import { staffAttendanceService, staffCalendarService, staffCheckInService, staffLeaveService } from "@repo/services";
+import { branchSettingsCopyService, staffAttendanceService, staffCalendarService, staffCheckInService, staffLeaveService } from "@repo/services";
 import { z } from "zod";
+import { branchListSchema, fromBranchInput, otherBranches, requireAt } from "../other-branch";
 import { protectedProcedure, router, staffProcedure } from "../trpc";
 
 /**
@@ -188,6 +189,17 @@ export const staffAttendanceRouter = router({
       .input(saveLeaveTypeInput)
       .output(ok)
       .mutation(({ ctx, input }) => staffCalendarService.saveType(ctx.scope, input)),
+    /** Leave types and attendance rules from another branch this person runs too (G12). */
+    copySources: manage()
+      .output(branchListSchema)
+      .query(async ({ ctx, input }) => branchSettingsCopyService.sources(ctx.organizationId, await otherBranches(ctx, input.schoolId, "staff_attendance:manage"), "attendance")),
+    copyFrom: manage()
+      .input(fromBranchInput)
+      .output(ok)
+      .mutation(async ({ ctx, input }) => {
+        await requireAt(ctx, input.fromSchoolId, ["staff_attendance:manage"]);
+        return branchSettingsCopyService.attendance(ctx.scope, input.fromSchoolId);
+      }),
     archiveType: manage()
       .input(archiveLeaveTypeInput)
       .output(ok)
