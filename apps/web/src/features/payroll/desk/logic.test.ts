@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dueDate, EMPTY_ROW, firstNames, gridTotals, monthsOfYear, monthsToReturn, pasteInto, readRupees, rowProblem, slipFigure, spread, type PayTarget } from "./logic";
+import { dueDate, EMPTY_ROW, lastCheck, reasonFor, reasonOf, firstNames, gridTotals, monthsOfYear, monthsToReturn, pasteInto, readRupees, rowProblem, slipFigure, spread, type PayTarget } from "./logic";
 
 const target = (id: string, left: string): PayTarget => ({ kind: "month", id, staffId: "s", name: "Sunita", month: "2026-10", left });
 
@@ -60,4 +60,21 @@ it("earned less deductions is always the net pay", () => {
     expect(slipFigure(s, "earned") - slipFigure(s, "cuts")).toBe(slipFigure(s, "net"));
     expect(slipFigure(s, "cuts") >= 0n).toBe(true);
   }
+});
+
+describe("last month's pay beside a usual month", () => {
+  const row = { ...EMPTY_ROW, amount: "32000", pf: "1800", tax: "150" };
+  it("compares only a monthly salary with a figure to compare", () => {
+    expect(lastCheck(row).state).toBe("none");
+    expect(lastCheck({ ...row, last: "30050" }).state).toBe("same");
+    expect(lastCheck({ ...row, kind: "daily", last: "9000" }).state).toBe("none");
+  });
+  it("a reason answers that difference only", () => {
+    const open = lastCheck({ ...row, last: "29000" });
+    expect(open).toEqual({ state: "open", diff: BigInt(105000) });
+    const answered = { ...row, last: "29000", why: reasonFor("A bonus", open.diff) };
+    expect(lastCheck(answered).state).toBe("answered");
+    expect(reasonOf(answered, open.diff)).toBe("A bonus");
+    expect(lastCheck({ ...answered, amount: "33000" }).state).toBe("open");
+  });
 });

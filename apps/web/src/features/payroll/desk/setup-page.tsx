@@ -5,13 +5,14 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Spinner } from "@/components/ui/spinner";
+import { fromPaise, toPaise } from "@/lib/money";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
 import { longDate, monthLong, rupees, type PayWay, usePayrollScope, useSave, type PayPerson } from "./data";
-import { dueDate, EMPTY_ROW, GRID_COLS, gridTotals, pasteInto, readRupees, rowIsSet, rowProblem, shiftMonth, type Grid, type GridCol, type GridRow } from "./logic";
-import { Card, Choice, Failed, PageHead, PersonCell, TableSkeleton, btn, inputClass, th } from "./ui";
+import { dueDate, EMPTY_ROW, GRID_COLS, gridTotals, lastCheck, pasteInto, reasonFor, reasonOf, readRupees, rowIsSet, rowProblem, shiftMonth, type Grid, type GridCol, type GridRow } from "./logic";
+import { Card, Choice, DeskDialog, Failed, PageHead, PersonCell, TableSkeleton, btn, inputClass, th } from "./ui";
 
 const t = c.setup;
 const keyOf = (schoolId: string) => `mskool.payroll-setup.${schoolId}`;
@@ -75,6 +76,7 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
   const [way, setWay] = useState<PayWay>("track");
   const [dueDay, setDueDay] = useState(1);
   const [pasted, setPasted] = useState(0);
+  const [checking, setChecking] = useState(false);
   const table = useRef<HTMLTableElement>(null);
   useEffect(() => keepDraft(scope.schoolId, grid), [grid, scope.schoolId]);
 
@@ -101,6 +103,12 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
     setGrid(result.grid);
     setPasted(result.cells);
   };
+
+  // Only full payroll works the pay out, so only there can a wrong salary hide (G14).
+  const cols = way === "full" ? GRID_COLS : GRID_COLS.filter((col) => col !== "last");
+  const differ = way === "full" ? (people ?? []).filter((p) => ["open", "answered"].includes(lastCheck(grid[p.staffId]).state)) : [];
+  const unanswered = differ.filter((p) => lastCheck(grid[p.staffId]).state === "open").length;
+  const blank = way === "full" ? order.filter((id) => grid[id]?.kind === "monthly" && rowIsSet(grid[id]) && !grid[id]!.last).length : 0;
 
   const submit = () =>
     void save(
@@ -177,7 +185,7 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
           ) : null}
         </div>
         <div className="overflow-x-auto">
-          <table ref={table} className="w-full min-w-[1060px] border-separate border-spacing-0 text-[13.5px]">
+          <table ref={table} className={cn("w-full min-w-[1060px] border-separate border-spacing-0 text-[13.5px]", way === "full" && "min-w-[1090px]")}>
             <thead>
               <tr>
                 <th className="pl-[18px]" />
@@ -187,6 +195,7 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
                 <th colSpan={3} className="border-l px-3 pt-3 text-left text-xs font-semibold">
                   {t.groupOld}
                 </th>
+                {way === "full" ? <th className="border-l px-3 pt-3 text-left text-xs font-semibold">{t.groupCheck}</th> : null}
               </tr>
               <tr>
                 <th className={cn(th, "pl-[18px]")}>{t.cols.person}</th>
@@ -194,17 +203,18 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
                 <th className={cn(th, "w-[130px] px-1.5 text-right")}>{t.cols.amount}</th>
                 <th className={cn(th, "w-[104px] px-1.5 text-right")}>{t.cols.pf}</th>
                 <th className={cn(th, "w-[104px] px-1.5 text-right")}>{t.cols.tax}</th>
-                <th className={cn(th, "w-[140px] border-l pr-1.5 pl-3 text-right")}>{t.cols.advance}</th>
+                <th className={cn(th, "w-[128px] border-l pr-1.5 pl-3 text-right")}>{t.cols.advance}</th>
                 <th className={cn(th, "w-[124px] px-1.5 text-right")}>{t.cols.back}</th>
-                <th className={cn(th, "w-[148px] pr-[18px] pl-1.5 text-right")}>{t.cols.owed}</th>
+                <th className={cn(th, "w-[132px] pr-[18px] pl-1.5 text-right")}>{t.cols.owed}</th>
+                {way === "full" ? <th className={cn(th, "w-[128px] border-l pr-[18px] pl-3 text-right")}>{t.cols.last}</th> : null}
               </tr>
             </thead>
             <tbody>
               {!people ? (
-                <TableSkeleton cols={8} />
+                <TableSkeleton cols={cols.length + 1} />
               ) : (
                 people.map((p, i) => {
-                  const row = grid[p.staffId] ?? EMPTY_ROW;
+                  const row = { ...EMPTY_ROW, ...grid[p.staffId] };
                   const wrong = rowProblem(row);
                   const locked = own.has(p.staffId);
                   return (
@@ -213,8 +223,8 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
                         <PersonCell person={p} size={30} />
                         {wrong ? <span className="block text-xs text-danger">{t.problem[wrong]}</span> : locked ? <span className="block text-xs text-muted-foreground">{t.own}</span> : null}
                       </td>
-                      {GRID_COLS.map((col) => (
-                        <td key={col} className={cn(col === "advance" && "border-l !pl-3", col === "owed" && "!pr-[18px]")}>
+                      {cols.map((col) => (
+                        <td key={col} className={cn((col === "advance" || col === "last") && "border-l !pl-3", (col === "owed" || col === "last") && "!pr-[18px]")}>
                           {col === "kind" ? (
                             <select
                               data-cell={`${i}-${col}`}
@@ -239,7 +249,7 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
                               placeholder={col === "back" && row.advance ? t.allAtOnce : undefined}
                               inputMode="numeric"
                               autoComplete="off"
-                              disabled={locked || (col === "back" && !row.advance && !row.back) || (row.kind === "none" && (col === "amount" || col === "pf" || col === "tax"))}
+                              disabled={locked || (col === "back" && !row.advance && !row.back) || (row.kind === "none" && (col === "amount" || col === "pf" || col === "tax")) || (row.kind !== "monthly" && col === "last")}
                               value={row[col]}
                               onFocus={(e) => e.currentTarget.select()}
                               onChange={(e) => {
@@ -261,7 +271,7 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
           </table>
         </div>
       </Card>
-      <p className="mt-3 text-[12.5px] text-muted-foreground">{t.gridNote}</p>
+      <p className="mt-3 text-[12.5px] text-muted-foreground">{way === "full" ? `${t.gridNote.replace("last three columns", "From before mskool columns")} ${t.gridNoteFull}` : t.gridNote}</p>
 
       <div className="sticky bottom-5 z-20 mt-5 flex items-center gap-4 rounded-[14px] bg-foreground py-3 pr-3 pl-5 text-[13.5px] text-white shadow-pop">
         <span className="min-w-0">
@@ -269,13 +279,60 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
             {t.filled(totals.set, order.length, rupees(totals.monthly))}
             {totals.daily ? t.daily(totals.daily) : null}
           </b>
-          <span className={cn("block truncate text-[12.5px]", totals.wrong ? "text-[#FFB4AB]" : "text-white/60")}>{totals.wrong ? t.fix(totals.wrong) : without && totals.set ? t.emptyOk(without) : t.kept}</span>
+          <span className={cn("block truncate text-[12.5px]", totals.wrong ? "text-[#FFB4AB]" : "text-white/60")}>{totals.wrong ? t.fix(totals.wrong) : unanswered ? t.check.open(unanswered) : without && totals.set ? t.emptyOk(without) : blank ? t.check.blank(blank) : t.kept}</span>
         </span>
-        <button type="button" className={cn(btn.pri, "ml-auto")} disabled={starting || totals.wrong > 0 || totals.set === 0} onClick={submit}>
+        <button type="button" className={cn(btn.pri, "ml-auto")} disabled={starting || totals.wrong > 0 || totals.set === 0} onClick={() => (differ.length ? setChecking(true) : submit())}>
           {starting ? <Spinner /> : null}
           {t.start}
         </button>
       </div>
+      {checking && differ.length ? (
+        <DeskDialog title={t.check.title} body={t.check.body} confirm={t.start} xwide pending={starting} disabled={unanswered > 0 || totals.wrong > 0} onClose={() => setChecking(false)} onSubmit={submit}>
+          <div className="max-h-[52vh] overflow-auto">
+            <table className="w-full min-w-[640px] text-[13.5px]">
+              <thead>
+                <tr>
+                  <th className={th}>{t.check.cols.person}</th>
+                  <th className={cn(th, "text-right")}>{t.check.cols.usual}</th>
+                  <th className={cn(th, "text-right")}>{t.check.cols.last}</th>
+                  <th className={cn(th, "text-right")}>{t.check.cols.diff}</th>
+                  <th className={cn(th, "pl-4")}>{t.check.cols.why}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {differ.map((p) => {
+                  const row = grid[p.staffId]!;
+                  const { diff, state } = lastCheck(row);
+                  const last = toPaise(row.last);
+                  return (
+                    <tr key={p.staffId} className="[&>td]:border-b [&>td]:py-2">
+                      <td>
+                        <b className="font-semibold">{p.name}</b>
+                        {!row.pf && diff > 0n && Number(row.amount) >= 15000 ? <span className="block text-xs text-caution">{t.check.noPf}</span> : null}
+                      </td>
+                      <td className="text-right tabular-nums">{rupees(fromPaise(last + diff))}</td>
+                      <td className="text-right tabular-nums">{rupees(row.last)}</td>
+                      <td className={cn("text-right font-semibold whitespace-nowrap tabular-nums", state === "open" ? "text-caution" : "text-muted-foreground")}>
+                        {diff > 0n ? "+" : "−"}
+                        {rupees(fromPaise(diff > 0n ? diff : -diff))}
+                      </td>
+                      <td className="!pl-4">
+                        <select className={cn(inputClass, "min-w-[190px]")} aria-label={`${t.check.cols.why}, ${p.name}`} value={reasonOf(row, diff)} onChange={(e) => change(p.staffId, { why: reasonFor(e.target.value, diff) })}>
+                          <option value="">{t.check.pick}</option>
+                          {t.check.reasons.map((r) => (
+                            <option key={r}>{r}</option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {blank ? <p className="text-[12.5px] text-muted-foreground">{t.check.blank(blank)}</p> : null}
+        </DeskDialog>
+      ) : null}
     </div>
   );
 }

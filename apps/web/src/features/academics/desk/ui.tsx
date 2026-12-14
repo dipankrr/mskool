@@ -50,6 +50,7 @@ export function DeskDialog({
   danger,
   disabled,
   wide,
+  xwide,
   onClose,
   onSubmit,
 }: {
@@ -65,12 +66,14 @@ export function DeskDialog({
   danger?: boolean;
   disabled?: boolean;
   wide?: boolean;
+  /** For a table. */
+  xwide?: boolean;
   onClose: () => void;
   onSubmit: () => void;
 }) {
   return (
     <Dialog open onOpenChange={(open) => (!open && !pending ? onClose() : undefined)}>
-      <DialogContent className={cn(wide && "sm:max-w-[560px]")}>
+      <DialogContent className={cn(wide && "sm:max-w-[560px]", xwide && "sm:max-w-[780px]")}>
         <DialogHeader>
           <DialogTitle className="font-heading text-xl font-semibold">{title}</DialogTitle>
           {body ? <DialogDescription>{body}</DialogDescription> : null}

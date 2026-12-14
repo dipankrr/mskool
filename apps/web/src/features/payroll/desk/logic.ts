@@ -57,11 +57,11 @@ export function monthsToReturn(amount: bigint, monthly: bigint): number {
 
 // ── The setup grid ─────────────────────────────────────────────────────────
 
-export const GRID_COLS = ["kind", "amount", "pf", "tax", "advance", "back", "owed"] as const;
+export const GRID_COLS = ["kind", "amount", "pf", "tax", "advance", "back", "owed", "last"] as const;
 export type GridCol = (typeof GRID_COLS)[number];
-export type GridRow = { kind: "monthly" | "daily" | "none"; amount: string; pf: string; tax: string; advance: string; back: string; owed: string };
+export type GridRow = { kind: "monthly" | "daily" | "none"; amount: string; pf: string; tax: string; advance: string; back: string; owed: string; last: string; why?: string };
 export type Grid = Record<string, GridRow>;
-export const EMPTY_ROW: GridRow = { kind: "monthly", amount: "", pf: "", tax: "", advance: "", back: "", owed: "" };
+export const EMPTY_ROW: GridRow = { kind: "monthly", amount: "", pf: "", tax: "", advance: "", back: "", owed: "", last: "" };
 
 function readKind(raw: string): GridRow["kind"] | null {
   const text = raw.trim().toLowerCase();
@@ -132,6 +132,20 @@ export function rowProblem(row: GridRow): "cuts" | "back" | "salary" | null {
 
 /** Someone with a salary typed, or marked as not paid here. */
 export const rowIsSet = (row: GridRow | undefined) => Boolean(row && (row.kind === "none" || amountOf(row.amount) > ZERO));
+
+/**
+ * A usual month here against what the school paid last month (rules G8, G9).
+ * Paid by the day depends on the days worked, so it isn't compared. A reason
+ * answers one exact difference: change a figure and it is asked again.
+ */
+export function lastCheck(row: GridRow | undefined): { state: "none" | "same" | "answered" | "open"; diff: bigint } {
+  if (!row || row.kind !== "monthly" || !row.last || !rowIsSet(row)) return { state: "none", diff: ZERO };
+  const diff = amountOf(row.amount) - amountOf(row.pf) - amountOf(row.tax) - amountOf(row.last);
+  if (diff === ZERO) return { state: "same", diff };
+  return { state: reasonOf(row, diff) ? "answered" : "open", diff };
+}
+export const reasonFor = (reason: string, diff: bigint): string => (reason ? `${diff}|${reason}` : "");
+export const reasonOf = (row: GridRow, diff: bigint): string => (row.why?.startsWith(`${diff}|`) ? row.why.slice(String(diff).length + 1) : "");
 
 export function gridTotals(grid: Grid, order: readonly string[]) {
   const rows = order.map((id) => grid[id]).filter((r): r is GridRow => Boolean(r));
