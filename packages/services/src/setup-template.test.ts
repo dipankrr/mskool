@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { moveFees } from "./setup-copy.service";
+import { moveFees } from "./setup-copy-fees";
 
 import { DEFAULT_TEMPLATE_ANSWERS, GRADING_PRESETS, boardOfSchool, buildTemplateDraft, passRuleName, schoolBoardOf, gradingProblem, classKey, coversDay, fitPeriods, matchClasses, moveTerms, placeClasses, sameDayIn, shiftDate, templateDraftSchema, termsFor } from "@repo/contracts/setup-template";
 
