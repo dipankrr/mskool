@@ -27,12 +27,13 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **Payroll (ADR-088), staff attendance (ADR-089) and phone check-in (ADR-090)**: built on the web and on the phone; staff see their own days, leave and slips. What was not walked is in the three `.kilo/plans/2026-12-14-*.md` files. Needs a new app build (`expo-location`). Next parts: full payroll, staff asking for leave, a "Phones in use" list.
 - **Fees tab (phone, `fees-tab-v7.html` in the Mint colours of `fees-tab-colors.html`)**: built, see the Done log. Not walked: iOS, TalkBack, a real phone, a closed session, paused dues, a teacher without `fee_report:read`. Open ideas: remind everyone who owes in one go; whether the Students tab takes the mint too. In Android menus the clock turns white on the mint while a menu is open.
 - **Students tab (phone, `students-tab-v7.html`)**: built, see the Done log. Not walked: iOS, TalkBack, a real phone, a school with over 50 students in one list on the new side labels. A phone search skips a parent's second number.
+- **Marks desk (bulk marks entry)**: mockup `docs/design/mobile/prototype/marks-desk.html` (role-aware queue of papers, own keypad with auto-next, down a subject / across a student / class grid, bulk fill). Waiting on the owner's review and 6 open questions; needs `exam.marks.desk` and `exam.marks.classSheet` reads. Not built.
 - **Timetable**: mockup `docs/design/mobile/prototype/timetable.html` (typed-in grid, clash checks, no rooms). Whether bell times are in scope is still open. There is no screen or backend for it yet.
 - **Family app, the other tabs**: Attendance, Homework, Fees and Exams are unchanged since before the Home rebuild. They need backend that does not exist yet: timetable reads, class diary, exam marks for families, notices.
 - **Attendance, owner decisions**: Holidays tab with filter chips or holidays only; share the absentee list after a save; import a CSV/.ics file instead of paste (a file picker needs a native rebuild).
 - **`ShellBar` on Attendance, Students, Homework and Fees**: waiting on the owner. Each screen has its own header now.
 - **Homework**: push notifications; match and file quiz types.
-- **ID cards**: the web print page should read the server HTML, so there is one renderer.
+- **Web Staff, School settings, Print desks (2026-12-10)**: not walked: staff export CSV, move branch, extend a role, closing session fees, reopen and run a session, add or close a branch, adding an ID or report card design, a real printer. Staff attendance and Certificates stay Soon (no backend).
 - **Landing site (`apps/site`)**: Privacy and Terms pages, a native read of the Hindi and Bengali, self-hosted fonts, a check on a real phone. Its hosting is not written down in `docs/DEPLOYMENT.md`.
 - **API in production**: the API is up on Hostinger with both workers off (see the API deploy entry in the Done log). Still open: a cron entry point so the workers can run there, a production Neon branch and migration run, and a mobile build against `https://api.mskool.in`.
 - **Object storage in production**: bucket and env set-up.
@@ -45,8 +46,8 @@ What is still open, one line each. Last checked against git and the code on 2026
 ### Not checked on a device
 
 - **Add many (ADR-084)**: Excel (template, Share, Download, our filled template, an old program's CSV with matching) walked on the emulator 2026-12-07, plus a register saved by Excel itself (merged title, Sr No, section column, 30 students saved with "Saving 12 of 30"); not walked: a WPS file, iOS (Download goes through the share sheet there). Sheet and editor rebuilt to mockup C1/C2/C4/D1 and walked on the emulator (board, sheet, field bar with Next and pickers, sideways scroll, row sheet, To fix, column menu, Add a row). Not walked: Save and the popup, photos after save, the paper flow with a real chatbot reply, "Same child?", Set all, the Columns sheet, the saved sheet, a whole-class draft, 1.3x text, a small phone.
-- **Add many on the web (2026-12-10)**: walked in the browser (see Done log). Not walked: "Same child?" compare, Use the next number, Columns picker, template download opening in Excel, a real .xlsx, a real chatbot reply, a 200-row sheet's speed, Bengali/Hindi input-method typing, a teacher login.
 - **The phone app in a browser (2026-12-14)**: pop-ups, date and time pickers, printing, Excel in and out, the staff export and photo uploads have web versions (`*.web.ts` in `src/lib`; `date-time-picker`, `bottom-sheet` and `switch` in `src/components`; lint blocks the originals). Dropdowns and small sheets work inside form sheets. All admin screens were swept at phone width for squeezed or cut-off text; a teacher login, the signed-in family app and wide windows were not. Open: pull to refresh does nothing. Before photos upload on the live site, its address must be in `CORS_ORIGIN` and `pnpm storage:cors` run against the prod buckets. Not checked: the print window in a phone browser (Android Chrome, iPhone Safari), Safari, Firefox, a printed page on paper.
+- **Add many on the web (2026-12-10)**: walked in the browser (see Done log). Not walked: "Same child?" compare, Use the next number, Columns picker, template download opening in Excel, a real .xlsx, a real chatbot reply, a 200-row sheet's speed, Bengali/Hindi input-method typing, a teacher login.
 - **Fees hardening (2026-11-26)**: none walked. Walk: a fee line with dues shows how often as locked; admit with New admission / Already studying; the fee page's new-admission tile both ways; pause and restore wording; months and due day with "also update fees"; a session moving to Closing, Close (with a pending cheque refused first), Reopen with a reason; a refund in a closed session with "money back only"; Every due → Cancelled → a due staff cancelled → "Owe it again" with a note, and an automatic one showing why it can't; Reopen hidden for a principal.
 
 - **Onboarding fixes (2026-11-26)**: none walked on a phone yet. Walk a fresh school: provision, join with the code, session, classes and sections, deactivate and Bring back, admit with father and mother on one number, Move to another class or section, correct an admission number, a retried Admit on a cut network.
@@ -68,6 +69,8 @@ What is still open, one line each. Last checked against git and the code on 2026
 ---
 
 ## Done log (newest first)
+
+**PLAY STORE: PRIVACY AND DELETE ACCOUNT LINKS, 2026-12-19.** `components/legal-links.tsx`, under the staff account popup and the family Profile screen; both open mskool.in pages, nothing is deleted in the app (9a37a6f). **Gates:** mobile check-types, lint on the touched files, jest 986; `@repo/site` check-types fails here on a missing `@emnapi/runtime`, and older test files in `@repo/trpc` do not type check. **Seen:** the staff popup in the web preview. **Not seen:** the family Profile screen, a phone build.
 
 ### 2026-12-15 — Fees tab on the phone, rebuilt around who owes and who is paying
 
@@ -102,6 +105,20 @@ What is still open, one line each. Last checked against git and the code on 2026
 - The sheet is a spreadsheet: one input over the selected cell (IME-safe), Enter/Tab/arrows/F2/Delete, Ctrl C/V/Z/D, F8 next to fix, pick lists that read shorthand, Ctrl V of an Excel block (a header row is matched by name), column menu, row ticks with bulk set/delete, delete with undo. Photos are not in the web sheet: the Done dialog links to Students › Photos.
 - Walked in the browser (Class 8, dev DB): typed rows, pasted a 4-row block with headers, fixed in To fix, Save with the "3 ready, 1 to fix" confirm → 3 students saved (A-101..A-103, still in Class 8 A), corrected one in the saved sheet, paper reply with a skipped line and a `?`, a CSV with old-software headers and matching, select all → delete. Gates: web check-types (src only; the other dev server's .next/dev types were mid-write) and lint on the touched files.
 
+### 2026-12-10 — Web Exams & results desk (0d25467 on feat/web-shell, not pushed)
+
+- Exams list, one exam (Papers date sheet, Marks progress, Results, Attendance check, moves), marks entry sheet, Results page and one class's result (publish, hold, release, adjust, correct, remarks, lock), Exam setup (six tabs). Old v1 web exam screens removed. No mockup (owner's call).
+- Walked in the browser: new exam → papers added, dates filled, marking changed, saved → Finish papers → Start exam days → Open marks entry → marks, AB, MED, over-max and remarks on the sheet; a class result's remark, hold, release and publish; all six setup tabs load.
+- Fixed in the walk: pressing A or M on the sheet lost the save; the parts lock showed the sheet read-only; over-max said "didn't save".
+- Open: setup saves, eligibility allow/undo, lock/unlock, re-issue and correct not walked; teacher login not walked. **Server bug found:** the move to Results and `exam.progress` count every student in the class, not only those who take an optional subject, so a class with an optional subject can never move to Results (`findEntryGaps` in exam-config.service.ts).
+
+### 2026-12-10 — Web desks: Staff, School settings, Print & documents (on feat/web-shell, not pushed)
+
+- Staff (aeb6abc): list with tabs and search, a person's page (teaching, details, app sign-in, roles, history), add with live phone check, invite code, leave / suspend / mark as left with handover, move branch, export; Roles & access with a save review.
+- School settings (9301356): Sessions (run, edit with calendar preview, close fees, reopen), Branches, Admission numbers (was Soon).
+- Print & documents (12d0e70): Admit cards and Admission slips (new on web), ID cards (now the server HTML, one renderer), Report cards from published snapshots, Card designs with pictures. Old /students/id-cards and /exams/report-cards redirect.
+- Gates: web check-types and lint on the touched files. Walked in the browser: every page loads; each print page produced its document; staff and settings saves listed in Resume here.
+
 ### 2026-12-07 — Add many students (ADR-084)
 
 - Server (97c99a2): `student_draft_rows` (migration 0078), `@repo/contracts/student-draft`
@@ -125,6 +142,16 @@ What is still open, one line each. Last checked against git and the code on 2026
   ~140 s (was ~10 s each). Opening the sheet after an import is ~28 s for 30 rows: the phone
   loads the whole sheet about four times.
 
+### 2026-12-05 — App id renamed to `in.mskool.school`
+
+- `apps/mobile/app.json`: `android.package` is `in.mskool.school` (was `com.mskool.app`),
+  version 1.4.0, versionCode 5. iOS `bundleIdentifier` left as `com.mskool.app`.
+- `packages/services/src/admission-slip.service.ts`: the slip's `APP_STORE_URL` follows the
+  same id, so the QR and the installed app can no longer disagree.
+- `apps/mobile/e2e/` (three flows, `run-android.mjs`, README): `appId` updated to match.
+- A different applicationId is a **different app** to Android: `com.mskool.app` installs must
+  be uninstalled or they sit beside the new one, and this cannot upgrade them in place.
+
 ### 2026-12-03 — Admission slips (ADR-083)
 
 - Server: contracts, fee lines and fitting rules, renderer, service, `student.admissionSlip.*`
@@ -133,7 +160,8 @@ What is still open, one line each. Last checked against git and the code on 2026
   date range, class and balance chips. Mockup `docs/design/mobile/prototype/admission-slip.html`.
 - Walked on the emulator: Print screen list, print sheet, bulk PDF (two copies). **Not walked:**
   Done-screen card and collect-first, profile entry, range sheet, custom dates, full page, Share,
-  a real printer, iOS. `app.json` still says `com.mskool.app`; the QR points at `in.mskool.app`.
+  a real printer, iOS. The app id is `in.mskool.school` and the slip's QR uses the same id
+  (renamed 2026-12-05; it was `com.mskool.app` against a QR pointing at `in.mskool.app`).
 
 ### 2026-11-26 — Fees: year simulation, parallel tests, review fixes (ADR-082 amended)
 
@@ -224,10 +252,21 @@ recorded on the session. **Gates:** `pnpm check-types` 9/9, `pnpm build:api` gre
 the Hostinger deploy itself (needs a pushed
 `main`), a production Neon branch and migration run, a mobile build against
 `https://api.mskool.in`, and a finishing cron entry point. Review 2026-11-05 corrected the
-Hostinger settings: Express output stays empty, entry is root-relative
-`apps/api/dist/index.mjs`. Hostinger stops idle processes, so both in-process workers must stay
+Hostinger settings: application type `Other` exposes the API-only `build:hostinger` selector (the
+Express preset would auto-run the root all-workspace `build`); output stays empty and entry is
+root-relative `apps/api/dist/index.mjs`. Hostinger stops idle processes, so both in-process workers must stay
 disabled there until cron exists (or the API moves to an always-on host). First smoke test uses
 the temporary URL and existing fake-data services; connect `api.mskool.in` after it passes.
+The env review added every worker knob to `.env.example` and Turbo's pass-through, and hosted
+OpenAPI now derives its server URL from `BETTER_AUTH_URL` instead of advertising localhost.
+Hostinger's install honors `NODE_ENV=production` and skips devDependencies; its env-level pnpm
+override was ineffective and its UI does not accept free-text commands, so the selectable root
+script `build:hostinger` explicitly runs `pnpm install --prod=false --frozen-lockfile` before
+delegating to `build:api`; `CI=true` and `confirmModulesPurge=false` make the replacement of
+Hostinger's production-only module tree non-interactive. The running app remains in production
+mode. The first hosted boot then failed on `HOMEWORK_WORKER_DISABLED`; the value in the hosting
+dashboard was misspelled, not the application. Correcting it to `true` and redeploying brought
+the API up (`/health` reports `ok: true` and both sweepers `enabled: false`).
 
 **FAMILY READS BACKEND - ON `main`, 2026-11-07, NOT PUSHED.** ADR-062, migration 0047; plan `.kilo/plans/2026-11-07-family-reads.md`. New routes, ownership only: `portalAttendance.month / overview / ranking` (so-far counts, section ranking with ties, top 10 with full names, 15-day minimum for term and year, half the month's days so far for a month), `portalFees.summary / payment / receipt / statement` (the admin student fee page's figures, no concession reasons or staff fields), `portalExam.schedule.list / detail` (the child's date sheet, never drafts or marks). A child outside the login is NOT_FOUND; the school comes from the child. `attendance_policies.family_ranking_visible` (default on) hides the top 10, with a switch on the mobile marking policy. **Each environment:** `pnpm db:migrate` (done on the `.env` dev database). **Gates:** check-types 9/9, lint 0 errors, services 227, trpc 42, mobile attendance 102, `check:openapi`, `portal-family.integration.test.ts` 11/11, attendance counting integration 5/5. **Not run:** `smoke:authz` (new portal checks added; needs an empty database and a running API). **Not walked:** the ranking switch on a device. **Next:** the owner finalises the family design, then screens: login and shell first.
 

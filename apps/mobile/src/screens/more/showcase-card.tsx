@@ -8,7 +8,7 @@ import { colors } from "../../theme/brand-admin";
 import { radius, spacing, touch } from "../../theme/tokens";
 
 /** The rules that box the links: a full pixel, darker than the app's hairline. */
-const RULE = "rgba(16, 24, 40, 0.14)";
+const RULE = "rgba(16, 24, 40, 0.07)";
 
 /** One area's colour: the icon square and the wash behind the card's top. */
 export type Hue = { fg: string; tint: string };

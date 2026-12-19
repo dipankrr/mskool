@@ -1171,7 +1171,7 @@ function SaveButton({
             >
               {`${counts.marked}/${total}`}
               <ThemedText variant="bodyStrong" color={colors.accentDeep} style={styles.saveMore}>
-                {` – ${copy.attendance.marking.saveRemaining(total - counts.marked)}`}
+                {`  ·  ${copy.attendance.marking.saveRemaining(total - counts.marked)}`}
               </ThemedText>
             </ThemedText>
           ) : (
