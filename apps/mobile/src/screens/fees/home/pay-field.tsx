@@ -10,48 +10,74 @@ const HEIGHT = 56;
 
 /**
  * The daily job: taking money. It floats half over the mint's edge and stays at
- * the top while the page scrolls, with the mint behind its upper half.
+ * the top while the page scrolls, with the mint behind its upper half. Print
+ * lists sits beside it as a square button, when the person may print.
  */
-export function PayField({ onFind, onCollect }: { onFind: () => void; onCollect: () => void }) {
+export function PayField({
+  onFind,
+  onCollect,
+  onPrint,
+}: {
+  onFind: () => void;
+  onCollect: () => void;
+  onPrint?: () => void;
+}) {
   return (
     <View style={styles.strip}>
       <View style={styles.mint} pointerEvents="none" />
-      <View style={styles.field}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={words.whoIsPaying}
-          accessibilityHint={words.findHint}
-          onPress={onFind}
-          style={({ pressed }) => [styles.find, pressed ? styles.dim : null]}
-          testID="fees-find"
-        >
-          <AppIcon name="search" size={20} color={colors.muted} />
-          <ThemedText
-            color={colors.muted}
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.2}
-            style={styles.prompt}
+      <View style={styles.row}>
+        <View style={styles.field}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={words.whoIsPaying}
+            accessibilityHint={words.findHint}
+            onPress={onFind}
+            style={({ pressed }) => [styles.find, pressed ? styles.dim : null]}
+            testID="fees-find"
           >
-            {words.whoIsPaying}
-          </ThemedText>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={words.collect}
-          accessibilityHint={words.collectHint}
-          hitSlop={{ top: 7, bottom: 7, right: 7 }}
-          onPress={onCollect}
-          style={({ pressed }) => [styles.collect, pressed ? styles.dim : null]}
-          testID="fees-collect"
-        >
-          <ThemedText
-            color={colors.onAccent}
-            maxFontSizeMultiplier={1.2}
-            style={styles.collectText}
+            <AppIcon name="search" size={20} color={colors.muted} />
+            <ThemedText
+              color={colors.muted}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={styles.prompt}
+            >
+              {words.whoIsPaying}
+            </ThemedText>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={words.collect}
+            accessibilityHint={words.collectHint}
+            hitSlop={{ top: 7, bottom: 7, right: 7 }}
+            onPress={onCollect}
+            style={({ pressed }) => [styles.collect, pressed ? styles.dim : null]}
+            testID="fees-collect"
           >
-            {words.collect}
-          </ThemedText>
-        </Pressable>
+            <ThemedText
+              color={colors.onAccent}
+              maxFontSizeMultiplier={1.2}
+              style={styles.collectText}
+            >
+              {words.collect}
+            </ThemedText>
+          </Pressable>
+        </View>
+        {onPrint ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={words.menu.print}
+            onPress={onPrint}
+            style={styles.printCard}
+            testID="fees-print"
+          >
+            {({ pressed }) => (
+              <View style={[styles.printButton, pressed ? styles.dim : null]}>
+                <AppIcon name="print" size={22} color={colors.onAccent} />
+              </View>
+            )}
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -68,7 +94,10 @@ const styles = StyleSheet.create({
     height: HEIGHT / 2 + 1,
     backgroundColor: colors.feesTop,
   },
+  row: { flexDirection: "row", alignItems: "center", gap: 10 },
   field: {
+    flex: 1,
+    minWidth: 0,
     height: HEIGHT,
     flexDirection: "row",
     alignItems: "center",
@@ -95,5 +124,23 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accent,
   },
   collectText: { fontSize: fontSize.callout, fontFamily: fontFamily.semibold },
+  // The same white card and green button as Collect, at the field's height.
+  printCard: {
+    width: HEIGHT,
+    height: HEIGHT,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.surface,
+    boxShadow: "0 3px 12px rgba(16, 24, 40, 0.10)",
+  },
+  printButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.accent,
+  },
   dim: { opacity: 0.7 },
 });

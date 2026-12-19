@@ -2,21 +2,21 @@ import type { ReactNode, Ref } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { AppIcon, type AppIconName } from "../../../components/app-icon";
-import { ThemedText } from "../../../components/themed-text";
 import { copy } from "../../../lib/copy";
-import { feesHomeCopy as words } from "../../../lib/fees-home-copy";
 import { colors } from "../../../theme/brand-admin";
-import { fontFamily, radius, spacing } from "../../../theme/tokens";
+import { radius, spacing } from "../../../theme/tokens";
 
-/** The mint top: the title and its round buttons, then whatever figures fit the state. */
+/**
+ * The mint top: the round buttons, then whatever figures fit the state. No
+ * "Fees" title or branch line: the tab bar already says where you are, and the
+ * figures read cleaner without them (owner, 2026-12-19).
+ */
 export function FeesTop({
-  meta,
   onBack,
   actions,
   overlapped,
   children,
 }: {
-  meta: string | null;
   onBack?: () => void;
   actions: ReactNode;
   /** The Collect field sits half over the edge, and brings its own mint. */
@@ -39,29 +39,7 @@ export function FeesTop({
             <AppIcon name="chevronLeft" size={24} color={colors.onFeesTop} />
           </Pressable>
         ) : null}
-        <View style={styles.titleText}>
-          <ThemedText
-            accessibilityRole="header"
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.3}
-            color={colors.onFeesTop}
-            style={styles.title}
-            testID="fees-title"
-          >
-            {words.title}
-          </ThemedText>
-          {meta ? (
-            <ThemedText
-              variant="caption"
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.2}
-              color={colors.onFeesTopMuted}
-              style={styles.meta}
-            >
-              {meta}
-            </ThemedText>
-          ) : null}
-        </View>
+        <View style={styles.spacer} />
         {actions}
       </View>
       {children}
@@ -126,14 +104,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  titleText: { flex: 1, minWidth: 0 },
-  title: {
-    fontSize: 24,
-    lineHeight: 30,
-    fontFamily: fontFamily.bold,
-    letterSpacing: -0.4,
-  },
-  meta: { fontFamily: fontFamily.regular },
+  spacer: { flex: 1 },
   round: {
     width: 40,
     height: 40,

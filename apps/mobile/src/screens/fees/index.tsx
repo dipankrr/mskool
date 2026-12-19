@@ -12,7 +12,7 @@ import { ErrorCard } from "../../components/error-card";
 import { Notice } from "../../components/notice";
 import { Skeleton } from "../../components/skeleton";
 import { useHideTabBarOnScroll, useTabBarSpace } from "../../components/tab-bar";
-import { useActiveContext, useBranchMeta } from "../../hooks/use-active-context";
+import { useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { useSessionOpen } from "../../hooks/use-session-open";
 import { copy } from "../../lib/copy";
@@ -60,7 +60,6 @@ const openStudent = (row: DashboardRowData) =>
  */
 export function FeesScreen({ variant = "pushed" }: { variant?: "pushed" | "tab" }) {
   const { organizationId, schoolId, academicYear, yearPending, ready } = useActiveContext();
-  const branchName = useBranchMeta();
   const { has, hasAny } = usePermissions();
   const sessionOpen = useSessionOpen();
   const insets = useSafeAreaInsets();
@@ -89,8 +88,7 @@ export function FeesScreen({ variant = "pushed" }: { variant?: "pushed" | "tab" 
     }, []),
   );
 
-  const enabled =
-    ready && canReadReport && Boolean(organizationId) && Boolean(academicYear?.id);
+  const enabled = ready && canReadReport && Boolean(organizationId) && Boolean(academicYear?.id);
   const input = {
     schoolId: schoolId ?? "",
     organizationId: organizationId ?? "",
@@ -130,11 +128,15 @@ export function FeesScreen({ variant = "pushed" }: { variant?: "pushed" | "tab" 
     staleTime: 5 * 60_000,
   });
 
+  const canPrint = enabled && Boolean(schoolId);
+  const showPay = canCollect && enabled;
+
   const menuRows = [
     {
       key: "print",
       label: words.menu.print,
-      show: enabled && Boolean(schoolId),
+      // Print sits beside Collect; the menu keeps it only when that field is hidden.
+      show: canPrint && !showPay,
       onPress: () => setSheet("print"),
     },
     {
@@ -157,8 +159,6 @@ export function FeesScreen({ variant = "pushed" }: { variant?: "pushed" | "tab" 
       setPulling(false),
     );
   };
-
-  const showPay = canCollect && enabled;
 
   const frame = (body: ReactNode, hero?: ReactNode) => (
     <View style={styles.screen}>
@@ -185,7 +185,6 @@ export function FeesScreen({ variant = "pushed" }: { variant?: "pushed" | "tab" 
         testID="fees-home"
       >
         <FeesTop
-          meta={branchName}
           onBack={variant === "pushed" ? () => router.back() : undefined}
           overlapped={showPay}
           actions={
@@ -214,7 +213,11 @@ export function FeesScreen({ variant = "pushed" }: { variant?: "pushed" | "tab" 
         </FeesTop>
         {showPay ? (
           <View>
-            <PayField onFind={() => openCollect({ focus: "1" })} onCollect={() => openCollect()} />
+            <PayField
+              onFind={() => openCollect({ focus: "1" })}
+              onCollect={() => openCollect()}
+              onPrint={canPrint ? () => setSheet("print") : undefined}
+            />
           </View>
         ) : null}
         <View>{body}</View>
@@ -355,11 +358,7 @@ export function FeesScreen({ variant = "pushed" }: { variant?: "pushed" | "tab" 
         />
       ) : (
         <View style={styles.block}>
-          <Notice
-            tone="caution"
-            message={copy.fees.sessionClosed}
-            testID="fees-session-closed"
-          />
+          <Notice tone="caution" message={copy.fees.sessionClosed} testID="fees-session-closed" />
         </View>
       )}
 
