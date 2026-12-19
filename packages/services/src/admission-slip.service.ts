@@ -56,7 +56,7 @@ import { storageService } from "./storage.service";
  */
 
 /** Where the slip's QR sends a parent. The app's listing on Google Play. */
-export const APP_STORE_URL = "https://play.google.com/store/apps/details?id=in.mskool.app";
+export const APP_STORE_URL = "https://play.google.com/store/apps/details?id=in.mskool.school";
 
 const RELATION: Record<string, string> = {
   father: "Father",

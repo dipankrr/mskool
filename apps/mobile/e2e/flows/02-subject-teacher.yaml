@@ -1,4 +1,4 @@
-appId: com.mskool.app
+appId: in.mskool.school
 name: 02 — subject teacher can mark, cannot manage
 ---
 # Continues from flow 01 (teacher signed in).

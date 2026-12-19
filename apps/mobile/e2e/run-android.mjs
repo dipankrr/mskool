@@ -37,7 +37,7 @@ const flowFiles = [
 
 const device = process.env.E2E_DEVICE ?? "emulator-5554";
 const metroHost = process.env.E2E_METRO_HOST ?? "10.0.2.2";
-const appId = "com.mskool.app";
+const appId = "in.mskool.school";
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const artifacts = path.join(repoRoot, "apps/mobile/.expo/e2e", stamp);
 

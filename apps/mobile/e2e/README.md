@@ -18,7 +18,7 @@ sign out and switch persona). `run-android.mjs` does that.
 
 ## Prerequisites
 
-- API 34 (Android 14) emulator, app `com.mskool.app` (dev client) installed.
+- API 34 (Android 14) emulator, app `in.mskool.school` (dev client) installed.
 - **Java 21** (`JAVA_HOME` set) and adb with `adb root` (userdebug emulator).
 - API on `:4000` and Metro on `:8081` already running. Web is **not** needed:
   - API: `pnpm --filter @repo/api dev`
@@ -43,7 +43,7 @@ What it does:
    `demo-trust` org**;
 3. pins the emulator clock to **Fri 6 Mar 2026 11:00 IST** (inside AY 2025-26),
    disables animations, dismisses the keyguard;
-4. `pm clear com.mskool.app`, reconnects the dev client via
+4. `pm clear in.mskool.school`, reconnects the dev client via
    `mskool://expo-development-client/?url=http://10.0.2.2:8081`, dismisses the
    dev-client first-run sheet, waits for login;
 5. runs the three flows in order;

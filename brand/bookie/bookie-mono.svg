@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>Bookie one-colour silhouette</title>
+<defs>
+  <linearGradient id="backgroundFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EAF0FB"/></linearGradient>
+  <linearGradient id="bodyShade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.28"/><stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/><stop offset="1" stop-color="#0E1A4F" stop-opacity="0.22"/></linearGradient>
+  <radialGradient id="sclera" cx="0.5" cy="0.65" r="0.6"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.7" stop-color="#FFFFFF"/><stop offset="1" stop-color="#2F6BFF" stop-opacity="0.25"/></radialGradient>
+  <radialGradient id="irisShade" cx="0.45" cy="0.7" r="0.7"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.4"/><stop offset="0.6" stop-color="#FFFFFF" stop-opacity="0"/><stop offset="1" stop-color="#0E1A4F" stop-opacity="0.7"/></radialGradient>
+  <clipPath id="bodyClip"><path d="M512 744 C560 800 690 818 806 818 C822 818 828 808 828 792 V500 C828 400 754 330 664 330 C584 330 529 390 516 450 Q512 468 508 450 C495 390 440 330 360 330 C270 330 196 400 196 500 V792 C196 808 202 818 218 818 C334 818 464 800 512 744 Z"/></clipPath>
+  <filter id="blur26" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="26"/></filter>
+  <filter id="blur18" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="18"/></filter>
+  <filter id="blur10" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="10"/></filter>
+  <filter id="blur8" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="8"/></filter>
+</defs>
+  <path id="silhouette" fill-rule="evenodd" fill="#0E1A4F" d="M512 744 C560 800 690 818 806 818 C822 818 828 808 828 792 V500 C828 400 754 330 664 330 C584 330 529 390 516 450 Q512 468 508 450 C495 390 440 330 360 330 C270 330 196 400 196 500 V792 C196 808 202 818 218 818 C334 818 464 800 512 744 Z M260.7 573.9 A80.5 80.5 0 1 0 421.7 573.9 A80.5 80.5 0 1 0 260.7 573.9 Z M602.3 573.9 A80.5 80.5 0 1 0 763.3 573.9 A80.5 80.5 0 1 0 602.3 573.9 Z"/>
+  <circle id="pupil-left" cx="353.4" cy="565.4" r="46.4" fill="#0E1A4F"/>
+  <circle id="pupil-right" cx="695" cy="565.4" r="46.4" fill="#0E1A4F"/>
+</svg>
