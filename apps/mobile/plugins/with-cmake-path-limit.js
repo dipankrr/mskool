@@ -21,7 +21,16 @@ const { withProjectBuildGradle } = require("expo/config-plugins");
  *   phony edge entirely; Gradle re-runs CMake configure when inputs change,
  *   so nothing is lost.
  *
- * Applied unconditionally (not Windows-gated): the arguments are valid CMake
+ * The third piece is `buildStagingDirectory`: CMake mirrors each source file's
+ * absolute path under the build tree (CMakeFiles/<target>.dir/C_/Users/...),
+ * so the build root is only half the path. With pnpm's store the mirror alone
+ * reached 261 characters in a release build — one over Windows' 260 limit —
+ * and ninja failed to mkdir it. Moving the staging tree to C:/mskool-cxx/<project>
+ * removes ~160 characters without changing where sources live. This piece is
+ * gated on a Windows host inside Gradle: EAS builds on Linux, where C:/ fails
+ * every CMake configure (hash_key.txt not found).
+ *
+ * The two CMake arguments are applied unconditionally: they are valid CMake
  * everywhere, and a deterministic generated file beats platform-conditional
  * "works on my machine" drift. Registered in app.json → plugins.
  */
@@ -36,6 +45,11 @@ subprojects { sp ->
     sp.android.defaultConfig.externalNativeBuild.cmake {
       arguments.add('-DCMAKE_OBJECT_PATH_MAX=255')
       arguments.add('-DCMAKE_SUPPRESS_REGENERATION=ON')
+    }
+    // Windows only: the C:/ drive does not exist on EAS's Linux builders.
+    if (System.getProperty('os.name').toLowerCase().contains('windows')) {
+      sp.android.externalNativeBuild.cmake.buildStagingDirectory =
+        new File("C:/mskool-cxx/\${sp.name}")
     }
   }
   sp.plugins.withId('com.android.application') {

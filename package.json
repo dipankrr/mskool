@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "dotenv -e .env -- turbo run dev",
+    "api": "node node_modules/dotenv-cli/cli.js -e .env -- pnpm --filter @repo/api dev",
     "build": "dotenv -e .env -- turbo run build",
     "build:api": "pnpm --filter @repo/api build",
     "build:hostinger": "CI=true pnpm install --prod=false --frozen-lockfile --config.confirmModulesPurge=false && pnpm run build:api",
@@ -36,9 +37,11 @@
     "db:migrate:site-media": "dotenv -e .env -- pnpm --filter @repo/api db:migrate:site-media",
     "check:storage": "dotenv -e .env -- pnpm --filter @repo/api check:storage",
     "storage:cors": "dotenv -e .env -- pnpm --filter @repo/api storage:cors",
-    "attendance:recompute": "dotenv -e .env -- pnpm --filter @repo/api attendance:recompute"
+    "attendance:recompute": "dotenv -e .env -- pnpm --filter @repo/api attendance:recompute",
+    "brand:build": "node brand/build-icons.mjs"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "@types/node": "^22.8.6",
     "dotenv-cli": "^7.4.2",
     "prettier": "^3.3.3",

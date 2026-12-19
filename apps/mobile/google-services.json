@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "802977548953",
+    "project_id": "mskool",
+    "storage_bucket": "mskool.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:802977548953:android:634866f4ce5a55dbb54608",
+        "android_client_info": {
+          "package_name": "in.mskool.school"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD-1sceABu5IemW2CVloLnDmjpbkqX6LPw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

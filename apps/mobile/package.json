@@ -10,6 +10,7 @@
     "@repo/contracts": "workspace:^",
     "@repo/env": "workspace:^",
     "@repo/trpc": "workspace:^",
+    "@sentry/react-native": "~7.11.0",
     "@tanstack/react-query": "5.101.2",
     "@trpc/client": "11.18.0",
     "@trpc/react-query": "11.18.0",
@@ -17,9 +18,10 @@
     "better-auth": "1.6.23",
     "expo": "~57.0.28",
     "expo-blur": "~57.0.3",
-    "expo-constants": "~57.0.21",
+    "expo-constants": "~57.0.25",
     "expo-dev-client": "~57.0.20",
     "expo-device": "~57.0.2",
+    "expo-document-picker": "~57.0.3",
     "expo-file-system": "~57.0.7",
     "expo-font": "~57.0.4",
     "expo-glass-effect": "~57.0.4",
@@ -31,6 +33,7 @@
     "expo-localization": "~57.0.2",
     "expo-location": "~57.0.24",
     "expo-network": "~57.0.2",
+    "expo-notifications": "~57.0.26",
     "expo-print": "~57.0.2",
     "expo-router": "~57.0.26",
     "expo-secure-store": "~57.0.4",
@@ -39,6 +42,7 @@
     "expo-status-bar": "~57.0.1",
     "expo-symbols": "~57.0.3",
     "expo-system-ui": "~57.0.4",
+    "expo-updates": "~57.0.29",
     "expo-web-browser": "~57.0.3",
     "i18next": "^27.0.1",
     "react": "19.2.3",
@@ -55,6 +59,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@sentry/cli": "2.58.4",
     "@testing-library/react-native": "^14.1.0",
     "@types/jest": "^30.0.0",
     "@types/react": "~19.2.2",
@@ -67,13 +72,15 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "start": "expo start",
-    "android": "expo run:android",
-    "ios": "expo run:ios",
+    "start": "node scripts/dev.mjs start",
+    "android": "node scripts/dev.mjs run:android",
+    "ios": "node scripts/dev.mjs run:ios",
     "web": "expo start --web",
     "lint": "expo lint",
     "check-types": "tsc --noEmit",
-    "test": "jest"
+    "test": "jest",
+    "update:preview": "eas update --channel preview --environment preview --platform android",
+    "update:production": "eas update --channel production --environment production --platform android"
   },
   "private": true
 }

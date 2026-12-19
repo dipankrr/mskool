@@ -12,8 +12,11 @@ import { ActiveContextProvider, useActiveContext } from "../hooks/use-active-con
 import { useSessionBoundary } from "../hooks/use-session-boundary";
 import { useMe } from "../hooks/use-me";
 import { colors } from "../theme/brand-admin";
+import { initCrashReporting, setCrashUser, withCrashReporting } from "../lib/crash";
 import "../theme/web.css";
 
+// Before anything renders, so a crash during boot is still reported.
+initCrashReporting();
 SplashScreen.preventAutoHideAsync();
 
 // Keys must match the `fontFamily` token in theme/tokens.ts. Loaded in the
@@ -42,6 +45,10 @@ function Shell() {
   useSessionBoundary(clear);
 
   useEffect(() => wireQueryLifecycle(), []);
+
+  // Crash reports carry the account id (never name or phone), cleared on sign-out.
+  const userId = session?.user.id ?? null;
+  useEffect(() => setCrashUser(userId), [userId]);
 
   // Foreground return refetches identity so a grant/revoke surfaces without
   // waiting out the 60s staleTime (server remains authoritative regardless).
@@ -85,7 +92,7 @@ function Shell() {
   );
 }
 
-export default function RootLayout() {
+function RootLayout() {
   const [fontsLoaded] = useFonts(FONTS);
   // Splash stays up (hide is gated on hydration in Shell) until the face is
   // in, so no early screen flashes the system font.
@@ -99,3 +106,5 @@ export default function RootLayout() {
     </TrpcProvider>
   );
 }
+
+export default withCrashReporting(RootLayout);

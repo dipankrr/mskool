@@ -12,8 +12,12 @@ import { z } from "zod";
 export const env = createEnv(
   {
     EXPO_PUBLIC_API_URL: z.url(),
+    // Crash reporting (ADR-092). Optional: unset in local dev, so nothing is
+    // sent. Store and OTA builds get it from the EAS environment.
+    EXPO_PUBLIC_SENTRY_DSN: z.url().optional(),
   },
   {
     EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
+    EXPO_PUBLIC_SENTRY_DSN: process.env.EXPO_PUBLIC_SENTRY_DSN,
   },
 );

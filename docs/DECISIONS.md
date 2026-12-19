@@ -2825,10 +2825,13 @@ Postgres.
 workspace packages and every npm dependency. A `createRequire(import.meta.url)` banner gives
 Express's CJS dependencies the `require()` they call lazily. `package.json` `main`/`start` point at
 the `.mjs`, and declaration emit is off: nothing consumes `@repo/api` types, and the dts worker
-fails on TypeScript 6's `baseUrl` deprecation. Hostinger runs the root `build:api` script
-(`pnpm --filter @repo/api build`), leaves the Express output directory empty, and runs the
-root-relative entry `apps/api/dist/index.mjs`. The self-contained artifact does not depend on the
-host's deployed workspace layout.
+fails on TypeScript 6's `baseUrl` deprecation. Hostinger uses its `Other` application type (the
+runtime is still Express) so this Turborepo can select the named `build:hostinger` script instead
+of the Express preset's automatic all-workspace `build`. The script first runs `pnpm install
+--prod=false --frozen-lockfile`, because Hostinger injects `NODE_ENV=production` into its automatic
+install and would otherwise omit the build-time `tsup`, then delegates to `build:api`. It leaves
+output empty and runs the root-relative entry `apps/api/dist/index.mjs`. The self-contained
+artifact does not depend on the host's deployed workspace layout.
 
 Because the hosting proxy appends to `X-Forwarded-For`, Express resolves the client through
 `trust proxy` and writes it to `x-client-ip`; better-auth's limiter reads only that header. Without
@@ -4043,6 +4046,29 @@ bits instead of 122. Anyone who sees an id can read when the row was made. Ids a
 here (every read is authorized), so this is accepted; a value that must be unguessable (a token,
 a share link) must not be a v7 primary key.
 
+## ADR-086 - Web attendance desk: the office's view of the day, not a second marking app
+
+**Context.** Most marking happens on the phone. The office uses the web to see the whole school's
+day, follow up absentees, print lists, and look after the calendar and policy.
+
+**Decision.**
+
+- Screens: Today, Register, Mark, Reports, Calendar, Settings (policy moved into Settings; the old
+  `/attendance/policy` redirects). Marking stays on the web for the office.
+- Today has a class/section picker (whole school by default). While any section is unmarked, a
+  "which sections are marked" block with a Mark button per unmarked section leads; once all are
+  marked, "Here today" leads and the last block becomes the two-week trend. A chip beside the
+  heading says "Attendance done" or "N sections not marked". Section tiles use a ring with a %.
+- Follow-up rows show message buttons (WhatsApp, app notice) as "coming soon" in place of Call.
+- Print: the absentee list and the full list of every student with their mark.
+- Where a section was marked from (device) is not shown.
+- New reads, all under the caller's no-widening scope and all from `daily_attendance_status`
+  (hard rule 5): `attendance.dayList` (every student's day, `awayOnly`, absence runs, 31 days max),
+  `attendance.trend` (marked/attended per day), `attendance.monthly` (per section per month, with
+  students below 75%). `home.dayBySection` also returns per-status counts.
+
+**Not in this slice:** sending messages, correction history lines, holiday import.
+
 ## ADR-087 - School setup hub: checks read from real data, and a first day on mskool
 
 **Context.** A newly signed school gets a login and nothing that tells it what to set up, in what
@@ -4173,3 +4199,39 @@ Rules: `docs/design/staff-pay-rules.md` (K rows).
 - A final slip is never edited. A mistake goes into the next month as a line. Only the newest month can be reopened, and only while nobody is paid; its slips are voided, not deleted.
 - A raise dated in a final month becomes an arrears line in the next one.
 - PF, ESI, tax and TDS are typed amounts. mskool doesn't work them out, file them or send money.
+
+## ADR-092 - Phone app updates over the air, and what goes in the first store build
+
+**Context.** A Play Store update can take up to a week to be reviewed. After launch we need to ship fixes
+and features faster than that. Native code can only change through a store build, so native modules we
+will need soon should be in the first one.
+
+**Decision.**
+
+- **OTA updates with EAS Update (`expo-updates`).** JavaScript and assets ship without a store review.
+  The app checks on launch and uses the new bundle on the next launch.
+- **Runtime version from the native fingerprint.** An update only reaches builds with the same native
+  code, so JS that needs a module a phone doesn't have is never sent to it.
+- **Channels match build profiles**: `development`, `preview`, `production`. Every update goes to
+  `preview` first, is checked on a phone, then is republished to `production`. After launch, larger
+  updates go out with `--rollout-percentage` first.
+- **Publish with the scripts only** (`pnpm update:preview`, `pnpm update:production`). They pass
+  `--environment`, so the bundle gets the EAS environment's `EXPO_PUBLIC_*` values, never the local
+  `.env.local` (which points at localhost).
+- **Public build values live in the EAS environments** (`EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_SENTRY_DSN`),
+  so store builds and OTA updates read the same ones. `SENTRY_AUTH_TOKEN` is a secret there too.
+- **Native modules in the first store build**: `expo-updates`, `expo-notifications` (Firebase project
+  `mskool`, FCM V1 key uploaded to EAS), `expo-document-picker` (attendance file import, homework file
+  quiz, named photos on Android) and Sentry. Bluetooth printing, contacts and a payment SDK wait until
+  they are decided; each would add permissions Play asks about.
+- **Crash reporting is Sentry behind `src/lib/crash.ts`.** Only that file imports the SDK. It sends
+  crashes and errors only: no tracing, no replay, no default PII, account id as the user. Off when no DSN
+  is set, so local dev sends nothing. Builds upload source maps; OTA updates don't yet.
+- **The image picker's microphone permission is removed** (`microphonePermission: false` and a blocked
+  `RECORD_AUDIO`).
+
+**Changes ADR-059.** Its "`expo-updates`: not needed" was only about fee PDF templates. This ADR adds it
+for the whole app.
+
+**Accepted.** An update shows a launch late. Each update downloads a few MB (diff patches cut this). An
+SDK upgrade or a new native module still needs a store build. iOS is not set up yet.
