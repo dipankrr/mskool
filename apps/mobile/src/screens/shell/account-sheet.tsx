@@ -8,6 +8,7 @@ import { SheetScrollView } from "../../components/sheet-scroll-view";
 import { Card } from "../../components/card";
 import { FactRow } from "../../components/fact-row";
 import { IconTile } from "../../components/icon-tile";
+import { LegalLinks } from "../../components/legal-links";
 import { LinkRow } from "../../components/link-row";
 import { SectionLabel } from "../../components/section-label";
 import { StatusPill } from "../../components/status-pill";
@@ -297,6 +298,12 @@ export function AccountSheet({
               </ThemedText>
             </Pressable>
           </Card>
+          <LegalLinks
+            privacy={copy.shell.account.privacy}
+            deleteAccount={copy.shell.account.deleteAccount}
+            failed={copy.shell.account.linkFailed}
+            renderLabel={(label) => <ThemedText variant="meta">{label}</ThemedText>}
+          />
         </SheetScrollView>
       </BottomSheetView>
     </BottomSheetModal>

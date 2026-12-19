@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { useTranslation } from "react-i18next";
 
 import { AppIcon } from "../../components/app-icon";
+import { LegalLinks } from "../../components/legal-links";
 import { useMe } from "../../hooks/use-me";
 import { childClass, useFamilyChild } from "../child-context";
 import type { FamilyChild } from "../child-context";
@@ -23,12 +24,25 @@ export function FamilyProfile() {
   const { me } = useMe();
   const back = () => (router.canGoBack() ? router.back() : router.replace("/family/home"));
   const header = <FHeader title={t("profile.title")} onBack={back} backLabel={tc("back")} />;
+  const legal = (
+    <LegalLinks
+      privacy={t("profile.privacy")}
+      deleteAccount={t("profile.deleteAccount")}
+      failed={(address) => t("profile.linkFailed", { address })}
+      renderLabel={(label) => (
+        <FText variant="meta" color="muted">
+          {label}
+        </FText>
+      )}
+    />
+  );
 
   if (query.isError && !query.data) {
     return (
       <FScreen header={header}>
         <FErrorState onRetry={() => void query.refetch()} />
         <SignOutButton variant="secondary" />
+        {legal}
       </FScreen>
     );
   }
@@ -69,6 +83,7 @@ export function FamilyProfile() {
           </View>
         ) : null}
         <SignOutButton variant="secondary" />
+        {legal}
       </View>
     </FScreen>
   );

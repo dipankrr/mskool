@@ -135,7 +135,10 @@
     "children": "Children",
     "account": "Signed in as",
     "signOut": "Sign out",
-    "signOutFailed": "Couldn't sign out. Check your connection and try again."
+    "signOutFailed": "Couldn't sign out. Check your connection and try again.",
+    "privacy": "Privacy policy",
+    "deleteAccount": "Delete account",
+    "linkFailed": "Visit {{address}} in your browser."
   },
   "soon": {
     "title": "Coming soon",
