@@ -57,16 +57,23 @@ build surface as part of the deployment change.
 
    | Setting | Value |
    |---|---|
-   | Application type | `Express` |
+   | Application type | `Other` (the runtime is Express, but this exposes the API-only build-script selector) |
    | Root directory | `/` or empty (the Turborepo root; the API needs the workspace) |
    | Node.js version | `22` |
-   | Build script | `build:api` (root script; runs `pnpm --filter @repo/api build`) |
-   | Output directory | **Leave empty** (Hostinger deploys the whole Express root) |
-   | Entry file | `apps/api/dist/index.mjs` (entry paths for Express are root-relative) |
+   | Build script | `build:hostinger` |
+   | Output directory | **Leave empty** (`Other` ignores it when an entry file is set) |
+   | Entry file | `apps/api/dist/index.mjs` (entry paths for `Other` are root-relative) |
 
-   These path rules come from Hostinger's current Build Settings reference: Express output
-   stays empty and its entry file is relative to the selected root. Do not enter
-   `apps/api/dist` as both output and part of the entry path.
+   Do **not** select Hostinger's `Express` type for this monorepo. That type hides the build
+   selector and automatically runs the root `build` script, which intentionally builds
+   every app. `Other` with an entry file is still a server process, but lets this site run
+   only the API build. Its entry is relative to the repository root. The named
+   `build:hostinger` script explicitly performs a non-interactive install with `--prod=false`
+   before delegating to `build:api`, because Hostinger injects `NODE_ENV=production` before
+   its automatic install and otherwise omits `tsup`, which is correctly a build-only
+   dependency. `CI=true` plus `confirmModulesPurge=false` prevents pnpm from prompting when it
+   replaces Hostinger's production-only module tree. Hostinger exposes package scripts as a
+   selector rather than accepting a free-text command.
 
 4. Add the environment variables below, then deploy.
 5. Open the runtime logs if the site shows 503. A missing env var fails at boot with
@@ -110,9 +117,12 @@ checking the hosted one so there is one writer and one set of rate-limit observa
 | `CORS_ORIGIN` | `https://mskool.in` | Comma-separated allowlist. Add the web origin when web is deployed. Native mobile requests send no `Origin`. |
 | `REDIS_URL` | `rediss://…` | Upstash TLS URL, not `redis://`. |
 | `FEE_WEBHOOK_SECRET` | optional | Omit it and the gateway webhook answers 404. Set it only when a gateway is wired. |
-| `HOMEWORK_WORKER_DISABLED` | `true` on Hostinger for now | Hostinger stops idle processes, so an in-process schedule is not reliable. |
-| `FEES_WORKER_DISABLED` | `true` on Hostinger | Same limitation. Monthly dues come from the cron route below instead. |
+| `HOMEWORK_WORKER_DISABLED` | `true` on Hostinger for now | Hostinger stops idle processes, so an in-process schedule is not reliable. Missing or false means **run**. |
+| `HOMEWORK_WORKER_TICK_SECONDS` | omit (default `60`) | Only applies when the worker is enabled. |
+| `HOMEWORK_WORKER_PUBLISH_BATCH` | omit (default `50`) | Scheduled publications processed per tick. |
+| `FEES_WORKER_DISABLED` | `true` on Hostinger | Same limitation. Monthly dues come from the cron route below instead. Missing or false means **run**. |
 | `CRON_SECRET` | a long random string (24+ characters) | Unlocks `POST /api/cron/fees` (ADR-082). Unset, the route answers 404, so monthly automatic dues never get made on Hostinger. |
+| `FEES_WORKER_TICK_SECONDS` | omit (default `3600`) | Only applies when the worker is enabled. |
 | `DISABLE_RATE_LIMIT` | unset | `true` is a test-suite escape hatch; never in production. |
 | `STORAGE_ENDPOINT`, `STORAGE_REGION` | the R2 S3 endpoint, `auto` | Another S3-compatible provider takes its own endpoint and region. |
 | `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY` | the prod token | Scoped to the two prod buckets only. |

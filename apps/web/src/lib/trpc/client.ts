@@ -10,11 +10,14 @@ import { env } from "@/env";
 
 export const trpc = createTRPCReact<AppRouter>();
 
+const apiUrl =
+  typeof window === "undefined" ? env.NEXT_PUBLIC_API_URL : window.location.origin;
+
 export function getTrpcClientConfig() {
   return {
     links: [
       httpBatchLink({
-        url: `${env.NEXT_PUBLIC_API_URL}/trpc`,
+        url: `${apiUrl}/trpc`,
 
         fetch(url, options) {
           return fetch(url, { ...options, credentials: "include" }); // send better-auth cookie

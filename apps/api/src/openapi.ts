@@ -13,5 +13,5 @@ export const openApiDocument = generateOpenApiDocument(appRouter, {
   title: "mskool API",
   description: "Multi-tenant school management API.",
   version: "0.1.0",
-  baseUrl: `http://localhost:${env.PORT}/api`,
+  baseUrl: `${env.BETTER_AUTH_URL.replace(/\/$/, "")}/api`,
 });
