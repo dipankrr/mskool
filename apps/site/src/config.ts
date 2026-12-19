@@ -33,5 +33,5 @@ export const COMPANY = {
   /** Support hours shown on the support page. */
   hours: "Monday to Saturday, 10 am to 6 pm IST",
   /** Date the legal pages were last changed (YYYY-MM-DD). */
-  legalUpdated: "2026-11-23",
+  legalUpdated: "2026-12-19",
 };

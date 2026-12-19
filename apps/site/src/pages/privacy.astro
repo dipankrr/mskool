@@ -1,13 +1,12 @@
 ---
 import LegalPage from "../components/LegalPage.astro";
-import Fill from "../components/Fill.astro";
 import { COMPANY } from "../config";
 const C = COMPANY;
 const toc: [string, string][] = [
   ["who", "Who we are"], ["role", "Schools and mSkool"], ["collect", "What we collect"], ["use", "How we use it"],
   ["children", "Children's data"], ["share", "Who we share it with"], ["security", "Storage and security"],
   ["retention", "How long we keep it"], ["rights", "Your rights"], ["delete", "Deleting an account"],
-  ["grievance", "Grievance Officer"], ["changes", "Changes"], ["contact", "Contact"],
+  ["grievance", "Complaints"], ["changes", "Changes"], ["contact", "Contact"],
 ];
 ---
 <LegalPage path="privacy/" title="Privacy policy | mSkool" eyebrow="Legal" heading="Privacy policy"
@@ -17,7 +16,7 @@ const toc: [string, string][] = [
   <p class="note"><b>In short:</b> your school decides what student and family data goes into mSkool, and owns it. We use it only to run the service for your school. We don't sell it, we don't show ads, and we don't track children.</p>
 
   <h2 id="who">Who we are</h2>
-  <p>mSkool is school management software made up of the mSkool staff app, the mSkool family app (for parents and students), the office web app and the website mskool.in (together, "the service"). It is provided by <Fill v={C.legalName} label="legal name" />, <Fill v={C.address} label="registered address" /> ("mSkool", "we", "us").</p>
+  <p>mSkool ("we", "us") is school management software made up of the mSkool staff app, the mSkool family app (for parents and students), the office web app and the website mskool.in (together, "the service").</p>
   <p>This policy applies to the website, the apps and the service. It is published under the Information Technology Act, 2000, the Information Technology (Reasonable Security Practices and Procedures and Sensitive Personal Data or Information) Rules, 2011, and the Digital Personal Data Protection Act, 2023 ("DPDP Act").</p>
 
   <h2 id="role">Schools and mSkool</h2>
@@ -41,8 +40,9 @@ const toc: [string, string][] = [
     <li><b>Sign-in:</b> your phone number or email, and a one-time code we send to it.</li>
     <li><b>Device and usage:</b> device model, operating system, app version, IP address, time of sign-in, and crash and error reports, to keep the apps working and secure.</li>
     <li><b>Camera and photos:</b> only when you choose to take or pick a photo (for example a student's photo). We never access the camera or gallery in the background.</li>
+    <li><b>Location (staff only):</b> if your school turns on phone check-in, the app reads the phone's precise location when you tap to check in, and when an admin taps to set where the school is. For a check-in we keep how far you were from the school, how accurate the reading was, the time, and an ID and name for the phone, not where you were. For the school, we keep its location. We never read location in the background.</li>
   </ul>
-  <p>We do not collect your contacts, precise location, microphone recordings or advertising ID.</p>
+  <p>We do not collect your contacts, microphone recordings or advertising ID.</p>
   <h3>On the website</h3>
   <p>The demo form on mskool.in does not send anything to our servers: it opens WhatsApp with your details filled in, and you choose whether to send. The website uses no advertising or tracking cookies. Fonts are loaded from Google Fonts and Fontshare, which receive your IP address as part of loading them.</p>
 
@@ -97,15 +97,15 @@ const toc: [string, string][] = [
     <li>correct or complete it;</li>
     <li>erase it, where it is no longer needed or you withdraw consent;</li>
     <li>nominate someone to use these rights for you if you die or cannot act; and</li>
-    <li>have a complaint heard by our Grievance Officer, and then by the Data Protection Board of India.</li>
+    <li>have a complaint heard by us, and then by the Data Protection Board of India.</li>
   </ul>
   <p>For data your school entered, the school handles these requests and we help it. Write to <a href={`mailto:${C.privacyEmail}`}>{C.privacyEmail}</a> for anything else. We reply within 30 days.</p>
 
   <h2 id="delete">Deleting an account</h2>
   <p>See <a href="/delete-account/">Delete an account</a> for how to delete your mSkool login from the app or by message, what is deleted and what the school keeps.</p>
 
-  <h2 id="grievance">Grievance Officer</h2>
-  <p>Name: <Fill v={C.grievanceName} label="Grievance Officer's name" /><br />Email: <a href={`mailto:${C.grievanceEmail}`}>{C.grievanceEmail}</a><br />Address: <Fill v={C.address} label="registered address" /></p>
+  <h2 id="grievance">Complaints</h2>
+  <p>Email: <a href={`mailto:${C.grievanceEmail}`}>{C.grievanceEmail}</a></p>
   <p>We acknowledge complaints within 24 hours and resolve them within 15 days.</p>
 
   <h2 id="changes">Changes</h2>

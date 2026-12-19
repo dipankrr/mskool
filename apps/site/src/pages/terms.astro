@@ -1,6 +1,5 @@
 ---
 import LegalPage from "../components/LegalPage.astro";
-import Fill from "../components/Fill.astro";
 import { COMPANY } from "../config";
 import { TRIAL_DAYS, MIN_STUDENTS } from "../pricing";
 const C = COMPANY;
@@ -16,7 +15,7 @@ const toc: [string, string][] = [
   intro="The agreement between your school and mSkool, and the rules for everyone who uses the apps."
   toc={toc}>
   <h2 id="agree">Agreeing to these terms</h2>
-  <p>These terms are an agreement between <Fill v={C.legalName} label="legal name" /> ("mSkool", "we") and the school, trust or company that signs up ("the school"). Staff, parents and students who use the apps through a school also agree to the parts that apply to users. If you use mSkool for a school, you confirm you are allowed to agree on its behalf.</p>
+  <p>These terms are an agreement between mSkool ("we") and the school, trust or company that signs up ("the school"). Staff, parents and students who use the apps through a school also agree to the parts that apply to users. If you use mSkool for a school, you confirm you are allowed to agree on its behalf.</p>
   <p>Our <a href="/privacy/">Privacy policy</a> and <a href="/refund-policy/">Refund and cancellation policy</a> are part of these terms.</p>
 
   <h2 id="service">The service</h2>
@@ -78,8 +77,8 @@ const toc: [string, string][] = [
   <p>mSkool is provided as described on our website. To the extent the law allows, we are not liable for indirect or consequential losses, and our total liability for any claim is limited to the fees the school paid us in the 12 months before the claim. Nothing here limits liability that cannot be limited under Indian law.</p>
 
   <h2 id="law">Law and disputes</h2>
-  <p>These terms are governed by the laws of India. Disputes will first be discussed in good faith; if not resolved within 30 days, the courts at <Fill v={C.jurisdiction} label="city for courts" /> have jurisdiction.</p>
+  <p>These terms are governed by the laws of India. Disputes will first be discussed in good faith, for at least 30 days, before either side goes to court.</p>
 
   <h2 id="contact">Contact</h2>
-  <p><Fill v={C.legalName} label="legal name" />, <Fill v={C.address} label="registered address" />. Email <a href={`mailto:${C.supportEmail}`}>{C.supportEmail}</a>. Grievances: <a href={`mailto:${C.grievanceEmail}`}>{C.grievanceEmail}</a>.</p>
+  <p>Email<a href={`mailto:${C.supportEmail}`}>{C.supportEmail}</a>. Grievances: <a href={`mailto:${C.grievanceEmail}`}>{C.grievanceEmail}</a>.</p>
 </LegalPage>
