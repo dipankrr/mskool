@@ -7,8 +7,12 @@
 export const PUSH_CATEGORIES = ["attendance", "homework", "fees", "results", "account", "school", "staff"] as const;
 export type PushCategory = (typeof PUSH_CATEGORIES)[number];
 
-/** What a tap needs from a push's `data`: where to go, and for whom. */
-export type PushTarget = { link: string; studentId: string | null };
+/**
+ * What a tap needs from a push's `data`: where to go, for whom, and (staff
+ * pushes only) the inbox row to mark read. Family rows have no read mark:
+ * opening their inbox clears the bell.
+ */
+export type PushTarget = { link: string; studentId: string | null; staffRowId: string | null };
 
 /**
  * Reads a push's `data`. Only an app path counts: a link that does not start
@@ -21,7 +25,11 @@ export function readPushTarget(data: unknown): PushTarget | null {
   const link = typeof record.link === "string" ? record.link.trim() : "";
   if (!isAppPath(link)) return null;
   const studentId = typeof record.studentId === "string" && record.studentId.length > 0 ? record.studentId : null;
-  return { link, studentId };
+  const staffRowId =
+    record.category === "staff" && typeof record.notificationId === "string" && record.notificationId.length > 0
+      ? record.notificationId
+      : null;
+  return { link, studentId, staffRowId };
 }
 
 export function isAppPath(link: string | null | undefined): link is string {

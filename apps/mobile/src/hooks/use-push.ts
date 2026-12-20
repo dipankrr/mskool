@@ -158,8 +158,18 @@ export function usePush({
     setPending(null);
     // The family app shows one child at a time: the right one first, then the screen.
     if (target.studentId && target.link.startsWith("/family")) chooseFamilyChild(target.studentId);
+    // Opened from the push: the staff row is read, so the bell does not ask again.
+    if (target.staffRowId) {
+      utils.client.notifications.markRead
+        .mutate({ ids: [target.staffRowId] })
+        .then(() => {
+          void utils.notifications.unreadCount.invalidate();
+          void queryClient.invalidateQueries({ queryKey: STAFF_INBOX_KEY });
+        })
+        .catch(() => undefined);
+    }
     router.push(target.link as Href);
-  }, [target, userId, ready, mustChangePassword, pathname]);
+  }, [target, userId, ready, mustChangePassword, pathname, utils]);
 }
 
 /**

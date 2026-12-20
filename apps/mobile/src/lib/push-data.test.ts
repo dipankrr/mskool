@@ -2,14 +2,22 @@ import { badgeLabel, PROMPT_SNOOZE_MS, readPushTarget, relativeTime, shouldOffer
 
 describe("readPushTarget", () => {
   it("keeps an app path and the child", () => {
-    expect(readPushTarget({ link: "/family/homework/abc", studentId: "s1", category: "homework" })).toEqual({
+    expect(
+      readPushTarget({ link: "/family/homework/abc", studentId: "s1", category: "homework", notificationId: "n1" }),
+    ).toEqual({
       link: "/family/homework/abc",
       studentId: "s1",
+      staffRowId: null,
     });
   });
 
-  it("staff pushes carry no child", () => {
-    expect(readPushTarget({ link: "/homework/1" })).toEqual({ link: "/homework/1", studentId: null });
+  it("staff pushes carry no child, and their row to mark read", () => {
+    expect(readPushTarget({ link: "/homework/1", category: "staff", notificationId: "n1" })).toEqual({
+      link: "/homework/1",
+      studentId: null,
+      staffRowId: "n1",
+    });
+    expect(readPushTarget({ link: "/homework/1" })).toEqual({ link: "/homework/1", studentId: null, staffRowId: null });
   });
 
   it("ignores anything that is not an app path", () => {
