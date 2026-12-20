@@ -4235,3 +4235,40 @@ for the whole app.
 
 **Accepted.** An update shows a launch late. Each update downloads a few MB (diff patches cut this). An
 SDK upgrade or a new native module still needs a store build. iOS is not set up yet.
+
+## ADR-093 - Notifications: one queue in Postgres, an inbox, and Android push through Expo
+
+**Context.** Parents need to hear about absences, homework, fees and results without opening the app,
+and staff need a few alerts of their own. The store build already carries `expo-notifications` and a
+Firebase key (ADR-092). Hostinger stops idle processes, so nothing can rely on an in-process timer.
+Plan of record: `.kilo/plans/2026-11-09-notifications.md`.
+
+**Decision.**
+
+- **One pipeline.** A save writes one `notification_events` row inside its own transaction, under a
+  savepoint, so a failed notification never fails the save and a rolled-back save sends nothing. A
+  minute tick (`POST /api/cron/tick`, called by an outside scheduler) fans each due event out into
+  inbox rows and push rows, sends pushes, reads delivery reports and trims old rows. The queue is a
+  Postgres table; rows are claimed with `FOR UPDATE SKIP LOCKED`. No queue service.
+- **A kind list in code** (`packages/services/src/notify/kinds.ts`): category, who, delay, grouping,
+  a "still valid" check, text and link per kind. Adding a notification is one entry and one `emit`.
+- **Two inboxes.** Family rows are one per child, shared by every login that covers the child, and read
+  with a "seen up to" time per login. Staff rows are one per user with a read mark per item. Staff see
+  the same inbox on the phone and behind a bell on the web desk.
+- **No rows for children with no active family login.** Access is checked at fan-out and again just
+  before a push is sent.
+- **Kept for:** inbox 3 weeks, events 7 days, push deliveries 2 days. Same-kind rows for the same child
+  on the same India day are merged ("3 new homework").
+- **Push through Expo's relay**, then Firebase. Each category is its own Android channel, so a parent can
+  mute one in phone settings; there are no in-app switches at launch. No push 22:00 to 07:00 India time:
+  the inbox row appears at once and the push waits until morning.
+- **Phones belong to the latest login that registered them** and are switched off at sign-out, not at
+  session expiry, so a family whose session lapsed still gets pushes.
+- **Only the live server sends** (`PUSH_ENABLED=true`); elsewhere deliveries are marked `skipped`.
+- **The tick also runs the homework sweeper**, which had no way to run on Hostinger.
+- **Push text never carries marks or amounts**: lock screens are public.
+
+**Accepted.** A push cannot be recalled once sent (homework Undo after the 2-minute wait leaves a pop-up
+whose tap shows the homework is gone). Some Android makers delay pushes; the inbox is the record. We can
+tell that Firebase took a push, not that the phone showed it. iPhone, category switches, timed reminders
+and school notices are later.

@@ -266,6 +266,26 @@ and **500** with a JSON list when anything failed or any rule is broken. A 500 i
 alert: read the list, then the server log (`[fees-cron]` lines). Calling it more often
 is safe; the sweep only fills what is missing.
 
+## Minute tick (notifications and homework)
+
+Notifications and the homework sweeper run from one route (ADR-093):
+
+```text
+POST https://api.mskool.in/api/cron/tick
+Authorization: Bearer <CRON_SECRET>
+```
+
+1. Set `PUSH_ENABLED=true` on the live API only (and `EXPO_ACCESS_TOKEN` if Expo's enhanced
+   push security is turned on). Anywhere else pushes are marked skipped, so a copy of the
+   database never alerts real parents.
+2. Add a second cron-job.org job: the POST above **every minute**, notify on failure, timeout
+   60 seconds. Each call stops starting new work after about 20 seconds; the rest waits for
+   the next minute.
+3. Check `/health` → `tickCron.lastRunAt` and `lastSummary`.
+
+It answers 500 when the notification run or the homework sweep failed. On the VPS this can
+become an in-process timer instead.
+
 ## Hostinger limits that matter
 
 - **120-second request cap.** The exam compute is ~4 s for 20 students × 3 subjects; a very
@@ -274,8 +294,8 @@ is safe; the sweep only fills what is missing.
 - **No Docker or local Redis.** Neon and Upstash are external, so this is fine.
 - **Processes stop after an idle period**, not only on deploy/restart. The next request
   starts the API again, but in-process timers are not a scheduler. Keep both workers
-  disabled on Hostinger. Fees run from the cron route (see **Fees cron** below); homework
-  still has no cron entry point.
+  disabled on Hostinger. Fees run from the cron route (see **Fees cron**); homework and
+  notifications run from the minute tick (see **Minute tick**).
 - **One Node process.** Do not add PM2 or cluster mode; Hostinger already manages the
   process.
 - **Deploys restart the app.** Ship outside school hours.
