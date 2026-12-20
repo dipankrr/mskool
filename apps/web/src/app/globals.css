@@ -280,7 +280,8 @@
   .ds-row:hover { background: var(--ds-hov); color: var(--ds-t1); }
   .ds-row[data-open="true"], .ds-row[data-here="true"] { color: var(--ds-t1); }
   .ds-row[data-here="true"][data-open="false"] { background: rgb(255 255 255 / .045); }
-  .ds-row[aria-current="page"] { background: var(--ds-gob); color: #fff; font-weight: 600; box-shadow: inset 0 0 0 1px var(--ds-gor); }
+  .ds-row[aria-current="page"] { background: color-mix(in srgb, var(--h, var(--ds-go)) 16%, transparent); color: #fff; font-weight: 600;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--h, var(--ds-go)) 32%, transparent); }
   .ds-chev { width: 13px; height: 13px; flex: none; color: var(--ds-t4); transition: transform .2s cubic-bezier(.2,.8,.2,1); }
   .ds-row[data-open="true"] .ds-chev { transform: rotate(90deg); }
 
@@ -291,7 +292,7 @@
   .ds-row[data-open="true"] .ds-tile, .ds-row[data-here="true"] .ds-tile, .ds-row[aria-current="page"] .ds-tile,
   .ds-rb[data-here="true"] .ds-tile {
     background: color-mix(in srgb, var(--h) 24%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--h) 38%, transparent); }
-  .ds-dot { position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: #f5b54a; box-shadow: 0 0 0 2px var(--sidebar); }
+  .ds-dot { position: absolute; top: -2px; right: -2px; width: 6px; height: 6px; border-radius: 50%; background: #f5b54a; box-shadow: 0 0 0 1.5px var(--sidebar); }
 
   /* areas slide open and shut instead of jumping */
   .ds-fold { display: grid; grid-template-rows: 0fr; opacity: 0;
@@ -305,8 +306,10 @@
   .ds-sub:hover { background: var(--ds-hov); color: #fff; }
   .ds-sub > svg:first-child { width: 15px; height: 15px; flex: none; color: rgb(214 225 235 / .5); }
   .ds-sub:hover > svg:first-child { color: rgb(255 255 255 / .8); }
-  .ds-sub[aria-current="page"] { background: var(--ds-gob); color: #fff; font-weight: 600; box-shadow: inset 0 0 0 1px var(--ds-gor); }
-  .ds-sub[aria-current="page"] > svg:first-child { color: var(--ds-go); }
+  /* the current page is lit in its area's own colour (owner, 2026-12-20) */
+  .ds-sub[aria-current="page"] { background: color-mix(in srgb, var(--h, var(--ds-go)) 16%, transparent); color: #fff; font-weight: 600;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--h, var(--ds-go)) 32%, transparent); }
+  .ds-sub[aria-current="page"] > svg:first-child, .ds-act[aria-current="page"] > svg:first-child { color: var(--h, var(--ds-go)) !important; }
   .ds-sub[data-setup="true"] { height: 27px; font-size: 12.5px; color: rgb(214 225 235 / .66); }
   .ds-sub[data-setup="true"] > svg:first-child { width: 14px; height: 14px; }
   .ds-setup-gap { height: 7px; }

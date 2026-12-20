@@ -155,7 +155,13 @@ export function SidebarBody({
 
       <div className="relative -mx-2.5 min-h-0 flex-1">
         <nav ref={scroll} aria-label={t.mainNav} className="ds-scroll">
-          <Link href={HOME.href!} onClick={onNavigate} aria-current={homeOn ? "page" : undefined} className="ds-row">
+          <Link
+            href={HOME.href!}
+            onClick={onNavigate}
+            aria-current={homeOn ? "page" : undefined}
+            className="ds-row"
+            style={{ "--h": TILE_HUE.home } as CSSProperties}
+          >
             <AreaTile hue="home" icon={HOME.icon} />
             <span className="ds-lbl">{HOME.label}</span>
           </Link>
@@ -167,6 +173,7 @@ export function SidebarBody({
                 <PageLink
                   key={page.href}
                   page={page}
+                  hue={TILE_HUE[area.hue]}
                   on={page === current?.page}
                   onNavigate={onNavigate}
                   pinned={area.label.split(" ")[0]}
@@ -267,7 +274,7 @@ function AreaBlock({
   );
 
   return (
-    <div>
+    <div style={{ "--h": TILE_HUE[area.hue] } as CSSProperties}>
       <button type="button" aria-expanded={open} onClick={onToggle} data-open={open} data-here={here} className="ds-row">
         <AreaTile hue={area.hue} icon={area.icon}>
           {!open && badges.length ? <AreaDot ids={badges} area={area.label} /> : null}
@@ -307,8 +314,11 @@ function PageLink({
   onNavigate,
   onPin,
   pinned,
+  hue,
 }: {
   page: NavPage;
+  /** Area colour for a pinned row (rows inside an area take it from the area). */
+  hue?: string;
   on: boolean;
   onNavigate?: () => void;
   onPin?: () => void;
@@ -329,6 +339,7 @@ function PageLink({
       data-setup={page.setup ? true : undefined}
       data-pinned={pinned ? true : undefined}
       className="ds-sub"
+      style={hue ? ({ "--h": hue } as CSSProperties) : undefined}
     >
       <Icon strokeWidth={1.8} aria-hidden />
       <span className="ds-lbl">{page.label}</span>
