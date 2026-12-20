@@ -175,3 +175,14 @@ integration files by name; `pnpm check:openapi`; a browser walk of every hub ste
   billing; teacher codes sheet; family letters; "before mskool" wording. Paid ahead is asked but
   not used yet. A copy leaves behind report card designs, per-class rules and scales, section
   room/seats/shift/stream and subject short names.
+- 2026-12-20 attendance before mskool (4.1), on main 74fc187..eb92c51. Register empty days are
+  clickable. Migration 0086 (`daily_attendance_status.source`) applied to dev.
+  `attendance-before-mskool.integration.test.ts` 3/3; register-draft unit 6/6; setup-steps 18/18.
+  Walked in the browser on demo Class 6 A: a pasted chatbot reply for Oct 2026 (one misread name
+  picked by hand, one "?" mark fixed, one total off, one holiday mark) saved 220 days, and the
+  register showed them. Totals: pasted a 2×2 block from a spreadsheet, a 30 of 26 box was flagged,
+  Apr/May filled for two students and showed faded with a dashed ring. First questions show the
+  four answers (not saved on the demo). Phone width checked for both new pages.
+  Not walked: a real register photo through a real chatbot; Keep vs Use the page on a re-import
+  (covered by the database test); the hub step on a school with a first day; the student sheet
+  shows no "filled from totals" label yet; the phone app shows no labels (web only).
