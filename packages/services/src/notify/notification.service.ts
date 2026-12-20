@@ -499,7 +499,7 @@ export class NotificationService {
     while (Date.now() < budgetEnd) {
       const claimed = await db.transaction(async (tx) => {
         const rows = await tx
-          .select({ d: pushDeliveries, token: pushDevices.token, deviceOff: pushDevices.disabledAt })
+          .select({ d: pushDeliveries, token: pushDevices.token, deviceOff: pushDevices.disabledAt, deviceUser: pushDevices.userId })
           .from(pushDeliveries)
           .innerJoin(pushDevices, eq(pushDevices.id, pushDeliveries.deviceId))
           .where(and(eq(pushDeliveries.status, "pending"), lte(pushDeliveries.sendAfter, new Date())))
@@ -524,8 +524,14 @@ export class NotificationService {
             );
           for (const o of ok) live.add(`${o.userId}:${o.studentId}`);
         }
+        // A phone that moved to another login since the fan-out (registerDevice
+        // hands the token over) must not get the old login's push.
         const go = rows.filter(
-          (r) => env.PUSH_ENABLED === "true" && !r.deviceOff && (!r.d.studentId || live.has(`${r.d.userId}:${r.d.studentId}`)),
+          (r) =>
+            env.PUSH_ENABLED === "true" &&
+            !r.deviceOff &&
+            r.deviceUser === r.d.userId &&
+            (!r.d.studentId || live.has(`${r.d.userId}:${r.d.studentId}`)),
         );
         const goIds = new Set(go.map((r) => r.d.id));
         const skipIds = rows.filter((r) => !goIds.has(r.d.id)).map((r) => r.d.id);
@@ -650,18 +656,19 @@ export class NotificationService {
     const now = Date.now();
     const inbox = await db.execute(sql`
       DELETE FROM notifications WHERE id IN (
-        SELECT id FROM notifications WHERE updated_at < ${new Date(now - KEEP_INBOX_MS)} LIMIT ${batch})`);
+        SELECT id FROM notifications WHERE updated_at < ${new Date(now - KEEP_INBOX_MS).toISOString()}::timestamptz LIMIT ${batch})`);
     const events = await db.execute(sql`
       DELETE FROM notification_events WHERE id IN (
-        SELECT id FROM notification_events WHERE processed_at < ${new Date(now - KEEP_EVENTS_MS)} LIMIT ${batch})`);
+        SELECT id FROM notification_events WHERE processed_at < ${new Date(now - KEEP_EVENTS_MS).toISOString()}::timestamptz LIMIT ${batch})`);
     const deliveries = await db.execute(sql`
       DELETE FROM push_deliveries WHERE id IN (
-        SELECT id FROM push_deliveries WHERE created_at < ${new Date(now - KEEP_DELIVERIES_MS)} AND status <> 'pending' LIMIT ${batch})`);
+        SELECT id FROM push_deliveries WHERE created_at < ${new Date(now - KEEP_DELIVERIES_MS).toISOString()}::timestamptz AND status <> 'pending' LIMIT ${batch})`);
     await db
       .update(pushDevices)
       .set({ disabledAt: new Date(), disabledReason: "not_seen" })
       .where(and(isNull(pushDevices.disabledAt), lt(pushDevices.lastSeenAt, new Date(now - DEVICE_STALE_MS))));
-    const n = (r: unknown) => Number((r as { rowCount?: number | null }).rowCount ?? 0);
+    // postgres.js reports affected rows as `count` (node-postgres: `rowCount`).
+    const n = (r: unknown) => Number((r as { count?: number | null; rowCount?: number | null }).count ?? (r as { rowCount?: number | null }).rowCount ?? 0);
     return n(inbox) + n(events) + n(deliveries);
   }
 
@@ -765,8 +772,10 @@ export class NotificationService {
   async familyMarkSeen(userId: string) {
     await db
       .insert(notificationSeen)
-      .values({ userId, seenAt: new Date() })
-      .onConflictDoUpdate({ target: notificationSeen.userId, set: { seenAt: new Date() } });
+      // The database's clock, the same one that stamps notifications.updated_at:
+      // an app clock ahead of it would hide rows made just after this.
+      .values({ userId, seenAt: sql`now()` })
+      .onConflictDoUpdate({ target: notificationSeen.userId, set: { seenAt: sql`now()` } });
     return { ok: true as const };
   }
 

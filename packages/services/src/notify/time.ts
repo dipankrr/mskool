@@ -27,7 +27,10 @@ export function pushTimeFor(at: Date): Date {
 
 /** "Mon 21 Dec" for an ISO date, as parents read it. */
 export function shortDay(iso: string): string {
-  return new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", {
+  const day = new Date(`${iso}T00:00:00Z`);
+  // A missing or bad date must never print "Invalid Date" on a parent's phone.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(day.getTime())) return "that day";
+  return day.toLocaleDateString("en-IN", {
     weekday: "short",
     day: "numeric",
     month: "short",
