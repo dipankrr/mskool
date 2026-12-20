@@ -259,7 +259,12 @@ export const attendanceCopy = {
     save: "Fill these months",
     saving: "Filling…",
     saved: (n: number) => `${n} ${n === 1 ? "day" : "days"} filled from totals.`,
-    fixFirst: "Fix the boxes in red first.",
+    badBox: (name: string, month: string, days: number, n: number) => `${name}, ${month}: at most ${days} days.${n > 1 ? ` ${n - 1} more ${n === 2 ? "box" : "boxes"} in red.` : ""}`,
+    showBad: "Show",
+    progress: (done: number, of: number) => `Filling… ${done} of ${of} students done`,
+    partly: (done: number, of: number, why: string) => `${done} of ${of} students were filled, then it stopped: ${why} Press Fill again to finish the rest.`,
+    partMonth: (day: number) => `1–${day} · `,
+    monthDays: (n: number) => `${n} days`,
     clearNote: "A month already filled can be filled again with a new total. To clear it, mark its days on the register.",
   },
 
@@ -417,5 +422,7 @@ export const attendanceCopy = {
     weekdays: ["M", "T", "W", "T", "F", "S", "S"],
     loading: "Loading the month…",
     byMonth: "Month by month",
+    before: "before mskool",
+    filledNote: "Faded days were filled from a monthly total: the total is the register's, mskool picked the days.",
   },
 } as const;

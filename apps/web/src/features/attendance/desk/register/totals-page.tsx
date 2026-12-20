@@ -21,6 +21,11 @@ import { SectionPicker, useSectionOptions } from "../section-picker";
 const t = attendanceCopy.totals;
 const MON = new Intl.DateTimeFormat("en-IN", { month: "short", timeZone: "UTC" });
 const YEAR = new Intl.DateTimeFormat("en-IN", { year: "numeric", timeZone: "UTC" });
+const BATCH = 14;
+const monthEnd = (month: string) => {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y!, m!, 0)).toISOString().slice(0, 10);
+};
 const LONG = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 /**
@@ -72,14 +77,51 @@ export function RegisterTotalsPage() {
   }, [rows, typed]);
   const bad = cells.filter((c) => c.bad).length;
 
-  const save = trpc.attendance.fillFromTotals.useMutation({
-    onSuccess: async (out) => {
-      toast.success(t.saved(out.saved));
+  const firstBad = useMemo(() => {
+    for (const [ri, r] of rows.entries()) {
+      for (const [ci, m] of r.months.entries()) {
+        const raw = typed.get(key(r.studentId, m.month));
+        if (raw !== undefined && raw.trim() !== "" && (!/^\d+$/.test(raw.trim()) || Number(raw) > m.days)) return { ri, ci, name: r.name, month: m.month, days: m.days };
+      }
+    }
+    return null;
+  }, [rows, typed]);
+  const showBad = () => {
+    if (!firstBad) return;
+    const el = document.querySelector(`[data-cell="${firstBad.ri}-${firstBad.ci}"]`) as HTMLInputElement | null;
+    el?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+    el?.focus();
+  };
+
+  // A whole class is thousands of days: saved a few students at a time, so
+  // one slow moment can't lose it all, and a retry just carries on.
+  const fill = trpc.attendance.fillFromTotals.useMutation();
+  const [progress, setProgress] = useState<{ done: number; of: number } | null>(null);
+  const save = async () => {
+    const byStudent = new Map<string, typeof cells>();
+    for (const c of cells) byStudent.set(c.studentId, [...(byStudent.get(c.studentId) ?? []), c]);
+    const groups = [...byStudent.values()];
+    const batches: (typeof cells)[] = [];
+    for (let i = 0; i < groups.length; i += BATCH) batches.push(groups.slice(i, i + BATCH).flat());
+    let saved = 0;
+    let students = 0;
+    setProgress({ done: 0, of: groups.length });
+    try {
+      for (const batch of batches) {
+        const out = await fill.mutateAsync({ ...scopeArgs(), sectionId, rows: batch.map(({ studentId, month, present }) => ({ studentId, month, present })) });
+        saved += out.saved;
+        students += new Set(batch.map((c) => c.studentId)).size;
+        setProgress({ done: students, of: groups.length });
+      }
+      toast.success(t.saved(saved));
       setTyped(new Map());
+    } catch (e) {
+      toast.error(students ? t.partly(students, groups.length, errorMessage(e)) : errorMessage(e));
+    } finally {
+      setProgress(null);
       await Promise.all([utils.attendance.totalsSheet.invalidate(), utils.attendance.statusHistory.invalidate(), utils.attendance.summary.invalidate(), utils.student.roster.invalidate()]);
-    },
-    onError: (e) => toast.error(errorMessage(e)),
-  });
+    }
+  };
 
   // Paste a block from a spreadsheet: across the months, down the students.
   const paste = (e: React.ClipboardEvent<HTMLInputElement>, row: number, col: number) => {
@@ -157,7 +199,8 @@ export function RegisterTotalsPage() {
                       return (
                         <th key={m.month} className="sticky top-0 z-[3] h-[52px] min-w-[92px] border-b bg-card px-2 text-center text-[11px] leading-[1.25] font-semibold text-muted-foreground">
                           <b className="block text-[13px] text-foreground">{MON.format(d)} <span className="font-medium text-muted-foreground">{YEAR.format(d).slice(2)}</span></b>
-                          {m.schoolDays} days
+                          {lastDay && lastDay.startsWith(m.month) && lastDay < monthEnd(m.month) ? t.partMonth(Number(lastDay.slice(8))) : ""}
+                          {t.monthDays(m.schoolDays)}
                         </th>
                       );
                     })}
@@ -215,6 +258,7 @@ export function RegisterTotalsPage() {
             </div>
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t px-4 py-3 text-[12.5px] text-muted-foreground">
               <span>{t.pasteHint}</span>
+              <span>{t.clearNote}</span>
               <span className="inline-flex items-center gap-1.5"><i className="size-2 rounded-full bg-[#98A2B3]" />{t.filledLegend}</span>
               <span className="inline-flex items-center gap-1.5"><span className="rounded-md bg-neutral-tint px-1.5 text-[11px] font-semibold text-neutral">{t.marked}</span>{t.markedLegend}</span>
             </div>
@@ -222,19 +266,22 @@ export function RegisterTotalsPage() {
 
           <div className="sticky bottom-0 z-[20] -mx-1 mt-4 rounded-[14px] bg-white/95 shadow-[0_0_0_1px_var(--border),0_-8px_24px_rgb(16_24_40/0.06)] backdrop-blur-[8px]">
             <div className="flex flex-wrap items-center gap-3 px-5 py-3.5">
-              <span className={cn("text-[13px]", bad ? "font-semibold text-danger" : "text-muted-foreground")}>
-                {bad ? t.fixFirst : cells.length ? t.changed(cells.length) : t.noChanges}
+              <span className={cn("min-w-0 flex-1 text-[13px]", firstBad ? "font-semibold text-danger" : "text-muted-foreground")}>
+                {progress ? t.progress(progress.done, progress.of) : firstBad ? t.badBox(firstBad.name, MON.format(new Date(`${firstBad.month}-01T00:00:00Z`)), firstBad.days, bad) : cells.length ? t.changed(cells.length) : t.noChanges}
+                {firstBad && !progress ? (
+                  <button type="button" className="ml-2 font-semibold text-foreground underline-offset-2 hover:underline" onClick={showBad}>
+                    {t.showBad}
+                  </button>
+                ) : null}
               </span>
-              <span className="hidden text-[12.5px] text-faint lg:inline">{t.clearNote}</span>
-              <span className="flex-1" />
               <button
                 type="button"
-                className={cn(btn.pri, "h-[42px] rounded-[11px] px-[18px] text-sm")}
-                disabled={!canWrite || bad > 0 || cells.length === 0 || save.isPending}
-                onClick={() => save.mutate({ ...scopeArgs(), sectionId, rows: cells.map(({ studentId, month, present }) => ({ studentId, month, present })) })}
+                className={cn(btn.pri, "ml-auto h-[42px] rounded-[11px] px-[18px] text-sm")}
+                disabled={!canWrite || bad > 0 || cells.length === 0 || progress !== null}
+                onClick={() => void save()}
               >
-                {save.isPending ? <Spinner /> : null}
-                {save.isPending ? t.saving : t.save}
+                {progress ? <Spinner /> : null}
+                {progress ? t.saving : t.save}
               </button>
             </div>
           </div>

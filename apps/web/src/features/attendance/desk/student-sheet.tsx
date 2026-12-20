@@ -74,6 +74,9 @@ function Body({ s }: { s: SheetStudent }) {
   const marked = Object.values(counts).reduce((a, b) => a + b, 0);
 
   const marks = useMemo(() => new Map((history.data ?? []).filter((r) => r.studentId === s.studentId).map((r) => [r.date, r.status as MarkStatus])), [history.data, s.studentId]);
+  const filled = useMemo(() => new Set((history.data ?? []).filter((r) => r.studentId === s.studentId && r.source === "totals").map((r) => r.date)), [history.data, s.studentId]);
+  // Months before the first day on mskool were brought in, not marked here.
+  const firstDay = activeSession?.onMskoolFrom ?? null;
   const cells = useMemo(() => {
     const out: (string | null)[] = [];
     const lead = (new Date(`${month}T00:00:00Z`).getUTCDay() + 6) % 7;
@@ -142,8 +145,8 @@ function Body({ s }: { s: SheetStudent }) {
           return (
             <span
               key={d}
-              title={`${dayShort(d)}${st ? ` · ${STATUSES.find((x) => x.key === st)?.label}` : ""}`}
-              className={cn("grid h-9 place-items-center rounded-md text-[12px] font-medium", st ? "text-white" : "bg-sunk text-faint", d > today && "opacity-40", st === "on_leave" && "text-ink-2")}
+              title={`${dayShort(d)}${st ? ` · ${STATUSES.find((x) => x.key === st)?.label}` : ""}${filled.has(d) ? ` · ${attendanceCopy.register.fromTotals}` : ""}`}
+              className={cn("grid h-9 place-items-center rounded-md text-[12px] font-medium", st ? "text-white" : "bg-sunk text-faint", d > today && "opacity-40", st === "on_leave" && "text-ink-2", filled.has(d) && "opacity-60 outline-[1.5px] outline-offset-[-1.5px] outline-white/80 outline-dashed")}
               style={st ? { background: COLOR[st] } : undefined}
             >
               {Number(d.slice(8))}
@@ -152,6 +155,7 @@ function Body({ s }: { s: SheetStudent }) {
         })}
       </div>
       {history.isLoading ? <p className="mt-2 text-xs text-muted-foreground">{t.loading}</p> : null}
+      {filled.size ? <p className="mt-2 text-xs text-muted-foreground">{t.filledNote}</p> : null}
 
       {months.length ? (
         <div className="mt-5 grid gap-1.5">
@@ -162,12 +166,15 @@ function Body({ s }: { s: SheetStudent }) {
             const p = Math.round((m.daysAttended / n) * 100);
             const key = `${m.year}-${String(m.month).padStart(2, "0")}-01`;
             return (
-              <button key={key} type="button" onClick={() => setMonth(key)} className={cn("grid grid-cols-[44px_1fr_150px_40px] items-center gap-3 rounded-lg px-1.5 py-1 text-left text-[13px] tabular-nums hover:bg-sunk", key === month && "bg-sunk")}>
+              <button key={key} type="button" onClick={() => setMonth(key)} className={cn("grid grid-cols-[44px_1fr_190px_40px] items-center gap-3 rounded-lg px-1.5 py-1 text-left text-[13px] tabular-nums hover:bg-sunk", key === month && "bg-sunk")}>
                 <span className="font-medium">{MONTH_SHORT.format(new Date(`${key}T00:00:00Z`))}</span>
                 <span className="h-1.5 overflow-hidden rounded-full bg-neutral-tint" aria-hidden>
                   <i className="block h-full rounded-full" style={{ width: `${p}%`, background: p < 75 ? "var(--absent)" : "var(--present)" }} />
                 </span>
-                <span className="text-muted-foreground">{t.days(m.daysAttended, n)}</span>
+                <span className="text-muted-foreground">
+                  {t.days(m.daysAttended, n)}
+                  {firstDay && key < firstDay ? <small className="ml-1.5 rounded bg-neutral-tint px-1 text-[10.5px] font-semibold text-neutral">{t.before}</small> : null}
+                </span>
                 <b className="text-right font-semibold">{p}%</b>
               </button>
             );
