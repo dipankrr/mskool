@@ -103,11 +103,23 @@ export function RegisterPage() {
     for (const r of history.data ?? []) m.set(`${r.studentId}|${r.date}`, r.status as MarkStatus);
     return m;
   }, [history.data]);
+  // Where a day's mark came from: the paper register, or a monthly total (mskool's pick of days).
+  const sources = useMemo(() => {
+    const m = new Map<string, "register" | "totals">();
+    for (const r of history.data ?? []) if (r.source !== "marked") m.set(`${r.studentId}|${r.date}`, r.source);
+    return m;
+  }, [history.data]);
+  const anyFilled = useMemo(() => [...sources.values()].some((s) => s === "totals"), [sources]);
+  const anyRegister = useMemo(() => [...sources.values()].some((s) => s === "register"), [sources]);
   const sessionPct = useMemo(() => new Map((pcts.data?.rows ?? []).map((r) => [r.id, r.attendancePercent])), [pcts.data]);
 
+  // Before mskool an enrolment date is usually when the student was typed in,
+  // so it doesn't hide them from earlier months; nor does it hide anyone with marks.
+  const firstDay = activeSession?.onMskoolFrom ?? null;
   const rows = useMemo(() => {
+    const withMarks = new Set([...marks.keys()].map((k) => k.split("|")[0]));
     const list = roster
-      .filter((r) => (!r.enrolledOn || r.enrolledOn <= to) && (!r.leftOn || r.leftOn > from))
+      .filter((r) => withMarks.has(r.studentId) || ((!r.enrolledOn || r.enrolledOn <= to || (firstDay !== null && from < firstDay)) && (!r.leftOn || r.leftOn > from)))
       .map((r) => {
         let p = 0;
         let a = 0;
@@ -123,7 +135,7 @@ export function RegisterPage() {
       });
     if (sort === "low") list.sort((x, y) => (x.sessionPct ?? 101) - (y.sessionPct ?? 101));
     return list;
-  }, [roster, days, marks, sessionPct, sort, from, to, lateCounts]);
+  }, [roster, days, marks, sessionPct, sort, from, to, lateCounts, firstDay]);
 
   const mark = trpc.attendance.mark.useMutation({
     onSuccess: async () => {
@@ -144,7 +156,6 @@ export function RegisterPage() {
     router.replace(`/attendance/register?section=${sectionId}&month=${next}`);
   };
   const sessionStart = activeSession?.startDate?.slice(0, 7) ?? "0000-00";
-  const firstDay = activeSession?.onMskoolFrom ?? null;
   const sessionEnd = activeSession?.endDate?.slice(0, 7) ?? "9999-99";
 
   const openCell = (e: React.MouseEvent, r: (typeof rows)[number], date: string, status: MarkStatus | null) => {
@@ -213,7 +224,8 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #D0D5DD;padding
   if (!has("attendance:read")) return <p className="p-8 text-muted-foreground">{attendanceCopy.noAccess}</p>;
 
   const isSchool = (k: string) => k === "working" || k === "half_day" || k === "exam_day";
-  const onBooks = (r: { enrolledOn?: string | null; leftOn?: string | null }, date: string) => (!r.enrolledOn || r.enrolledOn <= date) && (!r.leftOn || r.leftOn > date);
+  const onBooks = (r: { enrolledOn?: string | null; leftOn?: string | null }, date: string) =>
+    (!r.enrolledOn || r.enrolledOn <= date || (firstDay !== null && date < firstDay)) && (!r.leftOn || r.leftOn > date);
   const colBg = (k: string) =>
     k === "weekend" ? "bg-[#FAFAFB]" : k === "holiday" ? "bg-[repeating-linear-gradient(135deg,#FAFAFB_0_5px,#F2F4F7_5px_10px)]" : k === "exam_day" ? "bg-[#F6F5FE]" : "";
   const dayTitle = (d: (typeof days)[number]) =>
@@ -312,15 +324,21 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #D0D5DD;padding
                       </td>
                       {days.map((d) => {
                         const st = marks.get(`${r.studentId}|${d.date}`);
+                        const src = sources.get(`${r.studentId}|${d.date}`);
                         const open = !st && canWrite && isSchool(d.kind) && d.date <= today && onBooks(r, d.date);
                         return (
                           <td key={d.date} className={cn("h-10 w-7 min-w-7 border-b p-0 text-center", colBg(d.kind), d.date === today && "shadow-[inset_1.5px_0_0_var(--foreground),inset_-1.5px_0_0_var(--foreground)]")}>
                             {st ? (
                               <button
                                 type="button"
-                                title={`${dayLong(d.date)} · ${STATUSES.find((x) => x.key === st)?.label}`}
+                                title={`${dayLong(d.date)} · ${STATUSES.find((x) => x.key === st)?.label}${src === "totals" ? ` · ${t.fromTotals}` : src === "register" ? ` · ${t.fromRegister}` : ""}`}
                                 onClick={(e) => openCell(e, r, d.date, st)}
-                                className={cn("relative inline-grid size-6 place-items-center rounded-[7px] text-[11px] font-bold hover:shadow-[0_0_0_1.5px_var(--foreground)]", CELL[st], !canWrite && "cursor-default hover:shadow-none")}
+                                className={cn(
+                                  "relative inline-grid size-6 place-items-center rounded-[7px] text-[11px] font-bold hover:shadow-[0_0_0_1.5px_var(--foreground)]",
+                                  CELL[st],
+                                  src === "totals" && "opacity-60 outline-[1.5px] outline-offset-[-1.5px] outline-[#98A2B3] outline-dashed",
+                                  !canWrite && "cursor-default hover:shadow-none",
+                                )}
                               >
                                 {st === "present" ? <span className="size-1.5 rounded-full bg-present opacity-75" /> : STATUSES.find((x) => x.key === st)?.short}
                               </button>
@@ -384,6 +402,13 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #D0D5DD;padding
               </span>
             ))}
             <span className="inline-flex items-center gap-[7px]"><i className="block size-5 rounded-md bg-[repeating-linear-gradient(135deg,#FAFAFB_0_5px,#E4E7EC_5px_10px)]" />{t.legendHoliday}</span>
+            {anyFilled ? (
+              <span className="inline-flex items-center gap-[7px]" title={t.fromTotalsHint}>
+                <i className="inline-grid size-5 place-items-center rounded-md opacity-60 outline-[1.5px] outline-offset-[-1.5px] outline-[#98A2B3] outline-dashed"><span className="size-1.5 rounded-full bg-present opacity-75" /></i>
+                {t.fromTotals}
+              </span>
+            ) : null}
+            {anyRegister ? <span className="text-faint">{t.someFromRegister}</span> : null}
             <span className="ml-auto">{t.sessionNote}</span>
           </div>
         </Card>

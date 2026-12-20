@@ -42,6 +42,8 @@ export type SetupFacts = {
   gradingScaleCount: number;
   passRuleCount: number;
   reportCardDesigns: number;
+  /** Sections with attendance before the first day on mskool. */
+  sectionsBefore: number;
   /** Null until the office starts it. */
   staffAttendance: { startsOn: string; leaveTakenPeople: number; calendarChanges: number; leaveTypes: number; checkIn: boolean } | null;
   payroll: { firstMonth: string; full: boolean; noSalary: number; dayBasis: "month" | "fixed_26" | "fixed_30"; dueDay: number } | null;
@@ -250,12 +252,20 @@ export const SETUP_STEPS: StepDef[] = [
     midYear: true,
     show: (f) => isMidYear(f),
     later: true,
-    base: (f) =>
-      f.answers.attendanceBefore === "totals"
-        ? { state: "todo", fact: "Bringing in totals per term comes in the next release" }
-        : f.answers.attendanceBefore === "mark"
-          ? { state: "def", fact: "You mark those days yourself, from the attendance register" }
-        : { state: "def", fact: "Left out: report cards show “—” for those days" },
+    base: (f) => {
+      const a = f.answers.attendanceBefore;
+      if (a === "leave") return { state: "def", fact: "Left out: those days don't count for anyone" };
+      const brought = f.sectionsBefore;
+      const total = f.sectionCount;
+      if (a === "import" || a === "totals") {
+        const how = a === "import" ? "from the paper register" : "from monthly totals";
+        if (total > 0 && brought >= total) return { state: "done", fact: `Every section brought in ${how}` };
+        return { state: "todo", fact: brought > 0 ? `${brought} of ${n(total, "section")} brought in ${how}` : `Bring in each section ${how}` };
+      }
+      return brought > 0
+        ? { state: "todo", fact: `${n(brought, "section")} brought in; decide for the rest` }
+        : { state: "todo", fact: "Not decided yet: bring in the register, type totals, or leave it out" };
+    },
   },
   {
     key: "before.termOneMarks",

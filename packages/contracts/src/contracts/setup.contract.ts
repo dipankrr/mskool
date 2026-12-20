@@ -44,7 +44,8 @@ export const setupAnswersSchema = z.object({
   oldDues: z.enum(["yes", "no", "unsure"]).optional(),
   feesCollected: z.enum(["yes", "no"]).optional(),
   paidAhead: z.enum(["yes", "no"]).optional(),
-  attendanceBefore: z.enum(["mark", "totals", "leave"]).optional(),
+  // "mark" is an old answer, no longer offered; it reads as "later".
+  attendanceBefore: z.enum(["import", "totals", "leave", "later", "mark"]).optional(),
   examHeld: z.enum(["yes", "no"]).optional(),
   termOneMarks: z.enum(["now", "later", "never"]).optional(),
   template: z.string().max(40).optional(),

@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
-import { Card, Skeleton, Tag, btn } from "@/features/fees/desk/ui";
+import { Card, Skeleton, btn } from "@/features/fees/desk/ui";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
 import { todayIso } from "@/lib/format";
@@ -217,22 +217,22 @@ function Questions({ status, session: running }: { status: Status; session: Sess
 
           {v.gap ? (
             <Sec n={3} title={t.gap.heading(day)} meta={t.gap.days(v.gapDays)}>
-              <Q title={t.gap.attendance} hint={t.gap.attendanceHint}>
+              <Q stack title={t.gap.attendance} hint={t.gap.attendanceHint}>
                 <Seg<AttendanceBefore>
                   label={t.gap.attendance}
                   value={v.attendance}
                   onChange={set("attendanceBefore")}
                   options={[
-                    { value: "mark", label: t.gap.attendanceOptions.mark },
+                    { value: "import", label: t.gap.attendanceOptions.import },
                     { value: "totals", label: t.gap.attendanceOptions.totals },
                     { value: "leave", label: t.gap.attendanceOptions.leave },
+                    { value: "later", label: t.gap.attendanceOptions.later },
                   ]}
                 />
               </Q>
-              {v.attendance === "mark" ? <Note>{t.gap.markNote(dayLabel(session.startDate), day)}</Note> : null}
-              {v.attendance === "totals" ? (
-                <Note tag={<Tag tone="cau">{t.gap.nextRelease}</Tag>}>{t.gap.totalsNote}</Note>
-              ) : null}
+              <Note>
+                {v.attendance === "import" ? t.gap.importNote : v.attendance === "totals" ? t.gap.totalsNote : v.attendance === "leave" ? t.gap.leaveNote(day) : t.gap.laterNote}
+              </Note>
               <Q title={t.gap.exams}>
                 <Seg<YesNo>
                   label={t.gap.exams}
@@ -320,11 +320,12 @@ function Sec({ n, title, meta, first, children }: { n: number; title: string; me
   );
 }
 
-function Q({ title, hint, sub, children }: { title: string; hint?: string; sub?: boolean; children: ReactNode }) {
+function Q({ title, hint, sub, stack, children }: { title: string; hint?: string; sub?: boolean; stack?: boolean; children: ReactNode }) {
   return (
     <div
       className={cn(
-        "grid items-center gap-x-6 gap-y-2.5 py-3 md:grid-cols-[minmax(0,1fr)_auto]",
+        "grid items-center gap-x-6 gap-y-2.5 py-3",
+        stack ? "justify-items-start" : "md:grid-cols-[minmax(0,1fr)_auto]",
         sub ? "border-l-2 pl-4 sm:ml-8" : "sm:pl-8",
       )}
     >

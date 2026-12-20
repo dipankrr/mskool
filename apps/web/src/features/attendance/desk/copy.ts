@@ -132,6 +132,10 @@ export const attendanceCopy = {
   register: {
     title: "Register",
     subtitle: "One section, one month · click a day to mark or correct it",
+    fromTotals: "Filled from totals",
+    fromTotalsHint: "The month's total is from your paper register; mskool picked which days were absences. Correct a day to make it a real mark.",
+    fromRegister: "from the paper register",
+    someFromRegister: "Some days were brought in from the paper register",
     pickSection: "Pick a section",
     pickFirst: "Pick a section to see its register.",
     prevMonth: "Previous month",

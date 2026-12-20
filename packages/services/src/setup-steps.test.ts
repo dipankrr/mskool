@@ -33,6 +33,7 @@ const empty: SetupFacts = {
   gradingScaleCount: 0,
   passRuleCount: 0,
   reportCardDesigns: 0,
+  sectionsBefore: 0,
   staffAttendance: null,
   payroll: null,
 };
@@ -69,6 +70,17 @@ describe("setup steps", () => {
     expect(s["before.feesTaken"]).toBeDefined();
     expect(s["before.attendance"]!.later).toBe(true);
     expect(s["before.attendance"]!.counted).toBe(false);
+  });
+
+  it("attendance before mskool tracks sections brought in, and stays open until decided", () => {
+    const at = (answer: "import" | "totals" | "leave" | "later" | "mark" | undefined, sectionsBefore: number) =>
+      byKey({ ...empty, session: { ...session, onMskoolFrom: "2026-12-15" }, sectionCount: 4, sectionsBefore, answers: { attendanceBefore: answer } })["before.attendance"]!;
+    expect(at("import", 0)).toMatchObject({ state: "todo", fact: "Bring in each section from the paper register" });
+    expect(at("totals", 1).fact).toBe("1 of 4 sections brought in from monthly totals");
+    expect(at("import", 4).state).toBe("done");
+    expect(at("leave", 0).state).toBe("def");
+    expect(at(undefined, 0).state).toBe("todo");
+    expect(at("mark", 2).fact).toBe("2 sections brought in; decide for the rest");
   });
 
   it("no old dues means no old dues step", () => {

@@ -18,7 +18,7 @@ export type SetupAnswers = {
   oldDues?: "yes" | "no" | "unsure";
   feesCollected?: "yes" | "no";
   paidAhead?: "yes" | "no";
-  attendanceBefore?: "mark" | "totals" | "leave";
+  attendanceBefore?: "import" | "totals" | "leave" | "later" | "mark";
   examHeld?: "yes" | "no";
   termOneMarks?: "now" | "later" | "never";
   template?: string;

@@ -8,7 +8,8 @@ import { startCopy as t } from "./copy";
 
 export type YesNo = "yes" | "no";
 export type Owe = "yes" | "no" | "unsure";
-export type AttendanceBefore = "mark" | "totals" | "leave";
+/** "mark" is an old answer, no longer offered: it reads as "later". */
+export type AttendanceBefore = "import" | "totals" | "leave" | "later";
 export type TermOneMarks = "now" | "later" | "never";
 
 export type StartAnswers = {
@@ -16,7 +17,7 @@ export type StartAnswers = {
   feesCollected?: YesNo;
   paidAhead?: YesNo;
   /** Undefined = not picked yet; the default follows the gap. */
-  attendanceBefore?: AttendanceBefore;
+  attendanceBefore?: AttendanceBefore | "mark";
   examHeld?: YesNo;
   termOneMarks?: TermOneMarks;
 };
@@ -60,11 +61,9 @@ export function workingDaysBetween(startIso: string, firstDayIso: string): numbe
   return n;
 }
 
-/** Up to this many working days, marking them by hand is the suggestion. */
-export const MARK_DAYS_LIMIT = 10;
-
-export function defaultAttendance(gapDays: number): AttendanceBefore {
-  return gapDays <= MARK_DAYS_LIMIT ? "mark" : "leave";
+/** Nothing chosen (or an old answer): decide later, and the step stays open. */
+export function attendanceAnswer(a: StartAnswers["attendanceBefore"]): AttendanceBefore {
+  return a === undefined || a === "mark" ? "later" : a;
 }
 
 export function clampIso(iso: string, min: string, max: string): string {
@@ -100,9 +99,7 @@ export type StartView = {
 export function viewOf(a: StartAnswers, sessionStart: string, firstDay: string): StartView {
   const gap = firstDay > sessionStart;
   const gapDays = gap ? workingDaysBetween(sessionStart, firstDay) : 0;
-  const attendance = a.attendanceBefore ?? defaultAttendance(gapDays);
-  // Marking the earlier days only moves where attendance counts from: billing
-  // still starts on the first day.
+  const attendance = attendanceAnswer(a.attendanceBefore);
   const savedFirstDay = gap ? firstDay : null;
 
   let left = 0;
@@ -146,13 +143,11 @@ export function liveList(a: StartAnswers, v: StartView, sessionStart: string, fi
   if (a.feesCollected === "yes" && a.paidAhead === "yes") add("paidUpTo", L.paidUpTo, L.paidUpToHint);
 
   if (v.gap) {
-    if (v.attendance === "mark") {
-      add("markFrom", L.markFromStart(start), L.markFromStartHint(day));
-    } else {
-      add("workingDays", L.workingDays(day), L.workingDaysHint);
-      if (v.attendance === "totals") add("totals", L.totals, L.totalsHint);
-      else add("leftOut", L.leftOut(day), L.leftOutHint, false);
-    }
+    add("workingDays", L.workingDays(day), L.workingDaysHint);
+    if (v.attendance === "import") add("import", L.imported(start), L.importedHint);
+    else if (v.attendance === "totals") add("totals", L.totals(start), L.totalsHint);
+    else if (v.attendance === "later") add("attLater", L.attLater, L.attLaterHint);
+    else add("leftOut", L.leftOut(day), L.leftOutHint, false);
     if (a.examHeld === "yes") {
       if (a.termOneMarks === "now") add("marksNow", L.marksNow, L.marksNowHint);
       else if (a.termOneMarks === "later") add("marksLater", L.marksLater, L.marksLaterHint);

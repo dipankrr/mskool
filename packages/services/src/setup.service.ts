@@ -37,7 +37,7 @@ import {
   subjectTypes,
   terms,
 } from "@repo/db/schema";
-import { and, count, countDistinct, desc, eq, exists, gt, inArray, isNotNull, isNull, ne, notExists, sql } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, exists, gt, inArray, isNotNull, isNull, lt, ne, notExists, sql } from "drizzle-orm";
 import { assertFirstDayFree, requireSchoolId } from "./academic.service";
 import { assignmentIsCurrent } from "./assignment-access.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
@@ -203,6 +203,7 @@ async function loadFacts(schoolId: string) {
     gradingScaleCount: num(gradingScaleCount),
     passRuleCount: num(passRuleCount),
     reportCardDesigns: 0,
+    sectionsBefore: 0,
     ...staffPay,
   };
 
@@ -227,6 +228,7 @@ async function loadFacts(schoolId: string) {
       designs,
       billed,
       marked,
+      before,
     ] = await Promise.all([
       db.select({ total: count() }).from(terms).where(inYear(terms)),
       db
@@ -304,7 +306,15 @@ async function loadFacts(schoolId: string) {
         .where(and(bySchool(reportCardTemplates), eq(reportCardTemplates.isActive, true))),
       db.select({ id: studentFeeAssignments.id }).from(studentFeeAssignments).where(inYear(studentFeeAssignments)).limit(1),
       db.select({ id: dailyAttendanceStatus.id }).from(dailyAttendanceStatus).where(inYear(dailyAttendanceStatus)).limit(1),
+      // Sections with any day before the first day: brought in or marked.
+      session.onMskoolFrom
+        ? db
+            .select({ total: countDistinct(dailyAttendanceStatus.sectionId) })
+            .from(dailyAttendanceStatus)
+            .where(and(inYear(dailyAttendanceStatus), lt(dailyAttendanceStatus.date, session.onMskoolFrom)))
+        : Promise.resolve([{ total: 0 }]),
     ]);
+    facts.sectionsBefore = num(before);
     // A school already marking or billing has told us where it is.
     facts.live = billed.length > 0 || marked.length > 0;
     facts.answered ||= facts.live;
@@ -378,7 +388,9 @@ export const setupService = {
         if (next !== session.onMskoolFrom) await assertFirstDayFree(tx, session.id);
         await tx
           .update(academicYears)
-          .set({ onMskoolFrom: next, attendanceFromStart: next !== null && input.answers.attendanceBefore === "mark" })
+          // Imported and filled days count from each student's own first mark,
+          // so no school-wide switch is needed any more (old "mark" answers too).
+          .set({ onMskoolFrom: next, attendanceFromStart: false })
           .where(eq(academicYears.id, session.id));
       }
       const values = {
