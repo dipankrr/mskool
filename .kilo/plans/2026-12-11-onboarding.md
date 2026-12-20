@@ -78,6 +78,32 @@ Generated attendance from per-term totals and the register copy mode; bulk paste
 marks; Paid up to; mobile hub.
 Promotion and year end are their own design.
 
+### 4.1 Attendance before mskool (owner, 2026-12-20; web only, on main)
+The first question "Attendance so far" has four answers:
+1. **Import the register.** On /attendance/register, "Import from paper": one section and one
+   month, the page a paper register holds. mskool writes a question (the section's students and
+   roll numbers, the month's days, the codes P A L H O); the office sends it with the photo to
+   their own chatbot (no AI inside mskool, ever) and pastes the reply. A preview screen in the
+   register's own layout shows what will be saved: rows whose marks don't add up to the
+   register's total, days the calendar calls holidays, lines matching no student or the same
+   student twice. Nothing is saved until Save; marks already in mskool are kept unless the office
+   ticks "replace".
+2. **Just totals.** Typed by hand, never read by a chatbot: days present for each student, month
+   by month, for the months before the first day. mskool fills in which days (spread through the
+   month) and labels them "filled from totals". Only unmarked days are filled.
+3. **Leave out.** Attendance counts from the first day on mskool.
+4. **Skip.** Decide later; the step stays open on the setup page.
+"Mark those days" is dropped as an answer; empty past cells on the register become clickable, so
+a past day can still be marked by hand.
+
+Where a mark came from is one field on the day's row (`daily_attendance_status.source`:
+marked, register, totals). A hand correction makes it "marked" again. "Before mskool" is never
+stored: it comes from the session's first day. Counting is unchanged: a student whose marks start
+earlier counts from their own first mark, everyone else from the first day.
+
+Not in this slice: the phone app (it shows the days, not the labels); period-wise schools (the
+import refuses with a plain message).
+
 ## 5. Gates
 `pnpm check-types`; unit tests for the checks engine and the fee rules; the fee and attendance
 integration files by name; `pnpm check:openapi`; a browser walk of every hub step against v4.
