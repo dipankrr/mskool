@@ -279,12 +279,12 @@ describe("fees for a school that joins mid-session (ADR-087)", () => {
 
   it("the first day can't move once anyone is billed", async () => {
     await expect(academicService.updateAcademicYear(w.scope, w.yearId, { onMskoolFrom: `${w.startYear}-09-01` })).rejects.toThrow(/already started/);
-    const answers = { attendanceBefore: "mark" as const };
+    const answers = { attendanceBefore: "import" as const };
     await expect(setupService.saveAnswers(w.scope, w.adminId, { answers, onMskoolFrom: `${w.startYear}-09-01` })).rejects.toThrow(/already started/);
-    // The same day again is fine, and marking the days before doesn't move it.
+    // The same day again is fine, and bringing in the days before doesn't move it.
     await setupService.saveAnswers(w.scope, w.adminId, { answers, onMskoolFrom: w.firstDay });
     const [year] = await db.select().from(academicYears).where(eq(academicYears.id, w.yearId));
-    expect(year).toMatchObject({ onMskoolFrom: w.firstDay, attendanceFromStart: true });
+    expect(year).toMatchObject({ onMskoolFrom: w.firstDay, attendanceFromStart: false });
     const status = await setupService.getStatus(w.scope);
     expect(status).toMatchObject({ live: true, answered: true, midYear: true });
   });
