@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, PrinterIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, PlusIcon, PrinterIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -42,12 +42,13 @@ const CELL: Record<MarkStatus, string> = {
   on_leave: "bg-neutral-tint text-neutral text-[10px]",
 };
 
-type Popover = { studentId: string; name: string; roll: string | null; date: string; status: MarkStatus; x: number; y: number };
+/** `status` null: nobody marked this day yet, so this is a first mark, not a correction. */
+type Popover = { studentId: string; name: string; roll: string | null; date: string; status: MarkStatus | null; x: number; y: number };
 
 /**
  * REGISTER — the paper register on screen: one section, one month, every
- * student's mark by day. Click a past day to correct it; a past day needs a
- * reason (ADR-030). Totals stay pinned on the right.
+ * student's mark by day. Click a mark to correct it (a past day needs a reason,
+ * ADR-030), or an empty school day to mark it. Totals stay pinned on the right.
  */
 export function RegisterPage() {
   const router = useRouter();
@@ -126,7 +127,7 @@ export function RegisterPage() {
 
   const mark = trpc.attendance.mark.useMutation({
     onSuccess: async () => {
-      toast.success(t.saved);
+      toast.success(pop?.status === null ? t.savedFirst : t.saved);
       setPop(null);
       await Promise.all([utils.attendance.statusHistory.invalidate(), utils.home.attendanceToday.invalidate(), utils.attendance.dayList.invalidate(), utils.student.roster.invalidate()]);
     },
@@ -145,20 +146,21 @@ export function RegisterPage() {
   const sessionStart = activeSession?.startDate?.slice(0, 7) ?? "0000-00";
   const sessionEnd = activeSession?.endDate?.slice(0, 7) ?? "9999-99";
 
-  const openCell = (e: React.MouseEvent, r: (typeof rows)[number], date: string, status: MarkStatus) => {
+  const openCell = (e: React.MouseEvent, r: (typeof rows)[number], date: string, status: MarkStatus | null) => {
     if (!canWrite) return;
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const x = Math.max(260, Math.min(rect.left + rect.width / 2 - 146, window.innerWidth - 310));
     const y = rect.bottom + 300 > window.innerHeight ? rect.top - 290 : rect.bottom + 8;
     setPop({ studentId: r.studentId, name: r.name, roll: r.roll, date, status, x, y });
-    setPick(status);
+    setPick(status ?? "present");
     setReason("");
   };
 
   const saveChange = () => {
     if (!pop) return;
     if (pick === pop.status) return setPop(null);
-    const needsReason = pop.date < today;
+    // A first mark isn't a correction, so it needs no reason.
+    const needsReason = pop.status !== null && pop.date < today;
     if (needsReason && !reason.trim()) return toast.error(t.reasonNeeded);
     mark.mutate({ ...scopeArgs(), sectionId, date: pop.date, entries: [{ studentId: pop.studentId, status: pick, ...(reason.trim() ? { correctionReason: reason.trim() } : {}) }] });
   };
@@ -210,6 +212,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #D0D5DD;padding
   if (!has("attendance:read")) return <p className="p-8 text-muted-foreground">{attendanceCopy.noAccess}</p>;
 
   const isSchool = (k: string) => k === "working" || k === "half_day" || k === "exam_day";
+  const onBooks = (r: { enrolledOn?: string | null; leftOn?: string | null }, date: string) => (!r.enrolledOn || r.enrolledOn <= date) && (!r.leftOn || r.leftOn > date);
   const colBg = (k: string) =>
     k === "weekend" ? "bg-[#FAFAFB]" : k === "holiday" ? "bg-[repeating-linear-gradient(135deg,#FAFAFB_0_5px,#F2F4F7_5px_10px)]" : k === "exam_day" ? "bg-[#F6F5FE]" : "";
   const dayTitle = (d: (typeof days)[number]) =>
@@ -287,6 +290,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #D0D5DD;padding
                       </td>
                       {days.map((d) => {
                         const st = marks.get(`${r.studentId}|${d.date}`);
+                        const open = !st && canWrite && isSchool(d.kind) && d.date <= today && onBooks(r, d.date);
                         return (
                           <td key={d.date} className={cn("h-10 w-7 min-w-7 border-b p-0 text-center", colBg(d.kind), d.date === today && "shadow-[inset_1.5px_0_0_var(--foreground),inset_-1.5px_0_0_var(--foreground)]")}>
                             {st ? (
@@ -297,6 +301,16 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #D0D5DD;padding
                                 className={cn("relative inline-grid size-6 place-items-center rounded-[7px] text-[11px] font-bold hover:shadow-[0_0_0_1.5px_var(--foreground)]", CELL[st], !canWrite && "cursor-default hover:shadow-none")}
                               >
                                 {st === "present" ? <span className="size-1.5 rounded-full bg-present opacity-75" /> : STATUSES.find((x) => x.key === st)?.short}
+                              </button>
+                            ) : open ? (
+                              <button
+                                type="button"
+                                title={t.markTitle(dayLong(d.date))}
+                                aria-label={t.markAria(r.name, dayLong(d.date))}
+                                onClick={(e) => openCell(e, r, d.date, null)}
+                                className="inline-grid size-6 place-items-center rounded-[7px] text-faint opacity-0 shadow-[inset_0_0_0_1.5px_var(--line-strong)] transition-opacity group-hover:opacity-40 hover:!opacity-100 hover:text-foreground focus-visible:opacity-100"
+                              >
+                                <PlusIcon className="size-3" aria-hidden />
                               </button>
                             ) : null}
                           </td>
@@ -357,6 +371,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #D0D5DD;padding
           <button type="button" aria-label={t.cancel} className="fixed inset-0 z-[60] cursor-default" onClick={() => setPop(null)} />
           <div role="dialog" className="fixed z-[70] w-[292px] rounded-[14px] bg-popover p-3.5 shadow-pop" style={{ left: pop.x, top: pop.y }}>
             <h4 className="text-sm font-semibold">{t.correctTitle(pop.name, pop.roll)}</h4>
+            {pop.status === null ? <span className="mt-1 inline-block rounded-md bg-neutral-tint px-1.5 py-0.5 text-[11px] font-semibold text-ink-2">{t.notMarkedYet}</span> : null}
             <div className="mt-0.5 text-[12.5px] text-muted-foreground">{dayLong(pop.date)}</div>
             <div className="mt-3 grid grid-cols-5 gap-1">
               {STATUSES.map((s) => (
@@ -375,14 +390,14 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #D0D5DD;padding
                 </button>
               ))}
             </div>
-            {pop.date < today ? (
+            {pop.status !== null && pop.date < today ? (
               <textarea autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t.reasonPlaceholder} maxLength={500} className="mt-2.5 h-[58px] w-full resize-none rounded-[9px] border border-line-strong px-2.5 py-2 text-[13px] outline-none focus:border-primary focus:ring-[3px] focus:ring-primary/15" />
             ) : (
-              <p className="mt-2.5 text-xs text-muted-foreground">{t.sameDayNote}</p>
+              <p className="mt-2.5 text-xs text-muted-foreground">{pop.status === null ? t.firstMarkNote : t.sameDayNote}</p>
             )}
             <div className="mt-3 flex justify-end gap-1.5">
               <button type="button" className={btn.ghostSm} onClick={() => setPop(null)}>{t.cancel}</button>
-              <button type="button" className={cn(btn.pri, "h-[30px] rounded-lg px-2.5 text-[12.5px]")} disabled={mark.isPending} onClick={saveChange}>{t.saveChange}</button>
+              <button type="button" className={cn(btn.pri, "h-[30px] rounded-lg px-2.5 text-[12.5px]")} disabled={mark.isPending} onClick={saveChange}>{pop.status === null ? t.saveMark : t.saveChange}</button>
             </div>
           </div>
         </>

@@ -131,7 +131,7 @@ export const attendanceCopy = {
 
   register: {
     title: "Register",
-    subtitle: "One section, one month · click a day to correct it",
+    subtitle: "One section, one month · click a day to mark or correct it",
     pickSection: "Pick a section",
     pickFirst: "Pick a section to see its register.",
     prevMonth: "Previous month",
@@ -162,6 +162,12 @@ export const attendanceCopy = {
     cancel: "Cancel",
     saveChange: "Save change",
     saved: "Mark changed.",
+    savedFirst: "Day marked.",
+    saveMark: "Save mark",
+    notMarkedYet: "Not marked yet",
+    firstMarkNote: "Nobody marked this day for them yet, so no reason is needed.",
+    markTitle: (day: string) => `Mark ${day}`,
+    markAria: (name: string, day: string) => `Mark ${name} for ${day}`,
     notMarkedDay: "Not marked",
     markDay: "Mark this day",
     csvName: (label: string, month: string) => `register-${label}-${month}.csv`.replace(/\s+/g, "-"),
