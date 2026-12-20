@@ -1,12 +1,19 @@
 "use client";
 
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, MenuIcon, PanelLeftIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  MenuIcon,
+  PanelLeftIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -39,7 +46,9 @@ export function TopBar({
   const pathname = usePathname();
   // An action that is its own page (Collect fee) still names itself after the area.
   const pageLabel =
-    current?.page?.label ?? current?.area.actions?.find((action) => pathname === action.href.split("?")[0])?.label ?? null;
+    current?.page?.label ??
+    current?.area.actions?.find((action) => pathname === action.href.split("?")[0])?.label ??
+    null;
   return (
     <header className="sticky top-0 z-20 flex h-[60px] shrink-0 items-center gap-2.5 bg-background/85 text-sm px-4 backdrop-blur-md backdrop-saturate-150 md:px-8">
       <button
@@ -61,19 +70,28 @@ export function TopBar({
         <PanelLeftIcon className="size-[18px]" strokeWidth={1.8} aria-hidden />
       </button>
 
-      <nav aria-label={t.breadcrumb} className="flex min-w-0 items-center gap-1.5 font-medium text-muted-foreground">
+      <nav
+        aria-label={t.breadcrumb}
+        className="flex min-w-0 items-center gap-1.5 font-medium text-muted-foreground"
+      >
         {current ? (
           <>
             <AreaCrumb area={current.area} page={current.page} />
             {pageLabel ? (
               <>
-                <ChevronRightIcon className="size-[13px] shrink-0 text-faint" strokeWidth={2.2} aria-hidden />
+                <ChevronRightIcon
+                  className="size-[13px] shrink-0 text-faint"
+                  strokeWidth={2.2}
+                  aria-hidden
+                />
                 <b className="truncate font-semibold text-foreground">{pageLabel}</b>
               </>
             ) : null}
           </>
         ) : (
-          <b className="font-semibold text-foreground">{pathname.startsWith("/setup") ? t.setup : t.today}</b>
+          <b className="font-semibold text-foreground">
+            {pathname.startsWith("/setup") ? t.setup : t.today}
+          </b>
         )}
       </nav>
 
@@ -109,19 +127,26 @@ function SessionChip() {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className={`${chipClass} hover:border-line-strong aria-expanded:border-ring`}>
+      <DropdownMenuTrigger
+        className={`${chipClass} hover:border-line-strong aria-expanded:border-ring`}
+      >
         {dot}
         {label}
         <ChevronDownIcon className="size-3.5 text-faint" aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
-        <DropdownMenuRadioGroup value={activeSession?.id ?? ""} onValueChange={(value) => selectSession(String(value) || null)}>
+        <DropdownMenuRadioGroup
+          value={activeSession?.id ?? ""}
+          onValueChange={(value) => selectSession(String(value) || null)}
+        >
           {sessions.map((session) => (
             <DropdownMenuRadioItem key={session.id} value={session.id}>
               <span className="flex flex-col gap-0.5">
                 <span className="flex items-center gap-1.5">
                   {session.name}
-                  {session.isCurrent ? <CheckIcon className="size-3.5 opacity-60" aria-hidden /> : null}
+                  {session.isCurrent ? (
+                    <CheckIcon className="size-3.5 opacity-60" aria-hidden />
+                  ) : null}
                 </span>
                 <span className="text-xs text-muted-foreground">
                   {formatIsoDateRange(session.startDate, session.endDate)}
@@ -152,18 +177,20 @@ function AreaCrumb({ area, page }: { area: NavArea; page: NavPage | null }) {
         <ChevronDownIcon className="size-3.5 shrink-0 text-faint" aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-56">
-        <DropdownMenuLabel>{area.label}</DropdownMenuLabel>
-        {pages.map((p) => (
-          <DropdownMenuItem
-            key={p.href}
-            render={<Link href={p.href!} aria-current={p === page ? "page" : undefined} />}
-            className={p === page ? "font-semibold text-primary-strong" : undefined}
-          >
-            {p.icon ? <p.icon aria-hidden /> : null}
-            {p.label}
-            {p === page ? <CheckIcon className="ml-auto size-3.5" aria-hidden /> : null}
-          </DropdownMenuItem>
-        ))}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{area.label}</DropdownMenuLabel>
+          {pages.map((p) => (
+            <DropdownMenuItem
+              key={p.href}
+              render={<Link href={p.href!} aria-current={p === page ? "page" : undefined} />}
+              className={p === page ? "font-semibold text-primary-strong" : undefined}
+            >
+              {p.icon ? <p.icon aria-hidden /> : null}
+              {p.label}
+              {p === page ? <CheckIcon className="ml-auto size-3.5" aria-hidden /> : null}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );
