@@ -151,7 +151,7 @@ export function RegisterTotalsPage() {
               <table className="border-separate border-spacing-0 text-[13px]">
                 <thead>
                   <tr>
-                    <th className="sticky top-0 left-0 z-[4] h-[52px] min-w-[240px] border-b bg-card px-4 text-left text-[11px] font-semibold text-muted-foreground shadow-[inset_-1px_0_0_var(--border)]">{t.student}</th>
+                    <th className="sticky top-0 left-0 z-[4] h-[52px] min-w-[150px] border-b bg-card px-3 sm:min-w-[240px] sm:px-4 text-left text-[11px] font-semibold text-muted-foreground shadow-[inset_-1px_0_0_var(--border)]">{t.student}</th>
                     {months.map((m) => {
                       const d = new Date(`${m.month}-01T00:00:00Z`);
                       return (
@@ -166,7 +166,7 @@ export function RegisterTotalsPage() {
                 <tbody>
                   {rows.map((r, ri) => (
                     <tr key={r.studentId}>
-                      <td className="sticky left-0 z-[2] border-b bg-card px-4 py-2 whitespace-nowrap shadow-[inset_-1px_0_0_var(--border)]">
+                      <td className="sticky left-0 z-[2] border-b bg-card px-3 py-2 whitespace-nowrap sm:px-4 shadow-[inset_-1px_0_0_var(--border)]">
                         <span className="inline-block w-[26px] font-medium text-muted-foreground">{r.roll ?? "–"}</span>
                         <span className="font-semibold">{r.name}</span>
                       </td>

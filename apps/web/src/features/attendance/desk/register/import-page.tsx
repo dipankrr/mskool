@@ -290,10 +290,10 @@ export function RegisterImportPage() {
                 <StepHead n={1} title={t.step1} />
                 <p className="mt-1 text-[13px] text-muted-foreground">{t.step1Body}</p>
                 <div className="mt-4 rounded-[12px] bg-sunk p-3.5">
-                  <div className="flex items-center gap-2 text-[13px]">
-                    <b className="font-semibold">{section?.label}</b>
-                    <span className="text-muted-foreground">· {MONTH.format(new Date(`${from}T00:00:00Z`))}</span>
-                    <span className="ml-auto text-muted-foreground">{schoolDays.length} school days · {roster.filter((r) => booksIn(r, from)).length} students</span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px]">
+                    <b className="font-semibold whitespace-nowrap">{section?.label}</b>
+                    <span className="whitespace-nowrap text-muted-foreground">· {MONTH.format(new Date(`${from}T00:00:00Z`))}</span>
+                    <span className="w-full text-muted-foreground sm:ml-auto sm:w-auto">{schoolDays.length} school days · {roster.filter((r) => booksIn(r, from)).length} students</span>
                   </div>
                   <button type="button" onClick={() => setShowQuestion((v) => !v)} className="mt-2 inline-flex items-center gap-1 text-[12.5px] font-semibold text-primary-strong hover:underline">
                     <ChevronDownIcon className={cn("size-3.5 transition-transform", showQuestion && "rotate-180")} />
@@ -381,7 +381,7 @@ export function RegisterImportPage() {
               <table className="border-separate border-spacing-0 text-[12.5px]">
                 <thead>
                   <tr>
-                    <th className="sticky top-0 left-0 z-[4] h-[46px] min-w-[240px] border-b bg-card px-3.5 text-left text-[11px] font-semibold text-muted-foreground shadow-[inset_-1px_0_0_var(--border)]">{attendanceCopy.register.student}</th>
+                    <th className="sticky top-0 left-0 z-[4] h-[46px] min-w-[170px] border-b bg-card px-3.5 sm:min-w-[240px] text-left text-[11px] font-semibold text-muted-foreground shadow-[inset_-1px_0_0_var(--border)]">{attendanceCopy.register.student}</th>
                     {days.map((d) => (
                       <th key={d.d} className={cn("sticky top-0 z-[3] h-[46px] w-7 min-w-7 border-b bg-card p-0 text-center text-[11px] leading-[1.15] font-semibold text-muted-foreground", colBg(d))}>
                         <b className={cn("block text-[12.5px]", d.school && !d.future ? "text-foreground" : "text-faint")}>{d.d}</b>
