@@ -167,13 +167,19 @@ export class NotificationService {
           continue;
         }
         const text = def.render({ name: firstName ?? "", count: items.length, labels: items.map((i) => i.label), params: {} });
+        // Back to one item: the row opens that item again, not the group's list.
+        const link = items.length > 1 && def.groupLink ? def.groupLink : (items[0]?.link ?? n.link);
         await sp
           .update(notifications)
-          .set({ items, count: items.length, title: text.title, body: text.body })
+          .set({ items, count: items.length, title: text.title, body: text.body, link })
           .where(eq(notifications.id, n.id));
         await sp
           .update(pushDeliveries)
-          .set({ title: text.title, body: text.body })
+          .set({
+            title: text.title,
+            body: text.body,
+            data: sql`CASE WHEN ${link}::text IS NULL THEN ${pushDeliveries.data} - 'link' ELSE jsonb_set(${pushDeliveries.data}, '{link}', to_jsonb(${link}::text)) END`,
+          })
           .where(and(eq(pushDeliveries.notificationId, n.id), eq(pushDeliveries.status, "pending")));
       }
     });
@@ -328,7 +334,7 @@ export class NotificationService {
       const t = byStudent.get(studentId)!;
       const prev = existingByStudent.get(studentId);
       const items = [...(prev?.items ?? [])];
-      if (t.item && !items.some((i) => i.sourceId === t.item!.sourceId)) items.push(t.item);
+      if (t.item && !items.some((i) => i.sourceId === t.item!.sourceId)) items.push({ ...t.item, link: t.link ?? null });
       const count = t.item ? items.length : (prev?.count ?? 0) + 1;
       const text = def.render({ name: names.get(studentId) ?? "", count, labels: items.map((i) => i.label), params: ev.params });
       const link = count > 1 && def.groupLink ? def.groupLink : def.link(ev, t);
@@ -400,7 +406,7 @@ export class NotificationService {
       const t = targets.find((x) => x.userId === userId)!;
       const prev = existingByUser.get(userId);
       const items = [...(prev?.items ?? [])];
-      if (t.item && !items.some((i) => i.sourceId === t.item!.sourceId)) items.push(t.item);
+      if (t.item && !items.some((i) => i.sourceId === t.item!.sourceId)) items.push({ ...t.item, link: t.link ?? null });
       const count = t.item ? items.length : (prev?.count ?? 0) + 1;
       const text = def.render({ name: "", count, labels: items.map((i) => i.label), params: ev.params });
       const link = count > 1 && def.groupLink ? def.groupLink : def.link(ev, t);

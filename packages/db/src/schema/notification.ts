@@ -123,7 +123,7 @@ export const notifications = pgTable(
     count: integer().notNull().default(1),
     // What the grouped row is made of, so a withdrawn item (homework Undo)
     // can be taken back out: [{ sourceId, label }].
-    items: jsonb().$type<{ sourceId: string; label: string }[]>().notNull().default([]),
+    items: jsonb().$type<{ sourceId: string; label: string; link?: string | null }[]>().notNull().default([]),
     title: varchar({ length: 200 }).notNull(),
     body: varchar({ length: 500 }).notNull(),
     // An app path, e.g. /family/homework/<id>.
