@@ -10,6 +10,7 @@ import family from "./en/family.json";
 import fees from "./en/fees.json";
 import homework from "./en/homework.json";
 import kit from "./en/kit.json";
+import notifications from "./en/notifications.json";
 
 /**
  * The family side's languages. English only today; Indian languages are
@@ -33,7 +34,7 @@ export type LanguageCode = (typeof LANGUAGES)[number]["code"];
 export type Script = (typeof LANGUAGES)[number]["script"];
 
 export const resources = {
-  en: { common, auth, family, attendance, fees, exams, homework, kit },
+  en: { common, auth, family, attendance, fees, exams, homework, kit, notifications },
 } as const;
 
 export const defaultNS = "common";

@@ -3,6 +3,7 @@ import type { StyleProp, ViewStyle } from "react-native";
 import { useTranslation } from "react-i18next";
 
 import { AppIcon } from "../../components/app-icon";
+import { toFriendlyError } from "../../lib/errors";
 import { Enter } from "../motion";
 import { useFamilyTheme } from "../theme";
 import { FButton } from "./f-button";
@@ -49,23 +50,43 @@ export function FEmptyState({
   );
 }
 
-/** A load failed: one line and Try again. */
+/**
+ * A load failed: one line and Try again. Given the `cause`, a thing that is
+ * no longer there (a homework taken back, an old link from a notification)
+ * says so calmly instead, with Back rather than a retry that cannot work.
+ */
 export function FErrorState({
   title,
   body,
   onRetry,
+  cause,
+  onBack,
   testID,
   style,
 }: {
   title?: string;
   body?: string;
   onRetry?: () => void;
+  cause?: unknown;
+  onBack?: () => void;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 }) {
   const { t } = useTranslation();
   const { components } = useFamilyTheme();
   const k = components.state;
+  if (cause !== undefined && toFriendlyError(cause).kind === "notFound") {
+    return (
+      <FEmptyState
+        testID={testID}
+        style={style}
+        title={t("gone.title")}
+        body={t("gone.body")}
+        actionLabel={onBack ? t("back") : undefined}
+        onAction={onBack}
+      />
+    );
+  }
   return (
     <Enter style={[styles.center, { gap: k.gap, paddingVertical: k.paddingY }, style]}>
       <View testID={testID} accessibilityRole="alert" style={[styles.center, { gap: k.gap }]}>

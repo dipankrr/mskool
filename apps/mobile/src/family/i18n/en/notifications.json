@@ -1,0 +1,33 @@
+{
+  "bell": "Notifications",
+  "bellCount_one": "Notifications, {{count}} new",
+  "bellCount_other": "Notifications, {{count}} new",
+  "title": "Notifications",
+  "back": "Back",
+  "newA11y": "New: {{title}}",
+  "empty": {
+    "title": "Nothing new",
+    "body": "We'll tell you when something happens."
+  },
+  "time": {
+    "now": "Just now",
+    "minutes_one": "{{count}} min ago",
+    "minutes_other": "{{count}} min ago",
+    "hours_one": "{{count}} hr ago",
+    "hours_other": "{{count}} hr ago",
+    "yesterday": "Yesterday"
+  },
+  "withChild": "{{name}} · {{time}}",
+  "moreFailed": "Couldn't load older ones.",
+  "off": {
+    "title": "Notifications are off",
+    "body": "Turn them on in phone settings to hear about absences, homework, fees and results.",
+    "action": "Open settings"
+  },
+  "prompt": {
+    "title": "Hear it first",
+    "body": "Absences, homework, fees and results, as soon as the school shares them.",
+    "turnOn": "Turn on",
+    "notNow": "Not now"
+  }
+}

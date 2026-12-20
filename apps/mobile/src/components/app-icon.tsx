@@ -154,6 +154,8 @@ const iconMap = {
   phone: { ios: "iphone", android: "smartphone" },
   send: { ios: "paperplane.fill", android: "send" },
   offline: { ios: "wifi.slash", android: "wifi-off" },
+  bell: { ios: "bell", android: "notifications-none" },
+  bellOff: { ios: "bell.slash", android: "notifications-off" },
 } as const satisfies Record<
   string,
   { ios: SFSymbol; android: keyof typeof MaterialIcons.glyphMap }

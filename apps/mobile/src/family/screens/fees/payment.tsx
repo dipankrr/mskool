@@ -55,7 +55,7 @@ export function FamilyPayment() {
   if (payment.isError && !data) {
     return (
       <FScreen header={header}>
-        <FErrorState onRetry={() => void payment.refetch()} />
+        <FErrorState cause={payment.error} onBack={back} onRetry={() => void payment.refetch()} />
       </FScreen>
     );
   }

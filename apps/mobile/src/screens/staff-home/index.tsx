@@ -14,6 +14,8 @@ import { formatLongWeekday } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, spacing } from "../../theme/tokens";
+import { StaffBell } from "../notifications/bell";
+import { StaffPushPrompt } from "../notifications/prompt";
 import { ShellBar } from "../shell/shell-bar";
 import { HereCard } from "../staff-days/here-card";
 import {
@@ -202,7 +204,7 @@ export function StaffHomeScreen() {
       >
         <Band tint={tint} />
         <View style={styles.top}>
-          <ShellBar>
+          <ShellBar trailing={<StaffBell />}>
             {branchName && !offerAll ? (
               <View style={styles.chip}>
                 <AppIcon name="school" size={14} color={colors.ink} />
@@ -226,6 +228,7 @@ export function StaffHomeScreen() {
         </View>
 
         <View style={styles.body}>
+          <StaffPushPrompt style={styles.prompt} />
           {d.running && !showAll ? <HereCard /> : null}
           {d.past ? (
             <Card style={styles.past} testID="home-past-session">
@@ -303,6 +306,7 @@ const styles = StyleSheet.create({
   loading: { gap: spacing.md },
   lead: { marginBottom: spacing.md },
   past: { marginTop: spacing.sm },
+  prompt: { marginBottom: spacing.md },
   pastBody: { marginTop: spacing.xs },
   end: { textAlign: "center", marginTop: 22, color: colors.chevron, fontFamily: fontFamily.semibold },
 });

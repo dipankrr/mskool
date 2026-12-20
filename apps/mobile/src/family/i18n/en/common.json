@@ -12,6 +12,10 @@
     "title": "Couldn't load this",
     "body": "Check your connection and try again."
   },
+  "gone": {
+    "title": "This isn't here any more",
+    "body": "The school may have taken it back or changed it."
+  },
   "monthShort": {
     "1": "Jan",
     "2": "Feb",

@@ -13,12 +13,13 @@ import { useShell } from "./shell";
 /**
  * The top row of a tab: the menu button on the left opens the sidebar, the
  * avatar on the right opens the account popup. Anything between them (Home's
- * branch chip) is the screen's own.
+ * branch chip) is the screen's own; `trailing` sits just left of the avatar
+ * (Home's notification bell).
  *
  * While a past session is chosen the avatar wears a caution ring, so last
  * year is never mistaken for today from any tab that shows this row.
  */
-export function ShellBar({ children }: { children?: ReactNode }) {
+export function ShellBar({ children, trailing }: { children?: ReactNode; trailing?: ReactNode }) {
   const { openMenu, openAccount } = useShell();
   const { me } = useMe();
   const { organizationId, academicYear, currentYear } = useActiveContext();
@@ -38,6 +39,7 @@ export function ShellBar({ children }: { children?: ReactNode }) {
         <AppIcon name="menu" size={22} color={colors.ink} />
       </Pressable>
       <View style={styles.middle}>{children}</View>
+      {trailing}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={

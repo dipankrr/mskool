@@ -20,6 +20,7 @@ export function FScreen({
   scroll = true,
   testID,
   contentStyle,
+  onEndReached,
 }: {
   children: ReactNode;
   /** Sits above the scrolling content and scrolls with it. */
@@ -32,6 +33,8 @@ export function FScreen({
   testID?: string;
   /** Layout only. */
   contentStyle?: StyleProp<ViewStyle>;
+  /** Called as the scroll nears the bottom: a long list loads its next page. */
+  onEndReached?: () => void;
 }) {
   const theme = useFamilyTheme();
   const s = theme.components.screen;
@@ -61,6 +64,14 @@ export function FScreen({
       <ScrollView
         contentContainerStyle={[padding, contentStyle]}
         keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={onEndReached ? 64 : undefined}
+        onScroll={
+          onEndReached
+            ? ({ nativeEvent: e }) => {
+                if (e.layoutMeasurement.height + e.contentOffset.y >= e.contentSize.height - END_REACHED_PX) onEndReached();
+              }
+            : undefined
+        }
         refreshControl={
           onRefresh ? (
             <RefreshControl
@@ -81,6 +92,9 @@ export function FScreen({
     </View>
   );
 }
+
+/** How close to the bottom counts as "reached". */
+const END_REACHED_PX = 400;
 
 const styles = StyleSheet.create({
   fill: {

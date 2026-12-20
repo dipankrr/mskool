@@ -282,6 +282,24 @@ export const components = {
     },
   },
 
+  /** The bell on Home and the inbox behind it: a quiet count, and new rows lifted a little. */
+  inbox: {
+    bell: { size: 36, bg: color.surfaceMuted, border: color.hairline, fg: color.ink, icon: 20 },
+    badge: { height: 20, minWidth: 20, bg: palette.coral, fg: palette.white, ring: palette.white },
+    mark: 40,
+    category: {
+      attendance: tone.caution,
+      homework: tone.info,
+      fees: tone.positive,
+      results: { fg: palette.red, bg: palette.coralTint },
+      account: tone.neutral,
+      school: tone.neutral,
+      staff: tone.neutral,
+    },
+    fresh: { bg: palette.blueTint, border: palette.blueEdge, dot: palette.blue },
+    dot: 8,
+  },
+
   /** Family Fees: the "to pay now" card, the session's month grid, a payment's mark. */
   fees: {
     mascot: 76,

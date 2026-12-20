@@ -6,6 +6,8 @@ import { useFamilyChild } from "../../child-context";
 import { useFormat } from "../../i18n/format";
 import { useFamilyTheme } from "../../theme";
 import { FEmptyState, FErrorState, FOfflineNote, FScreen, FText, useFamilyTabBarSpace } from "../../ui";
+import { FamilyBell } from "../notifications/bell";
+import { FamilyPushPrompt } from "../notifications/prompt";
 import { SignOutButton } from "../sign-out-button";
 import { FamilyTabHeader } from "../tab-header";
 import { BookieLine } from "./bookie-line";
@@ -26,6 +28,7 @@ export function FamilyHome() {
   const { t } = useTranslation("family");
   const format = useFormat();
   const space = useFamilyTabBarSpace();
+  const theme = useFamilyTheme();
   const { child, children, query: childrenQuery } = useFamilyChild();
   const studentId = child?.studentId ?? "";
   const home = useHome(studentId);
@@ -56,12 +59,20 @@ export function FamilyHome() {
       header={
         <FamilyTabHeader
           title={format.date(home.today, "weekdayDayMonth")}
-          trailing={child ? <ProfileButton name={child.firstName} /> : null}
+          trailing={
+            child ? (
+              <View style={[styles.trailing, { gap: theme.space.md }]}>
+                <FamilyBell />
+                <ProfileButton name={child.firstName} />
+              </View>
+            ) : null
+          }
         />
       }
     >
       {home.offline ? <FOfflineNote /> : null}
       <BookieLine home={home} />
+      <FamilyPushPrompt />
       <Tonight home={home} />
       <Bag home={home} />
       <Tomorrow home={home} />
@@ -95,4 +106,5 @@ function ProfileButton({ name }: { name: string }) {
 
 const styles = StyleSheet.create({
   center: { alignItems: "center", justifyContent: "center" },
+  trailing: { flexDirection: "row", alignItems: "center" },
 });

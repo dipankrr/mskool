@@ -106,7 +106,7 @@ export function FamilyHomeworkDetail() {
   if (detail.isError && !data) {
     return (
       <FScreen header={header}>
-        <FErrorState onRetry={() => void detail.refetch()} />
+        <FErrorState cause={detail.error} onBack={back} onRetry={() => void detail.refetch()} />
       </FScreen>
     );
   }

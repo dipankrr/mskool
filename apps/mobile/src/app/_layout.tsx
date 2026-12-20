@@ -11,6 +11,7 @@ import { wireQueryLifecycle } from "../lib/query";
 import { ActiveContextProvider, useActiveContext } from "../hooks/use-active-context";
 import { useSessionBoundary } from "../hooks/use-session-boundary";
 import { useMe } from "../hooks/use-me";
+import { usePush } from "../hooks/use-push";
 import { colors } from "../theme/brand-admin";
 import { initCrashReporting, setCrashUser, withCrashReporting } from "../lib/crash";
 import "../theme/web.css";
@@ -39,10 +40,16 @@ const FONTS = {
  */
 function Shell() {
   const { clear } = useActiveContext();
-  const { session, sessionPending, isFetched } = useMe();
+  const { session, sessionPending, isFetched, mustChangePassword } = useMe();
   const utils = trpc.useUtils();
 
   useSessionBoundary(clear);
+  // Registers this phone for push, and opens a tapped push's screen (after sign-in if needed).
+  usePush({
+    userId: session?.user.id ?? null,
+    ready: !sessionPending && Boolean(session) && isFetched,
+    mustChangePassword,
+  });
 
   useEffect(() => wireQueryLifecycle(), []);
 

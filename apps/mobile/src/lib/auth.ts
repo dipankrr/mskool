@@ -8,6 +8,7 @@ import * as SecureStore from "expo-secure-store";
 import { env } from "../env";
 import { copy } from "./copy";
 import { clearLoginChoice } from "./login-choice";
+import { notifyPushChange, unregisterThisPhone } from "./push";
 import { queryClient } from "./query";
 import { withTimeout } from "./with-timeout";
 
@@ -131,10 +132,18 @@ export async function loginByPhone(username: string, password: string) {
  * caller alerts honestly.
  */
 export async function logout() {
+  // This phone stops getting this login's pushes. It needs the live session,
+  // so it goes first; it is best-effort, capped at a few seconds, and never
+  // throws, so it cannot fail or hang the sign-out. (Not in
+  // discardDeadSession: an expired family session keeps getting pushes, and
+  // the tap leads to sign-in.)
+  await unregisterThisPhone();
   const result = await withTimeout((signal) =>
     authClient.signOut({ fetchOptions: { signal } }),
   );
   if (result.error) {
+    // Still signed in: put this phone back on the login's pushes.
+    notifyPushChange();
     throw new Error(copy.auth.signOutFailed);
   }
   // Student photos cached for the Students tab go with the session.
