@@ -351,6 +351,78 @@ export const markAttendanceSchema = z.object({
 });
 export type MarkAttendanceInput = z.infer<typeof markAttendanceSchema>;
 
+// ---------------------------------------------------------------------------
+// Attendance before mskool (ADR-087, release 2): a paper register month read
+// by the school's own chatbot, or monthly totals typed by hand.
+// ---------------------------------------------------------------------------
+
+const monthKey = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use a month: YYYY-MM.");
+
+/**
+ * One section's month from the paper register, checked on the preview. Marks
+ * already in mskool are kept unless `replace` is set. Every date must be a
+ * school day of that month inside the session.
+ */
+export const importRegisterMonthSchema = z.object({
+  sectionId: z.uuid(),
+  month: monthKey,
+  replace: z.boolean().default(false),
+  rows: z
+    .array(
+      z.object({
+        studentId: z.uuid(),
+        marks: z.array(z.object({ date: isoDate, status: attendanceStatusSchema })).max(31),
+      }),
+    )
+    .min(1)
+    .max(200),
+});
+export type ImportRegisterMonthInput = z.infer<typeof importRegisterMonthSchema>;
+
+export const importRegisterMonthOutputSchema = z.object({
+  /** Days written. */
+  saved: z.number().int(),
+  /** Days that already had a mark and were left as they were. */
+  kept: z.number().int(),
+});
+
+/** The section's months that totals can fill: before the first day on mskool (or today). */
+export const totalsSheetSchema = z.object({ sectionId: z.uuid() });
+
+export const totalsSheetOutputSchema = z.object({
+  /** The last day totals can fill. Null when there is no day to fill. */
+  lastDay: isoDate.nullable(),
+  months: z.array(z.object({ month: monthKey, schoolDays: z.number().int() })),
+  students: z.array(
+    z.object({
+      studentId: z.uuid(),
+      months: z.array(
+        z.object({
+          month: monthKey,
+          /** School days they were on the books, up to `lastDay`. */
+          days: z.number().int(),
+          /** Days already marked or imported, which totals never touch. */
+          marked: z.number().int(),
+          /** Days already filled from totals, with how many were present. */
+          filled: z.number().int(),
+          present: z.number().int().nullable(),
+        }),
+      ),
+    }),
+  ),
+});
+export type TotalsSheet = z.infer<typeof totalsSheetOutputSchema>;
+
+/** Days present per student per month; mskool picks which days. */
+export const fillFromTotalsSchema = z.object({
+  sectionId: z.uuid(),
+  rows: z
+    .array(z.object({ studentId: z.uuid(), month: monthKey, present: z.number().int().min(0).max(31) }))
+    .min(1)
+    .max(3000),
+});
+export type FillFromTotalsInput = z.infer<typeof fillFromTotalsSchema>;
+
 /** Which section's day to read, and which day. */
 export const getDailyStatusSchema = z.object({
   sectionId: z.uuid(),

@@ -22,6 +22,9 @@ import type {
   ListCalendarInput,
   ListSummariesInput,
   MarkAttendanceInput,
+  ImportRegisterMonthInput,
+  FillFromTotalsInput,
+  TotalsSheet,
   UpsertCalendarDayInput,
   UpsertPolicyInput,
   CreatePeriodInput,
@@ -1486,6 +1489,8 @@ export class AttendanceService {
             ],
             set: {
               status: sql`excluded.status`,
+              // A hand mark makes a day read from paper or filled in a real one.
+              source: sql`excluded.source`,
               derivationMode: sql`excluded.derivation_mode`,
               periodsPresent: sql`excluded.periods_present`,
               periodsTotal: sql`excluded.periods_total`,
@@ -1499,6 +1504,78 @@ export class AttendanceService {
       await recomputeSummaries(tx, organizationId, schoolId, yearId, studentIds, [input.date]);
 
       return { marked: entryByStudent.size };
+    });
+  }
+
+  /**
+   * A paper register month, read by the school's own chatbot and checked on
+   * the preview (ADR-087, release 2). One transaction for the whole month.
+   */
+  async importRegisterMonth(scope: DataScope, input: ImportRegisterMonthInput, actorId: string) {
+    const { from, to } = monthBounds(input.month);
+    const entries = input.rows.flatMap((r) =>
+      r.marks.map((m) => {
+        if (m.date < from || m.date > to) {
+          throw refuse("BAD_REQUEST", `${m.date} isn't in ${input.month}. Import one month at a time.`);
+        }
+        return { studentId: r.studentId, date: m.date, status: m.status };
+      }),
+    );
+    if (entries.length === 0) throw refuse("BAD_REQUEST", "There are no marks to save.");
+    return db.transaction(async (tx) => {
+      const target = await sectionForImport(tx, scope, input.sectionId);
+      return writeImported(tx, target, entries, "register", input.replace, actorId);
+    });
+  }
+
+  /** What the totals grid shows for one section: its months before the first day on mskool. */
+  async totalsSheet(scope: DataScope, sectionId: string): Promise<TotalsSheet> {
+    const target = await sectionForImport(db, scope, sectionId);
+    const facts = await totalsFacts(db, target);
+    const months = [...new Set(facts.days.map((d) => d.slice(0, 7)))];
+    return {
+      lastDay: facts.lastDay,
+      months: months.map((month) => ({ month, schoolDays: facts.days.filter((d) => d.startsWith(month)).length })),
+      students: facts.students.map((s) => ({
+        studentId: s.studentId,
+        months: months.map((month) => {
+          const days = s.days.filter((d) => d.startsWith(month));
+          const marked = days.filter((d) => s.marks.get(d)?.source && s.marks.get(d)!.source !== "totals").length;
+          const filled = days.filter((d) => s.marks.get(d)?.source === "totals");
+          const present = filled.filter((d) => ATTENDED.has(s.marks.get(d)!.status)).length;
+          return { month, days: days.length, marked, filled: filled.length, present: filled.length ? present : null };
+        }),
+      })),
+    };
+  }
+
+  /**
+   * Days present per student per month, typed from the register's totals.
+   * mskool picks which days: the absences are spread evenly through the
+   * month, and every day written is labelled "totals". A month with any real
+   * mark for that student is refused; one filled before is filled again.
+   */
+  async fillFromTotals(scope: DataScope, input: FillFromTotalsInput, actorId: string) {
+    return db.transaction(async (tx) => {
+      const target = await sectionForImport(tx, scope, input.sectionId);
+      const facts = await totalsFacts(tx, target);
+      const byStudent = new Map(facts.students.map((s) => [s.studentId, s]));
+      const entries: { studentId: string; date: string; status: "present" | "absent" }[] = [];
+      for (const row of input.rows) {
+        const s = byStudent.get(row.studentId);
+        if (!s) throw refuse("BAD_REQUEST", "One of these students isn't in this section.");
+        const days = s.days.filter((d) => d.startsWith(row.month));
+        if (days.some((d) => s.marks.has(d) && s.marks.get(d)!.source !== "totals")) {
+          throw refuse("BAD_REQUEST", `${s.name} already has marks in ${monthName(row.month)}, so a total can't be filled in there.`);
+        }
+        if (row.present > days.length) {
+          throw refuse("BAD_REQUEST", `${s.name} can't be present ${row.present} days in ${monthName(row.month)}: it has ${days.length} school days.`);
+        }
+        const absent = new Set(spread(days.length, days.length - row.present).map((i) => days[i]!));
+        for (const d of days) entries.push({ studentId: row.studentId, date: d, status: absent.has(d) ? "absent" : "present" });
+      }
+      if (entries.length === 0) return { saved: 0, kept: 0 };
+      return writeImported(tx, target, entries, "totals", true, actorId);
     });
   }
 
@@ -2273,3 +2350,226 @@ async function recomputeSummaries(
 }
 
 export const attendanceService = new AttendanceService();
+
+// ---------------------------------------------------------------------------
+// Attendance before mskool (ADR-087, release 2)
+// ---------------------------------------------------------------------------
+
+type Exec = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
+type ImportTarget = {
+  organizationId: string;
+  schoolId: string;
+  yearId: string;
+  classId: string;
+  sectionId: string;
+  startDate: string;
+  endDate: string;
+  onMskoolFrom: string | null;
+};
+
+const ATTENDED: ReadonlySet<string> = new Set(["present", "late"]);
+const MONTH_NAME = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+const monthName = (month: string) => MONTH_NAME.format(new Date(`${month}-01T00:00:00Z`));
+
+/** `k` of `n` places, spread evenly: the absences a monthly total leaves unsaid. */
+export function spread(n: number, k: number): number[] {
+  if (k <= 0 || n <= 0) return [];
+  return Array.from({ length: Math.min(k, n) }, (_, i) => Math.min(n - 1, Math.floor(((i + 0.5) * n) / Math.min(k, n))));
+}
+
+/** The section as an import writes it: in the caller's school, in a daily-marking school. */
+async function sectionForImport(exec: Exec, scope: DataScope, sectionId: string): Promise<ImportTarget> {
+  const schoolId = requireSchoolId(scope);
+  const [row] = await exec
+    .select({
+      sectionId: sections.id,
+      classId: sections.classId,
+      yearId: sections.academicYearId,
+      startDate: academicYears.startDate,
+      endDate: academicYears.endDate,
+      onMskoolFrom: academicYears.onMskoolFrom,
+      markingMode: attendancePolicies.markingMode,
+    })
+    .from(sections)
+    .innerJoin(academicYears, eq(academicYears.id, sections.academicYearId))
+    .leftJoin(attendancePolicies, eq(attendancePolicies.schoolId, sections.schoolId))
+    .where(and(eq(sections.id, sectionId), eq(sections.schoolId, schoolId), scopeWhere(atSchoolLevel(scope), SECTION_SCOPE_COLUMNS)));
+  if (!row) throw refuse("NOT_FOUND", "That section wasn't found in this school.");
+  if ((row.markingMode ?? "daily") !== "daily") {
+    throw refuse("BAD_REQUEST", "This school marks attendance period by period, so a register can't be brought in as whole days.");
+  }
+  return { organizationId: scope.organizationId, schoolId, ...row };
+}
+
+/** The school days totals can fill for a section, and each student's days and marks in them. */
+async function totalsFacts(exec: Exec, t: ImportTarget) {
+  const yesterday = new Date(Date.parse(`${todayInIst()}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const before = t.onMskoolFrom ? new Date(Date.parse(`${t.onMskoolFrom}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10) : yesterday;
+  const cut = [before, yesterday, t.endDate].sort()[0]!;
+  const lastDay = cut >= t.startDate ? cut : null;
+  const [calendar, roster, marks] = await Promise.all([
+    lastDay
+      ? exec
+          .select({ date: academicCalendar.date, type: academicCalendar.dayType })
+          .from(academicCalendar)
+          .where(and(eq(academicCalendar.schoolId, t.schoolId), eq(academicCalendar.academicYearId, t.yearId), gte(academicCalendar.date, t.startDate), lte(academicCalendar.date, lastDay)))
+          .orderBy(asc(academicCalendar.date))
+      : [],
+    exec
+      .select({
+        studentId: studentEnrollments.studentId,
+        enrolledOn: studentEnrollments.enrollmentDate,
+        leftOn: studentEnrollments.leftOn,
+        firstName: students.firstName,
+        lastName: students.lastName,
+      })
+      .from(studentEnrollments)
+      .innerJoin(students, eq(students.id, studentEnrollments.studentId))
+      .where(and(eq(studentEnrollments.sectionId, t.sectionId), eq(studentEnrollments.academicYearId, t.yearId))),
+    lastDay
+      ? exec
+          .select({ studentId: dailyAttendanceStatus.studentId, date: dailyAttendanceStatus.date, status: dailyAttendanceStatus.status, source: dailyAttendanceStatus.source })
+          .from(dailyAttendanceStatus)
+          .where(and(eq(dailyAttendanceStatus.sectionId, t.sectionId), eq(dailyAttendanceStatus.academicYearId, t.yearId), lte(dailyAttendanceStatus.date, lastDay)))
+      : [],
+  ]);
+  const days = calendar.filter((d) => SCHOOL_DAY_TYPES.has(d.type)).map((d) => d.date);
+  return {
+    lastDay,
+    days,
+    students: roster.map((r) => ({
+      studentId: r.studentId,
+      name: [r.firstName, r.lastName].filter(Boolean).join(" "),
+      days: days.filter((d) => d >= r.enrolledOn && (!r.leftOn || d < r.leftOn)),
+      marks: new Map(marks.filter((m) => m.studentId === r.studentId).map((m) => [m.date, { status: m.status, source: m.source }])),
+    })),
+  };
+}
+
+/**
+ * Writes many days for one section at once: the records and the daily layer
+ * in a few statements, then the summaries once. Each day must be a school
+ * day inside the session, each student on the section's roster that day.
+ * Without `replace`, a day that already has a mark is kept.
+ */
+async function writeImported(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  t: ImportTarget,
+  entries: { studentId: string; date: string; status: (typeof attendanceRecords.$inferInsert)["status"] }[],
+  source: "register" | "totals",
+  replace: boolean,
+  actorId: string,
+): Promise<{ saved: number; kept: number }> {
+  const dates = [...new Set(entries.map((e) => e.date))].sort();
+  const first = dates[0]!;
+  const last = dates[dates.length - 1]!;
+  if (first < t.startDate || last > t.endDate) {
+    throw refuse("BAD_REQUEST", `Attendance can only be brought in inside the session (${t.startDate} to ${t.endDate}).`);
+  }
+  if (last > todayInIst()) throw refuse("BAD_REQUEST", "Days after today can't be brought in.");
+
+  const ids = [...new Set(entries.map((e) => e.studentId))];
+  const [calendar, roster, existing] = await Promise.all([
+    tx
+      .select({ date: academicCalendar.date, type: academicCalendar.dayType })
+      .from(academicCalendar)
+      .where(and(eq(academicCalendar.schoolId, t.schoolId), eq(academicCalendar.academicYearId, t.yearId), inArray(academicCalendar.date, dates))),
+    tx
+      .select({ studentId: studentEnrollments.studentId, leftOn: studentEnrollments.leftOn, status: studentEnrollments.enrollmentStatus })
+      .from(studentEnrollments)
+      .where(and(eq(studentEnrollments.sectionId, t.sectionId), eq(studentEnrollments.academicYearId, t.yearId), inArray(studentEnrollments.studentId, ids))),
+    tx
+      .select({ id: attendanceRecords.id, studentId: attendanceRecords.studentId, date: attendanceRecords.date })
+      .from(attendanceRecords)
+      .where(
+        and(
+          eq(attendanceRecords.academicYearId, t.yearId),
+          inArray(attendanceRecords.studentId, ids),
+          gte(attendanceRecords.date, first),
+          lte(attendanceRecords.date, last),
+          isNull(attendanceRecords.periodId),
+        ),
+      ),
+  ]);
+  const dayType = new Map(calendar.map((d) => [d.date, d.type]));
+  const notSchool = dates.filter((d) => !SCHOOL_DAY_TYPES.has(dayType.get(d) ?? ""));
+  if (notSchool.length) {
+    throw refuse("BAD_REQUEST", `These days aren't school days in the calendar: ${notSchool.slice(0, 5).join(", ")}${notSchool.length > 5 ? " and more" : ""}. Leave them out, or change the calendar first.`);
+  }
+  const onRoster = new Map(roster.map((r) => [r.studentId, r]));
+  for (const e of entries) {
+    const r = onRoster.get(e.studentId);
+    // As marking: still here, or left only after this day.
+    const here = r && (r.status === "studying" || r.status === "completed" || (r.leftOn !== null && r.leftOn > e.date));
+    if (!here) {
+      throw refuse("BAD_REQUEST", "One of these students isn't in this section on those days.");
+    }
+  }
+
+  const had = new Map(existing.map((r) => [`${r.studentId}|${r.date}`, r.id]));
+  const unique = new Map(entries.map((e) => [`${e.studentId}|${e.date}`, e]));
+  let kept = 0;
+  const inserts: (typeof attendanceRecords.$inferInsert)[] = [];
+  const updates: { id: string; status: string }[] = [];
+  const written: typeof entries = [];
+  for (const [key, e] of unique) {
+    const id = had.get(key);
+    if (id && !replace) {
+      kept += 1;
+      continue;
+    }
+    written.push(e);
+    if (id) updates.push({ id, status: e.status });
+    else
+      inserts.push({
+        organizationId: t.organizationId,
+        schoolId: t.schoolId,
+        studentId: e.studentId,
+        academicYearId: t.yearId,
+        date: e.date,
+        classId: t.classId,
+        sectionId: t.sectionId,
+        periodId: null,
+        status: e.status,
+        correctionReason: null,
+        markedBy: actorId,
+      });
+  }
+
+  for (let i = 0; i < inserts.length; i += 500) await tx.insert(attendanceRecords).values(inserts.slice(i, i + 500));
+  for (let i = 0; i < updates.length; i += 500) {
+    const rows = sql.join(updates.slice(i, i + 500).map((u) => sql`(${u.id}::uuid, ${u.status}::attendance_status)`), sql`, `);
+    await tx.execute(sql`
+      UPDATE ${attendanceRecords}
+      SET status = v.status, updated_by = ${actorId}, updated_at = now()
+      FROM (VALUES ${rows}) AS v(id, status)
+      WHERE ${attendanceRecords.id} = v.id`);
+  }
+  for (let i = 0; i < written.length; i += 500) {
+    await tx
+      .insert(dailyAttendanceStatus)
+      .values(
+        written.slice(i, i + 500).map((e) => ({
+          organizationId: t.organizationId,
+          schoolId: t.schoolId,
+          studentId: e.studentId,
+          academicYearId: t.yearId,
+          date: e.date,
+          classId: t.classId,
+          sectionId: t.sectionId,
+          status: e.status,
+          derivationMode: "direct" as const,
+          source,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [dailyAttendanceStatus.studentId, dailyAttendanceStatus.academicYearId, dailyAttendanceStatus.date],
+        set: { status: sql`excluded.status`, source: sql`excluded.source`, derivationMode: sql`excluded.derivation_mode`, updatedAt: new Date() },
+      });
+  }
+  if (written.length) {
+    await recomputeSummaries(tx, t.organizationId, t.schoolId, t.yearId, [...new Set(written.map((e) => e.studentId))], [...new Set(written.map((e) => e.date))]);
+  }
+  return { saved: written.length, kept };
+}
+

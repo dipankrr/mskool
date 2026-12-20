@@ -22,6 +22,11 @@ import {
   getStatusHistorySchema,
   listCalendarSchema,
   listSummariesSchema,
+  importRegisterMonthSchema,
+  importRegisterMonthOutputSchema,
+  totalsSheetSchema,
+  totalsSheetOutputSchema,
+  fillFromTotalsSchema,
   markAttendanceSchema,
   periodSelectSchema,
   createPeriodSchema,
@@ -547,6 +552,50 @@ export const attendanceRouter = router({
     .mutation(async ({ ctx, input }) =>
       attendanceService.markAttendance(ctx.scope, input, ctx.userId),
     ),
+
+  // Attendance before mskool (ADR-087, release 2): a register month read by
+  // the school's own chatbot, or typed monthly totals. Same right as marking.
+  importRegisterMonth: staffProcedure("attendance:create")
+    .meta({
+      openapi: {
+        method: "POST",
+        path: "/attendance/import-register-month",
+        tags: ["attendance"],
+        summary: "Bring in one section's month from the paper register",
+        protect: true,
+      },
+    })
+    .input(importRegisterMonthSchema)
+    .output(importRegisterMonthOutputSchema)
+    .mutation(async ({ ctx, input }) => attendanceService.importRegisterMonth(ctx.scope, input, ctx.userId)),
+
+  totalsSheet: staffProcedure("attendance:create")
+    .meta({
+      openapi: {
+        method: "GET",
+        path: "/attendance/totals-sheet",
+        tags: ["attendance"],
+        summary: "A section's months before mskool, for typing monthly totals",
+        protect: true,
+      },
+    })
+    .input(totalsSheetSchema)
+    .output(totalsSheetOutputSchema)
+    .query(async ({ ctx, input }) => attendanceService.totalsSheet(ctx.scope, input.sectionId)),
+
+  fillFromTotals: staffProcedure("attendance:create")
+    .meta({
+      openapi: {
+        method: "POST",
+        path: "/attendance/fill-from-totals",
+        tags: ["attendance"],
+        summary: "Fill a section's days before mskool from typed monthly totals",
+        protect: true,
+      },
+    })
+    .input(fillFromTotalsSchema)
+    .output(importRegisterMonthOutputSchema)
+    .mutation(async ({ ctx, input }) => attendanceService.fillFromTotals(ctx.scope, input, ctx.userId)),
 
   // One section's day from the authoritative layer (hard rule 5's only read
   // surface). Permissive list: a section teacher does not COVER the school

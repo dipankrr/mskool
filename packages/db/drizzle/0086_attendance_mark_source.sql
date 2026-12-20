@@ -1,0 +1,2 @@
+CREATE TYPE "public"."attendance_mark_source" AS ENUM('marked', 'register', 'totals');--> statement-breakpoint
+ALTER TABLE "daily_attendance_status" ADD COLUMN "source" "attendance_mark_source" DEFAULT 'marked' NOT NULL;

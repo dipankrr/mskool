@@ -473,6 +473,13 @@ export const attendanceDerivationModeEnum = pgEnum(
 );
 
 /**
+ * Where a day's mark came from (ADR-087, release 2): marked on mskool, read
+ * from the paper register, or filled in from a typed monthly total. Only
+ * "totals" days are made up: which days were absent is mskool's choice.
+ */
+export const attendanceMarkSourceEnum = pgEnum("attendance_mark_source", ["marked", "register", "totals"]);
+
+/**
  * THE AUTHORITATIVE DAILY LAYER — exactly one row per student per date, the
  * resolved answer whether the school marks daily or per period.
  *
@@ -526,6 +533,9 @@ export const dailyAttendanceStatus = pgTable(
     periodsTotal: smallint(),
 
     derivationMode: attendanceDerivationModeEnum().notNull(),
+
+    // Where the mark came from. Any hand mark or correction makes it "marked".
+    source: attendanceMarkSourceEnum().notNull().default("marked"),
 
     // WHO overrode the derived answer, and why — nullable, because almost
     // every row is derived, not overridden. `manual_override` rows are
