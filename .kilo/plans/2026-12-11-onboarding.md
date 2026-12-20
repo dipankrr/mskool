@@ -186,3 +186,11 @@ integration files by name; `pnpm check:openapi`; a browser walk of every hub ste
   Not walked: a real register photo through a real chatbot; Keep vs Use the page on a re-import
   (covered by the database test); the hub step on a school with a first day; the student sheet
   shows no "filled from totals" label yet; the phone app shows no labels (web only).
+- 2026-12-20 typed totals full walk on a throwaway branch (first day 15 Sep, Class 6 A, 42
+  students added on the first day, one left 20 Oct, one joined 2 Nov; branch closed after).
+  Months Apr–Sep offered to all, Sept as 1–14 (12 days); keyboard Enter/Tab; a whole-class
+  paste (42×6) with one wrong box. Found and fixed (05dbcd2): one big save failed once after 31 s
+  on the slow database, so saves go 14 students at a time with progress and a safe retry; the
+  wrong box is named with a Show jump; the bottom bar wrapped. Register, student sheet (now labels
+  filled days and months before mskool) and the setup step (Done at 1 of 1 section) all agree
+  with the typed totals. Not walked: a teacher filling totals, a phone.
