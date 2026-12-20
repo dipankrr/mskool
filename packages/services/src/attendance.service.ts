@@ -40,6 +40,7 @@ import {
   attendanceWeekPatterns,
   classes,
   dailyAttendanceStatus,
+  notificationEvents,
   periods,
   sections,
   studentEnrollments,
@@ -68,6 +69,7 @@ import {
 import { coversDay } from "@repo/contracts/setup-template";
 import { loadCountingInputs } from "./attendance-to-date";
 import { todayInIst } from "./enrollment-status";
+import { notificationService, type EmitInput } from "./notify/notification.service";
 
 /**
  * ATTENDANCE — Phase 3. Configuration layer (C2): calendar, policy, periods.
@@ -1503,6 +1505,11 @@ export class AttendanceService {
       // Only this date's month, its term and the year can have moved.
       await recomputeSummaries(tx, organizationId, schoolId, yearId, studentIds, [input.date]);
 
+      // Parents hear about today only; a past day being filled in is not news.
+      if (input.date === todayInIst()) {
+        await notifyAttendance(tx, organizationId, schoolId, input.date, entryByStudent, derived);
+      }
+
       return { marked: entryByStudent.size };
     });
   }
@@ -2576,3 +2583,64 @@ async function writeImported(
   return { saved: written.length, kept };
 }
 
+type NotifyTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Today's absent alerts, written inside the marking transaction so a rolled
+ * back save tells no one. Period-wise schools mark several times a day; the
+ * per-day key keeps it to one alert. One lookup for the whole register.
+ */
+async function notifyAttendance(
+  tx: NotifyTx,
+  organizationId: string,
+  schoolId: string,
+  date: string,
+  entries: Map<string, { status: string }>,
+  derived: Map<string, { status: string }>,
+) {
+  const absentKey = (studentId: string) => `attendance.absent:${studentId}:${date}`;
+  // Only children whose day is absent; absent in one period of a present day is not.
+  const absent = [...entries]
+    .filter(([id, e]) => e.status === "absent" && derived.get(id)?.status === "absent")
+    .map(([id]) => id);
+  const back = [...entries]
+    .filter(([id, e]) => (e.status === "present" || e.status === "late") && derived.get(id)?.status !== "absent")
+    .map(([id]) => id);
+  if (absent.length === 0 && back.length === 0) return;
+
+  const prior = await tx
+    .select({ id: notificationEvents.id, dedupeKey: notificationEvents.dedupeKey, status: notificationEvents.status })
+    .from(notificationEvents)
+    .where(inArray(notificationEvents.dedupeKey, [...absent, ...back].map(absentKey)));
+  const priorByKey = new Map(prior.map((p) => [p.dedupeKey, p]));
+
+  // A mistaken absent fixed inside the wait was cancelled; marked absent again, it must notify.
+  const stale = absent.flatMap((id) => {
+    const p = priorByKey.get(absentKey(id));
+    return p?.status === "cancelled" ? [p.id] : [];
+  });
+  if (stale.length) await tx.delete(notificationEvents).where(inArray(notificationEvents.id, stale));
+
+  const out: EmitInput[] = absent.map((studentId) => ({
+    kind: "attendance.absent",
+    organizationId,
+    schoolId,
+    studentId,
+    params: { date },
+    dedupeKey: absentKey(studentId),
+  }));
+  // Present after the parent was already told: tell them it was fixed.
+  for (const studentId of back) {
+    if (priorByKey.get(absentKey(studentId))?.status !== "done") continue;
+    out.push({
+      kind: "attendance.corrected",
+      organizationId,
+      schoolId,
+      studentId,
+      params: { date },
+      dedupeKey: `attendance.corrected:${studentId}:${date}`,
+    });
+  }
+  // One insert; a key already used (an earlier mark today) is skipped, not an error.
+  await notificationService.emitMany(tx, out);
+}

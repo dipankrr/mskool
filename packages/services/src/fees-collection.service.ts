@@ -8,6 +8,7 @@ import {
 } from "./fees-billing.service";
 import { feesSessionService } from "./fees-session.service";
 import { refuse } from "./service-error";
+import { notificationService } from "./notify/notification.service";
 import { atSchoolLevel, requireSchoolId, yearVisibilityWhere } from "./academic.service";
 import {
   allocateOldestFirst,
@@ -827,6 +828,12 @@ export class FeesCollectionService {
         });
       }
 
+      // A cheque waits for clearPayment. Old receipts typed in at onboarding
+      // are history, not news, so they alert no one.
+      if (payment.paymentStatus === "cleared" && isRecentPayment(payment.paymentDate)) {
+        await notifyFeeReceived(tx, payment);
+      }
+
       return payment;
     });
     try {
@@ -1554,6 +1561,9 @@ export class FeesCollectionService {
       if (!updated) {
         throw new Error("Failed to clear the payment.");
       }
+      // Clearing is the news here, so no payment-date check: a cheque handed
+      // in a week ago that clears today is money that arrived today.
+      await notifyFeeReceived(tx, updated);
       return updated;
     });
   }
@@ -2634,3 +2644,28 @@ export class FeesCollectionService {
 }
 
 export const feesCollectionService = new FeesCollectionService();
+
+type NotifyTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Paid today or in the two days before (India time). */
+function isRecentPayment(paymentDate: string): boolean {
+  const cutoff = new Date(`${todayInIst()}T00:00:00Z`);
+  cutoff.setUTCDate(cutoff.getUTCDate() - 2);
+  return paymentDate >= cutoff.toISOString().slice(0, 10);
+}
+
+/** The parent's "payment received". The key makes a cleared cheque and its own record notify once. */
+async function notifyFeeReceived(
+  tx: NotifyTx,
+  payment: { id: string; organizationId: string; schoolId: string; studentId: string },
+) {
+  await notificationService.emit(tx, {
+    kind: "fees.received",
+    organizationId: payment.organizationId,
+    schoolId: payment.schoolId,
+    studentId: payment.studentId,
+    // The family receipt screen (/family/payment/[id]) reads a payment id.
+    sourceId: payment.id,
+    dedupeKey: `fees.received:${payment.id}`,
+  });
+}

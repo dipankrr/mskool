@@ -220,6 +220,16 @@ export const KINDS = {
     category: "staff",
     audience: "staff",
     delayMs: 10 * MIN,
+    // One item per child, so a child sending again does not count twice.
+    targets: async (_ex, ev) =>
+      ev.recipientUserId
+        ? [
+            {
+              userId: ev.recipientUserId,
+              item: str(ev.params.saId) ? { sourceId: str(ev.params.saId), label: str(ev.params.childName, "A student") } : undefined,
+            },
+          ]
+        : [],
     groupKey: (ev) => `homework.handed_in:${ev.sourceId}:${istDate(ev.createdAt)}`,
     render: ({ count, params }) => ({
       title: `${count} handed in ${str(params.label, "homework")}`,

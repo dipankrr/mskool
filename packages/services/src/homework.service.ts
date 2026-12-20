@@ -72,6 +72,7 @@ import { fullName, resolvePortalChild } from "./portal-child";
 import { refuse } from "./service-error";
 import { storageService } from "./storage.service";
 import { assignmentIsCurrent } from "./assignment-access.service";
+import { notificationService } from "./notify/notification.service";
 
 /**
  * HOMEWORK (ADR-039, rebuilt by ADR-064) — the daily homework diary.
@@ -419,7 +420,22 @@ export class HomeworkService {
       .set({ status: "published", publishedAt: now, publishAt: null })
       .where(eq(assignments.id, assignment.id))
       .returning();
+    // The give time is in the key, so giving again after an Undo notifies again.
+    await notificationService.emit(tx, {
+      kind: "homework.given",
+      organizationId: assignment.organizationId,
+      schoolId: assignment.schoolId,
+      sourceId: assignment.id,
+      params: { label: await this.noticeLabel(tx, assignment) },
+      dedupeKey: `homework.given:${assignment.id}:${now.getTime()}`,
+    });
     return given ?? assignment;
+  }
+
+  /** "Maths: Chapter 4 sums", as a notification names a homework. */
+  private async noticeLabel(ex: Executor, a: Pick<Assignment, "subjectId" | "title">): Promise<string> {
+    const [s] = await ex.select({ name: subjects.name }).from(subjects).where(eq(subjects.id, a.subjectId));
+    return s ? `${s.name}: ${a.title}` : a.title;
   }
 
   // ── Give ────────────────────────────────────────────────────────────────
@@ -648,6 +664,8 @@ export class HomeworkService {
         .update(assignments)
         .set({ status: "draft", publishedAt: null })
         .where(eq(assignments.id, a.id));
+      // Undo runs up to 15 minutes, past the 2-minute wait: take it out of inboxes too.
+      await notificationService.retract(tx, "homework.given", a.id);
     });
     return this.summary(scope, id);
   }
@@ -688,6 +706,7 @@ export class HomeworkService {
         .update(assignments)
         .set({ status: "cancelled", cancelledAt: new Date() })
         .where(eq(assignments.id, a.id));
+      await notificationService.retract(tx, "homework.given", a.id);
     });
     return this.summary(scope, id);
   }
@@ -1841,6 +1860,29 @@ export class HomeworkService {
       `);
       if (!a.isLocked) await tx.update(assignments).set({ isLocked: true }).where(eq(assignments.id, a.id));
 
+      // Families hear only about children checked in this save, not a re-save.
+      const newlyChecked = rows.filter(
+        (r) => r.status === "checked" && existing.find((e) => e.id === r.id)!.status !== "checked",
+      );
+      if (newlyChecked.length) {
+        const enrollmentOf = new Map(existing.map((e) => [e.id, e.studentEnrollmentId]));
+        const kids = await tx
+          .select({ id: studentEnrollments.id, studentId: studentEnrollments.studentId })
+          .from(studentEnrollments)
+          .where(inArray(studentEnrollments.id, [...new Set(newlyChecked.map((r) => enrollmentOf.get(r.id)!))]));
+        const studentOf = new Map(kids.map((k) => [k.id, k.studentId]));
+        await notificationService.emit(tx, {
+          kind: "homework.checked",
+          organizationId: a.organizationId,
+          schoolId: a.schoolId,
+          sourceId: a.id,
+          params: {
+            label: await this.noticeLabel(tx, a),
+            entries: newlyChecked.map((r) => ({ studentId: studentOf.get(enrollmentOf.get(r.id)!)!, saId: r.id })),
+          },
+        });
+      }
+
       const all = await tx
         .select({ status: studentAssignments.status, checkStatus: studentAssignments.checkStatus })
         .from(studentAssignments)
@@ -1945,6 +1987,20 @@ export class HomeworkService {
         .where(eq(studentAssignments.id, saId));
       if (row.a.status === "closed") {
         await tx.update(assignments).set({ status: "published" }).where(eq(assignments.id, row.a.id));
+      }
+      const [kid] = await tx
+        .select({ studentId: studentEnrollments.studentId })
+        .from(studentEnrollments)
+        .where(eq(studentEnrollments.id, row.sa.studentEnrollmentId));
+      if (kid) {
+        await notificationService.emit(tx, {
+          kind: "homework.redo",
+          organizationId: row.a.organizationId,
+          schoolId: row.a.schoolId,
+          studentId: kid.studentId,
+          sourceId: saId,
+          params: { label: await this.noticeLabel(tx, row.a) },
+        });
       }
     });
     return this.studentHomework(scope, pair, saId);
@@ -2343,7 +2399,7 @@ export class HomeworkService {
    * longer used go to the storage sweeper.
    */
   async portalSend(userId: string, ownedStudentIds: readonly string[], input: PortalSendInput) {
-    const { sa, a } = await this.portalRow(ownedStudentIds, input.studentId, input.studentAssignmentId);
+    const { sa, a, child } = await this.portalRow(ownedStudentIds, input.studentId, input.studentAssignmentId);
     const now = new Date();
     if (!this.canSend(a, sa, now)) {
       if (sa.status === "checked") throw refuse("CONFLICT", "This has been checked already.");
@@ -2420,6 +2476,7 @@ export class HomeworkService {
         .set({ status: "submitted", submittedAt: now, isLate, statusChangedAt: now })
         .where(eq(studentAssignments.id, sa.id));
       if (!a.isLocked) await tx.update(assignments).set({ isLocked: true }).where(eq(assignments.id, a.id));
+      await this.tellTeacher(tx, "homework.handed_in", userId, a, sa, child);
     });
     return this.portalGet(ownedStudentIds, input.studentId, input.studentAssignmentId);
   }
@@ -2440,16 +2497,49 @@ export class HomeworkService {
     ownedStudentIds: readonly string[],
     input: { studentId: string; studentAssignmentId: string; toClass: boolean; body: string },
   ) {
-    const { a, sa } = await this.portalRow(ownedStudentIds, input.studentId, input.studentAssignmentId);
-    await db.insert(assignmentComments).values({
-      organizationId: a.organizationId,
-      schoolId: a.schoolId,
-      assignmentId: a.id,
-      studentAssignmentId: input.toClass ? null : sa.id,
-      authorUserId: userId,
-      body: input.body,
+    const { a, sa, child } = await this.portalRow(ownedStudentIds, input.studentId, input.studentAssignmentId);
+    await db.transaction(async (tx) => {
+      await tx.insert(assignmentComments).values({
+        organizationId: a.organizationId,
+        schoolId: a.schoolId,
+        assignmentId: a.id,
+        studentAssignmentId: input.toClass ? null : sa.id,
+        authorUserId: userId,
+        body: input.body,
+      });
+      await this.tellTeacher(tx, "homework.question", userId, a, sa, child);
     });
     return this.portalComments(userId, ownedStudentIds, input.studentId, input.studentAssignmentId);
+  }
+
+  /**
+   * A family's question or sent work, for the teacher who gave the homework.
+   * The link opens the staff screen for that section: the question board,
+   * or the review list for sent work. Phones have no per-child thread screen.
+   */
+  private async tellTeacher(
+    tx: Tx,
+    kind: "homework.question" | "homework.handed_in",
+    actorId: string,
+    a: Assignment,
+    sa: StudentAssignmentRow,
+    child: { firstName: string; middleName: string | null; lastName: string },
+  ) {
+    if (!a.createdBy || a.createdBy === actorId) return;
+    const pair = new URLSearchParams({ id: a.id, sectionId: sa.sectionId, subjectId: a.subjectId });
+    await notificationService.emit(tx, {
+      kind,
+      organizationId: a.organizationId,
+      schoolId: a.schoolId,
+      recipientUserId: a.createdBy,
+      sourceId: a.id,
+      params: {
+        label: await this.noticeLabel(tx, a),
+        childName: fullName(child),
+        saId: sa.id,
+        link: kind === "homework.question" ? `/homework/comments?id=${a.id}` : `/homework/review?${pair.toString()}`,
+      },
+    });
   }
 
   // ── Worker hooks (ADR-040) ───────────────────────────────────────────────

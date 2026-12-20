@@ -27,6 +27,7 @@ import type { ResultTarget } from "./result-loader";
 import { resultsV2Service, sheetKeyWhere, type CardData, type ClassResultView, type SheetData } from "./results-v2.service";
 import { byRoll } from "./roll-order";
 import { refuse } from "./service-error";
+import { notificationService } from "./notify/notification.service";
 import { checkTermEntriesForPublish } from "./term-grade-entries";
 
 /**
@@ -333,7 +334,24 @@ export class ResultsPublishService {
         permission: "exam:publish",
         details: { result: again.view.result.id, cards: written.issued, reason: input.reason ?? null },
       });
-      return written;
+
+      // Families hear once per class and result; the key keeps a re-issue quiet.
+      if (written.studentIds.length) {
+        const t = input.target;
+        const targetId = t.kind === "exam" ? t.examId : t.kind === "term" ? t.termId : input.academicYearId;
+        await notificationService.emit(tx, {
+          kind: "results.published",
+          organizationId: scope.organizationId,
+          schoolId,
+          params: {
+            studentIds: written.studentIds,
+            label: again.view.result.label,
+            ...(t.kind === "exam" ? { examId: t.examId } : {}),
+          },
+          dedupeKey: `results.published:${t.kind}:${targetId}:${input.classId}`,
+        });
+      }
+      return { issued: written.issued, unchanged: written.unchanged };
     });
   }
 
@@ -384,7 +402,7 @@ export class ResultsPublishService {
     await this.writeSheet(tx, scope, schoolId, userId, input, view, sheet, reason);
     const cardOf = new Map(cards.map((c) => [c.studentId, c]));
     const changed = view.students.filter((s) => s.cardDiffers || !cardOf.has(s.studentId));
-    if (changed.length === 0) return { issued: 0, unchanged: view.students.length };
+    if (changed.length === 0) return { issued: 0, unchanged: view.students.length, studentIds: [] as string[] };
     const replaced = changed.filter((s) => cardOf.has(s.studentId)).map((s) => s.studentId);
     if (replaced.length) {
       await tx
@@ -425,7 +443,7 @@ export class ResultsPublishService {
         };
       }),
     );
-    return { issued: changed.length, unchanged: view.students.length - changed.length };
+    return { issued: changed.length, unchanged: view.students.length - changed.length, studentIds: changed.map((s) => s.studentId) };
   }
 
   /** A new version of the class sheet when it moved (ranks, figures, names); the old one stays. Two statements at most. */
