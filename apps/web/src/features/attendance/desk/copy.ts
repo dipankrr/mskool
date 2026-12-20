@@ -183,7 +183,7 @@ export const attendanceCopy = {
     lead: "One section's month, read by your own chatbot from a photo of the page. You check it here before anything is saved.",
     backToRegister: "Register",
     step1: "Ask your chatbot",
-    step1Body: "Copy this question into ChatGPT, Gemini or Claude, and attach a clear photo of this month's register page in the same message.",
+    step1Body: "Press a chatbot below: it opens with this question in it. Then attach a clear photo of this month's register page and send.",
     showQuestion: "Show the question",
     hideQuestion: "Hide the question",
     copy: "Copy the question",

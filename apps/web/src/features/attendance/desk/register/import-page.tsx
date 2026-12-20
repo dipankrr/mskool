@@ -10,12 +10,13 @@ import {
   type RegisterCell,
   type RegisterCode,
 } from "@repo/contracts/register-draft";
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CopyIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { ChatbotButtons } from "@/components/chatbot-buttons";
 import { Spinner } from "@/components/ui/spinner";
 import { Note } from "@/features/exams/desk/ui";
 import { Card, Seg, Skeleton, btn } from "@/features/fees/desk/ui";
@@ -33,11 +34,6 @@ import { STATUSES, addDaysIso, type MarkStatus } from "../shared";
 const t = attendanceCopy.importReg;
 const MONTH = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 const WD = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
-const BOTS = [
-  { name: "ChatGPT", href: "https://chatgpt.com/" },
-  { name: "Gemini", href: "https://gemini.google.com/" },
-  { name: "Claude", href: "https://claude.ai/new" },
-];
 
 const lastDay = (month: string) => {
   const [y, m] = month.split("-").map(Number);
@@ -306,12 +302,7 @@ export function RegisterImportPage() {
                     {copied ? <CheckIcon /> : <CopyIcon />}
                     {t.copy}
                   </button>
-                  {BOTS.map((b) => (
-                    <a key={b.name} href={b.href} target="_blank" rel="noreferrer" className={btn.ghostSm}>
-                      {b.name}
-                      <ExternalLinkIcon />
-                    </a>
-                  ))}
+                  <ChatbotButtons question={question} buttonClassName={btn.secSm} className="contents" />
                 </div>
                 <p className="mt-3 text-xs text-faint">{t.privacy}</p>
                 {firstDay && from < firstDay ? (

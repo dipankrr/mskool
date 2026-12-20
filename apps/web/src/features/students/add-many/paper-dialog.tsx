@@ -1,10 +1,11 @@
 "use client";
 
 import { DRAFT_FIELDS, chatbotQuestion, missingLines, parseChatbotAnswer, type DraftFieldKey } from "@repo/contracts/student-draft";
-import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
+import { CheckIcon, CopyIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { ChatbotButtons } from "@/components/chatbot-buttons";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { Note, Tick, btn } from "@/features/exams/desk/ui";
@@ -13,12 +14,6 @@ import { cn } from "@/lib/utils";
 
 import { paperRows, sectionFinder, type ImportRow } from "./cells";
 import { addManyCopy as c } from "./copy";
-
-const BOTS = [
-  { name: "ChatGPT", href: "https://chatgpt.com/" },
-  { name: "Gemini", href: "https://gemini.google.com/" },
-  { name: "Claude", href: "https://claude.ai/new" },
-];
 
 /**
  * READ A PAPER REGISTER (ADR-084). No AI inside mskool: we write a question
@@ -151,12 +146,7 @@ export function PaperDialog({
                 {copied ? <CheckIcon /> : <CopyIcon />}
                 {c.paper.copy}
               </button>
-              {BOTS.map((b) => (
-                <a key={b.name} href={b.href} target="_blank" rel="noreferrer" className={btn.ghostSm}>
-                  {b.name}
-                  <ExternalLinkIcon />
-                </a>
-              ))}
+              <ChatbotButtons question={question} buttonClassName={btn.secSm} />
             </div>
             <p className="mt-2 text-xs text-faint">{c.paper.privacy}</p>
           </section>

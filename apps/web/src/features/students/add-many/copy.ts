@@ -278,7 +278,7 @@ export const addManyCopy = {
   paper: {
     title: (target: string) => `Read a paper register into ${target}`,
     step1: "Ask your chatbot",
-    step1Body: "Copy this question into ChatGPT, Gemini or Claude, and attach photos of the register pages in the same message.",
+    step1Body: "Press a chatbot below: it opens with this question in it. Then attach photos of the register pages and send.",
     copy: "Copy the question",
     copied: "Question copied",
     open: "Open",

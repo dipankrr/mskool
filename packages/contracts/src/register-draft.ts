@@ -49,6 +49,7 @@ export function registerQuestion(q: RegisterQuestionInput): string {
   return [
     `I'm moving our school's paper attendance register into mskool, our school app, for ${q.schoolName}.`,
     `The photo I'm sending is the register page for ${q.sectionLabel}, ${q.monthName}. Please read every student's mark for every day.`,
+    `If the photo isn't attached to this message, reply only "Please send the register photo." and wait for it.`,
     ``,
     `Rules:`,
     `1. Never guess. If a mark is unclear, write ? for it. If a total is unclear, write ? for it.`,

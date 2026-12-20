@@ -514,6 +514,7 @@ export function chatbotQuestion(q: ChatbotQuestionInput): string {
   return [
     `I'm entering students into mskool, our school app, for ${q.schoolName}: ${where}, session ${q.session}.`,
     `The photos I'm sending are pages of our paper register. Please read every student on every page.`,
+    `If the photos aren't attached to this message, reply only "Please send the register photos." and wait for them.`,
     ``,
     `Rules:`,
     `1. Number the pages in the order I sent them. Number every line on each page from 1, including crossed-out lines.`,
