@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { NotificationBell } from "@/features/notifications/bell";
 import { useActiveContextState } from "@/features/session/active-context";
 import { formatIsoDateRange } from "@/lib/format";
 
@@ -29,8 +30,9 @@ import type { NavArea, NavPage } from "./nav";
 
 /**
  * The strip above every page: where you are (area › page) and which session
- * the screens apply to. Nothing else lives here — the + New button was dropped
- * (owner, 2026-12-07); each area's own "+ action" in the sidebar does that job.
+ * the screens apply to, plus the notification bell (the staff inbox). The + New
+ * button was dropped (owner, 2026-12-07); each area's own "+ action" in the
+ * sidebar does that job.
  */
 export function TopBar({
   current,
@@ -97,6 +99,7 @@ export function TopBar({
 
       <div className="ml-auto flex items-center gap-2">
         <SessionChip />
+        <NotificationBell />
       </div>
     </header>
   );
