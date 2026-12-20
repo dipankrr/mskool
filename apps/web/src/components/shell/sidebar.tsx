@@ -183,15 +183,11 @@ export function SidebarBody({
             </div>
           ))}
         </nav>
-        {more.below ? (
-          <>
-            <div className="ds-shade" aria-hidden />
-            <button type="button" className="ds-more" onClick={more.scrollDown}>
-              {t.moreBelow}
-              <ChevronDownIcon className="size-3" strokeWidth={2.3} aria-hidden />
-            </button>
-          </>
-        ) : null}
+        <div className="ds-shade" data-on={more.below} aria-hidden />
+        <button type="button" className="ds-more" data-on={more.below} onClick={more.scrollDown} tabIndex={more.below ? 0 : -1} aria-hidden={!more.below}>
+          {t.moreBelow}
+          <ChevronDownIcon className="size-3" strokeWidth={2.3} aria-hidden />
+        </button>
       </div>
 
       <div className="ds-foot">
@@ -267,7 +263,8 @@ function AreaBlock({
         <ChevronRightIcon className="ds-chev" strokeWidth={2.2} aria-hidden />
       </button>
 
-      {open ? (
+      {/* Always rendered so it can slide open and shut; inert while shut. */}
+      <div className="ds-fold" data-open={open} inert={!open}>
         <div className="ds-subs">
           {daily.map(row)}
           {area.actions?.map((action) => (
@@ -279,7 +276,7 @@ function AreaBlock({
           {setup.length ? <div className="ds-setup-gap" /> : null}
           {setup.map(row)}
         </div>
-      ) : null}
+      </div>
     </div>
   );
 }

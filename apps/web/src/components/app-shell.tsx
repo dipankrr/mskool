@@ -84,8 +84,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <TooltipProvider>
-      <div className={cn("grid min-h-svh", collapsed ? "lg:grid-cols-[64px_minmax(0,1fr)]" : "lg:grid-cols-[260px_minmax(0,1fr)]")}>
-        <aside className="sticky top-0 hidden h-svh bg-sidebar text-sidebar-foreground lg:block">
+      <div className={cn("grid min-h-svh lg:transition-[grid-template-columns] lg:duration-200 lg:ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none", collapsed ? "lg:grid-cols-[64px_minmax(0,1fr)]" : "lg:grid-cols-[260px_minmax(0,1fr)]")}>
+        <aside className="sticky top-0 hidden h-svh overflow-hidden bg-sidebar text-sidebar-foreground lg:block">
           {collapsed ? (
             <SidebarRail groups={groups} current={current} onFind={openFind} />
           ) : (
