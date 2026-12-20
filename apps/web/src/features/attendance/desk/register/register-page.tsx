@@ -275,6 +275,11 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #D0D5DD;padding
                     <ScanTextIcon />
                     {attendanceCopy.importReg.emptyMonthAction}
                   </Link>
+                  {firstDay && from < firstDay ? (
+                    <Link href={`/attendance/register/totals?section=${sectionId}`} className={cn(btn.secSm)}>
+                      {attendanceCopy.totals.instead}
+                    </Link>
+                  ) : null}
                 </div>
               ) : null}
               <table className="border-separate border-spacing-0 text-[12.5px]">

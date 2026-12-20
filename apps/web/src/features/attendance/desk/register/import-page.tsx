@@ -122,6 +122,7 @@ export function RegisterImportPage() {
   }, [history.data]);
 
   const sessionStart = activeSession?.startDate?.slice(0, 7) ?? "0000-00";
+  const firstDay = activeSession?.onMskoolFrom ?? null;
   const lastMonth = [activeSession?.endDate?.slice(0, 7) ?? "9999-99", today.slice(0, 7)].sort()[0]!;
 
   // ---- the question
@@ -313,6 +314,11 @@ export function RegisterImportPage() {
                   ))}
                 </div>
                 <p className="mt-3 text-xs text-faint">{t.privacy}</p>
+                {firstDay && from < firstDay ? (
+                  <p className="mt-3 border-t pt-3 text-[13px]">
+                    <Link href={`/attendance/register/totals?section=${sectionId}`} className={btn.link}>{attendanceCopy.totals.instead}</Link>
+                  </p>
+                ) : null}
               </Card>
 
               <Card className="flex flex-col p-5">

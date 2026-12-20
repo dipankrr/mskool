@@ -2440,7 +2440,10 @@ async function totalsFacts(exec: Exec, t: ImportTarget) {
     students: roster.map((r) => ({
       studentId: r.studentId,
       name: [r.firstName, r.lastName].filter(Boolean).join(" "),
-      days: days.filter((d) => d >= r.enrolledOn && (!r.leftOn || d < r.leftOn)),
+      // Before mskool an enrolment date is usually just when the student was
+      // typed in, so it doesn't close earlier months; leaving does. A late
+      // joiner's earlier months are simply left empty by the office.
+      days: days.filter((d) => !r.leftOn || d < r.leftOn),
       marks: new Map(marks.filter((m) => m.studentId === r.studentId).map((m) => [m.date, { status: m.status, source: m.source }])),
     })),
   };
