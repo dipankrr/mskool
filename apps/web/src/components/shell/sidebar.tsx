@@ -73,6 +73,18 @@ export function AreaTile({ hue, icon: Icon, children }: { hue: keyof typeof TILE
   );
 }
 
+/**
+ * An action that is its own page (Collect fee, Mark attendance, Add many) is
+ * lit like a page while you are on it. One that only opens a dialog on a page
+ * (Add class → /classes?create=1) never is; the page itself is lit instead.
+ */
+export function actionIsCurrent(area: NavArea, href: string, pathname: string): boolean {
+  const path = href.split("?")[0]!;
+  if (href.includes("?")) return false;
+  if (area.pages.some((page) => page.href?.split("?")[0] === path)) return false;
+  return pathname === path || pathname.startsWith(path + "/");
+}
+
 export const badgesOf = (area: NavArea): NavBadgeKey[] => area.pages.flatMap((page) => (page.badge ? [page.badge] : []));
 
 /** Every visible page by href, for pins. */
@@ -240,6 +252,7 @@ function AreaBlock({
   onPin: (href: string) => void;
   onNavigate?: () => void;
 }) {
+  const pathname = usePathname();
   const daily = area.pages.filter((page) => !page.setup);
   const setup = area.pages.filter((page) => page.setup);
   const badges = badgesOf(area);
@@ -268,7 +281,13 @@ function AreaBlock({
         <div className="ds-subs">
           {daily.map(row)}
           {area.actions?.map((action) => (
-            <Link key={action.href} href={action.href} onClick={onNavigate} className="ds-sub ds-act">
+            <Link
+              key={action.href}
+              href={action.href}
+              onClick={onNavigate}
+              aria-current={actionIsCurrent(area, action.href, pathname) ? "page" : undefined}
+              className="ds-sub ds-act"
+            >
               <PlusIcon strokeWidth={2.4} aria-hidden />
               <span className="ds-lbl">{action.label}</span>
             </Link>

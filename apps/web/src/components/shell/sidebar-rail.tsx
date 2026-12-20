@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { shellCopy as t } from "./copy";
 import { HOME, type NavArea, type NavGroup, type NavPage } from "./nav";
 import { AreaDot, NavBadge } from "./nav-badge";
-import { AccountButton, AreaTile, SchoolButton, badgesOf } from "./sidebar";
+import { AccountButton, AreaTile, SchoolButton, actionIsCurrent, badgesOf } from "./sidebar";
 
 /**
  * The collapsed sidebar: a 64px rail of area tiles. Resting on an area (or
@@ -85,6 +85,7 @@ function RailTip({ label, children }: { label: string; children: React.ReactElem
 }
 
 function RailArea({ area, here, currentPage }: { area: NavArea; here: boolean; currentPage: NavPage | null }) {
+  const pathname = usePathname();
   const daily = area.pages.filter((page) => page.href && !page.setup);
   const setup = area.pages.filter((page) => page.href && page.setup);
   const badges = badgesOf(area);
@@ -120,7 +121,11 @@ function RailArea({ area, here, currentPage }: { area: NavArea; here: boolean; c
           <>
             <DropdownMenuSeparator />
             {area.actions.map((action) => (
-              <DropdownMenuItem key={action.href} render={<Link href={action.href} />} className="font-semibold text-primary-strong">
+              <DropdownMenuItem
+                key={action.href}
+                render={<Link href={action.href} aria-current={actionIsCurrent(area, action.href, pathname) ? "page" : undefined} />}
+                className={cn("font-semibold text-primary-strong", actionIsCurrent(area, action.href, pathname) && "bg-primary/10")}
+              >
                 <PlusIcon aria-hidden />
                 {action.label}
               </DropdownMenuItem>
