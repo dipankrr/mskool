@@ -84,7 +84,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <TooltipProvider>
-      <div className={cn("grid min-h-svh", collapsed ? "lg:grid-cols-[64px_minmax(0,1fr)]" : "lg:grid-cols-[244px_minmax(0,1fr)]")}>
+      <div className={cn("grid min-h-svh", collapsed ? "lg:grid-cols-[64px_minmax(0,1fr)]" : "lg:grid-cols-[260px_minmax(0,1fr)]")}>
         <aside className="sticky top-0 hidden h-svh bg-sidebar text-sidebar-foreground lg:block">
           {collapsed ? (
             <SidebarRail groups={groups} current={current} onFind={openFind} />
@@ -145,13 +145,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             </CommandGroup>
           ) : null}
           {groups.flatMap((group) => group.areas).map((area) => {
-            const pages = area.pages.filter((page) => page.href && !page.soon);
+            const pages = area.pages.filter((page) => page.href);
             if (pages.length === 0) return null;
             return (
               <CommandGroup key={area.id} heading={area.label}>
                 {pages.map((page) => (
                   <CommandItem key={page.href} value={`${area.label} ${page.label}`} onSelect={() => go(page.href!)}>
-                    <area.icon aria-hidden />
+                    {page.icon ? <page.icon aria-hidden /> : <area.icon aria-hidden />}
                     {page.label}
                   </CommandItem>
                 ))}
@@ -166,15 +166,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function actionsOf(groups: readonly NavGroup[]) {
   return groups.flatMap((group) =>
-    group.areas.flatMap((area) => (area.action ? [{ area, ...area.action }] : [])),
+    group.areas.flatMap((area) => (area.actions ?? []).map((action) => ({ area, ...action }))),
   );
 }
 
 /**
  * The nav, pruned to what the caller may open. While `me` is loading nothing
  * is dropped — a sidebar that reshuffles as it loads is worse than one that
- * waits. An area survives only with a real page or an action; Soon pages ride
- * along but never keep an area alive on their own.
+ * waits. An area survives only with a page or an action.
  */
 function useVisibleNav(): readonly NavGroup[] {
   const state = useActiveContextState();
@@ -191,9 +190,9 @@ function useVisibleNav(): readonly NavGroup[] {
       areas: group.areas
         .map((area): NavArea | null => {
           const pages = area.pages.filter((page) => allowed(page.permission));
-          const action = area.action && allowed(area.action.permission) ? area.action : undefined;
-          const live = pages.some((page) => !page.soon) || Boolean(action);
-          return live ? { ...area, pages, action } : null;
+          const actions = (area.actions ?? []).filter((action) => allowed(action.permission));
+          const live = pages.length > 0 || actions.length > 0;
+          return live ? { ...area, pages, actions } : null;
         })
         .filter((area): area is NavArea => area !== null),
     })).filter((group) => group.areas.length > 0);

@@ -18,11 +18,15 @@ import { cn } from "@/lib/utils";
 
 import { shellCopy as t } from "./copy";
 import { HOME, type NavArea, type NavGroup, type NavPage } from "./nav";
+import { AreaDot, NavBadge } from "./nav-badge";
+import { AccountButton, AreaTile, SchoolButton, badgesOf } from "./sidebar";
 
 /**
- * The collapsed sidebar: a 64px rail of area icons. Clicking an area opens a
- * menu of its pages and its "+ action" beside the rail, so every page is still
- * two clicks away. Toggled from the top bar or with Ctrl+B; remembered.
+ * The collapsed sidebar: a 64px rail of area tiles. Resting on an area (or
+ * clicking it) opens a menu of its pages, actions and setup pages beside the
+ * rail. The school crest (switch branch) and your avatar (Profile, Sign out)
+ * stay on the rail and open on click only. Toggled from the top bar or with
+ * Ctrl+B; remembered.
  */
 export function SidebarRail({
   groups,
@@ -37,36 +41,37 @@ export function SidebarRail({
   const homeOn = pathname === "/";
 
   return (
-    <div className="flex h-full flex-col items-center gap-1 px-2.5 pt-3.5 pb-3">
+    <div className="ds flex h-full flex-col items-center gap-1 px-2.5 pt-3 pb-3">
+      <SchoolButton compact />
+
       <RailTip label={t.find}>
-        <button type="button" onClick={onFind} aria-label={t.find} className={railClass(false)}>
+        <button type="button" onClick={onFind} aria-label={t.find} className="ds-rb mt-2">
           <SearchIcon className="size-[18px]" strokeWidth={1.8} aria-hidden />
         </button>
       </RailTip>
 
-      <nav aria-label={t.mainNav} className="mt-1.5 flex flex-1 flex-col items-center gap-1 overflow-y-auto [scrollbar-width:none]">
+      <nav aria-label={t.mainNav} className="mt-1 flex flex-1 flex-col items-center gap-1 overflow-y-auto [scrollbar-width:none]">
         <RailTip label={HOME.label}>
-          <Link href={HOME.href!} aria-label={HOME.label} aria-current={homeOn ? "page" : undefined} className={railClass(homeOn)}>
-            <HOME.icon className="size-[18px]" strokeWidth={1.8} aria-hidden />
+          <Link href={HOME.href!} aria-label={HOME.label} aria-current={homeOn ? "page" : undefined} data-here={homeOn} className="ds-rb">
+            <AreaTile hue="home" icon={HOME.icon} />
           </Link>
         </RailTip>
         {groups.map((group) => (
-          <div key={group.label} className="flex flex-col items-center gap-1 border-t border-white/8 pt-2 mt-1">
+          <div key={group.label} className="mt-1 flex flex-col items-center gap-1 border-t border-white/8 pt-2">
             {group.areas.map((area) => (
-              <RailArea key={area.id} area={area} on={current?.area.id === area.id} currentPage={current?.area.id === area.id ? current.page : null} />
+              <RailArea
+                key={area.id}
+                area={area}
+                here={current?.area.id === area.id}
+                currentPage={current?.area.id === area.id ? current.page : null}
+              />
             ))}
           </div>
         ))}
       </nav>
-    </div>
-  );
-}
 
-function railClass(on: boolean) {
-  return cn(
-    "grid size-10 place-items-center rounded-[10px] transition-colors",
-    "focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-sidebar-ring",
-    on ? "bg-white/10 text-sidebar-primary" : "text-white/55 hover:bg-white/6 hover:text-white",
+      <AccountButton compact />
+    </div>
   );
 }
 
@@ -79,34 +84,53 @@ function RailTip({ label, children }: { label: string; children: React.ReactElem
   );
 }
 
-function RailArea({ area, on, currentPage }: { area: NavArea; on: boolean; currentPage: NavPage | null }) {
-  const Icon = area.icon;
-  const pages = area.pages.filter((page) => page.href && !page.soon);
+function RailArea({ area, here, currentPage }: { area: NavArea; here: boolean; currentPage: NavPage | null }) {
+  const daily = area.pages.filter((page) => page.href && !page.setup);
+  const setup = area.pages.filter((page) => page.href && page.setup);
+  const badges = badgesOf(area);
+  const item = (page: NavPage) => (
+    <DropdownMenuItem
+      key={page.href}
+      render={<Link href={page.href!} aria-current={page === currentPage ? "page" : undefined} />}
+      className={cn(page === currentPage && "font-semibold text-primary-strong")}
+    >
+      {page.icon ? <page.icon aria-hidden /> : null}
+      {page.label}
+      {page.badge ? (
+        <span className="ml-auto">
+          <NavBadge id={page.badge} />
+        </span>
+      ) : null}
+    </DropdownMenuItem>
+  );
+
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger aria-label={area.label} title={area.label} className={railClass(on)}>
-        <Icon className="size-[18px]" strokeWidth={1.8} aria-hidden />
+      <DropdownMenuTrigger openOnHover delay={150} aria-label={area.label} data-here={here} className="ds-rb">
+        <AreaTile hue={area.hue} icon={area.icon}>
+          {badges.length ? <AreaDot ids={badges} area={area.label} /> : null}
+        </AreaTile>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="right" align="start" sideOffset={10} className="w-56">
+      <DropdownMenuContent side="right" align="start" sideOffset={10} className="w-60">
         <DropdownMenuGroup>
           <DropdownMenuLabel>{area.label}</DropdownMenuLabel>
-          {pages.map((page) => (
-            <DropdownMenuItem
-              key={page.href}
-              render={<Link href={page.href!} aria-current={page === currentPage ? "page" : undefined} />}
-              className={cn(page === currentPage && "font-semibold text-primary-strong")}
-            >
-              {page.label}
-            </DropdownMenuItem>
-          ))}
+          {daily.map(item)}
         </DropdownMenuGroup>
-        {area.action ? (
+        {area.actions?.length ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem render={<Link href={area.action.href} />} className="font-semibold text-primary-strong">
-              <PlusIcon aria-hidden />
-              {area.action.label}
-            </DropdownMenuItem>
+            {area.actions.map((action) => (
+              <DropdownMenuItem key={action.href} render={<Link href={action.href} />} className="font-semibold text-primary-strong">
+                <PlusIcon aria-hidden />
+                {action.label}
+              </DropdownMenuItem>
+            ))}
+          </>
+        ) : null}
+        {setup.length ? (
+          <>
+            <DropdownMenuSeparator />
+            {setup.map(item)}
           </>
         ) : null}
       </DropdownMenuContent>

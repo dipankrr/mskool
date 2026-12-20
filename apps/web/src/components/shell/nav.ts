@@ -1,5 +1,32 @@
 import {
+  AwardIcon,
   BanknoteIcon,
+  BookOpenIcon,
+  BuildingIcon,
+  CalendarDaysIcon,
+  CalendarRangeIcon,
+  CameraIcon,
+  ChartColumnIcon,
+  ClockIcon,
+  CoinsIcon,
+  FileTextIcon,
+  GlobeIcon,
+  HandCoinsIcon,
+  HashIcon,
+  IdCardIcon,
+  LayoutGridIcon,
+  ListIcon,
+  NotebookTabsIcon,
+  PaletteIcon,
+  PieChartIcon,
+  ReceiptIcon,
+  RocketIcon,
+  ShieldIcon,
+  SlidersHorizontalIcon,
+  TicketIcon,
+  UserCheckIcon,
+  UserRoundXIcon,
+  CalendarClockIcon,
   BriefcaseIcon,
   CalendarCheckIcon,
   ClipboardCheckIcon,
@@ -23,13 +50,13 @@ import { shellCopy as t } from "./copy";
  *
  * Shape (owner-approved mockup, docs/design/web/prototype/web-desk.html):
  * Today on its own, then three groups — Daily, Academics, Office. An area opens
- * to show its pages; only the open one shows them. The last row of an open
- * area is its main action ("+ Add student"). Pages the web does not have yet
- * are listed as `soon` so people know they are coming; they are not links.
+ * to show its pages (sidebar v2, owner 2026-12-20, mockup sidebar-d1-polished.html):
+ * daily pages, then the area's "+ actions", then its setup pages, quieter and
+ * with no label. Pages not built on the web yet are not listed at all.
  *
  * Permissions: a page or action shows when the caller holds ANY of its
  * permissions (an array is any-of). An area shows when it has at least one
- * visible page or action. A `soon` page never rescues an area on its own.
+ * visible page or action.
  * Each permission mirrors the gate the page itself uses.
  */
 
@@ -38,9 +65,11 @@ export type NavPermission = Permission | readonly Permission[];
 export type NavPage = {
   label: string;
   href?: string;
+  /** The small icon beside the page in the sidebar, pins and Ctrl K. */
+  icon?: LucideIcon;
   permission?: NavPermission;
-  /** Listed but not built on the web yet. Never a link. */
-  soon?: boolean;
+  /** A page used a few times a year: listed last in its area, quieter. */
+  setup?: boolean;
   /** A small amber count beside the page when something there needs doing. */
   badge?: NavBadgeKey;
   /**
@@ -61,7 +90,8 @@ export type NavArea = {
   /** Tint for the area's icon where one is shown in colour (palette, crumbs). */
   hue: "students" | "attendance" | "fees" | "exams" | "classes" | "print" | "staff" | "settings";
   pages: readonly NavPage[];
-  action?: NavAction;
+  /** The "+ rows" under the pages, in order. */
+  actions?: readonly NavAction[];
 };
 
 export type NavGroup = { label: string; areas: readonly NavArea[] };
@@ -90,13 +120,13 @@ export const NAV: readonly NavGroup[] = [
         icon: UsersIcon,
         hue: "students",
         pages: [
-          { label: t.pages.allStudents, href: "/students", permission: "student:read", match: ["/students/"] },
-          { label: t.pages.admissions, soon: true, permission: "student:read" },
-          { label: t.pages.addMany, href: "/students/add-many", permission: "student:create", match: ["/students/add-many/"] },
-          { label: t.pages.photos, href: "/students/photos", permission: "student:update" },
-          { label: t.pages.promotions, soon: true, permission: "student:read" },
+          { label: t.pages.allStudents, icon: ListIcon, href: "/students", permission: "student:read", match: ["/students/"] },
+          { label: t.pages.photos, icon: CameraIcon, href: "/students/photos", permission: "student:update" },
         ],
-        action: { label: t.actions.addStudent, href: "/students/new", permission: "student:create" },
+        actions: [
+          { label: t.actions.addStudent, href: "/students/new", permission: "student:create" },
+          { label: t.pages.addMany, href: "/students/add-many", permission: "student:create" },
+        ],
       },
       {
         id: "attendance",
@@ -104,13 +134,13 @@ export const NAV: readonly NavGroup[] = [
         icon: CalendarCheckIcon,
         hue: "attendance",
         pages: [
-          { label: t.pages.attendanceToday, href: "/attendance", permission: "attendance:read" },
-          { label: t.pages.register, href: "/attendance/register", permission: "attendance:read", match: ["/attendance/register/"] },
-          { label: t.pages.reports, href: "/attendance/reports", permission: "attendance:read" },
-          { label: t.pages.calendar, href: "/attendance/calendar", permission: "attendance:read" },
-          { label: t.pages.attendanceSettings, href: "/attendance/settings", permission: "attendance:read" },
+          { label: t.pages.attendanceToday, icon: ClockIcon, href: "/attendance", permission: "attendance:read" },
+          { label: t.pages.register, icon: LayoutGridIcon, href: "/attendance/register", permission: "attendance:read", match: ["/attendance/register/"] },
+          { label: t.pages.reports, icon: ChartColumnIcon, href: "/attendance/reports", permission: "attendance:read" },
+          { label: t.pages.calendar, icon: CalendarDaysIcon, setup: true, href: "/attendance/calendar", permission: "attendance:read" },
+          { label: t.pages.attendanceSettings, icon: SlidersHorizontalIcon, setup: true, href: "/attendance/settings", permission: "attendance:read" },
         ],
-        action: { label: t.actions.markAttendance, href: "/attendance/mark", permission: "attendance:create" },
+        actions: [{ label: t.actions.markAttendance, href: "/attendance/mark", permission: "attendance:create" }],
       },
       {
         id: "fees",
@@ -118,13 +148,13 @@ export const NAV: readonly NavGroup[] = [
         icon: WalletIcon,
         hue: "fees",
         pages: [
-          { label: t.pages.feesOverview, href: "/fees", permission: FEE_READS },
-          { label: t.pages.dues, href: "/fees/dues", permission: "fee_report:read", match: ["/fees/students/"] },
-          { label: t.pages.receipts, href: "/fees/receipts", permission: "fee_payment:read" },
-          { label: t.pages.ledger, href: "/fees/ledger", permission: "fee_report:read" },
-          { label: t.pages.feeSetup, href: "/fees/setup", permission: "fee_structure:read" },
+          { label: t.pages.feesOverview, icon: PieChartIcon, href: "/fees", permission: FEE_READS },
+          { label: t.pages.dues, icon: CoinsIcon, href: "/fees/dues", permission: "fee_report:read", match: ["/fees/students/"] },
+          { label: t.pages.receipts, icon: ReceiptIcon, href: "/fees/receipts", permission: "fee_payment:read" },
+          { label: t.pages.ledger, icon: NotebookTabsIcon, href: "/fees/ledger", permission: "fee_report:read" },
+          { label: t.pages.feeSetup, icon: SlidersHorizontalIcon, setup: true, href: "/fees/setup", permission: "fee_structure:read" },
         ],
-        action: { label: t.actions.collectFee, href: "/fees/collect", permission: "fee_payment:create" },
+        actions: [{ label: t.actions.collectFee, href: "/fees/collect", permission: "fee_payment:create" }],
       },
     ],
   },
@@ -137,15 +167,17 @@ export const NAV: readonly NavGroup[] = [
         icon: ClipboardCheckIcon,
         hue: "exams",
         pages: [
-          { label: t.pages.exams, href: "/exams", permission: "exam:read", match: ["/exams/"] },
-          { label: t.pages.results, href: "/results", permission: "exam:read", match: ["/results/"] },
+          { label: t.pages.exams, icon: FileTextIcon, href: "/exams", permission: "exam:read", match: ["/exams/"] },
+          { label: t.pages.results, icon: AwardIcon, href: "/results", permission: "exam:read", match: ["/results/"] },
           {
             label: t.pages.examSetup,
+            icon: SlidersHorizontalIcon,
+            setup: true,
             href: "/exams/setup",
             permission: ["exam:create", "exam:update"] as const satisfies readonly Permission[],
           },
         ],
-        action: { label: t.actions.newExam, href: "/exams?create=1", permission: "exam:create" },
+        actions: [{ label: t.actions.newExam, href: "/exams?create=1", permission: "exam:create" }],
       },
       {
         id: "classes",
@@ -153,13 +185,12 @@ export const NAV: readonly NavGroup[] = [
         icon: LayersIcon,
         hue: "classes",
         pages: [
-          { label: t.pages.classes, href: "/classes", permission: "class:read", match: ["/classes/"], badge: "classSetup" },
-          { label: t.pages.subjects, href: "/subjects", permission: "subject:read" },
-          { label: t.pages.teaching, href: "/teaching", permission: "teacher_assignment:read", badge: "teachingGaps" },
-          { label: t.pages.terms, href: "/terms", permission: "academic_year:read" },
-          { label: t.pages.timetable, soon: true, permission: "class:read" },
+          { label: t.pages.classes, icon: LayoutGridIcon, href: "/classes", permission: "class:read", match: ["/classes/"], badge: "classSetup" },
+          { label: t.pages.subjects, icon: BookOpenIcon, href: "/subjects", permission: "subject:read" },
+          { label: t.pages.teaching, icon: UserCheckIcon, href: "/teaching", permission: "teacher_assignment:read", badge: "teachingGaps" },
+          { label: t.pages.terms, icon: CalendarRangeIcon, href: "/terms", permission: "academic_year:read" },
         ],
-        action: { label: t.actions.addClass, href: "/classes?create=1", permission: "class:create" },
+        actions: [{ label: t.actions.addClass, href: "/classes?create=1", permission: "class:create" }],
       },
     ],
   },
@@ -172,17 +203,17 @@ export const NAV: readonly NavGroup[] = [
         icon: PrinterIcon,
         hue: "print",
         pages: [
-          { label: t.pages.admitCards, href: "/print/admit-cards", permission: "exam:read" },
-          { label: t.pages.idCards, href: "/print/id-cards", permission: "id_card:print" },
-          { label: t.pages.reportCards, href: "/print/report-cards", permission: "report_card:read" },
-          { label: t.pages.admissionSlips, href: "/print/admission-slips", permission: "student:read" },
+          { label: t.pages.admitCards, icon: TicketIcon, href: "/print/admit-cards", permission: "exam:read" },
+          { label: t.pages.idCards, icon: IdCardIcon, href: "/print/id-cards", permission: "id_card:print" },
+          { label: t.pages.reportCards, icon: FileTextIcon, href: "/print/report-cards", permission: "report_card:read" },
+          { label: t.pages.admissionSlips, icon: ReceiptIcon, href: "/print/admission-slips", permission: "student:read" },
           {
             label: t.pages.cardDesigns,
+            icon: PaletteIcon,
             href: "/print/designs",
             permission: ["id_card:manage", "report_card:read"] as const satisfies readonly Permission[],
             match: ["/students/id-cards/", "/exams/report-cards/"],
           },
-          { label: t.pages.certificates, soon: true, permission: "student:read" },
         ],
       },
       {
@@ -193,16 +224,17 @@ export const NAV: readonly NavGroup[] = [
         pages: [
           {
             label: t.pages.allStaff,
+            icon: UsersIcon,
             href: "/staff",
             permission: ["staff:read", "role_assignment:read"] as const satisfies readonly Permission[],
             match: ["/staff/"],
           },
-          { label: t.pages.staffAttendance, href: "/staff/attendance", permission: "staff_attendance:read", match: ["/staff/attendance/"], badge: "staffUnmarked" },
-          { label: t.pages.staffLeave, href: "/staff/leave", permission: "staff_attendance:read", match: ["/staff/leave/"] },
-          { label: t.pages.staffCalendar, href: "/staff/calendar", permission: "staff_attendance:read" },
-          { label: t.pages.roles, href: "/roles", permission: "role_permission:read", match: ["/roles/"] },
+          { label: t.pages.staffAttendance, icon: CalendarCheckIcon, href: "/staff/attendance", permission: "staff_attendance:read", match: ["/staff/attendance/"], badge: "staffUnmarked" },
+          { label: t.pages.staffLeave, icon: UserRoundXIcon, href: "/staff/leave", permission: "staff_attendance:read", match: ["/staff/leave/"] },
+          { label: t.pages.staffCalendar, icon: CalendarDaysIcon, href: "/staff/calendar", permission: "staff_attendance:read" },
+          { label: t.pages.roles, icon: ShieldIcon, setup: true, href: "/roles", permission: "role_permission:read", match: ["/roles/"] },
         ],
-        action: { label: t.actions.addStaff, href: "/staff?create=1", permission: "staff:create" },
+        actions: [{ label: t.actions.addStaff, href: "/staff?create=1", permission: "staff:create" }],
       },
       {
         // Without `payroll:read` the whole area is missing, not greyed out (rule W2).
@@ -211,13 +243,13 @@ export const NAV: readonly NavGroup[] = [
         icon: BanknoteIcon,
         hue: "staff",
         pages: [
-          { label: t.pages.payOverview, href: "/payroll", permission: "payroll:read" },
-          { label: t.pages.payMonth, href: "/payroll/month", permission: "payroll:read", badge: "payWaiting" },
-          { label: t.pages.salaryDue, href: "/payroll/due", permission: "payroll:read", badge: "salaryDue" },
-          { label: t.pages.payLedger, href: "/payroll/ledger", permission: "payroll:read", match: ["/payroll/ledger/"] },
-          { label: t.pages.salaries, href: "/payroll/salaries", permission: "payroll:read", match: ["/payroll/salaries/"] },
-          { label: t.pages.advances, href: "/payroll/advances", permission: "payroll:read" },
-          { label: t.pages.paySettings, href: "/payroll/settings", permission: "payroll:read" },
+          { label: t.pages.payOverview, icon: PieChartIcon, href: "/payroll", permission: "payroll:read" },
+          { label: t.pages.payMonth, icon: CalendarClockIcon, href: "/payroll/month", permission: "payroll:read", badge: "payWaiting" },
+          { label: t.pages.salaryDue, icon: CoinsIcon, href: "/payroll/due", permission: "payroll:read", badge: "salaryDue" },
+          { label: t.pages.payLedger, icon: NotebookTabsIcon, href: "/payroll/ledger", permission: "payroll:read", match: ["/payroll/ledger/"] },
+          { label: t.pages.salaries, icon: BanknoteIcon, setup: true, href: "/payroll/salaries", permission: "payroll:read", match: ["/payroll/salaries/"] },
+          { label: t.pages.advances, icon: HandCoinsIcon, href: "/payroll/advances", permission: "payroll:read" },
+          { label: t.pages.paySettings, icon: SlidersHorizontalIcon, setup: true, href: "/payroll/settings", permission: "payroll:read" },
         ],
       },
       {
@@ -226,11 +258,11 @@ export const NAV: readonly NavGroup[] = [
         icon: SettingsIcon,
         hue: "settings",
         pages: [
-          { label: t.pages.setup, href: "/setup", permission: "academic_year:create" },
-          { label: t.pages.branches, href: "/branches", permission: "school:read" },
-          { label: t.pages.sessions, href: "/sessions", permission: "academic_year:read" },
-          { label: t.pages.admissionNumbers, href: "/admission-numbers", permission: "school_settings:update" },
-          { label: t.pages.website, href: "/site", permission: "public_site:read" },
+          { label: t.pages.setup, icon: RocketIcon, href: "/setup", permission: "academic_year:create" },
+          { label: t.pages.branches, icon: BuildingIcon, href: "/branches", permission: "school:read" },
+          { label: t.pages.sessions, icon: CalendarRangeIcon, href: "/sessions", permission: "academic_year:read" },
+          { label: t.pages.admissionNumbers, icon: HashIcon, href: "/admission-numbers", permission: "school_settings:update" },
+          { label: t.pages.website, icon: GlobeIcon, href: "/site", permission: "public_site:read" },
         ],
       },
     ],
@@ -263,11 +295,13 @@ export function findCurrent(
         const score = pathname === path ? 10_000 : longestPrefix(page, pathname);
         if (!best || score > best.score) best = { area, page, score };
       }
-      const actionPath = area.action?.href.split("?")[0];
-      const actionIsPage = area.pages.some((page) => page.href?.split("?")[0] === actionPath);
-      if (actionPath && !actionIsPage && pathname === actionPath && (!best || best.score < 10_001)) {
-        // An action route that is its own page (Collect fee, Mark attendance).
-        best = { area, page: null, score: 10_001 };
+      for (const action of area.actions ?? []) {
+        const actionPath = action.href.split("?")[0];
+        const actionIsPage = area.pages.some((page) => page.href?.split("?")[0] === actionPath);
+        if (!actionIsPage && pathname === actionPath && (!best || best.score < 10_001)) {
+          // An action route that is its own page (Collect fee, Mark attendance, Add many).
+          best = { area, page: null, score: 10_001 };
+        }
       }
     }
   }

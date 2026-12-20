@@ -1,11 +1,14 @@
 "use client";
 
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, MenuIcon, PanelLeftIcon } from "lucide-react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
@@ -36,7 +39,7 @@ export function TopBar({
   const pathname = usePathname();
   // An action that is its own page (Collect fee) still names itself after the area.
   const pageLabel =
-    current?.page?.label ?? (current?.area.action && pathname === current.area.action.href.split("?")[0] ? current.area.action.label : null);
+    current?.page?.label ?? current?.area.actions?.find((action) => pathname === action.href.split("?")[0])?.label ?? null;
   return (
     <header className="sticky top-0 z-20 flex h-[60px] shrink-0 items-center gap-2.5 bg-background/85 text-sm px-4 backdrop-blur-md backdrop-saturate-150 md:px-8">
       <button
@@ -61,7 +64,7 @@ export function TopBar({
       <nav aria-label={t.breadcrumb} className="flex min-w-0 items-center gap-1.5 font-medium text-muted-foreground">
         {current ? (
           <>
-            <span className="truncate">{current.area.label}</span>
+            <AreaCrumb area={current.area} page={current.page} />
             {pageLabel ? (
               <>
                 <ChevronRightIcon className="size-[13px] shrink-0 text-faint" strokeWidth={2.2} aria-hidden />
@@ -127,6 +130,40 @@ function SessionChip() {
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * The area in the breadcrumb. Resting on it (or clicking) lists the area's
+ * pages, so you can jump to a sibling without going back to the sidebar.
+ */
+function AreaCrumb({ area, page }: { area: NavArea; page: NavPage | null }) {
+  const pages = area.pages.filter((p) => p.href);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        openOnHover
+        delay={150}
+        className="-mx-1.5 inline-flex min-w-0 items-center gap-1 rounded-lg px-1.5 py-1 hover:bg-foreground/5 hover:text-foreground aria-expanded:bg-foreground/5 aria-expanded:text-foreground"
+      >
+        <span className="truncate">{area.label}</span>
+        <ChevronDownIcon className="size-3.5 shrink-0 text-faint" aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-56">
+        <DropdownMenuLabel>{area.label}</DropdownMenuLabel>
+        {pages.map((p) => (
+          <DropdownMenuItem
+            key={p.href}
+            render={<Link href={p.href!} aria-current={p === page ? "page" : undefined} />}
+            className={p === page ? "font-semibold text-primary-strong" : undefined}
+          >
+            {p.icon ? <p.icon aria-hidden /> : null}
+            {p.label}
+            {p === page ? <CheckIcon className="ml-auto size-3.5" aria-hidden /> : null}
+          </DropdownMenuItem>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
