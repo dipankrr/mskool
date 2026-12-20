@@ -41,6 +41,8 @@ const KEEP_EVENTS_MS = 7 * DAY_MS;
 const KEEP_DELIVERIES_MS = 2 * DAY_MS;
 const DEVICE_STALE_MS = 60 * DAY_MS;
 const MAX_ATTEMPTS = 5;
+// Leaves most of the 10-connection pool for the requests the API is serving.
+const EVENT_WORKERS = 4;
 const TICK_LEASE_KEY = "lock:notify-tick";
 const TICK_LEASE_TTL_MS = 90_000;
 
@@ -67,6 +69,13 @@ export type TickSummary = {
   homework?: string;
   summary: string;
 };
+
+function isUniqueViolation(err: unknown): boolean {
+  for (let e: unknown = err, i = 0; e && i < 4; e = (e as { cause?: unknown }).cause, i++) {
+    if ((e as { code?: string }).code === "23505") return true;
+  }
+  return false;
+}
 
 /** Runs `fn` under a savepoint when inside a transaction; never throws. */
 async function guarded(ex: Executor, label: string, fn: (sp: Executor) => Promise<void>): Promise<void> {
@@ -227,9 +236,21 @@ export class NotificationService {
     return out;
   }
 
-  /** Fans out due events one at a time, each in its own transaction. */
-  async processDueEvents(budgetEnd: number): Promise<{ events: number; cancelled: number; failed: number }> {
+  /**
+   * Fans out due events, each in its own transaction, on a few workers at once:
+   * against a remote database one event costs ~10 round trips (~2 s), so one
+   * worker would let a morning of absences queue for minutes. SKIP LOCKED keeps
+   * workers off each other's rows. Two workers growing the same grouped row at
+   * the same instant hit its unique index; the loser retries a minute later
+   * and merges then.
+   */
+  async processDueEvents(budgetEnd: number, workers = EVENT_WORKERS): Promise<{ events: number; cancelled: number; failed: number }> {
     const out = { events: 0, cancelled: 0, failed: 0 };
+    await Promise.all(Array.from({ length: workers }, () => this.eventWorker(budgetEnd, out)));
+    return out;
+  }
+
+  private async eventWorker(budgetEnd: number, out: { events: number; cancelled: number; failed: number }) {
     while (Date.now() < budgetEnd) {
       let claimedId: string | null = null;
       try {
@@ -255,6 +276,9 @@ export class NotificationService {
         if (result === 0) out.cancelled += 1;
       } catch (err) {
         if (!claimedId) throw err;
+        // Another worker made the same grouped row a moment ago: its row is
+        // visible now, so the next pass merges into it. No backoff needed.
+        if (isUniqueViolation(err)) continue;
         out.failed += 1;
         console.error(`[notify] event ${claimedId} failed:`, err);
         // Back off and retry a few times, then give up on it.
@@ -270,7 +294,6 @@ export class NotificationService {
           .where(eq(notificationEvents.id, claimedId));
       }
     }
-    return out;
   }
 
   /** Writes the inbox rows and push rows for one event. Returns how many inbox rows it made or grew. */
