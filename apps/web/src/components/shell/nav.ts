@@ -105,7 +105,7 @@ export const NAV: readonly NavGroup[] = [
         hue: "attendance",
         pages: [
           { label: t.pages.attendanceToday, href: "/attendance", permission: "attendance:read" },
-          { label: t.pages.register, href: "/attendance/register", permission: "attendance:read" },
+          { label: t.pages.register, href: "/attendance/register", permission: "attendance:read", match: ["/attendance/register/"] },
           { label: t.pages.reports, href: "/attendance/reports", permission: "attendance:read" },
           { label: t.pages.calendar, href: "/attendance/calendar", permission: "attendance:read" },
           { label: t.pages.attendanceSettings, href: "/attendance/settings", permission: "attendance:read" },

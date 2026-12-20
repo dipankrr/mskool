@@ -8,6 +8,7 @@
     "./report-card-render": "./src/report-card-render.ts",
     "./report-card-starters": "./src/report-card-starters.ts",
     "./student-draft": "./src/student-draft.ts",
+    "./register-draft": "./src/register-draft.ts",
     "./setup-template": "./src/setup-template.ts"
   },
   "scripts": {

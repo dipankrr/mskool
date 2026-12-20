@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, PlusIcon, PrinterIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, PlusIcon, PrinterIcon, ScanTextIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -144,6 +144,7 @@ export function RegisterPage() {
     router.replace(`/attendance/register?section=${sectionId}&month=${next}`);
   };
   const sessionStart = activeSession?.startDate?.slice(0, 7) ?? "0000-00";
+  const firstDay = activeSession?.onMskoolFrom ?? null;
   const sessionEnd = activeSession?.endDate?.slice(0, 7) ?? "9999-99";
 
   const openCell = (e: React.MouseEvent, r: (typeof rows)[number], date: string, status: MarkStatus | null) => {
@@ -233,6 +234,12 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #D0D5DD;padding
           <p className="mt-1.5 text-[14.5px] text-muted-foreground">{t.subtitle}</p>
         </div>
         <div className="ml-auto flex gap-2">
+          {canWrite ? (
+            <Link href={`/attendance/register/import?section=${sectionId}&month=${month}`} className={btn.sec}>
+              <ScanTextIcon />
+              {attendanceCopy.importReg.entry}
+            </Link>
+          ) : null}
           <button type="button" className={btn.sec} onClick={exportCsv} disabled={!rows.length}><DownloadIcon />{t.export}</button>
           <button type="button" className={btn.sec} onClick={printRegister} disabled={!rows.length}><PrinterIcon />{t.print}</button>
         </div>
@@ -260,6 +267,16 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #D0D5DD;padding
             ) : rows.length === 0 ? (
               <p className="p-10 text-center text-muted-foreground">{t.noStudents}</p>
             ) : (
+              <>
+              {started && canWrite && marks.size === 0 && days.some((d) => isSchool(d.kind) && d.date <= today) ? (
+                <div className="sticky left-0 flex flex-wrap items-center gap-3 border-b bg-sunk px-4 py-3 text-[13px]">
+                  <span className="text-ink-2">{firstDay && to < firstDay ? attendanceCopy.importReg.emptyMonthBefore(dayLong(firstDay)) : attendanceCopy.importReg.emptyMonth}</span>
+                  <Link href={`/attendance/register/import?section=${sectionId}&month=${month}`} className={cn(btn.pri, "h-8 text-[12.5px]")}>
+                    <ScanTextIcon />
+                    {attendanceCopy.importReg.emptyMonthAction}
+                  </Link>
+                </div>
+              ) : null}
               <table className="border-separate border-spacing-0 text-[12.5px]">
                 <thead>
                   <tr>
@@ -349,6 +366,7 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #D0D5DD;padding
                   </tr>
                 </tfoot>
               </table>
+              </>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-4 border-t px-4 py-3 text-[12.5px] text-muted-foreground">
