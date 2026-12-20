@@ -29,4 +29,12 @@ export const env = createEnv({
   // put a QR of `<this>/students/<id>` on the card, the same as the web prints.
   // Unset: the QR slot prints empty.
   WEB_APP_URL: unsetIfEmpty(z.url()),
+  /**
+   * Notifications: only the live server sends pushes. Anywhere else (dev, a
+   * copy of the database, tests) deliveries are marked `skipped`, so real
+   * parents never get a test alert. Missing means OFF.
+   */
+  PUSH_ENABLED: z.enum(["true", "false"]).default("false"),
+  // Optional: Expo's "enhanced security" access token for the push relay.
+  EXPO_ACCESS_TOKEN: unsetIfEmpty(z.string().min(10)),
 });

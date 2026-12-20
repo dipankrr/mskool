@@ -57,3 +57,6 @@ export * from "./payroll";
 
 // Staff attendance (ADR-089): marks, leave, the staff calendar and working weeks.
 export * from "./staff-attendance";
+
+// Notifications: the event queue, the inbox, phones and pushes.
+export * from "./notification";

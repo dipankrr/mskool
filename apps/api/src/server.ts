@@ -16,6 +16,7 @@ import { mountStaffJoin } from "./staff-join";
 import { homeworkWorkerHealth } from "./homework-worker";
 import { feesWorkerHealth } from "./fees-worker";
 import { feesCronHealth, feesCronRouter } from "./fees-cron";
+import { notifyCronHealth, notifyCronRouter } from "./notify-cron";
 import { storageWorkerHealth } from "./storage-worker";
 import { env } from "./env";
 
@@ -237,6 +238,8 @@ export function createServer(): Server {
 
   // The outside scheduler's entry for monthly dues and the money check.
   app.use(feesCronRouter);
+  // The minute tick: notifications and the homework sweeper.
+  app.use(notifyCronRouter);
 
 
   // An explicit ceiling: JSON payloads beyond this are malformed by
@@ -306,6 +309,11 @@ export function createServer(): Server {
         lastRunAt: feesCronHealth.lastRunAt,
         lastSweep: feesCronHealth.lastSweep,
         lastBreakCount: feesCronHealth.lastBreakCount,
+      },
+      tickCron: {
+        enabled: Boolean(env.CRON_SECRET),
+        lastRunAt: notifyCronHealth.lastRunAt,
+        lastSummary: notifyCronHealth.lastSummary,
       },
       storageSweeper: {
         enabled: env.STORAGE_WORKER_DISABLED !== "true",

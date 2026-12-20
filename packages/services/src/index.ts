@@ -181,3 +181,7 @@ export { staffCheckInService } from "./staff-check-in.service";
 
 /** Rules copied from another branch (G12). */
 export * from "./branch-settings-copy.service";
+
+// Notifications: emit inside a save, the tick (fan-out, push, receipts,
+// cleanup) and the family and staff inboxes.
+export * from "./notify";

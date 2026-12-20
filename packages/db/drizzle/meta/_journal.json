@@ -610,6 +610,13 @@
       "when": 1797751290268,
       "tag": "0086_attendance_mark_source",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1797791217001,
+      "tag": "0087_notifications",
+      "breakpoints": true
     }
   ]
 }
