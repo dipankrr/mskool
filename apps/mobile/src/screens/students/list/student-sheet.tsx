@@ -9,7 +9,9 @@ import type { AppRouter } from "@repo/trpc";
 import { AppIcon, type AppIconName } from "../../../components/app-icon";
 import { CapsuleButton } from "../../../components/capsule-button";
 import { ThemedText } from "../../../components/themed-text";
-import { useActiveContext } from "../../../hooks/use-active-context";
+import { useActiveBranchName, useActiveContext } from "../../../hooks/use-active-context";
+import { formatMoney, isPositiveMoney } from "../../../lib/money";
+import { whatsappCopy } from "../../../lib/whatsapp";
 import { usePermissions } from "../../../hooks/use-permissions";
 import { Alert } from "../../../lib/alert";
 import { copy } from "../../../lib/copy";
@@ -54,8 +56,8 @@ function callNumber(phone: string) {
 function textNumber(phone: string) {
   Linking.openURL(`sms:${phone}`).catch(() => Alert.alert(profileCopy.actions.messageFailed));
 }
-function whatsappNumber(digits: string) {
-  Linking.openURL(whatsappLink(digits)).catch(() =>
+function whatsappNumber(digits: string, text?: string) {
+  Linking.openURL(whatsappLink(digits, text)).catch(() =>
     Alert.alert(words.whatsappFailed),
   );
 }
@@ -98,6 +100,7 @@ export function StudentSheet({
   onSaved?: (message: string) => void;
 }) {
   const { organizationId, schoolId, ready } = useActiveContext();
+  const branchName = useActiveBranchName() ?? "";
   const { has } = usePermissions();
   const utils = trpc.useUtils();
   const rejoin = trpc.student.rejoin.useMutation();
@@ -384,6 +387,17 @@ export function StudentSheet({
   }
 
   const parents = sheetParents(student.guardian, guardians.data);
+  // A family that owes gets the fees reminder; otherwise a plain hello (ADR-096).
+  const whatsappTextFor = (parentName: string) =>
+    student.dues && isPositiveMoney(student.dues.amount)
+      ? whatsappCopy.dues({
+          parent: parentName,
+          student: studentName(student),
+          school: branchName,
+          amount: formatMoney(student.dues.amount),
+          since: student.dues.oldestDueDate ? formatReadableDate(student.dues.oldestDueDate) : null,
+        })
+      : whatsappCopy.hello({ parent: parentName, student: studentName(student), school: branchName });
   const actions = sheetActions({
     hasParent: parents.length > 0,
     gone,
@@ -454,6 +468,7 @@ export function StudentSheet({
               <ParentRow
                 key={parent.key}
                 parent={parent}
+                whatsappText={whatsappTextFor(parent.name)}
                 first={index === 0}
                 onEdit={
                   canUpdate && parent.key !== "row" ? () => openParent(parent.key) : undefined
@@ -599,10 +614,12 @@ function AlertLine({
 
 function ParentRow({
   parent,
+  whatsappText,
   first,
   onEdit,
 }: {
   parent: SheetParent;
+  whatsappText: string;
   first: boolean;
   onEdit?: () => void;
 }) {
@@ -640,7 +657,7 @@ function ParentRow({
               icon="whatsapp"
               label={words.whatsapp(parent.name)}
               hint={words.whatsappHint}
-              onPress={() => whatsappNumber(mobile)}
+              onPress={() => whatsappNumber(mobile, whatsappText)}
               testID={`student-sheet-whatsapp-${parent.key}`}
             />
           ) : null}

@@ -13,7 +13,9 @@ import { Notice } from "../../components/notice";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
-import { useActiveContext } from "../../hooks/use-active-context";
+import { useActiveBranchName, useActiveContext } from "../../hooks/use-active-context";
+import { whatsappDigits } from "@repo/contracts/whatsapp";
+import { openWhatsapp, whatsappCopy } from "../../lib/whatsapp";
 import { usePermissions } from "../../hooks/use-permissions";
 import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
@@ -108,6 +110,7 @@ type TileSpec = {
 export function StudentDetailScreen() {
   const { studentId } = useLocalSearchParams<{ studentId?: string }>();
   const { organizationId, schoolId, academicYear, ready } = useActiveContext();
+  const branchName = useActiveBranchName() ?? "";
   const { has, hasAny } = usePermissions();
   const insets = useSafeAreaInsets();
 
@@ -259,6 +262,12 @@ export function StudentDetailScreen() {
   const guardians: Guardian[] = guardiansQuery.data ?? [];
   const guardiansLoaded = !guardiansQuery.isPending;
   const firstContact = guardians.find((g) => g.isPrimary) ?? guardians[0];
+  const whatsappTextFor = (parent: string) =>
+    whatsappCopy.hello({
+      parent,
+      student: [student.firstName, student.lastName].filter(Boolean).join(" "),
+      school: branchName,
+    });
   const age = ageInYears(student.dateOfBirth, today);
   const left = student.status === "inactive" || (status ? hasLeft(status) : false);
   const graduated = status === "graduated";
@@ -446,6 +455,16 @@ export function StudentDetailScreen() {
       hint: words.actions.callHint,
       onPress: () => callNumber(firstContact.phone),
     };
+    const whatsapp = whatsappDigits(firstContact);
+    if (whatsapp) {
+      actionMap.whatsapp = {
+        key: "whatsapp",
+        label: "WhatsApp",
+        icon: "whatsapp",
+        hint: whatsappCopy.label(guardianName(firstContact)),
+        onPress: () => openWhatsapp(whatsapp, whatsappTextFor(guardianName(firstContact))),
+      };
+    }
     actionMap.message = {
       key: "message",
       label: words.actions.message,
@@ -459,11 +478,12 @@ export function StudentDetailScreen() {
         firstContact ? "call" : null,
         collectable && feeLine ? "collect" : null,
         canRejoin ? "rejoin" : null,
-        firstContact ? "message" : null,
+        firstContact ? (actionMap.whatsapp ? "whatsapp" : "message") : null,
       ])
     : visibleActions([
         firstContact ? "call" : guardiansLoaded && can.update ? "addParent" : null,
-        firstContact ? "message" : null,
+        // WhatsApp is how families here are reached; SMS only without it (ADR-096).
+        firstContact ? (actionMap.whatsapp ? "whatsapp" : "message") : null,
         enrolmentKnown && enrollment && !enrollment.sectionId && canPlace ? "place" : null,
         collectable ? "collect" : null,
         can.idCard && schoolId && enrollment ? "idCard" : null,
@@ -1158,6 +1178,7 @@ export function StudentDetailScreen() {
             loading={guardiansQuery.isPending}
             portal={data.portal}
             onCall={callNumber}
+            onWhatsapp={(guardian, digits) => openWhatsapp(digits, whatsappTextFor(guardianName(guardian)))}
             onOpen={can.update ? openGuardian : undefined}
             onAdd={can.update ? () => openGuardian() : undefined}
             onPortal={openPortal}

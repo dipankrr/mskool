@@ -21,7 +21,9 @@ import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { StatusPill } from "../../components/status-pill";
 import { ThemedText } from "../../components/themed-text";
-import { useActiveContext } from "../../hooks/use-active-context";
+import { useActiveBranchName, useActiveContext } from "../../hooks/use-active-context";
+import { whatsappDigits } from "@repo/contracts/whatsapp";
+import { openWhatsapp, whatsappCopy } from "../../lib/whatsapp";
 import { usePermissions } from "../../hooks/use-permissions";
 import { useSessionOpen } from "../../hooks/use-session-open";
 import { Alert } from "../../lib/alert";
@@ -151,6 +153,24 @@ export function StudentFeeDeskScreen() {
     (guardians.data ?? []).find((guardian) => guardian.phone);
 
   const data = summary.data;
+  const branchName = useActiveBranchName() ?? "";
+  const whatsapp = contact ? whatsappDigits(contact) : null;
+  // The oldest open due, for "due since" in the WhatsApp reminder.
+  const oldestOpen = (data?.dues ?? [])
+    .filter((due) => isPositiveMoney(due.balanceAmount) && due.paymentStatus !== "waived")
+    .map((due) => due.dueDate)
+    .sort()[0];
+  const parentName = contact ? [contact.firstName, contact.lastName].filter(Boolean).join(" ") : "";
+  const whatsappText =
+    data && isPositiveMoney(data.totals.dueNow)
+      ? whatsappCopy.dues({
+          parent: parentName,
+          student: data.student.name,
+          school: branchName,
+          amount: formatMoney(data.totals.dueNow),
+          since: oldestOpen ? formatReadableDate(oldestOpen) : null,
+        })
+      : whatsappCopy.hello({ parent: parentName, student: data?.student.name ?? "", school: branchName });
   const title =
     data?.student.name ??
     (typeof params.studentName === "string" ? params.studentName : copy.fees.desk.title);
@@ -202,6 +222,17 @@ export function StudentFeeDeskScreen() {
                   ? callNumber(contact.phone)
                   : router.push({ pathname: "/students/[studentId]", params: { studentId } }),
               testID: "fee-desk-call",
+            }
+          : undefined
+      }
+      secondaryAction={
+        canSeeProfile && whatsapp
+          ? {
+              label: whatsappCopy.label(parentName),
+              icon: "whatsapp",
+              iconOnly: true,
+              onPress: () => openWhatsapp(whatsapp, whatsappText),
+              testID: "fee-desk-whatsapp",
             }
           : undefined
       }

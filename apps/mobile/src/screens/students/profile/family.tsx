@@ -1,4 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
+import { whatsappDigits } from "@repo/contracts/whatsapp";
+import { whatsappCopy } from "../../../lib/whatsapp";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@repo/trpc";
 
@@ -28,6 +30,7 @@ export function FamilyCard({
   loading,
   portal,
   onCall,
+  onWhatsapp,
   onOpen,
   onAdd,
   onPortal,
@@ -36,6 +39,8 @@ export function FamilyCard({
   loading: boolean;
   portal: Block<PortalLink[]>;
   onCall: (phone: string) => void;
+  /** Opens this parent's WhatsApp with a message ready (ADR-096). */
+  onWhatsapp: (guardian: Guardian, digits: string) => void;
   /** Absent: the viewer can't edit parents, so rows only call. */
   onOpen?: (guardianId: string) => void;
   onAdd?: () => void;
@@ -93,6 +98,7 @@ export function FamilyCard({
               guardian={guardian}
               first={index === 0}
               onCall={() => onCall(guardian.phone)}
+              onWhatsapp={(digits) => onWhatsapp(guardian, digits)}
               onOpen={onOpen ? () => onOpen(guardian.id) : undefined}
             />
           ))
@@ -109,15 +115,18 @@ function GuardianRow({
   guardian,
   first,
   onCall,
+  onWhatsapp,
   onOpen,
 }: {
   guardian: Guardian;
   first: boolean;
   onCall: () => void;
+  onWhatsapp: (digits: string) => void;
   onOpen?: () => void;
 }) {
   const name = guardianName(guardian);
   const relation = copy.students.relations[guardian.relation];
+  const whatsapp = whatsappDigits(guardian);
   const tag = guardian.isPrimary
     ? copy.students.guardianPrimary
     : guardian.isEmergencyContact
@@ -161,6 +170,18 @@ function GuardianRow({
       >
         <AppIcon name="call" size={18} color={colors.accentDeep} />
       </Pressable>
+      {whatsapp ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={whatsappCopy.label(name)}
+          hitSlop={4}
+          onPress={() => onWhatsapp(whatsapp)}
+          style={({ pressed }) => [styles.call, styles.whatsapp, pressed ? styles.pressed : null]}
+          testID={`student-guardian-whatsapp-${guardian.id}`}
+        >
+          <AppIcon name="whatsapp" size={18} color={WHATSAPP_GREEN} />
+        </Pressable>
+      ) : null}
     </>
   );
   const style = [styles.row, first ? null : styles.divided];
@@ -319,7 +340,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: colors.accentTint,
   },
+  whatsapp: {
+    marginLeft: 8,
+    backgroundColor: "rgba(37, 211, 102, 0.14)",
+  },
   pressed: {
     opacity: 0.8,
   },
 });
+
+/** WhatsApp's own green, darkened to read on white. */
+const WHATSAPP_GREEN = "#128C4A";
