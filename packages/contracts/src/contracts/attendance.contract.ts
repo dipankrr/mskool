@@ -529,6 +529,10 @@ export const attendanceDayListRowSchema = z.object({
    * days. Null for every other status.
    */
   absentRun: z.number().int().nullable(),
+  /** The main parent, for a call or a WhatsApp from the follow-up list (ADR-096). */
+  parent: z
+    .object({ name: z.string(), phone: z.string().nullable(), whatsapp: z.string().nullable() })
+    .nullable(),
 });
 export type AttendanceDayListRow = z.infer<typeof attendanceDayListRowSchema>;
 

@@ -1,4 +1,5 @@
 import { atSchoolLevel, requireSchoolId, yearVisibilityWhere } from "./academic.service";
+import { whatsappDigits } from "@repo/contracts/whatsapp";
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
 import { feesBillingService } from "./fees-billing.service";
 import {
@@ -1703,6 +1704,7 @@ export class FeesDashboardService {
               firstName: guardians.firstName,
               lastName: guardians.lastName,
               phone: guardians.phone,
+              whatsappPhone: guardians.whatsappPhone,
               isPrimary: studentGuardians.isPrimary,
             })
             .from(studentGuardians)
@@ -1759,6 +1761,10 @@ export class FeesDashboardService {
           return parent ? [parent.firstName, parent.lastName].filter(Boolean).join(" ") : null;
         })(),
         parentPhone: parentOf.get(row.studentId)?.phone ?? null,
+        parentWhatsapp: (() => {
+          const parent = parentOf.get(row.studentId);
+          return parent ? whatsappDigits(parent) : null;
+        })(),
         ...(monthDue ? { monthDue: row.monthDue } : {}),
         ...(year
           ? { monthStates: year.statesOf(row.studentId), monthPaid: year.paidOf(row.studentId) }

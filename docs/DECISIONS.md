@@ -4360,6 +4360,17 @@ school, and the forms had no place for a parent's email.
   `whatsappDigits` picks the WhatsApp number, else the phone, Indian mobiles only; `whatsappLink`
   builds the link). On a phone it opens the WhatsApp app; on a computer WhatsApp Desktop or Web.
   The server sends nothing and records nothing.
+- **Where the buttons are.** Every parent Call button has a WhatsApp beside it (web: Dues rows,
+  Collect, student fees page, student side panel and its quick actions, profile parent card;
+  phone: fees desk header, student sheet, profile family card and action bar, where WhatsApp
+  takes SMS's place when the parent has a number). The text is chosen by context: a fees
+  reminder (amount, since when) where the family owes, "absent today" on the attendance
+  follow-up, else a short hello naming the school and student. Web text follows the desk
+  language; the phone's is English.
+- **Many at once** (Dues bulk bar, attendance follow-up "WhatsApp all") opens a list with one
+  Open chat per family, ticking each one opened, since WhatsApp has no link for many chats.
+- Lists that show a parent carry the number to WhatsApp, worked out on the server
+  (`mainParents` in `packages/services/src/parent-contact.ts`).
 
 **Accepted.** Nothing shows whether a message was sent or read. It goes from whichever number the
 staff member's WhatsApp is on. A parent's WhatsApp and email are staff-kept; the family app does

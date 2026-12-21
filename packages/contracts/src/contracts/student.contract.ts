@@ -131,7 +131,13 @@ export const studentRosterRow = z.object({
    * Null when the student has none. Rides on `student:read`, like `hasGuardian`.
    */
   guardian: z
-    .object({ name: z.string(), relation: z.string().nullable(), phone: z.string().nullable() })
+    .object({
+      name: z.string(),
+      relation: z.string().nullable(),
+      phone: z.string().nullable(),
+      /** The ten digits to WhatsApp them on, or null (ADR-096). */
+      whatsapp: z.string().nullable(),
+    })
     .nullable(),
   /** Admission day, for "New" marks. */
   admissionDate: isoDate.nullable(),

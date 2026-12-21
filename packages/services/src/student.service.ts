@@ -27,6 +27,7 @@ import type {
   UpdateStudentInput,
 } from "@repo/contracts";
 import { db } from "@repo/db";
+import { mainParents } from "./parent-contact";
 import {
   academicYears,
   authzAuditLog,
@@ -875,7 +876,7 @@ export class StudentService {
         scopes[0]?.organizationId ?? "",
         page.map((row) => row.photoObjectId),
       ),
-      this.rosterGuardians(ids),
+      mainParents(ids),
       this.rosterFigureValues(ids, input.academicYearId, figures, year),
     ]);
 
@@ -896,44 +897,6 @@ export class StudentService {
       })),
       nextCursor: rows.length > limit ? offset + limit : null,
     };
-  }
-
-  /**
-   * The primary guardian of each student on a page, for the Guardian column.
-   * A student whose guardians are all non-primary shows the first one linked,
-   * so the column agrees with `hasGuardian`. One query for the page.
-   */
-  private async rosterGuardians(
-    studentIds: string[],
-  ): Promise<Map<string, { name: string; relation: string | null; phone: string | null }>> {
-    if (studentIds.length === 0) return new Map();
-    const rows = await db
-      .selectDistinctOn([studentGuardians.studentId], {
-        studentId: studentGuardians.studentId,
-        firstName: guardians.firstName,
-        lastName: guardians.lastName,
-        relation: studentGuardians.relation,
-        phone: guardians.phone,
-      })
-      .from(studentGuardians)
-      .innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
-      // Removed guardians stay on record for history but are not the family now.
-      .where(and(inArray(studentGuardians.studentId, studentIds), isNull(studentGuardians.endedOn)))
-      .orderBy(
-        studentGuardians.studentId,
-        desc(studentGuardians.isPrimary),
-        asc(studentGuardians.createdAt),
-      );
-    return new Map(
-      rows.map((row) => [
-        row.studentId,
-        {
-          name: [row.firstName, row.lastName].filter(Boolean).join(" "),
-          relation: row.relation,
-          phone: row.phone,
-        },
-      ]),
-    );
   }
 
   /**

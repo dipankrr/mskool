@@ -1,5 +1,6 @@
 import { atSchoolLevel, requireSchoolId, yearVisibilityWhere } from "./academic.service";
 import { refuse } from "./service-error";
+import { mainParents } from "./parent-contact";
 import { scopeWhere, type DataScope } from "@repo/authz";
 import type {
   CalendarUsageInput,
@@ -1745,6 +1746,7 @@ export class AttendanceService {
       return n;
     };
 
+    const parents = await mainParents([...new Set(rows.map((r) => r.studentId))]);
     const rollKey = (roll: string | null) => (roll && /^\d+$/.test(roll) ? Number(roll) : Number.MAX_SAFE_INTEGER);
     return rows
       .sort(
@@ -1767,6 +1769,10 @@ export class AttendanceService {
         sectionName: r.sectionName,
         status: r.status,
         absentRun: r.status === "absent" ? runOf(r.studentId, r.date) : null,
+        parent: (() => {
+          const parent = parents.get(r.studentId);
+          return parent ? { name: parent.name, phone: parent.phone, whatsapp: parent.whatsapp } : null;
+        })(),
       }));
   }
 

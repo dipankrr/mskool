@@ -1375,6 +1375,8 @@ export const feeDashboardRowSchema = z.object({
   /** The student's main parent, when one is on record. */
   parentName: z.string().nullable(),
   parentPhone: z.string().nullable(),
+  /** The ten digits to WhatsApp the parent on, or null (ADR-096). */
+  parentWhatsapp: z.string().nullable(),
   /** With a `month` filter only: what is still owed for that month. */
   monthDue: z.string().optional(),
   /** Year view only: one state per month in `months`, in the same order. */
