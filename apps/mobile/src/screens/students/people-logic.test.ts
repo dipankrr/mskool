@@ -70,6 +70,8 @@ describe("guardian form", () => {
       lastName: "Sharma",
       relation: "mother",
       phone: "9830011223",
+      whatsappPhone: "9123456780",
+      email: null,
       isPrimary: true,
       isEmergencyContact: false,
       canAccessPortal: true,
@@ -78,6 +80,9 @@ describe("guardian form", () => {
     });
     expect(form.firstName).toBe("Sunita");
     expect(form.isPrimary).toBe(true);
+    expect(form.sameWhatsapp).toBe(false);
+    expect(guardianPayload(form).whatsappPhone).toBe("9123456780");
+    expect(guardianPayload({ ...form, sameWhatsapp: true }).whatsappPhone).toBeNull();
   });
 
   it("sends null for an empty last name", () => {

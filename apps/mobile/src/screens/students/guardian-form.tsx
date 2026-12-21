@@ -315,6 +315,37 @@ function GuardianFormBody({
           testID="guardian-phone"
         />
         <SwitchRow
+          label={copy.people.guardians.fields.sameWhatsapp}
+          value={form.sameWhatsapp}
+          onChange={(next) => set("sameWhatsapp", next)}
+          disabled={!canWrite}
+          testID="guardian-same-whatsapp"
+        />
+        {form.sameWhatsapp ? null : (
+          <FormField
+            label={copy.people.guardians.fields.whatsapp}
+            value={form.whatsapp}
+            onChangeText={(whatsapp) => set("whatsapp", whatsapp.replace(/\D/g, ""))}
+            onBlur={() => touch("whatsapp")}
+            help={copy.people.guardians.fields.whatsappHelp}
+            error={fieldError("whatsapp")}
+            keyboardType="phone-pad"
+            maxLength={10}
+            testID="guardian-whatsapp"
+          />
+        )}
+        <FormField
+          label={copy.people.guardians.fields.email}
+          value={form.email}
+          onChangeText={(email) => set("email", email)}
+          onBlur={() => touch("email")}
+          error={fieldError("email")}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoCorrect={false}
+          testID="guardian-email"
+        />
+        <SwitchRow
           label={copy.people.guardians.fields.primary}
           value={form.isPrimary}
           onChange={(next) => set("isPrimary", next)}

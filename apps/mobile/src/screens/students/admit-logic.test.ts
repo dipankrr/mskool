@@ -3,6 +3,7 @@ import {
   admitSteps,
   duplicatesToWarn,
   emptyFamilyForm,
+  emptyMember,
   familyPayloads,
   filledMoreGroups,
   findAdmissionClash,
@@ -22,6 +23,8 @@ import {
   type RegisterRow,
 } from "./admit-logic";
 import { emptyStudentForm } from "./student-form";
+
+const member = (name: string, phone: string) => ({ ...emptyMember(), name, phone });
 
 function row(overrides: Partial<RegisterRow> = {}): RegisterRow {
   return {
@@ -198,24 +201,24 @@ describe("validateFamilyStep", () => {
 
   it("needs a name and a phone together", () => {
     expect(
-      Object.keys(validateFamilyStep(family({ father: { name: "Rakesh", phone: "" } }))),
+      Object.keys(validateFamilyStep(family({ father: member("Rakesh", "") }))),
     ).toEqual(["father.phone"]);
     expect(
-      Object.keys(validateFamilyStep(family({ mother: { name: "", phone: "9876543210" } }))),
+      Object.keys(validateFamilyStep(family({ mother: member("", "9876543210") }))),
     ).toEqual(["mother.name"]);
   });
 
   it("refuses a phone that isn't 10 digits", () => {
     expect(
-      validateFamilyStep(family({ father: { name: "Rakesh", phone: "98765" } }))["father.phone"],
+      validateFamilyStep(family({ father: member("Rakesh", "98765") }))["father.phone"],
     ).toBeDefined();
   });
 
   it("lets father and mother share one phone (ADR-037)", () => {
     const errors = validateFamilyStep(
       family({
-        father: { name: "Rakesh", phone: "9876543210" },
-        mother: { name: "Sunita", phone: "9876543210" },
+        father: member("Rakesh", "9876543210"),
+        mother: member("Sunita", "9876543210"),
       }),
     );
     expect(errors).toEqual({});
@@ -223,20 +226,43 @@ describe("validateFamilyStep", () => {
 
   it("asks the other guardian's relation", () => {
     expect(
-      validateFamilyStep(family({ other: { name: "Asha", phone: "9876543210" } })).otherRelation,
+      validateFamilyStep(family({ other: member("Asha", "9876543210") })).otherRelation,
     ).toBeDefined();
     expect(
       validateFamilyStep(
-        family({ other: { name: "Asha", phone: "9876543210" }, otherRelation: "aunt" }),
+        family({ other: member("Asha", "9876543210"), otherRelation: "aunt" }),
       ),
     ).toEqual({});
   });
 });
 
+describe("WhatsApp and email on a parent (ADR-096)", () => {
+  it("sends no WhatsApp number while it is on the phone", () => {
+    const [one] = familyPayloads(family({ father: member("Rakesh", "9876543210") }));
+    expect(one?.payload.whatsappPhone).toBeNull();
+    expect(one?.payload.email).toBeNull();
+  });
+
+  it("asks for the other WhatsApp number once ticked off", () => {
+    const father = { ...member("Rakesh", "9876543210"), otherWhatsapp: true };
+    expect(validateFamilyStep(family({ father }))["father.whatsapp"]).toBeDefined();
+    const filled = { ...father, whatsapp: "9123456780", email: " r@x.in " };
+    expect(validateFamilyStep(family({ father: filled }))).toEqual({});
+    const [one] = familyPayloads(family({ father: filled }));
+    expect(one?.payload.whatsappPhone).toBe("9123456780");
+    expect(one?.payload.email).toBe("r@x.in");
+  });
+
+  it("refuses an email that isn't one", () => {
+    const father = { ...member("Rakesh", "9876543210"), email: "rakesh" };
+    expect(validateFamilyStep(family({ father }))["father.email"]).toBeDefined();
+  });
+});
+
 describe("primarySlot", () => {
   const both = {
-    father: { name: "Rakesh", phone: "9876543210" },
-    mother: { name: "Sunita", phone: "9876543211" },
+    father: member("Rakesh", "9876543210"),
+    mother: member("Sunita", "9876543211"),
   };
 
   it("defaults to the first person recorded", () => {
@@ -259,8 +285,8 @@ describe("familyPayloads", () => {
   it("builds one body per person, with exactly one primary", () => {
     const payloads = familyPayloads(
       family({
-        father: { name: " Rakesh ", phone: "9876543210" },
-        other: { name: "Asha", phone: "9876543211" },
+        father: member(" Rakesh ", "9876543210"),
+        other: member("Asha", "9876543211"),
         otherRelation: "aunt",
         primary: "other",
       }),
@@ -271,6 +297,8 @@ describe("familyPayloads", () => {
       lastName: null,
       relation: "father",
       phone: "9876543210",
+      whatsappPhone: null,
+      email: null,
       isPrimary: false,
       isEmergencyContact: false,
       canAccessPortal: true,
@@ -376,7 +404,7 @@ describe("admitPayload", () => {
   it("sends the class and the family with the student, as one save", () => {
     const family: FamilyForm = {
       ...emptyFamilyForm(),
-      father: { name: "Ravi", phone: "9876543210" },
+      father: member("Ravi", "9876543210"),
     };
     const body = admitPayload({
       student,

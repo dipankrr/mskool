@@ -1,3 +1,5 @@
+import { mobileDigits, whatsappDigits } from "@repo/contracts/whatsapp";
+
 import { copy } from "../../../lib/copy";
 import { formatReadableDate } from "../../../lib/format";
 import { formatMoney, isPositiveMoney } from "../../../lib/money";
@@ -62,6 +64,8 @@ export type SheetParent = {
   name: string;
   relation: string | null;
   phone: string | null;
+  /** The ten digits to WhatsApp this parent on, or null (ADR-096). */
+  whatsapp: string | null;
 };
 
 type ListedGuardian = {
@@ -70,6 +74,7 @@ type ListedGuardian = {
   lastName: string | null;
   relation: string;
   phone: string | null;
+  whatsappPhone?: string | null;
   isPrimary: boolean;
   endedOn: string | null;
 };
@@ -95,6 +100,7 @@ export function sheetParents(
             name: fromRow.name,
             relation: relationLabel(fromRow.relation),
             phone: fromRow.phone?.trim() || null,
+            whatsapp: mobileDigits(fromRow.phone),
           },
         ]
       : [];
@@ -108,6 +114,7 @@ export function sheetParents(
       name: [guardian.firstName, guardian.lastName].filter(Boolean).join(" "),
       relation: relationLabel(guardian.relation),
       phone: guardian.phone?.trim() || null,
+      whatsapp: whatsappDigits(guardian),
     }));
 }
 
@@ -247,11 +254,8 @@ export function sheetActions(input: {
   return jobs.filter(([, shown]) => shown).map(([key]) => key);
 }
 
-/** The ten digits a WhatsApp link needs, or null for a number that isn't an Indian mobile. */
-export function mobileDigits(phone: string): string | null {
-  const digits = phone.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
-  return /^[6-9]\d{9}$/.test(digits) ? digits : null;
-}
+/** The ten digits a WhatsApp link needs; shared with the web (ADR-096). */
+export { mobileDigits };
 
 export type SectionChoice = { id: string; name: string; detail: string | null };
 

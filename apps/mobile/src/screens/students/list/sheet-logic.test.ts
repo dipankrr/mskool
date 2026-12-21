@@ -84,7 +84,7 @@ describe("sheetParents", () => {
 
   it("shows the row's parent until the list arrives", () => {
     expect(sheetParents(fromRow, undefined)).toEqual([
-      { key: "row", name: "Rakesh Mehta", relation: "Father", phone: "9800000001" },
+      { key: "row", name: "Rakesh Mehta", relation: "Father", phone: "9800000001", whatsapp: "9800000001" },
     ]);
     expect(sheetParents(null, undefined)).toEqual([]);
   });
@@ -94,10 +94,17 @@ describe("sheetParents", () => {
     expect(sheetParents(fromRow, list).map((p) => p.key)).toEqual(["d", "a", "b"]);
   });
 
+  it("WhatsApps a parent on their own WhatsApp number when one is kept (ADR-096)", () => {
+    const [own] = sheetParents(null, [guardian("c", { whatsappPhone: "9123456780" })]);
+    expect(own?.whatsapp).toBe("9123456780");
+    const [same] = sheetParents(null, [guardian("d", { whatsappPhone: null })]);
+    expect(same?.whatsapp).toBe(same?.phone);
+  });
+
   it("leaves out a removed parent, and treats a blank phone as none", () => {
     const list = [guardian("a", { endedOn: "2026-04-01" }), guardian("b", { phone: " " })];
     expect(sheetParents(fromRow, list)).toEqual([
-      { key: "b", name: "b", relation: "Uncle", phone: null },
+      { key: "b", name: "b", relation: "Uncle", phone: null, whatsapp: null },
     ]);
   });
 });

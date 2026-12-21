@@ -17,6 +17,8 @@ import { toFriendlyError } from "../../../lib/errors";
 import { formatReadableDate, todayIso } from "../../../lib/format";
 import { profileCopy } from "../../../lib/profile-copy";
 import { studentSheetCopy as words } from "../../../lib/students-list-copy";
+import { whatsappLink } from "@repo/contracts/whatsapp";
+
 import { trpc } from "../../../lib/trpc";
 import { colors } from "../../../theme/brand-admin";
 import { fontFamily, fontSize, radius, spacing, touch } from "../../../theme/tokens";
@@ -32,7 +34,6 @@ import {
   feeTile,
   isGone,
   metaLine,
-  mobileDigits,
   sheetActions,
   sheetParents,
   studentName,
@@ -54,7 +55,7 @@ function textNumber(phone: string) {
   Linking.openURL(`sms:${phone}`).catch(() => Alert.alert(profileCopy.actions.messageFailed));
 }
 function whatsappNumber(digits: string) {
-  Linking.openURL(`whatsapp://send?phone=91${digits}`).catch(() =>
+  Linking.openURL(whatsappLink(digits)).catch(() =>
     Alert.alert(words.whatsappFailed),
   );
 }
@@ -606,7 +607,7 @@ function ParentRow({
   onEdit?: () => void;
 }) {
   const { phone } = parent;
-  const mobile = phone ? mobileDigits(phone) : null;
+  const mobile = parent.whatsapp;
   return (
     <View
       style={[styles.parent, first ? null : styles.divided]}

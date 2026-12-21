@@ -205,7 +205,18 @@ export function isAdmissionNumberRefusal(message: string): boolean {
 export type FamilySlot = "father" | "mother" | "other";
 export type GuardianRelation = GuardianView["relation"];
 
-export type FamilyMember = { name: string; phone: string };
+export type FamilyMember = {
+  name: string;
+  phone: string;
+  /** Ticked off "WhatsApp on this number": `whatsapp` holds the other one (ADR-096). */
+  otherWhatsapp: boolean;
+  whatsapp: string;
+  email: string;
+};
+
+export function emptyMember(): FamilyMember {
+  return { name: "", phone: "", otherWhatsapp: false, whatsapp: "", email: "" };
+}
 
 export type FamilyForm = {
   father: FamilyMember;
@@ -221,9 +232,9 @@ export const FAMILY_SLOTS: FamilySlot[] = ["father", "mother", "other"];
 
 export function emptyFamilyForm(): FamilyForm {
   return {
-    father: { name: "", phone: "" },
-    mother: { name: "", phone: "" },
-    other: { name: "", phone: "" },
+    father: emptyMember(),
+    mother: emptyMember(),
+    other: emptyMember(),
     otherRelation: null,
     primary: null,
   };
@@ -239,7 +250,7 @@ export function normaliseParentPhone(value: string): string {
 }
 
 function isBlank(member: FamilyMember): boolean {
-  return !member.name.trim() && !member.phone.trim();
+  return !member.name.trim() && !member.phone.trim() && !member.email.trim();
 }
 
 export function filledSlots(family: FamilyForm): FamilySlot[] {
@@ -258,10 +269,11 @@ export function primarySlot(family: FamilyForm): FamilySlot | null {
     : (filled[0] ?? null);
 }
 
-export type FamilyField = `${FamilySlot}.${"name" | "phone"}` | "otherRelation";
+export type FamilyField = `${FamilySlot}.${"name" | "phone" | "whatsapp" | "email"}` | "otherRelation";
 export type FamilyErrors = Partial<Record<FamilyField, string>>;
 
 const PHONE_10 = /^\d{10}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * Nobody is required, but a person needs both a name and a phone. Two people
@@ -277,6 +289,11 @@ export function validateFamilyStep(family: FamilyForm): FamilyErrors {
     if (!PHONE_10.test(member.phone.trim())) {
       errors[`${slot}.phone`] = copy.admit.family.phoneRequired;
     }
+    if (member.otherWhatsapp && !PHONE_10.test(member.whatsapp.trim())) {
+      errors[`${slot}.whatsapp`] = copy.people.guardians.errors.phone;
+    }
+    const email = member.email.trim();
+    if (email && !EMAIL.test(email)) errors[`${slot}.email`] = copy.people.guardians.errors.email;
   }
   if (!isBlank(family.other) && !family.otherRelation) {
     errors.otherRelation = copy.people.guardians.errors.relation;
@@ -296,6 +313,8 @@ export function familyPayloads(family: FamilyForm): PlannedGuardian[] {
       lastName: null,
       relation: relationFor(slot, family),
       phone: family[slot].phone.trim(),
+      whatsappPhone: family[slot].otherWhatsapp ? family[slot].whatsapp.trim() : null,
+      email: family[slot].email.trim() || null,
       isPrimary: slot === primary,
       isEmergencyContact: false,
       canAccessPortal: true,

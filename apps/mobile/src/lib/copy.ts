@@ -1633,6 +1633,10 @@ export const copy = {
         relation: "Relation",
         phone: "Phone",
         phoneHelp: "The 10-digit number the family claims the portal with.",
+        sameWhatsapp: "WhatsApp on this number",
+        whatsapp: "WhatsApp number",
+        whatsappHelp: "Messages from the school open on this number.",
+        email: "Email (optional)",
         primary: "Primary contact",
         emergency: "Emergency contact",
         portal: "Portal access",
@@ -1652,6 +1656,7 @@ export const copy = {
         firstName: "Enter the guardian's first name.",
         relation: "Choose the relation.",
         phone: "Enter a 10-digit phone number.",
+        email: "That isn't an email.",
       },
     },
     portal: {

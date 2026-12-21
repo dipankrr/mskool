@@ -11,6 +11,7 @@ import { FormField } from "../../components/form-field";
 import { Notice } from "../../components/notice";
 import { SectionLabel } from "../../components/section-label";
 import { SelectField } from "../../components/select-field";
+import { SwitchRow } from "../../components/switch-row";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
@@ -27,6 +28,7 @@ import {
   type FamilyErrors,
   type FamilyField,
   type FamilyForm,
+  type FamilyMember,
   type FamilySlot,
   type GuardianRelation,
   type MoreGroup,
@@ -401,7 +403,7 @@ function FamilyCard({
   family: FamilyForm;
   errorFor: (field: FamilyField) => string | undefined;
   touch: (field: FamilyField) => void;
-  onChange: (slot: FamilySlot, part: "name" | "phone", value: string) => void;
+  onChange: <K extends keyof FamilyMember>(slot: FamilySlot, part: K, value: FamilyMember[K]) => void;
   children?: React.ReactNode;
 }) {
   const phoneRef = useRef<TextInput>(null);
@@ -435,6 +437,35 @@ function FamilyCard({
           maxLength={14}
           testID={`admit-${slot}-phone`}
         />
+        <SwitchRow
+          label={copy.people.guardians.fields.sameWhatsapp}
+          value={!family[slot].otherWhatsapp}
+          onChange={(same) => onChange(slot, "otherWhatsapp", !same)}
+          testID={`admit-${slot}-same-whatsapp`}
+        />
+        {family[slot].otherWhatsapp ? (
+          <FormField
+            label={copy.people.guardians.fields.whatsapp}
+            value={family[slot].whatsapp}
+            onChangeText={(value) => onChange(slot, "whatsapp", normaliseParentPhone(value))}
+            onBlur={() => touch(`${slot}.whatsapp`)}
+            error={errorFor(`${slot}.whatsapp`)}
+            keyboardType="phone-pad"
+            maxLength={14}
+            testID={`admit-${slot}-whatsapp`}
+          />
+        ) : null}
+        <FormField
+          label={copy.people.guardians.fields.email}
+          value={family[slot].email}
+          onChangeText={(value) => onChange(slot, "email", value)}
+          onBlur={() => touch(`${slot}.email`)}
+          error={errorFor(`${slot}.email`)}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoCorrect={false}
+          testID={`admit-${slot}-email`}
+        />
       </Card>
     </>
   );
@@ -452,7 +483,7 @@ export function FamilyStep({
   errors: FamilyErrors;
   /** Show every error, not just the fields already left. */
   showAll: boolean;
-  onChange: (slot: FamilySlot, part: "name" | "phone", value: string) => void;
+  onChange: <K extends keyof FamilyMember>(slot: FamilySlot, part: K, value: FamilyMember[K]) => void;
   onRelation: (relation: GuardianRelation) => void;
   onPrimary: (slot: FamilySlot) => void;
 }) {

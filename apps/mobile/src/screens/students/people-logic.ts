@@ -126,6 +126,10 @@ export type GuardianForm = {
   lastName: string;
   relation: GuardianView["relation"] | null;
   phone: string;
+  /** "WhatsApp on this number" (ADR-096); off means `whatsapp` holds another. */
+  sameWhatsapp: boolean;
+  whatsapp: string;
+  email: string;
   isPrimary: boolean;
   isEmergencyContact: boolean;
   canAccessPortal: boolean;
@@ -137,6 +141,9 @@ export function emptyGuardianForm(): GuardianForm {
     lastName: "",
     relation: null,
     phone: "",
+    sameWhatsapp: true,
+    whatsapp: "",
+    email: "",
     isPrimary: false,
     isEmergencyContact: false,
     canAccessPortal: true,
@@ -149,6 +156,9 @@ export function guardianFormFrom(row: GuardianView): GuardianForm {
     lastName: row.lastName ?? "",
     relation: row.relation,
     phone: row.phone,
+    sameWhatsapp: !row.whatsappPhone,
+    whatsapp: row.whatsappPhone ?? "",
+    email: row.email ?? "",
     isPrimary: row.isPrimary,
     isEmergencyContact: row.isEmergencyContact,
     canAccessPortal: row.canAccessPortal,
@@ -169,6 +179,7 @@ export const GUARDIAN_RELATIONS = [
 ] as const;
 
 const PHONE_10 = /^\d{10}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function validateGuardianForm(
   form: GuardianForm,
@@ -182,6 +193,11 @@ export function validateGuardianForm(
   if (!PHONE_10.test(form.phone.trim())) {
     errors.phone = copy.people.guardians.errors.phone;
   }
+  if (!form.sameWhatsapp && !PHONE_10.test(form.whatsapp.trim())) {
+    errors.whatsapp = copy.people.guardians.errors.phone;
+  }
+  const email = form.email.trim();
+  if (email && !EMAIL.test(email)) errors.email = copy.people.guardians.errors.email;
   return errors;
 }
 
@@ -191,6 +207,8 @@ export function guardianPayload(form: GuardianForm): AddGuardianInput {
     lastName: form.lastName.trim() || null,
     relation: form.relation ?? "other",
     phone: form.phone.trim(),
+    whatsappPhone: form.sameWhatsapp ? null : form.whatsapp.trim(),
+    email: form.email.trim() || null,
     isPrimary: form.isPrimary,
     isEmergencyContact: form.isEmergencyContact,
     canAccessPortal: form.canAccessPortal,

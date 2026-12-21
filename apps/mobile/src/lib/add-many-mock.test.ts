@@ -1,4 +1,4 @@
-import { missingLines, parseChatbotAnswer, readRow } from "@repo/contracts/student-draft";
+import { guessColumns, missingLines, parseChatbotAnswer, readRow } from "@repo/contracts/student-draft";
 
 import { paperRows } from "../screens/add-many/paper-rows";
 
@@ -164,5 +164,33 @@ PAGE|LINE|NAME|DOB|SEX
 
   it("an answer with no students is refused", () => {
     expect(parseChatbotAnswer("I can't see any image attached. Could you upload the photos again?")).toBeNull();
+  });
+});
+
+describe("WhatsApp column (ADR-096)", () => {
+  const base = { name: "Aarav Das", dateOfBirth: "01-02-2015", gender: "M", guardianName: "Rakesh Das" };
+
+  it("keeps a second WhatsApp number on the guardian", () => {
+    const { row } = readRow({ ...base, phone: "9830122345", whatsappPhone: "+91 91234 56780" });
+    expect(row?.guardian?.whatsappPhone).toBe("9123456780");
+  });
+
+  it("drops a WhatsApp number that is the phone again", () => {
+    const { row } = readRow({ ...base, phone: "9830122345", whatsappPhone: "9830122345" });
+    expect(row?.guardian?.whatsappPhone).toBeNull();
+  });
+
+  it("takes a sheet's only number, the WhatsApp one, as the phone", () => {
+    const { row } = readRow({ ...base, whatsappPhone: "9830122345" });
+    expect(row?.guardian?.phone).toBe("9830122345");
+    expect(row?.guardian?.whatsappPhone).toBeNull();
+  });
+
+  it("maps a 'WhatsApp no' header to the WhatsApp column", () => {
+    expect(guessColumns(["Name", "Phone", "WhatsApp no"], [["Aarav", "9830122345", "9123456780"]])).toEqual([
+      "name",
+      "phone",
+      "whatsappPhone",
+    ]);
   });
 });
