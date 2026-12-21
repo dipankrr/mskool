@@ -16,6 +16,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { DeskDialog } from "@/features/academics/desk/ui";
 import { useClasses } from "@/features/classes/use-classes";
 import { useSections } from "@/features/sections/use-sections";
 import { useActiveContext } from "@/features/session/active-context";
@@ -61,7 +62,9 @@ const PAGE_SIZE = 25;
 export function DuesPage() {
   const params = useSearchParams();
   const router = useRouter();
-  const { scopeArgs, activeSession, has } = useActiveContext();
+  const { scopeArgs, activeSession, has, organizationId, schoolId } = useActiveContext();
+  const remindFees = trpc.deskReminders.fees.useMutation();
+  const [remindIds, setRemindIds] = useState<string[] | null>(null);
   const utils = trpc.useUtils();
   const yearId = activeSession?.id ?? "";
 
@@ -434,9 +437,29 @@ export function DuesPage() {
         busy={busy}
         onNotices={() => void print("notices", tickedRows.filter((r) => paise(r.dueNow) > 0n).map((r) => r.studentId))}
         canNotices={tickedRows.some((r) => paise(r.dueNow) > 0n)}
+        onRemind={() => setRemindIds(tickedRows.filter((r) => paise(r.dueNow) > 0n).map((r) => r.studentId))}
         onExport={() => void exportCsv(tickedRows)}
         onClear={() => setTicked(new Set())}
       />
+      {remindIds ? (
+        <DeskDialog
+          title={t.bulk.remindTitle(remindIds.length)}
+          body={t.bulk.remindBody}
+          confirm={t.bulk.remindSend}
+          pending={remindFees.isPending}
+          onClose={() => setRemindIds(null)}
+          onSubmit={async () => {
+            try {
+              if (!schoolId) return;
+              const out = (await remindFees.mutateAsync({ organizationId, schoolId, studentIds: remindIds })) as { sent: number; recently: number; noApp: number };
+              toast.success(t.bulk.reminded(out.sent, out.recently, out.noApp));
+              setRemindIds(null);
+            } catch (e) {
+              toast.error(errorMessage(e));
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -575,6 +598,7 @@ function BulkBar({
   busy,
   canNotices,
   onNotices,
+  onRemind,
   onExport,
   onClear,
 }: {
@@ -582,6 +606,7 @@ function BulkBar({
   busy: string | null;
   canNotices: boolean;
   onNotices: () => void;
+  onRemind: () => void;
   onExport: () => void;
   onClear: () => void;
 }) {
@@ -604,10 +629,9 @@ function BulkBar({
           <PrinterIcon aria-hidden />
           {b.notices}
         </button>
-        <button type="button" className={bulkAction} disabled title={b.soon}>
+        <button type="button" className={bulkAction} disabled={!canNotices || busy !== null} title={b.remindHint} onClick={onRemind}>
           <SendIcon aria-hidden />
           {b.remind}
-          <span className="text-[11px] opacity-60">{b.soon}</span>
         </button>
         <button type="button" className={bulkAction} disabled={busy !== null} onClick={onExport}>
           <DownloadIcon aria-hidden />

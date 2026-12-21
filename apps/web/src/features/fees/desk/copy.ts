@@ -417,6 +417,18 @@ export const feesCopy = {
       selected: (n: number) => `${n} selected`,
       notices: "Print due notices",
       remind: "Send reminder",
+      remindHint: "An app notification to the families of the ticked students who owe now",
+      remindTitle: (n: number) => (n === 1 ? "Send a fee reminder to 1 family?" : `Send a fee reminder to ${n} families?`),
+      remindBody: "Each family with the app gets “Fees due for (child’s name). Please pay at the school office.” No amounts are shown. A family is reminded at most once a day; families without the app get nothing.",
+      remindSend: "Send reminder",
+      reminded: (sent: number, recently: number, noApp: number) =>
+        [
+          sent ? `Reminder sent to ${sent} ${sent === 1 ? "family" : "families"}` : recently ? "Already reminded today" : "Nobody to remind",
+          sent && recently ? `${recently} already reminded today` : "",
+          noApp ? `${noApp} without the app` : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
       soon: "Soon",
       export: "Export",
       clear: "Clear the ticks",

@@ -133,11 +133,11 @@ export async function loginByPhone(username: string, password: string) {
  */
 export async function logout() {
   // This phone stops getting this login's pushes. It needs the live session,
-  // so it goes first; it is best-effort, capped at a few seconds, and never
-  // throws, so it cannot fail or hang the sign-out. (Not in
+  // so it goes first, capped at a few seconds. If the server did not hear it,
+  // the sign-out stops with the usual connection message. (Not in
   // discardDeadSession: an expired family session keeps getting pushes, and
   // the tap leads to sign-in.)
-  await unregisterThisPhone();
+  if (!(await unregisterThisPhone())) throw new Error(copy.auth.signOutFailed);
   const result = await withTimeout((signal) =>
     authClient.signOut({ fetchOptions: { signal } }),
   );

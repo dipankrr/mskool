@@ -40,6 +40,27 @@ export const attendanceCopy = {
     notMarkedTeachers: (n: number) => `${n} not marked:`,
     remind: "Remind",
     remindAll: (n: number) => (n === 1 ? "Remind" : `Remind all ${n}`),
+    remindHint: "Sends an app notification to the class teacher, or to the section's teachers when it has none",
+    remindTodayOnly: "Reminders are for today's attendance",
+    reminded: (sent: number, recently: number, noTeacher: number, marked: number) => {
+      const parts = [
+        sent ? `Reminder sent to ${plural(sent, "teacher", "teachers")}` : recently ? "Already reminded in the last 30 minutes" : "Nobody to remind",
+      ];
+      if (sent && recently) parts.push(`${recently} already reminded`);
+      if (noTeacher) parts.push(`${plural(noTeacher, "section has", "sections have")} no teacher with a login`);
+      if (marked) parts.push(`${plural(marked, "section was", "sections were")} marked meanwhile`);
+      return parts.join(" · ");
+    },
+    notice: {
+      told: (time: string) => `Told ${time}`,
+      toldHint: "The family got an app notification",
+      soon: (time: string) => `Telling ${time}`,
+      soonHint: "The family is told in the app 15 minutes after marking, so a wrong mark can be fixed first",
+      noApp: "No app",
+      noAppHint: "This child's family has no app login, so they can't be told in the app",
+      notSent: "Not told",
+      notSentHint: "The mark changed before the family was told",
+    },
     hereToday: "Here today",
     of: (n: number) => `of ${n}`,
     wholeSchool: "Whole school",
@@ -66,10 +87,9 @@ export const attendanceCopy = {
     tabAbsent: "Absent",
     tabOther: "Late & leave",
     tabNotMarked: "Not marked",
-    messagesSoon: "WhatsApp and app messages to parents are coming",
+    messagesSoon: "Families are told in the app automatically. WhatsApp is coming.",
     messageAll: "Message all",
     whatsapp: "WhatsApp the parent · coming soon",
-    notify: "App notification to the parent · coming soon",
     runGroup: "Away 3 or more days running",
     todayGroup: "Absent today",
     nobodyAbsent: "Nobody is absent.",

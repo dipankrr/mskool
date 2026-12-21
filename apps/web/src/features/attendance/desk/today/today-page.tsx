@@ -2,7 +2,7 @@
 
 import { BellIcon, CheckIcon, ChevronDownIcon, ClockIcon, LayersIcon, MessageSquareIcon, PencilIcon, PrinterIcon, XIcon } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -57,6 +57,25 @@ const GROUP_ORDER = ["pre", "primary", "middle", "secondary", "senior"] as const
  * phone; this shows who hasn't, how the school is doing, and who to follow up.
  * Mockup: docs/design/web/prototype/attendance-desk.html#today2.
  */
+/** Whether each absent or late child's family was told in the app, by student. */
+const NoticeContext = createContext<Map<string, { state: "told" | "soon" | "no_app" | "not_sent"; at: string | null }>>(new Map());
+
+/** Remind whoever should mark these sections today, with a toast that says what happened. */
+function useRemindSections() {
+  const { organizationId, schoolId } = useActiveContext();
+  const m = trpc.deskReminders.attendance.useMutation();
+  const send = async (sectionIds: string[]) => {
+    if (!schoolId || sectionIds.length === 0) return;
+    try {
+      const out = (await m.mutateAsync({ organizationId, schoolId, sectionIds })) as { sent: number; recently: number; noTeacher: number; alreadyMarked: number };
+      toast.success(t.reminded(out.sent, out.recently, out.noTeacher, out.alreadyMarked));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  return { send, busy: m.isPending };
+}
+
 export function TodayPage() {
   const { scopeArgs, activeSession, has, schoolId, schools } = useActiveContext();
   const utils = trpc.useUtils();
@@ -85,6 +104,13 @@ export function TodayPage() {
   const allDone = sections.length > 0 && unmarked.length === 0;
   const lastAt = marked.map((s) => s.markedBy?.at).filter((x): x is string => Boolean(x)).sort().pop() ?? null;
   const people = away.data ?? [];
+  const toldIds = useMemo(() => people.filter((p) => p.status === "absent" || p.status === "late").map((p) => p.studentId), [people]);
+  const notices = trpc.deskReminders.familyNotices.useQuery(
+    { organizationId: scopeArgs().organizationId, schoolId: schoolId ?? "", date, studentIds: toldIds },
+    { enabled: enabled && Boolean(schoolId) && toldIds.length > 0, staleTime: 30_000, refetchInterval: date === today ? 60_000 : false, retry: false },
+  );
+  const noticeMap = useMemo(() => new Map((notices.data ?? []).map((n) => [n.studentId, n])), [notices.data]);
+  const remind = useRemindSections();
 
   // Scope for the ring and the status boxes.
   const inScope = sections.filter((s) =>
@@ -240,7 +266,13 @@ export function TodayPage() {
                   <b className="text-caution">{t.notMarkedTeachers(unmarked.length)}</b>{" "}
                   {unmarked.map((s) => sectionLabel(s.className, s.sectionName)).join(", ")}
                 </span>
-                <button type="button" disabled title={attendanceCopy.comingSoon} className={cn(btn.secSm, "ml-auto")}>
+                <button
+                  type="button"
+                  disabled={date !== today || remind.busy}
+                  title={date !== today ? t.remindTodayOnly : t.remindHint}
+                  onClick={() => void remind.send(unmarked.map((s) => s.sectionId))}
+                  className={cn(btn.secSm, "ml-auto")}
+                >
                   <BellIcon />
                   {t.remindAll(unmarked.length)}
                 </button>
@@ -397,11 +429,13 @@ export function TodayPage() {
           </Card>
 
           <Card className="sticky top-[76px] flex max-h-[calc(100vh-92px)] flex-col overflow-hidden">
+            <NoticeContext.Provider value={noticeMap}>
             {selectedSection ? (
               <SectionPanel s={selectedSection} people={people.filter((p) => p.sectionId === selectedSection.sectionId)} date={date} onClose={() => setSelected(null)} />
             ) : (
               <FollowUp people={people} unmarked={unmarked} tab={tab} setTab={setTab} date={date} loading={away.isLoading} />
             )}
+            </NoticeContext.Provider>
           </Card>
         </div>
       ) : null}
@@ -480,20 +514,29 @@ function SectionTile({ s, date, lateCounts, on, onClick }: { s: SectionDay; date
   );
 }
 
-function MessageButtons() {
+function MessageButtons({ studentId }: { studentId: string }) {
+  const notice = useContext(NoticeContext).get(studentId);
+  const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "");
+  const look = !notice
+    ? null
+    : notice.state === "told"
+      ? { text: t.notice.told(time(notice.at)), title: t.notice.toldHint, cls: "text-primary-strong" }
+      : notice.state === "soon"
+        ? { text: t.notice.soon(time(notice.at)), title: t.notice.soonHint, cls: "text-muted-foreground" }
+        : notice.state === "no_app"
+          ? { text: t.notice.noApp, title: t.notice.noAppHint, cls: "text-faint" }
+          : { text: t.notice.notSent, title: t.notice.notSentHint, cls: "text-faint" };
   return (
-    <div className="flex gap-1">
-      {[
-        [MessageSquareIcon, t.whatsapp],
-        [BellIcon, t.notify],
-      ].map(([Icon, label]) => {
-        const I = Icon as typeof BellIcon;
-        return (
-          <button key={label as string} type="button" disabled title={label as string} aria-label={label as string} className="grid size-[30px] place-items-center rounded-[9px] text-ink-2 shadow-[inset_0_0_0_1px_var(--line-strong)] disabled:opacity-60">
-            <I className="size-4" />
-          </button>
-        );
-      })}
+    <div className="flex items-center gap-1.5">
+      {look ? (
+        <span title={look.title} className={cn("flex items-center gap-1 text-[11.5px] font-medium whitespace-nowrap", look.cls)}>
+          <BellIcon className="size-3.5" />
+          {look.text}
+        </span>
+      ) : null}
+      <button type="button" disabled title={t.whatsapp} aria-label={t.whatsapp} className="grid size-[30px] place-items-center rounded-[9px] text-ink-2 shadow-[inset_0_0_0_1px_var(--line-strong)] disabled:opacity-60">
+        <MessageSquareIcon className="size-4" />
+      </button>
     </div>
   );
 }
@@ -518,7 +561,7 @@ function PersonRow({ p, showSection }: { p: DayListRow; showSection: boolean }) 
           {STATUSES.find((x) => x.key === p.status)?.label}
         </span>
       ) : null}
-      <MessageButtons />
+      <MessageButtons studentId={p.studentId} />
     </div>
   );
 }
@@ -602,7 +645,7 @@ function FollowUp({
                 <div className="text-[13.5px] font-semibold">{sectionLabel(s.className, s.sectionName)}</div>
                 <div className="text-[12.5px] text-muted-foreground">{t.studentsN(s.students)}</div>
               </div>
-              <button type="button" disabled title={attendanceCopy.comingSoon} className={btn.ghostSm}><BellIcon />{t.remind}</button>
+              <RemindButton sectionId={s.sectionId} date={date} className={btn.ghostSm} label={t.remind} />
               <Link href={`/attendance/mark?section=${s.sectionId}&date=${date}`} className={btn.secSm}>{t.mark}</Link>
             </div>
           ))
@@ -646,7 +689,7 @@ function SectionPanel({ s, people, date, onClose }: { s: SectionDay; people: Day
           <Tag tone="cau" dot className="px-3 text-[13px] leading-[26px]">{t.notMarkedYet}</Tag>
           <p className="mt-2.5 mb-4 text-muted-foreground">{t.notMarkedBody}</p>
           <div className="grid gap-2">
-            <button type="button" disabled title={attendanceCopy.comingSoon} className={btn.sec}><BellIcon />{t.remindTeacher}</button>
+            <RemindButton sectionId={s.sectionId} date={date} className={btn.sec} label={t.remindTeacher} />
             <Link href={`/attendance/mark?section=${s.sectionId}&date=${date}`} className={btn.pri}><CheckIcon />{t.markNow(label)}</Link>
           </div>
         </div>
@@ -664,5 +707,22 @@ function SectionPanel({ s, people, date, onClose }: { s: SectionDay; people: Day
         <Link href={`/attendance/register?section=${s.sectionId}&month=${date.slice(0, 7)}`} className={btn.secSm}>{t.register}</Link>
       </div>
     </>
+  );
+}
+
+function RemindButton({ sectionId, date, className, label }: { sectionId: string; date: string; className: string; label: string }) {
+  const remind = useRemindSections();
+  const today = todayIso();
+  return (
+    <button
+      type="button"
+      disabled={date !== today || remind.busy}
+      title={date !== today ? t.remindTodayOnly : t.remindHint}
+      onClick={() => void remind.send([sectionId])}
+      className={className}
+    >
+      <BellIcon />
+      {label}
+    </button>
   );
 }

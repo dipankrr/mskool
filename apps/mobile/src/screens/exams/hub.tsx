@@ -108,6 +108,7 @@ export function ExamHubScreen() {
   const sections = useExamSections(true, detail.data?.exam.academicYearId);
   const utils = trpc.useUtils();
   const move = trpc.exam.exam.transition.useMutation();
+  const remindMarks = trpc.deskReminders.marks.useMutation();
   const update = trpc.exam.exam.update.useMutation();
   const defaults = trpc.exam.defaults.get.useQuery(
     { organizationId: scope.organizationId ?? "", ...(scope.schoolId ? { schoolId: scope.schoolId } : {}) },
@@ -576,10 +577,32 @@ export function ExamHubScreen() {
           onClose={() => setSheet(null)}
           testID="exam-remind"
           buttons={
+            <>
+            <Cta
+              title={t.remindSheet.sendApp}
+              icon="bell"
+              tone="act"
+              busy={remindMarks.isPending}
+              onPress={() => {
+                if (!scope.organizationId || !scope.schoolId) return;
+                remindMarks.mutate(
+                  { organizationId: scope.organizationId, schoolId: scope.schoolId, examId },
+                  {
+                    onSuccess: (out) => {
+                      const o = out as { sent: number; recently: number; noTeacher: number };
+                      setSheet(null);
+                      toast.show(t.remindSheet.sent(o.sent, o.recently, o.noTeacher));
+                    },
+                    onError: (cause) => alertError(cause),
+                  },
+                );
+              }}
+              testID="exam-remind-app"
+            />
             <Cta
               title={t.remindSheet.send}
               icon="share"
-              tone="act"
+              tone="ghost"
               onPress={() => {
                 const lines = missingRows.map((row) => {
                   const paper = paperById.get(row.scheduleId);
@@ -590,6 +613,7 @@ export function ExamHubScreen() {
               }}
               testID="exam-remind-send"
             />
+            </>
           }
         >
           <View style={styles.sheetList}>

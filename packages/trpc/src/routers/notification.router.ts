@@ -5,7 +5,7 @@ import {
   setNotificationBanglaDatesInput,
   setNotificationOnInput,
 } from "@repo/contracts";
-import { notificationService, notificationTextService } from "@repo/services";
+import { deskRemindersService, notificationService, notificationTextService } from "@repo/services";
 import { z } from "zod";
 
 import { branchListSchema, fromBranchInput, otherBranches, requireAt } from "../other-branch";
@@ -117,4 +117,39 @@ export const notificationTextRouter = router({
       await requireAt(ctx, input.fromSchoolId, ["school_settings:update"]);
       return notificationTextService.copyFrom(ctx.scope, ctx.userId, input.fromSchoolId);
     }),
+});
+
+/**
+ * REMINDERS SENT FROM THE DESK: the office presses Remind and the people
+ * concerned get an app notification. Each answers with counts the button's
+ * toast reads ("Sent to 3 teachers · 1 section has no teacher").
+ */
+const at = { schoolId: z.uuid() };
+const counts = z.object({ sent: z.number().int(), recently: z.number().int() }).passthrough();
+
+export const deskReminderRouter = router({
+  attendance: staffProcedure("attendance:read")
+    .input(z.object({ ...at, sectionIds: z.array(z.uuid()).min(1).max(300) }))
+    .output(counts)
+    .mutation(({ ctx, input }) => deskRemindersService.attendance(ctx.scope, input.sectionIds)),
+
+  fees: staffProcedure("fee_report:read")
+    .input(z.object({ ...at, studentIds: z.array(z.uuid()).min(1).max(2000) }))
+    .output(counts)
+    .mutation(({ ctx, input }) => deskRemindersService.fees(ctx.scope, input.studentIds)),
+
+  marks: staffProcedure("exam:update")
+    .input(z.object({ ...at, examId: z.uuid() }))
+    .output(counts)
+    .mutation(({ ctx, input }) => deskRemindersService.marks(ctx.scope, input.examId)),
+
+  /** Whether each absent or late child's family was told in the app. */
+  familyNotices: staffProcedure("attendance:read")
+    .input(z.object({ ...at, date: z.iso.date(), studentIds: z.array(z.uuid()).max(2000) }))
+    .output(
+      z.array(
+        z.object({ studentId: z.uuid(), state: z.enum(["told", "soon", "no_app", "not_sent"]), at: z.string().nullable() }),
+      ),
+    )
+    .query(({ ctx, input }) => deskRemindersService.familyNotices(ctx.scope, input.date, input.studentIds)),
 });

@@ -66,8 +66,16 @@ export const stageCopy = {
   },
   remindSheet: {
     title: "Papers not entered",
-    meta: "Who still has marks to enter. Send the list to the teachers, or tap a paper to open it.",
-    send: "Send reminder",
+    meta: "Who still has marks to enter. Remind the teachers in the app, share the list, or tap a paper to open it.",
+    sendApp: "Remind in the app",
+    send: "Share the list",
+    sent: (sent: number, recently: number, noTeacher: number) =>
+      [
+        sent ? `Reminded ${sent} ${sent === 1 ? "teacher" : "teachers"}` : recently ? "Already reminded in the last hour" : "Nobody to remind",
+        noTeacher ? `${noTeacher} without a teacher` : "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
     message: (exam: string, lines: string) => `Marks still to enter for ${exam}:
 ${lines}
 Please enter them in mskool.`,

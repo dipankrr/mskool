@@ -289,6 +289,17 @@ export const examsCopy = {
     teacher: "Teacher",
     noTeacher: "No teacher assigned",
     copyList: "Copy reminder",
+    copyShort: "Copy",
+    remindApp: "Remind in the app",
+    remindHint: "An app notification to each teacher with written papers still short of marks",
+    reminded: (sent: number, recently: number, noTeacher: number) =>
+      [
+        sent ? `Reminder sent to ${n(sent)} ${sent === 1 ? "teacher" : "teachers"}` : recently ? "Already reminded in the last hour" : "Nobody to remind",
+        sent && recently ? `${n(recently)} already reminded` : "",
+        noTeacher ? `${n(noTeacher)} ${noTeacher === 1 ? "paper has" : "papers have"} no teacher with a login` : "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
     copied: "Reminder copied. Paste it in your staff group.",
     reminder: (exam: string, lines: string) => `Marks still to enter for ${exam}:\n${lines}\nPlease enter them in mskool.`,
     termGrades: "Term grades",

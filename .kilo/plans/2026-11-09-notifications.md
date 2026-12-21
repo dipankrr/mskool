@@ -124,6 +124,20 @@ copy all of that from another branch. Stored in `notification_templates` and two
 `schools` columns; read at fan-out, cached a minute per process. Router
 `notificationText.get / save / reset / setOn / setBanglaDates / copySources / copyFrom`.
 
+## 4d. Reminders sent from the desk (2026-12-21)
+
+| Button | Kind | Who | Limit |
+|---|---|---|---|
+| Attendance Today: Remind, Remind all, Remind the teacher | `attendance.remind` | class teacher, else the section's teachers | once per section per 30 min |
+| Fees → Dues: Send reminder (ticked, owing) | `fees.reminder` | families with the app | once per child per day |
+| Exam → Marks: Remind in the app (web and phone) | `exams.marks_pending` | teachers of written papers short of marks | once per teacher per exam per hour |
+
+Attendance Today also shows, beside each absent or late child, whether the family
+was told in the app (Told 10:15 / Telling 10:32 / No app / Not told). Router
+`deskReminders.attendance / fees / marks / familyNotices`. Sign-out on the phone now
+stops when the server didn't hear "stop pushes", so a signed-out phone never keeps
+the old login's pushes.
+
 ## 5. Routes
 
 - `portal.notifications.list / unseenCount / markSeen` (family, ownership).

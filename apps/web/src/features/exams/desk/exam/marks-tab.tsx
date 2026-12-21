@@ -1,14 +1,16 @@
 "use client";
 
-import { CopyIcon } from "lucide-react";
+import { BellIcon, CopyIcon } from "lucide-react";
 import Link from "next/link";
 import { useMemo } from "react";
 import { toast } from "sonner";
 
+import { errorMessage } from "@/lib/errors";
+import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { examsCopy as c } from "../copy";
-import { classesOf, useExam, useProgress, type Names, type Paper, type ProgressRow } from "../data";
+import { classesOf, useExam, useExamBase, useProgress, type Names, type Paper, type ProgressRow } from "../data";
 import { fmtDay, isoToday, papersEditable } from "../lib";
 import { Card, CardHead, Empty, Note, Skeleton, Stat, btn } from "../ui";
 
@@ -32,6 +34,17 @@ const CELL: Record<State, string> = {
 export function MarksTab({ detail, names, progress }: { detail: Detail; names: Names; progress: ReturnType<typeof useProgress> }) {
   const exam = detail.exam!;
   const today = isoToday();
+  const { organizationId, schoolId, has } = useExamBase();
+  const remind = trpc.deskReminders.marks.useMutation();
+  const sendReminder = async () => {
+    try {
+      if (!schoolId) return;
+      const out = (await remind.mutateAsync({ organizationId, schoolId, examId: exam.id })) as { sent: number; recently: number; noTeacher: number };
+      toast.success(c.marksTab.reminded(out.sent, out.recently, out.noTeacher));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
   const all: Paper[] = useMemo(() => [...detail.papers, ...detail.termGrades], [detail.papers, detail.termGrades]);
   const paperById = useMemo(() => new Map(all.map((p) => [p.id, p])), [all]);
   const rows = useMemo(() => (progress.data?.rows ?? []).filter((r) => r.students > 0 && paperById.has(r.scheduleId)), [progress.data, paperById]);
@@ -161,10 +174,18 @@ export function MarksTab({ detail, names, progress }: { detail: Detail; names: N
             meta={behind.length || undefined}
             right={
               behind.length ? (
-                <button type="button" className={btn.secSm} onClick={() => void copyReminder()}>
-                  <CopyIcon />
-                  {c.marksTab.copyList}
-                </button>
+                <div className="flex gap-1.5">
+                  {has("exam:update") ? (
+                    <button type="button" className={btn.secSm} disabled={remind.isPending} title={c.marksTab.remindHint} onClick={() => void sendReminder()}>
+                      <BellIcon />
+                      {c.marksTab.remindApp}
+                    </button>
+                  ) : null}
+                  <button type="button" className={btn.secSm} onClick={() => void copyReminder()} title={c.marksTab.copyList}>
+                    <CopyIcon />
+                    {c.marksTab.copyShort}
+                  </button>
+                </div>
               ) : null
             }
           />

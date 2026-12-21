@@ -5,3 +5,4 @@ export { runReminders, REMINDERS } from "./reminders";
 export { notificationTextService } from "./notification-text.service";
 export { renderKind } from "./kinds";
 export { fillTemplate, templateProblems, FMT, type SchoolText, type TextLang } from "./text";
+export { deskRemindersService, type FamilyNotice } from "./desk-reminders.service";

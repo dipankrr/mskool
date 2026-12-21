@@ -6,7 +6,7 @@ import * as Notifications from "expo-notifications";
 
 import { PUSH_CATEGORIES } from "./push-data";
 import type { PushCategory } from "./push-data";
-import { bestEffort, withTimeout } from "./with-timeout";
+import { withTimeout } from "./with-timeout";
 
 /**
  * Push on this phone (plan: .kilo/plans/2026-11-09-notifications.md; native
@@ -169,28 +169,34 @@ const UNREGISTER_TIMEOUT_MS = 4_000;
 
 /**
  * Sign-out: this phone stops getting this login's pushes. Runs before the
- * server sign-out (it needs the session), never throws, and gives up after a
- * few seconds so sign-out never hangs on it.
+ * server sign-out (it needs the session) and gives up after a few seconds.
+ * False when the server did not hear it: the sign-out must stop there, or the
+ * signed-out phone keeps getting this login's pushes.
  */
-export async function unregisterThisPhone(): Promise<void> {
-  if (!pushSupported) return;
+export async function unregisterThisPhone(): Promise<boolean> {
+  if (!pushSupported) return true;
+  let token: string | null = null;
   try {
-    const token = await readToken();
-    const call = unregisterCall;
-    if (token && call) {
-      await bestEffort(
-        withTimeout((signal) => call(token, signal), UNREGISTER_TIMEOUT_MS),
-        UNREGISTER_TIMEOUT_MS + 500,
-      );
-    }
+    token = await readToken();
   } catch {
-    // Best-effort by design.
+    // No stored token: nothing to take back.
+  }
+  const call = unregisterCall;
+  if (token && call) {
+    try {
+      await withTimeout((signal) => call(token!, signal), UNREGISTER_TIMEOUT_MS);
+    } catch {
+      // The server did not hear it. Signing out now would leave this phone
+      // getting the old login's pushes, so the caller stops the sign-out.
+      return false;
+    }
   }
   try {
     await AsyncStorage.removeItem(TOKEN_KEY);
   } catch {
     // Nothing to do.
   }
+  return true;
 }
 
 /* A tiny signal: permission or snooze changed, so hooks re-read. */

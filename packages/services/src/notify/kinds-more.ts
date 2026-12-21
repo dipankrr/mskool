@@ -539,4 +539,76 @@ export const MORE_KINDS = {
     },
     link: (ev) => (str(ev.params.sectionId) ? `/attendance?sectionId=${str(ev.params.sectionId)}` : "/attendance"),
   },
+
+  // ── Sent by the office from the web desk (2026-12-21) ─────────────────────
+
+  "attendance.remind": {
+    category: "staff",
+    audience: "staff",
+    delayMs: 0,
+    targets: async (_ex, ev) => userTarget(ev),
+    stillValid: async (ex, ev, targets) => {
+      // Marked in the meantime: nothing to remind about.
+      const sectionId = str(ev.params.sectionId);
+      const date = str(ev.params.date);
+      if (!sectionId || !date) return [];
+      const [marked] = await ex
+        .select({ id: dailyAttendanceStatus.studentId })
+        .from(dailyAttendanceStatus)
+        .where(and(eq(dailyAttendanceStatus.sectionId, sectionId), eq(dailyAttendanceStatus.date, date)))
+        .limit(1);
+      return marked ? [] : targets;
+    },
+    text: {
+      name: "Office: mark attendance",
+      about: "To the class teacher (or the section's teachers), when the office presses Remind on Attendance Today.",
+      fills: { section: "The class and section" },
+      cases: {
+        one: { when: "Always", title: "Please mark attendance for {section}", body: "The office is waiting for today's attendance." },
+      },
+      values: ({ params }) => ({ section: str(params.section, "your class") }),
+      sample: staffSample({ section: "Class 6 A" }),
+    },
+    link: (ev) => (str(ev.params.sectionId) ? `/attendance?sectionId=${str(ev.params.sectionId)}` : "/attendance"),
+  },
+
+  "fees.reminder": {
+    category: "fees",
+    audience: "family",
+    delayMs: 0,
+    text: {
+      name: "Office: fee reminder",
+      about: "To the family, when the office sends a reminder from Fees → Dues.",
+      fills: { ...CHILD },
+      cases: {
+        one: { when: "Always", title: "Fees due for {child}", body: "Please pay at the school office. Open the app to see what is due." },
+      },
+      values: ({ name }) => ({ child: name }),
+      sample: sampleOne(),
+    },
+    link: () => "/family/fees",
+  },
+
+  "exams.marks_pending": {
+    category: "staff",
+    audience: "staff",
+    delayMs: 0,
+    targets: async (_ex, ev) => userTarget(ev),
+    text: {
+      name: "Office: enter marks",
+      about: "To each teacher with marks still to enter, when the office presses Remind on an exam's Marks.",
+      fills: { exam: "The exam's name", count: "How many papers", list: "The papers, up to three and “and N more”" },
+      cases: {
+        one: { when: "One paper", title: "Marks to enter for {exam}", body: "{list}" },
+        many: { when: "Several papers", title: "{count} papers to enter for {exam}", body: "{list}" },
+      },
+      pick: ({ params }) => (((params.papers as string[] | undefined) ?? []).length > 1 ? "many" : "one"),
+      values: ({ params }, f) => {
+        const papers = (params.papers as string[] | undefined) ?? [];
+        return { exam: str(params.exam, "the exam"), count: f.num(papers.length), list: f.list(papers) || "Open to see them." };
+      },
+      sample: staffSample({ exam: "Half-yearly", papers: ["Class 6-A Maths", "Class 6-B Maths"] }),
+    },
+    link: (ev) => (ev.sourceId ? `/exams/${ev.sourceId}` : "/exams"),
+  },
 } satisfies Record<string, KindDef>;
