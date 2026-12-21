@@ -1,9 +1,12 @@
+import { pickCopy } from "@/lib/i18n";
+
+import { RCBn } from "./copy.bn";
 import type { REPORT_CARD_COLUMNS, REPORT_CARD_FIELDS, REPORT_CARD_FONTS, REPORT_CARD_SUMMARY, ReportCardElement } from "@repo/contracts";
 
 import type { LeafType } from "./design-state";
 
 /** The report card editor's words (ADR-080), kept beside it like the phone's exam-copy. */
-export const RC = {
+export const RCEn = {
   title: "Report cards",
   subtitle: "How your school's report cards look. Designs are drawn from published results only.",
   newDesign: "New design",
@@ -347,4 +350,12 @@ export const RC = {
   ] as const,
   textColour: "Text colour",
   accent: "Accent colour",
+  previewFrame: "Report card preview",
+  pickBranch: "Pick a branch first.",
+  designRemoved: "Design removed.",
+  badImage: "That image couldn't be read. Try a JPG or PNG.",
 };
+
+export type RCEn = typeof RCEn;
+
+export const RC = pickCopy(RCEn, RCBn);

@@ -2,6 +2,8 @@ import { isTRPCClientError } from "@trpc/client";
 import type { AppRouter } from "@repo/trpc";
 
 import { copy } from "@/lib/copy";
+import { locale } from "@/lib/i18n";
+import { translateServerMessage } from "@/lib/server-messages.bn";
 
 /**
  * WHATEVER WENT WRONG, IN WORDS A TEACHER CAN ACT ON.
@@ -88,7 +90,7 @@ function honestForbiddenOrFallback(
 ): string {
   if (!message) return fallback;
   return HONEST_FORBIDDEN_MESSAGES.some((pattern) => pattern.test(message))
-    ? message
+    ? inPageLanguage(message)
     : fallback;
 }
 
@@ -98,7 +100,15 @@ function humanOrFallback(message: string | undefined, fallback: string): string 
 
   const trimmed = message.trim();
 
-  return looksTechnical(trimmed) ? fallback : trimmed;
+  return looksTechnical(trimmed) ? fallback : inPageLanguage(trimmed);
+}
+
+/**
+ * The server writes English. In Bangla a known sentence is swapped for its
+ * twin (`server-messages.bn.ts`); an unknown one stays English.
+ */
+function inPageLanguage(message: string): string {
+  return locale === "bn" ? translateServerMessage(message) : message;
 }
 
 /**

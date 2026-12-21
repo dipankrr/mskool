@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { useActiveContext } from "@/features/session/active-context";
+import { intlLocale } from "@/lib/i18n";
 import { errorMessage } from "@/lib/errors";
 import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
@@ -171,7 +172,7 @@ function Timeline({ rows, from, to, today }: { rows: readonly TermRow[]; from: s
   const d = new Date(`${from.slice(0, 7)}-01T00:00:00Z`);
   while (d.toISOString().slice(0, 10) <= to) {
     const iso = d.toISOString().slice(0, 10);
-    months.push({ iso, label: d.toLocaleString("en-IN", { month: "short", timeZone: "UTC" }) });
+    months.push({ iso, label: d.toLocaleString(intlLocale, { month: "short", timeZone: "UTC" }) });
     d.setUTCMonth(d.getUTCMonth() + 1);
   }
   const inSession = today >= from && today <= to;

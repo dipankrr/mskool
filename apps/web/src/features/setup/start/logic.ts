@@ -1,3 +1,4 @@
+import { intlLocale } from "@/lib/i18n";
 import { startCopy as t } from "./copy";
 
 /**
@@ -22,11 +23,9 @@ export type StartAnswers = {
   termOneMarks?: TermOneMarks;
 };
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
-const MONTHS_LONG = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-] as const;
+const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", timeZone: "UTC" });
+const DAY_YEAR = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const MONTH_LONG = new Intl.DateTimeFormat(intlLocale, { month: "long", timeZone: "UTC" });
 
 function parts(iso: string) {
   const [y, m, d] = iso.split("-").map(Number);
@@ -36,12 +35,14 @@ function parts(iso: string) {
 /** `2026-12-15` → `15 Dec`, or `15 Dec 2026` with the year. */
 export function dayLabel(iso: string, withYear = false): string {
   const { y, m, d } = parts(iso);
-  return `${d} ${MONTHS[m - 1]}${withYear ? ` ${y}` : ""}`;
+  // en-IN says "Sept"; this page always said "Sep".
+  return (withYear ? DAY_YEAR : DAY).format(new Date(Date.UTC(y, m - 1, d))).replace("Sept", "Sep");
 }
 
 /** `2026-12-15` → `December`. */
 export function monthName(iso: string): string {
-  return MONTHS_LONG[parts(iso).m - 1]!;
+  const { y, m } = parts(iso);
+  return MONTH_LONG.format(new Date(Date.UTC(y, m - 1, 1)));
 }
 
 /**

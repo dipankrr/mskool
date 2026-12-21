@@ -732,10 +732,10 @@ function FillDatesDialog({
         {multiClass ? (
           <label className="flex items-center justify-between gap-3">
             <span>
-              <b className="block font-semibold">Every class in this exam</b>
-              <span className="text-xs text-muted-foreground">The same subject lands on the same day in every class.</span>
+              <b className="block font-semibold">{c.papers.everyClassTitle}</b>
+              <span className="text-xs text-muted-foreground">{c.papers.everyClassBody}</span>
             </span>
-            <Switch on={everyClass} onChange={setEveryClass} label="Every class" />
+            <Switch on={everyClass} onChange={setEveryClass} label={c.papers.everyClass} />
           </label>
         ) : null}
         <label className="flex items-center justify-between gap-3">
@@ -786,7 +786,7 @@ function AddClassesDialog({
     >
       <div className="flex flex-wrap gap-1.5">
         <button type="button" className={btn.ghostSm} onClick={() => setPicked(new Set(candidates.map((k) => k.id)))}>
-          Every class
+          {c.papers.everyClass}
         </button>
         {candidates.map((k) => (
           <button

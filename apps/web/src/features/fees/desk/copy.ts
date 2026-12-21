@@ -1,6 +1,10 @@
+import { pickCopy } from "@/lib/i18n";
+
+import { feesCopyBn } from "./copy.bn";
+
 /** Every word the Fees desk shows. One place, so the wording stays one voice. */
 
-export const feesCopy = {
+export const feesCopyEn = {
   common: {
     cancel: "Cancel",
     /** The way out of a dialog whose own button already says Cancel. */
@@ -550,3 +554,7 @@ export const feesCopy = {
     assign: { title: "Choose a fee plan", plan: "Plan", confirm: "Start billing", done: (n: number) => `On the plan. ${n} dues made.` },
   },
 } as const;
+
+export type FeesCopyEn = typeof feesCopyEn;
+
+export const feesCopy = pickCopy(feesCopyEn, feesCopyBn);

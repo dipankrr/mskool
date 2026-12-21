@@ -227,7 +227,7 @@ function PhotoButton({ person, name, canEdit }: { person: StaffOne; name: string
     setBusy(true);
     try {
       const image = await prepareImage(file, 1200);
-      if (!image) throw new Error("This image can't be read. Try a JPG or PNG.");
+      if (!image) throw new Error(c.form.photoBad);
       const ticket = await link.mutateAsync({ ...args, file: { contentType: image.contentType, sizeBytes: image.sizeBytes } });
       await putToUploadLink(ticket, image);
       await save.mutateAsync({ ...args, objectId: ticket.objectId });
@@ -529,7 +529,7 @@ function HistoryCard({ entries, loading }: { entries: HistoryEntry[] | undefined
         )}
         {list.length > 8 ? (
           <button type="button" className={cn(btn.link, "mt-2 text-[13px]")} onClick={() => setAll((v) => !v)}>
-            {all ? "Show less" : `Show all ${list.length}`}
+            {all ? c.profile.showLess : c.profile.showAll(list.length)}
           </button>
         ) : null}
       </div>

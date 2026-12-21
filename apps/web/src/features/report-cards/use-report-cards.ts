@@ -9,6 +9,8 @@ import { errorMessage } from "@/lib/errors";
 import { prepareImage, putToUploadLink } from "@/lib/image-upload";
 import { trpc } from "@/lib/trpc/client";
 
+import { RC } from "./copy";
+
 /**
  * REPORT CARD DESIGNS on the web (ADR-080): the school's designs, saving
  * them, design images, and the preview data (one class's live result shaped
@@ -34,7 +36,7 @@ export function useSaveDesign() {
     submit: async (input: SaveReportCardTemplateInput) => {
       const scope = writeScopeArgs();
       if (!scope) {
-        toast.error("Pick a branch first.");
+        toast.error(RC.pickBranch);
         return null;
       }
       try {
@@ -51,7 +53,7 @@ export function useRemoveDesign() {
   const { writeScopeArgs } = useActiveContext();
   const remove = trpc.exam.reportCards.remove.useMutation({
     onSuccess: async () => {
-      toast.success("Design removed.");
+      toast.success(RC.designRemoved);
       await utils.exam.reportCards.list.invalidate();
     },
     onError: (error) => toast.error(errorMessage(error)),
@@ -73,12 +75,12 @@ export function useUploadDesignImage() {
   return async (file: File, maxEdge = 2000): Promise<{ id: string; url: string } | null> => {
     const scope = writeScopeArgs();
     if (!scope) {
-      toast.error("Pick a branch first.");
+      toast.error(RC.pickBranch);
       return null;
     }
     const image = await prepareImage(file, maxEdge, file.type === "image/png" ? "png" : "jpeg");
     if (!image) {
-      toast.error("That image couldn't be read. Try a JPG or PNG.");
+      toast.error(RC.badImage);
       return null;
     }
     try {

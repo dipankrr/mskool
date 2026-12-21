@@ -1,5 +1,7 @@
 "use client";
 
+import { siteCopy } from "./copy";
+
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -193,7 +195,7 @@ export function FieldsEditor({
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label="Remove item"
+                aria-label={siteCopy.removeItem}
                 onClick={() => onChange(value.filter((_, j) => j !== i))}
               >
                 ×
@@ -201,7 +203,7 @@ export function FieldsEditor({
             </FocusWrap>
           ))}
           <Button type="button" variant="outline" size="sm" onClick={() => onChange([...value, ""])}>
-            + Add item
+            {siteCopy.addItem}
           </Button>
         </div>
       );
@@ -238,7 +240,7 @@ export function FieldsEditor({
                 type="button"
                 variant="ghost"
                 size="sm"
-                aria-label={`Remove item ${i + 1}`}
+                aria-label={siteCopy.removeItemN(i + 1)}
                 onClick={() => onChange(value.filter((_, j) => j !== i))}
               >
                 Remove

@@ -5,7 +5,105 @@
  *
  * Teacher is not a role here: it is the staff record's `teachesClasses` flag,
  * and teaching access comes from Teaching (ADR-068).
+ *
+ * The words are in `roleWordsEn` below, Bangla in `roles-meta.bn.ts`.
  */
+import { locale, pickCopy } from "@/lib/i18n";
+
+import { roleWordsBn } from "./roles-meta.bn";
+
+const roleWordsEn = {
+  roles: {
+    principal: { label: "Principal", short: "Runs the branch" },
+    vice_principal: { label: "Vice principal", short: "Helps run it" },
+    accountant: { label: "Accountant", short: "Fees and receipts" },
+    librarian: { label: "Librarian", short: "Library" },
+    staff_coordinator: { label: "Coordinator", short: "Staff records" },
+    org_admin: { label: "Org admin", short: "Everything, every branch" },
+  },
+  classTeacher: "Class teacher",
+  subjectTeacher: "Subject teacher",
+  groups: {
+    Finance: "Fees",
+    Academic: "Students and teaching",
+    Structure: "School setup",
+    Staff: "Staff, leave and salaries",
+    Communication: "Notices",
+    Auth: "Access and logins",
+    Configuration: "Settings",
+    Website: "Website",
+  } as Record<string, string>,
+  resources: {
+    student: "Students",
+    attendance: "Attendance",
+    marks: "Marks",
+    report_card: "Report cards",
+    homework: "Homework",
+    timetable: "Timetable",
+    syllabus: "Syllabus",
+    enrollment: "Students' classes",
+    id_card: "ID cards",
+    fee_payment: "Collecting fees",
+    fee_waiver: "Concessions",
+    fee_refund: "Refunds",
+    fee_report: "Fee reports",
+    fee_head: "Fee heads",
+    fee_structure: "Fee plans",
+    student_fee_assignment: "Fees per student",
+    staff: "Staff",
+    staff_attendance: "Staff attendance and leave",
+    leave: "Leave",
+    payroll: "Salaries",
+    announcement: "Notices",
+    school: "Branches",
+    class: "Classes",
+    section: "Sections",
+    subject: "Subjects",
+    academic_year: "Sessions",
+    exam: "Exams",
+    teacher_assignment: "Teaching",
+    school_settings: "Branch settings",
+    org_settings: "Organisation settings",
+    role_permission: "What roles can do",
+    role_assignment: "Giving roles",
+    portal_access: "Family logins",
+    public_site: "Website",
+  } as Record<string, string>,
+  actions: {
+    read: "See",
+    create: "Add",
+    update: "Change",
+    delete: "Delete",
+    export: "Export",
+    verify: "Verify",
+    publish: "Publish",
+    grade: "Grade",
+    comment: "Comment",
+    approve: "Approve",
+    manage: "Manage",
+    print: "Print",
+    pay: "Pay",
+    edit: "Edit",
+    read_history: "Past sessions",
+    assign: "Give",
+    revoke: "Take away",
+    grant: "Grant",
+    activate: "Activate",
+    reset_password: "Reset password",
+    change_phone: "Change phone",
+  } as Record<string, string>,
+  overrides: {
+    "fee_payment:create": "Collect",
+    "fee_waiver:create": "Give",
+    "fee_refund:create": "Refund",
+    "homework:create": "Give",
+    "staff:delete": "Mark as left",
+    "staff_attendance:mark": "Mark and record leave",
+    "staff_attendance:manage": "Calendar and settings",
+  } as Record<string, string>,
+};
+export type RoleWordsEn = typeof roleWordsEn;
+const W = pickCopy(roleWordsEn, roleWordsBn);
 
 export type OfficeRole = "org_admin" | "principal" | "vice_principal" | "accountant" | "librarian" | "staff_coordinator";
 
@@ -22,12 +120,12 @@ export type RoleMeta = {
 };
 
 export const OFFICE_ROLES: readonly RoleMeta[] = [
-  { type: "principal", label: "Principal", short: "Runs the branch", title: "Principal", bg: "#E6EEFF", fg: "#2556D9" },
-  { type: "vice_principal", label: "Vice principal", short: "Helps run it", title: "Vice Principal", bg: "#E6EEFF", fg: "#2556D9" },
-  { type: "accountant", label: "Accountant", short: "Fees and receipts", title: "Accountant", bg: "#FFF1DE", fg: "#B54708" },
-  { type: "librarian", label: "Librarian", short: "Library", title: "Librarian", bg: "#EFEAFE", fg: "#6440D8" },
-  { type: "staff_coordinator", label: "Coordinator", short: "Staff records", title: "Coordinator", bg: "#E3F5F2", fg: "#0E8274" },
-  { type: "org_admin", label: "Org admin", short: "Everything, every branch", title: "", bg: "#101828", fg: "#FFFFFF" },
+  { type: "principal", label: W.roles.principal.label, short: W.roles.principal.short, title: "Principal", bg: "#E6EEFF", fg: "#2556D9" },
+  { type: "vice_principal", label: W.roles.vice_principal.label, short: W.roles.vice_principal.short, title: "Vice Principal", bg: "#E6EEFF", fg: "#2556D9" },
+  { type: "accountant", label: W.roles.accountant.label, short: W.roles.accountant.short, title: "Accountant", bg: "#FFF1DE", fg: "#B54708" },
+  { type: "librarian", label: W.roles.librarian.label, short: W.roles.librarian.short, title: "Librarian", bg: "#EFEAFE", fg: "#6440D8" },
+  { type: "staff_coordinator", label: W.roles.staff_coordinator.label, short: W.roles.staff_coordinator.short, title: "Coordinator", bg: "#E3F5F2", fg: "#0E8274" },
+  { type: "org_admin", label: W.roles.org_admin.label, short: W.roles.org_admin.short, title: "", bg: "#101828", fg: "#FFFFFF" },
 ];
 
 const META = new Map(OFFICE_ROLES.map((r) => [r.type as string, r]));
@@ -37,9 +135,17 @@ export function roleMeta(type: string): RoleMeta | null {
 }
 
 export function roleLabel(type: string): string {
-  if (type === "class_teacher") return "Class teacher";
-  if (type === "subject_teacher") return "Subject teacher";
+  if (type === "class_teacher") return W.classTeacher;
+  if (type === "subject_teacher") return W.subjectTeacher;
   return META.get(type)?.label ?? type.replace(/_/g, " ");
+}
+
+/** Two letters for a role tile ("Pr"), or the first Bangla letter with its marks. */
+export function roleInitials(type: string): string {
+  const label = roleLabel(type);
+  if (locale !== "bn") return label.slice(0, 2);
+  const first = new Intl.Segmenter("bn").segment(label)[Symbol.iterator]().next().value;
+  return first?.segment ?? label.slice(0, 1);
 }
 
 /** Org admin is always given for the whole organisation. */
@@ -53,90 +159,16 @@ export function givableRoles(opts: { canAssign: boolean; canAssignOrgWide: boole
 
 // ── Permissions in plain words ─────────────────────────────────────────────
 
-export const GROUP_LABELS: Record<string, string> = {
-  Finance: "Fees",
-  Academic: "Students and teaching",
-  Structure: "School setup",
-  Staff: "Staff, leave and salaries",
-  Communication: "Notices",
-  Auth: "Access and logins",
-  Configuration: "Settings",
-  Website: "Website",
-};
+export const GROUP_LABELS: Record<string, string> = W.groups;
 
 /** The order groups are listed in: the busiest first. */
 export const GROUP_ORDER = ["Finance", "Academic", "Structure", "Staff", "Communication", "Auth", "Configuration", "Website"];
 
-const RESOURCE_LABELS: Record<string, string> = {
-  student: "Students",
-  attendance: "Attendance",
-  marks: "Marks",
-  report_card: "Report cards",
-  homework: "Homework",
-  timetable: "Timetable",
-  syllabus: "Syllabus",
-  enrollment: "Students' classes",
-  id_card: "ID cards",
-  fee_payment: "Collecting fees",
-  fee_waiver: "Concessions",
-  fee_refund: "Refunds",
-  fee_report: "Fee reports",
-  fee_head: "Fee heads",
-  fee_structure: "Fee plans",
-  student_fee_assignment: "Fees per student",
-  staff: "Staff",
-  staff_attendance: "Staff attendance and leave",
-  leave: "Leave",
-  payroll: "Salaries",
-  announcement: "Notices",
-  school: "Branches",
-  class: "Classes",
-  section: "Sections",
-  subject: "Subjects",
-  academic_year: "Sessions",
-  exam: "Exams",
-  teacher_assignment: "Teaching",
-  school_settings: "Branch settings",
-  org_settings: "Organisation settings",
-  role_permission: "What roles can do",
-  role_assignment: "Giving roles",
-  portal_access: "Family logins",
-  public_site: "Website",
-};
+const RESOURCE_LABELS: Record<string, string> = W.resources;
 
-const ACTION_LABELS: Record<string, string> = {
-  read: "See",
-  create: "Add",
-  update: "Change",
-  delete: "Delete",
-  export: "Export",
-  verify: "Verify",
-  publish: "Publish",
-  grade: "Grade",
-  comment: "Comment",
-  approve: "Approve",
-  manage: "Manage",
-  print: "Print",
-  pay: "Pay",
-  edit: "Edit",
-  read_history: "Past sessions",
-  assign: "Give",
-  revoke: "Take away",
-  grant: "Grant",
-  activate: "Activate",
-  reset_password: "Reset password",
-  change_phone: "Change phone",
-};
+const ACTION_LABELS: Record<string, string> = W.actions;
 
-const ACTION_OVERRIDES: Record<string, string> = {
-  "fee_payment:create": "Collect",
-  "fee_waiver:create": "Give",
-  "fee_refund:create": "Refund",
-  "homework:create": "Give",
-  "staff:delete": "Mark as left",
-  "staff_attendance:mark": "Mark and record leave",
-  "staff_attendance:manage": "Calendar and settings",
-};
+const ACTION_OVERRIDES: Record<string, string> = W.overrides;
 
 export const resourceLabel = (resource: string) => RESOURCE_LABELS[resource] ?? resource.replace(/_/g, " ");
 

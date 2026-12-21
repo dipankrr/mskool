@@ -122,7 +122,7 @@ export function TakesSection({ classId, setClassId }: { classId: string | null; 
                 <tr>
                   {canEdit ? (
                     <th className="sticky top-0 z-[1] w-10 border-b bg-card py-2.5 pl-[18px]">
-                      <button type="button" onClick={() => setSelected(allOn ? new Set() : new Set(students.map((s) => s.studentId)))} aria-label="Select all">
+                      <button type="button" onClick={() => setSelected(allOn ? new Set() : new Set(students.map((s) => s.studentId)))} aria-label={c.takes.selectAll}>
                         <Tick on={allOn} partial={selected.size > 0 && !allOn} />
                       </button>
                     </th>
@@ -151,7 +151,7 @@ export function TakesSection({ classId, setClassId }: { classId: string | null; 
                     ) : null}
                     <td className="border-b px-3 py-1.5">
                       <b className="font-semibold">{fullName(s)}</b>
-                      <span className="ml-2 text-xs text-muted-foreground">{[s.sectionName, s.rollNumber ? `Roll ${s.rollNumber}` : null].filter(Boolean).join(" · ")}</span>
+                      <span className="ml-2 text-xs text-muted-foreground">{[s.sectionName, s.rollNumber ? c.takes.roll(s.rollNumber) : null].filter(Boolean).join(" · ")}</span>
                     </td>
                     {hasStreams ? <td className="border-b px-3 py-1.5 text-ink-2">{s.ownStream ?? c.takes.streamFollow(s.sectionStream)}</td> : null}
                     {subjects.map((sub) => {

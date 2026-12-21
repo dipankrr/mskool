@@ -139,7 +139,7 @@ export function ColumnsPicker({ shown, onToggle, section }: { shown: (key: Draft
                   >
                     <Tick on={on} className="size-4" />
                     <span className="flex-1">{f.label}</span>
-                    {f.core ? null : <span className="text-[11px] text-faint">extra</span>}
+                    {f.core ? null : <span className="text-[11px] text-faint">{c.ui.extra}</span>}
                   </button>
                 );
               })}
@@ -186,7 +186,7 @@ export function SetAllDialog({
     >
       {initial === null ? (
         <label className="grid gap-1.5">
-          <span className="text-[13px] font-semibold">Column</span>
+          <span className="text-[13px] font-semibold">{c.ui.column}</span>
           <select className={selectClass} value={key} onChange={(e) => (setKey(e.target.value as ColKey), setValue(""))}>
             {editable.map((x) => (
               <option key={x.key} value={x.key}>
@@ -217,7 +217,7 @@ export function SetAllDialog({
         ) : (
           <input autoFocus className={inputClass} value={value} onChange={(e) => setValue(e.target.value)} placeholder={col?.kind === "date" ? "dd-mm-yyyy" : ""} />
         )}
-        {date !== undefined ? <span className={cn("text-xs", date ? "text-primary-strong" : "text-danger")}>{date ? c.sheet.reads(showDate(date)) : "Not a date yet"}</span> : null}
+        {date !== undefined ? <span className={cn("text-xs", date ? "text-primary-strong" : "text-danger")}>{date ? c.sheet.reads(showDate(date)) : c.ui.notDate}</span> : null}
       </label>
     </DeskDialog>
   );
@@ -305,7 +305,7 @@ export function CellBar({
       {where ? (
         <>
           <span className="w-[150px] shrink-0 truncate rounded-md bg-sunk px-2 py-1 text-xs font-semibold text-ink-2">{where}</span>
-          <span className="min-w-0 truncate font-mono text-[12.5px]">{raw || <span className="text-faint">empty</span>}</span>
+          <span className="min-w-0 truncate font-mono text-[12.5px]">{raw || <span className="text-faint">{c.ui.empty}</span>}</span>
           {reads && reads !== raw ? (
             <span className="shrink-0 text-xs text-primary-strong">
               <CheckIcon className="mr-0.5 inline size-3" />

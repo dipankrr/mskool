@@ -287,7 +287,7 @@ function YearGrid({ data, firstMonth, onYear, onSlip }: { data: PayrollHome; fir
       const s = at.get(`${p.staffId}|${m}`);
       return s ? plain(slipFigure(s, view)) : "";
     }), plain(figure(data.slips.filter((s) => s.staffId === p.staffId))), fromPaise(dueNow.get(p.staffId) ?? 0n)]);
-    downloadText(c.year.file(data.year), toCsv([c.year.person, "Code", ...months.map(monthLongYear), `${c.year.total} (${c.year.views[view]})`, c.year.dueNow], rows));
+    downloadText(c.year.file(data.year), toCsv([c.year.person, c.ledger.yearCode, ...months.map(monthLongYear), `${c.year.total} (${c.year.views[view]})`, c.year.dueNow], rows));
   };
 
   return (

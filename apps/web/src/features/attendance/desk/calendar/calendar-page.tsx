@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Card, CardHead, Skeleton, btn } from "@/features/fees/desk/ui";
 import { printHtml } from "@/features/fees/desk/format";
 import { useActiveContext } from "@/features/session/active-context";
+import { intlLocale } from "@/lib/i18n";
 import { errorMessage } from "@/lib/errors";
 import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
@@ -18,7 +19,7 @@ import { addDaysIso, dayShort, dayWeekShort, escapeHtml } from "../shared";
 const t = attendanceCopy.calendar;
 type Kind = "working" | "half_day" | "exam_day" | "holiday" | "weekend";
 type WeekDay = "working" | "half_day" | "weekend";
-const MONTH = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+const MONTH = new Intl.DateTimeFormat(intlLocale, { month: "long", year: "numeric", timeZone: "UTC" });
 
 const CELL: Record<Kind, string> = {
   working: "bg-[#F0F8F3] text-ink-2",

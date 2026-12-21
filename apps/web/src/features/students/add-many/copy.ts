@@ -4,10 +4,13 @@
  * Whole sentences, each a small function of its numbers and names. A
  * translation later is a swap of this file.
  */
+import { pickCopy } from "@/lib/i18n";
+
+import { addManyCopyBn } from "./copy.bn";
 
 const s = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
-export const addManyCopy = {
+const addManyCopyEn = {
   title: "Add many students",
   sub: "A sheet per class or section. Type, paste from Excel, or read a paper register. Nothing is a student until you save it.",
   noAccess: "Your role can't add students. Ask an administrator for student:create.",
@@ -298,4 +301,53 @@ export const addManyCopy = {
     put: (n: number) => `Add ${n} to the sheet`,
     privacy: "mskool doesn't read the photos. Your chatbot does, in your own account.",
   },
+
+  ago: {
+    justNow: "just now",
+    mins: (n: number) => `${n} min ago`,
+    hours: (n: number) => `${n} h ago`,
+    days: (n: number) => `${n} ${s(n, "day", "days")} ago`,
+  },
+
+  ui: {
+    admitOne: "Admit one student",
+    boardFailed: "Couldn't load the board",
+    retry: "Try again",
+    classesLink: "Classes & subjects",
+    moreFor: (target: string) => `More for ${target}`,
+    addedToSheet: (n: number) => `${n} added to the sheet`,
+    fixed: "Fixed",
+    emptyLine: "Empty line",
+    noName: "No name",
+    readyToSave: "Ready to save",
+    datePh: "dd-mm-yyyy",
+    phonePh: "10 digits",
+    selectAll: "Select every row",
+    selectRow: (n: string) => `Select row ${n}`,
+    cellAt: (col: string, row: string) => `${col}, row ${row}`,
+    sheet: "Sheet",
+    noMatch: "No match: Enter keeps what you typed",
+    notDateTry: "Not a date yet: try 12-04-2016",
+    notDate: "Not a date yet",
+    cancel: "Cancel",
+    close: "Close",
+    sectionFailed: "Couldn't open this section",
+    sheetFailed: "Couldn't open this sheet",
+    blocked: (n: number) => `${n} changed ${s(n, "row has", "rows have")} a problem and won't save until fixed (red cells).`,
+    matchedHeaders: (list: string) => `Columns matched by their headers: ${list}`,
+    rowActions: "Row actions",
+    allReady: "All ready",
+    idle: "Click a cell to see what it reads as. F8 goes to the next cell to fix.",
+    keysLine: "Enter ↓ · Tab → · Ctrl V paste · Ctrl Z undo · F8 next to fix",
+    onProfile: "on the profile",
+    guardianOnProfile: "Guardian and phone of the saved student are on their profile.",
+    extra: "extra",
+    column: "Column",
+    empty: "empty",
+    missingLine: "Missing line",
+  },
 } as const;
+
+export type AddManyCopyEn = typeof addManyCopyEn;
+
+export const addManyCopy = pickCopy(addManyCopyEn, addManyCopyBn);

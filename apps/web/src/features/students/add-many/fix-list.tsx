@@ -114,7 +114,7 @@ export function FixList({
           return (
             <section key={g}>
               <h4 className="mb-2 flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                {g === "fixed" ? "Fixed" : c.fix.groups[g]}
+                {g === "fixed" ? c.ui.fixed : c.fix.groups[g]}
                 <span className="rounded-full bg-neutral-tint px-1.5 text-[11px] leading-[18px] text-neutral">{list.length}</span>
               </h4>
               <div className="space-y-2">
@@ -182,9 +182,9 @@ function FixCard({ row, lead, problems, actions }: { row: LocalRow; lead: string
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className="font-semibold">{row.values.name || (missingLine ? "Empty line" : "No name")}</span>
+            <span className="font-semibold">{row.values.name || (missingLine ? c.ui.emptyLine : c.ui.noName)}</span>
             {line ? <span className="text-xs text-muted-foreground">{line}</span> : null}
-            {fixed ? <span className="text-xs font-semibold text-primary-strong">Ready to save</span> : null}
+            {fixed ? <span className="text-xs font-semibold text-primary-strong">{c.ui.readyToSave}</span> : null}
           </div>
           {!fixed ? (
             <div className="mt-2 space-y-2">
@@ -286,7 +286,7 @@ function FieldFix({ row, problem, actions }: { row: LocalRow; problem: DraftProb
             if (e.key === "Enter") commit();
             if (e.key === "Escape") setText(raw);
           }}
-          placeholder={kind === "date" ? "dd-mm-yyyy" : kind === "phone" ? "10 digits" : label}
+          placeholder={kind === "date" ? c.ui.datePh : kind === "phone" ? c.ui.phonePh : label}
           className={cn(
             "h-8 w-[220px] rounded-lg border bg-card px-2.5 text-[13px] outline-none focus:ring-[3px]",
             tone === "red" ? "border-danger/50 focus:border-danger focus:ring-danger/15" : "border-caution/60 focus:border-caution focus:ring-caution/15",

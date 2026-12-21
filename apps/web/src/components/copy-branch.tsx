@@ -3,6 +3,7 @@
 import { CopyIcon } from "lucide-react";
 import { useState } from "react";
 
+import { copy } from "@/lib/copy";
 import { DeskDialog, Field, btn, inputClass } from "@/features/academics/desk/ui";
 
 /**
@@ -18,11 +19,11 @@ export function CopyBranch({ branches, body, pending, onCopy }: { branches: read
     <>
       <button type="button" className={btn.secSm} onClick={() => setOpen(true)}>
         <CopyIcon />
-        Copy from another branch
+        {copy.misc.copyFromBranch}
       </button>
       {open ? (
-        <DeskDialog title="Copy from another branch" body={body} confirm="Copy" pending={pending} onClose={() => setOpen(false)} onSubmit={() => void onCopy(from).then((done) => done && setOpen(false))}>
-          <Field label="Branch">
+        <DeskDialog title={copy.misc.copyFromBranch} body={body} confirm={copy.misc.copy} pending={pending} onClose={() => setOpen(false)} onSubmit={() => void onCopy(from).then((done) => done && setOpen(false))}>
+          <Field label={copy.misc.branch}>
             <select autoFocus className={inputClass} value={from} onChange={(e) => setPicked(e.target.value)}>
               {branches.map((b) => (
                 <option key={b.id} value={b.id}>

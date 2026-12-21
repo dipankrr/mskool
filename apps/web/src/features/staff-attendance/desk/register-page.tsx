@@ -129,7 +129,7 @@ function Grid({ data, rows, onOpen, selected }: { data: Register; rows: Register
           {data.dates.map((d) => (
             <th key={d} scope="col" className={cn(head, d === data.today && "text-primary")}>
               {Number(d.slice(8))}
-              <small className={cn("block text-[10.5px] font-medium text-faint", d === data.today && "text-primary")}>{c.weekdays[weekdayOf(d)]![0]}</small>
+              <small className={cn("block text-[10.5px] font-medium text-faint", d === data.today && "text-primary")}>{c.weekdayLetters[weekdayOf(d)]}</small>
             </th>
           ))}
           {(["worked", "leave", "unpaid", "late"] as const).map((k) => (

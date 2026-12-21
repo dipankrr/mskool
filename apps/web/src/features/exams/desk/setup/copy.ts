@@ -1,11 +1,15 @@
 /**
- * Exam setup strings (web). English only for now; anything with a number is a
+ * Exam setup strings (web); the Bangla twin is in copy.bn.ts. Anything with a number is a
  * function.
  */
 
-const n = (v: number) => v.toLocaleString("en-IN");
+import { intlLocale, pickCopy } from "@/lib/i18n";
 
-export const setupCopy = {
+import { setupCopyBn } from "./copy.bn";
+
+const n = (v: number) => v.toLocaleString(intlLocale);
+
+const setupCopyEn = {
   title: "Exam setup",
   sub: "How results are worked out. Set it once a year; the screens follow it.",
   tabs: {
@@ -25,6 +29,25 @@ export const setupCopy = {
   saved: "Saved",
   unsavedLeave: "You have unsaved changes here.",
   discard: "Discard",
+
+  // result-form.ts: what is wrong with the form, and its read-back line.
+  form: {
+    pickOne: (exam: boolean) => `Pick one ${exam ? "exam" : "term"}.`,
+    pickTwo: (exam: boolean) => `Pick at least two ${exam ? "exams" : "terms"}.`,
+    eachWeight: "Give each one its weight, like 20 or 80.",
+    weightSum: (sum: number, who: "all" | "others" | "picked") =>
+      `The weights${who === "all" ? "" : who === "others" ? " for every other subject" : " for the picked subjects"} add up to ${sum}, not 100.`,
+    bestN: "Pick more than N, and N of at least 1.",
+    lineSource: "Every line needs its exam or term.",
+    lineWeight: "Give every line a weight, or none.",
+    compartment: "Compartment needs the most subjects allowed, 1 to 10.",
+    attendance: "Attendance is a percentage from 0 to 100.",
+    alone: (name: string) => `${name} alone`,
+    nothing: "Nothing picked yet",
+    average: (names: string) => `Average of ${names}`,
+    addUp: (names: string) => `${names}, added up`,
+    best: (best: string, names: string) => `Best ${best} of ${names}`,
+  },
 
   made: {
     final: "Final result",
@@ -231,6 +254,12 @@ export const setupCopy = {
     saving: "Saving…",
     changed: (v: number) => (v === 1 ? "1 change saved" : `${n(v)} changes saved`),
     noStudents: "No students in this class yet.",
+    selectAll: "Select all",
+    roll: (r: string) => `Roll ${r}`,
     hasMarksWarn: "Unticking a subject that already has marks drops it from later results; published cards keep it.",
   },
 } as const;
+
+export type SetupCopyEn = typeof setupCopyEn;
+
+export const setupCopy = pickCopy(setupCopyEn, setupCopyBn);

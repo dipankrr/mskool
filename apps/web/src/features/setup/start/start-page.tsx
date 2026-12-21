@@ -140,7 +140,8 @@ function Questions({ status, session: running }: { status: Status; session: Sess
         current={1}
         after={
           <>
-            {t.steps.after} <b className="font-semibold text-ink-2">{noClasses ? t.saveNext : t.save}</b>.
+            {t.steps.after} <b className="font-semibold text-ink-2">{noClasses ? t.saveNext : t.save}</b>
+            {t.steps.afterEnd}
           </>
         }
       />

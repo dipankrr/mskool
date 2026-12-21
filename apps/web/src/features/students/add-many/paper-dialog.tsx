@@ -95,7 +95,7 @@ export function PaperDialog({
     setError(null);
     try {
       await onImport(plan.rows, plan.replacePages);
-      toast.success(`${students} added to the sheet`, gaps > 0 ? { description: c.paper.missing(gaps) } : undefined);
+      toast.success(c.ui.addedToSheet(students), gaps > 0 ? { description: c.paper.missing(gaps) } : undefined);
       onClose();
     } catch (e) {
       setError(errorMessage(e));
@@ -181,7 +181,7 @@ export function PaperDialog({
             </div>
             <div className="mt-3 flex justify-end gap-2">
               <button type="button" className={btn.ghost} onClick={onClose} disabled={busy}>
-                Cancel
+                {c.ui.cancel}
               </button>
               <button type="button" className={btn.pri} disabled={!plan || students === 0 || busy} onClick={() => void put()}>
                 {busy ? <Spinner /> : null}

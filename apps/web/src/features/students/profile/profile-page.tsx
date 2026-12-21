@@ -1,5 +1,6 @@
 "use client";
 
+import { intlLocale } from "@/lib/i18n";
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
@@ -851,7 +852,7 @@ function FeesHistory({ data, collectHref, canCollect }: { data: ProfileData; col
   );
 }
 
-const MONTH = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+const MONTH = new Intl.DateTimeFormat(intlLocale, { month: "long", year: "numeric", timeZone: "UTC" });
 
 function AttendanceHistory({ data }: { data: ProfileData }) {
   const a = c.attendanceTab;

@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Face, Tag } from "@/features/academics/desk/ui";
 import type { Tone } from "@/features/fees/desk/ui";
+import { intlLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 import { staffCopy as c } from "./copy";
@@ -66,7 +67,7 @@ export function AppTag({ state, status }: { state: "joined" | "invited" | "not_i
   );
 }
 
-const SHORT = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+const SHORT = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", timeZone: "UTC" });
 function shortDay(iso: string) {
   return SHORT.format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
 }

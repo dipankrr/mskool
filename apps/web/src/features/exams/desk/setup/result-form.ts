@@ -7,6 +7,10 @@
  * optional part per line. Pure: the screen and the tests share it.
  */
 
+import { setupCopy } from "./copy";
+
+const F = setupCopy.form;
+
 export type Choice = "weighted" | "average" | "add_up" | "one_only" | "best_n" | "custom";
 export type WhenFailed = "not_promoted" | "compartment" | "re_exam" | "promote_anyway";
 export type TargetKind = "term" | "final";
@@ -114,33 +118,33 @@ export function buildSetup(form: SetupForm, kind: TargetKind, examIds: ReadonlyS
   let lines: Line[];
   switch (form.choice) {
     case "one_only":
-      if (form.picked.length !== 1) return { ok: false, problem: `Pick one ${kind === "term" ? "exam" : "term"}.` };
+      if (form.picked.length !== 1) return { ok: false, problem: F.pickOne(kind === "term") };
       lines = [line(form.picked, null)];
       break;
     case "average":
     case "add_up":
-      if (form.picked.length < 2) return { ok: false, problem: `Pick at least two ${kind === "term" ? "exams" : "terms"}.` };
+      if (form.picked.length < 2) return { ok: false, problem: F.pickTwo(kind === "term") };
       lines = form.picked.map((id) => line([id], null));
       break;
     case "weighted": {
-      if (form.picked.length < 2) return { ok: false, problem: `Pick at least two ${kind === "term" ? "exams" : "terms"}.` };
+      if (form.picked.length < 2) return { ok: false, problem: F.pickTwo(kind === "term") };
       const ws = form.picked.map((id) => (form.weights[id] ?? "").trim());
-      if (ws.some((w) => !PERCENT.test(w))) return { ok: false, problem: "Give each one its weight, like 20 or 80." };
+      if (ws.some((w) => !PERCENT.test(w))) return { ok: false, problem: F.eachWeight };
       const sum = ws.reduce((a, w) => a + Math.round(Number(w) * 100), 0);
-      if (sum !== 10000) return { ok: false, problem: `The weights add up to ${sum / 100}, not 100.` };
+      if (sum !== 10000) return { ok: false, problem: F.weightSum(sum / 100, "all") };
       lines = form.picked.map((id, i) => line([id], ws[i]!));
       break;
     }
     case "best_n": {
       const n = Number(form.best.trim());
-      if (!Number.isInteger(n) || n < 1 || n >= form.picked.length) return { ok: false, problem: "Pick more than N, and N of at least 1." };
+      if (!Number.isInteger(n) || n < 1 || n >= form.picked.length) return { ok: false, problem: F.bestN };
       lines = [line(form.picked, null, n)];
       break;
     }
     case "custom": {
-      if (form.custom.length === 0 || form.custom.some((l) => !l.sourceId)) return { ok: false, problem: "Every line needs its exam or term." };
+      if (form.custom.length === 0 || form.custom.some((l) => !l.sourceId)) return { ok: false, problem: F.lineSource };
       const anyWeight = form.custom.some((l) => l.weight.trim());
-      if (anyWeight && form.custom.some((l) => !PERCENT.test(l.weight.trim()))) return { ok: false, problem: "Give every line a weight, or none." };
+      if (anyWeight && form.custom.some((l) => !PERCENT.test(l.weight.trim()))) return { ok: false, problem: F.lineWeight };
       if (anyWeight) {
         // Each group of subjects adds up to 100 on its own (the sciences' part lines, every other subject's lines).
         const groups = new Map<string, number>();
@@ -150,8 +154,8 @@ export function buildSetup(form: SetupForm, kind: TargetKind, examIds: ReadonlyS
         }
         for (const [k, sum] of groups) {
           if (sum === 10000) continue;
-          const who = groups.size === 1 ? "" : k === "*" ? " for every other subject" : " for the picked subjects";
-          return { ok: false, problem: `The weights${who} add up to ${sum / 100}, not 100.` };
+          const who = groups.size === 1 ? "all" : k === "*" ? "others" : "picked";
+          return { ok: false, problem: F.weightSum(sum / 100, who) };
         }
       }
       lines = form.custom.map((l) => ({ sources: [src(l.sourceId)], best: null, partNames: l.part.trim() ? [l.part.trim()] : null, weight: anyWeight ? l.weight.trim() : null, mustPass: l.mustPass, subjectIds: l.subjectIds?.length ? l.subjectIds : null }));
@@ -163,11 +167,11 @@ export function buildSetup(form: SetupForm, kind: TargetKind, examIds: ReadonlyS
     let compartmentMaxSubjects: number | null = null;
     if (form.whenFailed === "compartment") {
       const c = Number(form.compartmentMax.trim());
-      if (!Number.isInteger(c) || c < 1 || c > 10) return { ok: false, problem: "Compartment needs the most subjects allowed, 1 to 10." };
+      if (!Number.isInteger(c) || c < 1 || c > 10) return { ok: false, problem: F.compartment };
       compartmentMaxSubjects = c;
     }
     const att = form.minAttendance.trim();
-    if (att && (!PERCENT.test(att) || Number(att) > 100)) return { ok: false, problem: "Attendance is a percentage from 0 to 100." };
+    if (att && (!PERCENT.test(att) || Number(att) > 100)) return { ok: false, problem: F.attendance };
     final = { whenFailed: form.whenFailed, compartmentMaxSubjects, minAttendancePercent: att || null };
   }
   return {
@@ -191,15 +195,15 @@ export function setupSentence(form: SetupForm, nameOf: (id: string) => string): 
   const names = form.picked.map(nameOf);
   switch (form.choice) {
     case "one_only":
-      return names[0] ? `${names[0]} alone` : "Nothing picked yet";
+      return names[0] ? F.alone(names[0]) : F.nothing;
     case "average":
-      return `Average of ${names.join(", ")}`;
+      return F.average(names.join(", "));
     case "add_up":
-      return `${names.join(" + ")}, added up`;
+      return F.addUp(names.join(" + "));
     case "weighted":
       return form.picked.map((id) => `${nameOf(id)} ${form.weights[id] || "?"}%`).join(" + ");
     case "best_n":
-      return `Best ${form.best || "?"} of ${names.join(", ")}`;
+      return F.best(form.best || "?", names.join(", "));
     case "custom":
       return form.custom.map((l) => `${nameOf(l.sourceId)}${l.part ? ` ${l.part}` : ""}${l.weight ? ` ${l.weight}%` : ""}`).join(" + ");
   }

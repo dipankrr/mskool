@@ -25,6 +25,7 @@ import {
   permissionLabel,
   resourceLabel,
   roleLabel,
+  roleInitials,
   roleMeta,
 } from "./roles-meta";
 import { Card, CardHead, DeskDialog, Face, NoAccess, PageHead, Skeleton, btn } from "./ui";
@@ -114,16 +115,16 @@ export function RolesPage({ roleType }: { roleType?: string }) {
               const n = counts.get(type) ?? 0;
               return (
                 <div key={type}>
-                  {i === ORDER.length - TEACHING_ROLES.length ? <div className="mx-2.5 mt-2 mb-1 border-t pt-2 text-[11px] font-semibold tracking-wide text-faint uppercase">Teaching</div> : null}
+                  {i === ORDER.length - TEACHING_ROLES.length ? <div className="mx-2.5 mt-2 mb-1 border-t pt-2 text-[11px] font-semibold tracking-wide text-faint uppercase">{c.roles.teachingHead}</div> : null}
                   <Link
                     href={`/roles/${type}`}
                     onClick={(e) => {
-                      if (diff.count && !window.confirm("Leave without saving your changes?")) e.preventDefault();
+                      if (diff.count && !window.confirm(c.roles.leaveUnsaved)) e.preventDefault();
                     }}
                     className={cn("flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 hover:bg-sunk", open === type && "bg-sunk")}
                   >
                     <span className="grid size-7 shrink-0 place-items-center rounded-[8px] text-[11px] font-bold" style={{ background: m?.bg ?? "#EEF0F4", color: m?.fg ?? "#475467" }}>
-                      {roleLabel(type).slice(0, 2)}
+                      {roleInitials(type)}
                     </span>
                     <span className="min-w-0 flex-1">
                       <b className={cn("block truncate text-[13.5px] font-semibold", open !== type && "font-medium")}>{roleLabel(type)}</b>
@@ -221,7 +222,7 @@ export function RolesPage({ roleType }: { roleType?: string }) {
                     right={
                       editable ? (
                         <button type="button" className={btn.ghostSm} onClick={() => setMany(perms, on < perms.length)}>
-                          {on < perms.length ? c.roles.selectAll : "None"}
+                          {on < perms.length ? c.roles.selectAll : c.roles.selectNone}
                         </button>
                       ) : null
                     }

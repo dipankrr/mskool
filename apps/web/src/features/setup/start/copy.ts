@@ -2,9 +2,14 @@
  * Words for the first-login screen of the school setup hub (ADR-087).
  * Mockup: docs/design/web/prototype/setup-v4.html, frame "start".
  */
-export const startCopy = {
+import { pickCopy } from "@/lib/i18n";
+
+import { startCopyBn } from "./copy.bn";
+
+const startCopyEn = {
   steps: {
     after: "You can leave at any point. Nothing is saved until you press",
+    afterEnd: ".",
   },
 
   title: "Where is your school right now?",
@@ -96,3 +101,7 @@ export const startCopy = {
     billingHint: "Only months from your first day",
   },
 } as const;
+
+export type StartCopyEn = typeof startCopyEn;
+
+export const startCopy = pickCopy(startCopyEn, startCopyBn);

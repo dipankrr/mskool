@@ -4,12 +4,15 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback } from "react";
 
 import { todayIso } from "@/lib/format";
+import { pickCopy } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 import { Seg, btn } from "../ui";
 
+import { booksCopyBn } from "./common.bn";
+
 /** Words for Receipts and Ledger: the two "books" of the Fees desk. */
-export const booksCopy = {
+export const booksCopyEn = {
   range: {
     label: "When",
     today: "Today",
@@ -56,6 +59,7 @@ export const booksCopy = {
     reprint: "Print receipt",
     openFees: "Open fee page",
     refund: "Refund…",
+    more: "More",
     empty: "No receipts match.",
     emptyAll: "No receipts in this session yet.",
     csv: {
@@ -99,6 +103,10 @@ export const booksCopy = {
     },
   },
 };
+
+export type BooksCopyEn = typeof booksCopyEn;
+
+export const booksCopy = pickCopy(booksCopyEn, booksCopyBn);
 
 export type Range = "today" | "week" | "month" | "session" | "custom";
 

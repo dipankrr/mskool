@@ -46,6 +46,7 @@ import { useClasses } from "@/features/classes/use-classes";
 import { useExamList, useTerms } from "@/features/exams/desk/data";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
+import { intlLocale } from "@/lib/i18n";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
@@ -717,7 +718,7 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
           )}
           {found ? (
             <div className="bg-background absolute top-3 right-3 z-20 flex max-w-sm flex-col gap-2 rounded-lg border p-3 text-xs shadow-md">
-              <p>{RC.draftFound(new Date(found.at).toLocaleString())}</p>
+              <p>{RC.draftFound(new Date(found.at).toLocaleString(intlLocale))}</p>
               <div className="flex gap-2">
                 <Button
                   size="sm"

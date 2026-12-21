@@ -43,7 +43,7 @@ td.n,th.n{text-align:left;padding:2px 6px;width:136px;overflow:hidden}td.n small
 td.off{background:#E8EAEF}td.out{color:#98A2B3}td.absent,td.no{font-weight:700;color:#B42318}td.leave,td.half,td.late,td.worked_off,td.unmarked{font-weight:700}td.t{font-weight:600}th.t{width:38px}
 footer{margin-top:8px;display:flex;flex-wrap:wrap;gap:4px 14px;color:#344054}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 </style></head><body><header><h1>${escapeHtml(t.title)}, ${escapeHtml(monthName(data.month))}</h1><p>${escapeHtml(school)}</p></header>
-<table><thead><tr><th class="n">${t.name}</th>${data.dates.map((d) => `<th>${Number(d.slice(8))}<small>${c.weekdays[weekdayOf(d)]![0]}</small></th>`).join("")}${TOTALS.map((k) => `<th class="t">${t[k]}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>
+<table><thead><tr><th class="n">${t.name}</th>${data.dates.map((d) => `<th>${Number(d.slice(8))}<small>${c.weekdayLetters[weekdayOf(d)]}</small></th>`).join("")}${TOTALS.map((k) => `<th class="t">${t[k]}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>
 <footer>${key}</footer><p style="color:#5D6674">${t.foot}</p></body></html>`;
 }
 
@@ -51,7 +51,7 @@ footer{margin-top:8px;display:flex;flex-wrap:wrap;gap:4px 14px;color:#344054}*{-
 export function registerSheet(data: Register): { header: string[]; lines: string[][] } {
   const letters = lettersOf(data.types);
   return {
-    header: [t.name, "Code", "Group", ...data.dates.map((d) => `${Number(d.slice(8))} ${c.weekdays[weekdayOf(d)]}`), ...TOTALS.map((k) => t[k])],
+    header: [t.name, t.code, t.group, ...data.dates.map((d) => `${Number(d.slice(8))} ${c.weekdays[weekdayOf(d)]}`), ...TOTALS.map((k) => t[k])],
     lines: GROUPS.flatMap((g) => data.rows.filter((r) => r.person.group === g)).map(({ person, states, totals }) => [
       person.name,
       person.employeeCode,

@@ -11,6 +11,7 @@ import { printHtml, toCsv } from "@/features/fees/desk/format";
 import { usePolicy } from "@/features/attendance/desk/use-policy";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
+import { intlLocale } from "@/lib/i18n";
 import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
@@ -22,8 +23,11 @@ import { STATUSES, addDaysIso, dayLong, escapeHtml, type MarkStatus } from "../s
 import { useOpenStudent } from "../student-sheet";
 
 const t = attendanceCopy.register;
-const MONTH = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
-const WD = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+const MONTH = new Intl.DateTimeFormat(intlLocale, { month: "long", year: "numeric", timeZone: "UTC" });
+const WD = Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat(intlLocale, { weekday: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2023, 0, 1 + i))));
+// The printed register stays English whatever the desk language.
+const MONTH_EN = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+const WD_EN = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
 const lastDay = (month: string) => {
   const [y, m] = month.split("-").map(Number);
@@ -199,7 +203,7 @@ export function RegisterPage() {
   };
   const printRegister = () => {
     const school = schools.find((s) => s.id === schoolId)?.name ?? "";
-    const head = days.map((d) => `<th class="${d.kind === "working" || d.kind === "exam_day" || d.kind === "half_day" ? "" : "off"}">${d.d}<br><small>${WD[d.wd]}</small></th>`).join("");
+    const head = days.map((d) => `<th class="${d.kind === "working" || d.kind === "exam_day" || d.kind === "half_day" ? "" : "off"}">${d.d}<br><small>${WD_EN[d.wd]}</small></th>`).join("");
     const body = rows
       .map(
         (r) =>
@@ -212,12 +216,12 @@ export function RegisterPage() {
             .join("")}<td class="t">${r.p}</td><td class="t">${r.a}</td><td class="t">${r.monthPct === null ? "" : Math.round(r.monthPct) + "%"}</td></tr>`,
       )
       .join("");
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(label)} · ${MONTH.format(new Date(`${from}T00:00:00Z`))}</title><style>
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(label)} · ${MONTH_EN.format(new Date(`${from}T00:00:00Z`))}</title><style>
 @page{size:A4 landscape;margin:10mm}body{font-family:system-ui,sans-serif;font-size:10px;color:#101828}h1{font-size:15px;margin:0}p{margin:2px 0 10px;color:#5D6674}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #D0D5DD;padding:2px;text-align:center}th{font-size:9px}td.nm{text-align:left;white-space:nowrap;padding:2px 6px}td.n{width:22px}
 .off{background:#F2F4F7}td.absent{color:#B42318;font-weight:700}td.late{color:#B54708;font-weight:700}td.present{color:#3BA672}td.t{font-weight:600}
-</style></head><body><h1>${escapeHtml(label)} · ${MONTH.format(new Date(`${from}T00:00:00Z`))}</h1><p>${escapeHtml(school)} · ${escapeHtml(activeSession?.name ?? "")}</p>
-<table><thead><tr><th>#</th><th>${t.student}</th>${head}<th>P</th><th>A</th><th>%</th></tr></thead><tbody>${body}</tbody></table></body></html>`;
+</style></head><body><h1>${escapeHtml(label)} · ${MONTH_EN.format(new Date(`${from}T00:00:00Z`))}</h1><p>${escapeHtml(school)} · ${escapeHtml(activeSession?.name ?? "")}</p>
+<table><thead><tr><th>#</th><th>Student</th>${head}<th>P</th><th>A</th><th>%</th></tr></thead><tbody>${body}</tbody></table></body></html>`;
     printHtml(html, () => toast.error(attendanceCopy.today.printBlocked));
   };
 

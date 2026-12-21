@@ -1,3 +1,4 @@
+import { intlLocale, pickCopy } from "@/lib/i18n";
 import { formatMoney, fromPaise, toPaise } from "@/lib/money";
 
 export { hasMoney, longDate, shortDate, formatCount } from "@/features/students/desk-list/format";
@@ -26,25 +27,25 @@ export function paise(amount: string | null | undefined): bigint {
   }
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const LONG = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
+/** Month names in the page's language, from Intl so Bangla gets its own. */
+const monthNames = (month: "short" | "long") =>
+  Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat(intlLocale, { month, timeZone: "UTC" }).format(new Date(Date.UTC(2026, i, 1))));
+// English keeps its own short names: en-IN's Intl says "Sept", the desk says "Sep".
+const MONTHS = pickCopy(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], monthNames("short"));
+const LONG = monthNames("long");
 
 /** `2026-10` → `Oct`. */
 export function monthShort(key: string): string {
   return MONTHS[Number(key.slice(5, 7)) - 1] ?? key;
+}
+
+const EN_SHORT = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** A month name the server wrote in English ("Nov", "November") → the page's language. Anything else passes through. */
+export function localMonthLabel(label: string): string {
+  const i = EN_SHORT.indexOf(label.slice(0, 3).toLowerCase());
+  if (i < 0) return label;
+  return label.length <= 4 ? (MONTHS[i] ?? label) : (LONG[i] ?? label);
 }
 
 /** `2026-10` → `October`. */
@@ -77,7 +78,7 @@ export function monthSpan(keys: readonly string[]): string {
     .join(", ");
 }
 
-export const MODE_LABEL: Record<string, string> = {
+const MODE_LABEL_EN: Record<string, string> = {
   cash: "Cash",
   upi: "UPI",
   cheque: "Cheque",
@@ -86,6 +87,16 @@ export const MODE_LABEL: Record<string, string> = {
   dd: "Demand draft",
   online_portal: "Online",
 };
+
+export const MODE_LABEL: Record<string, string> = pickCopy(MODE_LABEL_EN, {
+  cash: "ক্যাশ",
+  upi: "UPI",
+  cheque: "চেক",
+  neft_rtgs: "ব্যাংক ট্রান্সফার",
+  card: "কার্ড",
+  dd: "ডিমান্ড ড্রাফট",
+  online_portal: "অনলাইন",
+});
 
 export function modeLabel(mode: string): string {
   return MODE_LABEL[mode] ?? mode.replace(/_/g, " ");

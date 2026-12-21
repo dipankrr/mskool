@@ -1,9 +1,13 @@
 /**
  * Words on the School settings desk: branches, sessions, admission numbers and notifications.
  */
+import { pickCopy } from "@/lib/i18n";
+
+import { settingsCopyBn } from "./copy.bn";
+
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export const settingsCopy = {
+const settingsCopyEn = {
   noAccess: "You don't have access to this page.",
   cancel: "Cancel",
   save: "Save",
@@ -159,6 +163,7 @@ export const settingsCopy = {
     looksLike: "Looks like",
     next: "Next admission gets",
     nextNone: "Turned off: the office types each number.",
+    saveToSee: "Save to see it",
     saved: "Saved",
     discard: "Discard",
     errors: {
@@ -222,3 +227,7 @@ export const settingsCopy = {
     },
   },
 };
+
+export type SettingsCopyEn = typeof settingsCopyEn;
+
+export const settingsCopy = pickCopy(settingsCopyEn, settingsCopyBn);

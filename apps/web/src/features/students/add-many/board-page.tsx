@@ -48,7 +48,7 @@ export function AddManyBoard() {
         sub={board.data ? c.board.totals(board.data.saved, board.data.draft) : c.sub}
         right={
           <Link href="/students/new" className={btn.ghost}>
-            Admit one student
+            {c.ui.admitOne}
           </Link>
         }
       />
@@ -77,7 +77,7 @@ export function AddManyBoard() {
     return (
       <>
         {head}
-        <Empty title="Couldn't load the board" body={board.error.message} action={<button className={btn.sec} onClick={() => void board.refetch()}>Try again</button>} />
+        <Empty title={c.ui.boardFailed} body={board.error.message} action={<button className={btn.sec} onClick={() => void board.refetch()}>{c.ui.retry}</button>} />
       </>
     );
   }
@@ -85,7 +85,7 @@ export function AddManyBoard() {
     return (
       <>
         {head}
-        <Empty title={c.noClasses} body={c.noClassesBody} action={<Link href="/classes" className={btn.sec}>Classes & subjects</Link>} />
+        <Empty title={c.noClasses} body={c.noClassesBody} action={<Link href="/classes" className={btn.sec}>{c.ui.classesLink}</Link>} />
       </>
     );
   }
@@ -216,7 +216,7 @@ export function AddManyBoard() {
                               )}
                               {canEditSaved ? (
                                 <DropdownMenu>
-                                  <DropdownMenuTrigger className={cn(btn.iconSm, "data-[popup-open]:bg-foreground/5")} aria-label={`More for ${k.className} ${s.sectionName}`}>
+                                  <DropdownMenuTrigger className={cn(btn.iconSm, "data-[popup-open]:bg-foreground/5")} aria-label={c.ui.moreFor(`${k.className} ${s.sectionName}`)}>
                                     <MoreHorizontalIcon />
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end" className="min-w-52">

@@ -1,5 +1,6 @@
 "use client";
 
+import { intlLocale } from "@/lib/i18n";
 import {
   ArrowLeftRightIcon,
   CameraIcon,
@@ -284,7 +285,7 @@ function OverviewTab({ data, row, collectHref, profileHref }: { data: StudentPan
             <div className="min-w-0">
               <b className="block truncate font-semibold">{guardian.name}</b>
               <span className="text-[12.5px] text-muted-foreground tabular-nums">
-                {p.family.relationPhone(guardian.relation ? capitalize(guardian.relation) : null, guardian.phone)}
+                {p.family.relationPhone(guardian.relation ? ((p.family.relations as Record<string, string>)[guardian.relation] ?? capitalize(guardian.relation)) : null, guardian.phone)}
               </span>
             </div>
             {guardian.phone ? (
@@ -387,7 +388,7 @@ function Line({ label, value, tone, strong }: { label: string; value: string; to
   );
 }
 
-const MONTH = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+const MONTH = new Intl.DateTimeFormat(intlLocale, { month: "long", year: "numeric", timeZone: "UTC" });
 
 function AttendanceTab({ data, row }: { data: StudentPanelData; row: RosterRow }) {
   if (data.attendance.state === "hidden") {

@@ -2,6 +2,9 @@
  * Pure helpers for the desk's notification bell (plan:
  * .kilo/plans/2026-11-09-notifications.md). No React, so they are unit-tested.
  */
+import { intlLocale } from "@/lib/i18n";
+
+import { notificationsCopy } from "./copy";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -52,17 +55,17 @@ export function titleWithCount(title: string, n: number): string {
   return `(${n > 99 ? "99+" : n}) ${bare}`;
 }
 
-const DAY = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** "just now", "12 min ago", "3 h ago", "yesterday", else "2 Nov". */
 export function when(at: string, now: Date = new Date()): string {
   const d = new Date(at);
   const mins = Math.floor((now.getTime() - d.getTime()) / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins} min ago`;
-  if (d.toDateString() === now.toDateString()) return `${Math.floor(mins / 60)} h ago`;
+  if (mins < 1) return notificationsCopy.when.justNow;
+  if (mins < 60) return notificationsCopy.when.minAgo(mins);
+  if (d.toDateString() === now.toDateString()) return notificationsCopy.when.hAgo(Math.floor(mins / 60));
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (d.toDateString() === yesterday.toDateString()) return "yesterday";
+  if (d.toDateString() === yesterday.toDateString()) return notificationsCopy.when.yesterday;
   return DAY.format(new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())));
 }

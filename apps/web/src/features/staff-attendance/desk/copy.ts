@@ -1,7 +1,12 @@
 /**
- * Staff attendance's words, all in one place so a later locale swaps this
- * file. Whole phrases only; anything with a number or a name is a function.
+ * Staff attendance's words, all in one place. English here, Bangla in
+ * `copy.bn.ts`; `pickCopy` hands screens the one for the page (lib/i18n.ts).
+ * Whole phrases only; anything with a number or a name is a function.
  */
+import { intlLocale, locale, pickCopy } from "@/lib/i18n";
+
+import { staffAttCopyBn } from "./copy.bn";
+
 const people = (n: number) => (n === 1 ? "1 person" : `${n} people`);
 
 /** 0.5 is "½" and 7.5 is "7½", the way a register writes them. */
@@ -11,10 +16,13 @@ export const num = (n: number): string => {
 };
 const days = (n: number, what = "day") => (n === 0.5 ? `half a ${what}` : `${num(n)} ${what}${n === 1 ? "" : "s"}`);
 
-/** "40 m", "1.9 km". */
-export const metres = (m: number) => (m < 1000 ? `${m} m` : `${(m < 10_000 ? Math.round(m / 100) / 10 : Math.round(m / 1000)).toLocaleString("en-IN")} km`);
+/** "40 m", "1.9 km" (Bangla "40 মি", "1.9 কিমি"). */
+export const metres = (m: number) => {
+  const [short, long] = locale === "bn" ? ["মি", "কিমি"] : ["m", "km"];
+  return m < 1000 ? `${m} ${short}` : `${(m < 10_000 ? Math.round(m / 100) / 10 : Math.round(m / 1000)).toLocaleString(intlLocale)} ${long}`;
+};
 
-export const staffAttCopy = {
+const staffAttCopyEn = {
   people,
   days,
   retry: "Try again",
@@ -33,6 +41,8 @@ export const staffAttCopy = {
   group: { teaching: "Teaching staff", office: "Office staff" },
   groupShort: { teaching: "Teaching", office: "Office" },
   weekdays: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+  /** One-letter heads for the register's day columns. */
+  weekdayLetters: ["S", "M", "T", "W", "T", "F", "S"],
   tabs: { day: "By day", register: "Month register", settings: "Settings" },
 
   status: {
@@ -162,6 +172,8 @@ export const staffAttCopy = {
     print: "Print",
     download: "Download",
     name: "Name",
+    code: "Code",
+    group: "Group",
     worked: "In",
     leave: "Leave",
     unpaid: "Unpaid",
@@ -511,3 +523,7 @@ export const staffAttCopy = {
     badDays: "Use whole or half days, up to 366.",
   },
 } as const;
+
+export type StaffAttCopyEn = typeof staffAttCopyEn;
+
+export const staffAttCopy = pickCopy(staffAttCopyEn, staffAttCopyBn);

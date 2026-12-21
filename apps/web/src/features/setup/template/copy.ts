@@ -1,3 +1,7 @@
+import { pickCopy } from "@/lib/i18n";
+
+import { templateCopyBn } from "./copy.bn";
+
 import type { ApplyFeesOutput, Board, ExamPattern, FeeFrequency } from "@repo/contracts/setup-template";
 
 /**
@@ -9,9 +13,23 @@ const BOARD_NAMES = { cbse: "CBSE", icse: "ICSE", state_wb: "West Bengal Board",
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export const templateCopy = {
-  plural,
+const templateCopyEn = {
   retry: "Try again",
+
+  /** Counted things in the draft summaries. */
+  count: {
+    classes: (n: number) => plural(n, "class", "classes"),
+    sections: (n: number) => plural(n, "section"),
+    subjects: (n: number) => plural(n, "subject"),
+    classSubjects: (n: number) => plural(n, "class subject"),
+    terms: (n: number) => plural(n, "term"),
+    feePlans: (n: number) => plural(n, "fee plan"),
+  },
+  /** "a, b and c". */
+  list: (parts: readonly string[]) => (parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`),
+  listSep: ", ",
+  listAnd: " and ",
+  listEnd: ".",
 
   boards: BOARD_NAMES,
   exams: { two_terms: "Two terms", three_terms: "Three terms", half_annual: "Half-yearly + annual" } satisfies Record<ExamPattern, string>,
@@ -294,7 +312,7 @@ export const templateCopy = {
 
   created: {
     nothing: "Everything in the draft was already there. Nothing new was created.",
-    lead: "Created",
+    made: (list: string) => `Created ${list}.`,
     gradingScale: "a grading scale",
     passRule: "a pass rule",
     calendar: "a calendar",
@@ -303,3 +321,7 @@ export const templateCopy = {
     feesFailed: "Your school was created, but its fees weren't. Your amounts are still here: press Create again to add them.",
   },
 } as const;
+
+export type TemplateCopyEn = typeof templateCopyEn;
+
+export const templateCopy = pickCopy(templateCopyEn, templateCopyBn);

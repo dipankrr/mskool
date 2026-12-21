@@ -3,7 +3,11 @@
  * school looks like, and the draft. Mockup: docs/design/web/prototype/setup-v4.html,
  * frames "start", "school" and "draft".
  */
-export const setupFlowCopy = {
+import { pickCopy } from "@/lib/i18n";
+
+import { setupFlowCopyBn } from "./copy.bn";
+
+const setupFlowCopyEn = {
   messageUs: "Stuck? Message us",
   leave: "Finish later",
   messageUsHref: "mailto:support@mskool.in?subject=School%20setup",
@@ -23,3 +27,7 @@ export const setupFlowCopy = {
   loadError: "Couldn't load your setup.",
   retry: "Try again",
 } as const;
+
+export type SetupFlowCopyEn = typeof setupFlowCopyEn;
+
+export const setupFlowCopy = pickCopy(setupFlowCopyEn, setupFlowCopyBn);

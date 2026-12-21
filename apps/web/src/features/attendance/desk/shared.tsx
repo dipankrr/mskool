@@ -6,6 +6,7 @@ import type { inferRouterOutputs } from "@trpc/server";
 import { useRef } from "react";
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 
+import { intlLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 import { attendanceCopy } from "./copy";
@@ -159,12 +160,12 @@ export function Avatar({ name, seed, size = 30 }: { name: string; seed: string; 
   );
 }
 
-const TIME = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
+const TIME = new Intl.DateTimeFormat(intlLocale, { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
 export const timeOf = (iso: string) => TIME.format(new Date(iso)).toLowerCase().replace(" ", " ");
 
-const DAY_LONG = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
-const DAY_SHORT = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
-const WEEKDAY_SHORT = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+const DAY_LONG = new Intl.DateTimeFormat(intlLocale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+const DAY_SHORT = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", timeZone: "UTC" });
+const WEEKDAY_SHORT = new Intl.DateTimeFormat(intlLocale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 export const dayLong = (iso: string) => DAY_LONG.format(new Date(`${iso}T00:00:00Z`));
 export const dayShort = (iso: string) => DAY_SHORT.format(new Date(`${iso}T00:00:00Z`));
 export const dayWeekShort = (iso: string) => WEEKDAY_SHORT.format(new Date(`${iso}T00:00:00Z`));

@@ -211,13 +211,13 @@ function AddIdDesign({ onClose }: { onClose: () => void }) {
         <div className="grid gap-2 border-t pt-3">
           <b className="text-xs font-semibold tracking-wide text-faint uppercase">{c.newBlank}</b>
           <div className="grid grid-cols-[1fr_160px] gap-2">
-            <Field label="Name">
+            <Field label={c.blankName}>
               <input className={inputClass} value={blankName} onChange={(e) => setBlankName(e.target.value)} maxLength={150} />
             </Field>
-            <Field label="Shape">
+            <Field label={c.shape}>
               <select className={inputClass} value={orientation} onChange={(e) => setOrientation(e.target.value as "landscape" | "portrait")}>
-                <option value="landscape">Landscape</option>
-                <option value="portrait">Portrait</option>
+                <option value="landscape">{c.landscape}</option>
+                <option value="portrait">{c.portrait}</option>
               </select>
             </Field>
           </div>

@@ -8,6 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Spinner } from "@/components/ui/spinner";
 import { Pick, Text } from "@/features/students/profile/fields";
 import { todayIso } from "@/lib/format";
+import { intlLocale } from "@/lib/i18n";
 import { prepareImage, putToUploadLink } from "@/lib/image-upload";
 import { isMoneyString } from "@/lib/money";
 import { useCreateParam } from "@/lib/use-create-param";
@@ -17,7 +18,7 @@ import { useStudentSearch } from "../collect/use-collect";
 import { longDate, monthShort, paise, rupees, rupeesOf, shortDate } from "../format";
 import { Shell } from "../student/dialogs";
 import { Card, CardHead, Seg, Skeleton, Tag, btn, td, th } from "../ui";
-import { setupCopy } from "./copy";
+import { receiptPreviewCopy, setupCopy } from "./copy";
 import { chargedMonthsOf, currentSchoolRule, monthEnd, sessionMonths, type Head, type SetupData, type SetupWrites } from "./use-setup";
 
 const fld = "h-9 rounded-[9px] border border-line-strong bg-card px-2.5 text-[13.5px] outline-none focus:border-primary focus:ring-3 focus:ring-primary/15";
@@ -177,7 +178,7 @@ export function TypesPanel({ data, writes }: { data: SetupData; writes: SetupWri
                 <td className={cn(td, "text-right")}>
                   {data.can.heads ? (
                     <DropdownMenu>
-                      <DropdownMenuTrigger render={<button type="button" className={btn.iconSm} aria-label="More" />}>
+                      <DropdownMenuTrigger render={<button type="button" className={btn.iconSm} aria-label={setupCopy.plans.more} />}>
                         <MoreHorizontalIcon aria-hidden />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
@@ -530,12 +531,12 @@ export function LatePanel({ data, writes }: { data: SetupData; writes: SetupWrit
           {w.charge}{" "}
           {type !== "percentage" ? "₹" : ""}
           <input aria-label={w.amount} value={value} onChange={(e) => setValue(e.target.value)} className={cn(inl, "w-20 text-right")} />{" "}
-          <select aria-label="How" value={type} onChange={(e) => setType(e.target.value)} className={inl}>
+          <select aria-label={w.howLabel} value={type} onChange={(e) => setType(e.target.value)} className={inl}>
             <option value="flat">{w.types.flat}</option>
             <option value="percentage">{w.types.percentage}</option>
             <option value="per_day">{w.types.per_day}</option>
           </select>{" "}
-          <select aria-label="Per" value={per} onChange={(e) => setPer(e.target.value)} className={inl}>
+          <select aria-label={w.perLabel} value={per} onChange={(e) => setPer(e.target.value)} className={inl}>
             <option value="month">{w.per.month}</option>
             <option value="fee">{w.per.fee}</option>
           </select>{" "}
@@ -575,7 +576,7 @@ export function LatePanel({ data, writes }: { data: SetupData; writes: SetupWrit
                   <div>
                     <b className="font-semibold">{w.planRule(data.structures?.find((s) => s.id === r.feeStructureId)?.name ?? "—")}</b>
                     <span className="block text-muted-foreground">
-                      {r.calculationType === "percentage" ? `${Number(r.value)}%` : rupees(r.value)} {w.types[r.calculationType]?.replace(/^[₹%] /, "")} · {w.after} {r.gracePeriodDays} {w.days}
+                      {r.calculationType === "percentage" ? `${Number(r.value)}%` : rupees(r.value)} {w.types[r.calculationType]?.replace(/^[₹%] /, "")} · {w.after} {r.gracePeriodDays} {w.days} {w.ofDue}
                       {r.maxLateFee ? ` · ${w.upTo} ${rupees(r.maxLateFee)}` : ""}
                     </span>
                   </div>
@@ -631,7 +632,7 @@ function PlanRuleDialog({ data, writes, onClose }: { data: SetupData; writes: Se
   return (
     <Shell title={w.dialog} confirm={w.save} pending={writes.addLateRule.isPending} disabled={!valid} onClose={onClose} onSubmit={() => void submit().catch(() => undefined)}>
       <Pick id="pr-plan" label={w.plan} value={plan} placeholder={w.plan} options={(data.structures ?? []).map((s) => ({ value: s.id, label: s.name }))} onChange={setPlan} />
-      <Pick id="pr-type" label="How" value={type} placeholder="How" options={Object.entries(w.types).map(([value, label]) => ({ value, label }))} onChange={setType} />
+      <Pick id="pr-type" label={w.howLabel} value={type} placeholder={w.howLabel} options={Object.entries(w.types).map(([value, label]) => ({ value, label }))} onChange={setType} />
       <div className="grid grid-cols-3 gap-3">
         <Text id="pr-value" label={w.amount} value={value} onChange={setValue} />
         <Text id="pr-grace" label={w.grace} value={grace} onChange={setGrace} inputMode="numeric" />
@@ -857,7 +858,7 @@ export function DuesPanel({ data, writes }: { data: SetupData; writes: SetupWrit
         ) : null}
         {run ? (
           <p className="mt-2.5 text-xs text-muted-foreground">
-            {run.status === "running" ? w.running : w.lastRun(new Date(run.startedAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }), run.studentCount, run.failedCount)}
+            {run.status === "running" ? w.running : w.lastRun(new Date(run.startedAt).toLocaleString(intlLocale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }), run.studentCount, run.failedCount)}
           </p>
         ) : null}
       </div>
@@ -948,7 +949,7 @@ export function ReceiptsPanel({ data, writes }: { data: SetupData; writes: Setup
     setUploading(true);
     try {
       const image = await prepareImage(file, 1200, "png");
-      if (!image) throw new Error("This image can't be read.");
+      if (!image) throw new Error(setupCopy.receipts.badImage);
       const ticket = await writes.imageUpload.mutateAsync({ ...writes.scope(), data: { kind: "upi_qr", file: { contentType: image.contentType, sizeBytes: image.sizeBytes } } });
       await putToUploadLink(ticket, image);
       setQrId(ticket.objectId);
@@ -1023,7 +1024,7 @@ export function ReceiptsPanel({ data, writes }: { data: SetupData; writes: Setup
 }
 
 function ReceiptPaper({ header, sub, footer, number, words, qr }: { header: string; sub: string; footer: string; number: string; words: boolean; qr: boolean }) {
-  const w = setupCopy.receipts.preview;
+  const w = receiptPreviewCopy;
   const today = useMemo(() => longDate(todayIso()), []);
   const line = "flex justify-between border-b border-dashed border-line-strong py-[5px]";
   return (

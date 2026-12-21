@@ -133,7 +133,7 @@ export function rowsToCsv(
     row.className ?? "",
     row.sectionName ?? "",
     row.rollNumber ?? "",
-    rowPills(row).map((p) => p.label).join("; ") || (row.enrollmentStatus ? capitalize(row.enrollmentStatus) : ""),
+    rowPills(row).map((p) => p.label).join("; ") || (row.enrollmentStatus ? (row.enrollmentStatus === "active" ? deskCopy.panel.studying : ((deskCopy.row.status as Record<string, string>)[row.enrollmentStatus] ?? capitalize(row.enrollmentStatus))) : ""),
     ...(visible.guardian ? [row.guardian?.name ?? "", row.guardian?.phone ?? ""] : []),
     ...(visible.attendance ? [row.attendancePercent == null ? "" : String(row.attendancePercent)] : []),
     ...(visible.dues ? [row.dues?.amount ?? ""] : []),

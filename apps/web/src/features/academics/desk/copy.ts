@@ -1,12 +1,16 @@
 /**
- * Classes & subjects desk strings (web). English only for now; a later locale
- * swaps this module's values. Anything with a number is a function, never a
+ * Classes & subjects desk strings (web). The Bangla twin is in copy.bn.ts;
+ * pickCopy hands screens the right one. Anything with a number is a function, never a
  * stitched fragment.
  */
 
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}`;
+import { intlLocale, pickCopy } from "@/lib/i18n";
 
-export const academicsCopy = {
+import { academicsCopyBn } from "./copy.bn";
+
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString(intlLocale)} ${n === 1 ? one : many}`;
+
+const academicsCopyEn = {
   noAccess: "You don't have access to this page.",
   noSession: "Pick a session first. Sections, subjects for a class, teachers and terms all belong to a session.",
   comingSoon: "Coming soon",
@@ -22,7 +26,6 @@ export const academicsCopy = {
   optional: "Optional",
   none: "—",
 
-  plural,
   nStudents: (n: number) => plural(n, "student", "students"),
   nSections: (n: number) => plural(n, "section", "sections"),
   nClasses: (n: number) => plural(n, "class", "classes"),
@@ -358,3 +361,7 @@ export const academicsCopy = {
     add: "Add term",
   },
 } as const;
+
+export type AcademicsCopyEn = typeof academicsCopyEn;
+
+export const academicsCopy = pickCopy(academicsCopyEn, academicsCopyBn);

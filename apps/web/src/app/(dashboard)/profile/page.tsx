@@ -41,7 +41,7 @@ export default function ProfilePage() {
         </CardHeader>
         <CardContent>
           <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[8rem_1fr]">
-            <dt className="text-muted-foreground text-sm">Name</dt>
+            <dt className="text-muted-foreground text-sm">{copy.misc.name}</dt>
             <dd className="text-sm">{me.user.name}</dd>
 
             <dt className="text-muted-foreground text-sm">{copy.auth.email}</dt>
@@ -53,9 +53,7 @@ export default function ProfilePage() {
       <Card>
         <CardHeader>
           <CardTitle>{copy.profile.access}</CardTitle>
-          <CardDescription>
-            What your school has given you permission to do.
-          </CardDescription>
+          <CardDescription>{copy.profile.accessHelp}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
@@ -63,7 +61,7 @@ export default function ProfilePage() {
             <div className="flex flex-wrap gap-1.5">
               {membership.roleTypes.map((role) => (
                 <Badge key={role} variant="secondary">
-                  {role.replaceAll("_", " ")}
+                  {(copy.staff.roles as Record<string, string>)[role] ?? role.replaceAll("_", " ")}
                 </Badge>
               ))}
             </div>

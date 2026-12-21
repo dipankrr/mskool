@@ -1,10 +1,15 @@
 /**
  * Words on the Staff desk: the staff list, a person's page and the Roles page.
- * One module so a later i18n pass finds every string in one place.
+ * English here, Bangla in `copy.bn.ts`; `pickCopy` hands screens the one
+ * for the page (lib/i18n.ts).
  */
+import { pickCopy } from "@/lib/i18n";
+
+import { staffCopyBn } from "./copy.bn";
+
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export const staffCopy = {
+const staffCopyEn = {
   noAccess: "You don't have access to staff records.",
   cancel: "Cancel",
   save: "Save",
@@ -112,6 +117,8 @@ export const staffCopy = {
     historyNone: "Nothing yet.",
     historyBy: (name: string) => `by ${name}`,
     historySelf: "by themselves",
+    showLess: "Show less",
+    showAll: (n: number) => `Show all ${n}`,
     leaveBanner: (until: string | null) => (until ? `On leave till ${until}.` : "On leave."),
     leaveCover: "Cover their classes in Teaching.",
     suspendedBanner: "Suspended. They can't sign in until it is lifted.",
@@ -136,6 +143,10 @@ export const staffCopy = {
     phoneHere: (name: string | null) => (name ? `Already used by ${name}` : "Already used here"),
     phoneElsewhere: "Already used in another school",
     phoneInvalid: "Enter 10 digits",
+    required: "Required",
+    emailInvalid: "Not an email address",
+    pincodeInvalid: "A pincode is 6 digits",
+    photoBad: "This image can't be read. Try a JPG or PNG.",
     code: "Employee code",
     codeHint: "Can't be changed later",
     job: "Job title",
@@ -329,6 +340,13 @@ export const staffCopy = {
     endsOn: (d: string) => `ends ${d}`,
     endedOn: (d: string) => `ended ${d}`,
     selectAll: "All",
+    selectNone: "None",
+    teachingHead: "Teaching",
+    leaveUnsaved: "Leave without saving your changes?",
     teacherNote: "Teachers aren't a role here. Teaching access comes from Teaching.",
   },
 };
+
+export type StaffCopyEn = typeof staffCopyEn;
+
+export const staffCopy = pickCopy(staffCopyEn, staffCopyBn);

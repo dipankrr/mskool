@@ -1,3 +1,4 @@
+import { intlLocale } from "@/lib/i18n";
 import { compareMoney, formatMoney } from "@/lib/money";
 import { todayIso } from "@/lib/format";
 
@@ -7,19 +8,19 @@ import { todayIso } from "@/lib/format";
  * through Intl with the zone pinned to UTC so a calendar day never slips.
  */
 
-const COUNT = new Intl.NumberFormat("en-IN");
-const DAY_MONTH = new Intl.DateTimeFormat("en-IN", {
+const COUNT = new Intl.NumberFormat(intlLocale);
+const DAY_MONTH = new Intl.DateTimeFormat(intlLocale, {
   day: "numeric",
   month: "short",
   timeZone: "UTC",
 });
-const DAY_MONTH_YEAR = new Intl.DateTimeFormat("en-IN", {
+const DAY_MONTH_YEAR = new Intl.DateTimeFormat(intlLocale, {
   day: "numeric",
   month: "short",
   year: "numeric",
   timeZone: "UTC",
 });
-const MONTH_YEAR = new Intl.DateTimeFormat("en-IN", {
+const MONTH_YEAR = new Intl.DateTimeFormat(intlLocale, {
   month: "short",
   year: "numeric",
   timeZone: "UTC",

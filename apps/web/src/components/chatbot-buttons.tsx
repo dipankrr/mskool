@@ -3,6 +3,7 @@
 import { ExternalLinkIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { copy } from "@/lib/copy";
 import { cn } from "@/lib/utils";
 
 /**
@@ -30,15 +31,15 @@ export function ChatbotButtons({ question, className, buttonClassName }: { quest
     window.open(inLink ? url : bot.link(""), "_blank", "noopener,noreferrer");
     toast.success(
       inLink
-        ? `${bot.name} opened with the question. Attach the photo there.`
-        : `Question copied. In ${bot.name}, paste it (Ctrl V) and attach the photo.`,
+        ? copy.misc.botOpened(bot.name)
+        : copy.misc.botCopied(bot.name),
     );
   };
   return (
     <div className={cn("flex flex-wrap items-center gap-2", className)}>
       {BOTS.map((b) => (
         <button key={b.name} type="button" className={buttonClassName} onClick={() => open(b)}>
-          Ask {b.name}
+          {copy.misc.askBot(b.name)}
           <ExternalLinkIcon />
         </button>
       ))}

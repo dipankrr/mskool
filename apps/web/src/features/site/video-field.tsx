@@ -1,5 +1,7 @@
 "use client";
 
+import { siteCopy } from "./copy";
+
 import { Input } from "@/components/ui/input";
 
 /**
@@ -35,26 +37,26 @@ export function VideoIdField({ value, onChange }: { value: string; onChange: (ne
           // passes through so the contract (not an empty box) judges it.
           onChange(id ?? raw);
         }}
-        placeholder="YouTube video ID or link — e.g. dQw4w9WgXcQ"
+        placeholder={siteCopy.videoPlaceholder}
         className="font-mono text-xs"
       />
       <p className="text-xs text-muted-foreground">
         {valid ? (
           <>
-            Video:{" "}
+            {siteCopy.videoLabel}{" "}
             <a
               href={`https://www.youtube.com/watch?v=${value.trim()}`}
               target="_blank"
               rel="noopener noreferrer"
               className="font-semibold text-[var(--site-accent)] hover:underline"
             >
-              watch on YouTube
+              {siteCopy.watchOnYoutube}
             </a>
           </>
         ) : value.trim() === "" ? (
-          "Empty shows no video. Paste a link or an 11-character ID."
+          siteCopy.videoEmpty
         ) : (
-          "Not a recognizable YouTube ID or link — saving will refuse it."
+          siteCopy.videoInvalid
         )}
       </p>
     </div>

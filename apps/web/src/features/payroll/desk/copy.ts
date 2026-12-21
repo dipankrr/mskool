@@ -1,12 +1,18 @@
 /**
- * Payroll's words, all in one place so a later locale swaps this file. Whole
- * phrases only; anything with a number or a name is a function.
+ * Payroll's words, all in one place. English here, Bangla in `copy.bn.ts`;
+ * `pickCopy` hands screens the one for the page (lib/i18n.ts). Whole phrases
+ * only; anything with a number or a name is a function. Printed slips are
+ * rendered by the server and stay English.
  */
+import { pickCopy } from "@/lib/i18n";
+
+import { payrollCopyBn } from "./copy.bn";
+
 const people = (n: number) => (n === 1 ? "1 person" : `${n} people`);
 /** 1 → "1 day", 1.5 → "1½ days", 0.5 → "half a day". */
 const days = (n: number) => (n === 0.5 ? "half a day" : `${Number.isInteger(n) ? n : `${Math.floor(n)}½`} ${n === 1 ? "day" : "days"}`);
 
-export const payrollCopy = {
+const payrollCopyEn = {
   people,
   days,
   retry: "Try again",
@@ -561,6 +567,7 @@ export const payrollCopy = {
     paidOld: "Paid, from before mskool",
     by: (name: string) => `by ${name}`,
     file: (y: number) => `salary-ledger-${y}-${y + 1}.csv`,
+    yearCode: "Code",
     csv: ["Date", "Person", "Employee code", "What", "Pay added", "Paid", "Advance", "Note", "Typed by"],
   },
 
@@ -778,6 +785,7 @@ export const payrollCopy = {
     allAtOnce: "All at once",
     gridNoteFull: "Paid last month is only for checking, and isn't kept. Leave it empty for someone new.",
     gridNote: "ESI and TDS are on each person's salary page. Leave the last three columns empty if nothing is owed.",
+    gridNoteOld: "ESI and TDS are on each person's salary page. Leave the From before mskool columns empty if nothing is owed.",
     own: "The org admin types yours",
     first: "Which month should payroll start with?",
     firstOptions: {
@@ -803,3 +811,7 @@ export const payrollCopy = {
     clear: "Clear all",
   },
 };
+
+export type PayrollCopyEn = typeof payrollCopyEn;
+
+export const payrollCopy = pickCopy(payrollCopyEn, payrollCopyBn);

@@ -572,7 +572,7 @@ export function DesignCanvas(props: Props) {
         >
           <iframe
             ref={frame}
-            title="Report card preview"
+            title={RC.previewFrame}
             srcDoc={firstHtml}
             onLoad={() => {
               lastBody.current = between(firstHtml, "body");

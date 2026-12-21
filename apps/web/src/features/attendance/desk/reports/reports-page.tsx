@@ -8,11 +8,12 @@ import { toast } from "sonner";
 import { Card, Seg, Skeleton, Tabs, btn, td, th } from "@/features/fees/desk/ui";
 import { printHtml, toCsv } from "@/features/fees/desk/format";
 import { useActiveContext } from "@/features/session/active-context";
+import { intlLocale } from "@/lib/i18n";
 import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
-import { attendanceCopy } from "../copy";
+import { attendanceCopy, attendancePrintCopy } from "../copy";
 import { dayListHtml } from "../print";
 import { useSectionOptions } from "../section-picker";
 import { Avatar, STATUSES, addDaysIso, dayWeekShort, sectionLabel, type DayListRow } from "../shared";
@@ -20,7 +21,7 @@ import { useOpenStudent } from "../student-sheet";
 
 const t = attendanceCopy.reports;
 type Tab = "low" | "monthly" | "daily";
-const MONTH_SHORT = new Intl.DateTimeFormat("en-IN", { month: "short", timeZone: "UTC" });
+const MONTH_SHORT = new Intl.DateTimeFormat(intlLocale, { month: "short", timeZone: "UTC" });
 
 function download(name: string, text: string) {
   const blob = new Blob([text], { type: "text/csv;charset=utf-8" });
@@ -124,7 +125,7 @@ function LowTab() {
                           ) : (
                             <Link href={`/students/${r.id}`} className="block font-semibold hover:underline">{name(r)}</Link>
                           )}
-                          <span className="text-[12.5px] text-muted-foreground">{r.rollNumber ? `Roll ${r.rollNumber}` : r.admissionNumber}</span>
+                          <span className="text-[12.5px] text-muted-foreground">{r.rollNumber ? attendanceCopy.today.roll(r.rollNumber) : r.admissionNumber}</span>
                         </div>
                       </div>
                     </td>
@@ -251,10 +252,12 @@ function DailyTab() {
     return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   }, [data.data]);
   const label = (k: string) => STATUSES.find((s) => s.key === k)?.label ?? k;
+  // Exported files stay English, like the printed lists.
+  const csvMark = (k: string) => ({ present: attendancePrintCopy.status.present, late: attendancePrintCopy.status.late, absent: attendancePrintCopy.status.absent, on_leave: attendancePrintCopy.status.onLeave, half_day: attendancePrintCopy.status.halfDay })[k] ?? k;
   const exportCsv = () =>
     download(
       t.csvDaily(from, to),
-      toCsv(["Date", "Section", "Roll", "Student", "Admission no.", "Mark", "Days running"], (data.data ?? []).map((r) => [r.date, sectionLabel(r.className, r.sectionName), r.rollNumber ?? "", r.name, r.admissionNumber, label(r.status), r.absentRun ? String(r.absentRun) : ""])),
+      toCsv(["Date", "Section", "Roll", "Student", "Admission no.", "Mark", "Days running"], (data.data ?? []).map((r) => [r.date, sectionLabel(r.className, r.sectionName), r.rollNumber ?? "", r.name, r.admissionNumber, csvMark(r.status), r.absentRun ? String(r.absentRun) : ""])),
     );
   const print = () => {
     const school = schools.find((s) => s.id === schoolId)?.name ?? "";

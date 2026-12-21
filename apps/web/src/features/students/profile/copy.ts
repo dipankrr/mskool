@@ -4,10 +4,13 @@
  * Whole sentences, each a small function of its numbers and names, so word
  * order and plurals stay inside one entry.
  */
+import { pickCopy } from "@/lib/i18n";
+
+import { profileCopyBn } from "./copy.bn";
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
-export const profileCopy = {
+const profileCopyEn = {
   back: "Students",
   loading: "Loading the student…",
   notFound: "This student could not be found, or is not in your branch.",
@@ -327,3 +330,7 @@ export const profileCopy = {
     revokeConfirm: "Revoke",
   },
 } as const;
+
+export type ProfileCopyEn = typeof profileCopyEn;
+
+export const profileCopy = pickCopy(profileCopyEn, profileCopyBn);

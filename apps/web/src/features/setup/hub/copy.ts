@@ -1,5 +1,9 @@
 import type { SetupModuleKey } from "@repo/contracts";
 
+import { locale, pickCopy } from "@/lib/i18n";
+
+import { MODULE_NAMES_BN, STEP_TEXT_BN, setupCopyBn } from "./copy.bn";
+
 /**
  * Words for the setup hub (ADR-087, mockup docs/design/web/prototype/setup-v4.html frame 4).
  * Each step has a title, where it's done, and for the ones that need the school,
@@ -12,7 +16,7 @@ import type { SetupModuleKey } from "@repo/contracts";
  */
 export type StepCopy = { title: string; cta: string; act: (step: { warn: boolean }) => string; href: string; time?: string; why?: string };
 
-export const STEPS: Record<string, StepCopy> = {
+const STEPS_EN: Record<string, StepCopy> = {
   "school.details": { title: "School details", cta: "Fill them in", act: () => "/branches?create=details", href: "/branches", time: "2 min", why: "Phone and address print on receipts and report cards." },
   "school.admissionNumbers": { title: "Admission numbers", cta: "Review", act: () => "/admission-numbers", href: "/admission-numbers" },
   "session.create": { title: "Session", cta: "Add session", act: () => "/setup/start", href: "/sessions", time: "1 min", why: "Every class, fee and mark belongs to a session." },
@@ -53,7 +57,7 @@ export const STEPS: Record<string, StepCopy> = {
   "payroll.dueDay": { title: "Pay day", cta: "Review", act: () => "/payroll/settings", href: "/payroll/settings" },
 };
 
-export const MODULES: { key: SetupModuleKey; name: string; hue: string }[] = [
+const MODULES_EN: { key: SetupModuleKey; name: string; hue: string }[] = [
   { key: "school", name: "School details", hue: "settings" },
   { key: "session", name: "Session and classes", hue: "classes" },
   { key: "people", name: "People", hue: "students" },
@@ -65,7 +69,24 @@ export const MODULES: { key: SetupModuleKey; name: string; hue: string }[] = [
   { key: "payroll", name: "Payroll", hue: "fees" },
 ];
 
-export const setupCopy = {
+/** The words of a step a person reads; routes stay in `STEPS_EN`. */
+export type StepText = Pick<StepCopy, "title" | "cta" | "time" | "why">;
+
+export const STEPS: Record<string, StepCopy> =
+  locale === "bn"
+    ? Object.fromEntries(Object.entries(STEPS_EN).map(([k, v]) => [k, { ...v, ...STEP_TEXT_BN[k] }]))
+    : STEPS_EN;
+
+export const MODULES: { key: SetupModuleKey; name: string; hue: string }[] =
+  locale === "bn" ? MODULES_EN.map((m) => ({ ...m, name: MODULE_NAMES_BN[m.key] ?? m.name })) : MODULES_EN;
+
+/** The server names a blocking step by its English title; show it in the page's language. */
+export function stepTitle(englishTitle: string): string {
+  const key = Object.keys(STEPS_EN).find((k) => STEPS_EN[k]!.title === englishTitle);
+  return key ? STEPS[key]!.title : englishTitle;
+}
+
+const setupCopyEn = {
   title: (school: string) => `Set up ${school}`,
   lede: "Each step shows what's true in your school right now. Do them in any order.",
   template: "Templates and copying",
@@ -140,3 +161,7 @@ export const setupCopy = {
   navLabel: "Set up your school",
   navSub: (done: number, total: number) => `${done} of ${total} done`,
 };
+
+export type SetupCopyEn = typeof setupCopyEn;
+
+export const setupCopy = pickCopy(setupCopyEn, setupCopyBn);

@@ -240,14 +240,14 @@ export function DraftStep({
 
 function Summary({ draft, already, feePlans }: { draft: TemplateDraft; already: Already; feePlans: number }) {
   const all = summaryParts(draft);
-  const parts = [...(already.terms ? all.slice(0, -1) : all), ...(already.calendar ? [] : [D.oneCalendar]), ...(already.scale ? [] : [D.oneGradingScale]), ...(already.rule ? [] : [D.onePassRule]), ...(feePlans ? [t.plural(feePlans, "fee plan")] : [])];
+  const parts = [...(already.terms ? all.slice(0, -1) : all), ...(already.calendar ? [] : [D.oneCalendar]), ...(already.scale ? [] : [D.oneGradingScale]), ...(already.rule ? [] : [D.onePassRule]), ...(feePlans ? [t.count.feePlans(feePlans)] : [])];
   return (
     <>
       {D.creates}{" "}
       {parts.map((p, i) => (
         <Fragment key={p}>
           <b className="font-semibold text-foreground">{p}</b>
-          {i < parts.length - 2 ? ", " : i === parts.length - 2 ? " and " : "."}
+          {i < parts.length - 2 ? t.listSep : i === parts.length - 2 ? t.listAnd : t.listEnd}
         </Fragment>
       ))}
     </>

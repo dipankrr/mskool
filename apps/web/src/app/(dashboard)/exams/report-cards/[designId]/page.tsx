@@ -8,6 +8,7 @@ import { REPORT_CARD_STARTERS } from "@repo/contracts/report-card-starters";
 
 import { EmptyState } from "@/components/empty-state";
 import { buttonVariants } from "@/components/ui/button";
+import { copy } from "@/lib/copy";
 import { Spinner } from "@/components/ui/spinner";
 import { RC } from "@/features/report-cards/copy";
 import { ReportCardEditor, type Draft } from "@/features/report-cards/editor";
@@ -43,8 +44,8 @@ export default function ReportCardDesignPage() {
   if (!initial) {
     return (
       <EmptyState
-        title="That design wasn't found"
-        description="It may have been removed."
+        title={copy.misc.designNotFoundTitle}
+        description={copy.misc.designNotFoundBody}
         action={
           <Link href="/print/designs#report" className={buttonVariants({ variant: "outline" })}>
             {RC.back}

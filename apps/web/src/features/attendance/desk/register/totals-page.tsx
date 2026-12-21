@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Note } from "@/features/exams/desk/ui";
 import { Card, Skeleton, btn } from "@/features/fees/desk/ui";
 import { useActiveContext } from "@/features/session/active-context";
+import { intlLocale } from "@/lib/i18n";
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
@@ -19,14 +20,14 @@ import { useSectionRoster } from "../roster";
 import { SectionPicker, useSectionOptions } from "../section-picker";
 
 const t = attendanceCopy.totals;
-const MON = new Intl.DateTimeFormat("en-IN", { month: "short", timeZone: "UTC" });
-const YEAR = new Intl.DateTimeFormat("en-IN", { year: "numeric", timeZone: "UTC" });
+const MON = new Intl.DateTimeFormat(intlLocale, { month: "short", timeZone: "UTC" });
+const YEAR = new Intl.DateTimeFormat(intlLocale, { year: "numeric", timeZone: "UTC" });
 const BATCH = 14;
 const monthEnd = (month: string) => {
   const [y, m] = month.split("-").map(Number);
   return new Date(Date.UTC(y!, m!, 0)).toISOString().slice(0, 10);
 };
-const LONG = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const LONG = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 /**
  * TYPED TOTALS (ADR-087, release 2). One section, every month before mskool:

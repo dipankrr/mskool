@@ -12,7 +12,7 @@ import { todayIso } from "@/lib/format";
 import { compareMoney, isMoneyString, subtractMoney } from "@/lib/money";
 
 import { feesCopy } from "../copy";
-import { rupees } from "../format";
+import { MODE_LABEL, rupees } from "../format";
 import { Seg } from "../ui";
 import { dueName, type Concession, type Due, type Payment, type Summary, useStudentFeeWrites } from "./use-student-fees";
 
@@ -87,16 +87,16 @@ export function Shell({
 
 const CONCESSION_TYPES = Object.entries(feesCopy.student.concessions.types).map(([value, label]) => ({ value, label }));
 const COUNTER_MODES: Option[] = [
-  { value: "cash", label: "Cash" },
-  { value: "upi", label: "UPI" },
-  { value: "card", label: "Card" },
-  { value: "neft_rtgs", label: "Bank transfer" },
+  { value: "cash", label: MODE_LABEL.cash! },
+  { value: "upi", label: MODE_LABEL.upi! },
+  { value: "card", label: MODE_LABEL.card! },
+  { value: "neft_rtgs", label: MODE_LABEL.neft_rtgs! },
 ];
 const REFUND_MODES: Option[] = [
-  { value: "cash", label: "Cash" },
-  { value: "upi", label: "UPI" },
-  { value: "neft_rtgs", label: "Bank transfer" },
-  { value: "cheque", label: "Cheque" },
+  { value: "cash", label: MODE_LABEL.cash! },
+  { value: "upi", label: MODE_LABEL.upi! },
+  { value: "neft_rtgs", label: MODE_LABEL.neft_rtgs! },
+  { value: "cheque", label: MODE_LABEL.cheque! },
 ];
 
 export function StudentFeeDialog({

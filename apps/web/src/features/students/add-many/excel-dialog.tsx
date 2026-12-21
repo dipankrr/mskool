@@ -99,7 +99,7 @@ export function ExcelDialog({
       }
       if (!out.ours) rememberColumns(schoolId, out.headers, cols);
       await onImport(made.rows);
-      toast.success(`${made.rows.length} added to the sheet`, made.unknownSection > 0 ? { description: c.excel.noSection(made.unknownSection) } : undefined);
+      toast.success(c.ui.addedToSheet(made.rows.length), made.unknownSection > 0 ? { description: c.excel.noSection(made.unknownSection) } : undefined);
       onClose();
     } catch (e) {
       setError(errorMessage(e));
@@ -272,4 +272,4 @@ export function ExcelDialog({
   );
 }
 
-export const fieldLabel = (key: string) => (key === "section" ? "Section" : draftField(key as never).label);
+export const fieldLabel = (key: string) => (key === "section" ? c.sheet.section : draftField(key as never).label);

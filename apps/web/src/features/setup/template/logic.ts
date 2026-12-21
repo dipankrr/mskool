@@ -524,31 +524,30 @@ export function termProblems(draft: TemplateDraft) {
 
 /** "Created 13 classes, 26 sections, … and a grading scale." */
 export function createdMessage(out: ApplyTemplateOutput): string {
-  const p = t.plural;
+  const p = t.count;
   const parts = [
-    out.classes ? p(out.classes, "class", "classes") : null,
-    out.sections ? p(out.sections, "section") : null,
-    out.subjects ? p(out.subjects, "subject") : null,
-    out.classSubjects ? p(out.classSubjects, "class subject") : null,
-    out.terms ? p(out.terms, "term") : null,
+    out.classes ? p.classes(out.classes) : null,
+    out.sections ? p.sections(out.sections) : null,
+    out.subjects ? p.subjects(out.subjects) : null,
+    out.classSubjects ? p.classSubjects(out.classSubjects) : null,
+    out.terms ? p.terms(out.terms) : null,
     out.calendar ? t.created.calendar : null,
     out.gradingScale ? t.created.gradingScale : null,
     out.passRule ? t.created.passRule : null,
   ].filter((x): x is string => Boolean(x));
   if (parts.length === 0) return t.created.nothing;
-  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
-  return `${t.created.lead} ${list}.`;
+  return t.created.made(t.list(parts));
 }
 
 /** "Creates N classes, …" for the apply bar. */
 export function summaryParts(draft: TemplateDraft): string[] {
   const n = counts(draft);
-  const p = t.plural;
+  const p = t.count;
   return [
-    p(n.classes, "class", "classes"),
-    p(n.sections, "section"),
-    p(n.subjects, "subject"),
-    p(n.classSubjects, "class subject"),
-    p(n.terms, "term"),
+    p.classes(n.classes),
+    p.sections(n.sections),
+    p.subjects(n.subjects),
+    p.classSubjects(n.classSubjects),
+    p.terms(n.terms),
   ];
 }

@@ -218,7 +218,7 @@ export function DraftSheetPage() {
       });
       if (patches.length === 0 && adds.length === 0) return;
       draft.change(patches, adds);
-      toast.success(c.sheet.pasted(count, adds.length), headerMode ? { description: `Columns matched by their headers: ${guesses.filter(Boolean).map((g) => (g === "section" ? "Section" : draftField(g as DraftFieldKey).short)).join(", ")}` } : undefined);
+      toast.success(c.sheet.pasted(count, adds.length), headerMode ? { description: c.ui.matchedHeaders(guesses.filter(Boolean).map((g) => (g === "section" ? c.sheet.section : draftField(g as DraftFieldKey).short)).join(", ")) } : undefined);
     },
     [shown, columns, lastPosition, find, sectionParam, draft, blankRow],
   );
@@ -333,7 +333,7 @@ export function DraftSheetPage() {
   const rowMenu = useCallback(
     (rowId: string) => (
       <DropdownMenu>
-        <DropdownMenuTrigger className={cn(btn.iconSm, "size-6 rounded-md")} aria-label="Row actions">
+        <DropdownMenuTrigger className={cn(btn.iconSm, "size-6 rounded-md")} aria-label={c.ui.rowActions}>
           <MoreHorizontalIcon />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="min-w-44">
@@ -391,7 +391,7 @@ export function DraftSheetPage() {
     return (
       <>
         {crumbs}
-        <Empty className="mt-6" title="Couldn't open this sheet" body={draft.sheet.error.message} action={<button className={btn.sec} onClick={() => void draft.sheet.refetch()}>Try again</button>} />
+        <Empty className="mt-6" title={c.ui.sheetFailed} body={draft.sheet.error.message} action={<button className={btn.sec} onClick={() => void draft.sheet.refetch()}>{c.ui.retry}</button>} />
       </>
     );
   }
@@ -422,7 +422,7 @@ export function DraftSheetPage() {
   const gridRows: GridRow[] = steady(steadyRows.current, shown.map((r) => ({
     id: r.id,
     lead: lead(r),
-    leadTitle: r.page || r.line ? `Page ${r.page ?? 1}, line ${r.line ?? "?"}` : undefined,
+    leadTitle: c.fix.line(r.page, r.line) ?? undefined,
     values: r.values,
     sectionId: r.sectionId,
     marks: marksOf(oneEach(problems.get(r.id) ?? [])),
@@ -535,7 +535,7 @@ export function DraftSheetPage() {
                 ) : filled.length > 0 ? (
                   <span className="ml-1 inline-flex items-center gap-1 text-[12.5px] font-semibold text-primary-strong">
                     <CheckCircle2Icon className="size-3.5" />
-                    All ready
+                    {c.ui.allReady}
                   </span>
                 ) : null}
               </div>
@@ -551,7 +551,7 @@ export function DraftSheetPage() {
               reads={sel && selRaw ? readsAs(sel.key, selRaw, sectionName) : null}
               problem={selProblem?.message ?? null}
               tone={selProblem ? (selProblem.kind === "unsure" || selProblem.kind === "missing_line" || SAME_KINDS.includes(selProblem.kind) ? "amber" : "red") : null}
-              idle={filled.length === 0 ? c.sheet.readOnlyNote : "Click a cell to see what it reads as. F8 goes to the next cell to fix."}
+              idle={filled.length === 0 ? c.sheet.readOnlyNote : c.ui.idle}
               action={
                 selRow && sel && selProblem?.kind === "unsure" ? (
                   <button
@@ -607,7 +607,7 @@ export function DraftSheetPage() {
                   {sections.map((s) => `${s.name}: ${filled.filter((r) => r.sectionId === s.id).length}`).join(" · ")}
                 </span>
               ) : null}
-              <span className="ml-auto hidden lg:inline">Enter ↓ · Tab → · Ctrl V paste · Ctrl Z undo · F8 next to fix</span>
+              <span className="ml-auto hidden lg:inline">{c.ui.keysLine}</span>
             </div>
           </>
         ) : (
@@ -797,7 +797,7 @@ function SameDialog({
                     <td className="px-3 py-1.5">{a || <span className="text-faint">—</span>}</td>
                     {otherHead ? (
                       <td className={cn("px-3 py-1.5", b && a && b !== a && "font-semibold text-caution")}>
-                        {notKept ? <span className="text-xs text-faint">on the profile</span> : savedQ.isLoading && !otherRow ? <span className="inline-block h-3 w-20 animate-pulse rounded bg-neutral-tint" /> : b || <span className="text-faint">—</span>}
+                        {notKept ? <span className="text-xs text-faint">{c.ui.onProfile}</span> : savedQ.isLoading && !otherRow ? <span className="inline-block h-3 w-20 animate-pulse rounded bg-neutral-tint" /> : b || <span className="text-faint">—</span>}
                       </td>
                     ) : null}
                   </tr>
@@ -805,7 +805,7 @@ function SameDialog({
               })}
               {otherRow ? (
                 <tr className="border-t">
-                  <td className="px-3 py-1.5 text-xs font-semibold text-muted-foreground">Section</td>
+                  <td className="px-3 py-1.5 text-xs font-semibold text-muted-foreground">{c.sheet.section}</td>
                   <td className="px-3 py-1.5">{sectionName(row.sectionId)}</td>
                   <td className="px-3 py-1.5">{sectionName(otherRow.sectionId)}</td>
                 </tr>
@@ -815,7 +815,7 @@ function SameDialog({
         </div>
         {saved?.studentId ? (
           <Note tone="info" action={<Link href={`/students/${saved.studentId}`} target="_blank" className={btn.secSm}>{c.same.openStudent}</Link>}>
-            Guardian and phone of the saved student are on their profile.
+            {c.ui.guardianOnProfile}
           </Note>
         ) : null}
         <div className="flex justify-end gap-2">

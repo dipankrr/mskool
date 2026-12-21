@@ -4,6 +4,7 @@ import { Command as CommandPrimitive } from "cmdk";
 import { SearchIcon } from "lucide-react";
 import * as React from "react";
 
+import { copy } from "@/lib/copy";
 import { cn } from "@/lib/utils";
 import {
   Dialog,
@@ -37,8 +38,8 @@ function Command({ className, ...props }: React.ComponentProps<typeof CommandPri
 }
 
 function CommandDialog({
-  title = "Command palette",
-  description = "Type a command or search",
+  title = copy.misc.commandTitle,
+  description = copy.misc.commandDescription,
   open,
   onOpenChange,
   children,

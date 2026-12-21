@@ -1,7 +1,11 @@
-import { attendanceCopy } from "./copy";
-import { STATUSES, dayLong, escapeHtml, sectionLabel, type DayListRow } from "./shared";
+import { attendancePrintCopy } from "./copy";
+import { escapeHtml, sectionLabel, type DayListRow } from "./shared";
 
-const p = attendanceCopy.print;
+// Printed on paper: English whatever the desk language (see attendancePrintCopy).
+const p = attendancePrintCopy;
+const DAY_LONG = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+const dayLong = (iso: string) => DAY_LONG.format(new Date(`${iso}T00:00:00Z`));
+const LABELS: Record<DayListRow["status"], string> = { present: p.status.present, late: p.status.late, absent: p.status.absent, on_leave: p.status.onLeave, half_day: p.status.halfDay };
 
 const STAMP = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
 
@@ -17,7 +21,7 @@ export function dayListHtml({ rows, full, school, date, session }: { rows: DayLi
     list.push(r);
     bySection.set(r.sectionId, list);
   }
-  const mark = (s: DayListRow["status"]) => STATUSES.find((x) => x.key === s)?.label ?? s;
+  const mark = (s: DayListRow["status"]) => LABELS[s] ?? s;
   const blocks = [...bySection.values()].map((list) => {
     const first = list[0]!;
     const here = list.filter((r) => r.status === "present" || r.status === "late").length;

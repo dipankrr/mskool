@@ -8,6 +8,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useActiveContext } from "@/features/session/active-context";
 import { trpc } from "@/lib/trpc/client";
 
+import { addManyCopy } from "./copy";
+
 type Out = inferRouterOutputs<AppRouter>["studentDraft"];
 export type Board = Out["board"];
 export type BoardClass = Board["classes"][number];
@@ -250,7 +252,7 @@ export function useDraft(target: { classId: string; sectionId?: string }) {
       const view = views.get(r.id);
       if (view && !dirty.current.has(r.id)) return view.problems;
       const local: DraftProblem[] = readRow(r.values as DraftValues, r.unsure).problems.map((p) => ({ ...p }));
-      if (r.missingLine && isBlank(r)) local.unshift({ kind: "missing_line", message: "Missing line", blocks: true });
+      if (r.missingLine && isBlank(r)) local.unshift({ kind: "missing_line", message: addManyCopy.ui.missingLine, blocks: true });
       // A duplicate the server found stays shown while the row is retyped.
       if (view) for (const p of view.problems) if (p.kind === "already_saved" || p.kind === "in_other_draft" || p.kind === "duplicate_in_draft" || p.kind === "save_failed") local.push(p);
       return local;

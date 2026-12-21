@@ -209,7 +209,7 @@ export function SavedSheetPage() {
   if (sheet.isError) return (
     <>
       {crumbs}
-      <Empty className="mt-6" title="Couldn't open this section" body={sheet.error.message} />
+      <Empty className="mt-6" title={c.ui.sectionFailed} body={sheet.error.message} />
     </>
   );
   if (!sheet.data) {
@@ -276,7 +276,7 @@ export function SavedSheetPage() {
               </button>
             ) : (
               <button type="button" className={btn.ghost} onClick={() => router.push("/students/add-many")}>
-                Close
+                {c.ui.close}
               </button>
             )}
             <button type="button" className={btn.pri} disabled={changeCount === 0 || update.isPending} onClick={() => void save()}>
@@ -286,10 +286,10 @@ export function SavedSheetPage() {
           </>
         }
       />
-      {blocked > 0 ? <Note tone="cau" className="mb-3">{`${blocked} changed ${blocked === 1 ? "row has" : "rows have"} a problem and won't save until fixed (red cells).`}</Note> : null}
+      {blocked > 0 ? <Note tone="cau" className="mb-3">{c.ui.blocked(blocked)}</Note> : null}
       <Card className="overflow-hidden">
         <CellBar
-          where={selRow && selCol ? `${selRow.isNew ? "New" : shown.indexOf(selRow) + 1} · ${selCol.label}` : null}
+          where={selRow && selCol ? `${selRow.isNew ? c.saved.newRow : shown.indexOf(selRow) + 1} · ${selCol.label}` : null}
           raw={selRaw}
           reads={sel && selRaw ? readsAs(sel.key, selRaw, () => "") : null}
           problem={selProblem ?? null}

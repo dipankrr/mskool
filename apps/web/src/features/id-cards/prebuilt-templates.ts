@@ -1,5 +1,7 @@
 import type { IdCardTemplateDataInput } from "@repo/contracts";
 
+import { idCardCopy } from "./copy";
+
 /**
  * THE STARTER GALLERY (slice 2a).
  *
@@ -36,7 +38,7 @@ export const PREBUILT_TEMPLATES: PrebuiltTemplate[] = [
   {
     id: "classic-blue",
     name: "Classic Blue",
-    description: "Photo left, details right, school header. The safe default.",
+    description: idCardCopy.starterDescriptions["classic-blue"],
     data: {
       orientation: "landscape",
       canvas: { backgroundAssetId: null },
@@ -110,7 +112,7 @@ export const PREBUILT_TEMPLATES: PrebuiltTemplate[] = [
   {
     id: "portrait-compact",
     name: "Portrait Compact",
-    description: "54×86mm lanyard card — photo on top, QR at the back-bottom.",
+    description: idCardCopy.starterDescriptions["portrait-compact"],
     data: {
       orientation: "portrait",
       canvas: { backgroundAssetId: null },
@@ -170,7 +172,7 @@ export const PREBUILT_TEMPLATES: PrebuiltTemplate[] = [
   {
     id: "modern-dark",
     name: "Modern Dark",
-    description: "Dark band on the left, light details panel on the right.",
+    description: idCardCopy.starterDescriptions["modern-dark"],
     data: {
       orientation: "landscape",
       canvas: { backgroundAssetId: null },
@@ -245,7 +247,7 @@ export const PREBUILT_TEMPLATES: PrebuiltTemplate[] = [
   {
     id: "minimal-lines",
     name: "Minimal Lines",
-    description: "Type-first: no photo frame box, generous whitespace.",
+    description: idCardCopy.starterDescriptions["minimal-lines"],
     data: {
       orientation: "landscape",
       canvas: { backgroundAssetId: null },
@@ -322,7 +324,7 @@ export const PREBUILT_TEMPLATES: PrebuiltTemplate[] = [
   {
     id: "guardian-emphasis",
     name: "Guardian Emphasis",
-    description: "Emergency-first: guardian and mother lines get the space.",
+    description: idCardCopy.starterDescriptions["guardian-emphasis"],
     data: {
       orientation: "landscape",
       canvas: { backgroundAssetId: null },

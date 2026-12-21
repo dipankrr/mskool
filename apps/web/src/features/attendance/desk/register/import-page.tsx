@@ -21,6 +21,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Note } from "@/features/exams/desk/ui";
 import { Card, Seg, Skeleton, btn } from "@/features/fees/desk/ui";
 import { useActiveContext } from "@/features/session/active-context";
+import { intlLocale } from "@/lib/i18n";
 import { errorMessage } from "@/lib/errors";
 import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
@@ -32,7 +33,9 @@ import { SectionPicker, useSectionOptions } from "../section-picker";
 import { STATUSES, addDaysIso, type MarkStatus } from "../shared";
 
 const t = attendanceCopy.importReg;
-const MONTH = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+const MONTH = new Intl.DateTimeFormat(intlLocale, { month: "long", year: "numeric", timeZone: "UTC" });
+// The question to the chatbot is English (its reply is parsed), so its month name is too.
+const MONTH_EN = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 const WD = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
 const lastDay = (month: string) => {
@@ -129,7 +132,7 @@ export function RegisterImportPage() {
         schoolName: school?.name ?? "our school",
         sectionLabel: section?.label ?? "",
         month,
-        monthName: MONTH.format(new Date(`${from}T00:00:00Z`)),
+        monthName: MONTH_EN.format(new Date(`${from}T00:00:00Z`)),
         schoolDays: schoolDays.map((d) => d.d),
         students: roster.filter((r) => booksIn(r, from)).map((r) => ({ roll: r.roll, name: r.name })),
       }),
@@ -573,7 +576,7 @@ function CellPicker({ pop, day, onPick, onClose }: { pop: Pop; day?: Day; onPick
     <>
       <button type="button" aria-label={attendanceCopy.register.cancel} className="fixed inset-0 z-[60] cursor-default" onClick={onClose} />
       <div role="dialog" aria-label={day ? day.date : undefined} className="fixed z-[70] w-[280px] rounded-[14px] bg-popover p-3 shadow-pop" style={{ left: pop.x, top: pop.y }} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        {day ? <div className="mb-2 text-[12.5px] font-semibold text-muted-foreground">{new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${day.date}T00:00:00Z`))}</div> : null}
+        {day ? <div className="mb-2 text-[12.5px] font-semibold text-muted-foreground">{new Intl.DateTimeFormat(intlLocale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${day.date}T00:00:00Z`))}</div> : null}
         <div className="grid grid-cols-6 gap-1">
           {STATUSES.map((s, i) => {
             const code = STATUS_CODE[s.key];

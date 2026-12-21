@@ -29,6 +29,13 @@ import { Input } from "@/components/ui/input"
 // surfaced here as an error.
 
 import { copy } from "@/lib/copy";
+import { authCopy } from "@/features/auth/copy";
+import { locale } from "@/lib/i18n";
+import { translateServerMessage } from "@/lib/server-messages.bn";
+
+/** better-auth and the portal routes write English; Bangla gets the known ones swapped. */
+const serverText = (message: string | undefined) =>
+  message && locale === "bn" ? translateServerMessage(message) : message;
 
 import { toast } from "sonner";
 
@@ -80,7 +87,7 @@ export function LoginForm({
   const onStaffSubmit = staffForm.handleSubmit(async (data) => {
     const digits = data.phone.replace(/\D/g, "").slice(-10);
     if (!/^\d{10}$/.test(digits)) {
-      staffForm.setError("phone", { message: "A phone number is 10 digits." });
+      staffForm.setError("phone", { message: authCopy.phoneTenDigits });
       return;
     }
     const result = await loginByPhone(`staff.${digits}`, data.password);
@@ -88,7 +95,7 @@ export function LoginForm({
       // better-auth's own message, not a tRPC error, so `lib/errors.ts` does not
       // apply here — it already says "Invalid email or password" and deliberately
       // does not reveal which half was wrong.
-      toast.error(result.error.message || copy.errors.unknown);
+      toast.error(serverText(result.error.message) || copy.errors.unknown);
       return;
     }
     await clearSessionState();
@@ -133,7 +140,7 @@ export function LoginForm({
   const onFamilyPassword = familyForm.handleSubmit(async (data) => {
     const result = await loginByPhone(digitsOf(data.phone), data.password);
     if (result.error) {
-      toast.error(result.error.message || copy.errors.unknown);
+      toast.error(serverText(result.error.message) || copy.errors.unknown);
       return;
     }
     await signedIn();
@@ -164,12 +171,12 @@ export function LoginForm({
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
-        toast.error(body.error || copy.errors.unknown);
+        toast.error(serverText(body.error) || copy.errors.unknown);
         return;
       }
       const result = await loginByPhone(digits, data.newPassword);
       if (result.error) {
-        toast.error(result.error.message || copy.errors.unknown);
+        toast.error(serverText(result.error.message) || copy.errors.unknown);
         return;
       }
       await signedIn();
@@ -198,7 +205,7 @@ export function LoginForm({
             <form onSubmit={onStaffSubmit}>
               <FieldGroup>
                 <Field data-invalid={staffForm.formState.errors.phone ? true : undefined}>
-                  <FieldLabel htmlFor="staff-phone">Phone number</FieldLabel>
+                  <FieldLabel htmlFor="staff-phone">{authCopy.phoneNumber}</FieldLabel>
                   <Input
                     id="staff-phone"
                     type="tel"
@@ -215,7 +222,7 @@ export function LoginForm({
                   <div className="flex items-center">
                     <FieldLabel htmlFor="password">{copy.auth.password}</FieldLabel>
                     <span className="ml-auto text-sm text-muted-foreground">
-                      Forgot it? Ask the office for a new code.
+                      {authCopy.forgotPassword}
                     </span>
                   </div>
                   <Input id="password" type="password" autoComplete="current-password" required {...staffForm.register("password")} />

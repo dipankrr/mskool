@@ -274,7 +274,7 @@ function ClassResult({ classId, target }: { classId: string; target: ResultTarge
               />
             ) : null}
             <Seg<Filter>
-              label="Filter"
+              label={c.result.filterLabel}
               value={filter}
               onChange={setFilter}
               options={[
@@ -441,7 +441,7 @@ function ResultTable({
                     {s.cardDiffers ? <span className="size-1.5 rounded-full bg-caution" title={c.result.differs} /> : null}
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    {[showSection ? s.sectionName : null, s.rollNumber ? `Roll ${s.rollNumber}` : null, s.admissionNumber].filter(Boolean).join(" · ")}
+                    {[showSection ? s.sectionName : null, s.rollNumber ? c.result.roll(s.rollNumber) : null, s.admissionNumber].filter(Boolean).join(" · ")}
                   </div>
                 </td>
                 {subjects.map((sub) => {
@@ -541,7 +541,7 @@ function StudentPanel({
       <SheetHeader className="border-b px-6 pt-6 pb-4">
         <SheetTitle className="font-heading text-[22px] font-semibold">{fullName(s)}</SheetTitle>
         <SheetDescription>
-          {[s.sectionName, s.rollNumber ? `Roll ${s.rollNumber}` : null, s.admissionNumber, rank ? c.result.panelRank(rank, of) : null].filter(Boolean).join(" · ")}
+          {[s.sectionName, s.rollNumber ? c.result.roll(s.rollNumber) : null, s.admissionNumber, rank ? c.result.panelRank(rank, of) : null].filter(Boolean).join(" · ")}
         </SheetDescription>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <OutcomeTag s={s} />

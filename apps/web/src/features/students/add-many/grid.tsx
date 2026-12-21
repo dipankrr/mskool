@@ -400,7 +400,7 @@ export function Grid({
                 <button
                   type="button"
                   tabIndex={-1}
-                  aria-label="Select every row"
+                  aria-label={c.ui.selectAll}
                   onClick={() => handlers.onCheckAll?.(!(checked && rows.length > 0 && rows.every((r) => r.blank || checked.has(r.id))))}
                   className="grid place-items-center"
                 >
@@ -455,9 +455,9 @@ export function Grid({
       {/* The one input: over the selected cell, hidden until editing. */}
       <input
         ref={input}
-        aria-label={col && selRow ? `${col.label}, row ${selRow.lead}` : "Sheet"}
+        aria-label={col && selRow ? c.ui.cellAt(col.label, selRow.lead) : c.ui.sheet}
         value={editing ? (editing.mode === "edit" && choices && current >= 0 && editing.text === choices[current]!.value ? "" : editing.text) : ""}
-        placeholder={editing && choices && current >= 0 ? choices[current]!.label : editing && col?.kind === "date" ? "dd-mm-yyyy" : editing && col?.kind === "phone" ? "10 digits" : ""}
+        placeholder={editing && choices && current >= 0 ? choices[current]!.label : editing && col?.kind === "date" ? c.ui.datePh : editing && col?.kind === "phone" ? c.ui.phonePh : ""}
         onChange={(e) => {
           const v = e.target.value;
           if (!state.current.editing) {
@@ -498,7 +498,7 @@ export function Grid({
                 onMouseDown={(e) => e.preventDefault()}
               >
                 {list.length === 0 ? (
-                  <div className="px-2.5 py-2 text-[12.5px] text-muted-foreground">No match: Enter keeps what you typed</div>
+                  <div className="px-2.5 py-2 text-[12.5px] text-muted-foreground">{c.ui.noMatch}</div>
                 ) : (
                   list.map((x, i) => (
                     <button
@@ -521,7 +521,7 @@ export function Grid({
                 className={cn("fixed z-[60] rounded-lg bg-popover px-2.5 py-1.5 text-[12px] font-medium shadow-pop", dateHint ? "text-primary-strong" : "text-danger")}
                 style={{ top: rect.bottom + 4, left: rect.left }}
               >
-                {dateHint ? c.sheet.reads(showDate(dateHint)) : "Not a date yet: try 12-04-2016"}
+                {dateHint ? c.sheet.reads(showDate(dateHint)) : c.ui.notDateTry}
               </div>
             ) : null,
             document.body,
@@ -573,7 +573,7 @@ const Row = memo(function Row({
             <button
               type="button"
               tabIndex={-1}
-              aria-label={`Select row ${row.lead}`}
+              aria-label={c.ui.selectRow(row.lead)}
               onClick={(e) => h.current.onCheck?.(row.id, !checked, e.shiftKey)}
               className={cn("hidden group-hover/row:block", checked && "block")}
             >

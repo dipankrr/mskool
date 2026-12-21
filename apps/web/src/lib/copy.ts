@@ -24,7 +24,11 @@
  * and results keep pointing at it.
  */
 
-export const copy = {
+import { locale, pickCopy } from "@/lib/i18n";
+
+import { copyBn } from "./copy.bn";
+
+export const copyEn = {
   /**
    * The translation table itself.
    *
@@ -119,6 +123,7 @@ export const copy = {
     subtitle: "Your account and how this app is set up for you.",
     account: "Account",
     access: "Access",
+    accessHelp: "What your school has given you permission to do.",
     roles: "Roles",
     scope: "Scope",
     permissionCount: "Permissions",
@@ -836,6 +841,96 @@ export const copy = {
     done: "Done",
     /** Only the sections step is genuinely blocked; classes are not year-scoped. */
     needsSession: "Create a session first.",
+  },
+
+  /** Shared bits of the desk chrome that live outside any one area. */
+  misc: {
+    hello: (firstName: string) => `Hello, ${firstName}`,
+    copyFromBranch: "Copy from another branch",
+    copy: "Copy",
+    branch: "Branch",
+    askBot: (bot: string) => `Ask ${bot}`,
+    botOpened: (bot: string) => `${bot} opened with the question. Attach the photo there.`,
+    botCopied: (bot: string) => `Question copied. In ${bot}, paste it (Ctrl V) and attach the photo.`,
+    toggleSidebar: "Toggle sidebar",
+    sidebarTitle: "Sidebar",
+    sidebarDescription: "The mobile sidebar.",
+    commandTitle: "Command palette",
+    commandDescription: "Type a command or search",
+    more: "More",
+    name: "Name",
+    passwordMin: "At least 8 characters.",
+    designNotFoundTitle: "That design wasn't found",
+    designNotFoundBody: "It may have been removed.",
+    /** Dashboard counts: the plural noun after the number. */
+    countClasses: (n: number) => (n === 1 ? "1 class" : `${n} classes`),
+    countSections: (n: number) => (n === 1 ? "1 section" : `${n} sections`),
+    countSchools: (n: number) => (n === 1 ? "1 school" : `${n} schools`),
+    countSessions: (n: number) => (n === 1 ? "1 session" : `${n} sessions`),
+  },
+
+  /** The public website editor. The site's own content (what visitors read) is the school's, not ours. */
+  site: {
+    title: "Website",
+    subtitle: "Edit your public site's draft, then publish it to the live page.",
+    pending: "Pending changes",
+    liveSince: (date: string) => `Live since ${date}`,
+    unpublished: "Unpublished",
+    neverPublished: "Never published",
+    discard: "Discard",
+    saveDraft: "Save draft",
+    unpublish: "Unpublish",
+    publish: "Publish",
+    outline: "Site outline",
+    header: "Header",
+    headerHint: "chrome",
+    navigation: "Navigation",
+    navLinks: (n: number) => `${n} links`,
+    footer: "Footer",
+    design: "Design",
+    designHint: "theme",
+    sectionsHeading: "Sections · top to bottom",
+    statsHint: "stats",
+    moveUp: "Move up",
+    moveDown: "Move down",
+    duplicate: "Duplicate section",
+    remove: "Remove section",
+    addType: "Section type to add",
+    addSection: "Add section",
+    navTitle: "Navigation links",
+    themeTitle: "Design · colors & fonts",
+    themeHelp: "Colors are hex values (click any field to type a new one); the two fonts are family names the theme loads.",
+    galleryHelp: "Every image is a URL in the object store — swap, reorder, or remove entries freely. A bulk upload picker is coming.",
+    previewHeading: "Live preview · click anything to edit it",
+    desktop: "Desktop width",
+    mobile: "Mobile width",
+    previewFrame: "Live preview of your site",
+    loading: "Loading the site draft…",
+    noAccess: "You don't have access to a site editor for this organization.",
+    retry: "Retry",
+    invalid: (path: string, message: string) => `Content is invalid at "${path}" — ${message}`,
+    starterInvalid: (path: string, message: string) => `Starter content is invalid at "${path}" — ${message}`,
+    unpublishConfirm: "Take the public site offline? Visitors will see nothing; the draft is kept.",
+    removeConfirm: (title: string) => `Remove "${title}" from the draft? The live site is untouched until you publish.`,
+    starterCreated: (preset: string) => `Starter site created from ${preset} — edit it, then publish.`,
+    createTitle: "Create your school website",
+    createBody: "No site exists for this organization yet. Pick a template, name your school, and start from a short skeleton — no invented claims, just sections to fill in.",
+    templateGroup: "Website template",
+    previewFull: "Preview full page",
+    fullPreviewTitle: (preset: string) => `${preset} — full page preview`,
+    nameOnSite: "School name on the site",
+    createFrom: (preset: string) => `Create site from ${preset}`,
+    sectionLabels: {
+      hero: "Hero",
+      stats: "Stats bar",
+      about: "About split",
+      cardGrid: "Card grid",
+      gallery: "Gallery",
+      faculty: "Faculty",
+      faq: "FAQ",
+      contact: "Contact",
+      ctaBanner: "CTA banner",
+    },
   },
 
   /** The fees area: one vocabulary. Money is never "amount" alone — say which money. */
@@ -2429,6 +2524,11 @@ export const copy = {
   },
 } as const;
 
+export type CopyEn = typeof copyEn;
+
+/** The console's strings in the page's language (Bangla twin in `copy.bn.ts`). */
+export const copy = pickCopy(copyEn, copyBn);
+
 /**
  * "Branch" or "School", by how many the caller can see.
  *
@@ -2450,5 +2550,7 @@ export function branchWord(schoolCount: number, plural = false): string {
  * both forms instead of this function guessing a suffix.
  */
 export function countLabel(count: number, one: string, many: string): string {
+  // Bangla nouns do not change after a number; callers pass the Bangla word as `many`.
+  if (locale === "bn") return `${count} ${many}`;
   return `${count} ${count === 1 ? one : many}`;
 }

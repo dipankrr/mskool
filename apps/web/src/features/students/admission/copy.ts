@@ -2,7 +2,11 @@
  * Strings for the web admission page (/students/new). English today; kept in
  * one module so a translation can replace it whole.
  */
-export const admissionCopy = {
+import { pickCopy } from "@/lib/i18n";
+
+import { admissionCopyBn } from "./copy.bn";
+
+const admissionCopyEn = {
   title: "Admit a student",
   subtitle: "The top card is all a save needs. Everything below can wait for later.",
   back: "Students",
@@ -139,3 +143,7 @@ export const admissionCopy = {
     profile: "Open profile",
   },
 } as const;
+
+export type AdmissionCopyEn = typeof admissionCopyEn;
+
+export const admissionCopy = pickCopy(admissionCopyEn, admissionCopyBn);

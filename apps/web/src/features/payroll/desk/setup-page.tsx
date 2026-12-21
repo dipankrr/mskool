@@ -271,7 +271,7 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
           </table>
         </div>
       </Card>
-      <p className="mt-3 text-[12.5px] text-muted-foreground">{way === "full" ? `${t.gridNote.replace("last three columns", "From before mskool columns")} ${t.gridNoteFull}` : t.gridNote}</p>
+      <p className="mt-3 text-[12.5px] text-muted-foreground">{way === "full" ? `${t.gridNoteOld} ${t.gridNoteFull}` : t.gridNote}</p>
 
       <div className="sticky bottom-5 z-20 mt-5 flex items-center gap-4 rounded-[14px] bg-foreground py-3 pr-3 pl-5 text-[13.5px] text-white shadow-pop">
         <span className="min-w-0">

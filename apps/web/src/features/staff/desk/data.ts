@@ -3,6 +3,8 @@
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 
+import { intlLocale } from "@/lib/i18n";
+
 type Out = inferRouterOutputs<AppRouter>;
 export type StaffRow = Out["staff"]["list"][number];
 export type StaffOne = Out["staff"]["byId"];
@@ -89,10 +91,10 @@ export function todayIst(now = new Date()): string {
 /** The end of a chosen day in India, as the instant a role stops. */
 export const endOfDayIst = (iso: string) => new Date(`${iso}T23:59:59+05:30`).toISOString();
 
-const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
-const DAY = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
-const MONTH = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
-const TIME = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+const DATE = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+const MONTH = new Intl.DateTimeFormat(intlLocale, { month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+const TIME = new Intl.DateTimeFormat(intlLocale, { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
 /** A calendar date (YYYY-MM-DD) or an instant, as "4 Dec 2026". */
 export const fmtDate = (v: string) => DATE.format(new Date(v.length === 10 ? `${v}T12:00:00+05:30` : v));

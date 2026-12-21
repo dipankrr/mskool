@@ -157,7 +157,7 @@ export function AdmissionNumbersPage() {
           {q.data.next && !dirty ? (
             <b className="mt-1 block font-heading text-[22px] font-semibold tabular-nums">{q.data.next}</b>
           ) : (
-            <span className="mt-1 block text-[13px] text-muted-foreground">{q.data.next && dirty ? "Save to see it" : c.nextNone}</span>
+            <span className="mt-1 block text-[13px] text-muted-foreground">{q.data.next && dirty ? c.saveToSee : c.nextNone}</span>
           )}
         </Card>
       </div>

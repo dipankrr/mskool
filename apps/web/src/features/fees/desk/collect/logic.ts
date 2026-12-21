@@ -7,6 +7,8 @@
  * the newest ticked dues, so what's paid oldest stays paid in full.
  */
 
+import { intlLocale } from "@/lib/i18n";
+
 export type Item = {
   kind: "prev" | "due";
   id: string;
@@ -124,6 +126,6 @@ export function parseRupees(text: string): bigint | null {
 export function typedRupees(paise: bigint): string {
   const whole = paise / 100n;
   const part = paise % 100n;
-  const grouped = new Intl.NumberFormat("en-IN").format(whole);
+  const grouped = new Intl.NumberFormat(intlLocale).format(whole);
   return part === 0n ? grouped : `${grouped}.${String(part).padStart(2, "0")}`;
 }

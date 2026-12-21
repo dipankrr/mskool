@@ -5,12 +5,15 @@
  * fragments stitched together in a component. A translation later is a swap of
  * this file: word order, plurals and joins stay inside one entry.
  */
+import { pickCopy } from "@/lib/i18n";
+
+import { deskCopyBn } from "./copy.bn";
 
 import { formatCount } from "./format";
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
-export const deskCopy = {
+const deskCopyEn = {
   title: "Students",
   summary: (studying: number, sections: number, joined: number) =>
     joined > 0
@@ -299,6 +302,18 @@ export const deskCopy = {
       title: "Family",
       call: (name: string) => `Call ${name}`,
       none: "No guardian on record yet.",
+      relations: {
+        father: "Father",
+        mother: "Mother",
+        grandfather: "Grandfather",
+        grandmother: "Grandmother",
+        uncle: "Uncle",
+        aunt: "Aunt",
+        brother: "Brother",
+        sister: "Sister",
+        legal_guardian: "Legal guardian",
+        other: "Other",
+      },
       relationPhone: (relation: string | null, phone: string | null) =>
         [relation, phone].filter(Boolean).join(" · "),
     },
@@ -318,4 +333,8 @@ export const deskCopy = {
   },
 } as const;
 
-export type DeskCopy = typeof deskCopy;
+export type DeskCopy = DeskCopyEn;
+
+export type DeskCopyEn = typeof deskCopyEn;
+
+export const deskCopy = pickCopy(deskCopyEn, deskCopyBn);

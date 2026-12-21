@@ -1,5 +1,6 @@
 "use client";
 
+import { intlLocale } from "@/lib/i18n";
 import {
   ArrowRightIcon,
   BanknoteIcon,
@@ -47,7 +48,7 @@ import { isFinishingLater, startGuide } from "../guide/guide-state";
 import { isUntouched } from "../guide/logic";
 import { SetupLoadError } from "../shared/ui";
 
-import { MODULES, STEPS, setupCopy as t } from "./copy";
+import { MODULES, STEPS, setupCopy as t, stepTitle } from "./copy";
 import { useSetupStatus, type SetupStatus, type SetupStepRow } from "./use-setup-status";
 
 const ICON: Record<SetupModuleKey, LucideIcon> = {
@@ -77,7 +78,7 @@ const NOT_NOW = new Set(["staffAttendance.start", "payroll.start"]);
 
 const SUPPORT = process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP ?? "";
 const SETTLED = new Set(["done", "def", "skip"]);
-const DAY = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", timeZone: "UTC" });
 const day = (iso: string) => DAY.format(new Date(`${iso}T00:00:00Z`));
 const titleOf = (key: string) => STEPS[key]?.title ?? key;
 
@@ -365,7 +366,7 @@ function ModuleCard({ mod, startOpen, canWrite, midYear }: { mod: Mod; startOpen
             <LaterRow key={s.key} step={s} />
           ))}
           {[...groups.entries()].map(([on, rows]) => {
-            const [lead, rest] = t.waitsOn(on, rows.length);
+            const [lead, rest] = t.waitsOn(stepTitle(on), rows.length);
             return (
               <div key={on} className="grid grid-cols-[28px_1fr] items-center gap-3 border-t border-line px-[18px] py-[11px] pl-[22px] text-[13px] text-muted-foreground first:border-t-0">
                 <span className="grid size-[22px] place-items-center rounded-full bg-neutral-tint text-faint">

@@ -11,6 +11,7 @@ import { printHtml } from "@/features/fees/desk/format";
 import { DeskPopover } from "@/features/students/desk-list/desk-popover";
 import { usePolicy } from "@/features/attendance/desk/use-policy";
 import { useActiveContext } from "@/features/session/active-context";
+import { intlLocale } from "@/lib/i18n";
 import { errorMessage } from "@/lib/errors";
 import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
@@ -516,7 +517,7 @@ function SectionTile({ s, date, lateCounts, on, onClick }: { s: SectionDay; date
 
 function MessageButtons({ studentId }: { studentId: string }) {
   const notice = useContext(NoticeContext).get(studentId);
-  const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "");
+  const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString(intlLocale, { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "");
   const look = !notice
     ? null
     : notice.state === "told"

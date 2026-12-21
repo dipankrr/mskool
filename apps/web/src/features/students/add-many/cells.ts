@@ -17,6 +17,8 @@ import {
   type ParsedBlock,
 } from "@repo/contracts/student-draft";
 
+import { addManyCopy } from "./copy";
+
 /**
  * The sheet's columns and cells (ADR-084), shared by the draft sheet and the
  * saved-students sheet. A cell holds text exactly as typed; what it shows is
@@ -99,7 +101,7 @@ export function sheetColumns(opts: {
   if (opts.section) {
     out.push({
       key: "section",
-      label: "Section",
+      label: addManyCopy.sheet.section,
       width: WIDTH.section!,
       kind: "choice",
       choices: opts.section.map((x) => ({ value: x.id, label: x.name })),

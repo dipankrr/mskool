@@ -1,10 +1,14 @@
+import { pickCopy } from "@/lib/i18n";
+
+import { printCopyBn } from "./copy.bn";
+
 /**
  * Words on the Print & documents desk. The phone's Print screen
  * (apps/mobile/src/lib/print-copy.ts) is where most of these first appeared.
  */
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export const printCopy = {
+export const printCopyEn = {
   noAccess: "You don't have access to this page.",
   cancel: "Cancel",
   print: "Print",
@@ -181,5 +185,13 @@ export const printCopy = {
     forClasses: (n: number) => (n === 0 ? "All classes" : plural(n, "class", "classes")),
     twoSides: "2 sides",
     pickStarter: "Start a report card design",
+    blankName: "Name",
+    shape: "Shape",
+    landscape: "Landscape",
+    portrait: "Portrait",
   },
 };
+
+export type PrintCopyEn = typeof printCopyEn;
+
+export const printCopy = pickCopy(printCopyEn, printCopyBn);

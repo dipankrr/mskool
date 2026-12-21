@@ -339,7 +339,7 @@ export function ReceiptsPage() {
                             <PrinterIcon aria-hidden />
                           </button>
                           <DropdownMenu>
-                            <DropdownMenuTrigger render={<button type="button" className={btn.iconSm} aria-label="More" />}>
+                            <DropdownMenuTrigger render={<button type="button" className={btn.iconSm} aria-label={booksCopy.receipts.more} />}>
                               <MoreHorizontalIcon aria-hidden />
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">

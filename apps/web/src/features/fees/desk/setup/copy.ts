@@ -1,5 +1,9 @@
+import { pickCopy } from "@/lib/i18n";
+
+import { setupCopyBn } from "./copy.bn";
+
 /** Words for the web Fee setup desk. Mockup: docs/design/web/prototype/fees-desk.html#setup. */
-export const setupCopy = {
+export const setupCopyEn = {
   title: "Fee setup",
   billingSince: (date: string) => `billing since ${date}`,
   notBilling: "not billing yet",
@@ -149,6 +153,8 @@ export const setupCopy = {
     upTo: "up to",
     noCap: "no limit",
     types: { flat: "₹ a month owed", percentage: "% of what's owed", per_day: "₹ a day" } as Record<string, string>,
+    howLabel: "How",
+    perLabel: "Per",
     per: { month: "for each month owed", fee: "for each fee owed" } as Record<string, string>,
     example: "Example",
     exampleText: (due: string, late: string, amount: string, after: string) =>
@@ -244,20 +250,10 @@ export const setupCopy = {
     upload: "Upload",
     replace: "Replace",
     uploading: "Uploading…",
+    badImage: "This image can't be read.",
     words: "Write the amount in words",
     save: "Save",
     saved: "Saved.",
-    preview: {
-      title: "Fee receipt",
-      student: "Aarav Mehta · 6 A",
-      adm: "ADM-001",
-      tuition: "Tuition · Oct – Dec",
-      prev: "Last session",
-      late: "Late fee",
-      total: "Total · cash",
-      words: "Five thousand five hundred rupees only",
-      scan: "Scan to pay what's still due",
-    },
   },
 
   newPlan: {
@@ -307,3 +303,20 @@ export const setupCopy = {
       `${billed} ${billed === 1 ? "student" : "students"} billed${refused ? `, ${refused} not billed` : ""}.`,
   },
 } as const;
+
+/** The sample receipt beside the Receipts settings. It shows the paper, and printed receipts stay English, so it is not translated. */
+export const receiptPreviewCopy = {
+  title: "Fee receipt",
+  student: "Aarav Mehta · 6 A",
+  adm: "ADM-001",
+  tuition: "Tuition · Oct – Dec",
+  prev: "Last session",
+  late: "Late fee",
+  total: "Total · cash",
+  words: "Five thousand five hundred rupees only",
+  scan: "Scan to pay what's still due",
+} as const;
+
+export type SetupCopyEn = typeof setupCopyEn;
+
+export const setupCopy = pickCopy(setupCopyEn, setupCopyBn);

@@ -4,6 +4,12 @@
  * No React here.
  */
 
+import { intlLocale } from "@/lib/i18n";
+
+import { examsCopy } from "./copy";
+
+const L = examsCopy.lib;
+
 export const EXAM_STATUSES = ["draft", "scheduled", "ongoing", "marks_entry", "under_verification", "published", "locked"] as const;
 export type ExamStatus = (typeof EXAM_STATUSES)[number];
 
@@ -112,9 +118,9 @@ export function shiftDates(dates: readonly string[], newFirst: string): string[]
   return dates.map((d) => isoAdd(newFirst, Math.round((Date.UTC(...parts(d)) - base) / 86_400_000)));
 }
 
-const DAY = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
-const DAY_YEAR = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const WEEKDAY = new Intl.DateTimeFormat("en-IN", { weekday: "short", timeZone: "UTC" });
+const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", timeZone: "UTC" });
+const DAY_YEAR = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const WEEKDAY = new Intl.DateTimeFormat(intlLocale, { weekday: "short", timeZone: "UTC" });
 const asUtc = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00Z`);
 export const fmtDay = (iso: string) => DAY.format(asUtc(iso));
 export const fmtDate = (iso: string) => DAY_YEAR.format(asUtc(iso));
@@ -135,18 +141,16 @@ export function ago(at: Date | string | null): string {
   if (!at) return "";
   const d = typeof at === "string" ? new Date(at) : at;
   const mins = Math.round((Date.now() - d.getTime()) / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins} min ago`;
-  if (d.toDateString() === new Date().toDateString()) return `today ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  if (mins < 1) return L.justNow;
+  if (mins < 60) return L.minAgo(mins);
+  if (d.toDateString() === new Date().toDateString()) return L.todayAt(`${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`);
   return DAY.format(new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())));
 }
 
 export function durationLabel(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  if (h && m) return `${h} h ${m} min`;
-  if (h) return `${h} h`;
-  return `${m} min`;
+  return L.duration(h, m);
 }
 
 // ---------------------------------------------------------------------------
@@ -207,7 +211,7 @@ export const PRESETS: readonly Preset[] = [
 /** Parts as a short line: "Theory 80 + Internal 20", or "100" for one part. */
 export function partsLine(list: readonly { name: string; maxMarks: string }[]): string {
   if (list.length === 0) return "";
-  if (list.length === 1) return `Out of ${plain(list[0]!.maxMarks)}`;
+  if (list.length === 1) return L.outOf(plain(list[0]!.maxMarks));
   return list.map((p) => `${p.name} ${plain(p.maxMarks)}`).join(" + ");
 }
 
@@ -223,21 +227,21 @@ export function sameParts(a: readonly PartDraft[], b: readonly PartDraft[]): boo
 
 /** What is wrong with a paper's parts, in words, or null. */
 export function partsProblem(list: readonly PartDraft[]): string | null {
-  if (list.length === 0) return "A paper needs at least one part.";
+  if (list.length === 0) return L.noParts;
   const names = new Set<string>();
   for (const p of list) {
     const name = p.name.trim();
-    if (!name) return "Every part needs a name.";
-    if (names.has(name.toLowerCase())) return `Two parts are called ${name}.`;
+    if (!name) return L.partNoName;
+    if (names.has(name.toLowerCase())) return L.partDup(name);
     names.add(name.toLowerCase());
     const max = Number(p.maxMarks);
     const pass = Number(p.passMarks);
-    if (!p.maxMarks || !Number.isFinite(max) || max <= 0) return `Give ${name} its full marks.`;
-    if (p.passMarks === "" || !Number.isFinite(pass) || pass < 0) return `Give ${name} its pass marks.`;
-    if (pass > max) return `${name}'s pass marks are more than its full marks.`;
+    if (!p.maxMarks || !Number.isFinite(max) || max <= 0) return L.partNoFull(name);
+    if (p.passMarks === "" || !Number.isFinite(pass) || pass < 0) return L.partNoPass(name);
+    if (pass > max) return L.partPassOver(name);
   }
   const weight = list.reduce((s, p) => s + (Number(p.weightagePercentage) || 0), 0);
-  if (Math.round(weight) !== 100) return `The parts' weights add up to ${Math.round(weight)}, not 100.`;
+  if (Math.round(weight) !== 100) return L.partWeights(Math.round(weight));
   return null;
 }
 

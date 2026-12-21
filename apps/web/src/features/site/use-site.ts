@@ -1,5 +1,7 @@
 "use client";
 
+import { siteCopy } from "./copy";
+
 import { publicSiteContentSchema, type PublicSiteContent } from "@repo/contracts";
 import { toast } from "sonner";
 
@@ -41,7 +43,7 @@ export function useSiteMutations() {
 
   const publish = trpc.publicSite.publish.useMutation({
     onSuccess: () => {
-      toast.success("Published — the live site is updated.");
+      toast.success(siteCopy.published);
       invalidate();
     },
     onError: (error) => toast.error(errorMessage(error)),
@@ -49,7 +51,7 @@ export function useSiteMutations() {
 
   const unpublish = trpc.publicSite.unpublish.useMutation({
     onSuccess: () => {
-      toast.success("Unpublished — the public site is offline. The draft is untouched.");
+      toast.success(siteCopy.unpublished);
       invalidate();
     },
     onError: (error) => toast.error(errorMessage(error)),
@@ -61,7 +63,7 @@ export function useSiteMutations() {
 
   const save = async (content: PublicSiteContent, opts?: { silent?: boolean }) => {
     await saveDraft.mutateAsync({ ...args, content });
-    if (!opts?.silent) toast.success("Draft saved.");
+    if (!opts?.silent) toast.success(siteCopy.draftSaved);
     invalidate();
   };
 

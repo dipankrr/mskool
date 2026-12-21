@@ -27,7 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useClasses } from "@/features/classes/use-classes";
 import { useSections } from "@/features/sections/use-sections";
 import { useActiveContext } from "@/features/session/active-context";
-import { branchWord, copy, countLabel } from "@/lib/copy";
+import { branchWord, copy } from "@/lib/copy";
 import { formatIsoDateRange } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -79,7 +79,7 @@ export default function HomePage() {
   const classCount = classes.data?.length ?? 0;
   const sectionCount = sections.data?.length ?? 0;
 
-  const greeting = `Hello, ${me.user.name.split(" ")[0] ?? me.user.name}`;
+  const greeting = copy.misc.hello(me.user.name.split(" ")[0] ?? me.user.name);
 
   /**
    * A branch has to be chosen before any of this means anything: sessions, classes and
@@ -207,32 +207,20 @@ export default function HomePage() {
             href="/branches"
             icon={Building2Icon}
             title={branchWord(schools.length, true)}
-            body={countLabel(
-              schools.length,
-              copy.terms.school.toLowerCase(),
-              copy.terms.schools.toLowerCase(),
-            )}
+            body={copy.misc.countSchools(schools.length)}
           />
         ) : null}
         <SummaryCard
           href="/sessions"
           icon={CalendarDaysIcon}
           title={copy.terms.sessions}
-          body={countLabel(
-            sessions.length,
-            copy.terms.session.toLowerCase(),
-            copy.terms.sessions.toLowerCase(),
-          )}
+          body={copy.misc.countSessions(sessions.length)}
         />
         <SummaryCard
           href="/classes"
           icon={GraduationCapIcon}
           title={copy.terms.classes}
-          body={`${countLabel(classCount, "class", "classes")} · ${countLabel(
-            sectionCount,
-            "section",
-            "sections",
-          )}`}
+          body={`${copy.misc.countClasses(classCount)} · ${copy.misc.countSections(sectionCount)}`}
         />
       </div>
     </>

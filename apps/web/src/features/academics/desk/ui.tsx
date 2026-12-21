@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { btn } from "@/features/fees/desk/ui";
+import { intlLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 import { academicsCopy as c } from "./copy";
@@ -285,8 +286,8 @@ export function Dot({ title, className }: { title?: string; className?: string }
   return <span title={title} className={cn("inline-block size-[7px] shrink-0 rounded-full bg-caution", className)} />;
 }
 
-const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const DATE_SHORT = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+const DATE = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const DATE_SHORT = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", timeZone: "UTC" });
 export const fmtDate = (iso: string) => DATE.format(new Date(`${iso}T00:00:00Z`));
 export const fmtDay = (iso: string) => DATE_SHORT.format(new Date(`${iso}T00:00:00Z`));
 export function daysBetween(a: string, b: string): number {

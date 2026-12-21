@@ -16,18 +16,19 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
+import { intlLocale } from "@/lib/i18n";
 import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { feesCopy } from "../copy";
-import { initials, modeLabel, monthLong, monthSpan, paise, printHtml, rupees, rupeesOf, shortDate } from "../format";
+import { initials, localMonthLabel, modeLabel, monthLong, monthSpan, paise, printHtml, rupees, rupeesOf, shortDate } from "../format";
 import { Card, CardHead, Mode, Skeleton, Tag, btn, td, th } from "../ui";
 
 const t = feesCopy.overview;
 
-const WEEKDAY = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
-const TIME = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
+const WEEKDAY = new Intl.DateTimeFormat(intlLocale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+const TIME = new Intl.DateTimeFormat(intlLocale, { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
 
 function pct(part: bigint, whole: bigint): number {
   return whole > 0n ? Number((part * 100n) / whole) : 0;
@@ -177,7 +178,7 @@ export function OverviewPage() {
                       <i className="block h-full rounded-full bg-area-fees" style={{ width: `${Math.min(p, 100)}%` }} />
                     </div>
                     {lm && paise(lm.billed) > 0n ? (
-                      <div className="mt-2 text-[12.5px] text-muted-foreground">{t.month.lastMonth(lm.label, pctLabel(paise(lm.collectedBySameDay), paise(lm.billed)))}</div>
+                      <div className="mt-2 text-[12.5px] text-muted-foreground">{t.month.lastMonth(localMonthLabel(lm.label), pctLabel(paise(lm.collectedBySameDay), paise(lm.billed)))}</div>
                     ) : null}
                   </>
                 );

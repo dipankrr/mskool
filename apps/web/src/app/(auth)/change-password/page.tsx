@@ -97,7 +97,7 @@ export default function ChangePasswordPage() {
                     required
                     aria-invalid={next.length > 0 && next.length < 8 ? true : undefined}
                   />
-                  <FieldDescription>At least 8 characters.</FieldDescription>
+                  <FieldDescription>{copy.misc.passwordMin}</FieldDescription>
                 </Field>
                 <Field data-invalid={mismatch ? true : undefined}>
                   <FieldLabel htmlFor="confirm">{copy.changePassword.confirm}</FieldLabel>

@@ -1,5 +1,7 @@
 "use client";
 
+import { siteCopy } from "./copy";
+
 import { SiteRenderer } from "@/components/sites/site-renderer";
 import type { PublicSiteContent } from "@repo/contracts";
 import { useEffect, useRef, useState } from "react";
@@ -201,8 +203,7 @@ export function SitePreview() {
     return (
       <div className="grid min-h-[100dvh] place-items-center bg-[#FBF6DC] px-6 text-center font-sans text-[#1E3A34]">
         <p className="max-w-xs text-sm leading-relaxed opacity-70">
-          This is the live preview canvas. Open it from the Website editor to
-          see, click, and type on your draft.
+          {siteCopy.previewOnly}
         </p>
       </div>
     );

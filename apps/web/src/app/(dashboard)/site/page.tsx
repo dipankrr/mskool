@@ -12,6 +12,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { copy } from "@/lib/copy";
+import { intlLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useActiveContext } from "@/features/session/active-context";
@@ -56,17 +58,7 @@ const SECTION_SKELETONS: Record<SectionKey, unknown> = {
   ctaBanner: { title: "Admissions open", subtitle: "", ctas: [] },
 };
 
-const SECTION_LABELS: Record<SectionKey, string> = {
-  hero: "Hero",
-  stats: "Stats bar",
-  about: "About split",
-  cardGrid: "Card grid",
-  gallery: "Gallery",
-  faculty: "Faculty",
-  faq: "FAQ",
-  contact: "Contact",
-  ctaBanner: "CTA banner",
-};
+const SECTION_LABELS: Record<SectionKey, string> = copy.site.sectionLabels;
 
 type Selection =
   | { kind: "chrome" }
@@ -154,7 +146,7 @@ function StarterEmpty({ orgName }: { orgName: string }) {
     const check = validate(content);
     if (!check.success) {
       const issue = check.error.issues[0]!;
-      toast.error(`Starter content is invalid at "${issue.path.join(".")}" — ${issue.message}`);
+      toast.error(copy.site.starterInvalid(issue.path.join("."), issue.message));
       return;
     }
     try {
@@ -162,7 +154,7 @@ function StarterEmpty({ orgName }: { orgName: string }) {
       // row exists with an empty draft. The save then writes the starter.
       await ensureSite(undefined, preset.id, preset.version);
       await save(content, { silent: true });
-      toast.success(`Starter site created from ${preset.name} — edit it, then publish.`);
+      toast.success(copy.site.starterCreated(preset.name));
     } catch {
       // toasts handled in the mutations
     }
@@ -173,14 +165,12 @@ function StarterEmpty({ orgName }: { orgName: string }) {
       <CardContent className="space-y-4 p-6">
         <div className="flex items-center gap-2">
           <GlobeIcon className="size-4 text-muted-foreground" />
-          <h2 className="font-semibold">Create your school website</h2>
+          <h2 className="font-semibold">{copy.site.createTitle}</h2>
         </div>
         <p className="text-sm text-muted-foreground">
-          No site exists for this organization yet. Pick a template, name your
-          school, and start from a short skeleton — no invented claims, just
-          sections to fill in.
+          {copy.site.createBody}
         </p>
-        <div className="space-y-2" role="radiogroup" aria-label="Website template">
+        <div className="space-y-2" role="radiogroup" aria-label={copy.site.templateGroup}>
           {PRESETS.map((p) => (
             <div
               key={p.id}
@@ -222,12 +212,12 @@ function StarterEmpty({ orgName }: { orgName: string }) {
                     <DialogTrigger
                       render={
                         <Button variant="outline" size="sm" className="w-full">
-                          <ExpandIcon className="size-4" /> Preview full page
+                          <ExpandIcon className="size-4" /> {copy.site.previewFull}
                         </Button>
                       }
                     />
                     <DialogContent className="max-h-[88vh] w-[min(1100px,96vw)] max-w-none overflow-hidden p-0">
-                      <DialogTitle className="sr-only">{p.name} — full page preview</DialogTitle>
+                      <DialogTitle className="sr-only">{copy.site.fullPreviewTitle(p.name)}</DialogTitle>
                       <div className="max-h-[88vh] overflow-auto bg-white">
                         <div className="pointer-events-none">
                           <SiteRenderer content={previewContent} />
@@ -242,7 +232,7 @@ function StarterEmpty({ orgName }: { orgName: string }) {
         </div>
         <div className="space-y-1.5">
           <label htmlFor="starter-org-name" className="text-[13px] font-medium">
-            School name on the site
+            {copy.site.nameOnSite}
           </label>
           <Input
             id="starter-org-name"
@@ -252,7 +242,7 @@ function StarterEmpty({ orgName }: { orgName: string }) {
           />
         </div>
         <Button disabled={isSaving} onClick={() => void create()}>
-          <PlusIcon className="size-4" /> Create site from {preset.name}
+          <PlusIcon className="size-4" /> {copy.site.createFrom(preset.name)}
         </Button>
       </CardContent>
     </Card>
@@ -439,7 +429,7 @@ function SiteEditor() {
         const check = validate(draft);
         if (!check.success) {
           const issue = check.error.issues[0]!;
-          toast.error(`Content is invalid at "${issue.path.join(".")}" — ${issue.message}`);
+          toast.error(copy.site.invalid(issue.path.join("."), issue.message));
           return;
         }
         try {
@@ -461,7 +451,7 @@ function SiteEditor() {
     const check = validate(draft);
     if (!check.success) {
       const issue = check.error.issues[0]!;
-      toast.error(`Content is invalid at "${issue.path.join(".")}" — ${issue.message}`);
+      toast.error(copy.site.invalid(issue.path.join("."), issue.message));
       return;
     }
     try {
@@ -473,7 +463,7 @@ function SiteEditor() {
   };
 
   const doUnpublish = async () => {
-    if (!window.confirm("Take the public site offline? Visitors will see nothing; the draft is kept.")) return;
+    if (!window.confirm(copy.site.unpublishConfirm)) return;
     try {
       await unpublishNow();
     } catch {
@@ -481,16 +471,16 @@ function SiteEditor() {
     }
   };
 
-  if (isLoading) return <p className="p-6 text-muted-foreground">Loading the site draft…</p>;
+  if (isLoading) return <p className="p-6 text-muted-foreground">{copy.site.loading}</p>;
   if (error) {
     const code = (error as { data?: { code?: string } })?.data?.code;
     // No row provisioned yet: the starter generator, not a dead end.
     if (code === "NOT_FOUND") return <StarterEmpty orgName={orgName} />;
     return (
       <p className="p-6 text-muted-foreground">
-        You don&apos;t have access to a site editor for this organization.{" "}
+        {copy.site.noAccess}{" "}
         <Button variant="link" className="h-auto p-0" onClick={() => void refetch()}>
-          Retry
+          {copy.site.retry}
         </Button>
       </p>
     );
@@ -505,7 +495,7 @@ function SiteEditor() {
   const removeSection = (index: number, title: string) => {
     if (
       !window.confirm(
-        `Remove "${title}" from the draft? The live site is untouched until you publish.`,
+        copy.site.removeConfirm(title),
       )
     ) {
       return;
@@ -562,8 +552,7 @@ function SiteEditor() {
         return (
           <>
             <p className="mb-4 text-sm text-muted-foreground">
-              Colors are hex values (click any field to type a new one); the two
-              fonts are family names the theme loads.
+              {copy.site.themeHelp}
             </p>
             <FieldsEditor
               value={content.theme}
@@ -592,13 +581,13 @@ function SiteEditor() {
   const titleForSelection = () => {
     switch (selection.kind) {
       case "chrome":
-        return "Header";
+        return copy.site.header;
       case "nav":
-        return "Navigation links";
+        return copy.site.navTitle;
       case "footer":
-        return "Footer";
+        return copy.site.footer;
       case "theme":
-        return "Design · colors & fonts";
+        return copy.site.themeTitle;
       case "section": {
         const s = sections[selection.index]!;
         return SECTION_LABELS[s.key] + (s.id ? ` · #${s.id}` : "");
@@ -609,33 +598,33 @@ function SiteEditor() {
   return (
     <div className="w-full space-y-6 px-6 py-6">
       <PageHead
-        title="Website"
-        sub="Edit your public site's draft, then publish it to the live page."
+        title={copy.site.title}
+        sub={copy.site.subtitle}
         right={
           <>
-            {dirty ? <Badge>Pending changes</Badge> : null}
+            {dirty ? <Badge>{copy.site.pending}</Badge> : null}
             {live ? (
-              <Badge variant="secondary">Live since {new Date(site!.publishedAt!).toLocaleDateString()}</Badge>
+              <Badge variant="secondary">{copy.site.liveSince(new Date(site!.publishedAt!).toLocaleDateString(intlLocale))}</Badge>
             ) : site?.publishedAt ? (
-              <Badge variant="secondary">Unpublished</Badge>
+              <Badge variant="secondary">{copy.site.unpublished}</Badge>
             ) : (
-              <Badge variant="secondary">Never published</Badge>
+              <Badge variant="secondary">{copy.site.neverPublished}</Badge>
             )}
             {dirty ? (
               <Button variant="ghost" disabled={isSaving} onClick={() => setDraft(null)}>
-                <Undo2Icon className="size-4" /> Discard
+                <Undo2Icon className="size-4" /> {copy.site.discard}
               </Button>
             ) : null}
             <Button variant="outline" disabled={isSaving || !dirty} onClick={() => void doSave(false)}>
-              <SaveIcon className="size-4" /> Save draft
+              <SaveIcon className="size-4" /> {copy.site.saveDraft}
             </Button>
             {live ? (
               <Button variant="outline" disabled={isSaving} onClick={() => void doUnpublish()}>
-                <EyeOffIcon className="size-4" /> Unpublish
+                <EyeOffIcon className="size-4" /> {copy.site.unpublish}
               </Button>
             ) : null}
             <Button disabled={isSaving || !liveOutdated} onClick={() => void doSave(true)}>
-              <RocketIcon className="size-4" /> Publish
+              <RocketIcon className="size-4" /> {copy.site.publish}
             </Button>
           </>
         }
@@ -646,35 +635,35 @@ function SiteEditor() {
         <Card className="h-fit lg:sticky lg:top-6">
           <CardContent className="p-3">
             <p className="px-3 pb-2 pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Site outline
+              {copy.site.outline}
             </p>
             <OutlineRow
-              label="Header"
-              hint="chrome"
+              label={copy.site.header}
+              hint={copy.site.headerHint}
               active={selection.kind === "chrome"}
               onClick={() => setSelection({ kind: "chrome" })}
             />
             <OutlineRow
-              label="Navigation"
-              hint={`${content.nav.length} links`}
+              label={copy.site.navigation}
+              hint={copy.site.navLinks(content.nav.length)}
               active={selection.kind === "nav"}
               onClick={() => setSelection({ kind: "nav" })}
             />
             <OutlineRow
-              label="Footer"
+              label={copy.site.footer}
               active={selection.kind === "footer"}
               onClick={() => setSelection({ kind: "footer" })}
             />
             <OutlineRow
-              label="Design"
-              hint="theme"
+              label={copy.site.design}
+              hint={copy.site.designHint}
               active={selection.kind === "theme"}
               onClick={() => setSelection({ kind: "theme" })}
             />
 
             <Separator className="my-3" />
             <p className="px-3 pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Sections · top to bottom
+              {copy.site.sectionsHeading}
             </p>
 
             {sections.map((section, i) => {
@@ -690,7 +679,7 @@ function SiteEditor() {
                   : SECTION_LABELS[section.key];
               const hint =
                 section.key === "stats"
-                  ? "stats"
+                  ? copy.site.statsHint
                   : SECTION_LABELS[section.key] === title
                     ? section.id
                       ? `#${section.id}`
@@ -716,7 +705,7 @@ function SiteEditor() {
                       variant="ghost"
                       size="icon"
                       className="size-6"
-                      aria-label="Move up"
+                      aria-label={copy.site.moveUp}
                       disabled={i === 0}
                       onClick={() =>
                         mutateContent((c) => {
@@ -731,7 +720,7 @@ function SiteEditor() {
                       variant="ghost"
                       size="icon"
                       className="size-6"
-                      aria-label="Move down"
+                      aria-label={copy.site.moveDown}
                       disabled={i === sections.length - 1}
                       onClick={() =>
                         mutateContent((c) => {
@@ -746,7 +735,7 @@ function SiteEditor() {
                       variant="ghost"
                       size="icon"
                       className="size-6"
-                      aria-label="Duplicate section"
+                      aria-label={copy.site.duplicate}
                       onClick={() => duplicateSection(i)}
                     >
                       <CopyIcon className="size-3.5" />
@@ -755,7 +744,7 @@ function SiteEditor() {
                       variant="ghost"
                       size="icon"
                       className="size-6 text-destructive hover:text-destructive"
-                      aria-label="Remove section"
+                      aria-label={copy.site.remove}
                       onClick={() => removeSection(i, title)}
                     >
                       <Trash2Icon className="size-3.5" />
@@ -769,7 +758,7 @@ function SiteEditor() {
             <Separator className="my-3" />
             <div className="flex items-center gap-2 px-1">
               <Select value={addKey} onValueChange={(v) => setAddKey(v as SectionKey)}>
-                <SelectTrigger className="h-9 flex-1" aria-label="Section type to add">
+                <SelectTrigger className="h-9 flex-1" aria-label={copy.site.addType}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -783,7 +772,7 @@ function SiteEditor() {
               <Button
                 variant="secondary"
                 size="icon"
-                aria-label="Add section"
+                aria-label={copy.site.addSection}
                 onClick={() => {
                   mutateContent((c) => {
                     c.sections.push({ key: addKey, content: structuredClone(SECTION_SKELETONS[addKey]) });
@@ -818,8 +807,7 @@ function SiteEditor() {
             {selection.kind === "section" && selectedSection?.key === "gallery" ? (
               <p className="mb-4 flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
                 <GlobeIcon className="size-4 shrink-0" />
-                Every image is a URL in the object store — swap, reorder, or remove
-                entries freely. A bulk upload picker is coming.
+                {copy.site.galleryHelp}
               </p>
             ) : null}
             {editorForSelection()}
@@ -831,14 +819,14 @@ function SiteEditor() {
           <CardContent className="p-4">
             <div className="mb-3 flex items-center justify-between">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Live preview · click anything to edit it
+                {copy.site.previewHeading}
               </p>
               <div className="flex items-center gap-1">
                 <Button
                   variant={previewWide ? "secondary" : "ghost"}
                   size="icon"
                   className="size-7"
-                  aria-label="Desktop width"
+                  aria-label={copy.site.desktop}
                   onClick={() => setPreviewWide(true)}
                 >
                   <MonitorIcon className="size-4" />
@@ -847,7 +835,7 @@ function SiteEditor() {
                   variant={!previewWide ? "secondary" : "ghost"}
                   size="icon"
                   className="size-7"
-                  aria-label="Mobile width"
+                  aria-label={copy.site.mobile}
                   onClick={() => setPreviewWide(false)}
                 >
                   <SmartphoneIcon className="size-4" />
@@ -874,7 +862,7 @@ function SiteEditor() {
               <iframe
                 ref={iframeRef}
                 src="/sites/preview"
-                title="Live preview of your site"
+                title={copy.site.previewFrame}
                 onLoad={postDraft}
                 className="border-0 bg-white"
                 style={{

@@ -1,17 +1,35 @@
 /**
- * Exams & results desk strings (web). English only for now; a later locale
- * swaps this module's values. Anything with a number is a function, never a
+ * Exams & results desk strings (web). The Bangla twin is in copy.bn.ts;
+ * pickCopy hands screens the right one. Anything with a number is a function, never a
  * stitched fragment.
  */
 
-const n = (v: number) => v.toLocaleString("en-IN");
+import { intlLocale, pickCopy } from "@/lib/i18n";
+
+import { examsCopyBn } from "./copy.bn";
+
+const n = (v: number) => v.toLocaleString(intlLocale);
 const plural = (v: number, one: string, many: string) => `${n(v)} ${v === 1 ? one : many}`;
 const join = (names: readonly string[]) =>
   names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
-export const examsCopy = {
-  plural,
+const examsCopyEn = {
   join,
+  // Words used by lib.ts helpers.
+  lib: {
+    justNow: "just now",
+    minAgo: (v: number) => `${v} min ago`,
+    todayAt: (time: string) => `today ${time}`,
+    duration: (h: number, m: number) => (h && m ? `${h} h ${m} min` : h ? `${h} h` : `${m} min`),
+    noParts: "A paper needs at least one part.",
+    partNoName: "Every part needs a name.",
+    partDup: (name: string) => `Two parts are called ${name}.`,
+    partNoFull: (name: string) => `Give ${name} its full marks.`,
+    partNoPass: (name: string) => `Give ${name} its pass marks.`,
+    partPassOver: (name: string) => `${name}'s pass marks are more than its full marks.`,
+    partWeights: (v: number) => `The parts' weights add up to ${v}, not 100.`,
+    outOf: (max: string) => `Out of ${max}`,
+  },
   noAccess: "You don't have access to this page.",
   noSession: "Pick a session first. Exams and results belong to a session.",
   noBranch: "Pick a branch first. Exams are run per branch.",
@@ -236,6 +254,9 @@ export const examsCopy = {
     fillAll: "Every paper of this class",
     rhythm: { everyDay: "Every day", everyOtherDay: "Every other day", skipSaturdays: "Skip Saturdays too" },
     fillDo: "Fill dates",
+    everyClassTitle: "Every class in this exam",
+    everyClassBody: "The same subject lands on the same day in every class.",
+    everyClass: "Every class",
     markingTitle: (subject: string) => `How ${subject} is marked`,
     markingAllTitle: (cls: string) => `Same marking for every paper of ${cls}`,
     markingBody: "Each part is typed as its own column in marks entry. Weights decide how parts make the subject's score.",
@@ -411,6 +432,8 @@ export const examsCopy = {
     cols: { rank: "Rank", student: "Student", total: "Total", pct: "%", grade: "Grade", result: "Result" },
     rankClass: "Rank in class",
     rankSection: "Rank in section",
+    filterLabel: "Filter",
+    roll: (r: string) => `Roll ${r}`,
     outcome: {
       promoted: "Promoted",
       passed: "Passed",
@@ -536,3 +559,7 @@ export const examsCopy = {
     saved: "Saved",
   },
 } as const;
+
+export type ExamsCopyEn = typeof examsCopyEn;
+
+export const examsCopy = pickCopy(examsCopyEn, examsCopyBn);

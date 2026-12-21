@@ -4,9 +4,13 @@
  * Mockup: docs/design/web/prototype/attendance-desk.html.
  */
 
+import { pickCopy } from "@/lib/i18n";
+
+import { attendanceCopyBn } from "./copy.bn";
+
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export const attendanceCopy = {
+const attendanceCopyEn = {
   status: {
     present: "Present",
     late: "Late",
@@ -419,19 +423,6 @@ export const attendanceCopy = {
     readOnly: "You can see these settings but not change them.",
   },
 
-  print: {
-    absenteesTitle: "Absentee list",
-    fullTitle: "Attendance list",
-    section: "Section",
-    roll: "Roll",
-    student: "Student",
-    admission: "Adm. no.",
-    mark: "Mark",
-    run: "Days away",
-    nobody: "Nobody away.",
-    printed: (when: string) => `Printed ${when}`,
-    summary: (present: number, marked: number) => `${present} of ${marked} here`,
-  },
   student: {
     profile: "Profile",
     days: (attended: number, marked: number) => `${attended} of ${marked} marked days`,
@@ -445,4 +436,27 @@ export const attendanceCopy = {
     before: "before mskool",
     filledNote: "Faded days were filled from a monthly total: the total is the register's, mskool picked the days.",
   },
+} as const;
+
+export type AttendanceCopyEn = typeof attendanceCopyEn;
+
+export const attendanceCopy = pickCopy(attendanceCopyEn, attendanceCopyBn);
+
+/**
+ * The printed day lists. Paper stays English for now, whatever the desk's
+ * language, so these never go through `pickCopy`.
+ */
+export const attendancePrintCopy = {
+  status: attendanceCopyEn.status,
+  absenteesTitle: "Absentee list",
+  fullTitle: "Attendance list",
+  section: "Section",
+  roll: "Roll",
+  student: "Student",
+  admission: "Adm. no.",
+  mark: "Mark",
+  run: "Days away",
+  nobody: "Nobody away.",
+  printed: (when: string) => `Printed ${when}`,
+  summary: (present: number, marked: number) => `${present} of ${marked} here`,
 } as const;

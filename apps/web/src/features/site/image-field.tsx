@@ -1,5 +1,7 @@
 "use client";
 
+import { siteCopy } from "./copy";
+
 import { ImagePlusIcon, Loader2Icon } from "lucide-react";
 import Image from "next/image";
 import { useRef, useState } from "react";
@@ -37,7 +39,7 @@ export function ImageField({ value, onChange }: { value: string; onChange: (next
     try {
       // PNG stays lossless so logos and graphics keep sharp edges.
       const image = await prepareImage(file, 2000, file.type === "image/png" ? "png" : "jpeg");
-      if (!image) throw new Error("This browser can't read that image. Use a JPEG, PNG or WebP.");
+      if (!image) throw new Error(siteCopy.imageUnreadable);
       const ticket = await link.mutateAsync({
         organizationId,
         file: { contentType: image.contentType, sizeBytes: image.sizeBytes },
@@ -45,7 +47,7 @@ export function ImageField({ value, onChange }: { value: string; onChange: (next
       await putToUploadLink(ticket, image);
       const { url } = await ready.mutateAsync({ organizationId, objectId: ticket.objectId });
       onChange(url);
-      toast.success("Image uploaded — remember to publish.");
+      toast.success(siteCopy.imageUploaded);
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -67,16 +69,16 @@ export function ImageField({ value, onChange }: { value: string; onChange: (next
           value={value}
           onChange={(e) => onChange(e.target.value)}
           className="font-mono text-xs"
-          placeholder="Upload an image, or paste its URL"
+          placeholder={siteCopy.imagePlaceholder}
         />
         <div className="flex gap-2">
           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => fileRef.current?.click()}>
             {busy ? <Loader2Icon className="size-4 animate-spin" /> : <ImagePlusIcon className="size-4" />}
-            {busy ? "Uploading…" : "Upload image"}
+            {busy ? siteCopy.uploading : siteCopy.uploadImage}
           </Button>
           {value ? (
             <Button type="button" variant="ghost" size="sm" onClick={() => onChange("")}>
-              Clear
+              {siteCopy.clear}
             </Button>
           ) : null}
         </div>
@@ -87,7 +89,7 @@ export function ImageField({ value, onChange }: { value: string; onChange: (next
         accept="image/jpeg,image/png,image/webp"
         className="hidden"
         onChange={onFile}
-        aria-label="Choose an image to upload"
+        aria-label={siteCopy.chooseImage}
       />
     </div>
   );

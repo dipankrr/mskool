@@ -157,11 +157,11 @@ export function StaffFormDialog({
 
   function validate(): boolean {
     const e: typeof errors = {};
-    if (!f.firstName.trim()) e.firstName = "Required";
-    if (!f.lastName.trim()) e.lastName = "Required";
+    if (!f.firstName.trim()) e.firstName = c.form.required;
+    if (!f.lastName.trim()) e.lastName = c.form.required;
     if (phone.length !== 10 && (!row || f.phone.trim())) e.phone = c.form.phoneInvalid;
-    if (f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = "Not an email address";
-    if (f.pincode.trim() && !/^\d{6}$/.test(f.pincode.trim())) e.pincode = "A pincode is 6 digits";
+    if (f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = c.form.emailInvalid;
+    if (f.pincode.trim() && !/^\d{6}$/.test(f.pincode.trim())) e.pincode = c.form.pincodeInvalid;
     setErrors(e);
     if (Object.keys(e).length) setMore((m) => m || Boolean(e.email || e.pincode));
     return Object.keys(e).length === 0;
