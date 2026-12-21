@@ -75,6 +75,15 @@ const authCopyEn = {
   familyDoorBody: "Sign in with the phone number linked to your child.",
   familyTitle: "Family sign in",
   backToStaff: "Staff sign in",
+  // Family steps (ADR-097): the same as staff, with a code from the school.
+  familyLead: "Use the phone number you gave your child's school.",
+  familyNewHere: "First time? Your child's school sends you a 6-digit code, often on WhatsApp. We'll ask for it next.",
+  familyForgotBody: "Ask your child's school for a new code. You'll set a new password with it.",
+  familyHaveCode: "I have a code from the school",
+  familyCodeLead: "The 6-digit code your child's school sent you.",
+  familyCodeHint: "A code works once and lasts 60 days.",
+  familyBadCode:
+    "That code doesn't match this phone number, or it has expired. Ask your child's school for a new code.",
 
   footer: "Accounts are made by your school. There is no sign-up.",
 };

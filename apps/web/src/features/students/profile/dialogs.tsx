@@ -1,7 +1,9 @@
 "use client";
 
-import type { UpdateStudentInput } from "@repo/contracts";
-import { useState } from "react";
+import type { FamilyCodeIssued, UpdateStudentInput } from "@repo/contracts";
+import { whatsappLink } from "@repo/contracts/whatsapp";
+import { CheckIcon, CopyIcon, MessageCircleIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -10,8 +12,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { DeskDialog, btn } from "@/features/academics/desk/ui";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
+import { intlLocale } from "@/lib/i18n";
 import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
 
@@ -666,3 +670,110 @@ export function ReasonDialog({
 }
 
 export { useRefresh };
+
+// ── Family joining code (ADR-097) ───────────────────────────────────────────
+
+/**
+ * Makes a joining code as it opens and shows it once, with the message to
+ * send on WhatsApp (ADR-096). A new code revokes the parent's older one.
+ */
+export function FamilyCodeDialog({
+  studentId,
+  guardianId,
+  name,
+  onClose,
+}: {
+  studentId: string;
+  guardianId: string;
+  name: string;
+  onClose: () => void;
+}) {
+  const { scopeArgs } = useActiveContext();
+  const refresh = useRefresh();
+  const issue = trpc.portalAccess.issueCode.useMutation();
+  const asked = useRef(false);
+  const [copied, setCopied] = useState(false);
+  // Local state: React's dev double-mount drops a mutation observer's result,
+  // and the guard below must not make a second code.
+  const [data, setData] = useState<FamilyCodeIssued | null>(null);
+  const [failed, setFailed] = useState<unknown>(null);
+
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    issue
+      .mutateAsync({ ...scopeArgs(), studentId, guardianId })
+      .then((out) => {
+        setData(out);
+        void refresh();
+      })
+      .catch(setFailed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const phone = data ? `${data.phone.slice(0, 5)} ${data.phone.slice(5)}` : "";
+  const until = data
+    ? new Date(data.expiresAt).toLocaleDateString(intlLocale, { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })
+    : "";
+  const message = data
+    ? c.family.code.message({
+        parent: data.parentName,
+        student: data.studentName,
+        school: data.schoolName,
+        phone,
+        code: data.code,
+        until,
+        resets: data.resetsPassword,
+      })
+    : "";
+  const copy = async () => {
+    await navigator.clipboard.writeText(message);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  return (
+    <DeskDialog
+      title={c.family.code.title(name)}
+      body={data ? c.family.code.body(phone) : undefined}
+      confirm={c.family.code.done}
+      pending={false}
+      onClose={onClose}
+      onSubmit={onClose}
+    >
+      {!data && !failed ? (
+        <div className="grid h-[96px] place-items-center rounded-[12px] bg-sunk text-muted-foreground">
+          <Spinner />
+        </div>
+      ) : failed ? (
+        <p className="rounded-[10px] bg-danger-tint px-3 py-2.5 text-[13px] text-danger">
+          {c.family.code.fail}: {errorMessage(failed)}
+        </p>
+      ) : data ? (
+        <>
+          <div className="grid place-items-center gap-1 rounded-[12px] bg-sunk py-5" data-testid="family-code">
+            <span className="font-heading text-[38px] leading-none font-semibold tracking-[0.18em] tabular-nums">{data.code}</span>
+            <span className="text-xs text-muted-foreground">{c.family.code.expires(until)}</span>
+          </div>
+          {data.resetsPassword ? <p className="text-[13px] text-muted-foreground">{c.family.code.resets}</p> : null}
+          <p className="rounded-[12px] rounded-bl-[4px] bg-[#E7F8EC] px-3 py-2.5 text-[13px] leading-snug whitespace-pre-line text-[#1E3A2A]">
+            {message}
+          </p>
+          {!data.whatsapp ? <p className="text-[13px] text-muted-foreground">{c.family.code.noWhatsapp}</p> : null}
+          <div className="flex gap-2">
+            <button type="button" className={btn.secSm} onClick={() => void copy()}>
+              {copied ? <CheckIcon /> : <CopyIcon />}
+              {copied ? c.family.code.copied : c.family.code.copy}
+            </button>
+            {data.whatsapp ? (
+              <a className={btn.secSm} href={whatsappLink(data.whatsapp, message)} target="_blank" rel="noreferrer">
+                <MessageCircleIcon />
+                {c.family.code.whatsapp}
+              </a>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+    </DeskDialog>
+  );
+}

@@ -126,14 +126,32 @@ const profileCopyEn = {
     login: {
       title: "Family app",
       active: (username: string) => `Signed up as ${username}`,
-      pending: "Link ready — parent hasn't signed up yet",
+      pending: "Not joined yet",
+      codeSent: (until: string) => `Code sent, works till ${until}`,
       revoked: "Access revoked",
       none: "No family app link",
       off: "Family app turned off for this guardian",
-      open: "Open link",
+      sendCode: "Send code",
+      newCode: "New code",
       revoke: "Revoke",
-      opened: "Family app link is ready. The parent signs up with this phone, the admission number and the date of birth.",
       revoked_: "Family app access revoked.",
+    },
+    /** ADR-097: the parent joins the family app with this code. */
+    code: {
+      title: (name: string) => `Code for ${name}`,
+      body: (phone: string) => `They open the family app, enter ${phone}, then this code, and choose a password.`,
+      resets: "They have joined before. This code lets them set a new password; their children stay as they are.",
+      expires: (when: string) => `Works once, till ${when}.`,
+      copy: "Copy message",
+      copied: "Copied",
+      whatsapp: "Send on WhatsApp",
+      noWhatsapp: "No WhatsApp number for this parent. Copy the message and send it another way.",
+      fail: "Couldn't make a code",
+      done: "Done",
+      message: (p: { parent: string; student: string; school: string; phone: string; code: string; until: string; resets: boolean }) =>
+        p.resets
+          ? `Namaste${p.parent ? ` ${p.parent}` : ""},\nHere is your code to set a new password on the ${p.school} family app.\nOpen the app, tap Student / Parent, enter ${p.phone}, then tap "Forgot password?".\nCode: ${p.code} (works once, till ${p.until}).`
+          : `Namaste${p.parent ? ` ${p.parent}` : ""},\n${p.school} has added you to the family app for ${p.student}: homework, results, fees and attendance.\n1. Install the app and tap Student / Parent\n2. Enter your phone ${p.phone}\n3. Enter the code ${p.code}\nThe code works once, till ${p.until}.`,
     },
   },
 

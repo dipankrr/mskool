@@ -12,6 +12,7 @@ import {
   staffAccountState,
   staffUsername,
 } from "@/features/auth/lib/staff-join";
+import { familyAccountState, familyJoinWithCode } from "@/features/auth/lib/family-join";
 
 import {
   CodeBoxes,
@@ -29,20 +30,78 @@ type Step = "phone" | "password" | "code" | "newPassword";
 
 export const primaryButton = "h-12 w-full rounded-xl text-[15px] font-semibold";
 
+/** What differs between the staff and family sign-in; the steps are the same. */
+const kinds = {
+  staff: {
+    accountState: staffAccountState,
+    join: joinWithCode,
+    username: staffUsername,
+    title: () => t.staffTitle,
+    lead: () => t.staffLead,
+    newHere: () => t.newHere,
+    forgotBody: () => t.forgotBody,
+    haveCode: () => t.haveCode,
+    codeLead: () => t.codeLead,
+    codeHint: () => t.codeHint,
+    badCode: () => t.badCode,
+  },
+  family: {
+    accountState: familyAccountState,
+    join: familyJoinWithCode,
+    username: (digits: string) => digits,
+    title: () => t.familyTitle,
+    lead: () => t.familyLead,
+    newHere: () => t.familyNewHere,
+    forgotBody: () => t.familyForgotBody,
+    haveCode: () => t.familyHaveCode,
+    codeLead: () => t.familyCodeLead,
+    codeHint: () => t.familyCodeHint,
+    badCode: () => t.familyBadCode,
+  },
+};
+
 /**
  * Staff sign-in on the web, step for step the phone app's (ADR-068): phone
  * first; the server answers `password` for someone who has joined and `code`
  * for everyone else. The code step leads to choosing a password, then signs
  * straight in. A joining code is also the forgot-password path.
  */
-export function StaffSignIn({
-  onSignedIn,
-  onStepChange,
-}: {
+export function StaffSignIn(props: {
   onSignedIn: () => Promise<void>;
   /** Lets the page hide the family door once a staff member is past the first screen. */
   onStepChange?: (atStart: boolean) => void;
 }) {
+  return <PhoneSignIn kind="staff" {...props} />;
+}
+
+/**
+ * Family sign-in (ADR-097): the same steps with the code the child's school
+ * sent. The username is the bare 10 digits (ADR-037).
+ */
+export function FamilySignIn({
+  onSignedIn,
+  onBackToStaff,
+}: {
+  onSignedIn: () => Promise<void>;
+  onBackToStaff: () => void;
+}) {
+  return <PhoneSignIn kind="family" onSignedIn={onSignedIn} onBack={onBackToStaff} />;
+}
+
+function PhoneSignIn({
+  kind,
+  onSignedIn,
+  onStepChange,
+  onBack,
+}: {
+  kind: keyof typeof kinds;
+  onSignedIn: () => Promise<void>;
+  onStepChange?: (atStart: boolean) => void;
+  /** Family only: back to the staff sign-in, shown on the first screen. */
+  onBack?: () => void;
+}) {
+  const k = kinds[kind];
+  const id = (name: string) => `${kind}-${name}`;
   const { loginByPhone } = useAuth();
   const [step, setStep] = useState<Step>("phone");
   const [phone, setPhone] = useState("");
@@ -78,7 +137,7 @@ export function StaffSignIn({
     }
     setBusy(true);
     setError(null);
-    const state = await staffAccountState(digits);
+    const state = await k.accountState(digits);
     setBusy(false);
     if (state === "tooMany") setError({ text: t.tooMany });
     else if (state === "network") setError({ text: t.network });
@@ -88,7 +147,7 @@ export function StaffSignIn({
 
   async function signIn(secret: string): Promise<boolean> {
     try {
-      const result = await loginByPhone(staffUsername(digits), secret);
+      const result = await loginByPhone(k.username(digits), secret);
       if (result.error) return false;
       await onSignedIn();
       return true;
@@ -121,14 +180,14 @@ export function StaffSignIn({
     if (!rules.match) return;
     setBusy(true);
     setError(null);
-    const joined = await joinWithCode({ phone: digits, code, password: newPassword });
+    const joined = await k.join({ phone: digits, code, password: newPassword });
     if (!joined.ok) {
       setBusy(false);
       if (joined.reason === "mismatch") {
         setStep("code");
         onStepChange?.(false);
         setCode("");
-        setError({ text: t.badCode, field: "code" });
+        setError({ text: k.badCode(), field: "code" });
       } else if (joined.reason === "password") setError({ text: t.passwordRule(STAFF_MIN_PASSWORD), field: "new" });
       else if (joined.reason === "tooMany") setError({ text: t.tooMany });
       else setError({ text: t.network });
@@ -162,10 +221,10 @@ export function StaffSignIn({
     <form onSubmit={submit} noValidate key={step} className="animate-in fade-in slide-in-from-right-3 duration-300">
       {step === "phone" ? (
         <>
-          <StepHead title={t.staffTitle} lead={t.staffLead} />
-          <FieldLabel htmlFor="staff-phone">{t.phoneNumber}</FieldLabel>
+          <StepHead title={k.title()} lead={k.lead()} />
+          <FieldLabel htmlFor={id("phone")}>{t.phoneNumber}</FieldLabel>
           <PhoneInput
-            id="staff-phone"
+            id={id("phone")}
             name="username"
             autoComplete="username"
             placeholder="98765 43210"
@@ -186,7 +245,7 @@ export function StaffSignIn({
           {/* For password managers: the saved login is the phone number. */}
           <input type="text" name="username" autoComplete="username" value={digits} readOnly hidden />
           <div className="mb-1.5 flex items-baseline justify-between">
-            <label htmlFor="staff-password" className="text-[13px] font-medium text-ink-2">
+            <label htmlFor={id("password")} className="text-[13px] font-medium text-ink-2">
               {t.password}
             </label>
             <button
@@ -199,7 +258,7 @@ export function StaffSignIn({
             </button>
           </div>
           <PasswordInput
-            id="staff-password"
+            id={id("password")}
             name="password"
             autoComplete="current-password"
             autoFocus
@@ -214,10 +273,10 @@ export function StaffSignIn({
             <div className="mt-3 rounded-xl border border-border bg-sunk p-3.5 animate-in fade-in slide-in-from-top-1 duration-200">
               <div className="flex gap-2.5">
                 <KeyRoundIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                <p className="text-[13px] leading-snug text-ink-2">{t.forgotBody}</p>
+                <p className="text-[13px] leading-snug text-ink-2">{k.forgotBody()}</p>
               </div>
               <Button type="button" variant="outline" className="mt-3 h-10 w-full rounded-lg" onClick={() => goto("code")}>
-                {t.haveCode}
+                {k.haveCode()}
               </Button>
             </div>
           ) : null}
@@ -231,16 +290,16 @@ export function StaffSignIn({
             title={t.codeTitle}
             lead={
               <>
-                <span className="block">{t.codeLead}</span>
+                <span className="block">{k.codeLead()}</span>
                 <PhoneChip digits={digits} onChange={() => goto("phone")} />
               </>
             }
           />
-          <label htmlFor="staff-code" className="sr-only">
+          <label htmlFor={id("code")} className="sr-only">
             {t.codeLabel}
           </label>
           <CodeBoxes
-            id="staff-code"
+            id={id("code")}
             value={code}
             invalid={error?.field === "code"}
             onChange={(next) => {
@@ -249,7 +308,7 @@ export function StaffSignIn({
             }}
             onComplete={() => goto("newPassword")}
           />
-          <p className="mt-3 text-center text-[12.5px] text-muted-foreground">{t.codeHint}</p>
+          <p className="mt-3 text-center text-[12.5px] text-muted-foreground">{k.codeHint()}</p>
         </>
       ) : null}
 
@@ -258,9 +317,9 @@ export function StaffSignIn({
           <StepDots at={2} of={2} />
           <StepHead title={t.newPasswordTitle} lead={t.newPasswordLead} />
           <input type="text" name="username" autoComplete="username" value={digits} readOnly hidden />
-          <FieldLabel htmlFor="staff-new">{t.newPassword}</FieldLabel>
+          <FieldLabel htmlFor={id("new")}>{t.newPassword}</FieldLabel>
           <PasswordInput
-            id="staff-new"
+            id={id("new")}
             name="new-password"
             autoComplete="new-password"
             autoFocus
@@ -272,9 +331,9 @@ export function StaffSignIn({
             }}
           />
           <div className="mt-4">
-            <FieldLabel htmlFor="staff-again">{t.again}</FieldLabel>
+            <FieldLabel htmlFor={id("again")}>{t.again}</FieldLabel>
             <PasswordInput
-              id="staff-again"
+              id={id("again")}
               name="new-password-again"
               autoComplete="new-password"
               value={again}
@@ -315,10 +374,16 @@ export function StaffSignIn({
             {t.back}
           </Button>
         ) : null}
+        {step === "phone" && onBack ? (
+          <Button type="button" variant="ghost" className="h-10 w-full rounded-xl text-muted-foreground" onClick={onBack}>
+            <ArrowLeftIcon className="size-4" />
+            {t.backToStaff}
+          </Button>
+        ) : null}
       </div>
 
       {step === "phone" ? (
-        <p className="mt-5 text-[13px] leading-relaxed text-muted-foreground">{t.newHere}</p>
+        <p className="mt-5 text-[13px] leading-relaxed text-muted-foreground">{k.newHere()}</p>
       ) : null}
     </form>
   );

@@ -167,17 +167,7 @@ export const copyEn = {
     email: "Email",
     password: "Password",
     signedIn: "Signed in.",
-    // The family sign-in (ADR-007): parents sign in by phone. Staff sign-in
-    // strings live in features/auth/copy.ts.
-    admissionNumber: "Admission number",
-    dateOfBirth: "Date of birth",
-    choosePassword: "Choose a password",
-    choosePasswordHelp: "At least 8 characters. This becomes the family sign-in.",
-    claimAndSignIn: "Set password and sign in",
-    claimIncomplete: "Fill the admission number, date of birth, and a password of 8+ characters.",
-    firstClaimHelp: "First sign-in with this number? Prove it is yours.",
-    phoneHelp: "The 10-digit number you registered with the school.",
-    familySubtitle: "Sign in with the phone number linked to your child.",
+    // Staff and family sign-in strings live in features/auth/copy.ts.
   },
   changePassword: {
     title: "Set a new password",

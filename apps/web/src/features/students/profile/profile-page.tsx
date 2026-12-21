@@ -13,6 +13,7 @@ import {
   ChevronRightIcon,
   FileTextIcon,
   HashIcon,
+  KeyRoundIcon,
   LinkIcon,
   LogOutIcon,
   MoreHorizontalIcon,
@@ -51,6 +52,7 @@ import { attendanceTone, capitalize, fullName, hasMoney, initials, longDate, rup
 import { profileCopy as c } from "./copy";
 import {
   EditStudentDialog,
+  FamilyCodeDialog,
   GuardianDialog,
   LeaveDialog,
   PlaceDialog,
@@ -989,14 +991,8 @@ function Family({
   const studentName = st ? [st.firstName, st.middleName, st.lastName].filter(Boolean).join(" ") : "";
   const [detaching, setDetaching] = useState<Guardian | null>(null);
   const [revoking, setRevoking] = useState<{ g: Guardian; userId: string } | null>(null);
+  const [coding, setCoding] = useState<Guardian | null>(null);
   const links = data.portal.state === "ready" ? data.portal.data : [];
-  const ensure = trpc.portalAccess.ensureLink.useMutation({
-    onSuccess: async () => {
-      toast.success(c.family.login.opened);
-      await refresh();
-    },
-    onError: (e) => toast.error(errorMessage(e)),
-  });
   const revoke = trpc.portalAccess.revokeLink.useMutation({
     onSuccess: async () => {
       toast.success(c.family.login.revoked_);
@@ -1045,7 +1041,9 @@ function Family({
                         ? c.family.login.revoked
                         : link.hasCredential && link.isActive
                           ? c.family.login.active(link.username)
-                          : c.family.login.pending
+                          : link.codeExpiresAt
+                            ? c.family.login.codeSent(codeDay(link.codeExpiresAt))
+                            : c.family.login.pending
                       : g.portal?.hasCredential
                         ? c.family.login.active(g.portal.username)
                         : c.family.login.none;
@@ -1088,9 +1086,12 @@ function Family({
                             {status}
                           </span>
                         ) : null}
-                        {can.portal && g.canAccessPortal && !liveLink ? (
-                          <TextLink onClick={() => ensure.mutate({ ...scopeArgs(), studentId, phone: g.phone, guardianId: g.id })}>
-                            {c.family.login.open}
+                        {can.portal && g.canAccessPortal ? (
+                          <TextLink onClick={() => setCoding(g)}>
+                            <span className="inline-flex items-center gap-1">
+                              <KeyRoundIcon className="size-3.5" aria-hidden />
+                              {liveLink?.hasCredential ? c.family.login.newCode : c.family.login.sendCode}
+                            </span>
                           </TextLink>
                         ) : null}
                         {can.revoke && liveLink ? (
@@ -1127,6 +1128,14 @@ function Family({
           confirm={c.guardian.detachConfirm}
           pending={detach.isPending}
           onConfirm={(reason) => detach.mutate({ ...scopeArgs(), id: studentId, guardianId: detaching.id, reason })}
+        />
+      ) : null}
+      {coding ? (
+        <FamilyCodeDialog
+          studentId={studentId}
+          guardianId={coding.id}
+          name={[coding.firstName, coding.lastName].filter(Boolean).join(" ")}
+          onClose={() => setCoding(null)}
         />
       ) : null}
       {revoking ? (
@@ -1229,4 +1238,9 @@ function Details({ record, enrollment, onEdit }: { record: StudentRecord; enroll
       </div>
     </Card>
   );
+}
+
+/** A joining code's last day, in the school's time. */
+function codeDay(iso: string): string {
+  return new Date(iso).toLocaleDateString(intlLocale, { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
 }

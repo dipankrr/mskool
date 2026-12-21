@@ -11,9 +11,8 @@ import { copy } from "@/lib/copy";
 import { useSessionBoundary } from "@/lib/session-boundary";
 import { cn } from "@/lib/utils";
 
-import { FamilySignIn } from "./family-sign-in";
 import { Ruler } from "./ruler";
-import { StaffSignIn } from "./staff-sign-in";
+import { FamilySignIn, StaffSignIn } from "./staff-sign-in";
 
 /**
  * The sign-in page. Staff first, because nearly everyone who opens the web
