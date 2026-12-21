@@ -30,11 +30,11 @@ export const attendanceCopyBn: Translation<AttendanceCopyEn> = {
     printFullHint: "সব স্টুডেন্ট আর তাদের হাজিরা, প্রতি সেকশন এক পাতায়",
     printBlocked: "ব্রাউজার প্রিন্টের উইন্ডো আটকে দিয়েছে। এই সাইটের জন্য পপ-আপ চালু করুন।",
     nothingToPrint: "এই দিনের হাজিরা এখনও নেওয়া হয়নি।",
-    notMarkedChip: (n) => `${n}টি সেকশনে হাজিরা হয়নি`,
+    notMarkedChip: (n) => `${n} টি সেকশনে হাজিরা হয়নি`,
     doneChip: (time) => (time ? `হাজিরা হয়ে গেছে · শেষটা ${time}-এ` : "হাজিরা হয়ে গেছে"),
     notDoneYet: "হাজিরা এখনও হয়নি",
-    sectionsOf: (total) => `${total}টি সেকশনের মধ্যে`,
-    notMarkedTeachers: (n) => `${n}টি বাকি:`,
+    sectionsOf: (total) => `${total} টি সেকশনের মধ্যে`,
+    notMarkedTeachers: (n) => `${n} টি বাকি:`,
     remind: "মনে করান",
     remindAll: (n) => (n === 1 ? "মনে করান" : `${n} জনকেই মনে করান`),
     remindHint: "ক্লাস টিচারকে অ্যাপে নোটিফিকেশন যাবে, ক্লাস টিচার না থাকলে সেকশনের টিচারদের",
@@ -42,8 +42,8 @@ export const attendanceCopyBn: Translation<AttendanceCopyEn> = {
     reminded: (sent, recently, noTeacher, marked) => {
       const parts = [sent ? `${sent} জন টিচারকে মনে করানো হয়েছে` : recently ? "গত 30 মিনিটে মনে করানো হয়ে গেছে" : "মনে করানোর কেউ নেই"];
       if (sent && recently) parts.push(`${recently} জনকে আগেই মনে করানো হয়েছে`);
-      if (noTeacher) parts.push(`${noTeacher}টি সেকশনে লগইন থাকা টিচার নেই`);
-      if (marked) parts.push(`এর মধ্যে ${marked}টি সেকশনে হাজিরা হয়ে গেছে`);
+      if (noTeacher) parts.push(`${noTeacher} টি সেকশনে লগইন থাকা টিচার নেই`);
+      if (marked) parts.push(`এর মধ্যে ${marked} টি সেকশনে হাজিরা হয়ে গেছে`);
       return parts.join(" · ");
     },
     notice: {
@@ -60,8 +60,8 @@ export const attendanceCopyBn: Translation<AttendanceCopyEn> = {
     of: (n) => `${n} জনের মধ্যে`,
     wholeSchool: "পুরো স্কুল",
     classLabel: (name) => name,
-    sectionsCount: (n) => `${n}টি সেকশন`,
-    leftOut: (n) => `· ${n}টি সেকশনে হাজিরা হয়নি, ধরা হয়নি`,
+    sectionsCount: (n) => `${n} টি সেকশন`,
+    leftOut: (n) => `· ${n} টি সেকশনে হাজিরা হয়নি, ধরা হয়নি`,
     scopeNotMarked: "হাজিরা হয়নি",
     lastTwoWeeks: "গত 2 সপ্তাহ",
     trendMeta: "· প্রেজেন্ট %",
@@ -104,7 +104,7 @@ export const attendanceCopyBn: Translation<AttendanceCopyEn> = {
     close: "বন্ধ",
     groups: { pre: "প্রি-প্রাইমারি", primary: "ক্লাস 1 – 5", middle: "ক্লাস 6 – 8", secondary: "ক্লাস 9 – 10", senior: "ক্লাস 11 – 12" },
     groupMeta: (pct, notMarked) =>
-      [pct === null ? null : `${Math.round(pct)}% প্রেজেন্ট`, notMarked ? `${notMarked}টিতে হাজিরা হয়নি` : null].filter(Boolean).join(" · "),
+      [pct === null ? null : `${Math.round(pct)}% প্রেজেন্ট`, notMarked ? `${notMarked} টিতে হাজিরা হয়নি` : null].filter(Boolean).join(" · "),
   },
 
   mark: {
@@ -211,7 +211,7 @@ export const attendanceCopyBn: Translation<AttendanceCopyEn> = {
     notFound: "এই লেখায় রেজিস্টার পাওয়া গেল না। চ্যাটবটের পুরো উত্তর পেস্ট করুন, শেষের কোড ব্লক সহ।",
     found: (n) => `${n} জন স্টুডেন্ট পড়া হয়েছে`,
     check: "যা পড়া হয়েছে মিলিয়ে দেখুন",
-    already: (days) => `এই মাসে mskool-এ আগেই ${days}টি হাজিরা আছে। রাখবেন কিনা পরের ধাপে বেছে নেবেন।`,
+    already: (days) => `এই মাসে mskool-এ আগেই ${days} টি হাজিরা আছে। রাখবেন কিনা পরের ধাপে বেছে নেবেন।`,
     noSchoolDays: "ক্যালেন্ডারে এই মাসে আজ পর্যন্ত স্কুল খোলার দিন নেই, তাই আনার কিছু নেই।",
     reviewTitle: "পাতার সাথে মিলিয়ে নিন",
     reviewLead: (section, month) => `${section} · ${month}। সেভ না চাপা পর্যন্ত কিছু সেভ হবে না।`,
@@ -219,12 +219,12 @@ export const attendanceCopyBn: Translation<AttendanceCopyEn> = {
     allGood: "সব পাতার মোটের সাথে মিলছে, আর প্রতিটা লাইনের স্টুডেন্ট পাওয়া গেছে।",
     problems: {
       otherPage: (section, month) => `চ্যাটবট বলছে এই পাতাটা ${[section, month].filter(Boolean).join(", ")}-এর। ঠিক পাতা পাঠিয়েছেন কিনা দেখুন।`,
-      unmatched: (n) => `${n}টি লাইন কোনো স্টুডেন্টের সাথে মেলেনি। কে সেটা বেছে নিন, নয়তো বাদ দিন।`,
-      totals: (n) => `${n}টি লাইনের যোগফল পাতায় লেখা মোটের সাথে মিলছে না। কাগজের সাথে মিলিয়ে দেখুন।`,
-      unclear: (n) => `${n}টি হাজিরা চ্যাটবট ঠিক পড়তে পারেনি। ক্লিক করে হাজিরা বেছে নিন, নইলে ফাঁকা থাকবে।`,
-      offDays: (n) => `${n}টি হাজিরা আপনার ক্যালেন্ডারের ছুটির দিনে পড়ছে। সেগুলো সেভ হবে না।`,
+      unmatched: (n) => `${n} টি লাইন কোনো স্টুডেন্টের সাথে মেলেনি। কে সেটা বেছে নিন, নয়তো বাদ দিন।`,
+      totals: (n) => `${n} টি লাইনের যোগফল পাতায় লেখা মোটের সাথে মিলছে না। কাগজের সাথে মিলিয়ে দেখুন।`,
+      unclear: (n) => `${n} টি হাজিরা চ্যাটবট ঠিক পড়তে পারেনি। ক্লিক করে হাজিরা বেছে নিন, নইলে ফাঁকা থাকবে।`,
+      offDays: (n) => `${n} টি হাজিরা আপনার ক্যালেন্ডারের ছুটির দিনে পড়ছে। সেগুলো সেভ হবে না।`,
       missing: (names) => `পাতায় নেই: ${names}। এদের দিনগুলো ফাঁকা থাকবে।`,
-      blanks: (n) => `${n}টি স্কুলের দিনে পাতায় কোনো হাজিরা নেই। সেগুলো ফাঁকা থাকবে।`,
+      blanks: (n) => `${n} টি স্কুলের দিনে পাতায় কোনো হাজিরা নেই। সেগুলো ফাঁকা থাকবে।`,
     },
     show: "দেখুন",
     pickStudent: "এটা কে?",
@@ -245,7 +245,7 @@ export const attendanceCopyBn: Translation<AttendanceCopyEn> = {
     back: "পিছনে",
     save: (n) => `${n} দিন সেভ`,
     saving: "সেভ হচ্ছে…",
-    saved: (n, kept) => `রেজিস্টার থেকে ${n} দিন আনা হয়েছে${kept ? `, আগের ${kept}টি হাজিরা যেমন ছিল তেমনই আছে` : ""}।`,
+    saved: (n, kept) => `রেজিস্টার থেকে ${n} দিন আনা হয়েছে${kept ? `, আগের ${kept} টি হাজিরা যেমন ছিল তেমনই আছে` : ""}।`,
     nothing: "এখনও সেভ করার কিছু নেই।",
     entry: "কাগজ থেকে ইমপোর্ট",
     emptyMonth: "এই মাসে এখনও কোনো হাজিরা নেই।",
@@ -275,7 +275,7 @@ export const attendanceCopyBn: Translation<AttendanceCopyEn> = {
     save: "এই মাসগুলো ভরুন",
     saving: "ভরা হচ্ছে…",
     saved: (n) => `মোট থেকে ${n} দিন ভরা হয়েছে।`,
-    badBox: (name, month, days, n) => `${name}, ${month}: সর্বোচ্চ ${days} দিন।${n > 1 ? ` আরও ${n - 1}টি বক্স লাল।` : ""}`,
+    badBox: (name, month, days, n) => `${name}, ${month}: সর্বোচ্চ ${days} দিন।${n > 1 ? ` আরও ${n - 1} টি বক্স লাল।` : ""}`,
     showBad: "দেখুন",
     progress: (done, of) => `ভরা হচ্ছে… ${of} জনের মধ্যে ${done} জন হয়ে গেছে`,
     partly: (done, of, why) => `${of} জনের মধ্যে ${done} জনের ভরা হয়েছে, তারপর থেমে গেছে: ${why} বাকিটা শেষ করতে আবার ভরুন চাপুন।`,

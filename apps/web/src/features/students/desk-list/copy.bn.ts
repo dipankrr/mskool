@@ -8,8 +8,8 @@ export const deskCopyBn: Translation<DeskCopyEn> = {
   title: "স্টুডেন্ট",
   summary: (studying: number, sections: number, joined: number) =>
     joined > 0
-      ? `${formatCount(sections)}টি সেকশনে ${formatCount(studying)} জন পড়ছে · এই মাসে ${formatCount(joined)} জন এসেছে`
-      : `${formatCount(sections)}টি সেকশনে ${formatCount(studying)} জন পড়ছে`,
+      ? `${formatCount(sections)} টি সেকশনে ${formatCount(studying)} জন পড়ছে · এই মাসে ${formatCount(joined)} জন এসেছে`
+      : `${formatCount(sections)} টি সেকশনে ${formatCount(studying)} জন পড়ছে`,
   summaryLoading: "স্টুডেন্ট গোনা হচ্ছে…",
   admit: "স্টুডেন্ট ভর্তি",
   admitNeedsBranch: "স্টুডেন্ট ভর্তি করতে আগে ব্রাঞ্চ বেছে নিন।",
@@ -51,7 +51,7 @@ export const deskCopyBn: Translation<DeskCopyEn> = {
     searchPlaceholder: "নাম, ভর্তি নং বা অভিভাবকের ফোন",
     searchShortcut: "সার্চ করতে / চাপুন",
     filters: "ফিল্টার",
-    filtersActive: (n: number) => `ফিল্টার, ${n}টি চালু`,
+    filtersActive: (n: number) => `ফিল্টার, ${n} টি চালু`,
     columns: "কলাম",
     export: "এক্সপোর্ট",
     exporting: "এক্সপোর্ট হচ্ছে…",
@@ -283,7 +283,7 @@ export const deskCopyBn: Translation<DeskCopyEn> = {
       line: (term: string, percent: string) => `${term} · ${percent}%`,
       lineNoPercent: (term: string) => term,
       passed: "পাস",
-      failed: (n: number) => `${n}টি বিষয়ে পাস নম্বর নেই`,
+      failed: (n: number) => `${n} টি বিষয়ে পাস নম্বর নেই`,
       best: "সেরা বিষয়",
       weakest: "আরও খাটতে হবে",
       none: "এখনও কোনো রেজাল্ট বেরোয়নি।",

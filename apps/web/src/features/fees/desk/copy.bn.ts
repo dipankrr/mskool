@@ -172,7 +172,7 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
   collect: {
     title: "ফি জমা নিন",
     lede: "স্টুডেন্ট খুঁজুন, কীসের টাকা দিচ্ছে টিক দিন, টাকা নিন।",
-    today: (n, amount) => `আজ: ${n}টি রসিদ · ${amount}`,
+    today: (n, amount) => `আজ: ${n} টি রসিদ · ${amount}`,
     find: "নাম, ভর্তি নং বা অভিভাবকের ফোন",
     findHint: "বদলাতে Esc",
     findKey: "/",
@@ -218,7 +218,7 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
       paidUp: "সব জমা",
       next: (first) => `এরপর ${first}-এর ফি নিন`,
     },
-    history: { title: "আগের পেমেন্ট", meta: "· এই সেশন", all: (n) => `সব ${n}টি`, none: "এই সেশনে এখনও কোনো পেমেন্ট নেই।", reprint: "রসিদ প্রিন্ট" },
+    history: { title: "আগের পেমেন্ট", meta: "· এই সেশন", all: (n) => `সব ${n} টি`, none: "এই সেশনে এখনও কোনো পেমেন্ট নেই।", reprint: "রসিদ প্রিন্ট" },
 
     pay: {
       amount: "কত টাকা পেলেন",
@@ -302,18 +302,18 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
     },
     collect: "ফি জমা নিন",
     needs: {
-      cheques: (n) => `${n}টি চেক বা ট্রান্সফার ক্লিয়ারের অপেক্ষায়`,
+      cheques: (n) => `${n} টি চেক বা ট্রান্সফার ক্লিয়ারের অপেক্ষায়`,
       chequesSub: (amount, oldest) => (oldest ? `${amount} · সবচেয়ে পুরনোটা ${oldest}-এর` : amount),
       notBilled: (n) => `${n} জন স্টুডেন্টের বিল হয়নি`,
       notBilledSub: "ফি প্ল্যান ছাড়া ভর্তি হয়েছে",
-      noPlan: (names) => (names.length === 1 ? `${names[0]}-এর ফি প্ল্যান নেই` : `${names.length}টি ক্লাসের ফি প্ল্যান নেই`),
+      noPlan: (names) => (names.length === 1 ? `${names[0]}-এর ফি প্ল্যান নেই` : `${names.length} টি ক্লাসের ফি প্ল্যান নেই`),
       noPlanSub: (names) => (names.length === 1 ? "ফি সেটআপ" : names.slice(0, 4).join(", ")),
-      paused: (n) => `${n}টি বাকি তৈরির অপেক্ষায়`,
+      paused: (n) => `${n} টি বাকি তৈরির অপেক্ষায়`,
       pausedSub: "মাসের বাকি হাতে তৈরি হয়",
     },
     today: {
       title: "আজ জমা",
-      sub: (n, at) => `${n}টি রসিদ${at ? ` · শেষটা ${at}-এ` : ""}`,
+      sub: (n, at) => `${n} টি রসিদ${at ? ` · শেষটা ${at}-এ` : ""}`,
       chart: "গত 14 দিন",
     },
     month: {
@@ -419,14 +419,14 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
       notices: "বাকির নোটিশ প্রিন্ট",
       remind: "রিমাইন্ডার পাঠান",
       remindHint: "টিক দেওয়া যাদের এখন বাকি, তাদের পরিবারকে অ্যাপে নোটিফিকেশন যাবে",
-      remindTitle: (n) => `${n}টি পরিবারকে ফি-র রিমাইন্ডার পাঠাবেন?`,
+      remindTitle: (n) => `${n} টি পরিবারকে ফি-র রিমাইন্ডার পাঠাবেন?`,
       remindBody: "যে পরিবারের অ্যাপ আছে, তারা পাবে “(সন্তানের নাম)-এর ফি বাকি। স্কুল অফিসে জমা দিন।” টাকার অঙ্ক দেখানো হয় না। একটা পরিবার দিনে একবারের বেশি রিমাইন্ডার পায় না; যাদের অ্যাপ নেই তারা কিছু পাবে না।",
       remindSend: "রিমাইন্ডার পাঠান",
       reminded: (sent, recently, noApp) =>
         [
-          sent ? `${sent}টি পরিবারকে রিমাইন্ডার গেছে` : recently ? "আজ আগেই রিমাইন্ডার গেছে" : "রিমাইন্ডার পাঠানোর কেউ নেই",
-          sent && recently ? `${recently}টি পরিবার আজ আগেই পেয়েছে` : "",
-          noApp ? `${noApp}টি পরিবারের অ্যাপ নেই` : "",
+          sent ? `${sent} টি পরিবারকে রিমাইন্ডার গেছে` : recently ? "আজ আগেই রিমাইন্ডার গেছে" : "রিমাইন্ডার পাঠানোর কেউ নেই",
+          sent && recently ? `${recently} টি পরিবার আজ আগেই পেয়েছে` : "",
+          noApp ? `${noApp} টি পরিবারের অ্যাপ নেই` : "",
         ]
           .filter(Boolean)
           .join(" · "),
@@ -548,6 +548,6 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
       confirm: "সেভ",
       done: "সেভ হয়েছে।",
     },
-    assign: { title: "ফি প্ল্যান বেছে নিন", plan: "প্ল্যান", confirm: "বিলিং শুরু", done: (n) => `প্ল্যানে যোগ হয়েছে। ${n}টি বাকি তৈরি হয়েছে।` },
+    assign: { title: "ফি প্ল্যান বেছে নিন", plan: "প্ল্যান", confirm: "বিলিং শুরু", done: (n) => `প্ল্যানে যোগ হয়েছে। ${n} টি বাকি তৈরি হয়েছে।` },
   },
 };

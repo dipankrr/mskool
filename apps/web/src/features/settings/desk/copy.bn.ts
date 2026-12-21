@@ -11,7 +11,7 @@ export const settingsCopyBn: Translation<SettingsCopyEn> = {
 
   branches: {
     title: "ব্রাঞ্চ",
-    sub: (org: string, n: number) => `${org} · ${n}টি ব্রাঞ্চ`,
+    sub: (org: string, n: number) => `${org} · ${n} টি ব্রাঞ্চ`,
     add: "ব্রাঞ্চ অ্যাড",
     addTitle: "নতুন ব্রাঞ্চ অ্যাড",
     addAndSetUp: "অ্যাড করে সেটআপ",
@@ -54,7 +54,7 @@ export const settingsCopyBn: Translation<SettingsCopyEn> = {
     },
     boards: { cbse: "CBSE", icse: "ICSE", state: "স্টেট বোর্ড", ib: "IB", unaffiliated: "এখনও অ্যাফিলিয়েটেড নয়" },
     errors: {
-      name: "অন্তত 2টি অক্ষর।",
+      name: "অন্তত 2 টি অক্ষর।",
       code: "শুধু ক্যাপিটাল অক্ষর, সংখ্যা আর হাইফেন।",
       email: "ইমেল ঠিক নেই।",
       phone: "10 থেকে 20 অঙ্ক।",
@@ -101,7 +101,7 @@ export const settingsCopyBn: Translation<SettingsCopyEn> = {
       start: "শুরু",
       end: "শেষ",
       endBeforeStart: "শুরুর আগে শেষ হতে পারে না।",
-      nameShort: "অন্তত 4টি অক্ষর।",
+      nameShort: "অন্তত 4 টি অক্ষর।",
       firstRuns: "ব্রাঞ্চের প্রথম সেশন নিজে থেকেই চালু হয়ে যাবে।",
       added: (name: string) => `${name} তৈরি হয়েছে`,
       saved: "সেশন সেভ হয়েছে",

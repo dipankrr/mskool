@@ -38,7 +38,7 @@ export const setupCopyBn: Translation<SetupCopyEn> = {
     nothing: "এখনও কিছু বাছা হয়নি",
     average: (names) => `${names}-এর গড়`,
     addUp: (names) => `${names}, যোগ করে`,
-    best: (best, names) => `${names}-এর মধ্যে সেরা ${best}টি`,
+    best: (best, names) => `${names}-এর মধ্যে সেরা ${best} টি`,
   },
 
   made: {
@@ -246,7 +246,7 @@ export const setupCopyBn: Translation<SetupCopyEn> = {
     streamPh: "Science",
     streamClear: "সেকশনের মতো",
     saving: "সেভ হচ্ছে…",
-    changed: (v) => `${v}টি বদল সেভ হয়েছে`,
+    changed: (v) => `${v} টি বদল সেভ হয়েছে`,
     noStudents: "এই ক্লাসে এখনও কোনো স্টুডেন্ট নেই।",
     selectAll: "সব বাছুন",
     roll: (r) => `রোল ${r}`,

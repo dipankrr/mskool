@@ -985,11 +985,11 @@ export const SERVER_PATTERNS_BN: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   [
     /^(\d+) marks? (?:is|are) not checked yet\.$/,
-    "{1}টি নম্বর এখনও চেক হয়নি।",
+    "{1} টি নম্বর এখনও চেক হয়নি।",
   ],
   [
     /^(\d+) things? needs? fixing before (.+) can be finalised\.$/,
-    "{2} ফাইনাল করার আগে {1}টি জিনিস ঠিক করতে হবে।",
+    "{2} ফাইনাল করার আগে {1} টি জিনিস ঠিক করতে হবে।",
   ],
   [
     /^(.+) ha(?:s|ve) no marks typed yet\.$/,
@@ -997,11 +997,11 @@ export const SERVER_PATTERNS_BN: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   [
     /^That's (\d+) notices\. Choose one class at a time\.$/,
-    "এটা {1}টি নোটিস। একবারে একটা ক্লাস বেছে নিন।",
+    "এটা {1} টি নোটিস। একবারে একটা ক্লাস বেছে নিন।",
   ],
   [
     /^(\d+) payments? (?:is|are) still waiting to clear \(cheque, DD or NEFT\)\. Clear or bounce (?:it|them) before closing\.$/,
-    "{1}টি পেমেন্ট এখনও ক্লিয়ার হয়নি (চেক, DD বা NEFT)। বন্ধ করার আগে ক্লিয়ার বা বাউন্স করুন।",
+    "{1} টি পেমেন্ট এখনও ক্লিয়ার হয়নি (চেক, DD বা NEFT)। বন্ধ করার আগে ক্লিয়ার বা বাউন্স করুন।",
   ],
   [
     /^This school still has (\d+) (?:child|children) on its books\. Move them or mark them as left before closing it\.$/,
@@ -1173,7 +1173,7 @@ export const SERVER_PATTERNS_BN: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   [
     /^This list has (.+?) cards\. Print up to (.+?) at a time, for example one class\.$/,
-    "এই লিস্টে {1}টি কার্ড আছে। একবারে {2}টি পর্যন্ত প্রিন্ট করুন, যেমন একটা ক্লাস।",
+    "এই লিস্টে {1} টি কার্ড আছে। একবারে {2} টি পর্যন্ত প্রিন্ট করুন, যেমন একটা ক্লাস।",
   ],
   [
     /^Keep the title under (.+?) letters\.$/,
@@ -1405,7 +1405,7 @@ export const SERVER_PATTERNS_BN: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   [
     /^This file has (.+?) rows\. Split it into files of (.+?) or fewer\.$/,
-    "এই ফাইলে {1}টি লাইন আছে। {2}টি বা তার কম লাইনের ফাইলে ভাগ করুন।",
+    "এই ফাইলে {1} টি লাইন আছে। {2} টি বা তার কম লাইনের ফাইলে ভাগ করুন।",
   ],
   [
     /^(.+?) is on the subject list of (.+?) in a session that isn't closed\. Take it off those classes first\.$/,

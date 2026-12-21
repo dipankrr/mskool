@@ -63,13 +63,13 @@ export const profileCopyBn: Translation<ProfileCopyEn> = {
 
   finish: {
     title: "যা বাকি",
-    lead: (n: number) => `এই ভর্তিতে আর ${n}টি কাজ বাকি`,
+    lead: (n: number) => `এই ভর্তিতে আর ${n} টি কাজ বাকি`,
     enrol: "এই সেশনের ক্লাসে দিন",
     place: "সেকশনে দিন",
     parent: "বাবা-মা বা অভিভাবক অ্যাড করুন",
     fees: "ফি প্ল্যান দিন",
     feesLink: "ফি খুলুন",
-    others: (n: number) => `আরও ${n}টি কাজ অ্যাক্সেস আছে এমন কাউকে করতে হবে`,
+    others: (n: number) => `আরও ${n} টি কাজ অ্যাক্সেস আছে এমন কাউকে করতে হবে`,
     doIt: "করুন",
   },
 
@@ -100,10 +100,10 @@ export const profileCopyBn: Translation<ProfileCopyEn> = {
     resultNoPct: (term: string) => term,
     resultNone: "এখনও কিছু বেরোয়নি",
     passed: "সব বিষয়ে পাস",
-    failedCount: (n: number) => `${n}টি বিষয়ে ফেল`,
+    failedCount: (n: number) => `${n} টি বিষয়ে ফেল`,
     homework: "হোমওয়ার্ক",
     homeworkValue: (handed: number, counted: number) => `${handed}/${counted}`,
-    homeworkSub: (missed: number) => (missed === 0 ? "ইদানীং কিছু বাদ যায়নি" : `ইদানীং ${missed}টি বাদ গেছে`),
+    homeworkSub: (missed: number) => (missed === 0 ? "ইদানীং কিছু বাদ যায়নি" : `ইদানীং ${missed} টি বাদ গেছে`),
     homeworkNone: "ইদানীং কিছু দেওয়া হয়নি",
   },
 
@@ -139,7 +139,7 @@ export const profileCopyBn: Translation<ProfileCopyEn> = {
       health: "স্বাস্থ্য",
       background: "অন্যান্য",
     },
-    stillEmpty: (n: number) => `${n}টি ঘর এখনও খালি`,
+    stillEmpty: (n: number) => `${n} টি ঘর এখনও খালি`,
     fields: {
       admissionNumber: "ভর্তি নং",
       admissionDate: "ভর্তির তারিখ",

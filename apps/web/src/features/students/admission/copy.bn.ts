@@ -123,7 +123,7 @@ export const admissionCopyBn: Translation<AdmissionCopyEn> = {
     number: (n: string) => `ভর্তি নং ${n}`,
     placed: (klass: string) => `${klass}-এ দেওয়া হয়েছে`,
     notPlaced: "এখনও ক্লাস নেই",
-    family: (n: number) => `পরিবারের ${n}টি কন্টাক্ট সেভ হয়েছে`,
+    family: (n: number) => `পরিবারের ${n} টি কন্টাক্ট সেভ হয়েছে`,
     noFamily: "এখনও পরিবারের কোনো কন্টাক্ট নেই",
     photoSaved: "ছবি সেভ হয়েছে",
     photoFailed: "ছবি আপলোড হয়নি। প্রোফাইল থেকে অ্যাড করুন।",

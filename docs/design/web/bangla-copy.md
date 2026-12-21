@@ -25,7 +25,7 @@ registers, receipts and ID cards. Write the way they talk at the office desk.
 4. **আপনি, never তুমি.** But avoid "অনুগ্রহ করে" and "please" entirely.
 5. **Latin digits everywhere** (12,500, রোল 14, 25 ডিসেম্বর). Write
    `${n}` as is; never convert to ০-৯.
-6. **Counters:** people take জন (`${n} জন`), things take টি (`${n}টি ক্লাস`).
+6. **Counters:** people take জন (`${n} জন`), things take টি with a space (`${n} টি ক্লাস`).
    Bangla nouns do not change for plural after a number, so a `n === 1 ? … : …`
    branch usually collapses to one string.
 7. **Whole sentences, not stitched pieces.** Rewrite the sentence around the

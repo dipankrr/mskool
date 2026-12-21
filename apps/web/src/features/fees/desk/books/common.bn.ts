@@ -23,16 +23,16 @@ export const booksCopyBn: Translation<BooksCopyEn> = {
 
   receipts: {
     title: "রসিদ",
-    lede: (session, n) => `${session} · ${n}টি রসিদ`,
+    lede: (session, n) => `${session} · ${n} টি রসিদ`,
     collect: "ফি জমা নিন",
     printMenu: "প্রিন্ট",
     dayBook: (date) => `${date}-এর ডে বুক`,
     cheques: "ক্লিয়ারের অপেক্ষায় থাকা চেক",
     stats: {
       taken: "জমা",
-      takenSub: (n) => `${n}টি রসিদ · রিফান্ডের আগে`,
+      takenSub: (n) => `${n} টি রসিদ · রিফান্ডের আগে`,
       waiting: "ক্লিয়ারের অপেক্ষায়",
-      waitingSub: (n) => (n === 0 ? "কিছু অপেক্ষায় নেই" : `${n}টি চেক বা ট্রান্সফার`),
+      waitingSub: (n) => (n === 0 ? "কিছু অপেক্ষায় নেই" : `${n} টি চেক বা ট্রান্সফার`),
       refunded: "রিফান্ড",
       refundedSub: "এই রসিদগুলো থেকে",
       byMode: "মোড অনুযায়ী",
@@ -67,7 +67,7 @@ export const booksCopyBn: Translation<BooksCopyEn> = {
       out: "টাকা গেছে",
       net: "নেট",
       adjust: "বাকির বদল",
-      adjustSub: (n) => `${n}টি এন্ট্রি · টাকা আসেনি-যায়নি`,
+      adjustSub: (n) => `${n} টি এন্ট্রি · টাকা আসেনি-যায়নি`,
     },
     kinds: { all: "সব", cash: "টাকা আসা-যাওয়া", adjust: "বাকির বদল" },
     cols: { date: "তারিখ", what: "কী", student: "স্টুডেন্ট", receipt: "রসিদ", in: "এসেছে", out: "গেছে", owed: "বাকি" },

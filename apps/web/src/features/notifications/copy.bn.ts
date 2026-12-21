@@ -5,7 +5,7 @@ import type { NotificationsCopyEn } from "./copy";
 /** Bangla bell strings. Wording rules: docs/design/web/bangla-copy.md. */
 export const notificationsCopyBn: Translation<NotificationsCopyEn> = {
   title: "নোটিফিকেশন",
-  open: (n: number) => (n > 0 ? `নোটিফিকেশন, ${n > 99 ? "99+" : n}টি পড়া হয়নি` : "নোটিফিকেশন"),
+  open: (n: number) => (n > 0 ? `নোটিফিকেশন, ${n > 99 ? "99+" : n} টি পড়া হয়নি` : "নোটিফিকেশন"),
   markAllRead: "সব পড়া হয়েছে",
   loadMore: "আরও দেখুন",
   empty: "নতুন কিছু নেই।",
