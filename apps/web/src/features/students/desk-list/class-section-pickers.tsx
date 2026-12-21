@@ -39,7 +39,7 @@ export function ClassPicker({
     <DeskPopover
       open={open}
       onOpenChange={onOpenChange}
-      set={Boolean(picked)}
+      set={!picked}
       triggerLabel={deskCopy.toolbar.classPickerLabel(picked ? picked.name : deskCopy.toolbar.allClasses)}
       popupClassName="w-[316px]"
       trigger={
@@ -118,7 +118,7 @@ export function SectionPicker({
       open={open}
       onOpenChange={onOpenChange}
       disabled={disabled}
-      set={Boolean(picked)}
+      set={disabled}
       triggerTitle={disabled ? deskCopy.toolbar.pickClassFirst : undefined}
       triggerLabel={deskCopy.toolbar.sectionPickerLabel(picked ? deskCopy.toolbar.sectionName(picked.name) : deskCopy.toolbar.allSections)}
       popupClassName="w-[200px]"
