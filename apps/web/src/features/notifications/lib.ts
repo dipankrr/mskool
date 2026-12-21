@@ -2,7 +2,7 @@
  * Pure helpers for the desk's notification bell (plan:
  * .kilo/plans/2026-11-09-notifications.md). No React, so they are unit-tested.
  */
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 
 import { notificationsCopy } from "./copy";
 
@@ -55,7 +55,7 @@ export function titleWithCount(title: string, n: number): string {
   return `(${n > 99 ? "99+" : n}) ${bare}`;
 }
 
-const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", timeZone: "UTC" });
+const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthStyle, timeZone: "UTC" });
 
 /** "just now", "12 min ago", "3 h ago", "yesterday", else "2 Nov". */
 export function when(at: string, now: Date = new Date()): string {

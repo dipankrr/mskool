@@ -1,6 +1,6 @@
 "use client";
 
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import { CalendarRangeIcon, PlusIcon } from "lucide-react";
@@ -23,7 +23,7 @@ const c = settingsCopy.sessions;
 type Year = inferRouterOutputs<AppRouter>["academic"]["year"]["list"][number];
 type Preview = inferRouterOutputs<AppRouter>["attendance"]["calendar"]["sessionPreview"];
 
-const DATE = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const DATE = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthStyle, year: "numeric", timeZone: "UTC" });
 const fmt = (iso: string) => DATE.format(new Date(`${iso}T00:00:00Z`));
 const days = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);

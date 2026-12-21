@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Card, Seg, Skeleton, Tabs, btn, td, th } from "@/features/fees/desk/ui";
 import { printHtml, toCsv } from "@/features/fees/desk/format";
 import { useActiveContext } from "@/features/session/active-context";
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
@@ -21,7 +21,7 @@ import { useOpenStudent } from "../student-sheet";
 
 const t = attendanceCopy.reports;
 type Tab = "low" | "monthly" | "daily";
-const MONTH_SHORT = new Intl.DateTimeFormat(intlLocale, { month: "short", timeZone: "UTC" });
+const MONTH_SHORT = new Intl.DateTimeFormat(intlLocale, { month: monthStyle, timeZone: "UTC" });
 
 function download(name: string, text: string) {
   const blob = new Blob([text], { type: "text/csv;charset=utf-8" });

@@ -6,10 +6,10 @@
 
 @theme inline {
     /* v1 desk look (docs/design/web/prototype/web-desk.html). Fonts come from
-       Fontshare <link>s in app/layout.tsx; Noto covers Bengali and Devanagari,
+       Fontshare <link>s in app/layout.tsx; Hind Siliguri and Anek Bangla cover Bangla, Noto covers Devanagari,
        which Clash Grotesk and General Sans do not have. */
-    --font-sans: "General Sans", var(--font-noto-bengali), var(--font-noto-devanagari), system-ui, -apple-system, "Segoe UI", sans-serif;
-    --font-heading: "Clash Grotesk", "General Sans", var(--font-noto-bengali), var(--font-noto-devanagari), system-ui, sans-serif;
+    --font-sans: "General Sans", var(--font-bn-text), var(--font-noto-devanagari), system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-heading: "Clash Grotesk", "General Sans", var(--font-bn-heading), var(--font-noto-devanagari), system-ui, sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);

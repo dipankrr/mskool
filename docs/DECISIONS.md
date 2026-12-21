@@ -4315,7 +4315,7 @@ The owner wants Indian, everyday office Bangla, not "pure" Bangla (2026-12-21).
 
 **Decision.**
 
-- **Each person picks** English or বাংলা from the account menu. The choice is a browser cookie
+- **Each person picks** English or বাংলা from the EN / বাং switch in the top bar. Bangla text is Hind Siliguri, headings Anek Bangla; Bangla shows full month names (its short ones end in ঃ). The choice is a browser cookie
   (`mskool-lang`); switching reloads the page. No server or schema change.
 - **Every copy module gets a Bangla twin** (`copy.bn.ts`, typed `Translation<…En>`), and
   `pickCopy(en, bn)` (`apps/web/src/lib/i18n.ts`) exports the one for the page under the old

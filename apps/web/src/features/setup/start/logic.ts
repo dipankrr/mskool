@@ -1,4 +1,4 @@
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 import { startCopy as t } from "./copy";
 
 /**
@@ -23,8 +23,8 @@ export type StartAnswers = {
   termOneMarks?: TermOneMarks;
 };
 
-const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", timeZone: "UTC" });
-const DAY_YEAR = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthStyle, timeZone: "UTC" });
+const DAY_YEAR = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthStyle, year: "numeric", timeZone: "UTC" });
 const MONTH_LONG = new Intl.DateTimeFormat(intlLocale, { month: "long", timeZone: "UTC" });
 
 function parts(iso: string) {

@@ -7,7 +7,7 @@ import { toast } from "sonner";
 
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 import { trpc } from "@/lib/trpc/client";
 
 import { staffAttCopy as c } from "./copy";
@@ -85,15 +85,15 @@ const fmt = (options: Intl.DateTimeFormatOptions) => {
 /** "Thursday, 3 December" */
 export const dayLong = fmt({ weekday: "long", day: "numeric", month: "long" });
 /** "Fri 20 Nov" */
-export const dayName = fmt({ weekday: "short", day: "numeric", month: "short" });
+export const dayName = fmt({ weekday: "short", day: "numeric", month: monthStyle });
 /** "3 Dec" */
-export const dayShort = fmt({ day: "numeric", month: "short" });
+export const dayShort = fmt({ day: "numeric", month: monthStyle });
 /** "3 December 2026" */
 export const dayFull = fmt({ day: "numeric", month: "long", year: "numeric" });
 const MONTH = fmt({ month: "long", year: "numeric" });
 export const monthName = (month: string) => MONTH(`${month}-01`);
 
-const WHEN = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
+const WHEN = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthStyle, hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
 export const whenSaved = (iso: string) => WHEN.format(new Date(iso));
 
 const TIME = new Intl.DateTimeFormat(intlLocale, { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });

@@ -30,8 +30,8 @@ export function paise(amount: string | null | undefined): bigint {
 /** Month names in the page's language, from Intl so Bangla gets its own. */
 const monthNames = (month: "short" | "long") =>
   Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat(intlLocale, { month, timeZone: "UTC" }).format(new Date(Date.UTC(2026, i, 1))));
-// English keeps its own short names: en-IN's Intl says "Sept", the desk says "Sep".
-const MONTHS = pickCopy(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], monthNames("short"));
+// English keeps its own short names (en-IN says "Sept"); Bangla uses full names, whose short forms end in ঃ.
+const MONTHS = pickCopy(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], monthNames("long"));
 const LONG = monthNames("long");
 
 /** `2026-10` → `Oct`. */

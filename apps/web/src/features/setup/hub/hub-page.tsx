@@ -1,6 +1,6 @@
 "use client";
 
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 import {
   ArrowRightIcon,
   BanknoteIcon,
@@ -78,7 +78,7 @@ const NOT_NOW = new Set(["staffAttendance.start", "payroll.start"]);
 
 const SUPPORT = process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP ?? "";
 const SETTLED = new Set(["done", "def", "skip"]);
-const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", timeZone: "UTC" });
+const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthStyle, timeZone: "UTC" });
 const day = (iso: string) => DAY.format(new Date(`${iso}T00:00:00Z`));
 const titleOf = (key: string) => STEPS[key]?.title ?? key;
 

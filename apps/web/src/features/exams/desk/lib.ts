@@ -4,7 +4,7 @@
  * No React here.
  */
 
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 
 import { examsCopy } from "./copy";
 
@@ -118,8 +118,8 @@ export function shiftDates(dates: readonly string[], newFirst: string): string[]
   return dates.map((d) => isoAdd(newFirst, Math.round((Date.UTC(...parts(d)) - base) / 86_400_000)));
 }
 
-const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", timeZone: "UTC" });
-const DAY_YEAR = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthStyle, timeZone: "UTC" });
+const DAY_YEAR = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthStyle, year: "numeric", timeZone: "UTC" });
 const WEEKDAY = new Intl.DateTimeFormat(intlLocale, { weekday: "short", timeZone: "UTC" });
 const asUtc = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00Z`);
 export const fmtDay = (iso: string) => DAY.format(asUtc(iso));

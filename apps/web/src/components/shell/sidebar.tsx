@@ -4,7 +4,6 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   ChevronsUpDownIcon,
-  LanguagesIcon,
   LogOutIcon,
   PinIcon,
   PlusIcon,
@@ -28,7 +27,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
-import { locale, LOCALE_NAMES, switchLocale } from "@/lib/i18n";
 import { useAuth } from "@/features/auth/hooks/use-auth";
 import { useActiveContextState } from "@/features/session/active-context";
 import { SetupNavEntry } from "@/features/setup/hub/setup-nav-entry";
@@ -504,11 +502,6 @@ export function AccountButton({ compact = false }: { compact?: boolean }) {
         <DropdownMenuItem render={<Link href="/profile" />}>
           <UserIcon aria-hidden />
           {t.profile}
-        </DropdownMenuItem>
-        {/* Named in its own script, so someone who reads only that language still finds it. */}
-        <DropdownMenuItem onClick={() => switchLocale(locale === "en" ? "bn" : "en")} title={t.language}>
-          <LanguagesIcon aria-hidden />
-          {LOCALE_NAMES[locale === "en" ? "bn" : "en"]}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => void signOut()}>

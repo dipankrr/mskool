@@ -3,7 +3,7 @@
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 
 type Out = inferRouterOutputs<AppRouter>;
 export type StaffRow = Out["staff"]["list"][number];
@@ -91,8 +91,8 @@ export function todayIst(now = new Date()): string {
 /** The end of a chosen day in India, as the instant a role stops. */
 export const endOfDayIst = (iso: string) => new Date(`${iso}T23:59:59+05:30`).toISOString();
 
-const DATE = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
-const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+const DATE = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthStyle, year: "numeric", timeZone: "Asia/Kolkata" });
+const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthStyle, timeZone: "Asia/Kolkata" });
 const MONTH = new Intl.DateTimeFormat(intlLocale, { month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
 const TIME = new Intl.DateTimeFormat(intlLocale, { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 

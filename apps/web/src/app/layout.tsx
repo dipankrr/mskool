@@ -1,6 +1,6 @@
 import "./globals.css";
 import type { Metadata } from "next";
-import { Noto_Sans_Bengali, Noto_Sans_Devanagari } from "next/font/google";
+import { Anek_Bangla, Hind_Siliguri, Noto_Sans_Devanagari } from "next/font/google";
 import { TrpcProvider } from "@/lib/trpc/provider";
 import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/sonner";
@@ -16,10 +16,18 @@ import { cookies } from "next/headers";
  * Noto fills in for those scripts once screens are translated; the font stacks
  * in globals.css list them right after General Sans.
  */
-const notoBengali = Noto_Sans_Bengali({
+// Bangla: Hind Siliguri for text (clear at desk sizes), Anek Bangla for headings
+// (geometric, sits with Clash Grotesk). Noto Bengali looked plain and heavy.
+const bnText = Hind_Siliguri({
   subsets: ["bengali"],
   weight: ["400", "500", "600"],
-  variable: "--font-noto-bengali",
+  variable: "--font-bn-text",
+  display: "swap",
+});
+const bnHeading = Anek_Bangla({
+  subsets: ["bengali"],
+  weight: ["500", "600"],
+  variable: "--font-bn-heading",
   display: "swap",
 });
 const notoDevanagari = Noto_Sans_Devanagari({
@@ -43,7 +51,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html
       lang={lang}
-      className={cn("font-sans", notoBengali.variable, notoDevanagari.variable)}
+      className={cn("font-sans", bnText.variable, bnHeading.variable, notoDevanagari.variable)}
       suppressHydrationWarning
     >
       <head>

@@ -77,3 +77,10 @@ export function switchLocale(next: Locale): void {
   document.cookie = `${LOCALE_COOKIE}=${next}; path=/; max-age=${60 * 60 * 24 * 400}; samesite=lax`;
   window.location.reload();
 }
+
+/**
+ * Use for `month` in Intl options in place of "short". Bangla's short month
+ * names end in a visarga (অক্টোঃ, নভেঃ) that reads oddly on screen, and its
+ * full names are short enough, so Bangla gets the full name.
+ */
+export const monthStyle: "short" | "long" = locale === "bn" ? "long" : "short";

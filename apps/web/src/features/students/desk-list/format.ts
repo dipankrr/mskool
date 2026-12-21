@@ -1,4 +1,4 @@
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 import { compareMoney, formatMoney } from "@/lib/money";
 import { todayIso } from "@/lib/format";
 
@@ -11,17 +11,17 @@ import { todayIso } from "@/lib/format";
 const COUNT = new Intl.NumberFormat(intlLocale);
 const DAY_MONTH = new Intl.DateTimeFormat(intlLocale, {
   day: "numeric",
-  month: "short",
+  month: monthStyle,
   timeZone: "UTC",
 });
 const DAY_MONTH_YEAR = new Intl.DateTimeFormat(intlLocale, {
   day: "numeric",
-  month: "short",
+  month: monthStyle,
   year: "numeric",
   timeZone: "UTC",
 });
 const MONTH_YEAR = new Intl.DateTimeFormat(intlLocale, {
-  month: "short",
+  month: monthStyle,
   year: "numeric",
   timeZone: "UTC",
 });

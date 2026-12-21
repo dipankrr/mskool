@@ -10,7 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Note } from "@/features/exams/desk/ui";
 import { Card, Skeleton, btn } from "@/features/fees/desk/ui";
 import { useActiveContext } from "@/features/session/active-context";
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
@@ -20,7 +20,7 @@ import { useSectionRoster } from "../roster";
 import { SectionPicker, useSectionOptions } from "../section-picker";
 
 const t = attendanceCopy.totals;
-const MON = new Intl.DateTimeFormat(intlLocale, { month: "short", timeZone: "UTC" });
+const MON = new Intl.DateTimeFormat(intlLocale, { month: monthStyle, timeZone: "UTC" });
 const YEAR = new Intl.DateTimeFormat(intlLocale, { year: "numeric", timeZone: "UTC" });
 const BATCH = 14;
 const monthEnd = (month: string) => {

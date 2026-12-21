@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NotificationBell } from "@/features/notifications/bell";
+import { locale, LOCALES, switchLocale } from "@/lib/i18n";
 import { useActiveContextState } from "@/features/session/active-context";
 import { formatIsoDateRange } from "@/lib/format";
 
@@ -99,6 +100,7 @@ export function TopBar({
 
       <div className="ml-auto flex items-center gap-2">
         <SessionChip />
+        <LanguageSwitch />
         <NotificationBell />
       </div>
     </header>
@@ -196,5 +198,30 @@ function AreaCrumb({ area, page }: { area: NavArea; page: NavPage | null }) {
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+const LANGUAGE_SHORT = { en: "EN", bn: "বাং" } as const;
+
+/** English or Bangla, always one click away. Switching reloads the page (lib/i18n.ts). */
+function LanguageSwitch() {
+  return (
+    <div role="group" aria-label={t.language} className="flex h-8 items-center rounded-full border bg-card p-0.5 text-[12px] font-semibold">
+      {LOCALES.map((l) => (
+        <button
+          key={l}
+          type="button"
+          aria-pressed={locale === l}
+          onClick={() => (locale === l ? undefined : switchLocale(l))}
+          className={
+            locale === l
+              ? "h-full rounded-full bg-foreground px-2.5 text-background"
+              : "h-full rounded-full px-2.5 text-muted-foreground hover:text-foreground"
+          }
+        >
+          {LANGUAGE_SHORT[l]}
+        </button>
+      ))}
+    </div>
   );
 }

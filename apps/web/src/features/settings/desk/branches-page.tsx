@@ -1,6 +1,6 @@
 "use client";
 
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import { Building2Icon, MailIcon, MapPinIcon, PencilIcon, PhoneIcon, PlusIcon } from "lucide-react";
@@ -22,7 +22,7 @@ const c = settingsCopy.branches;
 type Branch = inferRouterOutputs<AppRouter>["school"]["list"][number];
 type Board = Branch["board"];
 
-const DATE = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const DATE = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthStyle, year: "numeric", timeZone: "UTC" });
 
 /**
  * BRANCHES — the trust's schools as cards: name, board, code, principal and

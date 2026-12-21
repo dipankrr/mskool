@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Card, Skeleton, Tick, inputClass, td, th } from "@/features/academics/desk/ui";
 import { printHtml } from "@/features/fees/desk/format";
 import { Spinner } from "@/components/ui/spinner";
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 import { printCopy as c } from "./copy";
@@ -280,8 +280,8 @@ export function Thumb({ url, name }: { url: string | null | undefined; name: str
 /** Classes and their sections for this session, for the class and section pickers. */
 export { useClassList, useSectionList } from "@/features/academics/desk/data";
 
-const DATE = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short", timeZone: "UTC" });
+const DATE = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthStyle, year: "numeric", timeZone: "UTC" });
+const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthStyle, timeZone: "UTC" });
 export const fmtDate = (iso: string) => DATE.format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
 export const fmtDay = (iso: string) => DAY.format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
 export const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);

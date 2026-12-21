@@ -8,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Spinner } from "@/components/ui/spinner";
 import { Pick, Text } from "@/features/students/profile/fields";
 import { todayIso } from "@/lib/format";
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 import { prepareImage, putToUploadLink } from "@/lib/image-upload";
 import { isMoneyString } from "@/lib/money";
 import { useCreateParam } from "@/lib/use-create-param";
@@ -858,7 +858,7 @@ export function DuesPanel({ data, writes }: { data: SetupData; writes: SetupWrit
         ) : null}
         {run ? (
           <p className="mt-2.5 text-xs text-muted-foreground">
-            {run.status === "running" ? w.running : w.lastRun(new Date(run.startedAt).toLocaleString(intlLocale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }), run.studentCount, run.failedCount)}
+            {run.status === "running" ? w.running : w.lastRun(new Date(run.startedAt).toLocaleString(intlLocale, { day: "numeric", month: monthStyle, hour: "numeric", minute: "2-digit" }), run.studentCount, run.failedCount)}
           </p>
         ) : null}
       </div>

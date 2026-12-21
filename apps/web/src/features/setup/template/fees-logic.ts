@@ -1,4 +1,4 @@
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 import { fitPeriods, mostlyCharged, type FeeFrequency, type TemplateDraft } from "@repo/contracts/setup-template";
 
 import { templateCopy as t } from "./copy";
@@ -21,7 +21,7 @@ export function sessionMonths(session: Session): { key: string; label: string }[
   const out: { key: string; label: string }[] = [];
   const end = session.endDate.slice(0, 7);
   for (let d = new Date(`${session.startDate.slice(0, 7)}-01T00:00:00Z`); d.toISOString().slice(0, 7) <= end && out.length < 36; d.setUTCMonth(d.getUTCMonth() + 1)) {
-    out.push({ key: d.toISOString().slice(0, 7), label: d.toLocaleDateString(intlLocale, { month: "short", timeZone: "UTC" }) });
+    out.push({ key: d.toISOString().slice(0, 7), label: d.toLocaleDateString(intlLocale, { month: monthStyle, timeZone: "UTC" }) });
   }
   return out;
 }

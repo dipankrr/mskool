@@ -1,5 +1,5 @@
 /** Where the Add many pages live, and a short "2 h ago". */
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 
 import { addManyCopy } from "./copy";
 
@@ -22,5 +22,5 @@ export function ago(iso: string | null): string {
   if (hours < 24) return addManyCopy.ago.hours(hours);
   const days = Math.round(hours / 24);
   if (days < 30) return addManyCopy.ago.days(days);
-  return new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short" }).format(new Date(iso));
+  return new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthStyle }).format(new Date(iso));
 }

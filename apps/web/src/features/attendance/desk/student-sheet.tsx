@@ -7,7 +7,7 @@ import { ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-reac
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveContext } from "@/features/session/active-context";
-import { intlLocale } from "@/lib/i18n";
+import { intlLocale, monthStyle } from "@/lib/i18n";
 import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
@@ -19,7 +19,7 @@ export type SheetStudent = { studentId: string; name: string; sectionId: string;
 
 const t = attendanceCopy.student;
 const MONTH = new Intl.DateTimeFormat(intlLocale, { month: "long", year: "numeric", timeZone: "UTC" });
-const MONTH_SHORT = new Intl.DateTimeFormat(intlLocale, { month: "short", timeZone: "UTC" });
+const MONTH_SHORT = new Intl.DateTimeFormat(intlLocale, { month: monthStyle, timeZone: "UTC" });
 const COLOR = Object.fromEntries(STATUSES.map((s) => [s.key, s.color])) as Record<MarkStatus, string>;
 
 const monthStart = (iso: string) => `${iso.slice(0, 7)}-01`;
