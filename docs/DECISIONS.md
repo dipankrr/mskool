@@ -4306,3 +4306,33 @@ The owner chose editable text per school over built-in Bangla (2026-12-21).
 **Accepted.** One language per branch, not per parent: a family row is shared by every guardian of the
 child. Names, homework titles and exam names stay as the teacher typed them. Grammar that changes with a
 name or a number (Bangla case endings, plurals) is the school's to write around.
+
+## ADR-095 - The web desk in Bangla, picked by each person
+
+**Context.** Staff in West Bengal schools asked for the desk in Bangla. Nearly all web text already
+sat in typed copy modules (`copy.ts` per area) so that a second language could be added later.
+The owner wants Indian, everyday office Bangla, not "pure" Bangla (2026-12-21).
+
+**Decision.**
+
+- **Each person picks** English or বাংলা from the account menu. The choice is a browser cookie
+  (`mskool-lang`); switching reloads the page. No server or schema change.
+- **Every copy module gets a Bangla twin** (`copy.bn.ts`, typed `Translation<…En>`), and
+  `pickCopy(en, bn)` (`apps/web/src/lib/i18n.ts`) exports the one for the page under the old
+  name, so screens did not change. A missing Bangla line fails the type check.
+- **The language is fixed for the life of the page.** That keeps copy as plain constants, read at
+  module level too. The server always renders English, so a Bangla page renders in the browser
+  only (`ClientOnly` in the root layout); English pages render on the server as before.
+- **Digits stay Latin** (12,500; 25 ডিসেম্বর): `Intl` runs with `bn-IN-u-nu-latn` (`intlLocale`).
+- **Wording** follows `docs/design/web/bangla-copy.md`: English school and action words in Bangla
+  letters (ক্লাস, সেকশন, সেভ, অ্যাড), short buttons mostly without করুন, আপনি.
+- **Server messages** stay English on the server; the web maps the known ones to Bangla
+  (`lib/server-messages.bn.ts`, exact sentences plus patterns). Unknown ones show in English.
+- **Paper stays English**: receipts, report cards, admit and ID cards, payslips, slips, printed
+  registers, CSV file names. Text read back by code (import headers, chatbot prompts) stays English.
+
+**Accepted.** A Bangla page paints a moment later on first load. The choice follows the browser,
+not the account, so two people sharing one computer share it. Month names and some sentences the
+server builds in English (fees month labels, setup step facts, tab titles from page metadata) still
+show English; a reworded server message falls back to English until the map is updated. Bangla on
+paper, if wanted, is a later school setting. The phone app is untouched.
