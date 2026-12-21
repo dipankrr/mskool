@@ -26,6 +26,9 @@ describe("deskHref", () => {
     expect(deskHref("/(staff)/(tabs)/attendance")).toBe("/attendance");
     expect(deskHref(`/exams/${ID}/marks`)).toBe("/exams");
     expect(deskHref("/students/add-many")).toBe("/students");
+    expect(deskHref("/teaching")).toBe("/teaching");
+    expect(deskHref("/staff-days?date=2026-12-21")).toBe("/staff/attendance");
+    expect(deskHref("/my-attendance")).toBeNull();
   });
 });
 

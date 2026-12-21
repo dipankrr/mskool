@@ -6,7 +6,10 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Areas that exist on both the phone app and the desk, by their first path segment. */
-const SHARED_AREAS = new Set(["attendance", "fees", "students", "exams", "results", "staff", "payroll"]);
+const SHARED_AREAS = new Set(["attendance", "fees", "students", "exams", "results", "staff", "payroll", "teaching"]);
+
+/** Phone areas whose desk page lives under another path. */
+const RENAMED_AREAS: Record<string, string> = { "staff-days": "/staff/attendance" };
 
 /** Areas whose `/<area>/<uuid>` page has the same shape on the desk as on the phone. */
 const SAME_DETAIL = new Set(["students", "exams"]);
@@ -19,6 +22,7 @@ const SAME_DETAIL = new Set(["students", "exams"]);
  *   /family/...                  → null (parents' screens; staff never get these)
  *   /homework/...                → null (homework is phone-only for now)
  *   /students/<uuid>, /exams/<uuid> → same path (the desk's detail pages)
+ *   /staff-days?...               → /staff/attendance (check-ins waiting)
  *   /<shared area>/anything else → the area's desk home
  *   anything else                → null
  */
@@ -29,6 +33,7 @@ export function deskHref(link: string | null | undefined): string | null {
   // expo-router group segments, e.g. "(staff)" or "(tabs)", are not part of the URL.
   const parts = path.split("/").filter((s) => s && !/^\(.*\)$/.test(s));
   const [area, second] = parts;
+  if (area && RENAMED_AREAS[area]) return RENAMED_AREAS[area];
   if (!area || !SHARED_AREAS.has(area)) return null;
   if (second && SAME_DETAIL.has(area) && UUID.test(second) && parts.length === 2) return `/${area}/${second}`;
   return `/${area}`;
