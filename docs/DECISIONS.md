@@ -4414,3 +4414,39 @@ parent's row; sending to a whole class and printing the code on the admission sl
 work. Email codes for parents who have an email are planned next (owner, 2026-12-21): about 10
 minutes' life, sent on request, an extra way in beside the office code (which stays, also for
 when the mail provider is down).
+
+## ADR-098 - One Settings place that reads and writes through each area's own calls
+
+**Context.** Settings were spread over a dozen pages (School settings group, Attendance,
+Fees, Exams, Staff attendance, Payroll), and there was no single place to find one. The owner
+approved a Settings hub on 2026-12-21 from two mockups: phone
+`docs/design/mobile/prototype/settings.html` (List home) and web
+`docs/design/web/prototype/settings-v2.html`. The owner also decided that **every existing
+settings page stays** where it is; Settings is one more way in, not a replacement.
+
+**Decision.**
+
+- **No new settings store.** There is no settings table or blob. Each row in Settings reads
+  and writes through the procedure its own area already uses (`attendance.policy.*`,
+  `fees.settings.*`, `fees.printing.*`, `payroll.updateSettings`,
+  `staffAttendance.settings.*`, `exam.defaults.*`, `assignment.setClassTeachers`,
+  `notificationText.*`, and so on). So a value changed in Settings and on the area's own page
+  is the same value, and permissions are the area's own: a row the caller can't read is
+  hidden, a row they can't change is read-only.
+- **Web:** `/settings` (home: what needs a look, the caller, ten sections) and
+  `/settings/<section>`. The sidebar's "School settings" group becomes one Settings row at the
+  foot; its pages (Branches, Sessions, Admission numbers, Notifications, School website,
+  School setup) keep their routes and open from Settings rows.
+- **Editing:** a switch changes in place; a choice or a number opens a small dialog that says
+  in one sentence what the choice will do; larger editors that already exist (fee months,
+  late fee, receipts) open inside a dialog as the same component; anything bigger links to
+  its page. Work that is not a setting (fee structures, classes, grading scales, card
+  designs, roles) is a row that opens its area.
+- **Rows with no backend yet are not shown** (a school-wide logo outside receipts, editing
+  your own name and phone, which branch the app opens on). They need their own writes first.
+- **Phone:** the same sections and rows, opened from the drawer and a Settings chip on More,
+  as its own slice.
+
+**Accepted.** The home fires a few small reads (receipt print settings, late fee rules,
+check-in place) to find what needs a look; a single summary read can come with the phone
+slice if those prove slow on a phone network.
