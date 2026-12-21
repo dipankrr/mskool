@@ -93,6 +93,12 @@ export type NavArea = {
   pages: readonly NavPage[];
   /** The "+ rows" under the pages, in order. */
   actions?: readonly NavAction[];
+  /**
+   * Shown as one row at the foot of the sidebar (and the rail), opening its
+   * first page, instead of an area in the list. Its pages still pin and
+   * still show in Ctrl K (ADR-098).
+   */
+  foot?: boolean;
 };
 
 export type NavGroup = { label: string; areas: readonly NavArea[] };
@@ -258,7 +264,9 @@ export const NAV: readonly NavGroup[] = [
         label: t.areas.settings,
         icon: SettingsIcon,
         hue: "settings",
+        foot: true,
         pages: [
+          { label: t.pages.settingsHub, icon: SettingsIcon, href: "/settings", match: ["/settings/"] },
           { label: t.pages.setup, icon: RocketIcon, href: "/setup", permission: "academic_year:create" },
           { label: t.pages.branches, icon: BuildingIcon, href: "/branches", permission: "school:read" },
           { label: t.pages.sessions, icon: CalendarRangeIcon, href: "/sessions", permission: "academic_year:read" },

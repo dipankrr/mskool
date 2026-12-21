@@ -131,6 +131,7 @@ export function SidebarBody({
     update((s) => ({ ...s, pins: s.pins.includes(href) ? s.pins.filter((x) => x !== href) : [...s.pins, href] }));
 
   const index = useMemo(() => pageIndex(groups), [groups]);
+  const footAreas = useMemo(() => groups.flatMap((group) => group.areas.filter((area) => area.foot)), [groups]);
   const pins = saved.pins.flatMap((href) => {
     const hit = index.get(href);
     return hit ? [hit] : [];
@@ -183,10 +184,10 @@ export function SidebarBody({
             </>
           ) : null}
 
-          {groups.map((group) => (
+          {groups.filter((group) => group.areas.some((area) => !area.foot)).map((group) => (
             <div key={group.label}>
               <div className="ds-glabel">{group.label}</div>
-              {group.areas.map((area) => (
+              {group.areas.filter((area) => !area.foot).map((area) => (
                 <AreaBlock
                   key={area.id}
                   area={area}
@@ -210,6 +211,19 @@ export function SidebarBody({
       </div>
 
       <div className="ds-foot">
+        {footAreas.map((area) => (
+          <Link
+            key={area.id}
+            href={area.pages[0]?.href ?? "/"}
+            onClick={onNavigate}
+            aria-current={currentId === area.id ? "page" : undefined}
+            className="ds-row mb-1"
+            style={{ "--h": TILE_HUE[area.hue] } as CSSProperties}
+          >
+            <AreaTile hue={area.hue} icon={area.icon} />
+            <span className="ds-lbl">{area.pages[0]?.label ?? area.label}</span>
+          </Link>
+        ))}
         <AccountButton />
       </div>
     </div>

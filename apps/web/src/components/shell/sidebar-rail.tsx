@@ -56,9 +56,9 @@ export function SidebarRail({
             <AreaTile hue="home" icon={HOME.icon} />
           </Link>
         </RailTip>
-        {groups.map((group) => (
+        {groups.filter((group) => group.areas.some((area) => !area.foot)).map((group) => (
           <div key={group.label} className="mt-1 flex flex-col items-center gap-1 border-t border-white/8 pt-2">
-            {group.areas.map((area) => (
+            {group.areas.filter((area) => !area.foot).map((area) => (
               <RailArea
                 key={area.id}
                 area={area}
@@ -69,6 +69,14 @@ export function SidebarRail({
           </div>
         ))}
       </nav>
+
+      {groups.flatMap((group) => group.areas.filter((area) => area.foot)).map((area) => (
+        <RailTip key={area.id} label={area.pages[0]?.label ?? area.label}>
+          <Link href={area.pages[0]?.href ?? "/"} aria-label={area.pages[0]?.label ?? area.label} aria-current={current?.area.id === area.id ? "page" : undefined} data-here={current?.area.id === area.id} className="ds-rb">
+            <AreaTile hue={area.hue} icon={area.icon} />
+          </Link>
+        </RailTip>
+      ))}
 
       <AccountButton compact />
     </div>
