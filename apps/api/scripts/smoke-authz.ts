@@ -48,6 +48,8 @@ import {
   feeStructureLines,
   feeStructures,
   studentFeeAssignments,
+  guardians,
+  studentGuardians,
 } from "@repo/db/schema";
 import { and, asc, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { createHmac } from "node:crypto";
@@ -112,17 +114,16 @@ async function signIn(email: string): Promise<string> {
   return cookie;
 }
 
-/** The ADR-037 public claim: phone + admission-no + DOB sets the password. */
-async function claimPortal(
+/** The ADR-097 public join: phone + the code the school sent sets the password. */
+async function joinPortal(
   phone: string,
-  admissionNumber: string,
-  dateOfBirth: string,
+  code: string,
   password: string,
 ): Promise<{ ok: boolean; status: number; body: any }> {
-  const res = await fetch(`${API}/api/portal/claim`, {
+  const res = await fetch(`${API}/api/portal/join`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: WEB_ORIGIN },
-    body: JSON.stringify({ phone, admissionNumber, dateOfBirth, password }),
+    body: JSON.stringify({ phone, code, password }),
   });
   return { ok: res.ok, status: res.status, body: await res.json().catch(() => ({})) };
 }
@@ -2701,7 +2702,7 @@ async function main() {
     principalSave.ok ? `entered ${principalSave.data?.marksObtained}` : `code ${principalSave.code}`,
   );
 
-  // --- Portal credentials: ADR-037's claim lifecycle over the wire --------
+  // --- Portal credentials: ADR-097's join lifecycle over the wire --------
   //
   // The revocation experiment above left the principal's grants revoked
   // (restored only at the very end) — the portal checks need them live.
@@ -2715,28 +2716,31 @@ async function main() {
     .where(eq(roleAssignments.userId, principalUserForPortal!.id));
   await invalidateUserAuthCache(principalUserForPortal!.id);
 
-  // Claim lifecycle: ensureLink pends (no secret) → the public claim sets
-  // the password from the trio → the family signs in → revoke drops the
-  // link (the session itself stays valid but sees nothing — link-level, not
-  // credential-level) → re-link + verifyLink restore. A second claim is the
-  // forgot path (re-sets + revokes sessions). Phone numbers are per-run so
-  // re-running never collides with a previous run's credential.
+  // Join lifecycle (ADR-097): the office sends a code (the link pends, no
+  // secret) → the family joins with phone + code → signs in → revoke drops
+  // the link (the session stays valid but sees nothing — link-level, not
+  // credential-level) → a new code + redeemCode restores it without touching
+  // the password. A forgotten password is a new code (re-sets + revokes
+  // sessions). Phone numbers are per-run so re-running never collides.
   const runSuffix = String(Date.now()).slice(-5);
   const PORTAL_PHONE_1 = `98${runSuffix}001`;
 
-  const ensureLink = await mutate(principalCookie, "portalAccess.ensureLink", {
+  const [portalParent] = await db
+    .insert(guardians)
+    .values({ organizationId: organization.id, firstName: "Smoke", lastName: "Parent", phone: PORTAL_PHONE_1 })
+    .returning({ id: guardians.id });
+  await db.insert(studentGuardians).values({
+    studentId: student1.id,
+    guardianId: portalParent!.id,
+    relation: "mother",
+    canAccessPortal: true,
+  });
+  const codeArgs = {
     organizationId: organization.id,
     schoolId: schoolA.id,
     studentId: student1.id,
-    phone: PORTAL_PHONE_1,
-  });
-  report(
-    "principal links the guardian phone (pending, no secret)",
-    ensureLink.ok && ensureLink.data?.isActive === false,
-    ensureLink.ok ? "link pending" : `code ${ensureLink.code}`,
-  );
-
-  const portalLoginUserId = ensureLink.data?.userId as string | undefined;
+    guardianId: portalParent!.id,
+  };
 
   const subjectTeacherLink = await mutate(subjectTeacherCookie, "portalAccess.ensureLink", {
     organizationId: organization.id,
@@ -2750,16 +2754,34 @@ async function main() {
     subjectTeacherLink.ok ? "AUTHORIZED — a leak" : `code ${subjectTeacherLink.code}`,
   );
 
-  const claim = await claimPortal(
-    PORTAL_PHONE_1,
-    student1.admissionNumber,
-    student1.dateOfBirth,
-    SEED_PASSWORD,
-  );
+  const subjectTeacherCode = await mutate(subjectTeacherCookie, "portalAccess.issueCode", codeArgs);
   report(
-    "the family claims from home (trio sets the password, link activates)",
-    claim.ok,
-    claim.ok ? "claimed" : `status ${claim.status}`,
+    "subject_teacher is FORBIDDEN on sending a family code",
+    !subjectTeacherCode.ok && subjectTeacherCode.code === "FORBIDDEN",
+    subjectTeacherCode.ok ? "AUTHORIZED — a leak" : `code ${subjectTeacherCode.code}`,
+  );
+
+  const firstCode = await mutate(principalCookie, "portalAccess.issueCode", codeArgs);
+  const [portalLogin] = await db.select({ id: user.id }).from(user).where(eq(user.username, PORTAL_PHONE_1));
+  report(
+    "principal sends the parent a code (the link pends, no secret)",
+    firstCode.ok && /^\d{6}$/.test(firstCode.data?.code ?? "") && Boolean(portalLogin),
+    firstCode.ok ? "code issued" : `code ${firstCode.code}`,
+  );
+  const portalLoginUserId = portalLogin?.id;
+
+  const join = await joinPortal(PORTAL_PHONE_1, firstCode.data?.code ?? "", SEED_PASSWORD);
+  report(
+    "the family joins from home (phone + code sets the password, link switches on)",
+    join.ok,
+    join.ok ? "joined" : `status ${join.status}`,
+  );
+
+  const reusedCode = await joinPortal(PORTAL_PHONE_1, firstCode.data?.code ?? "", "Password999!");
+  report(
+    "a used code is refused",
+    !reusedCode.ok && reusedCode.status === 400,
+    reusedCode.ok ? "ACCEPTED — a leak" : `status ${reusedCode.status}`,
   );
 
   const portalSignIn = await signInUsername(PORTAL_PHONE_1, SEED_PASSWORD);
@@ -2814,36 +2836,20 @@ async function main() {
     revokedFees.ok ? "AUTHORIZED — a leak" : `code ${revokedFees.code}`,
   );
 
-  const relink = await mutate(principalCookie, "portalAccess.ensureLink", {
-    organizationId: organization.id,
-    schoolId: schoolA.id,
-    studentId: student1.id,
-    phone: PORTAL_PHONE_1,
-  });
-  const verifyLink = await mutate(portalCookie, "portalAccess.verifyLink", {
-    studentId: student1.id,
-    admissionNumber: student1.admissionNumber,
-    dateOfBirth: student1.dateOfBirth,
-  });
+  const relinkCode = await mutate(principalCookie, "portalAccess.issueCode", codeArgs);
+  const redeem = await mutate(portalCookie, "portalAccess.redeemCode", { code: relinkCode.data?.code ?? "" });
   report(
-    "re-link pends and the family re-verifies with that kid's pair (no password touch)",
-    relink.ok &&
-      relink.data?.isActive === false &&
-      verifyLink.ok &&
-      verifyLink.data === true,
-    verifyLink.ok ? "verified" : `code ${verifyLink.code}`,
+    "a new code re-pends the link and the signed-in family redeems it (no password touch)",
+    relinkCode.ok && redeem.ok && redeem.data?.added === 1,
+    redeem.ok ? `added ${redeem.data?.added}` : `code ${redeem.code}`,
   );
 
-  const forgotClaim = await claimPortal(
-    PORTAL_PHONE_1,
-    student1.admissionNumber,
-    student1.dateOfBirth,
-    "Password456!",
-  );
+  const forgotCode = await mutate(principalCookie, "portalAccess.issueCode", codeArgs);
+  const forgotClaim = await joinPortal(PORTAL_PHONE_1, forgotCode.data?.code ?? "", "Password456!");
   const postForgotSessionAlive = await getSessionAlive(portalCookie);
   const forgotSignIn = await signInUsername(PORTAL_PHONE_1, "Password456!");
   report(
-    "a second claim re-sets the password, kills live sessions, signs in anew",
+    "a new code re-sets a forgotten password, kills live sessions, signs in anew",
     forgotClaim.ok &&
       !postForgotSessionAlive &&
       forgotSignIn.ok &&

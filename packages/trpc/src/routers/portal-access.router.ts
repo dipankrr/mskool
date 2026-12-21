@@ -1,9 +1,11 @@
 import {
   ensurePortalLinkInput,
+  familyCodeIssuedSchema,
+  issueFamilyCodeInput,
   portalAccessSelectSchema,
   portalLinkStatusSchema,
+  redeemFamilyCodeInput,
   revokePortalLinkInput,
-  verifyPortalLinkInput,
 } from "@repo/contracts";
 import { z } from "zod";
 
@@ -57,24 +59,43 @@ export const portalAccessRouter = {
     ),
 
   /**
-   * Second-kid proof for a signed-in login: activates the caller's own
-   * pending link with that kid's pair. No password change, ever — a missing
-   * link and a wrong pair are the same uniform refusal.
+   * The office sends a parent a joining code (ADR-097): makes the link if
+   * there is none and returns the code once, for WhatsApp.
    */
-  verifyLink: protectedProcedure
+  issueCode: staffProcedure("portal_access:activate")
     .meta({
       openapi: {
         method: "POST",
-        path: "/portal-access/verify-link",
+        path: "/portal-access/issue-code",
         tags: ["portal"],
-        summary: "Activate one more linked child (admission-no proof)",
+        summary: "Send a parent a joining code",
         protect: true,
       },
     })
-    .input(verifyPortalLinkInput)
-    .output(z.boolean())
+    .input(issueFamilyCodeInput)
+    .output(familyCodeIssuedSchema)
     .mutation(({ ctx, input }) =>
-      portalAccessService.verifyLink(ctx.session.user.id, input),
+      portalAccessService.issueCode(ctx.scope, ctx.userId, input),
+    ),
+
+  /**
+   * A signed-in parent enters a new code for a child added after they
+   * joined (ADR-097). The password is never touched.
+   */
+  redeemCode: protectedProcedure
+    .meta({
+      openapi: {
+        method: "POST",
+        path: "/portal-access/redeem-code",
+        tags: ["portal"],
+        summary: "Add a child with a code from the school",
+        protect: true,
+      },
+    })
+    .input(redeemFamilyCodeInput)
+    .output(z.object({ added: z.number().int() }))
+    .mutation(({ ctx, input }) =>
+      portalAccessService.redeemCode(ctx.session.user.id, input),
     ),
 
   /**

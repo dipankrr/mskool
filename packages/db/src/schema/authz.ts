@@ -225,6 +225,8 @@ export const authzAuditActionEnum = pgEnum("authz_audit_action", [
   // The admission number is one of the three facts a family proves to claim
   // their login (ADR-037), so correcting it is recorded like the phone change.
   "student_admission_number_changed",
+  // ADR-097: families join with an office-issued code, like staff.
+  "portal_code_issued",
 ]);
 
 /**

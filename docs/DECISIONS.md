@@ -4376,3 +4376,41 @@ school, and the forms had no place for a parent's email.
 staff member's WhatsApp is on. A parent's WhatsApp and email are staff-kept; the family app does
 not show or edit them. Which screens get Share and Reminder buttons is a separate list, decided
 with the owner.
+
+---
+
+## ADR-097 - Families join with a code from the school
+
+**Context.** ADR-037 let a parent set (and re-set) the family password with the phone, the
+child's admission number and date of birth. Admission numbers run in order and are printed on
+ID cards; birthdays are widely known. Anyone with those and the guardian's phone could claim the
+login first, or re-set the password and lock the parent out, and only rate limits stood in the
+way. Staff already join with an office-issued code (ADR-068). The owner decided on 2026-12-21
+that the weak path closes entirely and parents join the same way, with a code that lasts 60 days.
+
+**Decision.** Supersedes part 2 of ADR-037 (the claim with the trio) and `verifyLink`. The rest
+of ADR-037 stands: the phone is the global identity, schools create links, staff type no passwords.
+
+- **`family_join_codes`**: one row per code, for one family login (`user_id`) in one
+  organisation. 6 digits, only a hash kept, valid **60 days**, works once, dead after 5 wrong
+  tries; a new code for the same login in the same organisation revokes the open one.
+- **The office sends a code** (`portalAccess.issueCode`, `portal_access:activate`) from a parent's
+  row: it makes the link if there is none (pending, as `ensureLink`) and returns the code once,
+  with the message and the parent's WhatsApp number (ADR-096) so it goes by WhatsApp. One code
+  covers every child that login has at that organisation.
+- **Joining**: public `POST /api/portal/join` { phone, code, password }. It switches on every
+  pending, unrevoked link of that login to a current child in the code's organisation, sets the
+  password (first time, or a re-set that signs out every device), and uses the code. Every miss
+  is one sentence. `POST /api/portal/account-status` answers `password` or `code`.
+- **Forgotten password and a new child** both use a new code: the password step has "I have a
+  code from school"; a signed-in parent can enter a code on the family Profile tab
+  (`portalAccess.redeemCode`), which switches on the new child without touching the password.
+- **Removed**: `POST /api/portal/claim`, `portalAccess.verifyLink`, and the admission number and
+  date of birth fields on the web and phone sign-in.
+- Logins that already have a password keep it. Pending links made before this need a code.
+
+**Accepted.** A forgotten password now needs the office. Codes go one at a time from the
+parent's row; sending to a whole class and printing the code on the admission slip are later
+work. Email codes for parents who have an email are planned next (owner, 2026-12-21): about 10
+minutes' life, sent on request, an extra way in beside the office code (which stays, also for
+when the mail provider is down).

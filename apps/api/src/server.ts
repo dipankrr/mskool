@@ -11,7 +11,7 @@ import { appRouter } from "@repo/trpc";
 import { createContext } from "@repo/trpc";
 import { openApiDocument } from "./openapi";
 import { feesWebhookRouter } from "./fees-webhook";
-import { mountPortalClaim } from "./portal-claim";
+import { mountPortalJoin } from "./portal-join";
 import { mountStaffJoin } from "./staff-join";
 import { homeworkWorkerHealth } from "./homework-worker";
 import { feesWorkerHealth } from "./fees-worker";
@@ -252,7 +252,7 @@ export function createServer(): Server {
   // Public family claim (ADR-037): phone + admission-no + DOB → sets (or
   // re-sets) the password. Mounted here, not in tRPC, because routers/ must
   // stay gated (check-builders). Own hourly limiter; uniform refusals.
-  mountPortalClaim(app);
+  mountPortalJoin(app);
   // Public staff sign-in (ADR-068): account status + join with a code.
   mountStaffJoin(app);
 

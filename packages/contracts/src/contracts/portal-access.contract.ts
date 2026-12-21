@@ -25,19 +25,14 @@ export const portalPhone = z
  * across schools and trusts. `userId` is text everywhere below (better-auth
  * ids are not uuids).
  *
- * Flow: admission (or staff) links a phone → link `pending` (no secret) →
- * parent claims from home with phone + admission-no + DOB → sets own
- * password. Staff never type passwords. A second kid (same or cross-org) is
- * a second link row on the same user, verified with *that* kid's pair — the
- * password is set once and never touched again.
+ * Flow (ADR-097): admission (or staff) links a phone → link `pending` (no
+ * secret) → the office sends a joining code → the parent enters phone + code
+ * and sets their own password. Staff never type passwords. A child added
+ * later is switched on with a new code, by a signed-in parent.
  */
 
 /** Raw phone as typed (spaces/hyphens tolerated) — normalized in the service. */
 export const rawPhone = z.string().min(1).max(20);
-
-const isoDateOfBirth = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date: YYYY-MM-DD.");
 
 /** Staff links a guardian phone to a student. No password — pending only. */
 export const ensurePortalLinkInput = z.object({
@@ -47,27 +42,42 @@ export const ensurePortalLinkInput = z.object({
 });
 export type EnsurePortalLinkInput = z.infer<typeof ensurePortalLinkInput>;
 
+/** The six digits as typed; spaces tolerated, checked in the service. */
+const familyCode = z.string().min(1).max(20);
+
 /**
- * First claim AND forgot-reset share one shape deliberately: no credential
- * yet → sets the first password; credential exists → re-sets it (sessions
- * revoked). The service answers both with the same uniform refusal so no
- * response tells which field missed.
+ * First join AND forgotten password share one shape (ADR-097): no password
+ * yet → sets the first; one exists → re-sets it (sessions revoked). Every
+ * miss is the same refusal.
  */
-export const claimPortalAccessInput = z.object({
+export const joinFamilyInput = z.object({
   phone: rawPhone,
-  admissionNumber: z.string().min(1).max(50),
-  dateOfBirth: isoDateOfBirth,
+  code: familyCode,
   password: z.string().min(8, "At least 8 characters.").max(72),
 });
-export type ClaimPortalAccessInput = z.infer<typeof claimPortalAccessInput>;
+export type JoinFamilyInput = z.infer<typeof joinFamilyInput>;
 
-/** Activates one pending link on an already-signed-in login. No password. */
-export const verifyPortalLinkInput = z.object({
+/** The office sends a parent a joining code from the parent's row. */
+export const issueFamilyCodeInput = z.object({
   studentId: z.uuid(),
-  admissionNumber: z.string().min(1).max(50),
-  dateOfBirth: isoDateOfBirth,
+  guardianId: z.uuid(),
 });
-export type VerifyPortalLinkInput = z.infer<typeof verifyPortalLinkInput>;
+
+export const familyCodeIssuedSchema = z.object({
+  code: z.string(),
+  expiresAt: z.string(),
+  phone: z.string(),
+  /** The number to WhatsApp the code to (ADR-096), or null. */
+  whatsapp: z.string().nullable(),
+  parentName: z.string(),
+  studentName: z.string(),
+  schoolName: z.string(),
+  resetsPassword: z.boolean(),
+});
+export type FamilyCodeIssued = z.infer<typeof familyCodeIssuedSchema>;
+
+/** A signed-in parent enters a new code for a child added later. */
+export const redeemFamilyCodeInput = z.object({ code: familyCode });
 
 /** Staff revokes one login's access to one student. Flag, never delete. */
 export const revokePortalLinkInput = z.object({
@@ -86,5 +96,7 @@ export const portalLinkStatusSchema = z.object({
   isActive: z.boolean(),
   revokedAt: z.string().nullable(),
   hasCredential: z.boolean(),
+  /** When the open joining code runs out, or null when none is open. */
+  codeExpiresAt: z.string().nullable(),
 });
 export type PortalLinkStatus = z.infer<typeof portalLinkStatusSchema>;

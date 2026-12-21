@@ -466,6 +466,38 @@ export const studentPortalAccess = pgTable(
   ],
 );
 
+/**
+ * A family joining code (ADR-097): the office sends it, the parent enters it
+ * with their phone to set (or re-set) the password and switch on their
+ * children at this organisation. Only the hash is kept. 60 days, works once,
+ * dead after 5 wrong tries; the next code for the same login here revokes it.
+ */
+export const familyJoinCodes = pgTable(
+  "family_join_codes",
+  {
+    id: uuid().primaryKey().default(sql`uuidv7()`),
+    organizationId: uuid()
+      .notNull()
+      .references(() => organizations.id),
+    userId: text()
+      .notNull()
+      .references(() => user.id),
+    codeHash: text().notNull(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    failedAttempts: integer().notNull().default(0),
+    usedAt: timestamp({ withTimezone: true }),
+    revokedAt: timestamp({ withTimezone: true }),
+    createdBy: text().references(() => user.id),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("family_join_codes_user_idx").on(t.userId),
+    index("family_join_codes_open_idx")
+      .on(t.userId, t.organizationId)
+      .where(sql`${t.usedAt} IS NULL AND ${t.revokedAt} IS NULL`),
+  ],
+);
+
 export const staffRelations = relations(staff, ({ one }) => ({
   organization: one(organizations, {
     fields: [staff.organizationId],

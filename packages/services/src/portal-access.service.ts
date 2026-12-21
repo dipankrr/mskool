@@ -1,5 +1,8 @@
 import { requireSchoolId } from "./academic.service";
+import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { whatsappDigits } from "@repo/contracts/whatsapp";
 import { normalizePhone } from "./phone";
+import { ServiceRefusal } from "./service-error";
 import {
   invalidateUserAuthCache,
   scopeWhere,
@@ -13,13 +16,15 @@ import { db } from "@repo/db";
 import {
   account,
   authzAuditLog,
+  familyJoinCodes,
   guardians,
+  schools,
   studentGuardians,
   studentPortalAccess,
   students,
   user,
 } from "@repo/db/schema";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Tx;
@@ -34,14 +39,23 @@ type Executor = typeof db | Tx;
 const PAUSE_PERMISSION = "portal_access:pause";
 const RESUME_PERMISSION = "portal_access:resume";
 
-/**
- * The claim refusal, shared by every public trio check (ADR-037). One
- * message for unknown phone, no link, wrong admission number, wrong DOB,
- * inactive student — disambiguating any of them would let a caller probe
- * which half they got right.
- */
-export const CLAIM_MISMATCH =
-  "Those details do not match our records. Check the phone number, admission number, and date of birth.";
+/** One sentence for every failed family join (ADR-097): no reply says which part missed. */
+export const FAMILY_JOIN_MISMATCH =
+  "That code doesn't match this phone number, or it has expired. Ask your child's school for a new code.";
+
+/** ADR-097: a family code lasts 60 days, works once, dies after 5 wrong tries. */
+export const FAMILY_CODE_DAYS = 60;
+export const FAMILY_CODE_MAX_TRIES = 5;
+
+function hashCode(userId: string, code: string): string {
+  return createHash("sha256").update(`family:${userId}:${code}`).digest("hex");
+}
+
+function sameHash(a: string, b: string): boolean {
+  const left = Buffer.from(a, "hex");
+  const right = Buffer.from(b, "hex");
+  return left.length === right.length && timingSafeEqual(left, right);
+}
 
 async function hasCredentialAccount(userId: string): Promise<boolean> {
   const [row] = await db
@@ -53,21 +67,20 @@ async function hasCredentialAccount(userId: string): Promise<boolean> {
 }
 
 /**
- * Which second step the sign-in form shows (ADR-037 follow-up). Unknown or
- * malformed digits answer `setup` — the claim fails closed for them, so the
- * form shape reveals nothing an attacker can use beyond what the password
- * prompt itself already says (that a login exists here).
+ * Which second step sign-in shows (ADR-097): `password` for a family login
+ * with a password, `code` for everything else, unknown numbers included, so
+ * the answer reveals only "has joined".
  */
-export async function portalCredentialState(rawPhone: string): Promise<"password" | "setup"> {
+export async function portalCredentialState(rawPhone: string): Promise<"password" | "code"> {
   const digits = normalizePhone(rawPhone);
-  if (!digits) return "setup";
+  if (!digits) return "code";
   const [login] = await db
     .select({ id: user.id })
     .from(user)
     .where(eq(user.username, digits))
     .limit(1);
-  if (!login) return "setup";
-  return (await hasCredentialAccount(login.id)) ? "password" : "setup";
+  if (!login) return "code";
+  return (await hasCredentialAccount(login.id)) ? "password" : "code";
 }
 
 /**
@@ -83,9 +96,10 @@ export async function portalCredentialState(rawPhone: string): Promise<"password
  *
  *   - **ensureLink** — links a guardian phone: the global user on first
  *     sight (locked: no credential row), a PENDING link otherwise.
- *   - **claim** — phone + admission-no + DOB sets (or re-sets) the
- *     password from home; uniform refusal, sessions revoked on reset.
- *   - **verifyLink** — the nth kid's proof for a signed-in login.
+ *   - **issueCode** — the office sends a joining code (ADR-097).
+ *   - **join** — phone + code sets (or re-sets) the password from home and
+ *     switches on that organisation's children; uniform refusal.
+ *   - **redeemCode** — a signed-in parent switches on a new child.
  *   - **revokeLink** — flag, never delete.
  *
  * Hard rule 9: passwords, usernames, and sessions are better-auth's. This
@@ -111,7 +125,7 @@ export class PortalAccessService {
    * GLOBAL PHONE IDENTITY (ADR-037) — staff links a guardian phone, no
    * secret. Creates the global `user(phone)` on first sight (locked: no
    * credential row) and a PENDING link (`isActive=false`, no `revokedAt`).
-   * The parent activates it from home via `claim` / `verifyLink`.
+   * The parent switches it on from home with a code (`join` / `redeemCode`).
    *
    * Active links are never downgraded: re-linking an active pair is a
    * no-op returning the row. Revoked links re-pend (history stays in the
@@ -247,152 +261,253 @@ export class PortalAccessService {
   }
 
   /**
-   * First claim AND forgot-reset, one shape (ADR-037). No credential yet →
-   * sets the first password and activates the trio-matching pending links.
-   * Credential exists → the same trio re-sets it (every session revoked).
-   * Anything else → the uniform refusal. Cross-org by construction: the
-   * trio is matched wherever the links point.
+   * The office sends a joining code (ADR-097) from a parent's row: makes the
+   * link if there is none (pending, as `ensureLink`), revokes the login's open
+   * code at this organisation, and returns the new code once with what the
+   * message needs. One code covers every child the login has here.
    */
-  async claim(input: {
-    phone: string;
-    admissionNumber: string;
-    dateOfBirth: string;
-    password: string;
-  }) {
-    const digits = normalizePhone(input.phone);
-    if (!digits) throw new Error(CLAIM_MISMATCH);
-
-    const [login] = await db
-      .select({ id: user.id })
-      .from(user)
-      .where(eq(user.username, digits))
+  async issueCode(
+    scope: DataScope,
+    actorUserId: string,
+    input: { studentId: string; guardianId: string },
+  ) {
+    const schoolId = requireSchoolId(scope);
+    const [row] = await db
+      .select({
+        phone: guardians.phone,
+        whatsappPhone: guardians.whatsappPhone,
+        firstName: guardians.firstName,
+        lastName: guardians.lastName,
+        studentFirst: students.firstName,
+        schoolName: schools.name,
+      })
+      .from(studentGuardians)
+      .innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
+      .innerJoin(students, eq(students.id, studentGuardians.studentId))
+      .innerJoin(schools, eq(schools.id, students.schoolId))
+      .where(
+        and(
+          eq(studentGuardians.studentId, input.studentId),
+          eq(studentGuardians.guardianId, input.guardianId),
+          eq(students.schoolId, schoolId),
+          eq(students.organizationId, scope.organizationId),
+        ),
+      )
       .limit(1);
-    if (!login) throw new Error(CLAIM_MISMATCH);
+    if (!row) throw new ServiceRefusal("NOT_FOUND", "That parent is not linked to this student.");
+    const digits = normalizePhone(row.phone);
+    if (!digits) {
+      throw new ServiceRefusal("BAD_REQUEST", "Add the parent's 10-digit phone number first.");
+    }
 
-    // Copy-paste from paper slips and PDFs trails whitespace; the number on
-    // file has none. Trim here (not in the contract) so a pasted trio never
-    // fails closed on an invisible space.
-    const admissionNumber = input.admissionNumber.trim();
-    const candidates = await db
+    let link: Awaited<ReturnType<PortalAccessService["ensureLink"]>>;
+    try {
+      link = await this.ensureLink(scope, actorUserId, {
+        studentId: input.studentId,
+        phone: digits,
+        guardianId: input.guardianId,
+      });
+    } catch (error) {
+      throw new ServiceRefusal("BAD_REQUEST", error instanceof Error ? error.message : String(error));
+    }
+    if (!link) {
+      throw new ServiceRefusal("BAD_REQUEST", "Only a current student's family can be sent a code.");
+    }
+
+    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+    const expiresAt = new Date(Date.now() + FAMILY_CODE_DAYS * 24 * 60 * 60 * 1000);
+    const joined = await hasCredentialAccount(link.userId);
+
+    await db.transaction(async (tx) => {
+      await tx
+        .update(familyJoinCodes)
+        .set({ revokedAt: new Date() })
+        .where(
+          and(
+            eq(familyJoinCodes.userId, link.userId),
+            eq(familyJoinCodes.organizationId, scope.organizationId),
+            isNull(familyJoinCodes.usedAt),
+            isNull(familyJoinCodes.revokedAt),
+          ),
+        );
+      await tx.insert(familyJoinCodes).values({
+        organizationId: scope.organizationId,
+        userId: link.userId,
+        codeHash: hashCode(link.userId, code),
+        expiresAt,
+        createdBy: actorUserId,
+      });
+      await tx.insert(authzAuditLog).values({
+        organizationId: scope.organizationId,
+        action: "portal_code_issued",
+        actorUserId,
+        targetUserId: link.userId,
+        scopeId: input.studentId,
+        permission: "portal_access:activate",
+        details: { studentId: input.studentId, guardianId: input.guardianId, resetsPassword: joined },
+      });
+    });
+
+    return {
+      code,
+      expiresAt: expiresAt.toISOString(),
+      phone: digits,
+      whatsapp: whatsappDigits({ phone: row.phone, whatsappPhone: row.whatsappPhone }),
+      parentName: [row.firstName, row.lastName].filter(Boolean).join(" "),
+      studentName: row.studentFirst,
+      schoolName: row.schoolName,
+      /** True when this code re-sets the password of a parent who has joined. */
+      resetsPassword: joined,
+    };
+  }
+
+  /**
+   * The open code that matches, for one login; counts a wrong try on every
+   * open code when none does. Null on a miss.
+   */
+  private async matchCode(userId: string, rawCode: string) {
+    const code = rawCode.replace(/\D/g, "");
+    if (code.length !== 6) return null;
+    const open = await db
+      .select({
+        id: familyJoinCodes.id,
+        organizationId: familyJoinCodes.organizationId,
+        codeHash: familyJoinCodes.codeHash,
+        failedAttempts: familyJoinCodes.failedAttempts,
+      })
+      .from(familyJoinCodes)
+      .where(
+        and(
+          eq(familyJoinCodes.userId, userId),
+          isNull(familyJoinCodes.usedAt),
+          isNull(familyJoinCodes.revokedAt),
+          gt(familyJoinCodes.expiresAt, new Date()),
+        ),
+      );
+    const usable = open.filter((row) => row.failedAttempts < FAMILY_CODE_MAX_TRIES);
+    const match = usable.find((row) => sameHash(row.codeHash, hashCode(userId, code)));
+    if (!match && usable.length > 0) {
+      await db
+        .update(familyJoinCodes)
+        .set({ failedAttempts: sql`${familyJoinCodes.failedAttempts} + 1` })
+        .where(inArray(familyJoinCodes.id, usable.map((row) => row.id)));
+    }
+    return match ?? null;
+  }
+
+  /** The login's links at one organisation that a code may switch on. */
+  private async usableLinks(userId: string, organizationId: string) {
+    return db
       .select({
         accessId: studentPortalAccess.id,
         isActive: studentPortalAccess.isActive,
-        revokedAt: studentPortalAccess.revokedAt,
-        organizationId: students.organizationId,
         studentId: students.id,
       })
       .from(studentPortalAccess)
       .innerJoin(students, eq(studentPortalAccess.studentId, students.id))
       .where(
         and(
-          eq(studentPortalAccess.userId, login.id),
-          eq(students.admissionNumber, admissionNumber),
-          eq(students.dateOfBirth, input.dateOfBirth),
+          eq(studentPortalAccess.userId, userId),
+          eq(students.organizationId, organizationId),
           eq(students.status, "active"),
+          isNull(studentPortalAccess.revokedAt),
         ),
       );
-    // Revoked stays revoked: only pending-or-active links count, so a
-    // custody-revoked row can never be re-armed by guessing the trio.
-    const usable = candidates.filter((row) => !row.revokedAt);
-    if (usable.length === 0) throw new Error(CLAIM_MISMATCH);
+  }
 
-    const firstClaim = !(await hasCredentialAccount(login.id));
+  /** Uses a code once; false when another request used it first. */
+  private async useCode(codeId: string): Promise<boolean> {
+    const used = await db
+      .update(familyJoinCodes)
+      .set({ usedAt: new Date() })
+      .where(and(eq(familyJoinCodes.id, codeId), isNull(familyJoinCodes.usedAt)))
+      .returning({ id: familyJoinCodes.id });
+    return used.length > 0;
+  }
+
+  /**
+   * Phone + code + new password (ADR-097): the first join, or a forgotten
+   * password (every device signed out). Switches on the login's pending
+   * children at the code's organisation. Every miss is one sentence.
+   */
+  async join(input: { phone: string; code: string; password: string }) {
+    const digits = normalizePhone(input.phone);
+    if (!digits) throw new Error(FAMILY_JOIN_MISMATCH);
+    const [login] = await db
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.username, digits))
+      .limit(1);
+    if (!login) throw new Error(FAMILY_JOIN_MISMATCH);
+
+    const match = await this.matchCode(login.id, input.code);
+    if (!match) throw new Error(FAMILY_JOIN_MISMATCH);
+    // A code whose children have all left or been revoked opens nothing.
+    const links = await this.usableLinks(login.id, match.organizationId);
+    if (links.length === 0) throw new Error(FAMILY_JOIN_MISMATCH);
+    if (!(await this.useCode(match.id))) throw new Error(FAMILY_JOIN_MISMATCH);
+
+    const firstJoin = !(await hasCredentialAccount(login.id));
     await setUserPassword(login.id, input.password);
 
-    const pendingIds = usable.filter((row) => !row.isActive).map((row) => row.accessId);
+    const pendingIds = links.filter((row) => !row.isActive).map((row) => row.accessId);
     if (pendingIds.length > 0) {
       await db
         .update(studentPortalAccess)
         .set({ isActive: true })
         .where(inArray(studentPortalAccess.id, pendingIds));
     }
-
-    if (firstClaim) {
-      await db.insert(authzAuditLog).values({
-        organizationId: usable[0]!.organizationId,
-        action: "portal_activated",
-        actorUserId: login.id,
-        targetUserId: login.id,
-        scopeId: usable[0]!.studentId,
-        permission: "portal_access:activate",
-        details: {
-          claimed: true,
-          studentIds: usable.map((row) => row.studentId),
-        },
-      });
-    } else {
-      await db
-        .update(user)
-        .set({ mustChangePassword: false })
-        .where(eq(user.id, login.id));
+    if (!firstJoin) {
+      await db.update(user).set({ mustChangePassword: false }).where(eq(user.id, login.id));
       await revokeUserSessions(login.id);
-      await db.insert(authzAuditLog).values({
-        organizationId: usable[0]!.organizationId,
-        action: "portal_password_reset",
-        actorUserId: login.id,
-        targetUserId: login.id,
-        scopeId: usable[0]!.studentId,
-        permission: "portal_access:reset_password",
-        details: { studentIds: usable.map((row) => row.studentId), viaClaim: true },
-      });
     }
+    await db.insert(authzAuditLog).values({
+      organizationId: match.organizationId,
+      action: firstJoin ? "portal_activated" : "portal_password_reset",
+      actorUserId: login.id,
+      targetUserId: login.id,
+      scopeId: links[0]!.studentId,
+      permission: firstJoin ? "portal_access:activate" : "portal_access:reset_password",
+      details: { studentIds: links.map((row) => row.studentId), viaCode: true },
+    });
     await invalidateUserAuthCache(login.id);
 
-    return {
-      userId: login.id,
-      activatedStudentIds: usable.map((row) => row.studentId),
-    };
+    return { userId: login.id, firstJoin, students: links.length };
   }
 
   /**
-   * Second-kid (and nth-kid) proof for a signed-in login (ADR-037). The
-   * caller names a PENDING link of their own and that kid's pair — no
-   * password change, ever. Nothing leaks: missing link and wrong pair are
-   * the same uniform refusal.
+   * A signed-in parent enters a new code (ADR-097), for a child added after
+   * they joined. Switches on that organisation's pending children; the
+   * password is never touched. Returns how many children were switched on.
    */
-  async verifyLink(
-    callerUserId: string,
-    input: { studentId: string; admissionNumber: string; dateOfBirth: string },
-  ) {
-    const admissionNumber = input.admissionNumber.trim();
-    const [match] = await db
-      .select({
-        accessId: studentPortalAccess.id,
-        organizationId: students.organizationId,
-      })
-      .from(studentPortalAccess)
-      .innerJoin(students, eq(studentPortalAccess.studentId, students.id))
-      .where(
-        and(
-          eq(studentPortalAccess.userId, callerUserId),
-          eq(studentPortalAccess.studentId, input.studentId),
-          eq(studentPortalAccess.isActive, false),
-          isNull(studentPortalAccess.revokedAt),
-          eq(students.admissionNumber, admissionNumber),
-          eq(students.dateOfBirth, input.dateOfBirth),
-          eq(students.status, "active"),
-        ),
-      )
-      .limit(1);
-    if (!match) throw new Error(CLAIM_MISMATCH);
-
-    await db
-      .update(studentPortalAccess)
-      .set({ isActive: true })
-      .where(eq(studentPortalAccess.id, match.accessId));
-
-    await db.insert(authzAuditLog).values({
-      organizationId: match.organizationId,
-      action: "portal_activated",
-      actorUserId: callerUserId,
-      targetUserId: callerUserId,
-      scopeId: input.studentId,
-      permission: "portal_access:activate",
-      details: { studentId: input.studentId, verified: true },
-    });
-    await invalidateUserAuthCache(callerUserId);
-
-    return true;
+  async redeemCode(callerUserId: string, input: { code: string }) {
+    const match = await this.matchCode(callerUserId, input.code);
+    if (!match) throw new ServiceRefusal("BAD_REQUEST", FAMILY_JOIN_MISMATCH);
+    const links = await this.usableLinks(callerUserId, match.organizationId);
+    if (links.length === 0) throw new ServiceRefusal("BAD_REQUEST", FAMILY_JOIN_MISMATCH);
+    if (!(await this.useCode(match.id))) {
+      throw new ServiceRefusal("BAD_REQUEST", FAMILY_JOIN_MISMATCH);
+    }
+    const pending = links.filter((row) => !row.isActive);
+    if (pending.length > 0) {
+      await db
+        .update(studentPortalAccess)
+        .set({ isActive: true })
+        .where(inArray(studentPortalAccess.id, pending.map((row) => row.accessId)));
+      await db.insert(authzAuditLog).values(
+        pending.map((row) => ({
+          organizationId: match.organizationId,
+          action: "portal_activated" as const,
+          actorUserId: callerUserId,
+          targetUserId: callerUserId,
+          scopeId: row.studentId,
+          permission: "portal_access:activate",
+          details: { studentId: row.studentId, viaCode: true },
+        })),
+      );
+      await invalidateUserAuthCache(callerUserId);
+    }
+    return { added: pending.length };
   }
 
   /**
@@ -605,6 +720,24 @@ export class PortalAccessService {
             )
             .then((found) => found.map((entry) => entry.userId)),
     );
+    // The open code at this organisation, so the row can say "code sent, till …".
+    const codes =
+      userIds.length === 0
+        ? []
+        : await db
+            .select({ userId: familyJoinCodes.userId, expiresAt: familyJoinCodes.expiresAt })
+            .from(familyJoinCodes)
+            .where(
+              and(
+                inArray(familyJoinCodes.userId, userIds),
+                eq(familyJoinCodes.organizationId, scope.organizationId),
+                isNull(familyJoinCodes.usedAt),
+                isNull(familyJoinCodes.revokedAt),
+                gt(familyJoinCodes.expiresAt, new Date()),
+                sql`${familyJoinCodes.failedAttempts} < ${FAMILY_CODE_MAX_TRIES}`,
+              ),
+            );
+    const codeUntil = new Map(codes.map((row) => [row.userId, row.expiresAt.toISOString()]));
     return rows.map((row) => ({
       userId: row.userId,
       username: row.username ?? "",
@@ -612,6 +745,7 @@ export class PortalAccessService {
       isActive: row.isActive,
       revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
       hasCredential: credentialed.has(row.userId),
+      codeExpiresAt: codeUntil.get(row.userId) ?? null,
     }));
   }
 }
