@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 export const pickClass =
   "inline-flex h-[38px] items-center gap-2 rounded-lg border border-line-strong bg-card px-3 font-semibold whitespace-nowrap text-foreground transition-[border-color,box-shadow,background-color] duration-150 outline-none hover:border-foreground/25 focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/15 data-[popup-open]:border-primary data-[popup-open]:ring-[3px] data-[popup-open]:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line-strong";
 
-export const pickSetClass = "disabled:opacity-100 border-primary/40 bg-primary-tint text-primary-strong [&_svg.lead]:text-primary";
+export const pickSetClass = "border-primary/40 bg-primary-tint text-primary-strong [&_svg.lead]:text-primary";
 
 export function DeskPopover({
   open,
