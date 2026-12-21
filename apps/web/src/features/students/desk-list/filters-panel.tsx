@@ -65,6 +65,7 @@ export function FiltersPanel({
   onChange,
   count,
   canAttendance,
+  canDues,
   earlierYears,
 }: {
   open: boolean;
@@ -73,6 +74,7 @@ export function FiltersPanel({
   onChange: (filters: DeskFilters) => void;
   count: number;
   canAttendance: boolean;
+  canDues: boolean;
   earlierYears: number[];
 }) {
   const f = deskCopy.filters;
@@ -95,6 +97,18 @@ export function FiltersPanel({
         </>
       }
     >
+      {canDues ? (
+        <OptionGroup
+          label={f.fees}
+          value={filters.hasDues}
+          same={(a, b) => a === b}
+          onChange={(hasDues) => onChange({ ...filters, hasDues })}
+          options={[
+            { value: undefined, label: f.any },
+            { value: true as const, label: f.withDues },
+          ]}
+        />
+      ) : null}
       <OptionGroup
         label={f.gender}
         value={filters.gender}
@@ -127,6 +141,7 @@ export function FiltersPanel({
         onChange={(admitted) => onChange({ ...filters, admitted })}
         options={[
           { value: undefined, label: f.anyTime },
+          { value: { kind: "thisMonth" as const }, label: f.thisMonth },
           { value: { kind: "thisSession" as const }, label: f.thisSession },
           ...earlierYears.map((year) => ({
             value: { kind: "year" as const, year },
@@ -165,6 +180,7 @@ export function ActiveFilterChips({
 }) {
   const f = deskCopy.filters;
   const chips: { key: keyof DeskFilters; label: string }[] = [];
+  if (filters.hasDues) chips.push({ key: "hasDues", label: f.chipDues });
   if (filters.gender) chips.push({ key: "gender", label: filters.gender === "male" ? f.boys : f.girls });
   if (filters.attendanceBelow)
     chips.push({ key: "attendanceBelow", label: f.chipAttendance(filters.attendanceBelow) });
@@ -172,9 +188,11 @@ export function ActiveFilterChips({
     chips.push({
       key: "admitted",
       label:
-        filters.admitted.kind === "thisSession"
-          ? f.chipAdmittedThisSession
-          : f.chipAdmittedYear(filters.admitted.year),
+        filters.admitted.kind === "thisMonth"
+          ? f.chipAdmittedThisMonth
+          : filters.admitted.kind === "thisSession"
+            ? f.chipAdmittedThisSession
+            : f.chipAdmittedYear(filters.admitted.year),
     });
   if (filters.missing) chips.push({ key: "missing", label: f.chipMissing[filters.missing] });
   if (chips.length === 0) return null;

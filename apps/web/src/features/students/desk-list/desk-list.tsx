@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownUpIcon, Columns3Icon, DownloadIcon, SearchIcon } from "lucide-react";
+import { ArrowDownUpIcon, ChevronDownIcon, Columns3Icon, DownloadIcon, SearchIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -32,12 +32,12 @@ import {
   saveShown,
 } from "./columns";
 import { deskCopy } from "./copy";
+import { formatCount } from "./format";
 import { ActiveFilterChips, FiltersPanel } from "./filters-panel";
 import { StudentPanel } from "./student-panel";
 import { StudentTable, type TableColumns } from "./student-table";
 import { DESK_SORTS, MISSING, type ColumnKey, type DeskSort, type DeskView, type RosterRow } from "./types";
 import { PAGE_SIZE, useDeskList } from "./use-desk-list";
-import { ViewTabs, type ViewTab } from "./view-tabs";
 
 /**
  * THE STUDENTS DESK LIST (web desk v1 mockup, `#students`).
@@ -100,18 +100,20 @@ export function StudentsDeskList({
   }, [desk.coverage.data]);
 
   const counts = summary.data;
-  const tabs: ViewTab[] = [
+  // Which students: studying (the default), left, alumni, and not in a
+  // section while anyone is. A small picker, not a tab bar.
+  const statuses: { view: DeskView; count: number | undefined }[] = [
     { view: "all", count: counts?.counts.current },
-    ...(can.dues ? [{ view: "dues" as const, count: counts?.withDues, danger: true }] : []),
-    { view: "nophoto", count: counts?.attention.noPhoto },
-    { view: "new", count: counts?.newThisMonth },
     { view: "left", count: counts?.counts.left },
     { view: "alumni", count: counts?.counts.alumni },
     ...((counts?.counts.notPlaced ?? 0) > 0 || view === "notPlaced"
       ? [{ view: "notPlaced" as const, count: counts?.counts.notPlaced }]
       : []),
   ];
-  const viewTotal = tabs.find((t) => t.view === view)?.count ?? null;
+  // Filters narrow the list below the status's count, so the footer only
+  // claims a total when nothing else is applied.
+  const viewTotal =
+    desk.activeFilterCount === 0 ? (statuses.find((t) => t.view === view)?.count ?? null) : null;
 
   const columns: TableColumns = {
     class: !desk.classId,
@@ -138,7 +140,7 @@ export function StudentsDeskList({
         all.push(...page.rows);
         cursor = page.nextCursor;
       }
-      if (view === "dues" && desk.sort === "class") {
+      if (desk.filters.hasDues && desk.sort === "class") {
         all.sort((a, b) => Number(b.dues?.amount ?? "0") - Number(a.dues?.amount ?? "0"));
       }
       downloadText(
@@ -314,8 +316,6 @@ export function StudentsDeskList({
         <div className="ml-auto flex gap-2">{headerAction}</div>
       </header>
 
-      <ViewTabs tabs={tabs} value={view} onChange={changeView} />
-
       <div className="mb-3.5 flex flex-wrap items-center gap-2">
         <ClassPicker
           open={pop === "class"}
@@ -376,9 +376,34 @@ export function StudentsDeskList({
           onChange={desk.setFilters}
           count={desk.activeFilterCount}
           canAttendance={can.attendance}
+          canDues={can.dues}
           earlierYears={earlierYears}
         />
         <div className="ml-auto flex gap-1.5">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="sm" />}
+              aria-label={deskCopy.views.button(deskCopy.views[view])}
+            >
+              {deskCopy.views[view]}
+              <ChevronDownIcon aria-hidden className="size-[15px] text-faint" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>{deskCopy.views.label}</DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={view} onValueChange={(value) => changeView(value as DeskView)}>
+                  {statuses.map((s) => (
+                    <DropdownMenuRadioItem key={s.view} value={s.view}>
+                      <span className="flex-1">{deskCopy.views[s.view]}</span>
+                      {s.count != null ? (
+                        <span className="text-xs text-muted-foreground tabular-nums">{formatCount(s.count)}</span>
+                      ) : null}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <DropdownMenu>
             <DropdownMenuTrigger
               render={<Button variant="ghost" size="sm" />}

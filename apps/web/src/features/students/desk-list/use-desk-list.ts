@@ -111,7 +111,7 @@ export function useDeskList() {
 
   const monthStart = firstOfThisMonth();
   const admittedFrom = laterDate(
-    view === "new" ? monthStart : undefined,
+    filters.admitted?.kind === "thisMonth" ? monthStart : undefined,
     filters.admitted?.kind === "thisSession" ? activeSession?.startDate : undefined,
   );
 
@@ -137,8 +137,8 @@ export function useDeskList() {
       : {}),
     ...(filters.admitted?.kind === "year" ? { admissionYear: filters.admitted.year } : {}),
     ...(admittedFrom ? { admittedFrom } : {}),
-    ...(view === "dues" ? { hasDues: true } : {}),
-    ...(view === "nophoto" || filters.missing === "noPhoto" ? { noPhoto: true } : {}),
+    ...(filters.hasDues && can.dues ? { hasDues: true } : {}),
+    ...(filters.missing === "noPhoto" ? { noPhoto: true } : {}),
     ...(filters.missing === "noSection" ? { noSection: true } : {}),
     ...(filters.missing === "noGuardian" ? { noGuardian: true } : {}),
   };
@@ -158,16 +158,17 @@ export function useDeskList() {
   const rows: RosterRow[] = useMemo(() => {
     const loaded = roster.data?.rows ?? [];
     // Only while the reader hasn't picked a sort of their own.
-    if (view !== "dues" || sort !== "class") return loaded;
+    if (!filters.hasDues || sort !== "class") return loaded;
     const amount = (row: RosterRow) => Number(row.dues?.amount ?? "0");
     return [...loaded].sort((a, b) => amount(b) - amount(a));
-  }, [roster.data, view, sort]);
+  }, [roster.data, filters.hasDues, sort]);
 
   const activeFilterCount =
     (filters.gender ? 1 : 0) +
     (filters.attendanceBelow ? 1 : 0) +
     (filters.admitted ? 1 : 0) +
-    (filters.missing ? 1 : 0);
+    (filters.missing ? 1 : 0) +
+    (filters.hasDues ? 1 : 0);
   const narrowed = Boolean(q) || Boolean(classId) || activeFilterCount > 0;
 
   return {
