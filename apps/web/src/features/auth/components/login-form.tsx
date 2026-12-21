@@ -1,11 +1,12 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ChevronRightIcon, IndianRupeeIcon, CheckIcon, StarIcon, UsersRoundIcon } from "lucide-react";
+import { ChevronRightIcon, IndianRupeeIcon, CheckIcon, SmartphoneIcon, StarIcon, UsersRoundIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { LanguageSwitch } from "@/components/shell/language-switch";
 import { authCopy as t } from "@/features/auth/copy";
+import { hostOf, PHONE_WEB_APP_URL, PLAY_STORE_URL } from "@/features/auth/lib/app-links";
 import { copy } from "@/lib/copy";
 import { useSessionBoundary } from "@/lib/session-boundary";
 import { cn } from "@/lib/utils";
@@ -128,7 +129,7 @@ function BrandPanel() {
         }}
       />
 
-      <div className="relative flex flex-1 flex-col px-12 py-10 xl:px-16">
+      <div className="relative z-10 flex flex-1 flex-col px-12 py-10 xl:px-16">
         <Wordmark onDark />
 
         <div className="flex flex-1 flex-col justify-center py-12">
@@ -164,8 +165,68 @@ function BrandPanel() {
             />
           </div>
         </div>
+
+        <AppLinks />
+      </div>
+
+      {/* Bookie peeks up from the corner, the same book as the phone app. */}
+      <div aria-hidden className="pointer-events-none absolute right-8 -bottom-[72px] hidden w-[clamp(200px,32%,300px)] xl:block">
+        <div className="absolute inset-[12%] rounded-full bg-[#2F6BFF]/35 blur-3xl" />
+        <img src="/brand/mascot.svg" alt="" className="relative w-full animate-[bookie-float_6s_ease-in-out_infinite] drop-shadow-[0_24px_40px_rgb(0_0_0/0.45)]" />
       </div>
     </aside>
+  );
+}
+
+/** The phone app: the store listing and the same app in a browser. */
+function AppLinks() {
+  if (!PLAY_STORE_URL && !PHONE_WEB_APP_URL) return null;
+  return (
+    <div className="relative z-10">
+      <p className="mb-3 text-[12px] font-semibold tracking-[0.08em] text-white/45 uppercase">{t.alsoOnPhone}</p>
+      <div className="flex flex-wrap gap-2.5">
+        {PLAY_STORE_URL ? (
+          <StoreButton href={PLAY_STORE_URL} top={t.playTop} name={t.playName} icon={<PlayMark />} />
+        ) : null}
+        {PHONE_WEB_APP_URL ? (
+          <StoreButton
+            href={PHONE_WEB_APP_URL}
+            top={t.webAppTop}
+            name={hostOf(PHONE_WEB_APP_URL)}
+            icon={<SmartphoneIcon className="size-[22px] text-white/90" strokeWidth={1.75} />}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function StoreButton({ href, top, name, icon }: { href: string; top: string; name: string; icon: React.ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="flex h-[52px] items-center gap-3 rounded-xl border border-white/15 bg-white/[0.06] pr-5 pl-3.5 backdrop-blur-md transition-colors hover:border-white/30 hover:bg-white/[0.11] focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50 focus-visible:outline-none"
+    >
+      <span className="grid size-7 place-items-center">{icon}</span>
+      <span className="leading-none">
+        <span className="block text-[11px] text-white/60">{top}</span>
+        <span className="mt-1 block text-[15px] font-semibold tracking-[-0.01em]">{name}</span>
+      </span>
+    </a>
+  );
+}
+
+/** The four-colour Play triangle. */
+function PlayMark() {
+  return (
+    <svg viewBox="0 0 24 26" className="h-[22px] w-auto" aria-hidden>
+      <path d="M1.2.6 13.4 12.9 1.2 25.2c-.4-.3-.7-.8-.7-1.4V2c0-.6.3-1.1.7-1.4Z" fill="#00D7FE" />
+      <path d="M17.5 8.8 13.4 12.9 1.2.6c.5-.4 1.3-.5 2-.1l14.3 8.3Z" fill="#00F076" />
+      <path d="M17.5 17 3.2 25.3c-.7.4-1.5.3-2-.1l12.2-12.3 4.1 4.1Z" fill="#FF3A44" />
+      <path d="m22.4 14.6-4.9 2.4-4.1-4.1 4.1-4.1 4.9 2.8c1.2.7 1.2 2.4 0 3Z" fill="#FFD400" />
+    </svg>
   );
 }
 

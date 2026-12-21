@@ -21,6 +21,10 @@ const authCopyEn = {
   peekFeesNote: "Receipt ready",
   peekResults: "Results",
   peekResultsNote: "Marks are out",
+  alsoOnPhone: "Also on your phone",
+  playTop: "Get it on",
+  playName: "Google Play",
+  webAppTop: "Open in a browser",
 
   // Staff: phone step.
   staffTitle: "Sign in",

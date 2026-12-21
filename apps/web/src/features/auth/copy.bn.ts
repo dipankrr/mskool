@@ -15,6 +15,10 @@ export const authCopyBn: Translation<AuthCopyEn> = {
   peekFeesNote: "রসিদ তৈরি",
   peekResults: "রেজাল্ট",
   peekResultsNote: "নম্বর বেরিয়েছে",
+  alsoOnPhone: "ফোনেও পাবেন",
+  playTop: "ডাউনলোড করুন",
+  playName: "Google Play",
+  webAppTop: "ব্রাউজারে খুলুন",
 
   staffTitle: "লগইন",
   staffLead: "স্কুলে আপনার যে ফোন নম্বর দেওয়া আছে, সেটা দিন।",

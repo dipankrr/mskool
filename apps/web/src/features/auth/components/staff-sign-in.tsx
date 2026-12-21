@@ -8,7 +8,6 @@ import { useAuth } from "@/features/auth/hooks/use-auth";
 import { authCopy as t } from "@/features/auth/copy";
 import {
   joinWithCode,
-  phoneDigits,
   STAFF_MIN_PASSWORD,
   staffAccountState,
   staffUsername,
@@ -55,7 +54,7 @@ export function StaffSignIn({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; field?: "phone" | "password" | "code" | "new" } | null>(null);
 
-  const digits = phoneDigits(phone);
+  const digits = phone;
 
   const goto = (next: Step) => {
     setError(null);
@@ -171,11 +170,10 @@ export function StaffSignIn({
             autoComplete="username"
             placeholder="98765 43210"
             autoFocus
-            maxLength={16}
             value={phone}
             invalid={error?.field === "phone"}
-            onChange={(event) => {
-              setPhone(event.target.value);
+            onDigits={(next) => {
+              setPhone(next);
               if (error) setError(null);
             }}
           />

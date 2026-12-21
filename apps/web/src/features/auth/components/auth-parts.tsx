@@ -25,22 +25,71 @@ export function FieldLabel({ htmlFor, children }: { htmlFor: string; children: R
   );
 }
 
-/** +91 then the digits, as people write them. */
+/** 98765 43210 */
+function formatPhone(digits: string): string {
+  return digits.length > 5 ? `${digits.slice(0, 5)} ${digits.slice(5)}` : digits;
+}
+
+/**
+ * The digits a change should leave in a 10-digit phone field. Typing past 10
+ * is ignored. A paste or autofill that brings in more at once ("+91 98765
+ * 43210", "098765 43210") keeps the last 10, which drops the country code or
+ * the leading 0.
+ */
+export function nextPhoneDigits(previous: string, typed: string): string {
+  const all = typed.replace(/\D/g, "");
+  if (all.length <= 10) return all;
+  return all.length - previous.length > 1 ? all.slice(-10) : previous;
+}
+
+/**
+ * +91 then the digits, shown as people write them (98765 43210). The value is
+ * the bare digits, never more than 10. No maxLength on the input: it would cut
+ * a pasted "+91 98765 43210" short before we could clean it.
+ */
 export function PhoneInput({
   invalid,
   className,
+  value,
+  onDigits,
   ...props
-}: React.ComponentProps<"input"> & { invalid?: boolean }) {
+}: Omit<React.ComponentProps<"input">, "value" | "onChange"> & {
+  invalid?: boolean;
+  /** The bare digits. */
+  value: string;
+  onDigits: (digits: string) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
   return (
     <div className={cn(shell, className)}>
       <span className="flex h-full items-center border-r border-border pr-3 pl-3.5 text-[15px] font-medium text-ink-2 tabular-nums">
         +91
       </span>
       <input
+        ref={ref}
         type="tel"
         inputMode="numeric"
         aria-invalid={invalid ? true : undefined}
         className={cn(bare, "tabular-nums tracking-[0.01em]")}
+        value={formatPhone(value)}
+        onChange={(event) => {
+          const input = event.target;
+          // Keep the caret after the same digit once the space moves.
+          const digitsBeforeCaret = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/\D/g, "").length;
+          const next = nextPhoneDigits(value, input.value);
+          onDigits(next);
+          if (next === value) {
+            // Rejected (an 11th digit): put the text back where it was.
+            input.value = formatPhone(value);
+          }
+          const caret = Math.min(next === value ? digitsBeforeCaret - 1 : digitsBeforeCaret, next.length);
+          requestAnimationFrame(() => {
+            const el = ref.current;
+            if (!el || document.activeElement !== el) return;
+            const pos = caret > 5 ? caret + 1 : caret;
+            el.setSelectionRange(pos, pos);
+          });
+        }}
         {...props}
       />
     </div>

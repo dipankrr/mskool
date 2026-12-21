@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useAuth } from "@/features/auth/hooks/use-auth";
 import { authCopy as t } from "@/features/auth/copy";
-import { phoneDigits } from "@/features/auth/lib/staff-join";
 import { copy } from "@/lib/copy";
 import { locale } from "@/lib/i18n";
 import { translateServerMessage } from "@/lib/server-messages.bn";
@@ -43,7 +42,7 @@ export function FamilySignIn({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const digits = phoneDigits(phone);
+  const digits = phone;
 
   const backToPhone = () => {
     setError(null);
@@ -151,11 +150,10 @@ export function FamilySignIn({
             autoComplete="username"
             placeholder="98765 43210"
             autoFocus
-            maxLength={16}
             value={phone}
             invalid={!!error}
-            onChange={(event) => {
-              setPhone(event.target.value);
+            onDigits={(next) => {
+              setPhone(next);
               if (error) setError(null);
             }}
           />

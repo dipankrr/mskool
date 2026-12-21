@@ -19,16 +19,6 @@ export function staffUsername(digits: string): string {
   return `staff.${digits}`;
 }
 
-/** The last 10 digits of whatever was typed (+91, spaces and dashes dropped). */
-export function phoneDigits(value: string): string {
-  return value.replace(/\D/g, "").slice(-10);
-}
-
-/** 98765 43210 */
-export function formatPhone(digits: string): string {
-  return digits.length > 5 ? `${digits.slice(0, 5)} ${digits.slice(5)}` : digits;
-}
-
 function post(path: string, body: unknown) {
   return fetch(`/api${path}`, {
     method: "POST",
