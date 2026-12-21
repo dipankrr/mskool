@@ -53,7 +53,7 @@ export function TopBar({
     current?.area.actions?.find((action) => pathname === action.href.split("?")[0])?.label ??
     null;
   return (
-    <header className="sticky top-0 z-20 flex h-[60px] shrink-0 items-center gap-2.5 bg-background/85 text-sm px-4 backdrop-blur-md backdrop-saturate-150 md:px-8">
+    <header className="sticky top-0 z-20 flex h-[60px] shrink-0 items-center gap-2.5 desk-canvas-bar text-sm px-4 md:px-8">
       <button
         type="button"
         onClick={onMenu}

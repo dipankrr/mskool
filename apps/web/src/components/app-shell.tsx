@@ -96,7 +96,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
         </aside>
 
-        <div className="flex min-w-0 flex-col">
+        <div className="desk-canvas flex min-w-0 flex-col">
           <TopBar current={current} onMenu={() => setMenuOpen(true)} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
           <main className="w-full max-w-[1400px] flex-1 px-4 pt-1.5 pb-16 md:px-8">
             <ActiveContextGate>
