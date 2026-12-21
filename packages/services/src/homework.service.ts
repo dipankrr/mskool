@@ -795,7 +795,7 @@ export class HomeworkService {
     a: Assignment,
     next: { dueAt: Date; closeAt: Date },
     opts: { onlySectionId?: string; onlyStudentAssignmentId?: string; onlyOnOldDates?: boolean },
-  ): Promise<void> {
+  ): Promise<{ id: string; enrollmentId: string; status: string }[]> {
     const conds = [eq(studentAssignments.assignmentId, a.id)];
     if (opts.onlySectionId) conds.push(eq(studentAssignments.sectionId, opts.onlySectionId));
     if (opts.onlyStudentAssignmentId) conds.push(eq(studentAssignments.id, opts.onlyStudentAssignmentId));
@@ -807,10 +807,11 @@ export class HomeworkService {
         )!,
       );
     }
-    await tx
+    const moved = await tx
       .update(studentAssignments)
       .set({ effectiveDueAt: next.dueAt, effectiveCloseAt: next.closeAt })
-      .where(and(...conds));
+      .where(and(...conds))
+      .returning({ id: studentAssignments.id, enrollmentId: studentAssignments.studentEnrollmentId, status: studentAssignments.status });
     // A child marked missing gets another chance when the new close is ahead.
     if (next.closeAt > new Date()) {
       await tx
@@ -818,6 +819,7 @@ export class HomeworkService {
         .set({ status: "assigned", statusChangedAt: new Date() })
         .where(and(...conds, eq(studentAssignments.status, "missing")));
     }
+    return moved;
   }
 
   /** Move the due date for everyone, one section, or one child. */
@@ -834,6 +836,7 @@ export class HomeworkService {
         : new Date(dueAt.getTime() + (a.closeAt.getTime() - a.dueAt.getTime()));
       if (closeAt < dueAt) throw refuse("BAD_REQUEST", "Late work can't end before the due time.");
       if (closeAt <= new Date()) throw refuse("BAD_REQUEST", "The new due time has already passed.");
+      let moved: { id: string; enrollmentId: string; status: string }[] = [];
 
       if (input.onlyStudentAssignmentId) {
         const [sa] = await tx
@@ -846,19 +849,41 @@ export class HomeworkService {
             ),
           );
         if (!sa) throw refuse("NOT_FOUND", "That student's homework could not be found.");
-        await this.moveRows(tx, a, { dueAt, closeAt }, { onlyStudentAssignmentId: sa.id });
+        moved = await this.moveRows(tx, a, { dueAt, closeAt }, { onlyStudentAssignmentId: sa.id });
       } else if (input.onlySectionId) {
         const sectionIds = await this.sectionIdsOf(tx, a.id);
         if (!sectionIds.includes(input.onlySectionId)) {
           throw refuse("BAD_REQUEST", "That class was not given this homework.");
         }
-        await this.moveRows(tx, a, { dueAt, closeAt }, { onlySectionId: input.onlySectionId });
+        moved = await this.moveRows(tx, a, { dueAt, closeAt }, { onlySectionId: input.onlySectionId });
       } else {
-        await this.moveRows(tx, a, { dueAt, closeAt }, { onlyOnOldDates: true });
+        moved = await this.moveRows(tx, a, { dueAt, closeAt }, { onlyOnOldDates: true });
         await tx.update(assignments).set({ dueAt, closeAt }).where(eq(assignments.id, a.id));
       }
       if (a.status === "closed") {
         await tx.update(assignments).set({ status: "published" }).where(eq(assignments.id, a.id));
+      }
+      // Families of children still to hand it in hear the new date. Handed-in
+      // and checked work is done, so the date no longer matters to them.
+      const open = moved.filter((m) => m.status !== "submitted" && m.status !== "checked");
+      if (open.length) {
+        const kids = await tx
+          .select({ id: studentEnrollments.id, studentId: studentEnrollments.studentId })
+          .from(studentEnrollments)
+          .where(inArray(studentEnrollments.id, open.map((m) => m.enrollmentId)));
+        const studentOf = new Map(kids.map((k) => [k.id, k.studentId]));
+        await notificationService.emit(tx, {
+          kind: "homework.due_moved",
+          organizationId: a.organizationId,
+          schoolId: a.schoolId,
+          sourceId: a.id,
+          params: {
+            label: await this.noticeLabel(tx, a),
+            dueAt: dueAt.toISOString(),
+            entries: open.flatMap((m) => (studentOf.get(m.enrollmentId) ? [{ studentId: studentOf.get(m.enrollmentId)!, saId: m.id }] : [])),
+          },
+          dedupeKey: `homework.due_moved:${a.id}:${dueAt.getTime()}:${input.onlyStudentAssignmentId ?? input.onlySectionId ?? "all"}`,
+        });
       }
     });
     return this.summary(scope, input.id);

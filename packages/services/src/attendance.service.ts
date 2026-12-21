@@ -358,6 +358,7 @@ export class AttendanceService {
         input.dayType === "holiday"
           ? await holidayNotice(tx, organizationId, schoolId, year.id, [input.date], input.reason ?? null)
           : null;
+      const changed = await dayChangeNotice(tx, organizationId, schoolId, year.id, [input.date], input.dayType);
       const [day] = await tx
         .insert(academicCalendar)
         .values({
@@ -389,6 +390,9 @@ export class AttendanceService {
       await recomputeMarkedInYear(tx, organizationId, schoolId, year.id, [input.date]);
       // An omitted reason keeps the stored one; the alert carries what was saved.
       if (notice) await notificationService.emit(tx, { ...notice, params: { ...notice.params, reason: day.reason ?? null } });
+      if (changed) {
+        await notificationService.emit(tx, { ...changed, params: { ...changed.params, ...(day.reason ? { reason: day.reason } : {}) } });
+      }
       return day;
     });
   }
@@ -586,6 +590,7 @@ export class AttendanceService {
         input.dayType === "holiday"
           ? await holidayNotice(tx, organizationId, schoolId, year.id, dates, input.reason ?? null)
           : null;
+      const changed = await dayChangeNotice(tx, organizationId, schoolId, year.id, dates, input.dayType, input.reason ?? null);
       const set = await writeDays(
         tx,
         organizationId,
@@ -596,6 +601,7 @@ export class AttendanceService {
       );
       await recomputeMarkedInYear(tx, organizationId, schoolId, year.id, dates);
       if (notice) await notificationService.emit(tx, notice);
+      if (changed) await notificationService.emit(tx, changed);
       return { set };
     });
   }
@@ -2712,6 +2718,57 @@ async function holidayNotice(
     organizationId,
     schoolId,
     params: { dates: fresh, reason, academicYearId },
+    dedupeKey,
+  };
+}
+
+/**
+ * A day still to come made a half day, or a holiday taken back (made a
+ * working, half or exam day): one event per save, like `holidayNotice`. A
+ * holiday made a half day is told as the half day only, so the family gets
+ * one alert for that day, not two. Runs before the write (it reads what the
+ * days were); the caller emits the result after the write.
+ */
+async function dayChangeNotice(
+  tx: NotifyTx,
+  organizationId: string,
+  schoolId: string,
+  academicYearId: string,
+  dates: readonly string[],
+  dayType: string,
+  reason: string | null = null,
+): Promise<EmitInput | null> {
+  const change =
+    dayType === "half_day" ? "half_day" : dayType === "working" || dayType === "exam_day" ? "reopened" : null;
+  if (!change) return null;
+  const today = todayInIst();
+  const future = [...new Set(dates)].filter((d) => d > today).sort();
+  if (future.length === 0) return null;
+  const before = await tx
+    .select({ date: academicCalendar.date, dayType: academicCalendar.dayType })
+    .from(academicCalendar)
+    .where(
+      and(
+        eq(academicCalendar.schoolId, schoolId),
+        eq(academicCalendar.academicYearId, academicYearId),
+        inArray(academicCalendar.date, future),
+      ),
+    );
+  const was = new Map<string, string>(before.map((r) => [r.date, r.dayType]));
+  const fresh = future.filter((d) => (change === "half_day" ? was.get(d) !== "half_day" : was.get(d) === "holiday"));
+  if (fresh.length === 0) return null;
+  // The key column holds 200 characters; a long run of dates is hashed instead.
+  const joined = fresh.join(",");
+  const plain = `attendance.day_changed:${change}:${schoolId}:${joined}`;
+  const dedupeKey =
+    plain.length <= 200
+      ? plain
+      : `attendance.day_changed:${change}:${schoolId}:${createHash("sha256").update(joined).digest("hex")}`;
+  return {
+    kind: "attendance.day_changed",
+    organizationId,
+    schoolId,
+    params: { change, dates: fresh, ...(reason ? { reason } : {}), academicYearId },
     dedupeKey,
   };
 }

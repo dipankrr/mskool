@@ -1056,6 +1056,19 @@ export class ExamConfigService {
           dedupeKey: `exams.scheduled:${exam.id}`,
         });
       }
+      // Marks entry opens: the subject teachers hear it once. Only the
+      // forward move from ongoing — a send-back from under_verification is
+      // a correction, not a new opening.
+      if (input.target === "marks_entry" && exam.status === "ongoing") {
+        await notificationService.emit(tx, {
+          kind: "exams.marks_open",
+          organizationId: scope.organizationId,
+          schoolId: exam.schoolId,
+          sourceId: exam.id,
+          params: { label: exam.name },
+          dedupeKey: `exams.marks_open:${exam.id}`,
+        });
+      }
       return row ?? null;
     });
   }
@@ -1351,6 +1364,35 @@ export class ExamConfigService {
       }
       // ADR-079: classes added to an exam that carries term grades get their hidden entries.
       if (exam.carriesTermGrades) await ensureTermGradeEntries(tx, scope.organizationId, schoolId, input.id);
+
+      // Families already saw the date sheet once the exam is scheduled: a
+      // paper added, removed, or moved in date or time tells them again.
+      // One notice per 10-minute window (the kind itself waits 10 minutes,
+      // so a sitting of edits lands as one). Parts, marks and venue do not.
+      if (exam.status === "scheduled" || exam.status === "ongoing") {
+        const hhmm = (t: string) => t.slice(0, 5);
+        const visibleChange =
+          toDelete.length > 0 ||
+          input.schedules.some((s) => {
+            const old = existingByKey.get(keyOf(s.classId, s.subjectId, s.sectionId));
+            return (
+              !old ||
+              old.examDate !== s.examDate ||
+              hhmm(old.startTime) !== hhmm(s.startTime) ||
+              old.durationMinutes !== s.durationMinutes
+            );
+          });
+        if (visibleChange) {
+          await notificationService.emit(tx, {
+            kind: "exams.schedule_changed",
+            organizationId: scope.organizationId,
+            schoolId,
+            sourceId: exam.id,
+            params: { label: exam.name },
+            dedupeKey: `exams.schedule_changed:${exam.id}:${Math.floor(Date.now() / 600000)}`,
+          });
+        }
+      }
 
       // Read back through the TRANSACTION's connection: a db.select() here
       // would borrow a second pool connection that cannot see this

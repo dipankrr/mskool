@@ -3,6 +3,7 @@ import { assignments, dailyAttendanceStatus, studentAssignments, studentEnrollme
 import { and, eq } from "drizzle-orm";
 import { istDate } from "./time";
 import { MORE_KINDS } from "./kinds-more";
+import { THIRD_KINDS } from "./kinds-third";
 import { renderText, type KindText, type RenderInput, type SchoolText } from "./text";
 
 export type { RenderInput } from "./text";
@@ -309,7 +310,7 @@ const BASE_KINDS = {
   },
 } satisfies Record<string, KindDef>;
 
-export const KINDS = { ...BASE_KINDS, ...MORE_KINDS };
+export const KINDS = { ...BASE_KINDS, ...MORE_KINDS, ...THIRD_KINDS };
 
 export type NotificationKind = keyof typeof KINDS;
 

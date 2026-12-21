@@ -311,3 +311,43 @@ describe("homework.missing", () => {
     expect(await eventsOf("homework.missing", { sourceId: hw.id })).toHaveLength(1);
   });
 });
+
+describe("homework.due_moved", () => {
+  it("moving the date tells the families still to hand it in, with the new day", async () => {
+    const hw = await give("Move me", { comesBack: "sent" });
+    const sa = await saIds(hw.id);
+    // Asha has handed it in: the new date no longer matters to her family.
+    await homeworkService.portalSend(w.familyId, [w.asha, w.ravi], {
+      studentId: w.asha,
+      studentAssignmentId: sa[w.asha]!,
+      bodyText: "Done",
+      fileObjectIds: [],
+    });
+    const newDue = hoursAhead(50);
+    await homeworkService.moveDue(w.scope, pair(), { id: hw.id, dueAt: newDue } as Parameters<typeof homeworkService.moveDue>[2]);
+    const rows = await eventsOf("homework.due_moved", { sourceId: hw.id });
+    expect(rows).toHaveLength(1);
+    expect(byStudent(rows[0]!.params.entries)).toEqual([{ studentId: w.ravi, saId: sa[w.ravi] }]);
+    expect(rows[0]!.params.dueAt).toBe(new Date(newDue).toISOString());
+
+    expect(await fanOut(rows[0]!.id)).toBe(1);
+    const [row] = await db
+      .select()
+      .from(notifications)
+      .where(and(eq(notifications.studentId, w.ravi), eq(notifications.kind, "homework.due_moved")));
+    expect(row?.title).toBe("Ravi's homework date changed");
+    expect(row?.body).toMatch(/: now due \w{3},? \d+ \w{3}\.$/);
+    expect(row?.link).toBe(`/family/homework/${sa[w.ravi]}`);
+  });
+
+  it("a date moved again before the wait ends only announces the last date", async () => {
+    const hw = await give("Move twice");
+    await homeworkService.moveDue(w.scope, pair(), { id: hw.id, dueAt: hoursAhead(40) } as Parameters<typeof homeworkService.moveDue>[2]);
+    await homeworkService.moveDue(w.scope, pair(), { id: hw.id, dueAt: hoursAhead(60) } as Parameters<typeof homeworkService.moveDue>[2]);
+    const rows = (await eventsOf("homework.due_moved", { sourceId: hw.id })).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    expect(rows).toHaveLength(2);
+    // The first event's date is stale by fan-out time: nobody hears it.
+    expect(await fanOut(rows[0]!.id)).toBe(0);
+    expect(await fanOut(rows[1]!.id)).toBeGreaterThan(0);
+  });
+});

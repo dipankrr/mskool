@@ -24,6 +24,7 @@ import {
   students,
 } from "@repo/db/schema";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { notificationService } from "./notify/notification.service";
 import { portalAccessService } from "./portal-access.service";
 import { refuse, ServiceRefusal } from "./service-error";
 
@@ -69,6 +70,65 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  */
 export function defaultEnrollmentDate(year: { startDate: string; endDate: string }): string {
   return clampToSession(todayInIst(), year);
+}
+
+/**
+ * A child placed in a section of the running session: the class teacher hears
+ * of the new student, and on a move the family hears of the new section too.
+ * Another session's rows (setting up next year, old records) are not news.
+ * Inside the save's transaction; emitting never throws.
+ */
+async function joinedSectionNotices(
+  tx: Tx,
+  enrollment: {
+    id: string;
+    organizationId: string;
+    schoolId: string;
+    studentId: string;
+    academicYearId: string;
+    sectionId: string;
+  },
+  moved: boolean,
+): Promise<void> {
+  const [row] = await tx
+    .select({
+      isCurrent: academicYears.isCurrent,
+      className: classes.name,
+      sectionName: sections.name,
+      firstName: students.firstName,
+      lastName: students.lastName,
+    })
+    .from(sections)
+    .innerJoin(classes, eq(classes.id, sections.classId))
+    .innerJoin(academicYears, eq(academicYears.id, sections.academicYearId))
+    .innerJoin(students, eq(students.id, enrollment.studentId))
+    .where(and(eq(sections.id, enrollment.sectionId), eq(sections.schoolId, enrollment.schoolId)));
+  if (!row?.isCurrent) return;
+  const section = `${row.className} ${row.sectionName}`;
+  const student = [row.firstName, row.lastName].filter(Boolean).join(" ");
+  const base = {
+    organizationId: enrollment.organizationId,
+    schoolId: enrollment.schoolId,
+    studentId: enrollment.studentId,
+  };
+  await notificationService.emitMany(tx, [
+    ...(moved
+      ? [
+          {
+            ...base,
+            kind: "student.section_moved" as const,
+            params: { section },
+            dedupeKey: `student.section_moved:${enrollment.id}:${enrollment.sectionId}`,
+          },
+        ]
+      : []),
+    {
+      ...base,
+      kind: "staff.new_student" as const,
+      params: { sectionId: enrollment.sectionId, section, student },
+      dedupeKey: `staff.new_student:${enrollment.studentId}:${enrollment.sectionId}`,
+    },
+  ]);
 }
 
 /** A date pulled inside a session's start and end. */
@@ -448,6 +508,9 @@ export class EnrollmentService {
       if (!enrollment) {
         throw new Error("Failed to create enrollment.");
       }
+      if (enrollment.sectionId) {
+        await joinedSectionNotices(tx, { ...enrollment, sectionId: enrollment.sectionId }, false);
+      }
       return enrollment;
     }
   }
@@ -659,6 +722,7 @@ export class EnrollmentService {
           "This enrollment was assigned a section a moment ago. Refresh to see the current state.",
         );
       }
+      await joinedSectionNotices(tx, { ...updated, sectionId: input.sectionId }, false);
       return updated;
     });
   }
@@ -781,6 +845,10 @@ export class EnrollmentService {
         .returning();
       if (!moved) {
         throw new ServiceRefusal("CONFLICT", "This student changed a moment ago. Refresh and try again.");
+      }
+      // A new section is news; a class corrected with no section yet is not.
+      if (moved.sectionId && moved.sectionId !== enrollment.sectionId) {
+        await joinedSectionNotices(tx, { ...moved, sectionId: moved.sectionId }, true);
       }
       return moved;
     });
