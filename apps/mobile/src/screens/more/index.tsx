@@ -11,7 +11,7 @@ import Animated, {
   useSharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams, type Href } from "expo-router";
 
 import { useHideTabBarOnScroll, useTabBarSpace } from "../../components/tab-bar";
 import { useActiveContext } from "../../hooks/use-active-context";
@@ -134,7 +134,7 @@ export function MoreScreen() {
         {shown === "payroll" ? <PayrollArea /> : null}
         {shown === "school" ? <SchoolArea /> : null}
       </Animated.ScrollView>
-      {withBar ? <AreaBar areas={areas} active={shown} onChange={choose} slim={slim} style={styles.bar} /> : null}
+      {withBar ? <AreaBar areas={areas} active={shown} onChange={choose} slim={slim} style={styles.bar} onSettings={() => router.push("/settings" as Href)} /> : null}
     </View>
   );
 }

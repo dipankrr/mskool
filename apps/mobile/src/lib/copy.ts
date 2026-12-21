@@ -334,6 +334,7 @@ export const copy = {
     find: "Find a screen",
     clearFind: "Clear the search",
     noMatch: "No screen by that name",
+    settings: "Settings",
     groups: { daily: "Daily", academics: "Academics", administration: "Administration" },
     nav: {
       home: "Home",

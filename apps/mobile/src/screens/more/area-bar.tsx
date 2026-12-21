@@ -12,7 +12,7 @@ import { colors } from "../../theme/brand-admin";
 import { gradient } from "../../theme/gradient";
 import { spacing } from "../../theme/tokens";
 import { AREAS } from "./areas";
-import type { AreaKey } from "./areas";
+import type { AreaKey, AreaLook } from "./areas";
 
 const TAB_W = 80;
 const TAB_H = 90;
@@ -52,13 +52,19 @@ export const BAR_SLIM = spacing.sm + SLIM_ON_H;
  * With three tabs or fewer they share the width; more than that scroll
  * sideways, and the chosen one is brought into view.
  */
+/** Not an area: the chip that opens Settings. */
+const SETTINGS_LOOK: AreaLook = { label: "Settings", icon: "settings", h0: "#0B5C33", h1: "#2BA868", band: "#D3EEDF", band2: "#E3F2EA", tint: "#E6F4EC" };
+
 export function AreaBar({
   areas,
   active,
   onChange,
   slim,
   style,
+  onSettings,
 }: {
+  /** The Settings chip after the areas: it opens Settings, it is not an area (ADR-098). */
+  onSettings?: () => void;
   areas: AreaKey[];
   active: AreaKey;
   onChange: (key: AreaKey) => void;
@@ -97,6 +103,22 @@ export function AreaBar({
       }}
     />
   ));
+  if (onSettings) {
+    tabs.push(
+      <Tab
+        key="settings"
+        area="settings"
+        on={false}
+        fill={fill}
+        slim={slim}
+        onPlace={() => {}}
+        onPress={() => {
+          void Haptics.selectionAsync();
+          onSettings();
+        }}
+      />,
+    );
+  }
 
   return (
     <View
@@ -137,14 +159,14 @@ function Tab({
   onPlace,
   onPress,
 }: {
-  area: AreaKey;
+  area: AreaKey | "settings";
   on: boolean;
   fill: boolean;
   slim: SharedValue<number>;
   onPlace: (x: number, width: number) => void;
   onPress: () => void;
 }) {
-  const look = AREAS[area];
+  const look = area === "settings" ? SETTINGS_LOOK : AREAS[area];
   const box = useAnimatedStyle(() => ({
     height: interpolate(slim.value, [0, 1], on ? [TAB_ON_H, SLIM_ON_H] : [TAB_H, SLIM_H]),
   }));
@@ -171,7 +193,7 @@ function Tab({
       style={[styles.tab, fill ? styles.tabFill : null, on ? styles.tabOn : styles.tabOff, box]}
     >
       <Pressable
-        accessibilityRole="tab"
+        accessibilityRole={area === "settings" ? "button" : "tab"}
         accessibilityLabel={look.label}
         accessibilityState={{ selected: on }}
         onPress={onPress}

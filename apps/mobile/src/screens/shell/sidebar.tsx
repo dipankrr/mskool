@@ -243,6 +243,19 @@ function Panel({ onClose, onGo }: { onClose: () => void; onGo: GoTo }) {
             ))
           )}
         </ScrollView>
+        {/* Settings sits at the foot, out of the list (ADR-098). */}
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => onGo("/settings" as Href, false)}
+          style={({ pressed }) => [styles.foot, { paddingBottom: insets.bottom + spacing.md }, pressed ? styles.pressed : null]}
+          testID="sidebar-settings"
+        >
+          <AppIcon name="settings" size={20} color={colors.muted} />
+          <ThemedText variant="bodyStrong" style={styles.footLabel}>
+            {copy.shell.settings}
+          </ThemedText>
+          <AppIcon name="chevronRight" size={18} color={colors.chevron} />
+        </Pressable>
       </Animated.View>
     </View>
   );
@@ -343,6 +356,16 @@ function Item({
 }
 
 const styles = StyleSheet.create({
+  foot: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    paddingTop: spacing.md,
+    paddingHorizontal: spacing.xl,
+    borderTopWidth: 1,
+    borderTopColor: colors.hairline,
+  },
+  footLabel: { flex: 1 },
   root: {
     flex: 1,
     flexDirection: "row",

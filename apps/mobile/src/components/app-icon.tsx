@@ -78,6 +78,7 @@ const iconMap = {
   quiz: { ios: "questionmark.bubble.fill", android: "quiz" },
   /** A link a student handed in. */
   link: { ios: "link", android: "link" },
+  openOut: { ios: "arrow.up.right", android: "north-east" },
   /** The grade / verified mark. */
   grade: { ios: "checkmark.seal.fill", android: "verified" },
   /** The question bank. */

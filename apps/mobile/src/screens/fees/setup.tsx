@@ -514,7 +514,7 @@ function sessionMonths(startDate: string, endDate: string) {
 
 type DueChoice = "1" | "10" | "15" | "31";
 
-function MonthsSheet({
+export function MonthsSheet({
   organizationId,
   schoolId,
   academicYearId,
@@ -656,7 +656,7 @@ function MonthsSheet({
   );
 }
 
-function ReceiptsSheet({
+export function ReceiptsSheet({
   organizationId,
   schoolId,
   academicYearId,
