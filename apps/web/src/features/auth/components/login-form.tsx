@@ -40,8 +40,9 @@ export function LoginForm() {
   };
 
   return (
-    <div className="grid min-h-svh lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+    <div className="relative grid min-h-svh overflow-hidden lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <BrandPanel />
+      <Bookie />
 
       <main
         className="relative flex min-h-svh flex-col px-5 py-5 sm:px-8"
@@ -83,6 +84,31 @@ export function LoginForm() {
 
         <footer className="text-center text-[12px] text-muted-foreground">{t.footer}</footer>
       </main>
+    </div>
+  );
+}
+
+/**
+ * Bookie, the same book as the phone app, peeks up from the bottom across the
+ * line between the two halves (owner sketch, 2026-12-21). The left column is
+ * 1.1 of 2.1 parts, so the line sits at 52.381%. Wide screens only: below
+ * 1280px it would reach the buttons or the card. One small SVG, decoded off
+ * the main thread, and the bob is a transform on its own layer.
+ */
+function Bookie() {
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute -bottom-[58px] left-[calc(52.381%-150px)] z-20 hidden w-60 xl:block"
+    >
+      <img
+        src="/brand/mascot.svg"
+        alt=""
+        width={240}
+        height={219}
+        decoding="async"
+        className="w-full animate-[bookie-float_6s_ease-in-out_infinite] drop-shadow-[0_18px_28px_rgb(16_24_40/0.35)] will-change-transform"
+      />
     </div>
   );
 }
@@ -169,11 +195,6 @@ function BrandPanel() {
         <AppLinks />
       </div>
 
-      {/* Bookie peeks up from the corner, the same book as the phone app. */}
-      <div aria-hidden className="pointer-events-none absolute right-8 -bottom-[72px] hidden w-[clamp(200px,32%,300px)] xl:block">
-        <div className="absolute inset-[12%] rounded-full bg-[#2F6BFF]/35 blur-3xl" />
-        <img src="/brand/mascot.svg" alt="" className="relative w-full animate-[bookie-float_6s_ease-in-out_infinite] drop-shadow-[0_24px_40px_rgb(0_0_0/0.45)]" />
-      </div>
     </aside>
   );
 }
