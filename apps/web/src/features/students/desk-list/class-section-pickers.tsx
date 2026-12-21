@@ -118,7 +118,6 @@ export function SectionPicker({
       open={open}
       onOpenChange={onOpenChange}
       disabled={disabled}
-      set={!disabled}
       triggerTitle={disabled ? deskCopy.toolbar.pickClassFirst : undefined}
       triggerLabel={deskCopy.toolbar.sectionPickerLabel(picked ? deskCopy.toolbar.sectionName(picked.name) : deskCopy.toolbar.allSections)}
       popupClassName="w-[200px]"
