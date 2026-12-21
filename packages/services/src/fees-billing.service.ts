@@ -22,6 +22,7 @@ import {
   type JoinFacts,
 } from "./fees-maths";
 import { refuse } from "./service-error";
+import { notificationService } from "./notify/notification.service";
 import { scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
 import type {
   AssignFeeStructureInput,
@@ -1749,6 +1750,8 @@ export class FeesBillingService {
     scope: DataScope,
     input: Omit<CreateOneOffChargeInput, "paid">,
     exec: Tx | typeof db = db,
+    // `notify: false` when the charge is paid on the spot: the receipt tells the family.
+    opts: { notify?: boolean } = {},
   ) {
     const schoolId = requireSchoolId(scope);
     if (toCents(input.amount) <= 0n) {
@@ -1822,6 +1825,18 @@ export class FeesBillingService {
           lateFeeExempt: true,
         })
         .returning();
+      if (due && opts.notify !== false) {
+        // Label and date only: amounts stay out of notification text.
+        await notificationService.emit(tx, {
+          kind: "fees.charge_added",
+          organizationId: scope.organizationId,
+          schoolId,
+          studentId: input.studentId,
+          sourceId: due.id,
+          params: { label: input.description, dueDate },
+          dedupeKey: `fees.charge_added:${due.id}`,
+        });
+      }
       return due ?? null;
     });
   }

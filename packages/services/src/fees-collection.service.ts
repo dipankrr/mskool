@@ -513,7 +513,8 @@ export class FeesCollectionService {
       }
     }
     return db.transaction(async (tx) => {
-      const due = await feesBillingService.createOneOffCharge(scope, charge, tx);
+      // Paid on the spot: the receipt (fees.received) is the news, not the bill.
+      const due = await feesBillingService.createOneOffCharge(scope, charge, tx, { notify: false });
       if (!due) throw new Error("Failed to add the charge.");
       const payment = await this.recordPayment(
         scope,
@@ -1462,6 +1463,30 @@ export class FeesCollectionService {
         });
       }
 
+      // A bounced cheque is news whether or not it had cleared. A reversal is
+      // only news for a receipt the family was told about (a cleared one); a
+      // cancelled pending payment was never announced, so it says nothing.
+      if (opts.to === "bounced") {
+        await notificationService.emit(tx, {
+          kind: "fees.bounced",
+          organizationId: payment.organizationId,
+          schoolId: payment.schoolId,
+          studentId: payment.studentId,
+          sourceId: payment.id,
+          dedupeKey: `fees.bounced:${payment.id}`,
+        });
+      } else if (opts.to === "reversed" && payment.paymentStatus === "cleared") {
+        await notificationService.emit(tx, {
+          kind: "fees.refunded",
+          organizationId: payment.organizationId,
+          schoolId: payment.schoolId,
+          studentId: payment.studentId,
+          sourceId: payment.id,
+          params: { mode: "reversed" },
+          dedupeKey: `fees.reversed:${payment.id}`,
+        });
+      }
+
       return updated;
     });
   }
@@ -1719,6 +1744,18 @@ export class FeesCollectionService {
         createdBy: actorId,
       });
 
+      // Keyed on the refund (a payment can be refunded in parts); it opens
+      // the original receipt, which shows the refunds against it.
+      await notificationService.emit(tx, {
+        kind: "fees.refunded",
+        organizationId: payment.organizationId,
+        schoolId: payment.schoolId,
+        studentId: payment.studentId,
+        sourceId: payment.id,
+        params: { mode: "refund" },
+        dedupeKey: `fees.refunded:${refund.id}`,
+      });
+
       return refund;
     });
   }
@@ -1780,6 +1817,22 @@ export class FeesCollectionService {
         transactionDate: todayInIst(),
         createdBy: actorId,
       });
+
+      // Tidying an old session's dues is not news to the family.
+      const [year] = await tx
+        .select({ isCurrent: academicYears.isCurrent })
+        .from(academicYears)
+        .where(eq(academicYears.id, installment.academicYearId));
+      if (year?.isCurrent) {
+        await notificationService.emit(tx, {
+          kind: "fees.concession",
+          organizationId: installment.organizationId,
+          schoolId: installment.schoolId,
+          studentId: installment.studentId,
+          sourceId: installment.id,
+          dedupeKey: `fees.waived:${installment.id}`,
+        });
+      }
 
       return updated;
     });

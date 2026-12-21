@@ -1,0 +1,190 @@
+import { getRedis } from "@repo/authz";
+import { db } from "@repo/db";
+import { sql } from "drizzle-orm";
+import { notificationService, type EmitInput } from "./notification.service";
+
+/**
+ * TIMED REMINDERS, run from the minute tick (POST /api/cron/tick).
+ *
+ * Each reminder has an India-time window. The first tick inside the window
+ * does the day's work; a Redis mark stops the next ticks from redoing it,
+ * and every event carries a per-day key, so a lost mark (Redis down, two
+ * servers) still notifies nobody twice.
+ *
+ *   attendance.not_marked  10:30  class teacher of a section with no marks on a working day
+ *   student.birthday       08:00  the family of each child born on this day
+ *   fees.due_soon          09:00  fees due in 3 days, not paid
+ *   fees.overdue           09:00  fees due 7 days ago, still not paid (once)
+ *   homework.due_tomorrow  18:00  app homework due tomorrow, not handed in
+ */
+
+type Reminder = {
+  name: string;
+  /** Minutes after India midnight when the window opens and closes. */
+  from: number;
+  to: number;
+  run: (today: string) => Promise<EmitInput[]>;
+};
+
+const IST_OFFSET_MS = 330 * 60_000;
+
+function istNow(at: Date): { date: string; minute: number } {
+  const ist = new Date(at.getTime() + IST_OFFSET_MS);
+  return { date: ist.toISOString().slice(0, 10), minute: ist.getUTCHours() * 60 + ist.getUTCMinutes() };
+}
+
+function addDays(date: string, n: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+const rows = <T>(r: unknown) => [...(r as Iterable<T>)];
+
+async function notMarked(today: string): Promise<EmitInput[]> {
+  const r = await db.execute(sql`
+    SELECT s.id AS section_id, s.organization_id, s.school_id, c.name AS class_name, s.name AS section_name, st.user_id
+    FROM sections s
+    JOIN classes c ON c.id = s.class_id
+    JOIN academic_years y ON y.id = s.academic_year_id AND y.is_current
+    JOIN academic_calendar cal ON cal.school_id = s.school_id AND cal.academic_year_id = s.academic_year_id
+      AND cal.date = ${today}::date AND cal.day_type IN ('working', 'half_day')
+    JOIN section_teacher_assignments t ON t.section_id = s.id AND t.role = 'class_teacher'
+      AND t.effective_from <= ${today}::date AND (t.effective_to IS NULL OR t.effective_to >= ${today}::date)
+    JOIN staff st ON st.id = t.staff_id AND st.user_id IS NOT NULL AND st.status = 'active'
+    WHERE s.status = 'active'
+      AND EXISTS (SELECT 1 FROM student_enrollments e WHERE e.section_id = s.id
+                  AND e.enrollment_status IN ('admitted', 'studying'))
+      AND NOT EXISTS (SELECT 1 FROM daily_attendance_status d WHERE d.section_id = s.id AND d.date = ${today}::date)`);
+  return rows<{
+    section_id: string;
+    organization_id: string;
+    school_id: string;
+    class_name: string;
+    section_name: string;
+    user_id: string;
+  }>(r).map((x) => ({
+    kind: "attendance.not_marked",
+    organizationId: x.organization_id,
+    schoolId: x.school_id,
+    recipientUserId: x.user_id,
+    params: { sectionId: x.section_id, section: `${x.class_name} ${x.section_name}`, date: today },
+    dedupeKey: `attendance.not_marked:${x.section_id}:${x.user_id}:${today}`,
+  }));
+}
+
+async function birthdays(today: string): Promise<EmitInput[]> {
+  const md = today.slice(5);
+  const r = await db.execute(sql`
+    SELECT DISTINCT st.id AS student_id, e.organization_id, e.school_id
+    FROM students st
+    JOIN student_enrollments e ON e.student_id = st.id AND e.enrollment_status IN ('admitted', 'studying')
+    JOIN academic_years y ON y.id = e.academic_year_id AND y.is_current
+    WHERE to_char(st.date_of_birth, 'MM-DD') = ${md}
+       -- 29 February birthdays are wished on 28 February in other years.
+       OR (${md} = '02-28' AND to_char(st.date_of_birth, 'MM-DD') = '02-29'
+           AND NOT (extract(year FROM ${today}::date)::int % 4 = 0))`);
+  return rows<{ student_id: string; organization_id: string; school_id: string }>(r).map((x) => ({
+    kind: "student.birthday",
+    organizationId: x.organization_id,
+    schoolId: x.school_id,
+    studentId: x.student_id,
+    dedupeKey: `student.birthday:${x.student_id}:${today}`,
+  }));
+}
+
+/** One event per child and due date, however many fee lines fall due that day. */
+async function feesDue(kind: "fees.due_soon" | "fees.overdue", dueDate: string): Promise<EmitInput[]> {
+  const r = await db.execute(sql`
+    SELECT DISTINCT i.student_id, i.organization_id, i.school_id
+    FROM fee_installments i
+    JOIN academic_years y ON y.id = i.academic_year_id AND y.is_current
+    JOIN student_enrollments e ON e.student_id = i.student_id AND e.academic_year_id = i.academic_year_id
+      AND e.enrollment_status IN ('admitted', 'studying')
+    WHERE i.due_date = ${dueDate}::date
+      AND i.payment_status IN ('unpaid', 'partial')
+      AND i.balance_amount > 0`);
+  return rows<{ student_id: string; organization_id: string; school_id: string }>(r).map((x) => ({
+    kind,
+    organizationId: x.organization_id,
+    schoolId: x.school_id,
+    studentId: x.student_id,
+    params: { dueDate },
+    dedupeKey: `${kind}:${x.student_id}:${dueDate}`,
+  }));
+}
+
+async function homeworkDueTomorrow(today: string): Promise<EmitInput[]> {
+  const tomorrow = addDays(today, 1);
+  // India day bounds as instants.
+  const from = new Date(new Date(`${tomorrow}T00:00:00Z`).getTime() - IST_OFFSET_MS).toISOString();
+  const to = new Date(new Date(`${addDays(tomorrow, 1)}T00:00:00Z`).getTime() - IST_OFFSET_MS).toISOString();
+  const r = await db.execute(sql`
+    SELECT sa.id AS sa_id, e.student_id, a.organization_id, a.school_id, a.title
+    FROM student_assignments sa
+    JOIN assignments a ON a.id = sa.assignment_id AND a.status = 'published' AND a.comes_back IN ('sent', 'questions')
+    JOIN student_enrollments e ON e.id = sa.student_enrollment_id AND e.enrollment_status IN ('admitted', 'studying')
+    WHERE sa.status IN ('assigned', 'in_progress', 'redo')
+      AND sa.effective_due_at >= ${from}::timestamptz AND sa.effective_due_at < ${to}::timestamptz
+    ORDER BY a.title`);
+  const byChild = new Map<string, EmitInput & { params: { entries: { studentId: string; saId: string; label: string }[] } }>();
+  for (const x of rows<{ sa_id: string; student_id: string; organization_id: string; school_id: string; title: string }>(r)) {
+    const ev =
+      byChild.get(x.student_id) ??
+      ({
+        kind: "homework.due_tomorrow",
+        organizationId: x.organization_id,
+        schoolId: x.school_id,
+        studentId: x.student_id,
+        params: { entries: [] },
+        dedupeKey: `homework.due_tomorrow:${x.student_id}:${today}`,
+      } as EmitInput & { params: { entries: { studentId: string; saId: string; label: string }[] } });
+    ev.params.entries.push({ studentId: x.student_id, saId: x.sa_id, label: x.title });
+    byChild.set(x.student_id, ev);
+  }
+  return [...byChild.values()];
+}
+
+export const REMINDERS: Reminder[] = [
+  { name: "student.birthday", from: 8 * 60, to: 12 * 60, run: birthdays },
+  { name: "fees.due_soon", from: 9 * 60, to: 13 * 60, run: (today) => feesDue("fees.due_soon", addDays(today, 3)) },
+  { name: "fees.overdue", from: 9 * 60, to: 13 * 60, run: (today) => feesDue("fees.overdue", addDays(today, -7)) },
+  { name: "attendance.not_marked", from: 10 * 60 + 30, to: 13 * 60, run: notMarked },
+  { name: "homework.due_tomorrow", from: 18 * 60, to: 21 * 60, run: homeworkDueTomorrow },
+];
+
+const DAY_MS = 26 * 3600_000;
+
+/**
+ * Runs every reminder whose window is open and has not run today. Never
+ * throws: one failing reminder does not stop the others.
+ */
+export async function runReminders(at: Date = new Date(), list: Reminder[] = REMINDERS): Promise<string> {
+  const { date, minute } = istNow(at);
+  const done: string[] = [];
+  for (const rem of list) {
+    if (minute < rem.from || minute >= rem.to) continue;
+    const mark = `notify:reminder:${rem.name}:${date}`;
+    try {
+      let fresh = true;
+      try {
+        fresh = (await getRedis().set(mark, "1", "PX", DAY_MS, "NX")) === "OK";
+      } catch {
+        // Redis down: run anyway; the per-day keys keep it to one each.
+      }
+      if (!fresh) continue;
+      const events = await rem.run(date);
+      for (let i = 0; i < events.length; i += 500) await notificationService.emitMany(db, events.slice(i, i + 500));
+      done.push(`${rem.name} ${events.length}`);
+    } catch (err) {
+      console.error(`[reminders] ${rem.name} failed:`, err);
+      try {
+        await getRedis().del(mark);
+      } catch {
+        /* the next tick retries once Redis is back */
+      }
+      done.push(`${rem.name} failed`);
+    }
+  }
+  return done.join(", ");
+}

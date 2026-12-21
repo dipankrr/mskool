@@ -734,19 +734,55 @@ export class HomeworkService {
     return this.summary(scope, id);
   }
 
-  /** Children with nothing sent by their close time become missing. */
+  /**
+   * Children with nothing sent by their close time become missing, and their
+   * families hear about it. Only rows this call changed are told, so a rerun
+   * finds nothing new and says nothing.
+   */
   async markMissing(ex: Executor, assignmentId: string): Promise<number> {
+    const now = new Date();
     const rows = await ex
       .update(studentAssignments)
-      .set({ status: "missing", statusChangedAt: new Date() })
+      .set({ status: "missing", statusChangedAt: now })
       .where(
         and(
           eq(studentAssignments.assignmentId, assignmentId),
           inArray(studentAssignments.status, ["assigned", "redo"]),
-          lte(studentAssignments.effectiveCloseAt, new Date()),
+          lte(studentAssignments.effectiveCloseAt, now),
         ),
       )
-      .returning({ id: studentAssignments.id });
+      .returning({ id: studentAssignments.id, studentEnrollmentId: studentAssignments.studentEnrollmentId });
+    if (rows.length === 0) return 0;
+    const [a] = await ex
+      .select({
+        organizationId: assignments.organizationId,
+        schoolId: assignments.schoolId,
+        subjectId: assignments.subjectId,
+        title: assignments.title,
+      })
+      .from(assignments)
+      .where(eq(assignments.id, assignmentId));
+    if (a) {
+      const kids = await ex
+        .select({ id: studentEnrollments.id, studentId: studentEnrollments.studentId })
+        .from(studentEnrollments)
+        .where(inArray(studentEnrollments.id, [...new Set(rows.map((r) => r.studentEnrollmentId))]));
+      const studentOf = new Map(kids.map((k) => [k.id, k.studentId]));
+      const entries = rows
+        .filter((r) => studentOf.has(r.studentEnrollmentId))
+        .map((r) => ({ studentId: studentOf.get(r.studentEnrollmentId)!, saId: r.id }));
+      // The time is in the key: children with a later close of their own, or
+      // reopened by a moved due date, go missing in a later batch of the same
+      // homework. A rerun is already a no-op because the UPDATE returns nothing.
+      await notificationService.emit(ex, {
+        kind: "homework.missing",
+        organizationId: a.organizationId,
+        schoolId: a.schoolId,
+        sourceId: assignmentId,
+        params: { label: await this.noticeLabel(ex, a), entries },
+        dedupeKey: `homework.missing:${assignmentId}:auto:${now.getTime()}`,
+      });
+    }
     return rows.length;
   }
 
@@ -1861,26 +1897,57 @@ export class HomeworkService {
       if (!a.isLocked) await tx.update(assignments).set({ isLocked: true }).where(eq(assignments.id, a.id));
 
       // Families hear only about children checked in this save, not a re-save.
-      const newlyChecked = rows.filter(
-        (r) => r.status === "checked" && existing.find((e) => e.id === r.id)!.status !== "checked",
+      // "Not done" is told as missing work, not as a check; a child moved off
+      // "not done" (they did it after all) is then told it is checked.
+      const before = new Map(existing.map((e) => [e.id, e]));
+      const newlyChecked = rows.filter((r) => {
+        const was = before.get(r.id)!;
+        return (
+          r.status === "checked" &&
+          r.checkStatus !== "not_done" &&
+          (was.status !== "checked" || was.checkStatus === "not_done")
+        );
+      });
+      const newlyNotDone = rows.filter(
+        (r) => r.checkStatus === "not_done" && before.get(r.id)!.checkStatus !== "not_done",
       );
-      if (newlyChecked.length) {
-        const enrollmentOf = new Map(existing.map((e) => [e.id, e.studentEnrollmentId]));
+      if (newlyChecked.length || newlyNotDone.length) {
         const kids = await tx
           .select({ id: studentEnrollments.id, studentId: studentEnrollments.studentId })
           .from(studentEnrollments)
-          .where(inArray(studentEnrollments.id, [...new Set(newlyChecked.map((r) => enrollmentOf.get(r.id)!))]));
+          .where(
+            inArray(studentEnrollments.id, [
+              ...new Set([...newlyChecked, ...newlyNotDone].map((r) => before.get(r.id)!.studentEnrollmentId)),
+            ]),
+          );
         const studentOf = new Map(kids.map((k) => [k.id, k.studentId]));
-        await notificationService.emit(tx, {
-          kind: "homework.checked",
-          organizationId: a.organizationId,
-          schoolId: a.schoolId,
-          sourceId: a.id,
-          params: {
-            label: await this.noticeLabel(tx, a),
-            entries: newlyChecked.map((r) => ({ studentId: studentOf.get(enrollmentOf.get(r.id)!)!, saId: r.id })),
-          },
+        const entry = (r: { id: string }) => ({
+          studentId: studentOf.get(before.get(r.id)!.studentEnrollmentId)!,
+          saId: r.id,
         });
+        const label = await this.noticeLabel(tx, a);
+        if (newlyChecked.length) {
+          await notificationService.emit(tx, {
+            kind: "homework.checked",
+            organizationId: a.organizationId,
+            schoolId: a.schoolId,
+            sourceId: a.id,
+            params: { label, entries: newlyChecked.map(entry) },
+          });
+        }
+        // One event per child: the key keeps a child flipped back and forth
+        // from being told twice about the same homework.
+        await notificationService.emitMany(
+          tx,
+          newlyNotDone.map((r) => ({
+            kind: "homework.missing" as const,
+            organizationId: a.organizationId,
+            schoolId: a.schoolId,
+            sourceId: a.id,
+            params: { label, entries: [entry(r)] },
+            dedupeKey: `homework.missing:${a.id}:${r.id}:not_done`,
+          })),
+        );
       }
 
       const all = await tx
@@ -2096,13 +2163,43 @@ export class HomeworkService {
       const row = await this.loadStudentAssignment(db, scope, input.studentAssignmentId);
       if (row.a.id !== a.id) throw refuse("NOT_FOUND", "That student's homework could not be found.");
     }
-    await db.insert(assignmentComments).values({
-      organizationId: a.organizationId,
-      schoolId: a.schoolId,
-      assignmentId: a.id,
-      studentAssignmentId: input.studentAssignmentId ?? null,
-      authorUserId: userId,
-      body: input.body,
+    // This is the staff route (families post through portalPostComment), so
+    // every post here is the teacher's: the child's family, or every family on
+    // the homework for a class-board post, hears about it.
+    await db.transaction(async (tx) => {
+      const [c] = await tx
+        .insert(assignmentComments)
+        .values({
+          organizationId: a.organizationId,
+          schoolId: a.schoolId,
+          assignmentId: a.id,
+          studentAssignmentId: input.studentAssignmentId ?? null,
+          authorUserId: userId,
+          body: input.body,
+        })
+        .returning({ id: assignmentComments.id });
+      const kids = await tx
+        .select({ saId: studentAssignments.id, studentId: studentEnrollments.studentId })
+        .from(studentAssignments)
+        .innerJoin(studentEnrollments, eq(studentAssignments.studentEnrollmentId, studentEnrollments.id))
+        .where(
+          input.studentAssignmentId
+            ? and(eq(studentAssignments.assignmentId, a.id), eq(studentAssignments.id, input.studentAssignmentId))
+            : eq(studentAssignments.assignmentId, a.id),
+        );
+      // A cancelled homework is hidden from families; nothing to open.
+      if (!c || kids.length === 0 || (a.status !== "published" && a.status !== "closed")) return;
+      await notificationService.emit(tx, {
+        kind: "homework.reply",
+        organizationId: a.organizationId,
+        schoolId: a.schoolId,
+        sourceId: a.id,
+        params: {
+          label: await this.noticeLabel(tx, a),
+          entries: kids.map((k) => ({ studentId: k.studentId, saId: k.saId })),
+        },
+        dedupeKey: `homework.reply:${c.id}`,
+      });
     });
     return this.commentRows(a.id, input.studentAssignmentId ?? null, userId);
   }

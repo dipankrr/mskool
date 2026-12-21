@@ -17,6 +17,7 @@ import {
 import { assertSessionOpen, feesBillingService } from "./fees-billing.service";
 import { todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
+import { notificationService } from "./notify/notification.service";
 import { scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
 import type {
   CreateConcessionInput,
@@ -1370,6 +1371,22 @@ export class FeesService {
       }
 
       await feesBillingService.recomputeAssignmentConcessions(scope, assignmentId, tx);
+
+      // Only the running session's fees are news to the family.
+      const [year] = await tx
+        .select({ isCurrent: academicYears.isCurrent })
+        .from(academicYears)
+        .where(eq(academicYears.id, assignment.academicYearId));
+      if (year?.isCurrent) {
+        await notificationService.emit(tx, {
+          kind: "fees.concession",
+          organizationId: assignment.organizationId,
+          schoolId: assignment.schoolId,
+          studentId: assignment.studentId,
+          sourceId: concession.id,
+          dedupeKey: `fees.concession:${concession.id}`,
+        });
+      }
       return concession;
     });
   }

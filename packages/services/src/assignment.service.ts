@@ -28,6 +28,7 @@ import {
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
 import { ServiceRefusal } from "./service-error";
+import { notificationService } from "./notify/notification.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import {
   assignmentAccessService,
@@ -582,7 +583,7 @@ export class AssignmentService {
 
     // ADR-068: the teacher is a current staff record of this organisation.
     const [person] = await tx
-      .select({ id: staffTable.id, status: staffTable.status })
+      .select({ id: staffTable.id, status: staffTable.status, userId: staffTable.userId })
       .from(staffTable)
       .where(
         and(
@@ -619,6 +620,7 @@ export class AssignmentService {
         academicYearId: sections.academicYearId,
         classId: sections.classId,
         status: sections.status,
+        name: sections.name,
       })
       .from(sections)
       .where(
@@ -649,6 +651,7 @@ export class AssignmentService {
       );
     }
 
+    let subjectName: string | null = null;
     if (input.subjectId) {
       const [subject] = await tx
         .select({ id: subjects.id, name: subjects.name })
@@ -684,6 +687,7 @@ export class AssignmentService {
           `${subject.name} isn't on this class's subject list this session. Add it to the class first, then choose its teacher.`,
         );
       }
+      subjectName = subject.name;
     }
 
     const [assignment] = await tx
@@ -692,6 +696,23 @@ export class AssignmentService {
       .returning();
     if (!assignment) {
       throw new Error("Failed to create section-teacher assignment.");
+    }
+    // The teacher hears it, unless they gave the class to themselves.
+    if (person.userId && person.userId !== actorUserId) {
+      const [klass] = await tx.select({ name: classes.name }).from(classes).where(eq(classes.id, section.classId));
+      await notificationService.emit(tx, {
+        kind: "staff.teaching",
+        organizationId,
+        schoolId,
+        recipientUserId: person.userId,
+        sourceId: assignment.id,
+        params: {
+          role: assignment.role,
+          section: [klass?.name, section.name].filter(Boolean).join(" "),
+          subject: subjectName,
+        },
+        dedupeKey: `staff.teaching:${assignment.id}`,
+      });
     }
     return assignment;
   }

@@ -8,7 +8,7 @@ import type {
   SalaryPaymentMode,
   UpdateAdvanceInput,
 } from "@repo/contracts";
-import { salaryOpeningDues, salaryPayments, salarySlips, staffAdvanceReturns, staffAdvances } from "@repo/db/schema";
+import { salaryOpeningDues, salaryPayments, salarySlips, staff, staffAdvanceReturns, staffAdvances } from "@repo/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { todayInIst } from "./enrollment-status";
@@ -33,6 +33,7 @@ import {
   type PayActor,
   type Tx,
 } from "./payroll-store";
+import { notificationService } from "./notify/notification.service";
 import { refuse } from "./service-error";
 
 export const PAY_MODES: Record<SalaryPaymentMode, string> = {
@@ -141,6 +142,30 @@ export class PayrollMoneyService {
         });
       }
       await writeLedger(tx, b, actor.userId, lines);
+
+      // Each person with a login hears it was paid. Never the amount.
+      const logins = await tx
+        .select({ id: staff.id, userId: staff.userId })
+        .from(staff)
+        .where(inArray(staff.id, [...new Set(staffIds)]));
+      const userOf = new Map(logins.map((l) => [l.id, l.userId]));
+      await notificationService.emitMany(
+        tx,
+        found.flatMap((f) => {
+          const recipientUserId = userOf.get(f.row.staffId);
+          if (!recipientUserId) return [];
+          const paymentId = rows.find((r) => (f.slip ? r.slipId === f.slip.id : r.openingDueId === f.row.id))!.id;
+          return [{
+            kind: "staff.salary_paid" as const,
+            organizationId: b.organizationId,
+            schoolId: b.schoolId,
+            recipientUserId,
+            sourceId: paymentId,
+            params: { monthLabel: f.slip ? `${monthName(f.slip.month)} ${f.slip.month.slice(0, 4)}` : "an old amount" },
+            dedupeKey: `staff.salary_paid:${paymentId}`,
+          }];
+        }),
+      );
       return { recorded: rows.length };
     });
   }

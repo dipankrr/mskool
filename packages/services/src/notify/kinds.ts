@@ -2,6 +2,7 @@ import { db } from "@repo/db";
 import { assignments, dailyAttendanceStatus, studentAssignments, studentEnrollments } from "@repo/db/schema";
 import { and, eq } from "drizzle-orm";
 import { istDate, shortDay } from "./time";
+import { MORE_KINDS } from "./kinds-more";
 
 /**
  * THE KIND LIST. Adding a notification is one entry here plus one `emit` call
@@ -84,7 +85,7 @@ async function homeworkChildren(ex: Executor, assignmentId: string): Promise<Tar
   return rows.map((r) => ({ studentId: r.studentId, link: `/family/homework/${r.saId}` }));
 }
 
-export const KINDS = {
+const BASE_KINDS = {
   "attendance.absent": {
     category: "attendance",
     audience: "family",
@@ -238,6 +239,8 @@ export const KINDS = {
     link: (ev) => str(ev.params.link) || null,
   },
 } satisfies Record<string, KindDef>;
+
+export const KINDS = { ...BASE_KINDS, ...MORE_KINDS };
 
 export type NotificationKind = keyof typeof KINDS;
 

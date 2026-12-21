@@ -83,6 +83,38 @@ tick (every minute)
 
 Push text never carries marks or amounts (lock screens are public).
 
+## 4b. Second batch (2026-12-21)
+
+Kinds in `packages/services/src/notify/kinds-more.ts`.
+
+| Kind | Who | Delay | Notes |
+|---|---|---|---|
+| `attendance.late` | family | 15 min | today only; dropped if no longer late |
+| `attendance.holiday` | family, whole school | 5 min | future holidays only; one per save |
+| `homework.reply` | family | none | a teacher wrote on the homework (private thread or class board) |
+| `homework.missing` | family | 2 min | not handed in by close, or marked "not done" (no longer sent as "checked") |
+| `fees.bounced` | family | none | a cheque bounced |
+| `fees.refunded` | family | none | a refund, or a cleared payment reversed |
+| `fees.charge_added` | family | 2 min | one-off charge; not when paid on the spot |
+| `fees.concession` | family | 2 min | a concession or a waived line |
+| `exams.scheduled` | family | 2 min | exam moved to scheduled; children with a paper |
+| `staff.checkin_waiting` | holders of `staff_attendance:mark` | none | grouped per day |
+| `staff.checkin_result` | the staff member | none | approved or refused |
+| `staff.leave_recorded` | the staff member | none | new leave only |
+| `staff.slip_ready`, `staff.salary_paid` | the staff member | none | no amounts |
+| `staff.teaching` | the teacher | none | new class teacher or subject |
+
+Timed reminders (`notify/reminders.ts`), run by the tick once a day inside an
+India-time window:
+
+| Kind | From | Who |
+|---|---|---|
+| `student.birthday` | 08:00 | the child's family |
+| `fees.due_soon` | 09:00 | fees due in 3 days, unpaid |
+| `fees.overdue` | 09:00 | fees due 7 days ago, unpaid (once) |
+| `attendance.not_marked` | 10:30 | class teacher of an unmarked section on a working day |
+| `homework.due_tomorrow` | 18:00 | app homework due tomorrow, not handed in |
+
 ## 5. Routes
 
 - `portal.notifications.list / unseenCount / markSeen` (family, ownership).

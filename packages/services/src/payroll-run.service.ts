@@ -1,7 +1,7 @@
 import type { DataScope } from "@repo/authz";
 import type { AddPayrollLineInput, FinalisePayrollInput, PayrollAnswerInput } from "@repo/contracts";
-import { payrollAnswers, payrollLines, payrollMonths, payrollSettings, salarySlips } from "@repo/db/schema";
-import { and, eq, isNull } from "drizzle-orm";
+import { payrollAnswers, payrollLines, payrollMonths, payrollSettings, salarySlips, staff } from "@repo/db/schema";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import { fromCents, toCents } from "./fees-maths";
 import { arrearsOfHeld, dropArrears } from "./payroll-arrears";
@@ -27,6 +27,7 @@ import {
   type Tx,
 } from "./payroll-store";
 import { monthName } from "./payroll.service";
+import { notificationService } from "./notify/notification.service";
 import { refuse } from "./service-error";
 import { lockAttendance } from "./staff-attendance-store";
 
@@ -173,6 +174,8 @@ export class PayrollRunService {
       if (at.latest && wayOn(at.ways, next) === "full") {
         await arrearsOfHeld(tx, b, at.settings, actor.userId, at.latest.month, next, (m) => `${monthName(m)}, salary changed while on hold`);
       }
+      // A slip on hold isn't ready yet: that person hears it when the hold is let go.
+      await this.tellSlipReady(tx, b, ready.filter((d) => !d.answer?.heldReason).map((d) => d.person.staffId), input.month);
       return { people: view.ready, net: view.net };
     });
   }
@@ -217,8 +220,31 @@ export class PayrollRunService {
         .update(payrollAnswers)
         .set({ heldReason: null, updatedBy: actor.userId })
         .where(and(eq(payrollAnswers.organizationId, b.organizationId), eq(payrollAnswers.staffId, person.staffId), eq(payrollAnswers.month, input.month)));
+      await this.tellSlipReady(tx, b, [person.staffId], input.month);
       return OK;
     });
+  }
+
+  /** "Your salary slip for December 2026 is ready", to each person with a login. Never the amount. */
+  private async tellSlipReady(tx: Tx, b: Branch, staffIds: readonly string[], month: PayMonth) {
+    if (!staffIds.length) return;
+    const logins = await tx.select({ id: staff.id, userId: staff.userId }).from(staff).where(inArray(staff.id, [...staffIds]));
+    const monthLabel = `${monthName(month)} ${month.slice(0, 4)}`;
+    await notificationService.emitMany(
+      tx,
+      logins.flatMap((l) =>
+        l.userId
+          ? [{
+              kind: "staff.slip_ready" as const,
+              organizationId: b.organizationId,
+              schoolId: b.schoolId,
+              recipientUserId: l.userId,
+              params: { month, monthLabel },
+              dedupeKey: `staff.slip_ready:${l.id}:${month}`,
+            }]
+          : [],
+      ),
+    );
   }
 
   /** Back to a draft, with a reason (P6). Only the newest month, and only while nobody is paid from it. */

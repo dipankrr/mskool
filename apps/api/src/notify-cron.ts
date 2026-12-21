@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import express, { type Request, type Response } from "express";
-import { homeworkWorkerService, notificationService } from "@repo/services";
+import { homeworkWorkerService, notificationService, runReminders } from "@repo/services";
 import { env } from "./env";
 
 /**
@@ -15,7 +15,9 @@ import { env } from "./env";
  *   1. notifications: due events fanned out, pushes sent, Expo receipts read,
  *      old rows trimmed (its own time budget, so the call stays short);
  *   2. the homework sweeper: scheduled homework given, missing work marked —
- *      it had no way to run on Hostinger before this route.
+ *      it had no way to run on Hostinger before this route;
+ *   3. timed reminders (birthdays, fees due, attendance not marked, homework
+ *      due tomorrow): each once a day inside its India-time window.
  */
 export const notifyCronRouter: express.Router = express.Router();
 
@@ -49,6 +51,14 @@ notifyCronRouter.post("/api/cron/tick", async (req: Request, res: Response) => {
     console.error("[tick] homework sweep failed:", err);
     failures.push("homework");
   }
+  let reminders: string | null = null;
+  try {
+    reminders = (await runReminders()) || null;
+  } catch (err) {
+    console.error("[tick] reminders failed:", err);
+    failures.push("reminders");
+  }
+  if (reminders) console.log(`[tick] reminders: ${reminders}`);
   let notify: Awaited<ReturnType<typeof notificationService.tick>> | null = null;
   try {
     notify = await notificationService.tick({ budgetMs: 20_000 });
@@ -59,5 +69,5 @@ notifyCronRouter.post("/api/cron/tick", async (req: Request, res: Response) => {
   notifyCronHealth.lastRunAt = new Date();
   notifyCronHealth.lastSummary = notify?.summary ?? null;
   if (notify && (notify.events || notify.pushed || notify.failed)) console.log(`[tick] ${notify.summary}`);
-  res.status(failures.length ? 500 : 200).json({ ok: failures.length === 0, failures, homework, notifications: notify });
+  res.status(failures.length ? 500 : 200).json({ ok: failures.length === 0, failures, homework, reminders, notifications: notify });
 });

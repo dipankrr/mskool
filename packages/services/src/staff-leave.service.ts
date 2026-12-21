@@ -1,12 +1,13 @@
 import type { DataScope } from "@repo/authz";
 import type { SaveLeaveBalancesInput, SaveStaffLeaveInput, StaffLeavePage, StaffLeavePreview } from "@repo/contracts";
 import { db } from "@repo/db";
-import { staffLeaveBalances, staffLeaves } from "@repo/db/schema";
+import { staff, staffLeaveBalances, staffLeaves } from "@repo/db/schema";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { datesBetween } from "./calendar-tools";
 import { todayInIst } from "./enrollment-status";
 import type { Branch, Reader, Tx } from "./payroll-store";
+import { notificationService } from "./notify/notification.service";
 import { refuse } from "./service-error";
 import { PersonDays, employedOn, leaveDays, leaveYearEnd, leaveYearOf, leaveYearStart, ruleFor, type Leave } from "./staff-attendance-maths";
 import { bare, cancelLeaves, closedSaying, inAttendance, openBook, shownTypes, staffBranch, writeMarks, type Book, type LeaveRow } from "./staff-attendance-store";
@@ -62,7 +63,7 @@ export class StaffLeaveService {
       const { preview, daysOff, replaced } = await this.work(tx, b, userId, input);
       if (preview.problem || !daysOff) throw refuse("CONFLICT", preview.problem ?? "This leave can't be saved.");
       if (input.leaveId) await cancelLeaves(tx, b, userId, [input.leaveId]);
-      await tx.insert(staffLeaves).values({
+      const [leave] = await tx.insert(staffLeaves).values({
         ...b,
         staffId: input.staffId,
         typeId: input.typeId,
@@ -72,7 +73,22 @@ export class StaffLeaveService {
         daysOff,
         note: input.note || null,
         createdBy: userId,
-      });
+      }).returning({ id: staffLeaves.id });
+      // A new leave tells the person (an edit replaces the row, so it is told only the first time).
+      if (!input.leaveId) {
+        const [person] = await tx.select({ userId: staff.userId }).from(staff).where(eq(staff.id, input.staffId));
+        if (person?.userId) {
+          await notificationService.emit(tx, {
+            kind: "staff.leave_recorded",
+            organizationId: b.organizationId,
+            schoolId: b.schoolId,
+            recipientUserId: person.userId,
+            sourceId: leave!.id,
+            params: { from: input.from, to: input.to },
+            dedupeKey: `staff.leave:${leave!.id}`,
+          });
+        }
+      }
       // The leave speaks for its days now: a mark left behind would hide it (L10).
       await writeMarks(tx, b, userId, replaced.map((date) => ({ staffId: input.staffId, date, mark: null })));
       return { paid: preview.paid, unpaid: preview.unpaid };

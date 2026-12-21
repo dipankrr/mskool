@@ -7,6 +7,7 @@ import {
 import { refuse } from "./service-error";
 import { inPaperClass, loadTakers, sitsPaper } from "./subject-lookup";
 import { examMarksService } from "./exam-marks.service";
+import { notificationService } from "./notify/notification.service";
 import { scopeWhere, type DataScope } from "@repo/authz";
 import { fromHundredths, toHundredths, weightedDefaultPassMark, describeSchedulePartitionViolations, findSchedulePartitionViolations } from "./exams-maths";
 import type {
@@ -1042,6 +1043,18 @@ export class ExamConfigService {
           schoolId,
           scope.organizationId,
         );
+      }
+      // The date sheet is out: families of children sitting a paper hear it
+      // once (the key holds across a scheduled → draft → scheduled round trip).
+      if (input.target === "scheduled" && exam.status === "draft") {
+        await notificationService.emit(tx, {
+          kind: "exams.scheduled",
+          organizationId: scope.organizationId,
+          schoolId: exam.schoolId,
+          sourceId: exam.id,
+          params: { label: exam.name, academicYearId: exam.academicYearId },
+          dedupeKey: `exams.scheduled:${exam.id}`,
+        });
       }
       return row ?? null;
     });

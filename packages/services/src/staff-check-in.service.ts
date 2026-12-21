@@ -2,7 +2,7 @@ import type { DataScope } from "@repo/authz";
 import type { DayOffChoice } from "./staff-attendance-maths";
 import type { CheckInSettings, MyStaffDay, MyStaffMonth, StaffCheckInInput, StaffCheckInResult, StaffMarkInput, UpdateCheckInInput } from "@repo/contracts";
 import { db } from "@repo/db";
-import { staffAttendanceSettings, staffCheckIns } from "@repo/db/schema";
+import { staff, staffAttendanceSettings, staffCheckIns } from "@repo/db/schema";
 import { and, between, eq, inArray, ne } from "drizzle-orm";
 
 import { datesBetween } from "./calendar-tools";
@@ -16,6 +16,8 @@ import { staffAttendanceService } from "./staff-attendance.service";
 import { MAX_ACCURACY, SENT_LATER_AFTER_MS, dayOfTap, lateBy, metresBetween, reasonsFor } from "./staff-check-in-maths";
 import { checkInsOn, otherOwnerOf, phoneOf, setPhone, toCheckIn } from "./staff-check-in-store";
 import { staffLeaveService } from "./staff-leave.service";
+import { notificationService } from "./notify/notification.service";
+import { fullName } from "./portal-child";
 
 /** How long a tap can wait on a phone with no network. After this the office marks the day. */
 const OLDEST_TAP_DAYS = 7;
@@ -160,6 +162,20 @@ export class StaffCheckInService {
         .insert(staffCheckIns)
         .values({ ...b, staffId, date, tappedAt: at, tapId: input.tapId, distance, accuracy: Math.round(input.accuracy), ...phone, phoneOwnerId, reasons, note: input.note || null, lateMinutes, state })
         .returning();
+      if (state === "waiting") {
+        const [who] = await tx
+          .select({ firstName: staff.firstName, middleName: staff.middleName, lastName: staff.lastName })
+          .from(staff)
+          .where(eq(staff.id, staffId));
+        await notificationService.emit(tx, {
+          kind: "staff.checkin_waiting",
+          organizationId: b.organizationId,
+          schoolId: b.schoolId,
+          sourceId: row!.id,
+          params: { date, staffName: who ? fullName(who) : "A staff member", tapperUserId: userId },
+          dedupeKey: `staff.checkin_waiting:${row!.id}`,
+        });
+      }
       if (state === "counted") {
         await writeMarks(tx, b, userId, [{ staffId, date, mark: lateMinutes === null ? { status: "present" } : { status: "late", minutes: lateMinutes } }]);
         await setPhone(tx, b, staffId, phone);
@@ -181,6 +197,7 @@ export class StaffCheckInService {
         .from(staffCheckIns)
         .where(and(inBranch(staffCheckIns, b), eq(staffCheckIns.state, "waiting"), inArray(staffCheckIns.id, [...input.ids])));
       if (!rows.length) throw refuse("CONFLICT", "Someone has already answered this.");
+      const approved: typeof rows = [];
       for (const date of new Set(rows.map((r) => r.date))) {
         const onDate = rows.filter((r) => r.date === date);
         const book = await openBook(tx, b, userId, { from: date, to: date, staffIds: onDate.map((r) => r.staffId) });
@@ -198,9 +215,12 @@ export class StaffCheckInService {
         await staffAttendanceService.applyMarks(tx, b, userId, book, date, todo);
         const done = { decidedBy: userId, decidedAt: new Date() };
         const yes = onDate.filter((r) => !noted.includes(r.id)).map((r) => r.id);
+        approved.push(...onDate.filter((r) => yes.includes(r.id)));
         if (yes.length) await tx.update(staffCheckIns).set({ ...done, state: "approved" }).where(and(inBranch(staffCheckIns, b), inArray(staffCheckIns.id, yes)));
         if (noted.length) await tx.update(staffCheckIns).set({ ...done, state: "noted" }).where(and(inBranch(staffCheckIns, b), inArray(staffCheckIns.id, noted)));
       }
+      // Each person hears their own answer. A tap kept only as a time ("noted": marked some other way, or a closed month) says nothing.
+      await this.tellResult(tx, b.organizationId, approved, "approved");
       return { approved: rows.length };
     });
   }
@@ -212,9 +232,39 @@ export class StaffCheckInService {
       .update(staffCheckIns)
       .set({ state: "refused", refusal: input.reason, decidedBy: userId, decidedAt: new Date() })
       .where(and(inBranch(staffCheckIns, b), eq(staffCheckIns.id, input.id), eq(staffCheckIns.state, "waiting")))
-      .returning({ id: staffCheckIns.id });
+      .returning({ id: staffCheckIns.id, staffId: staffCheckIns.staffId, date: staffCheckIns.date });
     if (!done.length) throw refuse("CONFLICT", "Someone has already answered this.");
+    await this.tellResult(db, b.organizationId, done, "refused");
     return OK;
+  }
+
+  /** "Your check-in was approved / refused", to each person with a login. */
+  private async tellResult(
+    ex: Parameters<typeof notificationService.emit>[0],
+    organizationId: string,
+    rows: readonly { id: string; staffId: string; date: string }[],
+    result: "approved" | "refused",
+  ) {
+    const logins = await ex
+      .select({ id: staff.id, userId: staff.userId })
+      .from(staff)
+      .where(inArray(staff.id, [...new Set(rows.map((r) => r.staffId))]));
+    const userOf = new Map(logins.map((l) => [l.id, l.userId]));
+    await notificationService.emitMany(
+      ex,
+      rows.flatMap((r) => {
+        const recipientUserId = userOf.get(r.staffId);
+        if (!recipientUserId) return [];
+        return [{
+          kind: "staff.checkin_result" as const,
+          organizationId,
+          recipientUserId,
+          sourceId: r.id,
+          params: { result, date: r.date },
+          dedupeKey: `staff.checkin_result:${r.id}:${result}`,
+        }];
+      }),
+    );
   }
 
   async updateSettings(scope: DataScope, input: UpdateCheckInInput) {

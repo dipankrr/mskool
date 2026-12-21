@@ -68,6 +68,7 @@ import {
 } from "./calendar-tools";
 import { coversDay } from "@repo/contracts/setup-template";
 import { loadCountingInputs } from "./attendance-to-date";
+import { createHash } from "node:crypto";
 import { todayInIst } from "./enrollment-status";
 import { notificationService, type EmitInput } from "./notify/notification.service";
 
@@ -353,6 +354,10 @@ export class AttendanceService {
     }
 
     return db.transaction(async (tx) => {
+      const notice =
+        input.dayType === "holiday"
+          ? await holidayNotice(tx, organizationId, schoolId, year.id, [input.date], input.reason ?? null)
+          : null;
       const [day] = await tx
         .insert(academicCalendar)
         .values({
@@ -382,6 +387,8 @@ export class AttendanceService {
         throw new Error("Failed to upsert the calendar day.");
       }
       await recomputeMarkedInYear(tx, organizationId, schoolId, year.id, [input.date]);
+      // An omitted reason keeps the stored one; the alert carries what was saved.
+      if (notice) await notificationService.emit(tx, { ...notice, params: { ...notice.params, reason: day.reason ?? null } });
       return day;
     });
   }
@@ -575,6 +582,10 @@ export class AttendanceService {
       throw refuse("BAD_REQUEST", `${outside[0]} is outside this session (${year.startDate} to ${year.endDate}).`);
     }
     return db.transaction(async (tx) => {
+      const notice =
+        input.dayType === "holiday"
+          ? await holidayNotice(tx, organizationId, schoolId, year.id, dates, input.reason ?? null)
+          : null;
       const set = await writeDays(
         tx,
         organizationId,
@@ -584,6 +595,7 @@ export class AttendanceService {
         actorId,
       );
       await recomputeMarkedInYear(tx, organizationId, schoolId, year.id, dates);
+      if (notice) await notificationService.emit(tx, notice);
       return { set };
     });
   }
@@ -2586,9 +2598,10 @@ async function writeImported(
 type NotifyTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
- * Today's absent alerts, written inside the marking transaction so a rolled
- * back save tells no one. Period-wise schools mark several times a day; the
- * per-day key keeps it to one alert. One lookup for the whole register.
+ * Today's absent and late alerts, written inside the marking transaction so
+ * a rolled back save tells no one. Period-wise schools mark several times a
+ * day; the per-day key keeps it to one alert each. One lookup for the whole
+ * register.
  */
 async function notifyAttendance(
   tx: NotifyTx,
@@ -2599,24 +2612,27 @@ async function notifyAttendance(
   derived: Map<string, { status: string }>,
 ) {
   const absentKey = (studentId: string) => `attendance.absent:${studentId}:${date}`;
+  const lateKey = (studentId: string) => `attendance.late:${studentId}:${date}`;
   // Only children whose day is absent; absent in one period of a present day is not.
   const absent = [...entries]
     .filter(([id, e]) => e.status === "absent" && derived.get(id)?.status === "absent")
     .map(([id]) => id);
+  // Late goes by the day as well: the derived status, not this one mark.
+  const late = [...entries.keys()].filter((id) => derived.get(id)?.status === "late");
   const back = [...entries]
     .filter(([id, e]) => (e.status === "present" || e.status === "late") && derived.get(id)?.status !== "absent")
     .map(([id]) => id);
-  if (absent.length === 0 && back.length === 0) return;
+  if (absent.length === 0 && back.length === 0 && late.length === 0) return;
 
   const prior = await tx
     .select({ id: notificationEvents.id, dedupeKey: notificationEvents.dedupeKey, status: notificationEvents.status })
     .from(notificationEvents)
-    .where(inArray(notificationEvents.dedupeKey, [...absent, ...back].map(absentKey)));
+    .where(inArray(notificationEvents.dedupeKey, [...[...absent, ...back].map(absentKey), ...late.map(lateKey)]));
   const priorByKey = new Map(prior.map((p) => [p.dedupeKey, p]));
 
-  // A mistaken absent fixed inside the wait was cancelled; marked absent again, it must notify.
-  const stale = absent.flatMap((id) => {
-    const p = priorByKey.get(absentKey(id));
+  // A mistaken mark fixed inside the wait was cancelled; marked again, it must notify.
+  const stale = [...absent.map(absentKey), ...late.map(lateKey)].flatMap((key) => {
+    const p = priorByKey.get(key);
     return p?.status === "cancelled" ? [p.id] : [];
   });
   if (stale.length) await tx.delete(notificationEvents).where(inArray(notificationEvents.id, stale));
@@ -2629,6 +2645,16 @@ async function notifyAttendance(
     params: { date },
     dedupeKey: absentKey(studentId),
   }));
+  for (const studentId of late) {
+    out.push({
+      kind: "attendance.late",
+      organizationId,
+      schoolId,
+      studentId,
+      params: { date },
+      dedupeKey: lateKey(studentId),
+    });
+  }
   // Present after the parent was already told: tell them it was fixed.
   for (const studentId of back) {
     if (priorByKey.get(absentKey(studentId))?.status !== "done") continue;
@@ -2643,4 +2669,49 @@ async function notifyAttendance(
   }
   // One insert; a key already used (an earlier mark today) is skipped, not an error.
   await notificationService.emitMany(tx, out);
+}
+
+/**
+ * A holiday added on days still to come: one event for the whole save, so a
+ * five-day break is one alert. Days that were already holidays before the
+ * save, and today or earlier, are not news. Runs before the write (it reads
+ * what the days were); the caller emits the result after the write.
+ */
+async function holidayNotice(
+  tx: NotifyTx,
+  organizationId: string,
+  schoolId: string,
+  academicYearId: string,
+  dates: readonly string[],
+  reason: string | null,
+): Promise<EmitInput | null> {
+  const today = todayInIst();
+  const future = [...new Set(dates)].filter((d) => d > today).sort();
+  if (future.length === 0) return null;
+  const already = await tx
+    .select({ date: academicCalendar.date })
+    .from(academicCalendar)
+    .where(
+      and(
+        eq(academicCalendar.schoolId, schoolId),
+        eq(academicCalendar.academicYearId, academicYearId),
+        inArray(academicCalendar.date, future),
+        eq(academicCalendar.dayType, "holiday"),
+      ),
+    );
+  const was = new Set(already.map((r) => r.date));
+  const fresh = future.filter((d) => !was.has(d));
+  if (fresh.length === 0) return null;
+  // The key column holds 200 characters; a long run of dates is hashed instead.
+  const joined = fresh.join(",");
+  const plain = `attendance.holiday:${schoolId}:${joined}`;
+  const dedupeKey =
+    plain.length <= 200 ? plain : `attendance.holiday:${schoolId}:${createHash("sha256").update(joined).digest("hex")}`;
+  return {
+    kind: "attendance.holiday",
+    organizationId,
+    schoolId,
+    params: { dates: fresh, reason, academicYearId },
+    dedupeKey,
+  };
 }
