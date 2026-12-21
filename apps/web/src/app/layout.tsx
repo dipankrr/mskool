@@ -6,6 +6,9 @@ import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/sonner";
 
 import { ThemeProvider } from "@/components/theme-provider";
+import { ClientOnly } from "@/components/client-only";
+import { isLocale, LOCALE_COOKIE } from "@/lib/i18n";
+import { cookies } from "next/headers";
 
 /*
  * Type: Clash Grotesk for headings and General Sans for text (the v1 desk
@@ -31,10 +34,15 @@ export const metadata: Metadata = {
   description: "School management for private schools in India.",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Each person picks English or Bangla (lib/i18n.ts). In Bangla the page renders
+  // only in the browser, where the copy modules can see the language.
+  const saved = (await cookies()).get(LOCALE_COOKIE)?.value;
+  const lang = isLocale(saved) ? saved : "en";
+
   return (
     <html
-      lang="en"
+      lang={lang}
       className={cn("font-sans", notoBengali.variable, notoDevanagari.variable)}
       suppressHydrationWarning
     >
@@ -54,7 +62,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         {/* The desk is designed light-only for now: a dark sidebar on a light page. */}
         <ThemeProvider attribute="class" forcedTheme="light" disableTransitionOnChange>
-          <TrpcProvider>{children}</TrpcProvider>
+          <TrpcProvider>{lang === "en" ? children : <ClientOnly>{children}</ClientOnly>}</TrpcProvider>
         </ThemeProvider>
         <Toaster />
       </body>

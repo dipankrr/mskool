@@ -1,10 +1,14 @@
 /**
- * Shell strings (sidebar, top bar, Ctrl K). English only for now; a later
- * locale swaps this module's values, so screens never hold literals. Whole
+ * Shell strings (sidebar, top bar, Ctrl K). English here, Bangla in
+ * `copy.bn.ts`; `pickCopy` hands screens the one for the page (lib/i18n.ts). Whole
  * phrases only — anything with a number is a function, never a stitched
  * fragment, because other languages order words differently.
  */
-export const shellCopy = {
+import { pickCopy } from "@/lib/i18n";
+
+import { shellCopyBn } from "./copy.bn";
+
+const shellCopyEn = {
   today: "Today",
   setup: "Setup",
   groups: {
@@ -110,4 +114,27 @@ export const shellCopy = {
   branchCount: (count: number) => (count === 1 ? "1 branch" : `${count} branches`),
   loading: "Loading…",
   staffMember: "Staff",
+  /** The account menu item that switches to the other language; shows its own name. */
+  language: "Language",
 } as const;
+
+export type ShellCopyEn = typeof shellCopyEn;
+
+export const shellCopy = pickCopy(shellCopyEn, shellCopyBn);
+
+/**
+ * The English name of a shell label shown in Bangla, so Ctrl K still finds
+ * "fees" when the menu reads ফি. Built from the two copies side by side.
+ */
+const englishByLabel = new Map<string, string>();
+(function pair(shown: unknown, en: unknown) {
+  if (typeof shown === "string" && typeof en === "string") {
+    if (shown !== en && !englishByLabel.has(shown)) englishByLabel.set(shown, en);
+  } else if (shown && en && typeof shown === "object" && typeof en === "object") {
+    for (const key of Object.keys(en)) pair((shown as Record<string, unknown>)[key], (en as Record<string, unknown>)[key]);
+  }
+})(shellCopy, shellCopyEn);
+
+export function englishLabel(label: string): string | undefined {
+  return englishByLabel.get(label);
+}

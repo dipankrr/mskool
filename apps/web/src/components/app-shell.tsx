@@ -4,7 +4,7 @@ import { PlusIcon } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { shellCopy as t } from "@/components/shell/copy";
+import { englishLabel, shellCopy as t } from "@/components/shell/copy";
 import { HOME, NAV, findCurrent, type NavArea, type NavGroup, type NavPermission } from "@/components/shell/nav";
 import { SidebarBody } from "@/components/shell/sidebar";
 import { SidebarRail } from "@/components/shell/sidebar-rail";
@@ -22,6 +22,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { SetupGuideBar } from "@/features/setup/guide/guide-bar";
 import { ActiveContextGate, useActiveContextState } from "@/features/session/active-context";
+
+/** English names as extra search words, so Ctrl K finds "fees" in Bangla too. */
+const words = (...labels: string[]) => labels.flatMap((l) => englishLabel(l) ?? []);
 
 /**
  * THE DESK SHELL (web redesign, 2026-12; mockup docs/design/web/prototype/web-desk.html).
@@ -128,7 +131,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <CommandList>
           <CommandEmpty>{t.findEmpty}</CommandEmpty>
           <CommandGroup heading={t.today}>
-            <CommandItem value={t.today} onSelect={() => go(HOME.href!)}>
+            <CommandItem value={t.today} keywords={words(t.today)} onSelect={() => go(HOME.href!)}>
               <HOME.icon aria-hidden />
               {HOME.label}
             </CommandItem>
@@ -136,7 +139,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {actionsOf(groups).length > 0 ? (
             <CommandGroup heading={t.findActions}>
               {actionsOf(groups).map(({ area, label, href }) => (
-                <CommandItem key={href} value={`${t.findActions} ${label}`} onSelect={() => go(href)}>
+                <CommandItem key={href} value={`${t.findActions} ${label}`} keywords={words(label, area.label)} onSelect={() => go(href)}>
                   <PlusIcon aria-hidden />
                   {label}
                   <span className="ml-auto text-xs text-faint">{area.label}</span>
@@ -150,7 +153,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             return (
               <CommandGroup key={area.id} heading={area.label}>
                 {pages.map((page) => (
-                  <CommandItem key={page.href} value={`${area.label} ${page.label}`} onSelect={() => go(page.href!)}>
+                  <CommandItem key={page.href} value={`${area.label} ${page.label}`} keywords={words(area.label, page.label)} onSelect={() => go(page.href!)}>
                     {page.icon ? <page.icon aria-hidden /> : <area.icon aria-hidden />}
                     {page.label}
                   </CommandItem>
