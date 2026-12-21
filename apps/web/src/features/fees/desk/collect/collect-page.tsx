@@ -1,5 +1,6 @@
 "use client";
 
+import { WhatsAppButton, useSchoolName, waCopy } from "@/components/whatsapp";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -661,6 +662,22 @@ function Desk({
               {t.who.call}
             </a>
           ) : null}
+          <WhatsAppButton
+            look="labelled"
+            digits={parent ? whatsappDigits(parent) : null}
+            name={parent?.firstName ?? ""}
+            text={
+              paise(data.totals.dueNow) > 0n
+                ? waCopy.dues({
+                    parent: parent ? [parent.firstName, parent.lastName].filter(Boolean).join(" ") : "",
+                    student: data.student.name,
+                    school: schoolName,
+                    amount: rupees(data.totals.dueNow),
+                    since: oldest?.dueDate ? shortDate(oldest.dueDate) : null,
+                  })
+                : undefined
+            }
+          />
           <DropdownMenu>
             <DropdownMenuTrigger render={<button type="button" className={btn.iconSm} aria-label={t.who.more} />}>
               <MoreHorizontalIcon aria-hidden />

@@ -1,5 +1,6 @@
 "use client";
 
+import { WhatsAppButton, WhatsAppIcon, WhatsAppQueue, useSchoolName, waCopy } from "@/components/whatsapp";
 import { BellIcon, CheckIcon, ChevronDownIcon, ClockIcon, LayersIcon, MessageSquareIcon, PencilIcon, PrinterIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { createContext, useContext, useMemo, useState } from "react";
@@ -515,7 +516,26 @@ function SectionTile({ s, date, lateCounts, on, onClick }: { s: SectionDay; date
   );
 }
 
-function MessageButtons({ studentId }: { studentId: string }) {
+/** What a WhatsApp about this day says: the absence and its reason, or a hello. */
+function useDayText(): (p: DayListRow) => string {
+  const school = useSchoolName();
+  return (p) => {
+    const parent = p.parent?.name ?? "";
+    return p.status === "absent"
+      ? waCopy.absent({
+          parent,
+          student: p.name,
+          school,
+          date: new Date(`${p.date}T00:00:00`).toLocaleDateString(intlLocale, { day: "numeric", month: "long" }),
+          days: p.absentRun,
+        })
+      : waCopy.hello({ parent, student: p.name, school });
+  };
+}
+
+function MessageButtons({ p }: { p: DayListRow }) {
+  const studentId = p.studentId;
+  const textOf = useDayText();
   const notice = useContext(NoticeContext).get(studentId);
   const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString(intlLocale, { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "");
   const look = !notice
@@ -535,9 +555,22 @@ function MessageButtons({ studentId }: { studentId: string }) {
           {look.text}
         </span>
       ) : null}
-      <button type="button" disabled title={t.whatsapp} aria-label={t.whatsapp} className="grid size-[30px] place-items-center rounded-[9px] text-ink-2 shadow-[inset_0_0_0_1px_var(--line-strong)] disabled:opacity-60">
-        <MessageSquareIcon className="size-4" />
-      </button>
+      {p.parent?.whatsapp ? (
+        <WhatsAppButton
+          digits={p.parent.whatsapp}
+          name={p.parent.name}
+          text={textOf(p)}
+          className="shadow-[inset_0_0_0_1px_var(--line-strong)]"
+        />
+      ) : (
+        <span
+          title={t.noWhatsapp}
+          aria-label={t.noWhatsapp}
+          className="grid size-[30px] place-items-center rounded-[9px] text-faint opacity-60 shadow-[inset_0_0_0_1px_var(--line-strong)]"
+        >
+          <WhatsAppIcon className="size-4" />
+        </span>
+      )}
     </div>
   );
 }
@@ -562,7 +595,7 @@ function PersonRow({ p, showSection }: { p: DayListRow; showSection: boolean }) 
           {STATUSES.find((x) => x.key === p.status)?.label}
         </span>
       ) : null}
-      <MessageButtons studentId={p.studentId} />
+      <MessageButtons p={p} />
     </div>
   );
 }
@@ -587,6 +620,9 @@ function FollowUp({
   const rest = absent.filter((p) => (p.absentRun ?? 0) < 3);
   const other = people.filter((p) => p.status !== "absent");
   const current: FollowTab = tab === "unmarked" && unmarked.length === 0 ? "absent" : tab;
+  const textOf = useDayText();
+  const [queue, setQueue] = useState(false);
+  const shown = current === "absent" ? absent : other;
   const tabs: { key: FollowTab; label: string; n: number; tone: string }[] = [
     { key: "absent", label: t.tabAbsent, n: absent.length, tone: "bg-danger-tint text-danger" },
     { key: "other", label: t.tabOther, n: other.length, tone: "bg-neutral-tint text-neutral" },
@@ -615,9 +651,28 @@ function FollowUp({
         <div className="mx-2.5 mt-2 mb-1 flex items-center gap-2 rounded-[10px] bg-sunk px-2.5 py-2 text-xs text-muted-foreground">
           <MessageSquareIcon className="size-4" />
           {t.messagesSoon}
-          <button type="button" disabled className={cn(btn.secSm, "ml-auto")}>{t.messageAll}</button>
+          <button
+            type="button"
+            disabled={!shown.some((x) => x.parent?.whatsapp)}
+            onClick={() => setQueue(true)}
+            className={cn(btn.secSm, "ml-auto")}
+          >
+            <WhatsAppIcon />
+            {t.messageAll}
+          </button>
         </div>
       ) : null}
+      <WhatsAppQueue
+        open={queue}
+        onOpenChange={setQueue}
+        items={shown.map((x) => ({
+          key: `${x.studentId}:${x.date}`,
+          student: x.name,
+          parent: x.parent?.name ?? "",
+          digits: x.parent?.whatsapp ?? null,
+          text: textOf(x),
+        }))}
+      />
       <div className="overflow-auto px-2 pt-1 pb-2.5">
         {loading ? (
           <div className="grid gap-2 p-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-9 w-full" />)}</div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { WhatsAppButton, WhatsAppIcon, useSchoolName, waCopy } from "@/components/whatsapp";
+import { whatsappLink } from "@repo/contracts/whatsapp";
 import { intlLocale } from "@/lib/i18n";
 import {
   ArrowLeftRightIcon,
@@ -259,6 +261,7 @@ function ResultOverview({ data }: { data: StudentPanelData }) {
 function OverviewTab({ data, row, collectHref, profileHref }: { data: StudentPanelData; row: RosterRow; collectHref: string | null; profileHref: string }) {
   const canEdit = useActiveContext().has("student:update");
   const guardian = row.guardian;
+  const waText = useWhatsappText(row);
   return (
     <>
       {data.fees.state !== "hidden" ? (
@@ -298,6 +301,7 @@ function OverviewTab({ data, row, collectHref, profileHref }: { data: StudentPan
                 <PhoneIcon aria-hidden className="size-4" />
               </a>
             ) : null}
+            <WhatsAppButton look="tile" digits={guardian.whatsapp} name={guardian.name} text={waText} className={guardian.phone ? undefined : "ml-auto"} />
           </div>
         ) : (
           <NotAvailable>{p.family.none}</NotAvailable>
@@ -451,6 +455,22 @@ function ResultsTab({ data, profileHref }: { data: StudentPanelData; profileHref
 const quick =
   "flex flex-col items-center gap-[5px] px-1 pt-3 pb-[11px] text-xs font-semibold text-ink-2 outline-none transition-colors duration-150 hover:bg-sunk focus-visible:bg-sunk focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-primary/25 [&+&]:border-l aria-disabled:pointer-events-none aria-disabled:opacity-45 [&>svg]:size-[18px] [&>svg]:text-primary-strong";
 
+/** What a WhatsApp to this family says: the fees reminder when they owe, else a hello. */
+function useWhatsappText(row: RosterRow): string {
+  const schoolName = useSchoolName();
+  const name = fullName(row);
+  const parent = row.guardian?.name ?? "";
+  return row.dues && hasMoney(row.dues.amount)
+    ? waCopy.dues({
+        parent,
+        student: name,
+        school: schoolName,
+        amount: rupees(row.dues.amount),
+        since: row.dues.oldestDueDate ? shortDate(row.dues.oldestDueDate) : null,
+      })
+    : waCopy.hello({ parent, student: name, school: schoolName });
+}
+
 export function StudentPanel({ row, onClose }: { row: RosterRow; onClose: () => void }) {
   const [tab, setTab] = useState<PanelTab>("overview");
   const data = useStudentPanel(row);
@@ -463,6 +483,7 @@ export function StudentPanel({ row, onClose }: { row: RosterRow; onClose: () => 
   const can = { collect: has("fee_payment:create"), move: has("enrollment:update") };
   const collectHref = can.collect ? `/fees/collect?studentId=${row.id}` : null;
   const phone = row.guardian?.phone?.replace(/\s+/g, "") ?? null;
+  const waText = useWhatsappText(row);
   const isNew = Boolean(row.admissionDate && row.admissionDate >= `${todayIso().slice(0, 8)}01`);
   const src = row.photo?.thumbUrl ?? row.photo?.url;
 
@@ -528,7 +549,7 @@ export function StudentPanel({ row, onClose }: { row: RosterRow; onClose: () => 
         </div>
       </div>
 
-      <div className="grid grid-cols-4 border-b">
+      <div className={cn("grid border-b", row.guardian?.whatsapp ? "grid-cols-5" : "grid-cols-4")}>
         {collectHref ? (
           <Link href={collectHref} className={quick}>
             <ReceiptIcon aria-hidden />
@@ -551,6 +572,12 @@ export function StudentPanel({ row, onClose }: { row: RosterRow; onClose: () => 
             {p.actions.call}
           </span>
         )}
+        {row.guardian?.whatsapp ? (
+          <a href={whatsappLink(row.guardian.whatsapp, waText)} target="_blank" rel="noreferrer" className={cn(quick, "text-[#128C4A]")}>
+            <WhatsAppIcon />
+            {waCopy.short}
+          </a>
+        ) : null}
         <Link href={profileHref} className={quick}>
           <PrinterIcon aria-hidden />
           {p.actions.print}

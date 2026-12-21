@@ -1,5 +1,7 @@
 "use client";
 
+import { WhatsAppButton, useSchoolName, waCopy } from "@/components/whatsapp";
+import { whatsappDigits } from "@repo/contracts/whatsapp";
 import { intlLocale } from "@/lib/i18n";
 import {
   AlertTriangleIcon,
@@ -982,6 +984,9 @@ function Family({
   refresh: () => Promise<void>;
 }) {
   const { scopeArgs } = useActiveContext();
+  const schoolName = useSchoolName();
+  const st = data.student.data;
+  const studentName = st ? [st.firstName, st.middleName, st.lastName].filter(Boolean).join(" ") : "";
   const [detaching, setDetaching] = useState<Guardian | null>(null);
   const [revoking, setRevoking] = useState<{ g: Guardian; userId: string } | null>(null);
   const links = data.portal.state === "ready" ? data.portal.data : [];
@@ -1069,6 +1074,12 @@ function Family({
                         >
                           <PhoneIcon className="size-4" aria-hidden />
                         </a>
+                        <WhatsAppButton
+                          look="tile"
+                          digits={whatsappDigits(g)}
+                          name={gname}
+                          text={waCopy.hello({ parent: gname, student: studentName, school: schoolName })}
+                        />
                       </div>
                       <div className="mt-2 ml-12 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">
                         {can.portal ? (

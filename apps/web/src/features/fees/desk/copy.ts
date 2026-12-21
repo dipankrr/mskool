@@ -421,6 +421,8 @@ export const feesCopyEn = {
       selected: (n: number) => `${n} selected`,
       notices: "Print due notices",
       remind: "Send reminder",
+      whatsapp: "WhatsApp",
+      whatsappHint: "Open each family's WhatsApp chat with the fee reminder written",
       remindHint: "An app notification to the families of the ticked students who owe now",
       remindTitle: (n: number) => (n === 1 ? "Send a fee reminder to 1 family?" : `Send a fee reminder to ${n} families?`),
       remindBody: "Each family with the app gets “Fees due for (child’s name). Please pay at the school office.” No amounts are shown. A family is reminded at most once a day; families without the app get nothing.",

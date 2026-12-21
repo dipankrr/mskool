@@ -24,6 +24,7 @@ import { ClassPicker, SectionPicker } from "@/features/students/desk-list/class-
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
+import { WhatsAppButton, WhatsAppIcon, WhatsAppQueue, useSchoolName, waCopy } from "@/components/whatsapp";
 
 import { feesCopy } from "../copy";
 import { downloadText, initials, paise, printHtml, rupees, rupeesOf, shortDate, toCsv } from "../format";
@@ -128,6 +129,8 @@ export function DuesPage() {
   const data = list.data;
   const rows = data?.rows ?? [];
   const tickedRows = rows.filter((r) => ticked.has(r.studentId));
+  const [waQueue, setWaQueue] = useState(false);
+  const schoolName = useSchoolName();
   const allTicked = rows.length > 0 && rows.every((r) => ticked.has(r.studentId));
   const owingTotal = data ? data.aging.reduce((acc, a) => acc + paise(a.amount), 0n) : 0n;
   const owingCount = data?.tabs.owes ?? 0;
@@ -438,8 +441,29 @@ export function DuesPage() {
         onNotices={() => void print("notices", tickedRows.filter((r) => paise(r.dueNow) > 0n).map((r) => r.studentId))}
         canNotices={tickedRows.some((r) => paise(r.dueNow) > 0n)}
         onRemind={() => setRemindIds(tickedRows.filter((r) => paise(r.dueNow) > 0n).map((r) => r.studentId))}
+        onWhatsapp={() => setWaQueue(true)}
+        canWhatsapp={tickedRows.some((r) => r.parentWhatsapp && paise(r.dueNow) > 0n)}
         onExport={() => void exportCsv(tickedRows)}
         onClear={() => setTicked(new Set())}
+      />
+      <WhatsAppQueue
+        open={waQueue}
+        onOpenChange={setWaQueue}
+        items={tickedRows
+          .filter((r) => paise(r.dueNow) > 0n)
+          .map((r) => ({
+            key: r.studentId,
+            student: r.studentName,
+            parent: r.parentName ?? "",
+            digits: r.parentWhatsapp,
+            text: waCopy.dues({
+              parent: r.parentName ?? "",
+              student: r.studentName,
+              school: schoolName,
+              amount: rupees(r.dueNow),
+              since: r.oldestDueDate ? shortDate(r.oldestDueDate) : null,
+            }),
+          }))}
       />
       {remindIds ? (
         <DeskDialog
@@ -510,6 +534,7 @@ function DueRow({
   const owes = paise(row.dueNow) > 0n;
   const overdue = paise(row.overdue) > 0n;
   const months = row.monthStates ?? [];
+  const schoolName = useSchoolName();
   return (
     <tr className={cn("group hover:[&>td]:bg-sunk", on && "[&>td]:bg-[#F1F8F4] hover:[&>td]:bg-[#F1F8F4]")}>
       <td className={cn(td, "pr-0")}>
@@ -576,6 +601,21 @@ function DueRow({
               <PhoneIcon aria-hidden />
             </a>
           ) : null}
+          <WhatsAppButton
+            digits={row.parentWhatsapp}
+            name={row.parentName ?? ""}
+            text={
+              owes
+                ? waCopy.dues({
+                    parent: row.parentName ?? "",
+                    student: row.studentName,
+                    school: schoolName,
+                    amount: rupees(row.dueNow),
+                    since: row.oldestDueDate ? shortDate(row.oldestDueDate) : null,
+                  })
+                : undefined
+            }
+          />
           <Link href={`/fees/students/${row.studentId}`} className={btn.iconSm} title={t.feePage} aria-label={t.feePage}>
             <ArrowRightIcon aria-hidden />
           </Link>
@@ -599,6 +639,8 @@ function BulkBar({
   canNotices,
   onNotices,
   onRemind,
+  onWhatsapp,
+  canWhatsapp,
   onExport,
   onClear,
 }: {
@@ -607,6 +649,8 @@ function BulkBar({
   canNotices: boolean;
   onNotices: () => void;
   onRemind: () => void;
+  onWhatsapp: () => void;
+  canWhatsapp: boolean;
   onExport: () => void;
   onClear: () => void;
 }) {
@@ -632,6 +676,10 @@ function BulkBar({
         <button type="button" className={bulkAction} disabled={!canNotices || busy !== null} title={b.remindHint} onClick={onRemind}>
           <SendIcon aria-hidden />
           {b.remind}
+        </button>
+        <button type="button" className={bulkAction} disabled={!canWhatsapp || busy !== null} title={b.whatsappHint} onClick={onWhatsapp}>
+          <WhatsAppIcon />
+          {b.whatsapp}
         </button>
         <button type="button" className={bulkAction} disabled={busy !== null} onClick={onExport}>
           <DownloadIcon aria-hidden />
