@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { isExpoToken } from "./expo";
-import { KINDS, type KindDef } from "./kinds";
+import { KINDS, renderKind, type KindDef } from "./kinds";
 import { istDate, pushTimeFor, shortDay } from "./time";
 
 /**
@@ -63,9 +63,9 @@ describe("KINDS text", () => {
     link: "/homework/abc",
   };
 
-  it.each(kinds)("%s fits the inbox columns (title < 200, body < 500)", (_kind, def) => {
+  it.each(kinds)("%s fits the inbox columns (title < 200, body < 500)", (kind, def) => {
     for (const count of [1, 2, 12]) {
-      const out = def.render({ name: longName, count, labels: longLabels.slice(0, count), params });
+      const out = renderKind(kind, def, { name: longName, count, labels: longLabels.slice(0, count), params });
       expect(out.title.length).toBeGreaterThan(0);
       expect(out.title.length).toBeLessThan(200);
       expect(out.body.length).toBeLessThan(500);
@@ -74,8 +74,8 @@ describe("KINDS text", () => {
 
   it.each(kinds.filter(([, d]) => d.audience === "family"))(
     "%s never invents a number (money, marks) when the params carry none",
-    (_kind, def) => {
-      const out = def.render({ name: "Riya", count: 1, labels: ["Maths worksheet"], params: {} });
+    (kind, def) => {
+      const out = renderKind(kind, def, { name: "Riya", count: 1, labels: ["Maths worksheet"], params: {} });
       const text = `${out.title} ${out.body}`;
       expect(text).not.toMatch(/\d/);
       expect(text).not.toMatch(/₹|\bRs\.?\b|\bINR\b|\bout of\b|%|Invalid Date/i);

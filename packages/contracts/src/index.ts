@@ -112,3 +112,6 @@ export * from "./contracts/payroll.contract";
 
 // Staff attendance, leave and the staff calendar (ADR-089).
 export * from "./contracts/staff-attendance.contract";
+
+// A school's own notification text, Bangla dates and on/off per kind (ADR-094).
+export * from "./contracts/notification-text.contract";

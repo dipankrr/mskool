@@ -10,7 +10,8 @@ import {
 } from "@repo/db/schema";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { EventRow, KindDef, Target } from "./kinds";
-import { istDate, shortDay } from "./time";
+import type { RenderInput } from "./text";
+import { istDate } from "./time";
 
 /**
  * The second batch of kinds (2026-12-21): the rest of the automatic events
@@ -23,10 +24,15 @@ type Executor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 const MIN = 60_000;
 const str = (v: unknown, fallback = ""): string => (typeof v === "string" && v ? v : fallback);
 
-function listLabels(labels: string[]): string {
-  if (labels.length <= 3) return labels.join(", ");
-  return `${labels.slice(0, 3).join(", ")} and ${labels.length - 3} more`;
-}
+const CHILD = { child: "The child's first name" };
+const HOMEWORK_MANY = {
+  count: "How many",
+  homework: "The first homework's title",
+  list: "The titles, up to three and “and N more”",
+};
+const sampleOne = (params: Record<string, unknown> = {}): RenderInput => ({ name: "Aditi", count: 1, labels: ["Maths worksheet"], params });
+const sampleMany: RenderInput = { name: "Aditi", count: 4, labels: ["Maths worksheet", "English essay", "Science diagram", "Map work"], params: {} };
+const staffSample = (params: Record<string, unknown> = {}): RenderInput => ({ name: "", count: 1, labels: [], params });
 
 type Entry = { studentId: string; saId?: string; label?: string };
 
@@ -146,10 +152,14 @@ export const MORE_KINDS = {
         .where(and(eq(dailyAttendanceStatus.studentId, ev.studentId), eq(dailyAttendanceStatus.date, date)));
       return row?.status === "late" ? targets : [];
     },
-    render: ({ name, params }) => ({
-      title: `${name} came late today`,
-      body: `Marked late on ${shortDay(str(params.date))}.`,
-    }),
+    text: {
+      name: "Came late",
+      about: "To the family, 15 minutes after a child is marked late (not if the mark is fixed first).",
+      fills: { ...CHILD, date: "The day" },
+      cases: { one: { when: "Always", title: "{child} came late today", body: "Marked late on {date}." } },
+      values: ({ name, params }, f) => ({ child: name, date: f.day(str(params.date)) }),
+      sample: sampleOne({ date: "2026-12-21" }),
+    },
     link: () => "/family/attendance",
   },
 
@@ -176,15 +186,25 @@ export const MORE_KINDS = {
         .limit(1);
       return still ? targets : [];
     },
-    render: ({ params }) => {
-      const dates = (params.dates as string[] | undefined) ?? [];
-      const reason = str(params.reason);
-      const when =
-        dates.length === 1 ? shortDay(dates[0]!) : `${shortDay(dates[0] ?? "")} to ${shortDay(dates[dates.length - 1] ?? "")}`;
-      return {
-        title: dates.length > 1 ? `School closed ${when}` : `School closed on ${when}`,
-        body: reason ? `${reason}.` : "A holiday was added to the school calendar.",
-      };
+    text: {
+      name: "School holiday",
+      about: "To every family of the branch, 5 minutes after a future day is made a holiday.",
+      fills: { date: "The day (one day)", from: "The first day", to: "The last day", reason: "The holiday's name" },
+      cases: {
+        one: { when: "One day", title: "School closed on {date}", body: "{reason}." },
+        range: { when: "Several days", title: "School closed {from} to {to}", body: "{reason}." },
+      },
+      pick: ({ params }) => (((params.dates as string[] | undefined) ?? []).length > 1 ? "range" : "one"),
+      values: ({ params }, f) => {
+        const dates = (params.dates as string[] | undefined) ?? [];
+        return {
+          date: f.day(dates[0] ?? ""),
+          from: f.day(dates[0] ?? ""),
+          to: f.day(dates[dates.length - 1] ?? ""),
+          reason: str(params.reason, "A holiday was added to the school calendar"),
+        };
+      },
+      sample: { name: "", count: 1, labels: [], params: { dates: ["2026-12-25", "2026-12-26"], reason: "Christmas" } },
     },
     link: () => "/family/attendance",
   },
@@ -195,10 +215,14 @@ export const MORE_KINDS = {
     delayMs: 0,
     targets: async (_ex, ev) => entryTargets(ev, (e) => (e.saId ? `/family/homework/questions?id=${e.saId}` : null), "Homework"),
     groupKey: (ev) => `homework.reply:${ev.sourceId}:${istDate(ev.createdAt)}`,
-    render: ({ name, labels }) => ({
-      title: `The teacher replied on ${name}'s homework`,
-      body: labels[0] ?? "Open to read it.",
-    }),
+    text: {
+      name: "Teacher replied",
+      about: "To the family, when the teacher answers their question on a homework.",
+      fills: { ...CHILD, homework: "The homework's title" },
+      cases: { one: { when: "Always", title: "The teacher replied on {child}'s homework", body: "{homework}" } },
+      values: ({ name, labels }) => ({ child: name, homework: labels[0] ?? "Open to read it." }),
+      sample: sampleOne(),
+    },
     link: (_ev, t) => t.link ?? "/family/homework",
   },
 
@@ -208,10 +232,17 @@ export const MORE_KINDS = {
     delayMs: 2 * MIN,
     targets: async (_ex, ev) => entryTargets(ev, (e) => (e.saId ? `/family/homework/${e.saId}` : null), "Homework"),
     groupKey: (ev) => `homework.missing:${istDate(ev.createdAt)}`,
-    render: ({ name, count, labels }) =>
-      count === 1
-        ? { title: `${name}'s homework was not done`, body: labels[0] ?? "Open to see it." }
-        : { title: `${count} homework not done by ${name}`, body: listLabels(labels) },
+    text: {
+      name: "Homework not done",
+      about: "To the family, when the teacher marks homework not done. Several in a day join one notification.",
+      fills: { ...CHILD, ...HOMEWORK_MANY },
+      cases: {
+        one: { when: "One homework", title: "{child}'s homework was not done", body: "{homework}" },
+        many: { when: "Several in a day", title: "{count} homework not done by {child}", body: "{list}" },
+      },
+      values: ({ name, count, labels }, f) => ({ child: name, count: f.num(count), homework: labels[0] ?? "Homework", list: f.list(labels) }),
+      sample: sampleMany,
+    },
     link: (_ev, t) => t.link ?? "/family/homework",
     groupLink: "/family/homework",
   },
@@ -220,10 +251,16 @@ export const MORE_KINDS = {
     category: "fees",
     audience: "family",
     delayMs: 0,
-    render: ({ name }) => ({
-      title: `A cheque for ${name}'s fees bounced`,
-      body: "The school could not collect it. Please contact the office.",
-    }),
+    text: {
+      name: "Cheque bounced",
+      about: "To the family, when the office marks a cheque as bounced.",
+      fills: { ...CHILD },
+      cases: {
+        one: { when: "Always", title: "A cheque for {child}'s fees bounced", body: "The school could not collect it. Please contact the office." },
+      },
+      values: ({ name }) => ({ child: name }),
+      sample: sampleOne(),
+    },
     link: (ev) => (ev.sourceId ? `/family/payment/${ev.sourceId}` : "/family/fees"),
   },
 
@@ -231,10 +268,18 @@ export const MORE_KINDS = {
     category: "fees",
     audience: "family",
     delayMs: 0,
-    render: ({ name, params }) =>
-      params.mode === "reversed"
-        ? { title: `A payment for ${name} was reversed`, body: "The school took back a fee receipt. Open to see it." }
-        : { title: `Refund made for ${name}`, body: "The school recorded a fee refund. Open to see it." },
+    text: {
+      name: "Refund or reversed payment",
+      about: "To the family, when the office records a refund or reverses a cleared payment.",
+      fills: { ...CHILD },
+      cases: {
+        refund: { when: "Refund", title: "Refund made for {child}", body: "The school recorded a fee refund. Open to see it." },
+        reversed: { when: "Payment reversed", title: "A payment for {child} was reversed", body: "The school took back a fee receipt. Open to see it." },
+      },
+      pick: ({ params }) => (params.mode === "reversed" ? "reversed" : "refund"),
+      values: ({ name }) => ({ child: name }),
+      sample: sampleOne(),
+    },
     link: (ev) => (ev.sourceId ? `/family/payment/${ev.sourceId}` : "/family/fees"),
   },
 
@@ -242,10 +287,18 @@ export const MORE_KINDS = {
     category: "fees",
     audience: "family",
     delayMs: 2 * MIN,
-    render: ({ name, params }) => ({
-      title: `New fee added for ${name}`,
-      body: str(params.dueDate) ? `${str(params.label, "A fee")}, due ${shortDay(str(params.dueDate))}.` : str(params.label, "Open to see it."),
-    }),
+    text: {
+      name: "New fee added",
+      about: "To the family, 2 minutes after the office adds a one-off charge (not one paid on the spot).",
+      fills: { ...CHILD, fee: "The fee's name", due_date: "When it is due" },
+      cases: { one: { when: "Always", title: "New fee added for {child}", body: "{fee}, due {due_date}." } },
+      values: ({ name, params }, f) => ({
+        child: name,
+        fee: str(params.label, "A fee"),
+        due_date: str(params.dueDate) ? f.day(str(params.dueDate)) : "soon",
+      }),
+      sample: sampleOne({ label: "Science trip", dueDate: "2026-12-28" }),
+    },
     link: () => "/family/fees",
   },
 
@@ -253,10 +306,14 @@ export const MORE_KINDS = {
     category: "fees",
     audience: "family",
     delayMs: 2 * MIN,
-    render: ({ name }) => ({
-      title: `Fee concession for ${name}`,
-      body: "The school lowered your fees. Open to see them.",
-    }),
+    text: {
+      name: "Fee concession",
+      about: "To the family, 2 minutes after the office gives a concession or waives a fee.",
+      fills: { ...CHILD },
+      cases: { one: { when: "Always", title: "Fee concession for {child}", body: "The school lowered your fees. Open to see them." } },
+      values: ({ name }) => ({ child: name }),
+      sample: sampleOne(),
+    },
     link: () => "/family/fees",
   },
 
@@ -265,10 +322,14 @@ export const MORE_KINDS = {
     audience: "family",
     delayMs: 2 * MIN,
     targets: (ex, ev) => (ev.sourceId ? examChildren(ex, ev.sourceId, str(ev.params.academicYearId)) : Promise.resolve([])),
-    render: ({ name, params }) => ({
-      title: `${name}'s ${str(params.label, "exam")} date sheet is out`,
-      body: "Open to see the dates and times.",
-    }),
+    text: {
+      name: "Exam date sheet",
+      about: "To families with a paper in the exam, 2 minutes after the exam is scheduled.",
+      fills: { ...CHILD, exam: "The exam's name" },
+      cases: { one: { when: "Always", title: "{child}'s {exam} date sheet is out", body: "Open to see the dates and times." } },
+      values: ({ name, params }) => ({ child: name, exam: str(params.label, "exam") }),
+      sample: sampleOne({ label: "Half-yearly" }),
+    },
     link: (ev) => (ev.sourceId ? `/family/exam/${ev.sourceId}` : "/family/exams"),
   },
 
@@ -280,10 +341,17 @@ export const MORE_KINDS = {
     delayMs: 0,
     targets: async (_ex, ev) => entryTargets(ev, (e) => (e.saId ? `/family/homework/${e.saId}` : null), "Homework"),
     groupKey: (ev) => `homework.due_tomorrow:${istDate(ev.createdAt)}`,
-    render: ({ name, count, labels }) =>
-      count === 1
-        ? { title: `${name}'s homework is due tomorrow`, body: `${labels[0] ?? "Homework"}: not handed in yet.` }
-        : { title: `${count} homework due tomorrow for ${name}`, body: listLabels(labels) },
+    text: {
+      name: "Homework due tomorrow",
+      about: "Reminder at 6 pm to the family, for homework due tomorrow and not handed in yet.",
+      fills: { ...CHILD, ...HOMEWORK_MANY },
+      cases: {
+        one: { when: "One homework", title: "{child}'s homework is due tomorrow", body: "{homework}: not handed in yet." },
+        many: { when: "Several", title: "{count} homework due tomorrow for {child}", body: "{list}" },
+      },
+      values: ({ name, count, labels }, f) => ({ child: name, count: f.num(count), homework: labels[0] ?? "Homework", list: f.list(labels) }),
+      sample: sampleMany,
+    },
     link: (_ev, t) => t.link ?? "/family/homework",
     groupLink: "/family/homework",
   },
@@ -292,10 +360,14 @@ export const MORE_KINDS = {
     category: "fees",
     audience: "family",
     delayMs: 0,
-    render: ({ name, params }) => ({
-      title: `${name}'s fee is due on ${shortDay(str(params.dueDate))}`,
-      body: "Open to see what is due.",
-    }),
+    text: {
+      name: "Fee due soon",
+      about: "Reminder at 9 am to the family, 3 days before an unpaid fee is due.",
+      fills: { ...CHILD, due_date: "When it is due" },
+      cases: { one: { when: "Always", title: "{child}'s fee is due on {due_date}", body: "Open to see what is due." } },
+      values: ({ name, params }, f) => ({ child: name, due_date: f.day(str(params.dueDate)) }),
+      sample: sampleOne({ dueDate: "2026-12-24" }),
+    },
     link: () => "/family/fees",
   },
 
@@ -303,10 +375,14 @@ export const MORE_KINDS = {
     category: "fees",
     audience: "family",
     delayMs: 0,
-    render: ({ name, params }) => ({
-      title: `${name}'s fee is overdue`,
-      body: `It was due on ${shortDay(str(params.dueDate))}. Open to see what is due.`,
-    }),
+    text: {
+      name: "Fee overdue",
+      about: "Reminder at 9 am to the family, once, 7 days after an unpaid fee was due.",
+      fills: { ...CHILD, due_date: "When it was due" },
+      cases: { one: { when: "Always", title: "{child}'s fee is overdue", body: "It was due on {due_date}. Open to see what is due." } },
+      values: ({ name, params }, f) => ({ child: name, due_date: f.day(str(params.dueDate)) }),
+      sample: sampleOne({ dueDate: "2026-12-14" }),
+    },
     link: () => "/family/fees",
   },
 
@@ -314,10 +390,14 @@ export const MORE_KINDS = {
     category: "school",
     audience: "family",
     delayMs: 0,
-    render: ({ name }) => ({
-      title: `Happy birthday, ${name}! 🎂`,
-      body: "Everyone at school wishes you a wonderful day.",
-    }),
+    text: {
+      name: "Birthday wish",
+      about: "At 8 am on the child's birthday, to the family.",
+      fills: { ...CHILD },
+      cases: { one: { when: "Always", title: "Happy birthday, {child}! 🎂", body: "Everyone at school wishes you a wonderful day." } },
+      values: ({ name }) => ({ child: name }),
+      sample: sampleOne(),
+    },
     link: () => "/family/home",
   },
 
@@ -336,10 +416,17 @@ export const MORE_KINDS = {
         item: ev.sourceId ? { sourceId: ev.sourceId, label: str(ev.params.staffName, "A staff member") } : undefined,
       })),
     groupKey: (ev) => `staff.checkin_waiting:${str(ev.params.date)}`,
-    render: ({ count, labels }) => ({
-      title: count === 1 ? "A check-in is waiting for you" : `${count} check-ins are waiting for you`,
-      body: count === 1 ? `${labels[0] ?? "A staff member"} checked in. Approve or refuse it.` : listLabels(labels),
-    }),
+    text: {
+      name: "Check-in waiting",
+      about: "To staff who can mark staff attendance, when someone checks in from their phone and it needs approval.",
+      fills: { staff: "Who checked in (the first one)", count: "How many", list: "The names, up to three and “and N more”" },
+      cases: {
+        one: { when: "One check-in", title: "A check-in is waiting for you", body: "{staff} checked in. Approve or refuse it." },
+        many: { when: "Several in a day", title: "{count} check-ins are waiting for you", body: "{list}" },
+      },
+      values: ({ count, labels }, f) => ({ staff: labels[0] ?? "A staff member", count: f.num(count), list: f.list(labels) }),
+      sample: { name: "", count: 2, labels: ["Ritika Sen", "Arun Pal"], params: {} },
+    },
     link: (ev) => `/staff-days?date=${str(ev.params.date)}`,
   },
 
@@ -348,10 +435,18 @@ export const MORE_KINDS = {
     audience: "staff",
     delayMs: 0,
     targets: async (_ex, ev) => userTarget(ev),
-    render: ({ params }) =>
-      params.result === "approved"
-        ? { title: "Your check-in was approved", body: `For ${shortDay(str(params.date))}.` }
-        : { title: "Your check-in was refused", body: `For ${shortDay(str(params.date))}. Talk to the office if this is wrong.` },
+    text: {
+      name: "Check-in approved or refused",
+      about: "To the staff member, when their phone check-in is approved or refused.",
+      fills: { date: "The day" },
+      cases: {
+        approved: { when: "Approved", title: "Your check-in was approved", body: "For {date}." },
+        refused: { when: "Refused", title: "Your check-in was refused", body: "For {date}. Talk to the office if this is wrong." },
+      },
+      pick: ({ params }) => (params.result === "approved" ? "approved" : "refused"),
+      values: ({ params }, f) => ({ date: f.day(str(params.date)) }),
+      sample: staffSample({ date: "2026-12-21", result: "approved" }),
+    },
     link: () => "/my-attendance",
   },
 
@@ -360,13 +455,17 @@ export const MORE_KINDS = {
     audience: "staff",
     delayMs: 0,
     targets: async (_ex, ev) => userTarget(ev),
-    render: ({ params }) => {
-      const from = str(params.from);
-      const to = str(params.to);
-      return {
-        title: "Leave recorded for you",
-        body: !to || to === from ? `For ${shortDay(from)}.` : `${shortDay(from)} to ${shortDay(to)}.`,
-      };
+    text: {
+      name: "Leave recorded",
+      about: "To the staff member, when the office records leave for them.",
+      fills: { date: "The day (one day)", from: "The first day", to: "The last day" },
+      cases: {
+        one: { when: "One day", title: "Leave recorded for you", body: "For {date}." },
+        range: { when: "Several days", title: "Leave recorded for you", body: "{from} to {to}." },
+      },
+      pick: ({ params }) => (str(params.to) && str(params.to) !== str(params.from) ? "range" : "one"),
+      values: ({ params }, f) => ({ date: f.day(str(params.from)), from: f.day(str(params.from)), to: f.day(str(params.to)) }),
+      sample: staffSample({ from: "2026-12-22", to: "2026-12-24" }),
     },
     link: () => "/my-attendance",
   },
@@ -376,10 +475,14 @@ export const MORE_KINDS = {
     audience: "staff",
     delayMs: 0,
     targets: async (_ex, ev) => userTarget(ev),
-    render: ({ params }) => ({
-      title: `Your salary slip for ${str(params.monthLabel, "this month")} is ready`,
-      body: "Open to see it.",
-    }),
+    text: {
+      name: "Salary slip ready",
+      about: "To the staff member, when the month's payroll is finalised.",
+      fills: { month: "The month" },
+      cases: { one: { when: "Always", title: "Your salary slip for {month} is ready", body: "Open to see it." } },
+      values: ({ params }) => ({ month: str(params.monthLabel, "this month") }),
+      sample: staffSample({ monthLabel: "December 2026" }),
+    },
     link: () => "/my-salary",
   },
 
@@ -388,10 +491,14 @@ export const MORE_KINDS = {
     audience: "staff",
     delayMs: 0,
     targets: async (_ex, ev) => userTarget(ev),
-    render: ({ params }) => ({
-      title: `Salary paid for ${str(params.monthLabel, "this month")}`,
-      body: "The school recorded your salary payment.",
-    }),
+    text: {
+      name: "Salary paid",
+      about: "To the staff member, when the office records a salary payment.",
+      fills: { month: "The month" },
+      cases: { one: { when: "Always", title: "Salary paid for {month}", body: "The school recorded your salary payment." } },
+      values: ({ params }) => ({ month: str(params.monthLabel, "this month") }),
+      sample: staffSample({ monthLabel: "December 2026" }),
+    },
     link: () => "/my-salary",
   },
 
@@ -400,13 +507,18 @@ export const MORE_KINDS = {
     audience: "staff",
     delayMs: 0,
     targets: async (_ex, ev) => userTarget(ev),
-    render: ({ params }) =>
-      params.role === "class_teacher"
-        ? { title: `You are now class teacher of ${str(params.section, "a section")}`, body: "Open Teaching to see your classes." }
-        : {
-            title: `You now teach ${str(params.subject, "a subject")} in ${str(params.section, "a section")}`,
-            body: "Open Teaching to see your classes.",
-          },
+    text: {
+      name: "New class or subject",
+      about: "To the teacher, when the office gives them a subject or makes them class teacher.",
+      fills: { subject: "The subject", section: "The class and section" },
+      cases: {
+        subject: { when: "Subject", title: "You now teach {subject} in {section}", body: "Open Teaching to see your classes." },
+        class_teacher: { when: "Class teacher", title: "You are now class teacher of {section}", body: "Open Teaching to see your classes." },
+      },
+      pick: ({ params }) => (params.role === "class_teacher" ? "class_teacher" : "subject"),
+      values: ({ params }) => ({ subject: str(params.subject, "a subject"), section: str(params.section, "a section") }),
+      sample: staffSample({ subject: "Science", section: "Class 6 A" }),
+    },
     link: () => "/teaching",
   },
 
@@ -415,10 +527,16 @@ export const MORE_KINDS = {
     audience: "staff",
     delayMs: 0,
     targets: async (_ex, ev) => userTarget(ev),
-    render: ({ params }) => ({
-      title: `Attendance not marked for ${str(params.section, "your class")}`,
-      body: "Mark today's attendance so families are told on time.",
-    }),
+    text: {
+      name: "Attendance not marked",
+      about: "Reminder at 10:30 am to the class teacher, on a school day their class is not marked yet.",
+      fills: { section: "The class and section" },
+      cases: {
+        one: { when: "Always", title: "Attendance not marked for {section}", body: "Mark today's attendance so families are told on time." },
+      },
+      values: ({ params }) => ({ section: str(params.section, "your class") }),
+      sample: staffSample({ section: "Class 6 A" }),
+    },
     link: (ev) => (str(ev.params.sectionId) ? `/attendance?sectionId=${str(ev.params.sectionId)}` : "/attendance"),
   },
 } satisfies Record<string, KindDef>;

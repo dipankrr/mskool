@@ -1,7 +1,15 @@
-import { notificationService } from "@repo/services";
+import {
+  notificationTextSettingsSchema,
+  resetNotificationTextInput,
+  saveNotificationTextInput,
+  setNotificationBanglaDatesInput,
+  setNotificationOnInput,
+} from "@repo/contracts";
+import { notificationService, notificationTextService } from "@repo/services";
 import { z } from "zod";
 
-import { protectedProcedure, router, studentProcedure } from "../trpc";
+import { branchListSchema, fromBranchInput, otherBranches, requireAt } from "../other-branch";
+import { protectedProcedure, router, staffProcedure, studentProcedure } from "../trpc";
 
 /**
  * NOTIFICATIONS (plan: .kilo/plans/2026-11-09-notifications.md).
@@ -61,4 +69,52 @@ export const portalNotificationRouter = router({
   unseenCount: studentProcedure.query(({ ctx }) => notificationService.familyUnseenCount(ctx.userId, ctx.studentIds)),
 
   markSeen: studentProcedure.mutation(({ ctx }) => notificationService.familyMarkSeen(ctx.userId)),
+});
+
+/**
+ * SETTINGS → NOTIFICATIONS (ADR-094): a branch's own words for each
+ * notification, Bangla dates for them, and which ones it sends at all.
+ */
+const settings = () => staffProcedure("school_settings:update").input(z.object({ schoolId: z.uuid() }));
+const ok = z.object({ ok: z.literal(true) });
+
+export const notificationTextRouter = router({
+  get: settings()
+    .output(notificationTextSettingsSchema)
+    .query(({ ctx }) => notificationTextService.get(ctx.scope)),
+
+  save: settings()
+    .input(saveNotificationTextInput)
+    .output(ok)
+    .mutation(({ ctx, input }) => notificationTextService.save(ctx.scope, ctx.userId, input)),
+
+  reset: settings()
+    .input(resetNotificationTextInput)
+    .output(ok)
+    .mutation(({ ctx, input }) => notificationTextService.reset(ctx.scope, input)),
+
+  setOn: settings()
+    .input(setNotificationOnInput)
+    .output(ok)
+    .mutation(({ ctx, input }) => notificationTextService.setOn(ctx.scope, input)),
+
+  setBanglaDates: settings()
+    .input(setNotificationBanglaDatesInput)
+    .output(ok)
+    .mutation(({ ctx, input }) => notificationTextService.setBanglaDates(ctx.scope, input.on)),
+
+  /** Other branches this person may change settings in, to copy from. */
+  copySources: settings()
+    .output(branchListSchema)
+    .query(async ({ ctx, input }) =>
+      notificationTextService.branches(ctx.organizationId, await otherBranches(ctx, input.schoolId, "school_settings:update")),
+    ),
+
+  copyFrom: settings()
+    .input(fromBranchInput)
+    .output(ok)
+    .mutation(async ({ ctx, input }) => {
+      await requireAt(ctx, input.fromSchoolId, ["school_settings:update"]);
+      return notificationTextService.copyFrom(ctx.scope, ctx.userId, input.fromSchoolId);
+    }),
 });

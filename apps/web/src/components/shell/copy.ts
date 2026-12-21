@@ -69,6 +69,7 @@ export const shellCopy = {
     branches: "Branches",
     sessions: "Sessions",
     admissionNumbers: "Admission numbers",
+    notifications: "Notifications",
     website: "School website",
   },
   actions: {

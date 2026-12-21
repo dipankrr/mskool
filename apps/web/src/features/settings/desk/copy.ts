@@ -1,5 +1,5 @@
 /**
- * Words on the School settings desk: branches, sessions and admission numbers.
+ * Words on the School settings desk: branches, sessions, admission numbers and notifications.
  */
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -166,6 +166,59 @@ export const settingsCopy = {
       prefixDigit: "End the prefix with a letter or symbol, not a number.",
       digits: "Between 1 and 8.",
       start: "A whole number from 1.",
+    },
+  },
+
+  notifications: {
+    title: "Notifications",
+    sub: (branch: string) => `What ${branch} sends to families and staff, in its own words`,
+    banglaDates: "Bangla dates",
+    banglaDatesHint: "Your own text shows dates and numbers in Bangla, like শুক্র, ২৫ ডিসেম্বর. The built-in English text stays English.",
+    banglaOn: "Bangla dates on",
+    banglaOff: "Bangla dates off",
+    copy: "Copy from another branch",
+    copyTitle: "Copy from another branch?",
+    copyBody: (branch: string) => `This branch's own text, Bangla dates and which notifications are on are all replaced with ${branch}'s. Text written here is lost.`,
+    copyFrom: "Copy from",
+    copyConfirm: "Replace and copy",
+    copied: (branch: string) => `Copied from ${branch}`,
+    groups: {
+      attendance: "Attendance",
+      homework: "Homework",
+      fees: "Fees",
+      results: "Results & exams",
+      school: "School",
+      account: "Account",
+      staff: "Staff",
+    } as Record<string, string>,
+    toFamilies: "To families",
+    toStaff: "To staff",
+    custom: "Custom text",
+    turnedOn: (name: string) => `${name}: on`,
+    turnedOff: (name: string) => `${name}: off. It won't be sent from this branch.`,
+    off: "Off",
+    edit: "Edit text",
+    title_: "Title",
+    message: "Message",
+    fills: "Fill-ins",
+    fillsHint: "Click one to put it where the cursor is.",
+    preview: "Preview",
+    app: "mskool",
+    now: "now",
+    usingDefault: "Built-in text",
+    usingOwn: "Your text",
+    resetCase: "Reset to default",
+    resetDone: "Back to the built-in text",
+    note: "Changes reach the next notification. Ones already sent keep their text.",
+    offNote: "This notification is off, so nothing is sent until it's turned back on.",
+    discard: "Discard",
+    saved: "Saved",
+    empty: "No notifications to set up here.",
+    errors: {
+      title: "Write a title.",
+      unknown: (name: string) => `{${name}} can't be used here.`,
+      braces: "Check the { } — a fill-in is written like {child}.",
+      long: (max: number) => `Keep it to ${max} characters.`,
     },
   },
 };

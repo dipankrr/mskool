@@ -14,7 +14,9 @@ import { randomUUID } from "node:crypto";
 import { env } from "../env";
 import { refuse } from "../service-error";
 import { expoReceipts, isExpoToken, sendToExpo, type ExpoMessage } from "./expo";
-import { kindDef, type EventRow, type KindDef, type NotificationCategory, type NotificationKind, type Target } from "./kinds";
+import { kindDef, renderKind, type EventRow, type KindDef, type NotificationCategory, type NotificationKind, type Target } from "./kinds";
+import { schoolText } from "./school-text";
+import type { SchoolText } from "./text";
 import { pushTimeFor } from "./time";
 
 /**
@@ -175,7 +177,8 @@ export class NotificationService {
           await sp.delete(notifications).where(eq(notifications.id, n.id));
           continue;
         }
-        const text = def.render({ name: firstName ?? "", count: items.length, labels: items.map((i) => i.label), params: {} });
+        const own = n.schoolId ? await schoolText(sp, n.schoolId) : null;
+        const text = renderKind(kind, def, { name: firstName ?? "", count: items.length, labels: items.map((i) => i.label), params: {} }, own);
         // Back to one item: the row opens that item again, not the group's list.
         const link = items.length > 1 && def.groupLink ? def.groupLink : (items[0]?.link ?? n.link);
         await sp
@@ -301,6 +304,9 @@ export class NotificationService {
     const def = kindDef(row.kind);
     if (!def) throw new Error(`Unknown notification kind ${row.kind}.`);
     const ev: EventRow = { ...row, params: row.params ?? {} };
+    // The school's own words, and whether it has turned this kind off.
+    const own = ev.schoolId ? await schoolText(tx, ev.schoolId) : null;
+    if (own?.off.has(row.kind)) return 0;
 
     let targets: Target[] = def.targets
       ? await def.targets(tx, ev)
@@ -314,10 +320,10 @@ export class NotificationService {
     if (def.stillValid && targets.length) targets = await def.stillValid(tx, ev, targets);
     if (targets.length === 0) return 0;
 
-    return def.audience === "family" ? this.fanOutFamily(tx, def, ev, targets) : this.fanOutStaff(tx, def, ev, targets);
+    return def.audience === "family" ? this.fanOutFamily(tx, def, ev, targets, own) : this.fanOutStaff(tx, def, ev, targets, own);
   }
 
-  private async fanOutFamily(tx: Tx, def: KindDef, ev: EventRow, targets: Target[]): Promise<number> {
+  private async fanOutFamily(tx: Tx, def: KindDef, ev: EventRow, targets: Target[], own: SchoolText | null): Promise<number> {
     const byStudent = new Map<string, Target>();
     for (const t of targets) if (t.studentId && !byStudent.has(t.studentId)) byStudent.set(t.studentId, t);
     const studentIds = [...byStudent.keys()];
@@ -359,7 +365,7 @@ export class NotificationService {
       const items = [...(prev?.items ?? [])];
       if (t.item && !items.some((i) => i.sourceId === t.item!.sourceId)) items.push({ ...t.item, link: t.link ?? null });
       const count = t.item ? items.length : (prev?.count ?? 0) + 1;
-      const text = def.render({ name: names.get(studentId) ?? "", count, labels: items.map((i) => i.label), params: ev.params });
+      const text = renderKind(ev.kind, def, { name: names.get(studentId) ?? "", count, labels: items.map((i) => i.label), params: ev.params }, own);
       const link = count > 1 && def.groupLink ? def.groupLink : def.link(ev, t);
       if (prev) {
         toUpdate.push({ id: prev.id, count, items, title: text.title, body: text.body, link });
@@ -410,7 +416,7 @@ export class NotificationService {
     return made.length;
   }
 
-  private async fanOutStaff(tx: Tx, def: KindDef, ev: EventRow, targets: Target[]): Promise<number> {
+  private async fanOutStaff(tx: Tx, def: KindDef, ev: EventRow, targets: Target[], own: SchoolText | null): Promise<number> {
     const userIds = [...new Set(targets.map((t) => t.userId).filter((u): u is string => Boolean(u)))];
     if (userIds.length === 0) return 0;
     const groupKey = def.groupKey?.(ev) ?? null;
@@ -431,7 +437,7 @@ export class NotificationService {
       const items = [...(prev?.items ?? [])];
       if (t.item && !items.some((i) => i.sourceId === t.item!.sourceId)) items.push({ ...t.item, link: t.link ?? null });
       const count = t.item ? items.length : (prev?.count ?? 0) + 1;
-      const text = def.render({ name: "", count, labels: items.map((i) => i.label), params: ev.params });
+      const text = renderKind(ev.kind, def, { name: "", count, labels: items.map((i) => i.label), params: ev.params }, own);
       const link = count > 1 && def.groupLink ? def.groupLink : def.link(ev, t);
       if (prev) {
         toUpdate.push({ id: prev.id, count, items, title: text.title, body: text.body, link });

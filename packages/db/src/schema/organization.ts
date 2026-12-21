@@ -134,6 +134,13 @@ export const schools = pgTable(
     admissionNumberDigits: smallint(),
     admissionNumberStart: integer(),
 
+    // Notifications (Settings → Notifications). Bangla dates: the school's OWN
+    // notification text writes dates, counts and "and 3 more" in Bangla; the
+    // built-in English text is unchanged. Kinds listed in
+    // `notificationsOff` are never sent to this branch.
+    notificationBanglaDates: boolean().notNull().default(false),
+    notificationsOff: text().array().notNull().default(sql`'{}'::text[]`),
+
     isActive: boolean().notNull().default(true),
 
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),

@@ -13,7 +13,7 @@ import { homeworkRouter, portalHomeworkRouter } from "./routers/homework.router"
 import { idCardRouter } from "./routers/id_card.router";
 import { publicSiteRouter } from "./routers/public_site.router";
 import { meRouter } from "./routers/me.router";
-import { notificationRouter, portalNotificationRouter } from "./routers/notification.router";
+import { notificationRouter, notificationTextRouter, portalNotificationRouter } from "./routers/notification.router";
 import { payrollRouter } from "./routers/payroll.router";
 import { staffAttendanceRouter } from "./routers/staff-attendance.router";
 import { portalAccessRouter } from "./routers/portal-access.router";
@@ -120,6 +120,7 @@ export const appRouter = router({
   // portalNotifications.* the family inbox (ownership, "seen up to").
   notifications: notificationRouter,
   portalNotifications: portalNotificationRouter,
+  notificationText: notificationTextRouter,
 });
 
 

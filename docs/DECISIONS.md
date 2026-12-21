@@ -4272,3 +4272,37 @@ Plan of record: `.kilo/plans/2026-11-09-notifications.md`.
 whose tap shows the homework is gone). Some Android makers delay pushes; the inbox is the record. We can
 tell that Firebase took a push, not that the phone showed it. iPhone, category switches, timed reminders
 and school notices are later.
+
+## ADR-094 - A branch's own notification text, Bangla dates, and on/off per notification
+
+**Context.** Schools in Bengal want notifications in Bangla, and some want their own wording or fewer
+notifications (fee reminders, say). Until now each kind's text was English written in code (ADR-093).
+The owner chose editable text per school over built-in Bangla (2026-12-21).
+
+**Decision.**
+
+- **Each kind's text is a template with named fill-ins** (`packages/services/src/notify/text.ts`):
+  `{child} was marked absent today`. A kind lists its fill-ins and its cases: one or several items
+  ("New homework" / "4 new homework"), refund or reversal, one day or a range. The built-in English is
+  each case's default.
+- **A branch may replace any case's title and message** (`notification_templates`, one row per school,
+  kind and case), from the web desk's Settings → Notifications (`school_settings:update`). No phone
+  editor. Text the same as the default is not kept, and Reset deletes the row, so later changes to the
+  default reach every branch that never changed it.
+- **Fill-ins are checked on save**: only the kind's own names, no stray braces. No kind offers marks or
+  money as a fill-in, so a school can't put them on a lock screen through a fill-in. Values are put in
+  once, so a homework titled "{child}" prints as typed. If a branch's text comes out with an empty
+  title, the default is sent instead.
+- **Bangla dates** (`schools.notification_bangla_dates`): the branch's OWN text writes dates, counts and
+  "and 3 more" in Bangla (শুক্র, ২৫ ডিসেম্বর; ৪টি). The built-in English stays all English. Done
+  with the runtime's own `Intl` (bn-IN); no Bengali calendar.
+- **On/off per kind** (`schools.notifications_off`): an event of a kind the branch turned off is
+  dropped at fan-out, so nothing reaches the inbox or a phone.
+- **Text is chosen at fan-out**, as before; a change reaches the next notification, never one already
+  sent. The fan-out reads a branch's settings at most once a minute per server process.
+- **Copy from another branch** replaces this branch's text, Bangla dates and on/off with the other's,
+  when the person may change settings in both.
+
+**Accepted.** One language per branch, not per parent: a family row is shared by every guardian of the
+child. Names, homework titles and exam names stay as the teacher typed them. Grammar that changes with a
+name or a number (Bangla case endings, plurals) is the school's to write around.

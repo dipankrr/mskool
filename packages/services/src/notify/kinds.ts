@@ -1,13 +1,16 @@
 import { db } from "@repo/db";
 import { assignments, dailyAttendanceStatus, studentAssignments, studentEnrollments } from "@repo/db/schema";
 import { and, eq } from "drizzle-orm";
-import { istDate, shortDay } from "./time";
+import { istDate } from "./time";
 import { MORE_KINDS } from "./kinds-more";
+import { renderText, type KindText, type RenderInput, type SchoolText } from "./text";
+
+export type { RenderInput } from "./text";
 
 /**
  * THE KIND LIST. Adding a notification is one entry here plus one `emit` call
  * where it happens. Push text never carries marks or amounts: lock screens
- * are public.
+ * are public. Each kind's text is a template a school may reword (text.ts).
  */
 
 type Executor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -36,16 +39,6 @@ export type Target = {
   link?: string | null;
 };
 
-export type RenderInput = {
-  /** The child's first name (family kinds). */
-  name: string;
-  /** How many items the row now holds (1 when not grouped). */
-  count: number;
-  /** Every item's label, oldest first. */
-  labels: string[];
-  params: Record<string, unknown>;
-};
-
 export type KindDef = {
   category: NotificationCategory;
   audience: "family" | "staff";
@@ -57,7 +50,8 @@ export type KindDef = {
   stillValid?: (ex: Executor, ev: EventRow, targets: Target[]) => Promise<Target[]>;
   /** Rows with the same key for the same child or user are merged. Null: never grouped. */
   groupKey?: (ev: EventRow) => string | null;
-  render: (input: RenderInput) => { title: string; body: string };
+  /** The default text, its fill-ins, and the cases a school can reword. */
+  text: KindText;
   /** Where a tap opens. A grouped row with several items opens `groupLink` instead. */
   link: (ev: EventRow, target: Target) => string | null;
   groupLink?: string;
@@ -67,10 +61,15 @@ const MIN = 60_000;
 
 const str = (v: unknown, fallback = ""): string => (typeof v === "string" && v ? v : fallback);
 
-function listLabels(labels: string[]): string {
-  if (labels.length <= 3) return labels.join(", ");
-  return `${labels.slice(0, 3).join(", ")} and ${labels.length - 3} more`;
-}
+/** Fill-ins most family kinds share. */
+export const CHILD = { child: "The child's first name" };
+const HOMEWORK_MANY = {
+  count: "How many",
+  homework: "The first homework's title",
+  list: "The titles, up to three and “and N more”",
+};
+const sampleOne = (params: Record<string, unknown> = {}): RenderInput => ({ name: "Aditi", count: 1, labels: ["Maths worksheet"], params });
+const sampleMany: RenderInput = { name: "Aditi", count: 4, labels: ["Maths worksheet", "English essay", "Science diagram", "Map work"], params: {} };
 
 /** Children given a homework, with their own row id for the link. */
 async function homeworkChildren(ex: Executor, assignmentId: string): Promise<Target[]> {
@@ -100,10 +99,20 @@ const BASE_KINDS = {
         .where(and(eq(dailyAttendanceStatus.studentId, ev.studentId), eq(dailyAttendanceStatus.date, date)));
       return row?.status === "absent" ? targets : [];
     },
-    render: ({ name, params }) => ({
-      title: `${name} was marked absent today`,
-      body: `Marked absent on ${shortDay(str(params.date))}. Contact the school if this is wrong.`,
-    }),
+    text: {
+      name: "Marked absent",
+      about: "To the family, 15 minutes after a child is marked absent (not if the mark is fixed first).",
+      fills: { ...CHILD, date: "The day" },
+      cases: {
+        one: {
+          when: "Always",
+          title: "{child} was marked absent today",
+          body: "Marked absent on {date}. Contact the school if this is wrong.",
+        },
+      },
+      values: ({ name, params }, f) => ({ child: name, date: f.day(str(params.date)) }),
+      sample: sampleOne({ date: "2026-12-21" }),
+    },
     link: () => "/family/attendance",
   },
 
@@ -111,10 +120,16 @@ const BASE_KINDS = {
     category: "attendance",
     audience: "family",
     delayMs: 0,
-    render: ({ name, params }) => ({
-      title: `${name} is marked present`,
-      body: `The absent mark for ${shortDay(str(params.date))} was corrected.`,
-    }),
+    text: {
+      name: "Absent mark corrected",
+      about: "To the family, when an absent mark they were told about is changed to present.",
+      fills: { ...CHILD, date: "The day" },
+      cases: {
+        one: { when: "Always", title: "{child} is marked present", body: "The absent mark for {date} was corrected." },
+      },
+      values: ({ name, params }, f) => ({ child: name, date: f.day(str(params.date)) }),
+      sample: sampleOne({ date: "2026-12-21" }),
+    },
     link: () => "/family/attendance",
   },
 
@@ -140,10 +155,17 @@ const BASE_KINDS = {
       return a && (a.status === "published" || a.status === "closed") ? targets : [];
     },
     groupKey: (ev) => `homework.given:${istDate(ev.createdAt)}`,
-    render: ({ name, count, labels }) =>
-      count === 1
-        ? { title: `New homework for ${name}`, body: labels[0] ?? "Open to see it." }
-        : { title: `${count} new homework for ${name}`, body: listLabels(labels) },
+    text: {
+      name: "New homework",
+      about: "To the family, 2 minutes after a teacher gives homework. Several in a day join one notification.",
+      fills: { ...CHILD, ...HOMEWORK_MANY },
+      cases: {
+        one: { when: "One homework", title: "New homework for {child}", body: "{homework}" },
+        many: { when: "Several in a day", title: "{count} new homework for {child}", body: "{list}" },
+      },
+      values: ({ name, count, labels }, f) => ({ child: name, count: f.num(count), homework: labels[0] ?? "Homework", list: f.list(labels) }),
+      sample: sampleMany,
+    },
     link: (_ev, t) => t.link ?? "/family/homework",
     groupLink: "/family/homework",
   },
@@ -162,10 +184,17 @@ const BASE_KINDS = {
       }));
     },
     groupKey: (ev) => `homework.checked:${istDate(ev.createdAt)}`,
-    render: ({ name, count, labels }) =>
-      count === 1
-        ? { title: `${name}'s homework is checked`, body: labels[0] ?? "Open to see what the teacher said." }
-        : { title: `${count} homework checked for ${name}`, body: listLabels(labels) },
+    text: {
+      name: "Homework checked",
+      about: "To the family, when the teacher checks a child's homework. Several in a day join one notification.",
+      fills: { ...CHILD, ...HOMEWORK_MANY },
+      cases: {
+        one: { when: "One homework", title: "{child}'s homework is checked", body: "{homework}" },
+        many: { when: "Several in a day", title: "{count} homework checked for {child}", body: "{list}" },
+      },
+      values: ({ name, count, labels }, f) => ({ child: name, count: f.num(count), homework: labels[0] ?? "Homework", list: f.list(labels) }),
+      sample: sampleMany,
+    },
     link: (_ev, t) => t.link ?? "/family/homework",
     groupLink: "/family/homework",
   },
@@ -174,10 +203,16 @@ const BASE_KINDS = {
     category: "homework",
     audience: "family",
     delayMs: 2 * MIN,
-    render: ({ name, params }) => ({
-      title: `${name}'s homework was sent back`,
-      body: `${str(params.label, "Homework")}: the teacher asked for it again.`,
-    }),
+    text: {
+      name: "Homework sent back",
+      about: "To the family, when the teacher asks for a homework again.",
+      fills: { ...CHILD, homework: "The homework's title" },
+      cases: {
+        one: { when: "Always", title: "{child}'s homework was sent back", body: "{homework}: the teacher asked for it again." },
+      },
+      values: ({ name, params }) => ({ child: name, homework: str(params.label, "Homework") }),
+      sample: sampleOne({ label: "Maths worksheet" }),
+    },
     link: (ev) => (ev.sourceId ? `/family/homework/${ev.sourceId}` : "/family/homework"),
   },
 
@@ -185,10 +220,16 @@ const BASE_KINDS = {
     category: "fees",
     audience: "family",
     delayMs: 0,
-    render: ({ name }) => ({
-      title: `Payment received for ${name}`,
-      body: "The school has recorded your fee payment. Open to see the receipt.",
-    }),
+    text: {
+      name: "Payment received",
+      about: "To the family, when the office records a fee payment.",
+      fills: { ...CHILD },
+      cases: {
+        one: { when: "Always", title: "Payment received for {child}", body: "The school has recorded your fee payment. Open to see the receipt." },
+      },
+      values: ({ name }) => ({ child: name }),
+      sample: sampleOne(),
+    },
     link: (ev) => (ev.sourceId ? `/family/payment/${ev.sourceId}` : "/family/fees"),
   },
 
@@ -198,10 +239,16 @@ const BASE_KINDS = {
     delayMs: 0,
     targets: async (_ex, ev) =>
       ((ev.params.studentIds as string[] | undefined) ?? []).map((studentId) => ({ studentId })),
-    render: ({ name, params }) => ({
-      title: `${name}'s ${str(params.label, "result")} result is out`,
-      body: "Open the app to see it.",
-    }),
+    text: {
+      name: "Result published",
+      about: "To the family, when an exam's results are published.",
+      fills: { ...CHILD, exam: "The exam's name" },
+      cases: {
+        one: { when: "Always", title: "{child}'s {exam} result is out", body: "Open the app to see it." },
+      },
+      values: ({ name, params }) => ({ child: name, exam: str(params.label, "exam") }),
+      sample: sampleOne({ label: "Half-yearly" }),
+    },
     link: (ev) => (str(ev.params.examId) ? `/family/exam/${str(ev.params.examId)}` : "/family/exams"),
   },
 
@@ -210,10 +257,21 @@ const BASE_KINDS = {
     audience: "staff",
     delayMs: 0,
     groupKey: (ev) => `homework.question:${ev.sourceId}:${istDate(ev.createdAt)}`,
-    render: ({ count, params }) => ({
-      title: count === 1 ? `New question on ${str(params.label, "homework")}` : `${count} new questions on ${str(params.label, "homework")}`,
-      body: count === 1 ? `${str(params.childName, "A student")}'s family wrote to you.` : "Families wrote to you.",
-    }),
+    text: {
+      name: "Question on homework",
+      about: "To the teacher, when a family asks about a homework. Several in a day join one notification.",
+      fills: { homework: "The homework's title", student: "The student's name", count: "How many" },
+      cases: {
+        one: { when: "One question", title: "New question on {homework}", body: "{student}'s family wrote to you." },
+        many: { when: "Several in a day", title: "{count} new questions on {homework}", body: "Families wrote to you." },
+      },
+      values: ({ count, params }, f) => ({
+        homework: str(params.label, "homework"),
+        student: str(params.childName, "A student"),
+        count: f.num(count),
+      }),
+      sample: { name: "", count: 2, labels: [], params: { label: "Maths worksheet", childName: "Aditi Das" } },
+    },
     link: (ev) => str(ev.params.link) || null,
   },
 
@@ -232,10 +290,21 @@ const BASE_KINDS = {
           ]
         : [],
     groupKey: (ev) => `homework.handed_in:${ev.sourceId}:${istDate(ev.createdAt)}`,
-    render: ({ count, params }) => ({
-      title: `${count} handed in ${str(params.label, "homework")}`,
-      body: count === 1 ? `${str(params.childName, "A student")} sent their work.` : "Open to check their work.",
-    }),
+    text: {
+      name: "Homework handed in",
+      about: "To the teacher, 10 minutes after students send work. Several in a day join one notification.",
+      fills: { homework: "The homework's title", student: "The student's name", count: "How many" },
+      cases: {
+        one: { when: "One student", title: "{count} handed in {homework}", body: "{student} sent their work." },
+        many: { when: "Several", title: "{count} handed in {homework}", body: "Open to check their work." },
+      },
+      values: ({ count, params }, f) => ({
+        homework: str(params.label, "homework"),
+        student: str(params.childName, "A student"),
+        count: f.num(count),
+      }),
+      sample: { name: "", count: 3, labels: ["Aditi Das", "Rahul Roy", "Sana Khan"], params: { label: "Maths worksheet", childName: "Aditi Das" } },
+    },
     link: (ev) => str(ev.params.link) || null,
   },
 } satisfies Record<string, KindDef>;
@@ -246,6 +315,11 @@ export type NotificationKind = keyof typeof KINDS;
 
 export function kindDef(kind: string): KindDef | null {
   return (KINDS as Record<string, KindDef>)[kind] ?? null;
+}
+
+/** One row's title and body: the school's own words if it has them, else the built-in text. */
+export function renderKind(kind: string, def: KindDef, input: RenderInput, school?: SchoolText | null) {
+  return renderText(kind, def.text, input, school);
 }
 
 /** Used by tests and the sender: every kind's channel exists on the phone. */

@@ -1,6 +1,7 @@
 import {
   AwardIcon,
   BanknoteIcon,
+  BellIcon,
   BookOpenIcon,
   BuildingIcon,
   CalendarDaysIcon,
@@ -262,6 +263,7 @@ export const NAV: readonly NavGroup[] = [
           { label: t.pages.branches, icon: BuildingIcon, href: "/branches", permission: "school:read" },
           { label: t.pages.sessions, icon: CalendarRangeIcon, href: "/sessions", permission: "academic_year:read" },
           { label: t.pages.admissionNumbers, icon: HashIcon, href: "/admission-numbers", permission: "school_settings:update" },
+          { label: t.pages.notifications, icon: BellIcon, href: "/notification-settings", permission: "school_settings:update" },
           { label: t.pages.website, icon: GlobeIcon, href: "/site", permission: "public_site:read" },
         ],
       },

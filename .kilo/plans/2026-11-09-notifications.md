@@ -115,6 +115,15 @@ India-time window:
 | `attendance.not_marked` | 10:30 | class teacher of an unmarked section on a working day |
 | `homework.due_tomorrow` | 18:00 | app homework due tomorrow, not handed in |
 
+## 4c. A branch's own text (ADR-094, 2026-12-21)
+
+Every kind's text is a template with fill-ins (`notify/text.ts`). On the web desk,
+Settings → Notifications (`/notification-settings`, `school_settings:update`) lets a
+branch reword any case, switch Bangla dates on for its own text, turn kinds off, and
+copy all of that from another branch. Stored in `notification_templates` and two
+`schools` columns; read at fan-out, cached a minute per process. Router
+`notificationText.get / save / reset / setOn / setBanglaDates / copySources / copyFrom`.
+
 ## 5. Routes
 
 - `portal.notifications.list / unseenCount / markSeen` (family, ownership).

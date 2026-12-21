@@ -219,3 +219,34 @@ export const pushDeliveries = pgTable(
     index("push_deliveries_created_idx").on(t.createdAt),
   ],
 );
+
+/**
+ * A school's own words for a notification (Settings → Notifications). One row
+ * per kind and case ("homework.given" / "many"); no row means the built-in
+ * English text. Fill-ins are checked against the kind's list on save, and
+ * the text is used at fan-out, so a change reaches the next notification,
+ * never ones already sent. Plain settings, not history: Reset deletes the row.
+ */
+export const notificationTemplates = pgTable(
+  "notification_templates",
+  {
+    id: uuid().primaryKey().default(sql`uuidv7()`),
+    organizationId: uuid()
+      .notNull()
+      .references(() => organizations.id),
+    schoolId: uuid()
+      .notNull()
+      .references(() => schools.id),
+    kind: varchar({ length: 64 }).notNull(),
+    textCase: varchar({ length: 32 }).notNull(),
+    title: varchar({ length: 200 }).notNull(),
+    body: varchar({ length: 500 }).notNull(),
+    updatedBy: text().references(() => user.id),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [uniqueIndex("notification_templates_uq").on(t.schoolId, t.kind, t.textCase)],
+);
