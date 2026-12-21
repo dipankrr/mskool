@@ -300,6 +300,11 @@ export const profileCopyBn: Translation<ProfileCopyEn> = {
     save: "সেভ",
     saved: "অভিভাবক সেভ হয়েছে।",
     phoneInvalid: "ফোন নম্বর 10 অঙ্কের হয়।",
+    sameWhatsapp: "এই নম্বরেই হোয়াটসঅ্যাপ",
+    whatsapp: "হোয়াটসঅ্যাপ নম্বর (10 অঙ্ক)",
+    whatsappHint: "স্কুলের মেসেজ এই নম্বরে যাবে।",
+    email: "ইমেল (না দিলেও চলবে)",
+    emailInvalid: "এটা ইমেল নয়।",
     nameNeeded: "নাম লাগবে।",
     relations: {
       father: "বাবা",

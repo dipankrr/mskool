@@ -517,6 +517,10 @@ export function GuardianDialog({
   const [lastName, setLastName] = useState(guardian?.lastName ?? "");
   const [relation, setRelation] = useState<string>(guardian?.relation ?? "father");
   const [phone, setPhone] = useState(guardian?.phone ?? "");
+  // ADR-096: most parents use WhatsApp on the same number; untick for another.
+  const [sameWhatsapp, setSameWhatsapp] = useState(!guardian?.whatsappPhone);
+  const [whatsapp, setWhatsapp] = useState(guardian?.whatsappPhone ?? "");
+  const [email, setEmail] = useState(guardian?.email ?? "");
   const [isPrimary, setPrimary] = useState(guardian?.isPrimary ?? firstGuardian);
   const [isEmergencyContact, setEmergency] = useState(guardian?.isEmergencyContact ?? false);
   const [canAccessPortal, setPortal] = useState(guardian?.canAccessPortal ?? true);
@@ -532,7 +536,9 @@ export function GuardianDialog({
   const update = trpc.guardian.update.useMutation(done);
   const pending = add.isPending || update.isPending;
   const phoneOk = /^\d{10}$/.test(phone);
-  const ok = firstName.trim().length > 0 && phoneOk;
+  const whatsappOk = sameWhatsapp || /^\d{10}$/.test(whatsapp);
+  const emailOk = !email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const ok = firstName.trim().length > 0 && phoneOk && whatsappOk && emailOk;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -550,6 +556,8 @@ export function GuardianDialog({
               lastName: lastName.trim() || null,
               relation: relation as Guardian["relation"],
               phone,
+              whatsappPhone: sameWhatsapp ? null : whatsapp,
+              email: email.trim() || null,
               isPrimary,
               isEmergencyContact,
               canAccessPortal,
@@ -577,6 +585,30 @@ export function GuardianDialog({
               maxLength={10}
               onChange={(v) => setPhone(v.replace(/\D/g, ""))}
               hint={phone && !phoneOk ? c.guardian.phoneInvalid : undefined}
+            />
+          </div>
+          <div className="grid gap-3">
+            <Check id="g-same-whatsapp" label={c.guardian.sameWhatsapp} checked={sameWhatsapp} onChange={setSameWhatsapp} />
+            {sameWhatsapp ? null : (
+              <Text
+                id="g-whatsapp"
+                label={c.guardian.whatsapp}
+                value={whatsapp}
+                inputMode="tel"
+                maxLength={10}
+                onChange={(v) => setWhatsapp(v.replace(/\D/g, ""))}
+                hint={whatsapp && !/^\d{10}$/.test(whatsapp) ? c.guardian.phoneInvalid : c.guardian.whatsappHint}
+              />
+            )}
+            <Text
+              id="g-email"
+              label={c.guardian.email}
+              value={email}
+              type="email"
+              inputMode="email"
+              maxLength={255}
+              onChange={setEmail}
+              hint={emailOk ? undefined : c.guardian.emailInvalid}
             />
           </div>
           <div className="grid gap-2">

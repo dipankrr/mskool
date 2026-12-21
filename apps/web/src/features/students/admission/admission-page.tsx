@@ -143,11 +143,22 @@ function AdmissionDesk({
 
   const set = <K extends keyof AdmissionForm>(key: K, value: AdmissionForm[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
-  const setPerson = (slot: "parent" | "otherParent" | "guardian", key: keyof Person, value: string) =>
+  const setPerson = <K extends keyof Person>(slot: "parent" | "otherParent" | "guardian", key: K, value: Person[K]) =>
     setForm((f) => ({
       ...f,
-      [slot]: { ...f[slot], [key]: key === "phone" ? normaliseParentPhone(value).slice(0, 10) : value },
+      [slot]: {
+        ...f[slot],
+        [key]: typeof value === "string" && (key === "phone" || key === "whatsapp") ? normaliseParentPhone(value).slice(0, 10) : value,
+      },
     }));
+  const whatsappOf = (slot: "parent" | "otherParent" | "guardian") => (
+    <WhatsappTick
+      person={form[slot]}
+      error={shown(`${slot}.whatsapp`)}
+      onTick={(v) => setPerson(slot, "otherWhatsapp", !v)}
+      onNumber={(v) => setPerson(slot, "whatsapp", v)}
+    />
+  );
 
   // A school that types its numbers by hand (auto off) gives none on a blank save.
   const needsNumber = nextNumber.data?.auto === false;
@@ -430,7 +441,10 @@ function AdmissionDesk({
                 />
               </Labelled>
               <Text label={`${t.top.parentWho[form.parentWho]} · ${t.top.parentName}`} value={form.parent.name} onChange={(v) => setPerson("parent", "name", v)} error={shown("parent.name")} autoComplete="off" />
-              <Text label={t.top.parentPhone} value={form.parent.phone} onChange={(v) => setPerson("parent", "phone", v)} error={shown("parent.phone")} inputMode="numeric" hint={t.top.parentPhoneHint} prefix="+91" />
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <Text label={t.top.parentPhone} value={form.parent.phone} onChange={(v) => setPerson("parent", "phone", v)} error={shown("parent.phone")} inputMode="numeric" hint={t.top.parentPhoneHint} prefix="+91" />
+                {whatsappOf("parent")}
+              </div>
             </>
           ) : (
             <div className="md:col-span-3" />
@@ -520,12 +534,25 @@ function AdmissionDesk({
       <div className="grid items-start gap-4 lg:grid-cols-2 2xl:grid-cols-3">
         {can.family ? (
           <Card icon={<UsersIcon />} title={t.more.family} meta={t.more.familyMeta}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Text
+                label={`${form.parent.name.trim() || t.top.parentWho[form.parentWho]} · ${t.more.parentEmail}`}
+                value={form.parent.email}
+                onChange={(v) => setPerson("parent", "email", v)}
+                error={shown("parent.email")}
+                type="email"
+                inputMode="email"
+                autoComplete="off"
+              />
+            </div>
             <PersonRow
               who={otherWho}
               person={form.otherParent}
               onName={(v) => setPerson("otherParent", "name", v)}
               onPhone={(v) => setPerson("otherParent", "phone", v)}
-              errors={[shown("otherParent.name"), shown("otherParent.phone")]}
+              onEmail={(v) => setPerson("otherParent", "email", v)}
+              whatsapp={whatsappOf("otherParent")}
+              errors={[shown("otherParent.name"), shown("otherParent.phone"), shown("otherParent.email")]}
             />
             <div className="grid gap-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1fr)]">
               <Labelled label={t.more.relation} error={shown("guardianRelation")}>
@@ -545,7 +572,21 @@ function AdmissionDesk({
                 </NativeSelect>
               </Labelled>
               <Text label={`${t.more.guardian} · ${t.top.parentName}`} value={form.guardian.name} onChange={(v) => setPerson("guardian", "name", v)} error={shown("guardian.name")} autoComplete="off" />
-              <Text label={t.top.parentPhone} value={form.guardian.phone} onChange={(v) => setPerson("guardian", "phone", v)} error={shown("guardian.phone")} inputMode="numeric" prefix="+91" />
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <Text label={t.top.parentPhone} value={form.guardian.phone} onChange={(v) => setPerson("guardian", "phone", v)} error={shown("guardian.phone")} inputMode="numeric" prefix="+91" />
+                {whatsappOf("guardian")}
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Text
+                label={`${form.guardian.name.trim() || t.more.guardian} · ${t.more.parentEmail}`}
+                value={form.guardian.email}
+                onChange={(v) => setPerson("guardian", "email", v)}
+                error={shown("guardian.email")}
+                type="email"
+                inputMode="email"
+                autoComplete="off"
+              />
             </div>
             <Labelled label={t.more.callFirst}>
               <Segmented
@@ -801,18 +842,70 @@ function PersonRow({
   person,
   onName,
   onPhone,
+  onEmail,
+  whatsapp,
   errors,
 }: {
   who: string;
   person: Person;
   onName: (v: string) => void;
   onPhone: (v: string) => void;
-  errors: [string | undefined, string | undefined];
+  onEmail: (v: string) => void;
+  whatsapp: ReactNode;
+  errors: [string | undefined, string | undefined, string | undefined];
 }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <Text label={`${who} · ${t.top.parentName}`} value={person.name} onChange={onName} error={errors[0]} autoComplete="off" />
-      <Text label={t.top.parentPhone} value={person.phone} onChange={onPhone} error={errors[1]} inputMode="numeric" prefix="+91" />
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <Text label={t.top.parentPhone} value={person.phone} onChange={onPhone} error={errors[1]} inputMode="numeric" prefix="+91" />
+        {whatsapp}
+      </div>
+      <Text label={`${who} · ${t.more.parentEmail}`} value={person.email} onChange={onEmail} error={errors[2]} type="email" inputMode="email" autoComplete="off" />
+    </div>
+  );
+}
+
+/** Under a parent's phone: WhatsApp is on it unless ticked off (ADR-096). */
+function WhatsappTick({
+  person,
+  error,
+  onTick,
+  onNumber,
+}: {
+  person: Person;
+  error?: string;
+  onTick: (same: boolean) => void;
+  onNumber: (v: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="flex items-center gap-2 text-[12.5px] text-ink-2">
+        <input
+          type="checkbox"
+          checked={!person.otherWhatsapp}
+          onChange={(e) => onTick(e.target.checked)}
+          className="size-3.5 accent-[var(--primary)]"
+        />
+        {t.top.sameWhatsapp}
+      </label>
+      {person.otherWhatsapp ? (
+        <div className="flex">
+          <span className="inline-flex h-9 items-center rounded-l-lg border border-r-0 border-input bg-sunk px-2.5 text-[13px] text-muted-foreground">
+            +91
+          </span>
+          <Input
+            aria-label={t.top.whatsapp}
+            aria-invalid={error ? true : undefined}
+            placeholder={t.top.whatsapp}
+            inputMode="numeric"
+            value={person.whatsapp}
+            onChange={(e) => onNumber(e.target.value)}
+            className="rounded-l-none"
+          />
+        </div>
+      ) : null}
+      {error ? <span className="text-[12px] font-medium text-destructive">{error}</span> : null}
     </div>
   );
 }

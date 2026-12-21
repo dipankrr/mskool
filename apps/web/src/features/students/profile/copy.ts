@@ -307,6 +307,11 @@ const profileCopyEn = {
     save: "Save",
     saved: "Guardian saved.",
     phoneInvalid: "A phone number is 10 digits.",
+    sameWhatsapp: "WhatsApp on this number",
+    whatsapp: "WhatsApp number (10 digits)",
+    whatsappHint: "Messages from the school open on this number.",
+    email: "Email (optional)",
+    emailInvalid: "That isn't an email.",
     nameNeeded: "Name is required.",
     relations: {
       father: "Father",

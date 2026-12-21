@@ -11,7 +11,16 @@ import { admissionCopy as t } from "./copy";
 
 export type Gender = "male" | "female" | "other";
 export type ParentWho = "father" | "mother";
-export type Person = { name: string; phone: string };
+export type Person = {
+  name: string;
+  phone: string;
+  /** Ticked off "WhatsApp on this number": `whatsapp` holds the other one (ADR-096). */
+  otherWhatsapp: boolean;
+  whatsapp: string;
+  email: string;
+};
+
+export const emptyPerson = (): Person => ({ name: "", phone: "", otherWhatsapp: false, whatsapp: "", email: "" });
 
 export type AdmissionForm = {
   firstName: string;
@@ -51,7 +60,9 @@ export type AdmissionForm = {
   motherTongue: string;
 };
 
-export type FormField = keyof AdmissionForm | "parent.name" | "parent.phone" | "otherParent.name" | "otherParent.phone" | "guardian.name" | "guardian.phone";
+export type FormField =
+  | keyof AdmissionForm
+  | `${"parent" | "otherParent" | "guardian"}.${"name" | "phone" | "whatsapp" | "email"}`;
 export type FormErrors = Partial<Record<FormField, string>>;
 
 export function emptyAdmissionForm(admissionDate: string): AdmissionForm {
@@ -67,9 +78,9 @@ export function emptyAdmissionForm(admissionDate: string): AdmissionForm {
     admissionNumber: "",
     admissionDate,
     parentWho: "father",
-    parent: { name: "", phone: "" },
-    otherParent: { name: "", phone: "" },
-    guardian: { name: "", phone: "" },
+    parent: emptyPerson(),
+    otherParent: emptyPerson(),
+    guardian: emptyPerson(),
     guardianRelation: null,
     primary: "parent",
     phone: "",
@@ -94,7 +105,7 @@ export function emptyAdmissionForm(admissionDate: string): AdmissionForm {
 const PHONE = /^\d{10}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const blank = (p: Person) => !p.name.trim() && !p.phone.trim();
+const blank = (p: Person) => !p.name.trim() && !p.phone.trim() && !p.email.trim();
 
 export { normaliseParentPhone };
 
@@ -134,6 +145,8 @@ export function validateAll(
       if (!PHONE.test(phone)) e[`${slot}.phone`] = t.errors.phone;
       else if (seen.has(phone)) e[`${slot}.phone`] = t.errors.phoneRepeated;
       else seen.add(phone);
+      if (p.otherWhatsapp && !PHONE.test(p.whatsapp.trim())) e[`${slot}.whatsapp`] = t.errors.phone;
+      if (p.email.trim() && !EMAIL.test(p.email.trim())) e[`${slot}.email`] = t.errors.email;
     }
     if (!blank(form.guardian) && !form.guardianRelation) e.guardianRelation = t.errors.relation;
   }
@@ -164,6 +177,8 @@ export function guardianPayloads(form: AdmissionForm): AddGuardianInput[] {
     lastName: null,
     relation: relationOf(slot),
     phone: form[slot].phone.trim(),
+    whatsappPhone: form[slot].otherWhatsapp ? form[slot].whatsapp.trim() : null,
+    email: opt(form[slot].email),
     isPrimary: slot === primary,
     isEmergencyContact: false,
     canAccessPortal: true,

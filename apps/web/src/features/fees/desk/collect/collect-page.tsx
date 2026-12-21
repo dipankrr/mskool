@@ -11,6 +11,7 @@ import {
   SearchIcon,
   SendIcon,
 } from "lucide-react";
+import { whatsappDigits, whatsappLink } from "@repo/contracts/whatsapp";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -762,7 +763,7 @@ function Desk({
         <DonePanel
           done={done}
           data={data}
-          parentPhone={parent?.phone ?? null}
+          parentWhatsapp={parent ? whatsappDigits(parent) : null}
           schoolName={schoolName}
           queued={queued}
           onPrint={() => void printReceipt(done.id)}
@@ -1205,7 +1206,7 @@ function DueGroup({
 function DonePanel({
   done,
   data,
-  parentPhone,
+  parentWhatsapp,
   schoolName,
   queued,
   onPrint,
@@ -1213,7 +1214,7 @@ function DonePanel({
 }: {
   done: { receipt: string; total: string; mode: string; pending: boolean; before: Summary };
   data: Summary;
-  parentPhone: string | null;
+  parentWhatsapp: string | null;
   schoolName: string;
   queued: { id: string; first: string } | null;
   onPrint: () => void;
@@ -1226,9 +1227,8 @@ function DonePanel({
   const status = !fresh ? d.updating : [run.upTo ? d.paidUpTo(monthLong(run.upTo)) : null, due > 0n ? d.stillDue(rupees(data.totals.dueNow)) : d.nothingNow]
     .filter(Boolean)
     .join(" · ");
-  const phone = parentPhone?.replace(/\D/g, "") ?? "";
-  const wa = phone
-    ? `https://wa.me/${phone.length === 10 ? `91${phone}` : phone}?text=${encodeURIComponent(d.sendText(schoolName, data.student.name, rupees(done.total), done.receipt))}`
+  const wa = parentWhatsapp
+    ? whatsappLink(parentWhatsapp, d.sendText(schoolName, data.student.name, rupees(done.total), done.receipt))
     : null;
   return (
     <div className="bg-primary-tint px-[22px] py-[26px] text-center text-primary-strong">
