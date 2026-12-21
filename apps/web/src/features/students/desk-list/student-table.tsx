@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 import { recordText, rowPills, type RecordColumn } from "./columns";
 import { deskCopy } from "./copy";
-import { attendanceTone, classTileLabel, fullName, hasMoney, rupees, shortDate } from "./format";
+import { classTileLabel, fullName, hasMoney, rupees, shortDate } from "./format";
 import { StudentAvatar } from "./student-avatar";
 import type { DeskSort, RosterRow } from "./types";
 
@@ -87,9 +87,20 @@ function AttendanceCell({ row }: { row: RosterRow }) {
   const p = row.attendancePercent;
   return (
     <div className="flex items-center gap-2">
-      <div className="h-[5px] w-11 overflow-hidden rounded-full bg-neutral-tint" aria-hidden>
-        <i className={cn("block h-full", attendanceTone(p))} style={{ width: `${p}%` }} />
-      </div>
+      <svg viewBox="0 0 20 20" className="size-5 flex-none -rotate-90" aria-hidden>
+        <circle cx="10" cy="10" r="8" fill="none" strokeWidth="3" className="stroke-neutral-tint" />
+        <circle
+          cx="10"
+          cy="10"
+          r="8"
+          fill="none"
+          strokeWidth="3"
+          strokeLinecap="round"
+          pathLength={100}
+          strokeDasharray={`${p} 100`}
+          className={p < 80 ? "stroke-absent" : p < 90 ? "stroke-late" : "stroke-present"}
+        />
+      </svg>
       <b className="min-w-[34px] text-[13px] font-semibold tabular-nums">{deskCopy.row.attendance(p)}</b>
     </div>
   );

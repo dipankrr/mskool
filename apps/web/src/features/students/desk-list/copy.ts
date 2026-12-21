@@ -144,7 +144,7 @@ export const deskCopy = {
   row: {
     newMark: "New",
     noPhoto: "No photo yet",
-    noGuardian: "No guardian added",
+    noGuardian: "Not added",
     noPhone: "No phone",
     notMarked: "Not marked",
     leftOn: (date: string) => `Left ${date}`,
