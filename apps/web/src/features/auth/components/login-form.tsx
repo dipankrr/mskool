@@ -12,6 +12,7 @@ import { useSessionBoundary } from "@/lib/session-boundary";
 import { cn } from "@/lib/utils";
 
 import { FamilySignIn } from "./family-sign-in";
+import { Ruler } from "./ruler";
 import { StaffSignIn } from "./staff-sign-in";
 
 /**
@@ -42,6 +43,8 @@ export function LoginForm() {
   return (
     <div className="relative grid min-h-svh overflow-hidden lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <BrandPanel />
+      {/* On the line between the halves; Bookie stands in front of its bottom end. From 1280px: narrower, it crowds the card. */}
+      <Ruler className="pointer-events-none absolute -top-1 left-[calc(52.381%-26px)] z-10 hidden xl:block" />
       <Bookie />
 
       <main
