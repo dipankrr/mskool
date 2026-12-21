@@ -130,7 +130,7 @@ export const profileCopy = {
     emptyBody: "Add one so the school can call home.",
     app: "Family app",
     appOn: (username: string) => `On · signs in with ${username}`,
-    appOff: "Off · no one can sign in yet",
+    appOff: "Not joined yet · send a code",
     appHint: "Opens who can sign in to the family app",
   },
   details: {
@@ -157,7 +157,7 @@ export const profileCopy = {
     move: "Move to another class or section",
     moveDetail: "Fix a wrong class or section this session",
     portal: "Family app sign-in",
-    portalDetail: "Turn on, change phone, reset",
+    portalDetail: "Send a joining code, revoke",
     statement: "Fee statement",
     statementDetail: "Print or share as PDF",
     leaving: "Student is leaving",

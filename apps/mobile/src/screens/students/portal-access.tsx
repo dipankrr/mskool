@@ -1,21 +1,17 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@repo/trpc";
 import type { ReactNode } from "react";
 
-import { AppIcon } from "../../components/app-icon";
 import { CapsuleButton } from "../../components/capsule-button";
 import { Card } from "../../components/card";
-import { ChoiceSheet } from "../../components/choice-sheet";
 import { EmptyState } from "../../components/empty-state";
 import { ErrorCard } from "../../components/error-card";
-import { FormField } from "../../components/form-field";
 import { Notice } from "../../components/notice";
 import { ScreenFrame } from "../../components/screen-frame";
 import { SectionLabel } from "../../components/section-label";
-import { StatusPill } from "../../components/status-pill";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
@@ -26,92 +22,52 @@ import { toFriendlyError } from "../../lib/errors";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
+import { FamilyCodeSheet } from "./family-code-sheet";
 import { guardianRelationLabel } from "./people-logic";
 
 type PortalStatus = inferRouterOutputs<AppRouter>["portalAccess"]["status"][number];
 type GuardianRow = inferRouterOutputs<AppRouter>["guardian"]["list"][number];
 
+/** "19 Feb" in the school's time. */
+function shortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+}
+
 /**
- * The family's portal link (Step 2 chunk C, ADR-037): the staff side creates
- * and revokes LINKS — never accounts, never passwords. A pending link is
- * claimed from home with the phone, the student's admission number and date
- * of birth; the screen says so because the missing-password state is the
- * design, not a defect.
+ * The family app for one student (ADR-097): each parent's state, a joining
+ * code to send (WhatsApp), and revoke. Staff never see or set a password; the
+ * parent joins with the phone and the code and chooses their own.
  */
 export function PortalAccessScreen() {
   const { studentId } = useLocalSearchParams<{ studentId?: string }>();
   const { organizationId, schoolId, ready } = useActiveContext();
   const { has } = usePermissions();
+  const words = copy.people.portal;
 
   const canActivate = has("portal_access:activate");
   const canRevoke = has("portal_access:change_phone");
 
-  const [guardianSheetOpen, setGuardianSheetOpen] = useState(false);
-  const [selectedGuardianId, setSelectedGuardianId] = useState<string | null>(null);
-  const [phone, setPhone] = useState("");
-  const [linkError, setLinkError] = useState<unknown>(null);
+  const [coding, setCoding] = useState<GuardianRow | null>(null);
   const [revokeError, setRevokeError] = useState<unknown>(null);
-  const [linking, setLinking] = useState(false);
   const [revokingUserId, setRevokingUserId] = useState<string | null>(null);
 
+  const enabled = ready && Boolean(organizationId) && canActivate && Boolean(studentId);
   const status = trpc.portalAccess.status.useQuery(
-    {
-      organizationId: organizationId ?? "",
-      schoolId: schoolId ?? "",
-      studentId: studentId ?? "",
-    },
-    { enabled: ready && Boolean(organizationId) && canActivate && Boolean(studentId) },
+    { organizationId: organizationId ?? "", schoolId: schoolId ?? "", studentId: studentId ?? "" },
+    { enabled },
   );
   const guardians = trpc.guardian.list.useQuery(
     { organizationId: organizationId ?? "", id: studentId ?? "" },
-    { enabled: ready && Boolean(organizationId) && canActivate && Boolean(studentId) },
+    { enabled },
   );
 
   const utils = trpc.useUtils();
-  const ensureLink = trpc.portalAccess.ensureLink.useMutation();
   const revokeLink = trpc.portalAccess.revokeLink.useMutation();
 
-  const selectedGuardian: GuardianRow | null =
-    (guardians.data ?? []).find((row) => row.id === selectedGuardianId) ?? null;
-
-  const link = async () => {
-    setLinkError(null);
-    if (!organizationId || !studentId || !selectedGuardianId) {
-      setLinkError(new Error(copy.people.portal.errors.guardian));
-      return;
-    }
-    if (!/^\d{10}$/.test(phone.trim())) {
-      setLinkError(new Error(copy.people.portal.errors.phone));
-      return;
-    }
-    setLinking(true);
-    try {
-      await ensureLink.mutateAsync({
-        organizationId,
-        schoolId: schoolId ?? "",
-        studentId,
-        phone: phone.trim(),
-        guardianId: selectedGuardianId,
-      });
-      await utils.portalAccess.status.invalidate({ studentId });
-      setGuardianSheetOpen(false);
-      setSelectedGuardianId(null);
-      setPhone("");
-    } catch (error) {
-      setLinkError(error);
-    } finally {
-      setLinking(false);
-    }
-  };
-
   const confirmRevoke = (row: PortalStatus) => {
-    Alert.alert(copy.people.portal.revokeConfirmTitle, copy.people.portal.revokeConfirmBody, [
+    Alert.alert(words.revokeConfirmTitle, words.revokeConfirmBody, [
       { text: copy.common.cancel, style: "cancel" },
-      {
-        text: copy.people.portal.revokeConfirm,
-        style: "destructive",
-        onPress: () => void revoke(row),
-      },
+      { text: words.revokeConfirm, style: "destructive", onPress: () => void revoke(row) },
     ]);
   };
 
@@ -136,8 +92,8 @@ export function PortalAccessScreen() {
 
   const frame = (children: ReactNode) => (
     <ScreenFrame
-      title={copy.people.portal.title}
-      meta={copy.people.portal.detail}
+      title={words.title}
+      meta={words.detail}
       backAccessibilityLabel={copy.common.back}
       titleTestID="portal-title"
     >
@@ -145,9 +101,7 @@ export function PortalAccessScreen() {
     </ScreenFrame>
   );
 
-  if (!ready || !organizationId) {
-    return frame(<Skeleton height={220} />);
-  }
+  if (!ready || !organizationId) return frame(<Skeleton height={220} />);
 
   if (!canActivate) {
     return frame(
@@ -160,7 +114,7 @@ export function PortalAccessScreen() {
     );
   }
 
-  if (status.isPending) {
+  if (status.isPending || guardians.isPending) {
     return frame(
       <View style={styles.skeleton} accessibilityLabel={copy.people.loading}>
         <Skeleton height={28} width="52%" />
@@ -169,147 +123,134 @@ export function PortalAccessScreen() {
     );
   }
 
-  if (status.isError) {
+  if (status.isError || guardians.isError) {
     return frame(
       <ErrorCard
-        cause={status.error}
-        onRetry={() => void status.refetch()}
+        cause={status.error ?? guardians.error}
+        onRetry={() => {
+          void status.refetch();
+          void guardians.refetch();
+        }}
         testID="portal-error"
       />,
     );
   }
 
-  const rows = status.data ?? [];
+  const links = status.data ?? [];
+  const parents = (guardians.data ?? []).filter((row) => !row.endedOn);
+  const linkOf = (g: GuardianRow) =>
+    links.find((l) => l.guardianId === g.id) ?? links.find((l) => !l.guardianId && l.username === g.phone) ?? null;
+  const matched = new Set(parents.map(linkOf).filter(Boolean).map((l) => l!.userId));
+  const others = links.filter((l) => !matched.has(l.userId));
+
+  const stateText = (link: PortalStatus | null, g?: GuardianRow) => {
+    if (g && !g.canAccessPortal) return words.off;
+    if (!link) return words.none;
+    if (link.revokedAt) return words.revoked;
+    if (link.isActive && link.hasCredential) return words.joined;
+    if (link.codeExpiresAt) return words.codeSent(shortDate(link.codeExpiresAt));
+    return words.pending;
+  };
 
   return frame(
     <View style={styles.body}>
-      <SectionLabel>{copy.people.portal.statusLabel}</SectionLabel>
-      {rows.length === 0 ? (
+      <Notice tone="neutral" message={words.addBody} />
+      <SectionLabel>{words.parentsLabel}</SectionLabel>
+      {parents.length === 0 ? (
         <Card>
-          <ThemedText variant="meta">
-            {copy.people.portal.emptyTitle} — {copy.people.portal.emptyBody}
-          </ThemedText>
+          <ThemedText variant="meta">{words.noParents}</ThemedText>
         </Card>
       ) : (
         <Card padless>
-          {rows.map((row, index) => (
-            <View
-              key={row.userId}
-              style={styles.row}
-              testID={`portal-row-${index}`}
-            >
-              <View style={styles.rowText}>
-                <ThemedText variant="name" numberOfLines={1}>
-                  {row.username}
-                </ThemedText>
-                <ThemedText variant="meta">
-                  {row.isActive
-                    ? copy.people.portal.active
-                    : row.revokedAt
-                      ? copy.people.portal.revoked
-                      : copy.people.portal.pending}
-                  {" · "}
-                  {row.hasCredential
-                    ? copy.people.portal.hasCredential
-                    : copy.people.portal.noCredential}
-                </ThemedText>
+          {parents.map((g, index) => {
+            const link = linkOf(g);
+            const live = link && !link.revokedAt ? link : null;
+            return (
+              <View key={g.id} style={[styles.row, index > 0 ? styles.rowDivider : null]} testID={`portal-parent-${index}`}>
+                <View style={styles.rowText}>
+                  <ThemedText variant="name" numberOfLines={1}>
+                    {[g.firstName, g.lastName].filter(Boolean).join(" ")}
+                  </ThemedText>
+                  <ThemedText variant="meta" numberOfLines={1}>
+                    {guardianRelationLabel(g.relation)} · {g.phone}
+                  </ThemedText>
+                  <ThemedText variant="meta" testID={`portal-parent-state-${index}`}>
+                    {stateText(link, g)}
+                  </ThemedText>
+                </View>
+                {g.canAccessPortal || (live?.isActive && canRevoke) ? (
+                  <View style={styles.actions}>
+                    {g.canAccessPortal ? (
+                      <CapsuleButton
+                        title={live?.hasCredential ? words.newCode : words.sendCode}
+                        icon="key"
+                        size="compact"
+                        onPress={() => setCoding(g)}
+                        testID={`portal-send-code-${index}`}
+                      />
+                    ) : null}
+                    {live?.isActive && canRevoke ? (
+                      <CapsuleButton
+                        title={words.revokeAction}
+                        variant="destructive"
+                        size="compact"
+                        onPress={() => confirmRevoke(live)}
+                        loading={revokingUserId === live.userId}
+                        testID={`portal-revoke-${index}`}
+                      />
+                    ) : null}
+                  </View>
+                ) : null}
               </View>
-              {row.isActive && canRevoke ? (
-                <CapsuleButton
-                  title={copy.people.portal.revokeAction}
-                  variant="destructive"
-                  size="compact"
-                  onPress={() => confirmRevoke(row)}
-                  loading={revokingUserId === row.userId}
-                  testID={`portal-revoke-${index}`}
-                />
-              ) : (
-                <StatusPill
-                  label={row.isActive ? copy.people.portal.active : copy.people.portal.pending}
-                  tone={row.isActive ? "positive" : "neutral"}
-                />
-              )}
-            </View>
-          ))}
+            );
+          })}
         </Card>
       )}
 
-      {revokeError ? (
-        <Notice
-          tone="critical"
-          message={toFriendlyError(revokeError).message}
-          testID="portal-revoke-error"
-        />
+      {others.length > 0 ? (
+        <>
+          <SectionLabel>{words.otherLabel}</SectionLabel>
+          <Card padless>
+            {others.map((row, index) => (
+              <View key={row.userId} style={[styles.row, index > 0 ? styles.rowDivider : null]} testID={`portal-row-${index}`}>
+                <View style={styles.rowText}>
+                  <ThemedText variant="name" numberOfLines={1}>
+                    {row.username}
+                  </ThemedText>
+                  <ThemedText variant="meta">{stateText(row)}</ThemedText>
+                </View>
+                {row.isActive && canRevoke ? (
+                  <CapsuleButton
+                    title={words.revokeAction}
+                    variant="destructive"
+                    size="compact"
+                    onPress={() => confirmRevoke(row)}
+                    loading={revokingUserId === row.userId}
+                    testID={`portal-other-revoke-${index}`}
+                  />
+                ) : null}
+              </View>
+            ))}
+          </Card>
+        </>
       ) : null}
 
-      <SectionLabel>{copy.people.portal.add}</SectionLabel>
-      <Card style={styles.card}>
-        <Notice tone="neutral" message={copy.people.portal.addBody} />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${copy.people.portal.guardianLabel}, ${selectedGuardian ? guardianName(selectedGuardian) : copy.people.portal.errors.guardian}`}
-          accessibilityHint={copy.people.portal.guardianLabel}
-          onPress={() => setGuardianSheetOpen(true)}
-          style={({ pressed }) => [styles.picker, pressed ? styles.pickerPressed : null]}
-          testID="portal-guardian-picker"
-        >
-          <ThemedText variant="bodyStrong" numberOfLines={1} style={styles.pickerText}>
-            {selectedGuardian
-              ? `${guardianName(selectedGuardian)} · ${guardianRelationLabel(selectedGuardian.relation)}`
-              : copy.people.portal.guardianLabel}
-          </ThemedText>
-          <AppIcon name="chevronDown" size={18} color={colors.muted} />
-        </Pressable>
-        <FormField
-          label={copy.people.portal.phoneLabel}
-          value={phone}
-          onChangeText={(next) => setPhone(next.replace(/\D/g, ""))}
-          placeholder={copy.people.portal.phonePlaceholder}
-          keyboardType="phone-pad"
-          maxLength={10}
-          testID="portal-phone"
-        />
-        {linkError ? (
-          <Notice
-            tone="critical"
-            message={toFriendlyError(linkError).message}
-            testID="portal-link-error"
-          />
-        ) : null}
-        <CapsuleButton
-          title={copy.people.portal.add}
-          icon="check"
-          onPress={() => void link()}
-          loading={linking}
-          disabled={linking}
-          testID="portal-link"
-        />
-      </Card>
+      {revokeError ? (
+        <Notice tone="critical" message={toFriendlyError(revokeError).message} testID="portal-revoke-error" />
+      ) : null}
 
-      <ChoiceSheet
-        visible={guardianSheetOpen}
-        title={copy.people.portal.guardianLabel}
-        options={(guardians.data ?? []).map((row) => ({
-          id: row.id,
-          label: guardianName(row),
-          detail: `${guardianRelationLabel(row.relation)} · ${row.phone}`,
-        }))}
-        currentId={selectedGuardianId ?? ""}
-        onSelect={(id) => {
-          setSelectedGuardianId(id || null);
-          const guardian = (guardians.data ?? []).find((row) => row.id === id);
-          if (guardian) setPhone(guardian.phone);
-          setGuardianSheetOpen(false);
-        }}
-        onDismiss={() => setGuardianSheetOpen(false)}
-        testIDPrefix="portal-guardian"
-      />
+      {coding && studentId ? (
+        <FamilyCodeSheet
+          organizationId={organizationId}
+          schoolId={schoolId ?? ""}
+          studentId={studentId}
+          guardianId={coding.id}
+          name={coding.firstName}
+          onClose={() => setCoding(null)}
+        />
+      ) : null}
     </View>,
   );
-}
-
-function guardianName(row: GuardianRow): string {
-  return [row.firstName, row.lastName].filter(Boolean).join(" ");
 }
 
 const styles = StyleSheet.create({
@@ -319,38 +260,22 @@ const styles = StyleSheet.create({
   skeleton: {
     gap: spacing.md,
   },
-  card: {
-    marginTop: spacing.xs,
-    paddingTop: spacing.sm,
-    gap: spacing.md,
-  },
   row: {
     minHeight: 64,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.md,
+    gap: spacing.sm,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.md,
+  },
+  rowDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.hairline,
   },
   rowText: {
-    flex: 1,
     gap: spacing.xxs,
   },
-  picker: {
-    minHeight: 48,
+  actions: {
     flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexWrap: "wrap",
     gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: 8,
-    backgroundColor: colors.field,
-  },
-  pickerPressed: {
-    backgroundColor: colors.chip,
-  },
-  pickerText: {
-    flex: 1,
   },
 });

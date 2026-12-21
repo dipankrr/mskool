@@ -10,21 +10,21 @@ import { FamilyThemeProvider, useFamilyTheme } from "../theme";
 import { FButton, FMascot, FScreen, FText, FTextField } from "../ui";
 import {
   accountStatus,
-  claim,
-  dobToIso,
+  codeDigits,
   formatPhone,
   isPhone,
-  maskDob,
+  join,
   MIN_PASSWORD,
   phoneDigits,
 } from "../lib/sign-in";
 
-type Step = "phone" | "password" | "setup" | "reset";
+type Step = "phone" | "password" | "code" | "reset";
 
 /**
- * Parent and student sign-in (ADR-037): phone first, then the server says
- * password (a claimed login) or setup (first time). "Forgot password?" is the
- * same claim with the child's details. Every refusal is one uniform line.
+ * Parent and student sign-in (ADR-097): phone first, then the server says
+ * password (has joined) or code (first time). The code comes from the
+ * child's school; "Forgot password?" is the same step with a new code.
+ * Every refusal is one uniform line.
  */
 export function FamilyLogin({
   onSignedIn,
@@ -48,13 +48,11 @@ function Flow({ onSignedIn, onBack }: { onSignedIn: () => Promise<void>; onBack:
   const [step, setStep] = useState<Step>("phone");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
-  const [admission, setAdmission] = useState("");
-  const [dob, setDob] = useState("");
+  const [code, setCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<{ phone?: string; dob?: string; newPassword?: string }>({});
-  const dobRef = useRef<TextInput>(null);
+  const [fieldErrors, setFieldErrors] = useState<{ phone?: string; code?: string; newPassword?: string }>({});
   const newPasswordRef = useRef<TextInput>(null);
 
   const digits = phoneDigits(phone);
@@ -64,11 +62,8 @@ function Flow({ onSignedIn, onBack }: { onSignedIn: () => Promise<void>; onBack:
     setFieldErrors({});
     setPassword("");
     setNewPassword("");
-    // A different phone may be a different family: the child’s details go too.
-    if (next === "phone") {
-      setAdmission("");
-      setDob("");
-    }
+    // A code belongs to one phone: a different number starts again.
+    if (next === "phone") setCode("");
     setStep(next);
   };
 
@@ -111,30 +106,21 @@ function Flow({ onSignedIn, onBack }: { onSignedIn: () => Promise<void>; onBack:
     setBusy(false);
   }
 
-  async function onSetup() {
+  async function onJoin() {
     if (busy) return;
-    const iso = dobToIso(dob);
     const errors = {
-      dob: iso ? undefined : t("dobInvalid"),
+      code: code.length === 6 ? undefined : t("codeInvalid"),
       newPassword: newPassword.length >= MIN_PASSWORD ? undefined : t("newPasswordInvalid"),
     };
     setFieldErrors(errors);
-    if (!iso || errors.newPassword || admission.trim().length === 0) {
-      if (admission.trim().length === 0) setError(t("detailsMismatch"));
-      return;
-    }
+    if (errors.code || errors.newPassword) return;
     setBusy(true);
     setError(null);
-    const result = await claim({
-      phone: digits,
-      admissionNumber: admission.trim(),
-      dateOfBirth: iso,
-      password: newPassword,
-    });
+    const result = await join({ phone: digits, code, password: newPassword });
     if (!result.ok) {
       setBusy(false);
       const message = {
-        mismatch: t("detailsMismatch"),
+        mismatch: t("codeMismatch"),
         tooMany: t("tooMany"),
         network: t("network"),
         password: t("newPasswordInvalid"),
@@ -182,8 +168,8 @@ function Flow({ onSignedIn, onBack }: { onSignedIn: () => Promise<void>; onBack:
               ? t("welcomeTitle")
               : step === "password"
                 ? t("passwordTitle")
-                : step === "setup"
-                  ? t("setupTitle")
+                : step === "code"
+                  ? t("codeTitle")
                   : t("resetTitle")}
           </FText>
           {step === "phone" ? (
@@ -207,9 +193,9 @@ function Flow({ onSignedIn, onBack }: { onSignedIn: () => Promise<void>; onBack:
               </Pressable>
             </View>
           )}
-          {step === "setup" || step === "reset" ? (
+          {step === "code" || step === "reset" ? (
             <FText variant="body" color="muted">
-              {step === "setup" ? t("setupBody") : t("resetBody")}
+              {step === "code" ? t("codeBody") : t("resetBody")}
             </FText>
           ) : null}
         </Enter>
@@ -260,29 +246,20 @@ function Flow({ onSignedIn, onBack }: { onSignedIn: () => Promise<void>; onBack:
             </>
           ) : null}
 
-          {step === "setup" || step === "reset" ? (
+          {step === "code" || step === "reset" ? (
             <>
               <FTextField
-                testID="family-login-admission"
-                label={t("admissionLabel")}
-                hint={t("admissionHint")}
-                value={admission}
-                onChangeText={setAdmission}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                returnKeyType="next"
-                onSubmitEditing={() => dobRef.current?.focus()}
-                editable={!busy}
-              />
-              <FTextField
-                ref={dobRef}
-                testID="family-login-dob"
-                label={t("dobLabel")}
-                placeholder={t("dobHint")}
-                error={fieldErrors.dob}
-                value={dob}
-                onChangeText={(value) => setDob(maskDob(value))}
+                testID="family-login-code"
+                label={t("codeLabel")}
+                hint={t("codeHint")}
+                error={fieldErrors.code}
+                value={code}
+                onChangeText={(value) => setCode(codeDigits(value))}
                 keyboardType="number-pad"
+                textContentType="oneTimeCode"
+                autoComplete="sms-otp"
+                autoFocus
+                maxLength={7}
                 returnKeyType="next"
                 onSubmitEditing={() => newPasswordRef.current?.focus()}
                 editable={!busy}
@@ -299,7 +276,7 @@ function Flow({ onSignedIn, onBack }: { onSignedIn: () => Promise<void>; onBack:
                 textContentType="newPassword"
                 autoComplete="password-new"
                 returnKeyType="go"
-                onSubmitEditing={() => void onSetup()}
+                onSubmitEditing={() => void onJoin()}
                 editable={!busy}
               />
             </>
@@ -320,12 +297,10 @@ function Flow({ onSignedIn, onBack }: { onSignedIn: () => Promise<void>; onBack:
                 ? t("continue")
                 : step === "password"
                   ? t("signIn")
-                  : step === "setup"
-                    ? t("setupAction")
-                    : t("resetAction")
+                  : t("codeAction")
             }
             onPress={() =>
-              void (step === "phone" ? onContinue() : step === "password" ? onPassword() : onSetup())
+              void (step === "phone" ? onContinue() : step === "password" ? onPassword() : onJoin())
             }
           />
         </View>

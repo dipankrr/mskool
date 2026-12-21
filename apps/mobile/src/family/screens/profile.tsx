@@ -9,6 +9,7 @@ import { childClass, useFamilyChild } from "../child-context";
 import type { FamilyChild } from "../child-context";
 import { useFamilyTheme } from "../theme";
 import { FCard, FErrorState, FHeader, FRow, FRowStack, FScreen, FSkeleton, FText } from "../ui";
+import { AddChild } from "./add-child";
 import { SignOutButton } from "./sign-out-button";
 
 /**
@@ -73,6 +74,7 @@ export function FamilyProfile() {
           </FRowStack>
         </View>
       ) : null}
+      <AddChild onAdded={() => query.refetch()} />
       <View style={[styles.center, { gap: theme.space.md }]}>
         {me?.user.name ? (
           <View style={styles.center}>

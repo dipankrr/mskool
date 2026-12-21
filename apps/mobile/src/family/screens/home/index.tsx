@@ -8,6 +8,7 @@ import { useFamilyTheme } from "../../theme";
 import { FEmptyState, FErrorState, FOfflineNote, FScreen, FText, useFamilyTabBarSpace } from "../../ui";
 import { FamilyBell } from "../notifications/bell";
 import { FamilyPushPrompt } from "../notifications/prompt";
+import { AddChild } from "../add-child";
 import { SignOutButton } from "../sign-out-button";
 import { FamilyTabHeader } from "../tab-header";
 import { BookieLine } from "./bookie-line";
@@ -45,6 +46,7 @@ export function FamilyHome() {
     return (
       <FScreen bottomSpace={space}>
         <FEmptyState title={t("noChildren.title")} body={t("noChildren.body")} />
+        <AddChild onAdded={() => childrenQuery.refetch()} />
         <SignOutButton />
       </FScreen>
     );
