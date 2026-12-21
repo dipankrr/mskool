@@ -249,6 +249,19 @@ export class GuardianService {
         throw refuse("CONFLICT", `${name} is already linked to this child.`);
       }
     }
+    if (guardian && input.email && input.email !== guardian.email) {
+      // The same parent named again with an email: keep the newer one.
+      await ex.update(guardians).set({ email: input.email }).where(eq(guardians.id, guardian.id));
+      guardian = { ...guardian, email: input.email };
+    }
+    if (guardian && input.whatsappPhone !== undefined) {
+      // The same parent named again: the form's WhatsApp answer is the newer one.
+      const whatsappPhone = ownWhatsapp(input.whatsappPhone, guardian.phone);
+      if (whatsappPhone !== guardian.whatsappPhone) {
+        await ex.update(guardians).set({ whatsappPhone }).where(eq(guardians.id, guardian.id));
+        guardian = { ...guardian, whatsappPhone };
+      }
+    }
     if (!guardian) {
       const [created] = await ex
         .insert(guardians)
@@ -257,6 +270,8 @@ export class GuardianService {
           firstName: input.firstName,
           lastName: input.lastName ?? null,
           phone: input.phone,
+          whatsappPhone: ownWhatsapp(input.whatsappPhone, input.phone),
+          email: input.email ?? null,
         })
         .returning();
       if (!created) throw new Error("Failed to save the guardian.");
@@ -396,6 +411,14 @@ export class GuardianService {
     if (input.firstName !== undefined) patch.firstName = input.firstName;
     if (input.lastName !== undefined) patch.lastName = input.lastName;
     if (input.phone !== undefined) patch.phone = input.phone;
+    if (input.email !== undefined) patch.email = input.email;
+    if (input.whatsappPhone !== undefined || input.phone !== undefined) {
+      const whatsappPhone = ownWhatsapp(
+        input.whatsappPhone !== undefined ? input.whatsappPhone : guardian.whatsappPhone,
+        input.phone ?? oldPhone,
+      );
+      if (whatsappPhone !== guardian.whatsappPhone) patch.whatsappPhone = whatsappPhone;
+    }
     if (Object.keys(patch).length > 0) {
       await db.update(guardians).set(patch).where(eq(guardians.id, guardian.id));
     }
@@ -640,6 +663,8 @@ export class GuardianService {
       lastName: row.guardian.lastName,
       relation: row.relation.relation,
       phone: row.guardian.phone,
+      whatsappPhone: row.guardian.whatsappPhone,
+      email: row.guardian.email,
       isPrimary: row.relation.isPrimary,
       isEmergencyContact: row.relation.isEmergencyContact,
       canAccessPortal: row.relation.canAccessPortal,
@@ -656,3 +681,11 @@ export class GuardianService {
 }
 
 export const guardianService = new GuardianService();
+
+/**
+ * The WhatsApp number worth storing (ADR-096): null when there is none or it
+ * is the login phone, so "WhatsApp on this number" stays true after a phone fix.
+ */
+function ownWhatsapp(whatsapp: string | null | undefined, phone: string): string | null {
+  return whatsapp && whatsapp !== phone ? whatsapp : null;
+}

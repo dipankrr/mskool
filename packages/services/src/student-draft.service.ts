@@ -107,6 +107,7 @@ function admitInputOf(
             lastName: read.guardian.lastName,
             relation: read.guardian.relation,
             phone: read.guardian.phone,
+            whatsappPhone: read.guardian.whatsappPhone,
             isPrimary: true,
             isEmergencyContact: true,
             canAccessPortal: true,
@@ -799,6 +800,7 @@ export class StudentDraftService {
             firstName: guardians.firstName,
             lastName: guardians.lastName,
             phone: guardians.phone,
+            whatsappPhone: guardians.whatsappPhone,
             relation: studentGuardians.relation,
             isPrimary: studentGuardians.isPrimary,
           })
@@ -852,6 +854,7 @@ export class StudentDraftService {
           put("guardianName", [g.firstName, g.lastName].filter(Boolean).join(" "));
           put("relation", RELATION_SHOW[g.relation as keyof typeof RELATION_SHOW]);
           put("phone", g.phone);
+          put("whatsappPhone", g.whatsappPhone);
         }
         return {
           studentId: s.id,
@@ -962,7 +965,7 @@ export class StudentDraftService {
             rollNumber: text("rollNumber") || null,
           });
         }
-        if (has("guardianName") || has("phone") || has("relation")) {
+        if (has("guardianName") || has("phone") || has("whatsappPhone") || has("relation")) {
           await this.writeGuardian(scope, actorUserId, change.studentId, v);
         }
         out.updated += 1;
@@ -1019,6 +1022,10 @@ export class StudentDraftService {
     const phoneRaw = v.phone !== undefined ? v.phone.trim() : null;
     const phone = phoneRaw ? readPhone(phoneRaw) : null;
     if (phoneRaw && !phone) throw refuse("BAD_REQUEST", "Phone isn't 10 digits.");
+    // A cleared WhatsApp cell means WhatsApp is back on the phone (null).
+    const whatsappRaw = v.whatsappPhone !== undefined ? v.whatsappPhone.trim() : undefined;
+    const whatsapp = whatsappRaw ? readPhone(whatsappRaw) : null;
+    if (whatsappRaw && !whatsapp) throw refuse("BAD_REQUEST", "WhatsApp isn't 10 digits.");
     const relation = v.relation !== undefined && v.relation.trim() ? readRelation(v.relation) : null;
     if (v.relation !== undefined && v.relation.trim() && !relation) {
       throw refuse("BAD_REQUEST", "Relation isn't one we know.");
@@ -1036,6 +1043,7 @@ export class StudentDraftService {
             }
           : {}),
         ...(phone ? { phone } : {}),
+        ...(whatsappRaw !== undefined ? { whatsappPhone: whatsapp } : {}),
         ...(relation ? { relation } : {}),
       });
       return;
@@ -1049,6 +1057,7 @@ export class StudentDraftService {
       lastName: name.lastName,
       relation: relation ?? "father",
       phone,
+      whatsappPhone: whatsapp,
       isPrimary: true,
       isEmergencyContact: true,
       canAccessPortal: true,

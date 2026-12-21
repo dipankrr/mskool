@@ -1,0 +1,1 @@
+ALTER TABLE "guardians" ADD COLUMN "whatsapp_phone" varchar(20);

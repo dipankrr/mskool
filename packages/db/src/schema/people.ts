@@ -172,6 +172,10 @@ export const guardians = pgTable(
     // parent uses to log in to the portal — as the student's account.
     phone: varchar({ length: 20 }).notNull(),
     alternatePhone: varchar({ length: 20 }),
+    // The number staff message on WhatsApp, when it isn't `phone` (ADR-096).
+    // Null means WhatsApp is on `phone`. Messages open the staff member's own
+    // WhatsApp with the text filled in; nothing is sent by the server.
+    whatsappPhone: varchar({ length: 20 }),
     email: varchar({ length: 255 }),
 
     occupation: varchar({ length: 100 }),

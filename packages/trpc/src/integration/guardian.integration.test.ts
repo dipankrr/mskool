@@ -274,4 +274,46 @@ describe("guardians (parents' contact truth)", () => {
     // kid1 (corrected) + kid2 (sibling share): one contact, two relations.
     expect(count.length).toBeGreaterThanOrEqual(1);
   });
+
+  it("keeps a parent's own WhatsApp number and email; null puts WhatsApp back on the phone (ADR-096)", async () => {
+    const phone = `8${String(RUN).slice(-9)}`;
+    const whatsapp = `9${String(RUN).slice(-9)}`;
+    const added = await guardianService.addGuardian(scopeC1, adminAId, {
+      studentId: kid2Id,
+      firstName: "Guardian",
+      lastName: "Aunt",
+      relation: "aunt",
+      phone,
+      whatsappPhone: whatsapp,
+      email: "aunt@example.com",
+    });
+    expect(added?.whatsappPhone).toBe(whatsapp);
+    expect(added?.email).toBe("aunt@example.com");
+
+    // A WhatsApp number equal to the phone is not kept twice.
+    const same = await guardianService.updateGuardian(scopeC1, adminAId, {
+      studentId: kid2Id,
+      guardianId: added!.id,
+      whatsappPhone: phone,
+    });
+    expect(same?.whatsappPhone).toBeNull();
+
+    const again = await guardianService.updateGuardian(scopeC1, adminAId, {
+      studentId: kid2Id,
+      guardianId: added!.id,
+      whatsappPhone: whatsapp,
+      email: null,
+    });
+    expect(again?.whatsappPhone).toBe(whatsapp);
+    expect(again?.email).toBeNull();
+
+    // Moving the phone onto the WhatsApp digits leaves one number for both.
+    const moved = await guardianService.updateGuardian(scopeC1, adminAId, {
+      studentId: kid2Id,
+      guardianId: added!.id,
+      phone: whatsapp,
+    });
+    expect(moved?.phone).toBe(whatsapp);
+    expect(moved?.whatsappPhone).toBeNull();
+  });
 });

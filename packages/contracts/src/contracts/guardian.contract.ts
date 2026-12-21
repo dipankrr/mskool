@@ -34,6 +34,9 @@ export const addGuardianInput = z.object({
   lastName: z.string().trim().max(100).nullish(),
   relation: guardianRelation,
   phone: portalPhone,
+  /** The parent's WhatsApp when it isn't `phone`; null means WhatsApp is on `phone` (ADR-096). */
+  whatsappPhone: portalPhone.nullish(),
+  email: z.email("That isn't an email.").max(255).nullish(),
   isPrimary: z.boolean().default(false),
   isEmergencyContact: z.boolean().default(false),
   /** Off means no login may hang off this guardian (custody). */
@@ -55,6 +58,10 @@ export const updateGuardianInput = z.object({
   lastName: z.string().trim().max(100).nullish(),
   relation: guardianRelation.optional(),
   phone: portalPhone.optional(),
+  /** null clears it: WhatsApp is back on `phone`. */
+  whatsappPhone: portalPhone.nullish(),
+  /** null clears it. */
+  email: z.email("That isn't an email.").max(255).nullish(),
   isPrimary: z.boolean().optional(),
   isEmergencyContact: z.boolean().optional(),
   canAccessPortal: z.boolean().optional(),
@@ -79,6 +86,8 @@ export const guardianViewSchema = z.object({
   lastName: z.string().nullable(),
   relation: guardianRelation,
   phone: z.string(),
+  whatsappPhone: z.string().nullable(),
+  email: z.string().nullable(),
   isPrimary: z.boolean(),
   isEmergencyContact: z.boolean(),
   canAccessPortal: z.boolean(),

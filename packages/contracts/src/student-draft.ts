@@ -19,6 +19,7 @@ export type DraftFieldKey =
   | "guardianName"
   | "relation"
   | "phone"
+  | "whatsappPhone"
   | "admissionDate"
   | "address"
   | "isNewAdmission"
@@ -60,6 +61,7 @@ export const DRAFT_FIELDS: readonly DraftField[] = [
   { key: "guardianName", label: "Guardian", short: "Guardian", kind: "text", core: true, chatbot: true, code: "guardian" },
   { key: "relation", label: "Relation", short: "Relation", kind: "relation", core: true, chatbot: true, code: "relation" },
   { key: "phone", label: "Phone", short: "Phone", kind: "phone", core: true, chatbot: true, code: "phone" },
+  { key: "whatsappPhone", label: "WhatsApp", short: "WhatsApp", kind: "phone", core: false, chatbot: false, code: "whatsapp" },
   { key: "isNewAdmission", label: "New admission", short: "New adm.", kind: "yesno", core: true, chatbot: false, code: "new" },
   { key: "admissionDate", label: "Admission date", short: "Adm. date", kind: "date", core: true, chatbot: true, code: "doa" },
   { key: "address", label: "Address", short: "Address", kind: "text", core: true, chatbot: true, code: "address" },
@@ -300,7 +302,14 @@ export type ReadRow = {
   admissionDate: string | null;
   isNewAdmission: boolean | null;
   rollNumber: string | null;
-  guardian: { firstName: string; lastName: string | null; relation: DraftRelation; phone: string } | null;
+  guardian: {
+    firstName: string;
+    lastName: string | null;
+    relation: DraftRelation;
+    phone: string;
+    /** Only when it isn't `phone` (ADR-096). */
+    whatsappPhone: string | null;
+  } | null;
   extra: {
     addressLine1: string | null;
     bloodGroup: DraftBloodGroup | null;
@@ -383,9 +392,13 @@ export function readRow(
 
   // The guardian: added only with a name and a phone. Anything less is a note.
   const guardianRaw = cell(values, "guardianName");
-  const phoneRaw = cell(values, "phone");
+  const whatsappRaw = cell(values, "whatsappPhone");
+  const whatsapp = whatsappRaw ? readPhone(whatsappRaw) : null;
+  if (whatsappRaw && !whatsapp) wrong("whatsappPhone", `WhatsApp "${whatsappRaw}" isn't 10 digits`);
+  // A sheet whose only number is the WhatsApp one: that is the phone too.
+  const phoneRaw = cell(values, "phone") || whatsappRaw;
   const phone = phoneRaw ? readPhone(phoneRaw) : null;
-  if (phoneRaw && !phone) {
+  if (phoneRaw && !phone && phoneRaw !== whatsappRaw) {
     const digits = phoneRaw.replace(/\D/g, "").length;
     wrong("phone", `Phone has ${digits} digit${digits === 1 ? "" : "s"}: ${phoneRaw}`);
   }
@@ -400,6 +413,7 @@ export function readRow(
       lastName: g.lastName,
       relation: relation ?? "father",
       phone,
+      whatsappPhone: whatsapp && whatsapp !== phone ? whatsapp : null,
     };
   } else if (guardianRaw && !phoneRaw) {
     problems.push({
@@ -762,7 +776,10 @@ const HEADER_WORDS: Record<string, ExcelTarget> = {
   "phone no": "phone",
   "contact no": "phone",
   contact: "phone",
-  "whatsapp no": "phone",
+  "whatsapp no": "whatsappPhone",
+  "whatsapp number": "whatsappPhone",
+  whatsapp: "whatsappPhone",
+  "whatsapp mobile": "whatsappPhone",
   "new admission": "isNewAdmission",
   new: "isNewAdmission",
   doa: "admissionDate",

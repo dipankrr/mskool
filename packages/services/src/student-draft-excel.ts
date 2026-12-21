@@ -41,6 +41,7 @@ const EXAMPLE: Partial<Record<DraftFieldKey, string | Date>> = {
 const TEXT_KEYS = new Set<DraftFieldKey>([
   "admissionNumber",
   "phone",
+  "whatsappPhone",
   "aadhaarNumber",
   "pincode",
   "rollNumber",

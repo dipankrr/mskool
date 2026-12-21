@@ -4336,3 +4336,32 @@ not the account, so two people sharing one computer share it. Month names and so
 server builds in English (fees month labels, setup step facts, tab titles from page metadata) still
 show English; a reworded server message falls back to English until the map is updated. Bangla on
 paper, if wanted, is a later school setting. The phone app is untouched.
+
+## ADR-096 - Parents' WhatsApp number and email; WhatsApp is a link, not an API
+
+**Context.** WhatsApp is how Indian schools reach parents. Push notifications (ADR-093) reach only
+families with the app. The owner wants WhatsApp on the desk and the phone now, without the
+WhatsApp Business API: a staff member opens the chat and sends from their own number
+(2026-12-21). Some parents keep WhatsApp on a different SIM from the number they give the
+school, and the forms had no place for a parent's email.
+
+**Decision.**
+
+- **`guardians.whatsapp_phone`** (nullable, 10 digits). Null means WhatsApp is on `phone`, the
+  family login. The service never stores a copy of the phone: a WhatsApp number equal to the
+  phone, now or after a phone correction, is saved as null. `guardians.email` (already a column)
+  is now on the forms and in `guardian.add`, `guardian.update` and the guardian view.
+- **Forms** (web Admission page and profile parent dialog; phone Admit and parent form) show
+  "WhatsApp on this number", ticked by default; unticking asks for the other number. Email is
+  optional. Add many and the onboarding sheet gain a WhatsApp column (not shown by default); a
+  "WhatsApp no" header fills it, and a sheet whose only number is the WhatsApp one uses it as the
+  phone.
+- **Messages are wa.me links** with the text filled in (`@repo/contracts/whatsapp`:
+  `whatsappDigits` picks the WhatsApp number, else the phone, Indian mobiles only; `whatsappLink`
+  builds the link). On a phone it opens the WhatsApp app; on a computer WhatsApp Desktop or Web.
+  The server sends nothing and records nothing.
+
+**Accepted.** Nothing shows whether a message was sent or read. It goes from whichever number the
+staff member's WhatsApp is on. A parent's WhatsApp and email are staff-kept; the family app does
+not show or edit them. Which screens get Share and Reminder buttons is a separate list, decided
+with the owner.
