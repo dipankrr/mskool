@@ -1,6 +1,8 @@
 /**
- * Sign-in strings that live in this folder (the rest are in lib/copy.ts
- * under `auth`). Bangla twin in `copy.bn.ts`; `pickCopy` picks (lib/i18n.ts).
+ * Sign-in strings that live in this folder (the family steps still read a few
+ * from lib/copy.ts under `auth`). Bangla twin in `copy.bn.ts`; `pickCopy`
+ * picks (lib/i18n.ts). Staff wording follows the phone app's staff sign-in
+ * (apps/mobile/src/screens/auth/staff-sign-in.tsx) so both say the same thing.
  */
 import { pickCopy } from "@/lib/i18n";
 
@@ -9,7 +11,68 @@ import { authCopyBn } from "./copy.bn";
 const authCopyEn = {
   phoneTenDigits: "A phone number is 10 digits.",
   phoneNumber: "Phone number",
-  forgotPassword: "Forgot it? Ask the office for a new code.",
+
+  // The brand side of the page.
+  heroTitle: "Your whole school, on one desk.",
+  heroLead: "Students, attendance, fees, exams and staff, all in one place for the school office.",
+  peekAttendance: "Attendance",
+  peekAttendanceNote: "Class 8 A marked",
+  peekFees: "Fees",
+  peekFeesNote: "Receipt ready",
+  peekResults: "Results",
+  peekResultsNote: "Marks are out",
+
+  // Staff: phone step.
+  staffTitle: "Sign in",
+  staffLead: "Use the phone number your school has for you.",
+  continue: "Continue",
+  newHere: "New here? The school office gives you a 6-digit joining code. We'll ask for it next.",
+
+  // Staff: password step.
+  welcomeBack: "Welcome back",
+  change: "Change",
+  password: "Password",
+  showPassword: "Show password",
+  hidePassword: "Hide password",
+  forgot: "Forgot password?",
+  forgotBody: "Ask your school office for a new joining code. You'll set a new password with it.",
+  haveCode: "I have a code from the office",
+  signIn: "Sign in",
+  signingIn: "Signing in…",
+
+  // Staff: code and new password steps.
+  stepOf: (at: number, of: number) => `Step ${at} of ${of}`,
+  codeTitle: "Enter your joining code",
+  codeLead: "The 6-digit code your school office sent you.",
+  codeLabel: "Joining code",
+  codeHint: "A code works once and lasts 7 days.",
+  next: "Next",
+  newPasswordTitle: "Choose a password",
+  newPasswordLead: "You'll use it with your phone number every time you sign in.",
+  newPassword: "New password",
+  again: "Type it again",
+  ruleLength: (n: number) => `${n} or more characters`,
+  ruleNumber: "At least one number",
+  ruleMatch: "Both match",
+  setPassword: "Set password and sign in",
+  back: "Back",
+
+  // Staff: what can go wrong.
+  paused: "Your school has paused your access. Talk to the office.",
+  wrongPassword: "That password doesn't match this phone number.",
+  badCode:
+    "That code doesn't match this phone number, or it has expired. Ask your school office for a new code.",
+  tooMany: "Too many tries. Wait a while, then try again.",
+  network: "Couldn't reach the school. Check your connection and try again.",
+  passwordRule: (n: number) => `Use at least ${n} characters.`,
+
+  // The family door.
+  familyDoorTitle: "Parent or student?",
+  familyDoorBody: "Sign in with the phone number linked to your child.",
+  familyTitle: "Family sign in",
+  backToStaff: "Staff sign in",
+
+  footer: "Accounts are made by your school. There is no sign-up.",
 };
 
 export type AuthCopyEn = typeof authCopyEn;

@@ -1,0 +1,233 @@
+"use client";
+import { useRef, useState } from "react";
+import { AlertCircleIcon, CheckIcon, EyeIcon, EyeOffIcon } from "lucide-react";
+
+import { cn } from "@/lib/utils";
+import { authCopy } from "@/features/auth/copy";
+
+/**
+ * Small pieces the sign-in steps share. Fields here are taller (48px) than the
+ * desk's 36px: this is a page people meet once a day, often on a laptop
+ * trackpad or a phone browser, and it should feel calm and easy to hit.
+ */
+
+const shell =
+  "flex h-12 w-full items-center rounded-xl border border-input bg-card transition-[border-color,box-shadow] duration-150 hover:border-[rgb(16_24_40/0.24)] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/20 has-[input[aria-invalid=true]]:border-destructive has-[input[aria-invalid=true]]:ring-[3px] has-[input[aria-invalid=true]]:ring-destructive/15";
+
+const bare =
+  "h-full min-w-0 flex-1 bg-transparent px-3.5 text-[15px] text-foreground outline-none placeholder:text-faint";
+
+export function FieldLabel({ htmlFor, children }: { htmlFor: string; children: React.ReactNode }) {
+  return (
+    <label htmlFor={htmlFor} className="mb-1.5 block text-[13px] font-medium text-ink-2">
+      {children}
+    </label>
+  );
+}
+
+/** +91 then the digits, as people write them. */
+export function PhoneInput({
+  invalid,
+  className,
+  ...props
+}: React.ComponentProps<"input"> & { invalid?: boolean }) {
+  return (
+    <div className={cn(shell, className)}>
+      <span className="flex h-full items-center border-r border-border pr-3 pl-3.5 text-[15px] font-medium text-ink-2 tabular-nums">
+        +91
+      </span>
+      <input
+        type="tel"
+        inputMode="numeric"
+        aria-invalid={invalid ? true : undefined}
+        className={cn(bare, "tabular-nums tracking-[0.01em]")}
+        {...props}
+      />
+    </div>
+  );
+}
+
+export function TextInput({
+  invalid,
+  className,
+  ...props
+}: React.ComponentProps<"input"> & { invalid?: boolean }) {
+  return (
+    <div className={cn(shell, className)}>
+      <input aria-invalid={invalid ? true : undefined} className={bare} {...props} />
+    </div>
+  );
+}
+
+/** A password field with a show/hide eye; typing a long new password blind is a common slip. */
+export function PasswordInput({
+  invalid,
+  className,
+  ...props
+}: Omit<React.ComponentProps<"input">, "type"> & { invalid?: boolean }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className={cn(shell, className)}>
+      <input
+        type={shown ? "text" : "password"}
+        aria-invalid={invalid ? true : undefined}
+        className={bare}
+        {...props}
+      />
+      <button
+        type="button"
+        onClick={() => setShown((s) => !s)}
+        aria-label={shown ? authCopy.hidePassword : authCopy.showPassword}
+        aria-pressed={shown}
+        className="mr-1.5 grid size-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
+      >
+        {shown ? <EyeOffIcon className="size-[18px]" /> : <EyeIcon className="size-[18px]" />}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Six boxes over ONE real input, so paste, autofill and the phone's
+ * one-time-code suggestion all work. Clicking anywhere on the row focuses it.
+ */
+export function CodeBoxes({
+  value,
+  onChange,
+  onComplete,
+  invalid,
+  id,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  onComplete?: () => void;
+  invalid?: boolean;
+  id: string;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [focused, setFocused] = useState(false);
+  return (
+    <div className="relative" onClick={() => ref.current?.focus()}>
+      <div className="grid grid-cols-6 gap-2" aria-hidden>
+        {Array.from({ length: 6 }, (_, i) => {
+          const active = focused && i === Math.min(value.length, 5);
+          const filled = i < value.length;
+          return (
+            <div
+              key={i}
+              className={cn(
+                "grid h-14 place-items-center rounded-xl border bg-card font-heading text-[24px] font-semibold tabular-nums text-foreground transition-[border-color,box-shadow,transform] duration-150",
+                invalid
+                  ? "border-destructive ring-[3px] ring-destructive/15"
+                  : active
+                    ? "border-ring ring-[3px] ring-ring/20"
+                    : filled
+                      ? "border-[rgb(16_24_40/0.24)]"
+                      : "border-input",
+              )}
+            >
+              {value[i] ?? (active ? <span className="h-6 w-px animate-pulse bg-foreground/60" /> : "")}
+            </div>
+          );
+        })}
+      </div>
+      <input
+        ref={ref}
+        id={id}
+        value={value}
+        onChange={(event) => {
+          const next = event.target.value.replace(/\D/g, "").slice(0, 6);
+          onChange(next);
+          if (next.length === 6 && value.length < 6) onComplete?.();
+        }}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={6}
+        autoFocus
+        aria-invalid={invalid ? true : undefined}
+        className="absolute inset-0 h-full w-full cursor-text opacity-0"
+      />
+    </div>
+  );
+}
+
+/** The two dots over the joining steps. */
+export function StepDots({ at, of }: { at: number; of: number }) {
+  return (
+    <div className="mb-5 flex items-center gap-2.5" aria-label={authCopy.stepOf(at, of)}>
+      <div className="flex gap-1.5">
+        {Array.from({ length: of }, (_, i) => (
+          <span
+            key={i}
+            className={cn(
+              "h-1.5 rounded-full transition-all duration-300",
+              i + 1 === at ? "w-8 bg-primary" : i + 1 < at ? "w-5 bg-primary/40" : "w-5 bg-foreground/10",
+            )}
+          />
+        ))}
+      </div>
+      <span className="text-[12px] font-medium text-muted-foreground">{authCopy.stepOf(at, of)}</span>
+    </div>
+  );
+}
+
+export function Rule({ done, label }: { done: boolean; label: string }) {
+  return (
+    <li className={cn("flex items-center gap-2 text-[13px] transition-colors", done ? "text-foreground" : "text-muted-foreground")}>
+      <span
+        className={cn(
+          "grid size-[18px] place-items-center rounded-full border-[1.5px] transition-colors",
+          done ? "border-primary bg-primary text-primary-foreground" : "border-foreground/15",
+        )}
+      >
+        {done ? <CheckIcon className="size-3" strokeWidth={3} /> : null}
+      </span>
+      {label}
+    </li>
+  );
+}
+
+export function FormError({ children }: { children: React.ReactNode }) {
+  if (!children) return null;
+  return (
+    <div
+      role="alert"
+      className="flex gap-2.5 rounded-xl bg-danger-tint px-3.5 py-3 text-[13px] leading-snug text-danger animate-in fade-in slide-in-from-top-1 duration-200"
+    >
+      <AlertCircleIcon className="mt-px size-4 shrink-0" />
+      <span>{children}</span>
+    </div>
+  );
+}
+
+/** Heading block every step opens with. */
+export function StepHead({ title, lead }: { title: string; lead?: React.ReactNode }) {
+  return (
+    <div className="mb-7">
+      <h1 className="font-heading text-[30px] leading-[1.1] font-semibold tracking-[-0.02em] text-foreground">
+        {title}
+      </h1>
+      {lead ? <div className="mt-2 text-[15px] leading-relaxed text-muted-foreground">{lead}</div> : null}
+    </div>
+  );
+}
+
+/** "+91 98765 43210 · Change" under a step's heading. */
+export function PhoneChip({ digits, onChange }: { digits: string; onChange: () => void }) {
+  return (
+    <div className="mt-3 inline-flex items-center gap-1 rounded-full border border-border bg-card py-1 pr-1 pl-3 text-[13px] shadow-[0_1px_2px_rgb(16_24_40/0.04)]">
+      <span className="font-medium text-ink-2 tabular-nums">
+        +91 {digits.slice(0, 5)} {digits.slice(5)}
+      </span>
+      <button
+        type="button"
+        onClick={onChange}
+        className="rounded-full px-2.5 py-0.5 font-medium text-primary transition-colors hover:bg-primary-tint"
+      >
+        {authCopy.change}
+      </button>
+    </div>
+  );
+}

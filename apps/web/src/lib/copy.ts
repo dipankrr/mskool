@@ -164,27 +164,11 @@ export const copyEn = {
   },
 
   auth: {
-    signInTitle: "Sign in",
-    signInSubtitle: "Use the email address your school gave you.",
     email: "Email",
     password: "Password",
-    forgotPassword: "Forgot your password?",
-    signIn: "Sign in",
-    signingIn: "Signing in…",
     signedIn: "Signed in.",
-    /**
-     * There is no sign-up. Accounts are issued by the school (ADR-021), and a
-     * visitor who cannot get in needs to know who to ask, not a link that fails.
-     */
-    noSelfSignUp:
-      "Accounts are issued by your school. Contact your administrator if you cannot sign in.",
-    // The family tab (ADR-007): parents sign in by phone.
-    familyTab: "Family",
-    staffTab: "Staff",
-    phone: "Phone number",
-    phoneError: "10 digits.",
-    continue: "Continue",
-    useDifferentNumber: "Use a different number",
+    // The family sign-in (ADR-007): parents sign in by phone. Staff sign-in
+    // strings live in features/auth/copy.ts.
     admissionNumber: "Admission number",
     dateOfBirth: "Date of birth",
     choosePassword: "Choose a password",

@@ -116,22 +116,9 @@ export const copyBn: Translation<CopyEn> = {
   },
 
   auth: {
-    signInTitle: "লগইন",
-    signInSubtitle: "স্কুল যে ইমেল দিয়েছে সেটা দিয়ে লগইন করুন।",
     email: "ইমেল",
     password: "পাসওয়ার্ড",
-    forgotPassword: "পাসওয়ার্ড ভুলে গেছেন?",
-    signIn: "লগইন",
-    signingIn: "লগইন হচ্ছে…",
     signedIn: "লগইন হয়ে গেছে।",
-    noSelfSignUp:
-      "অ্যাকাউন্ট স্কুল থেকে দেওয়া হয়। লগইন করতে না পারলে আপনার অ্যাডমিনকে বলুন।",
-    familyTab: "পরিবার",
-    staffTab: "স্টাফ",
-    phone: "ফোন নম্বর",
-    phoneError: "10 ডিজিট দিন।",
-    continue: "এগিয়ে যান",
-    useDifferentNumber: "অন্য নম্বর দিন",
     admissionNumber: "ভর্তি নং",
     dateOfBirth: "জন্ম তারিখ",
     choosePassword: "পাসওয়ার্ড দিন",
