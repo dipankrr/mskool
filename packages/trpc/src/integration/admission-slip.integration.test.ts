@@ -24,6 +24,9 @@ import { beforeAll, describe, expect, it } from "vitest";
  */
 const RUN = `as-${randomUUID().slice(0, 8)}`;
 
+/** A printer who may not send codes. */
+const NOBODY = { userId: "nobody", canIssueCodes: false };
+
 type Scope = Parameters<typeof admissionSlipService.summary>[0];
 const w = {} as { scope: Scope; otherScope: Scope; yearId: string; classId: string; adminId: string; today: string };
 
@@ -163,6 +166,7 @@ describe("admission slip", () => {
       w.scope,
       { studentIds: [s.id], layout: "two", fees: "admission" },
       true,
+      NOBODY,
     );
     expect(doc.slips).toBe(1);
     expect(doc.sheets).toBe(1);
@@ -183,9 +187,9 @@ describe("admission slip", () => {
     const summary = await admissionSlipService.summary(w.scope, s.id, false);
     expect(summary.fees).toBeNull();
     await expect(
-      admissionSlipService.document(w.scope, { studentIds: [s.id], layout: "two", fees: "admission" }, false),
+      admissionSlipService.document(w.scope, { studentIds: [s.id], layout: "two", fees: "admission" }, false, NOBODY),
     ).rejects.toThrow("fee reports");
-    const doc = await admissionSlipService.document(w.scope, { studentIds: [s.id], layout: "one", fees: "none" }, false);
+    const doc = await admissionSlipService.document(w.scope, { studentIds: [s.id], layout: "one", fees: "none" }, false, NOBODY);
     expect(doc.html).not.toContain('class="ft"');
   }, 120_000);
 
@@ -208,7 +212,7 @@ describe("admission slip", () => {
     const s = await admitted("FOREIGN");
     await expect(admissionSlipService.summary(w.otherScope, s.id, true)).rejects.toThrow("not found");
     await expect(
-      admissionSlipService.document(w.otherScope, { studentIds: [s.id], layout: "two", fees: "none" }, false),
+      admissionSlipService.document(w.otherScope, { studentIds: [s.id], layout: "two", fees: "none" }, false, NOBODY),
     ).rejects.toThrow("not found");
     expect((await admissionSlipService.list(w.otherScope, { from: w.today, to: w.today }, true)).students).toEqual([]);
   }, 120_000);

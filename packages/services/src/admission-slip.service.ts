@@ -24,16 +24,17 @@ import {
   students,
 } from "@repo/db/schema";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, notInArray } from "drizzle-orm";
-import QRCode from "qrcode";
 import { requireSchoolId } from "./academic.service";
 import { periodOf, slipFitSummary, type SlipFeeItem } from "./admission-slip-documents/lines";
-import { renderAdmissionSlips, type SlipSchool, type SlipStudent } from "./admission-slip-documents/render";
+import { renderAdmissionSlips, type SlipJoin, type SlipSchool, type SlipStudent } from "./admission-slip-documents/render";
 import { todayInIst } from "./enrollment-status";
+import { familyAppQr, familyCodePrintService } from "./family-code-print.service";
 import { fileNameOf } from "./fee-documents/html";
 import { feeDocumentsService } from "./fee-documents.service";
 import { feesBillingService } from "./fees-billing.service";
 import { fromCents, toCents } from "./fees-maths";
 import { idCardPrintService } from "./id-card-print.service";
+import { normalizePhone } from "./phone";
 import { refuse } from "./service-error";
 import { storageService } from "./storage.service";
 
@@ -54,9 +55,6 @@ import { storageService } from "./storage.service";
  * Previous-session dues come first. Amounts only for staff with
  * `fee_report:read`; everyone else prints the slip without fees.
  */
-
-/** Where the slip's QR sends a parent. The app's listing on Google Play. */
-export const APP_STORE_URL = "https://play.google.com/store/apps/details?id=in.mskool.school";
 
 const RELATION: Record<string, string> = {
   father: "Father",
@@ -430,7 +428,13 @@ export class AdmissionSlipService {
     scope: DataScope,
     input: AdmissionSlipDocumentInput,
     canSeeFees: boolean,
+    /** Who prints, and whether they may send families a code. */
+    actor: { userId: string; canIssueCodes: boolean },
   ): Promise<AdmissionSlipDocument> {
+    const code = input.code ?? "none";
+    if (code !== "none" && !actor.canIssueCodes) {
+      throw refuse("BAD_REQUEST", "Printing a joining code needs access to family logins.");
+    }
     if (input.fees !== "none" && !canSeeFees) {
       throw refuse("BAD_REQUEST", "Printing fees on the slip needs access to fee reports.");
     }
@@ -446,7 +450,7 @@ export class AdmissionSlipService {
         .from(studentPhotos)
         .where(inArray(studentPhotos.studentId, ids)),
       input.fees === "none" ? Promise.resolve(new Map<string, string[]>()) : this.receiptsToday(scope.organizationId, ids, today),
-      QRCode.toString(APP_STORE_URL, { type: "svg", margin: 0, errorCorrectionLevel: "M" }),
+      familyAppQr(),
     ]);
     const photoOf = new Map(photos.map((row) => [row.studentId, row.objectId]));
 
@@ -478,6 +482,7 @@ export class AdmissionSlipService {
             photoDataUri: objectId ? await idCardPrintService.dataUri(scope.organizationId, objectId, "photo") : null,
             family: members.map(({ relation, name, phone, occupation }) => ({ relation, name, phone, occupation })),
             signInPhone: members.find((member) => member.portal)?.phone ?? members[0]?.phone ?? null,
+            join: null,
             items,
             receiptsToday: receipts.get(id) ?? [],
           });
@@ -486,6 +491,8 @@ export class AdmissionSlipService {
     }
 
     const ordered = ids.map((id) => slips.get(id)!);
+    // Last of the reads: a failure above must not cost a family its working code.
+    const made = code === "none" ? new Map<string, string>() : await this.joinCodes(scope, actor.userId, ordered, code, input.made);
     const rendered = renderAdmissionSlips({
       school,
       students: ordered,
@@ -506,7 +513,42 @@ export class AdmissionSlipService {
       slips: rendered.slips,
       sheets: rendered.sheets,
       fullPage: rendered.fullPage,
+      codes: [...made].map(([phone, value]) => ({ phone, code: value })),
+      codesOut: new Set(ordered.flatMap((slip) => (slip.join?.kind === "out" ? [slip.signInPhone] : []))).size,
     };
+  }
+
+  /**
+   * Puts each family's joining code on its slips (ADR-100), for the parent the
+   * slip tells to sign in. Brothers and sisters admitted together share a
+   * login, so they share the code. Returns the codes by phone.
+   */
+  private async joinCodes(
+    scope: DataScope,
+    actorUserId: string,
+    slips: SlipStudent[],
+    mode: "new" | "replace",
+    again: AdmissionSlipDocumentInput["made"],
+  ): Promise<Map<string, string>> {
+    const { families } = await familyCodePrintService.families(scope, { studentIds: slips.map((slip) => slip.studentId) });
+    const phoneOf = (slip: SlipStudent) => (slip.signInPhone ? normalizePhone(slip.signInPhone) : null);
+    // A family is only this slip's when its login still covers this child: a revoked child stays out.
+    const familyOf = (slip: SlipStudent) =>
+      families.find((row) => row.phone === phoneOf(slip) && row.children.some((child) => child.studentId === slip.studentId));
+    const wanted = [...new Set(slips.flatMap((slip) => familyOf(slip) ?? []))];
+    const codes = await familyCodePrintService.issue(scope, actorUserId, wanted, { replaceOpen: mode === "replace", made: again });
+    for (const slip of slips) {
+      const family = familyOf(slip);
+      if (!family) continue;
+      const issued = codes.get(family.phone);
+      const join: SlipJoin = issued
+        ? { kind: family.hasPassword ? "add" : "code", code: issued.code, until: issued.until }
+        : family.state === "joined"
+          ? { kind: "joined" }
+          : { kind: "out" };
+      slip.join = join;
+    }
+    return new Map([...codes].map(([phone, row]) => [phone, row.code]));
   }
 
   /** The school as it prints on the slip: the fee documents' logo and the branch's own address. */

@@ -31,6 +31,7 @@ const student: SlipStudent = {
   photoDataUri: null,
   family: [{ relation: "Mother", name: "Neha Sharma", phone: "9832041177", occupation: null }],
   signInPhone: "9832041177",
+  join: null,
   items: [due("Admission fee", "2026-12-03", 5000, 5000), due("Tuition", "2027-01-10", 1500, 0, 1)],
   receiptsToday: ["R-0871"],
 };
@@ -102,5 +103,19 @@ describe("renderAdmissionSlips", () => {
     const doc = renderAdmissionSlips({ ...base, students: [student, { ...student, studentId: "s2" }] });
     expect(doc.sheets).toBe(2);
     expect(count(doc.html, "page break")).toBe(1);
+  });
+
+  it("the joining code is on the parent's copy only", () => {
+    const doc = renderAdmissionSlips({ ...base, students: [{ ...student, join: { kind: "code", code: "042917", until: "2027-02-21" } }] });
+    expect(count(doc.html, "042 917")).toBe(1);
+    expect(doc.html.indexOf("042 917")).toBeLessThan(doc.html.indexOf("OFFICE COPY"));
+    expect(doc.html).toContain("21 Feb 2027");
+  });
+
+  it("says what to do when a code is already out, or the parent has joined", () => {
+    const say = (kind: "out" | "joined") => renderAdmissionSlips({ ...base, students: [{ ...student, join: { kind } }] }).html;
+    expect(say("out")).toContain("already given you");
+    expect(say("joined")).toContain("your password");
+    expect(renderAdmissionSlips(base).html).toContain("ask the school office for a joining code");
   });
 });

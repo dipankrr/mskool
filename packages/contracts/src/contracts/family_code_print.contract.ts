@@ -63,8 +63,34 @@ export const familyCodeListSchema = z.object({
 });
 export type FamilyCodeList = z.infer<typeof familyCodeListSchema>;
 
+/** How the slips look. The office picks; the browser remembers. */
+export const familySlipLookSchema = z.object({
+  language: z.enum(["en", "bn"]),
+  perSheet: z.literal([4, 6, 8, 10, 12]),
+  colour: z.boolean(),
+  /** A row naming homework, attendance, fees and results. */
+  features: z.boolean(),
+  /** A hand-out list to sign, after the slips. It never shows a code. */
+  list: z.boolean(),
+});
+export type FamilySlipLook = z.infer<typeof familySlipLookSchema>;
+
+/**
+ * A code the caller has just been given, sent back to print the same slip
+ * again. The server checks it against the stored hash; one that no longer
+ * works is ignored.
+ */
+export const madeFamilyCodeSchema = z.object({
+  phone: z.string().regex(/^\d{10}$/),
+  code: z.string().regex(/^\d{6}$/),
+});
+export type MadeFamilyCode = z.infer<typeof madeFamilyCodeSchema>;
+const madeCodes = z.array(madeFamilyCodeSchema).max(FAMILY_CODE_PRINT_LIMIT);
+
 export const familyCodePrintInput = z.object({
   pick,
+  look: familySlipLookSchema,
+  made: madeCodes.optional(),
   phones: z.array(z.string().regex(/^\d{10}$/)).min(1).max(FAMILY_CODE_PRINT_LIMIT),
   /** Also make codes for parents whose code still works, cancelling it. */
   replaceOpen: z.boolean(),
@@ -80,6 +106,11 @@ export const familyCodePrintSchema = z.object({
   sheets: z.number().int(),
   /** Asked for but left out: joined, or given a code, since the list was read. */
   skipped: z.number().int(),
-  expiresAt: z.string(),
+  /** The codes on these pages, to send back for a reprint. Never stored. */
+  codes: z.array(madeFamilyCodeSchema),
 });
 export type FamilyCodePrint = z.infer<typeof familyCodePrintSchema>;
+
+/** One sheet of made-up families in the chosen look: dots for the code, nothing made. */
+export const familySlipPreviewInput = z.object({ look: familySlipLookSchema });
+export const familySlipPreviewSchema = z.object({ html: z.string() });

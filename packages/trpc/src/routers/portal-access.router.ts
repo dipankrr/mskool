@@ -5,6 +5,8 @@ import {
   familyCodeListSchema,
   familyCodePrintInput,
   familyCodePrintSchema,
+  familySlipPreviewInput,
+  familySlipPreviewSchema,
   issueFamilyCodeInput,
   portalAccessSelectSchema,
   portalLinkStatusSchema,
@@ -87,6 +89,12 @@ export const portalAccessRouter = {
     .input(familyCodeListInput)
     .output(familyCodeListSchema)
     .query(({ ctx, input }) => familyCodePrintService.list(ctx.scope, input.pick)),
+
+  /** A sample sheet in the chosen look. Makes no codes. */
+  previewCodeSlips: staffProcedure("portal_access:activate")
+    .input(familySlipPreviewInput)
+    .output(familySlipPreviewSchema)
+    .query(({ ctx, input }) => familyCodePrintService.preview(ctx.scope, input.look)),
 
   /** Makes a code per ticked family and returns the slips to print (ADR-100). */
   printCodeSlips: staffProcedure("portal_access:activate")

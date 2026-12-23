@@ -1,3 +1,4 @@
+import { FAMILY_APP_HOST } from "../family-app-link";
 import { A4, esc, longDate } from "../fee-documents/html";
 import { fitSlip, plainAmount, type FontStep, type SlipFeeItem, type SlipLine } from "./lines";
 
@@ -28,6 +29,15 @@ export type SlipFamilyMember = {
   occupation: string | null;
 };
 
+/** What the parent's copy says about signing in; null when nothing was asked or found. */
+export type SlipJoin =
+  | { kind: "code"; code: string; until: string }
+  /** Signs in already; the code adds this child. */
+  | { kind: "add"; code: string; until: string }
+  /** A code given earlier still works. */
+  | { kind: "out" }
+  | { kind: "joined" };
+
 export type SlipStudent = {
   studentId: string;
   name: string;
@@ -45,6 +55,7 @@ export type SlipStudent = {
   family: SlipFamilyMember[];
   /** The phone the family signs in with, printed on the parent's copy. */
   signInPhone: string | null;
+  join: SlipJoin | null;
   items: SlipFeeItem[];
   receiptsToday: string[];
 };
@@ -55,7 +66,7 @@ export type SlipRenderInput = {
   layout: "two" | "one";
   fees: "admission" | "instalments" | "none";
   today: string;
-  /** The app's store link as an SVG QR, or null to leave the app box out. */
+  /** The app's link as an SVG QR, or null to leave the app box out. */
   appQrSvg: string | null;
 };
 
@@ -125,9 +136,13 @@ table.ft tr.tot td{border-top:1.5pt solid #111;border-bottom:1.5pt solid #111;fo
 .app{margin-top:5pt;display:flex;gap:9pt;align-items:center;border:1pt solid #111;padding:3pt 8pt}
 .app .qr{width:30pt;height:30pt;flex:none}
 .app .qr svg{width:100%;height:100%;display:block}
-.app .t{font-size:9pt;font-weight:800}
+.app .x{min-width:0}
+.app .t{font-size:9pt;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .app .s{font-size:8pt;color:#333;margin-top:1pt;line-height:1.3}
 .app .s b{color:#111}
+.app .code{margin-left:auto;flex:none;border:1.5pt solid #111;border-radius:3pt;padding:2pt 9pt;text-align:center}
+.app .code small{display:block;font-size:6.5pt;font-weight:800;letter-spacing:.8pt}
+.app .code b{font-size:15pt;font-weight:800;letter-spacing:1.5pt;line-height:1.1;white-space:nowrap}
 .sig{margin-top:auto;display:flex;align-items:flex-end;justify-content:space-between;gap:14pt;padding-top:14pt;font-size:8.5pt}
 .sig>div{flex:1;text-align:center;border-top:1pt solid #111;padding-top:2pt}
 .sec{margin-top:14pt;font-size:8.5pt;font-weight:800;letter-spacing:1.3pt;text-transform:uppercase;display:flex;align-items:center;gap:8pt}
@@ -297,13 +312,24 @@ function feesBlock(
 function appBox(input: SlipRenderInput, student: SlipStudent): string {
   if (!input.appQrSvg) return "";
   const first = student.name.split(/\s+/)[0] ?? student.name;
-  // Joining needs a code from the office (ADR-097); this slip does not carry one.
-  const signIn = student.signInPhone
-    ? `Sign in with <b>${esc(student.signInPhone)}</b>. The first time, enter the joining code from the school office, then choose a password.`
-    : "Ask the school office for a joining code to sign in the first time.";
-  return `<div class="app"><span class="qr">${input.appQrSvg}</span><div><div class="t">Get the mskool app for ${esc(
+  const open = `Scan, or open <b>${FAMILY_APP_HOST}</b>, and tap Student / Parent.`;
+  const phone = student.signInPhone ? `<b>${esc(student.signInPhone)}</b>` : "the parent's phone number";
+  const join = student.join;
+  const ends = join && "until" in join ? ` The code works once, till <b>${esc(longDate(join.until))}</b>.` : "";
+  const how =
+    join?.kind === "code"
+      ? `${open} Enter ${phone}, then the code, and choose a password.${ends}`
+      : join?.kind === "add"
+        ? `Sign in with ${phone} as usual, tap Profile, then Add another child, and enter the code.${ends}`
+        : join?.kind === "joined"
+          ? `${open} Sign in with ${phone} and your password.`
+          : join?.kind === "out"
+            ? `${open} Enter ${phone}, then the joining code the school has already given you. Lost it? Ask the office for a new one.`
+            : `${open} Enter ${phone}. The first time, ask the school office for a joining code, then choose a password.`;
+  const code = join && "code" in join ? `<div class="code"><small>JOINING CODE</small><b>${esc(`${join.code.slice(0, 3)} ${join.code.slice(3)}`)}</b></div>` : "";
+  return `<div class="app"><span class="qr">${input.appQrSvg}</span><div class="x"><div class="t">${esc(
     first,
-  )}'s homework, results, attendance and fees</div><div class="s">Scan to install from Google Play. ${signIn}</div></div></div>`;
+  )}'s homework, attendance, fees and results on your phone</div><div class="s">${how}</div></div>${code}</div>`;
 }
 
 function signatures(copy: "parent" | "office" | null): string {

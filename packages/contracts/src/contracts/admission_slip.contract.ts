@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { madeFamilyCodeSchema } from "./family_code_print.contract";
 import { imageRefSchema } from "./storage.contract";
 
 /**
@@ -27,6 +28,15 @@ export type AdmissionSlipLayout = z.infer<typeof admissionSlipLayoutSchema>;
  */
 export const admissionSlipFeesSchema = z.enum(["admission", "instalments", "none"]);
 export type AdmissionSlipFees = z.infer<typeof admissionSlipFeesSchema>;
+
+/**
+ * The family app's joining code on the parent's copy (ADR-100):
+ *   none     no code; the slip says to ask the office
+ *   new      a code for parents with none; one already out is left working
+ *   replace  a new code for every parent who hasn't joined; old ones stop
+ */
+export const admissionSlipCodeSchema = z.enum(["none", "new", "replace"]);
+export type AdmissionSlipCode = z.infer<typeof admissionSlipCodeSchema>;
 
 /** One student, for the Done screen and the profile: what the slip will say about fees. */
 export const admissionSlipSummaryInput = z.object({ studentId: z.uuid() });
@@ -96,6 +106,10 @@ export const admissionSlipDocumentInput = z.object({
   studentIds: z.array(z.uuid()).min(1).max(ADMISSION_SLIP_PRINT_LIMIT),
   layout: admissionSlipLayoutSchema,
   fees: admissionSlipFeesSchema,
+  /** Left out by phones on an older version: no code. */
+  code: admissionSlipCodeSchema.optional(),
+  /** Codes this caller was given for these slips, to print again unchanged. */
+  made: z.array(madeFamilyCodeSchema).max(ADMISSION_SLIP_PRINT_LIMIT).optional(),
 });
 export type AdmissionSlipDocumentInput = z.infer<typeof admissionSlipDocumentInput>;
 
@@ -108,5 +122,8 @@ export const admissionSlipDocumentSchema = z.object({
   sheets: z.number().int(),
   /** Students asked for on half A4 whose fees needed a full page. */
   fullPage: z.number().int(),
+  codes: z.array(madeFamilyCodeSchema),
+  /** Parents whose slip says "use the code you were given": it still works. */
+  codesOut: z.number().int(),
 });
 export type AdmissionSlipDocument = z.infer<typeof admissionSlipDocumentSchema>;

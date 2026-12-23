@@ -4,6 +4,8 @@ import type {
   FamilyCodePrint,
   FamilyCodePrintInput,
   FamilyCodeRow,
+  FamilySlipLook,
+  MadeFamilyCode,
 } from "@repo/contracts";
 import type { DataScope } from "@repo/authz";
 import { db } from "@repo/db";
@@ -24,9 +26,9 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNull, lt } from "drizzle-orm";
 import QRCode from "qrcode";
 import { requireSchoolId } from "./academic.service";
-import { APP_STORE_URL } from "./admission-slip.service";
-import { ENROLLED_STATUSES } from "./enrollment-status";
-import { renderFamilySlips } from "./family-code-documents/render";
+import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
+import { FAMILY_APP_URL } from "./family-app-link";
+import { renderFamilySlips, type FamilySlip } from "./family-code-documents/render";
 import { fileNameOf } from "./fee-documents/html";
 import { feeDocumentsService } from "./fee-documents.service";
 import { normalizePhone } from "./phone";
@@ -58,8 +60,10 @@ import { storageService } from "./storage.service";
 const BATCH = 8;
 
 type ClassPick = FamilyCodePrintInput["pick"];
+/** A class of a session, or named students in the order given. */
+type Target = ClassPick | { studentIds: string[] };
 type Executor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
-type Family = FamilyCodeRow & {
+export type Family = FamilyCodeRow & {
   userId: string | null;
   /** Children here with no live link yet: the print makes a pending one. */
   unlinked: { studentId: string; guardianId: string }[];
@@ -68,13 +72,20 @@ type Family = FamilyCodeRow & {
 const fullName = (row: { firstName: string; middleName?: string | null; lastName: string | null }) =>
   [row.firstName, row.middleName, row.lastName].filter(Boolean).join(" ");
 
+/** The calendar day in India a moment falls on. */
+const indiaDay = (at: Date) => new Date(at.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
+
+export const familyAppQr = () => QRCode.toString(FAMILY_APP_URL, { type: "svg", margin: 0, errorCorrectionLevel: "M" });
+
 export class FamilyCodePrintService {
-  private async families(scope: DataScope, pick: ClassPick): Promise<{ families: Family[]; missing: FamilyCodeList["missing"] }> {
+  /** Reads only. Students from another branch, or not current, are simply not there. */
+  async families(scope: DataScope, target: Target): Promise<{ families: Family[]; missing: FamilyCodeList["missing"] }> {
     const schoolId = requireSchoolId(scope);
 
     // Every current student of the branch this session: the class picks from
     // it, and brothers and sisters in other classes are named from it.
-    const enrolled = await db
+    const pick = "studentIds" in target ? null : target;
+    const enrolled = !pick ? await this.branchStudents(scope, schoolId) : await db
       .select({
         studentId: students.id,
         firstName: students.firstName,
@@ -117,10 +128,12 @@ export class FamilyCodePrintService {
     const natural = (a: string | null, b: string | null) =>
       (a ?? "\uffff").localeCompare(b ?? "\uffff", undefined, { numeric: true });
     // Section, then roll: the order a class teacher hands them out in.
-    const picked = enrolled
-      .filter((row) => row.classId === pick.classId && (!pick.sectionId || row.sectionId === pick.sectionId))
-      .map((row) => childOf.get(row.studentId)!)
-      .sort((a, b) => natural(a.sectionName, b.sectionName) || natural(a.rollNumber, b.rollNumber) || a.name.localeCompare(b.name));
+    const picked = !pick
+      ? (target as { studentIds: string[] }).studentIds.flatMap((id) => childOf.get(id) ?? [])
+      : enrolled
+          .filter((row) => row.classId === pick.classId && (!pick.sectionId || row.sectionId === pick.sectionId))
+          .map((row) => childOf.get(row.studentId)!)
+          .sort((a, b) => natural(a.sectionName, b.sectionName) || natural(a.rollNumber, b.rollNumber) || a.name.localeCompare(b.name));
     if (picked.length === 0) return { families: [], missing: [] };
 
     const relations = await db
@@ -235,10 +248,37 @@ export class FamilyCodePrintService {
     return { families, missing };
   }
 
+  /** Every current student of the branch, whatever their class: the admission slip names its own. */
+  private async branchStudents(scope: DataScope, schoolId: string) {
+    const rows = await db
+      .select({
+        studentId: students.id,
+        firstName: students.firstName,
+        middleName: students.middleName,
+        lastName: students.lastName,
+      })
+      .from(students)
+      .where(
+        and(
+          eq(students.organizationId, scope.organizationId),
+          eq(students.schoolId, schoolId),
+          eq(students.status, "active"),
+        ),
+      );
+    return rows.map((row) => ({
+      ...row,
+      classId: null as string | null,
+      className: null as string | null,
+      sectionId: null as string | null,
+      sectionName: null as string | null,
+      rollNumber: null as string | null,
+    }));
+  }
+
   /** Codes that still open something, per login, at this organisation. */
   private openCodes(ex: Executor, organizationId: string, userIds: string[]) {
     return ex
-      .select({ userId: familyJoinCodes.userId, expiresAt: familyJoinCodes.expiresAt })
+      .select({ userId: familyJoinCodes.userId, expiresAt: familyJoinCodes.expiresAt, codeHash: familyJoinCodes.codeHash })
       .from(familyJoinCodes)
       .where(
         and(
@@ -260,74 +300,81 @@ export class FamilyCodePrintService {
     };
   }
 
-  /** Makes the codes and draws the slips. The codes exist only in the pages returned. */
-  async print(scope: DataScope, actorUserId: string, input: FamilyCodePrintInput): Promise<FamilyCodePrint> {
-    const asked = new Set(input.phones);
-    const { families } = await this.families(scope, input.pick);
-    const chosen = families.filter(
-      (row) => asked.has(row.phone) && (row.state === "new" || (row.state === "code" && input.replaceOpen)),
+  /**
+   * A working code for each family that needs one, by phone. A code the caller
+   * sends back is used again while it still works. A family whose code is out
+   * keeps it unless `replaceOpen`; joined families are passed over. Neither
+   * is in the answer.
+   */
+  async issue(
+    scope: DataScope,
+    actorUserId: string,
+    families: Family[],
+    options: { replaceOpen: boolean; made?: MadeFamilyCode[] },
+  ): Promise<Map<string, { code: string; until: string }>> {
+    const known = new Map((options.made ?? []).map((row) => [row.phone, row.code]));
+    const wanted = families.filter(
+      (row) => row.state === "new" || (row.state === "code" && (options.replaceOpen || known.has(row.phone))),
     );
-    const nothing = () =>
-      refuse("CONFLICT", "These parents have joined or already have a code. Refresh the list and try again.");
-    if (chosen.length === 0) throw nothing();
+    const out = new Map<string, { code: string; until: string }>();
+    if (wanted.length === 0) return out;
 
-    // Everything that can fail on its own comes before a code is replaced.
-    const [school, appQrSvg] = await Promise.all([
-      this.school(scope),
-      QRCode.toString(APP_STORE_URL, { type: "svg", margin: 0, errorCorrectionLevel: "M" }),
-    ]);
-    const loginOf = new Map(chosen.filter((row) => row.userId).map((row) => [row.phone, row.userId!]));
-    for (let start = 0; start < chosen.length; start += BATCH) {
+    const loginOf = new Map(wanted.filter((row) => row.userId).map((row) => [row.phone, row.userId!]));
+    for (let start = 0; start < wanted.length; start += BATCH) {
       await Promise.all(
-        chosen.slice(start, start + BATCH).map(async (family) => {
+        wanted.slice(start, start + BATCH).map(async (family) => {
           // One after another: the first link may create the login.
           for (const child of family.unlinked) {
-            const link = await portalAccessService.ensureLink(scope, actorUserId, {
-              ...child,
-              phone: family.phone,
-            });
+            const link = await portalAccessService.ensureLink(scope, actorUserId, { ...child, phone: family.phone });
             if (link) loginOf.set(family.phone, link.userId);
           }
         }),
       );
     }
+    const familyOf = new Map(wanted.flatMap((row) => (loginOf.has(row.phone) ? [[loginOf.get(row.phone)!, row] as const] : [])));
+    const ids = [...familyOf.keys()];
+    if (ids.length === 0) return out;
 
     const expiresAt = familyCodeExpiry();
-    const codeOf = await db.transaction(async (tx) => {
-      const ids = chosen.map((row) => loginOf.get(row.phone)).filter((id): id is string => Boolean(id));
-      if (ids.length === 0) return new Map<string, string>();
+    await db.transaction(async (tx) => {
       // Two people printing one class: the second waits here, then finds the
       // first one's codes and leaves them alone.
       await tx.select({ id: user.id }).from(user).where(inArray(user.id, ids)).orderBy(user.id).for("update");
-      const open = input.replaceOpen
-        ? new Set<string>()
-        : new Set((await this.openCodes(tx, scope.organizationId, ids)).map((row) => row.userId));
-      const made = new Map(ids.filter((id) => !open.has(id)).map((id) => [id, newFamilyCode()]));
-      if (made.size === 0) return made;
-      const madeIds = [...made.keys()];
+      const open = new Map((await this.openCodes(tx, scope.organizationId, ids)).map((row) => [row.userId, row]));
+      const make = new Map<string, string>();
+      for (const [userId, family] of familyOf) {
+        const current = open.get(userId);
+        const again = known.get(family.phone);
+        if (current && again && current.codeHash === hashFamilyCode(userId, again)) {
+          out.set(family.phone, { code: again, until: indiaDay(current.expiresAt) });
+        } else if (!current || options.replaceOpen) {
+          make.set(userId, newFamilyCode());
+        }
+      }
+      if (make.size === 0) return;
+      const makeIds = [...make.keys()];
       await tx
         .update(familyJoinCodes)
         .set({ revokedAt: new Date() })
         .where(
           and(
-            inArray(familyJoinCodes.userId, madeIds),
+            inArray(familyJoinCodes.userId, makeIds),
             eq(familyJoinCodes.organizationId, scope.organizationId),
             isNull(familyJoinCodes.usedAt),
             isNull(familyJoinCodes.revokedAt),
           ),
         );
       await tx.insert(familyJoinCodes).values(
-        madeIds.map((userId) => ({
+        makeIds.map((userId) => ({
           organizationId: scope.organizationId,
           userId,
-          codeHash: hashFamilyCode(userId, made.get(userId)!),
+          codeHash: hashFamilyCode(userId, make.get(userId)!),
           expiresAt,
           createdBy: actorUserId,
         })),
       );
-      const familyOf = new Map(chosen.map((row) => [loginOf.get(row.phone), row]));
       await tx.insert(authzAuditLog).values(
-        madeIds.map((userId) => {
+        makeIds.map((userId) => {
           const family = familyOf.get(userId)!;
           return {
             organizationId: scope.organizationId,
@@ -344,27 +391,67 @@ export class FamilyCodePrintService {
           };
         }),
       );
-      return made;
+      for (const [userId, code] of make) out.set(familyOf.get(userId)!.phone, { code, until: indiaDay(expiresAt) });
     });
+    return out;
+  }
 
-    const slips = chosen.flatMap((family) => {
-      const code = codeOf.get(loginOf.get(family.phone) ?? "");
-      return code
-        ? [{ parentName: family.parentName, phone: family.phone, code, children: family.children, hasPassword: family.hasPassword }]
-        : [];
+  /** Makes the codes and draws the slips. The codes exist only in what this returns. */
+  async print(scope: DataScope, actorUserId: string, input: FamilyCodePrintInput): Promise<FamilyCodePrint> {
+    const asked = new Set(input.phones);
+    const { families } = await this.families(scope, input.pick);
+    // Everything that can fail on its own comes before a code is replaced.
+    const [school, appQrSvg] = await Promise.all([this.school(scope), familyAppQr()]);
+    const chosen = families.filter((row) => asked.has(row.phone));
+    const codes = await this.issue(scope, actorUserId, chosen, input);
+    const printed = chosen.filter((row) => codes.has(row.phone));
+    if (printed.length === 0) {
+      throw refuse("CONFLICT", "These parents have joined or already have a code. Refresh the list and try again.");
+    }
+    // A reprint can mix codes a day apart: the slips promise the earliest.
+    const until = [...codes.values()].map((row) => row.until).sort()[0]!;
+    const rendered = renderFamilySlips({
+      school,
+      slips: printed.map((row) => ({ ...row, code: codes.get(row.phone)!.code })),
+      until,
+      today: todayInIst(),
+      appQrSvg,
+      look: input.look,
     });
-    if (slips.length === 0) throw nothing();
-
-    // The calendar day in India the codes run out on.
-    const until = new Date(expiresAt.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
-    const rendered = renderFamilySlips({ school, slips, until, appQrSvg });
-    const first = slips[0]!.children[0]!;
+    const first = printed[0]!.children[0]!;
     return {
       ...rendered,
       fileName: fileNameOf("Family codes", first.className, input.pick.sectionId ? first.sectionName : null),
-      skipped: asked.size - slips.length,
-      expiresAt: expiresAt.toISOString(),
+      skipped: asked.size - printed.length,
+      codes: printed.map((row) => ({ phone: row.phone, code: codes.get(row.phone)!.code })),
     };
+  }
+
+  /** A sheet in the chosen look with made-up families. Makes nothing. */
+  async preview(scope: DataScope, look: FamilySlipLook): Promise<{ html: string }> {
+    const [school, appQrSvg] = await Promise.all([this.school(scope), familyAppQr()]);
+    const bn = look.language === "bn";
+    const child = (name: string, roll: string, section = "A") => ({ name, className: "Class 3", sectionName: section, rollNumber: roll });
+    const samples: FamilySlip["children"][] = [
+      [child(bn ? "রিয়া দাস" : "Riya Das", "1")],
+      [child(bn ? "অর্ক সেন" : "Arka Sen", "2"), child(bn ? "মৌ সেন" : "Mou Sen", "14", "B")],
+      [child(bn ? "আয়েশা খাতুন" : "Ayesha Khatun", "3")],
+    ];
+    const parents = bn ? ["মিতা দাস", "সুমন সেন", "রহিমা খাতুন"] : ["Mita Das", "Suman Sen", "Rahima Khatun"];
+    return renderFamilySlips({
+      school,
+      slips: Array.from({ length: look.perSheet }, (_, i) => ({
+        parentName: parents[i % 3]!,
+        phone: "9876543210",
+        code: null,
+        children: samples[i % 3]!,
+        hasPassword: false,
+      })),
+      until: indiaDay(familyCodeExpiry()),
+      today: todayInIst(),
+      appQrSvg,
+      look: { ...look, list: false },
+    });
   }
 
   private async school(scope: DataScope) {

@@ -25,14 +25,18 @@ import {
   studentPortalAccess,
   user as userTable,
 } from "@repo/db/schema";
+import type { FamilySlipLook } from "@repo/contracts";
 import { getOwnedStudentIds, type DataScope } from "@repo/authz";
-import { FAMILY_JOIN_MISMATCH, familyCodePrintService, portalAccessService, studentService } from "@repo/services";
+import { FAMILY_JOIN_MISMATCH, admissionSlipService, familyCodePrintService, portalAccessService, studentService } from "@repo/services";
 import { and, eq, isNull } from "drizzle-orm";
 import { findOrCreateOrganization, findOrCreateSchool, findOrCreateUser, syncDefaultPermissions } from "./world";
 
 const RUN = Date.now();
+const LOOK: FamilySlipLook = { language: "en", perSheet: 8, colour: false, features: true, list: false };
 const tail = String(RUN).slice(-8);
-const PHONE = { sharma: `91${tail}`, das: `92${tail}`, roy: `93${tail}`, race: `94${tail}` };
+const PHONE = { sharma: `91${tail}`, das: `92${tail}`, roy: `93${tail}`, race: `94${tail}`, fresh: `95${tail}`, slip: `96${tail}` };
+
+const wrong = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, "0");
 
 /** Phone → code, read off the printed page the way a parent would. */
 const codesOn = (html: string) =>
@@ -118,6 +122,12 @@ describe("printed family codes (ADR-100)", () => {
     await parent(kid.Arun!, PHONE.das, "Mita");
     await parent(kid.Off!, PHONE.roy, "Off", false);
     await parent(kid.Race!, PHONE.race, "Race");
+    await add("Fresh", class5, "3");
+    await parent(kid.Fresh!, PHONE.fresh, "Fresh");
+    await add("Slip1", class5, "4");
+    await add("Slip2", class5, "5");
+    await parent(kid.Slip1!, PHONE.slip, "Slip");
+    await parent(kid.Slip2!, PHONE.slip, "Slip");
   });
 
   it("lists one row per phone in roll order, and who has no phone", async () => {
@@ -136,7 +146,7 @@ describe("printed family codes (ADR-100)", () => {
 
   it("prints a code that opens every child here, and leaves working codes alone after", async () => {
     const both = [PHONE.das, PHONE.sharma];
-    const first = await familyCodePrintService.print(scope, adminId, { pick: pick(class3), phones: both, replaceOpen: false });
+    const first = await familyCodePrintService.print(scope, adminId, { pick: pick(class3), phones: both, look: LOOK, replaceOpen: false });
     expect(first).toMatchObject({ slips: 2, sheets: 1, skipped: 0 });
     const codes = codesOn(first.html);
     expect([...codes.keys()]).toEqual(both);
@@ -145,7 +155,7 @@ describe("printed family codes (ADR-100)", () => {
     expect((await row(class5, PHONE.sharma))!.state).toBe("code");
 
     await expect(
-      familyCodePrintService.print(scope, adminId, { pick: pick(class3), phones: both, replaceOpen: false }),
+      familyCodePrintService.print(scope, adminId, { pick: pick(class3), phones: both, look: LOOK, replaceOpen: false }),
     ).rejects.toThrow(/already have a code/i);
 
     const out = await portalAccessService.join({ phone: PHONE.sharma, code: codes.get(PHONE.sharma)!, password: "PrintPass1!" });
@@ -155,7 +165,7 @@ describe("printed family codes (ADR-100)", () => {
 
   it("replaces a working code only when asked; a joined parent is still left out", async () => {
     const again = await familyCodePrintService.print(scope, adminId, {
-      pick: pick(class3), phones: [PHONE.das, PHONE.sharma], replaceOpen: true,
+      pick: pick(class3), phones: [PHONE.das, PHONE.sharma], look: LOOK, replaceOpen: true,
     });
     expect(again).toMatchObject({ slips: 1, skipped: 1 });
     const open = await db
@@ -173,7 +183,7 @@ describe("printed family codes (ADR-100)", () => {
     expect(list.families.some((f) => f.phone === PHONE.das)).toBe(false);
     expect(list.missing.find((m) => m.name === "Arun Kid")?.reason).toBe("switched_off");
     await expect(
-      familyCodePrintService.print(scope, adminId, { pick: pick(class3), phones: [PHONE.das], replaceOpen: true }),
+      familyCodePrintService.print(scope, adminId, { pick: pick(class3), phones: [PHONE.das], look: LOOK, replaceOpen: true }),
     ).rejects.toThrow(/already have a code/i);
     const [link] = await db.select().from(studentPortalAccess).where(eq(studentPortalAccess.studentId, kid.Arun!));
     expect(link!.revokedAt).not.toBeNull();
@@ -183,7 +193,7 @@ describe("printed family codes (ADR-100)", () => {
     await parent(kid.Quiet!, PHONE.sharma, "Neha");
     expect(await row(class3, PHONE.sharma)).toMatchObject({ state: "new", hasPassword: true });
     const out = await familyCodePrintService.print(scope, adminId, {
-      pick: pick(class3), phones: [PHONE.sharma], replaceOpen: false,
+      pick: pick(class3), phones: [PHONE.sharma], look: LOOK, replaceOpen: false,
     });
     expect(out.html).toContain("Add another child");
     const [login] = await db.select().from(userTable).where(eq(userTable.username, PHONE.sharma));
@@ -196,13 +206,57 @@ describe("printed family codes (ADR-100)", () => {
   it("two prints at once make one code", async () => {
     // The login first, so both prints start from the same place.
     await portalAccessService.ensureLink(scope, adminId, { studentId: kid.Race!, phone: PHONE.race });
-    const go = () => familyCodePrintService.print(scope, adminId, { pick: pick(class5), phones: [PHONE.race], replaceOpen: false });
+    const go = () => familyCodePrintService.print(scope, adminId, { pick: pick(class5), phones: [PHONE.race], look: LOOK, replaceOpen: false });
     const results = await Promise.allSettled([go(), go()]);
     const done = results.filter((r) => r.status === "fulfilled");
     expect(done).toHaveLength(1);
     const code = codesOn(done[0]!.value.html).get(PHONE.race)!;
     await expect(portalAccessService.join({ phone: PHONE.race, code, password: "PrintPass2!" })).resolves.toMatchObject({ firstJoin: true });
     await expect(portalAccessService.join({ phone: PHONE.race, code, password: "PrintPass2!" })).rejects.toThrow(FAMILY_JOIN_MISMATCH);
+  });
+
+  it("a reprint in another look keeps the same code, and a made-up one is ignored", async () => {
+    const at = { pick: pick(class5), phones: [PHONE.fresh], replaceOpen: false };
+    const first = await familyCodePrintService.print(scope, adminId, { ...at, look: LOOK });
+    const again = await familyCodePrintService.print(scope, adminId, {
+      ...at, look: { ...LOOK, language: "bn", perSheet: 4 }, made: first.codes,
+    });
+    expect(again.codes).toEqual(first.codes);
+    const fake = [{ phone: PHONE.fresh, code: wrong(first.codes[0]!.code) }];
+    await expect(familyCodePrintService.print(scope, adminId, { ...at, look: LOOK, made: fake })).rejects.toThrow(/already have a code/i);
+  });
+
+  it("the admission slip carries a code: shared by siblings, left alone when out, replaced when asked", async () => {
+    const actor = { userId: adminId, canIssueCodes: true };
+    const base = { layout: "one", fees: "none" } as const;
+    const doc = (studentIds: string[], more: object, who = actor) =>
+      admissionSlipService.document(scope, { ...base, studentIds, ...more }, false, who);
+    await expect(doc([kid.Slip1!], { code: "new" }, { ...actor, canIssueCodes: false })).rejects.toThrow(/family logins/i);
+    expect((await doc([kid.Slip1!], {})).codes).toEqual([]);
+
+    const first = await doc([kid.Slip1!, kid.Slip2!], { code: "new" });
+    expect(first.codes).toHaveLength(1);
+    const code = first.codes[0]!.code;
+    expect(first.html.split(`${code.slice(0, 3)} ${code.slice(3)}`).length - 1).toBe(2);
+
+    // Printed again by someone without the code: it is left working, and said so.
+    const later = await doc([kid.Slip1!, kid.Slip2!], { code: "new" });
+    expect(later).toMatchObject({ codes: [], codesOut: 1 });
+    expect(later.html).toContain("already given you");
+    // The same person, same sitting: the same code, even when asking to replace.
+    expect((await doc([kid.Slip1!], { code: "replace", made: first.codes })).codes).toEqual(first.codes);
+
+    const next = await doc([kid.Slip1!], { code: "replace" });
+    await expect(
+      portalAccessService.join({ phone: PHONE.slip, code: next.codes[0]!.code, password: "PrintPass3!" }),
+    ).resolves.toMatchObject({ firstJoin: true, students: 2 });
+    const joined = await doc([kid.Slip1!], { code: "replace" });
+    expect(joined).toMatchObject({ codes: [], codesOut: 0 });
+    expect(joined.html).toContain("your password");
+    // A revoked child stays out.
+    const [login] = await db.select().from(userTable).where(eq(userTable.username, PHONE.slip));
+    await portalAccessService.revokeLink(scope, adminId, { studentId: kid.Slip2!, userId: login!.id, reason: "Custody test" });
+    expect((await doc([kid.Slip2!], { code: "replace" })).codes).toEqual([]);
   });
 
   it("another branch sees none of it", async () => {

@@ -533,13 +533,16 @@ export const studentRouter = router({
       .output(admissionSlipListSchema)
       .query(({ ctx, input }) => admissionSlipService.list(ctx.scope, input, ctx.can("fee_report:read"))),
 
-    // A mutation only for the transport: 200 ids do not fit a GET line.
-    // Printing writes nothing.
+    // A mutation for the transport (200 ids do not fit a GET line), and because
+    // a joining code on the slip makes one (ADR-100).
     document: staffProcedure("student:read")
       .input(admissionSlipDocumentInput)
       .output(admissionSlipDocumentSchema)
       .mutation(({ ctx, input }) =>
-        admissionSlipService.document(ctx.scope, input, ctx.can("fee_report:read")),
+        admissionSlipService.document(ctx.scope, input, ctx.can("fee_report:read"), {
+          userId: ctx.userId,
+          canIssueCodes: ctx.can("portal_access:activate"),
+        }),
       ),
   }),
 });
