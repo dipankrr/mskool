@@ -32,6 +32,7 @@ import { colors } from "../../theme/brand-admin";
 import { radius, spacing, touch } from "../../theme/tokens";
 import { DuesSheet } from "./dues-sheet";
 import { PrintingSheet } from "./printing-sheet";
+import { ordinal } from "../settings/look";
 
 const words = feesCopy.setup;
 
@@ -512,7 +513,7 @@ function sessionMonths(startDate: string, endDate: string) {
   return out;
 }
 
-type DueChoice = "1" | "10" | "15" | "31";
+const DUE_PRESETS = ["1", "10", "15", "31"];
 
 export function MonthsSheet({
   organizationId,
@@ -546,9 +547,10 @@ export function MonthsSheet({
       ),
   );
   const startDue = String(initial?.dueDay ?? 1);
-  const [dueDay, setDueDay] = useState<DueChoice>(
-    (["1", "10", "15", "31"].includes(startDue) ? startDue : "1") as DueChoice,
-  );
+  // Settings and the web allow any day: one off the presets gets its own pill,
+  // so saving months never moves it.
+  const [dueDay, setDueDay] = useState<string>(startDue);
+  const offPreset = !DUE_PRESETS.includes(startDue);
   const [error, setError] = useState<unknown>(null);
   // Decision 12: new months and due day reach the fees already set up, for
   // months nobody has been billed for yet.
@@ -632,10 +634,11 @@ export function MonthsSheet({
         label={words.dueDayLabel}
         value={dueDay}
         options={[
-          { value: "1" as const, label: words.dueDays.first },
-          { value: "10" as const, label: words.dueDays.tenth },
-          { value: "15" as const, label: words.dueDays.fifteenth },
-          { value: "31" as const, label: words.dueDays.last },
+          ...(offPreset ? [{ value: startDue, label: ordinal(initial?.dueDay ?? 1) }] : []),
+          { value: "1", label: words.dueDays.first },
+          { value: "10", label: words.dueDays.tenth },
+          { value: "15", label: words.dueDays.fifteenth },
+          { value: "31", label: words.dueDays.last },
         ]}
         onChange={setDueDay}
         testIDPrefix="fee-due-day"

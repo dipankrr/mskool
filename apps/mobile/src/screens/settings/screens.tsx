@@ -15,7 +15,7 @@ import { fontFamily, fontSize, spacing } from "../../theme/tokens";
 import { WHITE, BAND_MUTED, BAND_WASH, FAINT, HUE, INDEX, SECTIONS, TRY, searchIndex, sectionTitle, type IndexRow, type SectionId } from "./look";
 import { Card, Dot, GroupHead, NeedCard, SettingsScreen, Tile, type Need } from "./parts";
 import { SECTION_BODY, schoolRule } from "./sections";
-import { SaveButton } from "./sheets";
+import { ChoiceSheet, SaveButton } from "./sheets";
 
 const SECTION_ICON = Object.fromEntries(SECTIONS.map((s) => [s.id, s.icon])) as Record<string, (typeof SECTIONS)[number]["icon"]>;
 
@@ -81,6 +81,9 @@ export function SettingsHomeScreen() {
   const { organizationId } = useActiveContext();
   const school = useActiveOrganizationName();
   const branch = useActiveBranchName();
+  const { schoolId, branches, select } = useActiveContext();
+  const [picking, setPicking] = useState(false);
+  const many = branches.length > 1;
   const needs = useNeeds();
   const shown = useShown();
   const name = me?.user.name ?? "";
@@ -103,12 +106,21 @@ export function SettingsHomeScreen() {
                 {school ?? ""}
               </Text>
               {branch ? (
-                <View style={styles.bpill}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={many ? `${branch}. Switch branch` : branch}
+                  disabled={!many}
+                  hitSlop={9}
+                  onPress={() => setPicking(true)}
+                  style={({ pressed }) => [styles.bpill, pressed ? styles.pressed : null]}
+                  testID="settings-branch"
+                >
                   <View style={styles.bdot} />
                   <Text style={styles.bpillText} numberOfLines={1}>
                     {branch}
                   </Text>
-                </View>
+                  {many ? <AppIcon name="chevronDown" size={14} color={WHITE} /> : null}
+                </Pressable>
               ) : null}
             </View>
           </View>
@@ -119,6 +131,17 @@ export function SettingsHomeScreen() {
         </>
       }
     >
+      {picking && organizationId && schoolId ? (
+        <ChoiceSheet
+          title="Switch branch"
+          line="The whole app moves to this branch, not just Settings."
+          choices={branches.map((b) => ({ value: b.id, label: b.name, sub: [b.code, b.city].filter(Boolean).join(" · ") || undefined }))}
+          current={schoolId}
+          onPick={async (id) => select(organizationId, id)}
+          onClose={() => setPicking(false)}
+          testID="sheet-branch"
+        />
+      ) : null}
       <NeedCard needs={needs} />
       <GroupHead title="Me" />
       <Card>
@@ -308,7 +331,7 @@ const styles = StyleSheet.create({
   schlName: { color: WHITE, fontFamily: fontFamily.semibold, fontSize: fontSize.body },
   bpill: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 5, height: 26, paddingHorizontal: 10, borderRadius: 99, backgroundColor: "rgba(255,255,255,0.14)", marginTop: 2, maxWidth: "100%" },
   bdot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#7EE2AE" },
-  bpillText: { color: WHITE, fontFamily: fontFamily.medium, fontSize: fontSize.fine },
+  bpillText: { flexShrink: 1, color: WHITE, fontFamily: fontFamily.medium, fontSize: fontSize.fine },
   find: { height: 44, borderRadius: 14, backgroundColor: BAND_WASH, flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 14, paddingRight: 4 },
   findText: { color: "rgba(255,255,255,0.85)", fontFamily: fontFamily.regular, fontSize: fontSize.callout },
   findInput: { flex: 1, minWidth: 0, height: 44, outlineStyle: "solid", outlineWidth: 0, color: WHITE, fontFamily: fontFamily.regular, fontSize: fontSize.callout },

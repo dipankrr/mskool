@@ -91,8 +91,10 @@ function useSave(onClose: () => void) {
     try {
       await work();
       onClose();
+      return true;
     } catch (cause) {
       setError(cause);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -153,7 +155,10 @@ export function ChoiceSheet<T extends string>({
             if (save.busy) return;
             if (c.value === current) return onClose();
             setPicked(c.value);
-            void save.run(() => onPick(c.value));
+            // Refused: the tick goes back to what is still in force.
+            void save.run(() => onPick(c.value)).then((ok) => {
+              if (!ok) setPicked(current);
+            });
           }}
           testID={`${testID}-${c.value}`}
         />

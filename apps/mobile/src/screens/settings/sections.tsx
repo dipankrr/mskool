@@ -8,7 +8,7 @@ import { trpc } from "../../lib/trpc";
 import { MonthsSheet, ReceiptsSheet } from "../fees/setup";
 import { PrintingSheet } from "../fees/printing-sheet";
 import { HUE, ordinal, type SectionId } from "./look";
-import { Group, Row, useRun } from "./parts";
+import { Group, Row, useRun, useSay } from "./parts";
 import { B, ChoiceSheet, DaySheet, Field, Opt, SaveButton, Say, Sheet, StepperSheet, sheetStyles } from "./sheets";
 import { View } from "react-native";
 
@@ -31,6 +31,7 @@ function useScope() {
 /* --------------------------------- school --------------------------------- */
 
 function SchoolSection() {
+  const say = useSay();
   const { scope, ready, has, branch, branches } = useScope();
   const d = useOpen();
   const printing = trpc.fees.printing.get.useQuery(scope, { enabled: ready && has("fee_payment:read") });
@@ -46,7 +47,7 @@ function SchoolSection() {
             label="Receipt logo"
             value={printing.data ? (printing.data.logoObjectId ? "Added" : "Not added") : null}
             warn={Boolean(printing.data && !printing.data.logoObjectId)}
-            onPress={has("fee_structure:update") && ready ? () => d.show(<PrintingSheet {...scope} onClose={d.close} onDone={d.close} />) : undefined}
+            onPress={has("fee_structure:update") && ready ? () => d.show(<PrintingSheet {...scope} onClose={d.close} onDone={() => { d.close(); say(branch ? `Saved for ${branch}` : "Saved"); }} />) : undefined}
           />
         ) : null}
       </Group>
@@ -131,6 +132,8 @@ function AttendanceSection() {
   const upsert = trpc.attendance.policy.upsert.useMutation();
   if (!has("attendance:read")) return null;
   const p = policy.data;
+  // A branch that never saved its rules has none yet and runs on the defaults below.
+  const loaded = p !== undefined;
   const cur = {
     markingMode: p?.markingMode ?? "daily",
     dailyStatusRule: p?.dailyStatusRule ?? "homeroom_authoritative",
@@ -139,7 +142,7 @@ function AttendanceSection() {
     lateCountsAsPresent: p?.lateCountsAsPresent ?? true,
     familyRankingVisible: p?.familyRankingVisible ?? false,
   } as const;
-  const canWrite = has("attendance:update") && Boolean(p !== undefined);
+  const canWrite = has("attendance:update") && loaded;
   const save = (patch: Partial<typeof cur>) =>
     run(upsert.mutateAsync({ ...scope, data: { ...cur, ...patch } }), branch).then(() => utils.attendance.policy.get.invalidate());
   const line = branch ? `Changes for ${branch} only.` : null;
@@ -151,7 +154,7 @@ function AttendanceSection() {
           kind="sheet"
           icon="attendance"
           label="How it's marked"
-          value={p ? (cur.markingMode === "daily" ? "Once a day" : "Every period") : null}
+          value={loaded ? (cur.markingMode === "daily" ? "Once a day" : "Every period") : null}
           onPress={
             canWrite
               ? () =>
@@ -177,7 +180,7 @@ function AttendanceSection() {
           kind="sheet"
           icon="clock"
           label="Late after"
-          value={p ? (cur.lateArrivalMinutes ? `${cur.lateArrivalMinutes} min` : "Never late") : null}
+          value={loaded ? (cur.lateArrivalMinutes ? `${cur.lateArrivalMinutes} min` : "Never late") : null}
           onPress={
             canWrite
               ? () =>
@@ -210,13 +213,13 @@ function AttendanceSection() {
               : undefined
           }
         />
-        {p ? <Row id="latePresent" kind="toggle" icon="checkCircle" label="Late counts as present" on={cur.lateCountsAsPresent} onToggle={canWrite ? (v) => save({ lateCountsAsPresent: v }) : undefined} /> : null}
+        {loaded ? <Row id="latePresent" kind="toggle" icon="checkCircle" label="Late counts as present" on={cur.lateCountsAsPresent} onToggle={canWrite ? (v) => save({ lateCountsAsPresent: v }) : undefined} /> : null}
         <Row id="moreRules" kind="area" icon="manage" label="More attendance rules" value="Daily status, periods" area="Attendance" hue={HUE.attendance} onPress={go("/attendance/manage/policy")} />
       </Group>
       <Group title="Days">
         <Row id="calendar" kind="area" icon="calendar" label="Working days and holidays" value="School calendar" area="Attendance" hue={HUE.attendance} onPress={go("/attendance/manage/calendar")} />
       </Group>
-      {p ? (
+      {loaded ? (
         <Group title="Families" branch={branch}>
           <Row
             id="familyRank"
@@ -251,6 +254,11 @@ type LateRule = {
 
 /** The school-wide late fee in force today (the web's `currentSchoolRule`). */
 export function schoolRule(rules: readonly LateRule[] | undefined): LateRule | null {
+  return liveRules(rules)[0] ?? null;
+}
+
+/** Every school-wide rule in force, newest first: an older one shows again if only the newest goes. */
+function liveRules(rules: readonly LateRule[] | undefined): LateRule[] {
   const today = todayIso();
   const live = (rules ?? []).filter(
     (r) =>
@@ -260,7 +268,7 @@ export function schoolRule(rules: readonly LateRule[] | undefined): LateRule | n
       (!r.effectiveTo || String(r.effectiveTo).slice(0, 10) >= today),
   );
   live.sort((a, b) => String(b.effectiveFrom).localeCompare(String(a.effectiveFrom)));
-  return live[0] ?? null;
+  return live;
 }
 
 export function lateValue(rule: LateRule | null): string {
@@ -273,7 +281,10 @@ export function lateValue(rule: LateRule | null): string {
 
 type LateMode = "none" | "flat" | "per_day" | "percentage";
 
-function LateFeeSheet({ rule, dueDay, onClose }: { rule: LateRule | null; dueDay: number; onClose: () => void }) {
+const MONEY = /^\d{1,8}(\.\d{1,2})?$/;
+
+function LateFeeSheet({ rules, dueDay, onClose }: { rules: LateRule[]; dueDay: number; onClose: () => void }) {
+  const rule = rules[0] ?? null;
   const { scope, branch } = useScope();
   const run = useRun();
   const utils = trpc.useUtils();
@@ -282,12 +293,21 @@ function LateFeeSheet({ rule, dueDay, onClose }: { rule: LateRule | null; dueDay
   const [mode, setMode] = useState<LateMode>(rule ? (rule.calculationType as LateMode) : "none");
   const [amt, setAmt] = useState(rule ? String(Number(rule.value)) : "50");
   const [grace, setGrace] = useState(String(rule?.gracePeriodDays ?? 5));
-  const [cap, setCap] = useState(rule?.maxLateFee ? String(Number(rule.maxLateFee)) : "");
+  const firstCap = rule?.maxLateFee ? String(Number(rule.maxLateFee)) : "";
+  const [cap, setCap] = useState(firstCap);
+  // Set on the web desk only; kept as it is here.
+  const per = rule?.applyPer === "fee" ? "fee" : "month";
+  const capped = mode !== "none" && (mode !== "flat" || firstCap !== "");
   const [busy, setBusy] = useState(false);
   const a = Number(amt) || 0;
   const g = Number(grace) || 0;
   const c = Number(cap) || 0;
-  const valid = mode === "none" || (a > 0 && /^\d+$/.test(grace.trim()) && (!cap.trim() || c > 0));
+  const valid =
+    mode === "none" ||
+    (MONEY.test(amt.trim()) && a > 0 && (mode !== "percentage" || a <= 100) && /^\d{1,3}$/.test(grace.trim()) && g <= 365 && (!cap.trim() || (MONEY.test(cap.trim()) && c > 0)));
+  const changed =
+    mode !== (rule?.calculationType ?? "none") ||
+    (rule !== null && mode !== "none" && (a !== Number(rule.value) || g !== rule.gracePeriodDays || (capped ? cap.trim() : "") !== firstCap));
   const days = Math.max(0, 20 - dueDay - g);
   const example =
     mode === "none" ? (
@@ -295,7 +315,7 @@ function LateFeeSheet({ rule, dueDay, onClose }: { rule: LateRule | null; dueDay
     ) : mode === "flat" ? (
       <>
         {"Paying December fees on 20 Dec adds "}
-        <B>{`₹${a}`}</B>
+        <B>{`₹${c ? Math.min(c, a) : a}`}</B>
         {"."}
       </>
     ) : mode === "per_day" ? (
@@ -318,7 +338,9 @@ function LateFeeSheet({ rule, dueDay, onClose }: { rule: LateRule | null; dueDay
         (async () => {
           const today = todayIso();
           // A rule started today is replaced; an older one stays for dues that fell due under it.
-          if (rule && (mode === "none" || String(rule.effectiveFrom).slice(0, 10) === today)) await remove.mutateAsync({ ...scope, id: rule.id });
+          // No late fee ends them all, or an older rule would take over again.
+          const ending = mode === "none" ? rules : rules.filter((r) => String(r.effectiveFrom).slice(0, 10) === today);
+          for (const r of ending) await remove.mutateAsync({ ...scope, id: r.id });
           if (mode !== "none") {
             await add.mutateAsync({
               ...scope,
@@ -327,8 +349,8 @@ function LateFeeSheet({ rule, dueDay, onClose }: { rule: LateRule | null; dueDay
                 calculationType: mode,
                 value: String(a),
                 gracePeriodDays: g,
-                maxLateFee: mode !== "flat" && cap.trim() ? String(c) : null,
-                applyPer: "month",
+                maxLateFee: capped && cap.trim() ? String(c) : null,
+                applyPer: per,
                 effectiveFrom: today,
               },
             });
@@ -336,17 +358,18 @@ function LateFeeSheet({ rule, dueDay, onClose }: { rule: LateRule | null; dueDay
         })(),
         branch,
       );
-      await utils.fees.structure.listLateFeeRules.invalidate();
       onClose();
     } catch {
       // Said by useRun.
     } finally {
+      // Also after a failure: the first half may have saved.
+      void utils.fees.structure.listLateFeeRules.invalidate();
       setBusy(false);
     }
   };
   const modes: { value: LateMode; label: string; sub?: string }[] = [
     { value: "none", label: "No late fee" },
-    { value: "flat", label: "Flat amount", sub: "Once per late month" },
+    { value: "flat", label: "Flat amount", sub: per === "fee" ? "Once for each late fee" : "Once per late month" },
     { value: "per_day", label: "Per day", sub: "Grows each day it's late" },
     { value: "percentage", label: "Percent of due", sub: "A share of what's owed" },
   ];
@@ -356,7 +379,7 @@ function LateFeeSheet({ rule, dueDay, onClose }: { rule: LateRule | null; dueDay
       line="Added when a month is paid after the due day and grace."
       onClose={onClose}
       testID="sheet-lateFee"
-      footer={<SaveButton busy={busy} disabled={!valid} onPress={() => void save()} testID="sheet-lateFee-save" />}
+      footer={<SaveButton busy={busy} disabled={!valid || !changed} onPress={() => void save()} testID="sheet-lateFee-save" />}
     >
       {modes.map((m) => (
         <Opt key={m.value} on={m.value === mode} label={m.label} sub={m.sub} onPress={() => setMode(m.value)} testID={`sheet-lateFee-${m.value}`} />
@@ -367,7 +390,7 @@ function LateFeeSheet({ rule, dueDay, onClose }: { rule: LateRule | null; dueDay
             <Field label={mode === "percentage" ? "Percent" : "Amount (₹)"} value={amt} onChange={setAmt} testID="sheet-lateFee-amount" />
             <Field label="Grace days" value={grace} onChange={setGrace} testID="sheet-lateFee-grace" />
           </View>
-          {mode !== "flat" ? <Field label="Never more than (₹)" value={cap} onChange={setCap} testID="sheet-lateFee-cap" /> : null}
+          {capped ? <Field label="Never more than (₹)" value={cap} onChange={setCap} testID="sheet-lateFee-cap" /> : null}
         </>
       ) : null}
       <Say>{example}</Say>
@@ -376,6 +399,7 @@ function LateFeeSheet({ rule, dueDay, onClose }: { rule: LateRule | null; dueDay
 }
 
 function FeesSection() {
+  const say = useSay();
   const { scope, ready, has, branch, academicYear } = useScope();
   const run = useRun();
   const utils = trpc.useUtils();
@@ -416,6 +440,7 @@ function FeesSection() {
                       onClose={d.close}
                       onDone={() => {
                         d.close();
+                        say("Saved");
                         void utils.fees.settings.getSession.invalidate();
                       }}
                     />,
@@ -431,14 +456,14 @@ function FeesSection() {
           kind="sheet"
           icon="calendar"
           label="Due day"
-          value={s ? ordinal(s.dueDay) : null}
+          value={s ? (s.dueDay > 28 ? "Last day" : ordinal(s.dueDay)) : null}
           onPress={
             canWrite && s
               ? () =>
                   d.show(
                     <DaySheet
                       title="Due day"
-                      line="Fee reminders start from this day."
+                      line="For fees not billed yet. Bills already made keep their day."
                       value={s.dueDay}
                       say={(n) => (
                         <>
@@ -447,7 +472,7 @@ function FeesSection() {
                           {". Parents get a reminder that morning."}
                         </>
                       )}
-                      onSave={(n) => run(setSession.mutateAsync({ ...year, data: { dueDay: n } })).then(() => utils.fees.settings.getSession.invalidate())}
+                      onSave={(n) => run(setSession.mutateAsync({ ...year, data: { dueDay: n, applyToFees: true } })).then(() => utils.fees.settings.getSession.invalidate())}
                       onClose={d.close}
                       testID="sheet-due"
                     />,
@@ -462,7 +487,7 @@ function FeesSection() {
           label="Late fee"
           value={rules.data ? lateValue(rule) : null}
           warn={Boolean(rules.data && !rule)}
-          onPress={canWrite && rules.data ? () => d.show(<LateFeeSheet rule={rule} dueDay={s?.dueDay ?? 10} onClose={d.close} />) : undefined}
+          onPress={canWrite && rules.data ? () => d.show(<LateFeeSheet rules={liveRules(rules.data as LateRule[])} dueDay={s?.dueDay ?? 10} onClose={d.close} />) : undefined}
         />
         <Row
           id="bills"
@@ -498,7 +523,7 @@ function FeesSection() {
           icon="receipt"
           label="Receipts and printing"
           sub="Header, footer, signature, UPI QR"
-          onPress={canWrite ? () => d.show(<PrintingSheet {...scope} onClose={d.close} onDone={d.close} />) : undefined}
+          onPress={canWrite ? () => d.show(<PrintingSheet {...scope} onClose={d.close} onDone={() => { d.close(); say(branch ? `Saved for ${branch}` : "Saved"); }} />) : undefined}
         />
         <Row
           id="receiptNo"
@@ -517,6 +542,7 @@ function FeesSection() {
                       onClose={d.close}
                       onDone={() => {
                         d.close();
+                        say("Saved");
                         void utils.fees.settings.getSession.invalidate();
                       }}
                     />,
@@ -739,7 +765,7 @@ function NotifSection() {
     <>
       {admin ? (
         <Group title="Notifications" branch={branch}>
-          <Row id="which" kind="web" icon="bell" label="What goes out" value={q.data ? `${q.data.kinds.filter((k) => k.on).length} of ${q.data.kinds.length} on` : null} />
+          <Row id="which" kind="page" icon="bell" label="What goes out" onPress={go("/settings/notifications")} value={q.data ? `${q.data.kinds.filter((k) => k.on).length} of ${q.data.kinds.length} on` : null} />
           {q.data ? (
             <Row
               id="bangla"

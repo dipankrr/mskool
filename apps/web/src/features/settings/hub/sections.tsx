@@ -400,7 +400,7 @@ function FeesSection() {
                       value={session.data!.dueDay}
                       max={28}
                       say={t.say.due}
-                      onSave={(n) => run(setSession.mutateAsync({ ...year, data: { dueDay: n } })).then(() => utils.fees.settings.getSession.invalidate())}
+                      onSave={(n) => run(setSession.mutateAsync({ ...year, data: { dueDay: n, applyToFees: true } })).then(() => utils.fees.settings.getSession.invalidate())}
                       onClose={d.close}
                     />,
                   )
