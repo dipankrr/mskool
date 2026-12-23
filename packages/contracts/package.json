@@ -10,7 +10,8 @@
     "./student-draft": "./src/student-draft.ts",
     "./whatsapp": "./src/whatsapp.ts",
     "./register-draft": "./src/register-draft.ts",
-    "./setup-template": "./src/setup-template.ts"
+    "./setup-template": "./src/setup-template.ts",
+    "./site-hosts": "./src/site-hosts.ts"
   },
   "scripts": {
     "check-types": "tsc --noEmit"

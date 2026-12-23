@@ -4,12 +4,15 @@ import {
   index,
   integer,
   jsonb,
+  pgEnum,
   pgTable,
+  text,
   timestamp,
   uniqueIndex,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import { user } from "./auth";
 import { organizations } from "./organization";
 import { storageObjects } from "./storage";
 
@@ -92,5 +95,54 @@ export const publicSiteMedia = pgTable(
   (t) => [
     uniqueIndex("public_site_media_uq").on(t.siteId, t.objectId),
     index("public_site_media_object_idx").on(t.objectId),
+  ],
+);
+
+export const siteEnquiryStatusEnum = pgEnum("site_enquiry_status", [
+  "new",
+  "contacted",
+  "visited",
+  "admitted",
+  "closed",
+]);
+
+/**
+ * Admission enquiries sent from the school's website (ADR-101). Written by an
+ * anonymous visitor, so nothing here is trusted and nothing links to a
+ * student: a child becomes a student only through the admission form. Never
+ * hard-deleted; a finished one is `closed`.
+ */
+export const siteEnquiries = pgTable(
+  "site_enquiries",
+  {
+    id: uuid().primaryKey().default(sql`uuidv7()`),
+    organizationId: uuid()
+      .notNull()
+      .references(() => organizations.id),
+    siteId: uuid()
+      .notNull()
+      .references(() => orgPublicSites.id),
+
+    parentName: varchar({ length: 120 }).notNull(),
+    // Ten digits, already checked.
+    phone: varchar({ length: 20 }).notNull(),
+    childName: varchar({ length: 120 }),
+    // What the visitor picked or typed. Free text: it is not a class id.
+    className: varchar({ length: 60 }),
+    message: varchar({ length: 1000 }),
+
+    status: siteEnquiryStatusEnum().notNull().default("new"),
+    note: varchar({ length: 1000 }),
+    updatedBy: text().references(() => user.id),
+
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    index("site_enquiries_org_idx").on(t.organizationId, t.createdAt),
+    index("site_enquiries_phone_idx").on(t.organizationId, t.phone, t.createdAt),
   ],
 );
