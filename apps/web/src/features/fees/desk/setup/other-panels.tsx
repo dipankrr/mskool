@@ -19,7 +19,7 @@ import { longDate, monthShort, paise, rupees, rupeesOf, shortDate } from "../for
 import { Shell } from "../student/dialogs";
 import { Card, CardHead, Seg, Skeleton, Tag, btn, td, th } from "../ui";
 import { receiptPreviewCopy, setupCopy } from "./copy";
-import { chargedMonthsOf, currentSchoolRule, monthEnd, sessionMonths, type Head, type SetupData, type SetupWrites } from "./use-setup";
+import { chargedMonthsOf, currentSchoolRule, currentSchoolRules, monthEnd, sessionMonths, type Head, type SetupData, type SetupWrites } from "./use-setup";
 
 const fld = "h-9 rounded-[9px] border border-line-strong bg-card px-2.5 text-[13.5px] outline-none focus:border-primary focus:ring-3 focus:ring-primary/15";
 const lab = "mb-[7px] flex items-center text-xs font-semibold text-muted-foreground";
@@ -496,10 +496,13 @@ export function LatePanel({ data, writes }: { data: SetupData; writes: SetupWrit
     toast.success(w.saved);
   };
   const stop = async () => {
-    if (!rule) return;
-    await writes.removeLateRule.mutateAsync({ ...writes.scope(), id: rule.id });
-    await writes.refresh();
-    toast.success(w.turnedOff);
+    // All of them: with only the newest gone, an older rule would take over.
+    try {
+      for (const r of currentSchoolRules(data.lateRules)) await writes.removeLateRule.mutateAsync({ ...writes.scope(), id: r.id });
+      toast.success(w.turnedOff);
+    } finally {
+      await writes.refresh();
+    }
   };
 
   const dueDay = data.settings?.dueDay ?? 10;

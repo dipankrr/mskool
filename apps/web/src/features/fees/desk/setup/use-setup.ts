@@ -170,6 +170,11 @@ export function periodMonth(period: Pick<Period, "startDate">): string {
 
 /** The school-wide late fee rule in force today, if any. */
 export function currentSchoolRule(rules: readonly LateRule[] | undefined): LateRule | null {
+  return currentSchoolRules(rules)[0] ?? null;
+}
+
+/** Every school-wide rule in force, newest first: an older one shows again if only the newest goes. */
+export function currentSchoolRules(rules: readonly LateRule[] | undefined): LateRule[] {
   const today = todayIso();
   const live = (rules ?? []).filter(
     (rule) =>
@@ -179,7 +184,7 @@ export function currentSchoolRule(rules: readonly LateRule[] | undefined): LateR
       (!rule.effectiveTo || String(rule.effectiveTo).slice(0, 10) >= today),
   );
   live.sort((a, b) => String(b.effectiveFrom).localeCompare(String(a.effectiveFrom)));
-  return live[0] ?? null;
+  return live;
 }
 
 /** The last day of a "YYYY-MM" month, as an ISO date. */
