@@ -9,16 +9,24 @@ import { env } from "@/env";
  * loudly — instead of rendering `undefined` into a school's homepage.
  *
  * Cached briefly: the snapshot only changes on publish, and the public
- * audience is anonymous (no per-request cookies to key a cache on).
+ * audience is anonymous (no per-request cookies to key a cache on). Publishing
+ * drops the cached copy at once (`refresh-site.ts`).
+ *
+ * Null means "no such site". A server that didn't answer throws instead: a
+ * visitor sees "try again", and Google doesn't drop a school's page over a
+ * restart.
  */
+export const siteTag = (slug: string) => `public-site:${slug}`;
+
 export async function fetchPublicSite(slug: string): Promise<PublicSitePayload | null> {
   const input = encodeURIComponent(JSON.stringify({ slug }));
   const res = await fetch(
     `${env.NEXT_PUBLIC_API_URL}/trpc/publicSite.bySlug?input=${input}`,
-    { next: { revalidate: 60 } },
-  ).catch(() => null);
+    { next: { revalidate: 60, tags: [siteTag(slug)] } },
+  );
 
-  if (!res || !res.ok) return null;
+  if (res.status >= 500) throw new Error(`The site for ${slug} did not load (${res.status}).`);
+  if (!res.ok) return null;
 
   const body = (await res.json().catch(() => null)) as
     | { result?: { data?: unknown } }
@@ -29,5 +37,9 @@ export async function fetchPublicSite(slug: string): Promise<PublicSitePayload |
   if (json === null || json === undefined) return null;
 
   const parsed = publicSitePayloadSchema.safeParse(json);
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) {
+    console.error(`Published site ${slug} does not match the contract`, parsed.error.issues.slice(0, 3));
+    return null;
+  }
+  return parsed.data;
 }

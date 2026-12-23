@@ -1,55 +1,41 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+
+import { SITE_HOST_HEADER, slugFromHost } from "@/lib/sites/hosts";
 
 /**
- * Tenant-host routing for public sites (ADR-041). Next 16: the file convention is proxy.ts (formerly middleware.ts).
+ * School websites by host (ADR-041, ADR-101).
  *
- * `{slug}.mskool.in/*` rewrites onto the `(public)` route group's
- * `/sites/{slug}` single-page site. The apex/app hosts and localhost keep
- * serving the staff/portal app untouched. `?org=slug` is a dev/QA override
- * so tenant rendering works without wildcard DNS.
- *
- * NEXT_PUBLIC_SITE_BASE_DOMAIN is read here directly rather than via
- * apps/web/src/env.ts: it is deploy topology (public by definition, needed
- * on the edge where the client-bundle literal-replacement machinery does
- * not apply), not an app secret.
+ * `{slug}.mskool.in/about` is drawn by `/sites/{slug}/about`, and nothing else
+ * is served there: the desk, sign-in and other schools' `/sites/...` pages
+ * don't exist on a school's host. Our own hosts pass straight through.
+ * `?org=slug` does the same on a host without DNS (Vercel previews).
  */
-const DEFAULT_BASE_DOMAIN = "mskool.in";
-
-/** Our own hosts, never a school's public site. web = this app, app = the phone web app. */
-const RESERVED_HOSTS = new Set(["web", "app", "www", "api"]);
-
 export function proxy(req: NextRequest) {
-  const host = (req.headers.get("host") ?? "").toLowerCase().split(":")[0];
-  const url = req.nextUrl;
+  const headers = new Headers(req.headers);
+  // Only this function may say a request came in on a school's host.
+  headers.delete(SITE_HOST_HEADER);
 
-  const orgParam = url.searchParams.get("org");
-  const baseDomain = (
-    process.env.NEXT_PUBLIC_SITE_BASE_DOMAIN ?? DEFAULT_BASE_DOMAIN
-  ).toLowerCase();
-  const baseParts = baseDomain.split(".").length;
-
-  let slug: string | undefined = orgParam ?? undefined;
-  if (!slug && host && !host.startsWith("localhost") && !host.startsWith("127.")) {
-    const parts = host.split(".");
-    // Exactly one label above the base domain = a tenant subdomain. Our own
-    // hosts (RESERVED_HOSTS) and deeper wildcards (a.b.mskool.in) do not match.
-    if (parts.length === baseParts + 1 && !RESERVED_HOSTS.has(parts[0] ?? "")) {
-      slug = parts[0];
-    }
+  const path = req.nextUrl.pathname;
+  const slug = slugFromHost(req.headers.get("host"));
+  if (slug) {
+    headers.set(SITE_HOST_HEADER, slug);
+    const to = req.nextUrl.clone();
+    to.pathname = `/sites/${slug}${path === "/" ? "" : path}`;
+    return NextResponse.rewrite(to, { request: { headers } });
   }
 
-  if (slug && slug !== url.pathname.split("/")[2] && !url.pathname.startsWith("/sites/")) {
-    const rewrite = url.clone();
-    rewrite.pathname = `/sites/${slug}`;
-    const res = NextResponse.rewrite(rewrite);
-    // Keep the visitor on the tenant host for nav links and assets.
-    res.headers.set("x-org-slug", slug);
-    return res;
+  const org = req.nextUrl.searchParams.get("org");
+  if (org && path === "/" && /^[a-z0-9-]{2,100}$/.test(org)) {
+    const to = req.nextUrl.clone();
+    to.pathname = `/sites/${org}`;
+    to.searchParams.delete("org");
+    return NextResponse.rewrite(to, { request: { headers } });
   }
-
-  return NextResponse.next();
+  return NextResponse.next({ request: { headers } });
 }
 
 export const config = {
-  matcher: ["/((?!_next|api|sites|favicon.ico|.*\\.).*)"],
+  // Pages, plus the two files search engines ask for. `/trpc` and `/api` go to
+  // the API (next.config.mjs): the enquiry form needs them on a school's host.
+  matcher: ["/((?!_next/|api/|trpc/|.*\\.).*)", "/sitemap.xml", "/robots.txt"],
 };

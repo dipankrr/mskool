@@ -1,119 +1,143 @@
-import type { FacultySection, FaqSection, GallerySection } from "@repo/contracts";
-import Image from "next/image";
-import { DoodleBlob, DoodleFace, DoodleSparkle } from "../decor";
-import { SectionHeader } from "./core-sections";
-import { GalleryGrid } from "./gallery-grid";
+import type { ContactSection, EnquirySection, NoticesSection, StepsSection, TableSection } from "@repo/contracts";
+import { Clock, Mail, MapPin, Phone } from "lucide-react";
+import type { ReactNode } from "react";
 
-/**
- * info sections of the ujjwal-kids preset. Avatars sit on cycling colored
- * blobs (the reference's organic-shape motif); FAQ rows get the sticker
- * treatment when open.
- */
+import { linkProps, siteWords, type SectionProps } from "../context";
+import { Ctas, markColor, PRE, Section, SectionHeader, SOFT } from "../parts";
+import { EnquiryForm } from "./enquiry-form";
 
-const BLOBS = ["#F5B301", "#2A9D8F", "#E8542F", "#155E4B"] as const;
+/** The facts parents come for: notices, how to join, fees, where and how to reach the school. */
 
-// ── Gallery ─────────────────────────────────────────────────────────────────
-
-export function GallerySectionView({ content }: { content: GallerySection }) {
+export function NoticesSectionView({ content, site, index }: SectionProps<NoticesSection>) {
+  const fmt = new Intl.DateTimeFormat(site.lang === "bn" ? "bn-IN-u-nu-latn" : "en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const dated = content.items.some((item) => item.date);
   return (
-    <section className="bg-[var(--site-surface-alt)] px-4 py-24 sm:py-28">
-      <div className="mx-auto max-w-6xl">
-        <SectionHeader
-          title={content.title}
-          subtitle={content.subtitle}
-          accentWords={[content.title.split(" ").length - 1]}
-        />
-        <GalleryGrid content={content} />
-      </div>
-    </section>
+    <Section site={site} index={index} alt>
+      <SectionHeader site={site} title={content.title} subtitle={content.subtitle} />
+      <ul className="site-card mx-auto mt-10 max-w-4xl divide-y divide-[color-mix(in_srgb,var(--site-ink)_12%,transparent)] overflow-hidden">
+        {content.items.map((item, i) => (
+          <li key={i} data-cpath={`items.${i}`} className={`grid gap-x-8 gap-y-1 px-6 py-5 ${dated ? "sm:grid-cols-[8rem_1fr]" : ""}`}>
+            {dated ? <p className="pt-0.5 text-sm font-semibold tabular-nums text-[var(--site-primary)]">{item.date ? fmt.format(new Date(`${item.date}T00:00:00Z`)) : null}</p> : null}
+            <div>
+              <h3 data-cpath={`items.${i}.title`} className="font-bold">{item.title}</h3>
+              {item.body ? <p data-cpath={`items.${i}.body`} className={`mt-1 text-[15px] leading-relaxed ${PRE} ${SOFT}`}>{item.body}</p> : null}
+              {item.href ? <a {...linkProps(site, item.href)} className="mt-2 inline-block text-sm font-bold text-[var(--site-primary)] underline underline-offset-4">{siteWords(site.lang).learnMore}</a> : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }
 
-// ── Faculty ─────────────────────────────────────────────────────────────────
-
-export function FacultySectionView({ content }: { content: FacultySection }) {
+export function StepsSectionView({ content, site, index }: SectionProps<StepsSection>) {
   return (
-    <section className="px-4 py-24 sm:py-28">
-      <div className="mx-auto max-w-6xl">
-        <SectionHeader
-          title={content.title}
-          subtitle={content.subtitle}
-          accentWords={[content.title.split(" ").length - 1]}
-        />
-        <div className="mt-14 grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
-          {content.members.map((m, i) => {
-            const blob = BLOBS[i % BLOBS.length];
-            return (
-              <article
-                key={m.name + String(i)}
-                data-cpath={`members.${i}`}
-                className="site-reveal group flex flex-col items-center rounded-3xl bg-white p-8 text-center shadow-[0_10px_28px_rgba(30,58,52,0.09)] transition-transform duration-300 hover:-translate-y-1.5"
-              >
-                <div data-cpath={`members.${i}.imageUrl`} className="relative grid size-28 place-items-center">
-                  <DoodleBlob className="absolute inset-0 transition-transform duration-500 group-hover:rotate-12" color={blob} />
-                  <div className="relative size-20 overflow-hidden rounded-full border-4 border-white bg-white shadow-[0_4px_14px_rgba(30,58,52,0.2)]">
-                    {m.imageUrl ? (
-                      <Image src={m.imageUrl} alt={m.name} width={160} height={160} className="h-full w-full object-cover" />
-                    ) : (
-                      <span className="grid h-full w-full place-items-center bg-[var(--site-surface)]">
-                        <DoodleFace className="size-10" color={blob} />
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <h3 data-cpath={`members.${i}.name`} className="site-heading mt-5 text-lg text-[var(--site-ink)]">{m.name}</h3>
-                <p
-                  data-cpath={`members.${i}.designation`}
-                  className="mt-2 rounded-full px-3 py-1 text-xs font-extrabold text-white"
-                  style={{ background: blob }}
-                >
-                  {m.designation}
-                </p>
-                {m.qualification ? (
-                  <p data-cpath={`members.${i}.qualification`} className="mt-2.5 text-sm text-[var(--site-ink)]/60">{m.qualification}</p>
-                ) : null}
-              </article>
-            );
-          })}
-        </div>
-      </div>
-    </section>
+    <Section site={site} index={index} alt>
+      <SectionHeader site={site} title={content.title} subtitle={content.subtitle} />
+      <ol className={`mt-12 grid gap-6 sm:grid-cols-2 ${content.items.length % 3 === 0 ? "lg:grid-cols-3" : content.items.length > 3 ? "lg:grid-cols-4" : ""}`}>
+        {content.items.map((item, i) => (
+          <li key={i} data-cpath={`items.${i}`} className="site-reveal site-card p-6">
+            <span aria-hidden className="site-heading text-4xl" style={{ color: markColor(site, i) }}>{i + 1}</span>
+            <h3 data-cpath={`items.${i}.title`} className="mt-3 text-lg font-bold">{item.title}</h3>
+            {item.body ? <p data-cpath={`items.${i}.body`} className={`mt-1.5 text-[15px] leading-relaxed ${PRE} ${SOFT}`}>{item.body}</p> : null}
+          </li>
+        ))}
+      </ol>
+      <Ctas site={site} ctas={content.ctas} className={`mt-10 ${site.look === "modern" ? "" : "justify-center"}`} />
+    </Section>
   );
 }
 
-// ── FAQ (native details/summary: accordion without JS) ─────────────────────
-
-export function FaqSectionView({ content }: { content: FaqSection }) {
+export function TableSectionView({ content, site, index }: SectionProps<TableSection>) {
   return (
-    <section className="bg-[var(--site-surface-alt)] px-4 py-24 sm:py-28">
-      <div className="mx-auto max-w-3xl">
-        <SectionHeader
-          title={content.title}
-          subtitle={content.subtitle}
-          accentWords={[content.title.split(" ").length - 1]}
-        />
-        <div className="mt-12 space-y-4">
-          {content.items.map((item, i) => (
-            <details
-              key={`${item.question}-${i}`}
-              data-cpath={`items.${i}`}
-              className="group rounded-2xl border-2 border-transparent bg-white px-6 py-1 shadow-[0_4px_16px_rgba(30,58,52,0.07)] open:border-[var(--site-primary)]/20 open:bg-white open:shadow-[0_10px_30px_rgba(30,58,52,0.12)]"
-            >
-              <summary data-cpath={`items.${i}.question`} className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 text-left font-bold text-[var(--site-ink)] marker:hidden [&::-webkit-details-marker]:hidden">
-                {item.question}
-                <span
-                  aria-hidden="true"
-                  className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--site-surface-alt)] text-xl font-bold text-[var(--site-accent)] transition-transform duration-300 group-open:rotate-45"
-                >
-                  +
-                </span>
-              </summary>
-              <p data-cpath={`items.${i}.answer`} className="pb-5 text-[15px] leading-relaxed text-[var(--site-ink)]/75">{item.answer}</p>
-            </details>
-          ))}
-        </div>
-        <DoodleSparkle className="mx-auto mt-10 block size-8 opacity-70" />
+    <Section site={site} index={index}>
+      <SectionHeader site={site} title={content.title} subtitle={content.subtitle} />
+      <div className="site-card mx-auto mt-10 max-w-4xl overflow-x-auto" tabIndex={0} role="region" aria-label={content.title}>
+        <table className="w-full border-collapse text-left text-[15px]">
+          <thead>
+            <tr className="bg-[var(--site-primary)] text-[var(--site-on-primary)]">
+              {content.columns.map((c, ci) => <th key={ci} scope="col" className="px-5 py-3.5 font-bold"><span data-cpath={`columns.${ci}`}>{c}</span></th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {content.rows.map((row, ri) => (
+              <tr key={ri} className="border-t border-[color-mix(in_srgb,var(--site-ink)_12%,transparent)]">
+                {content.columns.map((_, ci) => (
+                  <td key={ci} className={`px-5 py-3.5 align-top tabular-nums ${ci === 0 ? "font-semibold" : ""}`}><span data-cpath={`rows.${ri}.${ci}`}>{row[ci] ?? ""}</span></td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
-    </section>
+      {content.note ? <p data-cpath="note" className={`mx-auto mt-4 max-w-4xl text-sm ${PRE} ${SOFT}`}>{content.note}</p> : null}
+    </Section>
+  );
+}
+
+export function EnquirySectionView({ content, site, index }: SectionProps<EnquirySection>) {
+  return (
+    <Section site={site} index={index} alt>
+      <div className="grid gap-10 lg:grid-cols-[1fr_1.15fr] lg:gap-16">
+        <div>
+          <h2 data-cpath="title" className="site-heading text-3xl text-[var(--site-primary)] sm:text-4xl md:text-[2.75rem]">{content.title}</h2>
+          {content.subtitle ? <p data-cpath="subtitle" className={`mt-4 max-w-[48ch] text-base leading-relaxed sm:text-lg ${PRE} ${SOFT}`}>{content.subtitle}</p> : null}
+        </div>
+        <EnquiryForm
+          slug={site.slug}
+          lang={site.lang}
+          classes={(content.classes ?? []).filter(Boolean)}
+          buttonLabel={content.buttonLabel}
+          thanks={content.thanks}
+        />
+      </div>
+    </Section>
+  );
+}
+
+function ContactCard({ icon, color, title, children }: { icon: ReactNode; color: string; title: string; children: ReactNode }) {
+  return (
+    <div className="site-card p-6">
+      <span className="flex items-center gap-2.5" style={{ color }}>{icon}<h3 className="site-heading text-lg text-[var(--site-ink)]">{title}</h3></span>
+      <div className={`mt-3 text-[15px] leading-relaxed ${SOFT}`}>{children}</div>
+    </div>
+  );
+}
+
+export function ContactSectionView({ content, site, index }: SectionProps<ContactSection>) {
+  const t = siteWords(site.lang);
+  const icon = "size-5";
+  return (
+    <Section site={site} index={index}>
+      <SectionHeader site={site} title={content.title} subtitle={content.subtitle} />
+      <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-3">
+        {content.address ? (
+          <ContactCard icon={<MapPin className={icon} />} color={markColor(site, 0)} title={t.visit}>
+            <p data-cpath="address" className={PRE}>{content.address}</p>
+            <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(content.address)}`} target="_blank" rel="noopener noreferrer" className="mt-3 inline-block font-bold text-[var(--site-primary)] underline underline-offset-4">{t.directions}</a>
+          </ContactCard>
+        ) : null}
+        {content.phones.length > 0 || content.email ? (<ContactCard icon={<Phone className={icon} />} color={markColor(site, 2)} title={t.call}>
+          <ul className="space-y-1">
+            {content.phones.map((p, i) => (
+              <li key={i}><a data-cpath={`phones.${i}`} href={`tel:${p.replace(/[^\d+]/g, "")}`} className="font-semibold text-[var(--site-ink)] hover:underline">{p}</a></li>
+            ))}
+          </ul>
+          {content.email ? <a href={`mailto:${content.email}`} className="mt-3 inline-flex items-center gap-1.5 break-all font-semibold text-[var(--site-primary)] hover:underline">
+            <Mail className="size-4 shrink-0" /> <span data-cpath="email">{content.email}</span>
+          </a> : null}
+        </ContactCard>) : null}
+        {content.hours ? (
+          <ContactCard icon={<Clock className={icon} />} color={markColor(site, 3)} title={t.hours}>
+            <p data-cpath="hours" className={PRE}>{content.hours}</p>
+          </ContactCard>
+        ) : null}
+      </div>
+      {content.mapEmbedUrl ? (
+        <div className="site-card mt-6 overflow-hidden">
+          <iframe src={content.mapEmbedUrl} title={t.map} loading="lazy" className="h-80 w-full border-0" referrerPolicy="no-referrer-when-downgrade" />
+        </div>
+      ) : null}
+    </Section>
   );
 }

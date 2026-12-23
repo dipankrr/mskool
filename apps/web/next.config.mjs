@@ -13,6 +13,8 @@ const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").repl
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Site pictures on this address go through the optimiser (components/sites/site-image.tsx).
+  env: { NEXT_PUBLIC_FILES_BASE_URL: (process.env.PUBLIC_FILES_BASE_URL ?? "").replace(/\/$/, "") },
   allowedDevOrigins: ["192.168.0.105", "sheep-puppy-enlighten.ngrok-free.dev"],
   images: {
     remotePatterns: [

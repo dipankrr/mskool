@@ -1,19 +1,26 @@
 "use client";
 
-import { Menu, X } from "lucide-react";
-import Image from "next/image";
-import { useEffect, useState } from "react";
 import type { SiteChrome, SiteLink } from "@repo/contracts";
+import { Menu, X } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { linkProps, siteWords, type SiteCtx } from "./context";
+import { SiteImage } from "./site-image";
+
+/** The same site facts, with a list in place of a Set so they can cross to the browser. */
+type NavSite = Omit<SiteCtx, "anchors"> & { anchors: string[] };
 
 /**
- * The tenant site's header: a slim contact strip that scrolls away, then a
- * FLOATING GLASS navbar (the owner's explicit ask) — a detached pill with
- * backdrop blur that follows the scroll. Glass is a labeled web
- * approximation (see site.css); reduced-transparency falls back to solid.
+ * The header: an optional announcement line, a contact strip, then the menu.
+ * The playful look floats a glass pill over the page; the others keep a solid
+ * bar at the top.
  */
-export function SiteNav({ chrome, nav }: { chrome: SiteChrome; nav: SiteLink[] }) {
+export function SiteNav({ chrome, nav, site: given }: { chrome: SiteChrome; nav: SiteLink[]; site: NavSite }) {
+  const site = { ...given, anchors: new Set(given.anchors) };
+  const t = siteWords(site.lang);
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const playful = site.look === "playful";
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -21,103 +28,88 @@ export function SiteNav({ chrome, nav }: { chrome: SiteChrome; nav: SiteLink[] }
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
 
-  const hasTopbar = Boolean(
-    chrome.topbar && (chrome.topbar.phone || chrome.topbar.email || chrome.topbar.hours),
+  const bar = chrome.topbar;
+  const hasBar = Boolean(bar && (bar.phone || bar.email || bar.hours));
+  const line = chrome.announcement?.text ? chrome.announcement : null;
+  const home = linkProps(site, "/").href || "/";
+
+  const brand = (
+    <a href={home} data-region="chrome" className="flex min-w-0 items-center gap-2.5">
+      {chrome.logoUrl ? (
+        <span data-cpath="logoUrl" className="shrink-0">
+          <SiteImage src={chrome.logoUrl} alt="" width={48} height={48} className={playful ? "size-10 rounded-full bg-white object-contain p-0.5" : "size-11 object-contain"} />
+        </span>
+      ) : null}
+      <span className="min-w-0">
+        <span data-cpath="orgName" className="site-heading block truncate text-lg sm:text-xl">{chrome.orgName}</span>
+        {!playful && chrome.tagline ? <span data-cpath="tagline" className="hidden truncate text-xs opacity-70 sm:block">{chrome.tagline}</span> : null}
+      </span>
+    </a>
   );
+  const links = nav.map((item, i) => (
+    <a key={i} data-cpath={`${i}.label`} {...linkProps(site, item.href)} className="site-nav-link whitespace-nowrap text-[15px] font-semibold">{item.label}</a>
+  ));
+  const toggle = (
+    <button type="button" aria-expanded={open} aria-controls="site-menu" aria-label={open ? t.closeMenu : t.openMenu} onClick={() => setOpen((v) => !v)} className={`grid size-11 shrink-0 place-items-center lg:hidden ${playful ? "rounded-full bg-white/10" : ""}`}>
+      {open ? <X className="size-6" /> : <Menu className="size-6" />}
+    </button>
+  );
+  const menu = open ? (
+    <div id="site-menu" data-region="nav" className={playful ? "site-glass pointer-events-auto mt-2 !rounded-3xl p-3 lg:hidden" : "border-t border-[color-mix(in_srgb,var(--site-ink)_12%,transparent)] px-4 py-3 lg:hidden"}>
+      {nav.map((item, i) => (
+        <a key={i} data-cpath={`${i}.label`} {...linkProps(site, item.href)} onClick={() => setOpen(false)} className="block px-3 py-3 text-base font-semibold">{item.label}</a>
+      ))}
+    </div>
+  ) : null;
 
   return (
-    <header className="relative z-40">
-      {hasTopbar ? (
-        <div data-region="chrome" className="bg-[color-mix(in_srgb,var(--site-primary)_88%,black)] px-4 py-1.5 text-center text-xs text-[var(--site-on-primary)] sm:text-sm">
-          <span className="inline-flex flex-wrap items-center justify-center gap-x-6 gap-y-1">
-            {chrome.topbar?.phone ? (
-              <a
-                data-cpath="topbar.phone"
-                href={`tel:${chrome.topbar.phone.replace(/\s/g, "")}`}
-                className="hover:underline"
-              >
-                {chrome.topbar.phone}
-              </a>
-            ) : null}
-            {chrome.topbar?.email ? (
-              <a data-cpath="topbar.email" href={`mailto:${chrome.topbar.email}`} className="hidden hover:underline sm:inline">
-                {chrome.topbar.email}
-              </a>
-            ) : null}
-            {chrome.topbar?.hours ? <span data-cpath="topbar.hours">{chrome.topbar.hours}</span> : null}
-          </span>
+    <>
+      {line ? (
+        <p data-region="chrome" className="relative z-[51] bg-[var(--site-accent)] px-4 py-2 text-center text-sm font-bold text-[var(--site-on-accent)]">
+          {line.href ? (
+            <a {...linkProps(site, line.href)} data-cpath="announcement.text" className="underline underline-offset-4">{line.text}</a>
+          ) : (
+            <span data-cpath="announcement.text">{line.text}</span>
+          )}
+        </p>
+      ) : null}
+      {hasBar ? (
+        <div data-region="chrome" className="relative z-40 bg-[color-mix(in_srgb,var(--site-primary)_86%,black)] px-4 py-1.5 text-[13px] text-[var(--site-on-primary)]">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-6 gap-y-1">
+            {bar?.phone ? <a data-cpath="topbar.phone" href={`tel:${bar.phone.replace(/[^\d+]/g, "")}`} className="hover:underline">{bar.phone}</a> : null}
+            {bar?.email ? <a data-cpath="topbar.email" href={`mailto:${bar.email}`} className="hidden hover:underline sm:inline">{bar.email}</a> : null}
+            {bar?.hours ? <span data-cpath="topbar.hours" className="hidden sm:inline">{bar.hours}</span> : null}
+          </div>
         </div>
       ) : null}
-
-      {/* The floating pill: below the contact strip at rest, tightens to the
-          top edge once you scroll. */}
-      <div
-        className={`pointer-events-none fixed left-1/2 z-50 w-[min(1120px,94vw)] -translate-x-1/2 transition-all duration-300 ${
-          scrolled ? "top-3" : hasTopbar ? "top-10" : "top-3"
-        }`}
-      >
-        <nav
-          aria-label="Main"
-          className={`site-glass pointer-events-auto flex items-center justify-between gap-4 py-2 pl-4 pr-2 transition-shadow sm:pl-5 ${
-            scrolled ? "shadow-[0_18px_50px_rgba(0,0,0,0.35)]" : ""
-          }`}
-        >
-          <a href="#top" data-region="chrome" data-cpath="logoUrl" className="flex items-center gap-2.5">
-            {chrome.logoUrl ? (
-              <Image
-                src={chrome.logoUrl}
-                alt={`${chrome.orgName} logo`}
-                width={40}
-                height={40}
-                className="size-10 rounded-full bg-white object-contain p-0.5"
-              />
-            ) : null}
-            <span data-cpath="orgName" className="site-heading text-lg text-[var(--site-on-primary)] sm:text-xl">
-              {chrome.orgName}
-            </span>
-          </a>
-
-          <div data-region="nav" className="hidden items-center gap-6 lg:flex">
-            {nav.map((item, i) => (
-              <a
-                key={`${item.href}-${item.label}-${i}`}
-                data-cpath={`${i}.label`}
-                href={item.href}
-                className="site-nav-link text-[15px] font-semibold text-[var(--site-on-primary)]/85"
-              >
-                {item.label}
-              </a>
-            ))}
+      {playful ? (
+        <header className="pointer-events-none sticky top-3 z-50 h-0 text-[var(--site-on-primary)]">
+          <div className="mx-auto w-[min(1120px,94vw)] pt-3">
+            <nav aria-label={t.mainMenu} className={`site-glass pointer-events-auto flex items-center justify-between gap-4 py-2 pl-4 pr-2 transition-shadow lg:pr-6 ${scrolled ? "shadow-[0_18px_50px_rgba(0,0,0,0.35)]" : ""}`}>
+              {brand}
+              <div data-region="nav" className="hidden items-center gap-5 lg:flex">{links}</div>
+              {toggle}
+            </nav>
+            {menu}
           </div>
-
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-label={open ? "Close menu" : "Open menu"}
-            onClick={() => setOpen((v) => !v)}
-            className="grid size-10 shrink-0 place-items-center rounded-full bg-white/10 text-[var(--site-on-primary)] transition-colors hover:bg-white/20 lg:hidden"
-          >
-            {open ? <X className="size-5" /> : <Menu className="size-5" />}
-          </button>
-        </nav>
-
-        {open ? (
-          <div data-region="nav" className="site-glass pointer-events-auto mt-2 rounded-3xl p-3 lg:hidden">
-            {nav.map((item, i) => (
-              <a
-                key={`${item.href}-${item.label}-${i}`}
-                data-cpath={`${i}.label`}
-                href={item.href}
-                onClick={() => setOpen(false)}
-                className="block rounded-2xl px-4 py-3 text-base font-semibold text-[var(--site-on-primary)]/90 transition-colors hover:bg-white/10"
-              >
-                {item.label}
-              </a>
-            ))}
-          </div>
-        ) : null}
-      </div>
-    </header>
+        </header>
+      ) : (
+        <header className={`sticky top-0 z-50 bg-[var(--site-surface)] text-[var(--site-ink)] transition-shadow ${scrolled ? "shadow-[0_1px_0_rgba(0,0,0,0.08),0_8px_24px_rgba(0,0,0,0.06)]" : ""}`}>
+          <nav aria-label={t.mainMenu} className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-4 py-3 md:px-6">
+            {brand}
+            <div data-region="nav" className="hidden items-center gap-6 lg:flex">{links}</div>
+            {toggle}
+          </nav>
+          {menu}
+        </header>
+      )}
+    </>
   );
 }

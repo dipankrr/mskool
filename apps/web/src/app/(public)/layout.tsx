@@ -1,35 +1,40 @@
 import type { Metadata } from "next";
-import { Baloo_2, Nunito } from "next/font/google";
+import {
+  Baloo_2,
+  Baloo_Da_2,
+  Bricolage_Grotesque,
+  Figtree,
+  Hind_Siliguri,
+  Lora,
+  Noto_Serif_Bengali,
+  Nunito,
+  Source_Sans_3,
+} from "next/font/google";
+
 import "./site.css";
 
 /**
- * The public-site shell (ADR-041): no dashboard chrome, no auth, no theme
- * provider — a tenant site is one locked visual theme (the org's), not a
- * light/dark preference. Fonts load per preset; the ujjwal-kids preset uses
- * Baloo 2 (rounded display) + Nunito (body), mapped onto the theme tokens
- * `fontHeading`/`fontBody` by the site renderer.
+ * The shell of every school's website (ADR-041): no desk, no sign-in, one
+ * fixed theme. Nine fonts are declared but none is preloaded, so a visitor
+ * downloads only the two or three their school uses. The names here match
+ * SITE_FONTS in components/sites/theme.tsx.
  */
-const display = Baloo_2({
-  subsets: ["latin"],
-  weight: ["500", "600", "700", "800"],
-  variable: "--site-font-baloo2",
-  display: "swap",
-});
+const baloo2 = Baloo_2({ subsets: ["latin"], variable: "--site-font-baloo2", display: "swap", preload: false });
+const nunito = Nunito({ subsets: ["latin"], variable: "--site-font-nunito", display: "swap", preload: false });
+const bricolage = Bricolage_Grotesque({ subsets: ["latin"], variable: "--site-font-bricolage", display: "swap", preload: false });
+const figtree = Figtree({ subsets: ["latin"], variable: "--site-font-figtree", display: "swap", preload: false });
+const sourceSans = Source_Sans_3({ subsets: ["latin"], variable: "--site-font-source-sans", display: "swap", preload: false });
+const lora = Lora({ subsets: ["latin"], variable: "--site-font-lora", display: "swap", preload: false });
+const balooDa = Baloo_Da_2({ subsets: ["bengali", "latin"], variable: "--site-font-baloo-da", display: "swap", preload: false });
+const hind = Hind_Siliguri({ subsets: ["bengali", "latin"], weight: ["400", "500", "600", "700"], variable: "--site-font-hind", display: "swap", preload: false });
+const notoSerifBn = Noto_Serif_Bengali({ subsets: ["bengali", "latin"], variable: "--site-font-noto-serif-bn", display: "swap", preload: false });
 
-const body = Nunito({
-  subsets: ["latin"],
-  variable: "--site-font-nunito",
-  display: "swap",
-});
+const fonts = [baloo2, nunito, bricolage, figtree, sourceSans, lora, balooDa, hind, notoSerifBn];
 
 export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <div className={`${display.variable} ${body.variable} site-root`}>
-      {children}
-    </div>
-  );
+  return <div className={fonts.map((f) => f.variable).join(" ")}>{children}</div>;
 }
