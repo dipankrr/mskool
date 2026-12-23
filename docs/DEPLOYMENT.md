@@ -374,6 +374,34 @@ change; do not put web and the API in one Hostinger Node app.
 
 ---
 
+### School websites on `{slug}.mskool.in` (once)
+
+One wildcard covers every school; a new school needs no DNS work. The code already routes the
+host (ADR-101). Nameservers stay where they are. From Vercel's "Add a domain" page, read 2026-12-24:
+
+1. Vercel → the **web** project → **Settings → Domains → Add Existing** → `*.mskool.in`.
+2. Vercel team → **Domains** → `mskool.in` → **DNS Records** → **Set up Vercel DNS**. Do **not** change
+   the nameservers at the registrar.
+3. Where the DNS of `mskool.in` is managed today, add:
+
+   | Type | Name | Value |
+   | --- | --- | --- |
+   | NS | `_acme-challenge` | `ns1.vercel-dns.com` |
+   | NS | `_acme-challenge` | `ns2.vercel-dns.com` |
+   | CNAME | `*` | `cname.vercel-dns-0.com` (or the value Vercel shows) |
+
+4. Wait until the domain shows as valid, then open a published school's address.
+
+Names with a record of their own (`api`, `app`, `web`, `www`) keep it; the wildcard only answers for the
+rest. The `_acme-challenge` records let Vercel renew the certificate, so leave them in place. They can
+stop another host from issuing a certificate by the same DNS check: if `api.mskool.in`'s certificate
+ever fails to renew, look here first.
+
+Deploy the **API before the web** when releasing ADR-101: the new editor calls routes the old API lacks.
+Migration 0091 only adds a table. Optional: `NEXT_PUBLIC_SITE_BASE_DOMAIN` (default `mskool.in`).
+
+A local `next build` with the root `.env` needs `NODE_ENV=production` set, or it stops at `/_global-error`.
+
 ## Deploy checklist
 
 1. `pnpm check-types` is green.

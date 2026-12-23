@@ -4521,3 +4521,42 @@ shape on 2026-12-23.
   is in closed testing.
 
 **Accepted.** Printing a class is web only for now. The admission slip itself is English only.
+
+---
+
+## ADR-101 - The school website: templates, an editor on the page, enquiries, and an address per school
+
+**Context.** ADR-041 shipped one school's site and a form-shaped editor: one template, a Save button,
+no way to start from nothing, no enquiry form, one page, and no working `{slug}.mskool.in`. The owner
+asked on 2026-12-24 for the whole module to be improved, with templates, subdomains and an easier
+editor. ADR-041 stands (one row per organization, draft and published copies, sections as data);
+this adds to it and closes its "image picker", "enquiry form", "multi-page" and "wildcard" items.
+
+**Decision.**
+
+- **A template is data, not code per school.** Three looks (`playful`, `classic`, `modern`) are CSS on
+  `[data-look]`; six templates pair a look with colours, fonts, sections and words. A new site is
+  filled from facts the school already gave (name, branches, phones, classes, board). What we do not
+  know is a `[bracket]` to fill in or a hidden section, **never an invented claim**. Changing style
+  later keeps every word and photo.
+- **Editing happens on the page.** Click words to type, hover a section to move, copy, hide or delete
+  it. The draft saves itself, one save at a time, with undo and redo. Each save names the version it
+  started from (`baseUpdatedAt`); a stale one gets `CONFLICT` and never overwrites.
+- **Publishing is checked, not blocked.** Sample pictures, brackets left in and dead links are listed,
+  each with Open or Hide. The school may still publish.
+- **Up to 10 extra pages**, one level deep, sharing the menu, footer and theme.
+- **Hidden means not sent.** `bySlug` strips hidden sections and pages, so they are not in the page source.
+- **Links are `https`, `http`, `mailto`, `tel`, `#part` or `/page` only**, checked on write and cleaned on read.
+- **Admission enquiries** (`site_enquiries`) come from `publicSite.submitEnquiry`, the only anonymous
+  write here: a trap field, a real Indian mobile number, 3 a day per number and a daily limit per
+  site, counted under a lock. Staff with `public_site:read` see them, get one grouped notice a day
+  (`site.enquiry`), and move them New, Called, Visited, Admitted, Closed. Never deleted. An enquiry is
+  not a student; admission stays its own form.
+- **Address.** `{slug}.mskool.in` is rewritten in `proxy.ts` to `/sites/{slug}`; names we use ourselves are
+  reserved in `@repo/contracts/site-hosts`. The desk does not open on a school host. Each site has its own
+  title, description, share picture, structured data, `sitemap.xml` and `robots.txt`.
+- **Pages are cached for a minute** under `public-site:{slug}`; publish and take-offline clear it at once.
+
+**Known limits.** A missing page on a real site answers 200 with `noindex`, because the root
+`loading.tsx` starts streaming first. A school's own domain name is still deferred. The phone app has
+no website screen. A site slug longer than 63 characters has no subdomain and stays on `web.mskool.in/sites/…`.

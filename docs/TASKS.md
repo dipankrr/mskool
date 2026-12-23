@@ -21,6 +21,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ### To decide or build
 
+- **School website (ADR-101)**: `/site` rebuilt (six templates, typing on the page, autosave, undo, extra pages, publish check), admission enquiries at `/site/enquiries`, `{slug}.mskool.in` routing. Open: the owner's DNS records (`docs/DEPLOYMENT.md`), then a check on a real address; the bell opening an enquiry end to end; a school's own domain name; enquiries on the phone app; a real phone. Demo Trust's site is a sample, offline, with one closed test enquiry.
 - **Settings (ADR-098)**: web `/settings` built (home with what needs a look and search, ten sections, dialogs that save through each area's own calls; the School settings group is one Settings row at the sidebar foot; every old settings page kept). Mockups `docs/design/web/prototype/settings-v2.html`, `docs/design/mobile/prototype/settings.html`. Phone built 2026-12-22 (home, ten sections + My account, search, sheets incl. the mockup late fee sheet; Settings line at the drawer foot and a Settings chip after School on More; walked in the phone web build: due day, late after, a switch, search landing, both entries). 2026-12-23: a What goes out page (a switch per message) and a branch switch on the Settings home; every sheet's save walked and put back in the phone web build. Phone not walked: Android/iOS device, teacher login, uploading a UPI QR. One school logo per branch (ADR-099): set in Settings on web and phone, shown in both apps and the family app, printed on receipts, slips, admit cards, report cards and ID cards; the school website keeps its own. Walked on web and the phone web build; admit cards and slips not re-printed, printer not tried. Still to build: editing your own name and phone, which branch the app opens on, the nicer late fee / receipt / check-in editors from the mockup (the fee ones open Fee setup's own editors for now). Walked in the browser in Bangla: home, every section, a number save, switches, the late fee editor. Not walked: a teacher login, English, every dialog save.
 - **Family joining codes (ADR-097)**: parents join with phone + a 6-digit code from the school (60 days, once, 5 tries); admission number + date of birth no longer work anywhere. Send code on the web profile and the phone Family app screen (WhatsApp message ready), "Forgot password?" takes a new code, Add another child on the family Profile. **Printed slips for a class (ADR-100)** are on the web at Print > Family codes: English or Bangla, 4 to 12 a sheet, black and white or colour, a preview, and a list for parents to sign. The admission slip carries a code too, on web and phone. Not walked: a real printer, a class of 50 or more, the phone's Share. Still to add: printing a class from the phone, email codes for parents with an email. Not walked: a real phone or iOS (walked on the phone web build), `smoke:authz` (needs an empty database).
 - **WhatsApp and parent email (ADR-096)**: parents' WhatsApp number and email on every parent form; WhatsApp beside every parent Call button (web and phone) with fee-reminder / absent / hello text, and "WhatsApp all" lists on Dues and the attendance follow-up. Still to add: Share buttons for receipts list, statements, admission slip, ID / admit / report cards, family app sign-in details, homework reminders. Not walked: phone screens on a device or iOS (mobile web build ran out of memory), Add many with a WhatsApp column, an absent day on the follow-up.
@@ -68,11 +69,25 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 - `pnpm smoke:authz`: needs an empty database. Not run since the family reads (ADR-061/062) and the calendar (ADR-069) added checks.
 - Web Playwright since the fees overhaul.
-- `check:builders` fails on `public_site.router.ts`'s `publicProcedure`. This failure is old, not a new break.
+- `check:builders` fails on two lines of `exam.router.ts` (an overlap gate on a write, a marks write without `subjectGate`). Old, not looked into.
+- Web lint: one old error in `features/attendance/desk/today/today-page.tsx` (`useMemo` dependencies).
 
 ---
 
 ## Done log (newest first)
+
+### 2026-12-24 — School website rebuilt (ADR-101)
+
+- Server: `site_enquiries` (migration 0091, applied to the shared database), `publicSite.create / facts /
+  staffToShow / submitEnquiry / enquiries / enquiryCounts / updateEnquiry`, conflict check on
+  `saveDraft`, safe links, hidden parts stripped, notice kind `site.enquiry`. Ujjwal's lost photos repaired.
+- Web: `features/site/` (templates, start, editor, fields, design, publish check, enquiries),
+  `components/sites/` (three looks), `(public)/sites/[slug]/[[...page]]`, sitemap, robots, `proxy.ts`.
+- Gates: web check-types, tests, lint on touched files, production build; services and API types;
+  `check:openapi`; `public-site` and `storage` integration tests (18). The full integration suite was not run.
+- Walked in the browser: every step from empty to published, sub-page, `ujjwal.localhost` on the dev
+  server and on a production build, two tabs clashing, slow saves, phone width, English and Bangla.
+- Found by walking: two saves waiting on a slow one went out together and clashed with each other.
 
 **PLAY STORE: PRIVACY AND DELETE ACCOUNT LINKS, 2026-12-19.** `components/legal-links.tsx`, under the staff account popup and the family Profile screen; both open mskool.in pages, nothing is deleted in the app (9a37a6f). **Gates:** mobile check-types, lint on the touched files, jest 986; `@repo/site` check-types fails here on a missing `@emnapi/runtime`, and older test files in `@repo/trpc` do not type check. **Seen:** the staff popup in the web preview. **Not seen:** the family Profile screen, a phone build.
 
@@ -1870,15 +1885,8 @@ seed `pnpm db:seed:site` (Ujjwal org + full ported content, published) · public
 images as static assets `apps/web/public/sites/ujjwal/` (ADR-041 §6) · visual QA
 done desktop+mobile. Gates green (check-types, lint, test).
 
-Tier A editor SHIPPED: /site in the dashboard (fields editor, reorder/add,
-save/publish — verified end-to-end). Next in this phase:
-- Image picker for the editor (upload via storage putObject, visibility public —
-  the ADR-042 route exists; the UI writes returned URLs into content)
-- Faculty: replace seeded placeholders with real staff via the `is_public_profile`
-  projection when Ujjwal's staff are onboarded (ADR-041 §3)
-- Admission enquiry form (own domain; CTA slot already points at `#contact`)
-- Wildcard DNS/TLS for `*.mskool.in` at deploy; multi-page sites; presets beyond ujjwal-kids
-- ADR-038 follow-up: public/signed object URLs so site media can move off static assets
+The editor, templates, enquiry form, extra pages and subdomain routing were rebuilt in ADR-101
+(2026-12-24). Left: the school's own domain name.
 
 ---
 
