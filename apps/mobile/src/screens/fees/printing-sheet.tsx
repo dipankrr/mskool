@@ -148,6 +148,8 @@ export function PrintingSheet({
         },
       });
       await utils.fees.printing.get.invalidate();
+      // The logo is the school's, shown across the app (ADR-099).
+      if (value.logoObjectId !== loaded?.logoObjectId) void utils.me.get.invalidate();
       onDone();
     } catch (cause) {
       setError(cause);

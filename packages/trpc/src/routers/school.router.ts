@@ -1,5 +1,12 @@
-import { createSchoolSchema, schoolSelectSchema, updateSchoolSchema } from "@repo/contracts";
-import { organizationService } from "@repo/services";
+import {
+  createSchoolSchema,
+  imageRefSchema,
+  schoolSelectSchema,
+  updateSchoolSchema,
+  uploadRequestSchema,
+  uploadTicketSchema,
+} from "@repo/contracts";
+import { feeDocumentsService, organizationService, schoolLogos } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { orgListProcedure, router, staffProcedure } from "../trpc";
@@ -113,6 +120,26 @@ export const schoolRouter = router({
       }
 
       return school;
+    }),
+
+  /**
+   * The school's logo (ADR-099): ask for an upload link, PUT the file, then
+   * `setLogo` with the id it gave. Null takes the logo off everywhere.
+   */
+  logoUpload: staffProcedure("school:update")
+    .input(z.object({ schoolId: z.uuid(), file: uploadRequestSchema }))
+    .output(uploadTicketSchema)
+    .mutation(({ ctx, input }) =>
+      feeDocumentsService.printImageUpload(ctx.scope, { kind: "logo", file: input.file }, ctx.userId),
+    ),
+
+  setLogo: staffProcedure("school:update")
+    .input(z.object({ schoolId: z.uuid(), objectId: z.uuid().nullable() }))
+    .output(z.object({ logo: imageRefSchema.nullable() }))
+    .mutation(async ({ ctx, input }) => {
+      await feeDocumentsService.updatePrintSettings(ctx.scope, { logoObjectId: input.objectId }, ctx.userId);
+      const logos = await schoolLogos(ctx.organizationId, [input.schoolId]);
+      return { logo: logos.get(input.schoolId) ?? null };
     }),
 
   /**

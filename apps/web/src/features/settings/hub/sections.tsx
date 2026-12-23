@@ -49,6 +49,7 @@ import { LOCALE_NAMES, locale, switchLocale, type Locale } from "@/lib/i18n";
 import { trpc } from "@/lib/trpc/client";
 
 import { hubCopy as t } from "./copy";
+import { LogoDialog } from "./logo-dialog";
 import { ChoiceDialog, DayDialog, Group, NumberDialog, PanelDialog, Row, type Hue } from "./ui";
 
 export type SectionId = "school" | "sessions" | "students" | "attendance" | "fees" | "exams" | "print" | "staff" | "payroll" | "notif" | "me";
@@ -73,7 +74,7 @@ export const SECTIONS: readonly { id: SectionId; icon: LucideIcon; hue: Hue }[] 
 const r = t.rows;
 export const INDEX: readonly { id: string; section: SectionId; label: string; kw: string }[] = [
   { id: "details", section: "school", label: r.details, kw: "name address phone email principal udise affiliation" },
-  { id: "logo", section: "school", label: r.logo, kw: "logo crest picture image receipt" },
+  { id: "logo", section: "school", label: r.logo, kw: "logo crest picture image receipt school report card id" },
   { id: "branches", section: "school", label: r.branches, kw: "campus branch" },
   { id: "setup", section: "school", label: r.setup, kw: "start onboarding guide" },
   { id: "sessions", section: "sessions", label: r.sessions, kw: "academic year session close" },
@@ -154,23 +155,23 @@ function useOpen() {
 /* ------------------------------------ School ------------------------------- */
 
 function SchoolSection() {
-  const { scopeArgs, schools, has, schoolId } = useActiveContext();
+  const { schools, has, schoolId } = useActiveContext();
   const { branch } = useSaved();
-  const printing = trpc.fees.printing.get.useQuery(scopeArgs(), { enabled: Boolean(schoolId) && has("fee_payment:read") });
+  const school = schools.find((s) => s.id === schoolId);
   const d = useOpen();
   return (
     <>
-      <Group title={t.groups.thisSchool} branch={branch} foot={t.foot.receiptLogo}>
+      <Group title={t.groups.thisSchool} branch={branch} foot={t.foot.logo}>
         {has("school:read") ? <Row id="details" kind="page" icon={BuildingIcon} label={r.details} sub={r.detailsSub} value={branch} href="/branches" /> : null}
-        {has("fee_payment:read") ? (
+        {school ? (
           <Row
             id="logo"
             kind="edit"
             icon={ImageIcon}
             label={r.logo}
-            value={printing.data ? (printing.data.logoObjectId ? r.added : r.notAdded) : null}
-            warn={Boolean(printing.data && !printing.data.logoObjectId)}
-            onOpen={has("fee_structure:update") ? () => d.show(<FeePanelDialog panel="receipts" onClose={d.close} />) : undefined}
+            value={school.logo ? r.added : r.notAdded}
+            warn={!school.logo}
+            onOpen={has("school:update") ? () => d.show(<LogoDialog onClose={d.close} />) : undefined}
           />
         ) : null}
       </Group>

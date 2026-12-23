@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { router, type Href } from "expo-router";
 
 import { AppIcon } from "../../components/app-icon";
+import { SchoolLogo } from "../../components/school-logo";
 import { useActiveBranchName, useActiveContext, useActiveOrganizationName } from "../../hooks/use-active-context";
 import { useMe } from "../../hooks/use-me";
 import { usePermissions } from "../../hooks/use-permissions";
@@ -34,15 +35,15 @@ function initials(name: string): string {
 
 /** What a school has left half done: the amber card on the home. */
 function useNeeds(): Need[] {
-  const { organizationId, schoolId } = useActiveContext();
+  const { organizationId, schoolId, branches } = useActiveContext();
   const { has } = usePermissions();
+  const school = branches.find((b) => b.id === schoolId);
   const scope = { organizationId: organizationId ?? "", schoolId: schoolId ?? "" };
   const on = Boolean(organizationId && schoolId);
-  const printing = trpc.fees.printing.get.useQuery(scope, { enabled: on && has("fee_payment:read") && has("fee_structure:update") });
   const rules = trpc.fees.structure.listLateFeeRules.useQuery(scope, { enabled: on && has("fee_structure:update") });
   const staff = trpc.staffAttendance.settings.page.useQuery(scope, { enabled: on && has("staff_attendance:manage"), retry: false });
   const needs: Need[] = [];
-  if (printing.data && !printing.data.logoObjectId) needs.push({ id: "logo", label: "Receipt logo", value: "Not added", onPress: () => openRow({ id: "logo", section: "school" }) });
+  if (school && !school.logo && has("school:update")) needs.push({ id: "logo", label: "School logo", value: "Not added", onPress: () => openRow({ id: "logo", section: "school" }) });
   if (rules.data && !schoolRule(rules.data as Parameters<typeof schoolRule>[0])) needs.push({ id: "lateFee", label: "Late fee", value: "Not set", onPress: () => openRow({ id: "lateFee", section: "fees" }) });
   if (staff.data && staff.data.checkIn.way !== "off" && !staff.data.checkIn.place) needs.push({ id: "place", label: "School location", value: "Not set", onPress: () => openRow({ id: "place", section: "staff" }) });
   return needs;
@@ -83,6 +84,7 @@ export function SettingsHomeScreen() {
   const branch = useActiveBranchName();
   const { schoolId, branches, select } = useActiveContext();
   const [picking, setPicking] = useState(false);
+  const here = branches.find((b) => b.id === schoolId);
   const many = branches.length > 1;
   const needs = useNeeds();
   const shown = useShown();
@@ -98,9 +100,16 @@ export function SettingsHomeScreen() {
       band={
         <>
           <View style={styles.schl}>
-            <View style={styles.cr}>
-              <AppIcon name="school" size={16} color={WHITE} />
-            </View>
+            <SchoolLogo
+              logo={here?.logo}
+              size={40}
+              radius={11}
+              fallback={
+                <View style={styles.cr}>
+                  <AppIcon name="school" size={16} color={WHITE} />
+                </View>
+              }
+            />
             <View style={styles.grow}>
               <Text style={styles.schlName} numberOfLines={1}>
                 {school ?? ""}

@@ -75,6 +75,7 @@ export * from "./fees-session.service";
 // turns it into a PDF. Templates live here so a layout fix needs no app release.
 export * from "./fee-documents/amount-words";
 export * from "./fee-documents.service";
+export * from "./school-logo";
 export * from "./exams-maths";
 
 // Exams: config/blueprint/lifecycle, the marks pipeline, and the compute/

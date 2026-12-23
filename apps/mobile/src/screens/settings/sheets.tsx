@@ -76,7 +76,7 @@ export function B({ children }: { children: ReactNode }) {
   return <Text style={styles.b}>{children}</Text>;
 }
 
-function ErrorLine({ error }: { error: unknown }) {
+export function ErrorLine({ error }: { error: unknown }) {
   if (!error) return null;
   return <Text style={styles.err}>{errorMessage(error)}</Text>;
 }

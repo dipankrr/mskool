@@ -20,6 +20,7 @@ import { fileNameOf } from "./fee-documents/html";
 import { renderIdCards, type RenderCard } from "./id-card-documents/render";
 import { idCardService } from "./idcard.service";
 import { refuse } from "./service-error";
+import { schoolLogoIds } from "./school-logo";
 import { storageService } from "./storage.service";
 import { studentService } from "./student.service";
 
@@ -63,6 +64,7 @@ export class IdCardPrintService {
 
   async document(scope: DataScope, input: IdCardDocumentInput): Promise<IdCardDocument> {
     const template = await this.template(scope, input.templateId);
+    const design = await this.withSchoolLogo(scope, template.data);
 
     const matched = only(
       await studentService.listRosterIds([scope], input.list, MATCH_CAP),
@@ -92,7 +94,7 @@ export class IdCardPrintService {
     ).sort((a, b) => (position.get(a.studentId) ?? 0) - (position.get(b.studentId) ?? 0));
 
     const [assets, renderCards] = await Promise.all([
-      this.templateImages(scope.organizationId, template.data),
+      this.templateImages(scope.organizationId, design),
       inBatches(cards, 8, async (card): Promise<RenderCard> => ({
         card,
         photo: card.photo
@@ -104,7 +106,7 @@ export class IdCardPrintService {
 
     const { html, width, height } = renderIdCards({
       title: "ID cards",
-      template: template.data,
+      template: design,
       cards: renderCards,
       assets,
       paper: input.paper,
@@ -177,6 +179,20 @@ export class IdCardPrintService {
       throw refuse("CONFLICT", "This ID card design can't be printed. Open it on the web and save it again.");
     }
     return { row, data: parsed.data };
+  }
+
+  /** A logo box with no picture of its own prints the school's logo. */
+  private async withSchoolLogo(scope: DataScope, design: IdCardTemplateData): Promise<IdCardTemplateData> {
+    const schoolId = requireSchoolId(scope);
+    const logo = (await schoolLogoIds(scope.organizationId, [schoolId])).get(schoolId);
+    if (!logo) return design;
+    const fill = (elements: IdCardTemplateData["elements"]) =>
+      elements.map((e) => (e.type === "logo" && !e.assetId ? { ...e, assetId: logo } : e));
+    return {
+      ...design,
+      elements: fill(design.elements),
+      ...(design.back ? { back: { ...design.back, elements: fill(design.back.elements) } } : {}),
+    };
   }
 
   /** Backgrounds and logos the design uses, each fetched once. A missing one is an empty slot. */

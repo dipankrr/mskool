@@ -2,6 +2,8 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { HomeOrg } from "@repo/contracts";
 
 import { AppIcon } from "../../components/app-icon";
+import { SchoolLogo } from "../../components/school-logo";
+import { useActiveContext } from "../../hooks/use-active-context";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
 import { colors } from "../../theme/brand-admin";
@@ -69,6 +71,8 @@ export function TrustView({ org, onOpenBranch }: { org: HomeOrg; onOpenBranch: (
   const presentPct = present != null && marked != null ? percent(present, marked) : null;
   const feePct = paid != null && billed != null ? percent(paid, billed) : null;
 
+  const { branches } = useActiveContext();
+
   return (
     <View testID="home-trust">
       <SectionHead title={c.trustToday} />
@@ -106,6 +110,7 @@ export function TrustView({ org, onOpenBranch }: { org: HomeOrg; onOpenBranch: (
               testID={`home-branch-${branch.schoolId}`}
             >
               <View style={styles.branchHead}>
+                <SchoolLogo logo={branches.find((x) => x.id === branch.schoolId)?.logo} size={28} radius={8} />
                 <ThemedText style={styles.branchName} numberOfLines={2}>
                   {branch.name}
                 </ThemedText>

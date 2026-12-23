@@ -10,6 +10,7 @@ import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/features/academics/desk/classes/dialogs";
 import { Card, DeskDialog, Field, NoAccess, PageHead, RowMenu, Skeleton, Tag, btn, inputClass } from "@/features/academics/desk/ui";
+import { SchoolLogo } from "@/components/school-logo";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
@@ -31,7 +32,7 @@ const DATE = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthS
  */
 export function BranchesPage() {
   const router = useRouter();
-  const { organizationId, schoolId, has, membership, selectSchool } = useActiveContext();
+  const { organizationId, schoolId, schools, has, membership, selectSchool } = useActiveContext();
 
   /** A new branch starts empty, so it opens straight into its setup. */
   const openSetup = async (id: string) => {
@@ -83,9 +84,15 @@ export function BranchesPage() {
             return (
               <Card key={b.id} className={cn("flex flex-col px-5 py-4", here && "ring-2 ring-primary/30")}>
                 <div className="flex items-start gap-3">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-[11px] bg-neutral-tint text-ink-2">
-                    <Building2Icon className="size-5" />
-                  </span>
+                  <SchoolLogo
+                    url={schools.find((s) => s.id === b.id)?.logo?.url}
+                    className="size-10 rounded-[11px]"
+                    fallback={
+                      <span className="grid size-10 shrink-0 place-items-center rounded-[11px] bg-neutral-tint text-ink-2">
+                        <Building2Icon className="size-5" />
+                      </span>
+                    }
+                  />
                   <div className="min-w-0 flex-1">
                     <h2 className="font-heading text-[18px] leading-tight font-semibold">{b.name}</h2>
                     <p className="truncate text-[12.5px] text-muted-foreground">{b.legalName}</p>

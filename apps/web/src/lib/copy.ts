@@ -2468,7 +2468,7 @@ export const copyEn = {
       uploadLogo: "Upload logo",
       clearLogo: "Remove",
       logoHint:
-        "A logo with no image prints as an empty slot. Upload a PNG with transparency for best results.",
+        "With no image here, the school logo from Settings prints. Upload one only if this card needs a different logo.",
     },
     // Publish-to-gallery + the cross-school gallery (slice 2b).
     gallery: {

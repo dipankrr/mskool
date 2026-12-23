@@ -6,6 +6,7 @@ import { AppIcon } from "../../components/app-icon";
 import { BottomSheetModal, BottomSheetView } from "../../components/bottom-sheet";
 import { Card } from "../../components/card";
 import { IconTile } from "../../components/icon-tile";
+import { SchoolLogo } from "../../components/school-logo";
 import { SectionLabel } from "../../components/section-label";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
@@ -54,7 +55,7 @@ export function BranchSheet({ visible, onDismiss, onPicked }: { visible: boolean
                 style={({ pressed }) => [styles.row, index === 0 ? null : styles.divider, pressed ? styles.pressed : null]}
                 testID={`home-branch-pick-${branch.id}`}
               >
-                <IconTile name="branches" tone={selected ? "accent" : "neutral"} />
+                <SchoolLogo logo={branch.logo} size={32} radius={8} fallback={<IconTile name="branches" tone={selected ? "accent" : "neutral"} />} />
                 <View style={styles.text}>
                   <ThemedText variant="bodyStrong" numberOfLines={1}>
                     {branch.name}

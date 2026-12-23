@@ -7,6 +7,7 @@ import { radius, spacing } from "../theme/tokens";
 import { AppIcon } from "./app-icon";
 import type { AppIconName } from "./app-icon";
 import { IconTile } from "./icon-tile";
+import { SchoolLogo } from "./school-logo";
 import { StatusPill } from "./status-pill";
 import { ThemedText } from "./themed-text";
 
@@ -30,6 +31,7 @@ export function EntityCard({
   title,
   meta,
   icon = "school",
+  logo,
   status,
   emphasis = "neutral",
   onPress,
@@ -40,6 +42,8 @@ export function EntityCard({
   title: string;
   meta?: string | null;
   icon?: AppIconName;
+  /** A school's own logo, in place of the icon. */
+  logo?: { id: string; url: string } | null;
   status?: EntityStatus | null;
   /** Accent marks the live choice; everything else is neutral. */
   emphasis?: "accent" | "neutral";
@@ -51,10 +55,11 @@ export function EntityCard({
   const label = [title, meta, status?.label].filter(Boolean).join(". ");
   const body = (
     <>
-      <IconTile
-        name={icon}
+      <SchoolLogo
+        logo={logo}
         size={40}
-        tone={emphasis === "accent" ? "accent" : "neutral"}
+        radius={radius.md}
+        fallback={<IconTile name={icon} size={40} tone={emphasis === "accent" ? "accent" : "neutral"} />}
       />
       <View style={styles.text}>
         <ThemedText variant="name" numberOfLines={2}>

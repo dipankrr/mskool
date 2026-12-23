@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { AppIcon } from "../../components/app-icon";
 import { LegalLinks } from "../../components/legal-links";
+import { SchoolLogo } from "../../components/school-logo";
 import { useMe } from "../../hooks/use-me";
 import { childClass, useFamilyChild } from "../child-context";
 import type { FamilyChild } from "../child-context";
@@ -126,6 +127,7 @@ function ChildCard({ child }: { child: FamilyChild }) {
             <FText variant="meta" color="muted" style={styles.label}>
               {label}
             </FText>
+            {value === child.schoolName ? <SchoolLogo logo={child.schoolLogo} size={24} radius={6} /> : null}
             <FText variant="label" style={styles.flex}>
               {value}
             </FText>

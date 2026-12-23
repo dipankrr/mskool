@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { SchoolLogo } from "@/components/school-logo";
 import { NoAccess } from "@/features/academics/desk/ui";
 import { currentSchoolRule } from "@/features/fees/desk/setup/use-setup";
 import { useActiveContext } from "@/features/session/active-context";
@@ -24,15 +25,15 @@ function useCanSee() {
   return has("school:read");
 }
 
-/** What is missing that shows on paper or on a phone: the receipt logo, a late fee, the check-in place. */
+/** What is missing that shows on paper or on a phone: the school's logo, a late fee, the check-in place. */
 function useNeeds() {
-  const { scopeArgs, has, schoolId } = useActiveContext();
+  const { scopeArgs, has, schoolId, schools } = useActiveContext();
   const on = Boolean(schoolId);
-  const printing = trpc.fees.printing.get.useQuery(scopeArgs(), { enabled: on && has("fee_payment:read") && has("fee_structure:update") });
+  const school = schools.find((s) => s.id === schoolId);
   const rules = trpc.fees.structure.listLateFeeRules.useQuery(scopeArgs(), { enabled: on && has("fee_structure:update") });
   const staff = trpc.staffAttendance.settings.page.useQuery(scopeArgs(), { enabled: on && has("staff_attendance:manage"), retry: false });
   const out: { id: string; section: SectionId; label: string; value: string }[] = [];
-  if (printing.data && !printing.data.logoObjectId) out.push({ id: "logo", section: "school", label: t.rows.logo, value: t.rows.notAdded });
+  if (school && !school.logo && has("school:update")) out.push({ id: "logo", section: "school", label: t.rows.logo, value: t.rows.notAdded });
   if (rules.data && !currentSchoolRule(rules.data)) out.push({ id: "lateFee", section: "fees", label: t.rows.lateFee, value: t.notSet });
   if (staff.data && staff.data.checkIn.way !== "off" && !staff.data.checkIn.place) out.push({ id: "place", section: "staff", label: t.rows.place, value: t.notSet });
   return out;
@@ -62,7 +63,8 @@ export function SettingsHomePage() {
   const needs = useNeeds();
   const [q, setQ] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  const branch = schools.find((s) => s.id === schoolId)?.name ?? "";
+  const school = schools.find((s) => s.id === schoolId);
+  const branch = school?.name ?? "";
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -89,9 +91,15 @@ export function SettingsHomePage() {
   return (
     <div className="mx-auto max-w-[1040px] pb-16">
       <div className="mt-2 mb-[18px] flex items-center gap-4">
-        <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-card text-faint shadow-[inset_0_0_0_1.5px_#D0D5DD]">
-          <ImageIcon className="size-6" />
-        </span>
+        <SchoolLogo
+          url={school?.logo?.url}
+          className="size-14 rounded-2xl p-1"
+          fallback={
+            <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-card text-faint shadow-[inset_0_0_0_1.5px_#D0D5DD]">
+              <ImageIcon className="size-6" />
+            </span>
+          }
+        />
         <div>
           <h1 className="font-heading text-[30px] leading-[1.1] font-semibold tracking-[-0.01em]">{t.title}</h1>
           <p className="mt-1 text-muted-foreground">{branch}</p>

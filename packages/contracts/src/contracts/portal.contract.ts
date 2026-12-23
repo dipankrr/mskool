@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { imageRefSchema } from "./storage.contract";
 
 /**
  * FAMILY READS (ADR-062): the narrow shapes a parent or student sees on the
@@ -35,6 +36,7 @@ export const portalChildSummarySchema = z.object({
   firstName: z.string(),
   name: z.string(),
   schoolName: z.string(),
+  schoolLogo: imageRefSchema.nullable(),
   className: z.string(),
   sectionName: z.string().nullable(),
   rollNumber: z.string().nullable(),

@@ -3,6 +3,7 @@ import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppIcon } from "../../components/app-icon";
+import { SchoolLogo } from "../../components/school-logo";
 import { Card } from "../../components/card";
 import { Skeleton } from "../../components/skeleton";
 import { useHideTabBarOnScroll, useTabBarSpace } from "../../components/tab-bar";
@@ -68,8 +69,9 @@ const c = copy.home;
  */
 export function StaffHomeScreen() {
   const { me } = useMe();
-  const { organizationId, select, academicYear } = useActiveContext();
+  const { organizationId, select, academicYear, branches, schoolId: activeSchoolId } = useActiveContext();
   const branchName = useActiveBranchName();
+  const branchLogo = branches.find((b) => b.id === activeSchoolId)?.logo;
   const tabSpace = useTabBarSpace();
   // The band runs up under the status bar, so the colour reaches the top edge.
   const insets = useSafeAreaInsets();
@@ -207,7 +209,7 @@ export function StaffHomeScreen() {
           <ShellBar trailing={<StaffBell />}>
             {branchName && !offerAll ? (
               <View style={styles.chip}>
-                <AppIcon name="school" size={14} color={colors.ink} />
+                <SchoolLogo logo={branchLogo} size={18} radius={5} fallback={<AppIcon name="school" size={14} color={colors.ink} />} />
                 <ThemedText variant="chip" numberOfLines={1} style={styles.chipText}>
                   {branchName}
                 </ThemedText>

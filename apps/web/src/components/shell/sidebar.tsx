@@ -26,6 +26,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { SchoolLogo } from "@/components/school-logo";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/features/auth/hooks/use-auth";
 import { useActiveContextState } from "@/features/session/active-context";
@@ -411,7 +412,7 @@ export function SchoolButton({ compact = false }: { compact?: boolean }) {
   const subtitle = schools.length > 1 ? `${membership.organization.name} · ${t.branchCount(schools.length)}` : membership.organization.name;
   const canSwitch = schools.length > 1 || memberships.length > 1;
 
-  const crest = <span className="ds-crest">{initials(title)}</span>;
+  const crest = <SchoolLogo url={school?.logo?.url} className="size-8 rounded-[9px]" fallback={<span className="ds-crest">{initials(title)}</span>} />;
   const body = compact ? (
     crest
   ) : (
@@ -444,6 +445,7 @@ export function SchoolButton({ compact = false }: { compact?: boolean }) {
             <DropdownMenuRadioGroup value={schoolId ?? ""} onValueChange={(value) => selectSchool(String(value) || null)}>
               {schools.map((s) => (
                 <DropdownMenuRadioItem key={s.id} value={s.id}>
+                  <SchoolLogo url={s.logo?.url} className="size-5 rounded-[5px] p-px" fallback={null} />
                   {s.name}
                 </DropdownMenuRadioItem>
               ))}

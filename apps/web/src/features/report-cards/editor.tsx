@@ -238,7 +238,12 @@ export function ReportCardEditor({ initial, images: initialImages }: { initial: 
     { enabled: Boolean(classId && academicYearId), staleTime: 60_000, retry: false },
   );
   const inputs = useMemo(() => (classId ? ((preview.data?.inputs ?? []) as RenderInput[]) : []), [classId, preview.data]);
-  const sample = useMemo(() => sampleInput(target.kind), [target.kind]);
+  const { schools, schoolId } = useActiveContext();
+  const logoUrl = schools.find((s) => s.id === schoolId)?.logo?.url ?? null;
+  const sample = useMemo(() => {
+    const s = sampleInput(target.kind);
+    return { ...s, school: { ...s.school, logoUrl } };
+  }, [target.kind, logoUrl]);
   const input = inputs.find((i) => i.student.studentId === studentId) ?? inputs[0] ?? (classId ? null : sample);
   const classExams = useMemo(
     () => (exams.data ?? []).filter((e) => !classId || ((e as { scheduledClassIds?: string[] }).scheduledClassIds ?? []).includes(classId)),

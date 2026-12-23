@@ -25,7 +25,7 @@ import { spacing } from "../../theme/tokens";
  * one-way in this UI and the copy on the form says so.
  */
 export function BranchesScreen() {
-  const { organizationId, schoolId, ready } = useActiveContext();
+  const { organizationId, schoolId, ready, branches: mine } = useActiveContext();
   const organizationName = useActiveOrganizationName();
   const { has } = usePermissions();
 
@@ -156,6 +156,7 @@ export function BranchesScreen() {
             title={branch.name}
             meta={meta}
             icon="branches"
+            logo={mine.find((b) => b.id === branch.id)?.logo}
             emphasis={isCurrent ? "accent" : "neutral"}
             status={
               isCurrent

@@ -4450,3 +4450,26 @@ settings page stays** where it is; Settings is one more way in, not a replacemen
 **Accepted.** The home fires a few small reads (receipt print settings, late fee rules,
 check-in place) to find what needs a look; a single summary read can come with the phone
 slice if those prove slow on a phone network.
+
+---
+
+## ADR-099 - One school logo per branch, shown everywhere the branch is named
+
+**Context.** The only logo was the one on receipts. Slips, admit cards and salary slips already
+borrowed it, report cards read an unused `schools.logo_url`, ID card designs needed their own
+upload, and neither app showed a logo at all. The owner wants one logo used everywhere.
+
+**Decision.**
+
+- **The receipt logo is the school's logo.** It stays in `fee_print_settings.logo_object_id`
+  (one row per branch), so there is no second copy to disagree and no migration.
+- `school.logoUpload` and `school.setLogo` change it, behind `school:update`. The receipt
+  printing sheet still can too, behind its own permission.
+- `me.get` gives each branch a `logo`, and `portal.children.list` gives each child a
+  `schoolLogo`: a signed link, like every private image (ADR-063). Both apps show it and fall
+  back to initials or an icon when there is none.
+- Report cards print it for a logo element. An ID card logo element with no picture of its own
+  prints it; one with its own picture keeps that.
+
+**Accepted.** The school website keeps its own logo: there is one site per organisation, the
+logo is per branch, and the site needs a public file. `schools.logo_url` is no longer read.

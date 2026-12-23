@@ -9,6 +9,8 @@ import type {
   IdCardTemplateDataInput,
 } from "@repo/contracts";
 
+import { useActiveContextState } from "@/features/session/active-context";
+
 import { useAssetUrl } from "./asset-images";
 import { resolveBinding } from "./template";
 
@@ -91,13 +93,16 @@ export function ElementContent({
     return <QrImage value={card ? studentPageUrl(card.studentId) : null} />;
   }
 
-  // logo — renders only if a logo asset was uploaded; a missing asset is an
-  // empty slot, never a broken card.
+  // logo — its own picture, else the school's logo (as the print does). With
+  // neither it is an empty slot, never a broken card.
   return <LogoImage assetId={element.assetId ?? null} />;
 }
 
 function LogoImage({ assetId }: { assetId: string | null }) {
-  const logoUrl = useAssetUrl(assetId);
+  const own = useAssetUrl(assetId);
+  const state = useActiveContextState();
+  const school = state.status === "ready" ? state.value.schools.find((s) => s.id === state.value.schoolId) : undefined;
+  const logoUrl = assetId ? own : (school?.logo?.url ?? null);
   return logoUrl ? (
     <img
       src={logoUrl}

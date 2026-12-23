@@ -2,6 +2,7 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 
 import { AppIcon } from "../../components/app-icon";
+import { SchoolLogo } from "../../components/school-logo";
 import { StatusPill } from "../../components/status-pill";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext, useActiveOrganizationName } from "../../hooks/use-active-context";
@@ -96,9 +97,16 @@ export function SchoolArea() {
                   testID={`more-branch-${branch.id}`}
                 >
                   <View style={styles.branchTop}>
-                    <View style={[styles.branchIcon, { backgroundColor: look.tint }]}>
-                      <AppIcon name="branches" size={20} color={look.h0} />
-                    </View>
+                    <SchoolLogo
+                      logo={branch.logo}
+                      size={40}
+                      radius={12}
+                      fallback={
+                        <View style={[styles.branchIcon, { backgroundColor: look.tint }]}>
+                          <AppIcon name="branches" size={20} color={look.h0} />
+                        </View>
+                      }
+                    />
                     {here ? <StatusPill label="You are here" tone="neutral" style={{ backgroundColor: look.tint }} /> : null}
                   </View>
                   <ThemedText variant="name" numberOfLines={1} style={styles.branchName}>

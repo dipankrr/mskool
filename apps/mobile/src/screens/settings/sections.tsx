@@ -7,6 +7,7 @@ import { todayIso } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { MonthsSheet, ReceiptsSheet } from "../fees/setup";
 import { PrintingSheet } from "../fees/printing-sheet";
+import { LogoSheet } from "./logo-sheet";
 import { HUE, ordinal, type SectionId } from "./look";
 import { Group, Row, useRun, useSay } from "./parts";
 import { B, ChoiceSheet, DaySheet, Field, Opt, SaveButton, Say, Sheet, StepperSheet, sheetStyles } from "./sheets";
@@ -34,20 +35,20 @@ function SchoolSection() {
   const say = useSay();
   const { scope, ready, has, branch, branches } = useScope();
   const d = useOpen();
-  const printing = trpc.fees.printing.get.useQuery(scope, { enabled: ready && has("fee_payment:read") });
+  const school = branches.find((b) => b.id === scope.schoolId);
   return (
     <>
-      <Group title="This school" branch={branch} foot="The logo prints on receipts.">
+      <Group title="This school" branch={branch} foot="The logo shows in the app, and prints on receipts, report cards, admit cards, slips and ID cards.">
         {has("school:read") ? <Row id="details" kind="page" icon="school" label="School details" sub="Name, address, phone" value={branch} onPress={go("/branches")} /> : null}
-        {has("fee_payment:read") ? (
+        {school ? (
           <Row
             id="logo"
             kind="sheet"
             icon="camera"
-            label="Receipt logo"
-            value={printing.data ? (printing.data.logoObjectId ? "Added" : "Not added") : null}
-            warn={Boolean(printing.data && !printing.data.logoObjectId)}
-            onPress={has("fee_structure:update") && ready ? () => d.show(<PrintingSheet {...scope} onClose={d.close} onDone={() => { d.close(); say(branch ? `Saved for ${branch}` : "Saved"); }} />) : undefined}
+            label="School logo"
+            value={school.logo ? "Added" : "Not added"}
+            warn={!school.logo}
+            onPress={has("school:update") && ready ? () => d.show(<LogoSheet onClose={d.close} onSaved={() => { d.close(); say(branch ? `Saved for ${branch}` : "Saved"); }} />) : undefined}
           />
         ) : null}
       </Group>

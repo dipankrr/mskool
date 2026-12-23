@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { organizationSelectSchema, schoolSelectSchema } from "./organization.contract";
+import { imageRefSchema } from "./storage.contract";
 
 /**
  * The bootstrap payload for a signed-in staff user.
@@ -39,7 +40,7 @@ export const membershipSchema = z.object({
    */
   orgWidePermissions: z.array(z.string()),
   /** Active schools visible under this user's grants in this org. */
-  schools: z.array(schoolSelectSchema),
+  schools: z.array(schoolSelectSchema.extend({ logo: imageRefSchema.nullable() })),
   /**
    * The branch this user works in, from their own staff record (ADR-067), used
    * as the default branch when the device remembers none. Null when they have

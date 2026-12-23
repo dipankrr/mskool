@@ -22,6 +22,7 @@ import type { ResultTarget } from "./result-loader";
 import { resultsPublishService, type CardSnapshot } from "./results-publish.service";
 import { resultsV2Service, type SheetData } from "./results-v2.service";
 import { refuse } from "./service-error";
+import { schoolLogos } from "./school-logo";
 import { storageService } from "./storage.service";
 
 /**
@@ -143,14 +144,15 @@ export class ReportCardDesignsService {
   async renderInputs(scope: DataScope, input: { academicYearId: string; classId: string; target: ResultTarget }, mode: "live" | "published") {
     const schoolId = requireSchoolId(scope);
     const [school] = await db
-      .select({ name: schools.name, affiliation: schools.affiliationNumber, logoUrl: schools.logoUrl, a1: schools.addressLine1, a2: schools.addressLine2, city: schools.city, state: schools.state, pin: schools.pincode })
+      .select({ name: schools.name, affiliation: schools.affiliationNumber, a1: schools.addressLine1, a2: schools.addressLine2, city: schools.city, state: schools.state, pin: schools.pincode })
       .from(schools)
       .where(and(eq(schools.id, schoolId), eq(schools.organizationId, scope.organizationId)));
     if (!school) throw refuse("NOT_FOUND", "School not found.");
     const [year] = await db.select({ name: academicYears.name }).from(academicYears).where(and(eq(academicYears.id, input.academicYearId), eq(academicYears.schoolId, schoolId)));
     if (!year) throw refuse("NOT_FOUND", "That session isn't in this school.");
 
-    const [details, yearTerms, main] = await Promise.all([
+    const [logos, details, yearTerms, main] = await Promise.all([
+      schoolLogos(scope.organizationId, [schoolId]),
       idCardService.cardData(scope, { academicYearId: input.academicYearId, classId: input.classId }),
       db.select({ id: terms.id }).from(terms).where(and(eq(terms.schoolId, schoolId), eq(terms.academicYearId, input.academicYearId))).orderBy(asc(terms.sequenceNumber)),
       mode === "live" ? this.liveMain(scope, input) : this.publishedMain(scope, input),
@@ -184,7 +186,7 @@ export class ReportCardDesignsService {
       const mainResult: RenderResult = { card: own.card, sheet: main.sheet as RenderResult["sheet"] };
       return [
         {
-          school: { name: school.name, address: address || null, affiliation: school.affiliation, logoUrl: school.logoUrl },
+          school: { name: school.name, address: address || null, affiliation: school.affiliation, logoUrl: logos.get(schoolId)?.url ?? null },
           student: {
             studentId: d.studentId,
             name: d.name,

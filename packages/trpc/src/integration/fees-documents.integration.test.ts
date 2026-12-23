@@ -6,6 +6,7 @@ import {
   feesCollectionService,
   feesService,
   organizationService,
+  schoolLogos,
   storageService,
   studentService,
 } from "@repo/services";
@@ -248,11 +249,17 @@ describe("print settings", () => {
     const html = (await feeDocumentsService.receipt(w.scope, payment.id, "a4_full"))?.html ?? "";
     expect(html).toContain("data:image/webp;base64,");
 
+    // The same file is the branch's logo everywhere, and only this branch's (ADR-099).
+    const { organizationId, schoolId } = w.scope;
+    expect((await schoolLogos(organizationId, [schoolId!])).get(schoolId!)?.id).toBe(first.objectId);
+    expect((await schoolLogos(w.otherScope.organizationId, [schoolId!])).size).toBe(0);
+
     const second = await uploadPrintImage("logo");
     await feeDocumentsService.updatePrintSettings(w.scope, { logoObjectId: second.objectId }, w.adminId);
     expect((await storageService.getMeta(w.scope.organizationId, first.objectId))?.status).toBe("deleted");
     expect((await storageService.getMeta(w.scope.organizationId, second.objectId))?.status).toBe("ready");
     await feeDocumentsService.updatePrintSettings(w.scope, { logoObjectId: null }, w.adminId);
+    expect((await schoolLogos(organizationId, [schoolId!])).size).toBe(0);
     expect((await storageService.getMeta(w.scope.organizationId, second.objectId))?.status).toBe("deleted");
   }, 120_000);
 });

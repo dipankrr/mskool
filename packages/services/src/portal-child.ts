@@ -9,6 +9,7 @@ import {
 } from "@repo/db/schema";
 import { and, desc, eq } from "drizzle-orm";
 
+import { schoolLogos } from "./school-logo";
 import { refuse } from "./service-error";
 
 /**
@@ -142,15 +143,16 @@ export async function listPortalChildren(ownedStudentIds: readonly string[]) {
     } catch {
       continue;
     }
-    const [school] = await db
-      .select({ name: schools.name })
-      .from(schools)
-      .where(eq(schools.id, child.schoolId));
+    const [[school], logos] = await Promise.all([
+      db.select({ name: schools.name }).from(schools).where(eq(schools.id, child.schoolId)),
+      schoolLogos(child.organizationId, [child.schoolId]),
+    ]);
     children.push({
       studentId,
       firstName: child.firstName,
       name: fullName(child),
       schoolName: school?.name ?? "",
+      schoolLogo: logos.get(child.schoolId) ?? null,
       className: child.className,
       sectionName: child.sectionName,
       rollNumber: child.rollNumber,

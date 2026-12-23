@@ -38,7 +38,7 @@ export const HUE = {
 export type SectionId = Exclude<keyof typeof HUE, "me"> | "me";
 
 export const SECTIONS: { id: Exclude<SectionId, "me">; title: string; sum: string; icon: AppIconName }[] = [
-  { id: "school", title: "School & branches", sum: "Name, receipt logo, branches", icon: "branches" },
+  { id: "school", title: "School & branches", sum: "Name, logo, branches", icon: "branches" },
   { id: "sessions", title: "Sessions & terms", sum: "The school year and its terms", icon: "sessions" },
   { id: "students", title: "Students & classes", sum: "Admission numbers, class teachers", icon: "students" },
   { id: "attendance", title: "Attendance", sum: "How it's marked, late, days", icon: "attendance" },
@@ -61,7 +61,7 @@ export type IndexRow = { id: string; section: SectionId; label: string; group?: 
 
 export const INDEX: IndexRow[] = [
   { id: "details", section: "school", label: "School details", group: "This school", words: "name address phone branch" },
-  { id: "logo", section: "school", label: "Receipt logo", group: "This school", words: "logo crest picture image receipt" },
+  { id: "logo", section: "school", label: "School logo", group: "This school", words: "logo crest picture image receipt report card id" },
   { id: "branches", section: "school", label: "Branches", group: "Branches", words: "campus branch add pause" },
   { id: "setup", section: "school", label: "Setup guide", group: "Branches", words: "start onboarding guide" },
   { id: "sessions", section: "sessions", label: "Sessions", words: "academic year close rollover session" },

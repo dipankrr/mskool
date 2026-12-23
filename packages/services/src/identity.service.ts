@@ -8,6 +8,7 @@ import { db } from "@repo/db";
 import { organizations, staff } from "@repo/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { organizationService } from "./organization.service";
+import { schoolLogos } from "./school-logo";
 
 /**
  * Who the caller is, and what they may reach — the client's first call after
@@ -96,6 +97,7 @@ export class IdentityService {
           : assignments.length === 0 && ownSchools.length > 0
             ? await organizationService.listSchools(ownSchools)
             : [];
+      const logos = await schoolLogos(organization.id, schools.map((s) => s.id));
 
       memberships.push({
         organization,
@@ -103,7 +105,7 @@ export class IdentityService {
         roleTypes: [...new Set(assignments.map((a) => a.roleType))],
         permissions: permissionsInOrg(authCache, organization.id),
         orgWidePermissions: permissionsInOrg(authCache, organization.id, "org"),
-        schools,
+        schools: schools.map((s) => ({ ...s, logo: logos.get(s.id) ?? null })),
         homeSchoolId: await this.homeSchoolId(authCache.userId, organization.id, schools),
       });
     }

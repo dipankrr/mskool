@@ -16,6 +16,8 @@ import {
   exams,
   feeHeads,
   feeInstallments,
+  notificationEvents,
+  notifications,
   studentAssignments,
   studentEnrollments,
   studentPortalAccess,
@@ -122,6 +124,8 @@ const removeTestRows = async () => {
   await db.delete(attendanceSummary).where(inArray(attendanceSummary.studentId, testStudents));
   await db.delete(studentPortalAccess).where(inArray(studentPortalAccess.studentId, testStudents));
   await db.delete(studentEnrollments).where(inArray(studentEnrollments.studentId, testStudents));
+  await db.delete(notifications).where(inArray(notifications.studentId, testStudents));
+  await db.delete(notificationEvents).where(inArray(notificationEvents.studentId, testStudents));
   await db
     .delete(students)
     .where(and(eq(students.schoolId, world.schoolA1Id), like(students.admissionNumber, `${PREFIX}%`)));
@@ -191,6 +195,7 @@ describe("family children list", () => {
     expect(z.sectionName).not.toBeNull();
     expect(z.className.length).toBeGreaterThan(0);
     expect(z.schoolName.length).toBeGreaterThan(0);
+    expect(z.schoolLogo).toBeNull();
     expect(list.find((c) => c.studentId === amy.id)!.sectionName).toBeNull();
     // Another family’s child never appears.
     expect(list.some((c) => c.studentId === world.ownedStudentId)).toBe(false);

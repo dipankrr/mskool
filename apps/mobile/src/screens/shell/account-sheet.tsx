@@ -8,6 +8,7 @@ import { SheetScrollView } from "../../components/sheet-scroll-view";
 import { Card } from "../../components/card";
 import { FactRow } from "../../components/fact-row";
 import { IconTile } from "../../components/icon-tile";
+import { SchoolLogo } from "../../components/school-logo";
 import { LegalLinks } from "../../components/legal-links";
 import { LinkRow } from "../../components/link-row";
 import { SectionLabel } from "../../components/section-label";
@@ -139,7 +140,7 @@ export function AccountSheet({
                 ]}
                 testID={`account-branch-${branch.id}`}
               >
-                <IconTile name="branches" tone={selected ? "accent" : "neutral"} />
+                <SchoolLogo logo={branch.logo} size={32} radius={8} fallback={<IconTile name="branches" tone={selected ? "accent" : "neutral"} />} />
                 <View style={styles.branchText}>
                   <ThemedText variant="bodyStrong" numberOfLines={1}>
                     {branch.name}

@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppIcon } from "../../components/app-icon";
 import { IconTile } from "../../components/icon-tile";
+import { SchoolLogo } from "../../components/school-logo";
 import { StatusPill } from "../../components/status-pill";
 import { ThemedText } from "../../components/themed-text";
 import {
@@ -76,7 +77,8 @@ function Panel({ onClose, onGo }: { onClose: () => void; onGo: GoTo }) {
   const width = Math.min(MAX_WIDTH, Math.round(screenWidth * 0.86));
   const pathname = usePathname();
   const { has } = usePermissions();
-  const { academicYear } = useActiveContext();
+  const { academicYear, branches, schoolId } = useActiveContext();
+  const logo = branches.find((b) => b.id === schoolId)?.logo;
   const organizationName = useActiveOrganizationName();
   const branchName = useActiveBranchName();
 
@@ -131,7 +133,7 @@ function Panel({ onClose, onGo }: { onClose: () => void; onGo: GoTo }) {
         ]}
       >
         <View style={styles.head}>
-          <IconTile name="school" size={40} tone="accent" />
+          <SchoolLogo logo={logo} size={40} radius={12} fallback={<IconTile name="school" size={40} tone="accent" />} />
           <View style={styles.headText}>
             <ThemedText variant="bodyStrong" numberOfLines={1}>
               {organizationName ?? copy.nav.more}

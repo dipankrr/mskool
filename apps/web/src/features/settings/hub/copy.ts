@@ -58,7 +58,7 @@ const hubCopyEn = {
   },
 
   sections: {
-    school: { title: "School & branches", sum: "Name, receipt logo, branches" },
+    school: { title: "School & branches", sum: "Name, logo, branches" },
     sessions: { title: "Sessions & terms", sum: "The school year and its terms" },
     students: { title: "Students & classes", sum: "Admission numbers, class teachers" },
     attendance: { title: "Attendance", sum: "How it's marked, late arrivals, days" },
@@ -90,8 +90,17 @@ const hubCopyEn = {
     you: "You",
   },
 
+  logo: {
+    body: (branch: string) => `For ${branch} only. Staff and families see it in the app, and it prints on this school's papers.`,
+    choose: "Choose a picture",
+    change: "Change",
+    remove: "Remove",
+    hint: "Square works best. A PNG with a see-through background looks cleanest on paper.",
+    unreadable: "That picture can't be opened here. Try a JPG or PNG.",
+  },
+
   foot: {
-    receiptLogo: "The logo prints on receipts.",
+    logo: "The logo shows in the app, and prints on receipts, report cards, admit cards, slips and ID cards.",
     fees: "Fee amounts and who pays what stay in Fees.",
     exams: "Exams themselves are made in Exams.",
     print: "Designs are drawn in Print, where the page is big enough.",
@@ -101,7 +110,7 @@ const hubCopyEn = {
   rows: {
     details: "School details",
     detailsSub: "Name, address, phone, principal, UDISE",
-    logo: "Logo on receipts",
+    logo: "School logo",
     added: "Added",
     notAdded: "Not added",
     branches: "Branches",
