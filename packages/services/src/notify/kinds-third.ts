@@ -2,6 +2,7 @@ import { db } from "@repo/db";
 import { academicCalendar, assignments, exams, studentAssignments } from "@repo/db/schema";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { EventRow, KindDef, Target } from "./kinds";
+import { permissionHolders } from "./kinds-more";
 import type { RenderInput } from "./text";
 import { istDate } from "./time";
 
@@ -279,6 +280,32 @@ export const THIRD_KINDS = {
       sample: staffSample({}, ["Aditi Sharma"]),
     },
     link: () => "/attendance",
+  },
+
+  "site.enquiry": {
+    category: "staff",
+    audience: "staff",
+    delayMs: 0,
+    // The website belongs to the organisation, so everyone who can open it hears.
+    targets: async (ex, ev) =>
+      (await permissionHolders(ex, ev.organizationId, ev.schoolId, "public_site:read")).map((userId) => ({
+        userId,
+        item: ev.sourceId ? { sourceId: ev.sourceId, label: str(ev.params.parent, "A parent") } : undefined,
+      })),
+    groupKey: (ev) => `site.enquiry:${ev.organizationId}:${istDate(ev.createdAt)}`,
+    text: {
+      name: "Website enquiry",
+      about: "To staff who can open the website, when a parent sends the admission enquiry form.",
+      fills: { parent: "The parent's name (the first)", count: "How many", list: "The names, up to three and “and N more”" },
+      cases: {
+        one: { when: "One enquiry", title: "New admission enquiry", body: "{parent} wants to hear from the school." },
+        many: { when: "Several in a day", title: "{count} new admission enquiries", body: "{list}" },
+      },
+      values: ({ count, labels }, f) => ({ parent: labels[0] ?? "A parent", count: f.num(count), list: f.list(labels) }),
+      sample: staffSample({}, ["Rina Das"]),
+    },
+    // The phone has no enquiries screen; the desk reads `open` (notifications/lib.ts).
+    link: () => "/more?open=enquiries",
   },
 
   "staff.role_ending": {

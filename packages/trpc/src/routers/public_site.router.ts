@@ -1,9 +1,12 @@
 import {
+  enquirySchema,
+  enquiryStatusSchema,
   publicSitePayloadSchema,
   publicSiteContentInputSchema,
+  siteFactsSchema,
+  submitEnquiryInput,
   uploadRequestSchema,
   uploadTicketSchema,
-  type PublicSiteContentInput,
 } from "@repo/contracts";
 import { publicSiteService } from "@repo/services";
 import { TRPCError } from "@trpc/server";
@@ -15,7 +18,8 @@ import { publicProcedure, router, staffProcedure } from "../trpc";
  *
  *  - `bySlug` is the anonymous door `{slug}.mskool.in` renders through —
  *    publicProcedure, published snapshot only. Unknown/unpublished/inactive
- *    are one null.
+ *    are one null. `submitEnquiry` is its form, and only ever writes an
+ *    enquiry (ADR-101).
  *  - the rest is the staff editor: `public_site:read` to open it, `edit` for
  *    the draft, `publish` for the snapshot flip. All org-level, so they
  *    address the org node and staffProcedure contributes the scope.
@@ -35,6 +39,14 @@ export const publicSiteRouter = router({
     .output(publicSitePayloadSchema.nullable())
     .query(async ({ input }) => {
       return publicSiteService.getPublishedBySlug(input.slug);
+    }),
+
+  submitEnquiry: publicProcedure
+    .input(submitEnquiryInput)
+    .output(z.object({ ok: z.boolean() }))
+    .mutation(async ({ input }) => {
+      await publicSiteService.submitEnquiry(input);
+      return { ok: true };
     }),
 
   draft: staffProcedure("public_site:read")
@@ -66,39 +78,20 @@ export const publicSiteRouter = router({
       if (!site) {
         throw new TRPCError({ code: "NOT_FOUND", message: "No site provisioned yet." });
       }
-      return {
-        ...site,
-        // jsonb columns type as unknown; the output schema re-validates them.
-        draftContent: (site.draftContent ?? null) as PublicSiteContentInput | null,
-        publishedContent: (site.publishedContent ?? null) as PublicSiteContentInput | null,
-      };
+      return site;
     }),
 
-  ensure: staffProcedure("public_site:edit")
-    .meta({
-      openapi: {
-        method: "POST",
-        path: "/public-site/ensure",
-        tags: ["public-site"],
-        summary: "Provision the org's site row, optionally with starter content",
-        protect: true,
-      },
-    })
+  create: staffProcedure("public_site:edit")
     .input(
       z.object({
-        preset: z.string().min(2).max(50).optional(),
-        presetVersion: z.number().int().min(1).max(1000).optional(),
-        content: publicSiteContentInputSchema.optional(),
+        preset: z.string().min(2).max(50),
+        presetVersion: z.number().int().min(1).max(1000).default(1),
+        content: publicSiteContentInputSchema,
       }),
     )
     .output(z.object({ ok: z.boolean() }))
-    .mutation(async ({ input }) => {
-      await publicSiteService.ensureForOrg(
-        input.organizationId,
-        input.preset ?? "ujjwal-kids",
-        input.content,
-        input.presetVersion ?? 1,
-      );
+    .mutation(async ({ ctx, input }) => {
+      await publicSiteService.create({ scope: ctx.scope, ...input });
       return { ok: true };
     }),
 
@@ -116,19 +109,108 @@ export const publicSiteRouter = router({
       z.object({
         preset: z.string().min(2).max(50).optional(),
         content: publicSiteContentInputSchema,
+        baseUpdatedAt: z.coerce.date().optional(),
       }),
     )
-    .output(z.object({ ok: z.boolean() }))
+    .output(z.object({ ok: z.boolean(), updatedAt: z.date() }))
     .mutation(async ({ ctx, input }) => {
       const updated = await publicSiteService.saveDraft({
         scope: ctx.scope,
         organizationId: input.organizationId,
         preset: input.preset,
         content: input.content,
+        baseUpdatedAt: input.baseUpdatedAt,
       });
       if (!updated) {
         throw new TRPCError({ code: "NOT_FOUND", message: "No site provisioned yet." });
       }
+      return { ok: true, updatedAt: updated.updatedAt };
+    }),
+
+  /** Real names, addresses and classes for a new site's first words. */
+  facts: staffProcedure("public_site:read")
+    .output(siteFactsSchema)
+    .query(({ input }) => publicSiteService.facts(input.organizationId)),
+
+  useSchoolLogo: staffProcedure("public_site:edit")
+    .input(z.object({ logoOfSchoolId: z.uuid() }))
+    .output(z.object({ url: z.string() }))
+    .mutation(({ ctx, input }) =>
+      publicSiteService.useSchoolLogo(ctx.scope, input.organizationId, input.logoOfSchoolId),
+    ),
+
+  staffToShow: staffProcedure("public_site:edit")
+    .output(
+      z.array(
+        z.object({
+          id: z.uuid(),
+          name: z.string(),
+          designation: z.string(),
+          qualification: z.string(),
+          hasPhoto: z.boolean(),
+        }),
+      ),
+    )
+    .query(({ ctx, input }) => publicSiteService.staffToShow(ctx.scope, input.organizationId)),
+
+  importStaff: staffProcedure("public_site:edit")
+    .input(z.object({ staffIds: z.array(z.uuid()).min(1).max(50), withPhotos: z.boolean() }))
+    .output(
+      z.array(
+        z.object({
+          name: z.string(),
+          designation: z.string(),
+          qualification: z.string(),
+          imageUrl: z.string(),
+        }),
+      ),
+    )
+    .mutation(({ ctx, input }) =>
+      publicSiteService.importStaff(ctx.scope, input.organizationId, input.staffIds, input.withPhotos),
+    ),
+
+  enquiries: staffProcedure("public_site:read")
+    .input(
+      z.object({
+        status: enquiryStatusSchema.optional(),
+        cursor: z.object({ createdAt: z.coerce.date(), id: z.uuid() }).optional(),
+        limit: z.number().int().min(1).max(100).default(50),
+      }),
+    )
+    .output(
+      z.object({
+        items: z.array(enquirySchema),
+        next: z.object({ createdAt: z.date(), id: z.uuid() }).nullable(),
+      }),
+    )
+    .query(({ input }) =>
+      publicSiteService.listEnquiries(input.organizationId, {
+        status: input.status,
+        before: input.cursor,
+        limit: input.limit,
+      }),
+    ),
+
+  enquiryCounts: staffProcedure("public_site:read")
+    .output(z.record(enquiryStatusSchema, z.number()))
+    .query(({ input }) => publicSiteService.enquiryCounts(input.organizationId)),
+
+  updateEnquiry: staffProcedure("public_site:edit")
+    .input(
+      z.object({
+        enquiryId: z.uuid(),
+        status: enquiryStatusSchema.optional(),
+        note: z.string().max(1000).optional(),
+      }),
+    )
+    .output(z.object({ ok: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      await publicSiteService.updateEnquiry(
+        input.organizationId,
+        input.enquiryId,
+        { status: input.status, note: input.note },
+        ctx.userId,
+      );
       return { ok: true };
     }),
 
@@ -142,20 +224,13 @@ export const publicSiteRouter = router({
         protect: true,
       },
     })
-    .output(z.object({ ok: z.boolean() }))
+    .output(z.object({ ok: z.boolean(), updatedAt: z.date() }))
     .mutation(async ({ ctx, input }) => {
-      try {
-        await publicSiteService.publish({
-          scope: ctx.scope,
-          organizationId: input.organizationId,
-        });
-      } catch {
-        throw new TRPCError({
-          code: "PRECONDITION_FAILED",
-          message: "Save a draft before publishing.",
-        });
-      }
-      return { ok: true };
+      const site = await publicSiteService.publish({
+        scope: ctx.scope,
+        organizationId: input.organizationId,
+      });
+      return { ok: true, updatedAt: site.updatedAt };
     }),
 
   unpublish: staffProcedure("public_site:publish")
@@ -168,13 +243,13 @@ export const publicSiteRouter = router({
         protect: true,
       },
     })
-    .output(z.object({ ok: z.boolean() }))
+    .output(z.object({ ok: z.boolean(), updatedAt: z.date().nullable() }))
     .mutation(async ({ ctx, input }) => {
-      await publicSiteService.unpublish({
+      const site = await publicSiteService.unpublish({
         scope: ctx.scope,
         organizationId: input.organizationId,
       });
-      return { ok: true };
+      return { ok: true, updatedAt: site?.updatedAt ?? null };
     }),
 
   /**

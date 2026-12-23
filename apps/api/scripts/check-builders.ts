@@ -31,8 +31,11 @@ const PATTERNS: Array<[RegExp, string]> = [
   // builder's .procedure property: gated builders arrive ready-made from
   // ../trpc, so any hit is someone re-opening the ungated hole.
   [/\.\s*procedure\b/, "no bare builder access in routers/ — use staffProcedure/staffListProcedure/protectedProcedure"],
-  [/\bpublicProcedure\b/, "publicProcedure was deleted (A3) — do not resurrect it"],
+  [/\bpublicProcedure\b/, "ungated routes need an ADR: publicProcedure belongs to the public website only"],
 ];
+
+/** The one router that may answer strangers: the public website (ADR-041, ADR-101). */
+const PUBLIC_ROUTER = "public_site.router.ts";
 
 let failures = 0;
 
@@ -40,6 +43,7 @@ function scan(file: string) {
   const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
   lines.forEach((line, i) => {
     for (const [pattern, reason] of PATTERNS) {
+      if (path.basename(file) === PUBLIC_ROUTER && pattern.source.includes("publicProcedure")) continue;
       if (pattern.test(line)) {
         failures++;
         console.error(

@@ -1,15 +1,38 @@
 import type { DataScope } from "@repo/authz";
 import { scopeWhere } from "@repo/authz";
 import type {
+  Enquiry,
+  EnquiryStatus,
   PublicSiteContent,
   PublicSiteContentInput,
+  SiteFacts,
+  SitePage,
+  SiteSection,
+  SubmitEnquiryInput,
   UploadRequest,
   UploadTicket,
 } from "@repo/contracts";
+import {
+  enquiryPhone,
+  isSafeMapEmbed,
+  isSafeSiteHref,
+  isSafeSiteImage,
+  publicSiteContentSchema,
+} from "@repo/contracts";
 import { db } from "@repo/db";
-import { orgPublicSites, publicSiteMedia } from "@repo/db/schema";
-import { organizations } from "@repo/db/schema";
-import { and, eq, inArray } from "drizzle-orm";
+import {
+  classes,
+  organizations,
+  orgPublicSites,
+  publicSiteMedia,
+  schools,
+  siteEnquiries,
+  staff,
+  staffPhotos,
+} from "@repo/db/schema";
+import { and, asc, count, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
+import { notificationService } from "./notify";
+import { schoolLogoIds } from "./school-logo";
 import { refuse } from "./service-error";
 import { storageService } from "./storage.service";
 
@@ -69,6 +92,44 @@ async function toDisplayContent<T>(organizationId: string, content: T): Promise<
 }
 
 /**
+ * Content saved before links were checked (ADR-101) may hold one the contract
+ * now refuses. Reading it must not fail the whole site, so a bad link becomes
+ * "#" and a bad picture or map becomes empty.
+ */
+export function cleanSiteLinks<T>(node: T): T {
+  if (Array.isArray(node)) return node.map((child) => cleanSiteLinks(child)) as T;
+  if (!node || typeof node !== "object") return node;
+  return Object.fromEntries(
+    Object.entries(node).map(([key, value]) => {
+      if (typeof value !== "string") return [key, cleanSiteLinks(value)];
+      if (value === "") return [key, value];
+      if (key === "href") return [key, isSafeSiteHref(value) ? value : "#"];
+      if (key === "mapEmbedUrl") return [key, isSafeMapEmbed(value) ? value : ""];
+      if (key === "url" || key === "imageUrl" || key === "logoUrl") {
+        return [key, isSafeSiteImage(value) ? value : ""];
+      }
+      return [key, value];
+    }),
+  ) as T;
+}
+
+/** What visitors get: hidden sections and pages never leave the server. */
+export function visibleContent(content: PublicSiteContent): PublicSiteContent {
+  const shown = (sections: SiteSection[]) => sections.filter((s) => !s.hidden);
+  const pages = (content.pages as SitePage[] | undefined)?.filter((p) => !p.hidden);
+  return {
+    ...content,
+    sections: shown(content.sections as SiteSection[]),
+    ...(pages ? { pages: pages.map((p) => ({ ...p, sections: shown(p.sections) })) } : {}),
+  };
+}
+
+/** How many enquiries one phone, and one school, can receive in a day. */
+const ENQUIRIES_PER_PHONE = 3;
+const ENQUIRIES_PER_SITE = 200;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
  * Keeps `public_site_media` in step with what the draft and the published
  * site use (ADR-063): files either still uses stay; files neither uses are
  * let go for the storage sweeper.
@@ -125,10 +186,18 @@ export class PublicSiteService {
       )
       .limit(1);
     if (!site) return null;
+    // A row provisioned without real content reads as no draft at all, so the
+    // editor offers the templates instead of failing.
+    const readable = async (stored: unknown): Promise<PublicSiteContent | null> => {
+      if (!stored) return null;
+      const content = cleanSiteLinks(await toDisplayContent(organizationId, stored));
+      const parsed = publicSiteContentSchema.safeParse(content);
+      return parsed.success ? parsed.data : null;
+    };
     return {
       ...site,
-      draftContent: await toDisplayContent(organizationId, site.draftContent),
-      publishedContent: await toDisplayContent(organizationId, site.publishedContent),
+      draftContent: await readable(site.draftContent),
+      publishedContent: await readable(site.publishedContent),
     };
   }
 
@@ -231,10 +300,7 @@ export class PublicSiteService {
 
   /**
    * Provisions the org's site row if missing, returning the existing row
-   * either way. Seeding and first-open of the editor both go through here,
-   * so a missing row is never a 500 in the editor. The caller may supply the
-   * initial draft (the editor's starter generator does); it must already
-   * satisfy the content contract, because the draft read re-validates it.
+   * either way. Seeds and scripts go through here.
    */
   async ensureForOrg(
     organizationId: string,
@@ -253,7 +319,7 @@ export class PublicSiteService {
         organizationId,
         preset,
         presetVersion,
-        draftContent: draftContent ?? { sections: [] },
+        draftContent: draftContent ? toStoredContent(draftContent) : { sections: [] },
       })
       .onConflictDoNothing({ target: orgPublicSites.organizationId })
       .returning();
@@ -264,26 +330,71 @@ export class PublicSiteService {
     });
   }
 
-  /** Replaces the draft wholesale. The draft is a working copy, not history. */
+  /**
+   * Makes the site from a template. A site that already has a readable draft
+   * is refused: starting again would throw the school's words away.
+   */
+  async create(input: {
+    scope: DataScope;
+    organizationId: string;
+    preset: string;
+    presetVersion: number;
+    content: PublicSiteContentInput;
+  }): Promise<void> {
+    const existing = await this.getForOrg(input.scope, input.organizationId);
+    if (existing?.draftContent) {
+      throw refuse("CONFLICT", "This school already has a website. Reload the page to open it.");
+    }
+    const values = {
+      preset: input.preset,
+      presetVersion: input.presetVersion,
+      draftContent: toStoredContent(input.content),
+    };
+    await db
+      .insert(orgPublicSites)
+      .values({ organizationId: input.organizationId, ...values })
+      .onConflictDoUpdate({
+        target: orgPublicSites.organizationId,
+        set: { ...values, updatedAt: new Date() },
+      });
+  }
+
+  /**
+   * Replaces the draft wholesale. `baseUpdatedAt` is the version the editor
+   * started from: the editor saves by itself, so two people editing at once
+   * must be told instead of quietly overwriting each other.
+   */
   async saveDraft(input: {
     scope: DataScope;
     organizationId: string;
     preset?: string;
     content: PublicSiteContentInput;
+    baseUpdatedAt?: Date;
   }) {
     return db.transaction(async (tx) => {
+      const where = and(
+        eq(orgPublicSites.organizationId, input.organizationId),
+        scopeWhere(input.scope, ORG_SCOPE_COLUMNS),
+      );
+      const [current] = await tx
+        .select({ updatedAt: orgPublicSites.updatedAt })
+        .from(orgPublicSites)
+        .where(where)
+        .for("update");
+      if (!current) return null;
+      if (input.baseUpdatedAt && current.updatedAt.getTime() !== input.baseUpdatedAt.getTime()) {
+        throw refuse(
+          "CONFLICT",
+          "Someone else changed this website while you were editing. Reload to see their changes.",
+        );
+      }
       const [updated] = await tx
         .update(orgPublicSites)
         .set({
           draftContent: toStoredContent(input.content),
           ...(input.preset ? { preset: input.preset } : {}),
         })
-        .where(
-          and(
-            eq(orgPublicSites.organizationId, input.organizationId),
-            scopeWhere(input.scope, ORG_SCOPE_COLUMNS),
-          ),
-        )
+        .where(where)
         .returning();
       if (updated) await syncSiteMedia(tx, updated);
       return updated ?? null;
@@ -292,32 +403,32 @@ export class PublicSiteService {
 
   /**
    * Draft → published, wholesale, in one transaction (ADR-041 §2). The
-   * public side never sees a partial copy because the UPDATE is atomic;
-   * there is no version history to corrupt and nothing to replay.
+   * public side never sees a partial copy because the UPDATE is atomic.
    */
   async publish(input: { scope: DataScope; organizationId: string }) {
     return db.transaction(async (tx) => {
-      const [site] = await tx
-        .select()
-        .from(orgPublicSites)
-        .where(eq(orgPublicSites.organizationId, input.organizationId))
-        .limit(1);
-
-      if (!site) throw new Error("No site to publish — save a draft first.");
+      const where = and(
+        eq(orgPublicSites.organizationId, input.organizationId),
+        scopeWhere(input.scope, ORG_SCOPE_COLUMNS),
+      );
+      const [site] = await tx.select().from(orgPublicSites).where(where).for("update");
+      const ready = site && publicSiteContentSchema.safeParse(cleanSiteLinks(site.draftContent));
+      if (!site || !ready?.success) {
+        throw refuse("CONFLICT", "There is nothing to publish yet. Save the website first.");
+      }
 
       const [published] = await tx
         .update(orgPublicSites)
         .set({
-          publishedContent: site.draftContent,
+          publishedContent: ready.data,
           publishedAt: new Date(),
-          // A publish after an unpublish must go live again — unpublish only
-          // flips the flag, so publish must flip it back.
+          // A publish after an unpublish must go live again.
           isActive: true,
         })
-        .where(eq(orgPublicSites.organizationId, input.organizationId))
+        .where(where)
         .returning();
       if (published) await syncSiteMedia(tx, published);
-      return published;
+      return published!;
     });
   }
 
@@ -326,9 +437,251 @@ export class PublicSiteService {
     const [updated] = await db
       .update(orgPublicSites)
       .set({ isActive: false })
-      .where(eq(orgPublicSites.organizationId, input.organizationId))
+      .where(
+        and(
+          eq(orgPublicSites.organizationId, input.organizationId),
+          scopeWhere(input.scope, ORG_SCOPE_COLUMNS),
+        ),
+      )
       .returning();
     return updated ?? null;
+  }
+
+  // ── Real facts for a new site ────────────────────────────────────────────
+
+  /**
+   * What the school has already told us: names, addresses, phones, classes.
+   * The starter page is written from these, so a school edits true words
+   * instead of deleting sample ones. No student or staff rows are read.
+   */
+  async facts(organizationId: string): Promise<SiteFacts> {
+    const [[org], branches, classRows] = await Promise.all([
+      db.select().from(organizations).where(eq(organizations.id, organizationId)).limit(1),
+      db
+        .select()
+        .from(schools)
+        .where(and(eq(schools.organizationId, organizationId), eq(schools.isActive, true)))
+        .orderBy(asc(schools.createdAt))
+        .limit(20),
+      db
+        .select({ name: classes.name, order: sql<number>`min(${classes.numericOrder})` })
+        .from(classes)
+        .where(and(eq(classes.organizationId, organizationId), eq(classes.isActive, true)))
+        .groupBy(classes.name)
+        .orderBy(sql`min(${classes.numericOrder})`)
+        .limit(30),
+    ]);
+    if (!org) throw refuse("NOT_FOUND", "That school wasn't found.");
+    const logos = await schoolLogoIds(organizationId, branches.map((b) => b.id));
+    const address = (r: {
+      addressLine1: string | null;
+      addressLine2: string | null;
+      city: string | null;
+      state: string | null;
+      pincode: string | null;
+    }) => [r.addressLine1, r.addressLine2, r.city, r.state, r.pincode].filter(Boolean).join(", ");
+    return {
+      orgName: org.name,
+      slug: org.slug,
+      email: org.email,
+      phone: org.phone,
+      classes: classRows.map((c) => c.name),
+      schools: branches.map((b) => ({
+        id: b.id,
+        name: b.name,
+        board: b.board,
+        address: address(b),
+        phone: b.phone,
+        email: b.email,
+        principalName: b.principalName,
+        establishedYear: b.establishedOn ? Number(b.establishedOn.slice(0, 4)) : null,
+        hasLogo: logos.has(b.id),
+      })),
+    };
+  }
+
+  /** Copies one of the school's private pictures into the site's public files. */
+  private async publicCopy(
+    site: { id: string },
+    organizationId: string,
+    sourceObjectId: string,
+  ): Promise<string | null> {
+    const source = await storageService.getBytes(organizationId, sourceObjectId);
+    if (!source) return null;
+    const { id } = await storageService.ingest({
+      organizationId,
+      schoolId: null,
+      purpose: "site_media",
+      parentId: site.id,
+      uploadedBy: null,
+      bytes: source.data,
+    });
+    await db.transaction(async (tx) => {
+      await storageService.attach(tx, {
+        organizationId,
+        purpose: "site_media",
+        parentId: site.id,
+        userId: null,
+        objectIds: [id],
+      });
+      await tx
+        .insert(publicSiteMedia)
+        .values({ siteId: site.id, objectId: id, organizationId })
+        .onConflictDoNothing();
+    });
+    return (await storageService.imageRefs(organizationId, [id])).get(id)?.url ?? null;
+  }
+
+  private async siteFor(scope: DataScope, organizationId: string) {
+    const [site] = await db
+      .select({ id: orgPublicSites.id })
+      .from(orgPublicSites)
+      .where(
+        and(
+          eq(orgPublicSites.organizationId, organizationId),
+          scopeWhere(scope, ORG_SCOPE_COLUMNS),
+        ),
+      )
+      .limit(1);
+    if (!site) throw refuse("NOT_FOUND", "Make the website first.");
+    return site;
+  }
+
+  /** The branch's own logo (ADR-099), copied so visitors can see it. */
+  async useSchoolLogo(scope: DataScope, organizationId: string, schoolId: string) {
+    const site = await this.siteFor(scope, organizationId);
+    const objectId = (await schoolLogoIds(organizationId, [schoolId])).get(schoolId);
+    const url = objectId ? await this.publicCopy(site, organizationId, objectId) : null;
+    if (!url) throw refuse("NOT_FOUND", "That branch has no logo yet. Upload one here instead.");
+    return { url };
+  }
+
+  /**
+   * Staff the school may choose to show. Name, designation and qualification
+   * only: phones, emails and addresses never come near the website
+   * (ADR-041 §3).
+   */
+  async staffToShow(scope: DataScope, organizationId: string) {
+    await this.siteFor(scope, organizationId);
+    const rows = await db
+      .select({
+        id: staff.id,
+        firstName: staff.firstName,
+        middleName: staff.middleName,
+        lastName: staff.lastName,
+        designation: staff.designation,
+        qualification: staff.qualification,
+        photoId: staffPhotos.objectId,
+      })
+      .from(staff)
+      .leftJoin(staffPhotos, eq(staffPhotos.staffId, staff.id))
+      .where(
+        and(eq(staff.organizationId, organizationId), inArray(staff.status, ["active", "on_leave"])),
+      )
+      .orderBy(asc(staff.firstName), asc(staff.lastName))
+      .limit(500);
+    return rows.map((r) => ({
+      id: r.id,
+      name: [r.firstName, r.middleName, r.lastName].filter(Boolean).join(" "),
+      designation: r.designation ?? "",
+      qualification: r.qualification ?? "",
+      hasPhoto: r.photoId !== null,
+    }));
+  }
+
+  /** The chosen staff as faculty entries, with public copies of their photos. */
+  async importStaff(
+    scope: DataScope,
+    organizationId: string,
+    staffIds: string[],
+    withPhotos: boolean,
+  ) {
+    const site = await this.siteFor(scope, organizationId);
+    const people = new Map((await this.staffToShow(scope, organizationId)).map((p) => [p.id, p]));
+    const photos = withPhotos
+      ? new Map(
+          (
+            await db
+              .select({ staffId: staffPhotos.staffId, objectId: staffPhotos.objectId })
+              .from(staffPhotos)
+              .where(inArray(staffPhotos.staffId, staffIds))
+          ).map((r) => [r.staffId, r.objectId]),
+        )
+      : new Map<string, string>();
+    const members: { name: string; designation: string; qualification: string; imageUrl: string }[] = [];
+    for (const id of staffIds) {
+      const person = people.get(id);
+      if (!person) continue;
+      const photo = photos.get(id);
+      members.push({
+        name: person.name.slice(0, 120),
+        designation: person.designation.slice(0, 120) || "Teacher",
+        qualification: person.qualification.slice(0, 200),
+        imageUrl: photo ? ((await this.publicCopy(site, organizationId, photo)) ?? "") : "",
+      });
+    }
+    return members;
+  }
+
+  // ── Enquiries, the desk side ─────────────────────────────────────────────
+
+  async listEnquiries(
+    organizationId: string,
+    input: { status?: EnquiryStatus; before?: { createdAt: Date; id: string }; limit: number },
+  ): Promise<{ items: Enquiry[]; next: { createdAt: Date; id: string } | null }> {
+    const { before } = input;
+    const rows = await db
+      .select()
+      .from(siteEnquiries)
+      .where(
+        and(
+          eq(siteEnquiries.organizationId, organizationId),
+          input.status ? eq(siteEnquiries.status, input.status) : undefined,
+          before
+            ? or(
+                lt(siteEnquiries.createdAt, before.createdAt),
+                and(eq(siteEnquiries.createdAt, before.createdAt), lt(siteEnquiries.id, before.id)),
+              )
+            : undefined,
+        ),
+      )
+      .orderBy(desc(siteEnquiries.createdAt), desc(siteEnquiries.id))
+      .limit(input.limit + 1);
+    const items = rows.slice(0, input.limit);
+    const last = items[items.length - 1];
+    return {
+      items,
+      next: rows.length > input.limit && last ? { createdAt: last.createdAt, id: last.id } : null,
+    };
+  }
+
+  async enquiryCounts(organizationId: string): Promise<Record<EnquiryStatus, number>> {
+    const rows = await db
+      .select({ status: siteEnquiries.status, n: count() })
+      .from(siteEnquiries)
+      .where(eq(siteEnquiries.organizationId, organizationId))
+      .groupBy(siteEnquiries.status);
+    const counts = { new: 0, contacted: 0, visited: 0, admitted: 0, closed: 0 };
+    for (const row of rows) counts[row.status] = row.n;
+    return counts;
+  }
+
+  async updateEnquiry(
+    organizationId: string,
+    id: string,
+    change: { status?: EnquiryStatus; note?: string },
+    userId: string,
+  ): Promise<void> {
+    const updated = await db
+      .update(siteEnquiries)
+      .set({
+        ...(change.status ? { status: change.status } : {}),
+        ...(change.note !== undefined ? { note: change.note.trim() || null } : {}),
+        updatedBy: userId,
+      })
+      .where(and(eq(siteEnquiries.id, id), eq(siteEnquiries.organizationId, organizationId)))
+      .returning({ id: siteEnquiries.id });
+    if (updated.length === 0) throw refuse("NOT_FOUND", "That enquiry wasn't found.");
   }
 
   // ── Public track (anonymous) ─────────────────────────────────────────────
@@ -351,7 +704,7 @@ export class PublicSiteService {
       })
       .from(orgPublicSites)
       .innerJoin(organizations, eq(orgPublicSites.organizationId, organizations.id))
-      .where(eq(organizations.slug, slug))
+      .where(and(eq(organizations.slug, slug), eq(organizations.isActive, true)))
       .limit(1);
 
     const site = row[0];
@@ -361,10 +714,75 @@ export class PublicSiteService {
       preset: site.preset,
       content: await toDisplayContent(
         site.organizationId,
-        site.publishedContent as PublicSiteContent,
+        visibleContent(cleanSiteLinks(site.publishedContent as PublicSiteContent)),
       ),
       publishedAt: site.publishedAt ? site.publishedAt.toISOString() : null,
     };
+  }
+
+  /**
+   * An enquiry from the website's form (ADR-101). Anonymous, so it answers the
+   * same "ok" whether it was kept, repeated or taken for a bot, and it writes
+   * only to `site_enquiries`. Limits live in the database because the
+   * visitor's own address is hidden behind the web host's.
+   */
+  async submitEnquiry(input: SubmitEnquiryInput): Promise<void> {
+    if (input.website) return;
+    const phone = enquiryPhone(input.phone);
+    if (!phone) throw refuse("BAD_REQUEST", "Enter a 10-digit mobile number.");
+
+    const [site] = await db
+      .select({ id: orgPublicSites.id, organizationId: orgPublicSites.organizationId })
+      .from(orgPublicSites)
+      .innerJoin(organizations, eq(orgPublicSites.organizationId, organizations.id))
+      .where(
+        and(
+          eq(organizations.slug, input.slug),
+          eq(organizations.isActive, true),
+          eq(orgPublicSites.isActive, true),
+          sql`${orgPublicSites.publishedContent} is not null`,
+        ),
+      )
+      .limit(1);
+    if (!site) throw refuse("NOT_FOUND", "This school isn't taking enquiries here right now.");
+
+    await db.transaction(async (tx) => {
+      // One at a time per site, so the limits below can't be raced.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"enquiry:" + site.id}))`);
+      const today = and(
+        eq(siteEnquiries.organizationId, site.organizationId),
+        gt(siteEnquiries.createdAt, new Date(Date.now() - DAY_MS)),
+      );
+      const [totals] = await tx
+        .select({
+          all: count(),
+          samePhone: sql<number>`count(*) filter (where ${siteEnquiries.phone} = ${phone})`.mapWith(Number),
+        })
+        .from(siteEnquiries)
+        .where(today);
+      if ((totals?.samePhone ?? 0) >= ENQUIRIES_PER_PHONE) return;
+      if ((totals?.all ?? 0) >= ENQUIRIES_PER_SITE) {
+        throw refuse("CONFLICT", "Please call the school. The form can't take more enquiries today.");
+      }
+      const [row] = await tx
+        .insert(siteEnquiries)
+        .values({
+          organizationId: site.organizationId,
+          siteId: site.id,
+          parentName: input.parentName,
+          phone,
+          childName: input.childName || null,
+          className: input.className || null,
+          message: input.message || null,
+        })
+        .returning({ id: siteEnquiries.id });
+      await notificationService.emit(tx, {
+        kind: "site.enquiry",
+        organizationId: site.organizationId,
+        sourceId: row!.id,
+        params: { parent: input.parentName, className: input.className ?? "" },
+      });
+    });
   }
 }
 

@@ -303,23 +303,33 @@ describe("site images", () => {
     expect(url).toContain(`/site_media/${ticket.objectId}/`);
 
     // The editor saves the link; the database keeps a token, never a URL.
-    const content = { sections: [], chrome: { logo: url } } as never;
+    const siteWith = (logoUrl: string) => ({
+      chrome: { orgName: "Test School", logoUrl },
+      nav: [],
+      theme: {
+        colorPrimary: "#111111", colorAccent: "#222222", colorSurface: "#ffffff", colorSurfaceAlt: "#eeeeee",
+        colorInk: "#000000", colorOnPrimary: "#ffffff", fontHeading: "Lora", fontBody: "Lora",
+      },
+      sections: [],
+      footer: { columns: [], social: [] },
+    });
+    const content = siteWith(url);
     await publicSiteService.saveDraft({ scope: orgScope, organizationId: world.orgAId, content });
     const [row] = await db
       .select({ draft: orgPublicSites.draftContent, id: orgPublicSites.id })
       .from(orgPublicSites)
       .where(eq(orgPublicSites.organizationId, world.orgAId));
-    expect(row?.draft).toEqual({ sections: [], chrome: { logo: `storage:${ticket.objectId}` } });
+    expect(row?.draft).toEqual(siteWith(`storage:${ticket.objectId}`));
 
     // Reading turns the token back into the link.
     const site = await publicSiteService.getForOrg(orgScope, world.orgAId);
-    expect((site?.draftContent as { chrome: { logo: string } }).chrome.logo).toBe(url);
+    expect(site?.draftContent?.chrome.logoUrl).toBe(url);
 
     // A draft without the image lets it go (nothing published uses it).
     await publicSiteService.saveDraft({
       scope: orgScope,
       organizationId: world.orgAId,
-      content: { sections: [], chrome: { logo: "" } } as never,
+      content: siteWith(""),
     });
     expect(
       await db.select().from(publicSiteMedia).where(eq(publicSiteMedia.siteId, row!.id)),

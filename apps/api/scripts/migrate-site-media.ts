@@ -1,123 +1,119 @@
 /**
- * Seeds the demo site's media into the public bucket (ADR-063).
+ * Puts the Ujjwal website's photos back into the public bucket (ADR-063).
  *
- * Reads the webp files from apps/web/public/sites/ujjwal (kept on disk as
- * seed input, purged from git), stores each as `site_media` through
- * storageService.ingest, and rewrites every `/sites/ujjwal/...` URL in the
- * Ujjwal site content to a `storage:{id}` token, which reads turn into the
- * public link. Re-runnable: each run stores fresh files and replaces the
- * content wholesale; linking the new files lets the previous generation go,
- * and the storage sweeper removes it.
+ * The content first pointed at `/sites/ujjwal/...` files, then at
+ * `/api/public/storage/{id}` links that no longer exist. The photos are still
+ * on disk (apps/web/public/sites/ujjwal, kept out of git), and the seed
+ * content says which photo sits at which place. This walks the CURRENT saved
+ * content beside the seed, and swaps only dead picture links for fresh
+ * uploads. No words change, and the publish date stays.
  *
- * Files whose decoded bytes exceed the service cap are skipped loudly —
- * none should, the conversion step caps gallery images well below it.
+ *   pnpm db:migrate:site-media            says what it would do
+ *   pnpm db:migrate:site-media --write    uploads and saves
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { publicSiteContentSchema } from "@repo/contracts";
 import { db } from "@repo/db";
 import { orgPublicSites, organizations } from "@repo/db/schema";
-import { eq } from "drizzle-orm";
 import { publicSiteService, storageService } from "@repo/services";
+import { and, eq } from "drizzle-orm";
 import { UJJWAL_SITE_CONTENT } from "./ujjwal-site-content";
 
 const MEDIA_DIR = path.resolve("../../apps/web/public/sites/ujjwal");
 const STATIC_PREFIX = "/sites/ujjwal/";
+const DEAD_LINK = /^\/(api\/public\/storage|sites\/ujjwal)\//;
+const WRITE = process.argv.includes("--write");
 
-/** All static URLs the content references (they all start with the prefix). */
-function collectStaticUrls(content: unknown): string[] {
-  const urls = new Set<string>();
-  const walk = (node: unknown) => {
-    if (typeof node === "string") {
-      if (node.startsWith(STATIC_PREFIX)) urls.add(node);
-      return;
-    }
-    if (Array.isArray(node)) node.forEach(walk);
-    if (node && typeof node === "object") Object.values(node).forEach(walk);
-  };
-  walk(content);
-  return [...urls];
+/** Dead link -> file on disk, by walking both trees together. */
+function pair(current: unknown, seed: unknown, found: Map<string, string>, lost: string[]) {
+  if (typeof current === "string") {
+    if (!DEAD_LINK.test(current)) return;
+    if (current.startsWith(STATIC_PREFIX)) found.set(current, current.slice(STATIC_PREFIX.length));
+    else if (typeof seed === "string" && seed.startsWith(STATIC_PREFIX)) {
+      const file = seed.slice(STATIC_PREFIX.length);
+      if (found.has(current) && found.get(current) !== file) throw new Error(`${current} matches two files`);
+      found.set(current, file);
+    } else lost.push(current);
+    return;
+  }
+  if (!current || typeof current !== "object") return;
+  for (const [key, value] of Object.entries(current)) {
+    pair(value, (seed as Record<string, unknown> | undefined)?.[key], found, lost);
+  }
+}
+
+function swap<T>(node: T, links: Map<string, string>): T {
+  if (typeof node === "string") return (links.get(node) ?? node) as T;
+  if (Array.isArray(node)) return node.map((child) => swap(child, links)) as T;
+  if (node && typeof node === "object") {
+    return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, swap(v, links)])) as T;
+  }
+  return node;
 }
 
 async function main() {
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("Refusing to migrate with NODE_ENV=production.");
+  const [row] = await db
+    .select({ site: orgPublicSites })
+    .from(orgPublicSites)
+    .innerJoin(organizations, eq(organizations.id, orgPublicSites.organizationId))
+    .where(eq(organizations.slug, "ujjwal"));
+  if (!row) throw new Error("No Ujjwal website. Run pnpm db:seed:site first.");
+  const { site } = row;
+
+  const found = new Map<string, string>();
+  const lost: string[] = [];
+  pair(site.draftContent, UJJWAL_SITE_CONTENT, found, lost);
+  pair(site.publishedContent, UJJWAL_SITE_CONTENT, found, lost);
+  console.log(`${found.size} dead links have a photo on disk, ${lost.length} do not.`);
+  if (lost.length > 0) throw new Error(`Nothing written. No photo for: ${lost.slice(0, 5).join(", ")}`);
+  const files = await Promise.all(
+    [...found].map(async ([link, file]) => ({ link, bytes: await readFile(path.join(MEDIA_DIR, file)) })),
+  );
+  if (!WRITE || files.length === 0) {
+    console.log("Nothing written. Add --write to upload and save.");
+    return;
   }
 
-  const org = await db.query.organizations.findFirst({
-    where: eq(organizations.slug, "ujjwal"),
-  });
-  if (!org) throw new Error("Ujjwal org not found — run pnpm db:seed:site first.");
+  const links = new Map<string, string>();
+  const ids: string[] = [];
+  const queue = [...files];
+  await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const { id } = await storageService.ingest({
+          organizationId: site.organizationId,
+          schoolId: null,
+          purpose: "site_media",
+          parentId: null,
+          uploadedBy: null,
+          bytes: next.bytes,
+        });
+        ids.push(id);
+        links.set(next.link, `storage:${id}`);
+      }
+    }),
+  );
+  console.log(`Uploaded ${ids.length} photos.`);
 
-  const site = await db.query.orgPublicSites.findFirst({
-    where: eq(orgPublicSites.organizationId, org.id),
-  });
-  if (!site) throw new Error("Ujjwal site row not found — run pnpm db:seed:site first.");
-
-  const urls = collectStaticUrls(UJJWAL_SITE_CONTENT);
-  console.log(`Migrating ${urls.length} media files into the object store…`);
-
-  const urlMap = new Map<string, string>();
-  const storedIds: string[] = [];
-  for (const staticUrl of urls) {
-    const rel = staticUrl.slice(STATIC_PREFIX.length);
-    const bytes = await readFile(path.join(MEDIA_DIR, rel));
-
-    const stored = await storageService.ingest({
-      organizationId: org.id,
-      schoolId: null,
-      purpose: "site_media",
-      parentId: null,
-      uploadedBy: null,
-      bytes,
-    });
-    storedIds.push(stored.id);
-    urlMap.set(staticUrl, `storage:${stored.id}`);
-    console.log(`  + ${rel} -> ${urlMap.get(staticUrl)} (${Math.round(bytes.length / 1024)} KB)`);
-  }
-
-  // Rewrite every static URL in the content with its object URL.
-  const rewritten = JSON.parse(JSON.stringify(UJJWAL_SITE_CONTENT)) as Record<string, unknown>;
-  const replaceUrls = (node: unknown): unknown => {
-    if (typeof node === "string") {
-      return urlMap.get(node) ?? node;
-    }
-    if (Array.isArray(node)) return node.map(replaceUrls);
-    if (node && typeof node === "object") {
-      return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, replaceUrls(v)]));
-    }
-    return node;
-  };
-  const migrated = replaceUrls(rewritten);
-
-  const parsed = publicSiteContentSchema.safeParse(migrated);
-  if (!parsed.success) {
-    console.error("Migrated content failed contract validation:", parsed.error.issues.slice(0, 5));
-    process.exit(1);
-  }
-
-  // PublicSiteService replaces draft AND published wholesale — the site stays
-  // live with the static URLs only until this single update lands.
-  await db
+  const draftContent = swap(site.draftContent, links);
+  const publishedContent = swap(site.publishedContent, links);
+  publicSiteContentSchema.parse(draftContent);
+  if (publishedContent) publicSiteContentSchema.parse(publishedContent);
+  const saved = await db
     .update(orgPublicSites)
-    .set({
-      draftContent: parsed.data,
-      publishedContent: parsed.data,
-      publishedAt: new Date(),
-    })
-    .where(eq(orgPublicSites.organizationId, org.id));
-
-  // Link the new files to the site; the previous generation is let go.
-  await publicSiteService.linkSeededMedia(org.id, storedIds);
-
-  console.log(`\nDone. ${urlMap.size} URLs rewritten to storage tokens.`);
-  console.log("You can now remove apps/web/public/sites from the repo and disk seeds' git tracking.\n");
+    .set({ draftContent, publishedContent })
+    // Only if nobody saved meanwhile.
+    .where(and(eq(orgPublicSites.id, site.id), eq(orgPublicSites.publishedAt, site.publishedAt!)))
+    .returning({ id: orgPublicSites.id });
+  if (saved.length !== 1) throw new Error("The website changed while uploading. Run this again.");
+  await publicSiteService.linkSeededMedia(site.organizationId, ids);
+  console.log("Saved. The words and the publish date are unchanged.");
 }
 
 main()
   .then(() => process.exit(0))
-  .catch((err) => {
-    console.error(err);
+  .catch((error) => {
+    console.error(error);
     process.exit(1);
   });
-

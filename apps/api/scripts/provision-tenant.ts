@@ -21,7 +21,7 @@
 import { parseArgs } from "node:util";
 
 import { DEFAULT_ROLE_PERMISSIONS, insertScopeNode, ROLE_TYPES } from "@repo/authz";
-import { createOrganizationSchema, createSchoolSchema } from "@repo/contracts";
+import { createOrganizationSchema, createSchoolSchema, isReservedSiteSlug } from "@repo/contracts";
 import { db } from "@repo/db";
 import {
   organizations,
@@ -151,6 +151,9 @@ async function provision(options: Exclude<ReturnType<typeof readOptions>, { reis
     board: options.board,
   });
 
+  if (isReservedSiteSlug(options.orgSlug)) {
+    throw new Error(`"${options.orgSlug}" is kept for mskool itself. Pick another slug.`);
+  }
   const [existingOrg] = await db
     .select({ id: organizations.id })
     .from(organizations)
