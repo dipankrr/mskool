@@ -6,7 +6,8 @@ import { AppIcon } from "../../components/app-icon";
 import type { AppIconName } from "../../components/app-icon";
 import { Notice } from "../../components/notice";
 import { ThemedText } from "../../components/themed-text";
-import { setSlipPrefs, useSlipPrefs, type SlipFees, type SlipLayout } from "../../lib/admission-slip-prefs";
+import { usePermissions } from "../../hooks/use-permissions";
+import { rememberSlipCodes, rememberedSlipCodes, setSlipPrefs, useSlipPrefs, type SlipFees, type SlipLayout } from "../../lib/admission-slip-prefs";
 import { toFriendlyError } from "../../lib/errors";
 import { printDocument, shareDocument } from "../../lib/fee-print";
 import { formatMoney } from "../../lib/money";
@@ -20,8 +21,9 @@ const c = printCopy.slip;
 
 /**
  * THE ADMISSION SLIP PRINT SHEET (ADR-083), for one student (the Done screen,
- * the profile) or many (the Print screen). Two choices, remembered on this phone
- * per branch: the paper, and what the fee table shows. The server draws the
+ * the profile) or many (the Print screen). The choices are remembered on this
+ * phone per branch: the paper, what the fee table shows, and whether the
+ * parent's copy carries a joining code (ADR-100). The server draws the
  * pages and decides what fits; this sheet only warns when it already knows a
  * student's fees need full pages.
  */
@@ -48,6 +50,12 @@ export function AdmissionSlipSheet({
   const [busy, setBusy] = useState<"print" | "share" | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [fullPage, setFullPage] = useState(0);
+  const [codesOut, setCodesOut] = useState(0);
+  // Never remembered: cancelling a code is a choice for this print only.
+  const [replace, setReplace] = useState(false);
+  const { has } = usePermissions();
+  const canCode = has("portal_access:activate");
+  const code = !canCode ? "none" : replace ? "replace" : prefs.code;
 
   const fees: SlipFees = canSeeFees ? prefs.fees : "none";
   const layout = prefs.layout;
@@ -61,7 +69,10 @@ export function AdmissionSlipSheet({
     setError(null);
     setBusy(kind);
     try {
-      const doc = await document.mutateAsync({ organizationId, schoolId, studentIds, layout, fees });
+      const doc = await document.mutateAsync({ organizationId, schoolId, studentIds, layout, fees, code, made: code === "replace" ? [] : rememberedSlipCodes() });
+      rememberSlipCodes(doc.codes);
+      setCodesOut(doc.codesOut);
+      if (code === "replace") setReplace(false);
       setFullPage(many ? doc.fullPage : 0);
       if (kind === "print") await printDocument(doc);
       else await shareDocument(doc, c.shareTitle);
@@ -94,7 +105,45 @@ export function AdmissionSlipSheet({
   const sheets = studentIds.length * (needsFull ? 2 : 1);
 
   return (
-    <Sheet onClose={onClose} testID="slip-sheet">
+    <Sheet
+      onClose={onClose}
+      testID="slip-sheet"
+      footer={
+        <>
+          {fullPage > 0 ? <Notice tone="neutral" message={c.fullPageMany(fullPage)} testID="slip-printed-full" /> : null}
+          {codesOut > 0 ? <Notice tone="neutral" message={c.codesOut(codesOut)} testID="slip-codes-out" /> : null}
+          {error ? <Notice tone="critical" message={toFriendlyError(error).message} testID="slip-error" /> : null}
+          <View style={s.btns}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={c.share}
+              disabled={busy !== null}
+              onPress={() => void run("share")}
+              style={({ pressed }) => [s.share, pressed ? s.pressed : null]}
+              testID="slip-share"
+            >
+              {busy === "share" ? <ActivityIndicator color={ink} /> : <AppIcon name="share" size={20} color={ink} />}
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy !== null}
+              onPress={() => void run("print")}
+              style={({ pressed }) => [s.print, pressed ? s.pressedDark : null]}
+              testID="slip-print"
+            >
+              {busy === "print" ? (
+                <ActivityIndicator color={colors.onAccent} />
+              ) : (
+                <>
+                  <AppIcon name="print" size={20} color={colors.onAccent} />
+                  <ThemedText style={s.printText}>{c.print}</ThemedText>
+                </>
+              )}
+            </Pressable>
+          </View>
+        </>
+      }
+    >
       <SheetTitle title={many ? c.titleMany : c.title} sub={sub} />
 
       <SheetLabel text={c.paper} />
@@ -157,6 +206,42 @@ export function AdmissionSlipSheet({
         </>
       ) : null}
 
+      {canCode ? (
+        <>
+          <SheetLabel text={c.code} />
+          {(
+            [
+              { key: "new", label: c.codeNew, meta: c.codeNewMeta },
+              // Offered once a print has said a code is out.
+              ...(codesOut > 0 || replace ? [{ key: "replace", label: c.codeReplace, meta: c.codeReplaceMeta } as const] : []),
+              { key: "none", label: c.codeNone, meta: c.codeNoneMeta },
+            ] as const
+          ).map((row) => {
+            const on = row.key === code;
+            return (
+              <Pressable
+                key={row.key}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={`${row.label}, ${row.meta}`}
+                onPress={() => {
+                  setReplace(row.key === "replace");
+                  if (row.key !== "replace") setSlipPrefs(schoolId, { code: row.key });
+                }}
+                style={[s.tr, on ? s.trOn : null]}
+                testID={`slip-code-${row.key}`}
+              >
+                <View style={[s.radio, on ? s.radioOn : null]} />
+                <View style={s.grow}>
+                  <ThemedText style={s.trB}>{row.label}</ThemedText>
+                  <ThemedText style={s.trM}>{row.meta}</ThemedText>
+                </View>
+              </Pressable>
+            );
+          })}
+        </>
+      ) : null}
+
       {needsFull ? <Info icon="info" bold="" text={c.fullPage(firstName)} testID="slip-full-page" /> : null}
       {fees !== "none" && summaryFees && !summaryFees.hasPlan ? (
         <Info icon="info" bold={c.noPlan} text={c.noPlanBody} testID="slip-no-plan" />
@@ -170,38 +255,6 @@ export function AdmissionSlipSheet({
           <ThemedText style={s.sheetsB}>{c.sheets(sheets)}</ThemedText>
           <ThemedText style={s.sheetsM}>{c.perSheet(layout)}</ThemedText>
         </View>
-      </View>
-
-      {fullPage > 0 ? <Notice tone="neutral" message={c.fullPageMany(fullPage)} testID="slip-printed-full" /> : null}
-      {error ? <Notice tone="critical" message={toFriendlyError(error).message} testID="slip-error" /> : null}
-
-      <View style={s.btns}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={c.share}
-          disabled={busy !== null}
-          onPress={() => void run("share")}
-          style={({ pressed }) => [s.share, pressed ? s.pressed : null]}
-          testID="slip-share"
-        >
-          {busy === "share" ? <ActivityIndicator color={ink} /> : <AppIcon name="share" size={20} color={ink} />}
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy !== null}
-          onPress={() => void run("print")}
-          style={({ pressed }) => [s.print, pressed ? s.pressedDark : null]}
-          testID="slip-print"
-        >
-          {busy === "print" ? (
-            <ActivityIndicator color={colors.onAccent} />
-          ) : (
-            <>
-              <AppIcon name="print" size={20} color={colors.onAccent} />
-              <ThemedText style={s.printText}>{c.print}</ThemedText>
-            </>
-          )}
-        </Pressable>
       </View>
     </Sheet>
   );

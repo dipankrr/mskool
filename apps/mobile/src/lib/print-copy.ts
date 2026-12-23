@@ -202,6 +202,17 @@ export const printCopy = {
     instalmentsMeta: "One line per fee and month, with due dates",
     none: "No fees",
     noneMeta: "Just the admission",
+    code: "Family app code",
+    codeNew: "Print a code",
+    codeNewMeta: "For parents who haven't joined yet. A code already given keeps working.",
+    codeReplace: "New code, cancel the old one",
+    codeReplaceMeta: "When the slip or message was lost. The code they have stops working.",
+    codeNone: "No code",
+    codeNoneMeta: "The slip says to ask the office for one",
+    codesOut: (n: number) =>
+      n === 1
+        ? "The parent already has a working code, so the slip says to use that one."
+        : `${n} parents already have a working code, so their slips say to use that one.`,
     left: (amount: string) => `${formatMoney(amount)} left`,
     paidUp: "Paid up",
     noPhoto: "No photo yet.",

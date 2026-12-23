@@ -440,7 +440,8 @@ export function PrintFooter({
 
 // ---- the bottom sheet shell ----------------------------------------------------
 
-export function Sheet({ onClose, children, testID }: { onClose: () => void; children: ReactNode; testID: string }) {
+/** `footer` stays in view under a long sheet: the print button must never need a scroll. */
+export function Sheet({ onClose, children, footer, testID }: { onClose: () => void; children: ReactNode; footer?: ReactNode; testID: string }) {
   const { height } = useWindowDimensions();
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
@@ -448,9 +449,10 @@ export function Sheet({ onClose, children, testID }: { onClose: () => void; chil
         <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel={c.back} testID={`${testID}-scrim`} />
         <View style={[styles.sheet, { maxHeight: height * 0.92 }]} testID={testID}>
           <View style={styles.grab} />
-          <ScrollView bounces={false} contentContainerStyle={styles.sheetBody} showsVerticalScrollIndicator={false}>
+          <ScrollView bounces={false} contentContainerStyle={[styles.sheetBody, footer ? styles.sheetBodyFooted : null]} showsVerticalScrollIndicator={false}>
             {children}
           </ScrollView>
+          {footer ? <View style={styles.sheetFoot}>{footer}</View> : null}
         </View>
       </View>
     </Modal>
@@ -601,6 +603,8 @@ export const styles = StyleSheet.create({
   sheetWrap: { flex: 1, justifyContent: "flex-end" },
   scrim: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.scrim, outlineStyle: "solid", outlineWidth: 0 },
   sheet: { backgroundColor: colors.surface, borderTopLeftRadius: 26, borderTopRightRadius: 26, boxShadow: shadow.sheet },
+  sheetBodyFooted: { paddingBottom: spacing.md },
+  sheetFoot: { paddingTop: spacing.xs, paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
   grab: { alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: colors.grabber, marginTop: spacing.sm, marginBottom: 14 },
   sheetBody: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
   h4: { fontFamily: fontFamily.bold, fontSize: fontSize.title, letterSpacing: -0.5, color: ink },
