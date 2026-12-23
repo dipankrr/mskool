@@ -132,6 +132,7 @@ export const admissionCopyBn: Translation<AdmissionCopyEn> = {
     photoFailed: "ছবি আপলোড হয়নি। প্রোফাইল থেকে অ্যাড করুন।",
     slipTitle: "ভর্তির স্লিপ",
     slipMeta: "ডেস্কে অভিভাবকের জন্য প্রিন্ট করে দিন।",
+    slipMetaCode: "ডেস্কে অভিভাবকের জন্য প্রিন্ট করে দিন। এতে ওঁর ফ্যামিলি অ্যাপের কোড থাকবে।",
     dueToday: (amount: string) => `আজ ${amount} বাকি`,
     dueTodayMeta: "আগে ফি জমা নিলে স্লিপে রসিদও থাকবে।",
     collect: "ফি জমা নিন",

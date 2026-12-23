@@ -1,6 +1,6 @@
 "use client";
 
-import type { AdmissionSlipFees, AdmissionSlipLayout } from "@repo/contracts";
+import type { AdmissionSlipCode, AdmissionSlipFees, AdmissionSlipLayout, MadeFamilyCode } from "@repo/contracts";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -31,6 +31,10 @@ export function SlipsPage() {
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [layout, setLayout] = useState<AdmissionSlipLayout>("two");
   const [fees, setFees] = useState<AdmissionSlipFees>("admission");
+  const canCode = has("portal_access:activate");
+  const [code, setCode] = useState<AdmissionSlipCode>("new");
+  // Codes made on this page: printing the same slips again keeps them.
+  const [made, setMade] = useState<MadeFamilyCode[]>([]);
   const doc = trpc.student.admissionSlip.document.useMutation();
   const list = trpc.student.admissionSlip.list.useQuery(
     { organizationId, schoolId: schoolId ?? undefined, from, to: to < from ? from : to, ...(classId !== ALL ? { classId } : {}) },
@@ -46,9 +50,12 @@ export function SlipsPage() {
 
   const print = async () => {
     try {
-      const out = await doc.mutateAsync({ organizationId, schoolId: schoolId ?? undefined, studentIds: picked, layout, fees: canSeeFees ? fees : "none" });
+      const out = await doc.mutateAsync({ organizationId, schoolId: schoolId ?? undefined, studentIds: picked, layout, fees: canSeeFees ? fees : "none", code: canCode ? code : "none", made: code === "replace" ? [] : made.slice(-LIMIT) });
+      if (out.codes.length) setMade((was) => [...was.filter((m) => !out.codes.some((n) => n.phone === m.phone)), ...out.codes]);
       openPrint(out.html);
-      toast.success(c.done(out.slips, out.sheets, out.fullPage));
+      toast.success(c.done(out.slips, out.sheets, out.fullPage), { description: c.codes(out.codes.length, out.codesOut) || undefined });
+      // One replacement is enough: a second click must not cancel it.
+      if (code === "replace") setCode("new");
     } catch (e) {
       toast.error(errorMessage(e));
     }
@@ -141,6 +148,15 @@ export function SlipsPage() {
                   value={fees}
                   onChange={setFees}
                   options={(["admission", "instalments", "none"] as const).map((k) => ({ value: k, label: c.feesOptions[k]![0], meta: c.feesOptions[k]![1] }))}
+                />
+              </PanelGroup>
+            ) : null}
+            {canCode ? (
+              <PanelGroup label={c.code}>
+                <Options
+                  value={code}
+                  onChange={setCode}
+                  options={(["new", "replace", "none"] as const).map((k) => ({ value: k, label: c.codeOptions[k]![0], meta: c.codeOptions[k]![1] }))}
                 />
               </PanelGroup>
             ) : null}

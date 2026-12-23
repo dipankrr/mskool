@@ -240,6 +240,8 @@ export const SERVER_MESSAGES_BN: Readonly<Record<string, string>> = {
     "এই সেকশনের ক্লাস বন্ধ। আগে ক্লাসটা চালু করুন, তারপর সেকশন।",
   "The first day must come before the last.":
     "প্রথম দিন শেষ দিনের আগে হতে হবে।",
+  "Printing a joining code needs access to family logins.":
+    "জয়েনিং কোড প্রিন্ট করতে ফ্যামিলি লগইনের অনুমতি লাগে।",
   "Printing fees on the slip needs access to fee reports.":
     "স্লিপে ফি প্রিন্ট করতে ফি রিপোর্ট দেখার অনুমতি লাগে।",
   "Couldn't find a free admission number in this school's sequence. Type the admission number.":

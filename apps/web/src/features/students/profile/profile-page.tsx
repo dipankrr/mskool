@@ -1,5 +1,6 @@
 "use client";
 
+import type { MadeFamilyCode } from "@repo/contracts";
 import { WhatsAppButton, useSchoolName, waCopy } from "@/components/whatsapp";
 import { whatsappDigits } from "@repo/contracts/whatsapp";
 import { intlLocale } from "@/lib/i18n";
@@ -209,6 +210,8 @@ function Profile({ record, data }: { record: StudentRecord; data: ProfileData })
   const [dialog, setDialog] = useState<DialogName>(null);
   const [editingGuardian, setEditingGuardian] = useState<Guardian | null>(null);
   const [printing, setPrinting] = useState<null | "slip" | "statement">(null);
+  // The joining code on a slip printed here: printing it again keeps the code.
+  const [madeCodes, setMadeCodes] = useState<MadeFamilyCode[]>([]);
 
   const enrollment = data.enrollment;
   const left = Boolean(
@@ -246,7 +249,13 @@ function Profile({ record, data }: { record: StudentRecord; data: ProfileData })
           studentIds: [studentId],
           layout: "one",
           fees: can.statement ? "admission" : "none",
+          code: can.portal ? "new" : "none",
+          made: madeCodes,
         });
+        if (doc.codes.length) {
+          setMadeCodes(doc.codes);
+          void utils.portalAccess.status.invalidate();
+        }
         printHtml(doc.html);
       } else {
         const doc = await utils.fees.document.statement.fetch({ ...scopeArgs(), academicYearId: data.yearId, studentId });

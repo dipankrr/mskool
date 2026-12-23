@@ -135,6 +135,7 @@ const admissionCopyEn = {
     photoFailed: "The photo didn't upload. Add it from the profile.",
     slipTitle: "Admission slip",
     slipMeta: "Print it for the parent at the desk.",
+    slipMetaCode: "Print it for the parent at the desk. It carries their family app code.",
     dueToday: (amount: string) => `${amount} due today`,
     dueTodayMeta: "Collect first and the slip carries the receipt.",
     collect: "Collect fee",

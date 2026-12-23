@@ -1,6 +1,7 @@
 "use client";
 
-import type { FamilyCodePrint, FamilyCodeRow } from "@repo/contracts";
+import type { FamilyCodeRow, FamilySlipLook, MadeFamilyCode } from "@repo/contracts";
+import { keepPreviousData } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -10,12 +11,15 @@ import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 
 import { printCopy } from "./copy";
-import { Card, NoAccess, PageHead, Pick, PrintLayout, PrintPanel, Tag, Tick, TickTable, btn, fmtDate, openPrint, toggleIn, useClassList, useSectionList } from "./ui";
+import { Card, Chips, NoAccess, PageHead, PanelGroup, Pick, PrintLayout, PrintPanel, Tag, Tick, TickTable, btn, fmtDate, openPrint, toggleIn, useClassList, useSectionList } from "./ui";
+import { useSlipLook } from "./use-slip-look";
 
 const c = printCopy.codes;
 const ALL = "all";
 const LIMIT = 200;
-const PER_SHEET = 8;
+const SIZES = [4, 6, 8, 10, 12] as const;
+/** The server's sheet, 595 by 842 points, in CSS pixels. */
+const SHEET = { width: 793, height: 1122 };
 
 const indiaDay = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3600_000).toISOString().slice(0, 10);
 const placeOf = (k: { className: string | null; sectionName: string | null }) =>
@@ -24,7 +28,8 @@ const placeOf = (k: { className: string | null; sectionName: string | null }) =>
 /**
  * FAMILY CODES — cut-out slips with a joining code for each parent of a class
  * (ADR-100). The server keeps only a hash of a code, so printing makes new
- * ones: the finished pages stay here to print again until the page is left.
+ * ones. The codes just made stay on this page, so the same slips can be printed
+ * again, in another look too, until the page is left.
  */
 export function FamilyCodesPage() {
   const { activeSession, has, scopeArgs, schoolId } = useActiveContext();
@@ -39,7 +44,8 @@ export function FamilyCodesPage() {
   const [sectionId, setSectionId] = useState<string>(ALL);
   const [replaceOpen, setReplaceOpen] = useState(false);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
-  const [made, setMade] = useState<{ out: FamilyCodePrint; where: string } | null>(null);
+  const [made, setMade] = useState<{ codes: MadeFamilyCode[]; where: string; pick: { academicYearId: string; classId: string; sectionId?: string } } | null>(null);
+  const [look, setLook] = useSlipLook();
 
   const classOptions = classes.rows.filter((k) => sections.byClass.has(k.id));
   const klass = classOptions.find((k) => k.id === classId) ?? classOptions[0] ?? null;
@@ -49,6 +55,11 @@ export function FamilyCodesPage() {
   const list = trpc.portalAccess.codeSlips.useQuery(
     { ...scopeArgs(), pick },
     { enabled: Boolean(schoolId && yearId && klass) && allowed, staleTime: 15_000 },
+  );
+
+  const preview = trpc.portalAccess.previewCodeSlips.useQuery(
+    { ...scopeArgs(), look: { ...look, list: false } },
+    { enabled: Boolean(schoolId) && allowed, staleTime: Infinity, placeholderData: keepPreviousData },
   );
 
   const families = useMemo(() => list.data?.families ?? [], [list.data]);
@@ -68,11 +79,12 @@ export function FamilyCodesPage() {
   const missing = list.data?.missing ?? [];
   const where = [klass?.name, section?.name].filter(Boolean).join(" ");
 
-  const print = async () => {
+  const run = async (again: boolean) => {
+    const what = again && made ? { pick: made.pick, phones: made.codes.map((m) => m.phone), made: made.codes, replaceOpen: false } : { pick, phones: picked.map((f) => f.phone), replaceOpen };
     try {
-      const out = await make.mutateAsync({ ...scopeArgs(), pick, phones: picked.map((f) => f.phone), replaceOpen });
+      const out = await make.mutateAsync({ ...scopeArgs(), ...what, look });
       // Kept before the window opens: a blocked pop-up must not lose the codes.
-      setMade({ out, where });
+      setMade((was) => ({ codes: out.codes, where: again && was ? was.where : where, pick: what.pick }));
       setReplaceOpen(false);
       openPrint(out.html);
       toast.success(c.done(out.slips, out.sheets));
@@ -80,9 +92,11 @@ export function FamilyCodesPage() {
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
-      void utils.portalAccess.invalidate();
+      void utils.portalAccess.codeSlips.invalidate();
+      void utils.portalAccess.status.invalidate();
     }
   };
+  const sheets = Math.ceil(picked.length / look.perSheet) + (look.list ? Math.ceil(picked.length / 30) : 0);
 
   return (
     <div className="pb-16">
@@ -180,28 +194,38 @@ export function FamilyCodesPage() {
                 label={c.make}
                 busy={make.isPending}
                 disabled={picked.length === 0 || picked.length > LIMIT || list.isFetching}
-                summary={picked.length > LIMIT ? c.tooMany(LIMIT) : c.will(picked.length, Math.ceil(picked.length / PER_SHEET))}
+                summary={picked.length > LIMIT ? c.tooMany(LIMIT) : c.will(picked.length, sheets)}
                 warn={replacing ? c.replaceWarn(replacing) : undefined}
-                onPrint={() => void print()}
+                onPrint={() => void run(false)}
               >
                 <p className="text-[13px] leading-snug text-muted-foreground">{c.note}</p>
-                {withCode ? (
-                  <button type="button" role="checkbox" aria-checked={replaceOpen} onClick={() => setReplaceOpen((v) => !v)} className="flex items-start gap-2 text-left text-[13px]">
-                    <span className="mt-0.5">
-                      <Tick on={replaceOpen} />
-                    </span>
-                    <span>
-                      <b className="block font-semibold">{c.replace(withCode)}</b>
-                      <span className="text-[12px] text-muted-foreground">{c.replaceMeta}</span>
-                    </span>
-                  </button>
-                ) : null}
+                {preview.isError ? null : <SheetPreview html={preview.data?.html} label={c.preview} />}
+                <PanelGroup label={c.language}>
+                  <Chips value={look.language} onChange={(language) => setLook({ language })} options={[{ value: "en", label: "English" }, { value: "bn", label: "বাংলা" }]} />
+                </PanelGroup>
+                <PanelGroup label={c.perSheet}>
+                  <Chips
+                    value={String(look.perSheet)}
+                    onChange={(v) => setLook({ perSheet: Number(v) as FamilySlipLook["perSheet"] })}
+                    options={SIZES.map((n) => ({ value: String(n), label: n }))}
+                  />
+                </PanelGroup>
+                <PanelGroup label={c.ink}>
+                  <Chips
+                    value={look.colour ? "colour" : "bw"}
+                    onChange={(v) => setLook({ colour: v === "colour" })}
+                    options={[{ value: "bw", label: c.bw }, { value: "colour", label: c.colour }]}
+                  />
+                </PanelGroup>
+                <Check on={look.features} label={c.features} meta={c.featuresMeta} onChange={(features) => setLook({ features })} />
+                <Check on={look.list} label={c.list} meta={c.listMeta} onChange={(on) => setLook({ list: on })} />
+                {withCode ? <Check on={replaceOpen} label={c.replace(withCode)} meta={c.replaceMeta} onChange={setReplaceOpen} /> : null}
               </PrintPanel>
               {made ? (
                 <Card className="grid gap-2 px-4 py-4 text-[13px]">
-                  <b className="font-semibold">{c.ready(made.where, made.out.slips)}</b>
+                  <b className="font-semibold">{c.ready(made.where, made.codes.length)}</b>
                   <span className="text-muted-foreground">{c.readyNote}</span>
-                  <button type="button" className={btn.sec} onClick={() => openPrint(made.out.html)}>
+                  <button type="button" className={btn.sec} disabled={make.isPending} onClick={() => void run(true)}>
                     {c.again}
                   </button>
                 </Card>
@@ -210,6 +234,43 @@ export function FamilyCodesPage() {
           }
         />
       )}
+    </div>
+  );
+}
+
+function Check({ on, label, meta, onChange }: { on: boolean; label: string; meta: string; onChange: (on: boolean) => void }) {
+  return (
+    <button type="button" role="checkbox" aria-checked={on} onClick={() => onChange(!on)} className="flex items-start gap-2 text-left text-[13px]">
+      <span className="mt-0.5">
+        <Tick on={on} />
+      </span>
+      <span>
+        <b className="block font-semibold">{label}</b>
+        <span className="text-[12px] text-muted-foreground">{meta}</span>
+      </span>
+    </button>
+  );
+}
+
+/** The real sheet, small, with made-up families and dots for the code. */
+function SheetPreview({ html, label }: { html: string | undefined; label: string }) {
+  const width = 210;
+  const scale = width / SHEET.width;
+  return (
+    <div className="grid justify-items-center rounded-[10px] bg-sunk py-3">
+      <div className="overflow-hidden rounded-[3px] bg-white shadow-card" style={{ width, height: SHEET.height * scale }}>
+        {html ? (
+          <iframe
+            title={label}
+            srcDoc={html}
+            sandbox=""
+            tabIndex={-1}
+            scrolling="no"
+            className="pointer-events-none origin-top-left border-0"
+            style={{ width: SHEET.width, height: SHEET.height, transform: `scale(${scale})` }}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

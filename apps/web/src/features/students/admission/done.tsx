@@ -1,5 +1,6 @@
 "use client";
 
+import type { MadeFamilyCode } from "@repo/contracts";
 import { CheckIcon, PrinterIcon, ReceiptIcon, UserPlusIcon, UserRoundIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -36,6 +37,9 @@ export function AdmissionDone({ admitted, onAnother }: { admitted: Admitted; onA
   );
   const document = trpc.student.admissionSlip.document.useMutation();
   const [printError, setPrintError] = useState(false);
+  // The joining code on the slip: a second print, with the receipt say, keeps it.
+  const [made, setMade] = useState<MadeFamilyCode[]>([]);
+  const withCode = has("portal_access:activate");
 
   const fees = summary.data?.fees ?? null;
   const collectFirst =
@@ -55,7 +59,10 @@ export function AdmissionDone({ admitted, onAnother }: { admitted: Admitted; onA
         studentIds: [admitted.id],
         fees: withFees,
         layout: fees && !fees.fitsHalf.admission ? "one" : "two",
+        code: withCode ? "new" : "none",
+        made,
       });
+      if (doc.codes.length) setMade(doc.codes);
       if (!win) throw new Error("blocked");
       win.document.open();
       win.document.write(doc.html);
@@ -111,7 +118,7 @@ export function AdmissionDone({ admitted, onAnother }: { admitted: Admitted; onA
               {collectFirst && fees ? t.done.dueToday(formatMoney(fees.dueNow)) : t.done.slipTitle}
             </b>
             <span className="text-[12.5px] text-white/70">
-              {printError ? t.done.printFailed : collectFirst ? t.done.dueTodayMeta : t.done.slipMeta}
+              {printError ? t.done.printFailed : collectFirst ? t.done.dueTodayMeta : withCode && admitted.familyCount > 0 ? t.done.slipMetaCode : t.done.slipMeta}
             </span>
           </div>
           {collectFirst ? (

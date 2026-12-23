@@ -135,13 +135,14 @@ export function PrintPanel({
   onPrint: () => void;
 }) {
   return (
-    <Card className="grid gap-4 px-4 py-4">
+    // Wide screens: the choices scroll, the print button always stays in view.
+    <Card className="flex flex-col gap-4 px-4 py-4 xl:max-h-[calc(100dvh-12rem)]">
       <h3 className="flex items-center gap-2 font-heading text-[17px] font-semibold">
         <PrinterIcon className="size-4 text-muted-foreground" />
         {title}
       </h3>
-      {children}
-      <div className="grid gap-2 border-t pt-3">
+      {children ? <div className="-mx-1 grid min-h-0 gap-4 px-1 xl:overflow-y-auto">{children}</div> : null}
+      <div className="grid shrink-0 gap-2 border-t pt-3">
         <span className="text-[13px] font-medium">{summary}</span>
         {warn ? <span className="text-xs text-caution">{warn}</span> : null}
         <button
