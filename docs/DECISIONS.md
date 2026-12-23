@@ -4473,3 +4473,34 @@ upload, and neither app showed a logo at all. The owner wants one logo used ever
 
 **Accepted.** The school website keeps its own logo: there is one site per organisation, the
 logo is per branch, and the site needs a public file. `schools.logo_url` is no longer read.
+
+---
+
+## ADR-100 - Family codes for a class, printed as cut-out slips
+
+**Context.** ADR-097 sends a joining code one parent at a time. At the start of a year the office
+needs a whole class at once, on paper, for parents without WhatsApp too. Only a hash of a code is
+kept, so a code cannot be printed later: a print has to make new ones. The owner approved this
+shape on 2026-12-23.
+
+**Decision.**
+
+- **One slip per family login** (a phone number), naming all its children at the branch. The print
+  links those children first (pending), so the one code opens them all.
+- **Who gets one:** parents who have not joined, and parents who have but have a new child to add
+  (their slip says "Add another child"). Left out: parents who have joined, and parents whose code
+  still works. "New codes for the ones who already have one" adds the latter and says how many
+  codes stop working.
+- **A class print never re-opens a revoked child.** `issueCode` from the parent's own row still can;
+  a bulk action must not undo a custody decision.
+- **Two people printing the same class** make one set of codes: the login rows are locked and the
+  open codes read again before any is made.
+- `portalAccess.codeSlips` lists, `portalAccess.printCodeSlips` makes the codes and returns the
+  HTML (ADR-059 pattern), both `portal_access:activate` at the branch. 8 slips per A4, up to 200 a
+  print. One audit row per code, marked `printed`.
+- **Web: Print > Family codes.** The finished pages stay on the page to print again, because a
+  blocked pop-up or a paper jam must not cost a new set of codes. Leaving the page drops them.
+- The admission slip now tells parents to ask the office for a joining code. It still told them to
+  use the admission number and date of birth, which ADR-097 had closed.
+
+**Accepted.** Web only for now. The code itself is still not on the admission slip.
