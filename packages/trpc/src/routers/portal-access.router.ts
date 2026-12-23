@@ -1,6 +1,10 @@
 import {
   ensurePortalLinkInput,
   familyCodeIssuedSchema,
+  familyCodeListInput,
+  familyCodeListSchema,
+  familyCodePrintInput,
+  familyCodePrintSchema,
   issueFamilyCodeInput,
   portalAccessSelectSchema,
   portalLinkStatusSchema,
@@ -9,7 +13,7 @@ import {
 } from "@repo/contracts";
 import { z } from "zod";
 
-import { portalAccessService } from "@repo/services";
+import { familyCodePrintService, portalAccessService } from "@repo/services";
 import { protectedProcedure, staffProcedure } from "../trpc";
 
 /**
@@ -77,6 +81,18 @@ export const portalAccessRouter = {
     .mutation(({ ctx, input }) =>
       portalAccessService.issueCode(ctx.scope, ctx.userId, input),
     ),
+
+  /** A class's families for printed codes (ADR-100): who needs one, who has one, who has joined. */
+  codeSlips: staffProcedure("portal_access:activate")
+    .input(familyCodeListInput)
+    .output(familyCodeListSchema)
+    .query(({ ctx, input }) => familyCodePrintService.list(ctx.scope, input.pick)),
+
+  /** Makes a code per ticked family and returns the slips to print (ADR-100). */
+  printCodeSlips: staffProcedure("portal_access:activate")
+    .input(familyCodePrintInput)
+    .output(familyCodePrintSchema)
+    .mutation(({ ctx, input }) => familyCodePrintService.print(ctx.scope, ctx.userId, input)),
 
   /**
    * A signed-in parent enters a new code for a child added after they

@@ -47,8 +47,16 @@ export const FAMILY_JOIN_MISMATCH =
 export const FAMILY_CODE_DAYS = 60;
 export const FAMILY_CODE_MAX_TRIES = 5;
 
-function hashCode(userId: string, code: string): string {
+export function hashFamilyCode(userId: string, code: string): string {
   return createHash("sha256").update(`family:${userId}:${code}`).digest("hex");
+}
+
+export function newFamilyCode(): string {
+  return String(randomInt(0, 1_000_000)).padStart(6, "0");
+}
+
+export function familyCodeExpiry(): Date {
+  return new Date(Date.now() + FAMILY_CODE_DAYS * 24 * 60 * 60 * 1000);
 }
 
 function sameHash(a: string, b: string): boolean {
@@ -314,8 +322,8 @@ export class PortalAccessService {
       throw new ServiceRefusal("BAD_REQUEST", "Only a current student's family can be sent a code.");
     }
 
-    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-    const expiresAt = new Date(Date.now() + FAMILY_CODE_DAYS * 24 * 60 * 60 * 1000);
+    const code = newFamilyCode();
+    const expiresAt = familyCodeExpiry();
     const joined = await hasCredentialAccount(link.userId);
 
     await db.transaction(async (tx) => {
@@ -333,7 +341,7 @@ export class PortalAccessService {
       await tx.insert(familyJoinCodes).values({
         organizationId: scope.organizationId,
         userId: link.userId,
-        codeHash: hashCode(link.userId, code),
+        codeHash: hashFamilyCode(link.userId, code),
         expiresAt,
         createdBy: actorUserId,
       });
@@ -385,7 +393,7 @@ export class PortalAccessService {
         ),
       );
     const usable = open.filter((row) => row.failedAttempts < FAMILY_CODE_MAX_TRIES);
-    const match = usable.find((row) => sameHash(row.codeHash, hashCode(userId, code)));
+    const match = usable.find((row) => sameHash(row.codeHash, hashFamilyCode(userId, code)));
     if (!match && usable.length > 0) {
       await db
         .update(familyJoinCodes)
