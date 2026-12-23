@@ -297,13 +297,10 @@ function feesBlock(
 function appBox(input: SlipRenderInput, student: SlipStudent): string {
   if (!input.appQrSvg) return "";
   const first = student.name.split(/\s+/)[0] ?? student.name;
+  // Joining needs a code from the office (ADR-097); this slip does not carry one.
   const signIn = student.signInPhone
-    ? `Sign in with <b>${esc(student.signInPhone)}</b>. The first time, confirm admission no <b>${esc(
-        student.admissionNumber,
-      )}</b> and ${esc(first)}'s date of birth, then choose a password.`
-    : `The first time, confirm admission no <b>${esc(student.admissionNumber)}</b> and ${esc(
-        first,
-      )}'s date of birth, then choose a password.`;
+    ? `Sign in with <b>${esc(student.signInPhone)}</b>. The first time, enter the joining code from the school office, then choose a password.`
+    : "Ask the school office for a joining code to sign in the first time.";
   return `<div class="app"><span class="qr">${input.appQrSvg}</span><div><div class="t">Get the mskool app for ${esc(
     first,
   )}'s homework, results, attendance and fees</div><div class="s">Scan to install from Google Play. ${signIn}</div></div></div>`;
