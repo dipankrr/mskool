@@ -1,218 +1,230 @@
 "use client";
 
-import { siteCopy } from "./copy";
+import type { PublicSiteContent } from "@repo/contracts";
+import { ArrowDown, ArrowUp, Copy, EyeOff, Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { SiteRenderer } from "@/components/sites/site-renderer";
-import type { PublicSiteContent } from "@repo/contracts";
-import { useEffect, useRef, useState } from "react";
+
+import { siteCopy as t } from "./copy";
 
 /**
- * THE LIVE PREVIEW (ADR-041). Rendered inside the site editor's iframe and
- * fed the draft via postMessage — the same renderer the public site serves,
- * so the editor sees exactly what visitors will see.
+ * THE PAGE VIEW (ADR-041, ADR-101). Runs in the editor's frame and draws the
+ * draft with the same code visitors get. A click picks the field under it;
+ * plain text can be typed over in place; the section under the pointer gets
+ * its own small tool bar. Nothing here navigates.
  *
- * Inline editing: clicking a text leaf (an element stamped with its content
- * path and carrying no nested field, with either no child elements or only
- * inline decoration marked `data-edit-rich`) makes it contentEditable in
- * place; keystrokes post `mskool:draft-edit` to the parent debounced, and the
- * parent SUPPRESSES re-posting content back here while the field is being
- * typed — a re-render mid-keystroke would destroy the caret. Clicks on
- * non-text elements (images, card containers, complex leaves) just select
- * their field in the editor pane. Clicks never navigate: the canvas selects
- * and edits only.
- *
- * Targets address every editable root, not just sections: chrome (header),
- * nav links, footer, and section content. The field element's nearest
- * `data-region` wins, so the footer wordmark (which displays chrome.orgName)
- * correctly resolves to chrome.
+ * While a text is being typed here, drafts from the editor wait: redrawing
+ * would lose the cursor. When typing ends, the page is drawn afresh, because
+ * the browser may have replaced the text nodes React was holding.
  */
 
-/** Where on the canvas a click landed, and which editor root owns it. */
-export type CanvasTarget =
-  | { kind: "section"; index: number; cpath?: string }
-  | { kind: "chrome"; cpath?: string }
-  | { kind: "nav"; cpath?: string }
-  | { kind: "footer"; cpath?: string };
+export type CanvasTarget = { root: "section" | "chrome" | "nav" | "footer" | "page"; index?: number; path?: string };
+export type CanvasAction = "up" | "down" | "hide" | "copy" | "remove" | "add";
+export type ToCanvas =
+  | { type: "mskool:draft"; content: PublicSiteContent; page: string; edit: boolean; zoom: number }
+  | { type: "mskool:goto"; index: number };
+export type FromCanvas =
+  | { type: "mskool:ready" }
+  | { type: "mskool:select"; target: CanvasTarget }
+  | { type: "mskool:type"; target: CanvasTarget; value: string }
+  | { type: "mskool:action"; action: CanvasAction; index: number }
+  | { type: "mskool:key"; key: "undo" | "redo" };
+
+const tell = (message: FromCanvas) => window.parent?.postMessage(message, window.location.origin);
+
+const noChange = () => () => {};
+
+type Typing = { el: HTMLElement; target: CanvasTarget; before: string };
 
 export function SitePreview() {
-  const [content, setContent] = useState<PublicSiteContent | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const [draft, setDraft] = useState<Extract<ToCanvas, { type: "mskool:draft" }> | null>(null);
+  const [drawn, setDrawn] = useState(0);
+  const [bar, setBar] = useState<{ index: number; top: number; height: number } | null>(null);
+  const alone = useSyncExternalStore(noChange, () => window.parent === window, () => false);
+  const root = useRef<HTMLDivElement>(null);
+  const typing = useRef<Typing | null>(null);
+  const waiting = useRef<typeof draft>(null);
+  const redraw = useRef(false);
 
   useEffect(() => {
     function onMessage(e: MessageEvent) {
-      // Same-origin only: the editor is the one legitimate sender.
-      if (e.origin !== window.location.origin) return;
-      if (e.data?.type === "mskool:draft" && e.data.content) {
-        // Ignore drafts while a field is being typed in place — a re-render
-        // here would blow away the caret and the in-progress DOM edits.
-        if (editingRef.current) return;
-        setContent(e.data.content as PublicSiteContent);
+      if (e.origin !== window.location.origin || e.source !== window.parent) return;
+      const data = e.data as ToCanvas;
+      if (data?.type === "mskool:draft") {
+        if (typing.current) {
+          waiting.current = data;
+          return;
+        }
+        if (redraw.current) {
+          redraw.current = false;
+          setDrawn((n) => n + 1);
+        }
+        setDraft(data);
+      }
+      if (data?.type === "mskool:goto") {
+        const el = root.current?.querySelector(`[data-section-index="${data.index}"]`);
+        const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        el?.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
       }
     }
     window.addEventListener("message", onMessage);
-    window.parent?.postMessage({ type: "mskool:preview-ready" }, window.location.origin);
+    tell({ type: "mskool:ready" });
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
-  // Report the rendered height so the editor sizes the scaled frame to the
-  // whole page instead of clipping long sites at a fixed viewport height.
-  // One-way: the parent never re-posts content for this message, so no loop.
   useEffect(() => {
-    if (!content || !rootRef.current) return;
-    const postHeight = () => {
-      const height = Math.max(300, Math.min(8000, rootRef.current?.scrollHeight ?? 0));
-      window.parent?.postMessage({ type: "mskool:preview-height", height }, window.location.origin);
-    };
-    postHeight();
-    const settle = setTimeout(postHeight, 600); // images/fonts settle late
-    const ro = new ResizeObserver(postHeight);
-    ro.observe(rootRef.current);
-    return () => {
-      clearTimeout(settle);
-      ro.disconnect();
-    };
-  }, [content]);
-
-  // ── Inline editing state ─────────────────────────────────────────────────
-  const editingRef = useRef<{
-    el: HTMLElement;
-    target: CanvasTarget;
-    original: string;
-    timer: ReturnType<typeof setTimeout> | null;
-  } | null>(null);
-
-  function postEdit(target: CanvasTarget, value: string) {
-    window.parent?.postMessage({ type: "mskool:draft-edit", target, value }, window.location.origin);
-  }
-
-  function finishInlineEdit(commit: boolean) {
-    const ed = editingRef.current;
-    if (!ed) return;
-    if (ed.timer) clearTimeout(ed.timer);
-    if (!commit) ed.el.textContent = ed.original;
-    ed.el.contentEditable = "false";
-    ed.el.style.outline = "";
-    ed.el.removeEventListener("input", onEditInput);
-    ed.el.removeEventListener("blur", onEditBlur);
-    ed.el.removeEventListener("keydown", onEditKeydown);
-    editingRef.current = null;
-    // The final value lands in the draft either way — the parent suppresses
-    // the iframe re-post for canvas-sourced changes.
-    postEdit(ed.target, ed.el.innerText ?? "");
-  }
-
-  function onEditInput(this: HTMLElement) {
-    const ed = editingRef.current;
-    if (!ed) return;
-    if (ed.timer) clearTimeout(ed.timer);
-    ed.timer = setTimeout(() => postEdit(ed.target, ed.el.innerText), 400);
-  }
-
-  function onEditBlur(this: HTMLElement) {
-    finishInlineEdit(true);
-  }
-
-  function onEditKeydown(this: HTMLElement, e: KeyboardEvent) {
-    if (e.key === "Enter" && !e.shiftKey) {
-      // Plain Enter commits; Shift+Enter keeps the default newline so
-      // multi-line fields (body, answers) stay editable in place.
+    const onKey = (e: KeyboardEvent) => {
+      if (typing.current || !(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
       e.preventDefault();
-      (e.target as HTMLElement).blur(); // commit
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      finishInlineEdit(false); // restore the original text
-    }
-  }
-
-  function startInlineEdit(el: HTMLElement, target: CanvasTarget) {
-    if (editingRef.current) return; // one field at a time
-    editingRef.current = {
-      el,
-      target,
-      original: el.textContent ?? "",
-      timer: null,
+      tell({ type: "mskool:key", key: key === "y" || e.shiftKey ? "redo" : "undo" });
     };
-    el.contentEditable = "true";
-    el.style.outline = "2px solid rgba(232,84,47,0.9)";
-    el.style.outlineOffset = "2px";
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const place = useCallback((index: number) => {
+    const el = root.current?.querySelector<HTMLElement>(`[data-section-index="${index}"]`);
+    if (!el) return setBar(null);
+    // The section itself, not its wrapper: a section may pull itself upward.
+    const box = (el.firstElementChild ?? el).getBoundingClientRect();
+    setBar({ index, top: box.top + window.scrollY, height: box.height });
+  }, []);
+  const barIndex = bar?.index;
+  useLayoutEffect(() => {
+    if (barIndex !== undefined) place(barIndex);
+  }, [draft, barIndex, place]);
+
+  function startTyping(el: HTMLElement, target: CanvasTarget) {
+    typing.current = { el, target, before: el.innerText };
+    el.setAttribute("contenteditable", "plaintext-only");
+    if (el.contentEditable !== "plaintext-only") el.contentEditable = "true";
+    el.dataset.typing = "";
     el.focus();
-    // Caret to the end of the existing text; clicking again repositions it
-    // normally now that the element is editable.
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    range.collapse(false);
-    const sel = window.getSelection();
-    sel?.removeAllRanges();
-    sel?.addRange(range);
-    el.addEventListener("input", onEditInput);
-    el.addEventListener("blur", onEditBlur);
-    el.addEventListener("keydown", onEditKeydown);
+    const onInput = () => tell({ type: "mskool:type", target, value: el.innerText.replace(/\n$/, "") });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        el.innerText = typing.current?.before ?? "";
+        onInput();
+        el.blur();
+      } else if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        el.blur();
+      }
+      e.stopPropagation();
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (el.contentEditable === "plaintext-only") return;
+      e.preventDefault();
+      document.execCommand("insertText", false, e.clipboardData?.getData("text/plain") ?? "");
+    };
+    const stop = () => {
+      el.removeEventListener("input", onInput);
+      el.removeEventListener("keydown", onKey);
+      el.removeEventListener("paste", onPaste);
+      el.removeAttribute("contenteditable");
+      delete el.dataset.typing;
+      typing.current = null;
+      if (waiting.current) {
+        const next = waiting.current;
+        waiting.current = null;
+        setDrawn((n) => n + 1);
+        setDraft(next);
+      } else redraw.current = true;
+    };
+    el.addEventListener("input", onInput);
+    el.addEventListener("keydown", onKey);
+    el.addEventListener("paste", onPaste);
+    el.addEventListener("blur", stop, { once: true });
   }
 
-  // Click-to-select/edit: capture phase, so anchor links and CTAs inside the
-  // preview never navigate — the canvas selects, edits, nothing else. The
-  // click resolves to the FINEST target: an element stamped with its content
-  // path (data-cpath, e.g. "cards.2.description") under the cursor, falling
-  // back to the owning section or chrome/nav/footer region.
-  function onCanvasClick(e: React.MouseEvent) {
-    const target = e.target as HTMLElement;
-    const fieldEl = target.closest("[data-cpath]") as HTMLElement | null;
-    const sectionEl = target.closest("[data-section-index]");
-    if (!fieldEl && !sectionEl && !target.closest("[data-region]")) return;
-    e.preventDefault();
-    e.stopPropagation();
+  function onClick(e: React.MouseEvent) {
+    const at = e.target as HTMLElement;
+    if (at.closest("[data-canvas-tools]")) return;
+    // Clicking inside the text being typed moves the cursor, nothing else.
+    if (at.closest("[data-typing]")) return;
+    // The phone menu and the question rows still open and close.
+    const works = at.closest("button[aria-controls='site-menu'], summary");
+    if (!works) e.preventDefault();
+    if (!works) e.stopPropagation();
 
-    // The field's own nearest region wins over the section (the footer's
-    // wordmark is chrome content rendered inside the footer region).
-    const fieldRegion = fieldEl
-      ? (fieldEl.closest("[data-region]") as HTMLElement | null)?.getAttribute("data-region")
-      : null;
-    const containerRegion = (target.closest("[data-region]") as HTMLElement | null)?.getAttribute(
-      "data-region",
-    );
-    const region = fieldRegion ?? containerRegion;
-    const cpath = fieldEl ? (fieldEl.getAttribute("data-cpath") ?? undefined) : undefined;
+    const field = at.closest<HTMLElement>("[data-cpath]");
+    const region = (field ?? at).closest<HTMLElement>("[data-region]")?.dataset.region;
+    const section = at.closest<HTMLElement>("[data-section-index]");
+    const path = field?.dataset.cpath;
+    const target: CanvasTarget | null = region
+      ? { root: region as CanvasTarget["root"], path }
+      : section
+        ? { root: "section", index: Number(section.dataset.sectionIndex), path }
+        : null;
+    if (!target) return;
+    if (section) place(Number(section.dataset.sectionIndex));
 
-    let select: CanvasTarget | null = null;
-    if (region === "chrome" || region === "nav" || region === "footer") {
-      select = { kind: region, cpath };
-    } else if (sectionEl) {
-      const index = Number(sectionEl.getAttribute("data-section-index"));
-      if (Number.isFinite(index)) select = { kind: "section", index, cpath };
-    }
-    if (!select) return;
-
-    // A text leaf → edit in place: stamped, no nested stamped field, and
-    // either a bare text element or one whose children are inline decoration
-    // (data-edit-rich, e.g. the SectionHeader's accent spans). Everything
-    // else (images, card containers, complex leaves) just selects.
-    const isTextLeaf =
-      fieldEl !== null &&
-      cpath !== undefined &&
-      fieldEl.querySelector("[data-cpath]") === null &&
-      (fieldEl.children.length === 0 || fieldEl.hasAttribute("data-edit-rich")) &&
-      (fieldEl.textContent ?? "").trim().length > 0 &&
-      !editingRef.current;
-    if (isTextLeaf && fieldEl) {
-      startInlineEdit(fieldEl, select);
-    }
-    window.parent?.postMessage({ type: "mskool:select", target: select }, window.location.origin);
+    const plain =
+      field &&
+      path &&
+      !field.querySelector("[data-cpath], img, svg:not([aria-hidden])") &&
+      (field.children.length === 0 || field.hasAttribute("data-edit-rich")) &&
+      field.innerText.trim() !== "";
+    if (field && plain) startTyping(field, target);
+    tell({ type: "mskool:select", target });
   }
 
-  if (!content) {
+  if (!draft) {
     return (
-      <div className="grid min-h-[100dvh] place-items-center bg-[#FBF6DC] px-6 text-center font-sans text-[#1E3A34]">
-        <p className="max-w-xs text-sm leading-relaxed opacity-70">
-          {siteCopy.previewOnly}
-        </p>
+      <div className="grid min-h-[100dvh] place-items-center bg-[#F6F7F9] px-6 text-center font-sans text-[#475467]">
+        <p className="max-w-xs text-sm leading-relaxed">{alone ? t.previewOnly : ""}</p>
       </div>
     );
   }
 
+  const site = <SiteRenderer key={drawn} content={draft.content} page={draft.page} />;
+  if (!draft.edit) return <><style>{`html{scrollbar-width:none}`}</style>{site}</>;
+
+  const act = (action: CanvasAction, index: number) => tell({ type: "mskool:action", action, index });
+  const tool = "grid size-8 place-items-center rounded-md text-white hover:bg-white/20";
+  const scale = 1 / Math.max(draft.zoom, 0.3);
   return (
-    <div ref={rootRef} onClickCapture={onCanvasClick}>
-      <style>{`[data-section-index]{cursor:pointer}[data-section-index]:hover{outline:2px dashed rgba(232,84,47,.65);outline-offset:-2px}[data-cpath]:hover{outline:2px solid rgba(232,84,47,.9);outline-offset:2px}[data-region]{cursor:pointer}`}</style>
-      <SiteRenderer content={content} />
+    <div
+      ref={root}
+      className="relative"
+      onClickCapture={onClick}
+      onSubmitCapture={(e) => e.preventDefault()}
+      onMouseOver={(e) => {
+        if (typing.current) return;
+        const section = (e.target as HTMLElement).closest<HTMLElement>("[data-section-index]");
+        const index = Number(section?.dataset.sectionIndex);
+        if (section && index !== bar?.index) place(index);
+      }}
+    >
+      <style>{`
+        [data-section-index],[data-region]{cursor:pointer}
+        [data-cpath]:not([data-typing]):hover{outline:2px solid #2E6BE6;outline-offset:3px}
+        [data-typing]{outline:2px solid #2E6BE6;outline-offset:3px;cursor:text}
+        .site-reveal{animation:none!important}
+      `}</style>
+      {site}
+      {bar ? (
+        <div data-canvas-tools className="pointer-events-none absolute inset-x-0 z-[45] font-sans shadow-[inset_0_0_0_2px_#2E6BE6]" style={{ top: bar.top, height: bar.height }}>
+          <div className="pointer-events-auto sticky top-24 ml-auto mr-3 mt-3 flex w-fit origin-top-right gap-0.5 rounded-lg bg-[#1D2939] p-1 shadow-lg" style={{ transform: `scale(${scale})` }}>
+            <button type="button" className={tool} aria-label={t.moveUp} title={t.moveUp} onClick={() => act("up", bar.index)}><ArrowUp className="size-4" /></button>
+            <button type="button" className={tool} aria-label={t.moveDown} title={t.moveDown} onClick={() => act("down", bar.index)}><ArrowDown className="size-4" /></button>
+            <button type="button" className={tool} aria-label={t.duplicate} title={t.duplicate} onClick={() => act("copy", bar.index)}><Copy className="size-4" /></button>
+            <button type="button" className={tool} aria-label={t.hide} title={t.hide} onClick={() => act("hide", bar.index)}><EyeOff className="size-4" /></button>
+            <button type="button" className={tool} aria-label={t.remove} title={t.remove} onClick={() => act("remove", bar.index)}><Trash2 className="size-4" /></button>
+          </div>
+          <button
+            type="button"
+            onClick={() => act("add", bar.index)}
+            className="pointer-events-auto absolute bottom-0 left-1/2 flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#2E6BE6] px-4 text-sm font-semibold text-white shadow-lg"
+            style={{ transform: `translate(-50%, 50%) scale(${scale})` }}
+          >
+            <Plus className="size-4" /> {t.addSection}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

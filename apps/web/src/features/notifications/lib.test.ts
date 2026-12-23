@@ -28,6 +28,8 @@ describe("deskHref", () => {
     expect(deskHref("/students/add-many")).toBe("/students");
     expect(deskHref("/teaching")).toBe("/teaching");
     expect(deskHref("/staff-days?date=2026-12-21")).toBe("/staff/attendance");
+    expect(deskHref("/more?open=enquiries")).toBe("/site/enquiries");
+    expect(deskHref("/more")).toBeNull();
     expect(deskHref("/my-attendance")).toBeNull();
   });
 });

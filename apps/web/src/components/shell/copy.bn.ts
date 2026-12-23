@@ -71,6 +71,7 @@ export const shellCopyBn: Translation<ShellCopyEn> = {
     admissionNumbers: "ভর্তি নম্বর",
     notifications: "নোটিফিকেশন",
     website: "স্কুলের ওয়েবসাইট",
+    enquiries: "ভর্তির খোঁজ",
     settingsHub: "সেটিংস",
   },
   actions: {

@@ -76,6 +76,7 @@ const shellCopyEn = {
     admissionNumbers: "Admission numbers",
     notifications: "Notifications",
     website: "School website",
+    enquiries: "Admission enquiries",
     settingsHub: "Settings",
   },
   actions: {

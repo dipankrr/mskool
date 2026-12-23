@@ -15,6 +15,7 @@ import {
   HandCoinsIcon,
   HashIcon,
   IdCardIcon,
+  InboxIcon,
   LayoutGridIcon,
   ListIcon,
   NotebookTabsIcon,
@@ -130,6 +131,7 @@ export const NAV: readonly NavGroup[] = [
         pages: [
           { label: t.pages.allStudents, icon: ListIcon, href: "/students", permission: "student:read", match: ["/students/"] },
           { label: t.pages.photos, icon: CameraIcon, href: "/students/photos", permission: "student:update" },
+          { label: t.pages.enquiries, icon: InboxIcon, href: "/site/enquiries", permission: "public_site:read" },
         ],
         actions: [
           { label: t.actions.addStudent, href: "/students/new", permission: "student:create" },
