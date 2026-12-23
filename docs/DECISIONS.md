@@ -4496,11 +4496,28 @@ shape on 2026-12-23.
 - **Two people printing the same class** make one set of codes: the login rows are locked and the
   open codes read again before any is made.
 - `portalAccess.codeSlips` lists, `portalAccess.printCodeSlips` makes the codes and returns the
-  HTML (ADR-059 pattern), both `portal_access:activate` at the branch. 8 slips per A4, up to 200 a
-  print. One audit row per code, marked `printed`.
-- **Web: Print > Family codes.** The finished pages stay on the page to print again, because a
-  blocked pop-up or a paper jam must not cost a new set of codes. Leaving the page drops them.
+  HTML (ADR-059 pattern), both `portal_access:activate` at the branch. Up to 200 slips a print. One audit row per code, marked `printed`.
+- **Web: Print > Family codes.** The codes just made stay in the page's memory, because a blocked
+  pop-up or a paper jam must not cost a new set of codes. Leaving the page drops them.
 - The admission slip now tells parents to ask the office for a joining code. It still told them to
   use the admission number and date of birth, which ADR-097 had closed.
 
-**Accepted.** Web only for now. The code itself is still not on the admission slip.
+**Added the same day**, asked for by the owner.
+
+- **The look is chosen at print time:** English or Bangla, 4 / 6 / 8 / 10 / 12 slips per A4, black
+  and white or colour, whether the slip says what the app shows (homework, attendance, fees,
+  results), and a hand-out list for parents to sign, which never carries a code. Remembered in the
+  browser, not on the server. App button names stay in English on a Bangla slip, because the app's
+  sign-in screen shows them in English. `previewCodeSlips` draws a sheet with made-up families and
+  dots, so nobody makes codes to see a layout.
+- **Printing again keeps the code.** A print returns the codes it made; the client may send them back
+  as `made`. The server prints one again only if it matches the hash of a code that is still open, so
+  a made-up code is ignored and the server still stores no readable code.
+- **The admission slip carries the code**, on the parent's copy only: `code` is `none`, `new` (parents
+  who have not joined; a code already out is left working and the slip says to use it) or
+  `replace`. It needs `portal_access:activate`; without it the slip says to ask the office. Left out
+  of the input, it means `none`, so an older phone app prints as before.
+- **The slips' QR opens `app.mskool.in`**, not Google Play: the Play page is not public while the app
+  is in closed testing.
+
+**Accepted.** Printing a class is web only for now. The admission slip itself is English only.
