@@ -38,6 +38,7 @@ import {
   UsersIcon,
   WalletIcon,
   type LucideIcon,
+  KeyRoundIcon,
 } from "lucide-react";
 
 // Type-only, per the CONVENTIONS.md sanction — nothing reaches the bundle.
@@ -214,6 +215,7 @@ export const NAV: readonly NavGroup[] = [
           { label: t.pages.idCards, icon: IdCardIcon, href: "/print/id-cards", permission: "id_card:print" },
           { label: t.pages.reportCards, icon: FileTextIcon, href: "/print/report-cards", permission: "report_card:read" },
           { label: t.pages.admissionSlips, icon: ReceiptIcon, href: "/print/admission-slips", permission: "student:read" },
+          { label: t.pages.familyCodes, icon: KeyRoundIcon, href: "/print/family-codes", permission: "portal_access:activate" },
           {
             label: t.pages.cardDesigns,
             icon: PaletteIcon,

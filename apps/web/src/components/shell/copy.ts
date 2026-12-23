@@ -56,6 +56,7 @@ const shellCopyEn = {
     admitCards: "Admit cards",
     certificates: "Certificates",
     admissionSlips: "Admission slips",
+    familyCodes: "Family codes",
     cardDesigns: "Card designs",
     allStaff: "All staff",
     roles: "Roles & access",

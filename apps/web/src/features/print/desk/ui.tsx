@@ -179,6 +179,8 @@ export function TickTable({
   loading,
   empty,
   toolbar,
+  selectable,
+  countLabel,
 }: {
   head: ReactNode[];
   rows: readonly TickRow[];
@@ -188,8 +190,14 @@ export function TickTable({
   loading?: boolean;
   empty: string;
   toolbar?: ReactNode;
+  /** Ids that can be ticked, when not every row can. */
+  selectable?: readonly string[];
+  /** Said when nothing is ticked, for lists that aren't of students. */
+  countLabel?: ReactNode;
 }) {
-  const all = rows.length > 0 && rows.every((r) => selected.has(r.id));
+  const open = selectable ? new Set(selectable) : null;
+  const able = open ? rows.filter((r) => open.has(r.id)) : rows;
+  const all = able.length > 0 && able.every((r) => selected.has(r.id));
   const some = rows.some((r) => selected.has(r.id));
   const count = rows.filter((r) => selected.has(r.id)).length;
   return (
@@ -205,7 +213,7 @@ export function TickTable({
               </button>
             </>
           ) : (
-            c.students(rows.length)
+            (countLabel ?? c.students(rows.length))
           )}
         </span>
       </div>
@@ -235,9 +243,9 @@ export function TickTable({
                   </tr>
                 ))
               : rows.map((r) => (
-                  <tr key={r.id} onClick={() => onToggle(r.id)} className={cn("cursor-pointer hover:bg-sunk/70", selected.has(r.id) && "bg-primary-tint/40", r.dim && "text-muted-foreground")}>
+                  <tr key={r.id} onClick={!open || open.has(r.id) ? () => onToggle(r.id) : undefined} className={cn((!open || open.has(r.id)) && "cursor-pointer hover:bg-sunk/70", selected.has(r.id) && "bg-primary-tint/40", r.dim && "text-muted-foreground")}>
                     <td className={cn(td, "pl-4")}>
-                      <Tick on={selected.has(r.id)} />
+                      {!open || open.has(r.id) ? <Tick on={selected.has(r.id)} /> : null}
                     </td>
                     {r.cells.map((cell, i) => (
                       <td key={i} className={td}>

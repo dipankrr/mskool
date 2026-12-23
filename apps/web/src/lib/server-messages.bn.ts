@@ -184,6 +184,8 @@ export const SERVER_MESSAGES_BN: Readonly<Record<string, string>> = {
     "কোডটা এই ফোন নম্বরের সাথে মিলছে না, বা মেয়াদ শেষ। বাচ্চার স্কুল থেকে নতুন কোড নিন।",
   "That parent is not linked to this student.": "এই অভিভাবক এই স্টুডেন্টের সাথে যুক্ত নেই।",
   "Add the parent's 10-digit phone number first.": "আগে অভিভাবকের 10 সংখ্যার ফোন নম্বর দিন।",
+  "These parents have joined or already have a code. Refresh the list and try again.":
+    "এই অভিভাবকরা জয়েন করেছেন বা তাঁদের কোড আছে। লিস্ট রিফ্রেশ করে আবার চেষ্টা করুন।",
   "Only a current student's family can be sent a code.": "শুধু এখনকার স্টুডেন্টের পরিবারকেই কোড পাঠানো যায়।",
   "Portal access is switched off for this guardian.": "এই অভিভাবকের অ্যাপ লগইন বন্ধ আছে।",
   "That guardian is not linked to this student. Link the guardian first.":

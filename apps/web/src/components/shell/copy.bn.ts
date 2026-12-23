@@ -51,6 +51,7 @@ export const shellCopyBn: Translation<ShellCopyEn> = {
     admitCards: "অ্যাডমিট কার্ড",
     certificates: "সার্টিফিকেট",
     admissionSlips: "ভর্তির স্লিপ",
+    familyCodes: "ফ্যামিলি কোড",
     cardDesigns: "কার্ডের ডিজাইন",
     allStaff: "সব স্টাফ",
     roles: "রোল ও অ্যাক্সেস",
