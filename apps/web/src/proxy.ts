@@ -15,6 +15,9 @@ import { NextRequest, NextResponse } from "next/server";
  */
 const DEFAULT_BASE_DOMAIN = "mskool.in";
 
+/** Our own hosts, never a school's public site. web = this app, app = the phone web app. */
+const RESERVED_HOSTS = new Set(["web", "app", "www", "api"]);
+
 export function proxy(req: NextRequest) {
   const host = (req.headers.get("host") ?? "").toLowerCase().split(":")[0];
   const url = req.nextUrl;
@@ -28,9 +31,9 @@ export function proxy(req: NextRequest) {
   let slug: string | undefined = orgParam ?? undefined;
   if (!slug && host && !host.startsWith("localhost") && !host.startsWith("127.")) {
     const parts = host.split(".");
-    // Exactly one label above the base domain = a tenant subdomain. The app
-    // host (app.mskool.in) and deeper wildcards (a.b.mskool.in) do not match.
-    if (parts.length === baseParts + 1 && parts[0] !== "app" && parts[0] !== "www") {
+    // Exactly one label above the base domain = a tenant subdomain. Our own
+    // hosts (RESERVED_HOSTS) and deeper wildcards (a.b.mskool.in) do not match.
+    if (parts.length === baseParts + 1 && !RESERVED_HOSTS.has(parts[0] ?? "")) {
       slug = parts[0];
     }
   }

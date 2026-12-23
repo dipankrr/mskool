@@ -6,6 +6,10 @@ const publicFiles = process.env.PUBLIC_FILES_BASE_URL
   ? new URL(process.env.PUBLIC_FILES_BASE_URL)
   : null;
 
+// The browser calls this app's own origin and these rewrites pass it on to the
+// API, so the session cookie stays first-party on every host.
+const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -29,11 +33,11 @@ const nextConfig = {
     return [
       {
         source: "/api/:path*",
-        destination: "http://localhost:4000/api/:path*",
+        destination: `${apiUrl}/api/:path*`,
       },
       {
         source: "/trpc/:path*",
-        destination: "http://localhost:4000/trpc/:path*",
+        destination: `${apiUrl}/trpc/:path*`,
       },
     ];
   },
