@@ -184,6 +184,20 @@ export async function lockFeeRecord(exec: Executor, assignmentId: string) {
     .for("no key update");
 }
 
+/**
+ * Locks every due of a fee record at once, in id order: the order payments,
+ * bounces and refunds lock them. Locking them a few at a time (the unpaid ones,
+ * then the part-paid ones) could block against a receipt being undone.
+ */
+async function lockDuesOf(exec: Executor, assignmentId: string) {
+  await exec
+    .select({ id: feeInstallments.id })
+    .from(feeInstallments)
+    .where(eq(feeInstallments.studentFeeAssignmentId, assignmentId))
+    .orderBy(asc(feeInstallments.id))
+    .for("update");
+}
+
 export type DueCancelReason =
   | "staff"
   | "left"
@@ -309,9 +323,10 @@ async function cancelDuesStartingAfter(
   reason: DueCancelReason,
   feeHeadId?: string,
 ) {
-  // Locked, in the order a payment locks them: a cashier taking money for one of
-  // these months right now either finishes first (and the month is no longer
-  // unpaid, so it isn't cancelled) or finds it cancelled and is refused.
+  // Locked before they are read: a cashier taking money for one of these months
+  // right now either finishes first (and the month is no longer unpaid, so it
+  // isn't cancelled) or finds it cancelled and is refused.
+  await lockDuesOf(exec, assignment.id);
   const open = await exec
     .select({ id: feeInstallments.id, periodKey: feeInstallments.periodKey })
     .from(feeInstallments)
@@ -322,9 +337,7 @@ async function cancelDuesStartingAfter(
         eq(feeInstallments.paidAmount, "0"),
         feeHeadId ? eq(feeInstallments.feeHeadId, feeHeadId) : undefined,
       ),
-    )
-    .orderBy(asc(feeInstallments.id))
-    .for("update");
+    );
   const spans = await periodSpans(exec, assignment.academicYearId, open);
   const away = reason === "service_stopped" ? [] : await awayNow(exec, assignment.id);
   const gone = (d: { id: string; periodKey: string }, span: { startDate: string; endDate: string } | undefined) =>
@@ -348,9 +361,7 @@ async function cancelDuesStartingAfter(
           eq(feeInstallments.paymentStatus, "partial"),
           feeHeadId ? eq(feeInstallments.feeHeadId, feeHeadId) : undefined,
         ),
-      )
-      .orderBy(asc(feeInstallments.id))
-      .for("update");
+      );
     const partialSpans = await periodSpans(exec, assignment.academicYearId, partial);
     for (const due of partial) {
       if (gone(due, partialSpans.get(due.id))) await writeOffAway(exec, due, reason);
@@ -465,6 +476,7 @@ async function reopenDuesCancelledFor(
   backOn: string,
   feeHeadId?: string,
 ) {
+  await lockDuesOf(exec, assignment.id);
   const cancelled = await exec
     .select({ id: feeInstallments.id, periodKey: feeInstallments.periodKey })
     .from(feeInstallments)
@@ -2196,7 +2208,9 @@ export class FeesBillingService {
                 ),
               )
               .for("update");
-      if (newOnlyDues.some((d) => toCents(d.paidAmount) > 0n || d.paymentStatus === "waived")) {
+      // A due settled by a discount has no money on it but is settled all the
+      // same; if its receipt fell through it would be owed by the wrong student.
+      if (newOnlyDues.some((d) => d.paymentStatus !== "unpaid" && d.paymentStatus !== "cancelled")) {
         throw refuse(
           "CONFLICT",
           "A fee for new students already has money on it (or was waived), so this can't change. Refund it first.",
