@@ -30,6 +30,8 @@ current model), ADR-009 and ADR-049 (ledger and collection),
 - **Discount is not cash.** It sits in `discount_amount`, reduces the net and
   writes a non-cash ledger row. An allocation can now be ₹0 cash with a discount,
   which is why its check is `>= 0`.
+- **The total on the screen is the total that's saved.** Collect sends `expectedTotal` and the
+  server refuses anything else, so a late fee or a discount can't change it unseen.
 - **The amount box is fees, not cash handed over.** The late fee goes on top,
   because which dues the amount reaches decides the late fee. The bottom bar is
   the full amount.
@@ -59,6 +61,23 @@ current model), ADR-009 and ADR-049 (ledger and collection),
 - **Pass the mode to `assertSessionOpen`.** `"bill"` for anything that creates or
   reprices dues (refused in a closing session); the default for every other fee write.
   Bounce, reverse and refund skip it on purpose.
+- **Run `fees-school-fuzz` after any change to fees.** It makes a small school per seed
+  (terms, late-fee rule, mid-month joiners, a moving calendar), takes random staff actions,
+  sometimes two at once, and after each one works every total out again from the rows, the
+  screens' included. `FEES_SCHOOL_RUNS`, `FEES_SCHOOL_STEPS` and `FEES_SCHOOL_SEED` widen or
+  replay it. It wants a local Postgres 18: against the cloud database it is about 100 times slower.
+- **Lock order:** enrollment, fee record (`lockFeeRecord`), its dues in id order, previous
+  dues, receipt counter. Take `lockFeeRecord` before reading a record you're about to bill,
+  reprice, cancel or reopen: *the dues run used to bill a student in the second they left.*
+- **A student can be away for two reasons at once.** After reopening dues for one, call
+  `cancelIfStillAway`. Absences that touch are one (`wholeInsideAway` joins them), and a
+  cancelled record is time away like a pause.
+- **Undoing a payment restates the status from the money**, discount included. *Bug:* a due
+  settled by discount alone stayed "paid" with ₹0 on it after its cheque bounced.
+- **A per-month late fee looks only at dues that are late.** *Bug:* it used the month's oldest
+  due, paid or not, so paying on the 20th a fee due on the 28th was charged.
+- **ON CONFLICT DO NOTHING still runs the check constraints first.** *Bug:* a price cut after
+  a big concession made the dues run fail for that student for good. Insert only what's missing.
 - **A closed session's money lands in the running one.** `owedAgainAfterClose` adds what
   is owed again as previous dues linked to the receipt. Previous dues are now unique per
   (student, session, origin, source receipt).
