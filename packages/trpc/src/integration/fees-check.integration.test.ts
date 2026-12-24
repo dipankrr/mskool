@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db } from "@repo/db";
-import { academicYears, feeHeads, studentFeeAssignments, students, user } from "@repo/db/schema";
+import { academicYears, feeHeads, studentEnrollments, studentFeeAssignments, students, user } from "@repo/db/schema";
 import {
   academicService,
   enrollmentService,
@@ -229,6 +229,17 @@ describe("Fees check", () => {
     on("2026-07-10");
     await feesBillingService.setAssignmentStatus(w.scope, record, "active");
     await feesBillingService.runMonthlySweep({ schoolIds: [w.schoolId] });
+    expect(await of("dues_missing")).toEqual([]);
+
+    // Billed by hand from a plan nobody started: the fee the school took before mskool isn't missing.
+    const annual = await head("Annual");
+    const early = await klass("Early");
+    const p = await plan(early, "Early", false);
+    await feesService.createFeeStructureLine(w.scope, p, { feeHeadId: annual, frequency: "once", amount: "3000.00" });
+    await feesBillingService.setSessionSettings(w.scope, w.yearId, as({ takenBeforeMskool: [annual] }));
+    const e = await enrol("Early", early);
+    await db.update(studentEnrollments).set({ enrollmentDate: "2026-07-10", isNewAdmission: null, createdAt: new Date() }).where(eq(studentEnrollments.id, e.enrollmentId));
+    await bill(e);
     expect(await of("dues_missing")).toEqual([]);
   }, 60_000);
 

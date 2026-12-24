@@ -1268,8 +1268,9 @@ export type MovePlanPreview = z.infer<typeof movePlanPreviewSchema>;
 
 /** An edit about to be saved that can quietly move money. */
 export const feeEditSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("admission_date"), studentId: z.uuid(), admissionDate: z.iso.date() }),
-  z.object({ kind: z.literal("late_fee_rule"), ruleId: z.uuid() }),
+  z.object({ kind: z.literal("admission_date"), studentId: z.uuid(), admissionDate: z.iso.date().nullable() }),
+  /** Every rule going at once: asked one by one, each looks covered by the others. */
+  z.object({ kind: z.literal("late_fee_rule"), ruleIds: z.array(z.uuid()).min(1).max(50) }),
   z.object({ kind: z.literal("retire_fee"), feeHeadId: z.uuid() }),
   /** `keep`: the periods still ticked. */
   z.object({ kind: z.literal("drop_months"), lineId: z.uuid(), keep: z.array(z.string().max(60)).max(60) }),

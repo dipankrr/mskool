@@ -43,6 +43,7 @@ type SheetDue = {
   dueDate: string;
   status: string;
   cancelReason?: string | null;
+  priceHistory?: { from: string }[];
 };
 
 /**
@@ -362,6 +363,7 @@ export function StudentDuesScreen() {
                         dueDate: due.dueDate,
                         status: due.paymentStatus,
                         cancelReason: due.cancelReason,
+                        priceHistory: due.priceHistory,
                       })
                     }
                     testID={`fee-dues-row-${due.id}`}

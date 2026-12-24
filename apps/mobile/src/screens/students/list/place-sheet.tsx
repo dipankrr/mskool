@@ -23,6 +23,8 @@ import { placeSheetCopy as words } from "../../../lib/students-list-copy";
 import { trpc } from "../../../lib/trpc";
 import { colors } from "../../../theme/brand-admin";
 import { radius, spacing, touch } from "../../../theme/tokens";
+import { useMovedFeesRefresh } from "../../fees/use-move-plan";
+import { EnrollmentFeesStep, useEnrollmentFees } from "../profile/enrollment-fees";
 import { sectionChoices } from "./sheet-logic";
 import { SheetPerson, sheetButton } from "./student-sheet";
 
@@ -49,6 +51,8 @@ export function PlaceSheet({
   const { height } = useWindowDimensions();
   const utils = trpc.useUtils();
   const assign = trpc.enrollment.assignSection.useMutation();
+  const move = trpc.enrollment.move.useMutation();
+  const refreshFees = useMovedFeesRefresh();
 
   const [picked, setPicked] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<unknown>(null);
@@ -85,7 +89,18 @@ export function PlaceSheet({
   const chosen =
     choices.find((choice) => choice.id === picked) ??
     (choices.length === 1 ? choices[0] : undefined);
-  const saving = assign.isPending;
+  const saving = assign.isPending || move.isPending;
+  // The section may have its own fee plan.
+  const fees = useEnrollmentFees({
+    organizationId: base.organizationId,
+    schoolId,
+    studentId: shown?.id ?? "",
+    academicYearId: academicYear?.id ?? null,
+    changed: enabled && Boolean(chosen),
+    classChanged: false,
+    classId: shown?.classId ?? null,
+    sectionId: chosen?.id ?? null,
+  });
 
   const ref = useRef<BottomSheetModal>(null);
   const visible = Boolean(row);
@@ -95,12 +110,26 @@ export function PlaceSheet({
   }, [visible]);
 
   const save = async () => {
-    if (saving || !chosen || !organizationId || !shown?.enrollmentId) return;
+    if (saving || fees.blocked || !chosen || !organizationId || !shown?.enrollmentId) return;
     setSaveError(null);
     try {
-      await assign.mutateAsync({ organizationId, id: shown.enrollmentId, sectionId: chosen.id });
+      if (fees.feePlan && shown.classId) {
+        // Only a move can take the fees to the section's own plan in one save.
+        await move.mutateAsync({
+          organizationId,
+          id: shown.enrollmentId,
+          toClassId: shown.classId,
+          toSectionId: chosen.id,
+          ...(shown.rollNumber ? { rollNumber: shown.rollNumber } : {}),
+          feePlan: fees.feePlan,
+        });
+        void refreshFees();
+      } else {
+        await assign.mutateAsync({ organizationId, id: shown.enrollmentId, sectionId: chosen.id });
+      }
     } catch (error) {
       setSaveError(error);
+      if (fees.feePlan) fees.move.refetch();
       return;
     }
     void utils.enrollment.list.invalidate();
@@ -197,6 +226,9 @@ export function PlaceSheet({
                   </Pressable>
                 );
               })}
+              <View pointerEvents={saving ? "none" : "auto"}>
+                <EnrollmentFeesStep fees={fees} className={shown?.className ?? null} />
+              </View>
             </BottomSheetScrollView>
             {saveError ? (
               <Notice
@@ -210,7 +242,7 @@ export function PlaceSheet({
               title={chosen ? words.place(chosen.name) : words.placeNone}
               onPress={() => void save()}
               loading={saving}
-              disabled={!chosen}
+              disabled={!chosen || fees.blocked}
               style={sheetButton}
               testID="place-sheet-save"
             />

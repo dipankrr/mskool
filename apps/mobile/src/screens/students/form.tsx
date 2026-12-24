@@ -22,6 +22,7 @@ import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { todayIso } from "../../lib/format";
 import { toFriendlyError } from "../../lib/errors";
+import { feesWarningCopy } from "../../lib/fees-warning-copy";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
@@ -192,6 +193,7 @@ function StudentFormBody({
   const [saveError, setSaveError] = useState<unknown>(null);
   const [deactivateError, setDeactivateError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [deactivated, setDeactivated] = useState(false);
   const [deactivating, setDeactivating] = useState(false);
 
@@ -234,6 +236,37 @@ function StudentFormBody({
     setSaveError(null);
     if (hasErrors) return;
 
+    // A corrected admission date can make the student owe fees they didn't.
+    if (form.admissionDate !== initial.admissionDate) {
+      setChecking(true);
+      try {
+        const warning = await utils.fees.beforeAdmissionDate.fetch(
+          {
+            organizationId,
+            schoolId: student.schoolId,
+            studentId: student.id,
+            admissionDate: form.admissionDate || null,
+          },
+          { staleTime: 0 },
+        );
+        if (warning.students > 0) {
+          Alert.alert(feesWarningCopy.admissionTitle, feesWarningCopy.admission(warning), [
+            { text: copy.common.cancel, style: "cancel" },
+            { text: feesWarningCopy.saveAnyway, onPress: () => void save() },
+          ]);
+          return;
+        }
+      } catch (error) {
+        setSaveError(error);
+        return;
+      } finally {
+        setChecking(false);
+      }
+    }
+    await save();
+  };
+
+  const save = async () => {
     try {
       // A corrected number goes first, on its own audited route: if it is
       // taken, nothing else is saved and the field shows why.
@@ -313,7 +346,7 @@ function StudentFormBody({
               title={copy.studentForm.save}
               icon="check"
               onPress={() => void submit()}
-              loading={update.isPending}
+              loading={update.isPending || checking}
               disabled={pending}
               testID="student-save"
               style={styles.save}

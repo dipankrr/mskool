@@ -320,6 +320,22 @@ export const SERVER_MESSAGES_BN: Readonly<Record<string, string>> = {
     "এই সেকশন বন্ধ হয়ে গেছে। অন্য সেকশন বেছে নিন।",
   "Only a student who is studying can be moved. Bring them back first.":
     "শুধু পড়ছে এমন স্টুডেন্টকেই সরানো যায়। আগে ফিরিয়ে আনুন।",
+  "This student is already on this class's fees. Correcting the class would leave their fees wrong.":
+    "এই স্টুডেন্টের এই ক্লাসের ফি চালু আছে। শুধু ক্লাস বদলালে ফি ভুল থেকে যাবে।",
+  "This student already has marks in this class. Correcting the class would strand them.":
+    "এই ক্লাসে এর নম্বর তোলা হয়ে গেছে, তাই ক্লাস আর বদলানো যাবে না।",
+  "This student already has a report card in this class.":
+    "এই ক্লাসে এর রিপোর্ট কার্ড হয়ে গেছে, তাই ক্লাস আর বদলানো যাবে না।",
+  "Something changed since you looked, maybe a payment or another price. Check the list again.":
+    "আপনি দেখার পরে কিছু বদলেছে, হয়তো কোনো পেমেন্ট বা অন্য রেট। লিস্টটা আবার দেখে নিন।",
+  "Something changed since you looked, maybe a payment. Check the new amounts again.":
+    "আপনি দেখার পরে কিছু বদলেছে, হয়তো কোনো পেমেন্ট। নতুন টাকার অঙ্ক আবার দেখে নিন।",
+  "This student's billing is stopped. Start it again before changing their plan.":
+    "এই স্টুডেন্টের বিলিং বন্ধ আছে। প্ল্যান বদলানোর আগে আবার চালু করুন।",
+  "The two plans never begin a month or term on the same day after what is already paid, so this student can't be moved part-way.":
+    "যা জমা হয়ে গেছে তার পরে দুটো প্ল্যানের মাস বা টার্ম একই দিনে শুরু হয় না, তাই মাঝপথে প্ল্যান বদলানো যাবে না।",
+  "The new plan can't start on that day any more. Choose the start again.":
+    "ওই দিন থেকে নতুন প্ল্যান আর শুরু করা যাবে না। শুরুর সময় আবার বেছে নিন।",
   "They are already in that class and section.":
     "এ আগেই ওই ক্লাস আর সেকশনে আছে।",
   "That section belongs to another session.":
@@ -975,6 +991,11 @@ export const SERVER_MESSAGES_BN: Readonly<Record<string, string>> = {
  * captured groups, in order. Checked top to bottom; first match wins.
  */
 export const SERVER_PATTERNS_BN: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^They are already on (.+)\.$/, "এ আগেই {1} প্ল্যানে আছে।"],
+  [
+    /^(.+) hasn't started billing yet\. Press Start billing on that plan first\.$/,
+    "{1} প্ল্যানে এখনও বিলিং শুরু হয়নি। আগে ওই প্ল্যানে বিলিং শুরু করুন।",
+  ],
   [
     /^(\d+) (?:child|children) still study in this class\. Move them to another class first\.$/,
     "এই ক্লাসে এখনও {1} জন পড়ছে। আগে তাদের অন্য ক্লাসে সরান।",

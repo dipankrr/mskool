@@ -9,6 +9,8 @@ import { errorMessage } from "@/lib/errors";
 import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
 
+import { canBillIn } from "../corrections/logic";
+
 type Outputs = inferRouterOutputs<AppRouter>;
 export type SetupStatus = Outputs["fees"]["dashboard"]["setup"];
 export type SetupDesk = Outputs["fees"]["dashboard"]["setupDesk"];
@@ -48,6 +50,7 @@ export function useSetup() {
       heads: has("fee_head:create") || has("fee_head:update"),
       bill: has("student_fee_assignment:create"),
       dues: has("student_fee_assignment:update"),
+      correct: has("student_fee_assignment:update") && canBillIn(activeSession),
     },
     status: status.data,
     desk: desk.data,
@@ -89,6 +92,7 @@ function usePlanWrites() {
       utils.fees.subscription.list.invalidate(),
       utils.fees.ledger.listOpeningBalances.invalidate(),
       utils.fees.duesRun.latest.invalidate(),
+      utils.fees.correct.oldPrices.invalidate(),
     ]);
   };
   const opts = { onError: (error: unknown) => toast.error(errorMessage(error)) };

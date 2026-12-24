@@ -3,7 +3,12 @@ import { router, type Href } from "expo-router";
 
 import { useActiveBranchName, useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
+import { Alert } from "../../lib/alert";
+import { copy } from "../../lib/copy";
+import { errorMessage } from "../../lib/errors";
+import { feesWarningCopy } from "../../lib/fees-warning-copy";
 import { todayIso } from "../../lib/format";
+import { parseMoney } from "../../lib/money";
 import { trpc } from "../../lib/trpc";
 import { MonthsSheet, ReceiptsSheet } from "../fees/setup";
 import { PrintingSheet } from "../fees/printing-sheet";
@@ -288,6 +293,7 @@ function LateFeeSheet({ rules, dueDay, onClose }: { rules: LateRule[]; dueDay: n
   const rule = rules[0] ?? null;
   const { scope, branch } = useScope();
   const run = useRun();
+  const say = useSay();
   const utils = trpc.useUtils();
   const add = trpc.fees.structure.addLateFeeRule.useMutation();
   const remove = trpc.fees.structure.removeLateFeeRule.useMutation();
@@ -368,6 +374,34 @@ function LateFeeSheet({ rules, dueDay, onClose }: { rules: LateRule[]; dueDay: n
       setBusy(false);
     }
   };
+  // Ending the late fee also forgives what is owed under it today.
+  const askThenSave = async () => {
+    if (mode !== "none" || rules.length === 0) return save();
+    setBusy(true);
+    try {
+      const warning = await utils.fees.beforeEdit.fetch(
+        { ...scope, edit: { kind: "late_fee_rule", ruleIds: rules.map((r) => r.id) } },
+        { staleTime: 0 },
+      );
+      if (warning.students > 0) {
+        setBusy(false);
+        Alert.alert(feesWarningCopy.lateFeeTitle, feesWarningCopy.lateFee(warning), [
+          { text: copy.common.cancel, style: "cancel" },
+          {
+            text: feesWarningCopy.lateFeeConfirm,
+            style: "destructive",
+            onPress: () => void save(),
+          },
+        ]);
+        return;
+      }
+    } catch (cause) {
+      setBusy(false);
+      say(errorMessage(cause), true);
+      return;
+    }
+    await save();
+  };
   const modes: { value: LateMode; label: string; sub?: string }[] = [
     { value: "none", label: "No late fee" },
     { value: "flat", label: "Flat amount", sub: per === "fee" ? "Once for each late fee" : "Once per late month" },
@@ -380,7 +414,7 @@ function LateFeeSheet({ rules, dueDay, onClose }: { rules: LateRule[]; dueDay: n
       line="Added when a month is paid after the due day and grace."
       onClose={onClose}
       testID="sheet-lateFee"
-      footer={<SaveButton busy={busy} disabled={!valid || !changed} onPress={() => void save()} testID="sheet-lateFee-save" />}
+      footer={<SaveButton busy={busy} disabled={!valid || !changed} onPress={() => void askThenSave()} testID="sheet-lateFee-save" />}
     >
       {modes.map((m) => (
         <Opt key={m.value} on={m.value === mode} label={m.label} sub={m.sub} onPress={() => setMode(m.value)} testID={`sheet-lateFee-${m.value}`} />

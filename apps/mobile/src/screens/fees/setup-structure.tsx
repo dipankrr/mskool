@@ -28,6 +28,7 @@ import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
 import { feesCopy } from "../../lib/fees-copy";
+import { feesWarningCopy } from "../../lib/fees-warning-copy";
 import { formatReadableDate, todayIso } from "../../lib/format";
 import {
   formatAmountDigits,
@@ -40,6 +41,7 @@ import {
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing, touch } from "../../theme/tokens";
+import { OldPricesNotice } from "./correct-prices";
 import { PrintSheet } from "./print-sheet";
 import { FactChip, SectionHead } from "./status";
 import { useSessionOpen } from "../../hooks/use-session-open";
@@ -68,7 +70,8 @@ const FREQUENCY_ORDER: Frequency[] = [
  * apply to it.
  *
  * A structure is a template. A due already created keeps its own amount, so
- * edits here only reach dues not created yet. Retiring it only stops new
+ * edits here only reach dues not created yet, until someone presses "Correct
+ * their dues". Retiring it only stops new
  * billing. "Start billing" is the switch: it bills everyone the structure covers,
  * and new admissions are billed on their own from then on.
  */
@@ -96,6 +99,7 @@ export function FeeStructureScreen() {
   const canReadClasses = has("class:read");
   // Billing is the assignment grant, not the setup one.
   const canBill = has("student_fee_assignment:create") && sessionOpen;
+  const canCorrect = has("student_fee_assignment:update") && sessionOpen;
 
   const [sheet, setSheet] = useState<
     | { mode: "edit" }
@@ -105,6 +109,8 @@ export function FeeStructureScreen() {
     | null
   >(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [ruleError, setRuleError] = useState<unknown>(null);
+  const [checkingRule, setCheckingRule] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [billResult, setBillResult] = useState<{
     tone: "positive" | "caution" | "critical";
@@ -219,6 +225,7 @@ export function FeeStructureScreen() {
               void structure.refetch();
               void lines.refetch();
               void rules.refetch();
+              void utils.fees.correct.oldPrices.invalidate();
             }
           : undefined
       }
@@ -382,6 +389,43 @@ export function FeeStructureScreen() {
     );
   };
 
+  const switchOffRule = async (rule: Rule) => {
+    if (checkingRule || removeRule.isPending) return;
+    setRuleError(null);
+    setCheckingRule(true);
+    let title: string = feesCopy.line.ruleOffTitle;
+    let body: string = feesCopy.line.ruleOffBody;
+    try {
+      const warning = await utils.fees.beforeEdit.fetch(
+        { organizationId, schoolId, edit: { kind: "late_fee_rule", ruleIds: [rule.id] } },
+        { staleTime: 0 },
+      );
+      if (warning.students > 0) {
+        title = feesWarningCopy.lateFeeTitle;
+        body = feesWarningCopy.lateFee(warning);
+      }
+    } catch (cause) {
+      setRuleError(cause);
+      return;
+    } finally {
+      setCheckingRule(false);
+    }
+    Alert.alert(title, body, [
+      { text: copy.common.cancel, style: "cancel" },
+      {
+        text: feesCopy.line.ruleOffConfirm,
+        style: "destructive",
+        onPress: () => {
+          void removeRule
+            .mutateAsync({ organizationId, schoolId, id: rule.id })
+            .then(() => utils.fees.structure.listLateFeeRules.invalidate())
+            .then(() => setNotice(feesCopy.line.ruleOffDone))
+            .catch((cause: unknown) => setRuleError(cause));
+        },
+      },
+    ]);
+  };
+
   return frame(
     <View style={styles.body}>
       {notice ? (
@@ -432,6 +476,16 @@ export function FeeStructureScreen() {
           tone="caution"
           message={copy.fees.setup.structure.retiredNotice}
           testID="fee-structure-retired"
+        />
+      ) : null}
+
+      {structure.data?.billingStartedAt && sessionOpen ? (
+        <OldPricesNotice
+          organizationId={organizationId}
+          schoolId={schoolId}
+          feeStructureId={structureId}
+          canCorrect={canCorrect}
+          onDone={setNotice}
         />
       ) : null}
 
@@ -542,40 +596,21 @@ export function FeeStructureScreen() {
                 schoolWide={rule.feeStructureId === null}
                 onRemove={
                   canUpdate
-                    ? () => {
-                        Alert.alert(
-                          feesCopy.line.ruleOffTitle,
-                          feesCopy.line.ruleOffBody,
-                          [
-                            { text: copy.common.cancel, style: "cancel" },
-                            {
-                              text: feesCopy.line.ruleOffConfirm,
-                              style: "destructive",
-                              onPress: () => {
-                                void removeRule
-                                  .mutateAsync({
-                                    organizationId,
-                                    schoolId,
-                                    id: rule.id,
-                                  })
-                                  .then(() =>
-                                    utils.fees.structure.listLateFeeRules.invalidate(),
-                                  )
-                                  .then(() => setNotice(feesCopy.line.ruleOffDone))
-                                  .catch((cause: unknown) =>
-                                    setNotice(toFriendlyError(cause).message),
-                                  );
-                              },
-                            },
-                          ],
-                        );
-                      }
+                    ? () => void switchOffRule(rule)
                     : undefined
                 }
               />
             ))}
           </Card>
         )}
+
+        {ruleError ? (
+          <Notice
+            tone="critical"
+            message={toFriendlyError(ruleError).message}
+            testID="fee-structure-rule-off-error"
+          />
+        ) : null}
 
         <ThemedText variant="caption" style={styles.hint}>
           {copy.fees.setup.structure.rulesImmutable}
@@ -609,6 +644,7 @@ export function FeeStructureScreen() {
           schoolId={schoolId}
           heads={heads.data ?? []}
           usedHeadIds={usedHeadIds}
+          started={Boolean(structure.data?.billingStartedAt)}
           frequencyLocked={Boolean(sheet.line && structure.data?.billingStartedAt)}
           onClose={() => setSheet(null)}
           onDone={(message) => {
@@ -1036,6 +1072,7 @@ function LineSheet({
   schoolId,
   heads,
   usedHeadIds,
+  started,
   frequencyLocked = false,
   onClose,
   onDone,
@@ -1047,6 +1084,8 @@ function LineSheet({
   schoolId: string;
   heads: Head[];
   usedHeadIds: Set<string>;
+  /** The plan is already billing, so a new fee reaches students at once. */
+  started: boolean;
   /** Billing has started, so how often it charges can't change (fee rules R1). */
   frequencyLocked?: boolean;
   onClose: () => void;
@@ -1091,15 +1130,27 @@ function LineSheet({
   // New lines start from the months the school charges, set once in setup.
   const charged = settings.data?.chargedMonths ?? [];
   const optionKeys = (options.data ?? []).map((option) => option.key);
+  // On a plan already billing, a month ticked by default would charge everyone
+  // for time already gone: those wait for someone to tick them.
+  const today = todayIso();
+  const begun = new Set(
+    started && !editing && frequency !== "once"
+      ? (options.data ?? [])
+          .filter((option) => option.startDate <= today)
+          .map((option) => option.key)
+      : [],
+  );
   const selected =
     picked ??
     new Set(
-      frequency === "monthly" && charged.length > 0
+      (frequency === "monthly" && charged.length > 0
         ? optionKeys.filter((key) => charged.includes(key))
-        : optionKeys,
+        : optionKeys
+      ).filter((key) => !begun.has(key)),
     );
 
-  const pending = addLine.isPending || updateLine.isPending;
+  const [checking, setChecking] = useState(false);
+  const pending = addLine.isPending || updateLine.isPending || checking;
   const parsed = parseMoney(amount);
   const headOptions = heads
     .filter(
@@ -1137,6 +1188,32 @@ function LineSheet({
     if (!editing && !feeHeadId) return;
     if (parsed === null || parsed < 0n || keys.length === 0) return;
 
+    // Dues already made for a month taken off stay owed: say so first.
+    if (line?.periods.some((period) => !selected.has(period.periodKey))) {
+      setChecking(true);
+      try {
+        const warning = await utils.fees.beforeEdit.fetch(
+          { organizationId, schoolId, edit: { kind: "drop_months", lineId: line.id, keep: keys } },
+          { staleTime: 0 },
+        );
+        if (warning.students > 0) {
+          Alert.alert(feesWarningCopy.dropTitle, feesWarningCopy.drop(warning), [
+            { text: copy.common.cancel, style: "cancel" },
+            { text: feesWarningCopy.saveAnyway, onPress: () => void save() },
+          ]);
+          return;
+        }
+      } catch (cause) {
+        setError(cause);
+        return;
+      } finally {
+        setChecking(false);
+      }
+    }
+    await save();
+  };
+
+  const save = async () => {
     try {
       if (editing && line) {
         await updateLine.mutateAsync({
@@ -1156,6 +1233,7 @@ function LineSheet({
       await Promise.all([
         utils.fees.structure.listLines.invalidate(),
         utils.fees.structure.list.invalidate(),
+        utils.fees.correct.oldPrices.invalidate(),
       ]);
       onDone(
         editing
@@ -1231,6 +1309,11 @@ function LineSheet({
       {frequency !== "once" ? (
         <View style={styles.periods}>
           <ThemedText variant="sectionLabel">{words.periodsLabel[frequency]}</ThemedText>
+          {begun.size > 0 ? (
+            <ThemedText variant="meta" testID="fee-line-begun">
+              {feesWarningCopy.newLineBegun}
+            </ThemedText>
+          ) : null}
           <View style={styles.chips}>
             {(options.data ?? []).map((option) => {
               const on = selected.has(option.key);
@@ -1287,6 +1370,16 @@ function LineSheet({
         testIDPrefix="fee-line-who-pays"
       />
 
+      {started && !editing && frequency === "once" ? (
+        <Notice
+          tone="caution"
+          message={
+            whoPays === "new_students" ? feesWarningCopy.newLineOnceNew : feesWarningCopy.newLineOnce
+          }
+          testID="fee-line-once-now"
+        />
+      ) : null}
+
       {editing ? (
         <ThemedText variant="caption" style={styles.hint}>
           {words.editHint}
@@ -1334,7 +1427,10 @@ function PeriodSheet({
         id: period.id,
         data: { amount, dueDate },
       });
-      await utils.fees.structure.listLines.invalidate();
+      await Promise.all([
+        utils.fees.structure.listLines.invalidate(),
+        utils.fees.correct.oldPrices.invalidate(),
+      ]);
       onDone(words.periodSaved);
     } catch (cause) {
       setError(cause);

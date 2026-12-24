@@ -285,7 +285,7 @@ export class FeesDashboardService {
           and case
             when ${known} is not null then ${known} < ${from}
             when ${studentEnrollments.enrollmentDate} < ${from} then true
-            else ${studentEnrollments.isNewAdmission} is false or ${studentEnrollments.createdAt} <= ${feeStructures.billingStartedAt}
+            else ${studentEnrollments.isNewAdmission} is false or (${studentEnrollments.createdAt} > ${feeStructures.billingStartedAt}) is not true
           end
         ) is not true`
       : undefined;

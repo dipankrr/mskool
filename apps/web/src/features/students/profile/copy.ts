@@ -296,7 +296,7 @@ const profileCopyEn = {
     titleEnrol: "Put in a class",
     titleRoll: "Change roll number",
     description: "For this session only.",
-    classLocked: "The class can't change once fees or marks exist; the school refuses it if so.",
+    classLocked: "A section can change any time. A class can be corrected until there are marks or a report card in it.",
     cls: "Class",
     section: "Section",
     noSection: "No section yet",

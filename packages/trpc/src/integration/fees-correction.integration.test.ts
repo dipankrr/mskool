@@ -510,8 +510,9 @@ describe("what an edit would do, before it is saved", () => {
     await feesBillingService.setSessionSettings(w.scope, w.yearId, as({ takenBeforeMskool: [annual] }));
     const k = await enrol("Dated", c);
     await bill(k);
-    const ask = (admissionDate: string) => feesWarningService.before(w.scope, { kind: "admission_date", studentId: k.id, admissionDate });
+    const ask = (admissionDate: string | null) => feesWarningService.before(w.scope, { kind: "admission_date", studentId: k.id, admissionDate });
     expect(await ask("2026-04-10")).toEqual({ students: 0, amount: "0.00", names: [] });
+    expect(await ask(null)).toEqual({ students: 0, amount: "0.00", names: [] });
     expect(await ask("2026-06-10")).toMatchObject({ students: 1, amount: "5000.00" });
     expect((await dues(k.id)).some((d) => d.feeHeadId === annual)).toBe(false);
     expect((await studentService.getStudentById(w.scope, k.id))?.admissionDate ?? null).toBeNull();
@@ -530,7 +531,13 @@ describe("what an edit would do, before it is saved", () => {
     const rule = await feesService.createLateFeeRule(w.scope, as({ feeStructureId: p, gracePeriodDays: 5, calculationType: "flat", value: "50.00", applyPer: "month", effectiveFrom: "2026-04-01" }), w.adminId);
     on("2026-05-20");
     await pay(a.id, "2026-04", "1000.00", { waiveLateFee: true }, own);
-    expect(await feesWarningService.before(w.scope, { kind: "late_fee_rule", ruleId: rule.id })).toEqual({ students: 1, amount: "50.00", names: [] });
+    expect(await feesWarningService.before(w.scope, { kind: "late_fee_rule", ruleIds: [rule.id] })).toEqual({ students: 1, amount: "50.00", names: [] });
+    // A second rule covers the first, so only taking both away forgives anything.
+    const twin = await feesService.createLateFeeRule(w.scope, as({ feeStructureId: null, gracePeriodDays: 5, calculationType: "flat", value: "50.00", applyPer: "month", effectiveFrom: "2026-04-01" }), w.adminId);
+    const late = async (ruleIds: string[]) => Number((await feesWarningService.before(w.scope, { kind: "late_fee_rule", ruleIds })).amount);
+    expect(await late([rule.id])).toBe(0);
+    expect(await late([rule.id, twin.id])).toBeGreaterThanOrEqual(50);
+    await feesService.deactivateLateFeeRule(w.scope, twin.id);
     expect(await feesWarningService.before(w.scope, { kind: "retire_fee", feeHeadId: own })).toEqual({ students: 2, amount: "0.00", names: ["W2"] });
     const months = ["2026-05", "2026-06"];
     expect(await feesWarningService.before(w.scope, { kind: "drop_months", lineId: await lineOf(p, own), keep: months })).toMatchObject({ students: 1, amount: "1000.00" });

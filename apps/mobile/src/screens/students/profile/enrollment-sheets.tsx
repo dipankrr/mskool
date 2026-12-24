@@ -15,7 +15,9 @@ import { toFriendlyError } from "../../../lib/errors";
 import { todayIso } from "../../../lib/format";
 import { trpc } from "../../../lib/trpc";
 import { spacing } from "../../../theme/tokens";
+import { useMovedFeesRefresh } from "../../fees/use-move-plan";
 import type { LeavingStatus } from "../people-logic";
+import { EnrollmentFeesStep, useEnrollmentFees } from "./enrollment-fees";
 
 /*
  * The profile's enrolment and leaving sheets, moved here unchanged from the old
@@ -166,10 +168,26 @@ export function EnrollmentSheet({
   const unchanged =
     mode === "move" && classId === existing?.classId && sectionId === existing?.sectionId;
   const sectionInvalid = mode === "assign" && !sectionId;
+  const className = (classes.data ?? []).find((candidate) => candidate.id === classId)?.name ?? null;
+
+  const fees = useEnrollmentFees({
+    organizationId,
+    schoolId,
+    studentId,
+    academicYearId: existing?.academicYearId ?? academicYearId,
+    changed:
+      mode === "move"
+        ? !unchanged
+        : mode === "assign" && sectionId !== null && sectionId !== existing?.sectionId,
+    classChanged: classId !== existing?.classId,
+    classId,
+    sectionId,
+  });
+  const refreshFees = useMovedFeesRefresh();
 
   const submit = async () => {
     setSaveError(null);
-    if (rollInvalid || classInvalid || sectionInvalid || unchanged) return;
+    if (rollInvalid || classInvalid || sectionInvalid || unchanged || fees.blocked) return;
     try {
       if (mode === "create") {
         if (!schoolId || !academicYearId) return;
@@ -186,12 +204,25 @@ export function EnrollmentSheet({
         });
       } else if (mode === "assign" && existing) {
         if (!sectionId) return;
-        await assignSection.mutateAsync({
-          organizationId,
-          id: existing.id,
-          sectionId,
-          ...(roll.trim() ? { rollNumber: roll.trim() } : {}),
-        });
+        const rollNumber = roll.trim() ? { rollNumber: roll.trim() } : {};
+        // Only a move can take the fees to the section's own plan in one save.
+        if (fees.feePlan) {
+          await move.mutateAsync({
+            organizationId,
+            id: existing.id,
+            toClassId: existing.classId,
+            toSectionId: sectionId,
+            ...rollNumber,
+            feePlan: fees.feePlan,
+          });
+        } else {
+          await assignSection.mutateAsync({
+            organizationId,
+            id: existing.id,
+            sectionId,
+            ...rollNumber,
+          });
+        }
       } else if (mode === "move" && existing) {
         if (!classId) return;
         await move.mutateAsync({
@@ -200,6 +231,7 @@ export function EnrollmentSheet({
           toClassId: classId,
           ...(sectionId ? { toSectionId: sectionId } : {}),
           ...(roll.trim() ? { rollNumber: roll.trim() } : {}),
+          ...(fees.feePlan ? { feePlan: fees.feePlan } : {}),
         });
       } else if (existing) {
         await update.mutateAsync({
@@ -210,7 +242,9 @@ export function EnrollmentSheet({
       }
       await Promise.all([
         utils.enrollment.list.invalidate(),
-        ...(mode === "move" ? [utils.enrollment.byId.invalidate(), utils.student.invalidate()] : []),
+        ...(mode === "move" || fees.feePlan
+          ? [utils.enrollment.byId.invalidate(), utils.student.invalidate(), refreshFees()]
+          : []),
       ]);
       onSaved(
         mode === "assign"
@@ -223,6 +257,8 @@ export function EnrollmentSheet({
       );
     } catch (error) {
       setSaveError(error);
+      // The amounts may have changed since they were shown.
+      if (fees.feePlan) fees.move.refetch();
     }
   };
 
@@ -255,7 +291,7 @@ export function EnrollmentSheet({
             icon="check"
             onPress={() => void submit()}
             loading={pending}
-            disabled={pending}
+            disabled={pending || fees.blocked}
             testID="enrollment-sheet-save"
             style={styles.sheetSave}
           />
@@ -268,11 +304,7 @@ export function EnrollmentSheet({
       {mode === "create" || mode === "move" ? (
         <SelectField
           label={copy.people.enrollment.fields.class}
-          valueLabel={
-            classId
-              ? (classes.data ?? []).find((candidate) => candidate.id === classId)?.name ?? null
-              : null
-          }
+          valueLabel={className}
           placeholder={copy.people.enrollment.fields.class}
           options={(classes.data ?? []).map((candidate) => ({
             id: candidate.id,
@@ -305,6 +337,9 @@ export function EnrollmentSheet({
           }
           testID="enrollment-sheet-section"
         />
+      ) : null}
+      {mode === "move" || mode === "assign" ? (
+        <EnrollmentFeesStep fees={fees} className={className} />
       ) : null}
       <FormField
         label={copy.people.enrollment.fields.roll}

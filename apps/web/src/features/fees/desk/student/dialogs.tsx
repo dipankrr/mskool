@@ -31,7 +31,8 @@ export type DialogState =
   | { kind: "pause" }
   | { kind: "resume" }
   | { kind: "newStudent" }
-  | { kind: "assign" };
+  | { kind: "assign" }
+  | { kind: "movePlan" };
 
 /** A dialog with a title, a line of what happens, optional fields and two buttons. */
 export function Shell({
@@ -42,6 +43,7 @@ export function Shell({
   pending,
   danger,
   disabled,
+  wide,
   onClose,
   onSubmit,
 }: {
@@ -52,12 +54,14 @@ export function Shell({
   pending: boolean;
   danger?: boolean;
   disabled?: boolean;
+  /** For a dialog that lists amounts. */
+  wide?: boolean;
   onClose: () => void;
   onSubmit: () => void;
 }) {
   return (
     <Dialog open onOpenChange={(open) => (!open && !pending ? onClose() : undefined)}>
-      <DialogContent>
+      <DialogContent className={wide ? "sm:max-w-xl" : undefined}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {body ? <DialogDescription>{body}</DialogDescription> : null}
@@ -106,7 +110,7 @@ export function StudentFeeDialog({
   sessionStart,
   onClose,
 }: {
-  state: DialogState;
+  state: Exclude<DialogState, { kind: "movePlan" }>;
   data: Summary;
   yearId: string;
   sessionStart: string;

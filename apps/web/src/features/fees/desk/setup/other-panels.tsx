@@ -15,6 +15,8 @@ import { useCreateParam } from "@/lib/use-create-param";
 import { cn } from "@/lib/utils";
 
 import { useStudentSearch } from "../collect/use-collect";
+import { useAskFirst, useBeforeEdit } from "../corrections/ask-first";
+import { correctionsCopy } from "../corrections/copy";
 import { longDate, monthShort, paise, rupees, rupeesOf, shortDate } from "../format";
 import { Shell } from "../student/dialogs";
 import { Card, CardHead, Seg, Skeleton, Tag, btn, td, th } from "../ui";
@@ -135,6 +137,21 @@ export function TypesPanel({ data, writes }: { data: SetupData; writes: SetupWri
   const heads = (data.heads ?? []).filter((h) => h.isActive && !h.isSystem);
   useCreateParam(data.can.heads, () => setEdit("new"));
   const use = (id: string) => data.desk?.headUse.find((u) => u.feeHeadId === id);
+  const first = useAskFirst();
+  const before = useBeforeEdit();
+
+  // Retiring stops nothing that is already being charged, so say who still is.
+  const stillCharged = async (id: string) => {
+    const would = await before.edit({ kind: "retire_fee", feeHeadId: id });
+    const ask = correctionsCopy.ask.retire;
+    if (would.students === 0) return null;
+    return { title: ask.title, body: would.names.length ? ask.plans(would.students, would.names.join(", ")) : ask.service(would.students), confirm: ask.confirm };
+  };
+  const retire = async (id: string) => {
+    await writes.retireHead.mutateAsync({ ...writes.scope(), id });
+    await writes.refresh();
+    toast.success(w.retired);
+  };
 
   return (
     <Card className="overflow-hidden">
@@ -185,15 +202,8 @@ export function TypesPanel({ data, writes }: { data: SetupData; writes: SetupWri
                         <DropdownMenuItem onClick={() => setEdit(h)}>{w.edit}</DropdownMenuItem>
                         <DropdownMenuItem
                           variant="destructive"
-                          onClick={() =>
-                            void writes.retireHead
-                              .mutateAsync({ ...writes.scope(), id: h.id })
-                              .then(async () => {
-                                await writes.refresh();
-                                toast.success(w.retired);
-                              })
-                              .catch(() => undefined)
-                          }
+                          disabled={first.checking || writes.retireHead.isPending}
+                          onClick={() => void first.start(() => stillCharged(h.id), () => retire(h.id))}
                         >
                           {w.retire}
                         </DropdownMenuItem>
@@ -207,6 +217,7 @@ export function TypesPanel({ data, writes }: { data: SetupData; writes: SetupWri
         </tbody>
       </table>
       {edit ? <HeadDialog head={edit === "new" ? null : edit} writes={writes} onClose={() => setEdit(null)} /> : null}
+      {first.dialog}
     </Card>
   );
 }
@@ -474,12 +485,23 @@ export function LatePanel({ data, writes }: { data: SetupData; writes: SetupWrit
     String(rule.gracePeriodDays) !== grace.trim() ||
     (rule.maxLateFee ? String(Number(rule.maxLateFee)) : "") !== cap.trim() ||
     rule.applyPer !== per;
-  const pending = writes.addLateRule.isPending || writes.removeLateRule.isPending;
+  const first = useAskFirst();
+  const before = useBeforeEdit();
+  const pending = first.checking || writes.addLateRule.isPending || writes.removeLateRule.isPending;
 
+  // Late fees are worked out from the rules in force, so removing one forgives what is owed under it.
+  const forgiven = async (ruleIds: string[]) => {
+    const ask = correctionsCopy.ask.late;
+    if (ruleIds.length === 0) return null;
+    const would = await before.edit({ kind: "late_fee_rule", ruleIds });
+    return would.students > 0 ? { title: ask.title, body: ask.body(would.students, rupees(would.amount)), confirm: ask.confirm } : null;
+  };
+
+  // A rule started today is replaced; an older one stays for the dues that fell due under it.
+  const replaced = rule && String(rule.effectiveFrom).slice(0, 10) === todayIso() ? rule : null;
   const save = async () => {
     const today = todayIso();
-    // A rule started today is replaced; an older one stays for the dues that fell due under it.
-    if (rule && String(rule.effectiveFrom).slice(0, 10) === today) await writes.removeLateRule.mutateAsync({ ...writes.scope(), id: rule.id });
+    if (replaced) await writes.removeLateRule.mutateAsync({ ...writes.scope(), id: replaced.id });
     await writes.addLateRule.mutateAsync({
       ...writes.scope(),
       data: {
@@ -503,6 +525,11 @@ export function LatePanel({ data, writes }: { data: SetupData; writes: SetupWrit
     } finally {
       await writes.refresh();
     }
+  };
+
+  const removePlanRule = async (id: string) => {
+    await writes.removeLateRule.mutateAsync({ ...writes.scope(), id });
+    await writes.refresh();
   };
 
   const dueDay = data.settings?.dueDay ?? 10;
@@ -558,12 +585,12 @@ export function LatePanel({ data, writes }: { data: SetupData; writes: SetupWrit
         <p className="mt-3.5 text-xs text-muted-foreground">{w.note}</p>
         {data.can.structure ? (
           <div className="mt-4 flex gap-2">
-            <button type="button" className={btn.pri} disabled={!valid || !dirty || pending} onClick={() => void save().catch(() => undefined)}>
+            <button type="button" className={btn.pri} disabled={!valid || !dirty || pending} onClick={() => void first.start(() => forgiven(replaced ? [replaced.id] : []), save)}>
               {pending ? <Spinner /> : null}
               {rule ? w.save : w.setOne}
             </button>
             {rule ? (
-              <button type="button" className={btn.ghost} disabled={pending} onClick={() => void stop().catch(() => undefined)}>
+              <button type="button" className={btn.ghost} disabled={pending} onClick={() => void first.start(() => forgiven(currentSchoolRules(data.lateRules).map((r) => r.id)), stop)}>
                 {w.turnOff}
               </button>
             ) : null}
@@ -587,12 +614,8 @@ export function LatePanel({ data, writes }: { data: SetupData; writes: SetupWrit
                     <button
                       type="button"
                       className={cn(btn.ghostSm, "ml-auto")}
-                      onClick={() =>
-                        void writes.removeLateRule
-                          .mutateAsync({ ...writes.scope(), id: r.id })
-                          .then(() => writes.refresh())
-                          .catch(() => undefined)
-                      }
+                      disabled={pending}
+                      onClick={() => void first.start(() => forgiven([r.id]), () => removePlanRule(r.id))}
                     >
                       {w.remove}
                     </button>
@@ -604,6 +627,7 @@ export function LatePanel({ data, writes }: { data: SetupData; writes: SetupWrit
         ) : null}
       </div>
       {planRule ? <PlanRuleDialog data={data} writes={writes} onClose={() => setPlanRule(false)} /> : null}
+      {first.dialog}
     </Card>
   );
 }

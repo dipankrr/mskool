@@ -37,11 +37,13 @@ import {
   monthNameOf,
 } from "../../lib/fees";
 import { feesCopy } from "../../lib/fees-copy";
+import { feesCorrectCopy } from "../../lib/fees-correct-copy";
 import { formatReadableDate, localDateToIso, todayIso } from "../../lib/format";
 import { formatMoney, isPositiveMoney, paidPercent, sumMoney } from "../../lib/money";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
+import { ChangePlanSheet } from "./change-plan-sheet";
 import { ConcessionSheet } from "./concession-sheet";
 import {
   AssignSheet,
@@ -61,6 +63,7 @@ type DeskSheet =
   | { kind: "assign" }
   | { kind: "concession"; assignmentId: string }
   | { kind: "one-off" }
+  | { kind: "change-plan" }
   | { kind: "status"; assignmentId: string; next: "active" | "suspended" }
   | { kind: "new-student"; assignmentId: string; next: boolean }
   | { kind: "void"; concessionId: string; label: string }
@@ -420,6 +423,14 @@ export function StudentFeeDeskScreen() {
     onPress: () =>
       router.push({ pathname: "/fees/ledger", params: { studentId, studentName: title } }),
   });
+  if (record && canManage && record.status === "active") {
+    tiles.push({
+      key: "change-plan",
+      icon: "swap",
+      label: feesCorrectCopy.move.tile,
+      onPress: () => setSheet({ kind: "change-plan" }),
+    });
+  }
   if (record && canManage && record.status !== "cancelled") {
     tiles.push({
       key: "status",
@@ -876,6 +887,16 @@ export function StudentFeeDeskScreen() {
           academicYearId={academicYear.id}
           studentName={title}
           className={className}
+          onClose={() => setSheet(null)}
+          onDone={onDone}
+        />
+      ) : null}
+      {sheet?.kind === "change-plan" ? (
+        <ChangePlanSheet
+          organizationId={organizationId}
+          schoolId={schoolId}
+          studentId={studentId}
+          academicYearId={academicYear.id}
           onClose={() => setSheet(null)}
           onDone={onDone}
         />

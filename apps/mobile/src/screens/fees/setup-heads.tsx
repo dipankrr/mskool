@@ -22,6 +22,7 @@ import { usePermissions } from "../../hooks/use-permissions";
 import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
+import { feesWarningCopy } from "../../lib/fees-warning-copy";
 import {
   formatAmountDigits,
   parseMoney,
@@ -320,7 +321,9 @@ function HeadSheet({
   const deactivate = trpc.fees.head.deactivate.useMutation();
   const utils = trpc.useUtils();
 
-  const pending = create.isPending || update.isPending || deactivate.isPending;
+  const [checking, setChecking] = useState(false);
+  const pending =
+    create.isPending || update.isPending || deactivate.isPending || checking;
 
   const taxValue = parseMoney(tax);
   const nameError =
@@ -387,11 +390,26 @@ function HeadSheet({
     }
   };
 
-  const retire = () => {
+  const retire = async () => {
     if (!head) return;
+    setError(null);
+    setChecking(true);
+    let body: string = copy.fees.setup.heads.retireBody;
+    try {
+      const warning = await utils.fees.beforeEdit.fetch(
+        { organizationId, schoolId, edit: { kind: "retire_fee", feeHeadId: head.id } },
+        { staleTime: 0 },
+      );
+      if (warning.students > 0) body = feesWarningCopy.retire(warning);
+    } catch (cause) {
+      setError(cause);
+      return;
+    } finally {
+      setChecking(false);
+    }
     Alert.alert(
       copy.fees.setup.heads.retireTitle,
-      copy.fees.setup.heads.retireBody,
+      body,
       [
         { text: copy.common.cancel, style: "cancel" },
         {
@@ -434,7 +452,7 @@ function HeadSheet({
               title={copy.fees.setup.heads.retireAction}
               variant="destructive"
               size="compact"
-              onPress={retire}
+              onPress={() => void retire()}
               disabled={pending}
               testID="fee-head-retire"
             />

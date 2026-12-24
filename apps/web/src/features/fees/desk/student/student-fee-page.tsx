@@ -49,6 +49,9 @@ import {
   shortDate,
 } from "../format";
 import { Card, CardHead, Mode, Seg, Skeleton, Tabs, Tag, btn, td, th, type Tone } from "../ui";
+import { correctionsCopy } from "../corrections/copy";
+import { istDay } from "../corrections/logic";
+import { MovePlanDialog } from "../corrections/move-plan-dialog";
 import { StudentFeeDialog, type DialogState } from "./dialogs";
 import {
   dueName,
@@ -66,6 +69,9 @@ import {
 } from "./use-student-fees";
 
 const t = feesCopy.student;
+
+/** Still in class: only their plan can change (someone who left is billed no further). */
+const ENROLLED = ["admitted", "studying"];
 
 /**
  * THE STUDENT FEE PAGE — one student's whole fee story for the session:
@@ -115,7 +121,9 @@ export function StudentFeePage({ studentId }: { studentId: string }) {
         <Tables data={data} fees={fees} studentId={studentId} onDialog={setDialog} />
         <Side data={data} fees={fees} studentId={studentId} onDialog={setDialog} />
       </div>
-      {dialog ? (
+      {dialog?.kind === "movePlan" ? (
+        <MovePlanDialog studentId={studentId} yearId={fees.yearId} planName={data.feeRecord?.structureName ?? ""} onClose={() => setDialog(null)} />
+      ) : dialog ? (
         <StudentFeeDialog
           state={dialog}
           data={data}
@@ -644,6 +652,7 @@ function DueRow({
             + {d.lateFee} {rupees(due.lateFeeCharged)}
           </span>
         ) : null}
+        {due.priceHistory.length > 0 ? <span className="ml-2 text-xs text-muted-foreground">{d.oldPrice(rupees(due.priceHistory.at(-1)!.from))}</span> : null}
       </td>
       <td className={cn(td, "text-muted-foreground")}>{shortDate(due.dueDate)}</td>
       <td className={cn(td, "text-right tabular-nums")}>{rupees(due.amount)}</td>
@@ -820,7 +829,14 @@ function LedgerTable({ data }: { data: Summary }) {
           {rows.map((row, i) => (
             <tr key={i} className={cn("hover:[&>td]:bg-sunk", row.undone && "text-faint")}>
               <td className={cn(td, "text-muted-foreground")}>{shortDate(row.date)}</td>
-              <td className={cn(td, row.undone && "line-through")}>{row.what}</td>
+              <td className={cn(td, row.undone && "line-through")}>
+                {row.what}
+                {row.oldPrices?.map((p, j) => (
+                  <span key={j} className="block text-xs text-muted-foreground">
+                    {l.oldPrice(rupees(p.from), longDate(istDay(p.at)))}
+                  </span>
+                ))}
+              </td>
               <td className={cn(td, "text-muted-foreground")}>{row.ref}</td>
               <td className={cn(td, "text-right tabular-nums")}>
                 {row.charged === 0n ? "" : row.charged < 0n ? <span className="text-primary-strong">{rupeesOf(row.charged)}</span> : rupeesOf(row.charged)}
@@ -949,6 +965,11 @@ function Side({ data, fees, studentId, onDialog }: { data: Summary; fees: Fees; 
                   <PlusIcon aria-hidden />
                   {t.plan.addCharge}
                 </button>
+                {fees.can.movePlan && record.status === "active" && ENROLLED.includes(data.student.enrollmentStatus ?? "") ? (
+                  <button type="button" className={btn.secSm} onClick={() => onDialog({ kind: "movePlan" })}>
+                    {correctionsCopy.move.button}
+                  </button>
+                ) : null}
                 {record.status === "active" ? (
                   <button type="button" className={btn.secSm} onClick={() => onDialog({ kind: "pause" })}>
                     {t.plan.pause}

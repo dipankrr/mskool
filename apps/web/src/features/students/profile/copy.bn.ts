@@ -288,7 +288,7 @@ export const profileCopyBn: Translation<ProfileCopyEn> = {
     titleEnrol: "ক্লাসে দিন",
     titleRoll: "রোল নম্বর বদল",
     description: "শুধু এই সেশনের জন্য।",
-    classLocked: "ফি বা নম্বর থাকলে ক্লাস বদলানো যায় না; তেমন হলে স্কুল সেটা মানবে না।",
+    classLocked: "সেকশন যখন খুশি বদলানো যায়। এই ক্লাসে নম্বর বা রিপোর্ট কার্ড থাকলে ক্লাস আর বদলানো যায় না।",
     cls: "ক্লাস",
     section: "সেকশন",
     noSection: "এখনও সেকশন নেই",

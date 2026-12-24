@@ -42,7 +42,7 @@ export class FeesWarningService {
       case "admission_date":
         return this.admissionDate(schoolId, edit);
       case "late_fee_rule":
-        return this.lateFeeRule(scope, schoolId, edit.ruleId);
+        return this.lateFeeRule(scope, schoolId, edit.ruleIds);
       case "retire_fee":
         return this.retireFee(schoolId, edit.feeHeadId);
       case "drop_months":
@@ -94,11 +94,11 @@ export class FeesWarningService {
     return NOTHING;
   }
 
-  /** Late fees owed today that nobody would be asked for once the rule is gone. */
-  private async lateFeeRule(scope: DataScope, schoolId: string, ruleId: string): Promise<FeeEditWarning> {
+  /** Late fees owed today that nobody would be asked for once these rules are gone. */
+  private async lateFeeRule(scope: DataScope, schoolId: string, ruleIds: string[]): Promise<FeeEditWarning> {
     const today = todayInIst();
     const rules = await feesService.listActiveLateFeeRules([atSchoolLevel(scope)]);
-    if (!rules.some((r) => r.id === ruleId)) return NOTHING;
+    if (!rules.some((r) => ruleIds.includes(r.id))) return NOTHING;
     const like = (rows: typeof rules): LateFeeRuleLike[] =>
       rows.map((r) => ({
         feeStructureId: r.feeStructureId,
@@ -111,7 +111,7 @@ export class FeesWarningService {
         effectiveTo: r.effectiveTo,
       }));
     const now = like(rules);
-    const then = like(rules.filter((r) => r.id !== ruleId));
+    const then = like(rules.filter((r) => !ruleIds.includes(r.id)));
     // Paid dues too: what their month was already charged counts against the rest.
     const rows = await db
       .select({ due: feeInstallments, structureId: studentFeeAssignments.feeStructureId })

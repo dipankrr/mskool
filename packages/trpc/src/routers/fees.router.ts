@@ -316,7 +316,7 @@ export const feesRouter = router({
     .query(({ ctx, input }) => feesWarningService.before(ctx.scope, input.edit)),
   /** The same for a corrected admission date, for whoever may edit the student. */
   beforeAdmissionDate: staffProcedure("student:update")
-    .input(z.object({ studentId: z.uuid(), admissionDate: z.iso.date(), ...schoolParent.shape }))
+    .input(z.object({ studentId: z.uuid(), admissionDate: z.iso.date().nullable(), ...schoolParent.shape }))
     .output(feeEditWarningSchema)
     .query(({ ctx, input }) =>
       feesWarningService.before(ctx.scope, { kind: "admission_date", studentId: input.studentId, admissionDate: input.admissionDate }),

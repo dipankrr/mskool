@@ -23,6 +23,7 @@ import {
   type PaymentMode,
 } from "../../lib/fees";
 import { feesCopy } from "../../lib/fees-copy";
+import { feesCorrectCopy } from "../../lib/fees-correct-copy";
 import { formatReadableDate } from "../../lib/format";
 import {
   formatMoney,
@@ -286,6 +287,7 @@ export function DueSheet({
     dueDate: string;
     status: string;
     cancelReason?: string | null;
+    priceHistory?: { from: string }[];
   };
   canManage: boolean;
   onClose: () => void;
@@ -306,6 +308,7 @@ export function DueSheet({
   const canWaive = neverPaid && has("fee_waiver:approve");
   const canCancel = neverPaid && canManage;
   const isCancelled = due.status === "cancelled";
+  const oldPrice = due.priceHistory?.at(-1)?.from;
   const canRestore = isCancelled && due.cancelReason === "staff" && canManage;
 
   const doRestore = async () => {
@@ -422,13 +425,20 @@ export function DueSheet({
               {words.dueOn(formatReadableDate(due.dueDate))}
             </ThemedText>
           ) : null}
+          {oldPrice ? (
+            <ThemedText variant="meta" testID="fees-due-price-was">
+              {feesCorrectCopy.priceWas(formatMoney(oldPrice))}
+            </ThemedText>
+          ) : null}
           {isCancelled ? (
             <ThemedText variant="meta">
               {feesCopy.everyDue.cancelledWhy[due.cancelReason ?? ""] ?? feesCopy.everyDue.cancelled}
             </ThemedText>
           ) : null}
           {isCancelled && due.cancelReason !== "staff" ? (
-            <ThemedText variant="meta">{words.oweAgainAutomatic}</ThemedText>
+            <ThemedText variant="meta">
+              {due.cancelReason === "moved" ? feesCorrectCopy.movedBack : words.oweAgainAutomatic}
+            </ThemedText>
           ) : null}
           {!isCancelled && !canWaive && !canCancel ? (
             <ThemedText variant="meta">{copy.fees.desk.waiveOnlyUnpaid}</ThemedText>

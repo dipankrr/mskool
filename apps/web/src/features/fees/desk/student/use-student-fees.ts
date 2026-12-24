@@ -10,6 +10,7 @@ import { errorMessage } from "@/lib/errors";
 import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
 
+import { canBillIn } from "../corrections/logic";
 import { monthShort, paise, shortDate } from "../format";
 
 type Outputs = inferRouterOutputs<AppRouter>;
@@ -68,6 +69,8 @@ export type LedgerRow = {
   received: bigint;
   balance: bigint;
   undone: boolean;
+  /** What a due cost before its price was corrected, oldest first. */
+  oldPrices?: Due["priceHistory"];
 };
 
 export function useStudentFees(studentId: string) {
@@ -80,6 +83,7 @@ export function useStudentFees(studentId: string) {
     concession: has("fee_waiver:create"),
     waive: has("fee_waiver:approve"),
     manage: has("student_fee_assignment:update"),
+    movePlan: has("student_fee_assignment:update") && canBillIn(activeSession),
     assign: has("student_fee_assignment:create"),
     approve: has("fee_payment:approve"),
     refund: has("fee_refund:create"),
@@ -213,7 +217,7 @@ export function ledgerRows(data: Summary, words: {
     const label = due.periodMonth ? `${name} · ${monthShort(feeMonthOf(due))}` : name;
     // The net already has a counter discount off; that has its own line, with its receipt.
     const charged = paise(due.netAmount) + paise(due.discountAmount);
-    lines.push({ date: due.dueDate, what: label, ref: "", charged, received: 0n, undone: false, order: 1 });
+    lines.push({ date: due.dueDate, what: label, ref: "", charged, received: 0n, undone: false, order: 1, oldPrices: due.priceHistory });
     if (due.paymentStatus === "waived") {
       const written = paise(due.netAmount) - paise(due.paidAmount);
       if (written > 0n) {
@@ -285,6 +289,7 @@ export function useStudentFeeWrites() {
       utils.fees.assignment.byStudent.invalidate(),
       utils.fees.subscription.list.invalidate(),
       utils.fees.matrix.list.invalidate(),
+      utils.fees.correct.oldPrices.invalidate(),
     ]);
   };
   const opts = { onError: (error: unknown) => toast.error(errorMessage(error)) };

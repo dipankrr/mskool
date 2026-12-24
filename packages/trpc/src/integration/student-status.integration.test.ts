@@ -9,6 +9,7 @@ import {
   dailyAttendanceStatus,
   studentAssignments,
   studentEnrollments,
+  notificationEvents,
   students,
 } from "@repo/db/schema";
 import { attendanceService, enrollmentService, studentService } from "@repo/services";
@@ -88,6 +89,7 @@ describe("student statuses and the roster", () => {
       .where(inArray(dailyAttendanceStatus.studentId, testStudents));
     await db.delete(attendanceSummary).where(inArray(attendanceSummary.studentId, testStudents));
     await db.delete(studentEnrollments).where(inArray(studentEnrollments.studentId, testStudents));
+    await db.delete(notificationEvents).where(inArray(notificationEvents.studentId, testStudents));
     await db
       .delete(students)
       .where(

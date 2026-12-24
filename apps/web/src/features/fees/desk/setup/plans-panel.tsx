@@ -13,11 +13,16 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Check, Pick, Text } from "@/features/students/profile/fields";
+import { todayIso } from "@/lib/format";
 import { isMoneyString } from "@/lib/money";
 import { trpc } from "@/lib/trpc/client";
 import { useCreateParam } from "@/lib/use-create-param";
 import { cn } from "@/lib/utils";
 
+import { useAskFirst, useBeforeEdit } from "../corrections/ask-first";
+import { correctionsCopy } from "../corrections/copy";
+import { firstPeriods, periodName } from "../corrections/logic";
+import { OldPricesNotice } from "../corrections/old-prices";
 import { longDate, monthShort, paise, rupees, rupeesOf } from "../format";
 import { Shell } from "../student/dialogs";
 import { Card, CardHead, Seg, Skeleton, Tag, btn, td, th } from "../ui";
@@ -332,6 +337,8 @@ function PlanView({
           </div>
         ) : null}
       </div>
+
+      {started && data.can.correct ? <OldPricesNotice planId={plan.id} scope={writes.scope()} /> : null}
 
       <table className="w-full border-separate border-spacing-0 text-[13.5px]">
         <thead>
@@ -707,11 +714,29 @@ function LineDialog({
   const [who, setWho] = useState<Line["whoPays"]>(line?.whoPays ?? "everyone");
   const options = trpc.fees.structure.periodOptions.useQuery({ ...writes.scope(), academicYearId: data.yearId, frequency: freq }, { staleTime: 5 * 60 * 1000 });
   const [keys, setKeys] = useState<string[] | null>(line && line.frequency === freq ? line.periods.map((p) => p.periodKey) : null);
-  const chosen = keys ?? (options.data ?? []).map((o) => o.key);
+  // A fee added to a plan already billing must not charge past months unasked.
+  const plan = data.structures?.find((s) => s.id === planId);
+  const billing = !line && Boolean(plan?.billingStartedAt);
+  const billed = data.desk?.structures.find((s) => s.id === planId)?.billedStudents ?? 0;
+  const today = todayIso();
+  const chosen = keys ?? firstPeriods(options.data ?? [], billing && freq !== "once", today);
+  const past = billing && freq !== "once" && (options.data ?? []).some((o) => o.startDate <= today && chosen.includes(o.key));
+  const n = correctionsCopy.newFee;
+  const first = useAskFirst();
+  const before = useBeforeEdit();
   const pending = writes.addLine.isPending || writes.updateLine.isPending;
   const valid = head && isMoneyString(amount.trim()) && chosen.length > 0;
 
-  const submit = async () => {
+  const dropped = async () => {
+    if (!line || line.periods.every((p) => chosen.includes(p.periodKey))) return null;
+    const would = await before.edit({ kind: "drop_months", lineId: line.id, keep: chosen });
+    const ask = correctionsCopy.ask.months;
+    return would.students > 0
+      ? { title: ask.title, body: ask.body(would.names.map(periodName).join(", "), would.students, rupees(would.amount)), confirm: ask.confirm }
+      : null;
+  };
+
+  const save = async () => {
     const body = { frequency: freq, amount: amount.trim(), whoPays: who, periodKeys: chosen };
     if (line) await writes.updateLine.mutateAsync({ ...writes.scope(), id: line.id, data: body });
     else await writes.addLine.mutateAsync({ ...writes.scope(), id: planId, data: { ...body, feeHeadId: head } });
@@ -720,12 +745,15 @@ function LineDialog({
     onClose();
   };
 
+  // In place of the form, which keeps what was typed for when they go back.
+  if (first.asking) return first.dialog;
+
   if (!line && heads.length === 0) {
     return <Shell title={w.add} body={w.noTypes} confirm={setupCopy.months.save} pending={false} disabled onClose={onClose} onSubmit={onClose} />;
   }
 
   return (
-    <Shell title={line ? w.edit : w.add} confirm={setupCopy.months.save} pending={pending} disabled={!valid} onClose={onClose} onSubmit={() => void submit().catch(() => undefined)}>
+    <Shell title={line ? w.edit : w.add} confirm={setupCopy.months.save} pending={pending || first.checking} disabled={!valid} onClose={onClose} onSubmit={() => void first.start(dropped, save)}>
       {line ? (
         <p className="text-[13.5px] font-semibold">{data.heads?.find((h) => h.id === line.feeHeadId)?.name}</p>
       ) : (
@@ -779,6 +807,12 @@ function LineDialog({
             );
           })}
         </div>
+        {billing ? (
+          <p className="text-[12.5px] text-muted-foreground">
+            {freq === "once" ? (who === "new_students" ? n.onceNew : billed ? n.once(billed) : null) : n.begun}
+          </p>
+        ) : null}
+        {past ? <p className="text-[12.5px] text-caution">{who === "new_students" ? n.pastNew : billed ? n.past(billed) : null}</p> : null}
       </div>
     </Shell>
   );

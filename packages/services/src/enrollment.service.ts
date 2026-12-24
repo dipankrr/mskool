@@ -863,7 +863,7 @@ export class EnrollmentService {
       }
       // A new section is news; a class corrected with no section yet is not.
       if (moved.sectionId && moved.sectionId !== enrollment.sectionId) {
-        await joinedSectionNotices(tx, { ...moved, sectionId: moved.sectionId }, true);
+        await joinedSectionNotices(tx, { ...moved, sectionId: moved.sectionId }, enrollment.sectionId !== null);
       }
       return moved;
     });

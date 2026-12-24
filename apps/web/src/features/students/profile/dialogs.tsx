@@ -16,6 +16,11 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { DeskDialog, btn } from "@/features/academics/desk/ui";
+import { useAskFirst, useBeforeEdit } from "@/features/fees/desk/corrections/ask-first";
+import { correctionsCopy } from "@/features/fees/desk/corrections/copy";
+import { PlaceFeeStep, usePlaceFees } from "@/features/fees/desk/corrections/place-fee-step";
+import { useRefreshFees } from "@/features/fees/desk/corrections/refresh";
+import { rupees } from "@/features/fees/desk/format";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
 import { intlLocale } from "@/lib/i18n";
@@ -120,10 +125,21 @@ export function EditStudentDialog({
   const update = trpc.student.update.useMutation();
   const changeNo = trpc.student.changeAdmissionNumber.useMutation();
   const deactivate = trpc.student.deactivate.useMutation();
-  const pending = update.isPending || changeNo.isPending;
+  const first = useAskFirst();
+  const before = useBeforeEdit();
+  const pending = first.checking || update.isPending || changeNo.isPending;
 
   const set = (key: keyof Form) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
   const valid = form.firstName.trim() && form.lastName.trim() && form.dateOfBirth;
+
+  // A corrected admission date can make them a newcomer, who pays fees others don't.
+  async function addedFees() {
+    const date = form.admissionDate.trim();
+    if (date === toForm(student).admissionDate) return null;
+    const would = await before.admissionDate(student.id, date || null);
+    const ask = correctionsCopy.ask.admission;
+    return would.students > 0 ? { title: ask.title, body: ask.body(would.names.join(", "), rupees(would.amount)), confirm: ask.confirm } : null;
+  }
 
   async function save() {
     const original = toForm(student);
@@ -161,7 +177,8 @@ export function EditStudentDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      {first.dialog}
+      <Dialog open={open && !first.asking} onOpenChange={onOpenChange}>
         <DialogContent className="max-h-[calc(100vh-48px)] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{c.edit.title}</DialogTitle>
@@ -170,7 +187,7 @@ export function EditStudentDialog({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (valid) void save();
+              if (valid) void first.start(addedFees, save);
             }}
             className="grid gap-5"
           >
@@ -426,7 +443,27 @@ export function PlaceDialog({
   };
   const create = trpc.enrollment.create.useMutation(done);
   const assign = trpc.enrollment.assignSection.useMutation(done);
-  const move = trpc.enrollment.move.useMutation(done);
+  const refreshFees = useRefreshFees();
+  const fees = usePlaceFees({
+    studentId,
+    yearId: data.yearId,
+    from: enrollment,
+    classId,
+    sectionId,
+    enabled: open && (mode === "move" || mode === "place"),
+  });
+  const move = trpc.enrollment.move.useMutation({
+    onSuccess: async () => {
+      refreshFees();
+      await done.onSuccess();
+    },
+    onError: (error: unknown) => {
+      done.onError(error);
+      // The amounts may have moved on, or the save landed and its reply was lost.
+      if (fees.planId) fees.move.refetch();
+      void refresh();
+    },
+  });
   const update = trpc.enrollment.update.useMutation(done);
   const pending = create.isPending || assign.isPending || move.isPending || update.isPending;
 
@@ -446,19 +483,19 @@ export function PlaceDialog({
       return;
     } else if (mode === "roll") {
       update.mutate({ ...scopeArgs(), id: enrollment.id, data: { rollNumber: rollValue ?? null } });
-    } else if (mode === "place" && !enrollment.sectionId && classId === enrollment.classId) {
+    } else if (mode === "place" && !fees.feePlan && !enrollment.sectionId && classId === enrollment.classId) {
       if (!sectionId) return;
       assign.mutate({ ...scopeArgs(), id: enrollment.id, sectionId, rollNumber: rollValue });
     } else {
-      move.mutate({ ...scopeArgs(), id: enrollment.id, toClassId: classId, toSectionId: sectionId || undefined, rollNumber: rollValue });
+      move.mutate({ ...scopeArgs(), id: enrollment.id, toClassId: classId, toSectionId: sectionId || undefined, rollNumber: rollValue, feePlan: fees.feePlan });
     }
   }
 
-  const canSubmit = mode === "roll" || (Boolean(classId) && (mode !== "place" || Boolean(sectionId)));
+  const canSubmit = mode === "roll" || (Boolean(classId) && (mode !== "place" || Boolean(sectionId)) && (mode === "enrol" || fees.ready));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className={fees.wide ? "sm:max-w-xl" : undefined}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{mode === "move" ? c.place.classLocked : c.place.description}</DialogDescription>
@@ -495,6 +532,15 @@ export function PlaceDialog({
             </>
           ) : null}
           <Text id="place-roll" label={c.place.roll} placeholder={c.place.rollPlaceholder} value={roll} onChange={setRoll} maxLength={20} />
+          {fees.shown ? (
+            <div className="-mx-1 grid max-h-[42vh] gap-4 overflow-y-auto px-1">
+              <PlaceFeeStep
+                fees={fees}
+                className={data.classes.find((k) => k.id === classId)?.name ?? ""}
+                sectionName={sectionOptions.find((s) => s.value === sectionId)?.label ?? null}
+              />
+            </div>
+          ) : null}
           <Footer pending={pending} disabled={!canSubmit} label={pending ? c.place.saving : c.place.save} onCancel={() => onOpenChange(false)} />
         </form>
       </DialogContent>

@@ -45,7 +45,7 @@ const EN_SHORT = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep",
 export function localMonthLabel(label: string): string {
   const i = EN_SHORT.indexOf(label.slice(0, 3).toLowerCase());
   if (i < 0) return label;
-  return label.length <= 4 ? (MONTHS[i] ?? label) : (LONG[i] ?? label);
+  return label.length <= 3 ? (MONTHS[i] ?? label) : (LONG[i] ?? label);
 }
 
 /** `2026-10` → `October`. */
