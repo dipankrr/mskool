@@ -267,6 +267,18 @@ describe("away for two reasons at once", () => {
     expect((await future(k.id)).length).toBe(9);
   }, 60_000);
 
+  it("paused until the 28th, then left from the 21st: the month in between isn't owed", async () => {
+    const k = await kid("Overlap");
+    await all(k);
+    on("2026-04-20");
+    await feesBillingService.setAssignmentStatus(w.scope, k.assignmentId, "suspended");
+    on("2026-05-28");
+    await feesBillingService.setAssignmentStatus(w.scope, k.assignmentId, "active");
+    expect((await dueOf(k.id, "2026-05")).paymentStatus).toBe("unpaid");
+    await enrollmentService.leaveEnrollment(w.scope, w.adminId, k.enrollmentId, { to: "withdrawn", leftOn: "2026-05-21" });
+    expect((await dueOf(k.id, "2026-05")).paymentStatus).toBe("cancelled");
+  }, 60_000);
+
   it("paused, left, rejoined, restored: the months ahead are owed", async () => {
     const k = await kid("PauseLeaveBack");
     await all(k);
@@ -419,6 +431,18 @@ describe("the monthly run keeps going", () => {
     expect(ends[0]).not.toContain("2026-07");
     expect(ends[0]).not.toContain("2026-08");
     expect(ends[0]).toContain("2026-09");
+  }, 60_000);
+});
+
+describe("what the screen showed is what is saved", () => {
+  it("a payment whose total changed under the cashier is refused, and nothing is saved", async () => {
+    const k = await kid("Shown");
+    on("2026-04-20");
+    const april = await dueOf(k.id, "2026-04");
+    const lines = [{ installmentId: april.id, amount: "1000.00" }];
+    await expect(pay(k.id, lines, { expectedTotal: "1000.00" })).rejects.toThrow(/total is now ₹1050\.00.*late fee of ₹50\.00/);
+    expect((await dueOf(k.id, "2026-04")).paymentStatus).toBe("unpaid");
+    expect((await pay(k.id, lines, { expectedTotal: "1050.00" })).totalAmount).toBe("1050.00");
   }, 60_000);
 });
 

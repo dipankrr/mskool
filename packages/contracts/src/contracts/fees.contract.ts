@@ -620,6 +620,12 @@ export const recordPaymentSchema = z.object({
   discountReason: z.string().min(1).max(255).nullish(),
   // Forgive the late fee on this payment. Needs the concession permission.
   waiveLateFee: z.boolean().optional(),
+  /**
+   * The total the screen showed, late fee included. When sent, a payment that
+   * would be saved at any other total is refused, so the receipt always says what
+   * the family was told.
+   */
+  expectedTotal: money.nullish(),
   transactionReference: z.string().min(1).max(150).nullish(),
   bankName: z.string().min(1).max(100).nullish(),
   chequeDate: isoDate.nullish(),

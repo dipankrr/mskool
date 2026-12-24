@@ -273,6 +273,8 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
       },
       needRef: "আগে রেফারেন্স দিন।",
       needCheque: "চেকের নম্বর আর ব্যাংক দিতে হবে।",
+      discountTooBig: "এই সেশনের যে ফি নেওয়া হচ্ছে, ছাড় তার চেয়ে বেশি। গত সেশনের বাকিতে ছাড় দেওয়া যায় না।",
+      quoteFailed: "লেট ফি হিসাব করা যায়নি। আবার চেষ্টা করুন",
       saving: "সেভ হচ্ছে…",
     },
     done: {

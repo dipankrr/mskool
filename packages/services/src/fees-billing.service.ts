@@ -298,7 +298,9 @@ export async function syncConcessionLedger(
 
 /**
  * Cancels an assignment's never-paid dues whose period starts after `after`,
- * saying why. One-off charges are never touched (decision 6).
+ * saying why. One-off charges are never touched (decision 6). A period this
+ * absence joins up with an earlier one to cover whole goes too: paused until the
+ * 28th, then marked left from the 21st, the student was never back that month.
  */
 async function cancelDuesStartingAfter(
   exec: Executor,
@@ -324,7 +326,10 @@ async function cancelDuesStartingAfter(
     .orderBy(asc(feeInstallments.id))
     .for("update");
   const spans = await periodSpans(exec, assignment.academicYearId, open);
-  const ids = open.filter((d) => (spans.get(d.id)?.startDate ?? "") > after).map((d) => d.id);
+  const away = reason === "service_stopped" ? [] : await awayNow(exec, assignment.id);
+  const gone = (d: { id: string; periodKey: string }, span: { startDate: string; endDate: string } | undefined) =>
+    span !== undefined && (span.startDate > after || (d.periodKey !== "once" && wholeInsideAway(span, away)));
+  const ids = open.filter((d) => gone(d, spans.get(d.id))).map((d) => d.id);
   if (ids.length > 0) {
     await exec
       .update(feeInstallments)
@@ -333,7 +338,7 @@ async function cancelDuesStartingAfter(
   }
   // Time away: a period ahead that is already part paid isn't cancelled (money
   // is on it), but the rest of it isn't owed either.
-  if (reason === "left" || reason === "paused") {
+  if (reason === "left" || reason === "paused" || reason === "record_cancelled") {
     const partial = await exec
       .select()
       .from(feeInstallments)
@@ -348,7 +353,7 @@ async function cancelDuesStartingAfter(
       .for("update");
     const partialSpans = await periodSpans(exec, assignment.academicYearId, partial);
     for (const due of partial) {
-      if ((partialSpans.get(due.id)?.startDate ?? "") > after) await writeOffAway(exec, due, reason);
+      if (gone(due, partialSpans.get(due.id))) await writeOffAway(exec, due, reason);
     }
   }
   if (ids.length > 0) await syncConcessionLedger(exec, assignment.id);
@@ -382,7 +387,7 @@ async function writeOffAway(
     amount: fromCents(rest),
     referenceId: due.id,
     referenceTable: "fee_installments",
-    description: `Not owed: ${reason === "left" ? "left" : "paused"} for all of ${due.description ?? due.periodKey}`,
+    description: `Not owed: ${reason === "left" ? "left" : reason === "paused" ? "paused" : "billing cancelled"} for all of ${due.description ?? due.periodKey}`,
     transactionDate: todayInIst(),
   });
 }
@@ -480,7 +485,7 @@ async function reopenDuesCancelledFor(
       .where(inArray(feeInstallments.id, ids));
     await cancelIfStillAway(exec, assignment, ids);
   }
-  if (reason === "left" || reason === "paused") await undoAwayWriteOffs(exec, assignment, backOn);
+  if (reason === "left" || reason === "paused" || reason === "record_cancelled") await undoAwayWriteOffs(exec, assignment, backOn);
   await syncConcessionLedger(exec, assignment.id);
   return ids.length;
 }
@@ -535,6 +540,23 @@ export async function cancelIfStillAway(
       .set({ paymentStatus: "cancelled", cancelReason: reason, cancelledAt: new Date() })
       .where(inArray(feeInstallments.id, ids));
   }
+}
+
+/** Every span this record's student has been away, still away included. */
+async function awayNow(exec: Executor, assignmentId: string) {
+  const [row] = await exec
+    .select({
+      pauses: studentFeeAssignments.pauses,
+      leftOn: studentEnrollments.leftOn,
+      leavingHistory: studentEnrollments.leavingHistory,
+    })
+    .from(studentFeeAssignments)
+    .innerJoin(studentEnrollments, eq(studentEnrollments.id, studentFeeAssignments.enrollmentId))
+    .where(eq(studentFeeAssignments.id, assignmentId));
+  if (!row) return [];
+  const away = awayRangesOf(row.leavingHistory, row.pauses);
+  if (row.leftOn) away.push({ from: row.leftOn, to: null });
+  return away;
 }
 
 /** Time away from leaving history and billing pauses, as the planner reads it. */
@@ -2118,6 +2140,19 @@ export class FeesBillingService {
    */
   async setNewStudent(scope: DataScope, assignmentId: string, isNewStudent: boolean) {
     return db.transaction(async (tx) => {
+      // The enrollment first, then the fee record: the order leaving and
+      // rejoining take them, so the two can't block each other.
+      const [record] = await tx
+        .select({ enrollmentId: studentFeeAssignments.enrollmentId })
+        .from(studentFeeAssignments)
+        .where(eq(studentFeeAssignments.id, assignmentId));
+      if (record) {
+        await tx
+          .select({ id: studentEnrollments.id })
+          .from(studentEnrollments)
+          .where(eq(studentEnrollments.id, record.enrollmentId))
+          .for("no key update");
+      }
       const [assignment] = await tx
         .select()
         .from(studentFeeAssignments)

@@ -1079,8 +1079,12 @@ export class FeesDashboardService {
           total: sql<string>`coalesce(sum(${feeRefunds.refundAmount}) filter (where ${feeRefunds.refundDate} between ${monthStart} and ${monthEnd}), 0)::text`,
         })
         .from(feeRefunds)
+        // Only refunds on receipts still counted above: one refunded in part and
+        // then reversed is out of the total already.
+        .innerJoin(feePayments, eq(feePayments.id, feeRefunds.originalPaymentId))
         .where(
           and(
+            eq(feePayments.paymentStatus, "cleared"),
             eq(feeRefunds.academicYearId, session.id),
             scopeWhere(scopes.map(atSchoolLevel), REFUND_SCOPE),
           ),

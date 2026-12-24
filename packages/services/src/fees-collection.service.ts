@@ -636,6 +636,14 @@ export class FeesCollectionService {
       // locks before opening-balance locks, so the order is global.
       const priced = await this.lockAndPrice(tx, scope, schoolId, input);
       const lateFeeCents = priced.lateFeeCents;
+      if (input.expectedTotal && toCents(input.expectedTotal) !== allocationCents + lateFeeCents) {
+        throw refuse(
+          "CONFLICT",
+          `The total is now ₹${fromCents(allocationCents + lateFeeCents)}${
+            lateFeeCents > 0n ? `, with a late fee of ₹${fromCents(lateFeeCents)}` : ""
+          }. Nothing was saved. Check the amount and save again.`,
+        );
+      }
       await this.lockOpeningBalances(tx, schoolId, input, openingAllocations);
       assertMoneyDate("The payment date", input.paymentDate, session);
 

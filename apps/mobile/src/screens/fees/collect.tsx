@@ -578,6 +578,7 @@ export function CollectPaymentScreen() {
             ? discountReason.trim()
             : null,
           waiveLateFee,
+          expectedTotal: grandTotal,
           allocations: allocations
             .filter(
               (entry) =>
@@ -625,6 +626,11 @@ export function CollectPaymentScreen() {
       });
     } catch (cause) {
       setError(cause);
+      // A refusal means the dues or the late fee changed under this screen: load
+      // them again, so what it asks for next is what will be saved.
+      void quote.refetch();
+      void dues.refetch();
+      if (canReadOpenings) void openings.refetch();
     }
   };
 
@@ -1386,7 +1392,8 @@ export function CollectPaymentScreen() {
                 }
                 variant="primary"
                 size="compact"
-                loading={record.isPending}
+                // The total isn't known until the late fee is in.
+                loading={record.isPending || quote.isLoading}
                 onPress={() => void confirm()}
                 testID="fee-collect-confirm"
               />

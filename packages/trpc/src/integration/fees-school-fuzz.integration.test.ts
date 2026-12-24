@@ -93,7 +93,7 @@ function prng(seed: number) {
 function isRefusal(error: unknown) {
   if (!(error instanceof Error)) return false;
   // The student services refuse with a plain sentence.
-  return error.name === "ServiceRefusal" || /^(This student is already with|A leaving date|An enrollment cannot|A student who)/.test(error.message);
+  return error.name === "ServiceRefusal" || /^(This student is already with|A leaving date|An enrollment cannot|This enrollment changed state|A student who)/.test(error.message);
 }
 
 beforeAll(() => {
@@ -373,6 +373,13 @@ async function screenBreaks(w: World): Promise<string[]> {
   const refunds = await db.select().from(feeRefunds).where(eq(feeRefunds.schoolId, w.schoolId));
   const taken = sum(payments.filter(standing), (p) => c(p.amount) + c(p.lateFeeAmount));
   eqs("Receipts taken", c(receipts.taken), taken);
+  const month = today.slice(0, 7);
+  const inMonth = sum(payments.filter((p) => p.paymentStatus === "cleared" && p.paymentDate.startsWith(month)), (p) => c(p.amount) + c(p.lateFeeAmount));
+  const outMonth = sum(
+    refunds.filter((x) => x.refundDate.startsWith(month) && payments.some((p) => p.id === x.originalPaymentId && p.paymentStatus === "cleared")),
+    (x) => c(x.refundAmount),
+  );
+  eqs("Overview collected this month", c(overview.collectedThisMonth), Math.max(0, inMonth - outMonth));
   eqs("Receipts refunded", c(receipts.refunded), sum(refunds, (x) => c(x.refundAmount)));
   eqs("Ledger net cash", c(ledger.moneyIn) - c(ledger.moneyOut), taken - sum(refunds.filter((x) => payments.some((p) => p.id === x.originalPaymentId && standing(p))), (x) => c(x.refundAmount)));
 
@@ -415,6 +422,7 @@ describe("a small school at random", () => {
       on(today);
       const w = await makeSchool(seed, rand);
       const steps: string[] = [];
+      let atOnce = false;
       const why = () => `@@ seed ${seed} (${JSON.stringify(w.rule)}):\n  ${steps.join("\n  ")}`;
       await w.kid(START, false, true);
       await w.kid(START, true, true);
@@ -444,12 +452,12 @@ describe("a small school at random", () => {
           >[1],
           w.adminId,
         );
-        if (!extra.waiveLateFee && c(quote.lateFeeAmount) !== c(p.lateFeeAmount)) {
+        if (!atOnce && !extra.waiveLateFee && c(quote.lateFeeAmount) !== c(p.lateFeeAmount)) {
           throw new Error(`BUG quoted late fee ${quote.lateFeeAmount}, charged ${p.lateFeeAmount}`);
         }
         const paidDues = before.filter((d) => cash.some((a) => a.installmentId === d.id));
         const anyLate = paidDues.some((d) => addDays(d.dueDate, w.rule.gracePeriodDays) < date && !d.lateFeeExempt);
-        if (c(p.lateFeeAmount) > 0 && !anyLate) {
+        if (!atOnce && c(p.lateFeeAmount) > 0 && !anyLate) {
           throw new Error(
             `BUG late fee ${p.lateFeeAmount} on ${date} for dues not late: ${paidDues.map((d) => `${d.description} due ${d.dueDate}`).join(", ")}`,
           );
@@ -716,7 +724,10 @@ describe("a small school at random", () => {
         async (kid) => {
           const pair = [pick(alone) ?? "leave", pick(alone) ?? "payBasket"];
           steps.push(`  ${pair.join(" + ")}`);
+          // The dues may rightly change between this step's quote and its save.
+          atOnce = true;
           const both = await Promise.allSettled(pair.map((n) => actions[n]?.[1](kid)));
+          atOnce = false;
           const crash = both.find((x) => x.status === "rejected" && !isRefusal(x.reason));
           if (crash?.status === "rejected") throw crash.reason;
         },

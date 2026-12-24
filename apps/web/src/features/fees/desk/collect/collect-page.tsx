@@ -447,8 +447,12 @@ function Desk({
 
   const amount = parseRupees(amountText) ?? -1n;
   const discount = discountOn ? (parseRupees(discountText) ?? -1n) : 0n;
-  const badDiscount = discount < 0n || discount > (amount > 0n ? amount : 0n);
-  const result = allocate(visible, ticked, amount > 0n && !badDiscount ? amount - discount : 0n, badDiscount ? 0n : discount);
+  const overDiscount = discount < 0n || discount > (amount > 0n ? amount : 0n);
+  const result = allocate(visible, ticked, amount > 0n && !overDiscount ? amount - discount : 0n, overDiscount ? 0n : discount);
+  // A discount comes off this session's fees only, so one bigger than the fees
+  // being paid has nowhere to go: the receipt would be for more than the screen says.
+  const strandedDiscount = result.discountLeft > 0n;
+  const badDiscount = overDiscount || strandedDiscount;
   const dueAllocs = result.allocations.filter((a) => a.item.kind === "due" && a.amount > 0n);
   const prevAllocs = result.allocations.filter((a) => a.item.kind === "prev" && a.amount > 0n);
   const discounts = result.allocations.filter((a) => a.discount > 0n);
@@ -465,6 +469,8 @@ function Desk({
     },
     { enabled: can.collect && dueAllocs.length > 0 && !done, staleTime: 10 * 1000, placeholderData: (prev) => prev, retry: false },
   );
+  // Until the late fee for exactly these months is in, the total isn't known.
+  const quoting = dueAllocs.length > 0 && (quote.isPlaceholderData || !quote.data);
   const lateQuoted = dueAllocs.length ? paise(quote.data?.lateFeeAmount ?? "0") : 0n;
   const late = forgive ? 0n : lateQuoted;
   // Over-typed money isn't fees: the summary shows only what the ticked months
@@ -489,6 +495,7 @@ function Desk({
     badDiscount ||
     (discountOn && discount > 0n && discountReason.trim().length < 1) ||
     modeNeeds ||
+    quoting ||
     total <= 0n ||
     busy !== null;
 
@@ -564,6 +571,7 @@ function Desk({
           discounts: discounts.length ? discounts.map((a) => ({ installmentId: a.item.id, amount: fromPaise(a.discount) })) : undefined,
           discountReason: discounts.length ? discountReason.trim() : undefined,
           waiveLateFee: forgive && lateQuoted > 0n ? true : undefined,
+          expectedTotal: fromPaise(total),
           transactionReference: ref.trim() || null,
           bankName: bank.trim() || null,
           chequeDate: mode === "cheque" && chequeDate ? chequeDate : null,
@@ -586,6 +594,7 @@ function Desk({
       toast.error(errorMessage(error));
       // A refusal usually means the dues changed under this screen (paid in
       // another tab or on a phone); reload so staff see what is left.
+      void utils.fees.payment.quote.invalidate();
       await writes.refresh();
     } finally {
       setBusy(null);
@@ -984,6 +993,12 @@ function Desk({
               <kbd className="ml-1 rounded border border-transparent bg-white/20 px-1.5 text-[11px] font-semibold">Ctrl ↵</kbd>
             </button>
             {modeNeeds ? <p className="mt-1.5 text-center text-xs text-caution">{t.pay.needCheque}</p> : null}
+            {strandedDiscount ? <p className="mt-1.5 text-center text-xs text-caution">{t.pay.discountTooBig}</p> : null}
+            {quoting && quote.isError ? (
+              <button type="button" className={cn(btn.link, "mx-auto mt-1.5 block text-xs")} onClick={() => void quote.refetch()}>
+                {t.pay.quoteFailed}
+              </button>
+            ) : null}
           </div>
         </>
       )}

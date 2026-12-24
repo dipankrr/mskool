@@ -275,6 +275,8 @@ export const feesCopyEn = {
       } as Record<string, string>,
       needRef: "Add the reference first.",
       needCheque: "A cheque needs its number and bank.",
+      discountTooBig: "The discount is more than this session's fees being paid. Last session's dues can't take one.",
+      quoteFailed: "The late fee couldn't be worked out. Try again",
       saving: "Saving…",
     },
     done: {
