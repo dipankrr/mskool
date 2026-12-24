@@ -40,7 +40,7 @@ type Typing = { el: HTMLElement; target: CanvasTarget; before: string };
 export function SitePreview() {
   const [draft, setDraft] = useState<Extract<ToCanvas, { type: "mskool:draft" }> | null>(null);
   const [drawn, setDrawn] = useState(0);
-  const [bar, setBar] = useState<{ index: number; top: number; height: number } | null>(null);
+  const [bar, setBar] = useState<{ index: number; top: number; height: number; clear: number; under: number } | null>(null);
   const alone = useSyncExternalStore(noChange, () => window.parent === window, () => false);
   const root = useRef<HTMLDivElement>(null);
   const typing = useRef<Typing | null>(null);
@@ -90,7 +90,15 @@ export function SitePreview() {
     if (!el) return setBar(null);
     // The section itself, not its wrapper: a section may pull itself upward.
     const box = (el.firstElementChild ?? el).getBoundingClientRect();
-    setBar({ index, top: box.top + window.scrollY, height: box.height });
+    const top = box.top + window.scrollY;
+    // The site's header floats over the page. Its place before scrolling is
+    // under whatever stands above it; once stuck, only its own height counts.
+    const header = root.current?.querySelector<HTMLElement>("header");
+    const nav = header?.querySelector("nav")?.getBoundingClientRect();
+    const above = header?.previousElementSibling?.getBoundingClientRect().bottom ?? header?.parentElement?.getBoundingClientRect().top ?? 0;
+    const drop = header && nav ? nav.bottom - header.getBoundingClientRect().top : 0;
+    const stuck = header ? (parseFloat(getComputedStyle(header).top) || 0) + drop : 0;
+    setBar({ index, top, height: box.height, clear: stuck + 8, under: Math.max(12, above + window.scrollY + drop + 8 - top) });
   }, []);
   const barIndex = bar?.index;
   useLayoutEffect(() => {
@@ -200,6 +208,8 @@ export function SitePreview() {
       }}
     >
       <style>{`
+        /* A phone's scrollbar takes no room. */
+        @media (max-width:600px){html{scrollbar-width:none}}
         [data-section-index],[data-region]{cursor:pointer}
         [data-cpath]:not([data-typing]):hover{outline:2px solid #2E6BE6;outline-offset:3px}
         [data-typing]{outline:2px solid #2E6BE6;outline-offset:3px;cursor:text}
@@ -208,7 +218,7 @@ export function SitePreview() {
       {site}
       {bar ? (
         <div data-canvas-tools className="pointer-events-none absolute inset-x-0 z-[45] font-sans shadow-[inset_0_0_0_2px_#2E6BE6]" style={{ top: bar.top, height: bar.height }}>
-          <div className="pointer-events-auto sticky top-24 ml-auto mr-3 mt-3 flex w-fit origin-top-right gap-0.5 rounded-lg bg-[#1D2939] p-1 shadow-lg" style={{ transform: `scale(${scale})` }}>
+          <div className="pointer-events-auto sticky ml-auto mr-3 flex w-fit origin-top-right gap-0.5 rounded-lg bg-[#1D2939] p-1 shadow-lg" style={{ top: bar.clear, marginTop: bar.under, transform: `scale(${scale})` }}>
             <button type="button" className={tool} aria-label={t.moveUp} title={t.moveUp} onClick={() => act("up", bar.index)}><ArrowUp className="size-4" /></button>
             <button type="button" className={tool} aria-label={t.moveDown} title={t.moveDown} onClick={() => act("down", bar.index)}><ArrowDown className="size-4" /></button>
             <button type="button" className={tool} aria-label={t.duplicate} title={t.duplicate} onClick={() => act("copy", bar.index)}><Copy className="size-4" /></button>

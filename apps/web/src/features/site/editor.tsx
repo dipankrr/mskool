@@ -376,8 +376,8 @@ export function SiteEditor({ site }: { site: SiteRow }) {
                 ]} />
               </span>
             </div>
-            <div className={cn("min-h-0 flex-1 bg-sunk", device === "phone" && "grid place-items-center py-3")}>
-              <SiteFrame ref={frame} title={t.frame} content={content} page={here} width={device === "phone" ? 390 : 1280} edit={canEdit} onMessage={onCanvas} className={device === "phone" ? "h-full w-[390px] max-w-full rounded-[22px] border-4 border-foreground" : "size-full"} />
+            <div className={cn("min-h-0 flex-1 bg-sunk", device === "phone" && "flex items-center justify-center p-4")}>
+              <SiteFrame ref={frame} title={t.frame} content={content} page={here} width={device === "phone" ? 390 : 1280} edit={canEdit} onMessage={onCanvas} className={device === "phone" ? "aspect-[390/844] h-full max-h-[844px] max-w-full rounded-[22px] ring-4 ring-foreground" : "size-full"} />
             </div>
           </div>
         </div>
