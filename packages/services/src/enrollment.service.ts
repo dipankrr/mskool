@@ -2,10 +2,12 @@ import { byRoll } from "./roll-order";
 import { atSchoolLevel } from "./academic.service";
 import { ENROLLED_STATUSES, todayInIst, type LeftStatus } from "./enrollment-status";
 import { feesBillingService } from "./fees-billing.service";
+import { feesCorrectionService } from "./fees-correction.service";
 import { invalidateUserAuthCache, scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
 import type {
   CreateEnrollmentInput,
   LeaveEnrollmentInput,
+  MovePlanInput,
   UpdateEnrollmentInput,
 } from "@repo/contracts";
 import { db } from "@repo/db";
@@ -203,8 +205,9 @@ export async function assertRollNumberFree(
 async function classCorrectionBlocker(
   tx: Tx,
   enrollment: { id: string; studentId: string; academicYearId: string },
+  feesMove: boolean,
 ): Promise<string | null> {
-  const [fee] = await tx
+  const [fee] = feesMove ? [] : await tx
     .select({ id: studentFeeAssignments.id })
     .from(studentFeeAssignments)
     .where(
@@ -741,13 +744,20 @@ export class EnrollmentService {
    *
    * A class correction is refused once the class has been priced or marked
    * for this session: fees are set per class, and marks and report cards are
-   * stored against it. The child's subject choices hang off the old class's
+   * stored against it. (With `feePlan` their fees move along, so being billed
+   * is no reason to refuse.) The child's subject choices hang off the old class's
    * subjects, so a correction clears them (recorded as cleared by the actor).
    */
   async moveEnrollment(
     scope: DataScope,
     enrollmentId: string,
-    input: { classId: string; sectionId: string | null; rollNumber?: string },
+    input: {
+      classId: string;
+      sectionId: string | null;
+      rollNumber?: string;
+      /** Moves their fees to the new class or section's plan in the same save. */
+      feePlan?: MovePlanInput & { expected?: string };
+    },
     actorUserId: string | null = null,
   ) {
     const schoolId = scope.schoolId;
@@ -822,7 +832,7 @@ export class EnrollmentService {
       }
 
       if (input.classId !== enrollment.classId) {
-        const blocker = await classCorrectionBlocker(tx, enrollment);
+        const blocker = await classCorrectionBlocker(tx, enrollment, input.feePlan !== undefined);
         if (blocker) throw new ServiceRefusal("CONFLICT", blocker);
         await clearSubjectChoices(tx, enrollment, actorUserId);
       }
@@ -845,6 +855,11 @@ export class EnrollmentService {
         .returning();
       if (!moved) {
         throw new ServiceRefusal("CONFLICT", "This student changed a moment ago. Refresh and try again.");
+      }
+      if (input.feePlan) {
+        await feesCorrectionService.moveWithin(tx, scope, moved.id, input.feePlan, actorUserId, {
+          expected: input.feePlan.expected,
+        });
       }
       // A new section is news; a class corrected with no section yet is not.
       if (moved.sectionId && moved.sectionId !== enrollment.sectionId) {

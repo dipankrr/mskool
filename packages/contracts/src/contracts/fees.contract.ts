@@ -1174,6 +1174,116 @@ export const feeCheckMarkSchema = z.object({
 });
 export type FeeCheckMark = z.infer<typeof feeCheckMarkSchema>;
 
+/** Dues made before their plan's price was changed (fee rules R5). */
+export const oldPricesSchema = z.object({
+  fees: z.array(
+    z.object({
+      feeHeadId: z.uuid(),
+      name: z.string(),
+      periods: z.array(
+        z.object({
+          periodKey: z.string(),
+          label: z.string(),
+          dues: z.number().int(),
+          students: z.number().int(),
+          /** What families owe for these dues in all, now and corrected. */
+          before: z.string(),
+          after: z.string(),
+        }),
+      ),
+    }),
+  ),
+  /** Not changed by the correction: a person has to look. */
+  left: z.array(
+    z.object({
+      studentId: z.uuid(),
+      name: z.string(),
+      place: z.string(),
+      fee: z.string(),
+      period: z.string(),
+      why: z.enum(["paid", "paid_more", "discount", "waived"]),
+      paid: z.string(),
+      was: z.string(),
+      now: z.string(),
+    }),
+  ),
+  leftCount: z.number().int(),
+});
+export type OldPrices = z.infer<typeof oldPricesSchema>;
+
+export const correctPricesSchema = z.object({
+  periods: z.array(z.object({ feeHeadId: z.uuid(), periodKey: z.string().max(60) })).min(1).max(1000),
+  /** What the screen showed, so nobody confirms one thing and saves another. */
+  expected: z.object({ dues: z.number().int(), after: z.string() }),
+});
+export type CorrectPricesInput = z.infer<typeof correctPricesSchema>;
+
+/** Where a student's fees could move to, and from which day. */
+export const planChoicesSchema = z.object({
+  /** Null when the student has no live fee record. */
+  current: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  /** The plan the class and section say, when one does. */
+  suggestedId: z.uuid().nullable(),
+  plans: z.array(z.object({ id: z.uuid(), name: z.string(), started: z.boolean() })),
+});
+export type PlanChoices = z.infer<typeof planChoicesSchema>;
+
+export const movePlanSchema = z.object({
+  feeStructureId: z.uuid(),
+  /** The first day the new plan prices; null for the whole session. */
+  startsOn: z.iso.date().nullable(),
+  /** One-time fees of the new plan this student shouldn't pay. */
+  skipHeads: z.array(z.uuid()).max(100).default([]),
+});
+export type MovePlanInput = z.infer<typeof movePlanSchema>;
+
+export const movePlanPreviewSchema = z.object({
+  from: z.object({ id: z.uuid(), name: z.string() }),
+  to: z.object({ id: z.uuid(), name: z.string() }),
+  /** Days both plans begin a period on. The first one is the whole session (null). */
+  starts: z.array(z.object({ startsOn: z.iso.date().nullable(), day: z.iso.date() })),
+  /** The start this preview is for. */
+  startsOn: z.iso.date().nullable(),
+  /** Unpaid now, and after, over the dues made so far. */
+  dueBefore: z.string(),
+  dueAfter: z.string(),
+  /** The whole session, made or not. */
+  sessionBefore: z.string(),
+  sessionAfter: z.string(),
+  changes: z.array(
+    z.object({
+      name: z.string(),
+      kind: z.enum(["cancelled", "price", "new", "kept"]),
+      was: z.string().nullable(),
+      now: z.string().nullable(),
+      paid: z.string(),
+    }),
+  ),
+  /** One-time fees only the new plan has: staff can leave them out. */
+  oneTime: z.array(z.object({ feeHeadId: z.uuid(), name: z.string(), amount: z.string(), skipped: z.boolean() })),
+  /** Concessions that give less on the new plan. */
+  concessionsLost: z.array(z.object({ name: z.string(), amount: z.string().nullable() })),
+});
+export type MovePlanPreview = z.infer<typeof movePlanPreviewSchema>;
+
+/** An edit about to be saved that can quietly move money. */
+export const feeEditSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("admission_date"), studentId: z.uuid(), admissionDate: z.iso.date() }),
+  z.object({ kind: z.literal("late_fee_rule"), ruleId: z.uuid() }),
+  z.object({ kind: z.literal("retire_fee"), feeHeadId: z.uuid() }),
+  /** `keep`: the periods still ticked. */
+  z.object({ kind: z.literal("drop_months"), lineId: z.uuid(), keep: z.array(z.string().max(60)).max(60) }),
+]);
+export type FeeEdit = z.infer<typeof feeEditSchema>;
+/** Whom it touches and for how much: fees added, late fees forgiven, or dues that stay owed. */
+export const feeEditWarningSchema = z.object({
+  students: z.number().int(),
+  amount: z.string(),
+  /** The fees added, the plans still charging, or the months. */
+  names: z.array(z.string()),
+});
+export type FeeEditWarning = z.infer<typeof feeEditWarningSchema>;
+
 /** What the Fee setup screen shows, in one read. */
 export const feeSetupStatusSchema = z.object({
   classes: z.array(

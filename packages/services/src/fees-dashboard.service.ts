@@ -1,7 +1,7 @@
 import { atSchoolLevel, requireSchoolId, yearVisibilityWhere } from "./academic.service";
 import { whatsappDigits } from "@repo/contracts/whatsapp";
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
-import { feesBillingService } from "./fees-billing.service";
+import { feesBillingService, firstPlanOf, onOnePlan, onSeveralPlans } from "./fees-billing.service";
 import {
   concessionKey,
   concessionShares,
@@ -289,19 +289,20 @@ export class FeesDashboardService {
           end
         ) is not true`
       : undefined;
-    const [missing] = await db
+    const missing = (moved: boolean) => db
       .select({ count: sql<number>`count(*)::int` })
       .from(studentFeeAssignments)
       .innerJoin(studentEnrollments, eq(studentEnrollments.id, studentFeeAssignments.enrollmentId))
       .innerJoin(
         feeStructureLines,
-        eq(feeStructureLines.feeStructureId, studentFeeAssignments.feeStructureId),
+        moved ? eq(feeStructureLines.schoolId, studentFeeAssignments.schoolId) : eq(feeStructureLines.feeStructureId, studentFeeAssignments.feeStructureId),
       )
       .innerJoin(feeLinePeriods, eq(feeLinePeriods.feeStructureLineId, feeStructureLines.id))
       .innerJoin(students, eq(students.id, studentFeeAssignments.studentId))
-      .innerJoin(feeStructures, eq(feeStructures.id, studentFeeAssignments.feeStructureId))
+      .innerJoin(feeStructures, eq(feeStructures.id, firstPlanOf))
       .where(
         and(
+          moved ? onSeveralPlans : onOnePlan,
           eq(studentFeeAssignments.academicYearId, session.id),
           eq(studentFeeAssignments.status, "active"),
           alreadyTaken,
@@ -320,7 +321,9 @@ export class FeesDashboardService {
           )`,
         ),
       );
-    return missing?.count ?? 0;
+    const [one] = await missing(false);
+    const [several] = await missing(true);
+    return (one?.count ?? 0) + (several?.count ?? 0);
   }
 
   /** What the Fee setup screen needs to say what's done and what's waiting. */

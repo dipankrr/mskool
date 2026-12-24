@@ -2,6 +2,7 @@ import {
   createEnrollmentSchema,
   enrollmentSelectSchema,
   leaveEnrollmentSchema,
+  movePlanSchema,
   studentSelectSchema,
   updateEnrollmentSchema,
   portalChildSummarySchema,
@@ -278,10 +279,20 @@ export const enrollmentRouter = router({
         /** Omitted: the corrected class, with no section yet. */
         toSectionId: z.uuid().optional(),
         rollNumber: z.string().min(1).max(20).optional(),
+        /** Their fees move to the new place's plan in the same save. */
+        feePlan: movePlanSchema.extend({ expected: z.string().max(20).optional() }).optional(),
       }),
     )
     .output(enrollmentSelectSchema)
     .mutation(async ({ ctx, input }) => {
+      if (input.feePlan && !ctx.scope.schoolId) throw new TRPCError({ code: "NOT_FOUND" });
+      if (input.feePlan) {
+        const schoolId = ctx.scope.schoolId ?? "";
+        const school = await loadScopeNode(schoolId, ctx.organizationId);
+        if (!school || !can(ctx.authCache, "student_fee_assignment:update", { organizationId: ctx.organizationId, nodeId: schoolId, node: school })) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "You can't change a student's fee plan." });
+        }
+      }
       const targetId = input.toSectionId ?? input.toClassId;
       const node = await loadScopeNode(targetId, ctx.organizationId);
       if (!node || !can(ctx.authCache, "enrollment:update", { organizationId: ctx.organizationId, nodeId: targetId, node })) {
@@ -297,6 +308,7 @@ export const enrollmentRouter = router({
           classId: input.toClassId,
           sectionId: input.toSectionId ?? null,
           rollNumber: input.rollNumber,
+          feePlan: input.feePlan,
         },
         ctx.userId,
       );

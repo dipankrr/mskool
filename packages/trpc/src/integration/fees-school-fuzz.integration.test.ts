@@ -5,6 +5,7 @@ import {
   feeDocumentsService,
   feesBillingService,
   feesCollectionService,
+  feesCorrectionService,
   feesDashboardService,
   feesIntegrityService,
   feesService,
@@ -50,6 +51,8 @@ import { afterAll, beforeAll, describe, it, vi } from "vitest";
  * - nothing owed for time away, and nothing the plan asks for missing;
  * - the quoted late fee is the late fee charged, and only on something late;
  * - a payment undone at once leaves every due exactly as it was;
+ * - a student moved to another plan, or dues given a corrected price, end where
+ *   the preview said;
  * - and, every few steps, that every screen's totals agree with the rows.
  *
  * `FEES_SCHOOL_RUNS`, `FEES_SCHOOL_STEPS` and `FEES_SCHOOL_SEED` widen or replay.
@@ -172,25 +175,35 @@ async function makeSchool(seed: number, rand: () => number) {
     exam: await head("Exam"),
     activity: await head("Activity"),
     admission: await head("Admission"),
+    sports: await head("Sports"),
+    art: await head("Art"),
     bus: await head("Bus", "optional"),
   };
   await feesBillingService.setSessionSettings(scope, yearId, { dueDay: [1, 10, 28][Math.floor(rand() * 3)] ?? 10 });
   const structure = await feesService.createFeeStructure(scope, { academicYearId: yearId, classId: klass.id, name: "Six" }, admin.id);
+  // A second plan for the same class, splitting the year differently.
+  const second = await feesService.createFeeStructure(scope, { academicYearId: yearId, classId: klass.id, name: "Six day boarding" }, admin.id);
   const lineIds: Record<string, string> = {};
-  const line = async (h: keyof typeof heads, frequency: string, amount: string, whoPays = "everyone") => {
-    const row = await feesService.createFeeStructureLine(scope, structure.id, {
+  const line = async (h: keyof typeof heads, frequency: string, amount: string, whoPays = "everyone", on = structure.id) => {
+    const row = await feesService.createFeeStructureLine(scope, on, {
       feeHeadId: heads[h],
       frequency,
       amount,
       whoPays,
     } as Parameters<typeof feesService.createFeeStructureLine>[2]);
-    lineIds[h] = row.id;
+    lineIds[on === structure.id ? h : `${h}2`] = row.id;
   };
   await line("tuition", "monthly", "333.35");
   await line("lab", "quarterly", "500.00");
   await line("exam", "term_wise", "700.00");
   await line("activity", "half_yearly", "901.00");
   await line("admission", "once", "1000.00", "new_students");
+  await line("tuition", "monthly", "512.05", "everyone", second.id);
+  await line("lab", ["monthly", "quarterly"][Math.floor(rand() * 2)] ?? "monthly", "180.00", "everyone", second.id);
+  await line("activity", "half_yearly", "450.00", "everyone", second.id);
+  await line("admission", "once", "1300.00", "new_students", second.id);
+  await line("sports", "once", "600.00", "everyone", second.id);
+  await line("art", "monthly", "75.00", "everyone", second.id);
 
   const rule = {
     gracePeriodDays: [0, 5, 10][Math.floor(rand() * 3)] ?? 0,
@@ -204,6 +217,8 @@ async function makeSchool(seed: number, rand: () => number) {
   if (rule.calculationType === "per_day") rule.value = "2.00";
   await feesService.createLateFeeRule(scope, rule as Parameters<typeof feesService.createLateFeeRule>[1], admin.id);
   await feesBillingService.startBilling(scope, structure.id, admin.id);
+  await feesBillingService.startBilling(scope, second.id, admin.id);
+  const planIds = [structure.id, second.id];
 
   const kids: Kid[] = [];
   const kid = async (joined: string, isNew: boolean, fullMonth: boolean) => {
@@ -223,14 +238,14 @@ async function makeSchool(seed: number, rand: () => number) {
     } as Parameters<typeof enrollmentService.createEnrollment>[1]);
     const { assignment } = await feesBillingService.billEnrollment(
       scope,
-      { enrollmentId: e.id, feeEffectiveFrom: joined, joiningMonthFullCharge: fullMonth } as Parameters<
+      { enrollmentId: e.id, feeStructureId: structure.id, feeEffectiveFrom: joined, joiningMonthFullCharge: fullMonth } as Parameters<
         typeof feesBillingService.billEnrollment
       >[1],
       admin.id,
     );
     kids.push({ id: s.id, enrollmentId: e.id, assignmentId: assignment.id, busId: null });
   };
-  return { orgId: org.id, schoolId: school.id, scope, yearId, oldYearId, adminId: admin.id, heads, lineIds, rule, kids, kid, year };
+  return { orgId: org.id, schoolId: school.id, scope, yearId, oldYearId, adminId: admin.id, heads, lineIds, planIds, rule, kids, kid, year };
 }
 type World = Awaited<ReturnType<typeof makeSchool>>;
 
@@ -316,13 +331,14 @@ async function rowBreaks(w: World, afterRun: boolean): Promise<string[]> {
       for (const p of plan) {
         const d = byKey.get(`${p.feeHeadId}|${p.periodKey}`);
         if (afterRun && !d && p.dueDate <= through) say(`plan asks for ${p.description} and it doesn't exist`);
-        if (d?.paymentStatus === "cancelled" && ["left", "paused", "record_cancelled", "not_new"].includes(d.cancelReason ?? "")) {
+        if (d?.paymentStatus === "cancelled" && ["left", "paused", "record_cancelled", "not_new", "moved"].includes(d.cancelReason ?? "")) {
           say(`plan asks for ${p.description} but it is cancelled as ${d.cancelReason}`);
         }
       }
       const planned = new Set(plan.map((p) => `${p.feeHeadId}|${p.periodKey}`));
       for (const d of dues) {
-        if (isOpen(d) && !d.periodKey.startsWith("one:") && d.feeHeadId !== w.heads.bus && !planned.has(`${d.feeHeadId}|${d.periodKey}`)) {
+        // Part paid on a plan they were moved off: the school decides about the rest.
+        if (isOpen(d) && !(c(d.paidAmount) > 0 && row.a.planMoves.length > 0) && !d.periodKey.startsWith("one:") && d.feeHeadId !== w.heads.bus && !planned.has(`${d.feeHeadId}|${d.periodKey}`)) {
           say(`owes ${d.description}, which the plan doesn't ask for`);
         }
       }
@@ -690,7 +706,51 @@ describe("a small school at random", () => {
         ],
         price: [
           0.7,
-          () => feesService.updateFeeStructureLine(w.scope, w.lineIds.tuition ?? "", { amount: pick(["333.35", "350.00", "299.99"]) ?? "350.00" }),
+          () =>
+            feesService.updateFeeStructureLine(w.scope, w.lineIds[pick(["tuition", "tuition2", "lab", "lab2", "activity", "admission"]) ?? "tuition"] ?? "", {
+              amount: pick(["333.35", "350.00", "299.99", "120.00"]) ?? "350.00",
+            }),
+        ],
+        correct: [
+          2,
+          async () => {
+            const id = pick(w.planIds) ?? "";
+            const o = await feesCorrectionService.oldPrices(w.scope, id);
+            const seen = o.fees.flatMap((f) => f.periods.filter(() => rand() < 0.8).map((p) => ({ feeHeadId: f.feeHeadId, ...p })));
+            if (!seen.length) return;
+            const { corrected } = await feesCorrectionService.correctPrices(
+              w.scope,
+              id,
+              { periods: seen.map(({ feeHeadId, periodKey }) => ({ feeHeadId, periodKey })), expected: { dues: sum(seen, (p) => p.dues), after: r(sum(seen, (p) => c(p.after))) } },
+              w.adminId,
+            );
+            if (atOnce) return;
+            if (corrected !== sum(seen, (p) => p.dues)) throw new Error(`BUG corrected ${corrected} of ${sum(seen, (p) => p.dues)}`);
+            const again = (await feesCorrectionService.oldPrices(w.scope, id)).fees.flatMap((f) => f.periods.map((p) => `${f.feeHeadId}|${p.periodKey}`));
+            const still = seen.filter((p) => again.includes(`${p.feeHeadId}|${p.periodKey}`));
+            if (still.length) throw new Error(`BUG still at an old price after correcting: ${JSON.stringify(still)}`);
+          },
+        ],
+        movePlan: [
+          2.5,
+          async (kid) => {
+            const [rec] = await db.select().from(studentFeeAssignments).where(eq(studentFeeAssignments.id, kid.assignmentId));
+            const to = w.planIds.find((id) => id !== rec?.feeStructureId) ?? "";
+            const at = { studentId: kid.id, academicYearId: w.yearId, feeStructureId: to };
+            const first = await feesCorrectionService.previewMove(w.scope, { ...at, later: rand() < 0.5 });
+            const startsOn = rand() < 0.5 ? first.startsOn : (pick(first.starts) ?? { startsOn: null }).startsOn;
+            const skipHeads = first.oneTime.filter(() => rand() < 0.3).map((o) => o.feeHeadId);
+            const before = JSON.stringify((await duesOf(kid.id)).map(PICKED));
+            const shown = await feesCorrectionService.previewMove(w.scope, { ...at, startsOn, skipHeads });
+            if (!atOnce && JSON.stringify((await duesOf(kid.id)).map(PICKED)) !== before) throw new Error("BUG the preview changed a due");
+            const done = await feesCorrectionService.movePlan(w.scope, { ...at, startsOn, skipHeads, expected: shown.dueAfter }, w.adminId);
+            steps.push(`  to plan ${w.planIds.indexOf(to) + 1} from ${startsOn ?? "the start"}, owes ${done.dueBefore} → ${done.dueAfter}`);
+            if (!atOnce && JSON.stringify(done) !== JSON.stringify(shown)) throw new Error(`BUG preview said ${JSON.stringify(shown)}, move did ${JSON.stringify(done)}`);
+            if (!atOnce) {
+              const owes = sum((await duesOf(kid.id)).filter(isOpen), leftOf);
+              if (owes !== c(done.dueAfter)) throw new Error(`BUG move said ${done.dueAfter} owed, rows say ${r(owes)}`);
+            }
+          },
         ],
         joiner: [
           0.7,
@@ -805,7 +865,11 @@ describe("a small school at random", () => {
         });
         const afterBal = await db.select().from(openingBalances).where(and(eq(openingBalances.studentId, kid.id), eq(openingBalances.academicYearId, w.yearId)));
         const paidOf = (rows: typeof beforeBal) => sum(rows.filter((b) => b.status !== "cancelled"), (b) => c(b.paidAmount));
-        owed[k] = (owed[k] ?? 0) + sum(await openDues(kid), leftOf) - sum(before, leftOf) + paidOf(beforeBal) - paidOf(afterBal);
+        // The unpaid rest of a due from a plan they were moved off was carried
+        // forward at the close; cancelling the due now doesn't take that back.
+        const moved = new Set((await duesOf(kid.id)).filter((d) => d.cancelReason === "moved").map((d) => d.id));
+        const stays = before.filter((d) => !moved.has(d.id));
+        owed[k] = (owed[k] ?? 0) + sum(await openDues(kid), leftOf) - sum(stays, leftOf) + paidOf(beforeBal) - paidOf(afterBal);
       }
       await check("reversed after close", owed);
     }, 600_000);

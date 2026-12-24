@@ -190,7 +190,7 @@ export async function lockFeeRecord(exec: Executor, assignmentId: string) {
  * bounces and refunds lock them. Locking them a few at a time (the unpaid ones,
  * then the part-paid ones) could block against a receipt being undone.
  */
-async function lockDuesOf(exec: Executor, assignmentId: string) {
+export async function lockDuesOf(exec: Executor, assignmentId: string) {
   await exec
     .select({ id: feeInstallments.id })
     .from(feeInstallments)
@@ -205,10 +205,54 @@ export type DueCancelReason =
   | "paused"
   | "record_cancelled"
   | "service_stopped"
-  | "not_new";
+  | "not_new"
+  | "moved";
+
+/** Records billed from this plan, now or for part of the session. */
+export const billedFromPlan = (feeStructureId: string) =>
+  or(
+    eq(studentFeeAssignments.feeStructureId, feeStructureId),
+    sql`${studentFeeAssignments.plans} @> ${JSON.stringify([{ feeStructureId }])}::jsonb`,
+  );
+
+/**
+ * Which plan line and period belong to a record, for set-based reads. Almost
+ * every record has one plan all session, and that join is plain and fast; the
+ * few that moved part-way are read by the dates each plan covers. The rule is
+ * `rowsOfPlans`, as SQL.
+ */
+export const onOnePlan = sql`${studentFeeAssignments.plans} = '[]'::jsonb`;
+export const onSeveralPlans = sql`exists (
+  select 1 from jsonb_array_elements(${studentFeeAssignments.plans}) as span
+  where span->>'feeStructureId' = ${feeStructureLines.feeStructureId}::text
+    and case when ${feeStructureLines.frequency} = 'once'
+      then not (span->'skipHeads' ? ${feeStructureLines.feeHeadId}::text)
+      else (span->>'from' is null or ${feeLinePeriods.startDate} >= (span->>'from')::date)
+        and (span->>'until' is null or ${feeLinePeriods.startDate} < (span->>'until')::date)
+    end
+)`;
+/** The plan whose Start billing brought the student in: a later move doesn't change when they came. */
+export const firstPlanOf = sql`coalesce((${studentFeeAssignments.planMoves}->0->>'fromStructureId')::uuid, ${studentFeeAssignments.feeStructureId})`;
+
+/** The schedule rows a record is billed from, out of the rows of all its plans. */
+export function rowsOfPlans<T extends { feeStructureId: string; feeHeadId: string; frequency: string; startDate: string }>(
+  assignment: Pick<AssignmentRow, "plans" | "feeStructureId">,
+  rows: T[],
+): T[] {
+  if (assignment.plans.length === 0) return rows.filter((r) => r.feeStructureId === assignment.feeStructureId);
+  return rows.filter((row) =>
+    assignment.plans.some(
+      (span) =>
+        span.feeStructureId === row.feeStructureId &&
+        (row.frequency === "once"
+          ? !span.skipHeads.includes(row.feeHeadId)
+          : (!span.from || row.startDate >= span.from) && (!span.until || row.startDate < span.until)),
+    ),
+  );
+}
 
 /** A due's period as dates, for every due of one assignment. */
-async function periodSpans(
+export async function periodSpans(
   exec: Executor,
   academicYearId: string,
   dues: { id: string; periodKey: string }[],
@@ -586,6 +630,30 @@ export function awayRangesOf(
 }
 
 /**
+ * A due of the plan a student moved off, kept because it was paid. Once all of
+ * that money goes back it isn't owed: the plan they are on now charges instead.
+ */
+async function leftBehindByMove(exec: Executor, due: typeof feeInstallments.$inferSelect): Promise<boolean> {
+  if (toCents(due.paidAmount) !== 0n || !due.studentFeeAssignmentId) return false;
+  const [record] = await exec
+    .select()
+    .from(studentFeeAssignments)
+    .where(eq(studentFeeAssignments.id, due.studentFeeAssignmentId));
+  const since = record?.planMoves.at(-1)?.startsOn;
+  if (!record || record.planMoves.length === 0) return false;
+  const lines = await exec
+    .select({ feeStructureId: feeStructureLines.feeStructureId })
+    .from(feeStructureLines)
+    .where(eq(feeStructureLines.feeHeadId, due.feeHeadId));
+  // Not a plan's fee at all: a bus.
+  if (!lines.some((l) => record.planMoves.some((m) => m.fromStructureId === l.feeStructureId))) return false;
+  const span = (await periodSpans(exec, due.academicYearId, [due])).get(due.id);
+  if (since && due.periodKey !== "once" && span && span.startDate < since) return false;
+  const planned = await feesBillingService.planFor(exec, record);
+  return !planned.some((d) => d.feeHeadId === due.feeHeadId && d.periodKey === due.periodKey);
+}
+
+/**
  * R3 after money goes back. A refund, bounce or reversal can reopen a due the
  * student was wholly away for: a family paid the year ahead, the child left in
  * November, and the school refunds December to March. Those months were never
@@ -613,10 +681,18 @@ export async function cancelReopenedForTimeAway(
       ),
     );
   for (const due of dues) {
-    if (!due.studentFeeAssignmentId || due.periodKey === "once" || due.periodKey.startsWith("one:")) {
+    if (!due.studentFeeAssignmentId || due.periodKey.startsWith("one:")) continue;
+    const assignmentId = due.studentFeeAssignmentId;
+    if (await leftBehindByMove(exec, due)) {
+      await exec
+        .update(feeInstallments)
+        .set({ paymentStatus: "cancelled", cancelReason: "moved", cancelledAt: new Date() })
+        .where(eq(feeInstallments.id, due.id));
+      await syncConcessionLedger(exec, assignmentId);
+      cancelled.add(due.id);
       continue;
     }
-    const assignmentId = due.studentFeeAssignmentId;
+    if (due.periodKey === "once") continue;
     const [row] = await exec
       .select({ enrollment: studentEnrollments, pauses: studentFeeAssignments.pauses })
       .from(studentFeeAssignments)
@@ -1258,16 +1334,22 @@ export class FeesBillingService {
         dueDate: feeLinePeriods.dueDate,
         amount: feeLinePeriods.amount,
         termId: feeLinePeriods.termId,
+        feeStructureId: feeStructureLines.feeStructureId,
       })
       .from(feeLinePeriods)
       .innerJoin(feeStructureLines, eq(feeStructureLines.id, feeLinePeriods.feeStructureLineId))
       .innerJoin(feeHeads, eq(feeHeads.id, feeStructureLines.feeHeadId))
-      .where(eq(feeStructureLines.feeStructureId, assignment.feeStructureId));
+      .where(
+        inArray(feeStructureLines.feeStructureId, [
+          assignment.feeStructureId,
+          ...assignment.plans.map((span) => span.feeStructureId),
+        ]),
+      );
 
     const [structure] = await exec
       .select({ billingStartedAt: feeStructures.billingStartedAt })
       .from(feeStructures)
-      .where(eq(feeStructures.id, assignment.feeStructureId));
+      .where(eq(feeStructures.id, assignment.planMoves[0]?.fromStructureId ?? assignment.feeStructureId));
 
     const [enrollment] = await exec
       .select({
@@ -1297,7 +1379,7 @@ export class FeesBillingService {
         : null,
     );
     const planned = planDues({
-      rows: rows.map(
+      rows: rowsOfPlans(assignment, rows).map(
         (row): ScheduleRow => ({
           ...row,
           frequency: row.frequency as LineFrequency,
@@ -2089,7 +2171,16 @@ export class FeesBillingService {
         // is for time away.
         const away = await cancelReopenedForTimeAway(tx, reopened.map((r) => r.id));
         if (away.size > 0) {
-          throw refuse("CONFLICT", "The student was away for all of this period, so it isn't owed.");
+          const [now] = await tx
+            .select({ reason: feeInstallments.cancelReason })
+            .from(feeInstallments)
+            .where(eq(feeInstallments.id, due.id));
+          throw refuse(
+            "CONFLICT",
+            now?.reason === "moved"
+              ? "This due is from the fee plan the student was on before, so it isn't owed."
+              : "The student was away for all of this period, so it isn't owed.",
+          );
         }
       }
       const [updated] = await tx
@@ -2191,7 +2282,10 @@ export class FeesBillingService {
           .from(feeStructureLines)
           .where(
             and(
-              eq(feeStructureLines.feeStructureId, assignment.feeStructureId),
+              inArray(feeStructureLines.feeStructureId, [
+                assignment.feeStructureId,
+                ...assignment.plans.map((span) => span.feeStructureId),
+              ]),
               eq(feeStructureLines.whoPays, "new_students"),
             ),
           )
@@ -2466,7 +2560,7 @@ export class FeesBillingService {
     if (!year || back.length === 0) return { studentCount: 0, amount: "0.00" };
     const from = year.onMskoolFrom ?? nextDay(year.startDate);
 
-    const rows = await db
+    const read = (moved: boolean) => db
       .select({
         assignment: {
           id: studentFeeAssignments.id,
@@ -2496,12 +2590,16 @@ export class FeesBillingService {
       .from(studentFeeAssignments)
       .innerJoin(studentEnrollments, eq(studentEnrollments.id, studentFeeAssignments.enrollmentId))
       .innerJoin(students, eq(students.id, studentFeeAssignments.studentId))
-      .innerJoin(feeStructures, eq(feeStructures.id, studentFeeAssignments.feeStructureId))
-      .innerJoin(feeStructureLines, eq(feeStructureLines.feeStructureId, feeStructures.id))
+      .innerJoin(feeStructures, eq(feeStructures.id, firstPlanOf))
+      .innerJoin(
+        feeStructureLines,
+        moved ? eq(feeStructureLines.schoolId, studentFeeAssignments.schoolId) : eq(feeStructureLines.feeStructureId, studentFeeAssignments.feeStructureId),
+      )
       .innerJoin(feeHeads, eq(feeHeads.id, feeStructureLines.feeHeadId))
       .innerJoin(feeLinePeriods, eq(feeLinePeriods.feeStructureLineId, feeStructureLines.id))
       .where(
         and(
+          moved ? onSeveralPlans : onOnePlan,
           eq(studentFeeAssignments.schoolId, schoolId),
           eq(studentFeeAssignments.academicYearId, academicYearId),
           eq(studentFeeAssignments.status, "active"),
@@ -2516,6 +2614,8 @@ export class FeesBillingService {
           )`,
         ),
       );
+
+    const rows = [...(await read(false)), ...(await read(true))];
 
     const charged = new Set<string>();
     let total = 0n;

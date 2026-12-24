@@ -69,6 +69,8 @@ export * from "./fees-billing.service";
 export * from "./fees-collection.service";
 export * from "./fees-dashboard.service";
 export * from "./fees-check.service";
+export * from "./fees-correction.service";
+export * from "./fees-warning.service";
 export * from "./fees-integrity.service";
 export * from "./fees-session.service";
 

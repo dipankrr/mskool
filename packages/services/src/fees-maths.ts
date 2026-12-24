@@ -241,6 +241,7 @@ export interface ScheduleRow {
   dueDate: string;
   amountCents: bigint;
   termId: string | null;
+  feeStructureId?: string;
 }
 
 export interface PlanInput {
@@ -329,6 +330,9 @@ export interface PlannedDue {
   termId: string | null;
   /** Services are priced outside concessions (a recorded trade-off). */
   concessionEligible: boolean;
+  /** The plan that prices it and the dates it covers; absent on a service's dues. */
+  feeStructureId?: string;
+  span?: { startDate: string; endDate: string };
 }
 
 /**
@@ -367,6 +371,9 @@ export function planDues(input: PlanInput): PlannedDue[] {
       periodKey: row.periodKey,
       termId: row.termId,
       concessionEligible: true,
+      ...(row.feeStructureId
+        ? { feeStructureId: row.feeStructureId, span: { startDate: row.startDate, endDate: row.endDate } }
+        : {}),
     };
 
     if (row.frequency === "once") {

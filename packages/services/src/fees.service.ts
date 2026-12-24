@@ -14,7 +14,7 @@ import {
   type LineFrequency,
   type PeriodOption,
 } from "./fees-maths";
-import { assertSessionOpen, cancelIfStillAway, feesBillingService, lockFeeRecord } from "./fees-billing.service";
+import { assertSessionOpen, billedFromPlan, cancelIfStillAway, feesBillingService, lockFeeRecord } from "./fees-billing.service";
 import { todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
 import { notificationService } from "./notify/notification.service";
@@ -370,7 +370,7 @@ export class FeesService {
         .from(studentFeeAssignments)
         .where(
           and(
-            eq(studentFeeAssignments.feeStructureId, structureId),
+            billedFromPlan(structureId),
             ne(studentFeeAssignments.status, "cancelled"),
           ),
         );
@@ -479,7 +479,7 @@ export class FeesService {
           )
           .where(
             and(
-              eq(studentFeeAssignments.feeStructureId, line.feeStructureId),
+              billedFromPlan(line.feeStructureId),
               eq(feeInstallments.feeHeadId, line.feeHeadId),
             ),
           );
@@ -577,7 +577,7 @@ export class FeesService {
       .innerJoin(studentFeeAssignments, eq(studentFeeAssignments.id, feeConcessions.studentFeeAssignmentId))
       .where(
         and(
-          eq(studentFeeAssignments.feeStructureId, line.feeStructureId),
+          billedFromPlan(line.feeStructureId),
           eq(feeConcessions.status, "active"),
           eq(feeConcessions.calculationType, "flat"),
         ),
@@ -854,7 +854,7 @@ export class FeesService {
           )
           .where(
             and(
-              eq(studentFeeAssignments.feeStructureId, current.feeStructureId),
+              billedFromPlan(current.feeStructureId),
               eq(feeInstallments.feeHeadId, current.feeHeadId),
             ),
           )

@@ -14,7 +14,14 @@ import {
   feeDeskOverviewSchema,
   feeLedgerSearchInputSchema,
   feeLedgerSearchSchema,
+  correctPricesSchema,
   feeCheckKindSchema,
+  feeEditSchema,
+  feeEditWarningSchema,
+  movePlanPreviewSchema,
+  movePlanSchema,
+  oldPricesSchema,
+  planChoicesSchema,
   feeCheckMarkSchema,
   feeCheckSchema,
   feeReceiptSearchInputSchema,
@@ -82,6 +89,8 @@ import {
   feesBillingService,
   feesCollectionService,
   feesCheckService,
+  feesCorrectionService,
+  feesWarningService,
   feesDashboardService,
   feesService,
   feesSessionService,
@@ -298,6 +307,93 @@ export const feesRouter = router({
       .input(z.object({ academicYearId: z.uuid(), kind: feeCheckKindSchema, id: z.uuid(), ...schoolParent.shape }))
       .output(z.object({ ok: z.literal(true) }))
       .mutation(({ ctx, input }) => feesCheckService.undo(ctx.scope, input.academicYearId, input)),
+  }),
+
+  /** What a change to the fee setup would do to families' fees, asked before saving it. */
+  beforeEdit: staffProcedure("fee_structure:read")
+    .input(z.object({ edit: feeEditSchema, ...schoolParent.shape }))
+    .output(feeEditWarningSchema)
+    .query(({ ctx, input }) => feesWarningService.before(ctx.scope, input.edit)),
+  /** The same for a corrected admission date, for whoever may edit the student. */
+  beforeAdmissionDate: staffProcedure("student:update")
+    .input(z.object({ studentId: z.uuid(), admissionDate: z.iso.date(), ...schoolParent.shape }))
+    .output(feeEditWarningSchema)
+    .query(({ ctx, input }) =>
+      feesWarningService.before(ctx.scope, { kind: "admission_date", studentId: input.studentId, admissionDate: input.admissionDate }),
+    ),
+
+  /** Putting fees right after billing (docs/design/fee-corrections.md). */
+  correct: router({
+    oldPrices: staffProcedure("fee_structure:read")
+      .input(z.object({ feeStructureId: z.uuid(), ...schoolParent.shape }))
+      .output(oldPricesSchema)
+      .query(({ ctx, input }) => feesCorrectionService.oldPrices(ctx.scope, input.feeStructureId)),
+    prices: staffProcedure("student_fee_assignment:update")
+      .input(z.object({ feeStructureId: z.uuid(), data: correctPricesSchema, ...schoolParent.shape }))
+      .output(z.object({ corrected: z.number().int() }))
+      .mutation(({ ctx, input }) =>
+        feesCorrectionService.correctPrices(ctx.scope, input.feeStructureId, input.data, ctx.userId),
+      ),
+    /** The plans a student could be on; `toClassId` and `toSectionId` ask for a place they may move to. */
+    planChoices: staffProcedure("student_fee_assignment:update")
+      .input(
+        z.object({
+          studentId: z.uuid(),
+          academicYearId: z.uuid(),
+          toClassId: z.uuid().optional(),
+          toSectionId: z.uuid().nullable().optional(),
+          ...schoolParent.shape,
+        }),
+      )
+      .output(planChoicesSchema)
+      .query(({ ctx, input }) =>
+        feesCorrectionService.planChoices(ctx.scope, {
+          studentId: input.studentId,
+          academicYearId: input.academicYearId,
+          classId: input.toClassId,
+          sectionId: input.toSectionId,
+        }),
+      ),
+    previewMove: staffProcedure("student_fee_assignment:update")
+      .input(
+        z.object({
+          studentId: z.uuid(),
+          academicYearId: z.uuid(),
+          data: movePlanSchema.extend({
+            /** Left out: the server picks, the first day or (`later`) the next one to come. */
+            startsOn: movePlanSchema.shape.startsOn.optional(),
+            later: z.boolean().optional(),
+          }),
+          toClassId: z.uuid().optional(),
+          ...schoolParent.shape,
+        }),
+      )
+      .output(movePlanPreviewSchema)
+      .query(({ ctx, input }) =>
+        feesCorrectionService.previewMove(ctx.scope, {
+          ...input.data,
+          studentId: input.studentId,
+          academicYearId: input.academicYearId,
+          classId: input.toClassId,
+        }),
+      ),
+    movePlan: staffProcedure("student_fee_assignment:update")
+      .input(
+        z.object({
+          studentId: z.uuid(),
+          academicYearId: z.uuid(),
+          data: movePlanSchema.extend({ expected: z.string().max(20).optional() }),
+          ...schoolParent.shape,
+        }),
+      )
+      .output(movePlanPreviewSchema)
+      .mutation(({ ctx, input }) =>
+        feesCorrectionService.movePlan(
+          ctx.scope,
+          { ...input.data, studentId: input.studentId, academicYearId: input.academicYearId },
+          ctx.userId,
+        ),
+      ),
   }),
 
   dashboard: router({

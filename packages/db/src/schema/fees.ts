@@ -562,6 +562,14 @@ export const feeAssignmentStatusEnum = pgEnum("fee_assignment_status", [
   "cancelled",
 ]);
 
+/** The plan that prices a student's periods starting in [from, until). */
+export interface FeePlanSpan {
+  feeStructureId: string;
+  from: string | null;
+  until: string | null;
+  skipHeads: string[];
+}
+
 /**
  * THE RESOLVED FEE RECORD: one student's billing for one year. It names the
  * structure and the date billing starts from. A school revising a structure in
@@ -608,6 +616,17 @@ export const studentFeeAssignments = pgTable(
     // not owed (fee rules R3); `to` is null while still paused.
     pauses: jsonb()
       .$type<{ from: string; to: string | null }[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+
+    // Empty: `feeStructureId` prices the whole session. Moved part-way: which
+    // plan prices the periods starting in which dates (`until` is the next
+    // plan's first day), in order; the last one is `feeStructureId`. A one-time
+    // fee is charged by every plan here except for the heads it skips.
+    plans: jsonb().$type<FeePlanSpan[]>().notNull().default(sql`'[]'::jsonb`),
+    // Each move, for the record: who changed the plan, when, and from which day.
+    planMoves: jsonb()
+      .$type<{ fromStructureId: string; toStructureId: string; startsOn: string | null; at: string; by: string | null }[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
 
@@ -823,6 +842,7 @@ export const feeDueCancelReasonEnum = pgEnum("fee_due_cancel_reason", [
   "record_cancelled",
   "service_stopped",
   "not_new",
+  "moved",
 ]);
 
 /**
@@ -904,6 +924,12 @@ export const feeInstallments = pgTable(
     // away for all of the period while part of it was already paid (R3).
     // Rejoining or restoring for any part of the period puts it back.
     awayWrittenOff: numeric({ precision: 10, scale: 2 }).notNull().default("0"),
+    // R5: a due's price changes only through "Correct their dues" or a move to
+    // another plan. Every old price stays here, with who changed it and when.
+    priceHistory: jsonb()
+      .$type<{ from: string; to: string; at: string; by: string | null }[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
 
     lateFeeApplicable: numeric({ precision: 10, scale: 2 }).notNull().default("0"),
     lateFeeCharged: numeric({ precision: 10, scale: 2 }).notNull().default("0"),
