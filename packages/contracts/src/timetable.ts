@@ -130,9 +130,9 @@ export function ownersOn(setup: TimetableSetup, sectionIds: readonly string[], d
   return [...new Set(sectionIds.map((id) => groupOn(setup, id, date)?.id ?? id))];
 }
 
-/** The dates, from `from` on, when which grid is running changes. Always starts with `from`. */
-export function phaseStarts(setup: TimetableSetup, from: string): string[] {
-  const dates = setup.groups.flatMap((g) => [g.from, addDays(g.to, 1)]).filter((d) => d > from);
+/** The dates, from `from` on, when which grid is running changes. Starts with `from`; none is after `until`, the session's last day. */
+export function phaseStarts(setup: TimetableSetup, from: string, until = "9999-12-31"): string[] {
+  const dates = setup.groups.flatMap((g) => [g.from, addDays(g.to, 1)]).filter((d) => d > from && d <= until);
   return [...new Set([from, ...dates])].sort();
 }
 
@@ -195,9 +195,9 @@ export function clashesIn(placed: readonly PlacedLesson[], from: string): Clash[
  * together until March can clash again in April, when its own grid comes back.
  * `from` on a clash is the first date it happens.
  */
-export function allClashes(setup: TimetableSetup, lessons: readonly TimetableLesson[], sectionIds: readonly string[], from: string): Clash[] {
+export function allClashes(setup: TimetableSetup, lessons: readonly TimetableLesson[], sectionIds: readonly string[], from: string, until?: string): Clash[] {
   const seen = new Set<string>();
-  return phaseStarts(setup, from).flatMap((date) =>
+  return phaseStarts(setup, from, until).flatMap((date) =>
     clashesIn(placeLessons(setup, lessons, sectionIds, date), date).filter((c) => {
       const id = `${c.staffId}|${c.first.key}|${c.second.key}`;
       return seen.has(id) ? false : (seen.add(id), true);

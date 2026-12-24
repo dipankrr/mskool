@@ -63,6 +63,8 @@ describe("sections that sit together", () => {
   const s = setup({ groups: [{ id: "g", sectionIds: ["a", "b"], from: "2027-01-04", to: "2027-03-31" }] });
   it("run the group's grid between the dates and their own after", () => {
     expect(phaseStarts(s, "2026-12-01")).toEqual(["2026-12-01", "2027-01-04", "2027-04-01"]);
+    // Together until the session's last day: there is no day after for their own grids to run.
+    expect(phaseStarts(s, "2026-12-01", "2027-03-31")).toEqual(["2026-12-01", "2027-01-04"]);
     const lessons = [lesson("g", 0, 0, "T"), lesson("a", 0, 0, "X"), lesson("b", 0, 0, "Y")];
     expect(placeLessons(s, lessons, all, "2027-02-01").map((l) => l.ownerId)).toEqual(["g"]);
     expect(placeLessons(s, lessons, all, "2027-04-01").map((l) => l.ownerId)).toEqual(["a", "b"]);

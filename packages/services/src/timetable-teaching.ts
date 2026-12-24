@@ -18,6 +18,7 @@ import {
   lessonRows,
   ownedBy,
   runningOn,
+  sessionOf,
   toLesson,
   upcomingAfter,
   type Branch,
@@ -53,6 +54,7 @@ export function takeOff(
   { staffId, seat, successorId }: TakeOff,
   sectionIds: readonly string[],
   from: string,
+  until?: string,
 ): Map<string, Pair> {
   const lost = (l: TimetableLesson) =>
     teachersOf(l).includes(staffId) &&
@@ -80,7 +82,7 @@ export function takeOff(
     if (!successorId) continue;
     const keys = new Set(copies.map(lessonKey));
     const theirs = [...now.values()].filter((l) => teachersOf(l).includes(successorId));
-    const busy = allClashes(setup, theirs, sectionIds, from).some(
+    const busy = allClashes(setup, theirs, sectionIds, from, until).some(
       (c) => c.staffId === successorId && (keys.has(c.first.key) || keys.has(c.second.key)),
     );
     if (busy) swap(null);
@@ -114,13 +116,14 @@ export async function takeOffTimetable(tx: Tx, b: Branch, draft: TimetableRow, o
   const rows = await lessonRows(tx, b, all.map((t) => t.id), theirs);
   if (!rows.some((r) => r.staffId === off.staffId || r.staff2Id === off.staffId)) return;
   const sectionIds = await activeSectionIds(tx, b, draft.academicYearId);
+  const { endDate } = await sessionOf(tx, b, draft.academicYearId);
 
   const lessonsIn = (t: TimetableRow) => rows.filter((r) => r.timetableId === t.id).map(toLesson);
   // The draft's own check starts where the version it was published as does, so an unchanged draft stays the same as it.
   const twins = isDirty(draft) ? [] : versions.filter((v) => v.revision === draft.revision);
   const startOf = (t: TimetableRow) => (t.effectiveFrom && t.effectiveFrom > today ? t.effectiveFrom : today);
   const changes = new Map(
-    all.map((t) => [t.id, takeOff(t.setup, lessonsIn(t), off, sectionIds, startOf(t === draft ? (twins[0] ?? draft) : t))]),
+    all.map((t) => [t.id, takeOff(t.setup, lessonsIn(t), off, sectionIds, startOf(t === draft ? (twins[0] ?? draft) : t), endDate)]),
   );
 
   const inDraft = changes.get(draft.id)!;

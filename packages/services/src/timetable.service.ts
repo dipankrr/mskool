@@ -284,9 +284,9 @@ export class TimetableService {
 
   async publishCheck(scope: DataScope, academicYearId: string, effectiveFrom: string): Promise<TimetablePublishCheck> {
     const b = branchOf(scope);
-    await sessionOf(db, b, academicYearId);
+    const session = await sessionOf(db, b, academicYearId);
     const draft = await draftOf(db, b, academicYearId);
-    const { setup, lessons, active, clashes, blockers, plan } = await this.weigh(db, b, academicYearId, draft, effectiveFrom);
+    const { setup, lessons, active, clashes, blockers, plan } = await this.weigh(db, b, academicYearId, draft, effectiveFrom, session.endDate);
     const owners = ownersOn(setup, active, effectiveFrom);
     const placed = placeLessons(setup, lessons, active, effectiveFrom);
     const filled = new Set(placed.flatMap((l) => l.sectionIds));
@@ -323,7 +323,7 @@ export class TimetableService {
       if (effectiveFrom < session.startDate || effectiveFrom > session.endDate) {
         throw refuse("BAD_REQUEST", "The start date must be inside this session.");
       }
-      const { setup, lessons, clashes, blockers, plan } = await this.weigh(tx, b, academicYearId, draft, effectiveFrom);
+      const { setup, lessons, clashes, blockers, plan } = await this.weigh(tx, b, academicYearId, draft, effectiveFrom, session.endDate);
       if (lessons.length === 0) throw refuse("CONFLICT", "The timetable is empty. Add some periods before publishing it.");
       if (clashes > 0) {
         throw refuse(
@@ -421,7 +421,7 @@ export class TimetableService {
    * What publishing the draft from a date would copy, run into and do to
    * Teaching. The check shows it and the publish acts on it, from this one place.
    */
-  private async weigh(ex: Executor, b: Branch, academicYearId: string, draft: TimetableRow | null, effectiveFrom: string) {
+  private async weigh(ex: Executor, b: Branch, academicYearId: string, draft: TimetableRow | null, effectiveFrom: string, sessionEnd: string) {
     const setup: TimetableSetup = draft?.setup ?? EMPTY_SETUP;
     const [all, sectionList, subjectList, running, held] = await Promise.all([
       lessonsOf(ex, b, draft),
@@ -460,7 +460,7 @@ export class TimetableService {
       setup,
       lessons,
       active,
-      clashes: allClashes(setup, lessons, active, effectiveFrom).length,
+      clashes: allClashes(setup, lessons, active, effectiveFrom, sessionEnd).length,
       blockers: await this.blockers(ex, b, setup, lessons, sectionOf, subjectList, assignments),
       plan: teachingPlan(teachingIn(setup, lessons, active), before, assignments),
     };
