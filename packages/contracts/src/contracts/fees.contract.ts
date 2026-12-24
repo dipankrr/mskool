@@ -553,6 +553,8 @@ export const createOneOffChargeSchema = z.object({
   description: z.string().min(1).max(150),
   amount: money,
   dueDate: isoDate.optional(),
+  // One per form opened: sent again after a lost reply, it finds the first charge.
+  clientReference: z.string().min(1).max(50).nullish(),
   // Paid on the spot: the charge and its receipt are made together, or neither.
   paid: z
     .object({
@@ -669,6 +671,12 @@ export const recordRefundSchema = z.object({
    * session offers it (decision 11); an open session always reopens them.
    */
   reopensDues: z.boolean().optional(),
+  /**
+   * What the screen shows as already refunded on this payment. The service
+   * refuses when it is no longer true, so a press repeated after a lost reply
+   * can't refund twice.
+   */
+  alreadyRefunded: money.nullish(),
 });
 export type RecordRefundInput = z.infer<typeof recordRefundSchema>;
 
@@ -1512,6 +1520,8 @@ export const feeStudentSummarySchema = z.object({
   payments: z.array(
     feePaymentSelectSchema.extend({
       refundedAmount: z.string(),
+      // The part given back without owing the dues again (a closed session only).
+      moneyBackAmount: z.string(),
       coverMonths: z.array(z.string()),
       coversPrevious: z.boolean(),
     }),

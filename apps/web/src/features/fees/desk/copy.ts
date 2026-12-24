@@ -104,6 +104,8 @@ export const feesCopyEn = {
       payment: (mode: string) => `Payment · ${mode}`,
       undone: (what: string) => `${what} (undone)`,
       refund: "Refund",
+      lateBack: "Late fee given back",
+      notOwed: "Refund, not owed again",
       discount: "Discount at the counter",
       waived: (what: string) => `Waived · ${what}`,
       none: "Nothing yet this session.",

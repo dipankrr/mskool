@@ -796,6 +796,8 @@ function LedgerTable({ data }: { data: Summary }) {
     payment: l.payment,
     undone: l.undone,
     refund: l.refund,
+    lateBack: l.lateBack,
+    notOwed: l.notOwed,
     discount: l.discount,
     waived: l.waived,
     mode: modeLabel,

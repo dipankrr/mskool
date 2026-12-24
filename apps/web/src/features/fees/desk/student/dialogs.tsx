@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { Check, Pick, Text, type Option } from "@/features/students/profile/fields";
-import { errorMessage } from "@/lib/errors";
+import { isConflict } from "@/lib/errors";
 import { todayIso } from "@/lib/format";
 import { compareMoney, isMoneyString, subtractMoney } from "@/lib/money";
 
@@ -128,9 +128,15 @@ export function StudentFeeDialog({
   const [paidNow, setPaidNow] = useState(false);
   const [flag, setFlag] = useState(data.feeRecord?.isNewStudent ?? false);
   const [plan, setPlan] = useState(data.structureChoices[0]?.id ?? "");
+  // One for this dialog, so pressing again after a lost reply finds the first charge.
+  const [attempt] = useState(() => crypto.randomUUID());
 
-  /** Runs a write; on success says so, refreshes the page's reads and closes. */
-  const run = async (work: () => Promise<string>) => {
+  /**
+   * Runs a write; on success says so, refreshes the page's reads and closes. The
+   * write itself shows what went wrong. `oncePer`: a refusal here means the money
+   * already moved, so close on the fresh figures instead of inviting another press.
+   */
+  const run = async (work: () => Promise<string>, oncePer = false) => {
     setBusy(true);
     try {
       const message = await work();
@@ -138,7 +144,10 @@ export function StudentFeeDialog({
       await writes.refresh();
       onClose();
     } catch (error) {
-      toast.error(errorMessage(error));
+      if (isConflict(error)) {
+        await writes.refresh();
+        if (oncePer) onClose();
+      }
     } finally {
       setBusy(false);
     }
@@ -258,10 +267,12 @@ export function StudentFeeDialog({
                   refundMode: mode as "cash",
                   transactionReference: ref.trim() || null,
                   reason,
+                  // As this dialog opened: if more has gone back since, the server refuses.
+                  alreadyRefunded: state.payment.refundedAmount,
                 },
               });
               return c.refund.done(rupees(amount));
-            })
+            }, true)
           }
         >
           <div className="grid grid-cols-2 gap-3">
@@ -388,18 +399,19 @@ export function StudentFeeDialog({
                   description: text.trim(),
                   amount,
                   dueDate: date,
+                  clientReference: attempt,
                   paid: paidNow
                     ? {
                         paymentMode: mode as "cash",
                         paymentDate: todayIso(),
                         transactionReference: ref.trim() || null,
-                        clientReference: crypto.randomUUID(),
+                        clientReference: attempt,
                       }
                     : undefined,
                 },
               });
               return result.payment ? c.charge.donePaid(result.payment.receiptNumber) : c.charge.done;
-            })
+            }, true)
           }
         >
           <Text id="charge-what" label={c.charge.what} value={text} onChange={setText} maxLength={150} hint={c.charge.whatHint} />

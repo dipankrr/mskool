@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { useActiveContext } from "@/features/session/active-context";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, isConflict } from "@/lib/errors";
 import { todayIso } from "@/lib/format";
 import { fromPaise } from "@/lib/money";
 import { trpc } from "@/lib/trpc/client";
@@ -430,7 +430,7 @@ function Desk({
   const [busy, setBusy] = useState<string | null>(null);
   // `before` is the summary the payment was taken against; the card waits for a
   // newer one before it says what is still due, so it never shows the old balance.
-  const [done, setDone] = useState<null | { receipt: string; id: string; total: string; mode: string; pending: boolean; before: Summary }>(null);
+  const [done, setDone] = useState<null | { receipt: string; id: string; total: string; mode: string; pending: boolean; before: Summary; reloaded: boolean }>(null);
   const [queued, setQueued] = useState<{ id: string; first: string } | null>(null);
   const [charging, setCharging] = useState(false);
   const attempt = useRef<string>(crypto.randomUUID());
@@ -584,11 +584,20 @@ function Desk({
         mode: payment.paymentMode,
         pending: payment.paymentStatus === "pending",
         before: data,
+        reloaded: false,
       });
       await writes.refresh();
+      // Says the reload is over even when nothing changed (see DonePanel).
+      void utils.fees.dashboard.student
+        .fetch({ ...scopeArgs(), academicYearId: yearId, studentId: data.student.id }, { staleTime: 0 })
+        .then(() => setDone((d) => (d?.id === payment.id ? { ...d, reloaded: true } : d)))
+        .catch(() => undefined);
       if (printAfter) void printReceipt(payment.id);
     } catch (error) {
       toast.error(errorMessage(error));
+      // The server refused this one, so the next press is a new payment. After a
+      // lost reply the reference stays: the first may have been saved.
+      if (isConflict(error)) attempt.current = crypto.randomUUID();
       // A refusal usually means the dues changed under this screen (paid in
       // another tab or on a phone); reload so staff see what is left.
       void utils.fees.payment.quote.invalidate();
@@ -1236,7 +1245,7 @@ function DonePanel({
   onPrint,
   onNext,
 }: {
-  done: { receipt: string; total: string; mode: string; pending: boolean; before: Summary };
+  done: { receipt: string; total: string; mode: string; pending: boolean; before: Summary; reloaded: boolean };
   data: Summary;
   parentWhatsapp: string | null;
   parentName: string | null;
@@ -1247,7 +1256,9 @@ function DonePanel({
   const d = t.done;
   const run = paidUpTo(data);
   const due = paise(data.totals.dueNow);
-  const fresh = data !== done.before;
+  // A payment found again after a lost reply changes nothing, so there is no newer
+  // summary to wait for: it's fresh once the reload is over.
+  const fresh = data !== done.before || done.reloaded;
   const status = !fresh ? d.updating : [run.upTo ? d.paidUpTo(monthLong(run.upTo)) : null, due > 0n ? d.stillDue(rupees(data.totals.dueNow)) : d.nothingNow]
     .filter(Boolean)
     .join(" · ");

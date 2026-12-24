@@ -464,3 +464,83 @@ describe("receipts", () => {
     expect(before).toBeGreaterThanOrEqual(0);
   }, 60_000);
 });
+
+/**
+ * Found by clicking through the web desk with the reply cut off (2026-12-24): the
+ * work was done, the screen said it wasn't, and staff pressed again.
+ */
+describe("pressing again after a lost reply", () => {
+  it("a second refund from the same open box is refused; one opened since goes through", async () => {
+    const k = await kid("RefundTwice");
+    await all(k);
+    const p = await pay(k.id, [{ installmentId: (await dueOf(k.id, "2026-04")).id, amount: "1000.00" }]);
+    const refund = (alreadyRefunded: string) =>
+      feesCollectionService.recordRefund(
+        w.scope,
+        { originalPaymentId: p.id, refundAmount: "300.00", refundDate: todayInIst(), refundMode: "cash", reason: "Overpaid", alreadyRefunded },
+        w.adminId,
+      );
+    await refund("0.00");
+    await expect(refund("0.00")).rejects.toThrow(/₹300\.00 has already been refunded/);
+    expect((await dueOf(k.id, "2026-04")).paidAmount).toBe("700.00");
+    await refund("300.00");
+    expect((await dueOf(k.id, "2026-04")).paidAmount).toBe("400.00");
+    await clean(k.id);
+  }, 60_000);
+
+  it("the same reference for another month of the same price is refused, naming the saved receipt", async () => {
+    const k = await kid("NextMonth");
+    await all(k);
+    const ref = { clientReference: `web-${k.id}` };
+    const april = [{ installmentId: (await dueOf(k.id, "2026-04")).id, amount: "1000.00" }];
+    const p = await pay(k.id, april, ref);
+    expect((await pay(k.id, april, ref)).id).toBe(p.id);
+    await expect(
+      pay(k.id, [{ installmentId: (await dueOf(k.id, "2026-05")).id, amount: "1000.00" }], ref),
+    ).rejects.toThrow(`The payment before this was saved: ${p.receiptNumber}`);
+    expect((await dueOf(k.id, "2026-05")).paidAmount).toBe("0.00");
+    await clean(k.id);
+  }, 60_000);
+
+  it("a charge is added once, paid or not, and a different one is refused", async () => {
+    const k = await kid("ChargeTwice");
+    const add = (description: string, ref: string, paid: boolean) =>
+      feesCollectionService.addOneOffCharge(
+        w.scope,
+        {
+          studentId: k.id, academicYearId: w.yearId, description, amount: "250.00", clientReference: ref,
+          paid: paid ? { paymentMode: "cash", clientReference: ref } : undefined,
+        } as Parameters<typeof feesCollectionService.addOneOffCharge>[1],
+        w.adminId,
+      );
+    const first = await add("ID card", `p-${k.id}`, true);
+    expect((await add("ID card", `p-${k.id}`, true)).payment?.id).toBe(first.payment?.id);
+    await expect(add("Diary", `p-${k.id}`, true)).rejects.toThrow(/The payment before this was saved/);
+    const unpaid = await add("Picnic", `u-${k.id}`, false);
+    expect((await add("Picnic", `u-${k.id}`, false)).due?.id).toBe(unpaid.due?.id);
+    await expect(add("Trip", `u-${k.id}`, false)).rejects.toThrow(/The charge before this was saved/);
+    expect((await duesOf(k.id)).filter((d) => d.periodKey.startsWith("one:"))).toHaveLength(2);
+    await clean(k.id);
+  }, 60_000);
+
+  it("the same concession isn't given twice, but can be given again once withdrawn", async () => {
+    const k = await kid("ConcTwice");
+    await all(k);
+    const give = () =>
+      feesService.createConcession(
+        w.scope,
+        k.assignmentId,
+        { concessionType: "sibling_discount", calculationType: "percentage", value: "10", feeHeadId: null, reason: "Sibling", validFrom: S.start, validTo: null } as Parameters<
+          typeof feesService.createConcession
+        >[2],
+        w.adminId,
+      );
+    const first = await give();
+    await expect(give()).rejects.toThrow(/already has this same concession/);
+    expect((await dueOf(k.id, "2026-05")).netAmount).toBe("900.00");
+    await feesService.voidConcession(w.scope, first.id, "Wrong", w.adminId);
+    await give();
+    expect((await dueOf(k.id, "2026-05")).netAmount).toBe("900.00");
+    await clean(k.id);
+  }, 60_000);
+});

@@ -34,9 +34,13 @@ function noteOf(description: string | null, receipt: string | null): string | nu
   return receipt && description.includes(receipt) ? null : description;
 }
 
-/** Old dues add to what is owed; concessions and waivers take from it. */
-function owedSign(type: string): string {
-  return type === "opening_balance" ? "+" : "−";
+/**
+ * Old dues add to what is owed and cancelling them takes it off again;
+ * concessions and waivers take from it and withdrawing them adds it back. Either
+ * way, the ledger writes a credit when more is owed and a debit when less is.
+ */
+function owedSign(direction: string): string {
+  return direction === "credit" ? "+" : "−";
 }
 
 /** LEDGER — the money book: what came in, what went out, and what changed what's owed. */
@@ -89,7 +93,7 @@ export function LedgerPage() {
         r.receiptNumber ?? "",
         r.cashEffect === "in" ? r.amount : "",
         r.cashEffect === "out" ? r.amount : "",
-        r.cashEffect === "none" ? `${owedSign(r.type)}${r.amount}` : "",
+        r.cashEffect === "none" ? `${owedSign(r.direction)}${r.amount}` : "",
         r.description ?? "",
       ]);
       downloadText(t.csv.file(activeSession?.name ?? "session"), toCsv(t.csv.head, lines));
@@ -157,7 +161,7 @@ export function LedgerPage() {
                 <div key={`${a.type}-${a.direction}`} className="flex justify-between gap-3">
                   <span className="text-muted-foreground">{t.types[a.type] ?? a.type}</span>
                   <b className="font-semibold tabular-nums">
-                    {owedSign(a.type)}
+                    {owedSign(a.direction)}
                     {rupees(a.amount)}
                   </b>
                 </div>
@@ -239,7 +243,7 @@ export function LedgerPage() {
                     <td className={cn(td, "text-right font-semibold text-primary-strong tabular-nums")}>{r.cashEffect === "in" ? rupees(r.amount) : ""}</td>
                     <td className={cn(td, "text-right font-semibold text-danger tabular-nums")}>{r.cashEffect === "out" ? rupees(r.amount) : ""}</td>
                     <td className={cn(td, "pr-4 text-right text-muted-foreground tabular-nums")}>
-                      {r.cashEffect === "none" ? `${owedSign(r.type)}${rupees(r.amount)}` : ""}
+                      {r.cashEffect === "none" ? `${owedSign(r.direction)}${rupees(r.amount)}` : ""}
                     </td>
                   </tr>
                 ))

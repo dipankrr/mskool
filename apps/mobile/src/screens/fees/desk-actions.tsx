@@ -13,7 +13,7 @@ import { SwitchRow } from "../../components/switch-row";
 import { ThemedText } from "../../components/themed-text";
 import { usePermissions } from "../../hooks/use-permissions";
 import { copy } from "../../lib/copy";
-import { toFriendlyError } from "../../lib/errors";
+import { isConflict, toFriendlyError } from "../../lib/errors";
 import {
   isHeldMode,
   nextClientReference,
@@ -506,7 +506,7 @@ export function OneOffSheet({
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<unknown>(null);
   // One key for this sheet, so a retry after a lost reply finds the first payment.
-  const clientReference = useRef(nextClientReference()).current;
+  const clientReference = useRef(nextClientReference());
   const refresh = useFeeRefresh();
   const utils = trpc.useUtils();
   const add = trpc.fees.installment.addOneOff.useMutation();
@@ -533,6 +533,7 @@ export function OneOffSheet({
           academicYearId,
           description: description.trim(),
           amount,
+          clientReference: clientReference.current,
           ...(paidNow
             ? {
                 paid: {
@@ -540,7 +541,7 @@ export function OneOffSheet({
                   transactionReference: fields.reference ? reference.trim() : null,
                   bankName: fields.bank ? bankName.trim() : null,
                   chequeDate: fields.chequeDate ? chequeDate : null,
-                  clientReference,
+                  clientReference: clientReference.current,
                 },
               }
             : {}),
@@ -561,6 +562,11 @@ export function OneOffSheet({
       }
     } catch (cause) {
       setError(cause);
+      if (isConflict(cause)) {
+        // The first press was saved: show it, and let the next one be new.
+        clientReference.current = nextClientReference();
+        await refresh();
+      }
     }
   };
 

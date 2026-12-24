@@ -579,7 +579,8 @@ export class FeesDashboardService {
         .from(feeRefunds)
         .innerJoin(feePayments, eq(feePayments.id, feeRefunds.originalPaymentId))
         .innerJoin(students, eq(students.id, feePayments.studentId))
-        .where(and(base, scopeWhere(scopes.map(atSchoolLevel), REFUND_SCOPE))),
+        // Beside "Taken", which leaves undone receipts out: so do their refunds.
+        .where(and(base, eq(feePayments.paymentStatus, "cleared"), scopeWhere(scopes.map(atSchoolLevel), REFUND_SCOPE))),
     ]);
     const refundedOf = new Map(refundRows.map((row) => [row.paymentId, row.total]));
     const monthsOf = new Map<string, string[]>();
@@ -1992,6 +1993,7 @@ export class FeesDashboardService {
           .select({
             paymentId: feeRefunds.originalPaymentId,
             total: sql<string>`coalesce(sum(${feeRefunds.refundAmount}), 0)::text`,
+            moneyBack: sql<string>`coalesce(sum(${feeRefunds.refundAmount}) filter (where not ${feeRefunds.reopensDues}), 0)::text`,
           })
           .from(feeRefunds)
           .where(
@@ -2003,6 +2005,7 @@ export class FeesDashboardService {
           .groupBy(feeRefunds.originalPaymentId)
       : [];
     const refundedOf = new Map(refunded.map((row) => [row.paymentId, row.total]));
+    const moneyBackOf = new Map(refunded.map((row) => [row.paymentId, row.moneyBack]));
 
     // Which fee months each receipt paid for, and whether some went to last session.
     const covered = paymentIds.length
@@ -2171,6 +2174,7 @@ export class FeesDashboardService {
       payments: allPayments.map((payment) => ({
         ...payment,
         refundedAmount: normal(refundedOf.get(payment.id)),
+        moneyBackAmount: normal(moneyBackOf.get(payment.id)),
         coverMonths: (monthsOf.get(payment.id) ?? []).sort(),
         coversPrevious: paidPrevious.has(payment.receiptNumber),
       })),

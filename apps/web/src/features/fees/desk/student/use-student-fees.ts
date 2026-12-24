@@ -189,6 +189,8 @@ export function ledgerRows(data: Summary, words: {
   payment: (mode: string) => string;
   undone: (what: string) => string;
   refund: string;
+  lateBack: string;
+  notOwed: string;
   discount: string;
   waived: (what: string) => string;
   mode: (m: string) => string;
@@ -209,7 +211,9 @@ export function ledgerRows(data: Summary, words: {
   for (const due of data.dues) {
     const name = dueName(due);
     const label = due.periodMonth ? `${name} · ${monthShort(feeMonthOf(due))}` : name;
-    lines.push({ date: due.dueDate, what: label, ref: "", charged: paise(due.netAmount), received: 0n, undone: false, order: 1 });
+    // The net already has a counter discount off; that has its own line, with its receipt.
+    const charged = paise(due.netAmount) + paise(due.discountAmount);
+    lines.push({ date: due.dueDate, what: label, ref: "", charged, received: 0n, undone: false, order: 1 });
     if (due.paymentStatus === "waived") {
       const written = paise(due.netAmount) - paise(due.paidAmount);
       if (written > 0n) {
@@ -240,7 +244,15 @@ export function ledgerRows(data: Summary, words: {
     }
     const refunded = paise(pay.refundedAmount);
     if (refunded > 0n) {
-      lines.push({ date: pay.paymentDate, what: words.refund, ref: pay.receiptNumber, charged: refunded, received: 0n, undone: false, order: 5 });
+      // An undone payment isn't counted, so neither is what went back out of it.
+      const line = { date: pay.paymentDate, ref: pay.receiptNumber, received: 0n, undone };
+      lines.push({ ...line, what: words.refund, charged: refunded, order: 5 });
+      // A refund takes the fees first; whatever goes beyond them is late fee,
+      // which is then not owed until it's charged again.
+      const moneyBack = paise(pay.moneyBackAmount);
+      const lateBack = refunded - moneyBack - paise(pay.amount);
+      if (lateBack > 0n) lines.push({ ...line, what: words.lateBack, charged: -lateBack, order: 6 });
+      if (moneyBack > 0n) lines.push({ ...line, what: words.notOwed, charged: -moneyBack, order: 6 });
     }
   }
   lines.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);

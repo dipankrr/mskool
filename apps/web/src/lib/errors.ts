@@ -52,6 +52,14 @@ type FriendlyError = {
 };
 
 /**
+ * The server looked at the request and refused it as things stand, so nothing was
+ * saved. A lost reply is not one of these: the write may well have happened.
+ */
+export function isConflict(cause: unknown): boolean {
+  return isTRPCClientError<AppRouter>(cause) && cause.data?.code === "CONFLICT";
+}
+
+/**
  * Does this read like something written for a developer?
  *
  * Only ever used to *reject* a message, so a false positive costs a little

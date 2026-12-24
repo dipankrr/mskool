@@ -289,6 +289,7 @@ export const setupCopyBn: Translation<SetupCopyEn> = {
     periods: "কোন মাসে চার্জ",
     all: "সব",
     saved: "সেভ হয়েছে।",
+    keeps: "আগে তৈরি হওয়া ফি পুরনো টাকাতেই থাকবে। নতুন টাকা এখন থেকে তৈরি হওয়া ফি-তে লাগবে।",
     noTypes: "আগে একটা ফি-র খাত অ্যাড করুন।",
   },
   month: {

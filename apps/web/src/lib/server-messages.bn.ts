@@ -396,8 +396,8 @@ export const SERVER_MESSAGES_BN: Readonly<Record<string, string>> = {
     "এই নম্বরের পরেও রসিদ দেওয়া হয়ে গেছে। আরও বড় নম্বর দিন।",
   "Dues are already being created. Wait for that to finish.":
     "বাকি তৈরি হচ্ছে। শেষ হওয়া পর্যন্ত অপেক্ষা করুন।",
-  "This payment reference was already used for a different payment.":
-    "এই পেমেন্ট রেফারেন্স অন্য একটা পেমেন্টে আগেই ব্যবহার হয়েছে।",
+  "This student already has this same concession. To give more, withdraw it and add one for the full amount.":
+    "এই স্টুডেন্টের এই একই ছাড় আগেই আছে। বেশি দিতে হলে আগেরটা তুলে নিয়ে পুরো টাকার একটা ছাড় দিন।",
   "An installment can appear only once in a payment.":
     "একটা পেমেন্টে একটা কিস্তি একবারই থাকতে পারে।",
   "An installment can be discounted only once in a payment.":
@@ -1426,6 +1426,18 @@ export const SERVER_PATTERNS_BN: ReadonlyArray<readonly [RegExp, string]> = [
   [
     /^These dates overlap (.+?) \((.+?) to (.+?)\)\. Terms of a session can't share days\.$/,
     "এই তারিখগুলো {1}-এর সাথে মিলে যাচ্ছে ({2} থেকে {3})। এক সেশনের টার্মগুলো একই দিনে পড়তে পারে না।",
+  ],
+  [
+    /^The payment before this was saved: (.+?) for ₹(.+?)\. This one was not\. Check that receipt before taking more money\.$/,
+    "এর আগের পেমেন্টটা সেভ হয়েছে: {1}, ₹{2}। এটা সেভ হয়নি। আর টাকা নেওয়ার আগে ওই রসিদটা দেখে নিন।",
+  ],
+  [
+    /^₹(.+?) has already been refunded on (.+?)\. Check it before refunding more\.$/,
+    "{2} রসিদে ₹{1} আগেই ফেরত দেওয়া হয়েছে। আর ফেরত দেওয়ার আগে দেখে নিন।",
+  ],
+  [
+    /^The charge before this was saved: (.+?) for ₹(.+?)\. This one was not\.$/,
+    "এর আগের চার্জটা সেভ হয়েছে: {1}, ₹{2}। এটা সেভ হয়নি।",
   ],
 ];
 

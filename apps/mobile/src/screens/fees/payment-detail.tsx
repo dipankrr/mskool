@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import type { ReactNode } from "react";
@@ -20,7 +20,7 @@ import { useSessionOpen } from "../../hooks/use-session-open";
 import { usePermissions } from "../../hooks/use-permissions";
 import { copy } from "../../lib/copy";
 import { feesCopy } from "../../lib/fees-copy";
-import { toFriendlyError } from "../../lib/errors";
+import { isConflict, toFriendlyError } from "../../lib/errors";
 import {
   PAYMENT_STATUS_NOTE,
   paymentActions,
@@ -140,18 +140,7 @@ export function PaymentDetailScreen() {
   );
 
   const refunds = useMemo(
-    () =>
-      // A refund's ledger row references the refund, not the payment; it
-      // carries the payment's receipt number. A reversal also writes
-      // `fee_refund` but references the payment itself, so the table tells
-      // the two apart.
-      (ledger.data ?? []).filter(
-        (row) =>
-          row.transactionType === "fee_refund" &&
-          row.referenceTable === "fee_refunds" &&
-          payment !== null &&
-          row.receiptNumber === payment.receiptNumber,
-      ),
+    () => refundsOn(ledger.data ?? [], payment),
     [ledger.data, payment],
   );
 
@@ -587,6 +576,11 @@ export function PaymentDetailScreen() {
           schoolId={schoolId}
           paymentId={payment.id}
           maxAmount={refundable}
+          alreadyRefunded={ledger.data ? refunded : null}
+          reloadRefunded={async () => {
+            const { data } = await ledger.refetch();
+            return data ? sumMoney(refundsOn(data, payment).map((row) => row.amount)) : null;
+          }}
           onClose={() => setSheet(null)}
           onDone={(message) => {
             setSheet(null);
@@ -747,6 +741,24 @@ function TransitionSheet({
 }
 
 /**
+ * A payment's refunds in the ledger. A refund's row references the refund, not
+ * the payment; it carries the payment's receipt number. A reversal also writes
+ * `fee_refund` but references the payment itself, so the table tells the two apart.
+ */
+function refundsOn<Row extends { transactionType: string; referenceTable: string | null; receiptNumber: string | null }>(
+  rows: readonly Row[],
+  payment: { receiptNumber: string } | null,
+): Row[] {
+  return rows.filter(
+    (row) =>
+      row.transactionType === "fee_refund" &&
+      row.referenceTable === "fee_refunds" &&
+      payment !== null &&
+      row.receiptNumber === payment.receiptNumber,
+  );
+}
+
+/**
  * A refund against this payment. The amount cannot exceed what the payment
  * still holds; the reference is required for every non-cash mode, matching the
  * server's refund contract.
@@ -756,6 +768,8 @@ function RefundSheet({
   schoolId,
   paymentId,
   maxAmount,
+  alreadyRefunded,
+  reloadRefunded,
   onClose,
   onDone,
 }: {
@@ -763,6 +777,9 @@ function RefundSheet({
   schoolId: string;
   paymentId: string;
   maxAmount: string;
+  /** Null when this login can't read the ledger, so the screen doesn't know. */
+  alreadyRefunded: string | null;
+  reloadRefunded: () => Promise<string | null>;
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
@@ -778,6 +795,9 @@ function RefundSheet({
   const [error, setError] = useState<unknown>(null);
 
   const refund = trpc.fees.payment.refund.useMutation();
+  // What had gone back when this sheet opened. Pressed again after a lost reply,
+  // the server sees more has gone back since and refuses a second refund.
+  const seenRefunded = useRef(alreadyRefunded);
   const utils = trpc.useUtils();
 
   const fields = referenceFields(mode as PaymentMode);
@@ -816,6 +836,7 @@ function RefundSheet({
           refundMode: mode,
           transactionReference: fields.reference ? reference.trim() : null,
           reason: reason.trim(),
+          alreadyRefunded: seenRefunded.current,
           ...(sessionOpen ? {} : { reopensDues: owedAgain === "again" }),
         },
       });
@@ -834,6 +855,8 @@ function RefundSheet({
       onDone(copy.fees.payment.refundDone(formatMoney(toMoneyString(parsed))));
     } catch (cause) {
       setError(cause);
+      // Staff have now been told; load what is true so the next press is deliberate.
+      if (isConflict(cause)) seenRefunded.current = await reloadRefunded();
     }
   };
 

@@ -49,7 +49,7 @@ import {
   students,
   terms,
 } from "@repo/db/schema";
-import { and, asc, eq, gt, gte, inArray, lte, ne } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNull, lte, ne } from "drizzle-orm";
 
 /**
  * FEES — the configuration layer. Phase 4, chunk F3.
@@ -1306,6 +1306,30 @@ export class FeesService {
         // out) or waits and finds the lower amount.
         .orderBy(asc(feeInstallments.id))
         .for("update");
+
+      // The same concession twice is a second press (after a lost reply, or from
+      // another desk), not a bigger concession: it would come off twice.
+      const [twin] = await tx
+        .select({ id: feeConcessions.id })
+        .from(feeConcessions)
+        .where(
+          and(
+            eq(feeConcessions.studentFeeAssignmentId, assignment.id),
+            eq(feeConcessions.status, "active"),
+            eq(feeConcessions.concessionType, input.concessionType),
+            eq(feeConcessions.calculationType, input.calculationType),
+            eq(feeConcessions.value, input.value),
+            input.feeHeadId ? eq(feeConcessions.feeHeadId, input.feeHeadId) : isNull(feeConcessions.feeHeadId),
+            eq(feeConcessions.validFrom, input.validFrom),
+            input.validTo ? eq(feeConcessions.validTo, input.validTo) : isNull(feeConcessions.validTo),
+          ),
+        );
+      if (twin) {
+        throw refuse(
+          "CONFLICT",
+          "This student already has this same concession. To give more, withdraw it and add one for the full amount.",
+        );
+      }
 
       const frozen = new Set(
         existing

@@ -1525,7 +1525,7 @@ describe("fees: S1 collection trust hardening (F1–F4)", () => {
         },
         w.adminId,
       ),
-    ).rejects.toThrow(/already used for a different payment/);
+    ).rejects.toThrow(/payment before this was saved/);
     // Same key, different student → refusal.
     const stranger = await freshStudent("S1F1B");
     await expect(
@@ -1541,7 +1541,7 @@ describe("fees: S1 collection trust hardening (F1–F4)", () => {
         },
         w.adminId,
       ),
-    ).rejects.toThrow(/already used for a different payment/);
+    ).rejects.toThrow(/payment before this was saved/);
   });
 
   it("F2: a payment cannot allocate installments from another academic year", async () => {

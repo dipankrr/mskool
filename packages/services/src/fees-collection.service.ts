@@ -196,6 +196,14 @@ type MatrixInstallment = {
   paymentStatus: "unpaid" | "partial" | "paid" | "waived" | "cancelled";
 };
 
+/** A reference sent again for a different payment: say what the first one saved. */
+function alreadySaved(payment: { receiptNumber: string; amount: string; totalAmount: string | null }) {
+  return refuse(
+    "CONFLICT",
+    `The payment before this was saved: ${payment.receiptNumber} for ₹${payment.totalAmount ?? payment.amount}. This one was not. Check that receipt before taking more money.`,
+  );
+}
+
 /**
  * A real calendar date not in the future, inside the session. A closing
  * session is still collecting its old fees after it ended (that is what
@@ -503,11 +511,17 @@ export class FeesCollectionService {
           ),
         );
       if (existing) {
+        const [charged] = await db
+          .select({ description: feeInstallments.description })
+          .from(paymentAllocations)
+          .innerJoin(feeInstallments, eq(feeInstallments.id, paymentAllocations.installmentId))
+          .where(eq(paymentAllocations.paymentId, existing.id));
         if (
           existing.studentId !== input.studentId ||
-          toCents(existing.amount) !== toCents(input.amount)
+          toCents(existing.amount) !== toCents(input.amount) ||
+          charged?.description !== input.description
         ) {
-          throw refuse("CONFLICT", "This payment reference was already used for a different payment.");
+          throw alreadySaved(existing);
         }
         return { due: null, payment: existing };
       }
@@ -594,14 +608,7 @@ export class FeesCollectionService {
             ),
           );
         if (existing) {
-          const sameStudent = existing.studentId === input.studentId;
-          const sameAmount = toCents(existing.amount) === allocationCents;
-          if (!sameStudent || !sameAmount) {
-            throw refuse(
-              "CONFLICT",
-              "This payment reference was already used for a different payment.",
-            );
-          }
+          if (!(await this.paidTheSame(tx, existing, input))) throw alreadySaved(existing);
           return existing;
         }
       }
@@ -864,14 +871,44 @@ export class FeesCollectionService {
           ),
         );
       if (existing) {
-        if (existing.studentId !== input.studentId || toCents(existing.amount) !== allocationCents) {
-          throw refuse("CONFLICT", "This payment reference was already used for a different payment.");
-        }
+        if (!(await this.paidTheSame(db, existing, input))) throw alreadySaved(existing);
         return existing;
       }
       if (isUniqueViolation(error)) return record();
       throw error;
     }
+  }
+
+  /**
+   * Whether a payment sent again with the same reference pays exactly what the
+   * saved one paid. The amount alone isn't enough: when the reply is lost, the
+   * next month often costs the same, and handing back the old receipt for it
+   * would tell the desk that money was saved when it wasn't.
+   */
+  private async paidTheSame(
+    runner: Tx | typeof db,
+    existing: typeof feePayments.$inferSelect,
+    input: RecordPaymentInput,
+  ): Promise<boolean> {
+    if (existing.studentId !== input.studentId || existing.academicYearId !== input.academicYearId) {
+      return false;
+    }
+    const dues = await runner
+      .select({ id: paymentAllocations.installmentId, amount: paymentAllocations.amountAllocated })
+      .from(paymentAllocations)
+      .where(eq(paymentAllocations.paymentId, existing.id));
+    const previous = await this.openingBalancePortions(runner, existing);
+    const list = (rows: { id: string; amount: string }[]) =>
+      rows
+        .filter((r) => toCents(r.amount) > 0n)
+        .map((r) => `${r.id}:${toCents(r.amount)}`)
+        .sort()
+        .join();
+    return (
+      list(dues) === list(input.allocations.map((a) => ({ id: a.installmentId, amount: a.amount }))) &&
+      list(previous.map((p) => ({ id: p.openingBalanceId, amount: p.amount }))) ===
+        list((input.openingBalanceAllocations ?? []).map((a) => ({ id: a.openingBalanceId, amount: a.amount })))
+    );
   }
 
   /**
@@ -1737,7 +1774,16 @@ export class FeesCollectionService {
 
       const lines = await this.heldLines(tx, payment);
       const heldCents = lines.reduce((acc, l) => acc + l.heldCents, 0n);
-      const { refundableCents } = await this.refundPosition(tx, payment, heldCents);
+      const { refundableCents, refundedCents } = await this.refundPosition(tx, payment, heldCents);
+      // The screen says how much had already gone back when it was opened. If
+      // more has since, this is a second press after a lost reply, or another
+      // desk's refund: giving it again would pay the family twice.
+      if (input.alreadyRefunded != null && toCents(input.alreadyRefunded) !== refundedCents) {
+        throw refuse(
+          "CONFLICT",
+          `₹${fromCents(refundedCents)} has already been refunded on ${payment.receiptNumber}. Check it before refunding more.`,
+        );
+      }
       if (refundCents > refundableCents) {
         throw refuse(
           "BAD_REQUEST",

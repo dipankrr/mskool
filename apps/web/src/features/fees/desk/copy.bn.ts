@@ -102,6 +102,8 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
       payment: (mode) => `পেমেন্ট · ${mode}`,
       undone: (what) => `${what} (আনডু হয়েছে)`,
       refund: "রিফান্ড",
+      lateBack: "লেট ফি ফেরত",
+      notOwed: "রিফান্ড, আর দিতে হবে না",
       discount: "কাউন্টারে ডিসকাউন্ট",
       waived: (what) => `মাফ · ${what}`,
       none: "এই সেশনে এখনও কিছু নেই।",

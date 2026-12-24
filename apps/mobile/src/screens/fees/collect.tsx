@@ -20,7 +20,7 @@ import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { copy } from "../../lib/copy";
-import { toFriendlyError } from "../../lib/errors";
+import { isConflict, toFriendlyError } from "../../lib/errors";
 import {
   applyDiscount,
   collectShortcuts,
@@ -170,7 +170,7 @@ export function CollectPaymentScreen() {
 
   // One key for this attempt. Kept for the component's life so a retry after
   // a network failure is idempotent rather than a second payment.
-  const clientReference = useRef(nextClientReference()).current;
+  const clientReference = useRef(nextClientReference());
   const prefilled = useRef(false);
 
   const today = todayIso();
@@ -599,7 +599,7 @@ export function CollectPaymentScreen() {
           bankName: fields.bank ? bankName.trim() : null,
           chequeDate: fields.chequeDate ? chequeDate : null,
           remarks: remarks.trim().length > 0 ? remarks.trim() : null,
-          clientReference,
+          clientReference: clientReference.current,
         },
       });
 
@@ -626,6 +626,8 @@ export function CollectPaymentScreen() {
       });
     } catch (cause) {
       setError(cause);
+      // The server refused this one, so the next press is a new payment.
+      if (isConflict(cause)) clientReference.current = nextClientReference();
       // A refusal means the dues or the late fee changed under this screen: load
       // them again, so what it asks for next is what will be saved.
       void quote.refetch();

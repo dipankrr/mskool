@@ -90,6 +90,18 @@ current model), ADR-009 and ADR-049 (ledger and collection),
 - **A fee write share-locks its session** (`assertSessionOpen` / `lockSessionRow` inside
   the transaction), so Close can't land between its check and its write. A check made on
   `db` before the transaction starts doesn't count; repeat it inside.
+- **A lost reply is not a refusal.** The work may be done though the screen says it failed, and
+  staff press again. Every write that moves money needs its own answer to the second press.
+  *Bugs, found by cutting the reply off in a browser:* the second press refunded twice,
+  charged twice, and showed an old receipt as "received" for a different month. Payments and
+  charges send a `clientReference` made when the form opens; the server hands back the first
+  one only if it pays exactly the same (`paidTheSame`), and otherwise refuses and names the
+  receipt. Refunds send `alreadyRefunded`, what the box showed when it opened. The same
+  concession twice is refused. On the screen, make a new reference only after a refusal
+  (`isConflict`), never after a network error, and don't refresh what the open box is holding.
+- **The student's Ledger tab must end on what is owed.** It is built on the web from dues and
+  payments, not read from the ledger table. A due's net already has a counter discount off, and
+  a refund past the fees gives late fee back. `ledger-rows.test.ts` holds both.
 - **Refunds come off the newest dues first**, in `heldLines` and in the R9 check alike;
   change one, change both. After reopening dues, call `cancelReopenedForTimeAway` (cancels a
   wholly-away due back at nothing paid, writes off the rest of one still part paid).

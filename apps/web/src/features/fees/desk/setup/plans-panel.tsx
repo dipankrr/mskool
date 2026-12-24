@@ -757,6 +757,7 @@ function LineDialog({
           onChange={(v) => setWho(v as Line["whoPays"])}
         />
       </div>
+      {line ? <p className="text-[12.5px] text-muted-foreground">{w.keeps}</p> : null}
       <div className="grid gap-2">
         <span className="text-[13px] font-medium">{w.periods}</span>
         <div className="flex flex-wrap gap-1.5">

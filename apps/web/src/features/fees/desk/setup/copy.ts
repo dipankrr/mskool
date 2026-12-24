@@ -289,6 +289,7 @@ export const setupCopyEn = {
     periods: "Charged in",
     all: "All",
     saved: "Saved.",
+    keeps: "Dues already made keep their old amount. The new one is for dues made from now on.",
     noTypes: "Add a fee type first.",
   },
   month: {

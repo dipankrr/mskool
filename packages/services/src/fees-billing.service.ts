@@ -1937,6 +1937,28 @@ export class FeesBillingService {
         );
 
       const dueDate = input.dueDate ?? todayInIst();
+      const periodKey = `one:${input.clientReference ?? randomUUID()}`;
+      if (input.clientReference) {
+        const [already] = await tx
+          .select()
+          .from(feeInstallments)
+          .where(
+            and(
+              eq(feeInstallments.studentId, input.studentId),
+              eq(feeInstallments.academicYearId, year.id),
+              eq(feeInstallments.periodKey, periodKey),
+            ),
+          );
+        if (already) {
+          if (already.description === input.description && toCents(already.amount) === toCents(input.amount)) {
+            return already;
+          }
+          throw refuse(
+            "CONFLICT",
+            `The charge before this was saved: ${already.description} for ₹${already.amount}. This one was not.`,
+          );
+        }
+      }
       const [due] = await tx
         .insert(feeInstallments)
         .values({
@@ -1946,7 +1968,7 @@ export class FeesBillingService {
           studentId: input.studentId,
           academicYearId: year.id,
           feeHeadId: head.id,
-          periodKey: `one:${randomUUID()}`,
+          periodKey,
           description: input.description,
           amount: input.amount,
           netAmount: input.amount,

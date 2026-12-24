@@ -33,6 +33,14 @@ type FriendlyError = {
   requiresSignIn: boolean;
 };
 
+/**
+ * The server looked at the request and refused it as things stand, so nothing was
+ * saved. A lost reply is not one of these: the write may well have happened.
+ */
+export function isConflict(cause: unknown): boolean {
+  return isTRPCClientError<AppRouter>(cause) && cause.data?.code === "CONFLICT";
+}
+
 export function looksTechnical(message: string): boolean {
   if (message.length === 0 || message.length > 300) return true;
   if (message.startsWith("[") || message.startsWith("{")) return true;
