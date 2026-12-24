@@ -124,6 +124,9 @@ export function visibleContent(content: PublicSiteContent): PublicSiteContent {
   };
 }
 
+const CHANGED_BY_SOMEONE =
+  "Someone else changed this website while you were editing. Reload to see their changes.";
+
 /** How many enquiries one phone, and one school, can receive in a day. */
 const ENQUIRIES_PER_PHONE = 3;
 const ENQUIRIES_PER_SITE = 200;
@@ -132,13 +135,26 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * Keeps `public_site_media` in step with what the draft and the published
  * site use (ADR-063): files either still uses stay; files neither uses are
- * let go for the storage sweeper.
+ * let go for the storage sweeper. A file used again after being let go (Undo,
+ * or a save that crossed an upload) is taken back.
  */
 async function syncSiteMedia(
   tx: Tx,
   site: { id: string; organizationId: string; draftContent: unknown; publishedContent: unknown },
 ) {
   const used = new Set([...mediaIds(site.draftContent), ...mediaIds(site.publishedContent)]);
+  const back = await storageService.restore(tx, {
+    organizationId: site.organizationId,
+    purpose: "site_media",
+    parentId: site.id,
+    objectIds: [...used],
+  });
+  if (back.length > 0) {
+    await tx
+      .insert(publicSiteMedia)
+      .values(back.map((objectId) => ({ siteId: site.id, objectId, organizationId: site.organizationId })))
+      .onConflictDoNothing();
+  }
   const linked = await tx
     .select({ objectId: publicSiteMedia.objectId })
     .from(publicSiteMedia)
@@ -383,10 +399,7 @@ export class PublicSiteService {
         .for("update");
       if (!current) return null;
       if (input.baseUpdatedAt && current.updatedAt.getTime() !== input.baseUpdatedAt.getTime()) {
-        throw refuse(
-          "CONFLICT",
-          "Someone else changed this website while you were editing. Reload to see their changes.",
-        );
+        throw refuse("CONFLICT", CHANGED_BY_SOMEONE);
       }
       const [updated] = await tx
         .update(orgPublicSites)
@@ -404,8 +417,11 @@ export class PublicSiteService {
   /**
    * Draft → published, wholesale, in one transaction (ADR-041 §2). The
    * public side never sees a partial copy because the UPDATE is atomic.
+   * `baseUpdatedAt` is the draft the person was looking at: a colleague's
+   * newer words must not go live unseen. The draft itself doesn't change, so
+   * `updatedAt` stays and nobody editing is told of a clash.
    */
-  async publish(input: { scope: DataScope; organizationId: string }) {
+  async publish(input: { scope: DataScope; organizationId: string; baseUpdatedAt?: Date }) {
     return db.transaction(async (tx) => {
       const where = and(
         eq(orgPublicSites.organizationId, input.organizationId),
@@ -416,6 +432,9 @@ export class PublicSiteService {
       if (!site || !ready?.success) {
         throw refuse("CONFLICT", "There is nothing to publish yet. Save the website first.");
       }
+      if (input.baseUpdatedAt && site.updatedAt.getTime() !== input.baseUpdatedAt.getTime()) {
+        throw refuse("CONFLICT", CHANGED_BY_SOMEONE);
+      }
 
       const [published] = await tx
         .update(orgPublicSites)
@@ -424,6 +443,7 @@ export class PublicSiteService {
           publishedAt: new Date(),
           // A publish after an unpublish must go live again.
           isActive: true,
+          updatedAt: site.updatedAt,
         })
         .where(where)
         .returning();
@@ -436,7 +456,7 @@ export class PublicSiteService {
   async unpublish(input: { scope: DataScope; organizationId: string }) {
     const [updated] = await db
       .update(orgPublicSites)
-      .set({ isActive: false })
+      .set({ isActive: false, updatedAt: sql`${orgPublicSites.updatedAt}` })
       .where(
         and(
           eq(orgPublicSites.organizationId, input.organizationId),
@@ -653,6 +673,17 @@ export class PublicSiteService {
       items,
       next: rows.length > input.limit && last ? { createdAt: last.createdAt, id: last.id } : null,
     };
+  }
+
+  /** One enquiry, to start an admission from it. */
+  async getEnquiry(organizationId: string, id: string): Promise<Enquiry> {
+    const [row] = await db
+      .select()
+      .from(siteEnquiries)
+      .where(and(eq(siteEnquiries.id, id), eq(siteEnquiries.organizationId, organizationId)))
+      .limit(1);
+    if (!row) throw refuse("NOT_FOUND", "That enquiry wasn't found.");
+    return row;
   }
 
   async enquiryCounts(organizationId: string): Promise<Record<EnquiryStatus, number>> {

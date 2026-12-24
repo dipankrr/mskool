@@ -25,7 +25,8 @@ export async function fetchPublicSite(slug: string): Promise<PublicSitePayload |
     { next: { revalidate: 60, tags: [siteTag(slug)] } },
   );
 
-  if (res.status >= 500) throw new Error(`The site for ${slug} did not load (${res.status}).`);
+  // Too many requests is "didn't answer" too, not "no such school".
+  if (!res.ok && res.status !== 400) throw new Error(`The site for ${slug} did not load (${res.status}).`);
   if (!res.ok) return null;
 
   const body = (await res.json().catch(() => null)) as

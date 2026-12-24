@@ -151,11 +151,9 @@ export function useEditor(initial: PublicSiteContent, updatedAt: Date, canEdit: 
     return () => window.removeEventListener("beforeunload", warn);
   }, [waiting]);
 
-  /** Publishing touches the same row, so the next save must start from it. */
-  const rebase = useCallback((at: Date) => {
-    base.current = at;
-  }, []);
+  /** The saved version on screen, for publishing exactly that one. */
+  const version = useCallback(() => base.current, []);
 
-  return { content, change, state, flush, undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, rebase };
+  return { content, change, state, flush, undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, version };
 }
 export type Editor = ReturnType<typeof useEditor>;

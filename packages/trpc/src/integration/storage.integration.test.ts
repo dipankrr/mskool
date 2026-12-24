@@ -60,7 +60,7 @@ async function uploadFor(parentId: string | null, userId = world.users.adminA, b
   return ticket;
 }
 
-async function age(objectId: string, column: "created_at" | "ready_at") {
+async function age(objectId: string, column: "created_at" | "ready_at" | "deleted_at") {
   await db.execute(
     sql`UPDATE storage_objects SET ${sql.identifier(column)} = now() - interval '2 days' WHERE id = ${objectId}`,
   );
@@ -335,5 +335,17 @@ describe("site images", () => {
       await db.select().from(publicSiteMedia).where(eq(publicSiteMedia.siteId, row!.id)),
     ).toHaveLength(0);
     expect((await storageService.getMeta(world.orgAId, ticket.objectId))?.status).toBe("deleted");
+
+    // Undo within the day: the sweeper has waited, and the save takes it back.
+    await storageWorkerService.runSweep({ batch: 500 });
+    await publicSiteService.saveDraft({ scope: orgScope, organizationId: world.orgAId, content });
+    expect((await storageService.getMeta(world.orgAId, ticket.objectId))?.status).toBe("ready");
+    expect((await publicSiteService.getForOrg(orgScope, world.orgAId))?.draftContent?.chrome.logoUrl).toBe(url);
+
+    // Dropped for more than a day, it goes.
+    await publicSiteService.saveDraft({ scope: orgScope, organizationId: world.orgAId, content: siteWith("") });
+    await age(ticket.objectId, "deleted_at");
+    await storageWorkerService.runSweep({ batch: 500 });
+    expect(await storageService.getMeta(world.orgAId, ticket.objectId)).toBeNull();
   });
 });

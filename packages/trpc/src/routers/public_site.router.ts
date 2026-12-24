@@ -191,6 +191,11 @@ export const publicSiteRouter = router({
       }),
     ),
 
+  enquiry: staffProcedure("public_site:read")
+    .input(z.object({ enquiryId: z.uuid() }))
+    .output(enquirySchema)
+    .query(({ input }) => publicSiteService.getEnquiry(input.organizationId, input.enquiryId)),
+
   enquiryCounts: staffProcedure("public_site:read")
     .output(z.record(enquiryStatusSchema, z.number()))
     .query(({ input }) => publicSiteService.enquiryCounts(input.organizationId)),
@@ -224,11 +229,13 @@ export const publicSiteRouter = router({
         protect: true,
       },
     })
+    .input(z.object({ baseUpdatedAt: z.coerce.date().optional() }))
     .output(z.object({ ok: z.boolean(), updatedAt: z.date() }))
     .mutation(async ({ ctx, input }) => {
       const site = await publicSiteService.publish({
         scope: ctx.scope,
         organizationId: input.organizationId,
+        baseUpdatedAt: input.baseUpdatedAt,
       });
       return { ok: true, updatedAt: site.updatedAt };
     }),

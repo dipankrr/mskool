@@ -506,6 +506,33 @@ export class StorageService {
   }
 
   /**
+   * Takes back `markDeleted` for files a record uses again before the sweeper
+   * reached them (Undo in the website editor). Answers the ones brought back.
+   */
+  async restore(
+    tx: Executor,
+    input: { organizationId: string; purpose: StoragePurpose; parentId: string; objectIds: string[] },
+  ): Promise<string[]> {
+    if (input.objectIds.length === 0) return [];
+    const rows = await tx
+      .update(storageObjects)
+      .set({ status: "ready", deletedAt: null })
+      .where(
+        and(
+          inArray(storageObjects.id, input.objectIds),
+          eq(storageObjects.organizationId, input.organizationId),
+          eq(storageObjects.purpose, input.purpose),
+          eq(storageObjects.parentId, input.parentId),
+          eq(storageObjects.status, "deleted"),
+          // A refused upload is "deleted" too, and was never attached.
+          isNotNull(storageObjects.attachedAt),
+        ),
+      )
+      .returning({ id: storageObjects.id });
+    return rows.map((r) => r.id);
+  }
+
+  /**
    * Copies a file into another organisation as a new object (the ID-card
    * gallery's clone). The caller has proved the source may be copied; the
    * bytes are copied inside the bucket, never pulled into the API. The copy

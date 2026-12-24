@@ -1,7 +1,7 @@
 import { getRedis } from "@repo/authz";
 import { db } from "@repo/db";
 import { storageObjects, type StorageVariant } from "@repo/db/schema";
-import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getObjectStore, type Bucket } from "./storage/object-store";
 import { objectPrefix, uploadKey } from "./storage/purposes";
@@ -14,7 +14,8 @@ import { objectPrefix, uploadKey } from "./storage/purposes";
  * in batches:
  *   1. uploads handed out but never completed, after a day;
  *   2. processed files never attached to a record, after a day;
- *   3. files marked deleted (replaced, removed, refused).
+ *   3. files marked deleted (replaced, removed, refused). Website photos wait
+ *      a day first: the editor saves by itself, and Undo can bring one back.
  * Once a week it also lists the buckets and reports files no row knows about.
  *
  * Rows go first, each under its own savepoint, and the bytes only after the
@@ -94,7 +95,16 @@ export class StorageWorkerService {
           lt(storageObjects.readyAt, sql`now() - interval '1 day'`),
         )!,
       );
-      const deleted = await this.sweepRows(batch, eq(storageObjects.status, "deleted"));
+      const deleted = await this.sweepRows(
+        batch,
+        and(
+          eq(storageObjects.status, "deleted"),
+          or(
+            ne(storageObjects.purpose, "site_media"),
+            lt(storageObjects.deletedAt, sql`now() - interval '1 day'`),
+          ),
+        )!,
+      );
       const reconcile = redisAvailable ? await this.maybeReconcile(opts.now ?? new Date()) : null;
 
       const stillInUse = [...unattached.stillInUse, ...deleted.stillInUse];

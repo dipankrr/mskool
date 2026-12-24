@@ -91,6 +91,17 @@ describe("school website", () => {
     expect((await admin("publicSite.draft", at)).draftContent.sections[0].content.title).toBe("Mine again");
   });
 
+  it("never publishes a colleague's newer words unseen, and publishing is not an edit", async () => {
+    const seen = await admin("publicSite.draft", at);
+    const theirs = await admin("publicSite.saveDraft", { ...at, content: site("Newer words"), baseUpdatedAt: seen.updatedAt });
+    expect(await code(admin("publicSite.publish", { ...at, baseUpdatedAt: seen.updatedAt }))).toBe("CONFLICT");
+    expect(await visitor("publicSite.bySlug", { slug })).toBeNull();
+    await admin("publicSite.publish", { ...at, baseUpdatedAt: theirs.updatedAt });
+    await admin("publicSite.unpublish", at);
+    // Someone still typing keeps their place through both.
+    expect(await code(admin("publicSite.saveDraft", { ...at, content: site("Mine again"), baseUpdatedAt: theirs.updatedAt }))).toBe("OK");
+  });
+
   it("refuses a link that runs code", async () => {
     const bad = { ...site("x"), nav: [{ label: "x", href: "javascript:alert(1)" }] };
     expect(await code(admin("publicSite.saveDraft", { ...at, content: bad }))).toBe("BAD_REQUEST");
@@ -149,6 +160,8 @@ describe("school website", () => {
     await admin("publicSite.updateEnquiry", { ...at, enquiryId: first.id, status: "contacted", note: "Call on Monday" });
     expect(await admin("publicSite.enquiryCounts", at)).toMatchObject({ new: 2, contacted: 1 });
     expect((await admin("publicSite.enquiries", { ...at, status: "contacted" })).items[0].note).toBe("Call on Monday");
+    expect(await admin("publicSite.enquiry", { ...at, enquiryId: first.id })).toMatchObject({ parentName: "Rina Das", phone: "9800011111" });
+    expect(await code(makeCaller(w.users.adminB)("publicSite.enquiry", { organizationId: w.orgBId, enquiryId: first.id }))).toBe("NOT_FOUND");
     expect(await code(makeCaller(w.users.teacherC6)("publicSite.enquiries", at))).toBe("FORBIDDEN");
     // Another organisation's admin: not with our address, and not with theirs.
     const other = makeCaller(w.users.adminB);

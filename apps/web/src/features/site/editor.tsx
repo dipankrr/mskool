@@ -56,6 +56,9 @@ export function SiteEditor({ site }: { site: SiteRow }) {
   const editor = useEditor(site.draftContent, new Date(site.updatedAt), canEdit);
   const { content, change, state } = editor;
 
+  const enquiries = trpc.publicSite.enquiryCounts.useQuery(args);
+  const waiting = enquiries.data?.new ?? 0;
+
   const [live, setLive] = useState(site.isActive ? site.publishedContent : null);
   const [lastPublished, setLastPublished] = useState(site.publishedContent);
   const [tab, setTab] = useState<Tab>("sections");
@@ -224,8 +227,7 @@ export function SiteEditor({ site }: { site: SiteRow }) {
     try {
       if (!(await editor.flush())) return void toast.error(t.publishFirst);
       const sent = editor.content;
-      const done = await publish.mutateAsync(args);
-      editor.rebase(new Date(done.updatedAt));
+      await publish.mutateAsync({ ...args, baseUpdatedAt: editor.version() });
       // The site is live either way; without this it shows a minute later.
       if (slug) await refreshSite(slug).catch(() => undefined);
       const first = live === null;
@@ -241,8 +243,7 @@ export function SiteEditor({ site }: { site: SiteRow }) {
   }
   async function doUnpublish() {
     try {
-      const done = await unpublish.mutateAsync(args);
-      if (done.updatedAt) editor.rebase(new Date(done.updatedAt));
+      await unpublish.mutateAsync(args);
       if (slug) await refreshSite(slug).catch(() => undefined);
       setLive(null);
       setAsk(null);
@@ -272,7 +273,7 @@ export function SiteEditor({ site }: { site: SiteRow }) {
                 <button type="button" className={btn.iconSm} aria-label={t.redo} title={`${t.redo} (Ctrl Y)`} disabled={!editor.canRedo} onClick={redo}><Redo2Icon /></button>
               </>
             ) : null}
-            <Link href="/site/enquiries" className={cn(btn.sec, "max-sm:hidden")}><InboxIcon /> {t.enquiries}</Link>
+            <Link href="/site/enquiries" className={cn(btn.sec, "max-sm:hidden")}><InboxIcon /> {t.enquiries}{waiting > 0 ? <Tag tone="cau">{t.enq.waiting(waiting)}</Tag> : null}</Link>
             {live && slug ? <a href={viewUrl} target="_blank" rel="noopener" className={cn(btn.sec, "max-md:hidden")}><ExternalLinkIcon /> {t.viewSite}</a> : null}
             {canPublish ? <button type="button" className={btn.pri} disabled={live !== null && !pending} onClick={() => setAsk({ kind: "publish" })}>{t.publish}</button> : null}
             <DropdownMenu>
@@ -519,7 +520,9 @@ function AddSection({ onClose, onPick }: { onClose: () => void; onPick: (key: Se
 }
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-const slugProblem = (slug: string, taken: string[]) => (!SLUG.test(slug) || slug.length > 40 ? t.slugBad : taken.includes(slug) ? t.slugTaken : "");
+/** `/api` and `/trpc` go to the server on every address (next.config.mjs). */
+const OURS = ["api", "trpc"];
+const slugProblem = (slug: string, taken: string[]) => (!SLUG.test(slug) || slug.length > 40 ? t.slugBad : taken.includes(slug) || OURS.includes(slug) ? t.slugTaken : "");
 
 function NewPage({ taken, onClose, onAdd }: { taken: string[]; onClose: () => void; onAdd: (title: string, slug: string, inMenu: boolean) => void }) {
   const [title, setTitle] = useState("");

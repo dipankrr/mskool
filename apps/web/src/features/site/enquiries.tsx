@@ -85,11 +85,11 @@ function Row({ enquiry: e, school, canEdit }: { enquiry: inferRouterOutputs<AppR
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <a href={`tel:${e.phone}`} className={btn.secSm}><PhoneIcon /> <span className="tabular-nums">{e.phone}</span></a>
           <WhatsAppButton look="labelled" digits={mobileDigits(e.phone)} name={e.parentName} text={t.hello(e.parentName, school)} />
-          {has("student:create") && e.status !== "admitted" && e.status !== "closed" ? <Link href="/students/new" className={btn.ghostSm}>{t.admit}</Link> : null}
+          {has("student:create") && e.status !== "admitted" && e.status !== "closed" ? <Link href={`/students/new?enquiry=${e.id}`} className={btn.ghostSm}>{t.admit}</Link> : null}
         </div>
       </div>
       <div className="grid content-start gap-2">
-        <select aria-label={`${t.statusHead}: ${e.parentName}`} className="h-9 w-full rounded-[10px] border border-line-strong bg-card px-2.5 text-sm font-medium" value={e.status} disabled={!canEdit || update.isPending} onChange={(ev) => update.mutate({ ...args, enquiryId: e.id, status: ev.target.value as EnquiryStatus })}>
+        <select aria-label={`${t.statusHead}: ${e.parentName}`} className="h-9 w-full rounded-[10px] border border-line-strong bg-card px-2.5 text-sm font-medium" value={e.status} disabled={!canEdit || update.isPending} onChange={(ev) => update.mutate({ ...args, enquiryId: e.id, status: ev.target.value as EnquiryStatus, ...(changed ? { note: note.trim() } : {}) })}>
           {STATUSES.map((s) => <option key={s} value={s}>{t.status[s]}</option>)}
         </select>
         <Textarea aria-label={`${t.note}: ${e.parentName}`} placeholder={t.notePh} value={note} maxLength={1000} disabled={!canEdit} onChange={(ev) => setNote(ev.target.value)} className="min-h-[58px] text-sm" />
