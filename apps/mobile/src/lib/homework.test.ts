@@ -3,6 +3,7 @@ import {
   changedResults,
   countDrafts,
   gradingOptions,
+  formatMarks,
   initialDrafts,
   markAllDone,
   marksValid,
@@ -120,5 +121,17 @@ describe("the marks pad", () => {
     expect(marksValid("8", "10.00")).toBe(true);
     expect(marksValid("11", "10.00")).toBe(false);
     expect(marksValid("8.", "10")).toBe(false);
+  });
+});
+
+describe("formatMarks", () => {
+  it("drops the zeros the database adds", () => {
+    expect([formatMarks("2.50"), formatMarks("3.00"), formatMarks("10"), formatMarks("0.00"), formatMarks(null)]).toEqual([
+      "2.5",
+      "3",
+      "10",
+      "0",
+      null,
+    ]);
   });
 });
