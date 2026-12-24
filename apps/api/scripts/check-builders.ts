@@ -37,6 +37,19 @@ const PATTERNS: Array<[RegExp, string]> = [
 /** The one router that may answer strangers: the public website (ADR-041, ADR-101). */
 const PUBLIC_ROUTER = "public_site.router.ts";
 
+/**
+ * The exceptions, by the route's own path, each with its reason. Add one only
+ * when the rule's danger is answered another way.
+ */
+const READS_SENT_AS_POST = [
+  // Draws published cards and writes nothing. A ticked list of students doesn't fit a GET.
+  '"/exam/report-cards/document"',
+];
+const NOT_ABOUT_A_SUBJECT = [
+  // The class teacher's remark on a whole result: assertMoreThanSubjectTeacher decides.
+  '"/exam/results-v2/remarks"',
+];
+
 let failures = 0;
 
 function scan(file: string) {
@@ -80,7 +93,8 @@ function scanOverlapOnMutations(file: string) {
 
     // Everything from this option to the next builder call is ONE procedure
     // chain. A mutation anywhere in it means a write authorized permissively.
-    if (/\.mutation\(/.test(rest.slice(0, nextCall))) {
+    const chain = rest.slice(0, nextCall);
+    if (/\.mutation\(/.test(chain) && !READS_SENT_AS_POST.some((route) => chain.includes(route))) {
       failures++;
       const lineNo = content.slice(0, match.index!).split(/\r?\n/).length;
       console.error(
@@ -139,7 +153,8 @@ function scanMissingSubjectGate(file: string) {
         })
         .reduce((a, b) => Math.min(a, b));
 
-      if (!/subjectGate:\s*true/.test(rest.slice(0, nextCall))) {
+      const chain = rest.slice(0, nextCall);
+      if (!/subjectGate:\s*true/.test(chain) && !NOT_ABOUT_A_SUBJECT.some((route) => chain.includes(route))) {
         failures++;
         const lineNo = content.slice(0, match.index!).split(/\r?\n/).length;
         console.error(

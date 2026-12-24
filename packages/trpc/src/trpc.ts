@@ -271,6 +271,33 @@ export async function evaluateSubjectGate(args: {
 }
 
 /**
+ * May this person write what a class teacher writes about a child (a result
+ * remark)? Any role holding the permission over the class or section may,
+ * except teaching a subject there: the Physics teacher doesn't write the
+ * class teacher's remark.
+ */
+export async function assertMoreThanSubjectTeacher(args: {
+  authCache: UserAuthCache;
+  organizationId: string;
+  nodeId: string;
+  permission: Permission;
+}): Promise<void> {
+  const node = await resolveNode(args.organizationId, args.nodeId);
+  const orgPerms = args.authCache.orgPermissions[args.organizationId];
+  if (!orgPerms) throw new TRPCError({ code: "FORBIDDEN", message: "You do not have access to this resource." });
+  const now = new Date();
+  const allowed = args.authCache.assignments.some(
+    (a) =>
+      a.organizationId === args.organizationId &&
+      a.roleType !== "subject_teacher" &&
+      !isAssignmentExpired(a, now) &&
+      scopeCovers(a, node) &&
+      (orgPerms[a.roleType] ?? []).includes(args.permission),
+  );
+  if (!allowed) throw new TRPCError({ code: "FORBIDDEN", message: "Only the class teacher or the office can write this remark." });
+}
+
+/**
  * ADR-064: a homework can go to several sections at once. The builder gates
  * the FIRST (section, subject) pair; this checks every one the same way
  * (strict cover plus the subject fact), so a teacher can't add a class they

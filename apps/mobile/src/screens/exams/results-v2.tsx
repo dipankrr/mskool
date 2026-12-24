@@ -448,7 +448,8 @@ export function ResultsV2Screen({
           reasons={sheet.reasons.map((r) => words(sheet, r))}
           canFix={target.kind === "exam" && (scope.canEnter || scope.canCorrect)}
           actions={[
-            ...(scope.canEnter ? [{ kind: "remark" as const, label: sheet.remark ? "Edit remark" : "Add remark" }] : []),
+            // The class teacher's remark, so not for someone who only teaches a subject.
+            ...(scope.canEnter && scope.canReadCards ? [{ kind: "remark" as const, label: sheet.remark ? "Edit remark" : "Add remark" }] : []),
             ...(scope.canHold ? [sheet.heldReason ? { kind: "release" as const, label: "Release result" } : { kind: "hold" as const, label: "Withhold" }] : []),
             ...(scope.canCorrect ? [{ kind: "adjust" as const, label: "Adjust a mark" }] : []),
             ...(published && !sheet.cardDiffers ? [{ kind: "print" as const, label: "Print card" }] : []),
@@ -513,6 +514,7 @@ export function ResultsV2Screen({
                 kind={noteFor.kind}
                 k={{ ...base, academicYearId, classId, target }}
                 studentId={who.studentId}
+                sectionId={who.sectionId}
                 name={`${who.firstName} ${who.lastName}`.trim()}
                 remark={who.remark}
                 subjects={who.subjects.filter((x) => x.counts).map((x) => ({ subjectId: x.subjectId, name: subjectName(x.subjectId) }))}

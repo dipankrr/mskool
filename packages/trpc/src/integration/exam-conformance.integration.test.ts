@@ -592,4 +592,28 @@ describe("exam router conformance — UI-shaped payloads through the real router
       }),
     ).rejects.toThrow(/not in this branch/);
   });
+
+  it("result remarks: the class teacher writes for her own section, a subject teacher doesn't", async () => {
+    const [ct] = await db
+      .insert(user)
+      .values({ id: `conf-c-${RUN}`, name: "Conf Class Teacher", email: `conf-c-${RUN}@x.test` })
+      .returning();
+    await db
+      .insert(roleAssignments)
+      .values({ organizationId, userId: ct!.id, roleType: "class_teacher", scopeType: "section", scopeId: sectionId });
+    const remark = { ...scopeArgs(organizationId, schoolId), academicYearId, classId, target: { kind: "final" }, remarks: [{ studentId, remark: "Works hard" }] };
+    const as = (id: string, more: object = {}) => makeCaller({ id })("exam.resultsV2.saveRemarks", { ...remark, ...more });
+
+    expect(await as(ct!.id, { sectionId })).toEqual({ saved: 1, cleared: 0 });
+    await expect(as(subjectTeacherId, { sectionId })).rejects.toThrow(/Only the class teacher/);
+    expect(await as(principalId)).toEqual({ saved: 1, cleared: 0 });
+    // Her section can't be used to reach a child outside it.
+    const [other] = await db
+      .insert(students)
+      .values({ organizationId, schoolId, admissionNumber: `${RUN}-S9`, firstName: "Not", lastName: "Hers", dateOfBirth: "2015-01-01", gender: "male" })
+      .returning();
+    await db.insert(studentEnrollments).values({ organizationId, schoolId, studentId: other!.id, academicYearId, classId, enrollmentStatus: "studying" });
+    await expect(as(ct!.id, { sectionId, remarks: [{ studentId: other!.id, remark: "x" }] })).rejects.toThrow(/isn't in this class/);
+    await expect(as(ct!.id)).rejects.toThrow();
+  });
 });

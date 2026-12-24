@@ -309,6 +309,8 @@ export const saveResultRemarksInput = z.object({
   academicYearId: z.uuid(),
   classId: z.uuid(),
   target: resultTarget,
+  /** The students' section: a class teacher writes for her own section, not the whole class. */
+  sectionId: z.uuid().optional(),
   /** null clears the remark. */
   remarks: z.array(z.object({ studentId: z.uuid(), remark: z.string().trim().min(1).max(1000).nullable() })).min(1).max(500),
 });

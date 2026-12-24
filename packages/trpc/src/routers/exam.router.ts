@@ -93,6 +93,7 @@ import {
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
+  assertMoreThanSubjectTeacher,
   evaluateSubjectGate,
   resolveStudentOwner,
   router,
@@ -368,7 +369,15 @@ export const examRouter = router({
       .meta({ openapi: { method: "PUT", path: "/exam/results-v2/remarks", tags: ["results"], summary: "Class teacher remarks for many students of one result", protect: true } })
       .input(saveResultRemarksInput)
       .output(z.object({ saved: z.number(), cleared: z.number() }))
-      .mutation(({ ctx, input }) => resultNotesService.saveRemarks(ctx.scope, ctx.userId, input)),
+      .mutation(async ({ ctx, input }) => {
+        await assertMoreThanSubjectTeacher({
+          authCache: ctx.authCache,
+          organizationId: ctx.organizationId,
+          nodeId: input.sectionId ?? input.classId,
+          permission: "marks:create",
+        });
+        return resultNotesService.saveRemarks(ctx.scope, ctx.userId, input);
+      }),
     hold: staffProcedure("report_card:publish")
       .meta({ openapi: { method: "POST", path: "/exam/results-v2/hold", tags: ["results"], summary: "Withhold students' result from their families", protect: true } })
       .input(holdResultInput)

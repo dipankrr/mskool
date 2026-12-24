@@ -554,11 +554,12 @@ function StudentPanel({
   const [remark, setRemark] = useState(s.remark ?? "");
   const [editing, setEditing] = useState(false);
   const verdict = s.passed === null && s.outcome === null ? c.result.noRule : notPassing(s) ? c.result.noPass : c.result.passes;
-  const canRemark = has("marks:create") && !locked;
+  // A subject teacher enters marks but doesn't write the class teacher's remark.
+  const canRemark = has("marks:create") && has("report_card:read") && !locked;
 
   const save = async () => {
     try {
-      const out = await saveRemarks.mutateAsync({ ...input, remarks: [{ studentId: s.studentId, remark: remark.trim() || null }] });
+      const out = await saveRemarks.mutateAsync({ ...input, sectionId: s.sectionId ?? undefined, remarks: [{ studentId: s.studentId, remark: remark.trim() || null }] });
       await utils.exam.resultsV2.class.invalidate();
       toast.success(out.cleared ? c.result.remarkCleared : c.result.remarkSaved);
       setEditing(false);

@@ -32,11 +32,11 @@ function keyWhere(table: Table, academicYearId: string, t: ResultTarget) {
   );
 }
 
-async function assertEnrolled(exec: DbLike, schoolId: string, academicYearId: string, classId: string, studentIds: string[]) {
+async function assertEnrolled(exec: DbLike, schoolId: string, academicYearId: string, classId: string, studentIds: string[], sectionId?: string) {
   const rows = await exec
     .select({ studentId: studentEnrollments.studentId })
     .from(studentEnrollments)
-    .where(and(eq(studentEnrollments.schoolId, schoolId), eq(studentEnrollments.academicYearId, academicYearId), eq(studentEnrollments.classId, classId), inArray(studentEnrollments.studentId, studentIds)));
+    .where(and(eq(studentEnrollments.schoolId, schoolId), eq(studentEnrollments.academicYearId, academicYearId), eq(studentEnrollments.classId, classId), sectionId ? eq(studentEnrollments.sectionId, sectionId) : undefined, inArray(studentEnrollments.studentId, studentIds)));
   if (new Set(rows.map((r) => r.studentId)).size !== new Set(studentIds).size) throw refuse("BAD_REQUEST", "A student isn't in this class this year.");
 }
 
@@ -62,7 +62,7 @@ export class ResultNotesService {
     const schoolId = requireSchoolId(scope);
     const last = [...new Map(input.remarks.map((r) => [r.studentId, r])).values()];
     return db.transaction(async (tx) => {
-      await assertEnrolled(tx, schoolId, input.academicYearId, input.classId, last.map((r) => r.studentId));
+      await assertEnrolled(tx, schoolId, input.academicYearId, input.classId, last.map((r) => r.studentId), input.sectionId);
       const cleared = last.filter((r) => r.remark === null).map((r) => r.studentId);
       const kept = last.filter((r): r is { studentId: string; remark: string } => r.remark !== null);
       // Remarks are notes, not results: the students' old rows are replaced in two statements.

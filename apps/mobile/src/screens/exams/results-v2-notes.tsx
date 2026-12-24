@@ -50,6 +50,7 @@ export function NoteSheet({
   kind,
   k,
   studentId,
+  sectionId,
   name,
   remark,
   subjects,
@@ -59,6 +60,7 @@ export function NoteSheet({
   kind: NoteKind;
   k: Key;
   studentId: string;
+  sectionId: string | null;
   name: string;
   remark: string | null;
   subjects: { subjectId: string; name: string }[];
@@ -101,8 +103,8 @@ export function NoteSheet({
         testID="rv2-remark-sheet"
         buttons={
           <>
-            <Cta title={t.saveRemark} tone="dark" busy={saveRemarks.isPending} disabled={busy || !text.trim()} onPress={() => void run(() => saveRemarks.mutateAsync({ ...k, remarks: [{ studentId, remark: text.trim() }] }), "Remark saved")} testID="rv2-remark-save" />
-            {remark ? <Cta title={t.clear} tone="ghost" disabled={busy} onPress={() => void run(() => saveRemarks.mutateAsync({ ...k, remarks: [{ studentId, remark: null }] }), "Remark cleared")} testID="rv2-remark-clear" /> : null}
+            <Cta title={t.saveRemark} tone="dark" busy={saveRemarks.isPending} disabled={busy || !text.trim()} onPress={() => void run(() => saveRemarks.mutateAsync({ ...k, sectionId: sectionId ?? undefined, remarks: [{ studentId, remark: text.trim() }] }), "Remark saved")} testID="rv2-remark-save" />
+            {remark ? <Cta title={t.clear} tone="ghost" disabled={busy} onPress={() => void run(() => saveRemarks.mutateAsync({ ...k, sectionId: sectionId ?? undefined, remarks: [{ studentId, remark: null }] }), "Remark cleared")} testID="rv2-remark-clear" /> : null}
           </>
         }
       >
