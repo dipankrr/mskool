@@ -612,7 +612,10 @@ export interface LateFeeDue {
  *
  * Rules are per fee or per month. Per month treats a student's overdue dues in
  * one calendar month as one: April's tuition and lab fee cost one late fee, and
- * the charge lands on the first due being paid in that month.
+ * the charge lands on the first late due being paid in that month. A due in the
+ * same month that is already paid, or not late yet, neither starts the clock nor
+ * takes the charge: paying a fee due on the 28th on the 20th is never late,
+ * whatever else fell due on the 1st.
  *
  * Returns what to charge on each due being paid. Dues not being paid are read
  * only to see what their month has already been charged.
@@ -644,12 +647,16 @@ export function priceLateFees(
   }
 
   for (const group of months.values()) {
-    const target = group.find((d) => d.beingPaid);
+    const late = group.filter((d) => {
+      const own = pickLateFeeRule(rules, structureId, d.dueDate);
+      return own !== null && d.balanceCents > 0n && daysLateOf(d.dueDate, asOf) > own.gracePeriodDays;
+    });
+    const target = late.find((d) => d.beingPaid);
     if (!target) continue;
-    const oldest = group.reduce((a, b) => (a.dueDate < b.dueDate ? a : b));
+    const oldest = late.reduce((a, b) => (a.dueDate < b.dueDate ? a : b));
     const rule = pickLateFeeRule(rules, structureId, oldest.dueDate);
     if (!rule) continue;
-    const balance = group.reduce((acc, d) => acc + d.balanceCents, 0n);
+    const balance = late.reduce((acc, d) => acc + d.balanceCents, 0n);
     const owed = lateFeeOwed(rule, oldest.dueDate, balance, asOf);
     const already = group.reduce((acc, d) => acc + d.chargedCents + d.waivedCents, 0n);
     const charge = owed - already;

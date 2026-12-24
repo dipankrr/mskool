@@ -1372,7 +1372,7 @@ export class FeesCollectionService {
           `This payment has been fully refunded; there is nothing left to mark ${opts.to}.`,
         );
       }
-      await this.undoPaymentOnDues(tx, payment);
+      const discountsBack = await this.undoPaymentOnDues(tx, payment);
       const onDues = await this.heldLines(tx, payment, "dues");
       await this.reopenLines(
         tx,
@@ -1380,14 +1380,21 @@ export class FeesCollectionService {
       );
       const away = await cancelReopenedForTimeAway(
         tx,
-        onDues.filter((l) => l.kind === "installment" && l.heldCents > 0n).map((l) => l.id),
+        [
+          ...new Set([
+            ...onDues.filter((l) => l.kind === "installment" && l.heldCents > 0n).map((l) => l.id),
+            ...discountsBack.keys(),
+          ]),
+        ],
       );
       // A closed session's receipt: what is owed again goes to the running
       // session as previous dues linked to it (decision 11).
       await feesSessionService.owedAgainAfterClose(
         tx,
         payment,
-        onDues.filter((l) => !away.has(l.id)).reduce((acc, l) => acc + l.heldCents, 0n),
+        // The cash that fell through, and the discount that went with it.
+        onDues.filter((l) => !away.has(l.id)).reduce((acc, l) => acc + l.heldCents, 0n) +
+          [...discountsBack].filter(([id]) => !away.has(id)).reduce((acc, [, cents]) => acc + cents, 0n),
         opts.to === "bounced" ? "Cheque bounced" : opts.to === "reversed" ? "Payment reversed" : "Payment cancelled",
         actorId,
       );
@@ -1520,8 +1527,15 @@ export class FeesCollectionService {
    * Takes back what this payment did to its dues besides the money: the late fee
    * it charged or forgave, and any discount. Then the due can be charged again
    * if it is paid later.
+   *
+   * Taking a discount back raises what the due asks for, so its status is worked
+   * out again here: a due the discount settled with no cash has no line for
+   * `reopenLines` to reopen, and would stay "paid" with nothing paid. Returns
+   * the discount owed again on each due that is still live. Late fee an earlier
+   * refund already gave back (`giveBackLateFee`) is not taken off a second time.
    */
-  private async undoPaymentOnDues(tx: Tx, payment: { id: string }) {
+  private async undoPaymentOnDues(tx: Tx, payment: { id: string }): Promise<Map<string, bigint>> {
+    const discountsBack = new Map<string, bigint>();
     const allocations = await tx
       .select({
         installmentId: paymentAllocations.installmentId,
@@ -1531,23 +1545,71 @@ export class FeesCollectionService {
       })
       .from(paymentAllocations)
       .where(eq(paymentAllocations.paymentId, payment.id));
-    const charges = new Map<string, bigint>();
+    const charges = await this.lateFeeHeld(tx, payment.id, await this.lateFeeRefunded(tx, payment.id));
     const waived = new Map<string, bigint>();
     for (const row of allocations) {
-      charges.set(row.installmentId, toCents(row.lateFeeAmount));
       waived.set(row.installmentId, toCents(row.lateFeeWaived));
       const discount = toCents(row.discountAmount);
       if (discount > 0n) {
-        await tx
+        const [due] = await tx
           .update(feeInstallments)
           .set({
             discountAmount: sql`${feeInstallments.discountAmount} - ${fromCents(discount)}::numeric`,
             netAmount: sql`${feeInstallments.netAmount} + ${fromCents(discount)}::numeric`,
+            paymentStatus: sql`case
+              when ${feeInstallments.paymentStatus} in ('waived', 'cancelled') then ${feeInstallments.paymentStatus}
+              when ${feeInstallments.paidAmount} <= 0 then 'unpaid'::fee_installment_payment_status
+              when ${feeInstallments.paidAmount} >= ${feeInstallments.netAmount} + ${fromCents(discount)}::numeric then 'paid'::fee_installment_payment_status
+              else 'partial'::fee_installment_payment_status
+            end`,
           })
-          .where(eq(feeInstallments.id, row.installmentId));
+          .where(eq(feeInstallments.id, row.installmentId))
+          .returning({ status: feeInstallments.paymentStatus });
+        if (due && due.status !== "waived" && due.status !== "cancelled") {
+          discountsBack.set(row.installmentId, discount);
+        }
       }
     }
     await this.recordLateFeeOnDues(tx, charges, waived, -1n);
+    return discountsBack;
+  }
+
+  /**
+   * Late fee that refunds reopening dues have given back on a payment. A refund
+   * takes the fees first, so it is whatever went beyond them.
+   */
+  private async lateFeeRefunded(tx: Tx, paymentId: string): Promise<bigint> {
+    const [payment] = await tx
+      .select({ amount: feePayments.amount })
+      .from(feePayments)
+      .where(eq(feePayments.id, paymentId));
+    const [back] = await tx
+      .select({ total: sql<string>`coalesce(sum(${feeRefunds.refundAmount}), 0)::text` })
+      .from(feeRefunds)
+      .where(and(eq(feeRefunds.originalPaymentId, paymentId), eq(feeRefunds.reopensDues, true)));
+    const over = toCents(back?.total ?? "0") - toCents(payment?.amount ?? "0");
+    return over > 0n ? over : 0n;
+  }
+
+  /** What late fee a payment still holds on each due, after `refunded` went back. */
+  private async lateFeeHeld(tx: Tx, paymentId: string, refunded: bigint): Promise<Map<string, bigint>> {
+    const rows = await tx
+      .select({
+        installmentId: paymentAllocations.installmentId,
+        lateFeeAmount: paymentAllocations.lateFeeAmount,
+      })
+      .from(paymentAllocations)
+      .where(eq(paymentAllocations.paymentId, paymentId))
+      .orderBy(asc(paymentAllocations.installmentId));
+    const held = new Map<string, bigint>();
+    let left = refunded;
+    for (const row of rows) {
+      const charged = toCents(row.lateFeeAmount);
+      const take = charged < left ? charged : left;
+      left -= take;
+      held.set(row.installmentId, charged - take);
+    }
+    return held;
   }
 
   /** A pending (or, at some schools, cleared) payment confirms: money arrived. */
@@ -1689,8 +1751,22 @@ export class FeesCollectionService {
         // the earlier refunds used (gap 16): installments by due date, then
         // carried-forward portions.
         const onDues = await this.heldLines(tx, payment, "dues");
+        const onDuesCents = onDues.reduce((acc, l) => acc + l.heldCents, 0n);
         const takes = takeFromLines(onDues, refundCents);
         await this.reopenLines(tx, takes);
+        // Late fee given back is no longer charged: the due is owed again, and if
+        // it is paid late again its late fee is asked for again.
+        if (refundCents > onDuesCents) {
+          const already = await this.lateFeeRefunded(tx, payment.id);
+          const before = await this.lateFeeHeld(tx, payment.id, already);
+          const after = await this.lateFeeHeld(tx, payment.id, already + refundCents - onDuesCents);
+          await this.recordLateFeeOnDues(
+            tx,
+            new Map([...before].map(([id, cents]) => [id, cents - (after.get(id) ?? 0n)])),
+            new Map(),
+            -1n,
+          );
+        }
         const away = await cancelReopenedForTimeAway(
           tx,
           takes.filter((t) => t.line.kind === "installment" && t.cents > 0n).map((t) => t.line.id),

@@ -1,0 +1,742 @@
+import {
+  academicService,
+  awayRangesOf,
+  enrollmentService,
+  feeDocumentsService,
+  feesBillingService,
+  feesCollectionService,
+  feesDashboardService,
+  feesIntegrityService,
+  feesService,
+  organizationService,
+  periodSpanOf,
+  portalFeesService,
+  studentService,
+  todayInIst,
+  wholeInsideAway,
+} from "@repo/services";
+import { db } from "@repo/db";
+import {
+  academicYears,
+  feeHeads,
+  feeInstallments,
+  feePayments,
+  feeRefunds,
+  financialTransactions,
+  openingBalances,
+  paymentAllocations,
+  studentEnrollments,
+  studentFeeAssignments,
+  terms,
+  user,
+} from "@repo/db/schema";
+import { and, eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, it, vi } from "vitest";
+
+/**
+ * A WHOLE SMALL SCHOOL, AT RANDOM (`docs/design/fee-rules.md`).
+ *
+ * `fees-rules` runs random actions on one student on one day. This one makes a
+ * new school per seed (its own late-fee rule, terms that meet mid-month, monthly,
+ * quarterly, half-yearly and once fees, three students who joined on different
+ * days) and lets the calendar move. After every step it checks, by its own
+ * arithmetic from stored rows and not through the services' helpers:
+ *
+ * - every rule in `feesIntegrityService`;
+ * - the ledger's concessions, discounts, waivers and previous dues against dues;
+ * - what a due remembers (late fee, discount) against its standing receipts;
+ * - nothing owed for time away, and nothing the plan asks for missing;
+ * - the quoted late fee is the late fee charged, and only on something late;
+ * - a payment undone at once leaves every due exactly as it was;
+ * - and, every few steps, that every screen's totals agree with the rows.
+ *
+ * `FEES_SCHOOL_RUNS`, `FEES_SCHOOL_STEPS` and `FEES_SCHOOL_SEED` widen or replay.
+ */
+const RUNS = Number(process.env.FEES_SCHOOL_RUNS ?? 4);
+const STEPS = Number(process.env.FEES_SCHOOL_STEPS ?? 25);
+const BASE_SEED = Number(process.env.FEES_SCHOOL_SEED ?? Date.now() % 1_000_000);
+
+const START = "2026-04-01";
+const END = "2027-03-31";
+
+type Scope = Parameters<typeof feesBillingService.generateThrough>[0];
+type Due = typeof feeInstallments.$inferSelect;
+
+const c = (v: string | null | undefined) => {
+  const n = Number(v ?? "0");
+  return Math.round(n * 100);
+};
+const r = (cents: number) => (cents / 100).toFixed(2);
+const sum = <T,>(xs: T[], f: (x: T) => number) => xs.reduce((a, x) => a + f(x), 0);
+const addDays = (iso: string, n: number) =>
+  new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const endOfMonth = (iso: string) => {
+  const [y, m] = iso.split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+};
+const isOpen = (d: { paymentStatus: string }) => d.paymentStatus === "unpaid" || d.paymentStatus === "partial";
+const standing = (p: { paymentStatus: string }) => p.paymentStatus === "cleared" || p.paymentStatus === "pending";
+
+function prng(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function isRefusal(error: unknown) {
+  if (!(error instanceof Error)) return false;
+  // The student services refuse with a plain sentence.
+  return error.name === "ServiceRefusal" || /^(This student is already with|A leaving date|An enrollment cannot|A student who)/.test(error.message);
+}
+
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
+
+const on = (date: string) => vi.setSystemTime(new Date(`${date}T00:30:00.000Z`));
+
+interface Kid {
+  id: string;
+  enrollmentId: string;
+  assignmentId: string;
+  busId: string | null;
+}
+
+async function makeSchool(seed: number, rand: () => number) {
+  const tag = `fs-${seed}-${randomUUID().slice(0, 6)}`;
+  const org = await organizationService.createOrganization({ name: tag, legalName: tag, slug: tag });
+  const school = await organizationService.createSchool(org.id, { name: tag, legalName: tag, code: "FSZ", board: "cbse" });
+  const scope = { organizationId: org.id, schoolId: school.id, classId: null, sectionId: null } as Scope;
+  const year = async (name: string, startDate: string, endDate: string, isCurrent: boolean) => {
+    const [row] = await db
+      .insert(academicYears)
+      .values({
+        organizationId: org.id,
+        schoolId: school.id,
+        name,
+        startDate,
+        endDate,
+        originalEndDate: endDate,
+        isCurrent,
+        status: isCurrent ? "active" : "closing",
+      })
+      .returning();
+    if (!row) throw new Error("year");
+    return row.id;
+  };
+  const oldYearId = await year("2025-26", "2025-04-01", "2026-03-31", false);
+  const yearId = await year("2026-27", START, END, true);
+  // Terms that meet in the middle of a month, as real ones do.
+  for (const [i, [name, startDate, endDate]] of (
+    [
+      ["Term 1", START, "2026-09-15"],
+      ["Term 2", "2026-09-16", END],
+    ] as const
+  ).entries()) {
+    await db.insert(terms).values({
+      organizationId: org.id,
+      schoolId: school.id,
+      academicYearId: yearId,
+      name,
+      sequenceNumber: i + 1,
+      startDate,
+      endDate,
+      weightage: "50.00",
+    });
+  }
+  const klass = await academicService.createClass(scope, { name: "Six", numericOrder: 6 });
+  const [admin] = await db
+    .insert(user)
+    .values({ id: `u-${tag}`, name: "Admin", email: `${tag}@fuzz.test`, emailVerified: true, createdAt: new Date(), updatedAt: new Date() })
+    .returning();
+  if (!admin) throw new Error("admin");
+
+  const head = async (name: string, category: "regular" | "optional" = "regular") => {
+    const [row] = await db.insert(feeHeads).values({ organizationId: org.id, schoolId: school.id, name, category }).returning();
+    if (!row) throw new Error("head");
+    return row.id;
+  };
+  const heads = {
+    tuition: await head("Tuition"),
+    lab: await head("Lab"),
+    exam: await head("Exam"),
+    activity: await head("Activity"),
+    admission: await head("Admission"),
+    bus: await head("Bus", "optional"),
+  };
+  await feesBillingService.setSessionSettings(scope, yearId, { dueDay: [1, 10, 28][Math.floor(rand() * 3)] ?? 10 });
+  const structure = await feesService.createFeeStructure(scope, { academicYearId: yearId, classId: klass.id, name: "Six" }, admin.id);
+  const lineIds: Record<string, string> = {};
+  const line = async (h: keyof typeof heads, frequency: string, amount: string, whoPays = "everyone") => {
+    const row = await feesService.createFeeStructureLine(scope, structure.id, {
+      feeHeadId: heads[h],
+      frequency,
+      amount,
+      whoPays,
+    } as Parameters<typeof feesService.createFeeStructureLine>[2]);
+    lineIds[h] = row.id;
+  };
+  await line("tuition", "monthly", "333.35");
+  await line("lab", "quarterly", "500.00");
+  await line("exam", "term_wise", "700.00");
+  await line("activity", "half_yearly", "901.00");
+  await line("admission", "once", "1000.00", "new_students");
+
+  const rule = {
+    gracePeriodDays: [0, 5, 10][Math.floor(rand() * 3)] ?? 0,
+    calculationType: (["flat", "percentage", "per_day"] as const)[Math.floor(rand() * 3)] ?? "flat",
+    value: "50.00",
+    maxLateFee: rand() < 0.5 ? "150.00" : null,
+    applyPer: rand() < 0.6 ? ("month" as const) : ("fee" as const),
+    effectiveFrom: START,
+  };
+  if (rule.calculationType === "percentage") rule.value = "5.00";
+  if (rule.calculationType === "per_day") rule.value = "2.00";
+  await feesService.createLateFeeRule(scope, rule as Parameters<typeof feesService.createLateFeeRule>[1], admin.id);
+  await feesBillingService.startBilling(scope, structure.id, admin.id);
+
+  const kids: Kid[] = [];
+  const kid = async (joined: string, isNew: boolean, fullMonth: boolean) => {
+    const s = await studentService.createStudent(scope, {
+      admissionNumber: `${tag}-${kids.length}`,
+      firstName: `Kid${kids.length}`,
+      lastName: "Fuzz",
+      dateOfBirth: "2014-01-01",
+      gender: "other",
+    } as Parameters<typeof studentService.createStudent>[1]);
+    const e = await enrollmentService.createEnrollment(scope, {
+      studentId: s.id,
+      academicYearId: yearId,
+      classId: klass.id,
+      enrollmentDate: joined,
+      isNewAdmission: isNew,
+    } as Parameters<typeof enrollmentService.createEnrollment>[1]);
+    const { assignment } = await feesBillingService.billEnrollment(
+      scope,
+      { enrollmentId: e.id, feeEffectiveFrom: joined, joiningMonthFullCharge: fullMonth } as Parameters<
+        typeof feesBillingService.billEnrollment
+      >[1],
+      admin.id,
+    );
+    kids.push({ id: s.id, enrollmentId: e.id, assignmentId: assignment.id, busId: null });
+  };
+  return { orgId: org.id, schoolId: school.id, scope, yearId, oldYearId, adminId: admin.id, heads, lineIds, rule, kids, kid };
+}
+type World = Awaited<ReturnType<typeof makeSchool>>;
+
+const duesOf = (studentId: string) =>
+  db.select().from(feeInstallments).where(eq(feeInstallments.studentId, studentId)).orderBy(feeInstallments.dueDate, feeInstallments.id);
+const paymentsOf = (studentId: string) =>
+  db.select().from(feePayments).where(eq(feePayments.studentId, studentId)).orderBy(feePayments.receiptNumber);
+
+/** Everything a stored row can say, for every student, by this file's own sums. */
+async function rowBreaks(w: World, afterRun: boolean): Promise<string[]> {
+  const out: string[] = (await feesIntegrityService.check({ schoolId: w.schoolId })).map((b) => `${b.rule}: ${b.message}`);
+  const termRows = await db.select().from(terms).where(eq(terms.academicYearId, w.yearId));
+  const termSpans = new Map(termRows.map((t) => [t.id, { startDate: t.startDate, endDate: t.endDate }]));
+  const allocations = await db.select().from(paymentAllocations).where(eq(paymentAllocations.schoolId, w.schoolId));
+  const ledger = await db.select().from(financialTransactions).where(eq(financialTransactions.schoolId, w.schoolId));
+  const net = (rows: typeof ledger) => sum(rows, (x) => (x.direction === "debit" ? 1 : -1) * c(x.amount));
+
+  for (const [k, kid] of w.kids.entries()) {
+    const say = (m: string) => out.push(`Kid${k} ${m}`);
+    const eqs = (what: string, a: number, b: number) => {
+      if (a !== b) say(`${what}: ${r(a)} but should be ${r(b)}`);
+    };
+    const dues = await duesOf(kid.id);
+    const payments = await paymentsOf(kid.id);
+    const up = new Set(payments.filter(standing).map((p) => p.id));
+    const mine = ledger.filter((x) => x.studentId === kid.id);
+    const balances = await db.select().from(openingBalances).where(eq(openingBalances.studentId, kid.id));
+
+    for (const d of dues) {
+      const at = allocations.filter((a) => a.installmentId === d.id && up.has(a.paymentId));
+      eqs(`${d.description} remembers discount`, c(d.discountAmount) - c(d.awayWrittenOff), sum(at, (a) => c(a.discountAmount)));
+      if (c(d.lateFeeCharged) > sum(at, (a) => c(a.lateFeeAmount)) || c(d.lateFeeCharged) < 0) {
+        say(`${d.description} remembers late fee ${d.lateFeeCharged}, receipts charged ${r(sum(at, (a) => c(a.lateFeeAmount)))}`);
+      }
+      eqs(`${d.description} remembers forgiven late fee`, c(d.lateFeeWaived), sum(at, (a) => c(a.lateFeeWaived)));
+      if (d.paymentStatus === "paid" && c(d.paidAmount) !== c(d.netAmount)) {
+        say(`${d.description} says paid with ${d.paidAmount} of ${d.netAmount}: the rest can never be collected`);
+      }
+      if (isOpen(d) && c(d.netAmount) > 0 && c(d.paidAmount) >= c(d.netAmount)) say(`${d.description} is open with nothing left`);
+    }
+
+    const conc = mine.filter((x) => x.transactionType === "concession_applied");
+    eqs("ledger discounts", net(conc.filter((x) => x.referenceTable === "fee_payments")), sum(payments.filter(standing), (p) => c(p.discountAmount)));
+    eqs(
+      "ledger concessions",
+      net(conc.filter((x) => x.referenceTable === "student_fee_assignments")),
+      sum(dues.filter((d) => d.paymentStatus !== "cancelled"), (d) => c(d.concessionAmount)),
+    );
+    eqs(
+      "ledger waivers",
+      net(mine.filter((x) => x.transactionType === "waiver_applied")),
+      sum(dues.filter((d) => d.paymentStatus === "waived"), (d) => c(d.netAmount)) + sum(dues, (d) => c(d.awayWrittenOff)),
+    );
+    eqs(
+      "ledger previous dues",
+      -net(mine.filter((x) => x.transactionType === "opening_balance")),
+      sum(balances.filter((b) => b.status !== "cancelled"), (b) => c(b.amount)),
+    );
+
+    // Time away: history, pauses, and right now.
+    const [row] = await db
+      .select({ e: studentEnrollments, a: studentFeeAssignments })
+      .from(studentFeeAssignments)
+      .innerJoin(studentEnrollments, eq(studentEnrollments.id, studentFeeAssignments.enrollmentId))
+      .where(eq(studentFeeAssignments.id, kid.assignmentId));
+    if (!row) throw new Error("record");
+    const goneNow = ["withdrawn", "transferred_out", "expelled"].includes(row.e.enrollmentStatus);
+    const away = awayRangesOf(row.e.leavingHistory, row.a.pauses);
+    if (goneNow && row.e.leftOn) away.push({ from: row.e.leftOn, to: null });
+    for (const d of dues) {
+      if (!isOpen(d) || d.periodKey === "once") continue;
+      const span = periodSpanOf(d.periodKey, { startDate: START, endDate: END }, termSpans);
+      if (span && wholeInsideAway(span, away)) {
+        say(`owes ${d.description} (${span.startDate} to ${span.endDate}) but was away ${JSON.stringify(away)}`);
+      }
+    }
+
+    // Nothing the plan asks for is missing or cancelled; nothing it doesn't ask for is owed.
+    if (row.a.status === "active" && !goneNow) {
+      const plan = await feesBillingService.planFor(db, row.a);
+      const byKey = new Map(dues.map((d) => [`${d.feeHeadId}|${d.periodKey}`, d]));
+      const through = endOfMonth(todayInIst());
+      for (const p of plan) {
+        const d = byKey.get(`${p.feeHeadId}|${p.periodKey}`);
+        if (afterRun && !d && p.dueDate <= through) say(`plan asks for ${p.description} and it doesn't exist`);
+        if (d?.paymentStatus === "cancelled" && ["left", "paused", "record_cancelled", "not_new"].includes(d.cancelReason ?? "")) {
+          say(`plan asks for ${p.description} but it is cancelled as ${d.cancelReason}`);
+        }
+      }
+      const planned = new Set(plan.map((p) => `${p.feeHeadId}|${p.periodKey}`));
+      for (const d of dues) {
+        if (isOpen(d) && !d.periodKey.startsWith("one:") && d.feeHeadId !== w.heads.bus && !planned.has(`${d.feeHeadId}|${d.periodKey}`)) {
+          say(`owes ${d.description}, which the plan doesn't ask for`);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Every screen's totals against the rows. */
+async function screenBreaks(w: World): Promise<string[]> {
+  const out: string[] = [];
+  const eqs = (what: string, a: number, b: number) => {
+    if (a !== b) out.push(`${what}: shows ${r(a)}, rows say ${r(b)}`);
+  };
+  const today = todayInIst();
+  const monthEnd = endOfMonth(today);
+  const input = { organizationId: w.orgId, academicYearId: w.yearId };
+  const [desk, overview, receipts, ledger, list] = await Promise.all([
+    feesDashboardService.desk([w.scope], input, true),
+    feesDashboardService.overview([w.scope], input, true),
+    feesDashboardService.receipts([w.scope], { ...input, status: "all", page: 1, pageSize: 50 }, true),
+    feesDashboardService.ledger([w.scope], { ...input, kind: "all", page: 1, pageSize: 50 }, true),
+    feesDashboardService.list([w.scope], { ...input, show: "all", sort: "name", page: 1, pageSize: 50, view: "list" }, true),
+  ]);
+  if (!desk || !overview || !receipts || !ledger || !list) throw new Error("a screen found no session");
+  const total = (rows: Record<string, unknown>[], key: string) => sum(rows, (x) => c(String(x[key])));
+
+  const allDues = await db.select().from(feeInstallments).where(eq(feeInstallments.schoolId, w.schoolId));
+  const live = allDues.filter((d) => d.paymentStatus !== "cancelled" && d.paymentStatus !== "waived");
+  const left = (d: Due) => (isOpen(d) ? c(d.netAmount) - c(d.paidAmount) : 0);
+  const balances = (await db.select().from(openingBalances).where(eq(openingBalances.schoolId, w.schoolId))).filter(
+    (b) => b.status === "unpaid" || b.status === "partial",
+  );
+  const prev = sum(balances, (b) => c(b.amount) - c(b.paidAmount));
+  const now = sum(live.filter((d) => d.dueDate <= monthEnd), left);
+  const later = sum(live.filter((d) => d.dueDate > monthEnd), left);
+
+  eqs("Overview billed by month", total(desk.byMonth, "billed"), sum(live, (d) => c(d.netAmount)));
+  eqs("Overview paid by month", total(desk.byMonth, "paid"), sum(live, (d) => c(d.paidAmount)));
+  eqs("Overview owed by month", total(desk.byMonth, "owed"), now + later);
+  eqs("Overview billed by class", total(desk.byClass, "billed"), sum(live, (d) => c(d.netAmount)));
+  eqs("Overview owed by class", total(desk.byClass, "owed"), now + prev);
+  eqs("Overview due", c(overview.allTimeDue), now + prev);
+  eqs("Overview later", c(overview.laterThisSession), later);
+  eqs("Dues list", total(list.rows, "dueNow"), now + prev);
+
+  const payments = await db.select().from(feePayments).where(eq(feePayments.schoolId, w.schoolId));
+  const refunds = await db.select().from(feeRefunds).where(eq(feeRefunds.schoolId, w.schoolId));
+  const taken = sum(payments.filter(standing), (p) => c(p.amount) + c(p.lateFeeAmount));
+  eqs("Receipts taken", c(receipts.taken), taken);
+  eqs("Receipts refunded", c(receipts.refunded), sum(refunds, (x) => c(x.refundAmount)));
+  eqs("Ledger net cash", c(ledger.moneyIn) - c(ledger.moneyOut), taken - sum(refunds.filter((x) => payments.some((p) => p.id === x.originalPaymentId && standing(p))), (x) => c(x.refundAmount)));
+
+  for (const [k, kid] of w.kids.entries()) {
+    const mine = live.filter((d) => d.studentId === kid.id);
+    const s = await feesDashboardService.studentSummary([w.scope], { ...input, studentId: kid.id }, true);
+    if (!s) throw new Error("summary");
+    const myPrev = sum(balances.filter((b) => b.studentId === kid.id), (b) => c(b.amount) - c(b.paidAmount));
+    eqs(`Kid${k} page due now`, c(s.totals.dueNow), sum(mine.filter((d) => d.dueDate <= monthEnd), left) + myPrev);
+    eqs(`Kid${k} page later`, c(s.totals.later), sum(mine.filter((d) => d.dueDate > monthEnd), left));
+    eqs(`Kid${k} page paid`, c(s.totals.paid), sum(mine, (d) => c(d.paidAmount)));
+    eqs(`Kid${k} page months`, total(s.months, "balance"), sum(mine, left));
+    const listed = list.rows.find((x) => x.studentId === kid.id);
+    eqs(`Kid${k} list due now`, c(listed?.dueNow), c(s.totals.dueNow));
+    const family = await portalFeesService.summary([kid.id], { studentId: kid.id });
+    eqs(`Kid${k} family due now`, c(family.totals.dueNow), c(s.totals.dueNow));
+    await feeDocumentsService.statement(w.scope, { academicYearId: w.yearId, studentId: kid.id } as never, undefined as never);
+  }
+  await feeDocumentsService.dayBook(w.scope, { academicYearId: w.yearId, date: today });
+  return out;
+}
+
+const PICKED = (d: Due) => ({
+  net: d.netAmount,
+  paid: d.paidAmount,
+  discount: d.discountAmount,
+  concession: d.concessionAmount,
+  late: d.lateFeeCharged,
+  forgiven: d.lateFeeWaived,
+  status: d.paymentStatus,
+});
+
+describe("a small school at random", () => {
+  for (let run = 0; run < RUNS; run++) {
+    const seed = BASE_SEED + run;
+    it(`seed ${seed}`, async () => {
+      const rand = prng(seed);
+      const pick = <T,>(xs: T[]): T | undefined => xs[Math.floor(rand() * xs.length)];
+      let today = START;
+      on(today);
+      const w = await makeSchool(seed, rand);
+      const steps: string[] = [];
+      const why = () => `@@ seed ${seed} (${JSON.stringify(w.rule)}):\n  ${steps.join("\n  ")}`;
+      await w.kid(START, false, true);
+      await w.kid(START, true, true);
+
+      const sweep = () => feesBillingService.generateThrough(w.scope, { academicYearId: w.yearId, through: endOfMonth(todayInIst()) });
+      const modeOf = (mode: string) => ({
+        paymentMode: mode,
+        ...(mode === "cash" ? {} : { transactionReference: `T${steps.length}` }),
+        ...(mode === "cheque" ? { bankName: "SBI", chequeDate: today } : {}),
+      });
+
+      /** Pays, first checking the quote, then that the charge is the quote and is fair. */
+      const pay = async (kid: Kid, allocations: { installmentId: string; amount: string }[], extra: Record<string, unknown> = {}) => {
+        const date = String(extra.paymentDate ?? today);
+        const cash = allocations.filter((a) => c(a.amount) > 0);
+        const quote = await feesCollectionService.quotePayment(w.scope, {
+          studentId: kid.id,
+          academicYearId: w.yearId,
+          paymentDate: date,
+          allocations: cash,
+        } as Parameters<typeof feesCollectionService.quotePayment>[1]);
+        const before = await duesOf(kid.id);
+        const p = await feesCollectionService.recordPayment(
+          w.scope,
+          { studentId: kid.id, academicYearId: w.yearId, paymentDate: date, ...modeOf("cash"), allocations: cash, ...extra } as Parameters<
+            typeof feesCollectionService.recordPayment
+          >[1],
+          w.adminId,
+        );
+        if (!extra.waiveLateFee && c(quote.lateFeeAmount) !== c(p.lateFeeAmount)) {
+          throw new Error(`BUG quoted late fee ${quote.lateFeeAmount}, charged ${p.lateFeeAmount}`);
+        }
+        const paidDues = before.filter((d) => cash.some((a) => a.installmentId === d.id));
+        const anyLate = paidDues.some((d) => addDays(d.dueDate, w.rule.gracePeriodDays) < date && !d.lateFeeExempt);
+        if (c(p.lateFeeAmount) > 0 && !anyLate) {
+          throw new Error(
+            `BUG late fee ${p.lateFeeAmount} on ${date} for dues not late: ${paidDues.map((d) => `${d.description} due ${d.dueDate}`).join(", ")}`,
+          );
+        }
+        return p;
+      };
+      const openDues = async (kid: Kid) => (await duesOf(kid.id)).filter((d) => isOpen(d) && c(d.netAmount) > c(d.paidAmount));
+      const leftOf = (d: Due) => c(d.netAmount) - c(d.paidAmount);
+      const cleared = async (kid: Kid, status = "cleared") => pick((await paymentsOf(kid.id)).filter((p) => p.paymentStatus === status));
+
+      /** Dues at random, each paid in full, in part, or partly by discount. */
+      const basket = async (kid: Kid) => {
+        const chosen = (await openDues(kid)).filter(() => rand() < 0.45).slice(0, 5);
+        const allocations: { installmentId: string; amount: string }[] = [];
+        const discounts: { installmentId: string; amount: string }[] = [];
+        for (const d of chosen) {
+          const owed = leftOf(d);
+          const kind = rand();
+          if (kind < 0.5) allocations.push({ installmentId: d.id, amount: r(owed) });
+          else if (kind < 0.75) allocations.push({ installmentId: d.id, amount: r(Math.max(1, Math.floor(owed * rand()))) });
+          else if (kind < 0.88) discounts.push({ installmentId: d.id, amount: r(owed) });
+          else {
+            const off = Math.max(1, Math.floor(owed * rand() * 0.5));
+            discounts.push({ installmentId: d.id, amount: r(off) });
+            if (owed - off > 0) allocations.push({ installmentId: d.id, amount: r(owed - off) });
+          }
+        }
+        const owedBalance = pick(
+          (await db.select().from(openingBalances).where(eq(openingBalances.studentId, kid.id))).filter((b) => isOpen({ paymentStatus: b.status })),
+        );
+        return {
+          allocations,
+          extra: {
+            ...(discounts.length ? { discounts, discountReason: "Rounded" } : {}),
+            ...(owedBalance && rand() < 0.5
+              ? { openingBalanceAllocations: [{ openingBalanceId: owedBalance.id, amount: r(Math.max(1, Math.floor((c(owedBalance.amount) - c(owedBalance.paidAmount)) * (rand() < 0.5 ? 1 : rand())))) }] }
+              : {}),
+            ...(rand() < 0.15 ? { waiveLateFee: true } : {}),
+          } as Record<string, unknown>,
+        };
+      };
+
+      const actions: Record<string, [number, (kid: Kid) => Promise<unknown>]> = {
+        advance: [
+          6,
+          async () => {
+            const next = addDays(today, 1 + Math.floor(rand() * 45));
+            today = next > END ? END : next;
+            on(today);
+            steps.push(`  → ${today}`);
+            const out = await sweep();
+            if (out.failed.length) throw new Error(`BUG monthly run failed: ${JSON.stringify(out.failed)}`);
+          },
+        ],
+        createAll: [1, (kid) => feesBillingService.generateInstallments(w.scope, kid.assignmentId, db, { through: "all" })],
+        payBasket: [
+          6,
+          async (kid) => {
+            const b = await basket(kid);
+            if (!b.allocations.length && !b.extra.openingBalanceAllocations) return;
+            await pay(kid, b.allocations, { ...b.extra, ...modeOf(pick(["cash", "upi", "cheque"]) ?? "cash") });
+          },
+        ],
+        payThenUndo: [
+          4,
+          async (kid) => {
+            const b = await basket(kid);
+            if (!b.allocations.length && !b.extra.openingBalanceAllocations) return;
+            const before = new Map((await duesOf(kid.id)).map((d) => [d.id, PICKED(d)]));
+            const how = pick(["bounce", "reverse", "cancel"]) ?? "bounce";
+            const p = await pay(kid, b.allocations, { ...b.extra, ...modeOf(how === "reverse" ? "cash" : "cheque") });
+            const input = { paymentId: p.id, reason: "undo" };
+            if (how === "bounce") await feesCollectionService.bouncePayment(w.scope, input, w.adminId);
+            if (how === "reverse") await feesCollectionService.reversePayment(w.scope, input, w.adminId);
+            if (how === "cancel") await feesCollectionService.cancelPayment(w.scope, input, w.adminId);
+            for (const d of await duesOf(kid.id)) {
+              const a = JSON.stringify(PICKED(d));
+              const was = JSON.stringify(before.get(d.id));
+              if (a !== was && !d.cancelReason) throw new Error(`BUG ${how} didn't put ${d.description} back: was ${was}, now ${a}`);
+            }
+          },
+        ],
+        clear: [
+          2,
+          async (kid) => {
+            const p = await cleared(kid, "pending");
+            if (p) await feesCollectionService.clearPayment(w.scope, { paymentId: p.id, reason: "ok" }, w.adminId);
+          },
+        ],
+        bounce: [
+          2,
+          async (kid) => {
+            const p = pick((await paymentsOf(kid.id)).filter((x) => x.paymentMode === "cheque" && standing(x)));
+            if (p) await feesCollectionService.bouncePayment(w.scope, { paymentId: p.id, reason: "bounced" }, w.adminId);
+          },
+        ],
+        reverse: [
+          2,
+          async (kid) => {
+            const p = await cleared(kid);
+            if (p) await feesCollectionService.reversePayment(w.scope, { paymentId: p.id, reason: "rev" }, w.adminId);
+          },
+        ],
+        refund: [
+          3,
+          async (kid) => {
+            const p = await cleared(kid);
+            if (!p) return;
+            const whole = c(p.amount) + c(p.lateFeeAmount);
+            const cents = rand() < 0.35 ? whole : Math.max(1, Math.floor(whole * rand()));
+            await feesCollectionService.recordRefund(
+              w.scope,
+              { originalPaymentId: p.id, refundAmount: r(cents), refundDate: today, refundMode: "cash", reason: "back" },
+              w.adminId,
+            );
+          },
+        ],
+        concession: [
+          2,
+          (kid) =>
+            feesService.createConcession(
+              w.scope,
+              kid.assignmentId,
+              {
+                concessionType: "sibling_discount",
+                ...(rand() < 0.5
+                  ? { calculationType: "flat", value: pick(["100.00", "777.77"]) }
+                  : { calculationType: "percentage", value: pick(["10.00", "33.33", "100.00"]) }),
+                ...(rand() < 0.4 ? { feeHeadId: w.heads.tuition } : {}),
+                validFrom: rand() < 0.5 ? START : today,
+              } as Parameters<typeof feesService.createConcession>[2],
+              w.adminId,
+            ),
+        ],
+        voidConcession: [
+          1,
+          async (kid) => {
+            const x = pick((await feesService.listConcessions(w.scope, kid.assignmentId)).filter((y) => y.status === "active"));
+            if (x) await feesService.voidConcession(w.scope, x.id, "mistake", w.adminId);
+          },
+        ],
+        leave: [
+          2,
+          (kid) =>
+            enrollmentService.leaveEnrollment(w.scope, w.adminId, kid.enrollmentId, {
+              to: "withdrawn",
+              leftOn: addDays(today, -Math.floor(rand() * 20)),
+            }),
+        ],
+        rejoin: [2, (kid) => studentService.rejoinStudent(w.scope, kid.id)],
+        pause: [1.5, (kid) => feesBillingService.setAssignmentStatus(w.scope, kid.assignmentId, "suspended")],
+        restore: [2, (kid) => feesBillingService.setAssignmentStatus(w.scope, kid.assignmentId, "active")],
+        cancelRecord: [0.5, (kid) => feesBillingService.setAssignmentStatus(w.scope, kid.assignmentId, "cancelled")],
+        startBus: [
+          1.5,
+          async (kid) => {
+            if (kid.busId) return;
+            const s = await feesService.createSubscription(
+              w.scope,
+              { studentId: kid.id, academicYearId: w.yearId, feeHeadId: w.heads.bus, monthlyAmount: "250.00", annualAmount: "3000.00", subscribedFrom: rand() < 0.5 ? START : today } as Parameters<
+                typeof feesService.createSubscription
+              >[1],
+              w.adminId,
+            );
+            kid.busId = s.id;
+          },
+        ],
+        stopBus: [
+          1,
+          async (kid) => {
+            if (!kid.busId) return;
+            await feesService.cancelSubscription(w.scope, kid.busId);
+            kid.busId = null;
+          },
+        ],
+        waive: [
+          1,
+          async (kid) => {
+            const d = pick((await openDues(kid)).filter((x) => x.paymentStatus === "unpaid"));
+            if (d) await feesCollectionService.waiveInstallment(w.scope, d.id, w.adminId);
+          },
+        ],
+        cancelDue: [
+          1,
+          async (kid) => {
+            const d = pick((await openDues(kid)).filter((x) => x.paymentStatus === "unpaid"));
+            if (d) await feesBillingService.cancelDue(w.scope, d.id);
+          },
+        ],
+        restoreDue: [
+          1,
+          async (kid) => {
+            const d = pick((await duesOf(kid.id)).filter((x) => x.cancelReason === "staff"));
+            if (d) await feesBillingService.restoreDue(w.scope, d.id, "by mistake", w.adminId);
+          },
+        ],
+        oneOff: [
+          1.5,
+          (kid) =>
+            feesCollectionService.addOneOffCharge(
+              w.scope,
+              {
+                studentId: kid.id,
+                academicYearId: w.yearId,
+                description: "Notebook",
+                amount: "75.50",
+                ...(rand() < 0.4 ? { paid: { paymentMode: "cash" } } : {}),
+              } as Parameters<typeof feesCollectionService.addOneOffCharge>[1],
+              w.adminId,
+            ),
+        ],
+        newStudent: [1, (kid) => feesBillingService.setNewStudent(w.scope, kid.assignmentId, rand() < 0.5)],
+        addPrevious: [
+          1,
+          (kid) =>
+            feesBillingService.createOpeningBalance(
+              w.scope,
+              { studentId: kid.id, academicYearId: w.yearId, originAcademicYearId: w.oldYearId, amount: "1250.50", description: "Last year" },
+              w.adminId,
+            ),
+        ],
+        cancelPrevious: [
+          0.5,
+          async (kid) => {
+            const b = pick(await db.select().from(openingBalances).where(eq(openingBalances.studentId, kid.id)));
+            if (b) await feesBillingService.cancelOpeningBalance(w.scope, { id: b.id, reason: "twice" }, w.adminId);
+          },
+        ],
+        price: [
+          0.7,
+          () => feesService.updateFeeStructureLine(w.scope, w.lineIds.tuition ?? "", { amount: pick(["333.35", "350.00", "299.99"]) ?? "350.00" }),
+        ],
+        joiner: [
+          0.7,
+          async () => {
+            if (w.kids.length < 4) await w.kid(today, rand() < 0.5, rand() < 0.5);
+          },
+        ],
+        twoCashiers: [
+          1.5,
+          async (kid) => {
+            const d = pick(await openDues(kid));
+            if (!d) return;
+            const go = () =>
+              feesCollectionService.recordPayment(
+                w.scope,
+                { studentId: kid.id, academicYearId: w.yearId, paymentDate: today, paymentMode: "cash", allocations: [{ installmentId: d.id, amount: r(leftOf(d)) }] } as Parameters<
+                  typeof feesCollectionService.recordPayment
+                >[1],
+                w.adminId,
+              );
+            const both = await Promise.allSettled([go(), go()]);
+            const won = both.filter((x) => x.status === "fulfilled").length;
+            const crash = both.find((x) => x.status === "rejected" && !isRefusal(x.reason));
+            if (crash?.status === "rejected") throw crash.reason;
+            if (won !== 1) throw new Error(`BUG two cashiers took the same due ${won} times`);
+          },
+        ],
+      };
+      const names = Object.keys(actions);
+      const weight = sum(names, (n) => actions[n]?.[0] ?? 0);
+      const choose = () => {
+        let x = rand() * weight;
+        for (const n of names) {
+          x -= actions[n]?.[0] ?? 0;
+          if (x <= 0) return n;
+        }
+        return "advance";
+      };
+
+      for (let i = 0; i < STEPS; i++) {
+        const name = choose();
+        const at = Math.floor(rand() * w.kids.length);
+        const kid = w.kids[at];
+        if (!kid) continue;
+        steps.push(`${name} Kid${at}`);
+        try {
+          await actions[name]?.[1](kid);
+        } catch (error) {
+          if (!isRefusal(error)) {
+            const m = error instanceof Error ? `${error.message} ${(error.cause as Error | undefined)?.message ?? ""}` : String(error);
+            throw new Error(`${m}\n${why()}`, { cause: error });
+          }
+          steps[steps.length - 1] += ` (refused: ${(error as Error).message.slice(0, 60)})`;
+        }
+        const breaks = [...(await rowBreaks(w, name === "advance")), ...(i % 6 === 5 || i === STEPS - 1 ? await screenBreaks(w) : [])];
+        if (breaks.length) throw new Error(`BROKEN ${breaks.join("\nBROKEN ")}\n${why()}`);
+      }
+    }, 600_000);
+  }
+});

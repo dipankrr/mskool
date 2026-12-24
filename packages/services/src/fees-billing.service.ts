@@ -292,6 +292,9 @@ async function cancelDuesStartingAfter(
   reason: DueCancelReason,
   feeHeadId?: string,
 ) {
+  // Locked, in the order a payment locks them: a cashier taking money for one of
+  // these months right now either finishes first (and the month is no longer
+  // unpaid, so it isn't cancelled) or finds it cancelled and is refused.
   const open = await exec
     .select({ id: feeInstallments.id, periodKey: feeInstallments.periodKey })
     .from(feeInstallments)
@@ -302,7 +305,9 @@ async function cancelDuesStartingAfter(
         eq(feeInstallments.paidAmount, "0"),
         feeHeadId ? eq(feeInstallments.feeHeadId, feeHeadId) : undefined,
       ),
-    );
+    )
+    .orderBy(asc(feeInstallments.id))
+    .for("update");
   const spans = await periodSpans(exec, assignment.academicYearId, open);
   const ids = open.filter((d) => (spans.get(d.id)?.startDate ?? "") > after).map((d) => d.id);
   if (ids.length > 0) {
@@ -323,7 +328,9 @@ async function cancelDuesStartingAfter(
           eq(feeInstallments.paymentStatus, "partial"),
           feeHeadId ? eq(feeInstallments.feeHeadId, feeHeadId) : undefined,
         ),
-      );
+      )
+      .orderBy(asc(feeInstallments.id))
+      .for("update");
     const partialSpans = await periodSpans(exec, assignment.academicYearId, partial);
     for (const due of partial) {
       if ((partialSpans.get(due.id)?.startDate ?? "") > after) await writeOffAway(exec, due, reason);
@@ -456,10 +463,63 @@ async function reopenDuesCancelledFor(
       .update(feeInstallments)
       .set({ paymentStatus: "unpaid", cancelReason: null, cancelledAt: null })
       .where(inArray(feeInstallments.id, ids));
+    await cancelIfStillAway(exec, assignment, ids);
   }
   if (reason === "left" || reason === "paused") await undoAwayWriteOffs(exec, assignment, backOn);
   await syncConcessionLedger(exec, assignment.id);
   return ids.length;
+}
+
+/**
+ * A student can be away for two reasons at once: billing paused, then left; left,
+ * then paused; or left with the record cancelled. Undoing one must not bill the
+ * months the other still covers. Of the dues just reopened, this cancels again
+ * those another reason holds, under that reason, so undoing it reopens them.
+ */
+export async function cancelIfStillAway(
+  exec: Executor,
+  assignment: { id: string; academicYearId: string },
+  reopenedIds: string[],
+) {
+  if (reopenedIds.length === 0) return;
+  const [row] = await exec
+    .select({
+      status: studentFeeAssignments.status,
+      pauses: studentFeeAssignments.pauses,
+      leftOn: studentEnrollments.leftOn,
+      leavingHistory: studentEnrollments.leavingHistory,
+    })
+    .from(studentFeeAssignments)
+    .innerJoin(studentEnrollments, eq(studentEnrollments.id, studentFeeAssignments.enrollmentId))
+    .where(eq(studentFeeAssignments.id, assignment.id));
+  if (!row) return;
+  const left = awayRangesOf(row.leavingHistory, []);
+  if (row.leftOn) left.push({ from: row.leftOn, to: null });
+  const dues = await exec
+    .select({ id: feeInstallments.id, periodKey: feeInstallments.periodKey })
+    .from(feeInstallments)
+    .where(inArray(feeInstallments.id, reopenedIds));
+  const spans = await periodSpans(exec, assignment.academicYearId, dues);
+  const again = new Map<DueCancelReason, string[]>();
+  for (const due of dues) {
+    const span = spans.get(due.id);
+    // One-off charges have no period; the one-time fee is owed however long they stay.
+    if (!span || due.periodKey === "once") continue;
+    const reason: DueCancelReason | null = wholeInsideAway(span, left)
+      ? "left"
+      : wholeInsideAway(span, row.pauses)
+        ? "paused"
+        : row.status === "cancelled"
+          ? "record_cancelled"
+          : null;
+    if (reason) again.set(reason, [...(again.get(reason) ?? []), due.id]);
+  }
+  for (const [reason, ids] of again) {
+    await exec
+      .update(feeInstallments)
+      .set({ paymentStatus: "cancelled", cancelReason: reason, cancelledAt: new Date() })
+      .where(inArray(feeInstallments.id, ids));
+  }
 }
 
 /** Time away from leaving history and billing pauses, as the planner reads it. */
@@ -1604,7 +1664,10 @@ export class FeesBillingService {
               : isNull(openingBalances.originAcademicYearId),
             isNull(openingBalances.sourcePaymentId),
           ),
-        );
+        )
+        // Two people re-entering a cancelled entry at once: the second waits,
+        // finds it live and is refused, so the ledger counts it once.
+        .for("update");
       if (existing && existing.status !== "cancelled") {
         throw refuse(
           "CONFLICT",
@@ -2089,6 +2152,7 @@ export class FeesBillingService {
             .update(feeInstallments)
             .set({ paymentStatus: "unpaid", cancelReason: null, cancelledAt: null })
             .where(inArray(feeInstallments.id, back));
+          await cancelIfStillAway(tx, updated, back);
         }
         if (updated.status === "active") await this.generateInstallments(scope, updated.id, tx);
       } else {

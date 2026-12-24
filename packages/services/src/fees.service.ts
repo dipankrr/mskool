@@ -14,7 +14,7 @@ import {
   type LineFrequency,
   type PeriodOption,
 } from "./fees-maths";
-import { assertSessionOpen, feesBillingService } from "./fees-billing.service";
+import { assertSessionOpen, cancelIfStillAway, feesBillingService } from "./fees-billing.service";
 import { todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
 import { notificationService } from "./notify/notification.service";
@@ -1137,7 +1137,7 @@ export class FeesService {
       // Coming back to a service: its cancelled months in the new window are
       // owed again, at the new price. Months with money on them stay as they are.
       const [assignment] = await tx
-        .select({ id: studentFeeAssignments.id })
+        .select({ id: studentFeeAssignments.id, academicYearId: studentFeeAssignments.academicYearId })
         .from(studentFeeAssignments)
         .where(
           and(
@@ -1146,7 +1146,7 @@ export class FeesService {
           ),
         );
       if (assignment) {
-        await tx
+        const back = await tx
           .update(feeInstallments)
           .set({
             paymentStatus: "unpaid",
@@ -1171,7 +1171,9 @@ export class FeesService {
                 ? lte(feeInstallments.dueDate, subscription.subscribedTo)
                 : undefined,
             ),
-          );
+          )
+          .returning({ id: feeInstallments.id });
+        await cancelIfStillAway(tx, assignment, back.map((d) => d.id));
       }
       return subscription;
     });
