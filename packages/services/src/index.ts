@@ -74,6 +74,8 @@ export * from "./fees-check.service";
 export * from "./fees-correction.service";
 export * from "./fees-warning.service";
 export * from "./fees-integrity.service";
+export * from "./fees-alert.service";
+export { feesGuard } from "./fees-guard";
 export * from "./fees-session.service";
 
 // Fees: printed documents. The API fills a template and returns HTML; the client

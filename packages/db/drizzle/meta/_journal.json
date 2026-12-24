@@ -680,6 +680,13 @@
       "when": 1798137857538,
       "tag": "0096_attendance_markers",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1798142507077,
+      "tag": "0097_fee_alerts",
+      "breakpoints": true
     }
   ]
 }

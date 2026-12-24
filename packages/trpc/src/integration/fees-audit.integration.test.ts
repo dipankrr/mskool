@@ -3,6 +3,7 @@ import {
   enrollmentService,
   feesBillingService,
   feesCollectionService,
+  feesGuard,
   feesIntegrityService,
   feesService,
   feesSessionService,
@@ -11,8 +12,8 @@ import {
   todayInIst,
 } from "@repo/services";
 import { db } from "@repo/db";
-import { academicYears, feeHeads, feeInstallments, feePayments, openingBalances, user } from "@repo/db/schema";
-import { and, eq } from "drizzle-orm";
+import { academicYears, feeAlerts, feeHeads, financialTransactions, feeInstallments, feePayments, openingBalances, user } from "@repo/db/schema";
+import { and, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -581,5 +582,208 @@ describe("deactivating a student", () => {
     await studentService.rejoinStudent(w.scope, k.id, w.adminId);
     expect(await owed()).toHaveLength(12);
     await clean(k.id);
+  }, 60_000);
+});
+
+describe("paying before the session starts", () => {
+  it("April's fee can be paid in March, and stays paid", async () => {
+    const k = await kid("Early");
+    on("2026-03-15");
+    const p = await pay(k.id, [{ installmentId: (await dueOf(k.id, "2026-04")).id, amount: "1000.00" }]);
+    expect([p.paymentDate, p.lateFeeAmount]).toEqual(["2026-03-15", "0.00"]);
+    on("2026-05-01");
+    expect((await dueOf(k.id, "2026-04")).paymentStatus).toBe("paid");
+    // Typed in from the register once the session has begun.
+    const may = await dueOf(k.id, "2026-04").then(() => all(k)).then(() => dueOf(k.id, "2026-05"));
+    await pay(k.id, [{ installmentId: may.id, amount: "1000.00" }], { paymentDate: "2026-03-20" });
+    await clean(k.id);
+  }, 60_000);
+
+  it("a date from the wrong year is still refused", async () => {
+    const k = await kid("WrongYear");
+    const april = await dueOf(k.id, "2026-04");
+    const on1 = [{ installmentId: april.id, amount: "1000.00" }];
+    await expect(pay(k.id, on1, { paymentDate: "2025-04-01" })).rejects.toThrow(/before|session/i);
+    on("2027-01-10"); // means 10 Jan 2027, typed 2026
+    await expect(pay(k.id, on1, { paymentDate: "2026-01-10" })).rejects.toThrow(/before|session/i);
+  }, 60_000);
+});
+
+describe("the same payment sent again", () => {
+  it("answers with the receipt when nothing changed, and says so when something did", async () => {
+    const k = await kid("Again");
+    const april = await dueOf(k.id, "2026-04");
+    const ref = randomUUID();
+    const send = (extra: Record<string, unknown> = {}) =>
+      pay(k.id, [{ installmentId: april.id, amount: "500.00" }], { clientReference: ref, ...extra });
+    const first = await send();
+    expect((await send()).id).toBe(first.id);
+    await expect(send({ paymentMode: "upi", transactionReference: "U1" })).rejects.toThrow(/payment before this was saved/);
+    on("2026-04-02");
+    await expect(send({ paymentDate: "2026-04-02" })).rejects.toThrow(/payment before this was saved/);
+    expect((await dueOf(k.id, "2026-04")).paidAmount).toBe("500.00");
+  }, 60_000);
+});
+
+describe("letting a family off", () => {
+  const waive = (id: string) => feesCollectionService.waiveInstallment(w.scope, id, w.adminId);
+  const undo = (id: string) => feesCollectionService.undoWaiver(w.scope, id, "by mistake", w.adminId);
+  const now = async (id: string, key = "2026-04") => {
+    const d = await dueOf(id, key);
+    return [d.paymentStatus, d.netAmount, d.paidAmount, d.forgivenAmount];
+  };
+
+  it("the rest of a part-paid due; a bounce then asks for the paid part only", async () => {
+    const k = await kid("Rest");
+    const april = await dueOf(k.id, "2026-04");
+    const p = await pay(k.id, [{ installmentId: april.id, amount: "700.00" }], {
+      paymentMode: "cheque", transactionReference: "C7", bankName: "SBI", chequeDate: S.start,
+    });
+    await waive(april.id);
+    expect(await now(k.id)).toEqual(["paid", "700.00", "700.00", "300.00"]);
+    await expect(waive(april.id)).rejects.toThrow(/nothing left/);
+    await clean(k.id);
+    await feesCollectionService.bouncePayment(w.scope, { paymentId: p.id, reason: "Bounced" }, w.adminId);
+    expect(await now(k.id)).toEqual(["unpaid", "700.00", "0.00", "300.00"]);
+    await waive(april.id);
+    expect((await now(k.id))[0]).toBe("waived");
+    await clean(k.id);
+    await undo(april.id);
+    expect(await now(k.id)).toEqual(["unpaid", "1000.00", "0.00", "0.00"]);
+    await clean(k.id);
+  }, 60_000);
+
+  it("undoing it makes exactly that owed again", async () => {
+    const k = await kid("Undo");
+    const april = await dueOf(k.id, "2026-04");
+    await expect(undo(april.id)).rejects.toThrow(/Nothing is waived/);
+    await pay(k.id, [{ installmentId: april.id, amount: "400.00" }]);
+    await waive(april.id);
+    await undo(april.id);
+    expect(await now(k.id)).toEqual(["partial", "1000.00", "400.00", "0.00"]);
+    await expect(undo(april.id)).rejects.toThrow(/Nothing is waived/);
+    await clean(k.id);
+  }, 60_000);
+
+  it("a concession withdrawn while the due was waived is gone from it when the waiver is undone", async () => {
+    const k = await kid("Conc");
+    const april = await dueOf(k.id, "2026-04");
+    const c = await feesService.createConcession(
+      w.scope,
+      k.assignmentId,
+      { concessionType: "sibling_discount", calculationType: "percentage", value: "10.00", validFrom: S.start } as Parameters<
+        typeof feesService.createConcession
+      >[2],
+      w.adminId,
+    );
+    await waive(april.id);
+    await feesService.voidConcession(w.scope, c.id, "mistake", w.adminId);
+    expect((await now(k.id)).slice(0, 2)).toEqual(["waived", "900.00"]);
+    await undo(april.id);
+    expect(await now(k.id)).toEqual(["unpaid", "1000.00", "0.00", "0.00"]);
+    await clean(k.id);
+  }, 60_000);
+
+  it("not for a month the student was away", async () => {
+    const k = await kid("Gone");
+    await all(k);
+    const may = await dueOf(k.id, "2026-05");
+    await waive(may.id);
+    on("2026-04-20");
+    await enrollmentService.leaveEnrollment(w.scope, w.adminId, k.enrollmentId, { to: "withdrawn", leftOn: "2026-04-20" });
+    await expect(undo(may.id)).rejects.toThrow(/away/);
+    expect((await now(k.id, "2026-05"))[0]).toBe("waived");
+    await clean(k.id);
+  }, 60_000);
+
+  it("a waived due whose receipt's discount falls through is waived for that too", async () => {
+    const k = await kid("DiscWaive");
+    await all(k);
+    const [april, may] = [await dueOf(k.id, "2026-04"), await dueOf(k.id, "2026-05")];
+    const p = await pay(k.id, [{ installmentId: april.id, amount: "1000.00" }], {
+      discounts: [{ installmentId: may.id, amount: "100.00" }], discountReason: "x",
+    });
+    await waive(may.id);
+    await feesCollectionService.reversePayment(w.scope, { paymentId: p.id, reason: "Wrong child" }, w.adminId);
+    expect((await now(k.id, "2026-05")).slice(0, 2)).toEqual(["waived", "1000.00"]);
+    await clean(k.id);
+  }, 60_000);
+});
+
+describe("the check on every save", () => {
+  const alertsOf = (studentId: string) => db.select().from(feeAlerts).where(eq(feeAlerts.studentId, studentId));
+  /** The books made wrong by hand, as a bug would. */
+  const spoil = (id: string) => db.update(feeInstallments).set({ paidAmount: "300.00", paymentStatus: "partial" }).where(eq(feeInstallments.id, id));
+  type Inside = { applyToOpeningBalances: (tx: Pick<typeof db, "update">) => Promise<void> };
+  /** A payment that writes one amount too many. */
+  const buggy = (id: string) =>
+    vi.spyOn(feesCollectionService as unknown as Inside, "applyToOpeningBalances").mockImplementation(async (tx) => {
+      await tx.update(feeInstallments).set({ paidAmount: sql`paid_amount + 1` }).where(eq(feeInstallments.id, id));
+    });
+  beforeEach(() => {
+    feesGuard.mode = "block";
+    vi.restoreAllMocks();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+  afterAll(() => {
+    feesGuard.mode = "block";
+    vi.restoreAllMocks();
+  });
+
+  it("block: a save that breaks the books is undone, whole", async () => {
+    const k = await kid("Block");
+    const april = await dueOf(k.id, "2026-04");
+    buggy(april.id);
+    await expect(pay(k.id, [{ installmentId: april.id, amount: "500.00" }])).rejects.toThrow(/not saved/);
+    expect(await db.select().from(feePayments).where(eq(feePayments.studentId, k.id))).toEqual([]);
+    expect(await db.select().from(financialTransactions).where(eq(financialTransactions.studentId, k.id))).toEqual([]);
+    expect((await dueOf(k.id, "2026-04")).paidAmount).toBe("0.00");
+    expect((await alertsOf(k.id)).map((a) => [a.rule, a.foundBy])).toEqual([["R9", "payment"]]);
+  }, 60_000);
+
+  it("watch: it is saved, and told once", async () => {
+    const k = await kid("Watch");
+    const april = await dueOf(k.id, "2026-04");
+    feesGuard.mode = "watch";
+    buggy(april.id);
+    await pay(k.id, [{ installmentId: april.id, amount: "500.00" }]);
+    vi.mocked((feesCollectionService as unknown as Inside).applyToOpeningBalances).mockRestore();
+    await pay(k.id, [{ installmentId: april.id, amount: "100.00" }]);
+    expect((await dueOf(k.id, "2026-04")).paidAmount).toBe("601.00");
+    expect(await alertsOf(k.id)).toHaveLength(1);
+  }, 60_000);
+
+  it("block: what was already wrong never stops a new payment", async () => {
+    const k = await kid("Old");
+    await all(k);
+    await spoil((await dueOf(k.id, "2026-04")).id);
+    const p = await pay(k.id, [{ installmentId: (await dueOf(k.id, "2026-05")).id, amount: "1000.00" }]);
+    expect(p.receiptNumber).toBeTruthy();
+    expect(await alertsOf(k.id)).toHaveLength(1);
+  }, 60_000);
+
+  it("a check that fails or is too slow costs nothing but itself", async () => {
+    const k = await kid("Crash");
+    const april = await dueOf(k.id, "2026-04");
+    vi.spyOn(feesIntegrityService, "check").mockImplementation(async (_filter, exec) => {
+      await exec?.execute(sql`select nothing from nowhere`);
+      return [];
+    });
+    await pay(k.id, [{ installmentId: april.id, amount: "500.00" }]);
+    vi.mocked(feesIntegrityService.check).mockRestore();
+    expect((await dueOf(k.id, "2026-04")).paidAmount).toBe("500.00");
+    const told = await db.select().from(feeAlerts).where(and(eq(feeAlerts.schoolId, w.schoolId), eq(feeAlerts.rule, "CHECK")));
+    expect(told).toHaveLength(1);
+    await clean(k.id);
+
+    const slow = db.transaction(async (tx) => {
+      const failed = await tx
+        .transaction((inner) => feesIntegrityService.check({ schoolId: w.schoolId, studentIds: [k.id], giveUpMs: 1 }, inner))
+        .then(() => false, () => true);
+      // The transaction lives on, with no limit left on it.
+      const [row] = await tx.execute<{ t: string }>(sql`select current_setting('statement_timeout') as t`);
+      return [failed, row?.t];
+    });
+    expect((await slow)[1]).toBe("0");
   }, 60_000);
 });

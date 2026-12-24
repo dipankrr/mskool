@@ -20,6 +20,7 @@ import {
 import { db } from "@repo/db";
 import {
   academicYears,
+  feeAlerts,
   feeDuesRuns,
   feeHeads,
   feeInstallments,
@@ -96,6 +97,8 @@ function prng(seed: number) {
 
 function isRefusal(error: unknown) {
   if (!(error instanceof Error)) return false;
+  // The check on every save stopped it: that is a bug found, not a rule of the app.
+  if (error.message.includes("would not add up")) return false;
   // The student services refuse with a plain sentence.
   return error.name === "ServiceRefusal" || /^(This student is already with|A leaving date|An enrollment cannot|This enrollment changed state|A student who)/.test(error.message);
 }
@@ -277,7 +280,7 @@ async function rowBreaks(w: World, afterRun: boolean): Promise<string[]> {
 
     for (const d of dues) {
       const at = allocations.filter((a) => a.installmentId === d.id && up.has(a.paymentId));
-      eqs(`${d.description} remembers discount`, c(d.discountAmount) - c(d.awayWrittenOff), sum(at, (a) => c(a.discountAmount)));
+      eqs(`${d.description} remembers discount`, c(d.discountAmount) - c(d.awayWrittenOff) - c(d.forgivenAmount), sum(at, (a) => c(a.discountAmount)));
       if (c(d.lateFeeCharged) > sum(at, (a) => c(a.lateFeeAmount)) || c(d.lateFeeCharged) < 0) {
         say(`${d.description} remembers late fee ${d.lateFeeCharged}, receipts charged ${r(sum(at, (a) => c(a.lateFeeAmount)))}`);
       }
@@ -298,7 +301,7 @@ async function rowBreaks(w: World, afterRun: boolean): Promise<string[]> {
     eqs(
       "ledger waivers",
       net(mine.filter((x) => x.transactionType === "waiver_applied")),
-      sum(dues.filter((d) => d.paymentStatus === "waived"), (d) => c(d.netAmount)) + sum(dues, (d) => c(d.awayWrittenOff)),
+      sum(dues.filter((d) => d.paymentStatus === "waived"), (d) => c(d.netAmount)) + sum(dues, (d) => c(d.awayWrittenOff) + c(d.forgivenAmount)),
     );
     eqs(
       "ledger previous dues",
@@ -429,6 +432,7 @@ const PICKED = (d: Due) => ({
   concession: d.concessionAmount,
   late: d.lateFeeCharged,
   forgiven: d.lateFeeWaived,
+  letOff: d.forgivenAmount,
   status: d.paymentStatus,
 });
 
@@ -656,10 +660,18 @@ describe("a small school at random", () => {
           },
         ],
         waive: [
-          1,
+          1.5,
           async (kid) => {
-            const d = pick((await openDues(kid)).filter((x) => x.paymentStatus === "unpaid"));
+            const open = await openDues(kid);
+            const d = pick(open.filter((x) => x.paymentStatus === "partial")) ?? pick(open);
             if (d) await feesCollectionService.waiveInstallment(w.scope, d.id, w.adminId);
+          },
+        ],
+        undoWaive: [
+          1.5,
+          async (kid) => {
+            const d = pick((await duesOf(kid.id)).filter((x) => x.paymentStatus === "waived" || c(x.forgivenAmount) > 0));
+            if (d) await feesCollectionService.undoWaiver(w.scope, d.id, "by mistake", w.adminId);
           },
         ],
         cancelDue: [
@@ -800,6 +812,19 @@ describe("a small school at random", () => {
       ];
       const names = Object.keys(actions);
       const weight = sum(names, (n) => actions[n]?.[0] ?? 0);
+      // Some families pay before the session's first day.
+      if (rand() < 0.4) {
+        for (const kid of w.kids) await feesBillingService.generateInstallments(w.scope, kid.assignmentId, db, { through: "all" });
+        today = "2026-03-20";
+        on(today);
+        steps.push("  → 2026-03-20, before the session");
+        for (const kid of w.kids) {
+          const b = await basket(kid);
+          if (b.allocations.length) await pay(kid, b.allocations, { ...b.extra, ...modeOf(pick(["cash", "cheque"]) ?? "cash") });
+        }
+        today = START;
+        on(today);
+      }
       const choose = () => {
         let x = rand() * weight;
         for (const n of names) {
@@ -876,6 +901,9 @@ describe("a small school at random", () => {
         owed[k] = (owed[k] ?? 0) + sum(await openDues(kid), leftOf) - sum(stays, leftOf) + paidOf(beforeBal) - paidOf(afterBal);
       }
       await check("reversed after close", owed);
+      // Not one alert, from any save of the whole year.
+      const alerts = await db.select().from(feeAlerts).where(eq(feeAlerts.schoolId, w.schoolId));
+      if (alerts.length) throw new Error(`BROKEN alerts: ${alerts.map((a) => `${a.foundBy}: ${a.message}`).join("; ")}\n${why()}`);
     }, 600_000);
   }
 });

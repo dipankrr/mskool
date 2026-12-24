@@ -787,3 +787,16 @@ export function pickStructure<T extends { id: string; sectionIds: Set<string> }>
   const unlinked = structures.filter((s) => s.sectionIds.size === 0);
   return unlinked.length === 1 ? (unlinked[0] ?? null) : null;
 }
+
+/** Time away from leaving history and billing pauses, as the planner reads it. */
+export function awayRangesOf(
+  leavingHistory: { leftOn: string | null; rejoinedOn: string }[],
+  pauses: { from: string; to: string | null }[],
+): { from: string; to: string | null }[] {
+  return [
+    ...leavingHistory.flatMap((entry) =>
+      entry.leftOn && entry.rejoinedOn ? [{ from: entry.leftOn, to: entry.rejoinedOn }] : [],
+    ),
+    ...pauses,
+  ];
+}

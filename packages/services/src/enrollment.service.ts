@@ -1,3 +1,4 @@
+import { moneySave } from "./fees-guard";
 import { byRoll } from "./roll-order";
 import { atSchoolLevel } from "./academic.service";
 import { ENROLLED_STATUSES, todayInIst, type LeftStatus } from "./enrollment-status";
@@ -765,7 +766,7 @@ export class EnrollmentService {
       throw new Error("A school is required to move a student.");
     }
 
-    return db.transaction(async (tx) => {
+    return moneySave("move class", schoolId, async (tx, touch) => {
       const [enrollment] = await tx
         .select()
         .from(studentEnrollments)
@@ -857,6 +858,7 @@ export class EnrollmentService {
         throw new ServiceRefusal("CONFLICT", "This student changed a moment ago. Refresh and try again.");
       }
       if (input.feePlan) {
+        touch(moved.studentId);
         await feesCorrectionService.moveWithin(tx, scope, moved.id, input.feePlan, actorUserId, {
           expected: input.feePlan.expected,
         });
@@ -902,7 +904,7 @@ export class EnrollmentService {
       throw new Error("A leaving date cannot be before the student joined.");
     }
 
-    const { updated, pausedUserIds } = await db.transaction(async (tx) => {
+    const { updated, pausedUserIds } = await moneySave("leave school", enrollment.schoolId, async (tx, touch) => {
       const [updated] = await tx
         .update(studentEnrollments)
         .set({
@@ -923,6 +925,7 @@ export class EnrollmentService {
           "This enrollment changed state a moment ago. Refresh to see the current state.",
         );
       }
+      touch(updated.studentId);
       // Dues after the leaving date stop being owed.
       await feesBillingService.cancelDuesAfterLeaving(tx, enrollmentId, leftOn);
       // The database moved the student along if this was their latest session;

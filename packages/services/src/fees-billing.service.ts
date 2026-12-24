@@ -1,6 +1,8 @@
+import { moneySave, type Touch } from "./fees-guard";
 import { atSchoolLevel, requireSchoolId } from "./academic.service";
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
 import {
+  awayRangesOf,
   concessionKey,
   concessionShares,
   dueDateIn,
@@ -660,19 +662,6 @@ async function awayNow(exec: Executor, assignmentId: string) {
   return away;
 }
 
-/** Time away from leaving history and billing pauses, as the planner reads it. */
-export function awayRangesOf(
-  leavingHistory: { leftOn: string | null; rejoinedOn: string }[],
-  pauses: { from: string; to: string | null }[],
-): { from: string; to: string | null }[] {
-  return [
-    ...leavingHistory.flatMap((entry) =>
-      entry.leftOn && entry.rejoinedOn ? [{ from: entry.leftOn, to: entry.rejoinedOn }] : [],
-    ),
-    ...pauses,
-  ];
-}
-
 /**
  * A due of the plan a student moved off, kept because it was paid. Once all of
  * that money goes back it isn't owed: the plan they are on now charges instead.
@@ -999,8 +988,9 @@ export class FeesBillingService {
 
   /** Fee record and dues together, so a student is never left half billed. */
   async billEnrollment(scope: DataScope, input: AssignFeeStructureInput, actorId: string | null) {
-    return db.transaction(async (tx) => {
+    return moneySave("bill a student", requireSchoolId(scope), async (tx, touch) => {
       const assignment = await this.assignFeeStructure(scope, input, actorId, tx);
+      touch(assignment.studentId);
       const { inserted } = await this.generateInstallments(scope, assignment.id, tx);
       return { assignment, inserted };
     });
@@ -1282,7 +1272,8 @@ export class FeesBillingService {
       }
 
       try {
-        const billed = await db.transaction(async (tx) => {
+        const billed = await moneySave("bill a class", schoolId, async (tx, touch) => {
+          touch(e.studentId);
           const assignment = await this.assignFeeStructure(
             scope,
             { enrollmentId: e.enrollmentId, feeStructureId: structureId },
@@ -1636,8 +1627,11 @@ export class FeesBillingService {
     assignmentIds: string[],
     exec: Executor,
     options: { through?: string | "all" },
+    touch?: Touch,
   ): Promise<Map<string, { inserted: number; through: string | null }>> {
-    if (exec === db) return db.transaction((tx) => this.generateMany(scope, assignmentIds, tx, options));
+    if (exec === db) {
+      return moneySave("make dues", requireSchoolId(scope), (tx, touch) => this.generateMany(scope, assignmentIds, tx, options, touch));
+    }
     const ids = [...new Set(assignmentIds)].sort();
     // The fee records first (`lockFeeRecord`), in id order, before reading them.
     await exec
@@ -1648,6 +1642,7 @@ export class FeesBillingService {
       .for("no key update");
     const assignments = await this.assignmentsIn(scope, ids, exec);
     if (assignments.length === 0) return new Map();
+    touch?.(...assignments.map((a) => a.studentId));
     // Share-locked, so closing the session can't miss dues made right now; and
     // a closed session gets nothing new.
     const closed = new Set<string>();
@@ -1813,7 +1808,7 @@ export class FeesBillingService {
     assignmentId: string,
     exec?: Tx,
   ): Promise<{ recomputed: true }> {
-    const run = async (tx: Tx) => {
+    const run = async (tx: Tx, touch?: Touch) => {
       await lockFeeRecord(tx, assignmentId);
       const [assignment] = await tx
         .select()
@@ -1828,6 +1823,7 @@ export class FeesBillingService {
         throw refuse("NOT_FOUND", "Fee assignment not found in this school.");
       }
 
+      touch?.(assignment.studentId);
       const locked = await tx
         .select({
           id: feeInstallments.id,
@@ -1874,7 +1870,7 @@ export class FeesBillingService {
     };
 
     if (exec) await run(exec);
-    else await db.transaction(run);
+    else await moneySave("recompute concessions", requireSchoolId(scope), run);
     return { recomputed: true };
   }
 
@@ -1904,7 +1900,8 @@ export class FeesBillingService {
       throw refuse("BAD_REQUEST", "Enter an amount above zero.");
     }
 
-    return db.transaction(async (tx) => {
+    return moneySave("add previous dues", schoolId, async (tx, touch) => {
+      touch(input.studentId);
       const [student] = await tx
         .select({ id: students.id })
         .from(students)
@@ -2008,7 +2005,7 @@ export class FeesBillingService {
     input: VoidOpeningBalanceInput & { id: string },
     actorId: string,
   ) {
-    return db.transaction(async (tx) => {
+    return moneySave("cancel previous dues", requireSchoolId(scope), async (tx, touch) => {
       const [balance] = await tx
         .select()
         .from(openingBalances)
@@ -2022,6 +2019,7 @@ export class FeesBillingService {
       if (!balance) {
         throw refuse("NOT_FOUND", "Previous dues entry not found.");
       }
+      touch(balance.studentId);
       if (balance.status === "cancelled") {
         throw refuse("CONFLICT", "This entry was already cancelled.");
       }
@@ -2095,7 +2093,8 @@ export class FeesBillingService {
     if (toCents(input.amount) <= 0n) {
       throw refuse("BAD_REQUEST", "Enter an amount above zero.");
     }
-    return exec.transaction(async (tx) => {
+    return moneySave("add a one-off charge", schoolId, async (tx, touch) => {
+      touch(input.studentId);
       const [student] = await tx
         .select({ id: students.id })
         .from(students)
@@ -2198,7 +2197,7 @@ export class FeesBillingService {
         });
       }
       return due ?? null;
-    });
+    }, exec);
   }
 
   /**
@@ -2244,7 +2243,7 @@ export class FeesBillingService {
    * ledger is not involved.
    */
   async cancelDue(scope: DataScope, installmentId: string) {
-    return db.transaction(async (tx) => {
+    return moneySave("cancel a due", requireSchoolId(scope), async (tx, touch) => {
       const [due] = await tx
         .select()
         .from(feeInstallments)
@@ -2258,6 +2257,7 @@ export class FeesBillingService {
       if (!due) {
         throw refuse("NOT_FOUND", "Due not found in this school.");
       }
+      touch(due.studentId);
       if (due.paymentStatus !== "unpaid" || toCents(due.paidAmount) !== 0n) {
         throw refuse(
           "CONFLICT",
@@ -2284,7 +2284,7 @@ export class FeesBillingService {
   async restoreDue(scope: DataScope, installmentId: string, note: string, actorId: string) {
     const why = note.trim();
     if (why.length < 3) throw refuse("BAD_REQUEST", "Say why this due is owed again.");
-    return db.transaction(async (tx) => {
+    return moneySave("charge a due again", requireSchoolId(scope), async (tx, touch) => {
       const [due] = await tx
         .select()
         .from(feeInstallments)
@@ -2296,6 +2296,7 @@ export class FeesBillingService {
         )
         .for("update");
       if (!due) throw refuse("NOT_FOUND", "Due not found in this school.");
+      touch(due.studentId);
       if (due.paymentStatus !== "cancelled") throw refuse("CONFLICT", "This due isn't cancelled.");
       if (due.cancelReason !== "staff") {
         throw refuse(
@@ -2391,7 +2392,7 @@ export class FeesBillingService {
    * paid admission fee is never quietly undone.
    */
   async setNewStudent(scope: DataScope, assignmentId: string, isNewStudent: boolean) {
-    return db.transaction(async (tx) => {
+    return moneySave("change new or old student", requireSchoolId(scope), async (tx, touch) => {
       // The enrollment first, then the fee record: the order leaving and
       // rejoining take them, so the two can't block each other.
       const [record] = await tx
@@ -2416,6 +2417,7 @@ export class FeesBillingService {
         )
         .for("update");
       if (!assignment) throw refuse("NOT_FOUND", "Fee assignment not found in this school.");
+      touch(assignment.studentId);
       await assertSessionOpen(tx, assignment.academicYearId);
       if (assignment.isNewStudent === isNewStudent) return assignment;
 
@@ -2511,7 +2513,7 @@ export class FeesBillingService {
     assignmentId: string,
     status: "active" | "suspended" | "cancelled",
   ) {
-    return db.transaction(async (tx) => {
+    return moneySave("pause, restart or cancel billing", requireSchoolId(scope), async (tx, touch) => {
       const [current] = await tx
         .select()
         .from(studentFeeAssignments)
@@ -2525,6 +2527,7 @@ export class FeesBillingService {
       if (!current) {
         throw refuse("NOT_FOUND", "Fee assignment not found in this school.");
       }
+      touch(current.studentId);
       await assertSessionOpen(tx, current.academicYearId);
       if (current.status === status) return current;
       const today = todayInIst();

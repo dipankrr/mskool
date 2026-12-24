@@ -35,6 +35,17 @@ export const env = createEnv({
    * parents never get a test alert. Missing means OFF.
    */
   PUSH_ENABLED: z.enum(["true", "false"]).default("false"),
+  /**
+   * The money check on every fee save (docs/design/fee-rules.md, section 12).
+   * "watch": the save goes through, and a broken rule is recorded and mailed.
+   * "block": a save that breaks a rule is undone and refused. "off": neither.
+   */
+  FEES_CHECK_ON_SAVE: z.enum(["off", "watch", "block"]).default("watch"),
+  // Money alerts go to this address through Resend. Unset: they are only
+  // recorded, and the hourly fees job answers 500 so its own email goes out.
+  ALERT_EMAIL_TO: unsetIfEmpty(z.email()),
+  RESEND_API_KEY: unsetIfEmpty(z.string().min(10)),
+  ALERT_EMAIL_FROM: z.string().min(3).default("mskool alerts <onboarding@resend.dev>"),
   // Optional: Expo's "enhanced security" access token for the push relay.
   EXPO_ACCESS_TOKEN: unsetIfEmpty(z.string().min(10)),
 });

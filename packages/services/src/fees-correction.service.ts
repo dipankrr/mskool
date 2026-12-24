@@ -23,6 +23,7 @@ import {
   type FeePlanSpan,
 } from "@repo/db/schema";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { moneySave } from "./fees-guard";
 import { atSchoolLevel, requireSchoolId } from "./academic.service";
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
 import {
@@ -308,7 +309,8 @@ export class FeesCorrectionService {
     }
     const records = await this.recordsToLookAt(structureId);
     const corrected = await inTurns(records, (record) =>
-      db.transaction(async (tx) => {
+      moneySave("correct prices", requireSchoolId(scope), async (tx, touch) => {
+        touch(record.studentId);
         await assertSessionOpen(tx, plan.academicYearId, "bill");
         await lockFeeRecord(tx, record.id);
         await lockDuesOf(tx, record.id);
@@ -426,7 +428,8 @@ export class FeesCorrectionService {
     actorId: string,
   ): Promise<MovePlanPreview> {
     const schoolId = requireSchoolId(scope);
-    return db.transaction(async (tx) => {
+    return moneySave("move to another plan", schoolId, async (tx, touch) => {
+      touch(input.studentId);
       // The enrollment first: the order leaving and rejoining lock them in.
       const [enrollment] = await tx
         .select({ id: studentEnrollments.id })

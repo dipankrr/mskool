@@ -1,3 +1,4 @@
+import { moneySave } from "./fees-guard";
 import { feesBillingService } from "./fees-billing.service";
 import { dueNowMonthEnd, dueNowSql } from "./fees-dashboard.service";
 import { attendanceDaysSql, attendancePercentSql, loadAttendanceSoFarContext } from "./attendance-to-date";
@@ -560,7 +561,8 @@ export class StudentService {
    * whose latest enrollment says otherwise (ADR-057).
    */
   async deactivateStudent(scope: DataScope, studentId: string, actorUserId: string) {
-    const result = await db.transaction(async (tx) => {
+    const result = await moneySave("deactivate a student", requireSchoolId(scope), async (tx, touch) => {
+      touch(studentId);
       const [found] = await tx
         .select({ id: students.id })
         .from(students)
@@ -685,7 +687,8 @@ export class StudentService {
     placement: { classId?: string; sectionId?: string } = {},
   ) {
     const schoolId = requireSchoolId(scope);
-    const result = await db.transaction(async (tx) => {
+    const result = await moneySave("rejoin", requireSchoolId(scope), async (tx, touch) => {
+      touch(studentId);
       const [found] = await tx
         .select({ status: students.status })
         .from(students)

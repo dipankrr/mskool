@@ -1396,7 +1396,7 @@ export const feesRouter = router({
           method: "POST",
           path: "/fee-installments/{id}/waive",
           tags: ["fees"],
-          summary: "Waive a never-paid installment (never-paid only)",
+          summary: "Waive what is left of an installment",
           protect: true,
         },
       })
@@ -1404,6 +1404,22 @@ export const feesRouter = router({
       .output(feeInstallmentSelectSchema)
       .mutation(({ ctx, input }) =>
         feesCollectionService.waiveInstallment(ctx.scope, input.id, ctx.userId),
+      ),
+
+    undoWaive: staffProcedure("fee_waiver:approve")
+      .meta({
+        openapi: {
+          method: "POST",
+          path: "/fee-installments/{id}/undo-waive",
+          tags: ["fees"],
+          summary: "Owe again what was waived on an installment, with a note",
+          protect: true,
+        },
+      })
+      .input(z.object({ id: z.uuid(), note: z.string().min(3).max(255), ...schoolParent.shape }))
+      .output(feeInstallmentSelectSchema)
+      .mutation(({ ctx, input }) =>
+        feesCollectionService.undoWaiver(ctx.scope, input.id, input.note, ctx.userId),
       ),
 
     cancel: staffProcedure("student_fee_assignment:update")

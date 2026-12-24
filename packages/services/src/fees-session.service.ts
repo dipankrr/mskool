@@ -1,3 +1,4 @@
+import { moneySave } from "./fees-guard";
 import { atSchoolLevel, requireSchoolId } from "./academic.service";
 import { todayInIst } from "./enrollment-status";
 import { fromCents, toCents } from "./fees-maths";
@@ -161,7 +162,7 @@ export class FeesSessionService {
    */
   async closeSession(scope: DataScope, academicYearId: string, actorId: string) {
     const schoolId = requireSchoolId(scope);
-    return db.transaction(async (tx) => {
+    return moneySave("close a session", schoolId, async (tx, touch) => {
       const [year] = await tx
         .select()
         .from(academicYears)
@@ -254,6 +255,7 @@ export class FeesSessionService {
         );
       const alreadyEntered = new Set(entered.map((e) => e.studentId));
 
+      touch(...owing.keys());
       let carriedCount = 0;
       let carriedCents = 0n;
       const skipped: string[] = [];
@@ -337,7 +339,7 @@ export class FeesSessionService {
   ) {
     const schoolId = requireSchoolId(scope);
     if (!reason.trim()) throw refuse("BAD_REQUEST", "Say why the session is being reopened.");
-    return db.transaction(async (tx) => {
+    return moneySave("reopen a session", schoolId, async (tx, touch) => {
       const [year] = await tx
         .select()
         .from(academicYears)
@@ -374,6 +376,7 @@ export class FeesSessionService {
           "Money was already collected on the fees this session carried forward, so it can't be reopened.",
         );
       }
+      touch(...carried.map((b) => b.studentId));
       for (const b of carried) {
         await tx.update(openingBalances).set({ status: "cancelled" }).where(eq(openingBalances.id, b.id));
         await tx.insert(financialTransactions).values({

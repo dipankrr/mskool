@@ -333,6 +333,42 @@ export const feeCheckDismissals = pgTable(
 );
 
 /**
+ * A fee rule found broken (docs/design/fee-rules.md): by the check after a save,
+ * or by the daily one. It is for whoever runs mskool, never shown to a school.
+ * One open row per problem, so a problem that stays is told once; it is
+ * resolved when a later check no longer finds it.
+ */
+export const feeAlerts = pgTable(
+  "fee_alerts",
+  {
+    id: uuid().primaryKey().default(sql`uuidv7()`),
+    organizationId: uuid()
+      .notNull()
+      .references(() => organizations.id),
+    schoolId: uuid()
+      .notNull()
+      .references(() => schools.id),
+    // Null when it is about the school, not one student.
+    studentId: uuid().references(() => students.id),
+    rule: varchar({ length: 20 }).notNull(),
+    /** What makes it the same problem when it is found again. */
+    problemKey: text().notNull(),
+    message: text().notNull(),
+    /** What was being saved, or "daily". */
+    foundBy: varchar({ length: 60 }).notNull(),
+    firstSeenAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    toldAt: timestamp({ withTimezone: true }),
+    resolvedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("fee_alerts_open_uq")
+      .on(t.schoolId, t.problemKey)
+      .where(sql`resolved_at IS NULL`),
+  ],
+);
+
+/**
  * One school's fee choices for one session, asked once in setup: the months it
  * charges (new lines start from these) and the day a monthly fee falls due.
  * `dueDay` runs 1 to 31; a month shorter than that uses its last day, so 31
@@ -924,6 +960,9 @@ export const feeInstallments = pgTable(
     // away for all of the period while part of it was already paid (R3).
     // Rejoining or restoring for any part of the period puts it back.
     awayWrittenOff: numeric({ precision: 10, scale: 2 }).notNull().default("0"),
+    // The rest of a part-paid due the school let the family off (also inside
+    // discount_amount). A never-paid due is "waived" instead.
+    forgivenAmount: numeric({ precision: 10, scale: 2 }).notNull().default("0"),
     // R5: a due's price changes only through "Correct their dues" or a move to
     // another plan. Every old price stays here, with who changed it and when.
     priceHistory: jsonb()

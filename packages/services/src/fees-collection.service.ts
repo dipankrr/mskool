@@ -1,7 +1,9 @@
+import { moneySave } from "./fees-guard";
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
 import {
   assertSessionOpen,
   cancelReopenedForTimeAway,
+  lockFeeRecord,
   feesBillingService,
   isUniqueViolation,
   lockSessionRow,
@@ -12,6 +14,7 @@ import { notificationService } from "./notify/notification.service";
 import { atSchoolLevel, requireSchoolId, yearVisibilityWhere } from "./academic.service";
 import {
   allocateOldestFirst,
+  daysLateOf,
   daysInMonth,
   endOfMonthIso,
   fromCents,
@@ -204,10 +207,17 @@ function alreadySaved(payment: { receiptNumber: string; amount: string; totalAmo
   );
 }
 
+/** Months before a session that its fees can be taken in, and how long after it starts such a date can still be typed. */
+const EARLY_MONTHS = 6;
+const EARLY_TYPED_WITHIN_DAYS = 90;
+
 /**
  * A real calendar date not in the future, inside the session. A closing
  * session is still collecting its old fees after it ended (that is what
- * closing is for), so there a date after its end is fine.
+ * closing is for), so there a date after its end is fine. A session's fees can
+ * also be taken before its first day: a new admission pays in February, a family
+ * pays April in March. Well into the session a date before it is a slip (last
+ * year's January typed in this one), so it is refused then.
  */
 function assertMoneyDate(
   label: string,
@@ -218,7 +228,11 @@ function assertMoneyDate(
     throw refuse("BAD_REQUEST", `${label} can't be in the future.`);
   }
   const afterEndAllowed = session.status === "closing";
-  if (date < session.startDate || (date > session.endDate && !afterEndAllowed)) {
+  const early =
+    date < session.startDate &&
+    daysLateOf(session.startDate, todayInIst()) <= EARLY_TYPED_WITHIN_DAYS &&
+    monthsBetween(date, session.startDate).length <= EARLY_MONTHS + 1;
+  if ((date < session.startDate && !early) || (date > session.endDate && !afterEndAllowed)) {
     throw refuse("BAD_REQUEST", `${label} must fall inside the session's dates.`);
   }
 }
@@ -526,7 +540,8 @@ export class FeesCollectionService {
         return { due: null, payment: existing };
       }
     }
-    return db.transaction(async (tx) => {
+    return moneySave("charge and pay", requireSchoolId(scope), async (tx, touch) => {
+      touch(input.studentId);
       // Paid on the spot: the receipt (fees.received) is the news, not the bill.
       const due = await feesBillingService.createOneOffCharge(scope, charge, tx, { notify: false });
       if (!due) throw new Error("Failed to add the charge.");
@@ -592,7 +607,11 @@ export class FeesCollectionService {
       throw refuse("BAD_REQUEST", "An opening balance can appear only once in a payment.");
     }
 
-    const record = () => (opts?.tx ?? db).transaction(async (tx) => {
+    // S1 (F4): the persisted mode is the wire mode unless the webhook's system
+    // path overrides it internally.
+    const wireMode = opts?.mode ?? input.paymentMode;
+    const record = () => moneySave("payment", schoolId, async (tx, touch) => {
+      touch(input.studentId);
       // Idempotency first — before the receipt sequence is touched, so a
       // replayed retry cannot even burn a number. S1 (F1): a hit is a
       // promise about a SPECIFIC payload — a reused key on a different
@@ -608,7 +627,7 @@ export class FeesCollectionService {
             ),
           );
         if (existing) {
-          if (!(await this.paidTheSame(tx, existing, input))) throw alreadySaved(existing);
+          if (!(await this.paidTheSame(tx, existing, input, wireMode))) throw alreadySaved(existing);
           return existing;
         }
       }
@@ -697,10 +716,9 @@ export class FeesCollectionService {
       const receiptNumber = `${seq.prefix}-${sessionCode}-${String(nextNumber).padStart(5, "0")}`;
 
 
-      // S1 (F4): the persisted mode is the wire mode unless the webhook's
-      // system path overrides it internally. recordGatewayPayment inherits
-      // the same late-fee policy — online payments pay it too, by design.
-      const persistedMode = opts?.mode ?? input.paymentMode;
+      // recordGatewayPayment inherits the same late-fee policy: online payments
+      // pay it too, by design.
+      const persistedMode = wireMode;
       const paymentStatus = IMMEDIATE_MODES.has(persistedMode) ? "cleared" : "pending";
 
       const [payment] = await tx
@@ -851,7 +869,7 @@ export class FeesCollectionService {
       }
 
       return payment;
-    });
+    }, opts?.tx);
     try {
       return await record();
     } catch (error) {
@@ -871,7 +889,7 @@ export class FeesCollectionService {
           ),
         );
       if (existing) {
-        if (!(await this.paidTheSame(db, existing, input))) throw alreadySaved(existing);
+        if (!(await this.paidTheSame(db, existing, input, wireMode))) throw alreadySaved(existing);
         return existing;
       }
       if (isUniqueViolation(error)) return record();
@@ -883,18 +901,30 @@ export class FeesCollectionService {
    * Whether a payment sent again with the same reference pays exactly what the
    * saved one paid. The amount alone isn't enough: when the reply is lost, the
    * next month often costs the same, and handing back the old receipt for it
-   * would tell the desk that money was saved when it wasn't.
+   * would tell the desk that money was saved when it wasn't. The same goes for how
+   * it was paid, its date and its discounts: corrected and pressed again, the desk
+   * must hear that the first one is what was saved.
    */
   private async paidTheSame(
     runner: Tx | typeof db,
     existing: typeof feePayments.$inferSelect,
     input: RecordPaymentInput,
+    mode: string,
   ): Promise<boolean> {
-    if (existing.studentId !== input.studentId || existing.academicYearId !== input.academicYearId) {
+    if (
+      existing.studentId !== input.studentId ||
+      existing.academicYearId !== input.academicYearId ||
+      existing.paymentMode !== mode ||
+      existing.paymentDate !== input.paymentDate
+    ) {
       return false;
     }
     const dues = await runner
-      .select({ id: paymentAllocations.installmentId, amount: paymentAllocations.amountAllocated })
+      .select({
+        id: paymentAllocations.installmentId,
+        amount: paymentAllocations.amountAllocated,
+        discount: paymentAllocations.discountAmount,
+      })
       .from(paymentAllocations)
       .where(eq(paymentAllocations.paymentId, existing.id));
     const previous = await this.openingBalancePortions(runner, existing);
@@ -906,6 +936,8 @@ export class FeesCollectionService {
         .join();
     return (
       list(dues) === list(input.allocations.map((a) => ({ id: a.installmentId, amount: a.amount }))) &&
+      list(dues.map((d) => ({ id: d.id, amount: d.discount }))) ===
+        list((input.discounts ?? []).map((d) => ({ id: d.installmentId, amount: d.amount }))) &&
       list(previous.map((p) => ({ id: p.openingBalanceId, amount: p.amount }))) ===
         list((input.openingBalanceAllocations ?? []).map((a) => ({ id: a.openingBalanceId, amount: a.amount })))
     );
@@ -1359,7 +1391,7 @@ export class FeesCollectionService {
   ) {
     const schoolId = requireSchoolId(scope);
 
-    return db.transaction(async (tx) => {
+    return moneySave(opts.to, schoolId, async (tx, touch) => {
       const [payment] = await tx
         .select()
         .from(feePayments)
@@ -1370,6 +1402,7 @@ export class FeesCollectionService {
           ),
         )
         .for("update");
+      if (payment) touch(payment.studentId);
       if (!payment) {
         throw refuse("NOT_FOUND", "Payment not found in this school.");
       }
@@ -1419,7 +1452,7 @@ export class FeesCollectionService {
           `This payment has been fully refunded; there is nothing left to mark ${opts.to}.`,
         );
       }
-      const discountsBack = await this.undoPaymentOnDues(tx, payment);
+      const discountsBack = await this.undoPaymentOnDues(tx, payment, actorId);
       const onDues = await this.heldLines(tx, payment, "dues");
       await this.reopenLines(
         tx,
@@ -1581,7 +1614,7 @@ export class FeesCollectionService {
    * the discount owed again on each due that is still live. Late fee an earlier
    * refund already gave back (`giveBackLateFee`) is not taken off a second time.
    */
-  private async undoPaymentOnDues(tx: Tx, payment: { id: string }): Promise<Map<string, bigint>> {
+  private async undoPaymentOnDues(tx: Tx, payment: { id: string }, actorId: string | null): Promise<Map<string, bigint>> {
     const discountsBack = new Map<string, bigint>();
     const allocations = await tx
       .select({
@@ -1611,8 +1644,10 @@ export class FeesCollectionService {
             end`,
           })
           .where(eq(feeInstallments.id, row.installmentId))
-          .returning({ status: feeInstallments.paymentStatus });
-        if (due && due.status !== "waived" && due.status !== "cancelled") {
+          .returning();
+        // The waiver now lets off the discount too.
+        if (due?.paymentStatus === "waived") await this.postWaiver(tx, due, discount, due.description ?? "Fee waiver", actorId);
+        if (due && due.paymentStatus !== "waived" && due.paymentStatus !== "cancelled") {
           discountsBack.set(row.installmentId, discount);
         }
       }
@@ -1663,7 +1698,7 @@ export class FeesCollectionService {
   async clearPayment(scope: DataScope, input: PaymentTransitionInput, actorId: string) {
     const schoolId = requireSchoolId(scope);
 
-    return db.transaction(async (tx) => {
+    return moneySave("clear a payment", schoolId, async (tx, touch) => {
       const [payment] = await tx
         .select()
         .from(feePayments)
@@ -1674,6 +1709,7 @@ export class FeesCollectionService {
           ),
         )
         .for("update");
+      if (payment) touch(payment.studentId);
       if (!payment) {
         throw refuse("NOT_FOUND", "Payment not found in this school.");
       }
@@ -1749,7 +1785,7 @@ export class FeesCollectionService {
     const schoolId = requireSchoolId(scope);
     const refundCents = toCents(input.refundAmount);
 
-    return db.transaction(async (tx) => {
+    return moneySave("refund", schoolId, async (tx, touch) => {
       const [payment] = await tx
         .select()
         .from(feePayments)
@@ -1760,6 +1796,7 @@ export class FeesCollectionService {
           ),
         )
         .for("update");
+      if (payment) touch(payment.studentId);
       if (!payment) {
         throw refuse("NOT_FOUND", "Payment not found in this school.");
       }
@@ -1779,6 +1816,8 @@ export class FeesCollectionService {
         throw refuse("BAD_REQUEST", "Enter a refund amount above zero.");
       }
 
+      // The session row before the dues, the order every other fee write takes.
+      const session = await lockSessionRow(tx, payment.academicYearId);
       const lines = await this.heldLines(tx, payment);
       const heldCents = lines.reduce((acc, l) => acc + l.heldCents, 0n);
       const { refundableCents, refundedCents } = await this.refundPosition(tx, payment, heldCents);
@@ -1798,7 +1837,6 @@ export class FeesCollectionService {
         );
       }
 
-      const session = await lockSessionRow(tx, payment.academicYearId);
       const closed = session?.status === "closed";
       const reopensDues = input.reopensDues ?? true;
       if (!reopensDues && !closed) {
@@ -1898,80 +1936,137 @@ export class FeesCollectionService {
   }
 
   /**
-   * Management forgives an outstanding installment: never-paid only (money
-   * already received is not waived, it is refunded), and the waiver writes
-   * its `waiver_applied` ledger row. `fee_waiver:approve` gates the router.
+   * The school lets the family off what is left of a due. A never-paid one is
+   * marked waived. A part-paid one is settled at what was paid: the rest is
+   * taken off it (`forgivenAmount`), so if that payment later falls through only
+   * the paid part is owed again. Either way the ledger gets its `waiver_applied`
+   * row. `fee_waiver:approve` gates the router.
    */
   async waiveInstallment(scope: DataScope, installmentId: string, actorId: string) {
     const schoolId = requireSchoolId(scope);
 
-    return db.transaction(async (tx) => {
-      const [installment] = await tx
+    return moneySave("waive", schoolId, async (tx, touch) => {
+      const [due] = await tx
         .select()
         .from(feeInstallments)
-        .where(
-          and(
-            eq(feeInstallments.id, installmentId),
-            scopeWhere(atSchoolLevel(scope), INSTALLMENT_SCOPE),
-          ),
-        )
+        .where(and(eq(feeInstallments.id, installmentId), scopeWhere(atSchoolLevel(scope), INSTALLMENT_SCOPE)))
         .for("update");
-      if (!installment) {
-        throw refuse("NOT_FOUND", "Installment not found in this school.");
-      }
-      if (installment.paymentStatus !== "unpaid" || installment.paidAmount !== "0.00") {
-        throw refuse(
-          "CONFLICT",
-          "Only a never-paid installment can be waived. Money already received must be refunded instead.",
-        );
-      }
-      if (toCents(installment.netAmount) === 0n) {
-        throw refuse("CONFLICT", "There is nothing to waive: a concession already covers this due.");
-      }
-      await assertSessionOpen(tx, installment.academicYearId);
+      if (!due) throw refuse("NOT_FOUND", "Installment not found in this school.");
+      touch(due.studentId);
+      const rest = toCents(due.netAmount) - toCents(due.paidAmount);
+      if (due.paymentStatus === "waived") throw refuse("CONFLICT", "This due is already waived.");
+      if (due.paymentStatus === "cancelled") throw refuse("CONFLICT", "This due was cancelled, so there is nothing to waive.");
+      if (rest <= 0n) throw refuse("CONFLICT", "There is nothing left to waive on this due.");
+      await assertSessionOpen(tx, due.academicYearId);
 
       const [updated] = await tx
         .update(feeInstallments)
-        .set({ paymentStatus: "waived" })
-        .where(eq(feeInstallments.id, installment.id))
+        .set(
+          toCents(due.paidAmount) === 0n
+            ? { paymentStatus: "waived" }
+            : {
+                paymentStatus: "paid",
+                netAmount: due.paidAmount,
+                discountAmount: fromCents(toCents(due.discountAmount) + rest),
+                forgivenAmount: fromCents(toCents(due.forgivenAmount) + rest),
+              },
+        )
+        .where(eq(feeInstallments.id, due.id))
         .returning();
-
-      if (!updated) {
-        throw new Error("Failed to waive the installment.");
-      }
-
-      await tx.insert(financialTransactions).values({
-        organizationId: scope.organizationId,
-        schoolId,
-        studentId: installment.studentId,
-        academicYearId: installment.academicYearId,
-        transactionType: "waiver_applied",
-        direction: "debit",
-        amount: installment.netAmount,
-        referenceId: installment.id,
-        referenceTable: "fee_installments",
-        description: installment.description ?? "Fee waiver",
-        transactionDate: todayInIst(),
-        createdBy: actorId,
-      });
+      if (!updated) throw new Error("Failed to waive the installment.");
+      await this.postWaiver(tx, due, rest, due.description ?? "Fee waiver", actorId);
 
       // Tidying an old session's dues is not news to the family.
       const [year] = await tx
         .select({ isCurrent: academicYears.isCurrent })
         .from(academicYears)
-        .where(eq(academicYears.id, installment.academicYearId));
+        .where(eq(academicYears.id, due.academicYearId));
       if (year?.isCurrent) {
         await notificationService.emit(tx, {
           kind: "fees.concession",
-          organizationId: installment.organizationId,
-          schoolId: installment.schoolId,
-          studentId: installment.studentId,
-          sourceId: installment.id,
-          dedupeKey: `fees.waived:${installment.id}`,
+          organizationId: due.organizationId,
+          schoolId: due.schoolId,
+          studentId: due.studentId,
+          sourceId: due.id,
+          dedupeKey: `fees.waived:${due.id}`,
         });
       }
 
       return updated;
+    });
+  }
+
+  /** Undoes a waiver given by mistake: what was let off is owed again, with a note saying why. */
+  async undoWaiver(scope: DataScope, installmentId: string, note: string, actorId: string) {
+    const schoolId = requireSchoolId(scope);
+    const why = note.trim();
+    if (why.length < 3) throw refuse("BAD_REQUEST", "Say why this is owed again.");
+
+    return moneySave("undo a waiver", schoolId, async (tx, touch) => {
+      const [found] = await tx
+        .select({ recordId: feeInstallments.studentFeeAssignmentId, academicYearId: feeInstallments.academicYearId })
+        .from(feeInstallments)
+        .where(and(eq(feeInstallments.id, installmentId), scopeWhere(atSchoolLevel(scope), INSTALLMENT_SCOPE)));
+      if (!found) throw refuse("NOT_FOUND", "Installment not found in this school.");
+      await assertSessionOpen(tx, found.academicYearId);
+      if (found.recordId) await lockFeeRecord(tx, found.recordId);
+      const [due] = await tx.select().from(feeInstallments).where(eq(feeInstallments.id, installmentId)).for("update");
+      if (!due) throw refuse("NOT_FOUND", "Installment not found in this school.");
+      touch(due.studentId);
+
+      const forgiven = toCents(due.forgivenAmount);
+      const whole = due.paymentStatus === "waived" ? toCents(due.netAmount) : 0n;
+      if (due.paymentStatus === "cancelled" || (due.paymentStatus !== "waived" && forgiven === 0n)) {
+        throw refuse("CONFLICT", "Nothing is waived on this due.");
+      }
+      const paid = toCents(due.paidAmount);
+      const [updated] = await tx
+        .update(feeInstallments)
+        .set({
+          paymentStatus: paid === 0n ? "unpaid" : "partial",
+          netAmount: fromCents(toCents(due.netAmount) + forgiven),
+          discountAmount: fromCents(toCents(due.discountAmount) - forgiven),
+          forgivenAmount: "0",
+        })
+        .where(eq(feeInstallments.id, due.id))
+        .returning();
+      if (!updated) throw new Error("Failed to undo the waiver.");
+      await this.postWaiver(tx, due, -(whole + forgiven), `Waiver undone: ${why}`, actorId);
+      const away = await cancelReopenedForTimeAway(tx, [due.id]);
+      if (away.size > 0) {
+        throw refuse("CONFLICT", "This isn't owed any more: the student was away for all of it, or has moved to another fee plan.");
+      }
+      // A concession given while it was waived didn't reach it.
+      if (due.studentFeeAssignmentId && !due.periodKey.startsWith("one:")) {
+        await feesBillingService.recomputeAssignmentConcessions(scope, due.studentFeeAssignmentId, tx);
+      }
+      const [now] = await tx.select().from(feeInstallments).where(eq(feeInstallments.id, due.id));
+      return now ?? updated;
+    });
+  }
+
+  /** The ledger's side of a waiver: let off (positive) or owed again (negative). */
+  private async postWaiver(
+    tx: Tx,
+    due: typeof feeInstallments.$inferSelect,
+    cents: bigint,
+    description: string,
+    actorId: string | null,
+  ) {
+    if (cents === 0n) return;
+    await tx.insert(financialTransactions).values({
+      organizationId: due.organizationId,
+      schoolId: due.schoolId,
+      studentId: due.studentId,
+      academicYearId: due.academicYearId,
+      transactionType: "waiver_applied",
+      direction: cents > 0n ? "debit" : "credit",
+      amount: fromCents(cents > 0n ? cents : -cents),
+      referenceId: due.id,
+      referenceTable: "fee_installments",
+      description: description.slice(0, 500),
+      transactionDate: todayInIst(),
+      createdBy: actorId,
     });
   }
 

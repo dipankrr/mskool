@@ -14,6 +14,7 @@ import {
   type LineFrequency,
   type PeriodOption,
 } from "./fees-maths";
+import { moneySave } from "./fees-guard";
 import { assertSessionOpen, billedFromPlan, cancelIfStillAway, feesBillingService, lockFeeRecord } from "./fees-billing.service";
 import { todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
@@ -49,7 +50,7 @@ import {
   students,
   terms,
 } from "@repo/db/schema";
-import { and, asc, eq, gt, gte, inArray, isNull, lte, ne } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 
 /**
  * FEES — the configuration layer. Phase 4, chunk F3.
@@ -1116,7 +1117,8 @@ export class FeesService {
       throw refuse("CONFLICT", "This student is already on this service.");
     }
 
-    return db.transaction(async (tx) => {
+    return moneySave("start a service", schoolId, async (tx, touch) => {
+      touch(input.studentId);
       // Again under the lock, so closing can't happen between the check and
       // reopening the service's months.
       await assertSessionOpen(tx, input.academicYearId);
@@ -1155,11 +1157,11 @@ export class FeesService {
             paymentStatus: "unpaid",
             cancelReason: null,
             cancelledAt: null,
-            amount: subscription.monthlyAmount,
-            concessionAmount: "0",
-            discountAmount: "0",
-            netAmount: subscription.monthlyAmount,
-            paidAmount: "0",
+            // One with something already given off it (a receipt's discount, a
+            // waiver) keeps its own price: those records add up to it.
+            amount: sql`case when ${feeInstallments.discountAmount} > 0 then ${feeInstallments.amount} else ${subscription.monthlyAmount}::numeric end`,
+            concessionAmount: sql`case when ${feeInstallments.discountAmount} > 0 then ${feeInstallments.concessionAmount} else 0 end`,
+            netAmount: sql`case when ${feeInstallments.discountAmount} > 0 then ${feeInstallments.netAmount} else ${subscription.monthlyAmount}::numeric end`,
           })
           .where(
             and(
@@ -1216,7 +1218,7 @@ export class FeesService {
 
   /** Stopping a service also stops its future months that were already created. */
   async cancelSubscription(scope: DataScope, subscriptionId: string) {
-    return db.transaction(async (tx) => {
+    return moneySave("stop a service", requireSchoolId(scope), async (tx, touch) => {
       const [subscription] = await tx
         .update(studentOptionalFeeSubscriptions)
         .set({ status: "cancelled" })
@@ -1228,6 +1230,7 @@ export class FeesService {
         )
         .returning();
       if (!subscription) return null;
+      touch(subscription.studentId);
       await assertSessionOpen(tx, subscription.academicYearId);
       const [assignment] = await tx
         .select({ id: studentFeeAssignments.id })
@@ -1277,7 +1280,7 @@ export class FeesService {
   ) {
     const schoolId = requireSchoolId(scope);
 
-    return db.transaction(async (tx) => {
+    return moneySave("give a concession", schoolId, async (tx, touch) => {
       await lockFeeRecord(tx, assignmentId);
       const [assignment] = await tx
         .select()
@@ -1291,6 +1294,7 @@ export class FeesService {
       if (!assignment) {
         throw refuse("NOT_FOUND", "Fee assignment not found in this school.");
       }
+      touch(assignment.studentId);
       await assertSessionOpen(tx, assignment.academicYearId);
 
       const existing = await tx
@@ -1465,7 +1469,7 @@ export class FeesService {
     reason: string,
     actorId: string,
   ) {
-    return db.transaction(async (tx) => {
+    return moneySave("withdraw a concession", requireSchoolId(scope), async (tx, touch) => {
       const [concession] = await tx
         .update(feeConcessions)
         .set({
@@ -1486,10 +1490,13 @@ export class FeesService {
         throw refuse("NOT_FOUND", "That concession could not be found, or was already withdrawn.");
       }
       const [owner] = await tx
-        .select({ academicYearId: studentFeeAssignments.academicYearId })
+        .select({ academicYearId: studentFeeAssignments.academicYearId, studentId: studentFeeAssignments.studentId })
         .from(studentFeeAssignments)
         .where(eq(studentFeeAssignments.id, concession.studentFeeAssignmentId));
-      if (owner) await assertSessionOpen(tx, owner.academicYearId);
+      if (owner) {
+        touch(owner.studentId);
+        await assertSessionOpen(tx, owner.academicYearId);
+      }
       await lockFeeRecord(tx, concession.studentFeeAssignmentId);
       await feesBillingService.recomputeAssignmentConcessions(
         scope,
