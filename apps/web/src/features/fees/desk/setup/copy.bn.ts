@@ -193,6 +193,9 @@ export const setupCopyBn: Translation<SetupCopyEn> = {
     save: "সেভ",
     saved: "সেভ হয়েছে। ওই ফি আর বিল হবে না।",
     cleared: "সেভ হয়েছে। সব ফি বিল হবে।",
+    confirmTitle: (students) => `এতে ${students} জন স্টুডেন্টের নামে বিল হবে`,
+    confirmBody: (amount) => `মোট ${amount} বাকি যোগ হবে, ছাড় বাদ দেওয়ার আগে। পরে আবার টিক দিলেও এই বিল সরবে না।`,
+    confirm: "টিক তুলে বিল করুন",
   },
 
   prev: {

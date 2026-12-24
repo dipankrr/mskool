@@ -592,6 +592,8 @@ export class StudentService {
             leftBy: actorUserId,
           })
           .where(eq(studentEnrollments.id, latest.id));
+        // The same as marking them left: months after today stop being owed.
+        await feesBillingService.cancelDuesAfterLeaving(tx, latest.id, todayInIst());
       }
 
       const [student] = await tx

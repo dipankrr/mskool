@@ -172,6 +172,20 @@ export const feesRouter = router({
         feesBillingService.getSessionSettings(ctx.scope, input.academicYearId),
       ),
 
+    /** Read before saving "Fees already collected": who unticking a fee would charge. */
+    previewTaken: staffProcedure("fee_structure:update")
+      .input(
+        z.object({
+          academicYearId: z.uuid(),
+          takenBeforeMskool: z.array(z.uuid()).max(200),
+          ...schoolParent.shape,
+        }),
+      )
+      .output(z.object({ studentCount: z.number().int(), amount: z.string() }))
+      .query(({ ctx, input }) =>
+        feesBillingService.previewTakenBefore(ctx.scope, input.academicYearId, input.takenBeforeMskool),
+      ),
+
     setSession: staffProcedure("fee_structure:update")
       .meta({
         openapi: {

@@ -2454,6 +2454,114 @@ export class FeesBillingService {
     };
   }
 
+  /**
+   * What unticking a fee under "Fees already collected" would charge, before it
+   * is saved: the nightly job adds those dues to every student who was here
+   * before the first day, and ticking it again doesn't take them back. Worked
+   * out by the same planner that makes the dues; amounts are before concessions.
+   */
+  async previewTakenBefore(
+    scope: DataScope,
+    academicYearId: string,
+    takenBeforeMskool: string[],
+  ): Promise<{ studentCount: number; amount: string }> {
+    const schoolId = requireSchoolId(scope);
+    const [year] = await db
+      .select({
+        startDate: academicYears.startDate,
+        onMskoolFrom: academicYears.onMskoolFrom,
+        saved: feeSessionSettings.takenBeforeMskool,
+      })
+      .from(academicYears)
+      .leftJoin(
+        feeSessionSettings,
+        and(eq(feeSessionSettings.academicYearId, academicYears.id), eq(feeSessionSettings.schoolId, schoolId)),
+      )
+      .where(and(eq(academicYears.id, academicYearId), eq(academicYears.schoolId, schoolId)));
+    const back = (year?.saved ?? []).filter((id) => !takenBeforeMskool.includes(id));
+    if (!year || back.length === 0) return { studentCount: 0, amount: "0.00" };
+    const from = year.onMskoolFrom ?? nextDay(year.startDate);
+
+    const rows = await db
+      .select({
+        assignment: {
+          id: studentFeeAssignments.id,
+          feeEffectiveFrom: studentFeeAssignments.feeEffectiveFrom,
+          joiningMonthFullCharge: studentFeeAssignments.joiningMonthFullCharge,
+          isNewStudent: studentFeeAssignments.isNewStudent,
+          pauses: studentFeeAssignments.pauses,
+        },
+        startedAt: feeStructures.billingStartedAt,
+        leavingHistory: studentEnrollments.leavingHistory,
+        enrollmentDate: studentEnrollments.enrollmentDate,
+        createdAt: studentEnrollments.createdAt,
+        isNewAdmission: studentEnrollments.isNewAdmission,
+        admissionDate: students.admissionDate,
+        feeHeadId: feeStructureLines.feeHeadId,
+        headName: feeHeads.name,
+        frequency: feeStructureLines.frequency,
+        whoPays: feeStructureLines.whoPays,
+        periodKey: feeLinePeriods.periodKey,
+        label: feeLinePeriods.label,
+        startDate: feeLinePeriods.startDate,
+        endDate: feeLinePeriods.endDate,
+        dueDate: feeLinePeriods.dueDate,
+        amount: feeLinePeriods.amount,
+        termId: feeLinePeriods.termId,
+      })
+      .from(studentFeeAssignments)
+      .innerJoin(studentEnrollments, eq(studentEnrollments.id, studentFeeAssignments.enrollmentId))
+      .innerJoin(students, eq(students.id, studentFeeAssignments.studentId))
+      .innerJoin(feeStructures, eq(feeStructures.id, studentFeeAssignments.feeStructureId))
+      .innerJoin(feeStructureLines, eq(feeStructureLines.feeStructureId, feeStructures.id))
+      .innerJoin(feeHeads, eq(feeHeads.id, feeStructureLines.feeHeadId))
+      .innerJoin(feeLinePeriods, eq(feeLinePeriods.feeStructureLineId, feeStructureLines.id))
+      .where(
+        and(
+          eq(studentFeeAssignments.schoolId, schoolId),
+          eq(studentFeeAssignments.academicYearId, academicYearId),
+          eq(studentFeeAssignments.status, "active"),
+          inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
+          inArray(feeStructureLines.feeHeadId, back),
+          sql`${feeLinePeriods.startDate} < ${from}`,
+          sql`not exists (
+            select 1 from ${feeInstallments}
+            where ${feeInstallments.studentFeeAssignmentId} = ${studentFeeAssignments.id}
+              and ${feeInstallments.feeHeadId} = ${feeStructureLines.feeHeadId}
+              and ${feeInstallments.periodKey} = ${feeLinePeriods.periodKey}
+          )`,
+        ),
+      );
+
+    const charged = new Set<string>();
+    let total = 0n;
+    for (const row of rows) {
+      const was = wasHereBefore(from, {
+        admissionDate: row.admissionDate,
+        enrollmentDate: row.enrollmentDate,
+        typedOn: istDateOf(row.createdAt),
+        isNewAdmission: row.isNewAdmission,
+        admittedAfterStart: Boolean(row.startedAt && row.createdAt > row.startedAt),
+      });
+      // Anyone who came later is charged these already, whatever is ticked.
+      if (!was) continue;
+      const dues = planDues({
+        rows: [{ ...row, frequency: row.frequency as LineFrequency, amountCents: toCents(row.amount) }],
+        effectiveFrom: row.assignment.feeEffectiveFrom,
+        joiningMonthFullCharge: row.assignment.joiningMonthFullCharge,
+        isNewStudent: row.assignment.isNewStudent,
+        billingStartedOn: row.startedAt ? istDateOf(row.startedAt) : null,
+        awayRanges: awayRangesOf(row.leavingHistory, row.assignment.pauses),
+        takenBefore: null,
+      });
+      for (const due of dues) {
+        charged.add(row.assignment.id);
+        total += due.amountCents;
+      }
+    }
+    return { studentCount: charged.size, amount: fromCents(total) };
+  }
+
   async setSessionSettings(
     scope: DataScope,
     academicYearId: string,

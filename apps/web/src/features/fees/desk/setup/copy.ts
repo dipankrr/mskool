@@ -193,6 +193,10 @@ export const setupCopyEn = {
     save: "Save",
     saved: "Saved. Those fees won't be billed again.",
     cleared: "Saved. Every fee will be billed.",
+    confirmTitle: (students: number) => `This will charge ${students} ${students === 1 ? "student" : "students"}`,
+    confirmBody: (amount: string, students: number) =>
+      `${amount} will be added to what ${students === 1 ? "they owe" : "they owe in all"}, before any concession. Ticking the fee again later won't take it back.`,
+    confirm: "Untick and charge",
   },
 
   prev: {

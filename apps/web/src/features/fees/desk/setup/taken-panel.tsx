@@ -5,9 +5,13 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Spinner } from "@/components/ui/spinner";
+import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
-import { longDate } from "../format";
+import { trpc } from "@/lib/trpc/client";
+
+import { longDate, rupees } from "../format";
+import { Shell } from "../student/dialogs";
 import { Card, CardHead, btn } from "../ui";
 import { setupCopy } from "./copy";
 import type { SetupData, SetupWrites } from "./use-setup";
@@ -30,9 +34,35 @@ export function TakenPanel({ data, writes }: { data: SetupData; writes: SetupWri
   const billed = (data.desk?.months ?? []).some((m) => m.students > 0);
   const plansOf = (id: string) => data.desk?.headUse.find((u) => u.feeHeadId === id)?.structures ?? 0;
 
+  // Unticking a billed fee charges students who had already paid it, and ticking
+  // it again doesn't undo that, so say how many and how much first.
+  const utils = trpc.useUtils();
+  const [ask, setAsk] = useState<{ studentCount: number; amount: string } | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  const start = async () => {
+    if ((saved ?? []).some((id) => !picked.includes(id))) {
+      setChecking(true);
+      try {
+        const would = await utils.fees.settings.previewTaken.fetch(
+          { ...writes.scope(), academicYearId: data.yearId, takenBeforeMskool: picked },
+          { staleTime: 0 },
+        );
+        if (would.studentCount > 0) return setAsk(would);
+      } catch (error) {
+        toast.error(errorMessage(error));
+        return;
+      } finally {
+        setChecking(false);
+      }
+    }
+    await save();
+  };
+
   const save = async () => {
     await writes.setSession.mutateAsync({ ...writes.scope(), academicYearId: data.yearId, data: { takenBeforeMskool: picked } });
     await writes.refresh();
+    setAsk(null);
     toast.success(picked.length ? w.saved : w.cleared);
   };
 
@@ -79,12 +109,23 @@ export function TakenPanel({ data, writes }: { data: SetupData; writes: SetupWri
           {billed ? <p className="text-caution">{w.billed}</p> : null}
         </div>
         {data.can.structure ? (
-          <button type="button" className={cn(btn.pri, "mt-4")} disabled={!dirty || writes.setSession.isPending} onClick={() => void save().catch(() => undefined)}>
-            {writes.setSession.isPending ? <Spinner /> : null}
+          <button type="button" className={cn(btn.pri, "mt-4")} disabled={!dirty || checking || writes.setSession.isPending} onClick={() => void start().catch(() => undefined)}>
+            {checking || writes.setSession.isPending ? <Spinner /> : null}
             {w.save}
           </button>
         ) : null}
       </div>
+      {ask ? (
+        <Shell
+          title={w.confirmTitle(ask.studentCount)}
+          body={w.confirmBody(rupees(ask.amount), ask.studentCount)}
+          confirm={w.confirm}
+          pending={writes.setSession.isPending}
+          danger
+          onClose={() => setAsk(null)}
+          onSubmit={() => void save().catch(() => undefined)}
+        />
+      ) : null}
     </Card>
   );
 }

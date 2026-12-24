@@ -566,3 +566,20 @@ describe("a service started mid-year", () => {
     await clean(k.id);
   }, 60_000);
 });
+
+describe("deactivating a student", () => {
+  it("stops the months after today, like marking them left, and a rejoin brings them back", async () => {
+    const k = await kid("Deactivated");
+    await all(k);
+    on("2026-08-10");
+    const owed = async () => (await duesOf(k.id)).filter((d) => d.paymentStatus !== "cancelled").map((d) => d.periodKey);
+    expect(await owed()).toHaveLength(12);
+    await studentService.deactivateStudent(w.scope, k.id, w.adminId);
+    expect(await owed()).toEqual(["2026-04", "2026-05", "2026-06", "2026-07", "2026-08"]);
+    await clean(k.id);
+    on("2026-08-20");
+    await studentService.rejoinStudent(w.scope, k.id, w.adminId);
+    expect(await owed()).toHaveLength(12);
+    await clean(k.id);
+  }, 60_000);
+});

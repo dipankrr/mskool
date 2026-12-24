@@ -277,6 +277,37 @@ describe("fees for a school that joins mid-session (ADR-087)", () => {
     await feesBillingService.setSessionSettings(w.scope, w.yearId, { takenBeforeMskool: [w.annualId] });
   });
 
+  it("unticking a fee taken before says who it would charge, and that is what gets charged", async () => {
+    const ask = (heads: string[]) => feesBillingService.previewTakenBefore(w.scope, w.yearId, heads);
+    const owed = async () =>
+      (
+        await db
+          .select({ id: feeInstallments.id, studentId: feeInstallments.studentId, amount: feeInstallments.amount })
+          .from(feeInstallments)
+          .where(eq(feeInstallments.academicYearId, w.yearId))
+      ).map((d) => ({ ...d, paise: Math.round(Number(d.amount) * 100) }));
+    const saved = (await feesBillingService.getSessionSettings(w.scope, w.yearId)).takenBeforeMskool;
+    expect(saved.length).toBeGreaterThan(0);
+    const addAll = () =>
+      feesBillingService.generateThrough(w.scope, { academicYearId: w.yearId, through: `${w.startYear + 1}-03-31` });
+    // Whatever earlier tests left unbilled is billed first, so only the untick adds dues below.
+    await addAll();
+    expect(await ask(saved)).toEqual({ studentCount: 0, amount: "0.00" });
+
+    const would = await ask([]);
+    expect(would.studentCount).toBeGreaterThan(0);
+    const before = new Set((await owed()).map((d) => d.id));
+    await feesBillingService.setSessionSettings(w.scope, w.yearId, { takenBeforeMskool: [] });
+    await addAll();
+    const added = (await owed()).filter((d) => !before.has(d.id));
+    expect(new Set(added.map((d) => d.studentId)).size).toBe(would.studentCount);
+    expect(added.reduce((sum, d) => sum + d.paise, 0)).toBe(Math.round(Number(would.amount) * 100));
+
+    // Nothing left to charge, and later tests start from the same list.
+    await feesBillingService.setSessionSettings(w.scope, w.yearId, { takenBeforeMskool: saved });
+    expect((await ask([])).studentCount).toBe(0);
+  });
+
   it("the first day can't move once anyone is billed", async () => {
     await expect(academicService.updateAcademicYear(w.scope, w.yearId, { onMskoolFrom: `${w.startYear}-09-01` })).rejects.toThrow(/already started/);
     const answers = { attendanceBefore: "import" as const };
