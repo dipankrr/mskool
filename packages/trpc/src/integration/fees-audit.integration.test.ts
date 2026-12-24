@@ -1045,6 +1045,35 @@ describe("a concession withdrawn while a due wasn't owed", () => {
     expect(await c.net("2026-06")).toEqual(["unpaid", "1000.00"]);
     await c.good();
   }, 60_000);
+
+  it("undoing something while a payment is being saved: one waits for the other, neither fails", async () => {
+    const { k } = await world("LockOrder");
+    const dues = (await db.select().from(feeInstallments).where(eq(feeInstallments.studentId, k.id))).sort((a, b) => (a.id < b.id ? -1 : 1));
+    const [first, last] = [dues[0]!, dues.at(-1)!];
+    const paid = () => pay(k.id, [{ installmentId: last.id, amount: last.netAmount }]);
+    /** Takes the student's dues one after the other, as saving a payment does, with `undo` in the middle. */
+    const during = async (undo: () => Promise<unknown>) => {
+      let running: Promise<unknown> = Promise.resolve();
+      await db.transaction(async (tx) => {
+        await tx.select().from(feeInstallments).where(eq(feeInstallments.id, first.id)).for("update");
+        running = undo().then(() => "done", (e: unknown) => e);
+        await new Promise((r) => setTimeout(r, 400));
+        await tx.select().from(feeInstallments).where(eq(feeInstallments.id, last.id)).for("update");
+      });
+      expect(await running).toBe("done");
+    };
+    const one = await paid();
+    await during(() => feesCollectionService.reversePayment(w.scope, { paymentId: one.id, reason: "Wrong child" }, w.adminId));
+    const two = await paid();
+    await during(() =>
+      feesCollectionService.recordRefund(w.scope, { originalPaymentId: two.id, refundAmount: last.netAmount, refundDate: S.start, refundMode: "cash", reason: "Paid twice" } as Parameters<typeof feesCollectionService.recordRefund>[1], w.adminId),
+    );
+    await feesBillingService.cancelDue(w.scope, last.id);
+    await during(() => feesBillingService.restoreDue(w.scope, last.id, "owed after all", w.adminId));
+    await feesCollectionService.waiveInstallment(w.scope, last.id, w.adminId);
+    await during(() => feesCollectionService.undoWaiver(w.scope, last.id, "by mistake", w.adminId));
+    await clean(k.id);
+  }, 60_000);
 });
 
 describe("what the last random schools found", () => {

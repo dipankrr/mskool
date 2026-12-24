@@ -191,17 +191,26 @@ export async function lockFeeRecord(exec: Executor, assignmentId: string) {
 }
 
 /**
- * Locks every due of a fee record at once, in id order: the order payments,
- * bounces and refunds lock them. Locking them a few at a time (the unpaid ones,
- * then the part-paid ones) could block against a receipt being undone.
+ * Locks every due of a fee record's student in its session at once, in id
+ * order: exactly the rows, and the order, saving a payment locks (one-off
+ * charges too). Locking them a few at a time (one due, then the rest to work
+ * out concessions) blocks against a payment, and the database fails one of the
+ * two. Take it right after the fee record, before touching any due.
  */
 export async function lockDuesOf(exec: Executor, assignmentId: string) {
   await exec
     .select({ id: feeInstallments.id })
     .from(feeInstallments)
-    .where(eq(feeInstallments.studentFeeAssignmentId, assignmentId))
+    .innerJoin(
+      studentFeeAssignments,
+      and(
+        eq(studentFeeAssignments.studentId, feeInstallments.studentId),
+        eq(studentFeeAssignments.academicYearId, feeInstallments.academicYearId),
+      ),
+    )
+    .where(eq(studentFeeAssignments.id, assignmentId))
     .orderBy(asc(feeInstallments.id))
-    .for("update");
+    .for("update", { of: feeInstallments });
 }
 
 export type DueCancelReason =
@@ -1928,7 +1937,8 @@ export class FeesBillingService {
    * a concession withdrawn while they weren't owed comes off them now, as
    * withdrawing promises ("dues not yet paid go back to full"). Left alone, it
    * would go at the next change to any concession, with nobody looking. A closed
-   * session stays as it was. Lock the fee record before its dues, then call this.
+   * session stays as it was. Call `lockFeeRecord` and `lockDuesOf` before changing
+   * any due, then this.
    */
   async settleConcessions(exec: Executor, assignmentId: string): Promise<void> {
     const [record] = await exec
@@ -2374,7 +2384,10 @@ export class FeesBillingService {
       if (!found) throw refuse("NOT_FOUND", "Due not found in this school.");
       // The order every fee write locks in: session, fee record, due.
       await assertSessionOpen(tx, found.academicYearId);
-      if (found.recordId) await lockFeeRecord(tx, found.recordId);
+      if (found.recordId) {
+        await lockFeeRecord(tx, found.recordId);
+        await lockDuesOf(tx, found.recordId);
+      }
       const [due] = await tx.select().from(feeInstallments).where(eq(feeInstallments.id, installmentId)).for("update");
       if (!due) throw refuse("NOT_FOUND", "Due not found in this school.");
       touch(due.studentId);
@@ -2517,6 +2530,7 @@ export class FeesBillingService {
       touch(assignment.studentId);
       await assertSessionOpen(tx, assignment.academicYearId);
       if (assignment.isNewStudent === isNewStudent) return assignment;
+      await lockDuesOf(tx, assignment.id);
 
       const newOnlyHeads = (
         await tx

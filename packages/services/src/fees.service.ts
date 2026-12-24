@@ -15,7 +15,7 @@ import {
   type PeriodOption,
 } from "./fees-maths";
 import { moneySave } from "./fees-guard";
-import { assertSessionOpen, billedFromPlan, cancelIfStillAway, feesBillingService, lockFeeRecord } from "./fees-billing.service";
+import { assertSessionOpen, billedFromPlan, cancelIfStillAway, feesBillingService, lockDuesOf, lockFeeRecord } from "./fees-billing.service";
 import { todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
 import { notificationService } from "./notify/notification.service";
@@ -1159,6 +1159,7 @@ export class FeesService {
         );
       if (assignment) {
         await lockFeeRecord(tx, assignment.id);
+        await lockDuesOf(tx, assignment.id);
         const back = await tx
           .update(feeInstallments)
           .set({
@@ -1251,6 +1252,7 @@ export class FeesService {
         );
       if (assignment) {
         await lockFeeRecord(tx, assignment.id);
+        await lockDuesOf(tx, assignment.id);
         await tx
           .update(feeInstallments)
           .set({ paymentStatus: "cancelled", cancelReason: "service_stopped", cancelledAt: new Date() })

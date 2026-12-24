@@ -3,6 +3,7 @@ import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
 import {
   assertSessionOpen,
   cancelReopenedForTimeAway,
+  lockDuesOf,
   lockFeeRecord,
   feesBillingService,
   isUniqueViolation,
@@ -1316,9 +1317,9 @@ export class FeesCollectionService {
   }
 
   /**
-   * The fee records whose dues a payment paid, locked before those dues, as
-   * every other fee write does: undoing the payment works their concessions out
-   * again, which locks the record.
+   * The fee records whose dues a payment paid, and all the student's dues,
+   * locked before anything changes: undoing the payment works their concessions
+   * out again, which can touch any of them.
    */
   private async lockRecordsOf(tx: Tx, paymentId: string): Promise<string[]> {
     const rows = await tx
@@ -1328,7 +1329,10 @@ export class FeesCollectionService {
       .where(eq(paymentAllocations.paymentId, paymentId))
       .orderBy(asc(feeInstallments.studentFeeAssignmentId));
     const ids = rows.flatMap((r) => (r.id ? [r.id] : []));
-    for (const id of ids) await lockFeeRecord(tx, id);
+    for (const id of ids) {
+      await lockFeeRecord(tx, id);
+      await lockDuesOf(tx, id);
+    }
     return ids;
   }
 
@@ -2021,7 +2025,10 @@ export class FeesCollectionService {
         .where(and(eq(feeInstallments.id, installmentId), scopeWhere(atSchoolLevel(scope), INSTALLMENT_SCOPE)));
       if (!found) throw refuse("NOT_FOUND", "Installment not found in this school.");
       await assertSessionOpen(tx, found.academicYearId);
-      if (found.recordId) await lockFeeRecord(tx, found.recordId);
+      if (found.recordId) {
+        await lockFeeRecord(tx, found.recordId);
+        await lockDuesOf(tx, found.recordId);
+      }
       const [due] = await tx.select().from(feeInstallments).where(eq(feeInstallments.id, installmentId)).for("update");
       if (!due) throw refuse("NOT_FOUND", "Installment not found in this school.");
       touch(due.studentId);

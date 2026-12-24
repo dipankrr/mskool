@@ -449,6 +449,9 @@ save that notices sends it.
 - **A month refunded while billing was paused**, for a student who had changed plan, was marked
   as the old plan's and never charged again after the pause (found by a random school).
 - **"Charge again" on a new-students-only fee** worked for a student no longer marked new. Refused.
+- **Undoing a payment while another was being saved** for the same student could make the
+  database fail one of the two. Every fee write that changes dues now locks the student's dues in the
+  one order a payment does (`lockDuesOf`).
 - **Billing started after a session had ended** dates its dues late, and closing missed them.
 - **The web Ledger** didn't take off fees written off for time away.
 

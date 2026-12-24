@@ -59,6 +59,7 @@ import { afterAll, beforeAll, describe, it, vi } from "vitest";
  * - and, every few steps, that every screen's totals agree with the rows.
  *
  * `FEES_SCHOOL_RUNS`, `FEES_SCHOOL_STEPS` and `FEES_SCHOOL_SEED` widen or replay.
+ * `FEES_SCHOOL_TOGETHER=80` makes most steps two people at the same instant.
  */
 const RUNS = Number(process.env.FEES_SCHOOL_RUNS ?? 4);
 const STEPS = Number(process.env.FEES_SCHOOL_STEPS ?? 25);
@@ -802,7 +803,7 @@ describe("a small school at random", () => {
       // Two people doing two things to one student at the same instant.
       const alone = Object.keys(actions).filter((n) => !["advance", "payThenUndo", "twoCashiers", "joiner"].includes(n));
       actions.together = [
-        5,
+        Number(process.env.FEES_SCHOOL_TOGETHER ?? 5),
         async (kid) => {
           const pair = [pick(alone) ?? "leave", pick(alone) ?? "payBasket"];
           steps.push(`  ${pair.join(" + ")}`);
