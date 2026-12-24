@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 import { viewsCopy } from "./copy/views";
-import * as edits from "./edits";
+import * as edits from "@repo/contracts/timetable-edits";
 import { Face, Tag } from "./page-parts";
 import { useTimetable } from "./use-timetable";
 import { sum } from "./views-logic";

@@ -6,7 +6,7 @@ import { memo } from "react";
 
 import { cn } from "@/lib/utils";
 
-import type { Held } from "./board";
+import type { Held } from "@repo/contracts/timetable-board";
 import { usedLabels, sameContent, weekOf } from "./class-logic";
 import { Swatch, type Words } from "./class-shared";
 import { Kbd } from "./cell-editor";

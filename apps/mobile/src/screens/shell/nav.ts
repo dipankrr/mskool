@@ -246,7 +246,7 @@ export function buildNav(has: Has): NavGroup[] {
             { key: "teaching-settings", label: n.teachingSettings, href: "/teaching-settings", can: has("school_settings:update") },
           ],
         },
-        { key: "timetable", label: n.timetable, icon: "clock", soon: true, can: true },
+        { key: "timetable", label: n.timetable, icon: "clock", href: "/timetable", can: has("timetable:read") },
       ],
     },
     {
@@ -352,7 +352,7 @@ export function buildNav(has: Has): NavGroup[] {
           ...item,
           subs: (subs ?? []).filter((sub) => sub.can).map(({ can: _subCan, ...sub }) => sub),
         }))
-        // Timetable is the only line allowed to lead nowhere, and it says so.
+        // A line may lead nowhere only while it says "Soon".
         .filter((item) => item.soon || item.href !== undefined || item.subs.length > 0)
         .map(collapseSingle),
     }))

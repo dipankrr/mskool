@@ -7,7 +7,7 @@ import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
 
-import type { Doc } from "./board";
+import type { Doc } from "@repo/contracts/timetable-board";
 import { classCopy as c } from "./copy/class";
 import { DAYS, LABEL_TONE, subjectTones } from "./desk";
 import { useTimetable } from "./use-timetable";

@@ -41,6 +41,7 @@ export function useHomeData({ allBranches }: { allBranches: boolean }) {
     readStudents: has("student:read"),
     readExams: has("exam:read"),
     publishResults: hasAny("report_card:publish", "marks:publish"),
+    changeTimetable: has("timetable:update"),
   };
 
   const mine = trpc.assignment.mine.useQuery(
@@ -92,6 +93,12 @@ export function useHomeData({ allBranches }: { allBranches: boolean }) {
     { enabled: branchReady && can.readStaff, staleTime: 120_000, retry: false },
   );
 
+  // What is running, never the draft: Home says where people are now.
+  const timetable = trpc.timetable.get.useQuery(
+    { organizationId: orgId, schoolId: branch, academicYearId: yearId, version: "running" },
+    { enabled: branchReady && has("timetable:read"), staleTime: 5 * 60_000, retry: false },
+  );
+
   const org = trpc.home.org.useQuery(
     { organizationId: orgId, date: today },
     { enabled: Boolean(organizationId) && allBranches, staleTime: 120_000, retry: false },
@@ -114,6 +121,7 @@ export function useHomeData({ allBranches }: { allBranches: boolean }) {
     staff,
     org,
     markers,
+    timetable,
   };
 }
 

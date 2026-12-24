@@ -48,7 +48,10 @@ export function BottomSheetModal({
 
   if (!mounted) return null;
   return (
-    <Modal transparent animationType="slide" visible={visible} onRequestClose={dismiss} onDismiss={() => setMounted(false)}>
+    <Modal transparent animationType="slide" visible={visible} onRequestClose={dismiss} onDismiss={() => {
+        // Opened again while it was still sliding out: that one stays.
+        if (!open.current) setMounted(false);
+      }}>
       <View style={styles.page}>
         <Pressable accessibilityRole="none" tabIndex={-1} style={styles.backdrop} onPress={dismiss} />
         <View style={[styles.sheet, backgroundStyle, squareFoot]}>

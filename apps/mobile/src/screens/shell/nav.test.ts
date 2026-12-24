@@ -14,7 +14,7 @@ describe("buildNav", () => {
     expect(keys(groups)).toEqual(["home", "profile"]);
   });
 
-  it("drops a group the caller holds nothing in, and the Soon line with it", () => {
+  it("drops a group the caller holds nothing in", () => {
     const groups = buildNav(withGrants("student:read"));
     expect(groups.map((group) => group.key)).toEqual(["top", "daily"]);
     expect(keys(groups)).not.toContain("timetable");
@@ -45,11 +45,12 @@ describe("buildNav", () => {
     expect(keys(buildNav(withGrants("school:read", "school:update")))).toContain("branches");
   });
 
-  it("keeps Timetable, tagged, beside a real Academics line", () => {
-    const groups = buildNav(withGrants("exam:read"));
+  it("opens Timetable for whoever may read it", () => {
+    const groups = buildNav(withGrants("timetable:read"));
     const timetable = groups.find((group) => group.key === "academics")!.items.find((item) => item.key === "timetable")!;
-    expect(timetable.soon).toBe(true);
-    expect(timetable.href).toBeUndefined();
+    expect(timetable).toMatchObject({ href: "/timetable", subs: [] });
+    expect(timetable.soon).toBeUndefined();
+    expect(keys(buildNav(withGrants("exam:read")))).not.toContain("timetable");
   });
 });
 
@@ -138,7 +139,7 @@ describe("searchNav", () => {
     expect(searchNav(groups, "subj")[0]).toMatchObject({ key: "subjects", parent: null });
   });
 
-  it("never offers the Soon line", () => {
+  it("never offers a line the caller can't open", () => {
     expect(searchNav(groups, "timetable")).toEqual([]);
   });
 });

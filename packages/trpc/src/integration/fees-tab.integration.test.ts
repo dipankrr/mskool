@@ -5,7 +5,7 @@ import {
   feesDashboardService,
   organizationService,
 } from "@repo/services";
-import { feeDashboardListInputSchema, feeDashboardListOutputSchema, feeDeskOverviewSchema } from "@repo/contracts";
+import { feeDashboardListInputSchema, feeDashboardListOutputSchema, feeDeskOverviewSchema, homeFeesSchema } from "@repo/contracts";
 import { db } from "@repo/db";
 import {
   academicYears,
@@ -333,6 +333,25 @@ describe("last session's dues and today's receipts", () => {
     expect(after.today.recent.find((row) => row.id === part.id)?.at.getTime()).toBe(stored?.createdAt.getTime());
     expect(after.today.recent.every((row) => row.coversPrevious)).toBe(true);
   }, 180_000);
+});
+
+describe("the web Home's fees (ADR-106)", () => {
+  it("this month by class and section, due dates, and days that add up to the month", async () => {
+    const out = homeFeesSchema.parse(await feesDashboardService.home([w.scope], base(), true));
+    expect([out.month, out.previousMonth]).toEqual(["2026-08", "2026-07"]);
+    // August is Sam's 500 in A and Bela's 500 in no section. July's quarter and April's late due are older.
+    expect(out.classes).toEqual([{ classId: classId.zed, thisMonth: "1000.00" }]);
+    expect(out.sections).toEqual([{ sectionId: sectionId.A, billed: "500.00", paid: "0.00" }]);
+    expect(out.dueDates.find((d) => d.date === "2026-04-10")).toEqual({ date: "2026-04-10", amount: "2200.00", students: 4 });
+    expect(out.dueDates.find((d) => d.date === "2026-08-12")).toEqual({ date: "2026-08-12", amount: "500.00", students: 1 });
+    expect(out.daily).toEqual([{ date: TODAY, amount: "700.25" }]);
+    const overview = await feesDashboardService.overview([w.scope], base(), true);
+    expect(overview?.collectedThisMonth).toBe("700.25");
+    // Never more than the class owes.
+    const owed = (await desk()).byClass.find((c) => c.classId === classId.zed)!.owed;
+    expect(cents(owed)).toBeGreaterThanOrEqual(cents(out.classes[0]!.thisMonth));
+    expect(await feesDashboardService.home([w.other], base(), true)).toBeNull();
+  }, 60_000);
 });
 
 describe("who can see it", () => {

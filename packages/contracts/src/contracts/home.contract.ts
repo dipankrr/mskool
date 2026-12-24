@@ -147,3 +147,74 @@ export type HomeBranch = z.infer<typeof homeBranchSchema>;
 
 export const homeOrgSchema = z.object({ branches: z.array(homeBranchSchema) });
 export type HomeOrg = z.infer<typeof homeOrgSchema>;
+
+// ---------------------------------------------------------------------------
+// The web desk's Home (ADR-106)
+// ---------------------------------------------------------------------------
+
+/** One section's lesson at one time. Times are minutes after midnight. */
+export const homeLessonSchema = z.object({
+  period: z.number().int(),
+  a: z.number().int(),
+  b: z.number().int(),
+  /** The subject, or a plain label such as "Assembly". Null when nothing is planned. */
+  what: z.string().nullable(),
+  teachers: z.array(
+    z.object({
+      staffId: z.uuid(),
+      name: z.string(),
+      /** On leave or absent then. Always false without `staff_attendance:read`. */
+      away: z.boolean(),
+      isMe: z.boolean(),
+    }),
+  ),
+});
+export type HomeLesson = z.infer<typeof homeLessonSchema>;
+
+/** The published timetable on one date, never the draft. */
+export const homeTimetableSchema = z.object({
+  date: isoDate,
+  /** A timetable has been published and is running on this date. */
+  published: z.boolean(),
+  sections: z.array(
+    z.object({
+      sectionId: z.uuid(),
+      sectionName: z.string(),
+      className: z.string(),
+      lessons: z.array(homeLessonSchema),
+      breaks: z.array(z.object({ name: z.string(), a: z.number().int(), b: z.number().int() })),
+    }),
+  ),
+});
+export type HomeTimetable = z.infer<typeof homeTimetableSchema>;
+
+/** Who is at the school. Each figure is about today, or the end of a past month. */
+export const homeSchoolSchema = z.object({
+  students: z.object({ total: z.number().int(), boys: z.number().int(), girls: z.number().int(), other: z.number().int() }),
+  /** On the roll at each month's end this session, up to the last one that has started. */
+  byMonth: z.array(z.object({ month: z.string(), students: z.number().int() })),
+  left: z.number().int(),
+  sections: z.array(
+    z.object({ sectionId: z.uuid(), sectionName: z.string(), classId: z.uuid(), className: z.string(), students: z.number().int() }),
+  ),
+  admitted: z.array(z.object({ studentId: z.uuid(), name: z.string(), className: z.string(), sectionName: z.string().nullable(), at: z.string() })),
+  /** Null without `staff:read`. */
+  staff: z.object({ teaching: z.number().int(), office: z.number().int(), notJoined: z.number().int() }).nullable(),
+});
+export type HomeSchool = z.infer<typeof homeSchoolSchema>;
+
+/** What Home shows about fees beyond the Fees overview. */
+export const homeFeesSchema = z.object({
+  /** The month being read, `YYYY-MM`. */
+  month: z.string(),
+  previousMonth: z.string().nullable(),
+  /** Money kept each day, both months: cleared, less refunds. Can be below zero on a refund day. */
+  daily: z.array(z.object({ date: isoDate, amount: z.string() })),
+  /** Every due date in the session with what was billed for it. */
+  dueDates: z.array(z.object({ date: isoDate, amount: z.string(), students: z.number().int() })),
+  /** This month's fee, section by section. */
+  sections: z.array(z.object({ sectionId: z.uuid(), billed: z.string(), paid: z.string() })),
+  /** Of what each class owes now, the part that is this month's fee. */
+  classes: z.array(z.object({ classId: z.uuid(), thisMonth: z.string() })),
+});
+export type HomeFees = z.infer<typeof homeFeesSchema>;

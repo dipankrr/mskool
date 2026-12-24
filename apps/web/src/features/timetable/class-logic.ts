@@ -1,6 +1,6 @@
 import { WEEKDAYS, teachersOf, timedRows, type Clash, type TimetableDay, type PlacedLesson, type TimetableLesson } from "@repo/contracts/timetable";
 
-import { Board, keyOf, parseKey, type Held } from "./board";
+import { Board, keyOf, parseKey, type Held } from "@repo/contracts/timetable-board";
 
 /** What the class view works out from a board. Pure; tested next to it. */
 

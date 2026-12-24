@@ -394,7 +394,7 @@ the whole change. What they found, now fixed:
 Known and left: an online payment after a close would try the closed year's dues (no
 gateway is live). Money already paid for time away stays paid until staff refund it.
 
-## 12. The checks (ADR-107, 2026-12-25)
+## 12. The checks (ADR-108, 2026-12-25)
 
 ### 12.1 On every save
 

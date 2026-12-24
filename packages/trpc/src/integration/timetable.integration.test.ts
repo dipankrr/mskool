@@ -25,6 +25,7 @@ import {
   classSubjectMappings,
   notificationEvents,
   roleAssignments,
+  schools,
   sectionTeacherAssignments as STA,
   staff,
   subjects,
@@ -306,8 +307,14 @@ describe("publishing", () => {
     expect(now.live).toMatchObject({ id: first.version.id, publishedBy: `tt-admin-${RUN}` });
     expect(now.upcoming.map((v) => v.id)).toEqual([later.version.id]);
 
-    // Discarding goes back to what was last published, not to an older one.
     await save(w, 2, [cell(w.a, 0, 0, w.english, null)]);
+    // The phone's Home reads what is running, and its review what was last published.
+    const read = async (version: "running" | "published") => (await admin.timetable.get({ ...w.args, version })).lessons.map((l) => l.subjectId);
+    expect(await read("running")).toEqual([w.maths]);
+    expect(await read("published")).toEqual([w.science]);
+    expect(await admin.timetable.get({ ...w.args, version: "running" })).toMatchObject({ mode: "live", dirty: true, revision: 3 });
+
+    // Discarding goes back to what was last published, not to an older one.
     await expect(admin.timetable.discardDraft({ ...w.args, revision: 2 })).rejects.toMatchObject({ code: "CONFLICT" });
     expect(await admin.timetable.discardDraft({ ...w.args, revision: 3 })).toEqual({ revision: 4, dirty: false });
     expect((await admin.timetable.get(w.args)).lessons.map((l) => l.subjectId)).toEqual([w.science]);
@@ -329,8 +336,18 @@ describe("who sees what", () => {
     const w = await branch({ logins: true });
     await save(w, 0, [cell(w.a, 0, 0, w.maths, w.rita.staffId), cell(w.c, 0, 1, w.science, w.sen.staffId)], w.setup);
     await assign(w, w.a, w.maths, w.rita.staffId);
+    // Class teacher of a class nobody has a lesson in yet: named all the same.
+    const useClassTeachers = (on: boolean) => db.update(schools).set({ classTeachersEnabled: on }).where(eq(schools.id, w.own.schoolId));
+    await useClassTeachers(true);
+    await assignmentService.createSectionTeacherAssignment(w.scope, { sectionId: w.b, staffId: w.tara.staffId, academicYearId: w.args.academicYearId, role: "class_teacher" }, adminId);
     const rita = callerOf(w.rita.userId!);
-    expect(await rita.timetable.get(w.args)).toMatchObject({ mode: "live", lessons: [], live: null, setup: { timings: [] } });
+    const before = await rita.timetable.get(w.args);
+    expect(before.sections.map((s) => [s.id, s.classTeacherId])).toEqual([[w.a, null], [w.b, w.tara.staffId], [w.c, null]]);
+    expect(before.teachers.map((t) => t.staffId)).toContain(w.tara.staffId);
+    expect(before.assignments.some((a) => a.sectionId === w.b)).toBe(false);
+    await useClassTeachers(false);
+    expect((await rita.timetable.get(w.args)).sections.every((s) => s.classTeacherId === null)).toBe(true);
+    expect(before).toMatchObject({ mode: "live", lessons: [], live: null, setup: { timings: [] } });
 
     await publish(w, 1);
     await save(w, 1, [cell(w.a, 0, 2, w.english, w.tara.staffId)]);
@@ -344,6 +361,12 @@ describe("who sees what", () => {
 
     await expect(rita.timetable.save({ ...w.args, saveId: randomUUID(), baseRevision: 3, cells: [] })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(rita.timetable.publish({ ...w.args, revision: 3, effectiveFrom: TODAY, endAssignmentIds: [] })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // Asking for another version by name changes nothing for a teacher.
+    for (const version of ["draft", "published"] as const) {
+      const asked = await rita.timetable.get({ ...w.args, version });
+      expect(asked).toMatchObject({ mode: "live", upcoming: [] });
+      expect(asked.lessons).toHaveLength(2);
+    }
     const other = await branch();
     await expect(rita.timetable.get(other.args)).rejects.toMatchObject({ code: "FORBIDDEN" });
   });

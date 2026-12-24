@@ -6,7 +6,7 @@ import { toast } from "sonner";
 
 import { viewsCopy } from "./copy/views";
 import { useDesk } from "./desk";
-import * as edits from "./edits";
+import * as edits from "@repo/contracts/timetable-edits";
 import { DeskDialog, Field, Seg, fmtDate, inputClass } from "./page-parts";
 import { todayLocal, useTimetable } from "./use-timetable";
 import { groupInTheWay, newClashes, nextBoard, separateToday } from "./views-logic";

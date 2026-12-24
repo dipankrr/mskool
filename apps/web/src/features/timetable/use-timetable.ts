@@ -9,8 +9,8 @@ import { useAcademicsBase } from "@/features/academics/desk/data";
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 
-import { Board, type Doc } from "./board";
-import { SaveQueue, type SaveState } from "./save-queue";
+import { Board, type Doc } from "@repo/contracts/timetable-board";
+import { SaveQueue, type SaveState } from "@repo/contracts/timetable-save";
 
 /**
  * THE TIMETABLE BEING EDITED: the board on screen, its undo list and its saves.

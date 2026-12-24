@@ -1,7 +1,7 @@
 import { EMPTY_SETUP, lessonKey, type TimetableDay, type TimetableLesson, type TimetableSetup } from "@repo/contracts/timetable";
 import { describe, expect, it } from "vitest";
 
-import { Board } from "./board";
+import { Board } from "@repo/contracts/timetable-board";
 import { canShare, clashCells, dayLoad, findSubjects, nextEmpty, similarClasses, weekOf } from "./class-logic";
 
 const day = (n: number): TimetableDay => ({ start: 480, rows: Array.from({ length: n }, () => ({ k: "P" as const, min: 40 })) });

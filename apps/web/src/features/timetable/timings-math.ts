@@ -12,8 +12,8 @@ import {
   type TimetableSetup,
 } from "@repo/contracts/timetable";
 
-import { Board, type Doc } from "./board";
-import * as edits from "./edits";
+import { Board, type Doc } from "@repo/contracts/timetable-board";
+import * as edits from "@repo/contracts/timetable-edits";
 
 /**
  * SCHOOL TIMINGS, the sums behind the dialogs: making a week from a few

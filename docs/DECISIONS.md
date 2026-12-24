@@ -4709,7 +4709,56 @@ list, and has to be ended. A second table for stand-ins: two places to ask one q
 
 **Not done.** Requests from the web; iOS and a real phone are not walked.
 
-## ADR-107 - Fees check themselves: on every save, and by a second calculation each day
+## ADR-106 - The web Home: the day at school, from three reads of its own
+
+**Context.** Home on the web was a card with the session's name. The office wants one page that says who is
+in, what came in, what is owed, what needs doing and what every class is having now. Mockup:
+`docs/design/web/prototype/home.html`, with the day's timetable added.
+
+**Decision.**
+
+- **Three new reads**, because no existing one had the figures: `home.timetable` (the published timetable
+  running on a date, with who is away), `home.school` (students and staff now, students at each month's
+  end) and `home.fees` (money by day for two months, due dates, each section's month). Everything else
+  uses the reads the desks already have, so Home and the desk agree.
+- **Permissions decide the page.** Each card needs the permission of the desk it sums up and is left out
+  otherwise. Staff counts need `staff:read`; "away" is told only to those who may see staff attendance.
+- **Money by day is what cleared, less refunds.** A cheque counts on the day it clears.
+- **Only the published timetable shows.** A draft never does. On a day with no school, the next school
+  day's timetable shows, and attendance shows the last marked day, both said in the title.
+- **Not marked is never read as absent or present.** It is its own part of every bar and tile.
+- **Home's reads travel as separate requests** (`ALONE` in `lib/trpc/client.ts`), not in one batch, so a
+  slow read holds up only its own card. That is about 18 requests a load instead of 5, against a limit of
+  300 a minute per address. Other screens keep batching.
+
+**Not stored, so not shown.** What was owed at the end of past months. The Owed tile shows what is still
+owed, by the month it was for.
+
+## ADR-107 - The timetable on the phone: see everything, make small changes
+
+**Context.** ADR-104 built the timetable on the web. Teachers have only the phone, and the office is often
+away from a computer when a class has no teacher.
+
+**Decision.**
+- **Seeing it is for everyone with `timetable:read`:** one's own day and week, any class or teacher, the
+  whole school at one moment. Home shows a teacher's day, and the office every class this period.
+- **Changing it is small changes only:** teacher (one period or all of a subject), subject, swap, free,
+  then review and publish. Filling an empty timetable, school timings, sections sitting together and
+  copying a day stay on the web.
+- **The same draft and the same rules as the web.** Board, edits and the save queue live in
+  `@repo/contracts/timetable-board`, `-edits` and `-save` (pure, so mobile may import them at runtime).
+- **Home reads the running version, never the draft** (`timetable.get` with `version`): it says where
+  people are now. Someone who may not edit gets the running one whatever they ask for.
+- **Review compares the draft with what is published.** Classes newly put together, and a class's first
+  timetable, count as one change each.
+- **No clock on a holiday, or outside the session.**
+
+**Rejected.** A copy of the rules in the app: two sets of clash rules would drift. A whole-week grid of all
+classes on a phone: too small to read or tap.
+
+**Not done.** One-day cover for an absent teacher, what families see.
+
+## ADR-108 - Fees check themselves: on every save, and by a second calculation each day
 
 **Status:** built 2026-12-25 on `fix/fees-audit`. Migrations 0097 and 0098 are **not** on the shared database.
 

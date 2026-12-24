@@ -4,7 +4,7 @@ import { ClockIcon, EraserIcon, LinkIcon, SparklesIcon, UnlinkIcon } from "lucid
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 
-import { keyOf, parseKey, type Held } from "./board";
+import { keyOf, parseKey, type Held } from "@repo/contracts/timetable-board";
 import { CellEditor } from "./cell-editor";
 import { useCellDrag } from "./class-drag";
 import { ClassGrid, whyNot } from "./class-grid";
@@ -15,7 +15,7 @@ import { ClassPicker, ClassSwitcher, Meter } from "./class-switcher";
 import { ClassTray, heldFromTray } from "./class-tray";
 import { classCopy as c } from "./copy/class";
 import { clockAp, useDesk } from "./desk";
-import * as edits from "./edits";
+import * as edits from "@repo/contracts/timetable-edits";
 import { GiveTo } from "./give-to";
 import { RowMenu, btn, fmtDay } from "./page-parts";
 import { useTimetable } from "./use-timetable";

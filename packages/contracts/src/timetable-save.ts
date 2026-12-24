@@ -1,7 +1,8 @@
-import type { SaveTimetableInput, TimetableCell } from "@repo/contracts";
-import type { TimetableLesson } from "@repo/contracts/timetable";
+import type { SaveTimetableInput, TimetableCell } from "./contracts/timetable.contract";
+import type { TimetableLesson } from "./timetable";
 
-import type { Doc } from "./board";
+import type { Doc } from "./timetable-board";
+import { newId } from "./timetable-edits";
 
 /**
  * AUTOSAVE. Edits land on screen at once; this sends what changed since the
@@ -114,7 +115,7 @@ export class SaveQueue {
         this.saved = doc;
         return this.set("saved");
       }
-      job = { doc, input: { saveId: crypto.randomUUID(), baseRevision: this.revision, cells, setup } };
+      job = { doc, input: { saveId: newId(), baseRevision: this.revision, cells, setup } };
     }
     if (this.state !== "offline") this.set("saving");
     try {

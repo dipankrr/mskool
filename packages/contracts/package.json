@@ -14,7 +14,10 @@
     "./register-draft": "./src/register-draft.ts",
     "./setup-template": "./src/setup-template.ts",
     "./site-hosts": "./src/site-hosts.ts",
-    "./timetable": "./src/timetable.ts"
+    "./timetable": "./src/timetable.ts",
+    "./timetable-board": "./src/timetable-board.ts",
+    "./timetable-edits": "./src/timetable-edits.ts",
+    "./timetable-save": "./src/timetable-save.ts"
   },
   "scripts": {
     "check-types": "tsc --noEmit"

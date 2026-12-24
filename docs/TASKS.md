@@ -33,7 +33,8 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **Fees tab (phone, `fees-tab-v7.html` in the Mint colours of `fees-tab-colors.html`)**: built, see the Done log. Not walked: iOS, TalkBack, a real phone, a closed session, paused dues, a teacher without `fee_report:read`. Open ideas: remind everyone who owes in one go; whether the Students tab takes the mint too. In Android menus the clock turns white on the mint while a menu is open.
 - **Students tab (phone, `students-tab-v7.html`)**: built, see the Done log. Not walked: iOS, TalkBack, a real phone, a school with over 50 students in one list on the new side labels. A phone search skips a parent's second number.
 - **Marks desk (bulk marks entry)**: mockup `docs/design/mobile/prototype/marks-desk.html` (role-aware queue of papers, own keypad with auto-next, down a subject / across a student / class grid, bulk fill). Waiting on the owner's review and 6 open questions; needs `exam.marks.desk` and `exam.marks.classSheet` reads. Not built.
-- **Timetable** (ADR-104): built on the web, on local `main`, not pushed. Migrations 0093 to 0095 are on the shared database since 2026-12-24. Left: the phone and what families see.
+- **Timetable** (ADR-104): built on the web, on local `main`, not pushed. Migrations 0093 to 0095 are on the shared database since 2026-12-24. On the phone since 2026-12-25 (ADR-107): see it, and change teacher, subject, swap, free, publish. Left: one-day cover for an absent teacher, what families see, iOS, a real phone, TalkBack.
+- **Web Home** (ADR-106): built from `home.html` plus the day's timetable. Not walked: a branch with a real published timetable (checked with sample data in the browser), rows for students absent 3 days or more, a period-wise school, Bangla read by a school clerk.
 - **Who marks attendance** (ADR-105): built on web and phone, on local `main`, not pushed. Migration 0096 is on the shared database since 2026-12-25. Not walked: iOS, a real phone, the pushes arriving on a device.
 - **Family app, the other tabs**: Attendance, Homework, Fees and Exams are unchanged since before the Home rebuild. They need backend that does not exist yet: timetable reads, class diary, exam marks for families, notices.
 - **Attendance, owner decisions**: Holidays tab with filter chips or holidays only; share the absentee list after a save; import a CSV/.ics file instead of paste (a file picker needs a native rebuild).
@@ -47,7 +48,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **Admit cards and Print (ADR-077)**: built 2026-11-20 from `docs/design/mobile/prototype/print-admit-cards.html`; walked on the emulator as admin (list, Print sheet, dues day, one student, exam picker, menu, Android print preview of card + notice with UPI QR). Not walked: Collect then back (the paid message), a teacher-only login, an "All sections" print, a real printer, iOS. Instruction text per exam and seat numbers not built.
 - **Cleanup**: `apps/mobile/src/screens/more/showcase-card.tsx` is no longer used. It carries an owner edit, so it was left in place.
 
-- **Fees check themselves (ADR-107, `docs/design/fee-rules.md` section 12)**: built on `fix/fees-audit`, not pushed. Migrations 0097 and 0098 are not on the shared database. Open: the email key and address in production, the hourly job, then `FEES_CHECK_ON_SAVE=block` after a few quiet weeks.
+- **Fees check themselves (ADR-108, `docs/design/fee-rules.md` section 12)**: built on `fix/fees-audit`, not pushed. Migrations 0097 and 0098 are not on the shared database. Open: the email key and address in production, the hourly job, then `FEES_CHECK_ON_SAVE=block` after a few quiet weeks.
 - **Fees hardening (ADR-082, `docs/design/fee-rules.md`)**: built. Open: set `CRON_SECRET` and the daily cron-job.org call in production; "change from a chosen month" (frequency, moving students to another structure); prorating the rejoin month; an online payment after a close tries the closed year (no gateway live); performance (sweep lease heartbeat, parallel dashboard queries, day book and cheque filters in SQL, search index).
 
 ### Not checked on a device
@@ -77,6 +78,14 @@ What is still open, one line each. Last checked against git and the code on 2026
 ---
 
 ## Done log (newest first)
+
+### 2026-12-25 — Timetable on the phone (ADR-107)
+
+Built to `docs/design/mobile/prototype/timetable-v2.html`: a teacher's day and week, any class or teacher, the whole school at one moment, a card on Home, and for the office changing a teacher (one period or all), subject, swap, free, review and publish on the same draft as the web. Code in `apps/mobile/src/screens/timetable/` and `staff-home/timetable-card.tsx`; the grid's rules, edits and autosave moved to `@repo/contracts/timetable-*`, shared with the web. Walked in a phone-size browser (clash, conflict, offline, small phone, before and after school, Sunday) and on the Android emulator (sheets, swipe, back button, pick, review).
+
+### 2026-12-25 — Web Home (ADR-106)
+
+Home at `/` built from `docs/design/web/prototype/home.html`, with today's timetable: quick actions, four tiles, Needs you, calendar, timetable (now, whole day, my periods), attendance, fees against last month, dues by class, latest, school at a glance, every section. Code in `apps/web/src/features/home/`, server in `home-desk.service.ts` and `feesDashboardService.home`. Tests: `home-desk` (5) and `fees-tab` (12) integration, 12 web unit. Walked in the browser as admin, class teacher and accountant, in English and Bangla, at 1440 and 1280 wide.
 
 ### 2026-12-24 — Timetable on the web (ADR-104)
 

@@ -19,7 +19,7 @@ import {
   type TimetableDay,
   type TimetableLesson,
   type TimetableSetup,
-} from "@repo/contracts/timetable";
+} from "./timetable";
 
 /**
  * THE BOARD: one state of the timetable with everything the screens ask of it.
@@ -274,4 +274,63 @@ export class Board {
   sections(ownerId: string): string[] {
     return sectionsOf(this.setup, ownerId);
   }
+}
+
+// ── What both apps ask about a day ─────────────────────────────────────────
+
+/** A lesson several sections sit in counts, and is drawn, once. */
+export function oncePerLesson(placed: readonly PlacedLesson[]): PlacedLesson[] {
+  const out = new Map<string, PlacedLesson>();
+  for (const l of placed) {
+    const id = l.jointId ?? l.key;
+    const had = out.get(id);
+    out.set(id, had ? { ...had, sectionIds: [...had.sectionIds, ...l.sectionIds] } : l);
+  }
+  return [...out.values()];
+}
+
+/** Periods each teacher has on each weekday. */
+export function loads(lessons: readonly PlacedLesson[]): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  for (const l of oncePerLesson(lessons)) {
+    for (const t of teachersOf(l)) {
+      let days = out.get(t);
+      if (!days) out.set(t, (days = [0, 0, 0, 0, 0, 0, 0]));
+      days[l.weekday]!++;
+    }
+  }
+  return out;
+}
+
+export const sum = (n: readonly number[]) => n.reduce((a, b) => a + b, 0);
+
+type Span = { a: number; b: number };
+const overlaps = (x: Span, y: Span) => x.a < y.b && y.a < x.b;
+
+/** The school periods of these grids when the teacher has no lesson. The first grid's periods win where two shifts overlap. */
+export function freeSlots(board: Board, ownerIds: readonly string[], weekday: number, lessons: readonly Span[]): Span[] {
+  const out: Span[] = [];
+  for (const id of ownerIds) {
+    for (const s of board.slots(id, weekday)) {
+      if (![...lessons, ...out].some((x) => overlaps(x, s))) out.push({ a: s.a, b: s.b });
+    }
+  }
+  return out.sort((x, y) => x.a - y.a);
+}
+
+export type FreeTeacher = { staffId: string; today: number; first: number | null; last: number | null; between: boolean };
+
+/** Who has no lesson then, by the clock, whatever shift they teach in. Those with lessons on both sides come first: they are surely there. */
+export function freeTeachers(staffIds: readonly string[], day: readonly PlacedLesson[], at: Span): FreeTeacher[] {
+  const mine = new Map<string, PlacedLesson[]>();
+  for (const l of oncePerLesson(day)) for (const t of teachersOf(l)) mine.set(t, [...(mine.get(t) ?? []), l]);
+  return staffIds
+    .flatMap((staffId) => {
+      const list = mine.get(staffId) ?? [];
+      if (list.some((l) => overlaps(l, at))) return [];
+      const first = list.length ? Math.min(...list.map((l) => l.a)) : null;
+      const last = list.length ? Math.max(...list.map((l) => l.b)) : null;
+      return [{ staffId, today: list.length, first, last, between: first !== null && last !== null && first < at.a && last > at.b }];
+    })
+    .sort((x, y) => Number(y.between) - Number(x.between) || Number(y.today > 0) - Number(x.today > 0) || x.today - y.today);
 }

@@ -1,9 +1,9 @@
 import { EMPTY_SETUP, lessonKey, type TimetableDay, type TimetableLesson, type TimetableSetup } from "@repo/contracts/timetable";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Board, keyOf, type Doc } from "./board";
-import * as edit from "./edits";
-import { SaveQueue, changedCells } from "./save-queue";
+import { Board, keyOf, type Doc } from "@repo/contracts/timetable-board";
+import * as edit from "@repo/contracts/timetable-edits";
+import { SaveQueue, changedCells } from "@repo/contracts/timetable-save";
 
 const day = (n: number, start = 480): TimetableDay => ({ start, rows: Array.from({ length: n }, () => ({ k: "P" as const, min: 40 })) });
 const setup: TimetableSetup = { ...EMPTY_SETUP, timings: [{ id: "t", name: "Senior", days: [...Array(6).fill(day(4)), null] }], sectionTimings: { a: "t", b: "t", c: "t" } };

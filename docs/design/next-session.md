@@ -60,7 +60,7 @@ each shows what is left.
   to give it again: many are decided year by year, and a free one nobody noticed costs money.
 - Bus and other services: ticked to continue, at the new session's price.
 - Money for April can be taken before 1 April, once the new session has a plan and has started
-  billing (ADR-107).
+  billing (ADR-108).
 - The new session can be made current before 1 April. Its April dues are made when billing starts.
 
 ## Fees check gains a line

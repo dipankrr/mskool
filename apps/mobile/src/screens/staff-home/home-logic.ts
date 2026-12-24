@@ -169,6 +169,7 @@ export function showWaitingTags(items: readonly WaitingItem[]): boolean {
 
 export type Part =
   | "dayCard"
+  | "timetable"
   | "myAttendance"
   | "waiting"
   | "schoolToday"
@@ -187,8 +188,8 @@ export type Part =
 export function pageOrder(ownDone: boolean): Part[] {
   const school: Part[] = ["schoolToday", "staff", "fees", "exams", "students"];
   return ownDone
-    ? ["dayCard", "myAttendance", "waiting", "schoolToday", "fees", "youTeach", "staff", "exams", "students", "comingUp"]
-    : ["dayCard", "myAttendance", "waiting", "youTeach", ...school, "comingUp"];
+    ? ["dayCard", "timetable", "myAttendance", "waiting", "schoolToday", "fees", "youTeach", "staff", "exams", "students", "comingUp"]
+    : ["dayCard", "timetable", "myAttendance", "waiting", "youTeach", ...school, "comingUp"];
 }
 
 // ---------------------------------------------------------------------------

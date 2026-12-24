@@ -7,7 +7,7 @@ import { useMemo, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
-import { keyOf } from "./board";
+import { keyOf } from "@repo/contracts/timetable-board";
 import { viewsCopy } from "./copy/views";
 import { DAYS, DAYS_LONG, clock, clockAp, clockRange, useDesk } from "./desk";
 import { Card, Face, Seg } from "./page-parts";

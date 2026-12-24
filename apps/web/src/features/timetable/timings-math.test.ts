@@ -1,8 +1,8 @@
 import { EMPTY_SETUP, lessonKey, type TimetableDay, type TimetableLesson, type TimetableSetup } from "@repo/contracts/timetable";
 import { describe, expect, it } from "vitest";
 
-import { Board, type Doc } from "./board";
-import * as edits from "./edits";
+import { Board, type Doc } from "@repo/contracts/timetable-board";
+import * as edits from "@repo/contracts/timetable-edits";
 import * as m from "./timings-math";
 
 const day = (n: number, start = 480): TimetableDay => ({ start, rows: Array.from({ length: n }, () => ({ k: "P" as const, min: 40 })) });
