@@ -3,6 +3,7 @@
 import { healthRouter, router } from "./trpc";
 import { academicRouter } from "./routers/academic.router";
 import { assignmentRouter } from "./routers/assignment.router";
+import { timetableRouter } from "./routers/timetable.router";
 import { attendanceRouter } from "./routers/attendance.router";
 import { enrollmentRouter, portalRouter } from "./routers/enrollment.router";
 import { examRouter, portalExamRouter } from "./routers/exam.router";
@@ -58,6 +59,8 @@ export const appRouter = router({
   // a class takes in a year) and assignment.teacherAssignment.* (who teaches
   // what where, append-on-change).
   assignment: assignmentRouter,
+  // The timetable (ADR-104): the draft, publishing it, and what is running.
+  timetable: timetableRouter,
   // The year anchor: enrollment.* on the staff track.
   enrollment: enrollmentRouter,
   // Attendance: attendance.calendar.* (the marking gate), attendance.policy.*,

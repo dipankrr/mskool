@@ -191,3 +191,6 @@ export * from "./branch-settings-copy.service";
 // cleanup) and the family and staff inboxes.
 export * from "./notify";
 export { parentMessageService } from "./parent-message.service";
+
+// The timetable (ADR-104): the draft, dated versions, and what runs today.
+export { timetableService } from "./timetable.service";
