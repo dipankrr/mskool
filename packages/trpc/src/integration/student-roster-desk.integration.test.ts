@@ -270,6 +270,10 @@ describe("the Students list's desk columns and filters", () => {
     expect(percentOf(good.id)).toBe(100);
     expect(percentOf(poor.id)).toBe(29);
     expect(percentOf(unmarked.id)).toBeNull();
+    // What a parent can be told: marked days only (ADR-102).
+    const daysOf = (id: string) => rows.find((row) => row.id === id)?.attendanceDays;
+    expect(daysOf(poor.id)).toEqual({ attended: 2, marked: 7 });
+    expect(daysOf(unmarked.id)).toBeNull();
 
     const below = (await list(all, { attendanceBelow: 75 })).rows.map((row) => row.id);
     expect(below).toContain(poor.id);
@@ -282,7 +286,7 @@ describe("the Students list's desk columns and filters", () => {
     expect(ignored.rows.map((row) => row.id)).toEqual(
       expect.arrayContaining([good.id, poor.id, unmarked.id]),
     );
-    expect(ignored.rows.every((row) => row.attendancePercent === null)).toBe(true);
+    expect(ignored.rows.every((row) => row.attendancePercent === null && row.attendanceDays === null)).toBe(true);
     // Seven marking saves against a remote database.
   }, 180_000);
 

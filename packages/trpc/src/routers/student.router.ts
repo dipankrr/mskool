@@ -11,6 +11,8 @@ import {
   admitStudentOutput,
   createStudentSchema,
   nextAdmissionNumberOutput,
+  parentContactSchema,
+  parentContactsInput,
   possibleDuplicatesInput,
   possibleDuplicatesOutput,
   studentRosterInput,
@@ -104,6 +106,12 @@ export const studentRouter = router({
     .query(({ ctx, input }) =>
       studentService.listRoster(ctx.scopes, input, rosterFigureScopes(ctx.scopesFor)),
     ),
+
+  /** Main parents of the students a screen already lists, for its WhatsApp buttons (ADR-102). */
+  parentContacts: staffListProcedure("student:read")
+    .input(parentContactsInput)
+    .output(z.array(parentContactSchema))
+    .query(({ ctx, input }) => studentService.parentContacts(ctx.scopes, input)),
 
   // The list builder reads `classId` and `sectionId` as the addressed node and
   // clips `ctx.scopes` to it. Here they narrow the attention counts only, so the

@@ -116,3 +116,6 @@ export * from "./contracts/staff-attendance.contract";
 
 // A school's own notification text, Bangla dates and on/off per kind (ADR-094).
 export * from "./contracts/notification-text.contract";
+
+// A branch's WhatsApp messages to parents and their language (ADR-102).
+export * from "./contracts/parent-message.contract";

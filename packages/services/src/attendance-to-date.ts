@@ -420,3 +420,26 @@ export function attendancePercentSql(
       ) wd
   )`;
 }
+
+/**
+ * Days marked this year so far and days the student came, as `{attended, marked}`
+ * or NULL when nothing was marked. Marked days only, unlike
+ * `attendancePercentSql`: it is what a parent can be told (ADR-102).
+ */
+export function attendanceDaysSql(
+  context: AttendanceSoFarContext,
+  studentId: SQL | AnyColumn,
+): SQL<{ attended: number; marked: number } | null> {
+  const attended = context.lateCountsAsPresent
+    ? sql`d.status::text IN ('present', 'late')`
+    : sql`d.status::text = 'present'`;
+  return sql<{ attended: number; marked: number } | null>`(
+    SELECT CASE WHEN count(*) > 0
+                THEN json_build_object('attended', count(*) FILTER (WHERE ${attended}), 'marked', count(*)) END
+      FROM ${dailyAttendanceStatus} d
+     WHERE d.student_id = ${studentId}
+       AND d.school_id = ${context.schoolId}
+       AND d.academic_year_id = ${context.academicYearId}
+       AND d.date BETWEEN ${context.from}::date AND ${context.to}::date
+  )`;
+}

@@ -815,6 +815,7 @@ export const classResultV2OutputSchema = z.object({
       remark: z.string().nullable(),
       heldReason: z.string().nullable(),
       digest: z.string(),
+      hasCard: z.boolean(),
       cardDiffers: z.boolean(),
       subjects: z.array(
         z.object({

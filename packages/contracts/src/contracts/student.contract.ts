@@ -147,6 +147,11 @@ export const studentRosterRow = z.object({
    */
   attendancePercent: z.number().int().min(0).max(100).nullable(),
   /**
+   * Days marked this session and how many of them the student came, for telling a
+   * parent: `attendancePercent` also counts working days nobody marked.
+   */
+  attendanceDays: z.object({ attended: z.number().int(), marked: z.number().int() }).nullable(),
+  /**
    * Today's mark (India's date), from the day-level status. Null when not
    * marked, not enrolled in the selected year, today is outside that session,
    * or the caller lacks `attendance:read` for the student.
