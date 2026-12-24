@@ -238,7 +238,6 @@ export type TermForm = {
   sequence: string;
   startDate: string | null;
   endDate: string | null;
-  weightage: string;
 };
 
 export function emptyTermForm(): TermForm {
@@ -247,7 +246,6 @@ export function emptyTermForm(): TermForm {
     sequence: "",
     startDate: null,
     endDate: null,
-    weightage: "100",
   };
 }
 
@@ -256,15 +254,12 @@ export function termFormFrom(row: {
   sequenceNumber: number;
   startDate: string;
   endDate: string;
-  weightage: string;
 }): TermForm {
   return {
     name: row.name,
     sequence: String(row.sequenceNumber),
     startDate: row.startDate,
     endDate: row.endDate,
-    // numeric(5,2) reads back as "100.00" — the editor shows the plain number.
-    weightage: String(Number(row.weightage)),
   };
 }
 
@@ -285,21 +280,7 @@ export function validateTermForm(
   if (form.startDate && form.endDate && form.endDate < form.startDate) {
     errors.endDate = copy.academic.terms.errors.dateOrder;
   }
-  const weight = Number(form.weightage.trim());
-  if (
-    form.weightage.trim().length === 0 ||
-    !Number.isFinite(weight) ||
-    weight <= 0 ||
-    weight > 100
-  ) {
-    errors.weightage = copy.academic.terms.errors.weightage;
-  }
   return errors;
-}
-
-function weightageWire(form: TermForm): string {
-  // numeric(5,2): the wire value is a fixed-point string the database scales.
-  return Number(form.weightage.trim()).toFixed(2);
 }
 
 export function termPayload(form: TermForm, academicYearId: string): CreateTermInput {
@@ -309,7 +290,6 @@ export function termPayload(form: TermForm, academicYearId: string): CreateTermI
     sequenceNumber: Number(form.sequence.trim()),
     startDate: form.startDate ?? "",
     endDate: form.endDate ?? "",
-    weightage: weightageWire(form),
   };
 }
 
@@ -319,7 +299,6 @@ export function termUpdatePayload(form: TermForm): UpdateTermInput {
     sequenceNumber: Number(form.sequence.trim()),
     startDate: form.startDate ?? "",
     endDate: form.endDate ?? "",
-    weightage: weightageWire(form),
   };
 }
 

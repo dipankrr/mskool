@@ -48,9 +48,6 @@ export function TermsPage() {
 
   const rows = terms.rows;
   const running = rows.find((r) => statusOf(r, today) === "running") ?? null;
-  const shares = rows.map((r) => (r.weightage ? Number(r.weightage) : null));
-  const shareSum = shares.reduce<number>((a, v) => a + (v ?? 0), 0);
-  const anyShare = shares.some((v) => v !== null);
 
   return (
     <div className="pb-16">
@@ -92,7 +89,6 @@ export function TermsPage() {
                   <th className={th}>{t.starts}</th>
                   <th className={th}>{t.ends}</th>
                   <th className={th}>{t.length}</th>
-                  {anyShare ? <th className={th}>{t.weight}</th> : null}
                   <th className={th}>{t.status}</th>
                   <th className={cn(th, "w-[90px]")} />
                 </tr>
@@ -132,7 +128,6 @@ export function TermsPage() {
                       <td className={cn(td, "tabular-nums")}>{fmtDate(r.startDate)}</td>
                       <td className={cn(td, "tabular-nums")}>{fmtDate(r.endDate)}</td>
                       <td className={cn(td, "text-ink-2")}>{t.weeks(termWeeks(r))}</td>
-                      {anyShare ? <td className={cn(td, "tabular-nums")}>{r.weightage ? `${Number(r.weightage)}%` : <span className="text-faint">{c.none}</span>}</td> : null}
                       <td className={td}>
                         {st === "running" ? <Tag tone="pos" dot>{t.running}</Tag> : st === "done" ? <Tag tone="neu">{t.done}</Tag> : <Tag tone="info">{t.upcoming}</Tag>}
                       </td>
@@ -151,9 +146,6 @@ export function TermsPage() {
             </table>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t px-[18px] py-3 text-[12.5px] text-muted-foreground">
               <span>{t.session(fmtDate(session.startDate), fmtDate(session.endDate))}</span>
-              {anyShare && Math.round(shareSum) !== 100 ? (
-                <span className="flex items-center gap-1.5 font-medium text-caution"><AlertTriangleIcon className="size-3.5" />{t.weightSum(Math.round(shareSum * 100) / 100)}</span>
-              ) : null}
             </div>
           </Card>
         </>
@@ -253,11 +245,8 @@ function TermDialog({ row, rows, onClose }: { row: TermRow | null; rows: readonl
   const [seq, setSeq] = useState(String(row?.sequenceNumber ?? nextSeq));
   const [start, setStart] = useState(row?.startDate ?? nextStart);
   const [end, setEnd] = useState(row?.endDate ?? activeSession?.endDate ?? "");
-  const [share, setShare] = useState(row?.weightage ? String(Number(row.weightage)) : "");
   const seqN = Number(seq);
   const seqTaken = rows.some((r) => r.id !== row?.id && r.sequenceNumber === seqN);
-  const shareN = share.trim() ? Number(share) : null;
-  const shareOk = shareN === null || (shareN > 0 && shareN <= 100);
   // The server refuses terms that share days; say which one before saving.
   const clash = start && end && end >= start ? rows.find((r) => r.id !== row?.id && start <= r.endDate && end >= r.startDate) : undefined;
   const datesOk = Boolean(start && end) && end >= start && !clash;
@@ -268,7 +257,6 @@ function TermDialog({ row, rows, onClose }: { row: TermRow | null; rows: readonl
       sequenceNumber: seqN,
       startDate: start,
       endDate: end,
-      ...(shareN !== null ? { weightage: String(shareN) } : {}),
     };
     try {
       if (row) {
@@ -293,7 +281,7 @@ function TermDialog({ row, rows, onClose }: { row: TermRow | null; rows: readonl
       body={activeSession ? t.session(fmtDate(activeSession.startDate), fmtDate(activeSession.endDate)) : undefined}
       confirm={row ? c.save : c.termForm.add}
       pending={create.isPending || update.isPending}
-      disabled={!name.trim() || !Number.isInteger(seqN) || seqN < 1 || seqTaken || !datesOk || !shareOk}
+      disabled={!name.trim() || !Number.isInteger(seqN) || seqN < 1 || seqTaken || !datesOk}
       onClose={onClose}
       onSubmit={() => void submit()}
     >
@@ -313,9 +301,6 @@ function TermDialog({ row, rows, onClose }: { row: TermRow | null; rows: readonl
           <input className={inputClass} type="date" value={end} min={start || activeSession?.startDate} max={activeSession?.endDate} onChange={(e) => setEnd(e.target.value)} />
         </Field>
       </div>
-      <Field label={c.termForm.weight} hint={c.termForm.weightHint} error={shareOk ? null : c.termForm.weightRange}>
-        <input className={cn(inputClass, "w-28")} type="number" min={1} max={100} step="0.01" placeholder={c.optional} value={share} onChange={(e) => setShare(e.target.value)} />
-      </Field>
     </DeskDialog>
   );
 }

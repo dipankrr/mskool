@@ -102,7 +102,6 @@ describe("term forms", () => {
     expect(errors.sequence).toBeDefined();
     expect(errors.startDate).toBeDefined();
     expect(errors.endDate).toBeDefined();
-    expect(errors.weightage).toBeUndefined(); // default 100 is valid
   });
 
   it("orders the dates", () => {
@@ -116,22 +115,12 @@ describe("term forms", () => {
     expect(errors.endDate).toBeDefined();
   });
 
-  it("bounds the weightage above zero", () => {
-    expect(
-      validateTermForm({ ...emptyTermForm(), name: "T", sequence: "1", startDate: "2025-04-01", endDate: "2025-06-30", weightage: "0" }).weightage,
-    ).toBeDefined();
-    expect(
-      validateTermForm({ ...emptyTermForm(), name: "T", sequence: "1", startDate: "2025-04-01", endDate: "2025-06-30", weightage: "33.5" }).weightage,
-    ).toBeUndefined();
-  });
-
-  it("sends the weightage as a fixed-point string", () => {
+  it("sends the term and its session", () => {
     const payload = termPayload(
-      { ...emptyTermForm(), name: "Term 1", sequence: "1", startDate: "2025-04-01", endDate: "2025-06-30", weightage: "33.5" },
+      { ...emptyTermForm(), name: "Term 1", sequence: "1", startDate: "2025-04-01", endDate: "2025-06-30" },
       "y1",
     );
-    expect(payload.weightage).toBe("33.50");
-    expect(payload.academicYearId).toBe("y1");
+    expect(payload).toEqual({ academicYearId: "y1", name: "Term 1", sequenceNumber: 1, startDate: "2025-04-01", endDate: "2025-06-30" });
   });
 });
 

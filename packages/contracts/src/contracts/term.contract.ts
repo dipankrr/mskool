@@ -33,11 +33,7 @@ export const createTermSchema = createInsertSchema(terms, {
   sequenceNumber: z.number().int().min(1).max(50),
   startDate: isoDate,
   endDate: isoDate,
-  // `weightage` stays the drizzle-zod-derived string (numeric columns read
-  // back as strings): the row-level bound is the database's
-  // `terms_weightage_range` CHECK, and the year-sums-to-100 rule is a soft
-  // invariant the term screen owns — see the schema comment for why no
-  // single-row constraint can hold it.
+  // `weightage` is unused (see the schema): no screen sends it.
 })
   .omit({
     id: true,

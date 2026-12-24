@@ -91,10 +91,7 @@ const YEAR_SCOPE_COLUMNS = {
 
 export class TermService {
   /**
-   * Creates a term for one academic year. The year-sum-of-weightage rule is
-   * deliberately not checked here (or anywhere in app code): it spans rows,
-   * so a pre-check would race, and the term screen owns it as a soft
-   * invariant — see the schema comment.
+   * Creates a term for one academic year.
    */
   async createTerm(scope: DataScope, input: CreateTermInput) {
     const schoolId = requireSchoolId(scope);

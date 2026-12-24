@@ -82,12 +82,7 @@ export function TermsScreen() {
           <EntityCard
             key={row.id}
             title={row.name}
-            meta={[
-              formatReadableDateRange(row.startDate, row.endDate),
-              copy.academic.terms.feeShare(Number(row.weightage)),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+            meta={formatReadableDateRange(row.startDate, row.endDate)}
             icon="calendar"
             onPress={
               canOpen

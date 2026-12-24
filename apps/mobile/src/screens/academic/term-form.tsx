@@ -236,20 +236,6 @@ function TermFormBody({
           disabled={!canWrite}
           testID="term-end"
         />
-        <FormField
-          label={copy.academic.terms.fields.weightage}
-          value={form.weightage}
-          onChangeText={(weightage) =>
-            set("weightage", weightage.replace(/[^\d.]/g, ""))
-          }
-          onBlur={() => touch("weightage")}
-          help={copy.academic.terms.fields.weightageHelp}
-          error={fieldError("weightage")}
-          keyboardType="decimal-pad"
-          maxLength={6}
-          editable={canWrite}
-          testID="term-weightage"
-        />
       </Card>
     </ScreenFrame>
   );

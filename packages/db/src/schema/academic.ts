@@ -605,7 +605,7 @@ export const promotionStatusEnum = pgEnum("promotion_status", [
  *
  * How the terms make the YEAR's result is an annual policy
  * (`annual_result_policies`, ADR-053), not a property of the term row;
- * `weightage` below is the FEE share only.
+ * `weightage` below is unused.
  *
  * A term's dates must sit INSIDE its parent year's dates. That is a
  * cross-table rule, which no CHECK constraint can express, so it lives in
@@ -637,13 +637,9 @@ export const terms = pgTable(
     startDate: date().notNull(),
     endDate: date().notNull(),
 
-    // This term's share of the year's FEES when installments are term-wise
-    // (fees-maths splitIntoBuckets). It never feeds the academic result - the
-    // annual policy owns that (ADR-053). (reference: DECIMAL(5,2)).
-    // All terms of a year summing to 100 is a SOFT invariant no single-row
-    // constraint can express: a CHECK that demanded it would make adding the
-    // second term impossible. The term UI owns the sum; the row-level bound
-    // is the terms_weightage_range CHECK below.
+    // UNUSED. It was the term's share of a yearly fee, until each term got its
+    // own amount on the fee plan (`fee_line_periods`). Nothing reads it for fees
+    // or results, and no screen shows it. Kept so old rows need no migration.
     weightage: numeric({ precision: 5, scale: 2 })
       .notNull()
       .default("100.00"),

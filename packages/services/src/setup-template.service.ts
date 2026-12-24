@@ -285,7 +285,7 @@ export const setupTemplateService = {
             sequenceNumber: i + 1,
             startDate: t.startDate,
             endDate: t.endDate,
-            // `terms.weightage` is the term's share of the year's FEES: an even split.
+            // `terms.weightage` is unused (see the schema): an even split.
             // The draft's weights belong to the final result, below.
             weightage: evenShare(i, draft.terms.length),
           });
