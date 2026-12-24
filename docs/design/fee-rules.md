@@ -66,9 +66,11 @@ happens to a service stopped and started again after "Create remaining months":
 the months in between stay cancelled and the student rides free.
 **Decide (#6):** a due cancelled by mistake can never come back.
 
-**R5. A created due keeps its price.** A due's `amount` never changes after it is
-created. Only its concession, discount, paid amount and status can change.
-**Holds** (ADR-058).
+**R5. A created due keeps its price, unless staff correct it.** Editing a plan never
+changes a due already made. Its `amount` changes only through "Correct their dues" or a
+move to another plan: shown first, never below what was paid, and the old price stays on
+the due (`price_history`). Otherwise only its concession, discount, paid amount and
+status can change. **Holds** (ADR-103).
 
 **R6. Concessions give exactly what was granted.** A percentage gives that share
 of each due it covers. A flat concession gives its amount spread over the dues it
@@ -265,6 +267,7 @@ ones the owner accepted on 2026-11-26; the rest are still open.
     the old structure's unpaid dues from that month are cancelled ("moved"), the
     new one's are created, and dues already paid stay at the old price. The
     difference is shown to staff, never charged or refunded by itself.
+    **Built** 2026-12-24 (ADR-103), except moving a whole plan's students at once.
 11. **Writes in a closed session** (R22). Which of waive, cancel a due, withdraw a
     concession and stop a service should still work after closing?
     *Suggestion:* none. Only bounce, reversal and refund, as ADR-058 says.

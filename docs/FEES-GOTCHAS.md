@@ -229,6 +229,16 @@ current model), ADR-009 and ADR-049 (ledger and collection),
 - **List inputs don't fit a REST body.** `payment.quote` has no OpenAPI meta for
   that reason. Paging inputs use `z.coerce.number()`.
 
+## Corrections (ADR-103)
+
+- **Which plan a month belongs to comes from `student_fee_assignments.plans`**, not only
+  `feeStructureId` (that is the latest one). Use `rowsOfPlans`, `billedFromPlan` and
+  `onOnePlan`; a query on `feeStructureId` alone misses students who moved.
+- **Previews are the real change, rolled back.** Don't write a second calculation for a screen:
+  the two would drift, and the save checks the total the person saw (`expected`).
+- **Reopening a due** (bounce, refund, restore, rejoin) must ask `leftBehindByMove` first.
+- **Fees check only reads.** A new way for a school to lose money quietly belongs there.
+
 ## Open
 
 - Promotion and carry-forward, gateway, receipt PDF, CSV import, class-wide

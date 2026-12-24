@@ -290,8 +290,10 @@ describe("a school's first year on mskool", () => {
     on("2027-05-01");
     await nightly(w.nextId);
     expect(await owes("Bina", w.nextId)).toBe(1600);
-    // The child nobody moved up isn't billed at all, and nothing says so yet.
+    // The child nobody moved up isn't billed at all, and Fees check says so.
     expect((await dues("Chitra", w.nextId)).length).toBe(0);
+    const noClass = (await feesCheckService.list(w.scope, w.nextId)).groups.find((g) => g.kind === "no_class");
+    expect(noClass?.items.map((i) => i.studentId)).toEqual([kids.Chitra!.id]);
     await clean();
   }, 60_000);
 });

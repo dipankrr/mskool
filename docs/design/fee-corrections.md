@@ -1,6 +1,7 @@
 # Fixing a wrong price or a wrong plan after billing
 
-Status: **draft for the owner, 2026-12-24. Nothing here is built.**
+Status: **built, 2026-12-24 (ADR-103)**, server, web and phone. The owner accepted the
+suggestions in section 4. Section 6 says where the build differs from this text.
 
 Two mistakes are easy to make in a school's first weeks, and today neither can be put right for
 more than one student at a time (tested 2026-12-24 on a local copy):
@@ -106,3 +107,17 @@ can't be retired" must read the list too. That is the risky part, so this one is
 2. Move to another plan.
 
 On the web and in the phone app for both.
+
+## 6. What the build does differently
+
+- **The same fee in the same month is repriced, not cancelled and made again.** A student can
+  have only one due per fee per month. A part-paid due takes the new price when that isn't below
+  what was paid; otherwise it stays and is listed.
+- **The start offered** is a period both plans begin, today or earlier. If there is none yet, the
+  preview gives the next day there will be one. A month the student was wholly away isn't offered.
+- **A bounce or refund after a move** doesn't bring an old-plan due back for a month the new plan
+  covers; it is cancelled as "moved".
+- **Dues marked "moved" can't be owed again one by one.** Moving the student back does it.
+- **After the session is closed**, the unpaid rest of an old-plan due stays in what was carried.
+- **Before you save** warnings came with it: an admission date that adds fees, removing a late fee
+  rule, retiring a fee type still charged, unticking a month that has dues.

@@ -4598,3 +4598,34 @@ the language. This replaces ADR-096's "Web text follows the desk language"; the 
 
 **Not done.** A language per parent. Attaching a PDF: a link cannot carry a file, so the receipt and
 report card go through the phone's Share menu. Homework on the web has no checking screen.
+
+---
+
+## ADR-103 - Fees check, correcting old dues, and moving a student to another plan
+
+**Context.** The 2026-12-24 audit found the fees code adding up, but two first-week mistakes had no way
+back for more than one student: a price typed wrong, and a child on the wrong plan. It also found states
+where nothing is broken and the school still loses money: a child nobody bills, a class with no plan, a
+month left unpriced. Design and edge cases: `docs/design/fee-corrections.md`.
+
+**Decision.**
+
+- **Fees check** (`fees.check`) lists those states with who, why and a link to the fix. It only reads. Staff
+  can mark one "meant to be like this"; it comes back if the facts change (a fingerprint).
+- **A due's price may change after billing**, which replaces ADR-058's "never", through two tools only:
+  *Correct their dues* and *Change plan*. Never below what was paid, never in a closed session, and the old
+  price, who and when stay on the due. Money received is never touched and the difference is never charged
+  or refunded by itself.
+- **A fee record holds a list of plans, each from a date** (`plans`), because one record per session is what
+  stops double billing. The planner reads each period from the plan that covers its start.
+- **A wrong class can be corrected after billing** when the fee choice is made in the same save.
+- **The preview is the real change rolled back**, and the save carries the total the person saw. If
+  something moved in between, it is refused and shown again.
+- **Edits that quietly move money ask first** (`fees.beforeEdit`).
+
+**Rejected.** Cancelling dues and making new ones: a student can have one due per fee per month, and part
+payments would have to be moved between them. Repricing by itself when a plan is edited: a price may be
+meant for new dues only.
+
+**Not done.** Moving every student of a plan at once. Moving a school to the next session is designed in
+`docs/design/next-session.md` and waits for the owner.
