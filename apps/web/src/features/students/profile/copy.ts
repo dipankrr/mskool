@@ -148,10 +148,6 @@ const profileCopyEn = {
       noWhatsapp: "No WhatsApp number for this parent. Copy the message and send it another way.",
       fail: "Couldn't make a code",
       done: "Done",
-      message: (p: { parent: string; student: string; school: string; phone: string; code: string; until: string; resets: boolean }) =>
-        p.resets
-          ? `Namaste${p.parent ? ` ${p.parent}` : ""},\nHere is your code to set a new password on the ${p.school} family app.\nOpen the app, tap Student / Parent, enter ${p.phone}, then tap "Forgot password?".\nCode: ${p.code} (works once, till ${p.until}).`
-          : `Namaste${p.parent ? ` ${p.parent}` : ""},\n${p.school} has added you to the family app for ${p.student}: homework, results, fees and attendance.\n1. Install the app and tap Student / Parent\n2. Enter your phone ${p.phone}\n3. Enter the code ${p.code}\nThe code works once, till ${p.until}.`,
     },
   },
 

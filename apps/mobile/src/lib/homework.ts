@@ -25,9 +25,9 @@ export type BankItemRow = Outputs["homework"]["bank"]["list"][number];
 export function formatMarks(value: string | number | null | undefined): string | null {
   if (value === null || value === undefined) return null;
   const text = String(value).trim();
-  if (text === "" || !/^-?d+(.d+)?$/.test(text)) return text;
+  if (text === "" || !/^-?\d+(\.\d+)?$/.test(text)) return text;
   if (!text.includes(".")) return text;
-  return text.replace(/.?0+$/, "");
+  return text.replace(/\.?0+$/, "");
 }
 
 /** The four types Give offers today; Quiz arrives with H4. */

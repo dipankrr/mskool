@@ -1,8 +1,10 @@
 "use client";
 
-import { CheckIcon, CopyIcon, MessageCircleIcon, StarIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, StarIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+
+import { WhatsAppIcon } from "@/components/whatsapp";
 
 import { ConfirmDialog } from "@/features/academics/desk/classes/dialogs";
 import { useActiveContext } from "@/features/session/active-context";
@@ -464,7 +466,7 @@ export function InviteDialog({ person, onClose }: { person: Pick<Person, "id" | 
               {copied ? c.copied : c.invite.copy}
             </button>
             <a className={btn.secSm} href={`https://wa.me/91${data.phone}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer">
-              <MessageCircleIcon />
+              <WhatsAppIcon className="text-[#128C4A]" />
               {c.invite.whatsapp}
             </a>
           </div>

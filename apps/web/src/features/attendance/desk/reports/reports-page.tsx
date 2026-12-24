@@ -7,6 +7,9 @@ import { toast } from "sonner";
 
 import { Card, Seg, Skeleton, Tabs, btn, td, th } from "@/features/fees/desk/ui";
 import { printHtml, toCsv } from "@/features/fees/desk/format";
+import { isLowAttendance } from "@repo/contracts/parent-messages";
+
+import { WhatsAppButton, WhatsAppIcon, WhatsAppQueue, useParentMessages } from "@/components/whatsapp";
 import { useActiveContext } from "@/features/session/active-context";
 import { intlLocale, monthStyle } from "@/lib/i18n";
 import { todayIso } from "@/lib/format";
@@ -75,9 +78,17 @@ function LowTab() {
     { enabled: Boolean(activeSession?.id) && has("student:read"), staleTime: 60_000 },
   );
   const openStudent = useOpenStudent();
+  const { m, school } = useParentMessages();
+  const [queue, setQueue] = useState(false);
   const rows = useMemo(() => [...(list.data?.rows ?? [])].sort((a, b) => (a.attendancePercent ?? 101) - (b.attendancePercent ?? 101)), [list.data]);
   if (!has("student:read")) return <Card className="p-8 text-center text-muted-foreground">{t.needsStudentRead}</Card>;
   const name = (r: (typeof rows)[number]) => [r.firstName, r.middleName, r.lastName].filter(Boolean).join(" ");
+  const textOf = (r: (typeof rows)[number]) =>
+    isLowAttendance(r.attendanceDays, pct)
+      ? m?.lowAttendance({ parent: r.guardian?.name, child: name(r), school, ...r.attendanceDays })
+      : m?.hello({ parent: r.guardian?.name, child: name(r), school });
+  // Session % also counts days nobody marked; only a child who truly stayed away is told so.
+  const low = rows.filter((r) => isLowAttendance(r.attendanceDays, pct));
   const exportCsv = () =>
     download(
       t.csvLow,
@@ -92,6 +103,7 @@ function LowTab() {
         <span className="text-[13px] font-semibold text-muted-foreground">{t.thresholdLabel}</span>
         <Seg label={t.thresholdLabel} value={below} onChange={setBelow} options={[{ value: "75", label: "75%" }, { value: "80", label: "80%" }, { value: "85", label: "85%" }]} />
         <div className="ml-auto flex gap-2">
+          <button type="button" className={btn.sec} onClick={() => setQueue(true)} disabled={!low.some((r) => r.guardian?.whatsapp)} title={rows.length && !low.some((r) => r.guardian?.whatsapp) ? t.noneToTell : undefined}><WhatsAppIcon />{attendanceCopy.today.messageAll}</button>
           <button type="button" className={btn.sec} onClick={exportCsv} disabled={!rows.length}><DownloadIcon />{t.export}</button>
         </div>
       </div>
@@ -141,7 +153,8 @@ function LowTab() {
                         <div><b className="block font-medium">{r.guardian.name}</b><span className="text-[12.5px] text-muted-foreground">{r.guardian.relation ?? ""}</span></div>
                       ) : <span className="text-faint">–</span>}
                     </td>
-                    <td className={cn(td, "text-right")}>
+                    <td className={cn(td, "text-right whitespace-nowrap")}>
+                      <WhatsAppButton digits={r.guardian?.whatsapp} name={r.guardian?.name} text={textOf(r)} className="align-middle" />
                       <Link href={`/attendance/register?section=${r.sectionId}`} className={cn(btn.ghostSm, "opacity-0 group-hover:opacity-100")}>{t.register}</Link>
                     </td>
                   </tr>
@@ -155,6 +168,11 @@ function LowTab() {
           <span className="ml-auto text-faint">{t.lowNote}</span>
         </div>
       </Card>
+      <WhatsAppQueue
+        open={queue}
+        onOpenChange={setQueue}
+        items={low.map((r) => ({ key: r.id, student: name(r), parent: r.guardian?.name ?? "", digits: r.guardian?.whatsapp ?? null, text: textOf(r) }))}
+      />
     </>
   );
 }

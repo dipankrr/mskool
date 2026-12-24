@@ -7,6 +7,7 @@ import { AppIcon } from "../../../components/app-icon";
 import { ThemedText } from "../../../components/themed-text";
 import { feesListCopy as words } from "../../../lib/fees-list-copy";
 import { formatMoney } from "../../../lib/money";
+import { WHATSAPP_GREEN, whatsappCopy } from "../../../lib/whatsapp";
 import { colors } from "../../../theme/brand-admin";
 import { fontSize, radius, spacing } from "../../../theme/tokens";
 import { classLabel, standing, type DueMonth, type Standing } from "./logic";
@@ -26,6 +27,7 @@ export const StudentFeeRow = memo(function StudentFeeRow({
   first,
   toCollect,
   onOpen,
+  onWhatsapp,
 }: {
   row: FeeRow;
   month: DueMonth | null;
@@ -34,6 +36,8 @@ export const StudentFeeRow = memo(function StudentFeeRow({
   /** Where a tap goes, for the screen reader. */
   toCollect: boolean;
   onOpen: (row: FeeRow) => void;
+  /** Browsing only: a family that owes gets WhatsApp where the arrow was. */
+  onWhatsapp?: (row: FeeRow) => void;
 }) {
   const state = standing(row, month);
   const place = classLabel(row.className, row.sectionName);
@@ -41,9 +45,17 @@ export const StudentFeeRow = memo(function StudentFeeRow({
   // The amount takes the right side, so someone also not billed says it here.
   const unbilled = !row.billed && state.kind === "due" ? words.notBilled : null;
 
+  const canMessage = Boolean(onWhatsapp && row.parentWhatsapp && state.kind === "due");
+  const messageLabel = whatsappCopy.label(row.parentName ?? "");
+
   return (
     <Pressable
       accessibilityRole="button"
+      // The row is one item to a screen reader, so the inner button is an action on it.
+      accessibilityActions={canMessage ? [{ name: "whatsapp", label: messageLabel }] : undefined}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === "whatsapp") onWhatsapp?.(row);
+      }}
       accessibilityLabel={[
         row.studentName,
         row.rollNumber ? words.roll(row.rollNumber) : null,
@@ -106,7 +118,20 @@ export const StudentFeeRow = memo(function StudentFeeRow({
           {state.kind === "due" ? formatMoney(state.amount) : standingText(state)}
         </ThemedText>
       </View>
-      <AppIcon name="chevronRight" size={16} color={colors.chevron} />
+      {canMessage ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={messageLabel}
+          hitSlop={4}
+          onPress={() => onWhatsapp?.(row)}
+          style={({ pressed }) => [styles.whatsapp, pressed ? styles.whatsappPressed : null]}
+          testID={`fees-list-whatsapp-${row.studentId}`}
+        >
+          <AppIcon name="whatsapp" size={20} color={WHATSAPP_GREEN} />
+        </Pressable>
+      ) : (
+        <AppIcon name="chevronRight" size={16} color={colors.chevron} />
+      )}
     </Pressable>
   );
 });
@@ -143,6 +168,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.field,
   },
   rollText: { fontVariant: ["tabular-nums"], textAlign: "center" },
+  whatsapp: {
+    width: 40,
+    height: 40,
+    marginRight: -spacing.xs,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.full,
+    backgroundColor: "#E3F7EA",
+  },
+  whatsappPressed: { opacity: 0.6 },
   who: { flex: 1, minWidth: 0 },
   name: { lineHeight: 19 },
   amount: { fontVariant: ["tabular-nums"] },

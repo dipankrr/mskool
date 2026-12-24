@@ -20,12 +20,14 @@ import { ErrorCard } from "../../../components/error-card";
 import { Skeleton } from "../../../components/skeleton";
 import { ThemedText } from "../../../components/themed-text";
 import { useActiveContext, useBranchMeta } from "../../../hooks/use-active-context";
+import { useParentMessages } from "../../../hooks/use-parent-messages";
 import { usePermissions } from "../../../hooks/use-permissions";
 import { useSessionOpen } from "../../../hooks/use-session-open";
 import { copy } from "../../../lib/copy";
 import { feesListCopy as words } from "../../../lib/fees-list-copy";
 import { formatMoney, isPositiveMoney } from "../../../lib/money";
 import { trpc } from "../../../lib/trpc";
+import { openWhatsapp } from "../../../lib/whatsapp";
 import { colors } from "../../../theme/brand-admin";
 import { radius, spacing } from "../../../theme/tokens";
 import { AnchoredMenu, ClassGrid, MenuRow, useAnchoredMenu } from "../../students/list/menu";
@@ -167,6 +169,17 @@ export function FeesListScreen() {
   }, [listKey]);
 
   // ── Actions ───────────────────────────────────────────────────────────
+  const { m, school } = useParentMessages();
+  const whatsappRow = useCallback(
+    (row: FeeRow) => {
+      if (!row.parentWhatsapp) return;
+      openWhatsapp(
+        row.parentWhatsapp,
+        m?.dues({ parent: row.parentName, child: row.studentName, school, amount: row.dueNow, since: row.oldestDueDate }),
+      );
+    },
+    [m, school],
+  );
   const openRow = useCallback(
     (row: FeeRow) => {
       if (opensCollect(row, mode, canCollect)) {
@@ -465,6 +478,7 @@ export function FeesListScreen() {
                 first={index === 0}
                 toCollect={opensCollect(item, mode, canCollect)}
                 onOpen={openRow}
+                onWhatsapp={mode === "collect" ? undefined : whatsappRow}
               />
             )}
             getItemLayout={(_, index) => ({ index, length: rowHeight, offset: rowHeight * index })}

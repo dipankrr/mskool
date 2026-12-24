@@ -461,6 +461,7 @@ export const examsCopyBn: Translation<ExamsCopyEn> = {
     print: "কার্ড প্রিন্ট",
     publishedState: (when) => `পাবলিশড ${when}`,
     notPublished: "পাবলিশ হয়নি",
+    whatsapp: "রেজাল্ট হোয়াটসঅ্যাপ",
     lockedState: "লক",
     lock: "পরীক্ষা লক",
     unlock: "আনলক",

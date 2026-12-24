@@ -306,6 +306,7 @@ const attendanceCopyEn = {
     guardian: "Guardian",
     register: "Register",
     lowCount: (n: number, pct: number) => `${n} ${n === 1 ? "student" : "students"} below ${pct}% · lowest first`,
+    noneToTell: "Nobody here with a WhatsApp number came on so few of the days marked. Session % also counts days nobody marked.",
     lowNote: "Late counts as present unless your settings say otherwise · half days don't",
     noneLow: (pct: number) => `Nobody is below ${pct}%.`,
     needsStudentRead: "You need access to students to see this list.",

@@ -153,6 +153,8 @@ export interface ClassResultView {
     card: CardData;
     cardDigest: string;
     /** Published, and this student's live result no longer matches their card. */
+    /** Families have a card for this result; false for one who joined after publishing. */
+    hasCard: boolean;
     cardDiffers: boolean;
     subjects: {
       subjectId: string;
@@ -362,6 +364,7 @@ export class ResultsV2Service {
         digest: hash({ cardDigest, ranks: o.ranks, incomplete: o.incomplete }),
         card,
         cardDigest,
+        hasCard: !!snap,
         cardDiffers: !!snap && snap.digest !== cardDigest,
         subjects: o.subjects.map((x, i) => ({
           subjectId: x.subjectId,

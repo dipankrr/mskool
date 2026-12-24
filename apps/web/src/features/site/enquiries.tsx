@@ -8,7 +8,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Textarea } from "@/components/ui/textarea";
-import { WhatsAppButton } from "@/components/whatsapp";
+import { WhatsAppButton, useParentMessages } from "@/components/whatsapp";
 import { PageHead } from "@/features/academics/desk/ui";
 import { btn, Card, Skeleton, Tabs } from "@/features/fees/desk/ui";
 import { useActiveContext } from "@/features/session/active-context";
@@ -72,6 +72,7 @@ function Row({ enquiry: e, school, canEdit }: { enquiry: inferRouterOutputs<AppR
     },
     onError: (error) => toast.error(errorMessage(error)),
   });
+  const { m } = useParentMessages();
   const changed = note.trim() !== (e.note ?? "");
   return (
     <li className="grid gap-3 border-b px-4 py-4 last:border-b-0 md:grid-cols-[minmax(0,1fr)_minmax(0,300px)]">
@@ -84,7 +85,7 @@ function Row({ enquiry: e, school, canEdit }: { enquiry: inferRouterOutputs<AppR
         {e.message ? <p className="mt-2 max-w-[60ch] rounded-[10px] bg-sunk px-3 py-2 text-sm whitespace-pre-wrap">{e.message}</p> : null}
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <a href={`tel:${e.phone}`} className={btn.secSm}><PhoneIcon /> <span className="tabular-nums">{e.phone}</span></a>
-          <WhatsAppButton look="labelled" digits={mobileDigits(e.phone)} name={e.parentName} text={t.hello(e.parentName, school)} />
+          <WhatsAppButton look="labelled" digits={mobileDigits(e.phone)} name={e.parentName} text={m?.enquiry({ parent: e.parentName, school })} />
           {has("student:create") && e.status !== "admitted" && e.status !== "closed" ? <Link href={`/students/new?enquiry=${e.id}`} className={btn.ghostSm}>{t.admit}</Link> : null}
         </div>
       </div>

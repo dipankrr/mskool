@@ -14,6 +14,7 @@ import { idCardRouter } from "./routers/id_card.router";
 import { publicSiteRouter } from "./routers/public_site.router";
 import { meRouter } from "./routers/me.router";
 import { deskReminderRouter, notificationRouter, notificationTextRouter, portalNotificationRouter } from "./routers/notification.router";
+import { parentMessageRouter } from "./routers/parent-message.router";
 import { payrollRouter } from "./routers/payroll.router";
 import { staffAttendanceRouter } from "./routers/staff-attendance.router";
 import { portalAccessRouter } from "./routers/portal-access.router";
@@ -121,6 +122,7 @@ export const appRouter = router({
   notifications: notificationRouter,
   portalNotifications: portalNotificationRouter,
   notificationText: notificationTextRouter,
+  parentMessage: parentMessageRouter,
   deskReminders: deskReminderRouter,
 });
 

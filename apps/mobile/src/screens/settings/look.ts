@@ -105,6 +105,8 @@ export const INDEX: IndexRow[] = [
   { id: "which", section: "notif", label: "What goes out", group: "Notifications", words: "notification push message turn off" },
   { id: "bangla", section: "notif", label: "Bangla dates in messages", group: "Notifications", words: "bangla bengali date" },
   { id: "wording", section: "notif", label: "Message wording", group: "Notifications", words: "template wording text" },
+  { id: "waLanguage", section: "notif", label: "Messages are in", group: "WhatsApp to parents", words: "whatsapp language bangla bengali english parents message" },
+  { id: "waWording", section: "notif", label: "What each message says", group: "WhatsApp to parents", words: "whatsapp wording template text message" },
   { id: "website", section: "notif", label: "School website", group: "Website", words: "website site public" },
   { id: "profile", section: "me", label: "Profile", group: "You", words: "name phone photo profile" },
   { id: "password", section: "me", label: "Password", group: "You", words: "password" },

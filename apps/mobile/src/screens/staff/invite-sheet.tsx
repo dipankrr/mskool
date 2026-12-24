@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Share, StyleSheet, View } from "react-native";
 
+import { whatsappLink } from "@repo/contracts/whatsapp";
+
 import { AppIcon } from "../../components/app-icon";
 import { CapsuleButton } from "../../components/capsule-button";
 import { FormSheet } from "../../components/form-sheet";
@@ -81,10 +83,10 @@ export function InviteSheet({
   async function whatsapp() {
     if (!data) return;
     setShareError(null);
-    const url = `whatsapp://send?phone=91${data.phone}&text=${encodeURIComponent(message)}`;
     try {
-      if (await Linking.canOpenURL(url)) await Linking.openURL(url);
-      else await Share.share({ message });
+      // A wa.me link opens the chat itself. Asking the phone first whether it
+      // has WhatsApp answers no on newer Androids and lost the number.
+      await Linking.openURL(whatsappLink(data.phone, message));
     } catch (cause) {
       setShareError(thrownMessage(cause));
     }

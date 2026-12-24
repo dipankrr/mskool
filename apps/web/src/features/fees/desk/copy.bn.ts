@@ -289,8 +289,6 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
       send: "অভিভাবককে WhatsApp-এ পাঠান",
       next: "পরের স্টুডেন্ট",
       nextFor: (first) => `এরপর: ${first}`,
-      sendText: (school, name, amount, receipt) =>
-        `${school}: ${name}-এর ${amount} জমা পেয়েছি। রসিদ ${receipt}। ধন্যবাদ।`,
     },
   },
 
@@ -423,6 +421,7 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
       remind: "রিমাইন্ডার পাঠান",
       whatsapp: "হোয়াটসঅ্যাপ",
       whatsappHint: "প্রতিটা পরিবারের হোয়াটসঅ্যাপ চ্যাট খুলবে, ফি-র রিমাইন্ডার লেখা থাকবে",
+      remindRow: "এই পরিবারকে অ্যাপে মনে করান",
       remindHint: "টিক দেওয়া যাদের এখন বাকি, তাদের পরিবারকে অ্যাপে নোটিফিকেশন যাবে",
       remindTitle: (n) => `${n} টি পরিবারকে ফি-র রিমাইন্ডার পাঠাবেন?`,
       remindBody: "যে পরিবারের অ্যাপ আছে, তারা পাবে “(সন্তানের নাম)-এর ফি বাকি। স্কুল অফিসে জমা দিন।” টাকার অঙ্ক দেখানো হয় না। একটা পরিবার দিনে একবারের বেশি রিমাইন্ডার পায় না; যাদের অ্যাপ নেই তারা কিছু পাবে না।",

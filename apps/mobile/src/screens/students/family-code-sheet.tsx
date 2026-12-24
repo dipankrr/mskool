@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Share, StyleSheet, View } from "react-native";
 
+import { parentMessages } from "@repo/contracts/parent-messages";
+import { whatsappLink } from "@repo/contracts/whatsapp";
+
 import { AppIcon } from "../../components/app-icon";
 import { CapsuleButton } from "../../components/capsule-button";
 import { FormSheet } from "../../components/form-sheet";
 import { ThemedText } from "../../components/themed-text";
 import { formatPhone } from "../../family/lib/sign-in";
+import { useParentMessages } from "../../hooks/use-parent-messages";
 import { copy } from "../../lib/copy";
 import { thrownMessage } from "../../lib/errors";
 import { trpc } from "../../lib/trpc";
@@ -15,36 +19,6 @@ import { radius, spacing } from "../../theme/tokens";
 /** "19 Feb" in the school's time. */
 function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
-}
-
-/** The WhatsApp message, written for the parent who receives it. */
-export function familyCodeMessage(input: {
-  parentName: string;
-  studentName: string;
-  schoolName: string;
-  phone: string;
-  code: string;
-  expiresAt: string;
-  resetsPassword: boolean;
-}): string {
-  const hello = `Namaste${input.parentName ? ` ${input.parentName}` : ""},`;
-  const until = shortDate(input.expiresAt);
-  if (input.resetsPassword) {
-    return [
-      hello,
-      `Here is your code to set a new password on the ${input.schoolName} family app.`,
-      `Open the app, tap Student / Parent, enter ${formatPhone(input.phone)}, then tap "Forgot password?".`,
-      `Code: ${input.code} (works once, till ${until}).`,
-    ].join("\n");
-  }
-  return [
-    hello,
-    `${input.schoolName} has added you to the family app for ${input.studentName}: homework, results, fees and attendance.`,
-    `1. Install the app and tap Student / Parent`,
-    `2. Enter your phone ${formatPhone(input.phone)}`,
-    `3. Enter the code ${input.code}`,
-    `The code works once, till ${until}.`,
-  ].join("\n");
 }
 
 /**
@@ -81,15 +55,25 @@ export function FamilyCodeSheet({
   }, []);
 
   const data = issue.data;
-  const message = data ? familyCodeMessage(data) : "";
+  // Never empty: the code is shown once. Without the branch's text, the built-in English.
+  const { m } = useParentMessages();
+  const message = data
+    ? (m ?? parentMessages({ language: "en", own: [] })).familyCode({
+        parent: data.parentName,
+        child: data.studentName,
+        school: data.schoolName,
+        phone: data.phone,
+        code: data.code,
+        expiresAt: data.expiresAt,
+        resetsPassword: data.resetsPassword,
+      })
+    : "";
 
   async function whatsapp() {
     if (!data?.whatsapp) return;
     setShareError(null);
-    const url = `whatsapp://send?phone=91${data.whatsapp}&text=${encodeURIComponent(message)}`;
     try {
-      if (await Linking.canOpenURL(url)) await Linking.openURL(url);
-      else await Share.share({ message });
+      await Linking.openURL(whatsappLink(data.whatsapp, message));
     } catch (cause) {
       setShareError(thrownMessage(cause));
     }

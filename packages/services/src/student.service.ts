@@ -1,6 +1,6 @@
 import { feesBillingService } from "./fees-billing.service";
 import { dueNowMonthEnd, dueNowSql } from "./fees-dashboard.service";
-import { attendancePercentSql, loadAttendanceSoFarContext } from "./attendance-to-date";
+import { attendanceDaysSql, attendancePercentSql, loadAttendanceSoFarContext } from "./attendance-to-date";
 import { storageService } from "./storage.service";
 import {
   atSchoolLevel,
@@ -18,6 +18,7 @@ import {
   type ScopeColumns,
 } from "@repo/authz";
 import type {
+  ParentContact,
   CreateStudentInput,
   StudentRosterInput,
   StudentRosterOutput,
@@ -160,6 +161,7 @@ type RosterFigures = {
   attendance: {
     visible: SQL;
     percent: SQL<number | null>;
+    days: SQL<StudentRosterRow["attendanceDays"]>;
     /** Today's mark. Null when today is outside the selected session. */
     today: SQL<StudentRosterRow["todayStatus"]> | null;
   } | null;
@@ -200,6 +202,7 @@ async function rosterFigures(
       ? {
           visible: studentsWithin(figureScopes.attendance, year),
           percent: attendancePercentSql(attendanceContext, students.id),
+          days: attendanceDaysSql(attendanceContext, students.id),
           today:
             session.startDate <= today && today <= session.endDate
               ? sql<StudentRosterRow["todayStatus"]>`(select ${dailyAttendanceStatus.status} from ${dailyAttendanceStatus} where ${dailyAttendanceStatus.studentId} = ${students.id} and ${dailyAttendanceStatus.academicYearId} = ${academicYearId} and ${dailyAttendanceStatus.date} = ${today})`
@@ -800,6 +803,22 @@ export class StudentService {
     return result.student;
   }
 
+  /**
+   * Who to WhatsApp about each of these students: their main parent, for the
+   * ones this caller may see. The rest are left out, not refused.
+   */
+  async parentContacts(scopes: DataScope[], input: { academicYearId: string; studentIds: string[] }): Promise<ParentContact[]> {
+    if (input.studentIds.length === 0) return [];
+    const { year, scopeFilter } = rosterSource(scopes, input.academicYearId);
+    const seen = await db
+      .select({ id: students.id })
+      .from(students)
+      .leftJoin(year, and(eq(year.studentId, students.id), eq(year.academicYearId, input.academicYearId)))
+      .where(and(inArray(students.id, input.studentIds), scopeFilter));
+    const parents = await mainParents([...new Set(seen.map((row) => row.id))]);
+    return [...parents].map(([studentId, p]) => ({ studentId, name: p.name, phone: p.phone, whatsapp: p.whatsapp }));
+  }
+
   /** One page of one Students tab view, for the selected year. */
   async listRoster(
     scopes: DataScope[],
@@ -888,6 +907,7 @@ export class StudentService {
         photo: photoObjectId ? (photos.get(photoObjectId) ?? null) : null,
         guardian: guardianOf.get(row.id) ?? null,
         attendancePercent: figuresOf.get(row.id)?.attendancePercent ?? null,
+        attendanceDays: figuresOf.get(row.id)?.attendanceDays ?? null,
         todayStatus: figuresOf.get(row.id)?.todayStatus ?? null,
         dues: figuresOf.get(row.id)?.dues ?? null,
         // A student who has gone is described by how they left, even in an older
@@ -909,10 +929,10 @@ export class StudentService {
     academicYearId: string,
     figures: RosterFigures,
     year: YearEnrollment,
-  ): Promise<Map<string, Pick<StudentRosterRow, "attendancePercent" | "todayStatus" | "dues">>> {
+  ): Promise<Map<string, Pick<StudentRosterRow, "attendancePercent" | "attendanceDays" | "todayStatus" | "dues">>> {
     const out = new Map<
       string,
-      Pick<StudentRosterRow, "attendancePercent" | "todayStatus" | "dues">
+      Pick<StudentRosterRow, "attendancePercent" | "attendanceDays" | "todayStatus" | "dues">
     >();
     if (studentIds.length === 0 || (!figures.attendance && !figures.fees)) return out;
     const { attendance, fees } = figures;
@@ -922,6 +942,9 @@ export class StudentService {
         attendancePercent: attendance
           ? sql<number | null>`case when ${attendance.visible} then ${attendance.percent} end`
           : sql<number | null>`null::int`,
+        attendanceDays: attendance
+          ? sql<StudentRosterRow["attendanceDays"]>`case when ${attendance.visible} then ${attendance.days} end`
+          : sql<StudentRosterRow["attendanceDays"]>`null::json`,
         todayStatus: attendance?.today
           ? sql<
               StudentRosterRow["todayStatus"]
@@ -944,6 +967,7 @@ export class StudentService {
     for (const row of rows) {
       out.set(row.id, {
         attendancePercent: row.attendancePercent === null ? null : Number(row.attendancePercent),
+        attendanceDays: row.attendanceDays,
         todayStatus: row.todayStatus,
         dues:
           row.duesVisible && row.duesAmount !== null

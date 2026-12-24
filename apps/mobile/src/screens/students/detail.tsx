@@ -13,8 +13,9 @@ import { Notice } from "../../components/notice";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
-import { useActiveBranchName, useActiveContext } from "../../hooks/use-active-context";
+import { useActiveContext } from "../../hooks/use-active-context";
 import { whatsappDigits } from "@repo/contracts/whatsapp";
+import { useParentMessages } from "../../hooks/use-parent-messages";
 import { openWhatsapp, whatsappCopy } from "../../lib/whatsapp";
 import { usePermissions } from "../../hooks/use-permissions";
 import { Alert } from "../../lib/alert";
@@ -110,7 +111,7 @@ type TileSpec = {
 export function StudentDetailScreen() {
   const { studentId } = useLocalSearchParams<{ studentId?: string }>();
   const { organizationId, schoolId, academicYear, ready } = useActiveContext();
-  const branchName = useActiveBranchName() ?? "";
+  const messages = useParentMessages();
   const { has, hasAny } = usePermissions();
   const insets = useSafeAreaInsets();
 
@@ -263,10 +264,10 @@ export function StudentDetailScreen() {
   const guardiansLoaded = !guardiansQuery.isPending;
   const firstContact = guardians.find((g) => g.isPrimary) ?? guardians[0];
   const whatsappTextFor = (parent: string) =>
-    whatsappCopy.hello({
+    messages.m?.hello({
       parent,
-      student: [student.firstName, student.lastName].filter(Boolean).join(" "),
-      school: branchName,
+      child: [student.firstName, student.lastName].filter(Boolean).join(" "),
+      school: messages.school,
     });
   const age = ageInYears(student.dateOfBirth, today);
   const left = student.status === "inactive" || (status ? hasLeft(status) : false);

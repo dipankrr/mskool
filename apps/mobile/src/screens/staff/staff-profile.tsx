@@ -13,6 +13,7 @@ import { useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { thrownMessage } from "../../lib/errors";
 import { trpc } from "../../lib/trpc";
+import { openWhatsapp } from "../../lib/whatsapp";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
 import { PhotoSourceSheet } from "../students/student-photo";
@@ -193,7 +194,7 @@ export function StaffProfileScreen({ id }: { id: string }) {
           label="WhatsApp"
           tint="#E3F7EA"
           fg="#1DA851"
-          onPress={() => data.phone && void Linking.openURL(`whatsapp://send?phone=91${data.phone}`)}
+          onPress={() => data.phone && openWhatsapp(data.phone)}
           disabled={!data.phone}
         />
         <Action

@@ -226,6 +226,24 @@ const settingsCopyEn = {
       long: (max: number) => `Keep it to ${max} characters.`,
     },
   },
+
+  whatsapp: {
+    title: "WhatsApp messages",
+    sub: (branch: string) => `What a WhatsApp from ${branch} to a parent says when staff open it`,
+    language: "Messages to parents are in",
+    languageHint: "Used by everyone at this branch, on the web and the phone app. The language of your own screen doesn't change it.",
+    languages: { en: "English", bn: "বাংলা" },
+    languageSaved: (name: string) => `Messages to parents are now in ${name}`,
+    copyBody: (branch: string) => `This branch's language and its own messages are replaced with ${branch}'s. Messages written here are lost.`,
+    custom: "Your words",
+    editIn: (language: string) => `In ${language}`,
+    optional: "This line is left out when there is nothing to show.",
+    note: "mskool doesn't send this. It opens the parent's chat in the staff member's own WhatsApp with this text, and they can still change it before pressing Send.",
+    errors: {
+      empty: "Write the message.",
+      missing: (name: string) => `Keep {${name}}, the message is no use without it.`,
+    },
+  },
 };
 
 export type SettingsCopyEn = typeof settingsCopyEn;

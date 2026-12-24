@@ -4,7 +4,7 @@ import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import { ChevronDownIcon, DownloadIcon, MoreHorizontalIcon, PlusIcon, PrinterIcon, SearchIcon } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -14,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { WhatsAppButton, useParentContacts, useParentMessages } from "@/components/whatsapp";
 import { Text } from "@/features/students/profile/fields";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
@@ -68,6 +69,8 @@ export function ReceiptsPage() {
   };
   const list = trpc.fees.dashboard.receipts.useQuery(input, { enabled: Boolean(yearId) && has("fee_payment:read"), placeholderData: (prev) => prev, staleTime: 30 * 1000 });
   const data = list.data;
+  const { m, school } = useParentMessages();
+  const parents = useParentContacts(yearId, useMemo(() => (data?.rows ?? []).map((r) => r.studentId), [data]));
   const [dialog, setDialog] = useState<{ action: Action; row: Row } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const can = { approve: has("fee_payment:approve"), refund: has("fee_refund:create"), collect: has("fee_payment:create") };
@@ -328,6 +331,14 @@ export function ReceiptsPage() {
                       </td>
                       <td className={cn(td, "pr-3 text-right")}>
                         <div className="flex justify-end gap-1">
+                          {/* No receipt goes out for money that did not come. */}
+                          {undone ? null : (
+                            <WhatsAppButton
+                              digits={parents.get(r.studentId)?.whatsapp}
+                              name={parents.get(r.studentId)?.name}
+                              text={m?.receipt({ parent: parents.get(r.studentId)?.name, child: r.studentName, school, amount: r.totalAmount, receipt: r.receiptNumber, date: r.paymentDate })}
+                            />
+                          )}
                           <button
                             type="button"
                             className={btn.iconSm}

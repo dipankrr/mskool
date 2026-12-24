@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { isLowAttendance } from "@repo/contracts/parent-messages";
+
 import { Avatar } from "../../components/avatar";
 import { BottomSheetModal } from "../../components/bottom-sheet";
 import { SheetScrollView } from "../../components/sheet-scroll-view";
@@ -8,13 +10,15 @@ import { CapsuleButton } from "../../components/capsule-button";
 import { SectionLabel } from "../../components/section-label";
 import { StatusMeter } from "../../components/status-meter";
 import { ThemedText } from "../../components/themed-text";
+import { useParentContacts, useParentMessages } from "../../hooks/use-parent-messages";
 import { copy } from "../../lib/copy";
+import { openWhatsapp, whatsappCopy } from "../../lib/whatsapp";
 import { colors } from "../../theme/brand-admin";
 import type { Tone } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
 import type { RosterEntry } from "./roster";
 import { StudentAttendanceMap } from "./student-attendance-map";
-import { formatPercent, markedDaysForRow, presentSharePercent } from "./summary";
+import { attendedDays, formatPercent, markedDaysForRow, presentSharePercent } from "./summary";
 import type { SummaryRow } from "./summary";
 
 /**
@@ -48,6 +52,9 @@ export function StudentSummarySheet({
     }
   }, [visible]);
 
+  const { m, school } = useParentMessages();
+  const parent = useParentContacts(entry ? [entry.studentId] : [], visible).get(entry?.studentId ?? "");
+
   if (!entry) {
     return null;
   }
@@ -58,6 +65,13 @@ export function StudentSummarySheet({
   const coverageWidth = coverage <= 0 ? 0 : Math.min(100, Math.max(coverage, 4));
   const official = row ? formatPercent(row.attendancePercentage) : "—";
   const share = row ? formatPercent(presentSharePercent(row)) : "—";
+
+  // Came on under 75% of the days marked, the line schools hold exams to: the message is about attendance.
+  const days = row ? { attended: attendedDays(row), marked } : null;
+  const who = { parent: parent?.name, child: entry.name, school };
+  const text =
+    isLowAttendance(days) ? m?.lowAttendance({ ...who, ...days }) : m?.hello(who);
+  const digits = parent?.whatsapp;
 
   const metrics: { label: string; value: number; tone: Tone }[] = row
     ? [
@@ -195,6 +209,16 @@ export function StudentSummarySheet({
           </View>
         )}
 
+        {digits ? (
+          <CapsuleButton
+            title={whatsappCopy.tellFamily}
+            icon="whatsapp"
+            size="compact"
+            onPress={() => openWhatsapp(digits, text)}
+            style={styles.close}
+            testID="summary-detail-whatsapp"
+          />
+        ) : null}
         <CapsuleButton
           title={copy.attendance.summary.detail.close}
           variant="secondary"

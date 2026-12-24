@@ -250,3 +250,32 @@ export const notificationTemplates = pgTable(
   },
   (t) => [uniqueIndex("notification_templates_uq").on(t.schoolId, t.kind, t.textCase)],
 );
+
+/**
+ * A BRANCH'S OWN WHATSAPP MESSAGES TO PARENTS (Settings → WhatsApp messages,
+ * ADR-102). One row per message kind and language; no row means the built-in
+ * text in @repo/contracts/parent-messages. mskool sends nothing: this is only
+ * the text a staff member's WhatsApp opens with. Reset deletes the row.
+ */
+export const parentMessageTemplates = pgTable(
+  "parent_message_templates",
+  {
+    id: uuid().primaryKey().default(sql`uuidv7()`),
+    organizationId: uuid()
+      .notNull()
+      .references(() => organizations.id),
+    schoolId: uuid()
+      .notNull()
+      .references(() => schools.id),
+    kind: varchar({ length: 32 }).notNull(),
+    language: varchar({ length: 2 }).notNull(),
+    body: varchar({ length: 1000 }).notNull(),
+    updatedBy: text().references(() => user.id),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [uniqueIndex("parent_message_templates_uq").on(t.schoolId, t.kind, t.language)],
+);

@@ -3,9 +3,10 @@
 import type { MadeFamilyCode } from "@repo/contracts";
 import { CheckIcon, PrinterIcon, ReceiptIcon, UserPlusIcon, UserRoundIcon } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
+import { WhatsAppButton, useParentContacts, useParentMessages } from "@/components/whatsapp";
 import { useActiveContext } from "@/features/session/active-context";
 import { formatIsoDate } from "@/lib/format";
 import { compareMoney, formatMoney } from "@/lib/money";
@@ -30,7 +31,10 @@ export type Admitted = {
  * the slip asks to collect first so it can carry the receipt.
  */
 export function AdmissionDone({ admitted, onAnother }: { admitted: Admitted; onAnother: () => void }) {
-  const { scopeArgs, has } = useActiveContext();
+  const { scopeArgs, has, activeSession } = useActiveContext();
+  const { m, school } = useParentMessages();
+  const contacts = useParentContacts(activeSession?.id ?? "", useMemo(() => [admitted.id], [admitted.id]), admitted.familyCount > 0);
+  const parent = contacts.get(admitted.id);
   const summary = trpc.student.admissionSlip.summary.useQuery(
     { ...scopeArgs(), studentId: admitted.id },
     { staleTime: 0, refetchOnWindowFocus: true },
@@ -132,7 +136,7 @@ export function AdmissionDone({ admitted, onAnother }: { admitted: Admitted; onA
                 {document.isPending ? t.done.printing : t.done.printAnyway}
               </button>
               <Link
-                href={`/fees/collect?studentId=${admitted.id}`}
+                href={`/fees/collect?student=${admitted.id}`}
                 className={cn(buttonVariants({ variant: "outline" }), "border-transparent")}
               >
                 <ReceiptIcon data-icon="inline-start" />
@@ -153,6 +157,13 @@ export function AdmissionDone({ admitted, onAnother }: { admitted: Admitted; onA
         </div>
 
         <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <WhatsAppButton
+            look="labelled"
+            digits={parent?.whatsapp}
+            name={parent?.name}
+            text={m?.admission({ parent: parent?.name, child: admitted.name, school, admissionNumber: admitted.admissionNumber, className: admitted.placement })}
+            className="mr-auto h-9 px-3.5 text-sm"
+          />
           <Link href={`/students/${admitted.id}`} className={buttonVariants({ variant: "outline" })}>
             <UserRoundIcon data-icon="inline-start" />
             {t.done.profile}

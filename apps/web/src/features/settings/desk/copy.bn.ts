@@ -222,4 +222,22 @@ export const settingsCopyBn: Translation<SettingsCopyEn> = {
       long: (max: number) => `${max} অক্ষরের মধ্যে রাখুন।`,
     },
   },
+
+  whatsapp: {
+    title: "হোয়াটসঅ্যাপ মেসেজ",
+    sub: (branch: string) => `${branch} থেকে অভিভাবকের হোয়াটসঅ্যাপ খুললে কী লেখা থাকবে`,
+    language: "অভিভাবকদের মেসেজ যাবে",
+    languageHint: "এই ব্রাঞ্চের সবার জন্য, ওয়েব আর ফোন অ্যাপ দুটোতেই। আপনার নিজের স্ক্রিনের ভাষায় এটা বদলায় না।",
+    languages: { en: "English", bn: "বাংলা" },
+    languageSaved: (name: string) => `অভিভাবকদের মেসেজ এখন ${name}-তে`,
+    copyBody: (branch: string) => `এই ব্রাঞ্চের ভাষা আর নিজের মেসেজ সব ${branch}-এর মতো হয়ে যাবে। এখানে লেখা মেসেজ মুছে যাবে।`,
+    custom: "নিজের লেখা",
+    editIn: (language: string) => `${language}-তে`,
+    optional: "দেখানোর কিছু না থাকলে এই লাইনটা বাদ যাবে।",
+    note: "mskool এটা নিজে পাঠায় না। স্টাফের নিজের হোয়াটসঅ্যাপে অভিভাবকের চ্যাট এই লেখা সহ খোলে, সেন্ড টেপার আগে সেখানেও বদলানো যায়।",
+    errors: {
+      empty: "মেসেজটা লিখুন।",
+      missing: (name: string) => `{${name}} রাখুন, এটা ছাড়া মেসেজের মানে থাকে না।`,
+    },
+  },
 };

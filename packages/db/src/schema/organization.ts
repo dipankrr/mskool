@@ -140,6 +140,8 @@ export const schools = pgTable(
     // `notificationsOff` are never sent to this branch.
     notificationBanglaDates: boolean().notNull().default(false),
     notificationsOff: text().array().notNull().default(sql`'{}'::text[]`),
+    // The language staff WhatsApp parents in, "en" or "bn" (ADR-102).
+    parentMessageLanguage: varchar({ length: 2 }).notNull().default("en"),
 
     isActive: boolean().notNull().default(true),
 
