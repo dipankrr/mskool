@@ -6,6 +6,9 @@ import { ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-reac
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { isLowAttendance } from "@repo/contracts/parent-messages";
+
+import { WhatsAppButton, useParentMessages } from "@/components/whatsapp";
 import { useActiveContext } from "@/features/session/active-context";
 import { intlLocale, monthStyle } from "@/lib/i18n";
 import { todayIso } from "@/lib/format";
@@ -64,7 +67,15 @@ function Body({ s }: { s: SheetStudent }) {
   const rows = summary.data ?? [];
   const session = rows.find((r) => r.periodType === "annual") ?? null;
   const months = rows.filter((r) => r.periodType === "monthly").sort((a, b) => (a.year ?? 0) - (b.year ?? 0) || (a.month ?? 0) - (b.month ?? 0));
-  const pct = roster.data?.rows.find((r) => r.id === s.studentId)?.attendancePercent ?? null;
+  const inRoster = roster.data?.rows.find((r) => r.id === s.studentId);
+  const pct = inRoster?.attendancePercent ?? null;
+  const guardian = inRoster?.guardian;
+  const { m, school } = useParentMessages();
+  // Came on under 75% of the days marked: the message is about attendance.
+  const text =
+    isLowAttendance(inRoster?.attendanceDays)
+      ? m?.lowAttendance({ parent: guardian?.name, child: s.name, school, ...inRoster.attendanceDays })
+      : m?.hello({ parent: guardian?.name, child: s.name, school });
   const counts: Record<MarkStatus, number> = {
     present: session?.daysPresent ?? 0,
     late: session?.daysLate ?? 0,
@@ -94,7 +105,8 @@ function Body({ s }: { s: SheetStudent }) {
           <DialogTitle className="truncate text-lg font-semibold">{s.name}</DialogTitle>
           <div className="text-[13px] text-muted-foreground">{s.sectionLabel} · {activeSession?.name}</div>
         </div>
-        <Link href={`/students/${s.studentId}`} className="ml-auto inline-flex items-center gap-1 text-[13px] font-semibold text-primary-strong hover:underline">
+        <WhatsAppButton digits={guardian?.whatsapp} name={guardian?.name} text={text} className="ml-auto" />
+        <Link href={`/students/${s.studentId}`} className="first-of-type:ml-auto inline-flex items-center gap-1 text-[13px] font-semibold text-primary-strong hover:underline">
           {t.profile}
           <ExternalLinkIcon className="size-3.5" />
         </Link>

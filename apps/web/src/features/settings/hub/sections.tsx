@@ -117,6 +117,7 @@ export const INDEX: readonly { id: string; section: SectionId; label: string; kw
   { id: "which", section: "notif", label: r.which, kw: "notification push message turn off" },
   { id: "bangla", section: "notif", label: r.bangla, kw: "bangla bengali date" },
   { id: "wording", section: "notif", label: r.wording, kw: "template wording text message" },
+  { id: "whatsapp", section: "notif", label: r.whatsapp, kw: "whatsapp message parents language bangla template wording reminder" },
   { id: "website", section: "notif", label: r.website, kw: "website site public" },
   { id: "profile", section: "me", label: r.profile, kw: "profile role" },
   { id: "password", section: "me", label: r.password, kw: "password" },
@@ -610,11 +611,12 @@ function PayrollSection() {
 /* ------------------------------ Notifications ------------------------------ */
 
 function NotifSection() {
-  const { scopeArgs, has, schoolId } = useActiveContext();
+  const { organizationId, scopeArgs, has, schoolId } = useActiveContext();
   const { branch, run } = useSaved();
   const utils = trpc.useUtils();
   const admin = has("school_settings:update");
   const q = trpc.notificationText.get.useQuery(scopeArgs(), { enabled: Boolean(schoolId) && admin });
+  const wa = trpc.parentMessage.get.useQuery({ organizationId, schoolId: schoolId ?? "" }, { enabled: Boolean(schoolId) && admin });
   const setBangla = trpc.notificationText.setBanglaDates.useMutation();
   return (
     <>
@@ -633,6 +635,11 @@ function NotifSection() {
             />
           ) : null}
           <Row id="wording" kind="page" icon={MessageSquareTextIcon} label={r.wording} href="/notification-settings" />
+        </Group>
+      ) : null}
+      {admin ? (
+        <Group title={t.groups.whatsapp} branch={branch}>
+          <Row id="whatsapp" kind="page" icon={MessageSquareTextIcon} label={r.whatsapp} value={wa.data ? r.whatsappValue[wa.data.language] : null} href="/whatsapp-messages" />
         </Group>
       ) : null}
       {has("public_site:read") ? (

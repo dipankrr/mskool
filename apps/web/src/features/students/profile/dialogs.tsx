@@ -1,8 +1,11 @@
 "use client";
 
 import type { FamilyCodeIssued, UpdateStudentInput } from "@repo/contracts";
+import { parentMessages } from "@repo/contracts/parent-messages";
 import { whatsappLink } from "@repo/contracts/whatsapp";
-import { CheckIcon, CopyIcon, MessageCircleIcon } from "lucide-react";
+
+import { WhatsAppIcon, useParentMessages } from "@/components/whatsapp";
+import { CheckIcon, CopyIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -715,15 +718,17 @@ export function FamilyCodeDialog({
   const until = data
     ? new Date(data.expiresAt).toLocaleDateString(intlLocale, { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })
     : "";
+  // Never empty: the code is on screen once. Without the branch's text, the built-in English.
+  const { m } = useParentMessages();
   const message = data
-    ? c.family.code.message({
+    ? (m ?? parentMessages({ language: "en", own: [] })).familyCode({
         parent: data.parentName,
-        student: data.studentName,
+        child: data.studentName,
         school: data.schoolName,
-        phone,
+        phone: data.phone,
         code: data.code,
-        until,
-        resets: data.resetsPassword,
+        expiresAt: data.expiresAt,
+        resetsPassword: data.resetsPassword,
       })
     : "";
   const copy = async () => {
@@ -767,7 +772,7 @@ export function FamilyCodeDialog({
             </button>
             {data.whatsapp ? (
               <a className={btn.secSm} href={whatsappLink(data.whatsapp, message)} target="_blank" rel="noreferrer">
-                <MessageCircleIcon />
+                <WhatsAppIcon className="text-[#128C4A]" />
                 {c.family.code.whatsapp}
               </a>
             ) : null}

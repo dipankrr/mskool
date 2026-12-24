@@ -1,7 +1,7 @@
 "use client";
 
 import type { MadeFamilyCode } from "@repo/contracts";
-import { WhatsAppButton, useSchoolName, waCopy } from "@/components/whatsapp";
+import { WhatsAppButton, useParentMessages } from "@/components/whatsapp";
 import { whatsappDigits } from "@repo/contracts/whatsapp";
 import { intlLocale } from "@/lib/i18n";
 import {
@@ -995,7 +995,7 @@ function Family({
   refresh: () => Promise<void>;
 }) {
   const { scopeArgs } = useActiveContext();
-  const schoolName = useSchoolName();
+  const { m, school } = useParentMessages();
   const st = data.student.data;
   const studentName = st ? [st.firstName, st.middleName, st.lastName].filter(Boolean).join(" ") : "";
   const [detaching, setDetaching] = useState<Guardian | null>(null);
@@ -1085,7 +1085,7 @@ function Family({
                           look="tile"
                           digits={whatsappDigits(g)}
                           name={gname}
-                          text={waCopy.hello({ parent: gname, student: studentName, school: schoolName })}
+                          text={m?.hello({ parent: gname, child: studentName, school })}
                         />
                       </div>
                       <div className="mt-2 ml-12 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">

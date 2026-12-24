@@ -329,7 +329,6 @@ const siteCopyEn = {
     noteSaved: "Note saved.",
     call: "Call",
     whatsapp: "WhatsApp",
-    hello: (parent: string, school: string) => `Hello ${parent}, this is ${school}. You asked about admission on our website.`,
     admit: "Admit student",
     more: "Show more",
     waiting: (n: number) => `${n} new`,

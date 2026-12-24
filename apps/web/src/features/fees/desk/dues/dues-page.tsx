@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRightIcon, ArrowUpDownIcon, CheckIcon, DownloadIcon, PhoneIcon, PrinterIcon, SearchIcon, SendIcon, XIcon } from "lucide-react";
+import { BellIcon, ArrowRightIcon, ArrowUpDownIcon, CheckIcon, DownloadIcon, PhoneIcon, PrinterIcon, SearchIcon, SendIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -24,7 +24,7 @@ import { ClassPicker, SectionPicker } from "@/features/students/desk-list/class-
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
-import { WhatsAppButton, WhatsAppIcon, WhatsAppQueue, useSchoolName, waCopy } from "@/components/whatsapp";
+import { WhatsAppButton, WhatsAppIcon, WhatsAppQueue, useParentMessages } from "@/components/whatsapp";
 
 import { feesCopy } from "../copy";
 import { downloadText, initials, paise, printHtml, rupees, rupeesOf, shortDate, toCsv } from "../format";
@@ -130,7 +130,7 @@ export function DuesPage() {
   const rows = data?.rows ?? [];
   const tickedRows = rows.filter((r) => ticked.has(r.studentId));
   const [waQueue, setWaQueue] = useState(false);
-  const schoolName = useSchoolName();
+  const { m, school } = useParentMessages();
   const allTicked = rows.length > 0 && rows.every((r) => ticked.has(r.studentId));
   const owingTotal = data ? data.aging.reduce((acc, a) => acc + paise(a.amount), 0n) : 0n;
   const owingCount = data?.tabs.owes ?? 0;
@@ -414,7 +414,7 @@ export function DuesPage() {
                 </tr>
               ) : (
                 rows.map((row, i) => (
-                  <DueRow key={row.studentId} row={row} hue={HUES[i % HUES.length]!} view={view} on={ticked.has(row.studentId)} onTick={() => toggle(row.studentId)} canCollect={has("fee_payment:create")} labels={(data?.months ?? []).map((m) => m.label)} />
+                  <DueRow key={row.studentId} row={row} hue={HUES[i % HUES.length]!} view={view} on={ticked.has(row.studentId)} onTick={() => toggle(row.studentId)} canCollect={has("fee_payment:create")} onRemind={() => setRemindIds([row.studentId])} labels={(data?.months ?? []).map((m) => m.label)} />
                 ))
               )}
             </tbody>
@@ -456,13 +456,7 @@ export function DuesPage() {
             student: r.studentName,
             parent: r.parentName ?? "",
             digits: r.parentWhatsapp,
-            text: waCopy.dues({
-              parent: r.parentName ?? "",
-              student: r.studentName,
-              school: schoolName,
-              amount: rupees(r.dueNow),
-              since: r.oldestDueDate ? shortDate(r.oldestDueDate) : null,
-            }),
+            text: m?.dues({ parent: r.parentName, child: r.studentName, school, amount: r.dueNow, since: r.oldestDueDate }),
           }))}
       />
       {remindIds ? (
@@ -521,6 +515,7 @@ function DueRow({
   on,
   onTick,
   canCollect,
+  onRemind,
   labels,
 }: {
   row: Row;
@@ -529,12 +524,13 @@ function DueRow({
   on: boolean;
   onTick: () => void;
   canCollect: boolean;
+  onRemind: () => void;
   labels: string[];
 }) {
   const owes = paise(row.dueNow) > 0n;
   const overdue = paise(row.overdue) > 0n;
   const months = row.monthStates ?? [];
-  const schoolName = useSchoolName();
+  const { m, school } = useParentMessages();
   return (
     <tr className={cn("group hover:[&>td]:bg-sunk", on && "[&>td]:bg-[#F1F8F4] hover:[&>td]:bg-[#F1F8F4]")}>
       <td className={cn(td, "pr-0")}>
@@ -601,25 +597,26 @@ function DueRow({
               <PhoneIcon aria-hidden />
             </a>
           ) : null}
-          <WhatsAppButton
-            digits={row.parentWhatsapp}
-            name={row.parentName ?? ""}
-            text={
-              owes
-                ? waCopy.dues({
-                    parent: row.parentName ?? "",
-                    student: row.studentName,
-                    school: schoolName,
-                    amount: rupees(row.dueNow),
-                    since: row.oldestDueDate ? shortDate(row.oldestDueDate) : null,
-                  })
-                : undefined
-            }
-          />
+          {owes ? (
+            <button type="button" onClick={onRemind} className={btn.iconSm} title={t.bulk.remindRow} aria-label={t.bulk.remindRow}>
+              <BellIcon aria-hidden />
+            </button>
+          ) : null}
           <Link href={`/fees/students/${row.studentId}`} className={btn.iconSm} title={t.feePage} aria-label={t.feePage}>
             <ArrowRightIcon aria-hidden />
           </Link>
         </span>{" "}
+        {/* Always in view, unlike Call: it is how most families are reached. */}
+        <WhatsAppButton
+          digits={row.parentWhatsapp}
+          name={row.parentName ?? ""}
+          text={
+            owes
+              ? m?.dues({ parent: row.parentName, child: row.studentName, school, amount: row.dueNow, since: row.oldestDueDate })
+              : m?.hello({ parent: row.parentName, child: row.studentName, school })
+          }
+          className="align-middle"
+        />{" "}
         {canCollect && owes ? (
           <Link href={`/fees/collect?student=${row.studentId}`} className={btn.secSm}>
             {t.collect}

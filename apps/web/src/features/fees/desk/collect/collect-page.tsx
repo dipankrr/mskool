@@ -1,6 +1,6 @@
 "use client";
 
-import { WhatsAppButton, useSchoolName, waCopy } from "@/components/whatsapp";
+import { WhatsAppButton, WhatsAppIcon, useParentMessages } from "@/components/whatsapp";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -10,7 +10,6 @@ import {
   PlusIcon,
   PrinterIcon,
   SearchIcon,
-  SendIcon,
 } from "lucide-react";
 import { whatsappDigits, whatsappLink } from "@repo/contracts/whatsapp";
 import Link from "next/link";
@@ -282,7 +281,7 @@ function Counter({
   onOpened: (entry: Opened) => void;
   focusFinder: () => void;
 }) {
-  const { scopeArgs, activeSession, has, schools, schoolId } = useActiveContext();
+  const { scopeArgs, activeSession, has } = useActiveContext();
   const yearId = activeSession?.id ?? "";
   const utils = trpc.useUtils();
   const writes = useStudentFeeWrites();
@@ -340,7 +339,6 @@ function Counter({
   }
 
   const parent = (guardians.data ?? []).filter((g) => !g.endedOn).sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary))[0] ?? null;
-  const schoolName = schools.find((s) => s.id === schoolId)?.name ?? "";
   return (
     <Desk
       data={summary.data}
@@ -351,7 +349,6 @@ function Counter({
       yearId={yearId}
       sessionStart={activeSession?.startDate ?? ""}
       sessionEnd={activeSession?.endDate ?? ""}
-      schoolName={schoolName}
       onPick={onPick}
       focusFinder={focusFinder}
       refetch={async () => {
@@ -385,7 +382,6 @@ function Desk({
   yearId,
   sessionStart,
   sessionEnd,
-  schoolName,
   onPick,
   focusFinder,
   refetch,
@@ -399,7 +395,6 @@ function Desk({
   yearId: string;
   sessionStart: string;
   sessionEnd: string;
-  schoolName: string;
   onPick: (id: string) => void;
   focusFinder: () => void;
   refetch: () => Promise<void>;
@@ -628,6 +623,7 @@ function Desk({
 
   const s = data.student;
   const parentName = parent ? [parent.firstName, parent.lastName].filter(Boolean).join(" ") : null;
+  const { m, school } = useParentMessages();
   const relation = parent ? parent.relation.charAt(0).toUpperCase() + parent.relation.slice(1).replace(/_/g, " ") : "";
   const oldest = groups.find((g) => g.state === "overdue");
   const nowKey = today.slice(0, 7);
@@ -668,14 +664,8 @@ function Desk({
             name={parent?.firstName ?? ""}
             text={
               paise(data.totals.dueNow) > 0n
-                ? waCopy.dues({
-                    parent: parent ? [parent.firstName, parent.lastName].filter(Boolean).join(" ") : "",
-                    student: data.student.name,
-                    school: schoolName,
-                    amount: rupees(data.totals.dueNow),
-                    since: oldest?.dueDate ? shortDate(oldest.dueDate) : null,
-                  })
-                : undefined
+                ? m?.dues({ parent: parentName, child: data.student.name, school, amount: data.totals.dueNow, since: oldest?.dueDate })
+                : m?.hello({ parent: parentName, child: data.student.name, school })
             }
           />
           <DropdownMenu>
@@ -781,7 +771,7 @@ function Desk({
           done={done}
           data={data}
           parentWhatsapp={parent ? whatsappDigits(parent) : null}
-          schoolName={schoolName}
+          parentName={parentName}
           queued={queued}
           onPrint={() => void printReceipt(done.id)}
           onNext={next}
@@ -1224,7 +1214,7 @@ function DonePanel({
   done,
   data,
   parentWhatsapp,
-  schoolName,
+  parentName,
   queued,
   onPrint,
   onNext,
@@ -1232,7 +1222,7 @@ function DonePanel({
   done: { receipt: string; total: string; mode: string; pending: boolean; before: Summary };
   data: Summary;
   parentWhatsapp: string | null;
-  schoolName: string;
+  parentName: string | null;
   queued: { id: string; first: string } | null;
   onPrint: () => void;
   onNext: () => void;
@@ -1244,8 +1234,21 @@ function DonePanel({
   const status = !fresh ? d.updating : [run.upTo ? d.paidUpTo(monthLong(run.upTo)) : null, due > 0n ? d.stillDue(rupees(data.totals.dueNow)) : d.nothingNow]
     .filter(Boolean)
     .join(" · ");
+  const { m, school } = useParentMessages();
   const wa = parentWhatsapp
-    ? whatsappLink(parentWhatsapp, d.sendText(schoolName, data.student.name, rupees(done.total), done.receipt))
+    ? whatsappLink(
+        parentWhatsapp,
+        m?.receipt({
+          parent: parentName,
+          child: data.student.name,
+          school,
+          amount: done.total,
+          receipt: done.receipt,
+          date: todayIso(),
+          // What is left is only known once the figures after this payment are in.
+          balance: fresh ? data.totals.dueNow : null,
+        }),
+      )
     : null;
   return (
     <div className="bg-primary-tint px-[22px] py-[26px] text-center text-primary-strong">
@@ -1265,7 +1268,7 @@ function DonePanel({
         </button>
         {wa ? (
           <a className={btn.sec} href={wa} target="_blank" rel="noreferrer">
-            <SendIcon aria-hidden />
+            <WhatsAppIcon />
             {d.send}
           </a>
         ) : null}

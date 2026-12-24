@@ -1,6 +1,6 @@
 "use client";
 
-import { WhatsAppButton, WhatsAppIcon, useSchoolName, waCopy } from "@/components/whatsapp";
+import { WhatsAppButton, WhatsAppIcon, useParentMessages, waCopy } from "@/components/whatsapp";
 import { whatsappLink } from "@repo/contracts/whatsapp";
 import { intlLocale } from "@/lib/i18n";
 import {
@@ -456,19 +456,13 @@ const quick =
   "flex flex-col items-center gap-[5px] px-1 pt-3 pb-[11px] text-xs font-semibold text-ink-2 outline-none transition-colors duration-150 hover:bg-sunk focus-visible:bg-sunk focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-primary/25 [&+&]:border-l aria-disabled:pointer-events-none aria-disabled:opacity-45 [&>svg]:size-[18px] [&>svg]:text-primary-strong";
 
 /** What a WhatsApp to this family says: the fees reminder when they owe, else a hello. */
-function useWhatsappText(row: RosterRow): string {
-  const schoolName = useSchoolName();
+function useWhatsappText(row: RosterRow): string | undefined {
+  const { m, school } = useParentMessages();
   const name = fullName(row);
   const parent = row.guardian?.name ?? "";
   return row.dues && hasMoney(row.dues.amount)
-    ? waCopy.dues({
-        parent,
-        student: name,
-        school: schoolName,
-        amount: rupees(row.dues.amount),
-        since: row.dues.oldestDueDate ? shortDate(row.dues.oldestDueDate) : null,
-      })
-    : waCopy.hello({ parent, student: name, school: schoolName });
+    ? m?.dues({ parent, child: name, school, amount: row.dues.amount, since: row.dues.oldestDueDate })
+    : m?.hello({ parent, child: name, school });
 }
 
 export function StudentPanel({ row, onClose }: { row: RosterRow; onClose: () => void }) {

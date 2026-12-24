@@ -1,33 +1,28 @@
 "use client";
 
+import { parentMessages, type ParentMessages } from "@repo/contracts/parent-messages";
 import { whatsappLink } from "@repo/contracts/whatsapp";
 import { CheckIcon } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import { useActiveContext } from "@/features/session/active-context";
 import { pickCopy, type Translation } from "@/lib/i18n";
+import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 /**
  * WhatsApp to a parent (ADR-096): a wa.me link that opens the staff member's
  * own WhatsApp (Desktop or Web) on the parent's chat, the text filled in.
- * Nothing is sent by mskool; the staff member presses Send.
+ * Nothing is sent by mskool; the staff member presses Send. What the message
+ * says comes from the branch (`useParentMessages`), never from this screen's
+ * language.
  */
 
 const waEn = {
   label: (name: string) => (name ? `WhatsApp ${name}` : "WhatsApp the parent"),
   short: "WhatsApp",
-  /** A fees reminder: what is due now, and since when. */
-  dues: (p: { parent: string; student: string; school: string; amount: string; since: string | null }) =>
-    `Namaste${p.parent ? ` ${p.parent}` : ""},\nA reminder from ${p.school}: ${p.student}'s fees of ${p.amount} are due${p.since ? ` (since ${p.since})` : ""}. Please pay at the school office or tell us if you have already paid.\nThank you.`,
-  /** Absent today: asks the reason. */
-  absent: (p: { parent: string; student: string; school: string; date: string; days: number | null }) =>
-    `Namaste${p.parent ? ` ${p.parent}` : ""},\n${p.student} is absent from ${p.school} today, ${p.date}${p.days && p.days > 1 ? ` (${p.days} days in a row)` : ""}. Please let the class teacher know the reason.\nThank you.`,
-  /** A plain hello with the student named, for a call-like chat. */
-  hello: (p: { parent: string; student: string; school: string }) =>
-    `Namaste${p.parent ? ` ${p.parent}` : ""},\nThis is ${p.school}, about ${p.student}.\n`,
   all: (n: number) => `WhatsApp ${n} ${n === 1 ? "family" : "families"}`,
   allBody:
     "WhatsApp opens one chat at a time. Open each family's chat, press Send there, then come back for the next. Ticks show who you have opened.",
@@ -40,11 +35,6 @@ const waEn = {
 const waBn: Translation<typeof waEn> = {
   label: (name: string) => (name ? `${name}-কে হোয়াটসঅ্যাপ` : "অভিভাবককে হোয়াটসঅ্যাপ"),
   short: "হোয়াটসঅ্যাপ",
-  dues: (p) =>
-    `নমস্কার${p.parent ? ` ${p.parent}` : ""},\n${p.school} থেকে মনে করিয়ে দিচ্ছি: ${p.student}-এর ${p.amount} ফি বাকি আছে${p.since ? ` (${p.since} থেকে)` : ""}। স্কুল অফিসে জমা দিয়ে দিন, আগেই দিয়ে থাকলে আমাদের জানান।\nধন্যবাদ।`,
-  absent: (p) =>
-    `নমস্কার${p.parent ? ` ${p.parent}` : ""},\n${p.student} আজ ${p.date} ${p.school}-এ আসেনি${p.days && p.days > 1 ? ` (পরপর ${p.days} দিন)` : ""}। কারণটা ক্লাস টিচারকে জানিয়ে দেবেন।\nধন্যবাদ।`,
-  hello: (p) => `নমস্কার${p.parent ? ` ${p.parent}` : ""},\n${p.school} থেকে বলছি, ${p.student}-এর ব্যাপারে।\n`,
   all: (n) => `${n}টি পরিবারকে হোয়াটসঅ্যাপ`,
   allBody:
     "হোয়াটসঅ্যাপে একবারে একটাই চ্যাট খোলে। একেকটা পরিবারের চ্যাট খুলে সেখানে সেন্ড টিপুন, তারপর এখানে ফিরে পরেরটা। টিক দেখে বুঝবেন কাকে খোলা হয়েছে।",
@@ -60,6 +50,33 @@ export const waCopy = pickCopy(waEn, waBn);
 export function useSchoolName(): string {
   const { schools, schoolId } = useActiveContext();
   return schools.find((s) => s.id === schoolId)?.name ?? "";
+}
+
+/**
+ * The branch's messages to parents, in its language and its words (ADR-102).
+ * `m` is null until they arrive or when they can't be read: the chat then
+ * opens empty rather than in the wrong language.
+ */
+export function useParentMessages(): { m: ParentMessages | null; school: string } {
+  const { organizationId, schoolId, has } = useActiveContext();
+  const school = useSchoolName();
+  const q = trpc.parentMessage.get.useQuery(
+    { organizationId, schoolId: schoolId ?? "" },
+    { enabled: Boolean(schoolId) && has("student:read"), staleTime: 5 * 60_000 },
+  );
+  const m = useMemo(() => (q.data ? parentMessages(q.data) : null), [q.data]);
+  return { m, school };
+}
+
+/** Main parents of these students, by student id, for screens whose own data has no parent. */
+export function useParentContacts(academicYearId: string, studentIds: readonly string[], enabled = true) {
+  const { organizationId, schoolId, has } = useActiveContext();
+  const ids = useMemo(() => [...new Set(studentIds)].sort().slice(0, 500), [studentIds]);
+  const q = trpc.student.parentContacts.useQuery(
+    { organizationId, schoolId: schoolId ?? "", academicYearId, studentIds: ids },
+    { enabled: enabled && ids.length > 0 && Boolean(schoolId && academicYearId) && has("student:read"), staleTime: 60_000 },
+  );
+  return useMemo(() => new Map((q.data ?? []).map((c) => [c.studentId, c])), [q.data]);
 }
 
 /** WhatsApp's own glyph, so the button reads as WhatsApp at a glance. */
@@ -123,7 +140,7 @@ export type WhatsAppQueueItem = {
   /** Who the chat is with, shown under the student. */
   parent: string;
   digits: string | null;
-  text: string;
+  text: string | undefined;
 };
 
 /**
@@ -142,6 +159,8 @@ export function WhatsAppQueue({
 }) {
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const reachable = items.filter((i) => i.digits);
+  // Who can be told comes first; the rest are for the record.
+  const inOrder = [...reachable, ...items.filter((i) => !i.digits)];
   return (
     <Dialog
       open={open}
@@ -159,7 +178,7 @@ export function WhatsAppQueue({
           {waCopy.done(reachable.filter((i) => opened.has(i.key)).length, reachable.length)}
         </div>
         <ul className="max-h-[56svh] overflow-y-auto px-3 pb-4">
-          {items.map((item) => {
+          {inOrder.map((item) => {
             const isOpened = opened.has(item.key);
             return (
               <li key={item.key} className="flex items-center gap-3 rounded-[10px] px-2 py-2 hover:bg-sunk">

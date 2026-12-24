@@ -311,7 +311,6 @@ export const siteCopyBn: Translation<SiteCopyEn> = {
     noteSaved: "নোট সেভ হয়েছে।",
     call: "ফোন",
     whatsapp: "WhatsApp",
-    hello: (parent, school) => `নমস্কার ${parent}, ${school} থেকে বলছি। আপনি আমাদের ওয়েবসাইটে ভর্তির খোঁজ নিয়েছিলেন।`,
     admit: "স্টুডেন্ট ভর্তি",
     more: "আরও দেখুন",
     waiting: (n) => `${n} নতুন`,

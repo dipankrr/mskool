@@ -140,10 +140,6 @@ export const profileCopyBn: Translation<ProfileCopyEn> = {
       noWhatsapp: "এই অভিভাবকের হোয়াটসঅ্যাপ নম্বর নেই। মেসেজ কপি করে অন্যভাবে পাঠান।",
       fail: "কোড তৈরি হল না",
       done: "হয়ে গেছে",
-      message: (p) =>
-        p.resets
-          ? `নমস্কার${p.parent ? ` ${p.parent}` : ""},\n${p.school}-এর ফ্যামিলি অ্যাপে নতুন পাসওয়ার্ড সেট করার কোড।\nঅ্যাপ খুলে Student / Parent টিপুন, ${p.phone} দিন, তারপর "Forgot password?" টিপুন।\nকোড: ${p.code} (একবারই চলবে, ${p.until} পর্যন্ত)।`
-          : `নমস্কার${p.parent ? ` ${p.parent}` : ""},\n${p.school} আপনাকে ${p.student}-এর ফ্যামিলি অ্যাপে যুক্ত করেছে: হোমওয়ার্ক, রেজাল্ট, ফি আর হাজিরা।\n1. অ্যাপ ইনস্টল করে Student / Parent টিপুন\n2. ফোন নম্বর ${p.phone} দিন\n3. কোড ${p.code} দিন\nকোড একবারই চলবে, ${p.until} পর্যন্ত।`,
     },
   },
 

@@ -1,7 +1,7 @@
 "use client";
 
-import { WhatsAppButton, WhatsAppIcon, WhatsAppQueue, useSchoolName, waCopy } from "@/components/whatsapp";
-import { BellIcon, CheckIcon, ChevronDownIcon, ClockIcon, LayersIcon, MessageSquareIcon, PencilIcon, PrinterIcon, XIcon } from "lucide-react";
+import { WhatsAppButton, WhatsAppIcon, WhatsAppQueue, useParentMessages } from "@/components/whatsapp";
+import { BellIcon, CheckIcon, ChevronDownIcon, ClockIcon, LayersIcon, PencilIcon, PrinterIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { createContext, useContext, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -105,7 +105,7 @@ export function TodayPage() {
   const offDay = day.data?.day && (day.data.day.kind === "holiday" || day.data.day.kind === "weekend") ? day.data.day : null;
   const allDone = sections.length > 0 && unmarked.length === 0;
   const lastAt = marked.map((s) => s.markedBy?.at).filter((x): x is string => Boolean(x)).sort().pop() ?? null;
-  const people = away.data ?? [];
+  const people = useMemo(() => away.data ?? [], [away.data]);
   const toldIds = useMemo(() => people.filter((p) => p.status === "absent" || p.status === "late").map((p) => p.studentId), [people]);
   const notices = trpc.deskReminders.familyNotices.useQuery(
     { organizationId: scopeArgs().organizationId, schoolId: schoolId ?? "", date, studentIds: toldIds },
@@ -517,19 +517,13 @@ function SectionTile({ s, date, lateCounts, on, onClick }: { s: SectionDay; date
 }
 
 /** What a WhatsApp about this day says: the absence and its reason, or a hello. */
-function useDayText(): (p: DayListRow) => string {
-  const school = useSchoolName();
+function useDayText(): (p: DayListRow) => string | undefined {
+  const { m, school } = useParentMessages();
   return (p) => {
     const parent = p.parent?.name ?? "";
     return p.status === "absent"
-      ? waCopy.absent({
-          parent,
-          student: p.name,
-          school,
-          date: new Date(`${p.date}T00:00:00`).toLocaleDateString(intlLocale, { day: "numeric", month: "long" }),
-          days: p.absentRun,
-        })
-      : waCopy.hello({ parent, student: p.name, school });
+      ? m?.absent({ parent, child: p.name, school, date: p.date, days: p.absentRun })
+      : m?.hello({ parent, child: p.name, school });
   };
 }
 
@@ -649,7 +643,7 @@ function FollowUp({
       </div>
       {current !== "unmarked" ? (
         <div className="mx-2.5 mt-2 mb-1 flex items-center gap-2 rounded-[10px] bg-sunk px-2.5 py-2 text-xs text-muted-foreground">
-          <MessageSquareIcon className="size-4" />
+          <WhatsAppIcon className="size-4 shrink-0 text-[#128C4A]" />
           {t.messagesSoon}
           <button
             type="button"

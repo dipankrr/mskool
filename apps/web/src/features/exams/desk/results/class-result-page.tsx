@@ -3,10 +3,11 @@
 import { LockIcon, PrinterIcon, SearchIcon, UnlockIcon } from "lucide-react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { WhatsAppButton, WhatsAppIcon, WhatsAppQueue, useParentContacts, useParentMessages } from "@/components/whatsapp";
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
@@ -68,6 +69,8 @@ function ClassResult({ classId, target }: { classId: string; target: ResultTarge
   const [ask, setAsk] = useState<Ask>(null);
   const [reason, setReason] = useState("");
 
+  const [queue, setQueue] = useState(false);
+
   const data = query.data ?? null;
   const subjects = data?.subjects ?? [];
   const subjectName = (id: string) => subjects.find((s) => s.subjectId === id)?.name ?? names.subjectName(id);
@@ -100,6 +103,13 @@ function ClassResult({ classId, target }: { classId: string; target: ResultTarge
   const termName = target.kind === "term" ? (terms.rows.find((t) => t.id === target.termId)?.name ?? "") : "";
   const label = data?.result.label ?? (target.kind === "exam" ? (exam.exam?.name ?? "") : target.kind === "term" ? termName : c.results.final);
   const className = names.className(classId);
+
+  const { m, school } = useParentMessages();
+  const contacts = useParentContacts(academicYearId, useMemo(() => students.map((s) => s.studentId), [students]), published);
+  /** Only a result families already have: a held card, a missing one or one that changed since is not theirs to read yet. */
+  const sendable = (s: ResultStudent) => published && s.hasCard && !s.heldReason && !s.cardDiffers && !s.incomplete && (s.percent !== null || s.grade !== null);
+  const resultText = (s: ResultStudent) =>
+    m?.result({ parent: contacts.get(s.studentId)?.name, child: fullName(s), school, exam: label, total: s.total, fullMarks: s.fullMarks, percent: s.percent, grade: s.grade });
 
   const refresh = () => Promise.all([utils.exam.resultsV2.class.invalidate(), utils.exam.exam.list.invalidate(), utils.exam.exam.byId.invalidate()]);
 
@@ -168,6 +178,12 @@ function ClassResult({ classId, target }: { classId: string; target: ResultTarge
           </p>
         </div>
         <div className="ml-auto flex items-center gap-2">
+          {published && contacts.size > 0 ? (
+            <button type="button" className={btn.sec} disabled={!listed.some((s) => sendable(s) && contacts.get(s.studentId)?.whatsapp)} onClick={() => setQueue(true)}>
+              <WhatsAppIcon />
+              {c.result.whatsapp}
+            </button>
+          ) : null}
           {published && has("report_card:read") ? (
             <Link href="/print/report-cards" className={btn.sec}>
               <PrinterIcon />
@@ -308,10 +324,23 @@ function ClassResult({ classId, target }: { classId: string; target: ResultTarge
               published={published}
               locked={locked}
               onAct={(kind) => setAsk({ kind, studentId: sheet.studentId })}
+              whatsapp={sendable(sheet) ? <WhatsAppButton look="labelled" digits={contacts.get(sheet.studentId)?.whatsapp} name={contacts.get(sheet.studentId)?.name} text={resultText(sheet)} /> : null}
             />
           ) : null}
         </SheetContent>
       </Sheet>
+
+      <WhatsAppQueue
+        open={queue}
+        onOpenChange={setQueue}
+        items={listed.filter(sendable).map((s) => ({
+          key: s.studentId,
+          student: fullName(s),
+          parent: contacts.get(s.studentId)?.name ?? "",
+          digits: contacts.get(s.studentId)?.whatsapp ?? null,
+          text: resultText(s),
+        }))}
+      />
 
       {ask?.kind === "publish" ? (
         <DeskDialog title={c.result.publishTitle(label, className)} body={c.result.publishBody(students.length)} confirm={c.result.publish} pending={publish.isPending} onClose={() => setAsk(null)} onSubmit={() => void doPublish({})} />
@@ -505,8 +534,10 @@ function StudentPanel({
   published,
   locked,
   onAct,
+  whatsapp,
 }: {
   s: ResultStudent;
+  whatsapp: ReactNode;
   data: ClassResult;
   target: ResultTarget;
   input: Input;
@@ -546,6 +577,7 @@ function StudentPanel({
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <OutcomeTag s={s} />
           <span className="text-[13.5px] font-semibold">{verdict}</span>
+          {whatsapp}
           {s.percent != null ? <span className="ml-auto font-heading text-xl font-semibold tabular-nums">{plain(Number(s.percent).toFixed(1))}%</span> : null}
         </div>
         {reasons.length ? (

@@ -481,6 +481,7 @@ const examsCopyEn = {
     print: "Print cards",
     publishedState: (when: string) => `Published ${when}`,
     notPublished: "Not published",
+    whatsapp: "WhatsApp results",
     lockedState: "Locked",
     lock: "Lock exam",
     unlock: "Unlock",

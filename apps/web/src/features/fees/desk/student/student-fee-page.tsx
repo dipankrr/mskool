@@ -1,6 +1,6 @@
 "use client";
 
-import { WhatsAppButton, useSchoolName, waCopy } from "@/components/whatsapp";
+import { WhatsAppButton, useParentMessages } from "@/components/whatsapp";
 import { whatsappDigits } from "@repo/contracts/whatsapp";
 import {
   AlertTriangleIcon,
@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
+import { fromPaise } from "@/lib/money";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
@@ -162,7 +163,7 @@ function Header({ data, fees }: { data: Summary; fees: Fees }) {
   const parentName = parent ? [parent.firstName, parent.lastName].filter(Boolean).join(" ") : null;
   const relation = parent ? parent.relation.charAt(0).toUpperCase() + parent.relation.slice(1).replace(/_/g, " ") : "";
   const services = (fees.services.data ?? []).filter((sv) => sv.status === "active");
-  const schoolName = useSchoolName();
+  const { m, school } = useParentMessages();
   const headName = new Map((fees.heads.data ?? []).map((h) => [h.id, h.name]));
   const where = [s.admissionNumber, [s.className, s.sectionName].filter(Boolean).join(" "), s.rollNumber ? t.roll(s.rollNumber) : null]
     .filter(Boolean)
@@ -237,14 +238,8 @@ function Header({ data, fees }: { data: Summary; fees: Fees }) {
                   name={parentName ?? ""}
                   text={
                     dueNow > 0n
-                      ? waCopy.dues({
-                          parent: parentName ?? "",
-                          student: s.name,
-                          school: schoolName,
-                          amount: rupeesOf(dueNow),
-                          since: oldest ? shortDate(oldest) : null,
-                        })
-                      : undefined
+                      ? m?.dues({ parent: parentName, child: s.name, school, amount: fromPaise(dueNow), since: oldest })
+                      : m?.hello({ parent: parentName, child: s.name, school })
                   }
                 />
               </div>

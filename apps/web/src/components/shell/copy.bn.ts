@@ -70,6 +70,7 @@ export const shellCopyBn: Translation<ShellCopyEn> = {
     sessions: "সেশন",
     admissionNumbers: "ভর্তি নম্বর",
     notifications: "নোটিফিকেশন",
+    whatsappMessages: "হোয়াটসঅ্যাপ মেসেজ",
     website: "স্কুলের ওয়েবসাইট",
     enquiries: "ভর্তির খোঁজ",
     settingsHub: "সেটিংস",

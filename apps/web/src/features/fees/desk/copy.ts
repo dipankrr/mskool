@@ -289,8 +289,6 @@ export const feesCopyEn = {
       send: "Send to parent on WhatsApp",
       next: "Next student",
       nextFor: (first: string) => `Next: ${first}`,
-      sendText: (school: string, name: string, amount: string, receipt: string) =>
-        `${school}: received ${amount} for ${name}. Receipt ${receipt}. Thank you.`,
     },
   },
 
@@ -423,6 +421,7 @@ export const feesCopyEn = {
       remind: "Send reminder",
       whatsapp: "WhatsApp",
       whatsappHint: "Open each family's WhatsApp chat with the fee reminder written",
+      remindRow: "Remind this family in the app",
       remindHint: "An app notification to the families of the ticked students who owe now",
       remindTitle: (n: number) => (n === 1 ? "Send a fee reminder to 1 family?" : `Send a fee reminder to ${n} families?`),
       remindBody: "Each family with the app gets “Fees due for (child’s name). Please pay at the school office.” No amounts are shown. A family is reminded at most once a day; families without the app get nothing.",

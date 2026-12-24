@@ -75,6 +75,7 @@ const shellCopyEn = {
     sessions: "Sessions",
     admissionNumbers: "Admission numbers",
     notifications: "Notifications",
+    whatsappMessages: "WhatsApp messages",
     website: "School website",
     enquiries: "Admission enquiries",
     settingsHub: "Settings",
