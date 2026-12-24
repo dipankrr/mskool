@@ -65,7 +65,7 @@ import {
   type Due,
   type Payment,
   type Summary,
-  type YearBox,
+  type YearBox, waivedOn,
 } from "./use-student-fees";
 
 const t = feesCopy.student;
@@ -640,13 +640,15 @@ function DueRow({
   const left = leftOn(due);
   const concession = paise(due.concessionAmount) + paise(due.discountAmount);
   const canWaive = fees.can.waive && open && left > 0n;
+  const waived = paise(waivedOn(due));
+  const canUnwaive = fees.can.waive && waived > 0n;
   const canCancel = fees.can.manage && due.paymentStatus === "unpaid" && paise(due.paidAmount) === 0n;
   const first = group === "month" ? dueName(due) : monthLong(feeMonthOf(due));
   return (
     <tr className="group hover:[&>td]:bg-sunk">
       <td className={cn(td, "font-medium")}>
         {first}
-        {due.paymentStatus === "waived" ? <Tag tone="neu" className="ml-2">{d.waived}</Tag> : null}
+        {waived > 0n ? <Tag tone="neu" className="ml-2">{due.paymentStatus === "waived" ? d.waived : d.partWaived(rupeesOf(waived))}</Tag> : null}
         {paise(due.lateFeeCharged) > 0n ? (
           <span className="ml-2 text-xs text-muted-foreground">
             + {d.lateFee} {rupees(due.lateFeeCharged)}
@@ -668,13 +670,14 @@ function DueRow({
               {d.pay}
             </Link>
           ) : null}
-          {canWaive || canCancel ? (
+          {canWaive || canUnwaive || canCancel ? (
             <DropdownMenu>
               <DropdownMenuTrigger render={<button type="button" className={btn.iconSm} aria-label={d.more} />}>
                 <MoreHorizontalIcon aria-hidden />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 {canWaive ? <DropdownMenuItem onClick={() => onDialog({ kind: "waive", due })}>{d.waive}</DropdownMenuItem> : null}
+                {canUnwaive ? <DropdownMenuItem onClick={() => onDialog({ kind: "unwaive", due })}>{d.unwaive}</DropdownMenuItem> : null}
                 {canCancel ? (
                   <DropdownMenuItem variant="destructive" onClick={() => onDialog({ kind: "cancel", due })}>
                     {d.cancel}
@@ -809,6 +812,7 @@ function LedgerTable({ data }: { data: Summary }) {
     notOwed: l.notOwed,
     discount: l.discount,
     waived: l.waived,
+    away: l.away,
     mode: modeLabel,
   });
   if (rows.length === 0) return <Empty>{l.none}</Empty>;

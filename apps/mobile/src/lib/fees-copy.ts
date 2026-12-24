@@ -156,6 +156,10 @@ export const feesCopy = {
     saving: "Saving…",
     whichStructure: "Which fee structure",
     cancelDueAction: "Cancel this due",
+    unwaiveAction: "Undo waiver",
+    unwaiveTitle: (title: string) => `Undo the waiver on ${title}`,
+    unwaiveBody: "What was let off is owed again. Your note is kept with it.",
+    partWaived: (amount: string) => `${amount} waived`,
     oweAgainAction: "Owe it again",
     oweAgainTitle: (title: string) => `Owe ${title} again`,
     oweAgainBody:
@@ -447,6 +451,7 @@ export const feesCopy = {
     },
   },
   collect: {
+    takeAgain: "Take it again",
     amountLabel: "Amount towards fees",
     amountHelp: "Any late fee is added on top. The total is at the bottom.",
     adjust: "Adjust per fee",

@@ -901,7 +901,7 @@ describe("leaving, rejoining, services, one-offs", () => {
     const [freeDue] = await duesOf(free.id);
     await expect(
       feesCollectionService.waiveInstallment(w.scope, freeDue?.id ?? "", w.adminId),
-    ).rejects.toThrow(/nothing to waive/);
+    ).rejects.toThrow(/nothing left to waive/);
   }, 120_000);
 });
 

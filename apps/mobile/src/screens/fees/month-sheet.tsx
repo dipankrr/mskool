@@ -11,7 +11,7 @@ import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { copy } from "../../lib/copy";
-import { installmentTitle, monthNameOf } from "../../lib/fees";
+import { canWaiveInstallment, installmentTitle, monthNameOf } from "../../lib/fees";
 import { feesCopy } from "../../lib/fees-copy";
 import { todayIso } from "../../lib/format";
 import { formatMoney, isPositiveMoney } from "../../lib/money";
@@ -62,7 +62,6 @@ export function MonthSheet({
   const installments = cell.data?.installments ?? [];
   const hasFees = installments.length > 0;
   const today = todayIso();
-  const canWaive = has("fee_waiver:approve");
 
   return (
     <FormSheet
@@ -140,7 +139,7 @@ export function MonthSheet({
                       today={today}
                       can={has}
                       onWaive={
-                        installment.paymentStatus === "unpaid"
+                        canWaiveInstallment(installment, has)
                           ? () => onWaive({ id: installment.id, title })
                           : undefined
                       }
@@ -150,11 +149,6 @@ export function MonthSheet({
                   );
                 })}
               </Card>
-              {canWaive ? (
-                <ThemedText variant="meta" style={styles.note}>
-                  {copy.fees.desk.waiveOnlyUnpaid}
-                </ThemedText>
-              ) : null}
             </>
           )}
         </>

@@ -77,12 +77,14 @@ describe("paymentActions", () => {
 });
 
 describe("canWaiveInstallment", () => {
-  it("is a management act on a never-paid installment", () => {
+  it("is a management act on anything still owed", () => {
     const open = { paymentStatus: "unpaid", paidAmount: "0.00" };
     const partPaid = { paymentStatus: "partial", paidAmount: "500.00" };
     expect(canWaiveInstallment(open, ALLOW_ALL)).toBe(true);
     expect(canWaiveInstallment(open, DENY_ALL)).toBe(false);
-    expect(canWaiveInstallment(partPaid, ALLOW_ALL)).toBe(false);
+    expect(canWaiveInstallment(partPaid, ALLOW_ALL)).toBe(true);
+    expect(canWaiveInstallment({ paymentStatus: "paid" }, ALLOW_ALL)).toBe(false);
+    expect(canWaiveInstallment({ paymentStatus: "waived" }, ALLOW_ALL)).toBe(false);
   });
 });
 

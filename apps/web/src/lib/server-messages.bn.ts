@@ -456,10 +456,20 @@ export const SERVER_MESSAGES_BN: Readonly<Record<string, string>> = {
     "শূন্যের বেশি রিফান্ডের টাকা দিন।",
   "\"Money back only\" is for a closed session. In an open session the dues it came off are owed again; cancel or waive them if they shouldn't be.":
     "\"শুধু টাকা ফেরত\" বন্ধ সেশনের জন্য। চালু সেশনে যে বাকি থেকে কাটা হয়েছিল তা আবার বাকি হয়; দরকার না থাকলে ক্যানসেল বা ছাড় দিন।",
-  "Only a never-paid installment can be waived. Money already received must be refunded instead.":
-    "শুধু যে কিস্তিতে কখনো টাকা জমা হয়নি, তাতেই ছাড় দেওয়া যায়। যে টাকা নেওয়া হয়ে গেছে তা রিফান্ড করতে হবে।",
-  "There is nothing to waive: a concession already covers this due.":
-    "ছাড় দেওয়ার কিছু নেই: এই বাকিতে আগেই ছাড় আছে।",
+  "This due is already waived.":
+    "এই বাকি আগেই মাফ হয়ে গেছে।",
+  "This due was cancelled, so there is nothing to waive.":
+    "এই বাকি ক্যানসেল হয়েছে, তাই মাফ করার কিছু নেই।",
+  "There is nothing left to waive on this due.":
+    "এই বাকিতে মাফ করার মতো আর কিছু নেই।",
+  "Nothing is waived on this due.":
+    "এই বাকিতে কিছু মাফ করা নেই।",
+  "Say why this is owed again.":
+    "কেন আবার বাকি, লিখুন।",
+  "This isn't owed any more: the student was away for all of it, or has moved to another fee plan.":
+    "এটা আর বাকি নয়: স্টুডেন্ট পুরো সময়টা ছিল না, বা অন্য ফি প্ল্যানে চলে গেছে।",
+  "This was not saved. This student's fees would not add up after it, so nothing was changed. Please contact mskool support.":
+    "এটা সেভ হয়নি। সেভ হলে এই স্টুডেন্টের ফি-র হিসেব মিলত না, তাই কিছুই বদলানো হয়নি। mskool সাপোর্টে জানান।",
   "The payment exceeds the student's outstanding dues, which the portal does not accept.":
     "পেমেন্ট স্টুডেন্টের মোট বাকির চেয়ে বেশি, পোর্টাল তা নেয় না।",
   "There is no running session to record this in. Make a session current first.":
@@ -991,6 +1001,8 @@ export const SERVER_MESSAGES_BN: Readonly<Record<string, string>> = {
  * captured groups, in order. Checked top to bottom; first match wins.
  */
 export const SERVER_PATTERNS_BN: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^₹(.+) was already taken from this student just now \(receipt (.+)\)\. Take it again\?$/, "এই স্টুডেন্টের থেকে ₹{1} এইমাত্র নেওয়া হয়েছে (রসিদ {2})। আবার নেবেন?"],
+  [/^₹(.+) was already taken from this student (\d+) min ago \(receipt (.+)\)\. Take it again\?$/, "এই স্টুডেন্টের থেকে ₹{1} {2} মিনিট আগে নেওয়া হয়েছে (রসিদ {3})। আবার নেবেন?"],
   // Who marks attendance (ADR-105)
   [/^You can't mark this section's attendance that day\. Ask the office if you need to\.$/, "সেদিন এই সেকশনের হাজিরা আপনি নিতে পারবেন না। দরকার হলে অফিসে বলুন।"],
   [/^(.+?) marks? this section's attendance that day\. Ask the office if you need to\.$/, "সেদিন এই সেকশনের হাজিরা নেবেন {1}। দরকার হলে অফিসে বলুন।"],

@@ -1,3 +1,4 @@
+import { isRepeatQuestion } from "@repo/contracts/repeat-payment";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
@@ -561,6 +562,9 @@ export function CollectPaymentScreen() {
 
   const record = trpc.fees.payment.record.useMutation();
 
+  // The server asked whether the same amount is meant twice.
+  const asksRepeat = error instanceof Error && isRepeatQuestion(error.message);
+
   const confirm = async () => {
     if (!academicYear) return;
     setError(null);
@@ -579,6 +583,8 @@ export function CollectPaymentScreen() {
             : null,
           waiveLateFee,
           expectedTotal: grandTotal,
+          // Pressing the button under its question is the yes.
+          askIfRepeated: asksRepeat ? undefined : true,
           allocations: allocations
             .filter(
               (entry) =>
@@ -1386,14 +1392,19 @@ export function CollectPaymentScreen() {
                 title={words.edit}
                 variant="secondary"
                 size="compact"
-                onPress={() => setReview(false)}
+                onPress={() => {
+                  setReview(false);
+                  setError(null);
+                }}
                 testID="fee-collect-review-cancel"
               />
               <CapsuleButton
                 title={
                   record.isPending
                     ? copy.fees.collect.recording
-                    : copy.fees.collect.confirm
+                    : asksRepeat
+                      ? words.takeAgain
+                      : copy.fees.collect.confirm
                 }
                 variant="primary"
                 size="compact"

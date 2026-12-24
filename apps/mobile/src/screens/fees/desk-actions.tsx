@@ -21,6 +21,7 @@ import {
   paymentModeLabel,
   referenceFields,
   type PaymentMode,
+  canWaiveInstallment,
 } from "../../lib/fees";
 import { feesCopy } from "../../lib/fees-copy";
 import { feesCorrectCopy } from "../../lib/fees-correct-copy";
@@ -287,6 +288,8 @@ export function DueSheet({
     dueDate: string;
     status: string;
     cancelReason?: string | null;
+    /** Let off after part of it was paid. */
+    forgiven?: string;
     priceHistory?: { from: string }[];
   };
   canManage: boolean;
@@ -294,20 +297,23 @@ export function DueSheet({
   onDone: DoneHandler;
 }) {
   const { has } = usePermissions();
-  const [action, setAction] = useState<"waive" | "cancel" | "restore" | null>(null);
+  const [action, setAction] = useState<"waive" | "unwaive" | "cancel" | "restore" | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [note, setNote] = useState("");
   const [noteTouched, setNoteTouched] = useState(false);
   const refresh = useFeeRefresh();
   const waive = trpc.fees.installment.waive.useMutation();
+  const undoWaive = trpc.fees.installment.undoWaive.useMutation();
   const cancel = trpc.fees.installment.cancel.useMutation();
   const restore = trpc.fees.installment.restore.useMutation();
   const words = feesCopy.student;
 
-  const neverPaid = due.status === "unpaid" && !isPositiveMoney(due.paid);
-  const canWaive = neverPaid && has("fee_waiver:approve");
-  const canCancel = neverPaid && canManage;
   const isCancelled = due.status === "cancelled";
+  const neverPaid = due.status === "unpaid" && !isPositiveMoney(due.paid);
+  const canWaive = canWaiveInstallment({ paymentStatus: due.status }, has);
+  const partWaived = isPositiveMoney(due.forgiven ?? "0");
+  const canUnwaive = has("fee_waiver:approve") && !isCancelled && (due.status === "waived" || partWaived);
+  const canCancel = neverPaid && canManage;
   const oldPrice = due.priceHistory?.at(-1)?.from;
   const canRestore = isCancelled && due.cancelReason === "staff" && canManage;
 
@@ -316,7 +322,8 @@ export function DueSheet({
     if (note.trim().length < 3) return;
     setError(null);
     try {
-      await restore.mutateAsync({ organizationId, schoolId, id: due.id, note: note.trim() });
+      const back = action === "unwaive" ? undoWaive : restore;
+      await back.mutateAsync({ organizationId, schoolId, id: due.id, note: note.trim() });
       await refresh();
       onDone(words.oweAgainDone);
     } catch (cause) {
@@ -341,15 +348,16 @@ export function DueSheet({
     }
   };
 
-  if (action === "restore") {
+  if (action === "restore" || action === "unwaive") {
+    const saving = restore.isPending || undoWaive.isPending;
     return (
       <FormSheet
-        title={words.oweAgainTitle(due.title)}
+        title={action === "unwaive" ? words.unwaiveTitle(due.title) : words.oweAgainTitle(due.title)}
         onClose={onClose}
         testIDPrefix="fees-due-restore"
         scroll={
           <View style={styles.summary}>
-            <Notice tone="neutral" message={words.oweAgainBody} testID="fees-due-restore-body" />
+            <Notice tone="neutral" message={action === "unwaive" ? words.unwaiveBody : words.oweAgainBody} testID="fees-due-restore-body" />
             <FormField
               label={words.oweAgainNoteLabel}
               value={note}
@@ -378,9 +386,9 @@ export function DueSheet({
               testID="fees-due-restore-cancel"
             />
             <CapsuleButton
-              title={restore.isPending ? words.oweAgainSaving : words.oweAgainAction}
+              title={saving ? words.oweAgainSaving : words.oweAgainAction}
               size="compact"
-              loading={restore.isPending}
+              loading={saving}
               onPress={() => void doRestore()}
               testID="fees-due-restore-confirm"
             />
@@ -440,7 +448,8 @@ export function DueSheet({
               {due.cancelReason === "moved" ? feesCorrectCopy.movedBack : words.oweAgainAutomatic}
             </ThemedText>
           ) : null}
-          {!isCancelled && !canWaive && !canCancel ? (
+          {partWaived ? <ThemedText variant="meta">{words.partWaived(formatMoney(due.forgiven))}</ThemedText> : null}
+          {!isCancelled && !canWaive && !canUnwaive && !canCancel ? (
             <ThemedText variant="meta">{copy.fees.desk.waiveOnlyUnpaid}</ThemedText>
           ) : null}
         </View>
@@ -463,6 +472,15 @@ export function DueSheet({
               size="compact"
               onPress={() => setAction("cancel")}
               testID="fees-due-cancel"
+            />
+          ) : null}
+          {canUnwaive ? (
+            <CapsuleButton
+              title={words.unwaiveAction}
+              variant="secondary"
+              size="compact"
+              onPress={() => setAction("unwaive")}
+              testID="fees-due-unwaive"
             />
           ) : null}
           {canWaive ? (

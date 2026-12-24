@@ -403,17 +403,16 @@ export function paymentActions(
 }
 
 /**
- * A waiver is a management act on a never-paid installment: it needs
- * `fee_waiver:approve` (principal), not the accountant's create grant.
+ * A waiver lets the family off whatever is left of a due. It is a management
+ * act: it needs `fee_waiver:approve` (principal), not the accountant's create grant.
  */
 export function canWaiveInstallment(
-  installment: { paymentStatus: string; paidAmount: string },
+  installment: { paymentStatus: string },
   can: (permission: string) => boolean,
 ): boolean {
   return (
     can("fee_waiver:approve") &&
-    installment.paymentStatus === "unpaid" &&
-    !(parseMoney(installment.paidAmount) ?? 0n)
+    (installment.paymentStatus === "unpaid" || installment.paymentStatus === "partial")
   );
 }
 

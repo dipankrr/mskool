@@ -628,6 +628,13 @@ export const recordPaymentSchema = z.object({
    * the family was told.
    */
   expectedTotal: money.nullish(),
+  /**
+   * Refuse, with a question (`isRepeatQuestion`), when the same amount was taken
+   * from this student minutes ago: the reply may have been lost and the page
+   * reloaded. A screen that can ask sends it, and leaves it out once the answer
+   * is yes.
+   */
+  askIfRepeated: z.boolean().optional(),
   transactionReference: z.string().min(1).max(150).nullish(),
   bankName: z.string().min(1).max(100).nullish(),
   chequeDate: isoDate.nullish(),
@@ -638,6 +645,7 @@ export const recordPaymentSchema = z.object({
   { message: "A cheque needs its number and bank.", path: ["transactionReference"] },
 );
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
+
 
 /** What a payment would cost before it is recorded. */
 export const quotePaymentSchema = z.object({

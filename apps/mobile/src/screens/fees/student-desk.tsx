@@ -76,6 +76,7 @@ type DeskSheet =
         paid: string;
         dueDate: string;
         status: string;
+        forgiven?: string;
       };
     }
   | { kind: "month"; month: string; label: string };
@@ -792,6 +793,7 @@ export function StudentFeeDeskScreen() {
                       paid: due.paidAmount,
                       dueDate: due.dueDate,
                       status: due.paymentStatus,
+                      forgiven: due.forgivenAmount,
                     },
                   })
                 }

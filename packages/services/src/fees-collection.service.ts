@@ -671,6 +671,7 @@ export class FeesCollectionService {
         );
       }
       await this.lockOpeningBalances(tx, schoolId, input, openingAllocations);
+      if (input.askIfRepeated) await this.askIfJustTaken(tx, input, allocationCents + lateFeeCents);
       assertMoneyDate("The payment date", input.paymentDate, session);
 
       // Claimed last, just before the insert (#11): the counter row is the one
@@ -895,6 +896,34 @@ export class FeesCollectionService {
       if (isUniqueViolation(error)) return record();
       throw error;
     }
+  }
+
+  /**
+   * A cashier whose page reloaded after a lost reply types the same payment
+   * again, under a new reference. Paying the same amount twice in a row is
+   * usually that, and sometimes meant, so it asks.
+   */
+  private async askIfJustTaken(tx: Tx, input: RecordPaymentInput, totalCents: bigint) {
+    const [same] = await tx
+      .select({
+        receiptNumber: feePayments.receiptNumber,
+        minutes: sql<number>`floor(extract(epoch from clock_timestamp() - ${feePayments.createdAt}) / 60)::int`,
+      })
+      .from(feePayments)
+      .where(
+        and(
+          eq(feePayments.studentId, input.studentId),
+          eq(feePayments.academicYearId, input.academicYearId),
+          inArray(feePayments.paymentStatus, ["pending", "cleared"]),
+          sql`${feePayments.amount} + ${feePayments.lateFeeAmount} = ${fromCents(totalCents)}::numeric`,
+          sql`${feePayments.createdAt} > clock_timestamp() - interval '15 minutes'`,
+        ),
+      )
+      .orderBy(desc(feePayments.createdAt))
+      .limit(1);
+    if (!same) return;
+    const ago = same.minutes < 1 ? "just now" : `${same.minutes} min ago`;
+    throw refuse("CONFLICT", `₹${fromCents(totalCents)} was already taken from this student ${ago} (receipt ${same.receiptNumber}). Take it again?`);
   }
 
   /**

@@ -14,13 +14,14 @@ import { compareMoney, isMoneyString, subtractMoney } from "@/lib/money";
 import { feesCopy } from "../copy";
 import { MODE_LABEL, rupees } from "../format";
 import { Seg } from "../ui";
-import { dueName, type Concession, type Due, type Payment, type Summary, useStudentFeeWrites } from "./use-student-fees";
+import { dueName, waivedOn, type Concession, type Due, type Payment, type Summary, useStudentFeeWrites } from "./use-student-fees";
 
 const c = feesCopy.dialogs;
 const w = feesCopy.common;
 
 export type DialogState =
   | { kind: "waive"; due: Due }
+  | { kind: "unwaive"; due: Due }
   | { kind: "cancel"; due: Due }
   | { kind: "restore"; due: Due }
   | { kind: "payment"; action: "clear" | "bounce" | "reverse" | "cancel"; payment: Payment }
@@ -199,6 +200,25 @@ export function StudentFeeDialog({
             })
           }
         />
+      );
+    case "unwaive":
+      return (
+        <Shell
+          title={c.unwaive.title}
+          body={c.unwaive.body(dueName(state.due), rupees(waivedOn(state.due)))}
+          confirm={c.unwaive.confirm}
+          pending={busy}
+          disabled={reason.length < 3}
+          onClose={onClose}
+          onSubmit={() =>
+            run(async () => {
+              await writes.undoWaive.mutateAsync({ ...scope, id: state.due.id, note: reason });
+              return c.unwaive.done;
+            })
+          }
+        >
+          {reasonField(c.unwaive.note)}
+        </Shell>
       );
     case "restore":
       return (

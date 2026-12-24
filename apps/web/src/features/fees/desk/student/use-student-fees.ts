@@ -11,6 +11,7 @@ import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
 
 import { canBillIn } from "../corrections/logic";
+import { fromPaise } from "@/lib/money";
 import { monthShort, paise, shortDate } from "../format";
 
 type Outputs = inferRouterOutputs<AppRouter>;
@@ -165,6 +166,12 @@ export function yearBoxes(data: Summary, today = todayIso()): YearBox[] {
   return boxes;
 }
 
+/** What the school let the family off on a due: all of it, or the rest of a part-paid one. */
+export function waivedOn(due: Pick<Due, "paymentStatus" | "netAmount" | "paidAmount" | "forgivenAmount">): string {
+  const whole = due.paymentStatus === "waived" ? paise(due.netAmount) - paise(due.paidAmount) : 0n;
+  return fromPaise(whole + paise(due.forgivenAmount));
+}
+
 /** "paid up to September": the last month in an unbroken paid run from the start. */
 export function paidUpTo(data: Summary): { upTo: string | null; paid: number; billed: number } {
   let upTo: string | null = null;
@@ -197,6 +204,7 @@ export function ledgerRows(data: Summary, words: {
   notOwed: string;
   discount: string;
   waived: (what: string) => string;
+  away: (what: string) => string;
   mode: (m: string) => string;
 }): LedgerRow[] {
   type Line = Omit<LedgerRow, "balance"> & { order: number };
@@ -218,12 +226,10 @@ export function ledgerRows(data: Summary, words: {
     // The net already has a counter discount off; that has its own line, with its receipt.
     const charged = paise(due.netAmount) + paise(due.discountAmount);
     lines.push({ date: due.dueDate, what: label, ref: "", charged, received: 0n, undone: false, order: 1, oldPrices: due.priceHistory });
-    if (due.paymentStatus === "waived") {
-      const written = paise(due.netAmount) - paise(due.paidAmount);
-      if (written > 0n) {
-        lines.push({ date: due.dueDate, what: words.waived(label), ref: "", charged: -written, received: 0n, undone: false, order: 3 });
-      }
-    }
+    const waived = paise(waivedOn(due));
+    if (waived > 0n) lines.push({ date: due.dueDate, what: words.waived(label), ref: "", charged: -waived, received: 0n, undone: false, order: 3 });
+    const away = paise(due.awayWrittenOff);
+    if (away > 0n) lines.push({ date: due.dueDate, what: words.away(label), ref: "", charged: -away, received: 0n, undone: false, order: 3 });
   }
   for (const pay of data.payments) {
     const undone = pay.paymentStatus === "bounced" || pay.paymentStatus === "reversed" || pay.paymentStatus === "cancelled";
@@ -297,6 +303,7 @@ export function useStudentFeeWrites() {
     scope: scopeArgs,
     refresh,
     waive: trpc.fees.installment.waive.useMutation(opts),
+    undoWaive: trpc.fees.installment.undoWaive.useMutation(opts),
     cancelDue: trpc.fees.installment.cancel.useMutation(opts),
     restore: trpc.fees.installment.restore.useMutation(opts),
     addOneOff: trpc.fees.installment.addOneOff.useMutation(opts),

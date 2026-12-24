@@ -12,11 +12,11 @@ import { ledgerRows, type Summary } from "./use-student-fees";
  */
 const words = {
   carried: "Old", late: "Late", payment: (m: string) => `Pay ${m}`, undone: (w: string) => `${w} (undone)`, refund: "Refund",
-  lateBack: "Late back", notOwed: "Not owed", discount: "Discount", waived: (w: string) => `Waived ${w}`, mode: (m: string) => m,
+  lateBack: "Late back", notOwed: "Not owed", discount: "Discount", waived: (w: string) => `Waived ${w}`, away: (w: string) => `Away ${w}`, mode: (m: string) => m,
 };
 const due = (net: number, over: Record<string, unknown> = {}) => ({
   feeHeadName: "Tuition", description: null, periodKey: "2026-04", periodYear: 2026, periodMonth: 4, dueDate: "2026-04-01",
-  amount: "1000.00", netAmount: net.toFixed(2), discountAmount: "0.00", paidAmount: "0.00", paymentStatus: "unpaid", ...over,
+  amount: "1000.00", netAmount: net.toFixed(2), discountAmount: "0.00", forgivenAmount: "0.00", awayWrittenOff: "0.00", paidAmount: "0.00", paymentStatus: "unpaid", ...over,
 });
 const pay = (amount: number, over: Record<string, unknown> = {}) => ({
   receiptNumber: "R1", paymentDate: "2026-04-20", paymentMode: "cash", paymentStatus: "cleared", amount: amount.toFixed(2),
@@ -43,5 +43,10 @@ describe("the student's Ledger tab ends on what is owed", () => {
   });
   it("a waived due owes nothing", () => {
     expect(end([due(1000, { paidAmount: "300.00", paymentStatus: "waived" })], [pay(300)])).toBe(0n);
+  });
+  it("the rest of a part-paid due let off, or not owed for time away, owes nothing", () => {
+    const settled = { discountAmount: "300.00", paidAmount: "700.00", paymentStatus: "paid" };
+    expect(end([due(700, { ...settled, forgivenAmount: "300.00" })], [pay(700)])).toBe(0n);
+    expect(end([due(700, { ...settled, awayWrittenOff: "300.00" })], [pay(700)])).toBe(0n);
   });
 });

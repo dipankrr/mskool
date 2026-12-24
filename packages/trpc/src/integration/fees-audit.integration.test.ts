@@ -625,6 +625,31 @@ describe("the same payment sent again", () => {
   }, 60_000);
 });
 
+describe("the same amount typed again after the page reloaded", () => {
+  it("asks first, and a yes takes it", async () => {
+    const k = await kid("Twice");
+    const april = await dueOf(k.id, "2026-04");
+    const take = (amount: string, extra: Record<string, unknown> = { askIfRepeated: true }) =>
+      pay(k.id, [{ installmentId: april.id, amount }], { clientReference: randomUUID(), ...extra });
+    const first = await take("300.00");
+    await expect(take("300.00")).rejects.toThrow(/300\.00 was already taken from this student just now \(receipt .+\)\. Take it again\?$/);
+    await take("200.00"); // another amount is another payment
+    await take("300.00", {}); // yes
+    expect((await dueOf(k.id, "2026-04")).paidAmount).toBe("800.00");
+    // One that was undone doesn't count, nor one from a while ago.
+    const other = await kid("Undone");
+    const theirs = await dueOf(other.id, "2026-04");
+    const p = await pay(other.id, [{ installmentId: theirs.id, amount: "300.00" }]);
+    await feesCollectionService.reversePayment(w.scope, { paymentId: p.id, reason: "wrong" }, w.adminId);
+    const again = await pay(other.id, [{ installmentId: theirs.id, amount: "300.00" }], { askIfRepeated: true });
+    await db.update(feePayments).set({ createdAt: sql`now() - interval '20 minutes'` }).where(eq(feePayments.id, again.id));
+    await pay(other.id, [{ installmentId: theirs.id, amount: "300.00" }], { askIfRepeated: true });
+    expect(first.receiptNumber).toBeTruthy();
+    await clean(k.id);
+    await clean(other.id);
+  }, 60_000);
+});
+
 describe("letting a family off", () => {
   const waive = (id: string) => feesCollectionService.waiveInstallment(w.scope, id, w.adminId);
   const undo = (id: string) => feesCollectionService.undoWaiver(w.scope, id, "by mistake", w.adminId);

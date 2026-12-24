@@ -1,5 +1,6 @@
 "use client";
 
+import { isRepeatQuestion } from "@repo/contracts/repeat-payment";
 import { WhatsAppButton, WhatsAppIcon, useParentMessages } from "@/components/whatsapp";
 import {
   ArrowRightIcon,
@@ -37,6 +38,7 @@ import { TodayCounter } from "../overview/overview-page";
 import { StudentFeeDialog } from "../student/dialogs";
 import { paidUpTo, useStudentFeeWrites, type Summary } from "../student/use-student-fees";
 import { Card, CardHead, Mode, Skeleton, Tag, btn } from "../ui";
+import { Shell } from "../student/dialogs";
 import { allocate, dueNowKeys, keysCovering, parseRupees, quickAmounts, sum, typedRupees, type Group } from "./logic";
 import { buildGroups, useOpenedToday, usePrintAfter, useStudentSearch, type Opened } from "./use-collect";
 
@@ -428,6 +430,8 @@ function Desk({
   const [note, setNote] = useState("");
   const [printAfter, setPrintAfter] = usePrintAfter();
   const [busy, setBusy] = useState<string | null>(null);
+  // The server asking whether the same amount is meant twice.
+  const [repeated, setRepeated] = useState<string | null>(null);
   // `before` is the summary the payment was taken against; the card waits for a
   // newer one before it says what is still due, so it never shows the old balance.
   const [done, setDone] = useState<null | { receipt: string; id: string; total: string; mode: string; pending: boolean; before: Summary; reloaded: boolean }>(null);
@@ -552,8 +556,9 @@ function Desk({
     else setAheadShown(99);
   };
 
-  const record = async () => {
-    if (blocked) return;
+  const record = async (sure = false) => {
+    if (blocked || (repeated && !sure)) return;
+    setRepeated(null);
     setBusy("record");
     try {
       const payment = await utils.client.fees.payment.record.mutate({
@@ -569,6 +574,7 @@ function Desk({
           discountReason: discounts.length ? discountReason.trim() : undefined,
           waiveLateFee: forgive && lateQuoted > 0n ? true : undefined,
           expectedTotal: fromPaise(total),
+          askIfRepeated: sure ? undefined : true,
           transactionReference: ref.trim() || null,
           bankName: bank.trim() || null,
           chequeDate: mode === "cheque" && chequeDate ? chequeDate : null,
@@ -594,6 +600,13 @@ function Desk({
         .catch(() => undefined);
       if (printAfter) void printReceipt(payment.id);
     } catch (error) {
+      if (isConflict(error) && error instanceof Error && isRepeatQuestion(error.message)) {
+        attempt.current = crypto.randomUUID();
+        setRepeated(errorMessage(error));
+        // The page may not show that receipt yet.
+        await writes.refresh();
+        return;
+      }
       toast.error(errorMessage(error));
       // The server refused this one, so the next press is a new payment. After a
       // lost reply the reference stays: the first may have been saved.
@@ -1008,6 +1021,16 @@ function Desk({
 
   return (
     <>
+      {repeated ? (
+        <Shell
+          title={t.pay.again.title}
+          body={repeated}
+          confirm={t.pay.again.confirm}
+          pending={busy === "record"}
+          onClose={() => setRepeated(null)}
+          onSubmit={() => void record(true)}
+        />
+      ) : null}
       <Layout finder={finder} pay={pay}>
         {account}
         {siblings.length ? (
