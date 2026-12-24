@@ -269,6 +269,9 @@ export const feeLinePeriods = pgTable(
     // Someone changed this row by hand, so re-saving the line keeps it.
     amountEdited: boolean().notNull().default(false),
     dueDateEdited: boolean().notNull().default(false),
+    // Kept by a trigger (0098), so no code can forget it: when this price last
+    // changed. A due made after that at another price is a mistake.
+    amountChangedAt: timestamp({ withTimezone: true }).notNull().default(sql`clock_timestamp()`),
 
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },

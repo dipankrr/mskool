@@ -1,10 +1,13 @@
 import {
   academicService,
+  alertMail,
   enrollmentService,
+  feesAlertService,
   feesBillingService,
   feesCollectionService,
   feesGuard,
   feesIntegrityService,
+  feesSecondLookService,
   feesService,
   feesSessionService,
   organizationService,
@@ -12,8 +15,8 @@ import {
   todayInIst,
 } from "@repo/services";
 import { db } from "@repo/db";
-import { academicYears, feeAlerts, feeHeads, financialTransactions, feeInstallments, feePayments, openingBalances, user } from "@repo/db/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { academicYears, feeAlerts, feeHeads, feeLinePeriods, financialTransactions, feeInstallments, feePayments, openingBalances, user } from "@repo/db/schema";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -810,5 +813,103 @@ describe("the check on every save", () => {
       return [failed, row?.t];
     });
     expect((await slow)[1]).toBe("0");
+  }, 60_000);
+});
+
+describe("the second calculation", () => {
+  beforeEach(() => on("2026-06-20"));
+  const look = async (studentId: string) => (await feesSecondLookService.check(w.schoolId, { studentIds: [studentId], settleMs: 0 })).map((b) => `${b.rule}: ${b.message}`);
+  const bill = () => feesBillingService.runMonthlySweep({ schoolIds: [w.schoolId] });
+  const lineOf = async (key: string) => {
+    const rows = await db
+      .select({ id: feeLinePeriods.id, amount: feeLinePeriods.amount })
+      .from(feeLinePeriods)
+      .where(and(eq(feeLinePeriods.schoolId, w.schoolId), eq(feeLinePeriods.periodKey, key)));
+    return rows[0]!;
+  };
+
+  it("says nothing about a student billed right, and finds each thing done wrong", async () => {
+    const k = await kid("Looked");
+    await bill();
+    expect(await look(k.id)).toEqual([]);
+    const april = await dueOf(k.id, "2026-04");
+    const may = await dueOf(k.id, "2026-05");
+
+    // Charged the wrong price, with books that still agree.
+    await db.update(feeInstallments).set({ amount: "900.00", netAmount: "900.00" }).where(eq(feeInstallments.id, april.id));
+    expect(await feesIntegrityService.check({ schoolId: w.schoolId, studentIds: [k.id] })).toEqual([]);
+    expect(await look(k.id)).toEqual([expect.stringMatching(/^R2: .*2026-04 is ₹900\.00; the plan says ₹1000\.00/)]);
+    await db.update(feeInstallments).set({ amount: april.amount, netAmount: april.netAmount }).where(eq(feeInstallments.id, april.id));
+
+    // A concession nobody granted.
+    await db.update(feeInstallments).set({ concessionAmount: "100.00", netAmount: sql`net_amount - 100` }).where(eq(feeInstallments.id, april.id));
+    expect(await look(k.id)).toEqual([expect.stringMatching(/^R6: .*2026-04 has ₹100\.00 of concession; what was granted comes to ₹0\.00/)]);
+    await db.update(feeInstallments).set({ concessionAmount: "0.00", netAmount: april.netAmount }).where(eq(feeInstallments.id, april.id));
+
+    // Cancelled as if they had left; then not there at all.
+    await db.update(feeInstallments).set({ paymentStatus: "cancelled", cancelReason: "left" }).where(eq(feeInstallments.id, may.id));
+    expect(await look(k.id)).toEqual([expect.stringMatching(/^R4: .*2026-05 is cancelled \(left\)/)]);
+    await db.delete(feeInstallments).where(eq(feeInstallments.id, may.id));
+    expect(await look(k.id)).toEqual([expect.stringMatching(/^R4: .*2026-05 was never charged/)]);
+    await bill();
+    expect(await look(k.id)).toEqual([]);
+  }, 60_000);
+
+  it("a price changed later says nothing about dues already made, staff cancelling one is their call", async () => {
+    const k = await kid("Repriced");
+    await bill();
+    const may = await lineOf("2026-05");
+    await feesService.updateLinePeriod(w.scope, may.id, { amount: "1500.00" });
+    expect(await look(k.id)).toEqual([]);
+    await feesService.updateLinePeriod(w.scope, may.id, { amount: may.amount });
+    expect(await look(k.id)).toEqual([]);
+    const due = await dueOf(k.id, "2026-05");
+    await db.update(feeInstallments).set({ paymentStatus: "cancelled", cancelReason: "staff" }).where(eq(feeInstallments.id, due.id));
+    expect(await look(k.id)).toEqual([]);
+  }, 60_000);
+
+  it("a daily check mails each problem once, tries again when the mail fails, and closes what was put right", async () => {
+    const mails: { subject: string; text: string; to: string[] }[] = [];
+    let up = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      if (!up) return new Response("down", { status: 500 });
+      mails.push(JSON.parse(String(init?.body)));
+      return new Response("{}", { status: 200 });
+    });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    Object.assign(alertMail, { key: "test-only", to: "owner@example.test" });
+    try {
+      await db.update(feeAlerts).set({ resolvedAt: sql`now()` }).where(isNull(feeAlerts.resolvedAt));
+      vi.spyOn(feesIntegrityService, "schoolsToCheck").mockResolvedValue([w.schoolId]);
+      const k = await kid("Mailed");
+      await bill();
+      const april = await dueOf(k.id, "2026-04");
+      await db.delete(feeInstallments).where(eq(feeInstallments.id, april.id));
+      await feesIntegrityService.checkAll();
+      await expect(feesAlertService.tell()).rejects.toThrow(/500/);
+      up = true;
+      expect((await feesAlertService.tell()).sent).toBeGreaterThan(0);
+      expect(mails).toHaveLength(1);
+      expect(mails[0]!.to).toEqual(["owner@example.test"]);
+      expect(mails[0]!.text).toMatch(/Mailed[\s\S]*2026-04 was never charged/);
+      // Found again the next day: not told again.
+      await feesIntegrityService.checkAll();
+      expect(await feesAlertService.tell()).toEqual({ sent: 0, waiting: 0 });
+      // Put right: closed. Broken again: a new mail.
+      await bill();
+      await feesIntegrityService.checkAll();
+      expect(await db.select().from(feeAlerts).where(and(eq(feeAlerts.studentId, k.id), isNull(feeAlerts.resolvedAt)))).toEqual([]);
+      await db.delete(feeInstallments).where(eq(feeInstallments.id, (await dueOf(k.id, "2026-04")).id));
+      await feesIntegrityService.checkAll();
+      expect((await feesAlertService.tell()).sent).toBe(1);
+      await bill();
+      // One look failing is told, and hides nothing the other found.
+      vi.spyOn(feesSecondLookService, "check").mockRejectedValue(new Error("boom"));
+      const { breaks } = await feesIntegrityService.checkAll();
+      expect(breaks.some((b) => b.rule === "CHECK")).toBe(true);
+    } finally {
+      Object.assign(alertMail, { key: undefined, to: undefined });
+      vi.restoreAllMocks();
+    }
   }, 60_000);
 });

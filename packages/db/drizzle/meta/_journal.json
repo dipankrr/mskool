@@ -687,6 +687,13 @@
       "when": 1798142507077,
       "tag": "0097_fee_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1798143768050,
+      "tag": "0098_fee_price_changed",
+      "breakpoints": true
     }
   ]
 }

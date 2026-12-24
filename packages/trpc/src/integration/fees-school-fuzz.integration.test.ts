@@ -9,6 +9,7 @@ import {
   feesDashboardService,
   feesIntegrityService,
   feesService,
+  feesSecondLookService,
   feesSessionService,
   organizationService,
   periodSpanOf,
@@ -261,6 +262,9 @@ const paymentsOf = (studentId: string) =>
 /** Everything a stored row can say, for every student, by this file's own sums. */
 async function rowBreaks(w: World, afterRun: boolean): Promise<string[]> {
   const out: string[] = (await feesIntegrityService.check({ schoolId: w.schoolId })).map((b) => `${b.rule}: ${b.message}`);
+  // Worked out again, on its own. Only after a monthly run is every due expected to be there.
+  const second = await feesSecondLookService.check(w.schoolId, { settleMs: 0 });
+  out.push(...second.filter((b) => afterRun || b.rule !== "R4").map((b) => `${b.rule}: ${b.message}`));
   const termRows = await db.select().from(terms).where(eq(terms.academicYearId, w.yearId));
   const termSpans = new Map(termRows.map((t) => [t.id, { startDate: t.startDate, endDate: t.endDate }]));
   const allocations = await db.select().from(paymentAllocations).where(eq(paymentAllocations.schoolId, w.schoolId));

@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import express, { type Request, type Response } from "express";
-import { academicService, feesBillingService, feesIntegrityService, payrollService } from "@repo/services";
+import { academicService, feesAlertService, feesBillingService, feesIntegrityService, payrollService } from "@repo/services";
 import { env } from "./env";
 
 /**
@@ -16,8 +16,9 @@ import { env } from "./env";
  *   1. the monthly sweep: every automatic school's dues up to this month
  *      (idempotent, so calling it hourly is fine);
  *   2. payroll's month: salaries whose day has come are added as due (ADR-088);
- *   3. the money check, once a day: every fee rule that can be read from stored
- *      rows, for every school with fee data.
+ *   3. the money check, once a day, for every school with fee data: do the books
+ *      agree, and is each due one that should exist at the right price. What it
+ *      finds is kept in `fee_alerts` and mailed (`FeesAlertService`).
  *
  * It answers 500 when anything failed or any rule is broken, so the
  * scheduler's "notify on failure" email is the alert. The body says what.
@@ -58,8 +59,16 @@ async function run(): Promise<Outcome> {
     const check = await feesIntegrityService.checkAllDaily();
     if (check) feesCronHealth.lastBreakCount = check.breaks.length;
     feesCronHealth.lastRunAt = new Date();
+    await feesAlertService.jobRan();
+    // Every hour, so a mail that didn't go is tried again.
+    const mail = await feesAlertService.tell().catch((error: unknown) => {
+      console.error("[fees-cron] could not mail the alerts:", error);
+      return { sent: 0, waiting: 1 };
+    });
     const breaks = check?.breaks ?? [];
-    const ok = sweep.failed === 0 && payroll.failed === 0 && breaks.length === 0;
+    // An alert nobody could be mailed fails one call a day, not every hour: a
+    // scheduler switches off a job that keeps failing, and the dues with it.
+    const ok = sweep.failed === 0 && payroll.failed === 0 && breaks.length === 0 && !(check && mail.waiting > 0);
     if (!ok) {
       console.error(`[fees-cron] ${sweep.summary}; ${breaks.length} fee rule break(s) across ${check?.schools ?? 0} school(s)`);
       for (const b of breaks.slice(0, 50)) {
@@ -76,6 +85,8 @@ async function run(): Promise<Outcome> {
         moneyCheck: check ? "done" : "already done today",
         schoolsChecked: check?.schools ?? 0,
         breakCount: breaks.length,
+        alertsMailed: mail.sent,
+        alertsNotMailed: mail.waiting,
         breaks: breaks.slice(0, 50),
       },
     };

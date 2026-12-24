@@ -75,6 +75,7 @@ export * from "./fees-correction.service";
 export * from "./fees-warning.service";
 export * from "./fees-integrity.service";
 export * from "./fees-alert.service";
+export * from "./fees-second-look.service";
 export { feesGuard } from "./fees-guard";
 export * from "./fees-session.service";
 

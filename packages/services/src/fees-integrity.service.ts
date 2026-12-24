@@ -13,6 +13,8 @@ import {
   terms,
 } from "@repo/db/schema";
 import { sql, type AnyColumn, type SQL } from "drizzle-orm";
+import { feesAlertService } from "./fees-alert.service";
+import { feesSecondLookService } from "./fees-second-look.service";
 import { LEFT_STATUSES, todayInIst } from "./enrollment-status";
 import { awayRangesOf, fromCents, periodSpanOf, toCents, wholeInsideAway } from "./fees-maths";
 
@@ -550,7 +552,21 @@ export class FeesIntegrityService {
     const schoolIds = await this.schoolsToCheck();
     const breaks: (FeeRuleBreak & { schoolId: string })[] = [];
     for (const schoolId of schoolIds) {
-      for (const b of await this.check({ schoolId })) breaks.push({ ...b, schoolId });
+      // Do the books agree, and are they the right books. One failing must not
+      // hide what the other found, nor stop the next school's check.
+      const found: FeeRuleBreak[] = [];
+      let whole = true;
+      for (const look of [() => this.check({ schoolId }), () => feesSecondLookService.check(schoolId)]) {
+        try {
+          found.push(...(await look()));
+        } catch (error) {
+          whole = false;
+          console.error(`[fees-check] school ${schoolId}:`, error);
+          found.push({ rule: "CHECK", studentId: null, message: "The daily money check could not finish for this school. See the server log." });
+        }
+      }
+      await feesAlertService.record(schoolId, "daily check", found, { complete: whole });
+      breaks.push(...found.map((b) => ({ ...b, schoolId })));
     }
     return { schools: schoolIds.length, breaks };
   }

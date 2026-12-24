@@ -9,6 +9,7 @@ import { apiReference } from "@scalar/express-api-reference";
 import { auth } from "@repo/auth";
 import { appRouter } from "@repo/trpc";
 import { createContext } from "@repo/trpc";
+import { feesAlertService } from "@repo/services";
 import { openApiDocument } from "./openapi";
 import { feesWebhookRouter } from "./fees-webhook";
 import { mountPortalJoin } from "./portal-join";
@@ -255,6 +256,12 @@ export function createServer(): Server {
   mountPortalJoin(app);
   // Public staff sign-in (ADR-068): account status + join with a code.
   mountStaffJoin(app);
+
+  // The hourly fees job can't say that it stopped, so ordinary requests look.
+  app.use("/trpc", (_req, _res, next) => {
+    feesAlertService.noticeStoppedJob();
+    next();
+  });
 
   // Native tRPC endpoint — this is what apps/web's httpBatchLink talks
   // to (full type inference, batched calls, no REST/JSON-schema layer

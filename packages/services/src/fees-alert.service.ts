@@ -156,13 +156,16 @@ const checkDidNotRun = (error: string): FeeRuleBreak => ({
   message: `The money check did not run after a save (the save itself went through): ${error.slice(0, 300)}`,
 });
 
-const mailIsSet = () => Boolean(env.RESEND_API_KEY && env.ALERT_EMAIL_TO);
+/** Where alerts go. Changed only by tests. */
+export const alertMail = { key: env.RESEND_API_KEY, to: env.ALERT_EMAIL_TO, from: env.ALERT_EMAIL_FROM };
+
+const mailIsSet = () => Boolean(alertMail.key && alertMail.to);
 
 async function sendMail(subject: string, text: string): Promise<void> {
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
-    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
-    body: JSON.stringify({ from: env.ALERT_EMAIL_FROM, to: [env.ALERT_EMAIL_TO], subject, text }),
+    headers: { authorization: `Bearer ${alertMail.key}`, "content-type": "application/json" },
+    body: JSON.stringify({ from: alertMail.from, to: [alertMail.to], subject, text }),
     signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) throw new Error(`Resend answered ${response.status}: ${(await response.text()).slice(0, 300)}`);

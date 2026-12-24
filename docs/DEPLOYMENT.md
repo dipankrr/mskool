@@ -122,6 +122,9 @@ checking the hosted one so there is one writer and one set of rate-limit observa
 | `HOMEWORK_WORKER_PUBLISH_BATCH` | omit (default `50`) | Scheduled publications processed per tick. |
 | `FEES_WORKER_DISABLED` | `true` on Hostinger | Same limitation. Monthly dues come from the cron route below instead. Missing or false means **run**. |
 | `CRON_SECRET` | a long random string (24+ characters) | Unlocks `POST /api/cron/fees` (ADR-082). Unset, the route answers 404, so monthly automatic dues never get made on Hostinger. |
+| `FEES_CHECK_ON_SAVE` | omit (default `watch`) | The money check inside every fee save. `watch`: the save goes through and we are told. `block`: a save that breaks the books is refused. `off`: no check. |
+| `ALERT_EMAIL_TO`, `RESEND_API_KEY` | your address, a Resend key | Where money alerts go. The free plan is enough. Without a domain verified there, Resend only mails the address the account was opened with. Unset: alerts are kept in `fee_alerts` and the daily call answers 500. |
+| `ALERT_EMAIL_FROM` | omit until a domain is verified in Resend | Default `mskool alerts <onboarding@resend.dev>`. |
 | `FEES_WORKER_TICK_SECONDS` | omit (default `3600`) | Only applies when the worker is enabled. |
 | `DISABLE_RATE_LIMIT` | unset | `true` is a test-suite escape hatch; never in production. |
 | `STORAGE_ENDPOINT`, `STORAGE_REGION` | the R2 S3 endpoint, `auto` | Another S3-compatible provider takes its own endpoint and region. |
@@ -262,7 +265,9 @@ Authorization: Bearer <CRON_SECRET>
 
 It answers **200** when every automatic school is up to date and every fee rule holds,
 and **500** with a JSON list when anything failed or any rule is broken. A 500 is the
-alert: read the list, then the server log (`[fees-cron]` lines).
+second alert: the first is the mail (`ALERT_EMAIL_TO`), which says the school, the student and
+the problem, once per problem. All of them are in the `fee_alerts` table. If this job stops
+for three hours, the API itself mails that, at most once a day.
 
 It never keeps the caller more than 20 seconds. On the 1st of a month, with many schools, it
 answers **202** and carries on; if that run then fails, the next hour's call gets the 500.
