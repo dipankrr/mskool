@@ -48,6 +48,7 @@ import {
   comingUpItems,
 } from "./school-parts";
 import { SetupCard } from "./setup-card";
+import { TimetableCard } from "./timetable-card";
 import { MyAttendance, YouTeach } from "./teaching-parts";
 import { BranchSheet } from "./branch-sheet";
 import { ScopeSwitch, TrustView } from "./trust-parts";
@@ -149,6 +150,8 @@ export function StaffHomeScreen() {
       ) : (
         <SetupCard />
       ),
+    // On a holiday the day card has said it already.
+    timetable: d.timetable.data && dayKind !== "holiday" && dayKind !== "weekend" ? <TimetableCard bundle={d.timetable.data} office={d.can.changeTimetable} /> : null,
     myAttendance: d.attendance.isError ? (
       <SectionError onRetry={() => void d.attendance.refetch()} />
     ) : (
@@ -179,6 +182,7 @@ export function StaffHomeScreen() {
     if (d.homework.isFetched) void d.homework.refetch();
     if (d.fees.isFetched) void d.fees.refetch();
     if (d.markers.isFetched) void d.markers.refetch();
+    if (d.timetable.isFetched) void d.timetable.refetch();
     if (d.org.isFetched) void d.org.refetch();
   };
 

@@ -31,6 +31,7 @@ import { db } from "@repo/db";
 import {
   classes,
   classSubjectMappings,
+  schools,
   sections,
   sectionTeacherAssignments as STA,
   staff,
@@ -117,14 +118,15 @@ export class TimetableService {
       this.sectionRows(db, b, academicYearId),
       this.classSubjects(db, b, academicYearId),
       db
-        .select({ assignmentId: STA.id, sectionId: STA.sectionId, subjectId: STA.subjectId, staffId: STA.staffId, effectiveTo: STA.effectiveTo })
+        .select({ assignmentId: STA.id, sectionId: STA.sectionId, subjectId: STA.subjectId, staffId: STA.staffId, effectiveTo: STA.effectiveTo, role: STA.role, classTeachers: schools.classTeachersEnabled })
         .from(STA)
+        .innerJoin(schools, eq(schools.id, STA.schoolId))
         .where(
           and(
             eq(STA.organizationId, b.organizationId),
             eq(STA.schoolId, b.schoolId),
             eq(STA.academicYearId, academicYearId),
-            eq(STA.role, "subject_teacher"),
+            inArray(STA.role, ["subject_teacher", "class_teacher"]),
             assignmentIsCurrent(),
           ),
         )
@@ -135,9 +137,11 @@ export class TimetableService {
     const active = new Set(sectionList.map((s) => s.id));
     const owners = new Set([...active, ...setup.groups.map((g) => g.id)]);
     const lessons = (await lessonsOf(db, b, shown)).filter((l) => owners.has(l.ownerId));
-    const assignments = assignmentList.flatMap((a) => (a.subjectId && active.has(a.sectionId) ? [{ ...a, subjectId: a.subjectId }] : []));
+    const assignments = assignmentList.flatMap(({ role, classTeachers: _, ...a }) => (role === "subject_teacher" && a.subjectId && active.has(a.sectionId) ? [{ ...a, subjectId: a.subjectId }] : []));
+    // A school that turned class teachers off has none, whatever was set before.
+    const classTeachers = new Map(assignmentList.flatMap((a) => (a.role === "class_teacher" && a.classTeachers && active.has(a.sectionId) ? [[a.sectionId, a.staffId] as const] : [])));
 
-    const named = [...new Set([...lessons.flatMap(teachersOf), ...assignments.map((a) => a.staffId)])];
+    const named = [...new Set([...lessons.flatMap(teachersOf), ...assignments.map((a) => a.staffId), ...classTeachers.values()])];
     const versions = [...(running ? [running] : []), ...upcoming];
     const [people, publishers] = await Promise.all([
       db
@@ -172,7 +176,7 @@ export class TimetableService {
       live: running ? wire(running) : null,
       upcoming: upcoming.map(wire),
       session,
-      sections: sectionList,
+      sections: sectionList.map((s) => ({ ...s, classTeacherId: classTeachers.get(s.id) ?? null })),
       subjects: subjectList,
       teachers: people.map((p) => ({
         staffId: p.id,

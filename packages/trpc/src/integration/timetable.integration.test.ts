@@ -25,6 +25,7 @@ import {
   classSubjectMappings,
   notificationEvents,
   roleAssignments,
+  schools,
   sectionTeacherAssignments as STA,
   staff,
   subjects,
@@ -335,8 +336,18 @@ describe("who sees what", () => {
     const w = await branch({ logins: true });
     await save(w, 0, [cell(w.a, 0, 0, w.maths, w.rita.staffId), cell(w.c, 0, 1, w.science, w.sen.staffId)], w.setup);
     await assign(w, w.a, w.maths, w.rita.staffId);
+    // Class teacher of a class nobody has a lesson in yet: named all the same.
+    const useClassTeachers = (on: boolean) => db.update(schools).set({ classTeachersEnabled: on }).where(eq(schools.id, w.own.schoolId));
+    await useClassTeachers(true);
+    await assignmentService.createSectionTeacherAssignment(w.scope, { sectionId: w.b, staffId: w.tara.staffId, academicYearId: w.args.academicYearId, role: "class_teacher" }, adminId);
     const rita = callerOf(w.rita.userId!);
-    expect(await rita.timetable.get(w.args)).toMatchObject({ mode: "live", lessons: [], live: null, setup: { timings: [] } });
+    const before = await rita.timetable.get(w.args);
+    expect(before.sections.map((s) => [s.id, s.classTeacherId])).toEqual([[w.a, null], [w.b, w.tara.staffId], [w.c, null]]);
+    expect(before.teachers.map((t) => t.staffId)).toContain(w.tara.staffId);
+    expect(before.assignments.some((a) => a.sectionId === w.b)).toBe(false);
+    await useClassTeachers(false);
+    expect((await rita.timetable.get(w.args)).sections.every((s) => s.classTeacherId === null)).toBe(true);
+    expect(before).toMatchObject({ mode: "live", lessons: [], live: null, setup: { timings: [] } });
 
     await publish(w, 1);
     await save(w, 1, [cell(w.a, 0, 2, w.english, w.tara.staffId)]);

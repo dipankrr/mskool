@@ -78,7 +78,7 @@ export const timetableBundleSchema = z.object({
   live: timetableVersionSchema.nullable(),
   upcoming: z.array(timetableVersionSchema),
   session: z.object({ id: z.uuid(), startDate: isoDate, endDate: isoDate }),
-  sections: z.array(z.object({ id: z.uuid(), name: z.string(), classId: z.uuid(), className: z.string() })),
+  sections: z.array(z.object({ id: z.uuid(), name: z.string(), classId: z.uuid(), className: z.string(), classTeacherId: z.uuid().nullable() })),
   subjects: z.array(z.object({ classId: z.uuid(), subjectId: z.uuid(), name: z.string(), shortName: z.string().nullable() })),
   teachers: z.array(z.object({ staffId: z.uuid(), name: z.string(), teachesClasses: z.boolean(), active: z.boolean(), isMe: z.boolean() })),
   assignments: z.array(z.object({ assignmentId: z.uuid(), sectionId: z.uuid(), subjectId: z.uuid(), staffId: z.uuid(), effectiveTo: isoDate.nullable() })),

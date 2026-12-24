@@ -4733,3 +4733,27 @@ in, what came in, what is owed, what needs doing and what every class is having 
 
 **Not stored, so not shown.** What was owed at the end of past months. The Owed tile shows what is still
 owed, by the month it was for.
+
+## ADR-107 - The timetable on the phone: see everything, make small changes
+
+**Context.** ADR-104 built the timetable on the web. Teachers have only the phone, and the office is often
+away from a computer when a class has no teacher.
+
+**Decision.**
+- **Seeing it is for everyone with `timetable:read`:** one's own day and week, any class or teacher, the
+  whole school at one moment. Home shows a teacher's day, and the office every class this period.
+- **Changing it is small changes only:** teacher (one period or all of a subject), subject, swap, free,
+  then review and publish. Filling an empty timetable, school timings, sections sitting together and
+  copying a day stay on the web.
+- **The same draft and the same rules as the web.** Board, edits and the save queue live in
+  `@repo/contracts/timetable-board`, `-edits` and `-save` (pure, so mobile may import them at runtime).
+- **Home reads the running version, never the draft** (`timetable.get` with `version`): it says where
+  people are now. Someone who may not edit gets the running one whatever they ask for.
+- **Review compares the draft with what is published.** Classes newly put together, and a class's first
+  timetable, count as one change each.
+- **No clock on a holiday, or outside the session.**
+
+**Rejected.** A copy of the rules in the app: two sets of clash rules would drift. A whole-week grid of all
+classes on a phone: too small to read or tap.
+
+**Not done.** One-day cover for an absent teacher, what families see.
