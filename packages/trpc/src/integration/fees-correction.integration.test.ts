@@ -416,6 +416,47 @@ describe("moving a student to another plan", () => {
     await clean(k.id);
   });
 
+  it("pressing again after a lost reply moves no money a second time: a new plan, a wrong class, the months ahead", async () => {
+    on("2026-06-01");
+    const [c9, c10] = [await klass("Nine"), await klass("Ten")];
+    const p9 = await plan(c9, "Nine");
+    const p9b = await plan(c9, "Nine B", [{ amount: "1200.00" }]);
+    const p10 = await plan(c10, "Ten", [{ amount: "1500.00" }]);
+    const [a, b] = [await enrol("Twice", c9), await enrol("TwiceClass", c9)];
+    for (const k of [a, b]) await feesBillingService.billEnrollment(w.scope, { enrollmentId: k.enrollmentId, feeStructureId: p9 }, w.adminId);
+
+    const toB = (await preview(a.id, p9b, { startsOn: "2026-06-01" })).dueAfter;
+    await move(a.id, p9b, "2026-06-01", { expected: toB });
+    const once = await show(a.id, true);
+    await expect(move(a.id, p9b, "2026-06-01", { expected: toB })).rejects.toThrow(/already on Nine B/);
+    expect(await show(a.id, true)).toEqual(once);
+
+    const feePlan = { feeStructureId: p10, startsOn: null, skipHeads: [], expected: (await preview(b.id, p10, { classId: c10 })).dueAfter };
+    const place = () => enrollmentService.moveEnrollment(w.scope, b.enrollmentId, { classId: c10, sectionId: null, feePlan }, w.adminId);
+    // Pressed twice at once: one goes through.
+    const both = await Promise.allSettled([place(), place()]);
+    expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const moved = await show(b.id, true);
+    await expect(place()).rejects.toThrow(/already in that class/);
+    expect(await show(b.id, true)).toEqual(moved);
+
+    const ahead = () => feesBillingService.startDuesRun(w.scope, { academicYearId: w.yearId, upTo: "rest", classId: c10 }, w.adminId, { wait: true });
+    await ahead();
+    const whole = await show(b.id, true);
+    expect(whole).toHaveLength(12);
+    await ahead();
+    expect(await show(b.id, true)).toEqual(whole);
+
+    // That class is billed up front now, so whoever joins it is too; no other class is.
+    const [late, other] = [await enrol("LateTen", c10, null, "2026-06-01"), await enrol("LateNine", c9, null, "2026-06-01")];
+    await bill(late);
+    await feesBillingService.billEnrollment(w.scope, { enrollmentId: other.enrollmentId, feeStructureId: p9 }, w.adminId);
+    expect([(await show(late.id)).length, (await show(other.id)).length]).toEqual([10, 1]);
+    await nightly();
+    expect((await show(other.id)).length).toBe(1);
+    await clean(a.id, b.id, late.id, other.id);
+  });
+
   it("a percentage concession follows to months named differently; a flat one that can't is listed", async () => {
     on("2026-04-01");
     const t = await two("M5", [{}], [{ frequency: "quarterly", amount: "3000.00" }]);

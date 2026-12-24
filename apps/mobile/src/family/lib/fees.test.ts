@@ -52,6 +52,15 @@ describe("family fee rules", () => {
     expect(duesInMonth(list, "2026-11").map((d) => d.id)).toEqual(["y", "x"]);
   });
 
+  it("puts a fee billed late under the month it is for", () => {
+    const list = [
+      { ...due("apr", "2026-12-24", "10.00"), periodKey: "2026-04" },
+      { ...due("jul", "2026-12-24", "10.00"), periodKey: "q:2026-07" },
+      { ...due("picnic", "2026-12-24", "10.00"), periodKey: "one:abc" },
+    ];
+    expect(["2026-04", "2026-07", "2026-12"].map((m) => duesInMonth(list, m).map((d) => d.id))).toEqual([["apr"], ["jul"], ["picnic"]]);
+  });
+
   it("calls a due overdue only when open and past", () => {
     expect(isOverdue(due("a", "2026-11-01", "10.00"), "2026-11-07")).toBe(true);
     expect(isOverdue(due("a", "2026-11-07", "10.00"), "2026-11-07")).toBe(false);

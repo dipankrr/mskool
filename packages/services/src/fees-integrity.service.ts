@@ -1,3 +1,4 @@
+import { getRedis } from "@repo/authz";
 import { db } from "@repo/db";
 import {
   feeInstallments,
@@ -10,8 +11,8 @@ import {
   studentFeeAssignments,
   terms,
 } from "@repo/db/schema";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { LEFT_STATUSES } from "./enrollment-status";
+import { and, asc, desc, eq, inArray, sql, type AnyColumn } from "drizzle-orm";
+import { LEFT_STATUSES, todayInIst } from "./enrollment-status";
 import { awayRangesOf } from "./fees-billing.service";
 import { periodSpanOf, toCents, wholeInsideAway } from "./fees-maths";
 
@@ -31,6 +32,26 @@ export interface FeeRuleBreak {
 
 const LIVE = new Set(["unpaid", "partial", "paid"]);
 const STANDING = new Set(["pending", "cleared"]);
+/** Rows by a key. A school has tens of thousands of payment lines: never search them per payment. */
+function groupBy<T>(rows: T[], keyOf: (row: T) => string): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    const list = out.get(key);
+    if (list) list.push(row);
+    else out.set(key, [row]);
+  }
+  return out;
+}
+
+/**
+ * `in` for a list as long as a school's payments: one array value, since a
+ * statement takes at most 65,535 separate ones.
+ */
+function anyOf(column: AnyColumn, values: string[]) {
+  return sql`${column} = any(${sql.param(values)}::${sql.raw(column.getSQLType() === "uuid" ? "uuid" : "text")}[])`;
+}
+
 /** Ledger types that change what is owed, not cash. */
 const NON_CASH = new Set(["concession_applied", "waiver_applied", "opening_balance"]);
 
@@ -226,7 +247,7 @@ export class FeesIntegrityService {
             })
             .from(paymentAllocations)
             .innerJoin(feeInstallments, eq(feeInstallments.id, paymentAllocations.installmentId))
-            .where(inArray(paymentAllocations.paymentId, ids))
+            .where(anyOf(paymentAllocations.paymentId, ids))
             .orderBy(desc(feeInstallments.dueDate), desc(paymentAllocations.installmentId));
     const refunds =
       ids.length === 0
@@ -238,7 +259,7 @@ export class FeesIntegrityService {
               reopensDues: feeRefunds.reopensDues,
             })
             .from(feeRefunds)
-            .where(inArray(feeRefunds.originalPaymentId, ids));
+            .where(anyOf(feeRefunds.originalPaymentId, ids));
     const portions = await x
       .select({
         receiptNumber: financialTransactions.receiptNumber,
@@ -256,24 +277,21 @@ export class FeesIntegrityService {
       )
       .orderBy(asc(financialTransactions.createdAt), asc(financialTransactions.id));
 
+    const allocationsOf = groupBy(allocations, (a) => a.paymentId);
+    const portionsOf = groupBy(portions, (p) => `${p.receiptNumber}|${p.academicYearId}`);
+    const refundsOf = groupBy(refunds, (r) => r.paymentId);
     const expectedDue = new Map<string, bigint>();
     const expectedBalance = new Map<string, bigint>();
     for (const payment of payments) {
       const lines: { kind: "due" | "balance"; id: string; held: bigint }[] = [
-        ...allocations
-          .filter((a) => a.paymentId === payment.id)
+        ...(allocationsOf.get(payment.id) ?? [])
           .map((a) => ({ kind: "due" as const, id: a.installmentId, held: toCents(a.amount) })),
-        ...portions
-          .filter(
-            (p) =>
-              p.receiptNumber === payment.receiptNumber &&
-              p.academicYearId === payment.academicYearId &&
-              p.balanceId,
-          )
+        ...(portionsOf.get(`${payment.receiptNumber}|${payment.academicYearId}`) ?? [])
+          .filter((p) => p.balanceId)
           .map((p) => ({ kind: "balance" as const, id: p.balanceId as string, held: toCents(p.amount) })),
       ];
-      let refunded = refunds
-        .filter((r) => r.paymentId === payment.id && r.reopensDues)
+      let refunded = (refundsOf.get(payment.id) ?? [])
+        .filter((r) => r.reopensDues)
         .reduce((acc, r) => acc + toCents(r.amount), 0n);
       for (const line of lines) {
         if (refunded <= 0n) break;
@@ -323,7 +341,7 @@ export class FeesIntegrityService {
       })
       .from(paymentAllocations)
       .where(
-        inArray(
+        anyOf(
           paymentAllocations.paymentId,
           payments.map((p) => p.id),
         ),
@@ -337,19 +355,20 @@ export class FeesIntegrityService {
       .from(financialTransactions)
       .where(
         and(
-          inArray(
+          anyOf(
             financialTransactions.receiptNumber,
             payments.map((p) => p.receiptNumber),
           ),
           eq(financialTransactions.transactionType, "opening_balance_payment"),
         ),
       );
+    const allocationsOf = groupBy(allocations, (a) => a.paymentId);
+    const portionsOf = groupBy(portions, (p) => `${p.receiptNumber}|${p.schoolId}`);
     for (const payment of payments) {
-      const mine = allocations.filter((a) => a.paymentId === payment.id);
+      const mine = allocationsOf.get(payment.id) ?? [];
       const principal =
         mine.reduce((acc, a) => acc + toCents(a.amount), 0n) +
-        portions
-          .filter((p) => p.receiptNumber === payment.receiptNumber && p.schoolId === payment.schoolId)
+        (portionsOf.get(`${payment.receiptNumber}|${payment.schoolId}`) ?? [])
           .reduce((acc, p) => acc + toCents(p.amount), 0n);
       if (principal !== toCents(payment.amount)) {
         out.push({
@@ -388,7 +407,7 @@ export class FeesIntegrityService {
       .where(
         and(
           eq(financialTransactions.schoolId, filter.schoolId),
-          inArray(
+          anyOf(
             financialTransactions.receiptNumber,
             payments.map((p) => p.receiptNumber),
           ),
@@ -398,17 +417,18 @@ export class FeesIntegrityService {
       .select({ paymentId: feeRefunds.originalPaymentId, amount: feeRefunds.refundAmount })
       .from(feeRefunds)
       .where(
-        inArray(
+        anyOf(
           feeRefunds.originalPaymentId,
           payments.map((p) => p.id),
         ),
       );
+    const rowsOf = groupBy(rows, (r) => r.receiptNumber ?? "");
+    const refundsOf = groupBy(refunds, (r) => r.paymentId);
     for (const payment of payments) {
-      const cash = rows
-        .filter((r) => r.receiptNumber === payment.receiptNumber && !NON_CASH.has(r.type))
+      const cash = (rowsOf.get(payment.receiptNumber) ?? [])
+        .filter((r) => !NON_CASH.has(r.type))
         .reduce((acc, r) => acc + (r.direction === "credit" ? 1n : -1n) * toCents(r.amount), 0n);
-      const refunded = refunds
-        .filter((r) => r.paymentId === payment.id)
+      const refunded = (refundsOf.get(payment.id) ?? [])
         .reduce((acc, r) => acc + toCents(r.amount), 0n);
       const want = STANDING.has(payment.paymentStatus)
         ? toCents(payment.amount) + toCents(payment.lateFeeAmount) - refunded
@@ -537,7 +557,7 @@ export class FeesIntegrityService {
       })
       .from(studentFeeAssignments)
       .innerJoin(studentEnrollments, eq(studentEnrollments.id, studentFeeAssignments.enrollmentId))
-      .where(inArray(studentFeeAssignments.id, ids));
+      .where(anyOf(studentFeeAssignments.id, ids));
     const awayOf = new Map(
       records.map((r) => {
         const away = awayRangesOf(r.leavingHistory, r.pauses);
@@ -563,6 +583,28 @@ export class FeesIntegrityService {
       .from(feeInstallments);
     const paid = await db.selectDistinct({ schoolId: feePayments.schoolId }).from(feePayments);
     return [...new Set([...rows, ...paid].map((r) => r.schoolId))];
+  }
+
+  /**
+   * `checkAll`, the first time it is asked each day (India), else null: the
+   * fees job runs hourly and reading every school's money that often is waste.
+   * If Redis can't say, it checks. A check that fails gives the day back.
+   */
+  async checkAllDaily() {
+    const key = `fees-check:day:${todayInIst()}`;
+    let claimed = false;
+    try {
+      claimed = (await getRedis().set(key, "1", "EX", 2 * 86_400, "NX")) === "OK";
+      if (!claimed) return null;
+    } catch {
+      // Not knowing is no reason to skip a money check.
+    }
+    try {
+      return await this.checkAll();
+    } catch (error) {
+      if (claimed) await getRedis().del(key).catch(() => undefined);
+      throw error;
+    }
   }
 
   /** The daily check across every school. Returns the breaks, worst first. */

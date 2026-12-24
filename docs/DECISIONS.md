@@ -4627,5 +4627,10 @@ month left unpriced. Design and edge cases: `docs/design/fee-corrections.md`.
 payments would have to be moved between them. Repricing by itself when a plan is edited: a price may be
 meant for new dues only.
 
+**Added 2026-12-24.** A school that pressed "Create all remaining months" is billed up front for
+everyone, including those who join, move or start a service later. Before, a late joiner got one month
+at a time in a school that charges the year at once. The hourly run works in groups and answers within
+20 seconds (`docs/DEPLOYMENT.md`).
+
 **Not done.** Moving every student of a plan at once. Moving a school to the next session is designed in
 `docs/design/next-session.md` and waits for the owner.

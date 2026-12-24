@@ -97,24 +97,29 @@ async function birthdays(today: string): Promise<EmitInput[]> {
   }));
 }
 
-/** One event per child and due date, however many fee lines fall due that day. */
-async function feesDue(kind: "fees.due_soon" | "fees.overdue", dueDate: string): Promise<EmitInput[]> {
+/**
+ * One event per child and due date, however many fee lines fall due that day.
+ * The dates are a range for "due soon": a school billing monthly makes a due on
+ * the 1st, so one due on the 1st to the 3rd didn't exist three days before and
+ * its family was never told. The key still keeps it to once per due date.
+ */
+async function feesDue(kind: "fees.due_soon" | "fees.overdue", from: string, to = from): Promise<EmitInput[]> {
   const r = await db.execute(sql`
-    SELECT DISTINCT i.student_id, i.organization_id, i.school_id
+    SELECT DISTINCT i.student_id, i.organization_id, i.school_id, i.due_date::text AS due_date
     FROM fee_installments i
     JOIN academic_years y ON y.id = i.academic_year_id AND y.is_current
     JOIN student_enrollments e ON e.student_id = i.student_id AND e.academic_year_id = i.academic_year_id
       AND e.enrollment_status IN ('admitted', 'studying')
-    WHERE i.due_date = ${dueDate}::date
+    WHERE i.due_date BETWEEN ${from}::date AND ${to}::date
       AND i.payment_status IN ('unpaid', 'partial')
       AND i.balance_amount > 0`);
-  return rows<{ student_id: string; organization_id: string; school_id: string }>(r).map((x) => ({
+  return rows<{ student_id: string; organization_id: string; school_id: string; due_date: string }>(r).map((x) => ({
     kind,
     organizationId: x.organization_id,
     schoolId: x.school_id,
     studentId: x.student_id,
-    params: { dueDate },
-    dedupeKey: `${kind}:${x.student_id}:${dueDate}`,
+    params: { dueDate: x.due_date },
+    dedupeKey: `${kind}:${x.student_id}:${x.due_date}`,
   }));
 }
 
@@ -253,7 +258,7 @@ async function roleEnding(today: string): Promise<EmitInput[]> {
 
 export const REMINDERS: Reminder[] = [
   { name: "student.birthday", from: 8 * 60, to: 12 * 60, run: birthdays },
-  { name: "fees.due_soon", from: 9 * 60, to: 13 * 60, run: (today) => feesDue("fees.due_soon", addDays(today, 3)) },
+  { name: "fees.due_soon", from: 9 * 60, to: 13 * 60, run: (today) => feesDue("fees.due_soon", today, addDays(today, 3)) },
   { name: "fees.overdue", from: 9 * 60, to: 13 * 60, run: (today) => feesDue("fees.overdue", addDays(today, -7)) },
   { name: "attendance.not_marked", from: 10 * 60 + 30, to: 13 * 60, run: notMarked },
   { name: "homework.due_tomorrow", from: 18 * 60, to: 21 * 60, run: homeworkDueTomorrow },

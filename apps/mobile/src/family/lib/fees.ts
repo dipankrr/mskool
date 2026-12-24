@@ -38,10 +38,19 @@ export function openDues<T extends Due>(dues: readonly T[]): T[] {
   return dues.filter(isOpen).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.id.localeCompare(b.id));
 }
 
-/** All dues of one month (by due date), oldest first: the month filter. */
-export function duesInMonth<T extends Due>(dues: readonly T[], month: string): T[] {
+/**
+ * The month a due charges for, the way the server counts it: April's fee billed
+ * late in December is still April's. A quarter is its first month; a one-off or
+ * yearly fee has only its due date.
+ */
+function feeMonth(due: Due & { periodKey?: string }): string {
+  return /^(?:[qh]:)?(\d{4}-\d{2})$/.exec(due.periodKey ?? "")?.[1] ?? due.dueDate.slice(0, 7);
+}
+
+/** All dues of one month (by the month they charge for), oldest first: the month filter. */
+export function duesInMonth<T extends Due & { periodKey?: string }>(dues: readonly T[], month: string): T[] {
   return dues
-    .filter((due) => due.dueDate.startsWith(month) && due.status !== "cancelled")
+    .filter((due) => feeMonth(due) === month && due.status !== "cancelled")
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.id.localeCompare(b.id));
 }
 

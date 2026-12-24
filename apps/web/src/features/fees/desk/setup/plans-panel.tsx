@@ -227,7 +227,7 @@ function PlanView({
   const sectionNames = (info?.sectionIds ?? []).map((id) => sectionsOfClass.find((s) => s.id === id)?.name).filter(Boolean) as string[];
   const months = sessionMonths(data.session?.startDate, data.session?.endDate);
   const thisMonth = new Date().toISOString().slice(0, 7);
-  const made = new Set((data.desk?.months ?? []).filter((m) => m.students > 0).map((m) => m.month));
+  const made = new Set((data.desk?.months ?? []).filter((m) => m.made).map((m) => m.month));
   const headName = (id: string) => data.heads?.find((h) => h.id === id)?.name ?? "—";
   const started = Boolean(plan.billingStartedAt);
   const waiting = status?.waitingStudents ?? 0;

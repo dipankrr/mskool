@@ -116,7 +116,9 @@ export function FeesYear({
           </View>
           {openDues.length === 0 ? (
             <FText variant="meta" color="muted">
-              {t("year.monthNone")}
+              {open.state === "upcoming" && isPositive(open.balance)
+                ? t("year.monthPlanned", { amount: format.money(open.balance) })
+                : t("year.monthNone")}
             </FText>
           ) : (
             <FRowStack>

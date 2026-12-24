@@ -116,6 +116,9 @@ export function isUniqueViolation(error: unknown): boolean {
 /** Redis lease for the monthly sweep (ADR-051), as the homework sweeper. */
 const FEES_SWEEP_LEASE_KEY = "lock:fees-monthly-sweep";
 const FEES_SWEEP_LEASE_TTL_MS = 10 * 60_000;
+/** Students a whole-school run looks at in one go, and bills in one go. */
+const DUES_READ_GROUP = 500;
+const DUES_GROUP = 100;
 /** A run still "running" after this was cut off by a restart. */
 const DUES_RUN_STALE_MS = 30 * 60_000;
 
@@ -299,57 +302,83 @@ export async function syncConcessionLedger(
   assignmentId: string,
   actorId?: string | null,
 ): Promise<void> {
+  await syncConcessionLedgers(exec, [assignmentId], actorId);
+}
+
+/** `syncConcessionLedger` for many records, locked in id order. */
+async function syncConcessionLedgers(
+  exec: Executor,
+  assignmentIds: string[],
+  actorId?: string | null,
+): Promise<void> {
+  if (assignmentIds.length === 0) return;
   const run = async (tx: Executor) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"concession-ledger:" + assignmentId}, 0))`);
-    const [record] = await tx
+    const keys = [...new Set(assignmentIds)].sort().map((id) => "concession-ledger:" + id);
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(k, 0)) from unnest(${sql.param(keys)}::text[]) k`);
+    const records = await tx
       .select({
+        id: studentFeeAssignments.id,
         organizationId: studentFeeAssignments.organizationId,
         schoolId: studentFeeAssignments.schoolId,
         studentId: studentFeeAssignments.studentId,
         academicYearId: studentFeeAssignments.academicYearId,
       })
       .from(studentFeeAssignments)
-      .where(eq(studentFeeAssignments.id, assignmentId));
-    if (!record) return;
-    const [onDues] = await tx
-      .select({ total: sql<string>`coalesce(sum(${feeInstallments.concessionAmount}), 0)::text` })
+      .where(inArray(studentFeeAssignments.id, assignmentIds));
+    if (records.length === 0) return;
+    const onDues = await tx
+      .select({
+        id: feeInstallments.studentFeeAssignmentId,
+        total: sql<string>`coalesce(sum(${feeInstallments.concessionAmount}), 0)::text`,
+      })
       .from(feeInstallments)
       .where(
         and(
-          eq(feeInstallments.studentFeeAssignmentId, assignmentId),
+          inArray(feeInstallments.studentFeeAssignmentId, assignmentIds),
           ne(feeInstallments.paymentStatus, "cancelled"),
         ),
-      );
-    const [posted] = await tx
+      )
+      .groupBy(feeInstallments.studentFeeAssignmentId);
+    const posted = await tx
       .select({
+        id: financialTransactions.referenceId,
         total: sql<string>`coalesce(sum(case when ${financialTransactions.direction} = 'debit' then ${financialTransactions.amount} else -${financialTransactions.amount} end), 0)::text`,
       })
       .from(financialTransactions)
       .where(
         and(
-          eq(financialTransactions.studentId, record.studentId),
-          eq(financialTransactions.academicYearId, record.academicYearId),
+          // Student and session first: that's what the ledger is indexed by.
+          inArray(financialTransactions.studentId, records.map((r) => r.studentId)),
+          inArray(financialTransactions.academicYearId, [...new Set(records.map((r) => r.academicYearId))]),
           eq(financialTransactions.transactionType, "concession_applied"),
           eq(financialTransactions.referenceTable, "student_fee_assignments"),
-          eq(financialTransactions.referenceId, assignmentId),
+          inArray(financialTransactions.referenceId, assignmentIds),
         ),
-      );
-    const gap = toCents(onDues?.total ?? "0") - toCents(posted?.total ?? "0");
-    if (gap === 0n) return;
-    await tx.insert(financialTransactions).values({
-      organizationId: record.organizationId,
-      schoolId: record.schoolId,
-      studentId: record.studentId,
-      academicYearId: record.academicYearId,
-      transactionType: "concession_applied",
-      direction: gap > 0n ? "debit" : "credit",
-      amount: fromCents(gap > 0n ? gap : -gap),
-      referenceId: assignmentId,
-      referenceTable: "student_fee_assignments",
-      description: gap > 0n ? "Concession on billed months" : "Concession taken back",
-      transactionDate: todayInIst(),
-      createdBy: actorId ?? null,
+      )
+      .groupBy(financialTransactions.referenceId);
+    const onDuesOf = new Map(onDues.map((r) => [r.id, toCents(r.total)]));
+    const postedOf = new Map(posted.map((r) => [r.id, toCents(r.total)]));
+    const rows = records.flatMap((record) => {
+      const gap = (onDuesOf.get(record.id) ?? 0n) - (postedOf.get(record.id) ?? 0n);
+      if (gap === 0n) return [];
+      return [
+        {
+          organizationId: record.organizationId,
+          schoolId: record.schoolId,
+          studentId: record.studentId,
+          academicYearId: record.academicYearId,
+          transactionType: "concession_applied" as const,
+          direction: gap > 0n ? ("debit" as const) : ("credit" as const),
+          amount: fromCents(gap > 0n ? gap : -gap),
+          referenceId: record.id,
+          referenceTable: "student_fee_assignments",
+          description: gap > 0n ? "Concession on billed months" : "Concession taken back",
+          transactionDate: todayInIst(),
+          createdBy: actorId ?? null,
+        },
+      ];
     });
+    if (rows.length > 0) await tx.insert(financialTransactions).values(rows);
   };
   if (exec === db) await db.transaction(run);
   else await run(exec);
@@ -513,6 +542,11 @@ async function undoAwayWriteOffs(
  * Reopens the dues an automatic step cancelled for `reason`, where the student
  * is back for any part of the period (it ends on or after `backOn`). Dues a
  * person cancelled are never reopened here.
+ *
+ * After time away, a due dated while they were gone is due the day they are
+ * back: it wasn't owed until then, so it can't be late on arrival. A due that
+ * was never made before they left gets the same date (`notLateBefore`), so
+ * making dues early or monthly makes no difference.
  */
 async function reopenDuesCancelledFor(
   exec: Executor,
@@ -535,14 +569,24 @@ async function reopenDuesCancelledFor(
     );
   const spans = await periodSpans(exec, assignment.academicYearId, cancelled);
   const ids = cancelled.filter((d) => (spans.get(d.id)?.endDate ?? "") >= backOn).map((d) => d.id);
+  const wasAway = reason === "left" || reason === "paused" || reason === "record_cancelled";
   if (ids.length > 0) {
     await exec
       .update(feeInstallments)
-      .set({ paymentStatus: "unpaid", cancelReason: null, cancelledAt: null })
+      .set({
+        paymentStatus: "unpaid",
+        cancelReason: null,
+        cancelledAt: null,
+        ...(wasAway
+          ? {
+              dueDate: sql`greatest(${feeInstallments.dueDate}, least(${backOn}::date, (select ${academicYears.endDate} from ${academicYears} where ${academicYears.id} = ${assignment.academicYearId})))`,
+            }
+          : {}),
+      })
       .where(inArray(feeInstallments.id, ids));
     await cancelIfStillAway(exec, assignment, ids);
   }
-  if (reason === "left" || reason === "paused" || reason === "record_cancelled") await undoAwayWriteOffs(exec, assignment, backOn);
+  if (wasAway) await undoAwayWriteOffs(exec, assignment, backOn);
   await syncConcessionLedger(exec, assignment.id);
   return ids.length;
 }
@@ -1285,34 +1329,78 @@ export class FeesBillingService {
   // -------------------------------------------------------------------------
 
   /**
-   * The cut-off date for a generation run (ADR-051): an explicit date, or
-   * `null` for the whole session, from `"all"` or from the school's mode. The
-   * monthly modes generate up to the end of the current month.
+   * How far ahead each student's dues are made (ADR-051). An explicit date is
+   * that date, and `"all"` is `null`: the whole session.
+   *
+   * Left out, it is the end of this month, or further when the school has
+   * already created the months ahead for everyone or for the student's class
+   * ("Create all remaining months"). A school that bills the whole session up
+   * front does it once; whoever is admitted, moved or given a bus after that
+   * gets the same months as everybody else, not just this one.
    */
-  resolveThrough(
+  private async throughOf(
+    exec: Executor,
+    assignments: AssignmentRow[],
     requested: string | "all" | undefined,
-  ): string | null {
-    if (requested === "all") return null;
-    return requested ?? endOfMonthIso(todayInIst());
+  ): Promise<Map<string, string | null>> {
+    if (requested !== undefined) {
+      return new Map(assignments.map((a) => [a.id, requested === "all" ? null : requested]));
+    }
+    const thisMonth = endOfMonthIso(todayInIst());
+    const runs = await exec
+      .select({
+        academicYearId: feeDuesRuns.academicYearId,
+        classId: feeDuesRuns.classId,
+        through: sql<string>`max(${feeDuesRuns.through})::text`,
+      })
+      .from(feeDuesRuns)
+      .where(
+        and(
+          inArray(feeDuesRuns.academicYearId, [...new Set(assignments.map((a) => a.academicYearId))]),
+          gt(feeDuesRuns.through, thisMonth),
+        ),
+      )
+      .groupBy(feeDuesRuns.academicYearId, feeDuesRuns.classId);
+    if (runs.length === 0) return new Map(assignments.map((a) => [a.id, thisMonth]));
+    const enrolled = await exec
+      .select({ id: studentEnrollments.id, classId: studentEnrollments.classId })
+      .from(studentEnrollments)
+      .where(inArray(studentEnrollments.id, assignments.map((a) => a.enrollmentId)));
+    const classOf = new Map(enrolled.map((e) => [e.id, e.classId]));
+    return new Map(
+      assignments.map((a) => [
+        a.id,
+        runs
+          .filter(
+            (r) =>
+              r.academicYearId === a.academicYearId &&
+              (r.classId === null || r.classId === classOf.get(a.enrollmentId)),
+          )
+          .reduce((far, r) => (r.through > far ? r.through : far), thisMonth),
+      ]),
+    );
   }
 
   /**
    * A due can't be late before it existed. Once billing has started, a due
    * created after its date (automatic was paused, or the student was missed) is
-   * due the day it was made, or the session's last day if that has passed.
+   * due the day it was made, or the session's last day if that has passed. The
+   * earliest due date by structure; none for one that hasn't started.
    */
-  private async notLateBefore(exec: Executor, assignment: AssignmentRow): Promise<string | null> {
-    const [row] = await exec
+  private async notLateBefore(exec: Executor, structureIds: string[]): Promise<Map<string, string>> {
+    const rows = await exec
       .select({
+        id: feeStructures.id,
         startedAt: feeStructures.billingStartedAt,
         sessionEnd: academicYears.endDate,
       })
       .from(feeStructures)
       .innerJoin(academicYears, eq(academicYears.id, feeStructures.academicYearId))
-      .where(eq(feeStructures.id, assignment.feeStructureId));
-    if (!row?.startedAt) return null;
+      .where(inArray(feeStructures.id, structureIds));
     const today = todayInIst();
-    return today < row.sessionEnd ? today : row.sessionEnd;
+    return new Map(
+      rows.filter((r) => r.startedAt).map((r) => [r.id, today < r.sessionEnd ? today : r.sessionEnd]),
+    );
   }
 
   /**
@@ -1321,175 +1409,141 @@ export class FeesBillingService {
    * cannot disagree.
    */
   async planFor(exec: Executor, assignment: AssignmentRow): Promise<PlannedDue[]> {
-    const rows = await exec
-      .select({
-        feeHeadId: feeStructureLines.feeHeadId,
-        headName: feeHeads.name,
-        frequency: feeStructureLines.frequency,
-        whoPays: feeStructureLines.whoPays,
-        periodKey: feeLinePeriods.periodKey,
-        label: feeLinePeriods.label,
-        startDate: feeLinePeriods.startDate,
-        endDate: feeLinePeriods.endDate,
-        dueDate: feeLinePeriods.dueDate,
-        amount: feeLinePeriods.amount,
-        termId: feeLinePeriods.termId,
-        feeStructureId: feeStructureLines.feeStructureId,
-      })
-      .from(feeLinePeriods)
-      .innerJoin(feeStructureLines, eq(feeStructureLines.id, feeLinePeriods.feeStructureLineId))
-      .innerJoin(feeHeads, eq(feeHeads.id, feeStructureLines.feeHeadId))
-      .where(
-        inArray(feeStructureLines.feeStructureId, [
-          assignment.feeStructureId,
-          ...assignment.plans.map((span) => span.feeStructureId),
-        ]),
-      );
-
-    const [structure] = await exec
-      .select({ billingStartedAt: feeStructures.billingStartedAt })
-      .from(feeStructures)
-      .where(eq(feeStructures.id, assignment.planMoves[0]?.fromStructureId ?? assignment.feeStructureId));
-
-    const [enrollment] = await exec
-      .select({
-        leavingHistory: studentEnrollments.leavingHistory,
-        enrollmentDate: studentEnrollments.enrollmentDate,
-        createdAt: studentEnrollments.createdAt,
-        isNewAdmission: studentEnrollments.isNewAdmission,
-        admissionDate: students.admissionDate,
-      })
-      .from(studentEnrollments)
-      .innerJoin(students, eq(students.id, studentEnrollments.studentId))
-      .where(eq(studentEnrollments.id, assignment.enrollmentId));
-
-    const awayRanges = awayRangesOf(enrollment?.leavingHistory ?? [], assignment.pauses);
-    const startedAt = structure?.billingStartedAt ?? null;
-    const takenBefore = await this.takenBeforeFor(
-      exec,
-      assignment,
-      enrollment
-        ? {
-            admissionDate: enrollment.admissionDate,
-            enrollmentDate: enrollment.enrollmentDate,
-            typedOn: istDateOf(enrollment.createdAt),
-            isNewAdmission: enrollment.isNewAdmission,
-            admittedAfterStart: Boolean(startedAt && enrollment.createdAt > startedAt),
-          }
-        : null,
-    );
-    const planned = planDues({
-      rows: rowsOfPlans(assignment, rows).map(
-        (row): ScheduleRow => ({
-          ...row,
-          frequency: row.frequency as LineFrequency,
-          amountCents: toCents(row.amount),
-        }),
-      ),
-      effectiveFrom: assignment.feeEffectiveFrom,
-      joiningMonthFullCharge: assignment.joiningMonthFullCharge,
-      isNewStudent: assignment.isNewStudent,
-      billingStartedOn: startedAt ? istDateOf(startedAt) : null,
-      awayRanges,
-      takenBefore,
-    });
-
-    return [...planned, ...(await this.subscriptionDues(exec, assignment, awayRanges))];
+    return (await this.plansFor(exec, [assignment])).get(assignment.id) ?? [];
   }
 
   /**
-   * The fees this school took before its first day on mskool (ADR-087), when
-   * they apply to this student: only someone who was there before that day
-   * (`wasHereBefore`) paid them already. A student
-   * admitted on or after it is charged them as usual. A school that counts from
-   * the session start (no first day) took them in the run-up to the session, so
-   * they cover lines starting on that day and students in by then.
+   * `planFor` for many students in the same few queries: the monthly run bills a
+   * whole school, and a trip to the database per student per table took hours.
    */
-  private async takenBeforeFor(
-    exec: Executor,
-    assignment: AssignmentRow,
-    joined: JoinFacts | null,
-  ): Promise<{ headIds: Set<string>; from: string } | null> {
-    const [row] = await exec
-      .select({
-        onMskoolFrom: academicYears.onMskoolFrom,
-        startDate: academicYears.startDate,
-        takenBeforeMskool: feeSessionSettings.takenBeforeMskool,
-      })
-      .from(academicYears)
-      .leftJoin(
-        feeSessionSettings,
-        and(
-          eq(feeSessionSettings.academicYearId, academicYears.id),
-          eq(feeSessionSettings.schoolId, assignment.schoolId),
-        ),
-      )
-      .where(eq(academicYears.id, assignment.academicYearId));
-    const heads = row?.takenBeforeMskool ?? [];
-    if (!row || heads.length === 0) return null;
-    const from = row.onMskoolFrom ?? nextDay(row.startDate);
-    if (joined && !wasHereBefore(from, joined)) return null;
-    return { headIds: new Set(heads), from };
-  }
+  async plansFor(exec: Executor, assignments: AssignmentRow[]): Promise<Map<string, PlannedDue[]>> {
+    const out = new Map<string, PlannedDue[]>();
+    if (assignments.length === 0) return out;
+    const plansOf = (a: AssignmentRow) => [a.feeStructureId, ...a.plans.map((span) => span.feeStructureId)];
+    const firstPlanOf = (a: AssignmentRow) => a.planMoves[0]?.fromStructureId ?? a.feeStructureId;
+    const yearIds = [...new Set(assignments.map((a) => a.academicYearId))];
 
-  /** Services bill monthly at their own price, from their own window. */
-  private async subscriptionDues(
-    exec: Executor,
-    assignment: AssignmentRow,
-    awayRanges: { from: string; to: string | null }[],
-  ): Promise<PlannedDue[]> {
-    const subscriptions = await exec
-      .select()
-      .from(studentOptionalFeeSubscriptions)
-      .where(
-        and(
-          eq(studentOptionalFeeSubscriptions.studentId, assignment.studentId),
-          eq(studentOptionalFeeSubscriptions.academicYearId, assignment.academicYearId),
-          eq(studentOptionalFeeSubscriptions.status, "active"),
-        ),
-      );
-    if (subscriptions.length === 0) return [];
+    // Nothing here depends on anything else here, so they go in one trip.
+    const [rows, structures, enrollments, years, subscriptions] = await Promise.all([
+      exec
+        .select({
+          feeHeadId: feeStructureLines.feeHeadId,
+          headName: feeHeads.name,
+          frequency: feeStructureLines.frequency,
+          whoPays: feeStructureLines.whoPays,
+          periodKey: feeLinePeriods.periodKey,
+          label: feeLinePeriods.label,
+          startDate: feeLinePeriods.startDate,
+          endDate: feeLinePeriods.endDate,
+          dueDate: feeLinePeriods.dueDate,
+          amount: feeLinePeriods.amount,
+          termId: feeLinePeriods.termId,
+          feeStructureId: feeStructureLines.feeStructureId,
+        })
+        .from(feeLinePeriods)
+        .innerJoin(feeStructureLines, eq(feeStructureLines.id, feeLinePeriods.feeStructureLineId))
+        .innerJoin(feeHeads, eq(feeHeads.id, feeStructureLines.feeHeadId))
+        .where(inArray(feeStructureLines.feeStructureId, [...new Set(assignments.flatMap(plansOf))])),
 
-    const [year] = await exec
-      .select({ startDate: academicYears.startDate, endDate: academicYears.endDate })
-      .from(academicYears)
-      .where(eq(academicYears.id, assignment.academicYearId));
-    if (!year) return [];
-    const [settings] = await exec
-      .select({ dueDay: feeSessionSettings.dueDay, chargedMonths: feeSessionSettings.chargedMonths })
-      .from(feeSessionSettings)
-      .where(
-        and(
-          eq(feeSessionSettings.schoolId, assignment.schoolId),
-          eq(feeSessionSettings.academicYearId, assignment.academicYearId),
-        ),
-      );
-    const dueDay = settings?.dueDay ?? 1;
-    // "Months you charge for" holds for services too; none saved means every month.
-    const charged = new Set(settings?.chargedMonths ?? []);
+      exec
+        .select({ id: feeStructures.id, billingStartedAt: feeStructures.billingStartedAt })
+        .from(feeStructures)
+        .where(inArray(feeStructures.id, [...new Set(assignments.map(firstPlanOf))])),
 
-    const out: PlannedDue[] = [];
+      exec
+        .select({
+          id: studentEnrollments.id,
+          leavingHistory: studentEnrollments.leavingHistory,
+          enrollmentDate: studentEnrollments.enrollmentDate,
+          createdAt: studentEnrollments.createdAt,
+          isNewAdmission: studentEnrollments.isNewAdmission,
+          admissionDate: students.admissionDate,
+        })
+        .from(studentEnrollments)
+        .innerJoin(students, eq(students.id, studentEnrollments.studentId))
+        .where(inArray(studentEnrollments.id, assignments.map((a) => a.enrollmentId))),
+
+      exec
+        .select({
+          id: academicYears.id,
+          startDate: academicYears.startDate,
+          endDate: academicYears.endDate,
+          onMskoolFrom: academicYears.onMskoolFrom,
+          takenBeforeMskool: feeSessionSettings.takenBeforeMskool,
+          dueDay: feeSessionSettings.dueDay,
+          chargedMonths: feeSessionSettings.chargedMonths,
+        })
+        .from(academicYears)
+        .leftJoin(
+          feeSessionSettings,
+          and(
+            eq(feeSessionSettings.academicYearId, academicYears.id),
+            eq(feeSessionSettings.schoolId, academicYears.schoolId),
+          ),
+        )
+        .where(inArray(academicYears.id, yearIds)),
+
+      exec
+        .select()
+        .from(studentOptionalFeeSubscriptions)
+        .where(
+          and(
+            inArray(studentOptionalFeeSubscriptions.studentId, assignments.map((a) => a.studentId)),
+            inArray(studentOptionalFeeSubscriptions.academicYearId, yearIds),
+            eq(studentOptionalFeeSubscriptions.status, "active"),
+          ),
+        ),
+    ]);
+    const startedOf = new Map(structures.map((r) => [r.id, r.billingStartedAt]));
+    const enrollmentOf = new Map(enrollments.map((r) => [r.id, r]));
+    const yearOf = new Map(years.map((r) => [r.id, r]));
+    const subscriptionsOf = new Map<string, typeof subscriptions>();
     for (const sub of subscriptions) {
-      const from = [sub.subscribedFrom, year.startDate, assignment.feeEffectiveFrom].sort().pop();
-      const to = sub.subscribedTo && sub.subscribedTo < year.endDate ? sub.subscribedTo : year.endDate;
-      if (!from || from > to) continue;
-      for (const m of monthsBetween(from, to)) {
-        const key = monthKey(m.year, m.month);
-        if (charged.size > 0 && !charged.has(key)) continue;
-        const span = periodSpanOf(key, year, new Map());
-        if (span && wholeInsideAway(span, awayRanges)) continue;
-        out.push({
-          feeHeadId: sub.feeHeadId,
-          periodKey: key,
-          description: `${sub.serviceDetail ?? "Optional service"} — ${key}`,
-          amountCents: toCents(sub.monthlyAmount),
-          dueDate: dueDateIn(m.year, m.month, dueDay),
-          periodMonth: m.month,
-          periodYear: m.year,
-          termId: null,
-          concessionEligible: false,
-        });
-      }
+      const key = `${sub.studentId}|${sub.academicYearId}`;
+      subscriptionsOf.set(key, [...(subscriptionsOf.get(key) ?? []), sub]);
+    }
+
+    for (const assignment of assignments) {
+      const mine = new Set(plansOf(assignment));
+      const enrollment = enrollmentOf.get(assignment.enrollmentId);
+      const year = yearOf.get(assignment.academicYearId);
+      const awayRanges = awayRangesOf(enrollment?.leavingHistory ?? [], assignment.pauses);
+      const startedAt = startedOf.get(firstPlanOf(assignment)) ?? null;
+      const planned = planDues({
+        rows: rowsOfPlans(assignment, rows.filter((row) => mine.has(row.feeStructureId))).map(
+          (row): ScheduleRow => ({
+            ...row,
+            frequency: row.frequency as LineFrequency,
+            amountCents: toCents(row.amount),
+          }),
+        ),
+        effectiveFrom: assignment.feeEffectiveFrom,
+        joiningMonthFullCharge: assignment.joiningMonthFullCharge,
+        isNewStudent: assignment.isNewStudent,
+        billingStartedOn: startedAt ? istDateOf(startedAt) : null,
+        awayRanges,
+        takenBefore: takenBeforeFor(
+          year,
+          enrollment
+            ? {
+                admissionDate: enrollment.admissionDate,
+                enrollmentDate: enrollment.enrollmentDate,
+                typedOn: istDateOf(enrollment.createdAt),
+                isNewAdmission: enrollment.isNewAdmission,
+                admittedAfterStart: Boolean(startedAt && enrollment.createdAt > startedAt),
+              }
+            : null,
+        ),
+      });
+      out.set(assignment.id, [
+        ...planned,
+        ...subscriptionDues(
+          subscriptionsOf.get(`${assignment.studentId}|${assignment.academicYearId}`) ?? [],
+          year,
+          assignment.feeEffectiveFrom,
+          awayRanges,
+        ),
+      ]);
     }
     return out;
   }
@@ -1509,8 +1563,13 @@ export class FeesBillingService {
 
   /** A student's concession rules, oldest first. Voided ones stop applying. */
   async concessionRulesOf(exec: Executor, assignmentId: string): Promise<ConcessionRule[]> {
+    return (await this.concessionRulesFor(exec, [assignmentId])).get(assignmentId) ?? [];
+  }
+
+  private async concessionRulesFor(exec: Executor, assignmentIds: string[]): Promise<Map<string, ConcessionRule[]>> {
     const rows = await exec
       .select({
+        assignmentId: feeConcessions.studentFeeAssignmentId,
         calculationType: feeConcessions.calculationType,
         value: feeConcessions.value,
         coveredPeriods: feeConcessions.coveredPeriods,
@@ -1519,21 +1578,26 @@ export class FeesBillingService {
       .from(feeConcessions)
       .where(
         and(
-          eq(feeConcessions.studentFeeAssignmentId, assignmentId),
+          inArray(feeConcessions.studentFeeAssignmentId, assignmentIds),
           eq(feeConcessions.status, "active"),
         ),
       )
       .orderBy(asc(feeConcessions.createdAt));
-    return rows.map((row) => ({
-      calculationType: row.calculationType,
-      valueCents: toCents(row.value),
-      coveredPeriods: row.coveredPeriods,
-      fixedShares: row.coveredShares
-        ? Object.fromEntries(
-            Object.entries(row.coveredShares).map(([key, cents]) => [key, BigInt(cents)]),
-          )
-        : null,
-    }));
+    const out = new Map<string, ConcessionRule[]>();
+    for (const row of rows) {
+      const rule: ConcessionRule = {
+        calculationType: row.calculationType,
+        valueCents: toCents(row.value),
+        coveredPeriods: row.coveredPeriods,
+        fixedShares: row.coveredShares
+          ? Object.fromEntries(
+              Object.entries(row.coveredShares).map(([key, cents]) => [key, BigInt(cents)]),
+            )
+          : null,
+      };
+      out.set(row.assignmentId, [...(out.get(row.assignmentId) ?? []), rule]);
+    }
+    return out;
   }
 
   // -------------------------------------------------------------------------
@@ -1546,8 +1610,8 @@ export class FeesBillingService {
    * re-runs fill what is missing and never rewrite what exists.
    *
    * `through` limits which dues are written: only those due on or before that
-   * date. Left out, it follows the school's mode. `"all"` forces the whole
-   * session. A student who has left, or whose billing is suspended, gets
+   * date (see `throughOf` for what leaving it out means). `"all"` forces the
+   * whole session. A student who has left, or whose billing is suspended, gets
    * nothing new.
    */
   async generateInstallments(
@@ -1556,107 +1620,186 @@ export class FeesBillingService {
     exec: Executor = db,
     options: { through?: string | "all" } = {},
   ): Promise<{ inserted: number; through: string | null }> {
-    if (exec === db) {
-      return db.transaction((tx) => this.generateInstallments(scope, assignmentId, tx, options));
-    }
-    await lockFeeRecord(exec, assignmentId);
-    const schoolId = requireSchoolId(scope);
-    const through = this.resolveThrough(options.through);
+    const done = await this.generateMany(scope, [assignmentId], exec, options);
+    const result = done.get(assignmentId);
+    if (!result) throw refuse("NOT_FOUND", "Fee assignment not found in this school.");
+    return result;
+  }
 
-    const [assignment] = await exec
-      .select()
+  /**
+   * The generator, for one student or many. One transaction, so either all of
+   * them get their dues or none does. A record outside the scope is left out of
+   * the answer.
+   */
+  private async generateMany(
+    scope: DataScope,
+    assignmentIds: string[],
+    exec: Executor,
+    options: { through?: string | "all" },
+  ): Promise<Map<string, { inserted: number; through: string | null }>> {
+    if (exec === db) return db.transaction((tx) => this.generateMany(scope, assignmentIds, tx, options));
+    const ids = [...new Set(assignmentIds)].sort();
+    // The fee records first (`lockFeeRecord`), in id order, before reading them.
+    await exec
+      .select({ id: studentFeeAssignments.id })
       .from(studentFeeAssignments)
-      .where(
-        and(
-          eq(studentFeeAssignments.id, assignmentId),
-          scopeWhere(atSchoolLevel(scope), ASSIGNMENT_SCOPE),
-        ),
-      );
-    if (!assignment) {
-      throw refuse("NOT_FOUND", "Fee assignment not found in this school.");
-    }
-    if (assignment.status !== "active") return { inserted: 0, through };
+      .where(inArray(studentFeeAssignments.id, ids))
+      .orderBy(asc(studentFeeAssignments.id))
+      .for("no key update");
+    const assignments = await this.assignmentsIn(scope, ids, exec);
+    if (assignments.length === 0) return new Map();
     // Share-locked, so closing the session can't miss dues made right now; and
     // a closed session gets nothing new.
-    const session = await lockSessionRow(exec, assignment.academicYearId);
-    if (session?.status === "closed") return { inserted: 0, through };
-
-    const [enrollment] = await exec
-      .select({ status: studentEnrollments.enrollmentStatus })
-      .from(studentEnrollments)
-      .where(eq(studentEnrollments.id, assignment.enrollmentId));
-    if (enrollment && !(ENROLLED_STATUSES as readonly string[]).includes(enrollment.status)) {
-      return { inserted: 0, through };
+    const closed = new Set<string>();
+    for (const yearId of [...new Set(assignments.filter((a) => a.status === "active").map((a) => a.academicYearId))].sort()) {
+      if ((await lockSessionRow(exec, yearId))?.status === "closed") closed.add(yearId);
     }
 
-    const plan = await this.planFor(exec, assignment);
-    const amounts = new Map(
-      plan.map((d) => [concessionKey(d.feeHeadId, d.periodKey), d.amountCents]),
+    const missing = await this.missingDues(exec, assignments, closed, options.through);
+    const values = assignments.flatMap((a) => missing.get(a.id)?.rows ?? []);
+    const result = new Map(
+      assignments.map((a) => [a.id, { inserted: 0, through: missing.get(a.id)?.through ?? null }]),
     );
-    const created = await exec
-      .select({
-        feeHeadId: feeInstallments.feeHeadId,
-        periodKey: feeInstallments.periodKey,
-        amount: feeInstallments.amount,
-      })
-      .from(feeInstallments)
-      .where(eq(feeInstallments.studentFeeAssignmentId, assignment.id));
-    for (const row of created) {
-      amounts.set(concessionKey(row.feeHeadId, row.periodKey), toCents(row.amount));
+    const conceded = new Set<string>();
+    // Postgres takes 65,535 values in one statement; a due has 16.
+    for (let i = 0; i < values.length; i += 2000) {
+      const inserted = await exec
+        .insert(feeInstallments)
+        .values(values.slice(i, i + 2000))
+        .onConflictDoNothing({
+          target: [
+            feeInstallments.studentFeeAssignmentId,
+            feeInstallments.feeHeadId,
+            feeInstallments.periodKey,
+          ],
+        })
+        .returning({
+          assignmentId: feeInstallments.studentFeeAssignmentId,
+          concessionAmount: feeInstallments.concessionAmount,
+        });
+      for (const row of inserted) {
+        const of = row.assignmentId ? result.get(row.assignmentId) : undefined;
+        if (!of || !row.assignmentId) continue;
+        of.inserted += 1;
+        if (toCents(row.concessionAmount) > 0n) conceded.add(row.assignmentId);
+      }
     }
-    const shares = concessionShares(
-      await this.concessionRulesOf(exec, assignment.id),
-      [...amounts.entries()].map(([key, amountCents]) => ({ key, amountCents })),
-    );
+    await syncConcessionLedgers(exec, [...conceded]);
+    return result;
+  }
 
-    // Only what isn't there yet. The insert below would skip a period already
-    // created, but the database checks a row before it looks for the conflict: a
-    // concession worked out on the old price of a created due, on a schedule since
-    // made cheaper, was refused, and with it every later month for that student.
-    const exists = new Set(created.map((row) => concessionKey(row.feeHeadId, row.periodKey)));
-    const due = plan.filter(
-      (d) => !exists.has(concessionKey(d.feeHeadId, d.periodKey)) && (!through || d.dueDate <= through),
-    );
-    if (due.length === 0) return { inserted: 0, through };
+  private async assignmentsIn(scope: DataScope, ids: string[], exec: Executor) {
+    return exec
+      .select()
+      .from(studentFeeAssignments)
+      .where(and(inArray(studentFeeAssignments.id, ids), scopeWhere(atSchoolLevel(scope), ASSIGNMENT_SCOPE)))
+      .orderBy(asc(studentFeeAssignments.id));
+  }
 
-    const floor = await this.notLateBefore(exec, assignment);
-    const inserted = await exec
-      .insert(feeInstallments)
-      .values(
-        due.map((d) => {
-          const share = shares.get(concessionKey(d.feeHeadId, d.periodKey)) ?? 0n;
-          return {
-            organizationId: assignment.organizationId,
-            schoolId: assignment.schoolId,
-            studentFeeAssignmentId: assignment.id,
-            studentId: assignment.studentId,
-            academicYearId: assignment.academicYearId,
-            feeHeadId: d.feeHeadId,
-            periodKey: d.periodKey,
-            description: d.description,
-            amount: fromCents(d.amountCents),
-            concessionAmount: fromCents(share),
-            netAmount: fromCents(d.amountCents - share),
-            dueDate: floor && d.dueDate < floor ? floor : d.dueDate,
-            periodMonth: d.periodMonth,
-            periodYear: d.periodYear,
-            termId: d.termId,
-          };
-        }),
+  /** The dues each student should have by their cut-off and doesn't. Reads only. */
+  private async missingDues(
+    exec: Executor,
+    assignments: AssignmentRow[],
+    closed: Set<string>,
+    requested: string | "all" | undefined,
+  ): Promise<Map<string, { through: string | null; rows: (typeof feeInstallments.$inferInsert)[] }>> {
+    const throughs = await this.throughOf(exec, assignments, requested);
+    const out = new Map(
+      assignments.map((a) => [
+        a.id,
+        { through: throughs.get(a.id) ?? null, rows: [] as (typeof feeInstallments.$inferInsert)[] },
+      ]),
+    );
+    const billable = assignments.filter((a) => a.status === "active" && !closed.has(a.academicYearId));
+    if (billable.length === 0) return out;
+    const gone = new Set(
+      (
+        await exec
+          .select({ id: studentEnrollments.id, status: studentEnrollments.enrollmentStatus })
+          .from(studentEnrollments)
+          .where(inArray(studentEnrollments.id, billable.map((a) => a.enrollmentId)))
       )
-      .onConflictDoNothing({
-        target: [
-          feeInstallments.studentFeeAssignmentId,
-          feeInstallments.feeHeadId,
-          feeInstallments.periodKey,
-        ],
-      })
-      .returning({ id: feeInstallments.id, concessionAmount: feeInstallments.concessionAmount });
-    if (inserted.some((row) => toCents(row.concessionAmount) > 0n)) {
-      await syncConcessionLedger(exec, assignment.id);
+        .filter((e) => !(ENROLLED_STATUSES as readonly string[]).includes(e.status))
+        .map((e) => e.id),
+    );
+    const here = billable.filter((a) => !gone.has(a.enrollmentId));
+    if (here.length === 0) return out;
+
+    const ids = here.map((a) => a.id);
+    const [plans, rules, created] = await Promise.all([
+      this.plansFor(exec, here),
+      this.concessionRulesFor(exec, ids),
+      exec
+        .select({
+          assignmentId: feeInstallments.studentFeeAssignmentId,
+          feeHeadId: feeInstallments.feeHeadId,
+          periodKey: feeInstallments.periodKey,
+          amount: feeInstallments.amount,
+        })
+        .from(feeInstallments)
+        .where(inArray(feeInstallments.studentFeeAssignmentId, ids)),
+    ]);
+    const createdOf = new Map<string, typeof created>();
+    for (const row of created) {
+      if (!row.assignmentId) continue;
+      const list = createdOf.get(row.assignmentId);
+      if (list) list.push(row);
+      else createdOf.set(row.assignmentId, [row]);
     }
 
-    return { inserted: inserted.length, through };
+    const wanted = here.flatMap((assignment) => {
+      const plan = plans.get(assignment.id) ?? [];
+      const through = throughs.get(assignment.id) ?? null;
+      const have = createdOf.get(assignment.id) ?? [];
+      // Only what isn't there yet. The insert would skip a period already
+      // created, but the database checks a row before it looks for the conflict: a
+      // concession worked out on the old price of a created due, on a schedule since
+      // made cheaper, was refused, and with it every later month for that student.
+      const exists = new Set(have.map((row) => concessionKey(row.feeHeadId, row.periodKey)));
+      const due = plan.filter(
+        (d) => !exists.has(concessionKey(d.feeHeadId, d.periodKey)) && (!through || d.dueDate <= through),
+      );
+      if (due.length === 0) return [];
+      const amounts = new Map(
+        plan.map((d) => [concessionKey(d.feeHeadId, d.periodKey), d.amountCents]),
+      );
+      for (const row of have) {
+        amounts.set(concessionKey(row.feeHeadId, row.periodKey), toCents(row.amount));
+      }
+      const shares = concessionShares(
+        rules.get(assignment.id) ?? [],
+        [...amounts.entries()].map(([key, amountCents]) => ({ key, amountCents })),
+      );
+      return [{ assignment, due, shares }];
+    });
+    if (wanted.length === 0) return out;
+
+    const floors = await this.notLateBefore(exec, [...new Set(wanted.map((w) => w.assignment.feeStructureId))]);
+    for (const { assignment, due, shares } of wanted) {
+      const floor = floors.get(assignment.feeStructureId);
+      const rows = due.map((d) => {
+        const share = shares.get(concessionKey(d.feeHeadId, d.periodKey)) ?? 0n;
+        return {
+          organizationId: assignment.organizationId,
+          schoolId: assignment.schoolId,
+          studentFeeAssignmentId: assignment.id,
+          studentId: assignment.studentId,
+          academicYearId: assignment.academicYearId,
+          feeHeadId: d.feeHeadId,
+          periodKey: d.periodKey,
+          description: d.description,
+          amount: fromCents(d.amountCents),
+          concessionAmount: fromCents(share),
+          netAmount: fromCents(d.amountCents - share),
+          dueDate: floor && d.dueDate < floor ? floor : d.dueDate,
+          periodMonth: d.periodMonth,
+          periodYear: d.periodYear,
+          termId: d.termId,
+        };
+      });
+      out.get(assignment.id)?.rows.push(...rows);
+    }
+    return out;
   }
 
   /**
@@ -2766,13 +2909,18 @@ export class FeesBillingService {
 
   /**
    * "Generate dues up to {month}" for every billed student still with the
-   * school, optionally one class. Each student runs in its own transaction, so
-   * one refusal never rolls back the rest; the insert-only key makes a second
-   * run a no-op.
+   * school, optionally one class; `through` left out follows `throughOf`. A
+   * second run is a no-op.
+   *
+   * Students go in groups. A group is first read without locking anything, so an
+   * hourly run with nothing to add costs a few queries and holds nobody up; only
+   * students missing a due are then locked and written. If a group is refused it
+   * is done again one student at a time, so one bad record never costs the
+   * others their month.
    */
   async generateThrough(
     scope: DataScope,
-    input: { academicYearId: string; through: string; classId?: string | null },
+    input: { academicYearId: string; through?: string; classId?: string | null },
   ) {
     const schoolId = requireSchoolId(scope);
     const filters = [
@@ -2789,27 +2937,54 @@ export class FeesBillingService {
         studentEnrollments,
         eq(studentEnrollments.id, studentFeeAssignments.enrollmentId),
       )
-      .where(and(...filters));
+      .where(and(...filters))
+      .orderBy(asc(studentFeeAssignments.id));
 
     let inserted = 0;
     let studentsWithNewDues = 0;
     const failed: { assignmentId: string; reason: string }[] = [];
-    for (const row of rows) {
+    const options = { through: input.through };
+    const count = (done: Map<string, { inserted: number }>) => {
+      for (const one of done.values()) {
+        inserted += one.inserted;
+        if (one.inserted > 0) studentsWithNewDues += 1;
+      }
+    };
+    const short: string[] = [];
+    for (let i = 0; i < rows.length; i += DUES_READ_GROUP) {
+      const ids = rows.slice(i, i + DUES_READ_GROUP).map((r) => r.id);
       try {
-        const result = await db.transaction((tx) =>
-          this.generateInstallments(scope, row.id, tx, { through: input.through }),
+        const missing = await this.missingDues(
+          db,
+          await this.assignmentsIn(scope, ids, db),
+          new Set(),
+          input.through,
         );
-        inserted += result.inserted;
-        if (result.inserted > 0) studentsWithNewDues += 1;
-      } catch (error) {
-        failed.push({
-          assignmentId: row.id,
-          reason: error instanceof Error ? error.message : "Unknown error.",
-        });
+        short.push(...ids.filter((id) => (missing.get(id)?.rows.length ?? 0) > 0));
+      } catch {
+        // One of them can't be worked out. Found out below, by itself.
+        short.push(...ids);
+      }
+    }
+    for (let i = 0; i < short.length; i += DUES_GROUP) {
+      const ids = short.slice(i, i + DUES_GROUP);
+      try {
+        count(await this.generateMany(scope, ids, db, options));
+      } catch {
+        for (const id of ids) {
+          try {
+            count(await this.generateMany(scope, [id], db, options));
+          } catch (error) {
+            failed.push({
+              assignmentId: id,
+              reason: error instanceof Error ? error.message : "Unknown error.",
+            });
+          }
+        }
       }
     }
     return {
-      through: input.through,
+      through: input.through ?? endOfMonthIso(todayInIst()),
       studentCount: rows.length,
       studentsWithNewDues,
       inserted,
@@ -3014,7 +3189,6 @@ export class FeesBillingService {
         }
         const result = await this.generateThrough(scope, {
           academicYearId: target.academicYearId,
-          through,
         });
         inserted += result.inserted;
         failed += result.failed.length;
@@ -3073,6 +3247,63 @@ export class FeesBillingService {
       await this.billIfReady(scope, row.id, null);
     }
   }
+}
+
+/**
+ * The fees this school took before its first day on mskool (ADR-087), when
+ * they apply to this student: only someone who was there before that day
+ * (`wasHereBefore`) paid them already. A student
+ * admitted on or after it is charged them as usual. A school that counts from
+ * the session start (no first day) took them in the run-up to the session, so
+ * they cover lines starting on that day and students in by then.
+ */
+function takenBeforeFor(
+  year: { onMskoolFrom: string | null; startDate: string; takenBeforeMskool: string[] | null } | undefined,
+  joined: JoinFacts | null,
+): { headIds: Set<string>; from: string } | null {
+  const heads = year?.takenBeforeMskool ?? [];
+  if (!year || heads.length === 0) return null;
+  const from = year.onMskoolFrom ?? nextDay(year.startDate);
+  if (joined && !wasHereBefore(from, joined)) return null;
+  return { headIds: new Set(heads), from };
+}
+
+/** Services bill monthly at their own price, from their own window. */
+function subscriptionDues(
+  subscriptions: (typeof studentOptionalFeeSubscriptions.$inferSelect)[],
+  year: { startDate: string; endDate: string; dueDay: number | null; chargedMonths: string[] | null } | undefined,
+  feeEffectiveFrom: string,
+  awayRanges: { from: string; to: string | null }[],
+): PlannedDue[] {
+  if (!year) return [];
+  const dueDay = year.dueDay ?? 1;
+  // "Months you charge for" holds for services too; none saved means every month.
+  const charged = new Set(year.chargedMonths ?? []);
+
+  const out: PlannedDue[] = [];
+  for (const sub of subscriptions) {
+    const from = [sub.subscribedFrom, year.startDate, feeEffectiveFrom].sort().pop();
+    const to = sub.subscribedTo && sub.subscribedTo < year.endDate ? sub.subscribedTo : year.endDate;
+    if (!from || from > to) continue;
+    for (const m of monthsBetween(from, to)) {
+      const key = monthKey(m.year, m.month);
+      if (charged.size > 0 && !charged.has(key)) continue;
+      const span = periodSpanOf(key, year, new Map());
+      if (span && wholeInsideAway(span, awayRanges)) continue;
+      out.push({
+        feeHeadId: sub.feeHeadId,
+        periodKey: key,
+        description: `${sub.serviceDetail ?? "Optional service"} — ${key}`,
+        amountCents: toCents(sub.monthlyAmount),
+        dueDate: dueDateIn(m.year, m.month, dueDay),
+        periodMonth: m.month,
+        periodYear: m.year,
+        termId: null,
+        concessionEligible: false,
+      });
+    }
+  }
+  return out;
 }
 
 /** The calendar date an instant falls on in India. */

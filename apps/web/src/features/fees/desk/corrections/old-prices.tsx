@@ -148,7 +148,7 @@ export function OldPricesNotice({ planId, scope }: { planId: string; scope: Staf
               <Check id="old-raise" label={t.raiseOk} checked={raiseOk} onChange={setRaiseOk} />
             </div>
           ) : null}
-          {error ? (
+          {error && count > 0 ? (
             <p role="alert" className="text-[13px] text-danger">
               {error}
             </p>

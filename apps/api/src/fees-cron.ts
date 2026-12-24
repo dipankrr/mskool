@@ -8,21 +8,28 @@ import { env } from "./env";
  *
  * Hostinger stops an idle Node process, so an in-process timer can't be
  * trusted to create each month's dues. An outside scheduler (cron-job.org or
- * the host's own cron) calls this route instead, with
+ * the host's own cron) calls this route every hour instead, with
  * `Authorization: Bearer <CRON_SECRET>`. Without the secret configured the
  * route does not exist.
  *
  * One call does three jobs:
  *   1. the monthly sweep: every automatic school's dues up to this month
- *      (idempotent, so calling it hourly or daily is fine);
- *   2. the money check: every fee rule that can be read from stored rows, for
- *      every school with fee data;
- *   3. payroll's month: salaries whose day has come are added as due (ADR-088).
+ *      (idempotent, so calling it hourly is fine);
+ *   2. payroll's month: salaries whose day has come are added as due (ADR-088);
+ *   3. the money check, once a day: every fee rule that can be read from stored
+ *      rows, for every school with fee data.
  *
  * It answers 500 when anything failed or any rule is broken, so the
  * scheduler's "notify on failure" email is the alert. The body says what.
+ *
+ * Schedulers and the host both give up on a slow request, so the caller is
+ * never kept longer than `ANSWER_WITHIN_MS`: it gets 202 and the work goes on.
+ * A failure found after that is told to the next caller. If the process is
+ * stopped halfway nothing is lost, since the next call fills what is missing.
  */
 export const feesCronRouter: express.Router = express.Router();
+
+const ANSWER_WITHIN_MS = 20_000;
 
 export const feesCronHealth = {
   lastRunAt: null as Date | null,
@@ -38,6 +45,50 @@ function authorized(header: string | undefined): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+type Outcome = { ok: boolean; body: Record<string, unknown> };
+
+async function run(): Promise<Outcome> {
+  try {
+    // A running session whose first day has come becomes active first, so the
+    // sweep and the checks see it as it is.
+    const sessions = await academicService.activateStartedSessions();
+    const sweep = await feesBillingService.runMonthlySweep();
+    feesCronHealth.lastSweep = sweep.summary;
+    const payroll = await payrollService.runDueSweep();
+    const check = await feesIntegrityService.checkAllDaily();
+    if (check) feesCronHealth.lastBreakCount = check.breaks.length;
+    feesCronHealth.lastRunAt = new Date();
+    const breaks = check?.breaks ?? [];
+    const ok = sweep.failed === 0 && payroll.failed === 0 && breaks.length === 0;
+    if (!ok) {
+      console.error(`[fees-cron] ${sweep.summary}; ${breaks.length} fee rule break(s) across ${check?.schools ?? 0} school(s)`);
+      for (const b of breaks.slice(0, 50)) {
+        console.error(`[fees-cron] ${b.rule} school ${b.schoolId} student ${b.studentId}: ${b.message}`);
+      }
+    }
+    return {
+      ok,
+      body: {
+        ok,
+        sweep: sweep.summary,
+        payroll: payroll.summary,
+        sessionsActivated: sessions.activated,
+        moneyCheck: check ? "done" : "already done today",
+        schoolsChecked: check?.schools ?? 0,
+        breakCount: breaks.length,
+        breaks: breaks.slice(0, 50),
+      },
+    };
+  } catch (err) {
+    console.error("[fees-cron] run failed:", err);
+    return { ok: false, body: { ok: false, error: "The fees run failed. See the server log." } };
+  }
+}
+
+let running: Promise<Outcome> | null = null;
+/** A failure that finished after its caller had gone. */
+let untold: Outcome | null = null;
+
 feesCronRouter.post("/api/cron/fees", async (req: Request, res: Response) => {
   if (!env.CRON_SECRET) {
     res.status(404).end();
@@ -47,36 +98,31 @@ feesCronRouter.post("/api/cron/fees", async (req: Request, res: Response) => {
     res.status(401).json({ error: "Not allowed." });
     return;
   }
-  try {
-    // A running session whose first day has come becomes active first, so the
-    // sweep and the checks see it as it is.
-    const sessions = await academicService.activateStartedSessions();
-    const sweep = await feesBillingService.runMonthlySweep();
-    const check = await feesIntegrityService.checkAll();
-    const payroll = await payrollService.runDueSweep();
-    feesCronHealth.lastRunAt = new Date();
-    feesCronHealth.lastSweep = sweep.summary;
-    feesCronHealth.lastBreakCount = check.breaks.length;
-    const ok = sweep.failed === 0 && payroll.failed === 0 && check.breaks.length === 0;
-    if (!ok) {
-      console.error(
-        `[fees-cron] ${sweep.summary}; ${check.breaks.length} fee rule break(s) across ${check.schools} school(s)`,
-      );
-      for (const b of check.breaks.slice(0, 50)) {
-        console.error(`[fees-cron] ${b.rule} school ${b.schoolId} student ${b.studentId}: ${b.message}`);
-      }
-    }
-    res.status(ok ? 200 : 500).json({
-      ok,
-      sweep: sweep.summary,
-      payroll: payroll.summary,
-      sessionsActivated: sessions.activated,
-      schoolsChecked: check.schools,
-      breakCount: check.breaks.length,
-      breaks: check.breaks.slice(0, 50),
+  // A call that comes while one is still going waits for that one.
+  running ??= run().finally(() => {
+    running = null;
+  });
+  const mine = running;
+  let timer: NodeJS.Timeout | undefined;
+  const outcome = await Promise.race([
+    mine,
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), ANSWER_WITHIN_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+
+  const earlier = untold;
+  untold = null;
+  if (!outcome) {
+    void mine.then((late) => {
+      if (!late.ok) untold = late;
     });
-  } catch (err) {
-    console.error("[fees-cron] run failed:", err);
-    res.status(500).json({ ok: false, error: "The fees run failed. See the server log." });
   }
+  const ok = (outcome?.ok ?? true) && !earlier;
+  res.status(!ok ? 500 : outcome ? 200 : 202).json({
+    ...(outcome?.body ?? { stillRunning: true }),
+    ok,
+    ...(earlier ? { earlierRun: earlier.body } : {}),
+  });
 });

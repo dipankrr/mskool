@@ -239,6 +239,25 @@ current model), ADR-009 and ADR-049 (ledger and collection),
 - **Reopening a due** (bounce, refund, restore, rejoin) must ask `leftBehindByMove` first.
 - **Fees check only reads.** A new way for a school to lose money quietly belongs there.
 
+## Billing by the month, or all up front
+
+- **There is no "up front" setting.** A school bills up front by pressing "Create all remaining
+  months" (`fee_dues_runs`). From then on `throughOf` gives late joiners, moved students and new
+  services the whole session too, for the whole school or the class it was pressed for.
+- **Only what is coming up may differ** between the two kinds of school. What is owed, overdue,
+  printed or shown to a parent about now must be the same;
+  `fees-monthly-upfront.integration.test.ts` runs one school both ways for a year.
+- **A due in a coming month doesn't mean the school billed it.** One family paying ahead has dues in
+  every month. Use `billedMonths`, not "does any row exist".
+- **Group by the month a due is for, not its due date.** A school that starts mid-session has every
+  earlier month's due dated the day it was billed.
+- **A due reopened after time away is dated no earlier than the day they came back**, or it is late
+  on arrival.
+- **Never hide a month that isn't billed from a parent.** It is "still to come", with its amount.
+  Otherwise one month paid reads as the whole session paid.
+- **`generateThrough` reads 500 students at a time and writes 100.** If a group fails it is done one
+  student at a time, so one bad record can't stop a school. Don't put a query inside its loops.
+
 ## Open
 
 - Promotion and carry-forward, gateway, receipt PDF, CSV import, class-wide

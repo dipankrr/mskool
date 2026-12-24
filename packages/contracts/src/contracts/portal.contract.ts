@@ -210,6 +210,7 @@ export const portalFeeSummarySchema = z.object({
     thisMonth: money,
     overdue: money,
     previousDues: money,
+    /** Still to come this session, whether its dues are made yet or not. */
     later: money,
     paid: money,
     concession: money,

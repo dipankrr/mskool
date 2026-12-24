@@ -20,6 +20,7 @@ import {
 import { db } from "@repo/db";
 import {
   academicYears,
+  feeDuesRuns,
   feeHeads,
   feeInstallments,
   feePayments,
@@ -327,7 +328,8 @@ async function rowBreaks(w: World, afterRun: boolean): Promise<string[]> {
     if (row.a.status === "active" && !goneNow) {
       const plan = await feesBillingService.planFor(db, row.a);
       const byKey = new Map(dues.map((d) => [`${d.feeHeadId}|${d.periodKey}`, d]));
-      const through = endOfMonth(todayInIst());
+      const [ahead] = await db.select({ id: feeDuesRuns.id }).from(feeDuesRuns).where(eq(feeDuesRuns.academicYearId, w.yearId)).limit(1);
+      const through = ahead ? END : endOfMonth(todayInIst());
       for (const p of plan) {
         const d = byKey.get(`${p.feeHeadId}|${p.periodKey}`);
         if (afterRun && !d && p.dueDate <= through) say(`plan asks for ${p.description} and it doesn't exist`);
@@ -445,7 +447,7 @@ describe("a small school at random", () => {
       await w.kid(START, false, true);
       await w.kid(START, true, true);
 
-      const sweep = () => feesBillingService.generateThrough(w.scope, { academicYearId: w.yearId, through: endOfMonth(todayInIst()) });
+      const sweep = () => feesBillingService.generateThrough(w.scope, { academicYearId: w.yearId });
       const modeOf = (mode: string) => ({
         paymentMode: mode,
         ...(mode === "cash" ? {} : { transactionReference: `T${steps.length}` }),
@@ -531,6 +533,8 @@ describe("a small school at random", () => {
           },
         ],
         createAll: [1, (kid) => feesBillingService.generateInstallments(w.scope, kid.assignmentId, db, { through: "all" })],
+        // "Create all remaining months": from then on everyone is billed the whole session.
+        billAhead: [0.4, () => feesBillingService.startDuesRun(w.scope, { academicYearId: w.yearId, upTo: "rest" }, w.adminId, { wait: true })],
         payBasket: [
           6,
           async (kid) => {

@@ -45,15 +45,25 @@ export function ChangePlanSheet({
   const canMove = others.some((plan) => plan.started);
 
   const submit = async () => {
-    if (!move.plan) return;
+    if (!move.plan || !planId) return;
+    // Held from here on: after a save whose reply was lost, the first plan offered
+    // is the one they just left, and saving again would undo it.
+    setPicked(planId);
     setError(null);
     try {
       const saved = await save.mutateAsync({ ...student, data: move.plan });
       await refresh();
       onDone(words.done(saved.to.name));
     } catch (cause) {
+      // The reply (or an earlier one) may have been lost after the save.
+      const now = (await choices.refetch()).data?.current;
+      if (now?.id === planId) {
+        await refresh();
+        onDone(words.done(now.name));
+        return;
+      }
       setError(cause);
-      // It may have been saved, or something else changed: read both again.
+      // Something else changed: read both again.
       move.refetch();
       void refresh();
     }

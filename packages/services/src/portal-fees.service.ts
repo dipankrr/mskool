@@ -7,6 +7,7 @@ import { feeDocumentsService } from "./fee-documents.service";
 import { feesCollectionService } from "./fees-collection.service";
 import { feesDashboardService } from "./fees-dashboard.service";
 import { fromCents, toCents } from "./fees-maths";
+import { todayInIst } from "./enrollment-status";
 import { resolvePortalChild, type PortalChild } from "./portal-child";
 import { refuse } from "./service-error";
 
@@ -59,6 +60,7 @@ class PortalFeesService {
     ]);
     if (!summary) throw refuse("NOT_FOUND", "Student not found.");
     const headName = new Map(heads.map((h) => [h.id, h.name]));
+    const thisMonth = todayInIst().slice(0, 7);
 
     return {
       student: {
@@ -70,13 +72,23 @@ class PortalFeesService {
       },
       academicYear: { id: child.academicYearId, name: child.year.name, isCurrent: child.year.isCurrent },
       feeAssigned: summary.feeRecord != null,
-      totals: summary.totals,
-      // The family screens predate months that are planned but not billed yet;
-      // until they are designed for it, such a month reads as it always did.
-      months: summary.months.map(({ planned: _planned, ...month }) => ({
-        ...month,
-        state: month.state === "planned" ? ("none" as const) : month.state,
-      })),
+      // A school that bills monthly hasn't made the coming months' dues, but the
+      // family still owes a year's fee. What is planned counts as still to come,
+      // the same as at a school that made every due up front: without it, paying
+      // April read as "Session paid, no fee is left".
+      totals: { ...summary.totals, later: fromCents(toCents(summary.totals.later) + toCents(summary.totals.notBilled)) },
+      months: summary.months.map(({ planned, ...month }) => {
+        // A month gone by that was never billed isn't "coming": it stays as it is.
+        if (toCents(planned) === 0n || month.month < thisMonth) {
+          return { ...month, state: month.state === "planned" ? ("none" as const) : month.state };
+        }
+        return {
+          ...month,
+          net: fromCents(toCents(month.net) + toCents(planned)),
+          balance: fromCents(toCents(month.balance) + toCents(planned)),
+          state: month.state === "due" ? month.state : ("upcoming" as const),
+        };
+      }),
       dues: summary.dues.map((due) => {
         const open = due.paymentStatus === "unpaid" || due.paymentStatus === "partial";
         return {

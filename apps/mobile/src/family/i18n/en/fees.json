@@ -96,6 +96,7 @@
     "paidOf": "{{paid}} of {{total}} paid",
     "toCome": "{{amount}} to come",
     "monthNone": "Nothing billed this month.",
+    "monthPlanned": "{{amount}}. The school hasn't billed it yet, so there is nothing to pay now.",
     "close": "Close {{month}}"
   },
   "toPay": {

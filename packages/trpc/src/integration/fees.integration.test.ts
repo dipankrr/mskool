@@ -3424,8 +3424,11 @@ describe("fees: month-by-month generation (ADR-051)", () => {
       expect(await feesBillingService.getFeeGenerationMode(w.scopeA)).toEqual({
         mode: "monthly_manual",
       });
-      expect(feesBillingService.resolveThrough(undefined)).toBe(endOfThisMonth());
-      expect(feesBillingService.resolveThrough("all")).toBeNull();
+      const assignment = await assignOnly((await freshStudent("MB5")).id);
+      const billed = await feesBillingService.generateInstallments(w.scopeA, assignment.id);
+      expect(billed.through).toBe(endOfThisMonth());
+      const whole = await feesBillingService.generateInstallments(w.scopeA, assignment.id, undefined, { through: "all" });
+      expect(whole.through).toBeNull();
     } finally {
       await feesBillingService.setFeeGenerationMode(w.scopeA, "monthly_auto");
     }

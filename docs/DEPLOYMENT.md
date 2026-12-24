@@ -256,15 +256,20 @@ Authorization: Bearer <CRON_SECRET>
 
 1. Set `CRON_SECRET` in Hostinger's environment and redeploy.
 2. Add a job at an outside scheduler (cron-job.org works on the free plan): the POST
-   above, **once a day at 06:00 IST** (00:30 UTC), with **notify on failure** turned on and
-   sent to the owner's email. A request timeout of at least 5 minutes, because the first
-   call also wakes the stopped process.
+   above, **every hour**, with **notify on failure** turned on and sent to the owner's email.
+   A 30 second request timeout is enough.
 3. Check `/health` → `feesCron.lastRunAt` the next morning.
 
 It answers **200** when every automatic school is up to date and every fee rule holds,
 and **500** with a JSON list when anything failed or any rule is broken. A 500 is the
-alert: read the list, then the server log (`[fees-cron]` lines). Calling it more often
-is safe; the sweep only fills what is missing.
+alert: read the list, then the server log (`[fees-cron]` lines).
+
+It never keeps the caller more than 20 seconds. On the 1st of a month, with many schools, it
+answers **202** and carries on; if that run then fails, the next hour's call gets the 500.
+If the host stops the process halfway, nothing is lost: the next call makes what is missing
+and never makes a due twice. The money check reads every school, so it runs once a day, on
+the first call after midnight. A school of 1,000 students takes about 15 seconds on the 1st
+with a database 30 ms away, and about a second in every other hour (measured 2026-12-24).
 
 ## Minute tick (notifications and homework)
 

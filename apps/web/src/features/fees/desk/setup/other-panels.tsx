@@ -802,7 +802,7 @@ function PrevDialog({ data, writes, onClose }: { data: SetupData; writes: SetupW
 export function DuesPanel({ data, writes }: { data: SetupData; writes: SetupWrites }) {
   const w = setupCopy.dues;
   const months = sessionMonths(data.session?.startDate, data.session?.endDate).filter((m) => chargedMonthsOf(data.settings, data.session).includes(m));
-  const made = new Set((data.desk?.months ?? []).filter((m) => m.students > 0).map((m) => m.month));
+  const made = new Set((data.desk?.months ?? []).filter((m) => m.made).map((m) => m.month));
   const next = months.find((m) => !made.has(m)) ?? null;
   const auto = data.mode === "monthly_auto";
   const [busy, setBusy] = useState<"next" | "rest" | null>(null);

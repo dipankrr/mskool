@@ -214,15 +214,18 @@ export function OverviewPage() {
               <StatSkeleton />
             ) : (
               (() => {
-                const upcoming = d.byMonth.filter((m) => m.month > o.month).map((m) => m.month);
+                // Only months already billed: a school billing monthly has none, one billing the
+                // whole session at once has them all, and nothing more to be made.
+                const upcoming = d.byMonth.filter((m) => m.month > o.month && m.made).map((m) => m.month);
                 const [y, m] = o.month.split("-").map(Number) as [number, number];
                 const next = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
                 const lastMonth = activeSession?.endDate?.slice(0, 7) ?? "";
+                const toCome = o.month < lastMonth && upcoming.length === 0;
                 return (
                   <>
                     <div className="mt-1.5 font-heading text-[30px] leading-[1.05] font-medium tracking-[-0.01em] tabular-nums">{rupees(o.laterThisSession)}</div>
-                    <div className="mt-1 text-[12.5px] text-muted-foreground">{upcoming.length ? t.later.months(monthSpan(upcoming)) : t.later.none}</div>
-                    {o.month < lastMonth ? (
+                    <div className="mt-1 text-[12.5px] text-muted-foreground">{upcoming.length ? t.later.months(monthSpan(upcoming)) : toCome ? (paise(o.laterThisSession) > 0n ? t.later.some : t.later.notYet) : t.later.none}</div>
+                    {toCome ? (
                       <div className="mt-[22px] text-[12.5px] text-muted-foreground">
                         {t.later.next(shortDate(next), d.generationMode === "monthly_auto" ? t.later.auto : t.later.manual)}
                       </div>

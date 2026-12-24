@@ -70,7 +70,7 @@ export function SetupPage() {
   const waiting = (status?.structures ?? []).reduce((n, x) => n + x.waitingStudents, 0);
   const typeNames = (heads ?? []).filter((h) => h.isActive && !h.isSystem);
   const rule = currentSchoolRule(data.lateRules);
-  const made = (desk?.months ?? []).filter((m) => m.students > 0).map((m) => m.month);
+  const made = (desk?.months ?? []).filter((m) => m.made).map((m) => m.month);
   const lastMade = made[made.length - 1];
   const prevLeft = (desk?.previous ?? []).reduce((sum, r) => sum + paise(r.balance), 0n);
   const charged = settings ? chargedMonthsOf(settings, data.session) : [];

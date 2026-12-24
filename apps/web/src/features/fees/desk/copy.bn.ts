@@ -337,6 +337,8 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
       title: "এই সেশনে পরে আসবে",
       months: (span) => `${span}, এখনও জমার সময় হয়নি`,
       none: "বিল করার আর কিছু নেই",
+      notYet: "সামনের মাসগুলোর বিল এখনও হয়নি",
+      some: "কয়েকজনের বিল আগে থেকেই করা",
       next: (date, how) => `পরের বাকি তৈরি হবে ${date} · ${how}`,
       auto: "নিজে থেকে",
       manual: "হাতে",

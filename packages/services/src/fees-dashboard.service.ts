@@ -156,6 +156,17 @@ function feeMonthOf(due: { periodYear: number | null; periodMonth: number | null
   const match = /^[qh]:(\d{4}-\d{2})$/.exec(due.periodKey);
   return match?.[1] ?? due.dueDate.slice(0, 7);
 }
+
+/**
+ * The months the school has billed. One family paying ahead has dues in every
+ * month, and that is not the school billing them: a month still to come counts
+ * only when at least half the usual number of students have a due in it.
+ */
+export function billedMonths(rows: { month: string; students: number }[], thisMonth: string): Set<string> {
+  const most = (list: { students: number }[]) => Math.max(0, ...list.map((row) => row.students));
+  const usual = most(rows.filter((row) => row.month <= thisMonth)) || most(rows);
+  return new Set(rows.filter((row) => row.students > 0 && (row.month <= thisMonth || row.students * 2 >= usual)).map((row) => row.month));
+}
 const OPENING_OPEN = sql`${openingBalances.status} IN ('unpaid', 'partial')`;
 const OPENING_BALANCE = sql`(${openingBalances.amount} - ${openingBalances.paidAmount})`;
 
@@ -933,6 +944,7 @@ export class FeesDashboardService {
     for (const row of serviceRows) serviceCount.set(row.feeHeadId, (serviceCount.get(row.feeHeadId) ?? 0) + 1);
     const headIds = new Set([...headStructures.map((row) => row.feeHeadId), ...serviceCount.keys()]);
     const totalOf = new Map(totals.map((row) => [row.feeStructureId, row]));
+    const made = billedMonths(monthRows, todayInIst().slice(0, 7));
     const billedOf = new Map(billedRows.map((row) => [row.feeStructureId, row.count]));
     const studentsOf = new Map(enrolled.map((row) => [row.classId, row.count]));
     const classIds = [...new Set([...sectionRows.map((row) => row.classId), ...studentsOf.keys()])];
@@ -983,7 +995,7 @@ export class FeesDashboardService {
         balance: row.balance ?? "0.00",
         status: row.status,
       })),
-      months: monthRows.map((row) => ({ month: row.month, students: row.students })).sort((a, b) => a.month.localeCompare(b.month)),
+      months: monthRows.map((row) => ({ month: row.month, students: row.students, made: made.has(row.month) })).sort((a, b) => a.month.localeCompare(b.month)),
     };
   }
 
@@ -1307,6 +1319,7 @@ export class FeesDashboardService {
       db
         .select({
           month: FEE_MONTH,
+          students: sql<number>`count(distinct ${feeInstallments.studentId})::int`,
           billed: sql<string>`coalesce(sum(${feeInstallments.netAmount}) filter (where ${feeInstallments.paymentStatus} <> 'waived'), 0)::text`,
           paid: sql<string>`coalesce(sum(${feeInstallments.paidAmount}) filter (where ${feeInstallments.paymentStatus} <> 'waived'), 0)::text`,
           owed: sql<string>`coalesce(sum(${BALANCE}) filter (where ${OPEN_DUE}), 0)::text`,
@@ -1406,6 +1419,7 @@ export class FeesDashboardService {
     });
 
     const monthOf = new Map(monthRows.map((row) => [row.month, row]));
+    const made = billedMonths(monthRows, month);
     const byMonth = sessionMonths.map((key) => {
       const row = monthOf.get(key);
       return {
@@ -1414,7 +1428,7 @@ export class FeesDashboardService {
         billed: normal(row?.billed),
         paid: normal(row?.paid),
         owed: normal(row?.owed),
-        made: Boolean(row),
+        made: made.has(key),
       };
     });
 

@@ -340,6 +340,8 @@ export const feesCopyEn = {
       title: "Still to come this session",
       months: (span: string) => `${span}, not yet due`,
       none: "Nothing left to bill",
+      notYet: "Coming months aren't billed yet",
+      some: "Billed ahead for some students",
       next: (date: string, how: string) => `Next dues made on ${date} · ${how}`,
       auto: "automatically",
       manual: "by hand",

@@ -1368,7 +1368,8 @@ export const feeSetupDeskSchema = z.object({
       status: z.string(),
     }),
   ),
-  months: z.array(z.object({ month: z.string(), students: z.number().int() })),
+  /** `made`: the school billed it, not just a family or two paying ahead. */
+  months: z.array(z.object({ month: z.string(), students: z.number().int(), made: z.boolean() })),
 });
 export type FeeSetupDesk = z.infer<typeof feeSetupDeskSchema>;
 

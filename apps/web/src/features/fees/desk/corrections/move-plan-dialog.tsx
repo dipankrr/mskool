@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useActiveContext } from "@/features/session/active-context";
-import { errorMessage, isConflict } from "@/lib/errors";
+import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 
 import { Shell } from "../student/dialogs";
@@ -31,7 +31,9 @@ export function MovePlanDialog({ studentId, yearId, planName, onClose }: { stude
   const started = others.filter((p) => p.started);
   // The one their section points to, or the only one there is.
   const usual = started.find((p) => p.id === choices.data?.suggestedId) ?? (started.length === 1 ? started[0] : undefined);
-  const planId = started.some((p) => p.id === chosen) ? chosen : (usual?.id ?? "");
+  // Once they've picked (or pressed save) it stays: after a save whose reply was
+  // lost, the "usual" plan is the one they just left, and saving again would undo it.
+  const planId = chosen || (usual?.id ?? "");
   const move = useMovePlan({ scope, studentId, yearId, planId, later: true });
   const save = trpc.fees.correct.movePlan.useMutation();
 
@@ -43,16 +45,16 @@ export function MovePlanDialog({ studentId, yearId, planName, onClose }: { stude
 
   const submit = async () => {
     if (!move.plan) return;
+    setChosen(planId);
     setError(null);
     try {
       const out = await save.mutateAsync({ ...scope, studentId, academicYearId: yearId, data: move.plan });
       finish(out.to.name);
     } catch (cause) {
-      if (!isConflict(cause)) {
-        // The reply may have been lost after the save, so look before saying it failed.
-        const now = (await choices.refetch()).data?.current;
-        if (now?.id === planId) return finish(now.name);
-      }
+      // The reply (or an earlier one) may have been lost after the save, so look
+      // before saying it failed.
+      const now = (await choices.refetch()).data?.current;
+      if (now?.id === planId) return finish(now.name);
       setError(errorMessage(cause));
       move.refetch();
     }

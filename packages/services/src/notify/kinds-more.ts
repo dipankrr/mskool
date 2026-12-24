@@ -362,7 +362,7 @@ export const MORE_KINDS = {
     delayMs: 0,
     text: {
       name: "Fee due soon",
-      about: "Reminder at 9 am to the family, 3 days before an unpaid fee is due.",
+      about: "Reminder at 9 am to the family, 3 days before an unpaid fee is due, or as soon as it is billed if that is later.",
       fills: { ...CHILD, due_date: "When it is due" },
       cases: { one: { when: "Always", title: "{child}'s fee is due on {due_date}", body: "Open to see what is due." } },
       values: ({ name, params }, f) => ({ child: name, due_date: f.day(str(params.dueDate)) }),
