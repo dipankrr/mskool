@@ -1,0 +1,36 @@
+import type { Translation } from "@/lib/i18n";
+
+import type { PageCopy } from "./page";
+
+export const pageCopyBn: Translation<PageCopy> = {
+  title: "রুটিন",
+  byClass: "ক্লাস ধরে",
+  byTeacher: "টিচার ধরে",
+  wholeSchool: "পুরো স্কুল",
+  timings: "স্কুলের সময়",
+  print: "প্রিন্ট",
+  undo: "আগের মতো (Ctrl Z)",
+  redo: "আবার করুন (Ctrl Y)",
+  publish: "পাবলিশ",
+  publishChanges: "নতুন বদল পাবলিশ",
+  draft: "ড্রাফট · শুধু অফিস দেখছে",
+  liveSince: (date) => `${date} থেকে চলছে`,
+  startsOn: (date) => `${date} থেকে শুরু`,
+  notPublished: "বদলগুলো পাবলিশ হয়নি",
+  saving: "সেভ হচ্ছে…",
+  saved: "সেভ হয়েছে",
+  offline: "এখনও সেভ হয়নি। আবার চেষ্টা হচ্ছে…",
+  stoppedTitle: "শেষ বদলগুলো সেভ হয়নি",
+  reload: "রিলোড",
+  clashes: (n) => `${n}টা ক্ল্যাশ`,
+  noClashes: "কোনো ক্ল্যাশ নেই",
+  onDate: "দেখাচ্ছে",
+  now: "এখন",
+  fromDate: (date) => `${date} থেকে`,
+  noneTitle: "এখনও রুটিন নেই",
+  noneBody: "অফিস পাবলিশ করলে এখানে দেখা যাবে।",
+  noSections: "আগে ক্লাস আর সেকশন অ্যাড করুন। রুটিন সেকশন ধরে বানানো হয়।",
+  goClasses: "ক্লাস খুলুন",
+  failed: "রুটিন লোড হয়নি।",
+  retry: "আবার চেষ্টা",
+};

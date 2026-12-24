@@ -201,6 +201,7 @@ export const NAV: readonly NavGroup[] = [
           { label: t.pages.classes, icon: LayoutGridIcon, href: "/classes", permission: "class:read", match: ["/classes/"], badge: "classSetup" },
           { label: t.pages.subjects, icon: BookOpenIcon, href: "/subjects", permission: "subject:read" },
           { label: t.pages.teaching, icon: UserCheckIcon, href: "/teaching", permission: "teacher_assignment:read", badge: "teachingGaps" },
+          { label: t.pages.timetable, icon: ClockIcon, href: "/timetable", permission: "timetable:read" },
           { label: t.pages.terms, icon: CalendarRangeIcon, href: "/terms", permission: "academic_year:read" },
         ],
         actions: [{ label: t.actions.addClass, href: "/classes?create=1", permission: "class:create" }],

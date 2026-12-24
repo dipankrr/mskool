@@ -372,12 +372,14 @@ function Picker({ slot, teachers, label, onDone }: { slot: Slot; teachers: reado
   const { scopeArgs } = useActiveContext();
   const utils = trpc.useUtils();
   // Only the teaching reads change; refetching the whole desk made the box lag.
-  const refresh = () => Promise.all([utils.assignment.overview.invalidate(), utils.assignment.teacherDirectory.invalidate()]);
+  const refresh = () => Promise.all([utils.assignment.overview.invalidate(), utils.assignment.teacherDirectory.invalidate(), utils.timetable.get.invalidate()]);
   const dir = trpc.assignment.teacherDirectory.useQuery(orgArgs, { staleTime: 60_000 });
   const create = trpc.assignment.teacherAssignment.create.useMutation();
   const end = trpc.assignment.teacherAssignment.end.useMutation();
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  /** A teacher being removed who still has periods: the next one picked takes them. */
+  const [going, setGoing] = useState<{ teacher: TeacherRef; periods: number } | null>(null);
   const current = new Set(teachers.map((x) => x.staffId));
   const query = q.trim().toLowerCase();
   const rows = (dir.data ?? [])
@@ -394,8 +396,9 @@ function Picker({ slot, teachers, label, onDone }: { slot: Slot; teachers: reado
     if (current.has(r.staffId) || busy) return;
     setBusy(r.staffId);
     try {
-      if (teachers.length === 1 && has("teacher_assignment:update")) {
-        await end.mutateAsync({ ...scopeArgs(), id: teachers[0]!.assignmentId, successor: { ...base, staffId: r.staffId, subjectId } });
+      const from = going?.teacher ?? (teachers.length === 1 && has("teacher_assignment:update") ? teachers[0]! : null);
+      if (from) {
+        await end.mutateAsync({ ...scopeArgs(), id: from.assignmentId, successor: { ...base, staffId: r.staffId, subjectId } });
         toast.success(t.changed(r.name));
       } else {
         await create.mutateAsync({ ...scopeArgs(), ...base, staffId: r.staffId });
@@ -413,6 +416,10 @@ function Picker({ slot, teachers, label, onDone }: { slot: Slot; teachers: reado
     if (busy) return;
     setBusy(x.staffId);
     try {
+      if (!going && slot.role === "subject_teacher") {
+        const { periods } = await utils.timetable.usage.fetch({ ...orgArgs, assignmentId: x.assignmentId }, { staleTime: 0 });
+        if (periods > 0) return setGoing({ teacher: x, periods });
+      }
       await end.mutateAsync({ ...scopeArgs(), id: x.assignmentId });
       toast.success(t.removed);
       await refresh();
@@ -442,6 +449,16 @@ function Picker({ slot, teachers, label, onDone }: { slot: Slot; teachers: reado
                 ) : null}
               </div>
             ))}
+          </div>
+        ) : null}
+        {going ? (
+          <div role="alert" className="mt-2.5 text-[13px]">
+            <b className="block font-semibold">{t.whoTakes(going.teacher.name, going.periods)}</b>
+            <span className="text-muted-foreground">{t.whoTakesBody}</span>
+            <div className="mt-2 flex gap-1.5">
+              <button type="button" className={btn.secSm} onClick={() => void remove(going.teacher)}>{t.leaveEmpty}</button>
+              <button type="button" className={btn.ghostSm} onClick={() => setGoing(null)}>{c.cancel}</button>
+            </div>
           </div>
         ) : null}
       </div>
