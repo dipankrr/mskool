@@ -6,10 +6,14 @@ import {
   financialTransactions,
   openingBalances,
   paymentAllocations,
+  studentEnrollments,
+  studentFeeAssignments,
   terms,
 } from "@repo/db/schema";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { periodSpanOf, toCents } from "./fees-maths";
+import { LEFT_STATUSES } from "./enrollment-status";
+import { awayRangesOf } from "./fees-billing.service";
+import { periodSpanOf, toCents, wholeInsideAway } from "./fees-maths";
 
 /**
  * THE FEE RULES AS CHECKS (`docs/design/fee-rules.md`).
@@ -66,6 +70,8 @@ export class FeesIntegrityService {
           ...(await this.paidMatchesRecords(x, filter, dues, balances, payments)),
           ...(await this.paymentsAddUp(x, payments)),
           ...(await this.ledgerCashAgrees(x, filter, payments)),
+          ...(await this.givenOffAgrees(x, filter, dues, payments)),
+          ...(await this.nothingForTimeAway(x, dues)),
         ];
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -112,8 +118,7 @@ export class FeesIntegrityService {
    * R1: never two live dues of one fee type covering the same days. By dates,
    * not months: two terms that meet mid-October both touch October, rightly.
    */
-  private async oneChargePerMonth(x: Exec, dues: (typeof feeInstallments.$inferSelect)[]) {
-    const out: FeeRuleBreak[] = [];
+  private async termSpans(x: Exec, dues: { periodKey: string }[]) {
     const termIds = [
       ...new Set(dues.filter((d) => d.periodKey.startsWith("term:")).map((d) => d.periodKey.slice(5))),
     ];
@@ -125,6 +130,12 @@ export class FeesIntegrityService {
         .where(inArray(terms.id, termIds));
       for (const row of rows) termSpans.set(row.id, { start: row.startDate, end: row.endDate });
     }
+    return termSpans;
+  }
+
+  private async oneChargePerMonth(x: Exec, dues: (typeof feeInstallments.$inferSelect)[]) {
+    const out: FeeRuleBreak[] = [];
+    const termSpans = await this.termSpans(x, dues);
     const groups = new Map<string, { periodKey: string; start: string; end: string; studentId: string }[]>();
     for (const due of dues) {
       if (!LIVE.has(due.paymentStatus)) continue;
@@ -408,6 +419,138 @@ export class FeesIntegrityService {
           studentId: payment.studentId,
           message: `Receipt ${payment.receiptNumber} (${payment.paymentStatus}): ledger cash ${Number(cash) / 100}, should be ${Number(want) / 100}.`,
         });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * R31: what was given off adds up three ways. A due's discount is what standing
+   * receipts gave it (plus what was written off for time away); and the ledger's
+   * discounts, concessions and waivers are what receipts and dues say.
+   */
+  private async givenOffAgrees(
+    x: Exec,
+    filter: Filter,
+    dues: (typeof feeInstallments.$inferSelect)[],
+    payments: (typeof feePayments.$inferSelect)[],
+  ) {
+    const out: FeeRuleBreak[] = [];
+    const add = (map: Map<string, bigint>, key: string, cents: bigint) => map.set(key, (map.get(key) ?? 0n) + cents);
+
+    const standing = new Set(payments.filter((p) => STANDING.has(p.paymentStatus)).map((p) => p.id));
+    const onDue = new Map<string, bigint>();
+    if (standing.size > 0) {
+      const rows = await x
+        .select({
+          installmentId: paymentAllocations.installmentId,
+          paymentId: paymentAllocations.paymentId,
+          discount: paymentAllocations.discountAmount,
+        })
+        .from(paymentAllocations)
+        .where(eq(paymentAllocations.schoolId, filter.schoolId));
+      for (const row of rows) if (standing.has(row.paymentId)) add(onDue, row.installmentId, toCents(row.discount));
+    }
+    for (const due of dues) {
+      const given = toCents(due.discountAmount) - toCents(due.awayWrittenOff);
+      if (given !== (onDue.get(due.id) ?? 0n)) {
+        out.push({
+          rule: "R31",
+          studentId: due.studentId,
+          message: `Due ${due.periodKey} has ${Number(given) / 100} off; its receipts gave ${Number(onDue.get(due.id) ?? 0n) / 100}.`,
+        });
+      }
+    }
+
+    const discounts = new Map<string, bigint>();
+    for (const p of payments) if (standing.has(p.id)) add(discounts, p.studentId, toCents(p.discountAmount));
+    const concessions = new Map<string, bigint>();
+    const waivers = new Map<string, bigint>();
+    for (const due of dues) {
+      if (due.paymentStatus !== "cancelled" && due.studentFeeAssignmentId) {
+        add(concessions, due.studentId, toCents(due.concessionAmount));
+      }
+      add(waivers, due.studentId, toCents(due.awayWrittenOff));
+      if (due.paymentStatus === "waived") add(waivers, due.studentId, toCents(due.netAmount));
+    }
+    const ledger = await x
+      .select({
+        studentId: financialTransactions.studentId,
+        type: financialTransactions.transactionType,
+        table: financialTransactions.referenceTable,
+        direction: financialTransactions.direction,
+        amount: financialTransactions.amount,
+      })
+      .from(financialTransactions)
+      .where(
+        and(
+          eq(financialTransactions.schoolId, filter.schoolId),
+          inArray(financialTransactions.transactionType, ["concession_applied", "waiver_applied"]),
+          filter.studentIds ? inArray(financialTransactions.studentId, filter.studentIds) : undefined,
+        ),
+      );
+    const posted = { discounts: new Map<string, bigint>(), concessions: new Map<string, bigint>(), waivers: new Map<string, bigint>() };
+    for (const row of ledger) {
+      if (!row.studentId) continue;
+      const kind =
+        row.type === "waiver_applied" ? "waivers" : row.table === "student_fee_assignments" ? "concessions" : "discounts";
+      add(posted[kind], row.studentId, (row.direction === "debit" ? 1n : -1n) * toCents(row.amount));
+    }
+    for (const [kind, want] of [
+      ["discounts", discounts],
+      ["concessions", concessions],
+      ["waivers", waivers],
+    ] as const) {
+      for (const studentId of new Set([...want.keys(), ...posted[kind].keys()])) {
+        const a = posted[kind].get(studentId) ?? 0n;
+        const b = want.get(studentId) ?? 0n;
+        if (a !== b) {
+          out.push({
+            rule: "R31",
+            studentId,
+            message: `The ledger has ${Number(a) / 100} of ${kind}; the fees say ${Number(b) / 100}.`,
+          });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** R3: nothing is owed for a period the student was wholly away for, or has left before. */
+  private async nothingForTimeAway(x: Exec, dues: (typeof feeInstallments.$inferSelect)[]) {
+    const out: FeeRuleBreak[] = [];
+    const open = dues.filter(
+      (d) =>
+        (d.paymentStatus === "unpaid" || d.paymentStatus === "partial") &&
+        d.studentFeeAssignmentId !== null &&
+        toCents(d.netAmount) > toCents(d.paidAmount),
+    );
+    const ids = [...new Set(open.map((d) => d.studentFeeAssignmentId as string))];
+    if (ids.length === 0) return out;
+    const records = await x
+      .select({
+        id: studentFeeAssignments.id,
+        pauses: studentFeeAssignments.pauses,
+        status: studentEnrollments.enrollmentStatus,
+        leftOn: studentEnrollments.leftOn,
+        leavingHistory: studentEnrollments.leavingHistory,
+      })
+      .from(studentFeeAssignments)
+      .innerJoin(studentEnrollments, eq(studentEnrollments.id, studentFeeAssignments.enrollmentId))
+      .where(inArray(studentFeeAssignments.id, ids));
+    const awayOf = new Map(
+      records.map((r) => {
+        const away = awayRangesOf(r.leavingHistory, r.pauses);
+        if (r.leftOn && (LEFT_STATUSES as readonly string[]).includes(r.status)) away.push({ from: r.leftOn, to: null });
+        return [r.id, away] as const;
+      }),
+    );
+    const termSpans = await this.termSpans(x, open);
+    for (const due of open) {
+      const away = awayOf.get(due.studentFeeAssignmentId as string) ?? [];
+      const span = away.length > 0 ? spanOf(due.periodKey, termSpans) : null;
+      if (span && wholeInsideAway({ startDate: span.start, endDate: span.end }, away)) {
+        out.push({ rule: "R3", studentId: due.studentId, message: `Due ${due.periodKey} is owed for time away.` });
       }
     }
     return out;

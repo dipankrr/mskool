@@ -726,6 +726,24 @@ describe("fixes", () => {
       });
       expect(await rulesOf(s.id)).toContain("R20");
     }
+    // R31: a discount no receipt gave (here with the ledger silent about it).
+    {
+      const { s, second } = await setUp("BrkR31");
+      await db
+        .update(feeInstallments)
+        .set({ discountAmount: "50.00", netAmount: String(Number(second.netAmount) - 50) })
+        .where(eq(feeInstallments.id, second.id));
+      expect(await rulesOf(s.id)).toContain("R31");
+    }
+    // R3: a month still owed after the student left.
+    {
+      const { s } = await setUp("BrkR3");
+      await db
+        .update(studentEnrollments)
+        .set({ enrollmentStatus: "withdrawn", leftOn: `${w.sessionStart.slice(0, 4)}-06-15` })
+        .where(eq(studentEnrollments.id, s.enrollmentId));
+      expect(await rulesOf(s.id)).toContain("R3");
+    }
     // R7 and overpaying: the database itself refuses these rows.
     {
       const { first } = await setUp("BrkDb");

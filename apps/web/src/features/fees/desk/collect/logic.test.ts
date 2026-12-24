@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { allocate, keysCovering, parseRupees, quickAmounts, typedRupees, type Group, type Item } from "./logic";
+import { allocate, keysCovering, parseRupees, quickAmounts, sum, typedRupees, type Group, type Item } from "./logic";
 
 const item = (id: string, rupees: number, kind: Item["kind"] = "due"): Item => ({
   kind,
@@ -87,5 +87,42 @@ describe("parseRupees / typedRupees", () => {
     expect(parseRupees("12a")).toBeNull();
     expect(typedRupees(12345600n)).toBe("1,23,456");
     expect(typedRupees(1250n)).toBe("12.50");
+  });
+});
+
+describe("what the screen says is what is sent", () => {
+  it("for any baskets, amounts and discounts, cash sent is the amount less the discount, or it is blocked", () => {
+    let a = 20261224;
+    const rand = (n: number) => {
+      a = (Math.imul(a, 1103515245) + 12345) & 0x7fffffff;
+      return a % n;
+    };
+    for (let run = 0; run < 3000; run++) {
+      const groups: Group[] = Array.from({ length: 1 + rand(5) }, (_, g) => {
+        const items: Item[] = Array.from({ length: 1 + rand(3) }, (_, i) => ({
+          kind: g === 0 && run % 2 === 0 ? ("prev" as const) : ("due" as const),
+          id: `${g}-${i}`,
+          name: "x",
+          balance: BigInt(1 + rand(100000)),
+          concession: 0n,
+          paid: 0n,
+          dueDate: null,
+        }));
+        return { key: String(g), month: `2026-0${g + 1}`, items, balance: sum(items.map((x) => x.balance)), dueDate: null, state: "due" as const };
+      });
+      const ticked = new Set(groups.filter(() => rand(3) > 0).map((g) => g.key));
+      const amount = BigInt(rand(250000));
+      const discount = BigInt(rand(Number(amount) + 1));
+      const out = allocate(groups, ticked, amount - discount, discount);
+      for (const row of out.allocations) {
+        expect(row.amount >= 0n && row.discount >= 0n).toBe(true);
+        expect(row.amount + row.discount <= row.item.balance).toBe(true);
+        if (row.item.kind === "prev") expect(row.discount).toBe(0n);
+      }
+      // The page blocks saving when either of these is above zero.
+      if (out.excess > 0n || out.discountLeft > 0n) continue;
+      expect(sum(out.allocations.map((x) => x.amount))).toBe(amount - discount);
+      expect(sum(out.allocations.map((x) => x.discount))).toBe(discount);
+    }
   });
 });
