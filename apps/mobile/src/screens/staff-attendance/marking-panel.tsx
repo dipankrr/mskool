@@ -32,13 +32,16 @@ import {
   useTabBarSpace,
 } from "../../components/tab-bar";
 import { ThemedText } from "../../components/themed-text";
+import { WhatsappSheet } from "../../components/whatsapp-sheet";
 import { useActiveContext } from "../../hooks/use-active-context";
+import { useParentMessages } from "../../hooks/use-parent-messages";
 import { usePermissions } from "../../hooks/use-permissions";
 import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { errorMessage } from "../../lib/errors";
 import { formatShortWeekday, todayIso } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
+import { whatsappCopy } from "../../lib/whatsapp";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, gutter, motion, radius, shadow, spacing } from "../../theme/tokens";
 import { clampIsoDate, clampMonth } from "./calendar-month";
@@ -674,6 +677,7 @@ export function MarkingPanel({
         <SavedCard
           counts={counts}
           rows={rowData}
+          date={date}
           onEdit={() => {
             setEditing(true);
             setReason("");
@@ -1027,13 +1031,42 @@ function HeadButton({
 function SavedCard({
   counts,
   rows,
+  date,
   onEdit,
 }: {
   counts: StatusCounts;
   rows: readonly RosterRowData[];
+  date: string;
   onEdit: () => void;
 }) {
   const words = copy.attendance.marking;
+  const { organizationId, schoolId, academicYear } = useActiveContext();
+  const { m, school } = useParentMessages();
+  const [telling, setTelling] = useState(false);
+  const absent = rows.filter((row) => row.status === "absent");
+  // Who is absent comes from the marks on screen; this adds the parent and the run of days.
+  const day = trpc.attendance.dayList.useQuery(
+    {
+      organizationId: organizationId ?? "",
+      schoolId: schoolId ?? "",
+      academicYearId: academicYear?.id ?? "",
+      from: date,
+      to: date,
+      awayOnly: true,
+    },
+    { enabled: Boolean(organizationId && schoolId && academicYear) && absent.length > 0, staleTime: 0 },
+  );
+  const away = new Map((day.data ?? []).map((row) => [row.studentId, row]));
+  const families = absent.map((row) => {
+    const found = away.get(row.studentId);
+    return {
+      key: row.studentId,
+      student: row.name,
+      parent: found?.parent?.name ?? "",
+      digits: found?.parent?.whatsapp ?? null,
+      text: m?.absent({ parent: found?.parent?.name, child: row.name, school, date, days: found?.absentRun ?? 1 }),
+    };
+  });
   const groups = (["absent", "late", "half_day", "on_leave"] as const)
     .map((status) => ({
       status,
@@ -1094,6 +1127,20 @@ function SavedCard({
             </View>
           ))}
         </View>
+      ) : null}
+      {families.some((family) => family.digits) ? (
+        <CapsuleButton
+          title={whatsappCopy.absentFamilies}
+          icon="whatsapp"
+          variant="secondary"
+          size="compact"
+          onPress={() => setTelling(true)}
+          testID="attendance-whatsapp-absent"
+          style={styles.savedWhatsapp}
+        />
+      ) : null}
+      {telling ? (
+        <WhatsappSheet title={whatsappCopy.absentFamilies} items={families} onClose={() => setTelling(false)} />
       ) : null}
     </View>
   );
@@ -1380,6 +1427,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   savedMeter: { marginTop: spacing.md },
+  savedWhatsapp: { alignSelf: "stretch", marginTop: spacing.md },
   savedSummary: { marginTop: spacing.xs },
   who: {
     marginTop: spacing.md,

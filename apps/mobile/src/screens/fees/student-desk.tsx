@@ -21,8 +21,9 @@ import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { StatusPill } from "../../components/status-pill";
 import { ThemedText } from "../../components/themed-text";
-import { useActiveBranchName, useActiveContext } from "../../hooks/use-active-context";
+import { useActiveContext } from "../../hooks/use-active-context";
 import { whatsappDigits } from "@repo/contracts/whatsapp";
+import { useParentMessages } from "../../hooks/use-parent-messages";
 import { openWhatsapp, whatsappCopy } from "../../lib/whatsapp";
 import { usePermissions } from "../../hooks/use-permissions";
 import { useSessionOpen } from "../../hooks/use-session-open";
@@ -153,7 +154,7 @@ export function StudentFeeDeskScreen() {
     (guardians.data ?? []).find((guardian) => guardian.phone);
 
   const data = summary.data;
-  const branchName = useActiveBranchName() ?? "";
+  const { m, school } = useParentMessages();
   const whatsapp = contact ? whatsappDigits(contact) : null;
   // The oldest open due, for "due since" in the WhatsApp reminder.
   const oldestOpen = (data?.dues ?? [])
@@ -163,14 +164,8 @@ export function StudentFeeDeskScreen() {
   const parentName = contact ? [contact.firstName, contact.lastName].filter(Boolean).join(" ") : "";
   const whatsappText =
     data && isPositiveMoney(data.totals.dueNow)
-      ? whatsappCopy.dues({
-          parent: parentName,
-          student: data.student.name,
-          school: branchName,
-          amount: formatMoney(data.totals.dueNow),
-          since: oldestOpen ? formatReadableDate(oldestOpen) : null,
-        })
-      : whatsappCopy.hello({ parent: parentName, student: data?.student.name ?? "", school: branchName });
+      ? m?.dues({ parent: parentName, child: data.student.name, school, amount: data.totals.dueNow, since: oldestOpen })
+      : m?.hello({ parent: parentName, child: data?.student.name ?? "", school });
   const title =
     data?.student.name ??
     (typeof params.studentName === "string" ? params.studentName : copy.fees.desk.title);

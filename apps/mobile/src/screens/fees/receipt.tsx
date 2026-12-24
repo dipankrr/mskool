@@ -17,6 +17,7 @@ import {
   useActiveBranchName,
   useActiveContext,
 } from "../../hooks/use-active-context";
+import { useParentContacts, useParentMessages } from "../../hooks/use-parent-messages";
 import { usePermissions } from "../../hooks/use-permissions";
 import { copy } from "../../lib/copy";
 import { feesCopy } from "../../lib/fees-copy";
@@ -31,6 +32,7 @@ import type { PaymentStatus, ReceiptLine } from "../../lib/fees";
 import { formatReadableDate } from "../../lib/format";
 import { formatMoney, parseMoney } from "../../lib/money";
 import { trpc } from "../../lib/trpc";
+import { openWhatsapp, whatsappCopy } from "../../lib/whatsapp";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
 import { shareDocument } from "../../lib/fee-print";
@@ -61,7 +63,7 @@ export function ReceiptScreen() {
     /** "1" when collect just recorded this payment. */
     recorded?: string;
   }>();
-  const { organizationId, schoolId, ready, yearPending } = useActiveContext();
+  const { organizationId, schoolId, academicYear, ready, yearPending } = useActiveContext();
   const branchName = useActiveBranchName();
   const { has } = usePermissions();
 
@@ -150,6 +152,36 @@ export function ReceiptScreen() {
   }, [payment, allocations, openingAllocations]);
 
   const total = payment?.totalAmount ?? null;
+
+  const { m, school } = useParentMessages();
+  const parent = useParentContacts(payment ? [payment.studentId] : []).get(payment?.studentId ?? "");
+  // What is left to pay is only true of the payment just made, never of an old receipt.
+  const standing = trpc.fees.dashboard.student.useQuery(
+    {
+      organizationId: organizationId ?? "",
+      schoolId: schoolId ?? "",
+      academicYearId: academicYear?.id ?? "",
+      studentId: payment?.studentId ?? "",
+    },
+    { enabled: justRecorded && Boolean(payment && organizationId && schoolId && academicYear), staleTime: 0 },
+  );
+  const undone = ["bounced", "reversed", "cancelled"].includes(payment?.paymentStatus ?? "");
+  const whatsapp = undone ? null : (parent?.whatsapp ?? null);
+  const sendWhatsapp = () => {
+    if (!payment || !whatsapp) return;
+    openWhatsapp(
+      whatsapp,
+      m?.receipt({
+        parent: parent?.name,
+        child: studentName,
+        school,
+        amount: payment.totalAmount ?? payment.amount,
+        receipt: payment.receiptNumber,
+        date: payment.paymentDate,
+        balance: justRecorded && !standing.isFetching ? (standing.data?.totals.dueNow ?? null) : null,
+      }),
+    );
+  };
   const lateFee = payment?.lateFeeAmount ?? "0.00";
   const hasLateFee = (parseMoney(lateFee) ?? 0n) > 0n;
 
@@ -310,9 +342,19 @@ export function ReceiptScreen() {
             {[paymentModeLabel(payment.paymentMode), formatReadableDate(payment.paymentDate), payment.receiptNumber].join(" · ")}
           </ThemedText>
           <View style={styles.recordedActions}>
+            {whatsapp ? (
+              <CapsuleButton
+                title={whatsappCopy.receipt}
+                icon="whatsapp"
+                size="compact"
+                onPress={sendWhatsapp}
+                testID="fee-receipt-whatsapp"
+              />
+            ) : null}
             <CapsuleButton
               title={feesCopy.receipt.sharePdf}
               icon="share"
+              variant={whatsapp ? "secondary" : "primary"}
               size="compact"
               loading={sharingPdf}
               onPress={() => void sharePdf()}
@@ -372,6 +414,17 @@ export function ReceiptScreen() {
             {formatMoney(total)}
           </ThemedText>
         </View>
+
+        {whatsapp && !justRecorded ? (
+          <CapsuleButton
+            title={whatsappCopy.receipt}
+            icon="whatsapp"
+            variant="secondary"
+            size="compact"
+            onPress={sendWhatsapp}
+            testID="fee-receipt-whatsapp"
+          />
+        ) : null}
 
         {statusNote ? (
           <Notice

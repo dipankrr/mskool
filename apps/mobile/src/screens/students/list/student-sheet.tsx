@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from "react-native";
-import FontAwesome from "@expo/vector-icons/FontAwesome";
 import { router } from "expo-router";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@repo/trpc";
@@ -9,9 +8,10 @@ import type { AppRouter } from "@repo/trpc";
 import { AppIcon, type AppIconName } from "../../../components/app-icon";
 import { CapsuleButton } from "../../../components/capsule-button";
 import { ThemedText } from "../../../components/themed-text";
-import { useActiveBranchName, useActiveContext } from "../../../hooks/use-active-context";
-import { formatMoney, isPositiveMoney } from "../../../lib/money";
-import { whatsappCopy } from "../../../lib/whatsapp";
+import { useActiveContext } from "../../../hooks/use-active-context";
+import { isPositiveMoney } from "../../../lib/money";
+import { useParentMessages } from "../../../hooks/use-parent-messages";
+import { openWhatsapp } from "../../../lib/whatsapp";
 import { usePermissions } from "../../../hooks/use-permissions";
 import { Alert } from "../../../lib/alert";
 import { copy } from "../../../lib/copy";
@@ -19,7 +19,6 @@ import { toFriendlyError } from "../../../lib/errors";
 import { formatReadableDate, todayIso } from "../../../lib/format";
 import { profileCopy } from "../../../lib/profile-copy";
 import { studentSheetCopy as words } from "../../../lib/students-list-copy";
-import { whatsappLink } from "@repo/contracts/whatsapp";
 
 import { trpc } from "../../../lib/trpc";
 import { colors } from "../../../theme/brand-admin";
@@ -55,11 +54,6 @@ function callNumber(phone: string) {
 }
 function textNumber(phone: string) {
   Linking.openURL(`sms:${phone}`).catch(() => Alert.alert(profileCopy.actions.messageFailed));
-}
-function whatsappNumber(digits: string, text?: string) {
-  Linking.openURL(whatsappLink(digits, text)).catch(() =>
-    Alert.alert(words.whatsappFailed),
-  );
 }
 
 const ACTION_ICON: Record<SheetAction, AppIconName> = {
@@ -100,7 +94,7 @@ export function StudentSheet({
   onSaved?: (message: string) => void;
 }) {
   const { organizationId, schoolId, ready } = useActiveContext();
-  const branchName = useActiveBranchName() ?? "";
+  const { m, school } = useParentMessages();
   const { has } = usePermissions();
   const utils = trpc.useUtils();
   const rejoin = trpc.student.rejoin.useMutation();
@@ -390,14 +384,8 @@ export function StudentSheet({
   // A family that owes gets the fees reminder; otherwise a plain hello (ADR-096).
   const whatsappTextFor = (parentName: string) =>
     student.dues && isPositiveMoney(student.dues.amount)
-      ? whatsappCopy.dues({
-          parent: parentName,
-          student: studentName(student),
-          school: branchName,
-          amount: formatMoney(student.dues.amount),
-          since: student.dues.oldestDueDate ? formatReadableDate(student.dues.oldestDueDate) : null,
-        })
-      : whatsappCopy.hello({ parent: parentName, student: studentName(student), school: branchName });
+      ? m?.dues({ parent: parentName, child: studentName(student), school, amount: student.dues.amount, since: student.dues.oldestDueDate })
+      : m?.hello({ parent: parentName, child: studentName(student), school });
   const actions = sheetActions({
     hasParent: parents.length > 0,
     gone,
@@ -619,7 +607,7 @@ function ParentRow({
   onEdit,
 }: {
   parent: SheetParent;
-  whatsappText: string;
+  whatsappText: string | undefined;
   first: boolean;
   onEdit?: () => void;
 }) {
@@ -657,7 +645,7 @@ function ParentRow({
               icon="whatsapp"
               label={words.whatsapp(parent.name)}
               hint={words.whatsappHint}
-              onPress={() => whatsappNumber(mobile, whatsappText)}
+              onPress={() => openWhatsapp(mobile, whatsappText)}
               testID={`student-sheet-whatsapp-${parent.key}`}
             />
           ) : null}
@@ -704,12 +692,7 @@ function RoundButton({
       ]}
       testID={testID}
     >
-      {icon === "whatsapp" ? (
-        // Its own logo: a plain chat bubble looks the same as the text button.
-        <FontAwesome name="whatsapp" size={23} color={colors.accentDeep} />
-      ) : (
-        <AppIcon name={icon} size={20} color={solid ? colors.onAccent : colors.accentDeep} />
-      )}
+      <AppIcon name={icon} size={20} color={solid ? colors.onAccent : colors.accentDeep} />
     </Pressable>
   );
 }

@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import type { ColorValue, StyleProp, TextStyle, ViewStyle } from "react-native";
+import FontAwesome from "@expo/vector-icons/FontAwesome";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { SymbolView } from "expo-symbols";
 import type { SFSymbol } from "expo-symbols";
@@ -145,6 +146,7 @@ const iconMap = {
   teaching: { ios: "rectangle.inset.filled.and.person.filled", android: "co-present" },
   leave: { ios: "rectangle.portrait.and.arrow.right", android: "logout" },
   copySession: { ios: "square.on.square", android: "content-copy" },
+  /** Drawn as WhatsApp's own logo in AppIcon, never as these. */
   whatsapp: { ios: "message.fill", android: "chat" },
   upload: { ios: "square.and.arrow.down", android: "file-upload" },
   pin: { ios: "pin.fill", android: "push-pin" },
@@ -175,6 +177,20 @@ export function AppIcon({
   color?: ColorValue;
   style?: StyleProp<TextStyle>;
 }) {
+  // Neither icon set has WhatsApp's logo, and a chat bubble reads as SMS: the
+  // one brand mark in the set is drawn from FontAwesome on both platforms.
+  if (name === "whatsapp") {
+    return (
+      <FontAwesome
+        name="whatsapp"
+        size={Math.round(size * 1.12)}
+        color={color}
+        style={style}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      />
+    );
+  }
   const icon = iconMap[name];
   // RN 0.86's TextStyle and ViewStyle are mutually non-assignable (the
   // `cursor` prop differs), so the cross-platform wrapper owns one cast per

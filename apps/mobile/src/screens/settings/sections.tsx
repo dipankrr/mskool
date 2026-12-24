@@ -755,13 +755,21 @@ function PayrollSection() {
 
 /* ------------------------------ notifications ----------------------------- */
 
+const PARENT_LANGUAGE_CHOICES = [
+  { value: "en" as const, label: "English" },
+  { value: "bn" as const, label: "বাংলা", sub: "Bangla" },
+];
+
 function NotifSection() {
   const { scope, ready, has, branch } = useScope();
+  const d = useOpen();
   const run = useRun();
   const utils = trpc.useUtils();
   const admin = has("school_settings:update");
   const q = trpc.notificationText.get.useQuery(scope, { enabled: ready && admin });
   const setBangla = trpc.notificationText.setBanglaDates.useMutation();
+  const wa = trpc.parentMessage.get.useQuery(scope, { enabled: ready && admin });
+  const setLanguage = trpc.parentMessage.setLanguage.useMutation();
   return (
     <>
       {admin ? (
@@ -781,6 +789,35 @@ function NotifSection() {
           <Row id="wording" kind="web" icon="message" label="Message wording" value="School settings → Notifications" />
         </Group>
       ) : null}
+      {admin ? (
+        <Group title="WhatsApp to parents" branch={branch}>
+          <Row
+            id="waLanguage"
+            kind="sheet"
+            icon="whatsapp"
+            label="Messages are in"
+            value={wa.data ? (PARENT_LANGUAGE_CHOICES.find((x) => x.value === wa.data.language)?.label ?? null) : null}
+            onPress={
+              wa.data
+                ? () =>
+                    d.show(
+                      <ChoiceSheet
+                        title="Messages to parents are in"
+                        line="Used by everyone at this branch, on the phone and the web."
+                        choices={PARENT_LANGUAGE_CHOICES}
+                        current={wa.data.language}
+                        onPick={(language) => run(setLanguage.mutateAsync({ ...scope, language }), branch).then(() => utils.parentMessage.get.invalidate())}
+                        onClose={d.close}
+                        testID="sheet-wa-language"
+                      />,
+                    )
+                : undefined
+            }
+          />
+          <Row id="waWording" kind="web" icon="message" label="What each message says" value="School settings → WhatsApp messages" />
+        </Group>
+      ) : null}
+      {d.open}
       {has("public_site:read") ? (
         <Group title="Website">
           <Row id="website" kind="web" icon="globe" label="School website" value="School settings → School website" />

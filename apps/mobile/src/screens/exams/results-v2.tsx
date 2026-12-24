@@ -7,6 +7,8 @@ import { ErrorCard } from "../../components/error-card";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
+import { WhatsappSheet } from "../../components/whatsapp-sheet";
+import { useParentContacts, useParentMessages } from "../../hooks/use-parent-messages";
 import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
@@ -14,6 +16,7 @@ import { plainNumber } from "../../lib/exam-view";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@repo/trpc";
 import { trpc } from "../../lib/trpc";
+import { openWhatsapp, whatsappCopy } from "../../lib/whatsapp";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, spacing } from "../../theme/tokens";
 import { Cta, ExamSheet, FootBar, Note, Picker, Pills, Tag, XCard, ink, useToast, alertError } from "./stage-ui";
@@ -34,6 +37,7 @@ import type { NoteKind } from "./results-v2-notes";
 type ResultView = inferRouterOutputs<AppRouter>["exam"]["resultsV2"]["class"];
 type Student = ResultView["students"][number];
 type Reason = Student["reasons"][number];
+type SheetActionKind = NoteKind | "print" | "whatsapp";
 export type ResultTargetParam = { kind: "exam"; examId: string } | { kind: "term"; termId: string } | { kind: "final" };
 
 const t = {
@@ -188,6 +192,24 @@ export function ResultsV2Screen({
   };
   const published = data?.publication.published ?? false;
   const differ = data?.publication.cardsDiffer ?? 0;
+
+  const { m, school } = useParentMessages();
+  const [telling, setTelling] = useState(false);
+  const contacts = useParentContacts(students.map((s) => s.studentId), published);
+  /** Only a result families already have: a held card, a missing one or one that changed since isn't theirs to read yet. */
+  const sendable = (s: Student) => published && s.hasCard && !s.heldReason && !s.cardDiffers && !s.incomplete && (s.percent !== null || s.grade !== null);
+  const fullName = (s: Student) => `${s.firstName} ${s.lastName}`.trim();
+  const resultText = (s: Student) =>
+    m?.result({
+      parent: contacts.get(s.studentId)?.name,
+      child: fullName(s),
+      school,
+      exam: label,
+      total: s.total,
+      fullMarks: s.fullMarks,
+      percent: s.percent,
+      grade: s.grade,
+    });
 
   const words = (s: Student, r: Reason): string => {
     if (r.kind === "subjects") {
@@ -353,6 +375,22 @@ export function ResultsV2Screen({
         ]}
         testIDPrefix="rv2-filter"
       />
+      {listed.some((s) => sendable(s) && contacts.get(s.studentId)?.whatsapp) ? (
+        <Cta title={whatsappCopy.families} tone="ghost" icon="whatsapp" onPress={() => setTelling(true)} testID="rv2-whatsapp" />
+      ) : null}
+      {telling ? (
+        <WhatsappSheet
+          title={whatsappCopy.families}
+          onClose={() => setTelling(false)}
+          items={listed.filter(sendable).map((s) => ({
+            key: s.studentId,
+            student: fullName(s),
+            parent: contacts.get(s.studentId)?.name ?? "",
+            digits: contacts.get(s.studentId)?.whatsapp ?? null,
+            text: resultText(s),
+          }))}
+        />
+      ) : null}
       <ThemedText style={styles.lbl}>{section === "all" ? t.rankClass : t.rankSection}</ThemedText>
       <XCard testID="rv2-list">
         {listed.map((s, index) => {
@@ -414,10 +452,12 @@ export function ResultsV2Screen({
             ...(scope.canHold ? [sheet.heldReason ? { kind: "release" as const, label: "Release result" } : { kind: "hold" as const, label: "Withhold" }] : []),
             ...(scope.canCorrect ? [{ kind: "adjust" as const, label: "Adjust a mark" }] : []),
             ...(published && !sheet.cardDiffers ? [{ kind: "print" as const, label: "Print card" }] : []),
+            ...(sendable(sheet) && contacts.get(sheet.studentId)?.whatsapp ? [{ kind: "whatsapp" as const, label: whatsappCopy.result }] : []),
           ]}
           onAction={(kind) => {
             const id = sheet.studentId;
             if (kind === "print") return void printCards(id);
+            if (kind === "whatsapp") return openWhatsapp(contacts.get(id)?.whatsapp ?? "", resultText(sheet));
             setSheetFor(null);
             setNoteFor({ kind, studentId: id });
           }}
@@ -531,8 +571,8 @@ function StudentSheet({
   onClose,
   onFix,
 }: {
-  actions: { kind: NoteKind | "print"; label: string }[];
-  onAction: (kind: NoteKind | "print") => void;
+  actions: { kind: SheetActionKind; label: string }[];
+  onAction: (kind: SheetActionKind) => void;
   s: Student;
   rank: number | null;
   of: number;

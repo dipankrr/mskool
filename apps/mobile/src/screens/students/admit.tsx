@@ -19,7 +19,9 @@ import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { useUnsavedChanges } from "../../hooks/use-unsaved-changes";
+import { useParentContacts, useParentMessages } from "../../hooks/use-parent-messages";
 import { copy } from "../../lib/copy";
+import { openWhatsapp, whatsappCopy } from "../../lib/whatsapp";
 import { toFriendlyError } from "../../lib/errors";
 import { formatReadableDate, todayIso } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
@@ -855,6 +857,9 @@ function DoneScreen({
   onAdmitAnother: () => void;
 }) {
   const enrolled = admitted.placement !== null;
+  const { m, school } = useParentMessages();
+  const parent = useParentContacts([admitted.id], admitted.family.length > 0).get(admitted.id);
+  const digits = parent?.whatsapp;
   const photoSaved = admitted.tasks.some((task) => task.kind === "photo" && !task.error);
 
   // A failed retry should read as a refusal to act on, not a bare "failed".
@@ -957,8 +962,29 @@ function DoneScreen({
 
       <SectionLabel>{copy.admit.done.nextLabel}</SectionLabel>
       <Card padless style={styles.next}>
+        {digits ? (
+          <LinkRow
+            first
+            title={whatsappCopy.tellFamily}
+            detail={parent.name}
+            icon="whatsapp"
+            onPress={() =>
+              openWhatsapp(
+                digits,
+                m?.admission({
+                  parent: parent.name,
+                  child: admitted.name,
+                  school,
+                  admissionNumber: admitted.admissionNumber,
+                  className: admitted.placement,
+                }),
+              )
+            }
+            testID="admit-whatsapp"
+          />
+        ) : null}
         <LinkRow
-          first
+          first={!digits}
           title={copy.admit.done.moreDetails}
           icon="edit"
           accessibilityHint={copy.admit.done.moreDetailsHint}

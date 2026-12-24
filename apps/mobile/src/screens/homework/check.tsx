@@ -12,7 +12,9 @@ import { Notice } from "../../components/notice";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
+import { WhatsappSheet } from "../../components/whatsapp-sheet";
 import { useActiveContext } from "../../hooks/use-active-context";
+import { useParentContacts, useParentMessages } from "../../hooks/use-parent-messages";
 import { useUnsavedChanges } from "../../hooks/use-unsaved-changes";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
@@ -31,6 +33,7 @@ import {
   type RegisterRow,
 } from "../../lib/homework";
 import { trpc } from "../../lib/trpc";
+import { whatsappCopy } from "../../lib/whatsapp";
 import { colors, type Tone } from "../../theme/brand-admin";
 import { fontFamily, radius, spacing } from "../../theme/tokens";
 
@@ -42,6 +45,15 @@ const STATUS_TONE: Record<CheckStatus, Tone> = {
   not_done: "critical",
   absent: "neutral",
 };
+
+type FollowUp = { row: RegisterRow; status: CheckStatus };
+
+/** The students whose work is not done or incomplete. */
+function unfinished(rows: readonly RegisterRow[], statusOf: (row: RegisterRow) => CheckStatus | null): FollowUp[] {
+  return rows
+    .map((row) => ({ row, status: statusOf(row) }))
+    .filter((x): x is FollowUp => x.status === "not_done" || x.status === "incomplete");
+}
 
 /**
  * The checking list (frames 15 to 20). Everyone starts unmarked (children
@@ -70,9 +82,15 @@ export function CheckScreen() {
   const [typed, setTyped] = useState("");
   const [padError, setPadError] = useState<string | null>(null);
   const [sheetFor, setSheetFor] = useState<string | null>(null);
-  const [saved, setSaved] = useState<{ sectionId: string; done: number; total: number; followUp: { row: RegisterRow; status: CheckStatus }[] } | null>(null);
+  const [saved, setSaved] = useState<{ sectionId: string; done: number; total: number; followUp: FollowUp[] } | null>(null);
+
+  const [telling, setTelling] = useState(false);
+  const { m, school } = useParentMessages();
 
   const changes = changedResults(rows, drafts);
+  // Who to follow up with, as saved: right after a save, or on opening checked work again.
+  const followUp = saved ? saved.followUp : changes.length > 0 ? [] : unfinished(rows, (row) => row.checkStatus);
+  const contacts = useParentContacts(followUp.map((x) => x.row.studentId));
   const counts = countDrafts(drafts);
 
   const save = trpc.homework.register.save.useMutation({
@@ -86,11 +104,7 @@ export function CheckScreen() {
         done: result.counts.done,
         total: rows.length,
         // Kept with the status as saved: the drafts are cleared below.
-        followUp: rows
-          .map((row) => ({ row, status: drafts[row.studentAssignmentId]?.checkStatus ?? null }))
-          .filter((x): x is { row: RegisterRow; status: CheckStatus } =>
-            x.status === "not_done" || x.status === "incomplete",
-          ),
+        followUp: unfinished(rows, (row) => drafts[row.studentAssignmentId]?.checkStatus ?? null),
       });
     },
   });
@@ -140,6 +154,40 @@ export function CheckScreen() {
     record(selected, { checkStatus: "done", marks: typed });
   };
 
+  const tellButton = followUp.some((x) => contacts.get(x.row.studentId)?.whatsapp) ? (
+    <CapsuleButton
+      title={whatsappCopy.families}
+      icon="whatsapp"
+      variant="secondary"
+      size="compact"
+      onPress={() => setTelling(true)}
+      testID="check-whatsapp"
+      style={styles.stretch}
+    />
+  ) : null;
+  const tellSheet = telling ? (
+    <WhatsappSheet
+      title={whatsappCopy.families}
+      onClose={() => setTelling(false)}
+      items={followUp.map(({ row: r }) => {
+        const parent = contacts.get(r.studentId);
+        return {
+          key: r.studentId,
+          student: r.name,
+          parent: parent?.name ?? "",
+          digits: parent?.whatsapp ?? null,
+          text: m?.homework({
+            parent: parent?.name,
+            child: r.name,
+            school,
+            homework: hw?.title ?? "",
+            subject: hw?.subjectName ?? "",
+          }),
+        };
+      })}
+    />
+  ) : null;
+
   const selectedRow = selected ? rows.find((r) => r.studentAssignmentId === selected) : null;
   const title = register.data ? sectionLabel(register.data.className, register.data.sectionName) : "";
   const meta = hw ? `${hw.title} · ${dueLine(hw.dueAt)}` : undefined;
@@ -161,8 +209,10 @@ export function CheckScreen() {
                   {`${r.rollNumber ? `${r.rollNumber}. ` : ""}${r.name} · ${text.statuses[status]}`}
                 </ThemedText>
               ))}
+              {tellButton}
             </View>
           ) : null}
+          {tellSheet}
           {nextSection ? (
             <CapsuleButton
               title={text.nextSection(sectionLabel(nextSection.className, nextSection.sectionName))}
@@ -203,6 +253,8 @@ export function CheckScreen() {
           style={styles.allDone}
         />
       ) : null}
+      {tellButton}
+      {tellSheet}
     </View>
   );
 
