@@ -762,3 +762,21 @@ export function wholeInsideAway(
   }
   return joined.some((r) => r.from < span.startDate && (r.to === null || span.endDate < r.to));
 }
+
+/**
+ * One structure for a student, or null when staff have to pick. A section
+ * linked to a structure decides it. Otherwise the class's one unlinked
+ * structure decides it. Two unlinked structures, or a linked class and a
+ * student with no section yet, is a question automatic billing cannot answer.
+ */
+export function pickStructure<T extends { id: string; sectionIds: Set<string> }>(
+  structures: T[],
+  sectionId: string | null,
+): T | null {
+  if (sectionId) {
+    const linked = structures.find((s) => s.sectionIds.has(sectionId));
+    if (linked) return linked;
+  }
+  const unlinked = structures.filter((s) => s.sectionIds.size === 0);
+  return unlinked.length === 1 ? (unlinked[0] ?? null) : null;
+}

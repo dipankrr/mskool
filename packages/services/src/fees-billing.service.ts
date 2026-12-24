@@ -11,6 +11,7 @@ import {
   periodSpanOf,
   feeStartOf,
   nextDay,
+  pickStructure,
   planDues,
   toCents,
   wholeInsideAway,
@@ -699,23 +700,6 @@ export class FeesBillingService {
     }));
   }
 
-  /**
-   * One structure for a student, or null when staff have to pick. A section
-   * linked to a structure decides it. Otherwise the class's one unlinked
-   * structure decides it. Two unlinked structures, or a linked class and a
-   * student with no section yet, is a question automatic billing cannot answer.
-   */
-  private pickStructure<T extends { id: string; sectionIds: Set<string> }>(
-    structures: T[],
-    sectionId: string | null,
-  ): T | null {
-    if (sectionId) {
-      const linked = structures.find((s) => s.sectionIds.has(sectionId));
-      if (linked) return linked;
-    }
-    const unlinked = structures.filter((s) => s.sectionIds.size === 0);
-    return unlinked.length === 1 ? (unlinked[0] ?? null) : null;
-  }
 
   // -------------------------------------------------------------------------
   // Billing a student
@@ -782,7 +766,7 @@ export class FeesBillingService {
     }
     const structure = input.feeStructureId
       ? structures.find((s) => s.id === input.feeStructureId)
-      : this.pickStructure(structures, enrollment.sectionId);
+      : pickStructure(structures, enrollment.sectionId);
     if (!structure) {
       throw refuse(
         input.feeStructureId ? "BAD_REQUEST" : "CONFLICT",
@@ -933,7 +917,7 @@ export class FeesBillingService {
       enrollment.academicYearId,
       enrollment.classId,
     );
-    const structure = this.pickStructure(structures, enrollment.sectionId);
+    const structure = pickStructure(structures, enrollment.sectionId);
     if (!structure?.billingStartedAt) return null;
 
     try {
@@ -1122,7 +1106,7 @@ export class FeesBillingService {
     if (!input.feeStructureId) {
       for (const e of enrollments) {
         if (NOT_ENROLLED_REASONS[e.enrollmentStatus]) continue;
-        const picked = this.pickStructure(structures, e.sectionId);
+        const picked = pickStructure(structures, e.sectionId);
         const id = picked?.id ?? (structures.length === 1 ? structures[0]?.id : null);
         if (id) toStart.add(id);
       }
@@ -1150,7 +1134,7 @@ export class FeesBillingService {
         continue;
       }
 
-      const picked = this.pickStructure(structures, e.sectionId);
+      const picked = pickStructure(structures, e.sectionId);
       if (input.feeStructureId && picked && picked.id !== input.feeStructureId) continue;
 
       const prior = assignmentOf.get(e.studentId);

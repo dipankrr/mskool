@@ -304,6 +304,35 @@ export const feeStructureSections = pgTable(
 );
 
 /**
+ * A Fees check line the school marked "this is intended" (a free seat, a month
+ * it never charges). `fingerprint` is what was wrong when they said so: if
+ * more goes wrong with the same subject, it shows again. Undo deletes the row.
+ */
+export const feeCheckDismissals = pgTable(
+  "fee_check_dismissals",
+  {
+    id: uuid().primaryKey().default(sql`uuidv7()`),
+    organizationId: uuid()
+      .notNull()
+      .references(() => organizations.id),
+    schoolId: uuid()
+      .notNull()
+      .references(() => schools.id),
+    academicYearId: uuid()
+      .notNull()
+      .references(() => academicYears.id),
+    kind: varchar({ length: 40 }).notNull(),
+    subjectId: uuid().notNull(),
+    fingerprint: text().notNull().default(""),
+    dismissedBy: text().references(() => user.id),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("fee_check_dismissals_subject_uq").on(t.schoolId, t.academicYearId, t.kind, t.subjectId),
+  ],
+);
+
+/**
  * One school's fee choices for one session, asked once in setup: the months it
  * charges (new lines start from these) and the day a monthly fee falls due.
  * `dueDay` runs 1 to 31; a month shorter than that uses its last day, so 31

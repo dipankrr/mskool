@@ -14,6 +14,9 @@ import {
   feeDeskOverviewSchema,
   feeLedgerSearchInputSchema,
   feeLedgerSearchSchema,
+  feeCheckKindSchema,
+  feeCheckMarkSchema,
+  feeCheckSchema,
   feeReceiptSearchInputSchema,
   feeReceiptSearchSchema,
   feeDocumentDayBookSchema,
@@ -78,6 +81,7 @@ import {
   feeDocumentsService,
   feesBillingService,
   feesCollectionService,
+  feesCheckService,
   feesDashboardService,
   feesService,
   feesSessionService,
@@ -276,6 +280,24 @@ export const feesRouter = router({
         );
         return { withdrawnCount: result.withdrawnCount };
       }),
+  }),
+
+  /** Quiet problems that lose money, and what the school said is intended. */
+  check: router({
+    list: staffProcedure("fee_structure:read")
+      .input(z.object({ academicYearId: z.uuid(), ...schoolParent.shape }))
+      .output(feeCheckSchema)
+      .query(({ ctx, input }) => feesCheckService.list(ctx.scope, input.academicYearId)),
+    intend: staffProcedure("fee_structure:update")
+      .input(z.object({ academicYearId: z.uuid(), data: feeCheckMarkSchema, ...schoolParent.shape }))
+      .output(z.object({ ok: z.literal(true) }))
+      .mutation(({ ctx, input }) =>
+        feesCheckService.intend(ctx.scope, input.academicYearId, input.data, ctx.userId),
+      ),
+    undo: staffProcedure("fee_structure:update")
+      .input(z.object({ academicYearId: z.uuid(), kind: feeCheckKindSchema, id: z.uuid(), ...schoolParent.shape }))
+      .output(z.object({ ok: z.literal(true) }))
+      .mutation(({ ctx, input }) => feesCheckService.undo(ctx.scope, input.academicYearId, input)),
   }),
 
   dashboard: router({

@@ -252,6 +252,18 @@ export class FeesDashboardService {
       .from(schools)
       .where(eq(schools.id, session.schoolId));
     if (school?.mode !== "monthly_manual") return null;
+    return { missingDues: await this.countMissingDues(session, monthEnd) };
+  }
+
+  /**
+   * Dues that should exist by `until` and don't. `sure` leaves out students who
+   * were away or paused: their missing months may be months they don't owe.
+   */
+  async countMissingDues(
+    session: { id: string; schoolId: string },
+    until: string,
+    sure = false,
+  ): Promise<number> {
     const [year] = await db
       .select({ startDate: academicYears.startDate, onMskoolFrom: academicYears.onMskoolFrom, taken: feeSessionSettings.takenBeforeMskool })
       .from(academicYears)
@@ -294,7 +306,10 @@ export class FeesDashboardService {
           eq(studentFeeAssignments.status, "active"),
           alreadyTaken,
           inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
-          sql`${feeLinePeriods.dueDate} <= ${monthEnd}`,
+          sql`${feeLinePeriods.dueDate} <= ${until}`,
+          sure
+            ? sql`${studentEnrollments.leavingHistory} = '[]'::jsonb and ${studentFeeAssignments.pauses} = '[]'::jsonb`
+            : undefined,
           sql`${feeLinePeriods.endDate} >= ${studentFeeAssignments.feeEffectiveFrom}`,
           or(eq(feeStructureLines.whoPays, "everyone"), eq(studentFeeAssignments.isNewStudent, true)),
           sql`not exists (
@@ -305,7 +320,7 @@ export class FeesDashboardService {
           )`,
         ),
       );
-    return { missingDues: missing?.count ?? 0 };
+    return missing?.count ?? 0;
   }
 
   /** What the Fee setup screen needs to say what's done and what's waiting. */

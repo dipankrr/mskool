@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangleIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, PlusIcon, PrinterIcon, SettingsIcon } from "lucide-react";
+import { AlertTriangleIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, ListChecksIcon, PlusIcon, PrinterIcon, SettingsIcon } from "lucide-react";
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import Link from "next/link";
@@ -21,6 +21,8 @@ import { todayIso } from "@/lib/format";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
+import { isMoney } from "../check/check-page";
+import { checkCopy } from "../check/copy";
 import { feesCopy } from "../copy";
 import { initials, localMonthLabel, modeLabel, monthLong, monthSpan, paise, printHtml, rupees, rupeesOf, shortDate } from "../format";
 import { Card, CardHead, Mode, Skeleton, Tag, btn, td, th } from "../ui";
@@ -62,6 +64,7 @@ export function OverviewPage() {
   const enabled = Boolean(yearId) && has("fee_report:read");
   const overview = trpc.fees.dashboard.overview.useQuery(args, { enabled, staleTime: 30 * 1000 });
   const desk = trpc.fees.dashboard.desk.useQuery(args, { enabled, staleTime: 30 * 1000 });
+  const check = trpc.fees.check.list.useQuery(args, { enabled: enabled && has("fee_structure:read"), staleTime: 30 * 1000 });
   const [printing, setPrinting] = useState<string | null>(null);
   const today = todayIso();
 
@@ -128,7 +131,7 @@ export function OverviewPage() {
         </div>
       </div>
 
-      {o && d ? <Needs o={o} d={d} /> : null}
+      {o && d ? <Needs o={o} d={d} check={check.data} /> : null}
 
       <Card className="mb-4">
         <div className="grid sm:grid-cols-2 xl:grid-cols-4 [&>div+div]:border-l max-xl:[&>div:nth-child(3)]:border-l-0">
@@ -346,8 +349,9 @@ export function OverviewPage() {
 
 type Overview = inferRouterOutputs<AppRouter>["fees"]["dashboard"]["overview"];
 type Desk = inferRouterOutputs<AppRouter>["fees"]["dashboard"]["desk"];
+type Check = inferRouterOutputs<AppRouter>["fees"]["check"]["list"];
 
-function Needs({ o, d }: { o: Overview; d: Desk }) {
+function Needs({ o, d, check }: { o: Overview; d: Desk; check: Check | undefined }) {
   const n = t.needs;
   const items: { href: string; icon: ReactNode; tone: string; title: string; sub: string }[] = [];
   if (o.pending.count > 0) {
@@ -359,10 +363,21 @@ function Needs({ o, d }: { o: Overview; d: Desk }) {
       sub: n.chequesSub(rupees(o.pending.amount), d.pendingOldest ? shortDate(d.pendingOldest) : null),
     });
   }
-  if (o.studentsNotBilled > 0) {
+  // The Fees check covers these and more, with the reason for each. Without it
+  // (no right to see plans, or still loading) the two plain counts stand in.
+  if (check && check.groups.length > 0) {
+    items.push({
+      href: "/fees/check",
+      icon: <ListChecksIcon />,
+      tone: check.groups.some((g) => isMoney(g.kind)) ? "bg-danger-tint text-danger" : "bg-caution-tint text-caution",
+      title: checkCopy.overview(check.groups.length),
+      sub: check.groups.map((g) => checkCopy.kinds[g.kind].title(g.kind === "dues_missing" ? (g.items[0]?.count ?? 0) : g.count)).join(" · "),
+    });
+  }
+  if (!check && o.studentsNotBilled > 0) {
     items.push({ href: "/fees/dues?show=not_billed", icon: <AlertTriangleIcon />, tone: "bg-danger-tint text-danger", title: n.notBilled(o.studentsNotBilled), sub: n.notBilledSub });
   }
-  if (d.classesWithoutPlan.length) {
+  if (!check && d.classesWithoutPlan.length) {
     const names = d.classesWithoutPlan.map((c) => c.name);
     items.push({ href: "/fees/setup", icon: <SettingsIcon />, tone: "bg-area-fees-tint text-area-fees", title: n.noPlan(names), sub: n.noPlanSub(names) });
   }

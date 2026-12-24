@@ -42,6 +42,7 @@ const shellCopyEn = {
     dues: "Dues",
     receipts: "Receipts",
     ledger: "Ledger",
+    feesCheck: "Fees check",
     feeSetup: "Fee setup",
     exams: "Exams",
     results: "Results",

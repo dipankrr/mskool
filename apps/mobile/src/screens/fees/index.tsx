@@ -18,6 +18,7 @@ import { useSessionOpen } from "../../hooks/use-session-open";
 import { copy } from "../../lib/copy";
 import { monthNameOf } from "../../lib/fees";
 import { feesCopy } from "../../lib/fees-copy";
+import { feesCheckCopy, isMoneyKind, titleOfGroup } from "../../lib/fees-check-copy";
 import { feesHomeCopy as words } from "../../lib/fees-home-copy";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
@@ -32,7 +33,7 @@ import { HighestDues } from "./home/highest-dues";
 import { PayField } from "./home/pay-field";
 import { Today } from "./home/today";
 import { UrgentBlock, type UrgentItem } from "./home/urgent-block";
-import type { DashboardRowData, FeesDesk, FeesOverview } from "./types";
+import type { DashboardRowData, FeesCheck, FeesDesk, FeesOverview } from "./types";
 
 const HIGHEST_SHOWN = 5;
 
@@ -71,6 +72,7 @@ export function FeesScreen({ variant = "pushed" }: { variant?: "pushed" | "tab" 
   const canReadReport = has("fee_report:read");
   const canReadPayments = has("fee_payment:read");
   const canSetup = hasAny("fee_structure:read", "fee_head:read");
+  const canCheck = has("fee_structure:read") && Boolean(schoolId);
   const canFilter = has("class:read") && has("section:read");
   const canCollect = has("fee_payment:create") && sessionOpen;
   const canCreateDues = has("student_fee_assignment:update") && sessionOpen;
@@ -118,6 +120,8 @@ export function FeesScreen({ variant = "pushed" }: { variant?: "pushed" | "tab" 
     { enabled, placeholderData: keepPreviousData },
   );
 
+  const check = trpc.fees.check.list.useQuery(input, { enabled: enabled && canCheck });
+
   const printing = sheet === "print";
   const classes = trpc.academic.class.list.useQuery(
     { organizationId: input.organizationId, schoolId: input.schoolId },
@@ -146,6 +150,12 @@ export function FeesScreen({ variant = "pushed" }: { variant?: "pushed" | "tab" 
       onPress: () => router.push("/fees/ledger"),
     },
     {
+      key: "check",
+      label: words.menu.check,
+      show: canCheck,
+      onPress: () => router.push("/fees/check"),
+    },
+    {
       key: "setup",
       label: words.menu.setup,
       show: canSetup,
@@ -155,7 +165,7 @@ export function FeesScreen({ variant = "pushed" }: { variant?: "pushed" | "tab" 
 
   const refresh = () => {
     setPulling(true);
-    void Promise.all([overview.refetch(), desk.refetch(), highest.refetch()]).finally(() =>
+    void Promise.all([overview.refetch(), desk.refetch(), highest.refetch(), ...(canCheck ? [check.refetch()] : [])]).finally(() =>
       setPulling(false),
     );
   };
@@ -349,7 +359,7 @@ export function FeesScreen({ variant = "pushed" }: { variant?: "pushed" | "tab" 
     <>
       {sessionOpen ? (
         <UrgentBlock
-          items={urgentItems(data, desk.data, {
+          items={urgentItems(data, desk.data, check.data, {
             canSetup,
             canSeePlans: has("fee_structure:read"),
             canCreateDues,
@@ -429,6 +439,7 @@ export function FeesScreen({ variant = "pushed" }: { variant?: "pushed" | "tab" 
 function urgentItems(
   overview: FeesOverview,
   desk: FeesDesk | undefined,
+  check: FeesCheck | undefined,
   can: {
     canSetup: boolean;
     canSeePlans: boolean;
@@ -441,7 +452,18 @@ function urgentItems(
   const hasPlans = setup.structures > 0;
 
   // With no plan at all, "finish fee setup" says it once for every class.
-  if (hasPlans && studentsNotBilled > 0) {
+  // The Fees check covers the two plain counts below, with the reason for each.
+  const losing = check?.groups.filter((group) => isMoneyKind(group.kind)) ?? [];
+  if (hasPlans && losing.length > 0) {
+    items.push({
+      key: "check",
+      icon: "warning",
+      title: feesCheckCopy.home(losing.length),
+      body: losing.map(titleOfGroup).join(" · "),
+      onPress: () => router.push("/fees/check"),
+    });
+  }
+  if (!check && hasPlans && studentsNotBilled > 0) {
     items.push({
       key: "not-billed",
       icon: "warning",
@@ -451,7 +473,7 @@ function urgentItems(
     });
   }
   const noPlan = desk?.classesWithoutPlan ?? [];
-  if (hasPlans && noPlan.length > 0 && can.canSeePlans) {
+  if (!check && hasPlans && noPlan.length > 0 && can.canSeePlans) {
     items.push({
       key: "no-plan",
       icon: "warning",

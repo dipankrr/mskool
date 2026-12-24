@@ -49,5 +49,5 @@ export const feesHomeCopy = {
     `${month}: ${received} received, ${due} due`,
   barHint: "Shows who hasn't paid for it",
   barOnHint: "Shows every month again",
-  menu: { print: "Print lists", setup: "Fee setup", ledger: "Ledger" },
+  menu: { print: "Print lists", check: "Fees check", setup: "Fee setup", ledger: "Ledger" },
 } as const;

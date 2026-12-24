@@ -1125,6 +1125,55 @@ export const feeDeskOverviewSchema = z.object({
 });
 export type FeeDeskOverview = z.infer<typeof feeDeskOverviewSchema>;
 
+/**
+ * Fees check: things that aren't errors but quietly lose money, in the order
+ * they matter. Every kind is worked out fresh; nothing is stored but what the
+ * school marked as intended.
+ */
+export const feeCheckKindSchema = z.enum([
+  "class_no_plan",
+  "not_started",
+  "plan_unclear",
+  "not_billed",
+  "no_class",
+  "record_cancelled",
+  "wrong_plan",
+  "periods_missing",
+  "dues_missing",
+  "retired_type",
+  "same_child",
+  "no_phone",
+]);
+export type FeeCheckKind = z.infer<typeof feeCheckKindSchema>;
+export const feeCheckItemSchema = z.object({
+  /** The student, plan, class or fee line it is about. */
+  id: z.uuid(),
+  fingerprint: z.string(),
+  name: z.string(),
+  /** The class and section, or the plan. */
+  place: z.string().nullable(),
+  /** Months left out, admission numbers, or the other plan's name. */
+  details: z.array(z.string()),
+  /** Students (or dues) it touches, when it isn't one student. */
+  count: z.number().int().nullable(),
+  studentId: z.uuid().nullable(),
+  classId: z.uuid().nullable(),
+  structureId: z.uuid().nullable(),
+});
+export type FeeCheckItem = z.infer<typeof feeCheckItemSchema>;
+export const feeCheckSchema = z.object({
+  groups: z.array(z.object({ kind: feeCheckKindSchema, count: z.number().int(), items: z.array(feeCheckItemSchema) })),
+  /** Marked as intended, still true. */
+  intended: z.array(feeCheckItemSchema.extend({ kind: feeCheckKindSchema })),
+});
+export type FeeCheck = z.infer<typeof feeCheckSchema>;
+export const feeCheckMarkSchema = z.object({
+  kind: feeCheckKindSchema.exclude(["dues_missing"]),
+  id: z.uuid(),
+  fingerprint: z.string().max(2000),
+});
+export type FeeCheckMark = z.infer<typeof feeCheckMarkSchema>;
+
 /** What the Fee setup screen shows, in one read. */
 export const feeSetupStatusSchema = z.object({
   classes: z.array(
