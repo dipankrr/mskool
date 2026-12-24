@@ -1177,6 +1177,8 @@ export class FeesService {
           )
           .returning({ id: feeInstallments.id });
         await cancelIfStillAway(tx, assignment, back.map((d) => d.id));
+        // Its dues now, not at the next sweep: the family may be at the counter.
+        await feesBillingService.generateInstallments(scope, assignment.id, tx);
       }
       return subscription;
     });

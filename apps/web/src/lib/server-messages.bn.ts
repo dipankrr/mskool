@@ -1435,6 +1435,14 @@ export const SERVER_PATTERNS_BN: ReadonlyArray<readonly [RegExp, string]> = [
     /^₹(.+?) has already been refunded on (.+?)\. Check it before refunding more\.$/,
     "{2} রসিদে ₹{1} আগেই ফেরত দেওয়া হয়েছে। আর ফেরত দেওয়ার আগে দেখে নিন।",
   ],
+  [/^This payment is already cleared\.$/, "এই পেমেন্টটা আগেই ক্লিয়ার হয়ে গেছে।"],
+  [/^This payment is already bounced\.$/, "এই পেমেন্টটা আগেই বাউন্স হয়ে গেছে।"],
+  [/^This payment is already reversed\.$/, "এই পেমেন্টটা আগেই রিভার্স হয়ে গেছে।"],
+  [/^This payment is already cancelled\.$/, "এই পেমেন্টটা আগেই ক্যানসেল হয়ে গেছে।"],
+  [
+    /^This payment is \w+, so it can't be \w+\.$/,
+    "এই পেমেন্টের অবস্থা বদলে গেছে, তাই এটা এখন করা যাবে না। পেজটা আবার খুলে দেখুন।",
+  ],
   [
     /^The charge before this was saved: (.+?) for ₹(.+?)\. This one was not\.$/,
     "এর আগের চার্জটা সেভ হয়েছে: {1}, ₹{2}। এটা সেভ হয়নি।",

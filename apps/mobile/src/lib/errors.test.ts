@@ -5,6 +5,8 @@ import { TRPCClientError } from "@trpc/client";
 // teacher can act on and never something a developer wrote for a log.
 import {
   errorMessage,
+  isConflict,
+  isLostReply,
   looksTechnical,
   thrownMessage,
   toFriendlyError,
@@ -213,5 +215,17 @@ describe("thrownMessage", () => {
       "Couldn't reach the server",
     );
     expect(thrownMessage(undefined)).toContain("Couldn't reach the server");
+  });
+});
+
+describe("isLostReply", () => {
+  const refused = TRPCClientError.from({
+    error: { code: -32009, message: "No", data: { code: "CONFLICT" } },
+  } as never);
+
+  it("tells no answer from a refusal, so only a refused form is reloaded", () => {
+    expect(isLostReply(TRPCClientError.from(new TypeError("Network request failed")))).toBe(true);
+    expect(isLostReply(refused)).toBe(false);
+    expect(isConflict(refused)).toBe(true);
   });
 });

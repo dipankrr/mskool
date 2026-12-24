@@ -678,6 +678,11 @@ function TransitionSheet({
       onDone(copy.fees.payment.done(spec.label));
     } catch (cause) {
       setError(cause);
+      // Already done, by an earlier press or someone else: show it behind the sheet.
+      if (isConflict(cause)) {
+        void utils.fees.payment.invalidate();
+        void utils.fees.ledger.list.invalidate();
+      }
     }
   };
 

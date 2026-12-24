@@ -99,6 +99,12 @@ current model), ADR-009 and ADR-049 (ledger and collection),
   receipt. Refunds send `alreadyRefunded`, what the box showed when it opened. The same
   concession twice is refused. On the screen, make a new reference only after a refusal
   (`isConflict`), never after a network error, and don't refresh what the open box is holding.
+- **A save must never wait for the internet.** React Query's default holds a mutation pressed
+  offline and sends it when the signal is back. *Bug:* on the web a ₹250 charge landed by
+  itself after staff had closed the box. Both apps set `networkMode: "always"` for mutations.
+- **Anything that makes a student owe more makes the due at once** (billing, resuming, a
+  service). *Bug:* a bus added at the counter had no dues until the next sweep, so Collect
+  asked for too little.
 - **The student's Ledger tab must end on what is owed.** It is built on the web from dues and
   payments, not read from the ledger table. A due's net already has a counter discount off, and
   a refund past the fees gives late fee back. `ledger-rows.test.ts` holds both.

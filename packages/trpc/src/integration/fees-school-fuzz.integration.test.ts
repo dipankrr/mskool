@@ -380,8 +380,10 @@ async function screenBreaks(w: World): Promise<string[]> {
     (x) => c(x.refundAmount),
   );
   eqs("Overview collected this month", c(overview.collectedThisMonth), Math.max(0, inMonth - outMonth));
-  eqs("Receipts refunded", c(receipts.refunded), sum(refunds, (x) => c(x.refundAmount)));
-  eqs("Ledger net cash", c(ledger.moneyIn) - c(ledger.moneyOut), taken - sum(refunds.filter((x) => payments.some((p) => p.id === x.originalPaymentId && standing(p))), (x) => c(x.refundAmount)));
+  // A receipt refunded in part and then reversed is out of both totals.
+  const standingRefunds = refunds.filter((x) => payments.some((p) => p.id === x.originalPaymentId && standing(p)));
+  eqs("Receipts refunded", c(receipts.refunded), sum(standingRefunds, (x) => c(x.refundAmount)));
+  eqs("Ledger net cash", c(ledger.moneyIn) - c(ledger.moneyOut), taken - sum(standingRefunds, (x) => c(x.refundAmount)));
 
   for (const [k, kid] of w.kids.entries()) {
     const mine = live.filter((d) => d.studentId === kid.id);

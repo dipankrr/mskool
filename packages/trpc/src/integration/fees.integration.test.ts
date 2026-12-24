@@ -1199,7 +1199,7 @@ describe("fees: the remaining named transitions (H5)", () => {
         { paymentId: payment.id, reason: "Twice" },
         w.adminId,
       ),
-    ).rejects.toThrow(/cleared payment cannot be cleared/);
+    ).rejects.toThrow(/payment is already cleared/);
 
     // The installment stays paid.
     const [after] = await db
@@ -1270,7 +1270,7 @@ describe("fees: the remaining named transitions (H5)", () => {
         { paymentId: clearedPayment.id, reason: "Too late" },
         w.adminId,
       ),
-    ).rejects.toThrow(/cleared payment cannot move to cancelled/);
+    ).rejects.toThrow(/is cleared, so it can't be cancelled/);
   });
 
   it("reversePayment: cleared → reversed, balances re-open, a fee_refund debit lands", async () => {
@@ -1331,7 +1331,7 @@ describe("fees: the remaining named transitions (H5)", () => {
         { paymentId: pendingPayment.id, reason: "Not yet" },
         w.adminId,
       ),
-    ).rejects.toThrow(/pending payment cannot move to reversed/);
+    ).rejects.toThrow(/is pending, so it can't be reversed/);
   });
 });
 
@@ -1350,7 +1350,7 @@ describe("fees: optional subscriptions generate their own installments (H5)", ()
     return head;
   }
 
-  it("a full-window transport subscription adds its 12 monthly rows on re-generation", async () => {
+  it("a full-window transport subscription adds its 12 monthly rows at once, and re-generation adds none", async () => {
     const transport = await optionalHead(`Transport ${RUN}`);
     const student = await freshStudent("SB1");
     const assignment = await assignAndGenerate(student.id);
@@ -1369,10 +1369,9 @@ describe("fees: optional subscriptions generate their own installments (H5)", ()
       w.adminId,
     );
 
-    // The generator is idempotent FILL: the earlier run pre-dates the
-    // subscription, so this re-run adds exactly its 12 months.
+    // Starting the service made its dues; the generator is idempotent FILL.
     const result = await feesBillingService.generateInstallments(w.scopeA, assignment.id);
-    expect(result.inserted).toBe(12);
+    expect(result.inserted).toBe(0);
 
     const rows = await installmentsOf(assignment.id);
     const transportRows = rows.filter((r) => r.feeHeadId === transport.id);

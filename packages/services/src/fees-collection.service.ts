@@ -1376,7 +1376,9 @@ export class FeesCollectionService {
       if (!opts.from.includes(payment.paymentStatus as "pending" | "cleared")) {
         throw refuse(
           "CONFLICT",
-          `A ${payment.paymentStatus} payment cannot move to ${opts.to}.`,
+          payment.paymentStatus === opts.to
+            ? `This payment is already ${opts.to}.`
+            : `This payment is ${payment.paymentStatus}, so it can't be ${opts.to}.`,
         );
       }
       // Before anything else, so closing the session can't happen in between.
@@ -1676,7 +1678,12 @@ export class FeesCollectionService {
         throw refuse("NOT_FOUND", "Payment not found in this school.");
       }
       if (payment.paymentStatus !== "pending") {
-        throw refuse("CONFLICT", `A ${payment.paymentStatus} payment cannot be cleared.`);
+        throw refuse(
+          "CONFLICT",
+          payment.paymentStatus === "cleared"
+            ? "This payment is already cleared."
+            : `This payment is ${payment.paymentStatus}, so it can't be cleared.`,
+        );
       }
 
       const [updated] = await tx

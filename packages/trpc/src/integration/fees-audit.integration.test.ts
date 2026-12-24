@@ -544,3 +544,25 @@ describe("pressing again after a lost reply", () => {
     await clean(k.id);
   }, 60_000);
 });
+
+describe("a service started mid-year", () => {
+  it("has its dues at once, so the counter asks for them today", async () => {
+    const k = await kid("BusNow");
+    await all(k);
+    const [bus] = await db
+      .insert(feeHeads)
+      .values({ organizationId: w.scope.organizationId, schoolId: w.scope.schoolId!, name: `Bus ${k.id.slice(0, 8)}`, category: "optional" })
+      .returning();
+    const input = { studentId: k.id, academicYearId: w.yearId, feeHeadId: bus!.id, monthlyAmount: "400.00", annualAmount: "4800.00", subscribedFrom: S.start } as Parameters<
+      typeof feesService.createSubscription
+    >[1];
+    await feesService.createSubscription(w.scope, input, w.adminId);
+    const mine = async () => (await duesOf(k.id)).filter((d) => d.feeHeadId === bus!.id && d.paymentStatus !== "cancelled");
+    const made = await mine();
+    expect(made.length).toBeGreaterThan(0);
+    expect(made.every((d) => d.netAmount === "400.00")).toBe(true);
+    await expect(feesService.createSubscription(w.scope, input, w.adminId)).rejects.toThrow(/already on this service/);
+    expect(await mine()).toHaveLength(made.length);
+    await clean(k.id);
+  }, 60_000);
+});

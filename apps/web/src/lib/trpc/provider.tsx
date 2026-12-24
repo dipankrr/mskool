@@ -33,6 +33,10 @@ export function TrpcProvider({ children }: { children: React.ReactNode }) {
           queries: {
             retry: queryRetry,
           },
+          // By default a save pressed with no internet waits, and sends itself
+          // when the internet is back: a charge landed after staff had given up
+          // on it. Fail at once instead, with the connection message.
+          mutations: { networkMode: "always" },
         },
       }),
   );

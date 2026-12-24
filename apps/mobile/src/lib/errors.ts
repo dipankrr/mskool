@@ -41,6 +41,14 @@ export function isConflict(cause: unknown): boolean {
   return isTRPCClientError<AppRouter>(cause) && cause.data?.code === "CONFLICT";
 }
 
+/**
+ * No answer came back, so the write may or may not have happened. Leave the open
+ * form as it is: pressing again must send the same thing, for the server to match.
+ */
+export function isLostReply(cause: unknown): boolean {
+  return isTRPCClientError<AppRouter>(cause) && !cause.data;
+}
+
 export function looksTechnical(message: string): boolean {
   if (message.length === 0 || message.length > 300) return true;
   if (message.startsWith("[") || message.startsWith("{")) return true;

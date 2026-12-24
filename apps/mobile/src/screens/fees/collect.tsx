@@ -20,7 +20,7 @@ import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { copy } from "../../lib/copy";
-import { isConflict, toFriendlyError } from "../../lib/errors";
+import { isConflict, isLostReply, toFriendlyError } from "../../lib/errors";
 import {
   applyDiscount,
   collectShortcuts,
@@ -626,6 +626,9 @@ export function CollectPaymentScreen() {
       });
     } catch (cause) {
       setError(cause);
+      // No answer: keep the bill as it stands. Loading the dues now would change
+      // what the next press sends, and the server couldn't match it to this one.
+      if (isLostReply(cause)) return;
       // The server refused this one, so the next press is a new payment.
       if (isConflict(cause)) clientReference.current = nextClientReference();
       // A refusal means the dues or the late fee changed under this screen: load
