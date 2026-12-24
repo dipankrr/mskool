@@ -324,6 +324,7 @@ export const feesCopyEn = {
     month: {
       title: (m: string) => `Collected in ${m}`,
       of: (billed: string, pct: string) => `of ${billed} billed this month · ${pct}`,
+      over: (billed: string) => `${billed} billed this month · older dues are in this too`,
       nothingBilled: "Nothing billed this month",
       lastMonth: (m: string, pct: string) => `Same day in ${m}: ${pct}`,
     },

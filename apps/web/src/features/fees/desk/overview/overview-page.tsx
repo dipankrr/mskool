@@ -173,7 +173,7 @@ export function OverviewPage() {
                 return (
                   <>
                     <div className="mt-1.5 font-heading text-[30px] leading-[1.05] font-medium tracking-[-0.01em] tabular-nums">{rupees(o.collectedThisMonth)}</div>
-                    <div className="mt-1 text-[12.5px] text-muted-foreground">{billed > 0n ? t.month.of(rupees(o.billedThisMonth), pctLabel(got, billed)) : t.month.nothingBilled}</div>
+                    <div className="mt-1 text-[12.5px] text-muted-foreground">{billed <= 0n ? t.month.nothingBilled : got > billed ? t.month.over(rupees(o.billedThisMonth)) : t.month.of(rupees(o.billedThisMonth), pctLabel(got, billed))}</div>
                     <div className="mt-[22px] h-2 overflow-hidden rounded-full bg-neutral-tint">
                       <i className="block h-full rounded-full bg-area-fees" style={{ width: `${Math.min(p, 100)}%` }} />
                     </div>

@@ -321,6 +321,7 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
     month: {
       title: (m) => `${m}-এ জমা`,
       of: (billed, pct) => `এই মাসের বিল ${billed}-এর মধ্যে · ${pct}`,
+      over: (billed) => `এই মাসের বিল ${billed} · এতে আগের বাকিও আছে`,
       nothingBilled: "এই মাসে কিছু বিল হয়নি",
       lastMonth: (m, pct) => `${m}-এ এই দিনে: ${pct}`,
     },

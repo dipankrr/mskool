@@ -262,11 +262,6 @@ function endOfMonth(month: string): string {
   return `${month}-${String(last).padStart(2, "0")}`;
 }
 
-function nextMonth(month: string): string {
-  const [y, m] = month.split("-").map(Number) as [number, number];
-  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
-}
-
 function Counter({
   studentId,
   dueId,
@@ -541,10 +536,17 @@ function Desk({
   }, [groups, aheadShown]);
 
   const lastVisibleMonth = visible.at(-1)?.month ?? today.slice(0, 7);
-  const nextAheadMonth = ahead[aheadShown]?.month ?? nextMonth(lastVisibleMonth < today.slice(0, 7) ? today.slice(0, 7) : lastVisibleMonth);
-  const canPayAhead = Boolean(data.feeRecord) && nextAheadMonth <= (sessionEnd || "9999").slice(0, 7);
+  // Only a month that still asks for something: one already paid, or that the
+  // plan doesn't charge, isn't offered.
+  const from = lastVisibleMonth < today.slice(0, 7) ? today.slice(0, 7) : lastVisibleMonth;
+  const nextAheadMonth =
+    ahead[aheadShown]?.month ??
+    data.months.find((m) => m.month > from && (paise(m.planned) > 0n || paise(m.balance) > 0n))?.month ??
+    null;
+  const canPayAhead = Boolean(data.feeRecord) && nextAheadMonth !== null;
 
   const payAhead = async () => {
+    if (!nextAheadMonth) return;
     pendingTick.current = "next";
     if (ahead[aheadShown]) setAheadShown((n) => n + 1);
     else await makeDuesThrough(endOfMonth(nextAheadMonth), false);
@@ -753,13 +755,13 @@ function Desk({
       )}
 
       <div className="flex flex-wrap gap-2 border-t px-[18px] pt-3 pb-4">
-        {canPayAhead ? (
+        {canPayAhead && nextAheadMonth ? (
           <button type="button" className={btn.secSm} onClick={() => void payAhead()} disabled={busy !== null}>
             <PlusIcon aria-hidden />
             {t.payAhead(monthShort(nextAheadMonth))}
           </button>
         ) : null}
-        {data.feeRecord && sessionEnd && nextAheadMonth <= sessionEnd.slice(0, 7) ? (
+        {canPayAhead && sessionEnd ? (
           <button type="button" className={btn.secSm} onClick={() => void payRest()} disabled={busy !== null}>
             {busy === "dues" ? <Spinner /> : null}
             {busy === "dues" ? t.makingDues : t.restOfYear}

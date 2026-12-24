@@ -311,7 +311,12 @@ const BOX: Record<YearBox["state"], { box: string; bar: string; note: string }> 
 function YearCard({ data, sessionName }: { data: Summary; sessionName: string }) {
   const boxes = yearBoxes(data);
   const run = paidUpTo(data);
-  const billedNow = data.dues.reduce((acc, d) => acc + paise(d.netAmount), 0n) + data.previousDues.reduce((acc, r) => acc + paise(r.amount), 0n);
+  // Billed and paid count the same things: this session's fees and what came over
+  // from last session. A waived fee is asked for no longer, so it is in neither.
+  const billedNow =
+    data.dues.filter((d) => d.paymentStatus !== "waived").reduce((acc, d) => acc + paise(d.netAmount), 0n) +
+    data.previousDues.filter((r) => r.status !== "waived").reduce((acc, r) => acc + paise(r.amount), 0n);
+  const paidInAll = paise(data.totals.paid) + data.previousDues.reduce((acc, r) => acc + paise(r.paidAmount), 0n);
   const later = paise(data.totals.later);
   const notBilled = paise(data.totals.notBilled);
   const lateFee = data.payments
@@ -400,7 +405,7 @@ function YearCard({ data, sessionName }: { data: Summary; sessionName: string })
       </div>
       <div className="grid grid-cols-2 border-t sm:grid-cols-5">
         <Fig label={t.year.billed} value={rupeesOf(billedNow - later)} />
-        <Fig label={t.year.paidTotal} value={rupees(data.totals.paid)} className="text-primary-strong" />
+        <Fig label={t.year.paidTotal} value={rupeesOf(paidInAll)} className="text-primary-strong" />
         <Fig label={t.year.concession} value={rupeesOf(concession)} />
         <Fig label={t.year.lateFee} value={rupeesOf(lateFee)} />
         <Fig
