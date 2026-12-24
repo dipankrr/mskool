@@ -1,9 +1,10 @@
 # CI — the gate nobody can skip.
 #
-# Runs the HERMETIC checks only: typecheck, unit tests, and the static
-# guards. Deliberately NOT here:
+# `verify` runs the HERMETIC checks: typecheck, unit tests, and the static
+# guards. `fees` runs every test about money against a throwaway Postgres that
+# lives and dies with the job. Deliberately NOT here:
 #
-#   pnpm test:integration — needs DATABASE_URL against a real database
+#   pnpm test:integration (all of it) — only the money files run, in `fees` below
 #   pnpm smoke:authz      — needs a running API and seeded data
 #   pnpm test:e2e         — needs running web + API servers
 #
@@ -68,3 +69,54 @@ jobs:
           CORS_ORIGIN: http://localhost:3000
           REDIS_URL: redis://localhost:6379
         run: pnpm check:openapi
+
+  # Every fee test, on a real Postgres. FEES_CHECK_ON_SAVE is "block" in the
+  # test config, so a money check that cries wolf fails here too.
+  fees:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      DIRECT_DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      BETTER_AUTH_SECRET: ci-not-a-real-secret-0123456789abcdef
+      BETTER_AUTH_URL: http://localhost:4000
+      CORS_ORIGIN: http://localhost:3000
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Create the tables
+        working-directory: packages/db
+        run: npx drizzle-kit migrate
+      - name: Fee tests
+        working-directory: packages/trpc
+        run: >-
+          npx vitest run --config vitest.integration.config.ts --shard=${{ matrix.shard }}/3
+          src/integration/fees src/integration/enrollment-move src/integration/student-status
+          src/integration/student-draft src/integration/setup-copy src/integration/desk-reminders
+          src/integration/portal-family src/integration/notification-events-fees
