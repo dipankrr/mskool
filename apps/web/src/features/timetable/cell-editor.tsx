@@ -50,7 +50,7 @@ export function CellEditor({ cellKey, initial, askTeacher, words, did, onClose, 
   /** Esc steps back inside the panel first; true when it did. */
   escape: React.RefObject<(() => boolean) | null>;
 }) {
-  const { board, date, bundle, subjectsOf, assigned, teacher } = useTimetable();
+  const { board, date, bundle, subjectsOf, teachersFor, teacher } = useTimetable();
   const { ownerId, weekday, period } = parseKey(cellKey);
   const slot = board.slots(ownerId, weekday)[period];
   const lesson = board.lesson(cellKey);
@@ -86,7 +86,7 @@ export function CellEditor({ cellKey, initial, askTeacher, words, did, onClose, 
     if (step.kind === "ask") return [];
     if (step.kind === "teacher") {
       const { body, second } = step;
-      const here = body.subjectId ? assigned(ownerId, body.subjectId) : [];
+      const here = body.subjectId ? teachersFor(ownerId, body.subjectId) : [];
       const people = bundle.teachers
         .filter((t) => t.active && (t.teachesClasses || here.includes(t.staffId) || q.trim()) && matchRank(q, t.name) !== null && !(second && t.staffId === body.staffId))
         .map((t) => {
@@ -109,8 +109,8 @@ export function CellEditor({ cellKey, initial, askTeacher, words, did, onClose, 
       if (second || !body.subjectId || q.trim()) return people;
       return here.length ? [...people, none] : [none, ...people];
     }
-    const subjects = findSubjects(q, subjectsOf(ownerId), (s) => assigned(ownerId, s.subjectId).map(words.teacher)).map((subject): Option => {
-      const staff = assigned(ownerId, subject.subjectId);
+    const subjects = findSubjects(q, subjectsOf(ownerId), (s) => teachersFor(ownerId, s.subjectId).map(words.teacher)).map((subject): Option => {
+      const staff = teachersFor(ownerId, subject.subjectId);
       const busies = staff.map((t) => board.busy([t], ownerId, weekday, period));
       return { kind: "subject", subject, staff, busy: busies.length && busies.every(Boolean) ? busies[0]! : null };
     });
@@ -119,7 +119,7 @@ export function CellEditor({ cellKey, initial, askTeacher, words, did, onClose, 
     const labels = known.filter((l) => matchRank(q, l) !== null).slice(0, 6).map((label): Option => ({ kind: "label", label, typed: false }));
     const exact = subjects.some((o) => o.kind === "subject" && o.subject.name.toLocaleLowerCase() === typed.toLocaleLowerCase()) || known.some((l) => l.toLocaleLowerCase() === typed.toLocaleLowerCase());
     return [...subjects, ...labels, ...(typed.length > 2 && !exact ? [{ kind: "label", label: typed, typed: true } as Option] : [])];
-  }, [step, q, board, ownerId, weekday, period, bundle, assigned, subjectsOf, words, load, teaches]);
+  }, [step, q, board, ownerId, weekday, period, bundle, teachersFor, subjectsOf, words, load, teaches]);
 
   /** Enter with nothing typed must not overwrite: it stays on what is there, or on nothing. */
   const current = step.kind === "list" && !q.trim() ? options.findIndex((o) => (o.kind === "subject" ? lesson?.subjectId === o.subject.subjectId : o.kind === "label" && lesson?.label === o.label)) : !options.length ? -1 : step.kind === "teacher" ? Math.max(0, options.findIndex((o) => o.kind === "teacher" && !o.busy)) : 0;

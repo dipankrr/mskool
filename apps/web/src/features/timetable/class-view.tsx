@@ -16,8 +16,10 @@ import { ClassTray, heldFromTray } from "./class-tray";
 import { classCopy as c } from "./copy/class";
 import { clockAp, useDesk } from "./desk";
 import * as edits from "./edits";
+import { GiveTo } from "./give-to";
 import { RowMenu, btn, fmtDay } from "./page-parts";
 import { useTimetable } from "./use-timetable";
+import { loads } from "./views-logic";
 
 const NONE: ReadonlySet<string> = new Set();
 const noop = () => undefined;
@@ -28,7 +30,7 @@ const noop = () => undefined;
  * open or holds a lesson to place, never both.
  */
 export function ClassView() {
-  const { board, date, canEdit, assigned, section, ownerName } = useTimetable();
+  const { bundle, board, date, canEdit, teachersFor, section, ownerName } = useTimetable();
   const desk = useDesk();
   const { ownerId, openClass, setDialog, dialog, openKey, clearOpenKey } = desk;
   const words = useWords();
@@ -123,7 +125,7 @@ export function ClassView() {
     ghost,
     onStart: ({ key, tray }) => {
       const lesson = key ? board.lesson(key) : null;
-      const next = tray ? heldFromTray(tray, (s) => assigned(ownerId, s)) : lesson ? { ...lesson, fromKey: key } : null;
+      const next = tray ? heldFromTray(tray, (s) => teachersFor(ownerId, s)) : lesson ? { ...lesson, fromKey: key } : null;
       if (!next) return false;
       flushSync(() => {
         setDragging(true);
@@ -139,7 +141,7 @@ export function ClassView() {
       placeAt(key, held, true);
       // Two teachers share the subject: ask whose period this is.
       const { weekday, period } = parseKey(key);
-      if (!held.fromKey && held.subjectId && assigned(ownerId, held.subjectId).length > 1 && board.fit(held, ownerId, weekday, period).ok) {
+      if (!held.fromKey && held.subjectId && teachersFor(ownerId, held.subjectId).length > 1 && board.fit(held, ownerId, weekday, period).ok) {
         setSelected(key);
         setPop({ type: "cell", key, q: "", askTeacher: true });
       }
@@ -213,7 +215,7 @@ export function ClassView() {
     } else if (mod && e.key.toLowerCase() === "v" && clip && !held) {
       e.preventDefault();
       // Pasted into another class, a subject goes to that class's own teacher.
-      const own = clip.subjectId ? assigned(ownerId, clip.subjectId) : [];
+      const own = clip.subjectId ? teachersFor(ownerId, clip.subjectId) : [];
       placeAt(key, own.length && !(clip.staffId && own.includes(clip.staffId)) ? { ...clip, staffId: own[0]!, staff2Id: null } : clip, true);
     } else if (!mod && !held && e.key.length === 1 && /^\p{L}$/u.test(e.key)) {
       e.preventDefault();
@@ -235,12 +237,15 @@ export function ClassView() {
   };
   const onFresh = useCallback((list: string[]) => setFresh(new Set(list)), []);
   const onHold = (id: string) => {
-    const next = heldFromTray(id, (s) => assigned(ownerId, s));
+    const next = heldFromTray(id, (s) => teachersFor(ownerId, s));
     setSelected(null);
     hold(held && !held.fromKey && sameContent(held, next) ? null : next);
   };
   const holdRef = useRef(onHold);
   holdRef.current = onHold;
+  const staffRef = useRef<(subjectId: string) => void>(() => undefined);
+  staffRef.current = (subjectId) => show({ type: "staff", subjectId });
+  const stableStaff = useCallback((subjectId: string) => staffRef.current(subjectId), []);
   const stableHold = useCallback((id: string) => holdRef.current(id), []);
 
   if (!ownerId) return null;
@@ -290,7 +295,7 @@ export function ClassView() {
         {group ? (
           <div className="mx-3 mt-2 flex items-center gap-2.5 rounded-[10px] bg-area-fees-tint py-1.5 pr-2 pl-3 text-[13.5px] text-[#1B4F9C]">
             <LinkIcon className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1"><b className="font-semibold">{c.togetherLine(words.klass(ownerId), fmtDay(group.to))[0]}</b> {c.togetherLine("", "")[1]}</span>
+            <span className="min-w-0 flex-1"><b className="font-semibold">{c.togetherLine(words.klass(ownerId), fmtDay(group.to))[0]}</b> {group.to < bundle.session.endDate ? c.togetherLine("", "")[1] : null}</span>
             {canEdit ? <button type="button" className={btn.secSm} onClick={() => setDialog({ kind: "separate", groupId: group.id })}>{c.separate}</button> : null}
           </div>
         ) : null}
@@ -328,7 +333,7 @@ export function ClassView() {
           </>
         )}
       </section>
-      <ClassTray ownerId={ownerId} words={words} held={held} fillOpen={pop?.type === "fill" && pop.at === "tray"} onHold={stableHold} onFill={() => show({ type: "fill", at: "tray" })} />
+      <ClassTray ownerId={ownerId} words={words} held={held} fillOpen={pop?.type === "fill" && pop.at === "tray"} onHold={stableHold} onFill={() => show({ type: "fill", at: "tray" })} onStaff={stableStaff} />
       {held && !dragging ? <HoldBar held={held} ownerId={ownerId} words={words} onTeacher={(staffId) => setHeld({ ...held, staffId })} onDone={() => setHeld(null)} /> : null}
       {held && dragging
         ? createPortal(
@@ -360,6 +365,8 @@ export function ClassView() {
           <RowPanel key={pop.period} period={pop.period} {...panel} />
         ) : pop?.type === "fill" ? (
           <FillPanel {...panel} />
+        ) : pop?.type === "staff" ? (
+          <GiveTo ownerId={ownerId} subjectId={pop.subjectId} from={null} title={c.whoTeaches(words.what({ subjectId: pop.subjectId, label: null }), words.klass(ownerId))} what={words.what({ subjectId: pop.subjectId, label: null })} load={loads(board.placed(date))} onDone={() => closePop(true)} />
         ) : pop?.type === "picker" ? (
           <ClassPicker words={words} onPick={(o) => { closePop(true); if (o !== ownerId) openClass(o); }} onTogether={openTogether} />
         ) : null}

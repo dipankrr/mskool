@@ -18,10 +18,11 @@ export type Pop =
   | { type: "day"; weekday: number }
   | { type: "row"; period: number }
   | { type: "fill"; at: "tray" | "start" }
+  | { type: "staff"; subjectId: string }
   | { type: "picker" };
 
 export const popId = (pop: Pop) =>
-  pop.type === "cell" ? pop.key : pop.type === "day" ? `day-${pop.weekday}` : pop.type === "row" ? `row-${pop.period}` : pop.type === "fill" ? `fill-${pop.at}` : "picker";
+  pop.type === "cell" ? pop.key : pop.type === "day" ? `day-${pop.weekday}` : pop.type === "row" ? `row-${pop.period}` : pop.type === "fill" ? `fill-${pop.at}` : pop.type === "staff" ? `staff-${pop.subjectId}` : "picker";
 export const selectorOf = (pop: Pop) => (pop.type === "cell" ? `[data-k="${pop.key}"]` : `[data-pop="${popId(pop)}"]`);
 
 const first = (name: string) => name.split(" ")[0]!;

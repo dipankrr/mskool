@@ -70,6 +70,12 @@ export function findSubjects<S extends { name: string; shortName?: string | null
     .map((x) => x.s);
 }
 
+/** Empty periods shared out evenly, the first subjects on the list getting the odd ones. */
+export function evenShare(subjectIds: readonly string[], empty: number): Record<string, number> {
+  const each = Math.floor(empty / Math.max(1, subjectIds.length));
+  return Object.fromEntries(subjectIds.map((id, i) => [id, each + (i < empty - each * subjectIds.length ? 1 : 0)]));
+}
+
 /**
  * Classes to copy subject counts from: mostly filled ones, on the same timings
  * when there are any, nearest class first.

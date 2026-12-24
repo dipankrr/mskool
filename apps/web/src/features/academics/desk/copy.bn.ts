@@ -292,6 +292,7 @@ export const academicsCopyBn: Translation<AcademicsCopyEn> = {
     removed: "টিচার সরানো হয়েছে",
     whoTakes: (name, periods) => `${name}-এর এখানে সপ্তাহে ${periods}টা পিরিয়ড আছে। কে নেবেন?`,
     whoTakesBody: "নিচ থেকে টিচার বাছুন। যে পিরিয়ডে তিনি ব্যস্ত, সেখানে টিচার থাকবে না।",
+    leftWithout: (n, name) => `${n}টা পিরিয়ডে এখন টিচার নেই, কারণ তখন ${name} ব্যস্ত। রুটিনে গিয়ে কাউকে বাছুন।`,
     leaveEmpty: "সরান, এখন কেউ নয়",
     untilDate: (d) => `${d} পর্যন্ত`,
     readOnly: "কে কী পড়ান দেখতে পারবেন। বদলাতে ম্যানেজার লাগবে।",

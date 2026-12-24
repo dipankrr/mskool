@@ -29,7 +29,7 @@ const classCopyEn = {
 
   // Starting an empty class
   startTitle: "Click a period and type a subject.",
-  startBody: "Enter puts it in and goes to the next one. Or fill it like a class that is ready.",
+  startBody: "Enter puts it in and goes to the next one. Or say how many each subject gets, and it fills itself.",
   startFill: "Fill for me",
 
   // Grid
@@ -57,6 +57,9 @@ const classCopyEn = {
 
   // Tray
   subjects: "Subjects",
+  chooseTeacher: "Choose teacher",
+  needTeacher: (n: number) => (n === 1 ? "1 needs a teacher" : `${n} need a teacher`),
+  whoTeaches: (subject: string, klass: string) => `Who teaches ${subject} in ${klass}?`,
   aWeek: "periods a week",
   noneYet: "none yet",
   plusTeachers: (name: string, more: number) => `${name} +${more}`,
@@ -136,12 +139,11 @@ const classCopyEn = {
   rowEmptyOnly: "empty days only",
   rowEvery: "every day",
   fillTitle: "Fill the empty periods",
-  fillBody: (klass: string) => `Each subject gets as many periods as in this class. ${klass}'s own teachers are used, only when they are free.`,
-  fillNone: "This copies how many periods each subject gets from another class. Fill one class first.",
+  fillBody: (klass: string) => `How many more periods should each subject get? ${klass}'s own teachers are used, only when they are free.`,
+  fillFits: (n: number) => `only ${n} fit`,
+  fillHas: (n: number) => `has ${n}`,
   like: (klass: string) => `Like ${klass}`,
-  fillSame: "Every subject already has as many periods as that class.",
   fillPreview: (n: number, empty: number) => (n === empty ? `Fills all ${n}` : `Fills ${n} of ${empty}`),
-  fillNoRoom: "No free teacher fits in the empty periods.",
   fillKeeps: "Nothing already there changes",
   fill: "Fill",
 

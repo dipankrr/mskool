@@ -48,6 +48,8 @@ export type TimetableModel = {
   subjectsOf: (ownerId: string) => Subject[];
   /** Everyone assigned to a subject in a grid's sections, first assigned first. */
   assigned: (ownerId: string, subjectId: string) => string[];
+  /** Who can be put in without asking: the assigned, then anyone this grid already has for the subject. */
+  teachersFor: (ownerId: string, subjectId: string) => string[];
 };
 
 const Ctx = createContext<TimetableModel | null>(null);
@@ -166,6 +168,7 @@ export function useBoardModel(bundle: TimetableBundle | null, send: Send, refetc
       setDoc(next);
       queue.current?.push(next);
     };
+    const assigned = (ownerId: string, subjectId: string) => [...new Set(board.sections(ownerId).flatMap((id) => lookups.assigned.get(`${id}|${subjectId}`) ?? []))];
     return {
       bundle,
       canEdit: bundle.mode === "draft",
@@ -217,7 +220,8 @@ export function useBoardModel(bundle: TimetableBundle | null, send: Send, refetc
         const classId = lookups.sections.get(board.sections(ownerId)[0]!)?.classId;
         return bundle.subjects.filter((s) => s.classId === classId);
       },
-      assigned: (ownerId, subjectId) => [...new Set(board.sections(ownerId).flatMap((id) => lookups.assigned.get(`${id}|${subjectId}`) ?? []))],
+      assigned,
+      teachersFor: (ownerId, subjectId) => [...new Set([...assigned(ownerId, subjectId), ...board.lessonsOf(ownerId).flatMap((l) => (l.subjectId === subjectId && l.staffId ? [l.staffId] : []))])],
     };
     // The queue is a ref: its state changes re-render through `bump`, read here fresh each time.
   }, [bundle, board, lookups, doc, date, past, future, queue.current?.state, queue.current?.revision, queue.current?.dirty]);

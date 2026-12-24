@@ -7,12 +7,13 @@ import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 
 import type { Held } from "./board";
-import { similarClasses, weekOf } from "./class-logic";
+import { evenShare, similarClasses, weekOf } from "./class-logic";
 import { Lab, PanelTitle, Swatch, TwoLines, chipClass, chipOn, optClass, type Did, type Words } from "./class-shared";
 import { classCopy as c } from "./copy/class";
 import { DAYS, DAYS_LONG, dayNames, useDesk } from "./desk";
 import * as edits from "./edits";
 import { Tick, btn } from "./page-parts";
+import { NumberField } from "./timings-fields";
 import { useTimetable } from "./use-timetable";
 
 type Props = { ownerId: string; words: Words; did: Did; onClose: () => void; onFresh: (keys: string[]) => void };
@@ -80,11 +81,11 @@ export function fillRowWith(args: { held: Held; ownerId: string; period: number;
 }
 
 export function RowPanel({ ownerId, period, words, did, onClose, onFresh }: Props & { period: number }) {
-  const { board, subjectsOf, assigned } = useTimetable();
+  const { board, subjectsOf, teachersFor } = useTimetable();
   const [replace, setReplace] = useState(false);
   const week = weekOf(board, ownerId);
   // A subject with two teachers is a choice of two rows.
-  const rows = subjectsOf(ownerId).flatMap((s) => (assigned(ownerId, s.subjectId).length ? assigned(ownerId, s.subjectId) : [null]).map((staffId): Held => ({ subjectId: s.subjectId, label: null, staffId, staff2Id: null })));
+  const rows = subjectsOf(ownerId).flatMap((s) => (teachersFor(ownerId, s.subjectId).length ? teachersFor(ownerId, s.subjectId) : [null]).map((staffId): Held => ({ subjectId: s.subjectId, label: null, staffId, staff2Id: null })));
   return (
     <>
       <PanelTitle title={c.rowAll(period + 1)} sub={replace ? c.rowEvery : c.rowEmptyOnly} />
@@ -111,33 +112,39 @@ export function RowPanel({ ownerId, period, words, did, onClose, onFresh }: Prop
 }
 
 export function FillPanel({ ownerId, words, did, onClose, onFresh }: Props) {
-  const { board, date, section, subjectsOf, assigned } = useTimetable();
+  const { board, date, section, subjectsOf, teachersFor } = useTimetable();
   const sources = useMemo(() => similarClasses(board, ownerId, date, (o) => section(board.sections(o)[0]!)?.classId).slice(0, 12), [board, ownerId, date, section]);
   const [chosen, setChosen] = useState<string | null>(null);
   const source = chosen ?? sources[0];
+  const [own, setOwn] = useState<Record<string, number> | null>(null);
   const empty = board.total(ownerId) - board.filled(ownerId);
+  const ids = useMemo(() => subjectsOf(ownerId).map((s) => s.subjectId), [subjectsOf, ownerId]);
+  // Starts as much as the class like it has; the first class starts from an even share.
+  const need = useMemo(() => own ?? (source ? board.needLike(ownerId, source, ids) : evenShare(ids, empty)), [own, board, ownerId, source, ids, empty]);
   // Worked out before the click, so the number shown is the number that goes in.
-  const { need, found } = useMemo(() => {
-    const need = source ? board.needLike(ownerId, source, subjectsOf(ownerId).map((s) => s.subjectId)) : {};
-    return { need, found: Object.keys(need).length ? board.fillFor(ownerId, need, (s) => assigned(ownerId, s)[0] ?? null) : [] };
-  }, [board, ownerId, source, subjectsOf, assigned]);
-  if (!source) return (<><PanelTitle title={c.fillTitle} /><Lab className="leading-normal">{c.fillNone}</Lab></>);
-  const wanted = Object.keys(need);
+  const found = useMemo(() => (ids.some((id) => need[id]) ? board.fillFor(ownerId, need, (s) => teachersFor(ownerId, s)[0] ?? null) : []), [ids, need, board, ownerId, teachersFor]);
   return (
     <>
       <PanelTitle title={c.fillTitle} />
       <Lab className="leading-normal">{c.fillBody(words.klass(ownerId))}</Lab>
-      <div className="flex flex-wrap gap-1 px-1 pb-2">
-        {sources.map((o) => <button key={o} type="button" aria-pressed={o === source} className={cn(chipClass, o === source && chipOn)} onClick={() => setChosen(o)}>{c.like(words.klass(o))}</button>)}
-      </div>
-      <div className="flex flex-wrap gap-[5px] px-1 pt-0.5 pb-1.5 text-[13px]">
-        {wanted.length === 0 ? <span className="px-0.5 text-muted-foreground">{c.fillSame}</span> : found.length === 0 ? <span className="px-0.5 text-muted-foreground">{c.fillNoRoom}</span> : wanted.map((id) => {
+      {sources.length ? (
+        <div className="flex flex-wrap gap-1 px-1 pb-2">
+          {sources.map((o) => <button key={o} type="button" aria-pressed={!own && o === source} className={cn(chipClass, !own && o === source && chipOn)} onClick={() => { setChosen(o); setOwn(null); }}>{c.like(words.klass(o))}</button>)}
+        </div>
+      ) : null}
+      <div className="grid max-h-[330px] gap-1 overflow-y-auto px-1 pt-0.5 pb-1.5">
+        {ids.map((id) => {
+          const wanted = need[id] ?? 0;
           const n = found.filter((l) => l.subjectId === id).length;
-          return n ? (
-            <span key={id} style={words.tone({ subjectId: id })} className="inline-flex h-[27px] items-center gap-[5px] rounded-[7px] bg-[var(--tint)] px-[9px] font-medium text-[var(--ink)]">
-              {words.what({ subjectId: id, label: null })} <b className="font-semibold tabular-nums">+{n}</b>
-            </span>
-          ) : null;
+          const has = board.count(ownerId, id);
+          const name = words.what({ subjectId: id, label: null });
+          return (
+            <div key={id} className="flex items-center gap-2 text-[13px]">
+              <span style={words.tone({ subjectId: id })} className="min-w-0 truncate rounded-[7px] bg-[var(--tint)] px-[9px] py-[3px] font-medium text-[var(--ink)]">{name}</span>
+              <span className="ml-auto text-xs whitespace-nowrap text-muted-foreground tabular-nums">{n < wanted ? <b className="font-semibold text-caution">{c.fillFits(n)}</b> : has ? c.fillHas(has) : null}</span>
+              <NumberField small label={name} min={0} max={empty} step={1} value={wanted} onChange={(v) => setOwn({ ...need, [id]: v })} />
+            </div>
+          );
         })}
       </div>
       <div className="flex items-center gap-2 px-1 pt-2 pb-1">
@@ -157,9 +164,9 @@ export function FillPanel({ ownerId, words, did, onClose, onFresh }: Props) {
 
 /** A teacher held for a subject may be busy; the bar lets the person hold the other one instead. */
 export function HoldBar({ held, ownerId, words, onTeacher, onDone }: { held: Held; ownerId: string; words: Words; onTeacher: (staffId: string) => void; onDone: () => void }) {
-  const { board, assigned } = useTimetable();
+  const { board, teachersFor } = useTimetable();
   const moving = Boolean(held.fromKey);
-  const choices = held.subjectId && !moving ? assigned(ownerId, held.subjectId) : [];
+  const choices = held.subjectId && !moving ? teachersFor(ownerId, held.subjectId) : [];
   return (
     <div role="status" className="fixed bottom-[26px] left-1/2 z-40 flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-3 rounded-xl bg-foreground py-2 pr-2 pl-3.5 text-[13.5px] whitespace-nowrap text-white shadow-[0_12px_32px_rgb(16_24_40/0.3)]">
       <b className="font-semibold">{words.what(held)}</b>

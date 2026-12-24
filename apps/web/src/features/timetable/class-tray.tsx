@@ -22,13 +22,13 @@ export function heldFromTray(id: string, assigned: (subjectId: string) => string
 }
 
 /** The class's subjects: who teaches each, which days it is on, and how many periods it has. Click or drag one to place it. */
-export function ClassTray({ ownerId, words, held, fillOpen, onHold, onFill }: { ownerId: string; words: Words; held: Held | null; fillOpen: boolean; onHold: (id: string) => void; onFill: () => void }) {
-  const { board, subjectsOf, assigned, canEdit } = useTimetable();
+export function ClassTray({ ownerId, words, held, fillOpen, onHold, onFill, onStaff }: { onStaff: (subjectId: string) => void; ownerId: string; words: Words; held: Held | null; fillOpen: boolean; onHold: (id: string) => void; onFill: () => void }) {
+  const { board, subjectsOf, teachersFor, canEdit } = useTimetable();
   const lessons = board.lessonsOf(ownerId);
   const week = weekOf(board, ownerId);
   const empty = board.total(ownerId) - lessons.length;
   const rows = [
-    ...subjectsOf(ownerId).map((s) => ({ id: `s:${s.subjectId}`, subjectId: s.subjectId as string | null, label: null as string | null, staff: assigned(ownerId, s.subjectId) })),
+    ...subjectsOf(ownerId).map((s) => ({ id: `s:${s.subjectId}`, subjectId: s.subjectId as string | null, label: null as string | null, staff: teachersFor(ownerId, s.subjectId) })),
     ...usedLabels(lessons).map((label) => ({ id: `l:${label}`, subjectId: null, label, staff: [] as string[] })),
   ];
   return (
@@ -61,6 +61,8 @@ export function ClassTray({ ownerId, words, held, fillOpen, onHold, onFill }: { 
             on={Boolean(held && !held.fromKey && sameContent(held, r))}
             canEdit={canEdit}
             onHold={onHold}
+            unstaffed={canEdit && r.subjectId ? mine.filter((l) => !l.staffId).length : 0}
+            onStaff={onStaff}
           />
         );
       })}
@@ -82,16 +84,16 @@ export function ClassTray({ ownerId, words, held, fillOpen, onHold, onFill }: { 
   );
 }
 
-type RowProps = { id: string; name: string; sub: string; title: string; tone: React.CSSProperties; days: string; week: string; n: number; none: boolean; on: boolean; canEdit: boolean; onHold: (id: string) => void };
+type RowProps = { id: string; name: string; sub: string; title: string; tone: React.CSSProperties; days: string; week: string; n: number; none: boolean; on: boolean; canEdit: boolean; onHold: (id: string) => void; unstaffed: number; onStaff: (subjectId: string) => void };
 
-const TrayRow = memo(function TrayRow({ id, name, sub, title, tone, days, week, n, none, on, canEdit, onHold }: RowProps) {
+const TrayRow = memo(function TrayRow({ id, name, sub, title, tone, days, week, n, none, on, canEdit, onHold, unstaffed, onStaff }: RowProps) {
   const names = week.split("|");
   const body = (
     <>
       <Swatch name={name} tone={tone} size="lg" />
       <span className="min-w-0 flex-1 text-left leading-[1.3]">
         <b className="block truncate text-[13.5px] font-semibold">{name}</b>
-        {sub ? <small className={cn("block truncate text-[12.5px]", on ? "text-white/70" : "text-muted-foreground")}>{sub}</small> : null}
+        {unstaffed ? <small className="block text-[12.5px]">&nbsp;</small> : sub ? <small className={cn("block truncate text-[12.5px]", on ? "text-white/70" : "text-muted-foreground")}>{sub}</small> : null}
       </span>
       {none && !on ? (
         <span className="text-[12.5px] whitespace-nowrap text-muted-foreground">{c.noneYet}</span>
@@ -109,10 +111,20 @@ const TrayRow = memo(function TrayRow({ id, name, sub, title, tone, days, week, 
   );
   const box = "flex h-[46px] w-full items-center gap-2.5 rounded-[10px] px-2";
   if (!canEdit) return <div className={box} title={title}>{body}</div>;
-  return (
+  const row = (
     <button type="button" data-tray={id} aria-pressed={on} title={title} className={cn(box, "cursor-grab touch-none outline-none select-none hover:bg-sunk focus-visible:ring-[3px] focus-visible:ring-primary/25", on && "bg-foreground text-white hover:bg-foreground")} onClick={() => onHold(id)}>
       {body}
     </button>
+  );
+  if (!unstaffed) return row;
+  // Over the "No teacher" line: one choice covers every period of the subject.
+  return (
+    <div className="relative">
+      {row}
+      <button type="button" data-pop={`staff-${id.slice(2)}`} aria-haspopup="dialog" className={cn("absolute bottom-[3px] left-[52px] rounded text-[12.5px] leading-[1.3] font-semibold outline-none hover:underline focus-visible:ring-2 focus-visible:ring-primary", on ? "bg-foreground text-[#5FD39A]" : "bg-card text-primary-strong")} onClick={() => onStaff(id.slice(2))}>
+        {unstaffed === n ? c.chooseTeacher : c.needTeacher(unstaffed)}
+      </button>
+    </div>
   );
 });
 

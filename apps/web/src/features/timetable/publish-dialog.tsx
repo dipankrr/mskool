@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangleIcon, CalendarClockIcon, CheckIcon, CircleDashedIcon, UserMinusIcon, UserPlusIcon } from "lucide-react";
+import { AlertTriangleIcon, CalendarClockIcon, CheckIcon, CircleDashedIcon, UserMinusIcon, UserPlusIcon, UserXIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -47,6 +47,7 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
   const pending = publish.isPending || discard.isPending || cancel.isPending;
   const check = query.data;
   const upcoming = bundle.upcoming[0];
+  const unstaffed = model.board.placed(model.board.dates.filter((d) => d <= from).at(-1) ?? model.board.dates[0]!).filter((l) => l.subjectId && !l.staffId).length;
 
   const run = async (work: () => Promise<unknown>, done: string) => {
     try {
@@ -126,6 +127,7 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
                 <More items={check.add} show={3}>{(x) => <div key={say(x)} className="py-0.5">{say(x)}</div>}</More>
               </Line>
             ) : null}
+            {unstaffed ? <Line icon={<UserXIcon className="text-caution" />} title={c.unstaffed(unstaffed)} body={c.unstaffedBody} /> : null}
             {check.emptyPeriods || check.blankSectionIds.length ? (
               <Line
                 icon={<CircleDashedIcon className="text-muted-foreground" />}

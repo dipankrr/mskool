@@ -32,6 +32,7 @@ export const viewsCopyBn: Translation<ViewsCopy> = {
     given: (n, what, name) => `${what}-এর ${n}টা পিরিয়ড ${name}-কে দেওয়া হয়েছে`,
     leftAs: (n, from, to) => `${n}টা ${from}-এর কাছেই থাকল, তখন ${to} ব্যস্ত।`,
     lesson: (cls, what, time) => `${cls}, ${what}, ${time}`,
+    leftNone: (n, to) => `${n}টায় এখনও টিচার নেই, তখন ${to} ব্যস্ত।`,
     total: (n) => `সপ্তাহে ${n}টা পিরিয়ড`,
   },
 

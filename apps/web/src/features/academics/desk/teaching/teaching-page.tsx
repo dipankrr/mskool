@@ -391,6 +391,8 @@ function Picker({ slot, teachers, label, onDone }: { slot: Slot; teachers: reado
   const subjectId = slot.role === "subject_teacher" ? slot.subjectId : null;
   const base = { sectionId: slot.section.sectionId, academicYearId: yearId, role, ...(subjectId ? { subjectId } : {}) };
 
+  const periodsOf = async (assignmentId: string) => (await utils.timetable.usage.fetch({ ...orgArgs, assignmentId }, { staleTime: 0 })).periods;
+
   /** No one yet: assign. One already: hand over (closes theirs, opens the new one together). */
   const pick = async (r: DirectoryRow) => {
     if (current.has(r.staffId) || busy) return;
@@ -398,8 +400,11 @@ function Picker({ slot, teachers, label, onDone }: { slot: Slot; teachers: reado
     try {
       const from = going?.teacher ?? (teachers.length === 1 && has("teacher_assignment:update") ? teachers[0]! : null);
       if (from) {
-        await end.mutateAsync({ ...scopeArgs(), id: from.assignmentId, successor: { ...base, staffId: r.staffId, subjectId } });
-        toast.success(t.changed(r.name));
+        const before = role === "subject_teacher" ? (going?.periods ?? (await periodsOf(from.assignmentId))) : 0;
+        const { successor } = await end.mutateAsync({ ...scopeArgs(), id: from.assignmentId, successor: { ...base, staffId: r.staffId, subjectId } });
+        // They get the periods they are free for; say what is left.
+        const left = before && successor ? before - (await periodsOf(successor.id)) : 0;
+        toast.success(t.changed(r.name), left > 0 ? { description: t.leftWithout(left, r.name), duration: 10_000 } : undefined);
       } else {
         await create.mutateAsync({ ...scopeArgs(), ...base, staffId: r.staffId });
         toast.success(t.assigned(r.name));
@@ -417,7 +422,7 @@ function Picker({ slot, teachers, label, onDone }: { slot: Slot; teachers: reado
     setBusy(x.staffId);
     try {
       if (!going && slot.role === "subject_teacher") {
-        const { periods } = await utils.timetable.usage.fetch({ ...orgArgs, assignmentId: x.assignmentId }, { staleTime: 0 });
+        const periods = await periodsOf(x.assignmentId);
         if (periods > 0) return setGoing({ teacher: x, periods });
       }
       await end.mutateAsync({ ...scopeArgs(), id: x.assignmentId });

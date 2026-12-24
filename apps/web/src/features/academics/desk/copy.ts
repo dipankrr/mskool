@@ -300,6 +300,7 @@ const academicsCopyEn = {
     removed: "Teacher removed",
     whoTakes: (name: string, periods: number) => `${name} has ${plural(periods, "period", "periods")} a week here. Who takes them?`,
     whoTakesBody: "Pick a teacher below. Periods they are busy for stay without a teacher.",
+    leftWithout: (n: number, name: string) => `${plural(n, "period has", "periods have")} no teacher now, because ${name} is busy then. Choose someone in Timetable.`,
     leaveEmpty: "Remove, no one yet",
     untilDate: (d: string) => `until ${d}`,
     readOnly: "You can see who teaches what. Changing it needs a manager.",

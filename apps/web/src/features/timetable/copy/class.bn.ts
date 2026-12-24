@@ -27,7 +27,7 @@ export const classCopyBn: Translation<ClassCopy> = {
   printTitle: (name) => `রুটিন · ${name}`,
 
   startTitle: "একটা পিরিয়ডে ক্লিক করে বিষয় টাইপ করুন।",
-  startBody: "Enter চাপলে বসে যাবে আর পরেরটায় যাবে। বা তৈরি আছে এমন ক্লাসের মতো ভরে নিন।",
+  startBody: "Enter চাপলে বসে যাবে আর পরেরটায় যাবে। বা কোন বিষয়ের কটা পিরিয়ড বলে দিন, নিজেই ভরে যাবে।",
   startFill: "ভরে দিন",
 
   empty: "খালি",
@@ -52,6 +52,9 @@ export const classCopyBn: Translation<ClassCopy> = {
   noPeriod: "তখন কোনো পিরিয়ড নেই",
 
   subjects: "বিষয়",
+  chooseTeacher: "টিচার বাছুন",
+  needTeacher: (n) => `${n} টিতে টিচার চাই`,
+  whoTeaches: (subject, klass) => `${klass}-এ ${subject} কে পড়ান?`,
   aWeek: "সপ্তাহে কটা পিরিয়ড",
   noneYet: "এখনও নেই",
   plusTeachers: (name, more) => `${name} +${more}`,
@@ -128,12 +131,11 @@ export const classCopyBn: Translation<ClassCopy> = {
   rowEmptyOnly: "শুধু খালি দিন",
   rowEvery: "সব দিন",
   fillTitle: "খালি পিরিয়ড ভরুন",
-  fillBody: (klass) => `ওই ক্লাসে যে বিষয়ের যত পিরিয়ড, এখানেও তত। ${klass}-এর নিজের টিচারই থাকবেন, শুধু ফাঁকা সময়ে।`,
-  fillNone: "কোন বিষয়ের কটা পিরিয়ড, সেটা অন্য ক্লাস থেকে নেওয়া হয়। আগে একটা ক্লাস ভরুন।",
+  fillBody: (klass) => `কোন বিষয়ের আরও কটা পিরিয়ড? ${klass}-এর নিজের টিচারই থাকবেন, শুধু ফাঁকা সময়ে।`,
+  fillFits: (n) => `${n} টি ধরছে`,
+  fillHas: (n) => `আছে ${n} টি`,
   like: (klass) => `${klass}-এর মতো`,
-  fillSame: "সব বিষয়ের পিরিয়ড ওই ক্লাসের সমান আছে।",
   fillPreview: (n, empty) => (n === empty ? `সব ${n} টি ভরবে` : `${empty} টির মধ্যে ${n} টি ভরবে`),
-  fillNoRoom: "খালি পিরিয়ডে কোনো টিচার ফাঁকা নেই।",
   fillKeeps: "যা আছে তা বদলাবে না",
   fill: "ভরুন",
 

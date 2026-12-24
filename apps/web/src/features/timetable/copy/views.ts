@@ -32,6 +32,7 @@ const viewsCopyEn = {
     given: (n: number, what: string, name: string) => `${n === 1 ? "1 period" : `${n} periods`} of ${what} given to ${name}`,
     leftAs: (n: number, from: string, to: string) => `${n === 1 ? "1 stays" : `${n} stay`} with ${from}, ${to} is busy then.`,
     lesson: (cls: string, what: string, time: string) => `${cls}, ${what}, ${time}`,
+    leftNone: (n: number, to: string) => `${n === 1 ? "1 still has" : `${n} still have`} no teacher, ${to} is busy then.`,
     total: (n: number) => (n === 1 ? "1 period a week" : `${n} periods a week`),
   },
 

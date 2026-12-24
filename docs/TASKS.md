@@ -33,7 +33,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **Fees tab (phone, `fees-tab-v7.html` in the Mint colours of `fees-tab-colors.html`)**: built, see the Done log. Not walked: iOS, TalkBack, a real phone, a closed session, paused dues, a teacher without `fee_report:read`. Open ideas: remind everyone who owes in one go; whether the Students tab takes the mint too. In Android menus the clock turns white on the mint while a menu is open.
 - **Students tab (phone, `students-tab-v7.html`)**: built, see the Done log. Not walked: iOS, TalkBack, a real phone, a school with over 50 students in one list on the new side labels. A phone search skips a parent's second number.
 - **Marks desk (bulk marks entry)**: mockup `docs/design/mobile/prototype/marks-desk.html` (role-aware queue of papers, own keypad with auto-next, down a subject / across a student / class grid, bulk fill). Waiting on the owner's review and 6 open questions; needs `exam.marks.desk` and `exam.marks.classSheet` reads. Not built.
-- **Timetable**: mockup `docs/design/mobile/prototype/timetable.html` (typed-in grid, clash checks, no rooms). Whether bell times are in scope is still open. There is no screen or backend for it yet.
+- **Timetable** (ADR-104): built on the web, on local `main`, not pushed. Migration `0095_timetable` is not on the shared database yet, and it must go there before this code is deployed: ending a teacher's assignment, a staff member leaving and taking a subject off a class all read the new tables. It runs after 0093 and 0094. Left: the phone, what families see, and "attendance from the timetable" (its lookup `timetableService.firstTeachersOn` waits for the who-marks-attendance setting).
 - **Family app, the other tabs**: Attendance, Homework, Fees and Exams are unchanged since before the Home rebuild. They need backend that does not exist yet: timetable reads, class diary, exam marks for families, notices.
 - **Attendance, owner decisions**: Holidays tab with filter chips or holidays only; share the absentee list after a save; import a CSV/.ics file instead of paste (a file picker needs a native rebuild).
 - **`ShellBar` on Attendance, Students, Homework and Fees**: waiting on the owner. Each screen has its own header now.
@@ -75,6 +75,12 @@ What is still open, one line each. Last checked against git and the code on 2026
 ---
 
 ## Done log (newest first)
+
+### 2026-12-24 — Timetable on the web (ADR-104)
+
+Typed-in timetable at `/timetable`: School timings (morning, day and full-day shifts, half days, a class's own weekday), By class (type, drag, fill by numbers per subject), By teacher, Whole school, sections that sit together, clashes with one-click fixes, draft then publish from a date. Teaching stays in step: publishing assigns teachers and asks about those left with no periods; ending an assignment in Teaching asks who takes the periods. English and Bangla. Rules in `packages/contracts/src/timetable.ts`, server in `packages/services/src/timetable*.ts`, screens in `apps/web/src/features/timetable/`.
+
+Walked in Edge on a local seeded database: first setup, filling ten classes, choosing teachers, publish now and later, cancel, two editors at once, a teacher's login, hand-over in Teaching, a different Wednesday, sitting together, Bangla at 1280, print to PDF. Not walked: a real printer, touch, a real 40-section school (made-up data only), and saving Separate on the real page.
 
 ### 2026-12-24 — WhatsApp: own wording, one language per branch, more places (ADR-102)
 
