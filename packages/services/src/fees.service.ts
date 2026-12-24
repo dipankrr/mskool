@@ -1359,6 +1359,13 @@ export class FeesService {
         );
       }
 
+      if (input.feeHeadId && plan.every((due) => due.feeHeadId !== input.feeHeadId || !due.concessionEligible)) {
+        throw refuse(
+          "CONFLICT",
+          "Concessions don't cover services like transport. Stop the service and start it again at the lower price.",
+        );
+      }
+
       const coveredPeriods = coveredPeriodsFor(plan, frozen, {
         feeHeadId: input.feeHeadId ?? null,
         validFrom: input.validFrom,

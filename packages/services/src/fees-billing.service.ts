@@ -60,7 +60,7 @@ import {
   students,
   terms,
 } from "@repo/db/schema";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getRedis } from "@repo/authz";
 
@@ -589,6 +589,7 @@ async function reopenDuesCancelledFor(
     await cancelIfStillAway(exec, assignment, ids);
   }
   if (wasAway) await undoAwayWriteOffs(exec, assignment, backOn);
+  await feesBillingService.settleConcessions(exec, assignment.id);
   await syncConcessionLedger(exec, assignment.id);
   return ids.length;
 }
@@ -1684,15 +1685,16 @@ export class FeesBillingService {
   }
 
   /**
-   * A session's fees that should exist by its end and don't, for closing it:
-   * what isn't billed by then is never asked for. `write` bills them. Runs in
+   * A session's fees that should exist and don't, for closing it: what isn't
+   * billed by then is never asked for. All of them, not those dated inside the
+   * session: billing started late dates its dues late. `write` bills them. Runs in
    * the caller's transaction, which holds the session row.
    */
   async billRestOf(
     tx: Tx,
     touch: Touch,
     scope: DataScope,
-    year: { id: string; endDate: string },
+    year: { id: string },
     write: boolean,
   ): Promise<{ fees: number; cents: bigint }> {
     const rows = await tx
@@ -1711,7 +1713,7 @@ export class FeesBillingService {
     const short: string[] = [];
     for (let i = 0; i < rows.length; i += DUES_READ_GROUP) {
       const group = await this.assignmentsIn(scope, rows.slice(i, i + DUES_READ_GROUP).map((r) => r.id), tx);
-      for (const [id, one] of await this.missingDues(tx, group, new Set(), year.endDate)) {
+      for (const [id, one] of await this.missingDues(tx, group, new Set(), "all")) {
         // A fee priced at zero isn't money left behind.
         const owed = one.rows.filter((r) => toCents(r.netAmount) > 0n);
         if (owed.length === 0) continue;
@@ -1720,7 +1722,7 @@ export class FeesBillingService {
         for (const r of owed) cents += toCents(r.netAmount);
       }
     }
-    if (write && short.length > 0) await this.generateMany(scope, short, tx, { through: year.endDate }, touch);
+    if (write && short.length > 0) await this.generateMany(scope, short, tx, { through: "all" }, touch);
     return { fees, cents };
   }
 
@@ -1913,6 +1915,34 @@ export class FeesBillingService {
     if (exec) await run(exec);
     else await moneySave("recompute concessions", requireSchoolId(scope), run);
     return { recomputed: true };
+  }
+
+  /**
+   * After dues became owed again (a payment undone, a cancelled month back):
+   * a concession withdrawn while they weren't owed comes off them now, as
+   * withdrawing promises ("dues not yet paid go back to full"). Left alone, it
+   * would go at the next change to any concession, with nobody looking. A closed
+   * session stays as it was. Lock the fee record before its dues, then call this.
+   */
+  async settleConcessions(exec: Executor, assignmentId: string): Promise<void> {
+    const [record] = await exec
+      .select({ organizationId: studentFeeAssignments.organizationId, schoolId: studentFeeAssignments.schoolId })
+      .from(studentFeeAssignments)
+      .innerJoin(academicYears, eq(academicYears.id, studentFeeAssignments.academicYearId))
+      .where(
+        and(
+          eq(studentFeeAssignments.id, assignmentId),
+          ne(academicYears.status, "closed"),
+          exists(
+            exec
+              .select({ one: sql`1` })
+              .from(feeConcessions)
+              .where(eq(feeConcessions.studentFeeAssignmentId, assignmentId)),
+          ),
+        ),
+      );
+    if (!record) return;
+    await this.recomputeAssignmentConcessions({ ...record, classId: null, sectionId: null }, assignmentId, exec as Tx);
   }
 
   // -------------------------------------------------------------------------
@@ -2326,16 +2356,20 @@ export class FeesBillingService {
     const why = note.trim();
     if (why.length < 3) throw refuse("BAD_REQUEST", "Say why this due is owed again.");
     return moneySave("charge a due again", requireSchoolId(scope), async (tx, touch) => {
-      const [due] = await tx
-        .select()
+      const [found] = await tx
+        .select({ recordId: feeInstallments.studentFeeAssignmentId, academicYearId: feeInstallments.academicYearId })
         .from(feeInstallments)
         .where(
           and(
             eq(feeInstallments.id, installmentId),
             scopeWhere(atSchoolLevel(scope), INSTALLMENT_SCOPE),
           ),
-        )
-        .for("update");
+        );
+      if (!found) throw refuse("NOT_FOUND", "Due not found in this school.");
+      // The order every fee write locks in: session, fee record, due.
+      await assertSessionOpen(tx, found.academicYearId);
+      if (found.recordId) await lockFeeRecord(tx, found.recordId);
+      const [due] = await tx.select().from(feeInstallments).where(eq(feeInstallments.id, installmentId)).for("update");
       if (!due) throw refuse("NOT_FOUND", "Due not found in this school.");
       touch(due.studentId);
       if (due.paymentStatus !== "cancelled") throw refuse("CONFLICT", "This due isn't cancelled.");
@@ -2345,7 +2379,6 @@ export class FeesBillingService {
           "This due was cancelled automatically (the student left, was paused, stopped a service, or isn't a new admission). Undo that instead.",
         );
       }
-      await assertSessionOpen(tx, due.academicYearId);
       if (due.studentFeeAssignmentId) {
         const reopened = await tx
           .update(feeInstallments)
@@ -2380,8 +2413,11 @@ export class FeesBillingService {
         })
         .where(eq(feeInstallments.id, due.id))
         .returning();
-      if (due.studentFeeAssignmentId) await syncConcessionLedger(tx, due.studentFeeAssignmentId, actorId);
-      return updated ?? null;
+      if (!due.studentFeeAssignmentId) return updated ?? null;
+      await this.settleConcessions(tx, due.studentFeeAssignmentId);
+      await syncConcessionLedger(tx, due.studentFeeAssignmentId, actorId);
+      const [now] = await tx.select().from(feeInstallments).where(eq(feeInstallments.id, due.id));
+      return now ?? null;
     });
   }
 
@@ -2522,6 +2558,7 @@ export class FeesBillingService {
             .set({ paymentStatus: "unpaid", cancelReason: null, cancelledAt: null })
             .where(inArray(feeInstallments.id, back));
           await cancelIfStillAway(tx, updated, back);
+          await this.settleConcessions(tx, updated.id);
         }
         if (updated.status === "active") await this.generateInstallments(scope, updated.id, tx);
       } else {

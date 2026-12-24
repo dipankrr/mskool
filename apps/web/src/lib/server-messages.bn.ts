@@ -1004,6 +1004,7 @@ export const SERVER_PATTERNS_BN: ReadonlyArray<readonly [RegExp, string]> = [
   [/^(\d+) fees? of (.+), ₹(.+) in all, (?:was|were) never charged, because automatic billing is off\. .+ Close without them\?$/, "{2}-এর {1}টা ফি, মোট ₹{3}, কখনো ধরা হয়নি, কারণ অটোমেটিক বিলিং বন্ধ আছে। ধরতে হলে আগে অটোমেটিক বিলিং চালু করুন। এগুলো ছাড়াই বন্ধ করবেন?"],
   [/^(.+) has (.+) of fees up to this month that were never charged\. Charge them first\.$/, "{1}-এর এই মাস পর্যন্ত {2} ফি কখনো ধরা হয়নি। আগে সেটা ধরুন।"],
   [/^(.+) still owes (.+) from (\d{4}.*)\.$/, "{1}-এর {3}-এর {2} এখনো বাকি।"],
+  [/^Concessions don't cover services like transport\. Stop the service and start it again at the lower price\.$/, "ট্রান্সপোর্টের মতো সার্ভিসে ছাড় হয় না। সার্ভিস বন্ধ করে কম দামে আবার চালু করুন।"],
   [/^₹(.+) was already taken from this student just now \(receipt (.+)\)\. Take it again\?$/, "এই স্টুডেন্টের থেকে ₹{1} এইমাত্র নেওয়া হয়েছে (রসিদ {2})। আবার নেবেন?"],
   [/^₹(.+) was already taken from this student (\d+) min ago \(receipt (.+)\)\. Take it again\?$/, "এই স্টুডেন্টের থেকে ₹{1} {2} মিনিট আগে নেওয়া হয়েছে (রসিদ {3})। আবার নেবেন?"],
   // Who marks attendance (ADR-105)

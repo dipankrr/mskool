@@ -671,50 +671,31 @@ export class FeesCollectionService {
         );
       }
       await this.lockOpeningBalances(tx, schoolId, input, openingAllocations);
-      if (input.askIfRepeated) await this.askIfJustTaken(tx, input, allocationCents + lateFeeCents);
+      if (input.askIfRepeated) await this.askIfJustTaken(tx, input, allocationCents, lateFeeCents);
       assertMoneyDate("The payment date", input.paymentDate, session);
 
       // Claimed last, just before the insert (#11): the counter row is the one
       // lock every cashier of the school shares, so it is held for as short a
       // time as possible. Lock order stays global: dues, previous dues, counter.
-      // The receipt sequence: row-locked (created on first use) so two
-      // concurrent cashiers serialize. The unique index on
+      // Taking the number and locking the counter are one statement (created on
+      // first use), so two concurrent cashiers serialize. The unique index on
       // fee_payments(school, receipt) is the backstop, not the mechanism.
-      await tx
-        .insert(receiptNumberSequences)
-        .values({ schoolId, academicYearId: input.academicYearId })
-        .onConflictDoNothing();
       const [seq] = await tx
-        .select({
-          lastNumber: receiptNumberSequences.lastNumber,
-          prefix: receiptNumberSequences.prefix,
+        .insert(receiptNumberSequences)
+        .values({ schoolId, academicYearId: input.academicYearId, lastNumber: 1 })
+        .onConflictDoUpdate({
+          target: [receiptNumberSequences.schoolId, receiptNumberSequences.academicYearId],
+          set: { lastNumber: sql`${receiptNumberSequences.lastNumber} + 1`, updatedAt: new Date() },
         })
-        .from(receiptNumberSequences)
-        .where(
-          and(
-            eq(receiptNumberSequences.schoolId, schoolId),
-            eq(receiptNumberSequences.academicYearId, input.academicYearId),
-          ),
-        )
-        .for("update");
+        .returning({ lastNumber: receiptNumberSequences.lastNumber, prefix: receiptNumberSequences.prefix });
       if (!seq) {
-        throw new Error("Failed to lock the receipt sequence.");
+        throw new Error("Failed to take a receipt number.");
       }
-      const nextNumber = BigInt(seq.lastNumber) + 1n;
-      await tx
-        .update(receiptNumberSequences)
-        .set({ lastNumber: Number(nextNumber) })
-        .where(
-          and(
-            eq(receiptNumberSequences.schoolId, schoolId),
-            eq(receiptNumberSequences.academicYearId, input.academicYearId),
-          ),
-        );
       // Named after the session's first month, not its free-text name: the
       // counter restarts each session, and two sessions never start in the same
       // month, so two receipts can never collide.
       const sessionCode = session.startDate.slice(2, 7).replace("-", "");
-      const receiptNumber = `${seq.prefix}-${sessionCode}-${String(nextNumber).padStart(5, "0")}`;
+      const receiptNumber = `${seq.prefix}-${sessionCode}-${String(seq.lastNumber).padStart(5, "0")}`;
 
 
       // recordGatewayPayment inherits the same late-fee policy: online payments
@@ -790,78 +771,61 @@ export class FeesCollectionService {
       await this.applyToOpeningBalances(tx, openingAllocations);
 
       // The ledger: the installment principal, one row per carried-forward
-      // portion, then the frozen late fee if any. Hard rule 3: inserts only.
+      // portion, the discount, then the frozen late fee. Hard rule 3: inserts only.
+      const line = {
+        organizationId: scope.organizationId,
+        schoolId,
+        studentId: input.studentId,
+        academicYearId: input.academicYearId,
+        referenceId: payment.id,
+        referenceTable: "fee_payments",
+        receiptNumber,
+        transactionDate: input.paymentDate,
+        createdBy: actorId ?? null,
+      };
+      const lines: (typeof financialTransactions.$inferInsert)[] = [];
       if (installmentCents > 0n) {
-        await tx.insert(financialTransactions).values({
-          organizationId: scope.organizationId,
-          schoolId,
-          studentId: input.studentId,
-          academicYearId: input.academicYearId,
+        lines.push({
+          ...line,
           transactionType: "fee_payment",
           direction: "credit",
           amount: fromCents(installmentCents),
-          referenceId: payment.id,
-          referenceTable: "fee_payments",
-          receiptNumber,
           description: `Fee payment ${receiptNumber}`,
-          transactionDate: input.paymentDate,
-          createdBy: actorId ?? null,
         });
       }
       // ADR-049: this row IS the payment ↔ opening-balance link (reference =
       // the balance, receipt number = the payment). It is append-only, which
       // is exactly the immutability payment_allocations promises.
       for (const a of openingAllocations) {
-        await tx.insert(financialTransactions).values({
-          organizationId: scope.organizationId,
-          schoolId,
-          studentId: input.studentId,
-          academicYearId: input.academicYearId,
+        lines.push({
+          ...line,
           transactionType: "opening_balance_payment",
           direction: "credit",
           amount: fromCents(toCents(a.amount)),
           referenceId: a.openingBalanceId,
           referenceTable: "opening_balances",
-          receiptNumber,
           description: `Opening balance paid on ${receiptNumber}`,
-          transactionDate: input.paymentDate,
-          createdBy: actorId ?? null,
         });
       }
       if (discountCents > 0n) {
-        await tx.insert(financialTransactions).values({
-          organizationId: scope.organizationId,
-          schoolId,
-          studentId: input.studentId,
-          academicYearId: input.academicYearId,
+        lines.push({
+          ...line,
           transactionType: "concession_applied",
           direction: "debit",
           amount: fromCents(discountCents),
-          referenceId: payment.id,
-          referenceTable: "fee_payments",
-          receiptNumber,
           description: `Discount on ${receiptNumber}: ${input.discountReason?.trim()}`,
-          transactionDate: input.paymentDate,
-          createdBy: actorId ?? null,
         });
       }
       if (lateFeeCents > 0n) {
-        await tx.insert(financialTransactions).values({
-          organizationId: scope.organizationId,
-          schoolId,
-          studentId: input.studentId,
-          academicYearId: input.academicYearId,
+        lines.push({
+          ...line,
           transactionType: "late_fee_charged",
           direction: "credit",
           amount: fromCents(lateFeeCents),
-          referenceId: payment.id,
-          referenceTable: "fee_payments",
-          receiptNumber,
           description: `Late fee charged on ${receiptNumber}`,
-          transactionDate: input.paymentDate,
-          createdBy: actorId ?? null,
         });
       }
+      if (lines.length > 0) await tx.insert(financialTransactions).values(lines);
 
       // A cheque waits for clearPayment. Old receipts typed in at onboarding
       // are history, not news, so they alert no one.
@@ -901,12 +865,16 @@ export class FeesCollectionService {
   /**
    * A cashier whose page reloaded after a lost reply types the same payment
    * again, under a new reference. Paying the same amount twice in a row is
-   * usually that, and sometimes meant, so it asks.
+   * usually that, and sometimes meant, so it asks. The same with or without the
+   * late fee: a late fee is charged once, so the first receipt can carry one the
+   * second doesn't.
    */
-  private async askIfJustTaken(tx: Tx, input: RecordPaymentInput, totalCents: bigint) {
+  private async askIfJustTaken(tx: Tx, input: RecordPaymentInput, duesCents: bigint, lateFeeCents: bigint) {
+    const total = sql<string>`(${feePayments.amount} + ${feePayments.lateFeeAmount})`;
     const [same] = await tx
       .select({
         receiptNumber: feePayments.receiptNumber,
+        total: sql<string>`${total}::text`,
         minutes: sql<number>`floor(extract(epoch from clock_timestamp() - ${feePayments.createdAt}) / 60)::int`,
       })
       .from(feePayments)
@@ -915,7 +883,7 @@ export class FeesCollectionService {
           eq(feePayments.studentId, input.studentId),
           eq(feePayments.academicYearId, input.academicYearId),
           inArray(feePayments.paymentStatus, ["pending", "cleared"]),
-          sql`${feePayments.amount} + ${feePayments.lateFeeAmount} = ${fromCents(totalCents)}::numeric`,
+          or(eq(feePayments.amount, fromCents(duesCents)), sql`${total} = ${fromCents(duesCents + lateFeeCents)}::numeric`),
           sql`${feePayments.createdAt} > clock_timestamp() - interval '15 minutes'`,
         ),
       )
@@ -923,7 +891,7 @@ export class FeesCollectionService {
       .limit(1);
     if (!same) return;
     const ago = same.minutes < 1 ? "just now" : `${same.minutes} min ago`;
-    throw refuse("CONFLICT", `₹${fromCents(totalCents)} was already taken from this student ${ago} (receipt ${same.receiptNumber}). Take it again?`);
+    throw refuse("CONFLICT", `₹${same.total} was already taken from this student ${ago} (receipt ${same.receiptNumber}). Take it again?`);
   }
 
   /**
@@ -1157,34 +1125,28 @@ export class FeesCollectionService {
     tx: Tx,
     deltas: { installmentId: string; amount: string }[],
   ) {
-    for (const delta of deltas) {
-      const [inst] = await tx
-        .select({
-          netAmount: feeInstallments.netAmount,
-          paidAmount: feeInstallments.paidAmount,
-          discountAmount: feeInstallments.discountAmount,
-        })
-        .from(feeInstallments)
-        .where(eq(feeInstallments.id, delta.installmentId))
-        .for("update");
-      if (!inst) {
-        throw new Error("Installment vanished mid-transaction.");
-      }
-      const paid = toCents(inst.paidAmount) + toCents(delta.amount);
-      const net = toCents(inst.netAmount);
-      // A due a discount covered whole has nothing left to ask for.
-      const settledByDiscount = net === 0n && toCents(inst.discountAmount) > 0n;
-      const status = settledByDiscount
-        ? "paid"
-        : paid <= 0n
-          ? "unpaid"
-          : paid >= net
-            ? "paid"
-            : "partial";
-      await tx
-        .update(feeInstallments)
-        .set({ paidAmount: fromCents(paid < 0n ? 0n : paid), paymentStatus: status })
-        .where(eq(feeInstallments.id, delta.installmentId));
+    if (deltas.length === 0) return;
+    const add = sql.join(
+      deltas.map((d) => sql`(${d.installmentId}::uuid, ${d.amount}::numeric)`),
+      sql`, `,
+    );
+    const paid = sql`(${feeInstallments.paidAmount} + moved.amount)`;
+    const updated = await tx
+      .update(feeInstallments)
+      .set({
+        paidAmount: sql`greatest(${paid}, 0)`,
+        // A due a discount covered whole has nothing left to ask for.
+        paymentStatus: sql`(case
+          when ${feeInstallments.netAmount} = 0 and ${feeInstallments.discountAmount} > 0 then 'paid'
+          when ${paid} <= 0 then 'unpaid'
+          when ${paid} >= ${feeInstallments.netAmount} then 'paid'
+          else 'partial' end)::fee_installment_payment_status`,
+      })
+      .from(sql`(select id, sum(amount) as amount from (values ${add}) v(id, amount) group by id) moved`)
+      .where(sql`${feeInstallments.id} = moved.id`)
+      .returning({ id: feeInstallments.id });
+    if (updated.length !== new Set(deltas.map((d) => d.installmentId)).size) {
+      throw new Error("Installment vanished mid-transaction.");
     }
   }
 
@@ -1353,6 +1315,23 @@ export class FeesCollectionService {
     return lines;
   }
 
+  /**
+   * The fee records whose dues a payment paid, locked before those dues, as
+   * every other fee write does: undoing the payment works their concessions out
+   * again, which locks the record.
+   */
+  private async lockRecordsOf(tx: Tx, paymentId: string): Promise<string[]> {
+    const rows = await tx
+      .selectDistinct({ id: feeInstallments.studentFeeAssignmentId })
+      .from(paymentAllocations)
+      .innerJoin(feeInstallments, eq(feeInstallments.id, paymentAllocations.installmentId))
+      .where(eq(paymentAllocations.paymentId, paymentId))
+      .orderBy(asc(feeInstallments.studentFeeAssignmentId));
+    const ids = rows.flatMap((r) => (r.id ? [r.id] : []));
+    for (const id of ids) await lockFeeRecord(tx, id);
+    return ids;
+  }
+
   /** Re-opens each line by the given amount (installment or opening balance). */
   private async reopenLines(tx: Tx, takes: { line: HeldLine; cents: bigint }[]) {
     const open = takes.filter((t) => t.cents > 0n);
@@ -1445,6 +1424,7 @@ export class FeesCollectionService {
       }
       // Before anything else, so closing the session can't happen in between.
       await lockSessionRow(tx, payment.academicYearId);
+      const records = await this.lockRecordsOf(tx, payment.id);
 
       // Re-open what the payment STILL HOLDS on each line — a partial refund
       // already took its share back, and must not be re-opened twice.
@@ -1507,6 +1487,7 @@ export class FeesCollectionService {
         opts.to === "bounced" ? "Cheque bounced" : opts.to === "reversed" ? "Payment reversed" : "Payment cancelled",
         actorId,
       );
+      for (const id of records) await feesBillingService.settleConcessions(tx, id);
 
       const [updated] = await tx
         .update(feePayments)
@@ -1847,6 +1828,7 @@ export class FeesCollectionService {
 
       // The session row before the dues, the order every other fee write takes.
       const session = await lockSessionRow(tx, payment.academicYearId);
+      const records = await this.lockRecordsOf(tx, payment.id);
       const lines = await this.heldLines(tx, payment);
       const heldCents = lines.reduce((acc, l) => acc + l.heldCents, 0n);
       const { refundableCents, refundedCents } = await this.refundPosition(tx, payment, heldCents);
@@ -1906,6 +1888,7 @@ export class FeesCollectionService {
           "Refunded and owed again",
           actorId,
         );
+        for (const id of records) await feesBillingService.settleConcessions(tx, id);
       }
 
       const [refund] = await tx

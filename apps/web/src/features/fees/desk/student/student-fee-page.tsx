@@ -332,7 +332,11 @@ function YearCard({ data, sessionName }: { data: Summary; sessionName: string })
     <Card className="mt-4">
       <CardHead
         title={sessionName}
-        meta={`· ${run.upTo ? t.year.paidUpTo(monthLong(run.upTo)) : t.year.nothingPaid} · ${t.year.monthsPaid(run.paid, run.billed)}`}
+        // Part of a month paid is not "nothing paid", and not a month either.
+        meta={[run.upTo ? t.year.paidUpTo(monthLong(run.upTo)) : paidInAll > 0n ? null : t.year.nothingPaid, t.year.monthsPaid(run.paid, run.billed)]
+          .filter((x) => x !== null)
+          .map((x) => `· ${x}`)
+          .join(" ")}
         right={
           <div className="hidden gap-3.5 text-[12.5px] text-muted-foreground md:flex">
             {(

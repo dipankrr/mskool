@@ -597,6 +597,16 @@ describe("a service started mid-year", () => {
     expect((await dueOf(k.id, "2026-06", bus!.id)).paymentStatus).toBe("cancelled");
     await start("500.00");
     await all(k);
+    await expect(
+      feesService.createConcession(
+        w.scope,
+        k.assignmentId,
+        { feeHeadId: bus!.id, concessionType: "sibling_discount", calculationType: "percentage", value: "50.00", validFrom: S.start } as Parameters<
+          typeof feesService.createConcession
+        >[2],
+        w.adminId,
+      ),
+    ).rejects.toThrow(/don't cover services/);
     const now = async (key: string) => {
       const d = await dueOf(k.id, key, bus!.id);
       return [d.paymentStatus, d.amount, d.netAmount];
@@ -690,6 +700,18 @@ describe("the same amount typed again after the page reloaded", () => {
     expect(first.receiptNumber).toBeTruthy();
     await clean(k.id);
     await clean(other.id);
+  }, 60_000);
+
+  it("asks even when only the first receipt carried a late fee", async () => {
+    const k = await kid("LateTwice");
+    on("2026-06-20");
+    const april = await dueOf(k.id, "2026-04");
+    const half = [{ installmentId: april.id, amount: "500.00" }];
+    const first = await pay(k.id, half, { askIfRepeated: true });
+    expect(first.lateFeeAmount).toBe("50.00");
+    await expect(pay(k.id, half, { askIfRepeated: true })).rejects.toThrow(/₹550.00 was already taken .*Take it again\?$/);
+    expect((await pay(k.id, half)).lateFeeAmount).toBe("0.00");
+    await clean(k.id);
   }, 60_000);
 });
 
@@ -917,6 +939,110 @@ describe("what closing a session and a No Dues paper used to miss", () => {
     expect(await carried()).toEqual(["1000.00"]);
     await feesSessionService.reopenSession(w.scope, w.oldYearId, "test", w.adminId);
     await clean(k.id);
+  }, 60_000);
+
+  it("asks about months of a session whose billing started only after it had ended", async () => {
+    on("2026-04-20");
+    const status = (st: "upcoming" | "closing") => db.update(academicYears).set({ status: st }).where(eq(academicYears.id, w.oldYearId));
+    await status("upcoming");
+    const seven = await academicService.createClass(w.scope, { name: "Seven", numericOrder: 7 });
+    const plan = await feesService.createFeeStructure(w.scope, { academicYearId: w.oldYearId, classId: seven.id, name: "Late start" }, w.adminId);
+    await feesService.createFeeStructureLine(w.scope, plan.id, { feeHeadId: w.tuitionId, frequency: "monthly", amount: "900.00" });
+    await feesBillingService.startBilling(w.scope, plan.id, w.adminId);
+    n += 1;
+    const s = await studentService.createStudent(w.scope, {
+      admissionNumber: `${RUN}-${n}`, firstName: "LateStart", lastName: "Audit", dateOfBirth: "2014-01-01", gender: "other",
+    } as Parameters<typeof studentService.createStudent>[1]);
+    const e = await enrollmentService.createEnrollment(w.scope, {
+      studentId: s.id, academicYearId: w.oldYearId, classId: seven.id, enrollmentDate: "2025-04-01", isNewAdmission: false,
+    } as Parameters<typeof enrollmentService.createEnrollment>[1]);
+    await feesBillingService.billEnrollment(w.scope, { enrollmentId: e.id }, w.adminId);
+    const made = await duesOf(s.id);
+    expect(made).toHaveLength(12);
+    expect(made.every((d) => d.dueDate > "2026-03-31")).toBe(true);
+    await db.delete(feeInstallments).where(and(eq(feeInstallments.studentId, s.id), sql`period_key in ('2026-02', '2026-03')`));
+    await status("closing");
+    await db.update(schools).set({ feeGenerationMode: "monthly_manual" }).where(eq(schools.id, w.schoolId));
+    const asked = await feesSessionService.closeSession(w.scope, w.oldYearId, w.adminId).catch((err: Error) => err.message);
+    expect(asked).toMatch(/2 fees of 2025-26, ₹1800\.00 in all/);
+    await db.update(schools).set({ feeGenerationMode: "monthly_auto" }).where(eq(schools.id, w.schoolId));
+    await feesSessionService.closeSession(w.scope, w.oldYearId, w.adminId);
+    expect(await duesOf(s.id)).toHaveLength(12);
+    await feesSessionService.reopenSession(w.scope, w.oldYearId, "test", w.adminId);
+  }, 60_000);
+});
+
+describe("a concession withdrawn while a due wasn't owed", () => {
+  // Withdrawing says: dues not yet paid go back to full, money received isn't changed.
+  const world = async (tag: string) => {
+    const k = await kid(tag);
+    await all(k);
+    const c = await feesService.createConcession(
+      w.scope,
+      k.assignmentId,
+      { concessionType: "sibling_discount", calculationType: "percentage", value: "10.00", validFrom: S.start } as Parameters<typeof feesService.createConcession>[2],
+      w.adminId,
+    );
+    const withdraw = () => feesService.voidConcession(w.scope, c.id, "mistake", w.adminId);
+    const net = async (key: string) => {
+      const d = await dueOf(k.id, key);
+      return [d.paymentStatus, d.netAmount];
+    };
+    const good = async () => {
+      await clean(k.id);
+      expect(await feesSecondLookService.check(w.schoolId, { studentIds: [k.id], settleMs: 0 })).toEqual([]);
+    };
+    return { k, c, withdraw, net, good };
+  };
+
+  it("a paid month keeps it, and loses it when the payment is undone", async () => {
+    const { k, withdraw, net, good } = await world("VoidUndo");
+    const [april, may, june] = [await dueOf(k.id, "2026-04"), await dueOf(k.id, "2026-05"), await dueOf(k.id, "2026-06")];
+    const one = (d: { id: string }) => [{ installmentId: d.id, amount: "900.00" }];
+    const cash = await pay(k.id, one(april));
+    const cheque = await pay(k.id, one(may), { paymentMode: "cheque", transactionReference: "V1", bankName: "SBI", chequeDate: S.start });
+    const back = await pay(k.id, one(june));
+    await withdraw();
+    expect(await net("2026-04")).toEqual(["paid", "900.00"]);
+    await good();
+    await feesCollectionService.reversePayment(w.scope, { paymentId: cash.id, reason: "Wrong child" }, w.adminId);
+    await feesCollectionService.bouncePayment(w.scope, { paymentId: cheque.id, reason: "Bounced" }, w.adminId);
+    await feesCollectionService.recordRefund(w.scope, { originalPaymentId: back.id, refundAmount: "900.00", refundDate: S.start, refundMode: "cash", reason: "Paid twice" } as Parameters<typeof feesCollectionService.recordRefund>[1], w.adminId);
+    for (const key of ["2026-04", "2026-05", "2026-06"]) expect(await net(key)).toEqual(["unpaid", "1000.00"]);
+    await good();
+  }, 60_000);
+
+  it("one still given stays on the month when the payment is undone", async () => {
+    const { k, net, good } = await world("KeptUndo");
+    const april = await dueOf(k.id, "2026-04");
+    const p = await pay(k.id, [{ installmentId: april.id, amount: "900.00" }]);
+    await feesCollectionService.reversePayment(w.scope, { paymentId: p.id, reason: "Wrong child" }, w.adminId);
+    expect(await net("2026-04")).toEqual(["unpaid", "900.00"]);
+    await good();
+  }, 60_000);
+
+  it("a cancelled month comes back at full: charged again, un-paused, rejoined", async () => {
+    const a = await world("VoidStaff");
+    const may = await dueOf(a.k.id, "2026-05");
+    await feesBillingService.cancelDue(w.scope, may.id);
+    await a.withdraw();
+    await feesBillingService.restoreDue(w.scope, may.id, "owed after all", w.adminId);
+    expect(await a.net("2026-05")).toEqual(["unpaid", "1000.00"]);
+    await a.good();
+
+    const b = await world("VoidPause");
+    await feesBillingService.setAssignmentStatus(w.scope, b.k.assignmentId, "suspended");
+    await b.withdraw();
+    await feesBillingService.setAssignmentStatus(w.scope, b.k.assignmentId, "active");
+    expect(await b.net("2026-06")).toEqual(["unpaid", "1000.00"]);
+    await b.good();
+
+    const c = await world("VoidLeft");
+    await enrollmentService.leaveEnrollment(w.scope, w.adminId, c.k.enrollmentId, { to: "withdrawn", leftOn: S.start });
+    await c.withdraw();
+    await studentService.rejoinStudent(w.scope, c.k.id, w.adminId);
+    expect(await c.net("2026-06")).toEqual(["unpaid", "1000.00"]);
+    await c.good();
   }, 60_000);
 });
 
