@@ -474,7 +474,7 @@ export class FeesCorrectionService {
           }),
         ),
       );
-    if (!record) throw refuse("NOT_FOUND", "This student isn't billed yet. Bill them on the new plan instead.");
+    if (!record) throw refuse("CONFLICT", "This student isn't billed yet. Bill them on the new plan instead.");
     await assertSessionOpen(tx, record.academicYearId, "bill");
     await lockFeeRecord(tx, record.id);
     await lockDuesOf(tx, record.id);
@@ -501,7 +501,7 @@ export class FeesCorrectionService {
     const from = plans.find((p) => p.id === before.feeStructureId);
     const to = plans.find((p) => p.id === input.feeStructureId);
     if (!from || !to || !to.isActive || to.academicYearId !== before.academicYearId || to.classId !== (options.classId ?? enrollment.classId)) {
-      throw refuse("NOT_FOUND", "That fee plan isn't one of this class's plans this session.");
+      throw refuse("CONFLICT", "That fee plan isn't one of this class's plans this session.");
     }
     if (from.id === to.id) throw refuse("CONFLICT", `They are already on ${to.name}.`);
     if (!to.startedAt) {
