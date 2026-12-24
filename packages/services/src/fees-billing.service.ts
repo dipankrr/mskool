@@ -683,7 +683,9 @@ async function leftBehindByMove(exec: Executor, due: typeof feeInstallments.$inf
   if (!lines.some((l) => record.planMoves.some((m) => m.fromStructureId === l.feeStructureId))) return false;
   const span = (await periodSpans(exec, due.academicYearId, [due])).get(due.id);
   if (since && due.periodKey !== "once" && span && span.startDate < since) return false;
-  const planned = await feesBillingService.planFor(exec, record);
+  // Time away counts as theirs here: a month refunded while billing is paused is
+  // "paused", and comes back with it. Called "moved" it would never be asked for.
+  const planned = (await feesBillingService.plansFor(exec, [record], { ignoreAway: true })).get(record.id) ?? [];
   return !planned.some((d) => d.feeHeadId === due.feeHeadId && d.periodKey === due.periodKey);
 }
 
@@ -1408,7 +1410,11 @@ export class FeesBillingService {
    * `planFor` for many students in the same few queries: the monthly run bills a
    * whole school, and a trip to the database per student per table took hours.
    */
-  async plansFor(exec: Executor, assignments: AssignmentRow[]): Promise<Map<string, PlannedDue[]>> {
+  async plansFor(
+    exec: Executor,
+    assignments: AssignmentRow[],
+    options: { ignoreAway?: boolean } = {},
+  ): Promise<Map<string, PlannedDue[]>> {
     const out = new Map<string, PlannedDue[]>();
     if (assignments.length === 0) return out;
     const plansOf = (a: AssignmentRow) => [a.feeStructureId, ...a.plans.map((span) => span.feeStructureId)];
@@ -1499,7 +1505,7 @@ export class FeesBillingService {
       const mine = new Set(plansOf(assignment));
       const enrollment = enrollmentOf.get(assignment.enrollmentId);
       const year = yearOf.get(assignment.academicYearId);
-      const awayRanges = awayRangesOf(enrollment?.leavingHistory ?? [], assignment.pauses);
+      const awayRanges = options.ignoreAway ? [] : awayRangesOf(enrollment?.leavingHistory ?? [], assignment.pauses);
       const startedAt = startedOf.get(firstPlanOf(assignment)) ?? null;
       const planned = planDues({
         rows: rowsOfPlans(assignment, rows.filter((row) => mine.has(row.feeStructureId))).map(
@@ -2380,6 +2386,20 @@ export class FeesBillingService {
         );
       }
       if (due.studentFeeAssignmentId) {
+        const lines = await tx
+          .select({ whoPays: feeStructureLines.whoPays })
+          .from(studentFeeAssignments)
+          .innerJoin(feeStructureLines, eq(feeStructureLines.feeStructureId, studentFeeAssignments.feeStructureId))
+          .where(
+            and(
+              eq(studentFeeAssignments.id, due.studentFeeAssignmentId),
+              eq(studentFeeAssignments.isNewStudent, false),
+              eq(feeStructureLines.feeHeadId, due.feeHeadId),
+            ),
+          );
+        if (lines.length > 0 && lines.every((l) => l.whoPays === "new_students")) {
+          throw refuse("CONFLICT", "This fee is only for new students. Mark the student as a new admission first.");
+        }
         const reopened = await tx
           .update(feeInstallments)
           .set({ paymentStatus: "unpaid", cancelReason: null, cancelledAt: null })

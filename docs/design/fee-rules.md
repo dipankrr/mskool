@@ -446,6 +446,9 @@ save that notices sends it.
 - **A withdrawn concession stayed on a month** whose payment was undone, or that was cancelled
   and came back, until some other concession changed. It comes off at once, as the screen promises
   (found by a random school).
+- **A month refunded while billing was paused**, for a student who had changed plan, was marked
+  as the old plan's and never charged again after the pause (found by a random school).
+- **"Charge again" on a new-students-only fee** worked for a student no longer marked new. Refused.
 - **Billing started after a session had ended** dates its dues late, and closing missed them.
 - **The web Ledger** didn't take off fees written off for time away.
 

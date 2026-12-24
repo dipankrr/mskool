@@ -250,7 +250,7 @@ async function makeSchool(seed: number, rand: () => number) {
     );
     kids.push({ id: s.id, enrollmentId: e.id, assignmentId: assignment.id, busId: null });
   };
-  return { orgId: org.id, schoolId: school.id, scope, yearId, oldYearId, adminId: admin.id, heads, lineIds, planIds, rule, kids, kid, year };
+  return { orgId: org.id, schoolId: school.id, scope, yearId, oldYearId, adminId: admin.id, heads, lineIds, planIds, rule, kids, kid, year, settleMs: 0 };
 }
 type World = Awaited<ReturnType<typeof makeSchool>>;
 
@@ -263,7 +263,7 @@ const paymentsOf = (studentId: string) =>
 async function rowBreaks(w: World, afterRun: boolean): Promise<string[]> {
   const out: string[] = (await feesIntegrityService.check({ schoolId: w.schoolId })).map((b) => `${b.rule}: ${b.message}`);
   // Worked out again, on its own. Only after a monthly run is every due expected to be there.
-  const second = await feesSecondLookService.check(w.schoolId, { settleMs: 0 });
+  const second = await feesSecondLookService.check(w.schoolId, { settleMs: w.settleMs });
   out.push(...second.filter((b) => afterRun || b.rule !== "R4").map((b) => `${b.rule}: ${b.message}`));
   const termRows = await db.select().from(terms).where(eq(terms.academicYearId, w.yearId));
   const termSpans = new Map(termRows.map((t) => [t.id, { startDate: t.startDate, endDate: t.endDate }]));
@@ -806,6 +806,9 @@ describe("a small school at random", () => {
         async (kid) => {
           const pair = [pick(alone) ?? "leave", pick(alone) ?? "payBasket"];
           steps.push(`  ${pair.join(" + ")}`);
+          // Dues made while a price is being saved may have the one from just before,
+          // which is what the margin in real use is for.
+          if (pair.includes("price")) w.settleMs = 60_000;
           // The dues may rightly change between this step's quote and its save.
           atOnce = true;
           const both = await Promise.allSettled(pair.map((n) => actions[n]?.[1](kid)));

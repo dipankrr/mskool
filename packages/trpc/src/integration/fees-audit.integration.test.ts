@@ -6,6 +6,7 @@ import {
   feesAlertService,
   feesBillingService,
   feesCollectionService,
+  feesCorrectionService,
   feesGuard,
   feesIntegrityService,
   feesSecondLookService,
@@ -1043,6 +1044,66 @@ describe("a concession withdrawn while a due wasn't owed", () => {
     await studentService.rejoinStudent(w.scope, c.k.id, w.adminId);
     expect(await c.net("2026-06")).toEqual(["unpaid", "1000.00"]);
     await c.good();
+  }, 60_000);
+});
+
+describe("what the last random schools found", () => {
+  it("a month refunded while billing was paused is owed again after it restarts, also on a new plan", async () => {
+    const eight = await academicService.createClass(w.scope, { name: "Eight", numericOrder: 8 });
+    const plan = async (name: string, amount: string) => {
+      const p = await feesService.createFeeStructure(w.scope, { academicYearId: w.yearId, classId: eight.id, name }, w.adminId);
+      await feesService.createFeeStructureLine(w.scope, p.id, { feeHeadId: w.tuitionId, frequency: "monthly", amount });
+      await feesBillingService.startBilling(w.scope, p.id, w.adminId);
+      return p.id;
+    };
+    const [one, two] = [await plan("Eight one", "1000.00"), await plan("Eight two", "800.00")];
+    n += 1;
+    const s = await studentService.createStudent(w.scope, {
+      admissionNumber: `${RUN}-${n}`, firstName: "MovedPaused", lastName: "Audit", dateOfBirth: "2014-01-01", gender: "other",
+    } as Parameters<typeof studentService.createStudent>[1]);
+    const e = await enrollmentService.createEnrollment(w.scope, {
+      studentId: s.id, academicYearId: w.yearId, classId: eight.id, enrollmentDate: S.start, isNewAdmission: false,
+    } as Parameters<typeof enrollmentService.createEnrollment>[1]);
+    const { assignment } = await feesBillingService.billEnrollment(w.scope, { enrollmentId: e.id, feeStructureId: one }, w.adminId);
+    const at = { studentId: s.id, academicYearId: w.yearId, feeStructureId: two, startsOn: null, skipHeads: [] };
+    const shown = await feesCorrectionService.previewMove(w.scope, at);
+    await feesCorrectionService.movePlan(w.scope, { ...at, expected: shown.dueAfter }, w.adminId);
+    await feesBillingService.generateInstallments(w.scope, assignment.id, db, { through: "all" });
+    const july = await dueOf(s.id, "2026-07");
+    expect(july.netAmount).toBe("800.00");
+    const p = await pay(s.id, [{ installmentId: july.id, amount: "800.00" }]);
+    on("2026-05-10");
+    await feesBillingService.setAssignmentStatus(w.scope, assignment.id, "suspended");
+    await feesCollectionService.reversePayment(w.scope, { paymentId: p.id, reason: "Wrong child" }, w.adminId);
+    expect((await dueOf(s.id, "2026-07")).cancelReason).toBe("paused");
+    await feesBillingService.setAssignmentStatus(w.scope, assignment.id, "active");
+    const now = await dueOf(s.id, "2026-07");
+    expect([now.paymentStatus, now.netAmount]).toEqual(["unpaid", "800.00"]);
+    await clean(s.id);
+  }, 60_000);
+
+  it("a new-students-only fee can't be charged again once they aren't new", async () => {
+    const nine = await academicService.createClass(w.scope, { name: "Nine", numericOrder: 9 });
+    const [adm] = await db.insert(feeHeads).values({ organizationId: w.orgId, schoolId: w.schoolId, name: "Admission nine", category: "regular" }).returning();
+    const p = await feesService.createFeeStructure(w.scope, { academicYearId: w.yearId, classId: nine.id, name: "Nine" }, w.adminId);
+    await feesService.createFeeStructureLine(w.scope, p.id, { feeHeadId: adm!.id, frequency: "once", amount: "500.00", whoPays: "new_students" } as Parameters<typeof feesService.createFeeStructureLine>[2]);
+    await feesBillingService.startBilling(w.scope, p.id, w.adminId);
+    n += 1;
+    const s = await studentService.createStudent(w.scope, {
+      admissionNumber: `${RUN}-${n}`, firstName: "NotNew", lastName: "Audit", dateOfBirth: "2014-01-01", gender: "other",
+    } as Parameters<typeof studentService.createStudent>[1]);
+    const e = await enrollmentService.createEnrollment(w.scope, {
+      studentId: s.id, academicYearId: w.yearId, classId: nine.id, enrollmentDate: S.start, isNewAdmission: true,
+    } as Parameters<typeof enrollmentService.createEnrollment>[1]);
+    const { assignment } = await feesBillingService.billEnrollment(w.scope, { enrollmentId: e.id }, w.adminId);
+    const due = await dueOf(s.id, "once", adm!.id);
+    await feesBillingService.cancelDue(w.scope, due.id);
+    await feesBillingService.setNewStudent(w.scope, assignment.id, false);
+    await expect(feesBillingService.restoreDue(w.scope, due.id, "by mistake", w.adminId)).rejects.toThrow(/only for new students/);
+    await feesBillingService.setNewStudent(w.scope, assignment.id, true);
+    await feesBillingService.restoreDue(w.scope, due.id, "by mistake", w.adminId);
+    expect((await dueOf(s.id, "once", adm!.id)).paymentStatus).toBe("unpaid");
+    await clean(s.id);
   }, 60_000);
 });
 
