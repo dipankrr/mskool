@@ -4634,3 +4634,46 @@ at a time in a school that charges the year at once. The hourly run works in gro
 
 **Not done.** Moving every student of a plan at once. Moving a school to the next session is designed in
 `docs/design/next-session.md` and waits for the owner.
+
+---
+
+## ADR-104 - The timetable: typed in, checked by the clock, drafted then published
+
+**Context.** The PRD refused a timetable because generating one for a whole school is a product of its own.
+Schools asked for the other half: a place to type the one they have, that stops a teacher being in two
+rooms at once. The owner agreed to that, on the web first (mockup:
+`docs/design/web/prototype/timetable.html`). This narrows the PRD's refusal and supersedes the
+"timetable" non-goal of the mobile admin plan (ADR-043). **Automatic generation is still refused.**
+
+**Decision.**
+
+- **A clash is about the clock, not the period number**: one teacher, two different lessons, overlapping
+  times. Morning and day shifts, junior and senior bells are checked together. The rules are one pure
+  module, `@repo/contracts/timetable`, that the web grid and the server's publish check both run.
+- **School timings** are named sets of seven days (each day its own start, periods and breaks, or no
+  school). Every section follows one. A section may have its own version of a single weekday.
+- **One draft per branch session, then dated versions.** Publishing copies the draft whole into
+  `timetables` + `timetable_lessons` with a start date. Nothing outside the editor reads a draft.
+  The running version is the latest one that has started, so the past stays answerable. A timetable with
+  a clash can't be published, on any date it covers.
+- **Sections that sit together** for some dates are a *group* with a grid of its own; their own grids
+  rest and come back after the last date. A single joint lesson is several lessons sharing a `joint_id`.
+  Neither is a clash.
+- **At most two teachers in a lesson, no rooms, no weekly targets.** Counts are shown, not enforced.
+- **The timetable and Teaching stay in step, at publish.** A teacher with periods and no assignment is
+  assigned. One whose last period went is asked about, because the assignment is also the access to marks
+  and homework. An assignment with no periods is shown as a gap and blocks nothing.
+- **Ending an assignment in Teaching takes that teacher off the periods, never the periods away.** The
+  running version is not edited: a copy that starts today carries the change. A successor gets the
+  periods they are free for; the rest say "no teacher".
+- **A subject with running periods can't be taken off a class's list** until they are taken out.
+- **Saves are patches on a revision.** Two people editing get a refusal, not a lost change; the same save
+  sent twice counts once.
+
+**Rejected.** The timetable inside the attendance `periods` table: it is per section with no weekday, and
+marks depend on its rows. The whole timetable as one JSON document: attendance and "who teaches now" need
+one section's day, not 1,800 lessons.
+
+**Not done.** Substitutions for a day, rooms, rotating weeks, the phone, and what families see.
+"Who takes attendance: from the timetable" has its lookup (`firstTeachers`), waiting for that setting.
+

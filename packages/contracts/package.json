@@ -12,7 +12,8 @@
     "./parent-messages": "./src/parent-messages.ts",
     "./register-draft": "./src/register-draft.ts",
     "./setup-template": "./src/setup-template.ts",
-    "./site-hosts": "./src/site-hosts.ts"
+    "./site-hosts": "./src/site-hosts.ts",
+    "./timetable": "./src/timetable.ts"
   },
   "scripts": {
     "check-types": "tsc --noEmit"

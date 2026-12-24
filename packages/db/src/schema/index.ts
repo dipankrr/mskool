@@ -60,3 +60,6 @@ export * from "./staff-attendance";
 
 // Notifications: the event queue, the inbox, phones and pushes.
 export * from "./notification";
+
+// Timetable (ADR-104): one draft and dated published versions per branch session.
+export * from "./timetable";

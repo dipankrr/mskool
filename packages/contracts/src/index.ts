@@ -119,3 +119,6 @@ export * from "./contracts/notification-text.contract";
 
 // A branch's WhatsApp messages to parents and their language (ADR-102).
 export * from "./contracts/parent-message.contract";
+
+// Timetable (ADR-104). Its rules are in "@repo/contracts/timetable", shared with the web.
+export * from "./contracts/timetable.contract";
