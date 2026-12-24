@@ -8,6 +8,8 @@ import {
 } from "@repo/db/schema";
 import { and, eq, gt, inArray, isNull, or, type SQL } from "drizzle-orm";
 
+import { lockTimetables, takeOffTimetable } from "./timetable-teaching";
+
 /**
  * ASSIGNING IS THE ACCESS (ADR-068, option A).
  *
@@ -60,37 +62,42 @@ export class AssignmentAccessService {
     sectionId: string,
     actorUserId: string | null,
   ): Promise<void> {
+    await this.syncSections(organizationId, [{ userId, sectionId }], actorUserId);
+  }
+
+  /**
+   * The same for many (person, section) pairs in a fixed number of statements:
+   * publishing a timetable can touch hundreds at once (ADR-104).
+   */
+  async syncSections(
+    organizationId: string,
+    pairs: readonly { userId: string; sectionId: string }[],
+    actorUserId: string | null,
+  ): Promise<void> {
+    if (pairs.length === 0) return;
+    const keyOf = (p: { userId: string | null; sectionId: string }) => `${p.userId}|${p.sectionId}`;
+    const wanted = new Map(pairs.map((p) => [keyOf(p), p]));
+    const userIds = [...new Set(pairs.map((p) => p.userId))];
+    const sectionIds = [...new Set(pairs.map((p) => p.sectionId))];
     const today = todayUtc();
     const rows = await db
-      .select({ role: STA.role, effectiveTo: STA.effectiveTo })
+      .select({ userId: staff.userId, sectionId: STA.sectionId, role: STA.role, effectiveTo: STA.effectiveTo })
       .from(STA)
       .innerJoin(staff, eq(STA.staffId, staff.id))
       .where(
         and(
           eq(STA.organizationId, organizationId),
-          eq(STA.sectionId, sectionId),
-          eq(staff.userId, userId),
+          inArray(STA.sectionId, sectionIds),
+          inArray(staff.userId, userIds),
           eq(staff.status, "active"),
           assignmentIsCurrent(today),
         ),
       );
-
-    const want = new Map<TeacherRole, Date | null>();
-    for (const role of TEACHER_ROLES) {
-      const mine = rows.filter((row) => row.role === role);
-      if (mine.length === 0) continue;
-      const open = mine.some((row) => row.effectiveTo === null);
-      const last = mine
-        .map((row) => row.effectiveTo)
-        .filter((date): date is string => Boolean(date))
-        .sort()
-        .at(-1);
-      want.set(role, open || !last ? null : endOf(last));
-    }
-
     const held = await db
       .select({
         id: roleAssignments.id,
+        userId: roleAssignments.userId,
+        sectionId: roleAssignments.scopeId,
         roleType: roleAssignments.roleType,
         expiresAt: roleAssignments.expiresAt,
       })
@@ -98,82 +105,90 @@ export class AssignmentAccessService {
       .where(
         and(
           eq(roleAssignments.organizationId, organizationId),
-          eq(roleAssignments.userId, userId),
+          inArray(roleAssignments.userId, userIds),
           eq(roleAssignments.scopeType, "section"),
-          eq(roleAssignments.scopeId, sectionId),
+          inArray(roleAssignments.scopeId, sectionIds),
           inArray(roleAssignments.roleType, [...TEACHER_ROLES]),
           isNull(roleAssignments.revokedAt),
         ),
       );
+    const group = <R extends { userId: string | null; sectionId: string }>(list: R[], role: (r: R) => string) => {
+      const out = new Map<string, R[]>();
+      for (const r of list) {
+        const key = `${keyOf(r)}|${role(r)}`;
+        out.set(key, [...(out.get(key) ?? []), r]);
+      }
+      return out;
+    };
+    const rowsBy = group(rows, (r) => r.role);
+    const heldBy = group(held, (r) => r.roleType);
 
-    let changed = false;
-    const now = new Date();
-    for (const role of TEACHER_ROLES) {
-      const grants = held.filter((row) => row.roleType === role);
-      const wanted = want.get(role);
-      if (wanted === undefined) {
-        if (grants.length === 0) continue;
-        await db
-          .update(roleAssignments)
-          .set({ revokedAt: now, revokedBy: actorUserId })
-          .where(inArray(roleAssignments.id, grants.map((row) => row.id)));
-        await db.insert(authzAuditLog).values({
+    const revoke: string[] = [];
+    const expiry = new Map<number | null, string[]>();
+    const grants: (typeof roleAssignments.$inferInsert)[] = [];
+    const audit: (typeof authzAuditLog.$inferInsert)[] = [];
+    const changed = new Set<string>();
+    for (const [pairKey, { userId, sectionId }] of wanted) {
+      for (const role of TEACHER_ROLES) {
+        const mine = rowsBy.get(`${pairKey}|${role}`) ?? [];
+        const have = heldBy.get(`${pairKey}|${role}`) ?? [];
+        const [keep, ...extra] = have;
+        const note = {
           organizationId,
-          action: "role_revoked",
           actorUserId,
           targetUserId: userId,
           roleType: role,
-          scopeType: "section",
+          scopeType: "section" as const,
           scopeId: sectionId,
-          permission: "teacher_assignment:update",
           details: { via: "teaching_assignment" },
-        });
-        changed = true;
-        continue;
-      }
-      const [keep, ...extra] = grants;
-      if (extra.length > 0) {
-        await db
-          .update(roleAssignments)
-          .set({ revokedAt: now, revokedBy: actorUserId })
-          .where(inArray(roleAssignments.id, extra.map((row) => row.id)));
-        changed = true;
-      }
-      if (keep) {
-        const same = (keep.expiresAt?.getTime() ?? null) === (wanted?.getTime() ?? null);
-        if (!same) {
-          await db
-            .update(roleAssignments)
-            .set({ expiresAt: wanted })
-            .where(eq(roleAssignments.id, keep.id));
-          changed = true;
+        };
+        if (mine.length === 0) {
+          if (!keep) continue;
+          revoke.push(...have.map((g) => g.id));
+          audit.push({ ...note, action: "role_revoked", permission: "teacher_assignment:update" });
+          changed.add(userId);
+          continue;
         }
-        continue;
+        const open = mine.some((row) => row.effectiveTo === null);
+        const last = mine
+          .map((row) => row.effectiveTo)
+          .filter((date): date is string => Boolean(date))
+          .sort()
+          .at(-1);
+        const expiresAt = open || !last ? null : endOf(last);
+        if (extra.length > 0) {
+          revoke.push(...extra.map((g) => g.id));
+          changed.add(userId);
+        }
+        if (keep) {
+          const until = expiresAt?.getTime() ?? null;
+          if ((keep.expiresAt?.getTime() ?? null) !== until) {
+            expiry.set(until, [...(expiry.get(until) ?? []), keep.id]);
+            changed.add(userId);
+          }
+          continue;
+        }
+        grants.push({ userId, organizationId, roleType: role, scopeType: "section", scopeId: sectionId, expiresAt, grantedBy: actorUserId });
+        audit.push({ ...note, action: "role_granted", permission: "teacher_assignment:create" });
+        changed.add(userId);
       }
-      await db.insert(roleAssignments).values({
-        userId,
-        organizationId,
-        roleType: role,
-        scopeType: "section",
-        scopeId: sectionId,
-        expiresAt: wanted,
-        grantedBy: actorUserId,
-      });
-      await db.insert(authzAuditLog).values({
-        organizationId,
-        action: "role_granted",
-        actorUserId,
-        targetUserId: userId,
-        roleType: role,
-        scopeType: "section",
-        scopeId: sectionId,
-        permission: "teacher_assignment:create",
-        details: { via: "teaching_assignment" },
-      });
-      changed = true;
     }
 
-    if (changed) await invalidateUserAuthCache(userId);
+    if (revoke.length > 0) {
+      await db
+        .update(roleAssignments)
+        .set({ revokedAt: new Date(), revokedBy: actorUserId })
+        .where(inArray(roleAssignments.id, revoke));
+    }
+    for (const [until, ids] of expiry) {
+      await db
+        .update(roleAssignments)
+        .set({ expiresAt: until === null ? null : new Date(until) })
+        .where(inArray(roleAssignments.id, ids));
+    }
+    if (grants.length > 0) await db.insert(roleAssignments).values(grants);
+    if (audit.length > 0) await db.insert(authzAuditLog).values(audit);
+    await Promise.all([...changed].map((userId) => invalidateUserAuthCache(userId)));
   }
 
   /**
@@ -219,26 +234,43 @@ export class AssignmentAccessService {
       ...assigned.map((r) => r.sectionId),
       ...granted.map((r) => r.sectionId),
     ]);
-    for (const sectionId of sectionIds) {
-      await this.syncSection(organizationId, userId, sectionId, actorUserId);
-    }
+    await this.syncSections(
+      organizationId,
+      [...sectionIds].map((sectionId) => ({ userId, sectionId })),
+      actorUserId,
+    );
   }
 
-  /** Ends every current assignment a staff member holds (they are leaving). */
-  async endAllForStaff(organizationId: string, staffId: string): Promise<number> {
+  /**
+   * Ends every current assignment a staff member holds (they are leaving, or
+   * moving branch) and takes them off the timetable's periods (ADR-104).
+   */
+  async endAllForStaff(
+    organizationId: string,
+    staffId: string,
+    schoolId: string,
+    actorUserId: string | null,
+  ): Promise<number> {
     const today = todayUtc();
-    const ended = await db
-      .update(STA)
-      .set({ effectiveTo: today })
-      .where(
-        and(
-          eq(STA.organizationId, organizationId),
-          eq(STA.staffId, staffId),
-          assignmentIsCurrent(today),
-        ),
-      )
-      .returning({ id: STA.id });
-    return ended.length;
+    return db.transaction(async (tx) => {
+      const branch = { organizationId, schoolId };
+      const drafts = await lockTimetables(tx, branch);
+      const ended = await tx
+        .update(STA)
+        .set({ effectiveTo: today })
+        .where(
+          and(
+            eq(STA.organizationId, organizationId),
+            eq(STA.staffId, staffId),
+            assignmentIsCurrent(today),
+          ),
+        )
+        .returning({ id: STA.id });
+      for (const draft of drafts) {
+        await takeOffTimetable(tx, branch, draft, { staffId, seat: null, successorId: null }, actorUserId);
+      }
+      return ended.length;
+    });
   }
 }
 

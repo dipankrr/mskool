@@ -35,7 +35,10 @@ export const timetables = pgTable(
     status: timetableStatusEnum().notNull(),
     /** School timings, one section's own days, and sections that sit together. */
     setup: jsonb().$type<TimetableSetupJson>().notNull(),
-    /** Draft only: goes up with every save. A save names the one it was made on. */
+    /**
+     * Draft: goes up with every save, and a save names the one it was made on.
+     * Published: the draft's revision it was copied from.
+     */
     revision: integer().notNull().default(0),
     /** Draft only: the revision last published, so "not published" can be shown. */
     publishedRevision: integer(),

@@ -35,6 +35,8 @@ import {
   assignmentIsCurrent,
   todayUtc,
 } from "./assignment-access.service";
+import { chunks, type Branch, type Tx } from "./timetable-store";
+import { assertNoPeriods, lockTimetables, takeOffTimetable } from "./timetable-teaching";
 
 /**
  * THE TEACHING-ASSIGNMENT LAYER — Phase 2 slice 2.
@@ -111,6 +113,18 @@ const SECTION_SCOPE_COLUMNS = {
 
 const M = classSubjectMappings;
 const STA = sectionTeacherAssignments;
+
+const NOT_CURRENT = "Only current staff can be given classes.";
+const SECTION_RETIRED = "This section is retired. Bring the section back before giving it a teacher.";
+const notOnList = (subject: string) =>
+  `${subject} isn't on this class's subject list this session. Add it to the class first, then choose its teacher.`;
+
+/** "Maths, Science and 2 more" */
+function shortList(names: string[]): string {
+  const all = [...new Set(names)];
+  const shown = all.length > 4 ? [...all.slice(0, 3), `${all.length - 3} more`] : all;
+  return shown.length < 2 ? (shown[0] ?? "") : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}`;
+}
 
 export class AssignmentService {
   // -------------------------------------------------------------------------
@@ -376,6 +390,9 @@ export class AssignmentService {
    */
   async endClassSubjectMapping(scope: DataScope, mappingId: string) {
     return db.transaction(async (tx) => {
+      // The timetable's lock first: a publish going on now must finish before
+      // its periods are counted.
+      if (scope.schoolId) await lockTimetables(tx, { organizationId: scope.organizationId, schoolId: scope.schoolId });
       const [mapping] = await tx
         .select({
           id: classSubjectMappings.id,
@@ -467,6 +484,8 @@ export class AssignmentService {
           );
         }
       }
+
+      await assertNoPeriods(tx, { organizationId: scope.organizationId, schoolId: mapping.schoolId }, mapping);
 
       // Setup only from here: who takes it, its parts, combined settings.
       await tx
@@ -595,7 +614,7 @@ export class AssignmentService {
       throw new ServiceRefusal("NOT_FOUND", "Staff member not found.");
     }
     if (person.status !== "active") {
-      throw new ServiceRefusal("BAD_REQUEST", "Only current staff can be given classes.");
+      throw new ServiceRefusal("BAD_REQUEST", NOT_CURRENT);
     }
     if (input.role === "class_teacher") {
       const [school] = await tx
@@ -637,10 +656,7 @@ export class AssignmentService {
       );
     }
     if (section.status !== "active") {
-      throw new ServiceRefusal(
-        "CONFLICT",
-        "This section is retired. Bring the section back before giving it a teacher.",
-      );
+      throw new ServiceRefusal("CONFLICT", SECTION_RETIRED);
     }
 
     // The year denormalised alongside the section's own — verify the input
@@ -682,10 +698,7 @@ export class AssignmentService {
           ),
         );
       if (!onList) {
-        throw new ServiceRefusal(
-          "BAD_REQUEST",
-          `${subject.name} isn't on this class's subject list this session. Add it to the class first, then choose its teacher.`,
-        );
+        throw new ServiceRefusal("BAD_REQUEST", notOnList(subject.name));
       }
       subjectName = subject.name;
     }
@@ -715,6 +728,145 @@ export class AssignmentService {
       });
     }
     return assignment;
+  }
+
+  /**
+   * Subject teachers for many seats at once, for publishing a timetable
+   * (ADR-104). The same rules as `insertAssignment`, asked of the whole set, so
+   * 300 seats are a handful of statements. A seat someone else filled a moment
+   * ago is left as it is. The caller syncs access after its commit.
+   */
+  async insertSubjectTeachers(
+    tx: Tx,
+    branch: Branch,
+    academicYearId: string,
+    seats: readonly { sectionId: string; subjectId: string; staffId: string }[],
+    actorUserId: string | null,
+    /** Names this batch, so a teacher hears of it once. */
+    batchKey: string,
+  ) {
+    if (seats.length === 0) return [];
+    const ids = (key: "sectionId" | "subjectId" | "staffId") => [...new Set(seats.map((s) => s[key]))];
+    const people = await tx
+      .select({ id: staffTable.id, status: staffTable.status, userId: staffTable.userId })
+      .from(staffTable)
+      .where(
+        and(
+          eq(staffTable.organizationId, branch.organizationId),
+          eq(staffTable.schoolId, branch.schoolId),
+          inArray(staffTable.id, ids("staffId")),
+        ),
+      );
+    const personOf = new Map(people.map((p) => [p.id, p]));
+    const sectionRows = await tx
+      .select({ id: sections.id, name: sections.name, status: sections.status, classId: sections.classId })
+      .from(sections)
+      .where(
+        and(
+          eq(sections.organizationId, branch.organizationId),
+          eq(sections.schoolId, branch.schoolId),
+          eq(sections.academicYearId, academicYearId),
+          inArray(sections.id, ids("sectionId")),
+        ),
+      )
+      .orderBy(asc(sections.id))
+      .for("share");
+    const classNames = new Map(
+      (
+        await tx
+          .select({ id: classes.id, name: classes.name })
+          .from(classes)
+          .where(and(eq(classes.schoolId, branch.schoolId), inArray(classes.id, [...new Set(sectionRows.map((s) => s.classId))])))
+      ).map((c) => [c.id, c.name]),
+    );
+    const sectionOf = new Map(sectionRows.map((s) => [s.id, s]));
+    const subjectNames = new Map(
+      (
+        await tx
+          .select({ id: subjects.id, name: subjects.name })
+          .from(subjects)
+          .where(
+            and(
+              eq(subjects.organizationId, branch.organizationId),
+              eq(subjects.schoolId, branch.schoolId),
+              inArray(subjects.id, ids("subjectId")),
+            ),
+          )
+      ).map((s) => [s.id, s.name]),
+    );
+    const onList = new Set(
+      (
+        await tx
+          .select({ classId: classSubjectMappings.classId, subjectId: classSubjectMappings.subjectId })
+          .from(classSubjectMappings)
+          .where(
+            and(
+              eq(classSubjectMappings.organizationId, branch.organizationId),
+              eq(classSubjectMappings.schoolId, branch.schoolId),
+              eq(classSubjectMappings.academicYearId, academicYearId),
+            ),
+          )
+      ).map((m) => `${m.classId}|${m.subjectId}`),
+    );
+    for (const seat of seats) {
+      const section = sectionOf.get(seat.sectionId);
+      const subjectName = subjectNames.get(seat.subjectId);
+      if (personOf.get(seat.staffId)?.status !== "active") throw new ServiceRefusal("BAD_REQUEST", NOT_CURRENT);
+      if (!section || !subjectName) throw new ServiceRefusal("NOT_FOUND", "That class or subject isn't in this branch.");
+      if (section.status !== "active") throw new ServiceRefusal("CONFLICT", SECTION_RETIRED);
+      if (!onList.has(`${section.classId}|${seat.subjectId}`)) throw new ServiceRefusal("BAD_REQUEST", notOnList(subjectName));
+    }
+
+    const made: (typeof sectionTeacherAssignments.$inferSelect)[] = [];
+    for (const part of chunks(seats)) {
+      made.push(
+        ...(await tx
+          .insert(sectionTeacherAssignments)
+          .values(
+            part.map(({ sectionId, subjectId, staffId }) => ({
+              ...branch,
+              academicYearId,
+              sectionId,
+              subjectId,
+              staffId,
+              role: "subject_teacher" as const,
+              createdBy: actorUserId,
+            })),
+          )
+          .onConflictDoNothing()
+          .returning()),
+      );
+    }
+
+    // One message a teacher, however many classes: nobody's phone should buzz twelve times.
+    const byStaff = new Map<string, typeof made>();
+    for (const row of made) byStaff.set(row.staffId, [...(byStaff.get(row.staffId) ?? []), row]);
+    await notificationService.emitMany(
+      tx,
+      [...byStaff].flatMap(([staffId, rows]) => {
+        const userId = personOf.get(staffId)?.userId;
+        if (!userId || userId === actorUserId) return [];
+        const label = (row: (typeof made)[number]) => {
+          const section = sectionOf.get(row.sectionId)!;
+          return [classNames.get(section.classId), section.name].filter(Boolean).join(" ");
+        };
+        return [
+          {
+            kind: "staff.teaching" as const,
+            ...branch,
+            recipientUserId: userId,
+            sourceId: rows[0]!.id,
+            params: {
+              role: "subject_teacher",
+              section: shortList(rows.map(label)),
+              subject: shortList(rows.map((r) => subjectNames.get(r.subjectId!)!)),
+            },
+            dedupeKey: `staff.teaching:${batchKey}:${staffId}`,
+          },
+        ];
+      }),
+    );
+    return made;
   }
 
   /** The open assignments for a section — "who teaches here now". */
@@ -913,6 +1065,11 @@ export class AssignmentService {
       if (!existing) {
         throw new Error("Assignment not found in this school.");
       }
+      // The timetable's lock before the assignment's, as publishing takes them.
+      const branch = { organizationId, schoolId };
+      const draft = existing.subjectId
+        ? (await lockTimetables(tx, branch)).find((t) => t.academicYearId === existing.academicYearId)
+        : undefined;
 
       // UTC date — the same clock as effective_from's CURRENT_DATE default,
       // so a row's open and close agree on what "today" is.
@@ -934,6 +1091,36 @@ export class AssignmentService {
       if (successor) {
         // Same transaction, same connection — see insertAssignment's comment.
         created = await this.insertAssignment(tx, scope, successor, actorUserId);
+      }
+
+      // ADR-104: their periods stay in the timetable, without them. Not if the
+      // same teacher still holds this seat (a substitute's dates changed).
+      if (draft && existing.subjectId) {
+        const seat = { sectionId: existing.sectionId, subjectId: existing.subjectId };
+        const holds = await tx
+          .select({ id: sectionTeacherAssignments.id })
+          .from(sectionTeacherAssignments)
+          .where(
+            and(
+              eq(sectionTeacherAssignments.organizationId, organizationId),
+              eq(sectionTeacherAssignments.schoolId, schoolId),
+              eq(sectionTeacherAssignments.sectionId, seat.sectionId),
+              eq(sectionTeacherAssignments.subjectId, seat.subjectId),
+              eq(sectionTeacherAssignments.staffId, existing.staffId),
+              assignmentIsCurrent(),
+            ),
+          )
+          .limit(1);
+        if (holds.length === 0) {
+          const takesOver = created?.sectionId === seat.sectionId && created.subjectId === seat.subjectId;
+          await takeOffTimetable(
+            tx,
+            branch,
+            draft,
+            { staffId: existing.staffId, seat, successorId: takesOver ? created!.staffId : null },
+            actorUserId,
+          );
+        }
       }
 
       return { closed: closed[0], successor: created ?? null };

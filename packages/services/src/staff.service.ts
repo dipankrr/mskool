@@ -297,7 +297,7 @@ export class StaffService {
     if (row && leaving) {
       // Their classes end today (gaps show for the office to fill), then the
       // login goes and every grant with it.
-      await assignmentAccessService.endAllForStaff(scope.organizationId, staffId);
+      await assignmentAccessService.endAllForStaff(scope.organizationId, staffId, row.schoolId, actorUserId);
       await staffLoginService.switchOff(scope.organizationId, staffId, actorUserId);
       await db
         .update(staffPendingRoles)
@@ -444,7 +444,7 @@ export class StaffService {
       .where(and(eq(schools.id, toSchoolId), eq(schools.organizationId, organizationId)));
     if (!target) throw new Error("That branch is not in this organisation.");
 
-    await assignmentAccessService.endAllForStaff(organizationId, staffId);
+    await assignmentAccessService.endAllForStaff(organizationId, staffId, row.schoolId, actorUserId);
     const now = new Date();
     if (row.userId) {
       // Every grant made below the org level, at or under the old branch.
