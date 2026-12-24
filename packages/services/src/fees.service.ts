@@ -14,7 +14,7 @@ import {
   type LineFrequency,
   type PeriodOption,
 } from "./fees-maths";
-import { assertSessionOpen, cancelIfStillAway, feesBillingService } from "./fees-billing.service";
+import { assertSessionOpen, cancelIfStillAway, feesBillingService, lockFeeRecord } from "./fees-billing.service";
 import { todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
 import { notificationService } from "./notify/notification.service";
@@ -1128,10 +1128,12 @@ export class FeesService {
           schoolId,
           createdBy: actorId,
         })
+        // Started by someone else in the same moment.
+        .onConflictDoNothing()
         .returning();
 
       if (!subscription) {
-        throw new Error("Failed to create subscription.");
+        throw refuse("CONFLICT", "This student is already on this service.");
       }
 
       // Coming back to a service: its cancelled months in the new window are
@@ -1146,6 +1148,7 @@ export class FeesService {
           ),
         );
       if (assignment) {
+        await lockFeeRecord(tx, assignment.id);
         const back = await tx
           .update(feeInstallments)
           .set({
@@ -1234,6 +1237,7 @@ export class FeesService {
           ),
         );
       if (assignment) {
+        await lockFeeRecord(tx, assignment.id);
         await tx
           .update(feeInstallments)
           .set({ paymentStatus: "cancelled", cancelReason: "service_stopped", cancelledAt: new Date() })
@@ -1272,6 +1276,7 @@ export class FeesService {
     const schoolId = requireSchoolId(scope);
 
     return db.transaction(async (tx) => {
+      await lockFeeRecord(tx, assignmentId);
       const [assignment] = await tx
         .select()
         .from(studentFeeAssignments)
@@ -1291,11 +1296,16 @@ export class FeesService {
           feeHeadId: feeInstallments.feeHeadId,
           periodKey: feeInstallments.periodKey,
           amount: feeInstallments.amount,
+          discountAmount: feeInstallments.discountAmount,
           paidAmount: feeInstallments.paidAmount,
           paymentStatus: feeInstallments.paymentStatus,
         })
         .from(feeInstallments)
-        .where(eq(feeInstallments.studentFeeAssignmentId, assignment.id));
+        .where(eq(feeInstallments.studentFeeAssignmentId, assignment.id))
+        // Locked, so a payment landing now is either seen here (and its due left
+        // out) or waits and finds the lower amount.
+        .orderBy(asc(feeInstallments.id))
+        .for("update");
 
       const frozen = new Set(
         existing
@@ -1329,7 +1339,25 @@ export class FeesService {
       for (const row of existing) {
         amounts.set(concessionKey(row.feeHeadId, row.periodKey), toCents(row.amount));
       }
-      const coveredTotal = coveredPeriods.reduce((acc, key) => acc + (amounts.get(key) ?? 0n), 0n);
+      // What earlier concessions and discounts leave on each due. A second
+      // concession can only take from that, and what it records is what it took.
+      const before = concessionShares(
+        await feesBillingService.concessionRulesOf(tx, assignment.id),
+        [...amounts.entries()].map(([key, amountCents]) => ({ key, amountCents })),
+      );
+      const discountOf = new Map(
+        existing.map((row) => [concessionKey(row.feeHeadId, row.periodKey), toCents(row.discountAmount)]),
+      );
+      const room = new Map(
+        coveredPeriods.map((key) => {
+          const left = (amounts.get(key) ?? 0n) - (before.get(key) ?? 0n) - (discountOf.get(key) ?? 0n);
+          return [key, left > 0n ? left : 0n] as const;
+        }),
+      );
+      const coveredTotal = [...room.values()].reduce((acc, left) => acc + left, 0n);
+      if (coveredTotal === 0n) {
+        throw refuse("CONFLICT", "Earlier concessions already cover those dues in full.");
+      }
       const valueCents = toCents(input.value);
       if (input.calculationType === "flat" && valueCents > coveredTotal) {
         throw refuse(
@@ -1341,11 +1369,19 @@ export class FeesService {
         throw refuse("BAD_REQUEST", "A percentage concession can be at most 100%.");
       }
 
+      // A flat amount is spread over what is left; a percentage is of the fee
+      // itself, and stops at what is left.
       const split = concessionShares(
         [{ calculationType: input.calculationType, valueCents, coveredPeriods }],
-        coveredPeriods.map((key) => ({ key, amountCents: amounts.get(key) ?? 0n })),
+        coveredPeriods.map((key) => ({
+          key,
+          amountCents: (input.calculationType === "flat" ? room : amounts).get(key) ?? 0n,
+        })),
       );
-      const appliedCents = [...split.values()].reduce((acc, part) => acc + part, 0n);
+      const appliedCents = [...split].reduce((acc, [key, part]) => {
+        const left = room.get(key) ?? 0n;
+        return acc + (part < left ? part : left);
+      }, 0n);
       // A flat amount's split is fixed now, so later price changes can't move it.
       const coveredShares =
         input.calculationType === "flat"
@@ -1428,6 +1464,7 @@ export class FeesService {
         .from(studentFeeAssignments)
         .where(eq(studentFeeAssignments.id, concession.studentFeeAssignmentId));
       if (owner) await assertSessionOpen(tx, owner.academicYearId);
+      await lockFeeRecord(tx, concession.studentFeeAssignmentId);
       await feesBillingService.recomputeAssignmentConcessions(
         scope,
         concession.studentFeeAssignmentId,

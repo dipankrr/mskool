@@ -743,11 +743,22 @@ export function periodSpanOf(
 /**
  * True when a period lies wholly inside one of the spans the student was away
  * (left, or billing paused). Back for any part of a period means it is owed.
- * A span with no end runs on for ever.
+ * A span with no end runs on for ever. Spans that touch are one absence: left
+ * on the day billing was paused, or paused then cancelled, the student was never
+ * back in between.
  */
 export function wholeInsideAway(
   span: { startDate: string; endDate: string },
   away: { from: string; to: string | null }[],
 ): boolean {
-  return away.some((r) => r.from < span.startDate && (r.to === null || span.endDate < r.to));
+  const joined: { from: string; to: string | null }[] = [];
+  for (const r of [...away].sort((a, b) => a.from.localeCompare(b.from))) {
+    const last = joined.at(-1);
+    if (last && (last.to === null || r.from <= last.to)) {
+      if (last.to !== null && (r.to === null || r.to > last.to)) last.to = r.to;
+    } else {
+      joined.push({ ...r });
+    }
+  }
+  return joined.some((r) => r.from < span.startDate && (r.to === null || span.endDate < r.to));
 }

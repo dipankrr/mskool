@@ -169,6 +169,21 @@ export async function lockSessionRow(exec: Executor, academicYearId: string) {
   return year;
 }
 
+/**
+ * One change at a time to what a student is billed. The dues run, leaving,
+ * rejoining, pausing, concessions and services all read a fee record and then
+ * write its dues; without this, the hourly run could create months for a student
+ * being marked left in the same second. Take it before reading the record. It
+ * doesn't block payments, which lock the dues themselves.
+ */
+export async function lockFeeRecord(exec: Executor, assignmentId: string) {
+  await exec
+    .select({ id: studentFeeAssignments.id })
+    .from(studentFeeAssignments)
+    .where(eq(studentFeeAssignments.id, assignmentId))
+    .for("no key update");
+}
+
 export type DueCancelReason =
   | "staff"
   | "left"
@@ -507,10 +522,10 @@ export async function cancelIfStillAway(
     if (!span || due.periodKey === "once") continue;
     const reason: DueCancelReason | null = wholeInsideAway(span, left)
       ? "left"
-      : wholeInsideAway(span, row.pauses)
-        ? "paused"
-        : row.status === "cancelled"
-          ? "record_cancelled"
+      : row.status === "cancelled"
+        ? "record_cancelled"
+        : wholeInsideAway(span, [...left, ...row.pauses])
+          ? "paused"
           : null;
     if (reason) again.set(reason, [...(again.get(reason) ?? []), due.id]);
   }
@@ -580,7 +595,7 @@ export async function cancelReopenedForTimeAway(
     if (row.enrollment.leftOn) leaving.push({ from: row.enrollment.leftOn, to: null });
     const reason: DueCancelReason | null = wholeInsideAway(period, leaving)
       ? "left"
-      : wholeInsideAway(period, row.pauses)
+      : wholeInsideAway(period, [...leaving, ...row.pauses])
         ? "paused"
         : null;
     if (!reason) continue;
@@ -1440,7 +1455,11 @@ export class FeesBillingService {
     assignmentId: string,
     exec: Executor = db,
     options: { through?: string | "all" } = {},
-  ) {
+  ): Promise<{ inserted: number; through: string | null }> {
+    if (exec === db) {
+      return db.transaction((tx) => this.generateInstallments(scope, assignmentId, tx, options));
+    }
+    await lockFeeRecord(exec, assignmentId);
     const schoolId = requireSchoolId(scope);
     const through = this.resolveThrough(options.through);
 
@@ -1490,7 +1509,14 @@ export class FeesBillingService {
       [...amounts.entries()].map(([key, amountCents]) => ({ key, amountCents })),
     );
 
-    const due = through ? plan.filter((d) => d.dueDate <= through) : plan;
+    // Only what isn't there yet. The insert below would skip a period already
+    // created, but the database checks a row before it looks for the conflict: a
+    // concession worked out on the old price of a created due, on a schedule since
+    // made cheaper, was refused, and with it every later month for that student.
+    const exists = new Set(created.map((row) => concessionKey(row.feeHeadId, row.periodKey)));
+    const due = plan.filter(
+      (d) => !exists.has(concessionKey(d.feeHeadId, d.periodKey)) && (!through || d.dueDate <= through),
+    );
     if (due.length === 0) return { inserted: 0, through };
 
     const floor = await this.notLateBefore(exec, assignment);
@@ -1545,6 +1571,7 @@ export class FeesBillingService {
     exec?: Tx,
   ): Promise<{ recomputed: true }> {
     const run = async (tx: Tx) => {
+      await lockFeeRecord(tx, assignmentId);
       const [assignment] = await tx
         .select()
         .from(studentFeeAssignments)
@@ -1698,10 +1725,15 @@ export class FeesBillingService {
               originAcademicYearId: originId,
               createdBy: actorId,
             })
+            // Entered by someone else in the same moment.
+            .onConflictDoNothing()
             .returning();
 
       if (!balance) {
-        throw new Error("Failed to record opening balance.");
+        throw refuse(
+          "CONFLICT",
+          "This student already has previous dues recorded. Cancel that entry to correct it.",
+        );
       }
 
       await tx.insert(financialTransactions).values({
@@ -2056,6 +2088,7 @@ export class FeesBillingService {
     // A closed session's fees are frozen: the student can still be marked left
     // (say, not promoted), and nothing in that session changes.
     if ((await lockSessionRow(exec, assignment.academicYearId))?.status === "closed") return;
+    await lockFeeRecord(exec, assignment.id);
     await cancelDuesStartingAfter(exec, assignment, leftOn, "left");
   }
 
@@ -2072,6 +2105,7 @@ export class FeesBillingService {
     if (!assignment) return;
     // Rejoining after the session closed changes nothing in it.
     if ((await lockSessionRow(exec, assignment.academicYearId))?.status === "closed") return;
+    await lockFeeRecord(exec, assignment.id);
     await reopenDuesCancelledFor(exec, assignment, "left", todayInIst());
     await this.generateInstallments(scope, assignment.id, exec);
   }
@@ -2176,8 +2210,9 @@ export class FeesBillingService {
    *   the never-paid dues of periods that start after today. Restoring ends the
    *   span: periods wholly inside it are not owed (decision 9); a period the
    *   student is back for any part of is reopened or created.
-   * - Cancel: cancels, as "record_cancelled", the never-paid dues of periods
-   *   that start after today. Restoring reopens those still ahead.
+   * - Cancel: the same, as "record_cancelled". It is remembered as time away
+   *   too, so what is owed after restoring doesn't depend on whether the months
+   *   in between happened to be created before it was cancelled.
    */
   async setAssignmentStatus(
     scope: DataScope,
@@ -2203,10 +2238,11 @@ export class FeesBillingService {
       const today = todayInIst();
 
       let pauses = current.pauses;
-      if (current.status === "suspended") {
+      if (status === "active") {
         pauses = pauses.map((p) => (p.to === null ? { ...p, to: today } : p));
+      } else if (!pauses.some((p) => p.to === null)) {
+        pauses = [...pauses, { from: today, to: null }];
       }
-      if (status === "suspended") pauses = [...pauses, { from: today, to: null }];
 
       const [assignment] = await tx
         .update(studentFeeAssignments)

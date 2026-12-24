@@ -8,6 +8,7 @@ import {
   feesDashboardService,
   feesIntegrityService,
   feesService,
+  feesSessionService,
   organizationService,
   periodSpanOf,
   portalFeesService,
@@ -229,7 +230,7 @@ async function makeSchool(seed: number, rand: () => number) {
     );
     kids.push({ id: s.id, enrollmentId: e.id, assignmentId: assignment.id, busId: null });
   };
-  return { orgId: org.id, schoolId: school.id, scope, yearId, oldYearId, adminId: admin.id, heads, lineIds, rule, kids, kid };
+  return { orgId: org.id, schoolId: school.id, scope, yearId, oldYearId, adminId: admin.id, heads, lineIds, rule, kids, kid, year };
 }
 type World = Awaited<ReturnType<typeof makeSchool>>;
 
@@ -708,6 +709,18 @@ describe("a small school at random", () => {
           },
         ],
       };
+      // Two people doing two things to one student at the same instant.
+      const alone = Object.keys(actions).filter((n) => !["advance", "payThenUndo", "twoCashiers", "joiner"].includes(n));
+      actions.together = [
+        5,
+        async (kid) => {
+          const pair = [pick(alone) ?? "leave", pick(alone) ?? "payBasket"];
+          steps.push(`  ${pair.join(" + ")}`);
+          const both = await Promise.allSettled(pair.map((n) => actions[n]?.[1](kid)));
+          const crash = both.find((x) => x.status === "rejected" && !isRefusal(x.reason));
+          if (crash?.status === "rejected") throw crash.reason;
+        },
+      ];
       const names = Object.keys(actions);
       const weight = sum(names, (n) => actions[n]?.[0] ?? 0);
       const choose = () => {
@@ -737,6 +750,51 @@ describe("a small school at random", () => {
         const breaks = [...(await rowBreaks(w, name === "advance")), ...(i % 6 === 5 || i === STEPS - 1 ? await screenBreaks(w) : [])];
         if (breaks.length) throw new Error(`BROKEN ${breaks.join("\nBROKEN ")}\n${why()}`);
       }
+
+      // The year ends: every rupee still owed moves into the next session, once.
+      on("2027-04-05");
+      steps.push("year ends");
+      for (const kid of w.kids) {
+        for (const p of (await paymentsOf(kid.id)).filter((x) => x.paymentStatus === "pending")) {
+          await feesCollectionService.clearPayment(w.scope, { paymentId: p.id, reason: "year end" }, w.adminId);
+        }
+      }
+      const nextYearId = await w.year("2027-28", "2027-04-01", "2028-03-31", false);
+      await academicService.setCurrentAcademicYear(w.scope, nextYearId);
+      const oweNow = async (kid: Kid, yearId: string) =>
+        sum((await openDues(kid)).filter((d) => d.academicYearId === yearId), leftOf) +
+        sum(
+          (await db.select().from(openingBalances).where(eq(openingBalances.studentId, kid.id))).filter(
+            (b) => b.academicYearId === yearId && isOpen({ paymentStatus: b.status }),
+          ),
+          (b) => c(b.amount) - c(b.paidAmount),
+        );
+      const owed = await Promise.all(w.kids.map((k) => oweNow(k, w.yearId)));
+      await feesSessionService.closeSession(w.scope, w.yearId, w.adminId);
+      const check = async (what: string, want: number[]) => {
+        const got = await Promise.all(w.kids.map((k) => oweNow(k, nextYearId)));
+        if (JSON.stringify(got) !== JSON.stringify(want)) {
+          throw new Error(`BROKEN ${what}: next session owes ${got.map(r).join(", ")}, should owe ${want.map(r).join(", ")}\n${why()}`);
+        }
+        const bad = await feesIntegrityService.check({ schoolId: w.schoolId });
+        if (bad.length) throw new Error(`BROKEN ${what}: ${bad.map((b) => b.message).join("; ")}\n${why()}`);
+      };
+      await check("close", owed);
+      // A receipt falls through after the close: what it settled is owed again now.
+      for (const [k, kid] of w.kids.entries()) {
+        const p = await cleared(kid);
+        if (!p) continue;
+        const before = await openDues(kid);
+        const beforeBal = await db.select().from(openingBalances).where(and(eq(openingBalances.studentId, kid.id), eq(openingBalances.academicYearId, w.yearId)));
+        steps.push(`reverse ${p.receiptNumber} Kid${k} after closing`);
+        await feesCollectionService.reversePayment(w.scope, { paymentId: p.id, reason: "late" }, w.adminId).catch((e: unknown) => {
+          if (!isRefusal(e)) throw e;
+        });
+        const afterBal = await db.select().from(openingBalances).where(and(eq(openingBalances.studentId, kid.id), eq(openingBalances.academicYearId, w.yearId)));
+        const paidOf = (rows: typeof beforeBal) => sum(rows.filter((b) => b.status !== "cancelled"), (b) => c(b.paidAmount));
+        owed[k] = (owed[k] ?? 0) + sum(await openDues(kid), leftOf) - sum(before, leftOf) + paidOf(beforeBal) - paidOf(afterBal);
+      }
+      await check("reversed after close", owed);
     }, 600_000);
   }
 });

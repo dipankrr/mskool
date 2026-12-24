@@ -35,6 +35,7 @@ const w = {} as {
   tuitionId: string;
   labId: string;
   structureId: string;
+  tuitionLineId: string;
 };
 const on = (date: string) => {
   vi.setSystemTime(new Date(`${date}T00:30:00.000Z`));
@@ -116,7 +117,9 @@ beforeAll(async () => {
   await feesBillingService.setSessionSettings(w.scope, w.yearId, { dueDay: 10 });
   const structure = await feesService.createFeeStructure(w.scope, { academicYearId: w.yearId, classId: w.classId, name: "Six" }, w.adminId);
   w.structureId = structure.id;
-  await feesService.createFeeStructureLine(w.scope, structure.id, { feeHeadId: w.tuitionId, frequency: "monthly", amount: "1000.00" });
+  w.tuitionLineId = (
+    await feesService.createFeeStructureLine(w.scope, structure.id, { feeHeadId: w.tuitionId, frequency: "monthly", amount: "1000.00" })
+  ).id;
   await feesService.createLateFeeRule(
     w.scope,
     { gracePeriodDays: 5, calculationType: "flat", value: "50.00", applyPer: "month", effectiveFrom: S.start } as Parameters<
@@ -329,6 +332,93 @@ describe("two things at the same moment", () => {
     expect(out.filter((x) => x.status === "fulfilled")).toHaveLength(1);
     await clean(k.id);
     expect(cents((await dueOf(k.id, "2026-04")).paidAmount)).toBe(0);
+  }, 60_000);
+});
+
+describe("concessions on top of each other", () => {
+  it("a second one records only what it really takes off", async () => {
+    const k = await kid("Stack");
+    await all(k);
+    const add = (calculationType: string, value: string) =>
+      feesService.createConcession(
+        w.scope,
+        k.assignmentId,
+        { concessionType: "other", calculationType, value, feeHeadId: w.tuitionId, validFrom: S.start } as Parameters<typeof feesService.createConcession>[2],
+        w.adminId,
+      );
+    const onDues = async () => (await duesOf(k.id)).reduce((a, d) => a + cents(d.concessionAmount), 0);
+    const ten = await add("percentage", "10.00");
+    expect(cents(ten.concessionAmount)).toBe(120000);
+    await expect(add("flat", "11000.00")).rejects.toThrow(/10800\.00/);
+    const flat = await add("flat", "10000.00");
+    expect(cents(flat.concessionAmount)).toBe(1000000);
+    expect(await onDues()).toBe(1120000);
+    const rest = await add("percentage", "50.00");
+    expect(cents(rest.concessionAmount)).toBe(80000);
+    expect(await onDues()).toBe(1200000);
+    await expect(add("percentage", "5.00")).rejects.toThrow(/already cover/);
+  }, 60_000);
+});
+
+describe("the dues run and staff at the same moment", () => {
+  it("never bills a student being marked left, or paused, right then", async () => {
+    for (let i = 0; i < 8; i++) {
+      const k = await kid(`Run${i}`);
+      on("2026-06-10");
+      const out = await Promise.allSettled([
+        feesBillingService.generateInstallments(w.scope, k.assignmentId, db, { through: "all" }),
+        i % 2
+          ? feesBillingService.setAssignmentStatus(w.scope, k.assignmentId, "suspended")
+          : enrollmentService.leaveEnrollment(w.scope, w.adminId, k.enrollmentId, { to: "withdrawn", leftOn: "2026-06-10" }),
+        feesBillingService.generateInstallments(w.scope, k.assignmentId, db, { through: "all" }),
+      ]);
+      for (const x of out) if (x.status === "rejected") throw x.reason;
+      expect((await duesOf(k.id)).filter((d) => d.periodKey > "2026-06" && d.paymentStatus !== "cancelled")).toEqual([]);
+      on(S.start);
+    }
+  }, 120_000);
+});
+
+describe("the monthly run keeps going", () => {
+  it("a price cut after a full concession doesn't stop later months being billed", async () => {
+    const k = await kid("PriceCut");
+    await feesService.createConcession(
+      w.scope,
+      k.assignmentId,
+      { concessionType: "other", calculationType: "percentage", value: "100.00", validFrom: S.start } as Parameters<typeof feesService.createConcession>[2],
+      w.adminId,
+    );
+    await feesService.updateFeeStructureLine(w.scope, w.tuitionLineId, { amount: "800.00" });
+    try {
+      await feesBillingService.generateInstallments(w.scope, k.assignmentId, db, { through: "2026-05-31" });
+      expect((await dueOf(k.id, "2026-05")).amount).toBe("800.00");
+      expect((await dueOf(k.id, "2026-04")).amount).toBe("1000.00");
+    } finally {
+      await feesService.updateFeeStructureLine(w.scope, w.tuitionLineId, { amount: "1000.00" });
+    }
+  }, 60_000);
+
+  it("a record cancelled and restored owes the same whether or not its months were made ahead", async () => {
+    const live = async (id: string) => (await duesOf(id)).filter((d) => d.paymentStatus !== "cancelled").map((d) => d.periodKey).sort();
+    const ends: string[][] = [];
+    for (const ahead of [true, false]) {
+      const k = await kid(`Cancel${ahead}`);
+      if (ahead) await all(k);
+      on("2026-06-10");
+      if (!ahead) await feesBillingService.generateInstallments(w.scope, k.assignmentId, db);
+      await feesBillingService.setAssignmentStatus(w.scope, k.assignmentId, "suspended");
+      on("2026-07-15");
+      await feesBillingService.setAssignmentStatus(w.scope, k.assignmentId, "cancelled");
+      on("2026-09-20");
+      await feesBillingService.setAssignmentStatus(w.scope, k.assignmentId, "active");
+      await all(k);
+      ends.push(await live(k.id));
+      on(S.start);
+    }
+    expect(ends[0]).toEqual(ends[1]);
+    expect(ends[0]).not.toContain("2026-07");
+    expect(ends[0]).not.toContain("2026-08");
+    expect(ends[0]).toContain("2026-09");
   }, 60_000);
 });
 
