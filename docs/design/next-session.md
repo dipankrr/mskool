@@ -59,8 +59,8 @@ each shows what is left.
 - Concessions **don't** follow by themselves. The screen lists who had one last year with a tick
   to give it again: many are decided year by year, and a free one nobody noticed costs money.
 - Bus and other services: ticked to continue, at the new session's price.
-- Money paid ahead for April is not possible before the new session has a plan and has started
-  billing; this doesn't change.
+- Money for April can be taken before 1 April, once the new session has a plan and has started
+  billing (ADR-107).
 - The new session can be made current before 1 April. Its April dues are made when billing starts.
 
 ## Fees check gains a line

@@ -47,6 +47,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **Admit cards and Print (ADR-077)**: built 2026-11-20 from `docs/design/mobile/prototype/print-admit-cards.html`; walked on the emulator as admin (list, Print sheet, dues day, one student, exam picker, menu, Android print preview of card + notice with UPI QR). Not walked: Collect then back (the paid message), a teacher-only login, an "All sections" print, a real printer, iOS. Instruction text per exam and seat numbers not built.
 - **Cleanup**: `apps/mobile/src/screens/more/showcase-card.tsx` is no longer used. It carries an owner edit, so it was left in place.
 
+- **Fees check themselves (ADR-107, `docs/design/fee-rules.md` section 12)**: built on `fix/fees-audit`, not pushed. Migrations 0097 and 0098 are not on the shared database. Open: the email key and address in production, the hourly job, then `FEES_CHECK_ON_SAVE=block` after a few quiet weeks.
 - **Fees hardening (ADR-082, `docs/design/fee-rules.md`)**: built. Open: set `CRON_SECRET` and the daily cron-job.org call in production; "change from a chosen month" (frequency, moving students to another structure); prorating the rejoin month; an online payment after a close tries the closed year (no gateway live); performance (sweep lease heartbeat, parallel dashboard queries, day book and cheque filters in SQL, search index).
 
 ### Not checked on a device

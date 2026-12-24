@@ -311,11 +311,11 @@ is not true (R1). It gets corrected when the fix is decided.
 | Rule | Now | How |
 |---|---|---|
 | R1 one charge per month | Holds | Frequency locked once a line has dues; session start can't move after billing. Checked. |
-| R2 only what the schedule says | Unchecked | Unchanged. |
+| R2 only what the schedule says | Holds | Checked daily by the second calculation (section 12.2). |
 | R3 nothing for time away | Holds | Services skip time away; pauses are spans. A refund, bounce or reversal that reopens a due for time away cancels it ("left" or "paused"), or writes off the rest if part is still paid. Checked by the tests. |
-| R4 nothing goes missing | Holds | Cancel reasons; rejoin, restore and services reopen their own. |
+| R4 nothing goes missing | Holds | Cancel reasons; rejoin, restore and services reopen their own. Closing a session bills what the hourly run had not. Checked daily (12.2). |
 | R5, R7, R8, R10, R13, R14, R16, R18, R19 | Hold | Unchanged; R7, R10, R18 are checked. |
-| R6 concessions exact | Holds | A flat split is fixed when granted; dropping a period it covers is refused. |
+| R6 concessions exact | Holds | A flat split is fixed when granted; dropping a period it covers is refused. Checked daily (12.2). |
 | R9 paid matches records | Holds | Checked, refunds worked out in the service's order (newest due first). |
 | R11 a payment adds up | Holds | Checked (old dev rows may still break the late-fee half). |
 | R12 a retry never pays twice | Holds | The one-off path compares the amount. |
@@ -394,3 +394,61 @@ the whole change. What they found, now fixed:
 Known and left: an online payment after a close would try the closed year's dues (no
 gateway is live). Money already paid for time away stays paid until staff refund it.
 
+## 12. The checks (ADR-107, 2026-12-25)
+
+### 12.1 On every save
+
+Every write that changes fees goes through `moneySave` (`fees-guard.ts`): one transaction
+that names the students it touched. Just before it commits, the rules in
+`fees-integrity.service.ts` run on those students only.
+
+| `FEES_CHECK_ON_SAVE` | What a broken rule does |
+|---|---|
+| `watch` (default) | The save goes through. The problem is recorded and mailed to us. |
+| `block` | The save is undone and refused, unless the same problem was there before it. |
+| `off` | Nothing is checked. |
+
+- An old mismatch never blocks or blames a new payment.
+- If the check fails or takes over 5 seconds, only the check is dropped. The payment is saved.
+- Integration tests run in `block`, so a check that cries wolf fails the tests.
+- Cost, measured on 300 students with 12 dues each: about 10 ms beside the database, 120 to
+  180 ms with the database 30 ms away.
+
+### 12.2 A second calculation, once a day
+
+`fees-second-look.service.ts` works out what each student should have been charged from the
+plan, the dates and the concessions, and compares. It shares no code with the biller, so a
+mistake there can't hide itself. It covers R4 (a due missing or wrongly cancelled; only for
+active schools on automatic), R2 (a price the plan never had) and R6 (a concession that isn't
+what was granted). It only reads.
+
+### 12.3 Who is told
+
+Problems go to `fee_alerts` and are mailed to `ALERT_EMAIL_TO` (us, never the school) once
+each, and again if one comes back. The hourly job also says so if it stops running: the next
+save that notices sends it.
+
+### 12.4 Rules that got looser
+
+- **A payment can be dated before the session starts.** April's fees can be taken in March.
+  It shows in the new session and in the day book of the day it was taken.
+- **The rest of a part-paid due can be waived**, and any waiver can be undone with a reason.
+- **The same amount for the same student within 15 minutes asks first**: "Take it again?"
+  A yes saves it. The one-off "charge and pay" doesn't ask.
+
+### 12.5 What reading the code found
+
+- **Closing a session lost months never charged.** On automatic they are charged and carried
+  forward. When billing is paused, staff are told how much and asked.
+- **A No Dues paper ignored** money still owed in an earlier open session, a cheque waiting
+  there, and months not charged yet. It is refused for all three.
+- **Changing how often a line is charged** could race the hourly run and leave both. It waits now.
+- **A withdrawn concession stayed on a month** whose payment was undone, or that was cancelled
+  and came back, until some other concession changed. It comes off at once, as the screen promises
+  (found by a random school).
+- **Billing started after a session had ended** dates its dues late, and closing missed them.
+- **The web Ledger** didn't take off fees written off for time away.
+
+Known and left: "Today collected" and the overview are per session, so April's money taken in
+March is not in this session's figures. The day book has it. A concession given while a student is
+away skips the months cancelled for that. Concessions never cover services; the screen says so.

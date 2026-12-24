@@ -4708,3 +4708,31 @@ needs a stand-in without being made a teacher of the section, which would open i
 list, and has to be ended. A second table for stand-ins: two places to ask one question.
 
 **Not done.** Requests from the web; iOS and a real phone are not walked.
+
+## ADR-107 - Fees check themselves: on every save, and by a second calculation each day
+
+**Status:** built 2026-12-25 on `fix/fees-audit`. Migrations 0097 and 0098 are **not** on the shared database.
+
+**Context.** Real schools will put real money through this. The daily check (ADR-082) finds a
+problem up to a day late, and it only asks whether the books agree with each other: a due that was
+never made, or made at the wrong price, agrees with itself.
+
+**Decision.**
+
+- **Every fee write goes through `moneySave`** (`fees-guard.ts`). It checks the students the save
+  touched, inside the same transaction. It starts in `watch`; `FEES_CHECK_ON_SAVE=block` makes a save
+  that breaks a rule fail. A problem that was already there never blocks, and a check that fails or
+  is slow never costs a payment.
+- **A second calculation runs once a day**, written apart from the biller on purpose. Don't make the
+  two share code: the point is that they can disagree.
+- **Alerts go to us by email, never to the school** (`fee_alerts`, `RESEND_API_KEY`,
+  `ALERT_EMAIL_TO`, `ALERT_EMAIL_FROM`).
+- **Questions are refusals with a fixed ending** (`@repo/contracts/fee-questions`): the server says no
+  with a question, the app shows it, and a yes sends the same request with one flag.
+- **A payment may be dated before its session starts**, a part-paid due may be waived, a waiver may
+  be undone, and closing a session first charges what was never charged.
+- **Fee tests run on every push**, on a throwaway Postgres in CI.
+
+**Consequences.** A new fee write must use `moneySave` and name its students, or nothing checks it.
+A new fee rule goes in the save check if stored rows can show it, and in the second calculation if it
+is about what should exist. Rules: `docs/design/fee-rules.md` section 12.
