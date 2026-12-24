@@ -102,6 +102,29 @@ export function emptyAdmissionForm(admissionDate: string): AdmissionForm {
   };
 }
 
+/** What a website enquiry already told us. Never writes over something typed. */
+export function fromEnquiry(
+  form: AdmissionForm,
+  enquiry: { parentName: string; phone: string; childName: string | null; className: string | null },
+  classes: { id: string; name: string }[],
+): AdmissionForm {
+  const words = (enquiry.childName ?? "").trim().split(/\s+/).filter(Boolean);
+  const named = Boolean(form.firstName || form.middleName || form.lastName);
+  const wanted = enquiry.className?.trim().toLowerCase();
+  return {
+    ...form,
+    ...(named
+      ? {}
+      : {
+          firstName: words[0] ?? "",
+          middleName: words.slice(1, -1).join(" "),
+          lastName: words.length > 1 ? words[words.length - 1]! : "",
+        }),
+    classId: form.classId ?? classes.find((c) => c.name.trim().toLowerCase() === wanted)?.id ?? null,
+    parent: blank(form.parent) ? { ...form.parent, name: enquiry.parentName, phone: enquiry.phone } : form.parent,
+  };
+}
+
 const PHONE = /^\d{10}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

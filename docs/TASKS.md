@@ -88,6 +88,12 @@ What is still open, one line each. Last checked against git and the code on 2026
 - Walked in the browser: every step from empty to published, sub-page, `ujjwal.localhost` on the dev
   server and on a production build, two tabs clashing, slow saves, phone width, English and Bangla.
 - Found by walking: two saves waiting on a slow one went out together and clashed with each other.
+- Second pass, same day: Undo after removing a photo lost the photo (files let go now wait a day for the
+  sweeper, and a save takes one back); publishing skipped the "someone else changed this" check and the next
+  save then wrote over them; publish and unpublish no longer count as edits; a busy API (429) showed "no such
+  school"; changing an enquiry's status threw away a note being typed. "Admit student" on an enquiry now fills
+  the admission form and marks the enquiry admitted after the save (that last step not walked: it would add a
+  real student). The Enquiries button counts new ones.
 
 **PLAY STORE: PRIVACY AND DELETE ACCOUNT LINKS, 2026-12-19.** `components/legal-links.tsx`, under the staff account popup and the family Profile screen; both open mskool.in pages, nothing is deleted in the app (9a37a6f). **Gates:** mobile check-types, lint on the touched files, jest 986; `@repo/site` check-types fails here on a missing `@emnapi/runtime`, and older test files in `@repo/trpc` do not type check. **Seen:** the staff popup in the web preview. **Not seen:** the family Profile screen, a phone build.
 

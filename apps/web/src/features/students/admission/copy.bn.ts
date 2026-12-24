@@ -7,6 +7,7 @@ export const admissionCopyBn: Translation<AdmissionCopyEn> = {
   title: "স্টুডেন্ট ভর্তি",
   subtitle: "সেভ করতে শুধু উপরের কার্ডটা লাগবে। নিচের সব পরে দিলেও চলবে।",
   back: "স্টুডেন্ট",
+  fromEnquiry: (parent) => `ওয়েবসাইটে ${parent} যা লিখেছেন তা থেকে ভরা হয়েছে। নাম আর বাবা না মা, দেখে নিন।`,
   needsBranch: "আগে উপরের বার থেকে ব্রাঞ্চ বেছে নিন: ভর্তি একটা ব্রাঞ্চের হয়।",
   noPermission: "আপনার রোলে স্টুডেন্ট ভর্তি করা যায় না। অ্যাডমিনকে student:create দিতে বলুন।",
 

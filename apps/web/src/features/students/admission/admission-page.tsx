@@ -33,6 +33,7 @@ import {
   BLOOD_GROUPS,
   admitBody,
   emptyAdmissionForm,
+  fromEnquiry,
   fullName,
   isNumberRefusal,
   normaliseParentPhone,
@@ -50,7 +51,7 @@ import {
  * screen and can all be skipped. One save through `student.admit`, so the class
  * and family land with the child or nothing does.
  */
-export function AdmissionPage() {
+export function AdmissionPage({ enquiryId }: { enquiryId?: string }) {
   const { has, writeScopeArgs, scopeArgs, activeSession, organizationId } = useActiveContext();
   const write = writeScopeArgs();
   const can = {
@@ -70,6 +71,8 @@ export function AdmissionPage() {
       organizationId={organizationId}
       scope={scopeArgs()}
       academicYearId={activeSession?.id ?? null}
+      enquiryId={enquiryId && has("public_site:read") ? enquiryId : undefined}
+      closeEnquiry={has("public_site:edit")}
     />
   );
 }
@@ -92,11 +95,16 @@ function AdmissionDesk({
   organizationId,
   scope,
   academicYearId,
+  enquiryId,
+  closeEnquiry,
 }: {
   can: Can;
   organizationId: string;
   scope: { organizationId: string; schoolId: string };
   academicYearId: string | null;
+  /** The website enquiry this admission starts from (ADR-101). */
+  enquiryId?: string;
+  closeEnquiry: boolean;
 }) {
   const today = todayIso();
   const utils = trpc.useUtils();
@@ -125,6 +133,18 @@ function AdmissionDesk({
   const nextNumber = trpc.student.nextAdmissionNumber.useQuery(scope, { staleTime: 0 });
   const admit = trpc.student.admit.useMutation();
   const uploadPhoto = useStudentPhotoUploader();
+  const enquiry = trpc.publicSite.enquiry.useQuery(
+    { organizationId, enquiryId: enquiryId ?? "" },
+    { enabled: Boolean(enquiryId), retry: false },
+  );
+  const updateEnquiry = trpc.publicSite.updateEnquiry.useMutation();
+
+  // The enquiry's words go in once, when the classes are known too.
+  const [enquiryState, setEnquiryState] = useState<"waiting" | "filled" | "done">("waiting");
+  if (enquiry.data && enquiryState === "waiting" && !classes.isPending) {
+    setEnquiryState("filled");
+    setForm((f) => fromEnquiry(f, enquiry.data, classes.data ?? []));
+  }
 
   // The number field starts with the school's next number, once, while blank.
   const suggested = nextNumber.data?.admissionNumber ?? null;
@@ -247,6 +267,14 @@ function AdmissionDesk({
       }
     }
 
+    if (enquiryId && enquiryState === "filled" && closeEnquiry) {
+      // The child is saved either way; the enquiry can still be marked by hand.
+      await updateEnquiry
+        .mutateAsync({ organizationId, enquiryId, status: "admitted" })
+        .then(() => Promise.all([utils.publicSite.enquiries.invalidate(), utils.publicSite.enquiryCounts.invalidate()]))
+        .catch(() => undefined);
+    }
+
     let photoState: Admitted["photo"] = "none";
     if (photo && can.photo) {
       try {
@@ -283,6 +311,7 @@ function AdmissionDesk({
       admissionDate: f.admissionDate,
     }));
     setPrefilled(null);
+    setEnquiryState("done");
     setAttempted(false);
     setRefusal(null);
     setDupCleared(null);
@@ -334,7 +363,9 @@ function AdmissionDesk({
             {t.back}
           </Link>
           <h1 className="m-0 font-heading text-[32px] leading-[1.1] font-semibold tracking-[-0.01em]">{t.title}</h1>
-          <p className="mt-1.5 mb-0 text-[14.5px] text-muted-foreground">{t.subtitle}</p>
+          <p className="mt-1.5 mb-0 text-[14.5px] text-muted-foreground">
+            {enquiry.data && enquiryState === "filled" ? t.fromEnquiry(enquiry.data.parentName) : t.subtitle}
+          </p>
         </div>
         <div className="ml-auto flex items-center gap-2">
           <SaveButton saving={saving} ready={topValid} />

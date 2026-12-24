@@ -10,6 +10,7 @@ const admissionCopyEn = {
   title: "Admit a student",
   subtitle: "The top card is all a save needs. Everything below can wait for later.",
   back: "Students",
+  fromEnquiry: (parent: string) => `Filled from ${parent}'s website enquiry. Check the names and who the parent is.`,
   needsBranch: "Choose a branch in the top bar first: an admission belongs to one branch.",
   noPermission: "Your role cannot admit students. Ask an administrator for student:create.",
 
