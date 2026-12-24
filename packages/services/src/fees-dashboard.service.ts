@@ -30,6 +30,7 @@ import type {
   FeeStudentSummary,
   FeeStudentSummaryInput,
   FeeYearMonthState,
+  HomeFees,
 } from "@repo/contracts";
 import { db } from "@repo/db";
 import {
@@ -58,7 +59,7 @@ import {
   students,
   user,
 } from "@repo/db/schema";
-import { and, asc, desc, eq, inArray, isNull, lte, ne, or, sql, ilike, type AnyColumn, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql, ilike, type AnyColumn, type SQL } from "drizzle-orm";
 
 /**
  * THE FEES DASHBOARD READS. Each figure has one definition, worked out in the
@@ -1475,6 +1476,102 @@ export class FeesDashboardService {
       pendingOldest: counter?.pendingOldest ?? null,
       classesWithoutPlan: classRows.filter((row) => !hasPlan.has(row.classId)).map((row) => ({ id: row.classId, name: row.className })),
       generationMode: school?.mode === "monthly_manual" ? "monthly_manual" : "monthly_auto",
+    };
+  }
+
+  /**
+   * What the web Home adds (ADR-106): this month against last month by day,
+   * the session's due dates, and this month's fee per section and class. Money
+   * is counted as `collectedThisMonth` is: cleared, less refunds, so the
+   * month's days add up to that figure.
+   */
+  async home(scopes: DataScope[], input: FeeDashboardInput, includeHistory: boolean): Promise<HomeFees | null> {
+    const session = await this.sessionOf(scopes, input.academicYearId, includeHistory);
+    if (!session) return null;
+    const month = this.anchorMonth(session);
+    const monthEnd = endOfMonthOf(month);
+    const sessionMonths = monthsBetween(session.startDate, session.endDate).map((m) => monthKey(m.year, m.month));
+    const previousMonth = sessionMonths[sessionMonths.indexOf(month) - 1] ?? null;
+    const counted = and(
+      eq(feeInstallments.academicYearId, session.id),
+      sql`${feeInstallments.paymentStatus} not in ('waived', 'cancelled')`,
+    );
+    const enrolled = and(eq(studentEnrollments.studentId, feeInstallments.studentId), eq(studentEnrollments.academicYearId, session.id));
+
+    const from = `${previousMonth ?? month}-01`;
+    const [taken, refunded, dueDates, sectionRows, classRows] = await Promise.all([
+      db
+        .select({ date: feePayments.paymentDate, amount: sql<string>`sum(${feePayments.totalAmount})::text` })
+        .from(feePayments)
+        .where(
+          and(
+            eq(feePayments.academicYearId, session.id),
+            eq(feePayments.paymentStatus, "cleared"),
+            sql`${feePayments.paymentDate} between ${from} and ${monthEnd}`,
+            scopeWhere(scopes.map(atSchoolLevel), PAYMENT_SCOPE),
+          ),
+        )
+        .groupBy(feePayments.paymentDate),
+      db
+        .select({ date: feeRefunds.refundDate, amount: sql<string>`sum(${feeRefunds.refundAmount})::text` })
+        .from(feeRefunds)
+        .innerJoin(feePayments, eq(feePayments.id, feeRefunds.originalPaymentId))
+        .where(
+          and(
+            eq(feePayments.paymentStatus, "cleared"),
+            eq(feeRefunds.academicYearId, session.id),
+            sql`${feeRefunds.refundDate} between ${from} and ${monthEnd}`,
+            scopeWhere(scopes.map(atSchoolLevel), REFUND_SCOPE),
+          ),
+        )
+        .groupBy(feeRefunds.refundDate),
+      db
+        .select({
+          date: feeInstallments.dueDate,
+          amount: sql<string>`sum(${feeInstallments.netAmount})::text`,
+          students: sql<number>`count(distinct ${feeInstallments.studentId})::int`,
+        })
+        .from(feeInstallments)
+        .where(and(counted, scopeWhere(scopes.map(atSchoolLevel), INSTALLMENT_SCOPE)))
+        .groupBy(feeInstallments.dueDate)
+        .orderBy(asc(feeInstallments.dueDate)),
+      db
+        .select({
+          sectionId: studentEnrollments.sectionId,
+          billed: sql<string>`sum(${feeInstallments.netAmount})::text`,
+          paid: sql<string>`sum(${feeInstallments.paidAmount})::text`,
+        })
+        .from(feeInstallments)
+        .innerJoin(studentEnrollments, enrolled)
+        .where(and(counted, sql`${FEE_MONTH} = ${month}`, isNotNull(studentEnrollments.sectionId), scopeWhere(scopes, ENROLLMENT_SCOPE)))
+        .groupBy(studentEnrollments.sectionId),
+      db
+        .select({ classId: studentEnrollments.classId, thisMonth: sql<string>`sum(${BALANCE})::text` })
+        .from(feeInstallments)
+        .innerJoin(studentEnrollments, enrolled)
+        .where(
+          and(
+            eq(feeInstallments.academicYearId, session.id),
+            OPEN_DUE,
+            sql`${FEE_MONTH} = ${month}`,
+            lte(feeInstallments.dueDate, monthEnd),
+            scopeWhere(scopes, ENROLLMENT_SCOPE),
+          ),
+        )
+        .groupBy(studentEnrollments.classId),
+    ]);
+
+    const days = new Map<string, bigint>();
+    for (const d of taken) days.set(d.date, toCents(normal(d.amount)));
+    for (const d of refunded) days.set(d.date, (days.get(d.date) ?? 0n) - toCents(normal(d.amount)));
+
+    return {
+      month,
+      previousMonth,
+      daily: [...days].sort(([a], [b]) => a.localeCompare(b)).map(([date, cents]) => ({ date, amount: fromCents(cents) })),
+      dueDates: dueDates.map((d) => ({ ...d, amount: normal(d.amount) })),
+      sections: sectionRows.map((r) => ({ sectionId: r.sectionId!, billed: normal(r.billed), paid: normal(r.paid) })),
+      classes: classRows.map((r) => ({ classId: r.classId, thisMonth: normal(r.thisMonth) })),
     };
   }
 

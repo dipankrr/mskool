@@ -15,24 +15,16 @@ import { useEffect, type ComponentType } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useClasses } from "@/features/classes/use-classes";
+import { HomePage as Home } from "@/features/home/home-page";
 import { useSections } from "@/features/sections/use-sections";
 import { useActiveContext } from "@/features/session/active-context";
-import { branchWord, copy } from "@/lib/copy";
-import { formatIsoDateRange } from "@/lib/format";
+import { copy } from "@/lib/copy";
 import { cn } from "@/lib/utils";
 
 /**
- * HOME — a checklist while the school is being set up, a summary once it is.
+ * HOME — a checklist while the school is being set up, the day at school once it is.
  *
  * A newly provisioned organization has no session, so the current-session lookup finds
  * nothing and every list is empty. Left as bare tables that is a dead end for the one
@@ -64,8 +56,6 @@ export default function HomePage() {
   const {
     me,
     membership,
-    schools,
-    sessions,
     activeSession,
     currentSession,
     sessionsLoading,
@@ -108,6 +98,9 @@ export default function HomePage() {
    * `isPending && isFetching`, so it is false for a query that is not going to run.
    */
   const loading = sessionsLoading || classes.isLoading || sections.isLoading;
+
+  // With a session running the day can start loading; what is missing, if anything, shows once it is known.
+  if (loading && currentSession) return <Home />;
 
   if (loading) {
     return (
@@ -172,59 +165,7 @@ export default function HomePage() {
     );
   }
 
-  return (
-    <>
-      <PageHeader title={greeting} description={membership.organization.name} />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{copy.sessions.running}</CardTitle>
-          <CardDescription>{copy.sessions.runningHint}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap items-center gap-3">
-          <span className="font-heading text-lg font-semibold">
-            {activeSession?.name}
-          </span>
-          <span className="text-muted-foreground text-sm">
-            {formatIsoDateRange(activeSession?.startDate, activeSession?.endDate)}
-          </span>
-          {activeSession?.id === currentSession?.id ? (
-            <Badge variant="secondary">{copy.common.current}</Badge>
-          ) : (
-            <Badge variant="outline">{copy.sessions.past}</Badge>
-          )}
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {/*
-          Same rule as the navigation: a caller without `school:read` cannot open this,
-          so it is not offered. A class-scoped teacher holds class and section read but
-          not school read.
-        */}
-        {has("school:read") ? (
-          <SummaryCard
-            href="/branches"
-            icon={Building2Icon}
-            title={branchWord(schools.length, true)}
-            body={copy.misc.countSchools(schools.length)}
-          />
-        ) : null}
-        <SummaryCard
-          href="/sessions"
-          icon={CalendarDaysIcon}
-          title={copy.terms.sessions}
-          body={copy.misc.countSessions(sessions.length)}
-        />
-        <SummaryCard
-          href="/classes"
-          icon={GraduationCapIcon}
-          title={copy.terms.classes}
-          body={`${copy.misc.countClasses(classCount)} · ${copy.misc.countSections(sectionCount)}`}
-        />
-      </div>
-    </>
-  );
+  return <Home />;
 }
 
 /**
@@ -279,35 +220,6 @@ function SetupStep({ step, number }: { step: Step; number: number }) {
       className="hover:bg-muted/40 flex items-start gap-3 rounded-lg border p-4 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2"
     >
       {body}
-    </Link>
-  );
-}
-
-function SummaryCard({
-  href,
-  icon: Icon,
-  title,
-  body,
-}: {
-  href: string;
-  icon: ComponentType<{ className?: string }>;
-  title: string;
-  body: string;
-}) {
-  return (
-    <Link
-      href={href}
-      className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2"
-    >
-      <Card className="hover:bg-muted/40 h-full transition-colors">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Icon className="size-4" />
-            {title}
-          </CardTitle>
-          <CardDescription>{body}</CardDescription>
-        </CardHeader>
-      </Card>
     </Link>
   );
 }

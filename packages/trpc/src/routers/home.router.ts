@@ -1,12 +1,16 @@
 import {
   homeAttendanceTodayInputSchema,
   homeAttendanceTodaySchema,
+  homeFeesSchema,
   homeMyPapersInputSchema,
   homeMyPapersSchema,
   homeOrgInputSchema,
   homeOrgSchema,
+  homeSchoolSchema,
+  homeTimetableSchema,
 } from "@repo/contracts";
-import { homeService } from "@repo/services";
+import { feesDashboardService, homeDeskService, homeService } from "@repo/services";
+import { z } from "zod";
 import { orgListProcedure, protectedProcedure, router, staffListProcedure } from "../trpc";
 
 /**
@@ -47,4 +51,30 @@ export const homeRouter = router({
     .input(homeOrgInputSchema)
     .output(homeOrgSchema)
     .query(({ ctx, input }) => homeService.org(ctx.authCache, ctx.organizationId, ctx.scopes, input.date)),
+
+  // ── The web desk's Home (ADR-106) ────────────────────────────────────────
+
+  /** The published timetable on a date. `timetable.get` gives an editor the draft; Home never shows it. */
+  timetable: staffListProcedure("timetable:read")
+    .meta({ openapi: { method: "GET", path: "/home/timetable", tags: ["home"], summary: "The published timetable of every section on one date", protect: true } })
+    .input(homeAttendanceTodayInputSchema)
+    .output(homeTimetableSchema)
+    .query(({ ctx, input }) =>
+      homeDeskService.timetable({ organizationId: ctx.organizationId, schoolId: ctx.schoolId }, input, {
+        userId: ctx.userId,
+        seesAway: ctx.scopesFor("staff_attendance:read").some((s) => !s.classId && !s.sectionId),
+      }),
+    ),
+
+  school: staffListProcedure("student:read")
+    .meta({ openapi: { method: "GET", path: "/home/school", tags: ["home"], summary: "Students and staff of the branch in figures", protect: true } })
+    .input(z.object({ academicYearId: z.uuid() }))
+    .output(homeSchoolSchema)
+    .query(({ ctx, input }) => homeDeskService.school(ctx.scopes, ctx.scopesFor("staff:read"), ctx.schoolId, input.academicYearId)),
+
+  fees: staffListProcedure("fee_report:read")
+    .meta({ openapi: { method: "GET", path: "/home/fees", tags: ["home"], summary: "Collections by day against last month, due dates, and this month by section", protect: true } })
+    .input(z.object({ academicYearId: z.uuid() }))
+    .output(homeFeesSchema.nullable())
+    .query(({ ctx, input }) => feesDashboardService.home(ctx.scopes, input, ctx.canWithin("academic_year:read_history"))),
 });

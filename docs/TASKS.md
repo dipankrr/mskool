@@ -34,6 +34,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **Students tab (phone, `students-tab-v7.html`)**: built, see the Done log. Not walked: iOS, TalkBack, a real phone, a school with over 50 students in one list on the new side labels. A phone search skips a parent's second number.
 - **Marks desk (bulk marks entry)**: mockup `docs/design/mobile/prototype/marks-desk.html` (role-aware queue of papers, own keypad with auto-next, down a subject / across a student / class grid, bulk fill). Waiting on the owner's review and 6 open questions; needs `exam.marks.desk` and `exam.marks.classSheet` reads. Not built.
 - **Timetable** (ADR-104): built on the web, on local `main`, not pushed. Migrations 0093 to 0095 are on the shared database since 2026-12-24. Left: the phone and what families see.
+- **Web Home** (ADR-106): built from `home.html` plus the day's timetable. Not walked: a branch with a real published timetable (checked with sample data in the browser), rows for students absent 3 days or more, a period-wise school, Bangla read by a school clerk.
 - **Who marks attendance** (ADR-105): built on web and phone, on local `main`, not pushed. Migration 0096 is on the shared database since 2026-12-25. Not walked: iOS, a real phone, the pushes arriving on a device.
 - **Family app, the other tabs**: Attendance, Homework, Fees and Exams are unchanged since before the Home rebuild. They need backend that does not exist yet: timetable reads, class diary, exam marks for families, notices.
 - **Attendance, owner decisions**: Holidays tab with filter chips or holidays only; share the absentee list after a save; import a CSV/.ics file instead of paste (a file picker needs a native rebuild).
@@ -76,6 +77,10 @@ What is still open, one line each. Last checked against git and the code on 2026
 ---
 
 ## Done log (newest first)
+
+### 2026-12-25 — Web Home (ADR-106)
+
+Home at `/` built from `docs/design/web/prototype/home.html`, with today's timetable: quick actions, four tiles, Needs you, calendar, timetable (now, whole day, my periods), attendance, fees against last month, dues by class, latest, school at a glance, every section. Code in `apps/web/src/features/home/`, server in `home-desk.service.ts` and `feesDashboardService.home`. Tests: `home-desk` (5) and `fees-tab` (12) integration, 12 web unit. Walked in the browser as admin, class teacher and accountant, in English and Bangla, at 1440 and 1280 wide.
 
 ### 2026-12-24 — Timetable on the web (ADR-104)
 

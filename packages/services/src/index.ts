@@ -166,6 +166,7 @@ export * from "./portal-exam-schedule.service";
 
 // Staff Home's own reads (ADR-072): sections' day, my papers, All branches.
 export * from "./home.service";
+export * from "./home-desk.service";
 
 // School setup (ADR-087): setup checks read from real data.
 export * from "./setup.service";
