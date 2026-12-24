@@ -4560,3 +4560,41 @@ this adds to it and closes its "image picker", "enquiry form", "multi-page" and 
 **Known limits.** A missing page on a real site answers 200 with `noindex`, because the root
 `loading.tsx` starts streaming first. A school's own domain name is still deferred. The phone app has
 no website screen. A site slug longer than 63 characters has no subdomain and stays on `web.mskool.in/sites/…`.
+
+---
+
+## ADR-102 - What a WhatsApp to a parent says belongs to the branch, and more places send one
+
+**Context.** ADR-096 put WhatsApp links beside every parent Call button, with the text fixed in code:
+the web followed the language of the staff member's own screen, the phone was English only. The owner
+asked on 2026-12-24 for the real WhatsApp logo in the app, more places, editable messages and a say in
+the language. This replaces ADR-096's "Web text follows the desk language"; the rest of it stands
+(links only, sent from the staff member's own number, the server sends and records nothing).
+
+**Decision.**
+
+- **One language per branch**: `schools.parent_message_language` (`en` by default, or `bn`), used by
+  everyone at the branch on web and phone. The parent reads it, so the staff member's screen language
+  has no say.
+- **Eleven messages** in `@repo/contracts/parent-messages`: fees due, fees received, absent, low
+  attendance, homework not finished, result, admission done, family code, new password code, enquiry
+  reply, and a plain hello. The module imports nothing, so web, phone and server fill them the same way.
+- **A branch may write its own**, per message and language, in `parent_message_templates`; only text
+  that differs from ours is stored. Fill-ins such as `{child}` are checked on write. A line whose
+  optional fill-in is empty is left out. A family code message must keep `{code}`.
+  Edited on the web (School settings → WhatsApp messages); the phone can switch the language.
+- **While the branch's text is loading or can't be read, the chat opens empty**, not in the wrong
+  language. The family code is the exception: it is shown once, so it falls back to our English.
+- **Never tell a parent something untrue.** A result goes only to a family that has a card for it
+  (`hasCard`), with marks, not held and not changed since. Low attendance is counted on **marked days**
+  (`attendanceDays` on the roster: came, marked), not on the desk's session % (ADR-061), which also
+  counts days nobody marked: a child who came on 72 of 85 marked days showed 33% there. A bounced or
+  cancelled payment has no receipt message. An old receipt never says what is left to pay.
+- **Parents for lists that don't carry them** come from `student.parentContacts` (up to 500 students,
+  only those the caller may see).
+- **New places.** Web: receipts, low attendance report and student attendance sheet, published results
+  (one or a list), admission done. Phone: new and old receipts, dues list rows, saved attendance (absent
+  families), a student's attendance, checked homework, published results, admission done.
+
+**Not done.** A language per parent. Attaching a PDF: a link cannot carry a file, so the receipt and
+report card go through the phone's Share menu. Homework on the web has no checking screen.
