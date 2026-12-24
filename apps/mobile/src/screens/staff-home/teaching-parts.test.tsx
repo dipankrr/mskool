@@ -17,6 +17,10 @@ const day = (n: number, marked: number): HomeSectionDay => ({
   present: marked,
   counts: { present: marked, late: 0, absent: 0, onLeave: 0, halfDay: 0 },
   markedBy: marked ? { userId: "u", name: "Meena", at: "2026-11-18T03:17:00.000Z" } : null,
+  canMark: true,
+  mine: true,
+  markers: [],
+  covered: false,
 });
 
 describe("MyAttendance", () => {

@@ -27,9 +27,10 @@ import {
   subjects,
   user,
 } from "@repo/db/schema";
-import { and, asc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte, ne, or, sql } from "drizzle-orm";
 
 import { assignmentIsCurrent } from "./assignment-access.service";
+import { attendanceMarkersService } from "./attendance-markers.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { loadTakers } from "./subject-lookup";
 import { feesDashboardService } from "./fees-dashboard.service";
@@ -129,7 +130,16 @@ export class HomeService {
     scopes: DataScope[],
     schoolId: string,
     input: HomeAttendanceTodayInput,
+    caller: { authCache: UserAuthCache; userId: string; organizationId: string },
   ): Promise<HomeAttendanceToday> {
+    // A section the caller marks for a day is theirs that day, whoever teaches it.
+    const branch = { organizationId: caller.organizationId, schoolId };
+    const [access, me] = await Promise.all([
+      attendanceMarkersService.sections(caller.authCache, caller.userId, branch, input.academicYearId, input.date),
+      attendanceMarkersService.staffOf(caller.organizationId, caller.userId),
+    ]);
+    const accessOf = new Map(access.sections.map((s) => [s.sectionId, s]));
+    const markable = access.sections.filter((s) => s.canMark && !s.canView && (!s.markers.anyTeacher || s.coverUntil !== null)).map((s) => s.sectionId);
     const sectionRows = await db
       .select({
         sectionId: sections.id,
@@ -144,7 +154,7 @@ export class HomeService {
           eq(sections.schoolId, schoolId),
           eq(sections.academicYearId, input.academicYearId),
           eq(sections.status, "active"),
-          scopeWhere(scopes, SECTION_SCOPE),
+          markable.length ? or(scopeWhere(scopes, SECTION_SCOPE), inArray(sections.id, markable)) : scopeWhere(scopes, SECTION_SCOPE),
         ),
       )
       .orderBy(asc(classes.numericOrder), asc(sections.name));
@@ -190,6 +200,8 @@ export class HomeService {
       sections: sectionRows.map((row) => {
         const day = days.get(row.sectionId);
         const m = marker.get(row.sectionId);
+        const a = accessOf.get(row.sectionId);
+        const who = a ? (a.markers.covers.length ? a.markers.covers : a.markers.usual) : [];
         return {
           ...row,
           students: enrolled.get(row.sectionId) ?? 0,
@@ -197,6 +209,12 @@ export class HomeService {
           present: day?.present ?? 0,
           counts: day?.counts ?? NO_COUNTS,
           markedBy: day && day.marked > 0 && m ? { userId: m.userId, name: m.name, at: m.at.toISOString() } : null,
+          canMark: a?.canMark ?? false,
+          mine: Boolean(
+            a && ((a.markers.anyTeacher && a.canView && !access.office) || [...a.markers.covers, ...a.markers.usual].some((p) => p.staffId === me)),
+          ),
+          markers: who.map((p) => p.name),
+          covered: Boolean(a?.markers.covers.length),
         };
       }),
       upcoming: calendarRows

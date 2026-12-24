@@ -5,6 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 
 import { AppIcon } from "../../components/app-icon";
+import { CapsuleButton } from "../../components/capsule-button";
 import { Card } from "../../components/card";
 import { EmptyState } from "../../components/empty-state";
 import { ErrorCard } from "../../components/error-card";
@@ -13,15 +14,22 @@ import { useTabBarSpace } from "../../components/tab-bar";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext, useBranchMeta } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
+import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
+import { errorMessage } from "../../lib/errors";
+import { todayIso } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { gutter, radius, spacing } from "../../theme/tokens";
+import { clampIsoDate } from "./calendar-month";
 import { SetupPrompt } from "./manage/calendar-panel";
 import { MarkingPanel } from "./marking-panel";
 import { SectionSheet } from "./section-sheet";
 import { SummaryPanel } from "./summary-panel";
-import { useAttendanceSection } from "./use-attendance-section";
+import { firstSection } from "./marker-words";
+import { RequestSheet } from "./request-sheet";
+import { useMarkerSections, useMarkersChanged } from "./use-marker-sections";
+import type { MarkerSectionRow } from "./use-marker-sections";
 import { ViewToggle } from "./view-toggle";
 import type { AttendanceView } from "./view-toggle";
 
@@ -46,10 +54,61 @@ export function AttendanceScreen() {
   // Names a past session (ADR-066) and, with several branches, the branch.
   const meta = useBranchMeta();
 
-  // Which section this tab shows — the shared hook, so the manage surfaces
-  // (chunk 3) resolve the same one from the same params.
-  const { sectionsQuery, section, sectionLabel, sectionOptions } = useAttendanceSection(
-    params.sectionId,
+  // Every section of the branch, and who marks it today (ADR-105). The tab
+  // opens on the one asked for, else one this person can mark.
+  const today = clampIsoDate(todayIso(), academicYear?.startDate, academicYear?.endDate);
+  const markers = useMarkerSections(today);
+  const sectionsQuery = markers.query;
+  const rows = markers.data?.sections ?? [];
+  const asked = params.sectionId ? markers.byId.get(params.sectionId) : undefined;
+  const section = asked ?? firstSection(rows);
+  const [requesting, setRequesting] = useState<{ row: MarkerSectionRow; date: string } | null>(null);
+  const changed = useMarkersChanged();
+  const cancelRequest = trpc.attendance.markers.cancelRequest.useMutation({
+    onSuccess: () => changed(),
+    onError: (error) => Alert.alert(copy.attendance.title, errorMessage(error)),
+  });
+  const waiting = trpc.attendance.markers.overview.useQuery(
+    { organizationId: organizationId ?? "", schoolId: schoolId ?? "", academicYearId: academicYear?.id ?? "", date: today },
+    { enabled: Boolean(canManage && organizationId && schoolId && academicYear), staleTime: 30_000 },
+  );
+  const askingCount = waiting.data?.requests.length ?? 0;
+
+  // The chooser and the request sheet are never open together: two sheets
+  // stacked fight over the back gesture. Sending brings the chooser back,
+  // where the section now says what was asked.
+  const sheets = (
+    <>
+      <SectionSheet
+        visible={switcherOpen}
+        rows={rows}
+        currentId={section?.sectionId ?? ""}
+        busyId={cancelRequest.isPending ? (rows.find((r) => r.request?.id === cancelRequest.variables?.requestId)?.sectionId ?? null) : null}
+        onSelect={(id) => {
+          setSwitcherOpen(false);
+          if (id !== section?.sectionId) router.setParams({ sectionId: id });
+        }}
+        onRequest={(row) => {
+          setSwitcherOpen(false);
+          setRequesting({ row, date: today });
+        }}
+        onCancelRequest={(row) => {
+          if (row.request) cancelRequest.mutate({ organizationId: organizationId ?? "", schoolId: schoolId ?? "", requestId: row.request.id });
+        }}
+        onDismiss={() => setSwitcherOpen(false)}
+      />
+      {requesting ? (
+        <RequestSheet
+          row={requesting.row}
+          date={requesting.date}
+          onClose={() => setRequesting(null)}
+          onSent={() => {
+            setRequesting(null);
+            setSwitcherOpen(true);
+          }}
+        />
+      ) : null}
+    </>
   );
 
   // ADR-069: a session with no calendar shows set-up (admin) or a plain
@@ -120,22 +179,25 @@ export function AttendanceScreen() {
   }
 
   if (!section) {
+    const who = copy.attendance.whoMarks;
     return (
       <Frame>
         <ThemedText variant="title">{copy.attendance.title}</ThemedText>
         <EmptyState
           icon="school"
-          title={copy.classes.emptyTitle}
-          message={copy.classes.emptyBody}
+          title={rows.length ? who.noneTitle : copy.classes.emptyTitle}
+          message={rows.length ? who.noneBody : copy.classes.emptyBody}
           testID="attendance-no-sections"
         />
+        {rows.length ? <CapsuleButton title={who.nonePick} onPress={() => setSwitcherOpen(true)} testID="attendance-see-sections" style={styles.centered} /> : null}
+        {sheets}
       </Frame>
     );
   }
 
-  // `sectionLabel` is null only when there is no section, and the guard
-  // above has already returned for that.
-  const title = sectionLabel ?? section.name;
+  const title = `${section.className} · ${section.sectionName}`;
+  // The year's summary is for whoever may read the section, not a day's stand-in.
+  const shownView: AttendanceView = section.canView ? view : "mark";
 
   // The title row: in Mark it scrolls away inside the panel (v2 mockup); in
   // Summary it stays on top with the full-width toggle, as before.
@@ -166,7 +228,7 @@ export function AttendanceScreen() {
             onPress={() =>
               router.push({
                 pathname: "/attendance/manage",
-                params: { sectionId: section.id },
+                params: { sectionId: section.sectionId },
               })
             }
             style={({ pressed }) => [styles.gear, pressed ? styles.gearPressed : null]}
@@ -180,19 +242,36 @@ export function AttendanceScreen() {
           {meta}
         </ThemedText>
       ) : null}
+      {askingCount > 0 ? (
+        <Pressable
+          testID="attendance-asking"
+          accessibilityRole="button"
+          onPress={() => router.push("/attendance/manage/who-marks")}
+          style={({ pressed }) => [styles.asking, pressed ? styles.askingPressed : null]}
+        >
+          <AppIcon name="personAdd" size={18} color={colors.tone.caution.fg} />
+          <ThemedText variant="bodyStrong" color={colors.tone.caution.fg} style={styles.flex}>
+            {copy.attendance.whoMarks.askingBanner(askingCount)}
+          </ThemedText>
+          <ThemedText variant="chip" color={colors.tone.caution.fg}>
+            {copy.attendance.whoMarks.see}
+          </ThemedText>
+          <AppIcon name="chevronRight" size={16} color={colors.tone.caution.fg} />
+        </Pressable>
+      ) : null}
     </View>
   );
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      {view === "summary" ? (
+      {shownView === "summary" ? (
         <View style={styles.head}>
           {titleBlock}
           <ViewToggle value={view} onChange={setView} />
         </View>
       ) : null}
       <View style={styles.flex}>
-        <PanelFrame visible={view === "mark" && noCalendar}>
+        <PanelFrame visible={shownView === "mark" && noCalendar}>
           <ScrollView contentContainerStyle={[styles.content, { paddingBottom: tabSpace }]}>
             {titleBlock}
             <View style={styles.setupGap}>
@@ -200,33 +279,27 @@ export function AttendanceScreen() {
             </View>
           </ScrollView>
         </PanelFrame>
-        <PanelFrame visible={view === "mark" && !noCalendar}>
+        <PanelFrame visible={shownView === "mark" && !noCalendar}>
           <MarkingPanel
-            key={`mark-${section.id}-${academicYear?.id}`}
-            sectionId={section.id}
+            key={`mark-${section.sectionId}-${academicYear?.id}`}
+            sectionId={section.sectionId}
             head={titleBlock}
-            viewToggle={<ViewToggle value={view} onChange={setView} compact />}
+            viewToggle={section.canView ? <ViewToggle value={view} onChange={setView} compact /> : null}
+            onRequest={(row, date) => setRequesting({ row, date })}
           />
         </PanelFrame>
-        <PanelFrame visible={view === "summary"}>
-          <SummaryPanel
-            key={`summary-${section.id}-${academicYear?.id}`}
-            sectionId={section.id}
-            visible={view === "summary"}
-            onStartMarking={() => setView("mark")}
-          />
-        </PanelFrame>
+        {section.canView ? (
+          <PanelFrame visible={shownView === "summary"}>
+            <SummaryPanel
+              key={`summary-${section.sectionId}-${academicYear?.id}`}
+              sectionId={section.sectionId}
+              visible={shownView === "summary"}
+              onStartMarking={() => setView("mark")}
+            />
+          </PanelFrame>
+        ) : null}
       </View>
-      <SectionSheet
-        visible={switcherOpen}
-        options={sectionOptions}
-        currentId={section.id}
-        onSelect={(id) => {
-          setSwitcherOpen(false);
-          if (id !== section.id) router.setParams({ sectionId: id });
-        }}
-        onDismiss={() => setSwitcherOpen(false)}
-      />
+      {sheets}
     </SafeAreaView>
   );
 }
@@ -287,6 +360,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.xs,
   },
+  asking: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    minHeight: 48,
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.tone.caution.bg,
+  },
+  askingPressed: { opacity: 0.7 },
+  centered: { alignSelf: "center", marginTop: spacing.lg },
   gear: {
     width: 48,
     height: 48,

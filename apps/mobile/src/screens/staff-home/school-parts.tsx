@@ -34,9 +34,24 @@ export function buildWaiting(input: {
   homeworkToCheck: { count: number; pieces: number } | null;
   chequesPending: { count: number; amount: string } | null;
   gaps: { count: number; where: string } | null;
+  /** "Rahul Das, Class 6 B" for each teacher asking to mark a class (ADR-105). */
+  markingRequests?: string[];
   needSection: number | null;
 }): Waiting[] {
   const out: Waiting[] = [];
+  const asking = input.markingRequests ?? [];
+  if (asking.length > 0) {
+    out.push({
+      key: "marking-requests",
+      kind: "admin",
+      urgency: 0 as Urgency,
+      icon: "personAdd",
+      area: "attendance",
+      title: c.markingRequests(asking.length),
+      meta: asking.length > 1 ? `${asking[0]} +${asking.length - 1}` : asking[0]!,
+      onPress: () => go("/attendance/manage/who-marks"),
+    });
+  }
   if (input.chequesPending && input.chequesPending.count > 0) {
     out.push({
       key: "cheques",

@@ -18,7 +18,7 @@ import {
 import { user } from "./auth";
 import { academicYears, classes, sections, subjects, terms } from "./academic";
 import { organizations, schools } from "./organization";
-import { students } from "./people";
+import { staff, students } from "./people";
 
 /**
  * ATTENDANCE — Phase 3.
@@ -158,6 +158,25 @@ export const attendanceDailyStatusRuleEnum = pgEnum("attendance_daily_status_rul
 ]);
 
 /**
+ * Whose job a section's attendance is (ADR-105). The office (org admin,
+ * principal, vice principal) may always mark; this decides which teachers may.
+ *
+ *   section_teachers  whoever teaches the section (its Teaching assignments)
+ *   timetable         whoever has the section's first period that day
+ *   any_teacher       any teacher of the branch
+ *   chosen            the teachers the office picked for the section
+ */
+export const attendanceWhoMarksEnum = pgEnum("attendance_who_marks", [
+  "section_teachers",
+  "timetable",
+  "any_teacher",
+  "chosen",
+]);
+
+/** `requested` waits for the office; `declined` is kept so the asker sees the answer. */
+export const attendanceMarkerStatusEnum = pgEnum("attendance_marker_status", ["active", "requested", "declined"]);
+
+/**
  * HOW THIS SCHOOL MARKS ATTENDANCE — one row per school, created lazily by
  * the first `upsertPolicy` (there is no seed-time default row to keep org
  * onboarding one step shorter).
@@ -203,6 +222,8 @@ export const attendancePolicies = pgTable(
     // Whether families see the section's top 10 on the attendance ranking.
     // Off: the ranking read returns the child's own rank only (ADR-062).
     familyRankingVisible: boolean().notNull().default(true),
+    // Which teachers may mark a section (ADR-105).
+    whoMarks: attendanceWhoMarksEnum().notNull().default("section_teachers"),
 
     updatedBy: text().references(() => user.id),
 
@@ -220,6 +241,63 @@ export const attendancePolicies = pgTable(
     check(
       "attendance_policies_threshold_range",
       sql`"threshold_percentage" BETWEEN 1 AND 100`,
+    ),
+  ],
+);
+
+/**
+ * TEACHERS NAMED FOR A SECTION'S ATTENDANCE (ADR-105), on top of what the
+ * school's `who_marks` choice gives. Two kinds of row in one table:
+ *
+ *   no dates    the section's standing list; counts only under `chosen`
+ *   with dates  someone else for one day or a range (inclusive); counts under
+ *               every choice, and ends by itself
+ *
+ * A teacher's request is the dated kind with status `requested`. Dated rows
+ * are deleted when their session closes (owner, 2026-12-24): who marked each
+ * day stays on `attendance_records.marked_by`.
+ */
+export const attendanceMarkers = pgTable(
+  "attendance_markers",
+  {
+    id: uuid().primaryKey().default(sql`uuidv7()`),
+    organizationId: uuid()
+      .notNull()
+      .references(() => organizations.id),
+    schoolId: uuid()
+      .notNull()
+      .references(() => schools.id),
+    academicYearId: uuid()
+      .notNull()
+      .references(() => academicYears.id),
+    sectionId: uuid()
+      .notNull()
+      .references(() => sections.id, { onDelete: "cascade" }),
+    staffId: uuid()
+      .notNull()
+      .references(() => staff.id, { onDelete: "cascade" }),
+
+    fromDate: date(),
+    toDate: date(),
+    status: attendanceMarkerStatusEnum().notNull().default("active"),
+    // Why the teacher is asking, in their words.
+    note: varchar({ length: 200 }),
+
+    createdBy: text().references(() => user.id),
+    decidedBy: text().references(() => user.id),
+    decidedAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // One standing row per teacher per section, and one open request.
+    uniqueIndex("attendance_markers_standing_uq").on(t.sectionId, t.staffId).where(sql`${t.fromDate} IS NULL`),
+    uniqueIndex("attendance_markers_request_uq").on(t.sectionId, t.staffId).where(sql`${t.status} = 'requested'`),
+    index("attendance_markers_section_idx").on(t.sectionId, t.staffId),
+    index("attendance_markers_staff_idx").on(t.staffId),
+    index("attendance_markers_school_idx").on(t.schoolId, t.status),
+    check(
+      "attendance_markers_dates",
+      sql`(${t.fromDate} IS NULL AND ${t.toDate} IS NULL AND ${t.status} = 'active') OR (${t.fromDate} IS NOT NULL AND ${t.toDate} IS NOT NULL AND ${t.toDate} >= ${t.fromDate})`,
     ),
   ],
 );

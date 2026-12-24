@@ -32,6 +32,7 @@ export const shellCopyBn: Translation<ShellCopyEn> = {
     reports: "রিপোর্ট",
     attendanceToday: "আজ",
     register: "রেজিস্টার",
+    whoMarks: "কে নেবেন",
     attendanceSettings: "সেটিংস",
     feesOverview: "এক নজরে",
     dues: "বাকি",

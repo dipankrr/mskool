@@ -4675,5 +4675,36 @@ marks depend on its rows. The whole timetable as one JSON document: attendance a
 one section's day, not 1,800 lessons.
 
 **Not done.** Substitutions for a day, rooms, rotating weeks, the phone, and what families see.
-"Who takes attendance: from the timetable" has its lookup (`firstTeachers`), waiting for that setting.
+"Who takes attendance: from the timetable" is ADR-105.
 
+
+## ADR-105 - Who marks attendance: one school setting, someone else for some days, and requests
+
+**Context.** Whoever held a teaching assignment in a section could mark it, and nobody else but the office.
+Schools differ: some want the first-period teacher, some any teacher, some a list. And a teacher on leave
+needs a stand-in without being made a teacher of the section, which would open its marks and homework.
+
+**Decision.**
+
+- **One setting per branch**, `attendance_policies.who_marks`: the section's own teachers (the default, as
+  before), whoever has the first period in the timetable (every teacher of the day in a period-wise
+  school), any teacher with a class in the branch, or teachers picked per section. Where the timetable or
+  the picked list has nobody for a section, its own teachers mark it.
+- **The office always may.** Marking is anyone with `attendance:create` over the branch, which principal
+  and vice principal now hold as well as the admins.
+- **`attendance_markers` holds three things**: a row with no dates is a picked teacher and counts only under
+  that choice; a row with dates is someone else for those days and counts under **every** choice; a row
+  still `requested` or `declined` gives nothing. Dates end by themselves, no job runs.
+- **The save asks the same question as the screen.** `attendanceMarkersService.mayMark` looks at the choice
+  first and at dated rows only if that says no. The student list, the day's marks and its periods for
+  marking follow it, so a stand-in sees that day's names and nothing else of the section.
+- **Teachers ask from the phone's section chooser**, for today, tomorrow or a range, with a reason. The
+  office allows or refuses on phone or web. Pushes: a request to the office, the answer to the teacher,
+  and a message when they are named or taken off.
+- **Reminders and Home follow the rule**: whoever marks that day is reminded, not every teacher.
+- **Closing a session deletes its dated rows** and requests. Who marked what stays on the marks.
+
+**Rejected.** A day-long teaching assignment for the stand-in: it opens marks, homework and the student
+list, and has to be ended. A second table for stand-ins: two places to ask one question.
+
+**Not done.** Requests from the web; iOS and a real phone are not walked.

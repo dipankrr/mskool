@@ -17,7 +17,7 @@ import {
   type ScopeNode,
   type UserAuthCache,
 } from "@repo/authz";
-import { assignmentService, studentService } from "@repo/services";
+import { assignmentService, attendanceMarkersService, studentService } from "@repo/services";
 // The ungated org resolver (below) reads one row: name + slug, both public
 // by nature. No other db use is legitimate in the builder module.
 import { db } from "@repo/db";
@@ -584,6 +584,51 @@ export function staffProcedure(
            */
           can: (p: Permission) => can(authCache, p, resourceCtx),
         },
+      });
+    });
+}
+
+/**
+ * ONE SECTION'S ATTENDANCE ON ONE DAY (ADR-105).
+ *
+ * Who may mark is not a role question alone: the school may take it from the
+ * timetable, a list, or name someone else for a day, and none of those is a
+ * grant on the section. So the gate here is `attendanceMarkersService.mayMark`,
+ * which starts from the same role grants and then asks the school's choice.
+ *
+ *   "mark"  the save. Only who may mark that date.
+ *   "read"  that day's marks. Who may mark it, or whoever may read the
+ *           section's attendance anyway.
+ *
+ * It opens exactly the named section and nothing beside it: `scope` is the
+ * section's own.
+ */
+export function sectionDayProcedure(want: "mark" | "read") {
+  return t.procedure
+    .input(staffScopeInput.extend({ sectionId: z.uuid(), date: z.iso.date() }))
+    .use(translateErrors)
+    .use(async ({ ctx, input, next }) => {
+      if (!ctx.session) throw new TRPCError({ code: "UNAUTHORIZED", message: "Sign in required." });
+      const userId = ctx.session.user.id;
+      const { organizationId } = input;
+      const node = await resolveNode(organizationId, input.sectionId);
+      if (node.type !== "section" || !node.schoolId || !node.classId || (input.schoolId && input.schoolId !== node.schoolId)) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "You do not have access to this resource." });
+      }
+      const authCache = await getUserAuthCache(userId, {});
+      const reads = want === "read" && can(authCache, "attendance:read", { organizationId, nodeId: node.id, node });
+      if (!reads) {
+        const verdict = await attendanceMarkersService.mayMark(
+          authCache,
+          userId,
+          { organizationId, schoolId: node.schoolId },
+          { id: node.id, classId: node.classId },
+          input.date,
+        );
+        if (!verdict.ok) throw new TRPCError({ code: "FORBIDDEN", message: verdict.message });
+      }
+      return next({
+        ctx: { ...ctx, session: ctx.session, userId, organizationId, authCache, schoolId: node.schoolId, scope: dataScopeFromNode(node) },
       });
     });
 }

@@ -43,6 +43,14 @@ export const homeSectionDaySchema = z.object({
   }),
   /** Who first marked this section today, and when. Null while unmarked. */
   markedBy: z.object({ userId: z.string(), name: z.string(), at: z.string() }).nullable(),
+  /** The caller may mark it that day (ADR-105). */
+  canMark: z.boolean(),
+  /** It is the caller's own job that day, not only something they may do. */
+  mine: z.boolean(),
+  /** Someone else named for the day, else whoever the school's choice gives. */
+  markers: z.array(z.string()),
+  /** The names in `markers` are someone else named for the day. */
+  covered: z.boolean(),
 });
 export type HomeSectionDay = z.infer<typeof homeSectionDaySchema>;
 

@@ -1,6 +1,7 @@
 import { db } from "@repo/db";
 import {
   academicCalendar,
+  attendanceMarkers,
   dailyAttendanceStatus,
   examSubjectSchedules,
   orgRolePermissions,
@@ -133,6 +134,13 @@ export async function permissionHolders(
     );
   return rows.map((r) => r.userId);
 }
+
+/** "Thu 24 Dec", or "Thu 24 Dec to Mon 28 Dec". */
+const markerDays = (params: Record<string, unknown>, f: { day: (iso: string) => string }) =>
+  str(params.to) && str(params.to) !== str(params.from) ? `${f.day(str(params.from))} – ${f.day(str(params.to))}` : f.day(str(params.from));
+
+/** The class itself, once its first day is here; before that, just Attendance. */
+const markerLink = (ev: EventRow) => (str(ev.params.sectionId) ? `/attendance?sectionId=${str(ev.params.sectionId)}` : "/attendance");
 
 const userTarget = (ev: EventRow): Target[] => (ev.recipientUserId ? [{ userId: ev.recipientUserId }] : []);
 
@@ -529,7 +537,7 @@ export const MORE_KINDS = {
     targets: async (_ex, ev) => userTarget(ev),
     text: {
       name: "Attendance not marked",
-      about: "Reminder at 10:30 am to the class teacher, on a school day their class is not marked yet.",
+      about: "Reminder at 10:30 am to whoever marks the class that day, on a school day it is not marked yet.",
       fills: { section: "The class and section" },
       cases: {
         one: { when: "Always", title: "Attendance not marked for {section}", body: "Mark today's attendance so families are told on time." },
@@ -538,6 +546,101 @@ export const MORE_KINDS = {
       sample: staffSample({ section: "Class 6 A" }),
     },
     link: (ev) => (str(ev.params.sectionId) ? `/attendance?sectionId=${str(ev.params.sectionId)}` : "/attendance"),
+  },
+
+  // ── Who marks attendance (ADR-105) ────────────────────────────────────────
+
+  "attendance.request": {
+    category: "staff",
+    audience: "staff",
+    delayMs: 0,
+    targets: async (ex, ev) =>
+      (await permissionHolders(ex, ev.organizationId, ev.schoolId, "attendance:update"))
+        .filter((userId) => userId !== str(ev.params.askerUserId))
+        .map((userId) => ({
+          userId,
+          item: ev.sourceId ? { sourceId: ev.sourceId, label: `${str(ev.params.staffName, "A teacher")}, ${str(ev.params.section, "a class")}` } : undefined,
+        })),
+    // Answered or taken back before it went out: nothing to tell.
+    stillValid: async (ex, ev, targets) => {
+      if (!ev.sourceId) return [];
+      const [open] = await ex
+        .select({ id: attendanceMarkers.id })
+        .from(attendanceMarkers)
+        .where(and(eq(attendanceMarkers.id, ev.sourceId), eq(attendanceMarkers.status, "requested")));
+      return open ? targets : [];
+    },
+    groupKey: (ev) => `attendance.request:${istDate(ev.createdAt)}`,
+    text: {
+      name: "Request to mark attendance",
+      about: "To the office, when a teacher asks to mark a class that is not theirs.",
+      fills: { teacher: "Who is asking", section: "The class and section", days: "The day or days", count: "How many", list: "The requests, up to three and “and N more”" },
+      cases: {
+        one: { when: "One request", title: "{teacher} asks to mark {section}", body: "For {days}. Allow it or say no." },
+        many: { when: "Several in a day", title: "{count} requests to mark attendance", body: "{list}" },
+      },
+      values: ({ params, count, labels }, f) => ({
+        teacher: str(params.staffName, "A teacher"),
+        section: str(params.section, "a class"),
+        days: markerDays(params, f),
+        count: f.num(count),
+        list: f.list(labels),
+      }),
+      sample: staffSample({ staffName: "Rahul Das", section: "Class 6 B", from: "2026-12-24", to: "2026-12-24" }),
+    },
+    link: () => "/attendance/manage/who-marks",
+  },
+
+  "attendance.request_answered": {
+    category: "staff",
+    audience: "staff",
+    delayMs: 0,
+    targets: async (_ex, ev) => userTarget(ev),
+    text: {
+      name: "Request to mark: answer",
+      about: "To the teacher, when the office answers their request to mark a class.",
+      fills: { section: "The class and section", days: "The day or days" },
+      cases: {
+        approved: { when: "Allowed", title: "You can mark {section}", body: "For {days}." },
+        declined: { when: "Not allowed", title: "You can't mark {section}", body: "The office said no for {days}." },
+      },
+      pick: ({ params }) => (params.answer === "approved" ? "approved" : "declined"),
+      values: ({ params }, f) => ({ section: str(params.section, "the class"), days: markerDays(params, f) }),
+      sample: staffSample({ section: "Class 6 B", from: "2026-12-24", to: "2026-12-24", answer: "approved" }),
+    },
+    link: (ev) => (ev.params.answer === "approved" ? markerLink(ev) : "/attendance"),
+  },
+
+  "attendance.cover_given": {
+    category: "staff",
+    audience: "staff",
+    delayMs: 0,
+    targets: async (_ex, ev) => userTarget(ev),
+    text: {
+      name: "Marks someone else's class",
+      about: "To the teacher, when the office asks them to mark another class for some days.",
+      fills: { section: "The class and section", days: "The day or days" },
+      cases: { one: { when: "Always", title: "Please mark {section}", body: "You take its attendance for {days}." } },
+      values: ({ params }, f) => ({ section: str(params.section, "a class"), days: markerDays(params, f) }),
+      sample: staffSample({ section: "Class 6 B", from: "2026-12-24", to: "2026-12-28" }),
+    },
+    link: (ev) => markerLink(ev),
+  },
+
+  "attendance.cover_removed": {
+    category: "staff",
+    audience: "staff",
+    delayMs: 0,
+    targets: async (_ex, ev) => userTarget(ev),
+    text: {
+      name: "No longer marks someone else's class",
+      about: "To the teacher, when the office takes back days it gave them.",
+      fills: { section: "The class and section", days: "The day or days" },
+      cases: { one: { when: "Always", title: "You don't need to mark {section}", body: "The office changed it for {days}." } },
+      values: ({ params }, f) => ({ section: str(params.section, "the class"), days: markerDays(params, f) }),
+      sample: staffSample({ section: "Class 6 B", from: "2026-12-24", to: "2026-12-28" }),
+    },
+    link: () => "/attendance",
   },
 
   // ── Sent by the office from the web desk (2026-12-21) ─────────────────────
@@ -561,7 +664,7 @@ export const MORE_KINDS = {
     },
     text: {
       name: "Office: mark attendance",
-      about: "To the class teacher (or the section's teachers), when the office presses Remind on Attendance Today.",
+      about: "To whoever marks the class that day, when the office presses Remind on Attendance Today.",
       fills: { section: "The class and section" },
       cases: {
         one: { when: "Always", title: "Please mark attendance for {section}", body: "The office is waiting for today's attendance." },

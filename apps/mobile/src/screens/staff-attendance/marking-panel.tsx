@@ -35,7 +35,6 @@ import { ThemedText } from "../../components/themed-text";
 import { WhatsappSheet } from "../../components/whatsapp-sheet";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { useParentMessages } from "../../hooks/use-parent-messages";
-import { usePermissions } from "../../hooks/use-permissions";
 import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { errorMessage } from "../../lib/errors";
@@ -58,6 +57,7 @@ import {
   withStatus,
 } from "./draft";
 import type { Status, StatusCounts } from "./draft";
+import { NotYours } from "./not-yours";
 import { RollGrid } from "./roll-grid";
 import type { SessionMix } from "./roll-ring";
 import { RosterRow } from "./roster-row";
@@ -69,6 +69,8 @@ import { formatPercent, presentSharePercent, summaryByStudent } from "./summary"
 import type { SummaryRow } from "./summary";
 import { Tally } from "./tally";
 import type { TallyFilter } from "./tally";
+import { useMarkerSections } from "./use-marker-sections";
+import type { MarkerSectionRow } from "./use-marker-sections";
 import { useRecentAttendance } from "./use-recent-attendance";
 import { useSectionRoster } from "./use-section-roster";
 
@@ -149,16 +151,17 @@ export function MarkingPanel({
   sectionId,
   head,
   viewToggle,
+  onRequest,
 }: {
   sectionId: string;
   /** The shell's section title row; scrolls away with the day row. */
   head: ReactNode;
   /** The compact Mark | Summary switch, placed on the day row. */
   viewToggle: ReactNode;
+  /** Asks the office for this section, from the day on screen. */
+  onRequest: (row: MarkerSectionRow, date: string) => void;
 }) {
-  const { has } = usePermissions();
   const { organizationId, schoolId, academicYear } = useActiveContext();
-  const canMark = has("attendance:create");
   const tabSpace = useTabBarSpace();
   const insets = useSafeAreaInsets();
   const hideTabBarOnScroll = useHideTabBarOnScroll();
@@ -171,6 +174,14 @@ export function MarkingPanel({
   const [date, setDate] = useState(() =>
     clampIsoDate(todayIso(), academicYear?.startDate, academicYear?.endDate),
   );
+  // Who marks it on this day (ADR-105): the same answer the save gives.
+  const markers = useMarkerSections(date);
+  const access = markers.byId.get(sectionId);
+  const canMark = access?.canMark ?? false;
+  const mayOpen = canMark || Boolean(access?.canView);
+  /** Marks it for some days only: that day's names, no history. */
+  const limited = Boolean(access && canMark && !access.canView);
+  const accessPending = markers.query.isPending || markers.query.isPlaceholderData;
   const [sheetMonth, setSheetMonth] = useState(() => date);
   const [periodId, setPeriodId] = useState("");
   const [draft, setDraft] = useState<Map<string, Status>>(() => new Map());
@@ -238,9 +249,9 @@ export function MarkingPanel({
   );
   const periodWise = policyQuery.data?.markingMode === "period_wise";
 
-  const periodsQuery = trpc.attendance.period.list.useQuery(
-    { schoolId: schoolId ?? "", organizationId: organizationId ?? "", sectionId },
-    { enabled: ready && periodWise, staleTime: 300_000 },
+  const periodsQuery = trpc.attendance.dayPeriods.useQuery(
+    { schoolId: schoolId ?? "", organizationId: organizationId ?? "", sectionId, date },
+    { enabled: ready && periodWise && mayOpen && !accessPending, staleTime: 300_000 },
   );
   const periods = periodsQuery.data ?? [];
   // Derived, never stored in an effect: the chosen period while still valid,
@@ -253,7 +264,7 @@ export function MarkingPanel({
 
   const statusQuery = trpc.attendance.status.useQuery(
     { schoolId: schoolId ?? "", organizationId: organizationId ?? "", sectionId, date },
-    { enabled: ready, staleTime: 30_000 },
+    { enabled: ready && mayOpen && !accessPending, staleTime: 30_000 },
   );
 
   const calendarQuery = trpc.attendance.calendar.list.useQuery(
@@ -275,15 +286,18 @@ export function MarkingPanel({
       academicYearId: academicYear?.id ?? "",
       sectionId,
     },
-    { enabled: ready, staleTime: 60_000 },
+    { enabled: ready && Boolean(access?.canView), staleTime: 60_000 },
   );
   const summaryRows = useMemo(
     () => summaryByStudent(summaryQuery.data ?? []),
     [summaryQuery.data],
   );
 
-  const { roster, rosterIds, query: enrollmentsQuery } = useSectionRoster(sectionId, date);
-  const { days: recentDays } = useRecentAttendance({ sectionId, date, enabled: ready });
+  const { roster, rosterIds, query: enrollmentsQuery } = useSectionRoster(sectionId, date, {
+    limited,
+    enabled: mayOpen && !accessPending,
+  });
+  const { days: recentDays } = useRecentAttendance({ sectionId, date, enabled: ready && Boolean(access?.canView) });
 
   const recentByStudent = useMemo(() => {
     const map = new Map<string, RecentMark[]>();
@@ -345,10 +359,12 @@ export function MarkingPanel({
   const calendarDay = (calendarQuery.data ?? []).find((row) => row.date === date) ?? null;
   const refusal = refusalOf(calendarDay);
 
-  const state: "loading" | "error" | "refused" | "empty" | "ready" =
-    calendarQuery.isError || statusQuery.isError || enrollmentsQuery.isError
+  const state: "loading" | "error" | "notYours" | "refused" | "empty" | "ready" =
+    markers.query.isError || calendarQuery.isError || statusQuery.isError || enrollmentsQuery.isError
       ? "error"
-      : calendarQuery.isPending || statusQuery.isPending || enrollmentsQuery.isPending
+      : !accessPending && !mayOpen
+        ? "notYours"
+      : accessPending || calendarQuery.isPending || statusQuery.isPending || enrollmentsQuery.isPending
         ? "loading"
         : refusal !== null
           ? "refused"
@@ -357,6 +373,7 @@ export function MarkingPanel({
             : "ready";
 
   const retryAll = () => {
+    if (markers.query.isError) void markers.query.refetch();
     if (calendarQuery.isError) void calendarQuery.refetch();
     if (statusQuery.isError) void statusQuery.refetch();
     if (enrollmentsQuery.isError) void enrollmentsQuery.refetch();
@@ -473,6 +490,7 @@ export function MarkingPanel({
   const daySheet = (
     <DaySheet
       sectionId={sectionId}
+      limited={limited}
       visible={daySheetOpen}
       anchor={sheetMonth}
       onAnchorChange={setSheetMonth}
@@ -543,6 +561,14 @@ export function MarkingPanel({
           })}
         </ScrollView>
       ) : null}
+      {access?.coverUntil && canMark ? (
+        <View style={styles.coverNote} testID="attendance-cover-note">
+          <AppIcon name="swap" size={16} color={colors.accentDeep} />
+          <ThemedText variant="meta" color={colors.accentDeep} style={styles.flex}>
+            {access.coverUntil === todayIso() ? copy.attendance.whoMarks.coverToday : copy.attendance.whoMarks.cover(formatShortWeekday(access.coverUntil))}
+          </ThemedText>
+        </View>
+      ) : null}
       {isPast && canEditRows && dayIsMarked ? (
         <View style={styles.banner} testID="attendance-past-banner">
           <AppIcon name="warning" size={16} color={colors.tone.caution.fg} />
@@ -574,11 +600,15 @@ export function MarkingPanel({
             </>
           ) : state === "error" ? (
             <ErrorCard
-              cause={calendarQuery.error ?? statusQuery.error ?? enrollmentsQuery.error}
+              cause={markers.query.error ?? calendarQuery.error ?? statusQuery.error ?? enrollmentsQuery.error}
               onRetry={retryAll}
               style={styles.gapTopLg}
               testID="attendance-error"
             />
+          ) : state === "notYours" ? (
+            access ? (
+              <NotYours row={access} date={date} onRequest={() => onRequest(access, date)} />
+            ) : null
           ) : state === "refused" && refusal ? (
             <EmptyState
               icon="calendarOff"
@@ -717,11 +747,7 @@ export function MarkingPanel({
           </View>
         </View>
       ) : null}
-      {!canMark ? (
-        <ThemedText variant="meta" style={styles.gapTop}>
-          {words.readOnly}
-        </ThemedText>
-      ) : null}
+      {!canMark && access ? <NotYours row={access} date={date} onRequest={() => onRequest(access, date)} /> : null}
       {listHeader}
     </View>
   );
@@ -1290,6 +1316,16 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radius.md,
     backgroundColor: colors.tone.caution.bg,
+  },
+  coverNote: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.accentTint,
   },
   tallyWrap: {
     backgroundColor: colors.canvas,

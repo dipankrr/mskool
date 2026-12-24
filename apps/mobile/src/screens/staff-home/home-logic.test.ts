@@ -30,6 +30,10 @@ const day = (n: number, marked: number): HomeSectionDay => ({
   present: marked,
   counts: { present: marked, late: 0, absent: 0, onLeave: 0, halfDay: 0 },
   markedBy: marked ? { userId: "u", name: "Meena", at: "2026-11-18T03:00:00.000Z" } : null,
+  canMark: true,
+  mine: true,
+  markers: [],
+  covered: false,
 });
 
 const mineRow = (n: number, subject: string | null, role: "class_teacher" | "subject_teacher" = "subject_teacher"): MyTeaching[number] => ({
@@ -60,8 +64,8 @@ const paper = (n: number, subject: string, entered: number, students = 30, examD
 
 describe("your attendance", () => {
   it("keeps only the caller's sections, in the branch's order", () => {
-    const own = ownSections([mineRow(2, "Maths"), mineRow(1, "Maths")], [day(1, 0), day(2, 0), day(3, 0)]);
-    expect(own.map((d) => d.sectionId)).toEqual([uuid(1), uuid(2)]);
+    const own = ownSections([day(1, 0), { ...day(2, 0), mine: false }, day(3, 0), { ...day(4, 0), students: 0 }]);
+    expect(own.map((d) => d.sectionId)).toEqual([uuid(1), uuid(3)]);
   });
 
   it("one section is the big card, several a list, all marked one line", () => {

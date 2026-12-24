@@ -49,6 +49,7 @@ export * from "./contracts/guardian.contract";
 // Attendance: the calendar (marking gate), the school's marking policy, and
 // the period structure. The record-layer schemas land with the marking flow.
 export * from "./contracts/attendance.contract";
+export * from "./contracts/attendance-markers.contract";
 
 // Fees: the configuration vocabulary (heads, structures, lines, late-fee
 // rules, subscriptions, concessions). The billing and collection schemas

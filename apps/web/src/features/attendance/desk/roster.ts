@@ -31,8 +31,23 @@ export function useSectionRoster(sectionId: string, date?: string) {
     { ...scopeArgs(), academicYearId: activeSession?.id ?? "", sectionId, includeLeft: true },
     { enabled: Boolean(activeSession?.id && sectionId), staleTime: 60_000 },
   );
-  const roster = useMemo<RosterEntry[]>(() => {
-    const rows = (query.data ?? []) as unknown as Pair[];
+  const roster = useMemo(() => entries((query.data ?? []) as unknown as Pair[], sectionId, date), [query.data, sectionId, date]);
+  return { roster, query };
+}
+
+/**
+ * The names for MARKING one day. Someone named for a day marks a section they
+ * can't otherwise open, so this asks for that day's names and nothing more
+ * (ADR-105).
+ */
+export function useMarkingRoster(sectionId: string, date: string) {
+  const { scopeArgs } = useActiveContext();
+  const query = trpc.attendance.roster.useQuery({ ...scopeArgs(), sectionId, date }, { enabled: Boolean(sectionId), staleTime: 60_000 });
+  const roster = useMemo(() => entries(query.data ?? [], sectionId, date), [query.data, sectionId, date]);
+  return { roster, query };
+}
+
+function entries(rows: readonly Pair[], sectionId: string, date: string | undefined): RosterEntry[] {
     return rows
       .filter((p) => p.enrollment.sectionId === sectionId && (date === undefined || onRollOn(p.enrollment, date)))
       .map((p) => ({
@@ -48,6 +63,4 @@ export function useSectionRoster(sectionId: string, date?: string) {
         if (b.roll === null) return -1;
         return a.roll.localeCompare(b.roll, undefined, { numeric: true });
       });
-  }, [query.data, sectionId, date]);
-  return { roster, query };
 }

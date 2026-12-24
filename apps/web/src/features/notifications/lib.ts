@@ -27,6 +27,7 @@ const SAME_DETAIL = new Set(["students", "exams"]);
  *   /students/<uuid>, /exams/<uuid> → same path (the desk's detail pages)
  *   /staff-days?...               → /staff/attendance (check-ins waiting)
  *   /more?open=enquiries         → /site/enquiries (website enquiries)
+ *   /attendance/manage/who-marks → /attendance/who-marks (a teacher asks to mark)
  *   /<shared area>/anything else → the area's desk home
  *   anything else                → null
  */
@@ -37,6 +38,7 @@ export function deskHref(link: string | null | undefined): string | null {
   // expo-router group segments, e.g. "(staff)" or "(tabs)", are not part of the URL.
   const parts = path.split("/").filter((s) => s && !/^\(.*\)$/.test(s));
   const [area, second] = parts;
+  if (path.endsWith("/manage/who-marks")) return "/attendance/who-marks";
   if (area === "more" && link.includes("open=enquiries")) return "/site/enquiries";
   if (area && RENAMED_AREAS[area]) return RENAMED_AREAS[area];
   if (!area || !SHARED_AREAS.has(area)) return null;

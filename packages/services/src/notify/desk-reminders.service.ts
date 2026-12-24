@@ -6,18 +6,16 @@ import {
   examSubjectSchedules,
   exams,
   notificationEvents,
-  sectionTeacherAssignments,
   sections,
-  staff,
   studentEnrollments,
   studentPortalAccess,
   students,
   subjects,
 } from "@repo/db/schema";
-import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { requireSchoolId } from "../academic.service";
-import { assignmentIsCurrent } from "../assignment-access.service";
+import { attendanceMarkersService } from "../attendance-markers.service";
 import { examMarksService } from "../exam-marks.service";
 import { refuse } from "../service-error";
 import { notificationService, type EmitInput } from "./notification.service";
@@ -28,7 +26,7 @@ import { istDate } from "./time";
  * people concerned get an app notification at once. Each press is limited by
  * a key, so a second press within the window tells nobody twice and says so.
  *
- *   attendance  class teacher of each unmarked section (else its teachers),
+ *   attendance  whoever marks each unmarked section that day (ADR-105),
  *               at most once per section per 30 minutes;
  *   fees        the families of the ticked students, once per child per day;
  *   marks       each teacher with written papers still short of marks, once
@@ -77,29 +75,12 @@ export const deskRemindersService = {
     );
     const open = rows.filter((r) => !marked.has(r.id));
 
-    const teachers = open.length
-      ? await db
-          .select({ sectionId: sectionTeacherAssignments.sectionId, role: sectionTeacherAssignments.role, userId: staff.userId })
-          .from(sectionTeacherAssignments)
-          .innerJoin(staff, eq(staff.id, sectionTeacherAssignments.staffId))
-          .where(
-            and(
-              eq(sectionTeacherAssignments.schoolId, schoolId),
-              inArray(sectionTeacherAssignments.sectionId, open.map((r) => r.id)),
-              assignmentIsCurrent(today),
-              isNotNull(staff.userId),
-              or(eq(staff.status, "active"), eq(staff.status, "on_leave")),
-            ),
-          )
-      : [];
+    const users = await attendanceMarkersService.remindUsers({ organizationId: scope.organizationId, schoolId }, open.map((r) => r.id), today, true);
 
     const inputs: EmitInput[] = [];
     let noTeacher = 0;
     for (const s of open) {
-      const mine = teachers.filter((t) => t.sectionId === s.id);
-      const classTeachers = mine.filter((t) => t.role === "class_teacher");
-      // No class teacher (many schools don't use them): everyone who teaches the section.
-      const to = [...new Set((classTeachers.length ? classTeachers : mine).map((t) => t.userId!))];
+      const to = users.get(s.id) ?? [];
       if (to.length === 0) noTeacher += 1;
       for (const userId of to) {
         inputs.push({

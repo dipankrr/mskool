@@ -37,6 +37,7 @@ const CELL_HEIGHT = 52;
  */
 export function DaySheet({
   sectionId,
+  limited = false,
   visible,
   anchor,
   date,
@@ -45,6 +46,8 @@ export function DaySheet({
   onDismiss,
 }: {
   sectionId: string;
+  /** The caller marks the section for some days only: no month of marks. */
+  limited?: boolean;
   visible: boolean;
   /** Any ISO day in the month the picker shows — owned by the parent so
    *  opening the sheet resets it to the selected date's month. */
@@ -96,7 +99,7 @@ export function DaySheet({
       toDate: monthEnd,
     },
     {
-      enabled: visible && Boolean(organizationId && sectionId),
+      enabled: visible && !limited && Boolean(organizationId && sectionId),
       staleTime: 60_000,
     },
   );

@@ -55,6 +55,12 @@ export function useHomeData({ allBranches }: { allBranches: boolean }) {
     { enabled: branchReady && can.readAttendance, staleTime: 30_000, refetchOnWindowFocus: true },
   );
 
+  // Teachers asking to mark a class wait on the office (ADR-105).
+  const markers = trpc.attendance.markers.overview.useQuery(
+    { organizationId: orgId, schoolId: branch, academicYearId: yearId, date: today },
+    { enabled: branchReady && has("attendance:update"), staleTime: 60_000, retry: false },
+  );
+
   const papers = trpc.home.myPapers.useQuery(
     { organizationId: orgId, schoolId: branch, date: today },
     { enabled: branchReady && hasPairs, staleTime: 60_000 },
@@ -107,6 +113,7 @@ export function useHomeData({ allBranches }: { allBranches: boolean }) {
     roster,
     staff,
     org,
+    markers,
   };
 }
 

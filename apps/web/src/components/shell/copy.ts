@@ -37,6 +37,7 @@ const shellCopyEn = {
     reports: "Reports",
     attendanceToday: "Today",
     register: "Register",
+    whoMarks: "Who marks",
     attendanceSettings: "Settings",
     feesOverview: "Overview",
     dues: "Dues",

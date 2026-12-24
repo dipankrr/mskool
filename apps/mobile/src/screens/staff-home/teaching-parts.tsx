@@ -133,7 +133,7 @@ function SectionLine({ day, cover, waiting }: { day: HomeSectionDay; cover: stri
       </View>
       <View style={styles.grow}>
         <ThemedText style={styles.secTitle} numberOfLines={1}>
-          {`${day.students} ${c.students}`}
+          {c.studentCount(day.students)}
           {subject ? ` · ${subject}` : ""}
         </ThemedText>
         <ThemedText variant="meta" numberOfLines={1}>

@@ -90,7 +90,7 @@ export function StaffHomeScreen() {
   const mine = d.mine.data ?? [];
   const att = d.attendance.data;
   const dayKind = att?.day?.kind ?? null;
-  const own = att ? ownSections(mine, att.sections) : [];
+  const own = att ? ownSections(att.sections) : [];
   const mode = d.can.markAttendance || d.can.readAttendance ? attendanceMode(own, dayKind) : "none";
   const pairs = teachingPairs(mine);
   const covers = new Map(mine.filter((m) => m.effectiveTo).map((m) => [m.sectionId, m.effectiveTo as string]));
@@ -130,6 +130,7 @@ export function StaffHomeScreen() {
               .join(", ") + (gapsSections.length > 3 ? ` +${gapsSections.length - 3}` : ""),
           }
         : null,
+      markingRequests: d.markers.data?.requests.map((r) => `${r.staffName}, ${r.className} ${r.sectionName}`) ?? [],
       needSection: d.can.placeStudents ? (d.roster.data?.attention.noSection ?? null) : null,
     }),
   );
@@ -177,6 +178,7 @@ export function StaffHomeScreen() {
     if (d.papers.isFetched) void d.papers.refetch();
     if (d.homework.isFetched) void d.homework.refetch();
     if (d.fees.isFetched) void d.fees.refetch();
+    if (d.markers.isFetched) void d.markers.refetch();
     if (d.org.isFetched) void d.org.refetch();
   };
 

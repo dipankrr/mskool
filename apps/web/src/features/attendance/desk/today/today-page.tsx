@@ -1,7 +1,7 @@
 "use client";
 
 import { WhatsAppButton, WhatsAppIcon, WhatsAppQueue, useParentMessages } from "@/components/whatsapp";
-import { BellIcon, CheckIcon, ChevronDownIcon, ClockIcon, LayersIcon, PencilIcon, PrinterIcon, XIcon } from "lucide-react";
+import { BellIcon, CheckIcon, ChevronDownIcon, ClockIcon, LayersIcon, PencilIcon, PrinterIcon, UserPlusIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { createContext, useContext, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -37,6 +37,7 @@ import {
   DayNav,
 } from "../shared";
 import { useOpenStudent } from "../student-sheet";
+import { CoverDialog } from "../who-marks/parts";
 
 const t = attendanceCopy.today;
 
@@ -502,7 +503,7 @@ function SectionTile({ s, date, lateCounts, on, onClick }: { s: SectionDay; date
       </div>
       <div className={cn("flex items-center gap-2 border-t pt-[7px] text-[11.5px] text-faint", !isMarked && "border-[#F5E3BD]")}>
         <span className="truncate">{isMarked && s.markedBy ? `${s.markedBy.name.split(" ")[0]} · ${timeOf(s.markedBy.at)}` : t.studentsN(s.students)}</span>
-        {!isMarked ? (
+        {!isMarked && s.canMark ? (
           <Link
             href={`/attendance/mark?section=${s.sectionId}&date=${date}`}
             onClick={(e) => e.stopPropagation()}
@@ -693,10 +694,10 @@ function FollowUp({
               <span className="grid size-[30px] place-items-center rounded-[9px] bg-caution-tint text-[11px] font-semibold text-caution">{s.sectionName}</span>
               <div className="min-w-0 flex-1">
                 <div className="text-[13.5px] font-semibold">{sectionLabel(s.className, s.sectionName)}</div>
-                <div className="text-[12.5px] text-muted-foreground">{t.studentsN(s.students)}</div>
+                <div className="truncate text-[12.5px] text-muted-foreground">{markerNames(s) || t.studentsN(s.students)}</div>
               </div>
               <RemindButton sectionId={s.sectionId} date={date} className={btn.ghostSm} label={t.remind} />
-              <Link href={`/attendance/mark?section=${s.sectionId}&date=${date}`} className={btn.secSm}>{t.mark}</Link>
+              {s.canMark ? <Link href={`/attendance/mark?section=${s.sectionId}&date=${date}`} className={btn.secSm}>{t.mark}</Link> : null}
             </div>
           ))
         )}
@@ -705,8 +706,14 @@ function FollowUp({
   );
 }
 
+/** Up to two names; a longer list is no help on one line. */
+const markerNames = (s: SectionDay) => (s.markers.length <= 2 ? s.markers.join(", ") : "");
+
 function SectionPanel({ s, people, date, onClose }: { s: SectionDay; people: DayListRow[]; date: string; onClose: () => void }) {
   const label = sectionLabel(s.className, s.sectionName);
+  const { has } = useActiveContext();
+  const [cover, setCover] = useState(false);
+  const today = todayIso();
   const head = (
     <div className="border-b px-[18px] pt-4 pb-3">
       <button type="button" onClick={onClose} aria-label={t.close} className={cn(btn.iconSm, "float-right")}><XIcon /></button>
@@ -737,11 +744,13 @@ function SectionPanel({ s, people, date, onClose }: { s: SectionDay; people: Day
         {head}
         <div className="px-[18px] py-[22px] text-center">
           <Tag tone="cau" dot className="px-3 text-[13px] leading-[26px]">{t.notMarkedYet}</Tag>
-          <p className="mt-2.5 mb-4 text-muted-foreground">{t.notMarkedBody}</p>
+          <p className="mt-2.5 mb-4 text-muted-foreground">{t.notMarkedBody(date === today ? markerNames(s) : "")}</p>
           <div className="grid gap-2">
+            {s.canMark ? <Link href={`/attendance/mark?section=${s.sectionId}&date=${date}`} className={btn.pri}><CheckIcon />{t.markNow(label)}</Link> : null}
             <RemindButton sectionId={s.sectionId} date={date} className={btn.sec} label={t.remindTeacher} />
-            <Link href={`/attendance/mark?section=${s.sectionId}&date=${date}`} className={btn.pri}><CheckIcon />{t.markNow(label)}</Link>
+            {has("attendance:update") && date === today ? <button type="button" className={btn.sec} onClick={() => setCover(true)}><UserPlusIcon />{t.someoneElse}</button> : null}
           </div>
+          {cover ? <CoverDialog section={{ id: s.sectionId, label }} onClose={() => setCover(false)} /> : null}
         </div>
       </>
     );

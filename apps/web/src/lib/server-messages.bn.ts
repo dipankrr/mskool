@@ -991,6 +991,20 @@ export const SERVER_MESSAGES_BN: Readonly<Record<string, string>> = {
  * captured groups, in order. Checked top to bottom; first match wins.
  */
 export const SERVER_PATTERNS_BN: ReadonlyArray<readonly [RegExp, string]> = [
+  // Who marks attendance (ADR-105)
+  [/^You can't mark this section's attendance that day\. Ask the office if you need to\.$/, "সেদিন এই সেকশনের হাজিরা আপনি নিতে পারবেন না। দরকার হলে অফিসে বলুন।"],
+  [/^(.+?) marks? this section's attendance that day\. Ask the office if you need to\.$/, "সেদিন এই সেকশনের হাজিরা নেবেন {1}। দরকার হলে অফিসে বলুন।"],
+  [/^(.+) can already mark every section\.$/, "{1} এমনিতেই সব সেকশনের হাজিরা নিতে পারেন।"],
+  [/^You can already mark (.+) that day\.$/, "সেদিন {1}-এর হাজিরা আপনি এমনিতেই নিতে পারেন।"],
+  [/^(.+) has not joined the app yet\.$/, "{1} এখনও অ্যাপে জয়েন করেননি।"],
+  [/^(.+) has no classes yet\. Add one in Teaching first\.$/, "{1}-কে এখনও কোনো ক্লাস দেওয়া হয়নি। আগে টিচিং পেজে অ্যাড করুন।"],
+  [/^Choose today or a later day\.$/, "আজ বা তার পরের দিন বেছে নিন।"],
+  [/^Choose days inside this session\.$/, "এই সেশনের মধ্যের দিন বেছে নিন।"],
+  [/^The last day is before the first day\.$/, "শেষ দিনটা প্রথম দিনের আগে হয়ে গেছে।"],
+  [/^This request was already answered or taken back\.$/, "এই রিকোয়েস্টের উত্তর আগেই দেওয়া হয়েছে, বা টিচার ফেরত নিয়েছেন।"],
+  [/^Those days have passed\.$/, "ওই দিনগুলো পেরিয়ে গেছে।"],
+  [/^That section is not in this branch\.$/, "ওই সেকশন এই ব্রাঞ্চে নেই।"],
+  [/^That teacher is not in this branch\.$/, "ওই টিচার এই ব্রাঞ্চে নেই।"],
   [/^They are already on (.+)\.$/, "এ আগেই {1} প্ল্যানে আছে।"],
   [
     /^(.+) hasn't started billing yet\. Press Start billing on that plan first\.$/,

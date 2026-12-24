@@ -7,6 +7,16 @@ import {
   attendanceTrendSchema,
   attendancePolicySelectSchema,
   attendanceSummaryRowSchema,
+  attendanceRosterRowSchema,
+  giveCoverSchema,
+  markerCandidateSchema,
+  markerOverviewInputSchema,
+  markerOverviewSchema,
+  markerRowSchema,
+  markerSectionsInputSchema,
+  markerSectionsSchema,
+  requestMarkingSchema,
+  setChosenSchema,
   calendarDaySelectSchema,
   calendarUsageSchema,
   changePatternSchema,
@@ -34,11 +44,12 @@ import {
   upsertCalendarDaySchema,
   upsertPolicySchema,
 } from "@repo/contracts";
-import { attendanceService } from "@repo/services";
+import { attendanceMarkersService, attendanceService, requireSchoolId } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
   router,
+  sectionDayProcedure,
   staffListProcedure,
   staffProcedure,
   type OwnerResolver,
@@ -403,6 +414,84 @@ const policyRouter = router({
 });
 
 // ---------------------------------------------------------------------------
+// Who marks (ADR-105)
+// ---------------------------------------------------------------------------
+
+const branchOf = (ctx: { scope: Parameters<typeof requireSchoolId>[0] }) => ({
+  organizationId: ctx.scope.organizationId,
+  schoolId: requireSchoolId(ctx.scope),
+});
+const doneSchema = z.object({ removed: z.boolean() });
+const inBranch = z.object({ schoolId: z.uuid() });
+
+const markersRouter = router({
+  // Every section by name, so a teacher can ask for one that isn't theirs.
+  sections: staffListProcedure("attendance:read")
+    .meta({ openapi: { method: "GET", path: "/attendance/markers/sections", tags: ["attendance"], summary: "Sections the caller may mark on a date, and who marks the others", protect: true } })
+    .input(markerSectionsInputSchema)
+    .output(markerSectionsSchema)
+    .query(({ ctx, input }) =>
+      attendanceMarkersService.sections(ctx.authCache, ctx.userId, { organizationId: ctx.organizationId, schoolId: ctx.schoolId }, input.academicYearId, input.date),
+    ),
+
+  // The caller's own request, about themself: any staff of the branch who
+  // reads attendance somewhere in it. It gives no access until the office says yes.
+  request: staffListProcedure("attendance:read")
+    .meta({ openapi: { method: "POST", path: "/attendance/markers/request", tags: ["attendance"], summary: "Ask to mark a section for a day or some days", protect: true } })
+    .input(z.object({ data: requestMarkingSchema }))
+    .output(z.object({ id: z.uuid() }))
+    .mutation(({ ctx, input }) =>
+      attendanceMarkersService.request(ctx.authCache, ctx.userId, { organizationId: ctx.organizationId, schoolId: ctx.schoolId }, input.data),
+    ),
+
+  cancelRequest: staffListProcedure("attendance:read")
+    .meta({ openapi: { method: "POST", path: "/attendance/markers/cancel-request", tags: ["attendance"], summary: "Take back the caller's own request, or clear its answer", protect: true } })
+    .input(z.object({ requestId: z.uuid() }))
+    .output(doneSchema)
+    .mutation(({ ctx, input }) =>
+      attendanceMarkersService.cancelRequest({ organizationId: ctx.organizationId, schoolId: ctx.schoolId }, ctx.userId, input.requestId),
+    ),
+
+  // The office's side. The branch is the addressed node: the section travels
+  // inside `data`, so a class teacher's own section grant can't pass this gate.
+  overview: staffProcedure("attendance:update")
+    .meta({ openapi: { method: "GET", path: "/attendance/markers/overview", tags: ["attendance"], summary: "Requests, who else is marking, and who marks each section", protect: true } })
+    .input(inBranch.extend(markerOverviewInputSchema.shape))
+    .output(markerOverviewSchema)
+    .query(({ ctx, input }) => attendanceMarkersService.overview(branchOf(ctx), input.academicYearId, input.date, input.preview)),
+
+  candidates: staffProcedure("attendance:update")
+    .meta({ openapi: { method: "GET", path: "/attendance/markers/candidates", tags: ["attendance"], summary: "Staff who can be named to mark attendance", protect: true } })
+    .input(inBranch)
+    .output(z.array(markerCandidateSchema))
+    .query(({ ctx }) => attendanceMarkersService.candidates(branchOf(ctx))),
+
+  giveCover: staffProcedure("attendance:update")
+    .meta({ openapi: { method: "POST", path: "/attendance/markers/cover", tags: ["attendance"], summary: "Name someone else to mark a section for a day or some days", protect: true } })
+    .input(inBranch.extend({ data: giveCoverSchema }))
+    .output(markerRowSchema)
+    .mutation(({ ctx, input }) => attendanceMarkersService.giveCover(branchOf(ctx), input.data, ctx.userId)),
+
+  removeCover: staffProcedure("attendance:update")
+    .meta({ openapi: { method: "POST", path: "/attendance/markers/remove-cover", tags: ["attendance"], summary: "Take back days given to someone else", protect: true } })
+    .input(inBranch.extend({ coverId: z.uuid() }))
+    .output(doneSchema)
+    .mutation(({ ctx, input }) => attendanceMarkersService.removeCover(branchOf(ctx), input.coverId, ctx.userId)),
+
+  setChosen: staffProcedure("attendance:update")
+    .meta({ openapi: { method: "POST", path: "/attendance/markers/chosen", tags: ["attendance"], summary: "Set the teachers picked to mark a section", protect: true } })
+    .input(inBranch.extend({ data: setChosenSchema }))
+    .output(z.object({ staffIds: z.array(z.uuid()) }))
+    .mutation(({ ctx, input }) => attendanceMarkersService.setChosen(branchOf(ctx), input.data, ctx.userId)),
+
+  decide: staffProcedure("attendance:update")
+    .meta({ openapi: { method: "POST", path: "/attendance/markers/decide", tags: ["attendance"], summary: "Allow or refuse a request to mark a section", protect: true } })
+    .input(inBranch.extend({ requestId: z.uuid(), allow: z.boolean() }))
+    .output(z.object({ allowed: z.boolean() }))
+    .mutation(({ ctx, input }) => attendanceMarkersService.decide(branchOf(ctx), input.requestId, input.allow, ctx.userId)),
+});
+
+// ---------------------------------------------------------------------------
 // Periods — section-attached configuration (period-wise schools)
 // ---------------------------------------------------------------------------
 
@@ -529,14 +618,22 @@ const periodRouter = router({
  * section's students' rows whether or not she names the section.
  */
 export const attendanceRouter = router({
+  // The section's periods for marking a day, when the caller marks a section
+  // they don't teach (`period.list` needs a grant on the section).
+  dayPeriods: sectionDayProcedure("read")
+    .meta({ openapi: { method: "GET", path: "/attendance/day-periods", tags: ["attendance"], summary: "One section's periods, for marking a date", protect: true } })
+    .output(z.array(periodSelectSchema))
+    .query(({ ctx, input }) => attendanceService.listPeriods([ctx.scope], input.sectionId)),
+
+  markers: markersRouter,
   calendar: calendarRouter,
   policy: policyRouter,
   period: periodRouter,
 
-  // The one endpoint that records attendance — `attendance:create`'s only
-  // consumer. The whole service flow (calendar gate, roster check, records,
+  // The one endpoint that records attendance. Who may is the school's choice
+  // (ADR-105), judged for this section and date by the builder. The whole service flow (calendar gate, roster check, records,
   // daily status, summary recompute) runs in one transaction per call.
-  mark: staffProcedure("attendance:create")
+  mark: sectionDayProcedure("mark")
     .meta({
       openapi: {
         method: "POST",
@@ -598,10 +695,8 @@ export const attendanceRouter = router({
     .mutation(async ({ ctx, input }) => attendanceService.fillFromTotals(ctx.scope, input, ctx.userId)),
 
   // One section's day from the authoritative layer (hard rule 5's only read
-  // surface). Permissive list: a section teacher does not COVER the school
-  // node she addresses, and the service's no-widening filter keeps her on
-  // her own section regardless of what she addresses.
-  status: staffListProcedure("attendance:read")
+  // surface), for whoever may read the section or mark it that day.
+  status: sectionDayProcedure("read")
     .meta({
       openapi: {
         method: "GET",
@@ -614,8 +709,17 @@ export const attendanceRouter = router({
     .input(getDailyStatusSchema)
     .output(z.array(dailyAttendanceStatusSelectSchema))
     .query(async ({ ctx, input }) =>
-      attendanceService.getDailyStatus(ctx.scopes, input),
+      attendanceService.getDailyStatus([ctx.scope], input),
     ),
+
+  // The names for marking, when the caller marks a section they don't teach:
+  // names and rolls only, never the rest of the student (ADR-105).
+  roster: sectionDayProcedure("read")
+    .meta({
+      openapi: { method: "GET", path: "/attendance/roster", tags: ["attendance"], summary: "One section's students, for marking a date", protect: true },
+    })
+    .output(z.array(attendanceRosterRowSchema))
+    .query(async ({ ctx, input }) => attendanceMarkersService.roster({ organizationId: ctx.organizationId, schoolId: ctx.schoolId }, input.sectionId)),
 
   // The recent-register strip's read: a bounded range from the authoritative
   // layer. Same permission and no-widening scope as `status`; the contract

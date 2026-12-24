@@ -43,6 +43,7 @@ import { toast } from "sonner";
 import { Skeleton } from "@/features/academics/desk/ui";
 import { LatePanel, MonthsPanel, ReceiptsPanel } from "@/features/fees/desk/setup/other-panels";
 import { chargedMonthsOf, currentSchoolRule, useSetup, useSetupWrites } from "@/features/fees/desk/setup/use-setup";
+import { whoMarksCopy } from "@/features/attendance/desk/who-marks/copy";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
 import { LOCALE_NAMES, locale, switchLocale, type Locale } from "@/lib/i18n";
@@ -89,6 +90,7 @@ export const INDEX: readonly { id: string; section: SectionId; label: string; kw
   { id: "late", section: "attendance", label: r.lateAfter, kw: "late minutes" },
   { id: "latePresent", section: "attendance", label: r.latePresent, kw: "late present" },
   { id: "familyRank", section: "attendance", label: r.familyRank, kw: "family parent rank ranking" },
+  { id: "whoMarks", section: "attendance", label: whoMarksCopy.title, kw: "teacher mark access timetable substitute cover" },
   { id: "moreRules", section: "attendance", label: r.moreRules, kw: "rule threshold period" },
   { id: "calendar", section: "attendance", label: r.calendar, kw: "holiday vacation working days week saturday sunday calendar" },
   { id: "structures", section: "fees", label: r.structures, kw: "fee head structure amount tuition" },
@@ -310,6 +312,7 @@ function AttendanceSection() {
           }
         />
         <Row id="latePresent" kind="toggle" icon={UserCheckIcon} label={r.latePresent} on={cur.lateCountsAsPresent} onToggle={canWrite ? (v) => save({ lateCountsAsPresent: v }) : undefined} />
+        {canWrite ? <Row id="whoMarks" kind="page" icon={UsersIcon} label={whoMarksCopy.title} value={whoMarksCopy.rules[p?.whoMarks ?? "section_teachers"].title} href="/attendance/who-marks" /> : null}
         <Row id="moreRules" kind="page" icon={SlidersHorizontalIcon} label={r.moreRules} sub={r.moreRulesSub} href="/attendance/settings" />
       </Group>
       <Group title={t.groups.days}>

@@ -1,6 +1,7 @@
 import { getRedis } from "@repo/authz";
 import { db } from "@repo/db";
 import { sql } from "drizzle-orm";
+import { attendanceMarkersService } from "../attendance-markers.service";
 import { loadTakers, sitsPaper } from "../subject-lookup";
 import { notificationService, type EmitInput } from "./notification.service";
 
@@ -12,7 +13,7 @@ import { notificationService, type EmitInput } from "./notification.service";
  * and every event carries a per-day key, so a lost mark (Redis down, two
  * servers) still notifies nobody twice.
  *
- *   attendance.not_marked  10:30  class teacher of a section with no marks on a working day
+ *   attendance.not_marked  10:30  whoever marks a section that has no marks on a working day (ADR-105)
  *   student.birthday       08:00  the family of each child born on this day
  *   fees.due_soon          09:00  fees due in 3 days, not paid
  *   fees.overdue           09:00  fees due 7 days ago, still not paid (once)
@@ -47,34 +48,37 @@ const rows = <T>(r: unknown) => [...(r as Iterable<T>)];
 
 async function notMarked(today: string): Promise<EmitInput[]> {
   const r = await db.execute(sql`
-    SELECT s.id AS section_id, s.organization_id, s.school_id, c.name AS class_name, s.name AS section_name, st.user_id
+    SELECT s.id AS section_id, s.organization_id, s.school_id, c.name AS class_name, s.name AS section_name
     FROM sections s
     JOIN classes c ON c.id = s.class_id
     JOIN academic_years y ON y.id = s.academic_year_id AND y.is_current
     JOIN academic_calendar cal ON cal.school_id = s.school_id AND cal.academic_year_id = s.academic_year_id
       AND cal.date = ${today}::date AND cal.day_type IN ('working', 'half_day')
-    JOIN section_teacher_assignments t ON t.section_id = s.id AND t.role = 'class_teacher'
-      AND t.effective_from <= ${today}::date AND (t.effective_to IS NULL OR t.effective_to >= ${today}::date)
-    JOIN staff st ON st.id = t.staff_id AND st.user_id IS NOT NULL AND st.status = 'active'
     WHERE s.status = 'active'
       AND EXISTS (SELECT 1 FROM student_enrollments e WHERE e.section_id = s.id
                   AND e.enrollment_status IN ('admitted', 'studying'))
       AND NOT EXISTS (SELECT 1 FROM daily_attendance_status d WHERE d.section_id = s.id AND d.date = ${today}::date)`);
-  return rows<{
-    section_id: string;
-    organization_id: string;
-    school_id: string;
-    class_name: string;
-    section_name: string;
-    user_id: string;
-  }>(r).map((x) => ({
-    kind: "attendance.not_marked",
-    organizationId: x.organization_id,
-    schoolId: x.school_id,
-    recipientUserId: x.user_id,
-    params: { sectionId: x.section_id, section: `${x.class_name} ${x.section_name}`, date: today },
-    dedupeKey: `attendance.not_marked:${x.section_id}:${x.user_id}:${today}`,
-  }));
+  type Open = { section_id: string; organization_id: string; school_id: string; class_name: string; section_name: string };
+  const bySchool = new Map<string, Open[]>();
+  for (const x of rows<Open>(r)) bySchool.set(x.school_id, [...(bySchool.get(x.school_id) ?? []), x]);
+  const out: EmitInput[] = [];
+  for (const [schoolId, list] of bySchool) {
+    const organizationId = list[0]!.organization_id;
+    const users = await attendanceMarkersService.remindUsers({ organizationId, schoolId }, list.map((x) => x.section_id), today, false);
+    for (const x of list) {
+      for (const userId of users.get(x.section_id) ?? []) {
+        out.push({
+          kind: "attendance.not_marked",
+          organizationId,
+          schoolId,
+          recipientUserId: userId,
+          params: { sectionId: x.section_id, section: `${x.class_name} ${x.section_name}`, date: today },
+          dedupeKey: `attendance.not_marked:${x.section_id}:${userId}:${today}`,
+        });
+      }
+    }
+  }
+  return out;
 }
 
 async function birthdays(today: string): Promise<EmitInput[]> {

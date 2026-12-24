@@ -16,7 +16,7 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { attendanceCopy } from "../copy";
-import { useSectionRoster } from "../roster";
+import { useMarkingRoster } from "../roster";
 import { Avatar, RingPct, STATUSES, StatusRing, dayLong, sectionLabel, timeOf, type MarkStatus , DayNav } from "../shared";
 
 const t = attendanceCopy.mark;
@@ -50,13 +50,13 @@ export function MarkPage() {
 
   const enabled = Boolean(yearId) && has("attendance:read");
   const day = trpc.home.attendanceToday.useQuery({ ...scopeArgs(), academicYearId: yearId, date }, { enabled, staleTime: 15_000 });
-  const sections = useMemo(() => (day.data?.sections ?? []).filter((s) => s.students > 0), [day.data]);
+  const sections = useMemo(() => (day.data?.sections ?? []).filter((s) => s.students > 0 && s.canMark), [day.data]);
   const section = sections.find((s) => s.sectionId === sectionId) ?? null;
-  const { roster, query: rosterQuery } = useSectionRoster(sectionId, date);
-  const existing = trpc.attendance.status.useQuery({ ...scopeArgs(), sectionId, date }, { enabled: enabled && Boolean(sectionId) });
+  const { roster, query: rosterQuery } = useMarkingRoster(section ? sectionId : "", date);
+  const existing = trpc.attendance.status.useQuery({ ...scopeArgs(), sectionId, date }, { enabled: enabled && Boolean(section) });
   const policy = usePolicy(schoolId ?? "");
   const periodWise = policy.data?.markingMode === "period_wise";
-  const periods = trpc.attendance.period.list.useQuery({ ...scopeArgs(), sectionId }, { enabled: enabled && periodWise && Boolean(sectionId) });
+  const periods = trpc.attendance.dayPeriods.useQuery({ ...scopeArgs(), sectionId, date }, { enabled: enabled && periodWise && Boolean(section) });
   const lateCounts = policy.data?.lateCountsAsPresent ?? true;
 
   const before = useMemo(() => new Map((existing.data ?? []).map((r) => [r.studentId, r.status as MarkStatus])), [existing.data]);

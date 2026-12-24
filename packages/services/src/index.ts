@@ -49,6 +49,8 @@ export * from "./enrollment.service";
 // Attendance: calendar (the marking gate), marking policy, periods. The
 // marking flow and the record layer append to this file in C5.
 export * from "./attendance.service";
+// Who may mark a section's attendance, someone else for a day, and requests (ADR-105).
+export * from "./attendance-markers.service";
 // How attendance is counted (ADR-061): the pure rules and the "so far" read.
 export * from "./attendance-counting";
 export * from "./attendance-to-date";

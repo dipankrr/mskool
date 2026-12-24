@@ -41,6 +41,11 @@ export function ManageHub() {
     { organizationId: organizationId ?? "", schoolId: schoolId ?? "" },
     { enabled: ready && canManage, staleTime: 60_000 },
   );
+  const markersQuery = trpc.attendance.markers.overview.useQuery(
+    { organizationId: organizationId ?? "", schoolId: schoolId ?? "", academicYearId: academicYear?.id ?? "", date: todayIso() },
+    { enabled: ready && canManage, staleTime: 30_000 },
+  );
+  const asking = markersQuery.data?.requests.length ?? 0;
   const periodsQuery = trpc.attendance.period.list.useQuery(
     { schoolId: schoolId ?? "", organizationId: organizationId ?? "", sectionId: section?.id ?? "" },
     { enabled: ready && canManage && Boolean(section), staleTime: 60_000 },
@@ -116,6 +121,23 @@ export function ManageHub() {
     >
       <SectionLabel>{copy.attendance.manage.sessionLabel}</SectionLabel>
       <Card padless style={styles.rows}>
+        <HubRow
+          icon="personAdd"
+          title={copy.attendance.whoMarks.manage.row}
+          detail={
+            policyQuery.isPending
+              ? null
+              : [
+                  copy.attendance.whoMarks.manage.rules[policyQuery.data?.whoMarks ?? "section_teachers"].title,
+                  asking ? copy.attendance.whoMarks.askingBanner(asking) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+          }
+          testID="manage-who-marks"
+          onPress={() => router.push("/attendance/manage/who-marks")}
+        />
+        <RowDivider />
         <HubRow
           icon="calendar"
           title={copy.attendance.manage.rows.calendar}

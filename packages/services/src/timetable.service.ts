@@ -9,6 +9,7 @@ import {
   allClashes,
   EMPTY_SETUP,
   factKey,
+  dayTeachers,
   firstTeachers,
   lessonKey,
   ownersOn,
@@ -191,10 +192,10 @@ export class TimetableService {
 
   /**
    * Who has each section's first period on a date, from the version running
-   * then. No caller yet: it waits for the school setting that takes attendance
-   * from the timetable (ADR-104).
+   * then: who marks attendance when the school takes that from the timetable
+   * (ADR-105). `every` asks for everyone with a period that day instead.
    */
-  async firstTeachersOn(b: Branch, sectionIds: string[], date: string): Promise<Map<string, string[]>> {
+  async firstTeachersOn(b: Branch, sectionIds: string[], date: string, every = false): Promise<Map<string, string[]>> {
     const out = new Map<string, string[]>();
     if (sectionIds.length === 0) return out;
     const rows = await db
@@ -206,7 +207,7 @@ export class TimetableService {
       const running = await runningOn(db, b, yearId, date);
       const setup = running?.setup ?? EMPTY_SETUP;
       const lessons = await lessonsOf(db, b, running, eq(L.weekday, weekdayOf(date)), ownedBy(ownersOn(setup, ids, date)));
-      for (const id of ids) out.set(id, firstTeachers(setup, lessons, id, date));
+      for (const id of ids) out.set(id, (every ? dayTeachers : firstTeachers)(setup, lessons, id, date));
     }
     return out;
   }

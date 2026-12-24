@@ -25,7 +25,7 @@ export const homeRouter = router({
     .meta({ openapi: { method: "GET", path: "/home/attendance-today", tags: ["home"], summary: "Today's attendance for every section the caller may see", protect: true } })
     .input(homeAttendanceTodayInputSchema)
     .output(homeAttendanceTodaySchema)
-    .query(({ ctx, input }) => homeService.attendanceToday(ctx.scopes, ctx.schoolId, input)),
+    .query(({ ctx, input }) => homeService.attendanceToday(ctx.scopes, ctx.schoolId, input, ctx)),
 
   /**
    * The caller's own subject pairs against open exams: entered of students

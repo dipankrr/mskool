@@ -216,6 +216,12 @@ export function firstTeachers(setup: TimetableSetup, lessons: readonly Timetable
   return placed[0] ? teachersOf(placed[0]) : [];
 }
 
+/** Everyone with a period in the section that day, for a school that marks every period. */
+export function dayTeachers(setup: TimetableSetup, lessons: readonly TimetableLesson[], sectionId: string, date: string): string[] {
+  const placed = placeLessons(setup, lessons, [sectionId], date).filter((l) => l.weekday === weekdayOf(date));
+  return [...new Set(placed.flatMap(teachersOf))];
+}
+
 // ── Teaching (who is assigned) ─────────────────────────────────────────────
 
 export type TeachingFact = { sectionId: string; subjectId: string; staffId: string };

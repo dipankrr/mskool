@@ -13,11 +13,14 @@ export type DayKind = "working" | "holiday" | "half_day" | "weekend" | "exam_day
 // Your attendance
 // ---------------------------------------------------------------------------
 
-/** The caller's own sections (any assignment), in the branch's order. */
-export function ownSections(mine: MyTeaching, days: readonly HomeSectionDay[]): HomeSectionDay[] {
-  const ids = new Set(mine.map((row) => row.sectionId));
+/**
+ * The sections that are the caller's job today, in the branch's order: the
+ * school's choice of who marks, or someone else's class given to them for the
+ * day (ADR-105).
+ */
+export function ownSections(days: readonly HomeSectionDay[]): HomeSectionDay[] {
   // A section with nobody in it has nothing to mark.
-  return days.filter((day) => ids.has(day.sectionId) && day.students > 0);
+  return days.filter((day) => day.mine && day.students > 0);
 }
 
 export const isMarked = (day: HomeSectionDay) => day.marked > 0;

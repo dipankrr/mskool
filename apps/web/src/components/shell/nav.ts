@@ -150,6 +150,7 @@ export const NAV: readonly NavGroup[] = [
           { label: t.pages.register, icon: LayoutGridIcon, href: "/attendance/register", permission: "attendance:read", match: ["/attendance/register/"] },
           { label: t.pages.reports, icon: ChartColumnIcon, href: "/attendance/reports", permission: "attendance:read" },
           { label: t.pages.calendar, icon: CalendarDaysIcon, setup: true, href: "/attendance/calendar", permission: "attendance:read" },
+          { label: t.pages.whoMarks, icon: UserCheckIcon, setup: true, href: "/attendance/who-marks", permission: "attendance:update" },
           { label: t.pages.attendanceSettings, icon: SlidersHorizontalIcon, setup: true, href: "/attendance/settings", permission: "attendance:read" },
         ],
         actions: [{ label: t.actions.markAttendance, href: "/attendance/mark", permission: "attendance:create" }],

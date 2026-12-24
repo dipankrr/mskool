@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 
 import { attendanceCopy } from "../copy";
 import { SectionPicker, useSectionOptions } from "../section-picker";
+import { whoMarksCopy } from "../who-marks/copy";
 
 const t = attendanceCopy.settings;
 
@@ -122,6 +123,7 @@ export function SettingsPage() {
 
   if (!has("attendance:read")) return <p className="p-8 text-muted-foreground">{attendanceCopy.noAccess}</p>;
   const periodWise = form.markingMode === "period_wise";
+  const who = policy.isSuccess ? (policy.data?.whoMarks ?? "section_teachers") : null;
 
   return (
     <div className="pb-16">
@@ -193,11 +195,11 @@ export function SettingsPage() {
           <Card>
             <CardHead title={t.whoMarks} />
             <div className="grid gap-2.5 px-[18px] pt-3.5 pb-4 text-[13px]">
-              <div className="flex gap-2.5"><SmartphoneIcon className="mt-px size-4 shrink-0 text-primary-strong" />{t.who1}</div>
+              {who ? <div className="flex gap-2.5"><SmartphoneIcon className="mt-px size-4 shrink-0 text-primary-strong" /><span>{t.who1} <b className="font-semibold">{whoMarksCopy.rules[who].title}</b></span></div> : null}
               <div className="flex gap-2.5"><MonitorIcon className="mt-px size-4 shrink-0 text-primary-strong" />{t.who2}</div>
               <div className="flex gap-2.5"><ShieldIcon className="mt-px size-4 shrink-0 text-primary-strong" />{t.who3}</div>
             </div>
-            <div className="px-[18px] pb-4"><Link href="/roles" className={btn.secSm}>{t.roles}<ChevronRightIcon /></Link></div>
+            {canWrite ? <div className="px-[18px] pb-4"><Link href="/attendance/who-marks" className={btn.secSm}>{t.whoChange}<ChevronRightIcon /></Link></div> : null}
           </Card>
           <Card>
             <CardHead title={t.schoolDays} />

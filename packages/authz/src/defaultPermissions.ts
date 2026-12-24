@@ -66,6 +66,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleType, Permission[]> = {
     "leave:read",
     "leave:approve",
     "leave:update",
+    // The office marks a section when its teacher can't (ADR-105).
+    "attendance:create",
     "attendance:read",
     "attendance:update",
     "attendance:export",
@@ -170,6 +172,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleType, Permission[]> = {
     "staff_attendance:manage",
     "leave:read",
     "leave:approve",
+    // The office marks a section when its teacher can't (ADR-105).
+    "attendance:create",
     "attendance:read",
     "attendance:update",
     "attendance:export",
