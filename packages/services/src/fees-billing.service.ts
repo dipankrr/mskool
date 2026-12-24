@@ -1683,6 +1683,47 @@ export class FeesBillingService {
     return result;
   }
 
+  /**
+   * A session's fees that should exist by its end and don't, for closing it:
+   * what isn't billed by then is never asked for. `write` bills them. Runs in
+   * the caller's transaction, which holds the session row.
+   */
+  async billRestOf(
+    tx: Tx,
+    touch: Touch,
+    scope: DataScope,
+    year: { id: string; endDate: string },
+    write: boolean,
+  ): Promise<{ fees: number; cents: bigint }> {
+    const rows = await tx
+      .select({ id: studentFeeAssignments.id })
+      .from(studentFeeAssignments)
+      .where(
+        and(
+          eq(studentFeeAssignments.schoolId, requireSchoolId(scope)),
+          eq(studentFeeAssignments.academicYearId, year.id),
+          eq(studentFeeAssignments.status, "active"),
+        ),
+      )
+      .orderBy(asc(studentFeeAssignments.id));
+    let fees = 0;
+    let cents = 0n;
+    const short: string[] = [];
+    for (let i = 0; i < rows.length; i += DUES_READ_GROUP) {
+      const group = await this.assignmentsIn(scope, rows.slice(i, i + DUES_READ_GROUP).map((r) => r.id), tx);
+      for (const [id, one] of await this.missingDues(tx, group, new Set(), year.endDate)) {
+        // A fee priced at zero isn't money left behind.
+        const owed = one.rows.filter((r) => toCents(r.netAmount) > 0n);
+        if (owed.length === 0) continue;
+        short.push(id);
+        fees += owed.length;
+        for (const r of owed) cents += toCents(r.netAmount);
+      }
+    }
+    if (write && short.length > 0) await this.generateMany(scope, short, tx, { through: year.endDate }, touch);
+    return { fees, cents };
+  }
+
   private async assignmentsIn(scope: DataScope, ids: string[], exec: Executor) {
     return exec
       .select()

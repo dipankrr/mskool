@@ -44,16 +44,18 @@ import {
   academicYears,
   classes,
   feeHeads,
+  feeInstallments,
   feePayments,
   feePrintSettings,
   feeRefunds,
   financialTransactions,
+  openingBalances,
   schools,
   sections,
   studentEnrollments,
   students,
 } from "@repo/db/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 
 /**
  * PRINTED FEE DOCUMENTS. Each method reads through the same scoped reads the
@@ -676,7 +678,11 @@ export class FeeDocumentsService {
     });
   }
 
-  /** Refused while anything is owed, later or now, or a cheque hasn't cleared. */
+  /**
+   * Refused while anything is owed, later or now, or a cheque hasn't cleared: in
+   * this session, and in an earlier one not closed yet, whose fees are still
+   * collected there. Fees up to now that were never charged stop it too.
+   */
   async noDues(
     scope: DataScope,
     input: { academicYearId: string; studentId: string },
@@ -693,6 +699,44 @@ export class FeeDocumentsService {
         "CONFLICT",
         `${student.name} has ${rupeesText(summary.totals.later)} of dues later this session. Cancel the ones that no longer apply first.`,
       );
+    }
+    const thisMonth = todayInIst().slice(0, 7);
+    const uncharged = summary.months
+      .filter((m) => m.month <= thisMonth)
+      .reduce((sum, m) => sum + toCents(m.planned), 0n);
+    if (uncharged > 0n) {
+      throw refuse(
+        "CONFLICT",
+        `${student.name} has ${rupeesText(fromCents(uncharged))} of fees up to this month that were never charged. Charge them first.`,
+      );
+    }
+    // `academic_years.id` in full: a one-table select prints a column bare, and
+    // inside these it would mean the due's own id.
+    const earlier = await db
+      .select({
+        name: academicYears.name,
+        owed: sql<string>`(
+          coalesce((select sum(d.net_amount - d.paid_amount) from ${feeInstallments} d
+            where d.academic_year_id = academic_years.id and d.student_id = ${input.studentId} and d.payment_status in ('unpaid', 'partial')), 0)
+          + coalesce((select sum(b.amount - b.paid_amount) from ${openingBalances} b
+            where b.academic_year_id = academic_years.id and b.student_id = ${input.studentId} and b.status in ('unpaid', 'partial')), 0)
+        )::numeric(12,2)::text`,
+        waiting: sql<boolean>`exists (select 1 from ${feePayments} p
+          where p.academic_year_id = academic_years.id and p.student_id = ${input.studentId} and p.payment_status = 'pending')`,
+      })
+      .from(academicYears)
+      .where(
+        and(
+          scopeWhere([atSchoolLevel(scope)], YEAR_SCOPE),
+          ne(academicYears.status, "closed"),
+          sql`${academicYears.startDate} < (select y.start_date from ${academicYears} y where y.id = ${input.academicYearId})`,
+        ),
+      );
+    for (const year of earlier) {
+      if (toCents(year.owed) > 0n) {
+        throw refuse("CONFLICT", `${student.name} still owes ${rupeesText(year.owed)} from ${year.name}.`);
+      }
+      if (year.waiting) throw refuse("CONFLICT", `${student.name} has a payment still waiting to clear.`);
     }
     const payments = await feesCollectionService.listPayments(
       [atSchoolLevel(scope)],

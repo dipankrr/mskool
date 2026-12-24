@@ -1,6 +1,6 @@
 "use client";
 
-import { isRepeatQuestion } from "@repo/contracts/repeat-payment";
+import { isRepeatQuestion } from "@repo/contracts/fee-questions";
 import { WhatsAppButton, WhatsAppIcon, useParentMessages } from "@/components/whatsapp";
 import {
   ArrowRightIcon,

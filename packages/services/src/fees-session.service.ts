@@ -2,7 +2,7 @@ import { moneySave } from "./fees-guard";
 import { atSchoolLevel, requireSchoolId } from "./academic.service";
 import { todayInIst } from "./enrollment-status";
 import { fromCents, toCents } from "./fees-maths";
-import { lockSessionRow } from "./fees-billing.service";
+import { feesBillingService, lockSessionRow } from "./fees-billing.service";
 import { clearMarkerDays } from "./attendance-markers.service";
 import { refuse } from "./service-error";
 import { scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
@@ -13,6 +13,7 @@ import {
   feePayments,
   financialTransactions,
   openingBalances,
+  schools,
 } from "@repo/db/schema";
 import { and, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
 
@@ -160,7 +161,7 @@ export class FeesSessionService {
    * student who already has previous dues from this session entered by hand is
    * left as they are and listed.
    */
-  async closeSession(scope: DataScope, academicYearId: string, actorId: string) {
+  async closeSession(scope: DataScope, academicYearId: string, actorId: string, options: { leaveUnbilled?: boolean } = {}) {
     const schoolId = requireSchoolId(scope);
     return moneySave("close a session", schoolId, async (tx, touch) => {
       const [year] = await tx
@@ -204,6 +205,22 @@ export class FeesSessionService {
           "CONFLICT",
           `${pending.length} payment${pending.length === 1 ? " is" : "s are"} still waiting to clear (cheque, DD or NEFT). Clear or bounce ${pending.length === 1 ? "it" : "them"} before closing.`,
         );
+      }
+
+      // Closing carries forward only dues that exist, so a month never billed
+      // would be gone without a word. A school on automatic gets it billed now,
+      // as the hourly job would have; one that paused automatic decides.
+      const [school] = await tx.select({ mode: schools.feeGenerationMode }).from(schools).where(eq(schools.id, schoolId));
+      if (school?.mode === "monthly_auto") {
+        await feesBillingService.billRestOf(tx, touch, scope, year, true);
+      } else if (!options.leaveUnbilled) {
+        const rest = await feesBillingService.billRestOf(tx, touch, scope, year, false);
+        if (rest.fees > 0) {
+          throw refuse(
+            "CONFLICT",
+            `${rest.fees} fee${rest.fees === 1 ? "" : "s"} of ${year.name}, ₹${fromCents(rest.cents)} in all, ${rest.fees === 1 ? "was" : "were"} never charged, because automatic billing is off. To charge them, turn automatic billing on first. Close without them?`,
+          );
+        }
       }
 
       const owing = new Map<string, bigint>();

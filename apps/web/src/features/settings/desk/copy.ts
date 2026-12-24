@@ -131,6 +131,7 @@ const settingsCopyEn = {
       closeTitle: (name: string) => `Close ${name}?`,
       closeBody:
         "Each student's unpaid fees move to the running session as previous dues, where they're collected from now on. This session becomes read-only. Only an org admin can reopen it.",
+      closeAnyway: "Close without them",
       closed: (count: number, amount: string, skipped: number) =>
         `Closed. ${plural(count, "student", "students")} carried forward, ${amount} in all.` +
         (skipped > 0 ? ` ${skipped} already had previous dues from this session entered by hand and were left as they were.` : ""),

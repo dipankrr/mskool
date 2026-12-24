@@ -9,7 +9,7 @@
     "./report-card-starters": "./src/report-card-starters.ts",
     "./student-draft": "./src/student-draft.ts",
     "./whatsapp": "./src/whatsapp.ts",
-    "./repeat-payment": "./src/repeat-payment.ts",
+    "./fee-questions": "./src/fee-questions.ts",
     "./parent-messages": "./src/parent-messages.ts",
     "./register-draft": "./src/register-draft.ts",
     "./setup-template": "./src/setup-template.ts",

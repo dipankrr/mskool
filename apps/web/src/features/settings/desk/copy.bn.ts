@@ -127,6 +127,7 @@ export const settingsCopyBn: Translation<SettingsCopyEn> = {
       closeTitle: (name: string) => `${name} বন্ধ করবেন?`,
       closeBody:
         "প্রত্যেক স্টুডেন্টের বাকি ফি আগের বাকি হিসেবে চালু সেশনে চলে যাবে, এখন থেকে সেখানেই জমা নেওয়া হবে। এই সেশন শুধু দেখা যাবে, বদলানো যাবে না। শুধু অর্গ অ্যাডমিন আবার খুলতে পারবেন।",
+      closeAnyway: "এগুলো ছাড়াই বন্ধ",
       closed: (count: number, amount: string, skipped: number) =>
         `বন্ধ হয়েছে। ${count} জন স্টুডেন্টের বাকি সামনে নেওয়া হল, মোট ${amount}।` +
         (skipped > 0 ? ` ${skipped} জনের এই সেশনের আগের বাকি আগেই হাতে লেখা ছিল, তাদের যেমন ছিল তেমনই রাখা হয়েছে।` : ""),

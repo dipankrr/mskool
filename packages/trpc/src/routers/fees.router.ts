@@ -248,7 +248,7 @@ export const feesRouter = router({
           protect: true,
         },
       })
-      .input(z.object({ academicYearId: z.uuid(), ...schoolParent.shape }))
+      .input(z.object({ academicYearId: z.uuid(), leaveUnbilled: z.boolean().optional(), ...schoolParent.shape }))
       .output(
         z.object({
           carriedCount: z.number().int(),
@@ -258,7 +258,7 @@ export const feesRouter = router({
         }),
       )
       .mutation(({ ctx, input }) =>
-        feesSessionService.closeSession(ctx.scope, input.academicYearId, ctx.userId),
+        feesSessionService.closeSession(ctx.scope, input.academicYearId, ctx.userId, { leaveUnbilled: input.leaveUnbilled }),
       ),
 
     // Org admins only (decision 8): principals hold academic_year:update, not this.

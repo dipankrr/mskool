@@ -846,6 +846,14 @@ export class FeesService {
       // new frequency names its periods differently, so the old dues would stay
       // and new ones would charge the same months again (fee rules R1).
       if (input.frequency !== undefined && input.frequency !== current.frequency) {
+        // The hourly run locks a fee record before it reads the plan. Holding them
+        // all, it can't be making the old kind of due while this looks for one.
+        await tx
+          .select({ id: studentFeeAssignments.id })
+          .from(studentFeeAssignments)
+          .where(billedFromPlan(current.feeStructureId))
+          .orderBy(asc(studentFeeAssignments.id))
+          .for("no key update");
         const [billed] = await tx
           .select({ id: feeInstallments.id })
           .from(feeInstallments)

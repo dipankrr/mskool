@@ -1,3 +1,4 @@
+import { isUnbilledQuestion } from "@repo/contracts/fee-questions";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -51,13 +52,14 @@ export function SessionFeesClose({
       utils.fees.invalidate(),
     ]);
 
-  const doClose = async () => {
+  const doClose = async (leaveUnbilled?: true) => {
     setError(null);
     try {
       const result = await close.mutateAsync({
         organizationId,
         schoolId: session.schoolId,
         academicYearId: session.id,
+        leaveUnbilled,
       });
       await refresh();
       setDone(
@@ -68,6 +70,13 @@ export function SessionFeesClose({
         ),
       );
     } catch (cause) {
+      if (cause instanceof Error && isUnbilledQuestion(cause.message)) {
+        Alert.alert(words.closeConfirmTitle(session.name), cause.message, [
+          { text: copy.common.cancel, style: "cancel" },
+          { text: words.closeAnyway, style: "destructive", onPress: () => void doClose(true) },
+        ]);
+        return;
+      }
       setError(cause);
     }
   };

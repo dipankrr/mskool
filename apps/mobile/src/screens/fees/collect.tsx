@@ -1,4 +1,4 @@
-import { isRepeatQuestion } from "@repo/contracts/repeat-payment";
+import { isRepeatQuestion } from "@repo/contracts/fee-questions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";

@@ -1,5 +1,6 @@
 "use client";
 
+import { isUnbilledQuestion } from "@repo/contracts/fee-questions";
 import { intlLocale, monthStyle } from "@/lib/i18n";
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
@@ -380,17 +381,31 @@ function CloseFeesDialog({ year, onClose }: { year: Year; onClose: () => void })
   const utils = trpc.useUtils();
   const close = trpc.fees.session.close.useMutation();
   const f = settingsCopy.sessions.fees;
+  // The server asking about fees that were never charged.
+  const [ask, setAsk] = useState<string | null>(null);
   return (
-    <ConfirmDialog
+    <DeskDialog
       title={f.closeTitle(year.name)}
-      body={f.closeBody}
-      confirm={f.close}
+      body={ask ?? f.closeBody}
+      confirm={ask ? f.closeAnyway : f.close}
       danger
+      pending={close.isPending}
       onClose={onClose}
-      onConfirm={async () => {
-        const out = await close.mutateAsync({ organizationId, schoolId: year.schoolId, academicYearId: year.id });
-        await Promise.all([utils.academic.year.invalidate(), utils.fees.invalidate()]);
-        toast.success(f.closed(out.carriedCount, rupees(out.carriedAmount), out.skippedStudentIds.length));
+      onSubmit={async () => {
+        try {
+          const out = await close.mutateAsync({
+            organizationId,
+            schoolId: year.schoolId,
+            academicYearId: year.id,
+            leaveUnbilled: ask ? true : undefined,
+          });
+          await Promise.all([utils.academic.year.invalidate(), utils.fees.invalidate()]);
+          toast.success(f.closed(out.carriedCount, rupees(out.carriedAmount), out.skippedStudentIds.length));
+          onClose();
+        } catch (e) {
+          if (e instanceof Error && isUnbilledQuestion(e.message)) setAsk(errorMessage(e));
+          else toast.error(errorMessage(e));
+        }
       }}
     />
   );

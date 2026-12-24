@@ -697,6 +697,7 @@ export const copy = {
       closingBody:
         "The next session is running. Old fees can still be collected and corrected here, but nothing new is billed. Close it when the last fees are in and every cheque has cleared.",
       closeAction: "Close session",
+      closeAnyway: "Close without them",
       closeConfirmTitle: (name: string) => `Close ${name}?`,
       closeConfirmBody:
         "Each student's unpaid fees move to the running session as previous dues, where they're collected from now on. This session becomes read-only. Only an org admin can reopen it.",

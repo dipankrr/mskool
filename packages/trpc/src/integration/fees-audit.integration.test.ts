@@ -2,6 +2,7 @@ import {
   academicService,
   alertMail,
   enrollmentService,
+  feeDocumentsService,
   feesAlertService,
   feesBillingService,
   feesCollectionService,
@@ -15,8 +16,9 @@ import {
   todayInIst,
 } from "@repo/services";
 import { db } from "@repo/db";
-import { academicYears, feeAlerts, feeHeads, feeLinePeriods, financialTransactions, feeInstallments, feePayments, openingBalances, user } from "@repo/db/schema";
+import { academicYears, feeAlerts, feeHeads, feeLinePeriods, financialTransactions, feeInstallments, feePayments, openingBalances, schools, user } from "@repo/db/schema";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { isUnbilledQuestion } from "@repo/contracts/fee-questions";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -569,6 +571,44 @@ describe("a service started mid-year", () => {
     expect(await mine()).toHaveLength(made.length);
     await clean(k.id);
   }, 60_000);
+
+  it("started again at a new price: a month a receipt already took something off keeps its own", async () => {
+    const k = await kid("BusBack");
+    await all(k);
+    const [bus] = await db
+      .insert(feeHeads)
+      .values({ organizationId: w.scope.organizationId, schoolId: w.scope.schoolId!, name: `Bus back ${k.id}`, category: "optional" })
+      .returning();
+    const start = (monthly: string) =>
+      feesService.createSubscription(
+        w.scope,
+        { studentId: k.id, academicYearId: w.yearId, feeHeadId: bus!.id, monthlyAmount: monthly, annualAmount: String(Number(monthly) * 12), subscribedFrom: S.start } as Parameters<
+          typeof feesService.createSubscription
+        >[1],
+        w.adminId,
+      );
+    const first = await start("400.00");
+    await all(k);
+    const [april, june] = [await dueOf(k.id, "2026-04", bus!.id), await dueOf(k.id, "2026-06", bus!.id)];
+    const p = await pay(k.id, [{ installmentId: april.id, amount: "400.00" }], {
+      discounts: [{ installmentId: june.id, amount: "100.00" }], discountReason: "x",
+    });
+    await feesService.cancelSubscription(w.scope, first.id);
+    expect((await dueOf(k.id, "2026-06", bus!.id)).paymentStatus).toBe("cancelled");
+    await start("500.00");
+    await all(k);
+    const now = async (key: string) => {
+      const d = await dueOf(k.id, key, bus!.id);
+      return [d.paymentStatus, d.amount, d.netAmount];
+    };
+    expect(await now("2026-04")).toEqual(["paid", "400.00", "400.00"]);
+    expect(await now("2026-06")).toEqual(["unpaid", "400.00", "300.00"]);
+    expect(await now("2026-07")).toEqual(["unpaid", "500.00", "500.00"]);
+    await clean(k.id);
+    await feesCollectionService.reversePayment(w.scope, { paymentId: p.id, reason: "Wrong child" }, w.adminId);
+    expect(await now("2026-06")).toEqual(["unpaid", "400.00", "400.00"]);
+    await clean(k.id);
+  }, 60_000);
 });
 
 describe("deactivating a student", () => {
@@ -813,6 +853,70 @@ describe("the check on every save", () => {
       return [failed, row?.t];
     });
     expect((await slow)[1]).toBe("0");
+  }, 60_000);
+});
+
+describe("what closing a session and a No Dues paper used to miss", () => {
+  it("No Dues: refused for money owed in last session while it is still closing", async () => {
+    on("2026-04-20");
+    const k = await kid("TwoYears");
+    await all(k);
+    for (const d of (await duesOf(k.id)).filter((x) => x.academicYearId === w.yearId)) {
+      await feesCollectionService.waiveInstallment(w.scope, d.id, w.adminId);
+    }
+    const paper = () => feeDocumentsService.noDues(w.scope, { academicYearId: w.yearId, studentId: k.id }, true);
+    expect((await paper())?.html).toBeTruthy();
+    const [old] = await db
+      .insert(feeInstallments)
+      .values({
+        organizationId: w.orgId, schoolId: w.schoolId, studentId: k.id, academicYearId: w.oldYearId, feeHeadId: w.tuitionId,
+        periodKey: `one:${randomUUID()}`, description: "Old", amount: "700.00", netAmount: "700.00", dueDate: "2026-02-10", lateFeeExempt: true,
+      })
+      .returning();
+    await expect(paper()).rejects.toThrow(/still owes .*700.* from 2025-26/);
+    await feesCollectionService.waiveInstallment(w.scope, old!.id, w.adminId);
+    expect((await paper())?.html).toBeTruthy();
+  }, 60_000);
+
+  it("No Dues: refused while a month up to now was never charged", async () => {
+    on("2026-06-20");
+    const k = await kid("Uncharged");
+    await feesBillingService.generateInstallments(w.scope, k.assignmentId, undefined, { through: "2026-06-30" });
+    const mine = (await duesOf(k.id)).filter((d) => d.dueDate <= "2026-06-30");
+    for (const d of mine) await feesCollectionService.waiveInstallment(w.scope, d.id, w.adminId);
+    await db.delete(feeInstallments).where(eq(feeInstallments.id, (await dueOf(k.id, "2026-06")).id));
+    await expect(feeDocumentsService.noDues(w.scope, { academicYearId: w.yearId, studentId: k.id }, true)).rejects.toThrow(/never charged/);
+    await feesBillingService.runMonthlySweep({ schoolIds: [w.schoolId] });
+  }, 60_000);
+
+  it("closing: automatic bills what was missed and carries it; paused asks first", async () => {
+    on("2026-04-20");
+    const oldPlan = await feesService.createFeeStructure(w.scope, { academicYearId: w.oldYearId, classId: w.classId, name: "Old six" }, w.adminId);
+    await db.update(academicYears).set({ status: "active" }).where(eq(academicYears.id, w.oldYearId));
+    await feesService.createFeeStructureLine(w.scope, oldPlan.id, { feeHeadId: w.tuitionId, frequency: "monthly", amount: "500.00", periodKeys: ["2026-02", "2026-03"] });
+    const k = await kid("Unbilled", w.oldYearId, "2025-04-01");
+    on("2026-02-20");
+    await feesBillingService.startBilling(w.scope, oldPlan.id, w.adminId);
+    on("2026-04-20");
+    // The hourly job never ran in March: that is missing for both students here.
+    await db.update(academicYears).set({ status: "closing" }).where(eq(academicYears.id, w.oldYearId));
+    const mode = (m: "monthly_auto" | "monthly_manual") => db.update(schools).set({ feeGenerationMode: m }).where(eq(schools.id, w.schoolId));
+    const carried = async () =>
+      (await db.select().from(openingBalances).where(and(eq(openingBalances.studentId, k.id), eq(openingBalances.status, "unpaid")))).map((b) => b.amount);
+
+    await mode("monthly_manual");
+    const asked = await feesSessionService.closeSession(w.scope, w.oldYearId, w.adminId).catch((e: Error) => e.message);
+    expect(asked).toMatch(/^2 fees of 2025-26, ₹1000\.00 in all, were never charged/);
+    expect(isUnbilledQuestion(String(asked))).toBe(true);
+    await feesSessionService.closeSession(w.scope, w.oldYearId, w.adminId, { leaveUnbilled: true });
+    expect(await carried()).toEqual(["500.00"]);
+    await feesSessionService.reopenSession(w.scope, w.oldYearId, "charge March", w.adminId);
+
+    await mode("monthly_auto");
+    await feesSessionService.closeSession(w.scope, w.oldYearId, w.adminId);
+    expect(await carried()).toEqual(["1000.00"]);
+    await feesSessionService.reopenSession(w.scope, w.oldYearId, "test", w.adminId);
+    await clean(k.id);
   }, 60_000);
 });
 
