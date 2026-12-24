@@ -88,6 +88,10 @@ const LEFT: readonly string[] = ["resigned", "retired", "terminated"];
 const nameOf = (p: { firstName: string; lastName: string | null }) => `${p.firstName} ${p.lastName ?? ""}`.trim();
 const stateOf = (draft: TimetableRow) => ({ revision: draft.revision, dirty: isDirty(draft) });
 
+/** The one the draft was last published as, which a timetable waiting to start can be. */
+const lastPublished = (versions: readonly TimetableRow[]): TimetableRow | null =>
+  [...versions].sort((x, y) => y.revision - x.revision || y.publishedAt!.getTime() - x.publishedAt!.getTime())[0] ?? null;
+
 type SectionRow = { id: string; name: string; classId: string; className: string };
 
 export class TimetableService {
@@ -97,7 +101,13 @@ export class TimetableService {
    * Everything the timetable screens need. Someone who may not edit gets the
    * version running today and nothing of the draft or of what is coming.
    */
-  async get(b: Branch, academicYearId: string, caller: { userId: string; mayEdit: boolean }): Promise<TimetableBundle> {
+  async get(
+    b: Branch,
+    academicYearId: string,
+    caller: { userId: string; mayEdit: boolean },
+    version: "draft" | "running" | "published" = "draft",
+  ): Promise<TimetableBundle> {
+    const wantsDraft = caller.mayEdit && version === "draft";
     const today = todayInIst();
     const [session, draft, running, upcoming, sectionList, subjectList, assignmentList] = await Promise.all([
       sessionOf(db, b, academicYearId),
@@ -120,7 +130,7 @@ export class TimetableService {
         )
         .orderBy(asc(STA.createdAt), asc(STA.id)),
     ]);
-    const shown = caller.mayEdit ? draft : running;
+    const shown = wantsDraft ? draft : caller.mayEdit && version === "published" ? lastPublished([...(running ? [running] : []), ...upcoming]) : running;
     const setup: TimetableSetup = shown?.setup ?? EMPTY_SETUP;
     const active = new Set(sectionList.map((s) => s.id));
     const owners = new Set([...active, ...setup.groups.map((g) => g.id)]);
@@ -151,16 +161,16 @@ export class TimetableService {
         .orderBy(asc(staff.firstName), asc(staff.lastName)),
       this.publisherNames(versions),
     ]);
-    const version = (v: TimetableRow) => versionOf(v, publishers.get(v.publishedBy ?? "") ?? null);
+    const wire = (v: TimetableRow) => versionOf(v, publishers.get(v.publishedBy ?? "") ?? null);
 
     return {
-      mode: caller.mayEdit ? "draft" : "live",
+      mode: wantsDraft ? "draft" : "live",
       revision: draft?.revision ?? 0,
       dirty: draft ? isDirty(draft) : false,
       setup,
       lessons,
-      live: running ? version(running) : null,
-      upcoming: upcoming.map(version),
+      live: running ? wire(running) : null,
+      upcoming: upcoming.map(wire),
       session,
       sections: sectionList,
       subjects: subjectList,
@@ -261,8 +271,7 @@ export class TimetableService {
     return db.transaction(async (tx) => {
       const draft = await lockDraft(tx, b, academicYearId);
       const versions = await this.versionsFrom(tx, b, academicYearId);
-      // The one the draft was last published as, which a timetable waiting to start can be.
-      const last = versions.sort((x, y) => y.revision - x.revision || y.publishedAt!.getTime() - x.publishedAt!.getTime())[0];
+      const last = lastPublished(versions);
       if (!draft || !last) throw refuse("CONFLICT", "No timetable is published yet, so there is nothing to go back to.");
       if (draft.revision !== revision) throw refuse("CONFLICT", CHANGED);
       const lessons = await lessonsOf(tx, b, last);

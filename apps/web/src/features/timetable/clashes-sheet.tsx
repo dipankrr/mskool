@@ -7,10 +7,10 @@ import { toast } from "sonner";
 
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 
-import type { Fix } from "./board";
+import type { Fix } from "@repo/contracts/timetable-board";
 import { viewsCopy } from "./copy/views";
 import { DAYS, DAYS_LONG, clockAp, useDesk } from "./desk";
-import * as edits from "./edits";
+import * as edits from "@repo/contracts/timetable-edits";
 import { Face, btn } from "./page-parts";
 import { useTimetable } from "./use-timetable";
 import { useWords } from "./views-parts";

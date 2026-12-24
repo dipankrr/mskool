@@ -6,7 +6,7 @@ import { memo, useMemo } from "react";
 
 import { cn } from "@/lib/utils";
 
-import { keyOf, type Fit, type Held } from "./board";
+import { keyOf, type Fit, type Held } from "@repo/contracts/timetable-board";
 import { clashCells, daySpan, sameContent, weekOf } from "./class-logic";
 import type { Pop, Words } from "./class-shared";
 import { classCopy as c } from "./copy/class";

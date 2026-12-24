@@ -7,9 +7,9 @@ import {
   type TimetableGroup,
   type TimetableLesson,
   type TimetableSetup,
-} from "@repo/contracts/timetable";
+} from "./timetable";
 
-import { Board, keyOf, parseKey, type Doc, type Fix, type Held } from "./board";
+import { Board, keyOf, parseKey, type Doc, type Fix, type Held } from "./timetable-board";
 
 /**
  * EVERY CHANGE A PERSON CAN MAKE. Each takes a board and returns the next
@@ -20,7 +20,12 @@ import { Board, keyOf, parseKey, type Doc, type Fix, type Held } from "./board";
 type Body = Pick<TimetableLesson, "subjectId" | "label" | "staffId" | "staff2Id">;
 
 const bodyOf = (l: Body): Body => ({ subjectId: l.subjectId, label: l.label, staffId: l.staffId, staff2Id: l.staffId ? l.staff2Id : null });
-export const newId = () => crypto.randomUUID();
+/** An id made here. The phone's JavaScript has no `crypto`; an id only has to be unique, never secret. */
+export function newId(): string {
+  const maker = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  if (maker?.randomUUID) return maker.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
+}
 
 const withLessons = (board: Board, change: (m: Map<string, TimetableLesson>) => void): Doc => {
   const lessons = new Map(board.doc.lessons);

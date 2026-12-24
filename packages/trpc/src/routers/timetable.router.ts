@@ -20,7 +20,11 @@ import { router, staffListProcedure, staffProcedure } from "../trpc";
  * `assignment.overview`: a section's teacher sees the branch's live timetable.
  */
 export const timetableRouter = router({
-  /** The draft for people who may edit; for everyone else only what is running today. */
+  /**
+   * The draft for people who may edit; for everyone else only what is running
+   * today. An editor can also ask for what is running (Home), or for what was
+   * last published, which is what the draft's changes are counted against.
+   */
   get: staffListProcedure("timetable:read")
     .meta({
       openapi: {
@@ -31,7 +35,7 @@ export const timetableRouter = router({
         protect: true,
       },
     })
-    .input(z.object({ academicYearId: z.uuid() }))
+    .input(z.object({ academicYearId: z.uuid(), version: z.enum(["draft", "running", "published"]).default("draft") }))
     .output(timetableBundleSchema)
     .query(({ ctx, input }) => {
       // Editing is a branch power: a grant on one class must not open the draft.
@@ -40,6 +44,7 @@ export const timetableRouter = router({
         { organizationId: ctx.organizationId, schoolId: ctx.schoolId },
         input.academicYearId,
         { userId: ctx.userId, mayEdit },
+        input.version,
       );
     }),
 

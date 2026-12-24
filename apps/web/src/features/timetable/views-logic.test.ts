@@ -1,8 +1,8 @@
 import { EMPTY_SETUP, lessonKey, type TimetableDay, type TimetableGroup, type TimetableLesson, type TimetableSetup } from "@repo/contracts/timetable";
 import { describe, expect, it } from "vitest";
 
-import { Board } from "./board";
-import { putTogether, setGroupDates } from "./edits";
+import { Board } from "@repo/contracts/timetable-board";
+import { putTogether, setGroupDates } from "@repo/contracts/timetable-edits";
 import { clashCells, clashStarts, freeSlots, freeTeachers, groupInTheWay, lanes, loads, newClashes, nextBoard, oncePerLesson, separateToday, shiftsOn, togetherClashes } from "./views-logic";
 
 const day = (n: number, start: number, min = 40): TimetableDay => ({ start, rows: Array.from({ length: n }, () => ({ k: "P" as const, min })) });

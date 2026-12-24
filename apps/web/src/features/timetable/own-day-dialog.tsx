@@ -9,9 +9,9 @@ import { cn } from "@/lib/utils";
 
 import { timingsCopy as c } from "./copy/timings";
 import { DAYS_LONG, clockAp, useDesk } from "./desk";
-import * as edits from "./edits";
+import * as edits from "@repo/contracts/timetable-edits";
 import { DeskDialog, Seg, btn } from "./page-parts";
-import { changedCells } from "./save-queue";
+import { changedCells } from "@repo/contracts/timetable-save";
 import { DayEditor } from "./timings-day-editor";
 import { BadFieldsProvider, FieldError, useBadFields } from "./timings-fields";
 import * as m from "./timings-math";

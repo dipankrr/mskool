@@ -9,12 +9,12 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
-import type { Doc } from "./board";
+import type { Doc } from "@repo/contracts/timetable-board";
 import { timingsCopy as c } from "./copy/timings";
 import { DAYS, DAYS_LONG, clockAp, dayNames, useDesk } from "./desk";
-import * as edits from "./edits";
+import * as edits from "@repo/contracts/timetable-edits";
 import { Seg, btn, inputClass } from "./page-parts";
-import { changedCells } from "./save-queue";
+import { changedCells } from "@repo/contracts/timetable-save";
 import { DayEditor } from "./timings-day-editor";
 import { BadFieldsProvider, FieldError, useBadFields } from "./timings-fields";
 import * as m from "./timings-math";

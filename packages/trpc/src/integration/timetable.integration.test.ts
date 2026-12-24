@@ -306,8 +306,14 @@ describe("publishing", () => {
     expect(now.live).toMatchObject({ id: first.version.id, publishedBy: `tt-admin-${RUN}` });
     expect(now.upcoming.map((v) => v.id)).toEqual([later.version.id]);
 
-    // Discarding goes back to what was last published, not to an older one.
     await save(w, 2, [cell(w.a, 0, 0, w.english, null)]);
+    // The phone's Home reads what is running, and its review what was last published.
+    const read = async (version: "running" | "published") => (await admin.timetable.get({ ...w.args, version })).lessons.map((l) => l.subjectId);
+    expect(await read("running")).toEqual([w.maths]);
+    expect(await read("published")).toEqual([w.science]);
+    expect(await admin.timetable.get({ ...w.args, version: "running" })).toMatchObject({ mode: "live", dirty: true, revision: 3 });
+
+    // Discarding goes back to what was last published, not to an older one.
     await expect(admin.timetable.discardDraft({ ...w.args, revision: 2 })).rejects.toMatchObject({ code: "CONFLICT" });
     expect(await admin.timetable.discardDraft({ ...w.args, revision: 3 })).toEqual({ revision: 4, dirty: false });
     expect((await admin.timetable.get(w.args)).lessons.map((l) => l.subjectId)).toEqual([w.science]);
@@ -344,6 +350,12 @@ describe("who sees what", () => {
 
     await expect(rita.timetable.save({ ...w.args, saveId: randomUUID(), baseRevision: 3, cells: [] })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(rita.timetable.publish({ ...w.args, revision: 3, effectiveFrom: TODAY, endAssignmentIds: [] })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // Asking for another version by name changes nothing for a teacher.
+    for (const version of ["draft", "published"] as const) {
+      const asked = await rita.timetable.get({ ...w.args, version });
+      expect(asked).toMatchObject({ mode: "live", upcoming: [] });
+      expect(asked.lessons).toHaveLength(2);
+    }
     const other = await branch();
     await expect(rita.timetable.get(other.args)).rejects.toMatchObject({ code: "FORBIDDEN" });
   });

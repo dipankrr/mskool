@@ -6,12 +6,12 @@ import { useMemo, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
-import type { Held } from "./board";
+import type { Held } from "@repo/contracts/timetable-board";
 import { evenShare, similarClasses, weekOf } from "./class-logic";
 import { Lab, PanelTitle, Swatch, TwoLines, chipClass, chipOn, optClass, type Did, type Words } from "./class-shared";
 import { classCopy as c } from "./copy/class";
 import { DAYS, DAYS_LONG, dayNames, useDesk } from "./desk";
-import * as edits from "./edits";
+import * as edits from "@repo/contracts/timetable-edits";
 import { Tick, btn } from "./page-parts";
 import { NumberField } from "./timings-fields";
 import { useTimetable } from "./use-timetable";

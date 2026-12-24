@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 import { timingsCopy as c } from "./copy/timings";
 import { clockAp, useDesk } from "./desk";
-import * as edits from "./edits";
+import * as edits from "@repo/contracts/timetable-edits";
 import { Seg, btn, inputClass } from "./page-parts";
 import { BadFieldsProvider, FieldError, NumberField, TimeField, useBadFields } from "./timings-fields";
 import * as m from "./timings-math";
