@@ -193,7 +193,10 @@ export function SettlementDialog({ staffId, today, onClose }: { staffId: string;
           </div>
           <div className="mt-4">
             <Head>{p.stillDue}</Head>
-            {s.dues.length ? (
+            {s.waiting.map((l) => (
+              <PaperRow key={l.id} label={l.label} note={l.note} value={rupeesOf(paise(l.amount))} />
+            ))}
+            {s.dues.length || s.waiting.length ? (
               s.dues.map((d) => <PaperRow key={d.id} label={d.month ? monthLongYear(d.month) : c.pay.old} note={paise(d.paid) > 0n ? p.lessPaid(rupees(d.amount), rupees(d.paid)) : d.held ? c.status.held : d.note} value={rupees(d.left)} />)
             ) : (
               <p className="py-1 text-muted-foreground">{p.nothing}</p>

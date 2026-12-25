@@ -284,6 +284,14 @@ export const SERVER_MESSAGES_BN: Readonly<Record<string, string>> = {
     "এদের একজন এই সেকশনে নেই।",
   "This school marks attendance period by period, so a register can't be brought in as whole days.":
     "এই স্কুলে পিরিয়ড ধরে হাজিরা হয়, তাই রেজিস্টার পুরো দিন হিসেবে আনা যাবে না।",
+  "That is before they came back.": "ফিরে আসার আগের তারিখ দেওয়া হয়েছে।",
+  "That is after they left.": "ছেড়ে যাওয়ার পরের তারিখ দেওয়া হয়েছে।",
+  "A suspension can't start after today.": "সাসপেনশন আজকের পরে শুরু হতে পারে না।",
+  "They weren't working here on that day.": "ওই দিন উনি এখানে কাজ করতেন না।",
+  "The day they are back can't be after today.": "ফেরার দিন আজকের পরে হতে পারে না।",
+  "They are back after their last day, not on it or before.": "ফেরার দিন শেষ কাজের দিনের পরে হতে হবে।",
+  "They already work at this branch.": "উনি এই ব্রাঞ্চেই কাজ করেন।",
+  "Only current staff can be moved.": "শুধু এখনকার স্টাফকে অন্য ব্রাঞ্চে পাঠানো যায়।",
   "Days after today can't be brought in.":
     "আজকের পরের দিন আনা যাবে না।",
   "One of these students isn't in this section on those days.":

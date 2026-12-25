@@ -8,7 +8,7 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
-import { ChangedList } from "./changed-list";
+import { ChangedList, NextLines, plusMinus } from "./changed-list";
 import { payrollCopy as c } from "./copy";
 import { byId, longDate, monthLong, monthLongYear, payable, rupees, rupeesOf, shortDate, slipTarget, usePayrollPrint, usePayrollScope, useSave, type DraftPerson, type PayDraft, type PayMonth, type PayPerson } from "./data";
 import { PayDialog, SalaryDialog } from "./dialogs";
@@ -237,7 +237,6 @@ export function RunBody({ info, data, stale }: { info: ReadyInfo; data: PayMonth
   );
 }
 
-const plusMinus = (n: bigint) => (n === 0n ? c.nothing : n > 0n ? `+${rupeesOf(n)}` : `−${rupeesOf(-n)}`);
 
 function FinaliseButton({ draft, onClick }: { draft: PayDraft; onClick: () => void }) {
   const { can } = usePayrollScope();
@@ -402,36 +401,6 @@ function FixRow({ tone, icon, title, sub, children }: { tone: keyof typeof TINT;
       </span>
       {children}
     </li>
-  );
-}
-
-/** Corrections this month made that the next one will pay. */
-function NextLines({ next, people }: { next: NonNullable<PayMonth["next"]>; people: ReadonlyMap<string, PayPerson> }) {
-  const { scope, can, isLocked } = usePayrollScope();
-  const remove = trpc.payroll.draft.removeLine.useMutation();
-  const { pending, save } = useSave(() => undefined);
-  return (
-    <Card className="mb-4 overflow-hidden">
-      <h2 className="px-[18px] py-3 text-sm font-semibold">{r.waitingFor(monthLong(next.month))}</h2>
-      <ul>
-        {next.lines.map((l) => {
-          const person = people.get(l.staffId);
-          if (!person) return null;
-          return (
-            <li key={l.id} className="flex items-center gap-3 border-t px-[18px] py-2 text-[13.5px]">
-              <b className="font-semibold">{person.name}</b>
-              <span className="min-w-0 flex-1 truncate text-muted-foreground">{l.label}</span>
-              <b className="font-semibold tabular-nums">{plusMinus(signed(l.amount))}</b>
-              {can.manage && !isLocked(person) ? (
-                <button type="button" className={btn.ghostSm} disabled={pending} onClick={() => void save(() => remove.mutateAsync({ ...scope, lineId: l.id }), c.line.removed)}>
-                  {r.remove}
-                </button>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-    </Card>
   );
 }
 

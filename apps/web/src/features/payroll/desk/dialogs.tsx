@@ -308,8 +308,9 @@ export function AddToMonthDialog({ waiting, name, month, onClose }: { waiting: P
   const halves = Math.round(Number(days) * 2);
   const ok = !byDay || (days.trim() !== "" && halves / 2 === Number(days) && halves >= 0 && halves <= max * 2);
   const full = paise(waiting.net);
-  // Pay is whole rupees, so half of an odd amount rounds down to one.
-  const amount = share === "full" ? full : share === "half" ? (full / 200n) * 100n : 0n;
+  // Only the suspended days are cut. Pay is whole rupees, so half of an odd amount rounds down to one.
+  const stopped = paise(waiting.stopped ?? "0");
+  const amount = share === "full" ? full : full - stopped + (share === "half" ? (stopped / 200n) * 100n : 0n);
 
   return (
     <DeskDialog

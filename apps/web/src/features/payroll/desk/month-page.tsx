@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
-import { ChangedList } from "./changed-list";
+import { ChangedList, NextLines } from "./changed-list";
 import { payrollCopy as c } from "./copy";
 import { byId, jobLine, longDate, monthLong, monthLongYear, paise, payable, rupees, rupeesOf, shortDate, slipTarget, usePayrollPrint, usePayrollScope, useSave, type PayMonth, type PayPerson, type PaySlip, type PayWaiting } from "./data";
 import { AddToMonthDialog, ChangeSlipDialog, PayDialog, SalaryDialog } from "./dialogs";
@@ -127,6 +127,7 @@ function TrackedMonth({ info, data, asked, stale }: { info: ReadyInfo; data: Pay
       ) : null}
 
       {data?.added ? <ChangedList data={data} /> : null}
+      {data?.next?.lines.length ? <NextLines next={data.next} people={people} /> : null}
 
       {data && !data.added ? (
         <SoonTable data={data} people={people} />

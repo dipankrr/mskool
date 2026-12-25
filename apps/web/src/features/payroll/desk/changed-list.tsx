@@ -1,16 +1,49 @@
 "use client";
 
 import { CalendarClockIcon } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { trpc } from "@/lib/trpc/client";
 
 import { payrollCopy as c } from "./copy";
-import { byId, monthLong, rupees, rupeesOf, usePayrollScope, useSave, type ChangedPay, type PayMonth } from "./data";
+import { byId, monthLong, rupees, rupeesOf, usePayrollScope, useSave, type ChangedPay, type PayMonth, type PayPerson } from "./data";
 import { ChangeSlipDialog } from "./dialogs";
 import { signed } from "./logic";
 import { LineDialog } from "./run-dialogs";
 import { Card, btn } from "./ui";
+
+export const plusMinus = (n: bigint) => (n === 0n ? c.nothing : n > 0n ? `+${rupeesOf(n)}` : `−${rupeesOf(-n)}`);
+
+/** Corrections this month made that the next one will pay. */
+export function NextLines({ next, people }: { next: NonNullable<PayMonth["next"]>; people: ReadonlyMap<string, PayPerson> }) {
+  const { scope, can, isLocked } = usePayrollScope();
+  const remove = trpc.payroll.draft.removeLine.useMutation();
+  const { pending, save } = useSave(() => undefined);
+  return (
+    <Card className="mb-4 overflow-hidden">
+      <h2 className="px-[18px] py-3 text-sm font-semibold">{c.run.waitingFor(monthLong(next.month))}</h2>
+      <ul>
+        {next.lines.map((l) => {
+          const person = people.get(l.staffId);
+          if (!person) return null;
+          return (
+            <li key={l.id} className="flex items-center gap-3 border-t px-[18px] py-2 text-[13.5px]">
+              <b className="font-semibold">{person.name}</b>
+              <span className="min-w-0 flex-1 truncate text-muted-foreground">{l.label}</span>
+              <b className="font-semibold tabular-nums">{plusMinus(signed(l.amount))}</b>
+              {can.manage && !isLocked(person) ? (
+                <button type="button" className={btn.ghostSm} disabled={pending} onClick={() => void save(() => remove.mutateAsync({ ...scope, lineId: l.id }), c.line.removed)}>
+                  {c.run.remove}
+                </button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
 
 /**
  * Days that changed after a month's pay was fixed: a last day typed late, a
@@ -36,6 +69,8 @@ export function ChangedList({ data }: { data: PayMonth }) {
 
   const action = (x: ChangedPay) => {
     if (x.fix === "settle") return <span className="text-[12.5px] text-muted-foreground">{w.settle(rupeesOf(gap(x)))}</span>;
+    // The month's own page adds them, asking for their days if it needs to.
+    if (x.fix === "missed") return <Link href={`/payroll/month?month=${x.month}`} className={btn.secSm}>{w.open(monthLong(x.month))}</Link>;
     if (x.fix === "line" && !lineMonth) return null;
     if (isLocked(people.get(x.staffId)) || !(x.fix === "again" ? can.pay : can.manage)) return null;
     const run = () => (x.fix === "again" ? void save(() => again.mutateAsync({ ...scope, staffId: x.staffId, month: x.month, again: true }), w.done(name(x), monthLong(x.month))) : setOpen(x));
@@ -54,13 +89,13 @@ export function ChangedList({ data }: { data: PayMonth }) {
       </h2>
       <ul>
         {rows.map((x) => (
-          <li key={x.slipId} className="flex items-center gap-3 border-t px-[18px] py-2.5">
+          <li key={`${x.staffId} ${x.month}`} className="flex items-center gap-3 border-t px-[18px] py-2.5">
             <span className="grid size-8 shrink-0 place-items-center rounded-[9px] bg-caution-tint text-caution [&_svg]:size-[17px]">
               <CalendarClockIcon />
             </span>
             <span className="min-w-0 flex-1">
               <b className="block truncate text-[13.5px] font-semibold">{w.line(name(x), monthLong(x.month))}</b>
-              <span className="block truncate text-[12.5px] text-muted-foreground tabular-nums">{w.was(rupees(x.was), rupees(x.now))}</span>
+              <span className="block truncate text-[12.5px] text-muted-foreground tabular-nums">{x.fix === "missed" ? w.missed(rupees(x.now)) : w.was(rupees(x.was), rupees(x.now))}</span>
             </span>
             {action(x)}
           </li>

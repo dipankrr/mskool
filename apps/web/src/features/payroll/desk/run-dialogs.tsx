@@ -118,7 +118,7 @@ export function LineDialog({ staffId, name, month, fixes, start, onClose }: { st
       pending={pending}
       disabled={label.trim().length < 2 || paise(amount || "0") <= 0n}
       onClose={onClose}
-      onSubmit={() => void save(() => add.mutateAsync({ ...scope, id, staffId, month, label: label.trim(), direction, amount, ...(fixes ? { forMonth: fixes } : {}) }), fixes ? l.fixDone(to) : l.done)}
+      onSubmit={() => void save(() => add.mutateAsync({ ...scope, id, staffId, month, label: label.trim(), direction, amount, ...(fixes ? { forMonth: fixes, days: Boolean(start) } : {}) }), fixes ? l.fixDone(to) : l.done)}
     >
       <Field label={fixes ? l.why : l.what}>
         <input autoFocus className={inputClass} value={label} maxLength={60} placeholder={fixes ? l.whyPlaceholder : l.placeholder} onChange={(e) => setLabel(e.target.value)} />
