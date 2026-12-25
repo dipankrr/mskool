@@ -59,6 +59,13 @@ type Man = {
   joined: string | null;
   left: string | null;
   suspended: boolean;
+  /** Left and came back: the days between. */
+  away: { from: string; to: string }[];
+  /** Suspended stretches, and what the office said they pay, by month. */
+  stops: { from: string; to: string | null }[];
+  stopPay: Map<string, number>;
+  /** The day they moved to a branch without payroll. */
+  moved: string | null;
   raises: Raise[];
   /** Days cut from pay, and extra days paid, by date. */
   unpaid: Map<string, number>;
@@ -103,6 +110,9 @@ class School {
   way: "full" | "track" = "full";
   basis: "month" | "fixed_30" | "fixed_26" = "month";
   attendance = false;
+  /** The way changed on the way: a raise typed while only tracking is not carried back (S3). */
+  mixed = false;
+  other!: string;
   startsOn = "2026-11-01";
   unpaidType = "";
 
@@ -145,6 +155,7 @@ class School {
     const { r } = this;
     const school = await findOrCreateSchool(this.orgId, `Z${STAMP}-${this.seed}`.slice(-20), `Random pay ${STAMP} ${this.seed}`);
     this.scope = { organizationId: this.orgId, schoolId: school.id, classId: null, sectionId: null };
+    this.other = (await findOrCreateSchool(this.orgId, `Y${STAMP}-${this.seed}`.slice(-20), `No pay here ${STAMP} ${this.seed}`)).id;
     this.way = r.chance(0.8) ? "full" : "track";
     this.basis = r.pick(["month", "fixed_30", "fixed_26"] as const);
     this.attendance = r.chance(0.6);
@@ -166,7 +177,7 @@ class School {
         })),
       )
       .returning();
-    this.men = rows.map((x) => ({ id: x.id, name: x.firstName, joined: x.dateOfJoining, left: null, suspended: false, raises: [], unpaid: new Map(), extra: new Set(), offWorked: new Set(), typed: new Map(), odd: false }));
+    this.men = rows.map((x) => ({ id: x.id, name: x.firstName, joined: x.dateOfJoining, left: null, suspended: false, away: [], stops: [], stopPay: new Map(), moved: null, raises: [], unpaid: new Map(), extra: new Set(), offWorked: new Set(), typed: new Map(), odd: false }));
     this.clock("2026-11-24");
     if (this.attendance) {
       await staffCalendarService.start(this.scope, this.admin.userId, { startsOn: this.startsOn, weeks: { teaching: SIX, office: SIX } });
@@ -198,23 +209,33 @@ class School {
 
   // -- The separate sum ------------------------------------------------------
 
+  /** After the month they moved in, their old branch owes no salary, only what was already waiting. */
+  private here = (m: Man, d: string) => !(m.moved && m.moved <= dayOf(d.slice(0, 7), 1)) && (!m.joined || d >= m.joined) && (!m.left || d <= m.left) && !m.away.some((a) => d >= a.from && d <= a.to);
+  /** Months that only tracked payments: the whole salary for the days here, nothing cut. */
+  private tracks = new Set<string>();
+  private stopped = (m: Man, d: string) => m.stops.some((s) => d >= s.from && (!s.to || d <= s.to));
+
   /** Whole rupees x 100, unrounded, counted one day at a time. Null: nothing to say. */
   expected(m: Man, month: string): number | null {
     const total = lengthOf(month);
     const days = Array.from({ length: total }, (_, i) => dayOf(month, i + 1));
-    const here = days.filter((d) => (!m.joined || d >= m.joined) && (!m.left || d <= m.left));
+    const here = days.filter((d) => this.here(m, d));
+    const tracks = this.tracks.has(month);
+    const stopped = tracks ? [] : here.filter((d) => this.stopped(m, d));
+    const share = stopped.length ? m.stopPay.get(month) : 1;
+    if (share === undefined) return null;
+    const lost = 1 - share;
     const upTo = m.raises.filter((x) => x.from <= dayOf(month, total)).sort((a, b) => (a.from < b.from ? -1 : 1));
     if (!here.length || !upTo.length) return null;
     const on = (d: string) => upTo.filter((x) => x.from <= d).at(-1) ?? upTo[0]!;
     const last = upTo.at(-1)!;
     if (last.kind === "none") return null;
     const typed = m.typed.get(month);
-    const counts = this.attendance && this.startsOn <= dayOf(month, total);
+    const counts = !tracks && this.attendance && this.startsOn <= dayOf(month, total);
     if (last.kind === "daily") {
       const covered = counts && here[0]! >= this.startsOn;
-      if (!covered && counts && (!m.joined || m.joined < this.startsOn)) return typed === undefined ? null : typed * last.amount * 100;
-      if (!covered) return typed === undefined ? null : typed * last.amount * 100;
-      const worked = here.reduce((n, d) => n + (sunday(d) ? (m.offWorked.has(d) ? 1 : 0) : 1 - (m.unpaid.get(d) ?? 0)), 0);
+      if (!covered) return typed === undefined ? null : typed * last.amount * 100 * (stopped.length === here.length ? share : 1);
+      const worked = here.reduce((n, d) => n + (sunday(d) ? (m.offWorked.has(d) ? 1 : 0) : 1 - (m.unpaid.get(d) ?? 0)) * (stopped.includes(d) ? share : 1), 0);
       return worked * last.amount * 100;
     }
     const pay = (d: string) => (on(d).kind === "monthly" ? on(d).amount * 100 : 0);
@@ -223,10 +244,12 @@ class School {
     let cut = 0;
     let more = 0;
     if (counts) {
-      for (const d of here) if (d >= this.startsOn && !sunday(d)) cut += ((m.unpaid.get(d) ?? 0) * pay(d)) / per;
-      for (const d of here) if (d >= this.startsOn && m.extra.has(d)) more += pay(d) / per;
-    } else cut = ((typed ?? 0) * pay(here.at(-1)!)) / per;
-    return base - Math.min(cut, base) + more;
+      for (const d of here) if (d >= this.startsOn && !sunday(d) && !stopped.includes(d)) cut += ((m.unpaid.get(d) ?? 0) * pay(d)) / per;
+      for (const d of here) if (d >= this.startsOn && m.extra.has(d) && !stopped.includes(d)) more += pay(d) / per;
+    } else if (!tracks) cut = ((typed ?? 0) * pay(here.at(-1)!)) / per;
+    const room = base - Math.min(cut, base);
+    const ofStopped = stopped.length === here.length ? room : Math.min(room, stopped.reduce((n, d) => n + pay(d) / total, 0));
+    return room - ofStopped * lost + more;
   }
 
   // -- What the office does --------------------------------------------------
@@ -250,7 +273,7 @@ class School {
       if (p.problem === "needs_days" && this.r.chance(0.8)) await this.typeDays(m, month, this.r.int(0, p.maxDays! * 2) / 2);
       else if (p.problem === "suspended" && this.r.chance(0.8)) {
         const pay = this.r.pick(["full", "half", "none"] as const);
-        await this.act(`${m.name} suspended pay ${pay}`, () => payrollRunService.answer(this.scope, this.admin, { staffId: m.id, month, suspendedPay: pay }));
+        if (await this.act(`${m.name} suspended pay ${pay}`, () => payrollRunService.answer(this.scope, this.admin, { staffId: m.id, month, suspendedPay: pay }))) m.stopPay.set(month, { full: 1, half: 0.5, none: 0 }[pay]);
       } else await this.act(`hold ${m.name} ${month} (${p.problem})`, () => payrollRunService.answer(this.scope, this.admin, { staffId: m.id, month, heldReason: "Sort it out" }));
     }
     draft = (await this.month(month)).draft!;
@@ -273,7 +296,14 @@ class School {
     const open = info.nextMonth!.month;
     const full = info.settings!.way === "full";
     const latest = info.latestMonth;
-    const what = r.int(0, 26);
+    const what = r.int(0, 28);
+    if (what === 27) return this.people(m, latest);
+    if (what === 28) {
+      if (!r.chance(0.25)) return;
+      const way = info.settings!.nextWay?.way === "track" || (!info.settings!.nextWay && !full) ? "full" : "track";
+      if (await this.act(`GOES OVER TO ${way} from ${info.settings!.wayChangesFrom}`, () => payrollService.updateSettings(scope, admin, { way }))) this.mixed = true;
+      return;
+    }
     if (what >= 22) return this.putRight(m, open);
     if (what <= 2) {
       // Time moves, never past a month waiting to be closed by more than a little.
@@ -410,20 +440,50 @@ class School {
 
   private async people(m: Man, latest: string | null) {
     const { r, scope, admin } = this;
-    if (m.left) return;
+    if (m.moved) return;
+    if (m.left) {
+      const mistake = r.chance(0.2);
+      const first = addDays(m.left, 1);
+      if (first > this.today && !mistake) return;
+      const span = Math.round((Date.parse(this.today) - Date.parse(first)) / 86_400_000);
+      const backOn = r.chance(0.5) ? this.today : addDays(first, r.int(0, Math.max(0, span)));
+      if (await this.act(`${m.name} BACK ${mistake ? "never left" : backOn}`, () => staffService.reactivateStaff(scope, m.id, admin.userId, mistake ? { mistake } : { backOn }))) {
+        if (!mistake && first < backOn) m.away.push({ from: first, to: addDays(backOn, -1) });
+        if (latest && (mistake ? first : backOn).slice(0, 7) <= latest) m.odd = true;
+        m.left = null;
+      }
+      return;
+    }
+    if (r.chance(0.15)) {
+      if (this.men.filter((x) => !x.left && !x.moved).length <= 2) return;
+      if (await this.act(`${m.name} MOVED`, () => staffService.moveStaff(this.orgId, m.id, this.other, admin.userId))) m.moved = this.today;
+      return;
+    }
     if (r.chance(0.5)) {
       if (this.men.filter((x) => !x.left).length <= 2) return;
       // Half the time it is typed days after they stopped coming.
       const lastDay = r.chance(0.5) ? this.today : addDays(this.today, -r.int(1, 40));
       if (await this.act(`${m.name} LEFT on ${lastDay}`, () => staffService.deactivateStaff(scope, m.id, { status: "resigned", lastDay }, admin.userId))) {
         m.left = lastDay;
+        m.suspended = false;
+        for (const s of m.stops) s.to ??= lastDay;
         // A day already gone in a final month is put right by hand, so only the offer is checked (putRight).
         if (latest && lastDay.slice(0, 7) <= latest) m.odd = true;
       }
     } else if (m.suspended) {
-      if (await this.act(`${m.name} back from suspension`, () => staffService.reactivateStaff(scope, m.id, admin.userId))) m.suspended = false;
-    } else if (await this.act(`${m.name} SUSPENDED`, () => staffService.deactivateStaff(scope, m.id, { status: "suspended" }, admin.userId))) {
-      m.suspended = m.odd = true;
+      if (await this.act(`${m.name} back from suspension`, () => staffService.reactivateStaff(scope, m.id, admin.userId))) {
+        m.suspended = false;
+        // Lifted the day it began, it has no days.
+        for (const s of m.stops) s.to ??= addDays(this.today, -1);
+      }
+    } else {
+      const from = r.chance(0.6) ? this.today : addDays(this.today, -r.int(1, 20));
+      if (await this.act(`${m.name} SUSPENDED from ${from}`, () => staffService.deactivateStaff(scope, m.id, { status: "suspended", from }, admin.userId))) {
+        m.suspended = true;
+        m.stops.push({ from, to: null });
+        // A final month keeps its slip; nobody was asked about it.
+        if (latest && from.slice(0, 7) <= latest) m.odd = true;
+      }
     }
   }
 
@@ -448,22 +508,30 @@ class School {
     const at = full ? open : info.latestMonth;
     if (!at) return;
     const view = await this.month(at);
+    const missedIn = new Map<string, string>();
+    for (const x of view.changed) if (x.fix === "missed") missedIn.set(x.month, (await this.month(x.month)).way);
     for (const x of view.changed) {
       const who = this.men.find((p) => p.id === x.staffId)!;
       const want = this.expected(who, x.month);
-      if (!who.suspended && (want === null ? cents(x.now) !== 0 && !this.noDays(who, x.month) : Math.abs(cents(x.now) - want) > 200)) this.bug(`${who.name} ${x.month}: the page says it comes to ${x.now}, the separate sum says ${(want ?? 0) / 100}`);
+      if (x.fix !== "missed" && (want === null ? cents(x.now) !== 0 && !this.noDays(who, x.month) : Math.abs(cents(x.now) - want) > 200)) this.bug(`${who.name} ${x.month}: the page says it comes to ${x.now}, the separate sum says ${(want ?? 0) / 100}`);
       if (x.fix === "settle") continue;
       const amount = cents(x.amount) / 100;
       const label = `${who.name} put right ${x.month} by ${x.fix} ${x.amount}`;
       const done =
         x.fix === "line"
-          ? await this.act(label, () => payrollRunService.addLine(scope, admin, { staffId: who.id, month: open, label: "Days corrected", direction: amount < 0 ? "cut" : "add", amount: String(Math.abs(amount)), forMonth: x.month }))
+          ? await this.act(label, () => payrollRunService.addLine(scope, admin, { staffId: who.id, month: open, label: "Days corrected", direction: amount < 0 ? "cut" : "add", amount: String(Math.abs(amount)), forMonth: x.month, days: true }))
+          : x.fix === "missed"
+            ? await this.act(label, () =>
+                missedIn.get(x.month) === "full"
+                  ? payrollRunService.finalisePerson(scope, admin, { staffId: who.id, month: x.month })
+                  : payrollService.addToMonth(scope, admin, { staffId: who.id, month: x.month }),
+              )
           : x.fix === "again"
             ? await this.act(label, () => payrollRunService.finalisePerson(scope, admin, { staffId: who.id, month: x.month, again: true }))
-            : await this.act(label, () => payrollService.changeSlip(scope, admin, { slipId: x.slipId, amount: String(cents(view.slips.find((s) => s.id === x.slipId)!.net) / 100 + amount), reason: "Days corrected" }));
+            : await this.act(label, () => payrollService.changeSlip(scope, admin, { slipId: x.slipId!, amount: String(cents(view.slips.find((s) => s.id === x.slipId)!.net) / 100 + amount), reason: "Days corrected" }));
       taken[x.fix] = (taken[x.fix] ?? 0) + 1;
       if (!done) this.bug(`${label}: offered, then refused`);
-      if ((await this.month(at)).changed.some((y) => y.slipId === x.slipId)) this.bug(`${label}: still offered after it was done`);
+      if ((await this.month(at)).changed.some((y) => y.staffId === x.staffId && y.month === x.month)) this.bug(`${label}: still offered after it was done`);
     }
   }
 
@@ -520,6 +588,7 @@ class School {
     const sum = <T>(rows: readonly T[], of: (x: T) => string) => rows.reduce((n, x) => n + cents(of(x)), 0);
     const live = slips.filter((s) => !s.voidedAt);
     const liveMonths = months.filter((x) => !x.reopenedAt);
+    this.tracks = new Set(liveMonths.filter((x) => x.way === "track").map((x) => x.month));
     const latest = liveMonths.map((x) => x.month).sort().at(-1);
     const nameOf = (id: string) => this.men.find((m) => m.id === id)!.name;
 
@@ -550,7 +619,7 @@ class School {
         if (s.detail && sum(typed, (l) => l.amount) !== cents(s.change)) this.bug(`${m.name} ${s.month}: amounts typed ${sum(typed, (l) => l.amount) / 100}, on the slip ${s.change}`);
       }
       // Rule S3 over their whole time: what they were paid is what their salary says, however late it was typed.
-      if (!m.odd && mine.length && this.way === "full" && !mine.some((s) => s.heldAt && s.month === latest)) {
+      if (!m.odd && !this.mixed && mine.length && this.way === "full" && !mine.some((s) => s.heldAt && s.month === latest)) {
         const want = mine.reduce((n, s) => n + (this.expected(m, s.month) ?? 0), 0);
         const got = sum(mine, (s) => s.earned) + sum(lines.filter((l) => l.staffId === m.id && l.kind === "arrears" && !l.removedAt), (l) => l.amount);
         const slack = 100 * (4 * mine.length + 2 * lines.filter((l) => l.staffId === m.id && l.kind === "arrears").length);
@@ -560,11 +629,12 @@ class School {
 
     // Nobody who worked goes missing without the screen saying so.
     const open = latest ? next(latest) : "2026-11";
-    for (const month of [...liveMonths.map((x) => x.month), ...(this.way === "full" ? [open] : [])]) {
+    const { way } = (await payrollBooksService.info(this.scope)).settings!;
+    for (const month of [...liveMonths.map((x) => x.month), ...(way === "full" ? [open] : [])]) {
       const view = await this.month(month);
       const seen = new Set([...view.slips.map((s) => s.staffId), ...view.waiting.map((w) => w.staffId), ...(view.draft?.people.map((p) => p.staffId) ?? [])]);
       for (const m of this.men) {
-        const worked = Array.from({ length: lengthOf(month) }, (_, i) => dayOf(month, i + 1)).some((d) => (!m.joined || d >= m.joined) && (!m.left || d <= m.left));
+        const worked = Array.from({ length: lengthOf(month) }, (_, i) => dayOf(month, i + 1)).some((d) => this.here(m, d)) && (!m.moved || m.moved > dayOf(month, 1));
         const kind = m.raises.filter((x) => x.from <= dayOf(month, lengthOf(month))).at(-1)?.kind;
         const owedLine = lines.some((l) => l.staffId === m.id && l.month === month && !l.removedAt);
         if (((worked && kind !== "none") || owedLine) && !seen.has(m.id)) this.bug(`${m.name} is missing from ${month}`);
@@ -572,7 +642,7 @@ class School {
       for (const p of view.draft?.people ?? []) {
         const m = this.men.find((x) => x.id === p.staffId)!;
         // Paid by the day, the days still to come aren't worked yet.
-        if (!p.slip || m.suspended || (p.slip.payKind === "daily" && !view.draft!.open)) continue;
+        if (!p.slip || (p.slip.payKind === "daily" && !view.draft!.open)) continue;
         const want = this.expected(m, month) ?? 0;
         if (Math.abs(want - cents(p.slip.earned)) > 500) this.bug(`${m.name} draft ${month}: earned ${p.slip.earned}, day by day it is ${(want / 100).toFixed(2)}`);
       }
@@ -600,7 +670,8 @@ class School {
       if (!m.left) continue;
       const s = await payrollBooksService.settlement(scope, admin.userId, m.id);
       const pending = s.finalised || !s.slip ? 0 : cents(s.slip.net) + cents(s.slip.advance);
-      if (cents(s.total) !== owed + pending - lent) this.bug(`${m.name}: settlement ${s.total}, by the rows ${(owed + pending - lent) / 100}`);
+      const later = s.waiting.reduce((n, l) => n + cents(l.amount), 0);
+      if (cents(s.total) !== owed + pending + later - lent) this.bug(`${m.name}: settlement ${s.total}, by the rows ${(owed + pending - lent) / 100}`);
     }
   }
 }
