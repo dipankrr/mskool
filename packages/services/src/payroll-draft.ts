@@ -6,7 +6,7 @@ import { datesBetween } from "./calendar-tools";
 import { todayInIst } from "./enrollment-status";
 import { fromCents, toCents } from "./fees-maths";
 import { fullPay, payDay, unusedLeave, type FullPay, type FullResult, type Line, type PayDay } from "./payroll-full-maths";
-import { monthEnd, monthStart, rs, spreadAcross, takeBack, type PayMonth } from "./payroll-maths";
+import { inForce, monthEnd, monthStart, rs, spreadAcross, takeBack, type PayMonth } from "./payroll-maths";
 import type { NewSlip } from "./payroll-slips";
 import { asMaths, liveSlip, openAdvances, peopleOf, salariesOf, type AdvanceFact, type Branch, type PersonFact, type Reader, type Settings, type Standing } from "./payroll-store";
 import { leaveYearOf } from "./staff-attendance-maths";
@@ -42,7 +42,7 @@ export async function linesOf(tx: Reader, b: Branch, month: PayMonth, staffIds: 
     .select()
     .from(payrollLines)
     .where(and(eq(payrollLines.organizationId, b.organizationId), eq(payrollLines.month, month), inArray(payrollLines.staffId, [...staffIds]), isNull(payrollLines.removedAt)))
-    .orderBy(asc(payrollLines.id));
+    .orderBy(asc(payrollLines.createdAt), asc(payrollLines.id));
   return rows.map(toLine);
 }
 
@@ -92,7 +92,7 @@ export async function draftFor(
     const answer = answers.find((a) => a.staffId === person.staffId) ?? null;
     const mine = lines.filter((l) => l.staffId === person.staffId);
     const salary = (pretend?.get(person.staffId) ?? salaries.get(person.staffId) ?? []).map(asMaths);
-    const days = daysOf(book, person, month, salary[0]?.payKind === "daily");
+    const days = daysOf(book, person, month, inForce(salary, month).at(-1)?.payKind === "daily");
     const result = fullPay({
       month,
       joinedOn: person.joinedOn,

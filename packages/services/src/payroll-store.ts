@@ -27,7 +27,7 @@ import { and, asc, desc, eq, inArray, isNull, or, sql, type AnyColumn, type SQL 
 
 import { todayInIst } from "./enrollment-status";
 import { fromCents, toCents } from "./fees-maths";
-import { monthEnd, payFor, shiftMonth, takeBack, type PayFigures, type PayMonth, type PayResult, type SalaryRow } from "./payroll-maths";
+import { monthEnd, payFor, rs, shiftMonth, takeBack, type PayFigures, type PayMonth, type PayResult, type SalaryRow } from "./payroll-maths";
 import { refuse } from "./service-error";
 
 /**
@@ -69,7 +69,7 @@ export async function locked<T>(branch: Branch, work: (tx: Tx) => Promise<T>): P
 export const inBranch = (table: { organizationId: AnyColumn; schoolId: AnyColumn }, b: Branch): SQL =>
   and(eq(table.organizationId, b.organizationId), eq(table.schoolId, b.schoolId))!;
 
-export { rs } from "./payroll-maths";
+export { rs };
 
 const PERSON = {
   staffId: staff.id,
@@ -232,6 +232,22 @@ export async function payOutTypes(tx: Reader, b: Branch) {
     .orderBy(asc(staffLeaveTypes.position), asc(staffLeaveTypes.id));
 }
 
+/**
+ * Is this a press that was already saved? The reply can be lost after the save
+ * went through, and then the same press comes again with the same id. A
+ * different figure under that id is not the same press: they are told what is
+ * on record instead of being left to think the new one went in.
+ */
+export function savedBefore(row: { schoolId: string; amount: string } | undefined, b: Branch, amount: bigint): boolean {
+  if (!row) return false;
+  if (row.schoolId !== b.schoolId) throw refuse("CONFLICT", "This belongs to another branch.");
+  if (toCents(row.amount) !== amount) {
+    const was = toCents(row.amount);
+    throw refuse("CONFLICT", `This was already saved as ${rs(was < 0n ? -was : was)}. Close it and look at the page before adding more.`);
+  }
+  return true;
+}
+
 /** Slips that count. Reopening a month voids its slips and keeps them. */
 export const liveSlip = isNull(salarySlips.voidedAt);
 
@@ -301,7 +317,7 @@ export async function advancesWhere(tx: Reader, b: Branch, where: SQL): Promise<
     .select()
     .from(staffAdvances)
     .where(and(eq(staffAdvances.organizationId, b.organizationId), where))
-    .orderBy(asc(staffAdvances.givenOn), asc(staffAdvances.id));
+    .orderBy(asc(staffAdvances.givenOn), asc(staffAdvances.createdAt), asc(staffAdvances.id));
   if (!rows.length) return [];
   const returns = await tx
     .select({
@@ -315,7 +331,7 @@ export async function advancesWhere(tx: Reader, b: Branch, where: SQL): Promise<
     .from(staffAdvanceReturns)
     .leftJoin(salarySlips, eq(salarySlips.id, staffAdvanceReturns.slipId))
     .where(inArray(staffAdvanceReturns.advanceId, rows.map((r) => r.id)))
-    .orderBy(asc(staffAdvanceReturns.returnedOn), asc(staffAdvanceReturns.id));
+    .orderBy(asc(staffAdvanceReturns.returnedOn), asc(staffAdvanceReturns.createdAt), asc(staffAdvanceReturns.id));
   return rows.map((r) => {
     const mine = returns.filter((x) => x.advanceId === r.id && toCents(x.amount) > 0n);
     const back = mine.reduce((n, x) => n + toCents(x.amount), 0n);

@@ -30,6 +30,7 @@ import { feeDocumentsService } from "./fee-documents.service";
 import { fromCents, toCents } from "./fees-maths";
 import { dueDateOf, monthEnd, monthsDue, monthStart, shiftMonth, usualPay, yearOf } from "./payroll-maths";
 import { renderPersonLedger, renderSettlement, renderSlips } from "./payroll-documents";
+import { changedBefore, changedInTracked } from "./payroll-changed";
 import { draftFor, draftSlip, draftView, openDraft, toLine, withoutSlip } from "./payroll-draft";
 import { refuse } from "./service-error";
 import {
@@ -291,6 +292,7 @@ export class PayrollBooksService {
       draft: null,
       reopen: null,
       next: null,
+      changed: [],
       months,
     };
     const dues = await duesOf(db, b, at.current);
@@ -301,9 +303,12 @@ export class PayrollBooksService {
     };
 
     if (!row && way === "full") {
-      const draft = await openDraft(db, b, settings, at, userId);
-      const people = draft.people.map((d) => d.person);
-      return { ...base, draft: draft.view, people: people.map(bare), slips: [], usual: await this.usualFor(b, people, month), waiting: [], payments: [], ...earlier };
+      const [draft, changed] = await Promise.all([openDraft(db, b, settings, at, userId), changedBefore(db, b, settings, at)]);
+      const inDraft = draft.people.map((d) => d.person);
+      // Someone it is about may have no pay this month, and still needs a name on the screen.
+      const others = (await peopleOf(db, b, userId, changed.map((x) => x.staffId))).filter((p) => changed.some((x) => x.staffId === p.staffId) && !inDraft.some((d) => d.staffId === p.staffId));
+      const people = [...inDraft, ...others];
+      return { ...base, draft: draft.view, changed, people: people.map(bare), slips: [], usual: await this.usualFor(b, people, month), waiting: [], payments: [], ...earlier };
     }
     if (!row) {
       const people = (await peopleOf(db, b, userId)).filter((p) => p.leftOn === null || p.leftOn >= monthStart(month));
@@ -330,6 +335,7 @@ export class PayrollBooksService {
       usual: await this.usualFor(b, people, month),
       waiting,
       payments,
+      changed: way === "track" ? await changedInTracked(db, b, slips) : month === at.latest?.month ? await changedBefore(db, b, settings, at, month) : [],
       draft: draft ? draftView(settings, at, month, draft) : null,
       reopen: way !== "full" ? null : month !== at.latest?.month ? "later" : paid ? "paid" : "yes",
       next: correcting ? { month: at.open, lines: lines.map(toLine) } : null,
@@ -586,6 +592,7 @@ export class PayrollBooksService {
       this.paymentsWhere(and(inBranch(salaryPayments, b), inArray(salaryPayments.slipId, [...slipIds]), isNull(salaryPayments.cancelledAt))!),
       feeDocumentsService.schoolHeading(scope),
     ]);
+    if (!slips.length) throw refuse("NOT_FOUND", "Those slips were not found. Refresh the page and try again.");
     const people = await peopleOf(db, b, userId, slips.map((s) => s.staffId));
     return renderSlips(
       heading,

@@ -27,6 +27,7 @@ import {
   personIn,
   requireSettings,
   rs,
+  savedBefore,
   writeLedger,
   type Branch,
   type LedgerLine,
@@ -68,10 +69,16 @@ export class PayrollMoneyService {
         throw refuse("BAD_REQUEST", `Payroll here starts with ${monthName(settings.firstMonth)}. Pick a later date.`);
       }
       const before = await tx
-        .select({ id: salaryPayments.id })
+        .select({ slipId: salaryPayments.slipId, openingDueId: salaryPayments.openingDueId, amount: salaryPayments.amount })
         .from(salaryPayments)
         .where(and(inBranch(salaryPayments, b), eq(salaryPayments.batchId, input.batchId)));
-      if (before.length) return { recorded: before.length };
+      if (before.length) {
+        const same =
+          before.length === input.targets.length &&
+          input.targets.every((t) => before.some((p) => (t.kind === "month" ? p.slipId : p.openingDueId) === t.id && toCents(p.amount) === toCents(t.amount)));
+        if (!same) throw refuse("CONFLICT", "This payment was already saved, with other figures. Close it and look at the page before paying more.");
+        return { recorded: before.length };
+      }
 
       const idsOf = (kind: "month" | "opening") => input.targets.filter((t) => t.kind === kind).map((t) => t.id);
       const slipIds = idsOf("month");
@@ -218,12 +225,16 @@ export class PayrollMoneyService {
   async addOpeningDue(scope: DataScope, actor: PayActor, input: AddOpeningDueInput) {
     const b = branchOf(scope);
     return locked(b, async (tx) => {
+      if (input.id) {
+        const [row] = await tx.select().from(salaryOpeningDues).where(and(eq(salaryOpeningDues.id, input.id), eq(salaryOpeningDues.organizationId, b.organizationId)));
+        if (savedBefore(row, b, toCents(input.amount))) return OK;
+      }
       const settings = await requireSettings(tx, b);
       const person = await personIn(tx, b, input.staffId, actor.userId);
       assertNotOwn(person, actor);
       const [row] = await tx
         .insert(salaryOpeningDues)
-        .values({ ...b, staffId: person.staffId, amount: input.amount, note: input.note || null, createdBy: actor.userId })
+        .values({ id: input.id, ...b, staffId: person.staffId, amount: input.amount, note: input.note || null, createdBy: actor.userId })
         .returning({ id: salaryOpeningDues.id });
       await writeLedger(tx, b, actor.userId, [
         { staffId: person.staffId, kind: "opening_due", due: toCents(input.amount), date: monthStart(settings.firstMonth), note: input.note, openingDueId: row!.id },
@@ -292,6 +303,10 @@ export class PayrollMoneyService {
     const b = branchOf(scope);
     if (input.givenOn > todayInIst()) throw refuse("BAD_REQUEST", "The date given can't be in the future.");
     return locked(b, async (tx) => {
+      if (input.id) {
+        const [row] = await tx.select().from(staffAdvances).where(and(eq(staffAdvances.id, input.id), eq(staffAdvances.organizationId, b.organizationId)));
+        if (savedBefore(row, b, toCents(input.amount))) return OK;
+      }
       await this.checkTakeBack(tx, b, input.takeBackFrom);
       const person = await personIn(tx, b, input.staffId, actor.userId);
       assertNotOwn(person, actor);
@@ -300,6 +315,7 @@ export class PayrollMoneyService {
       const [row] = await tx
         .insert(staffAdvances)
         .values({
+          id: input.id,
           ...b,
           staffId: person.staffId,
           amount: input.amount,
@@ -339,10 +355,15 @@ export class PayrollMoneyService {
     const b = branchOf(scope);
     if (input.returnedOn > todayInIst()) throw refuse("BAD_REQUEST", "The date can't be in the future.");
     return locked(b, async (tx) => {
+      if (input.id) {
+        const [saved] = await tx.select().from(staffAdvanceReturns).where(and(eq(staffAdvanceReturns.id, input.id), eq(staffAdvanceReturns.organizationId, b.organizationId)));
+        if (savedBefore(saved, b, toCents(input.amount))) return OK;
+      }
       const row = await this.advance(tx, b, actor, input.advanceId);
       if (input.returnedOn < row.givenOn) throw refuse("BAD_REQUEST", "That is before the advance was given.");
       if (toCents(input.amount) > toCents(row.owed)) throw refuse("BAD_REQUEST", `Only ${rs(row.owed)} is still owed.`);
       await tx.insert(staffAdvanceReturns).values({
+        id: input.id,
         ...b,
         advanceId: row.id,
         amount: input.amount,

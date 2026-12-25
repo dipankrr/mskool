@@ -135,13 +135,14 @@ export type UpdateStaffInput = z.infer<typeof updateStaffSchema>;
 /**
  * The register's soft delete (hard rule 2) records WHY the employment ends.
  * `on_leave` is a field edit, not a departure, and is deliberately not
- * offered here; `dateOfLeaving` is stamped by the service for the terminal
- * statuses.
+ * offered here; `dateOfLeaving` is `lastDay` for the terminal statuses.
  */
 export const deactivateStaffSchema = z.object({
   status: z.enum(["suspended", "resigned", "retired", "terminated"]),
   /** Why, for a suspension: shown on the profile, cleared when lifted. */
   note: z.string().max(500).nullish(),
+  /** The last day they worked, when they leave. Pay stops after it. Left out, today. */
+  lastDay: isoDate.optional(),
 });
 export type DeactivateStaffInput = z.infer<typeof deactivateStaffSchema>;
 

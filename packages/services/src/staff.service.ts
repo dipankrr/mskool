@@ -264,6 +264,9 @@ export class StaffService {
     const leaving = input.status !== "suspended";
     const current = await this.getStaffById(scope, staffId);
     if (!current) return null;
+    const lastDay = input.lastDay ?? todayIst();
+    if (leaving && lastDay > todayIst()) throw refuse("BAD_REQUEST", "The last day can't be after today. Record it once they have left.");
+    if (leaving && current.dateOfJoining && lastDay < current.dateOfJoining) throw refuse("BAD_REQUEST", "That is before they joined.");
     // Leaving or a suspension switches the sign-in off. The status write
     // shares the last-admin check's transaction (and its org lock), so two
     // admins removing each other at once cannot both pass.
@@ -277,7 +280,7 @@ export class StaffService {
         .update(staff)
         .set({
           status: input.status,
-          dateOfLeaving: leaving ? todayIst() : null,
+          dateOfLeaving: leaving ? lastDay : null,
           statusUntil: null,
           statusNote: input.note?.trim() || null,
         })

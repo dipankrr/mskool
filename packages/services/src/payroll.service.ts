@@ -342,9 +342,10 @@ export class PayrollService {
     const [before] = now.people;
     const [then] = next.people;
     const netOf = (d: typeof before) => (d?.pay ? d.pay.net : null);
-    const net = netOf(then);
+    // What earlier lines already take beyond the pay eats into the new line first.
+    const net = then?.pay ? then.pay.net - then.pay.figures.short + late : null;
     return {
-      draft: before || then ? { month: at.open, before: netOf(before) === null ? null : fromCents(netOf(before)!), after: net === null ? null : fromCents(net + late > 0n ? net + late : 0n) } : null,
+      draft: before || then ? { month: at.open, before: netOf(before) === null ? null : fromCents(netOf(before)!), after: net === null ? null : fromCents(net > 0n ? net : 0n) } : null,
       arrears: late ? { month: at.open, amount: fromCents(late) } : null,
     };
   }
