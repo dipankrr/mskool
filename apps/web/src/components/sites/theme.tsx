@@ -13,6 +13,7 @@ export const SITE_FONTS: Record<string, { css: string; bangla?: boolean; kind: "
   Figtree: { css: "var(--site-font-figtree)", kind: "sans" },
   "Source Sans 3": { css: "var(--site-font-source-sans)", kind: "sans" },
   Lora: { css: "var(--site-font-lora)", kind: "serif" },
+  Marcellus: { css: "var(--site-font-marcellus)", kind: "serif" },
   "Baloo Da 2": { css: "var(--site-font-baloo-da)", bangla: true, kind: "round" },
   "Hind Siliguri": { css: "var(--site-font-hind)", bangla: true, kind: "sans" },
   "Noto Serif Bengali": { css: "var(--site-font-noto-serif-bn)", bangla: true, kind: "serif" },

@@ -4534,11 +4534,14 @@ this adds to it and closes its "image picker", "enquiry form", "multi-page" and 
 
 **Decision.**
 
-- **A template is data, not code per school.** Three looks (`playful`, `classic`, `modern`) are CSS on
-  `[data-look]`; six templates pair a look with colours, fonts, sections and words. A new site is
+- **A template is data, not code per school.** Looks (`playful`, `classic`, `modern`) are CSS on
+  `[data-look]`; templates pair a look with colours, fonts, sections and words. A new site is
   filled from facts the school already gave (name, branches, phones, classes, board). What we do not
   know is a `[bracket]` to fill in or a hidden section, **never an invented claim**. Changing style
   later keeps every word and photo.
+  A fourth look, `grand` (2026-12-25), carries the premium template Arcade: arched photo windows,
+  Marcellus headings, a see-through header, and its own sample pictures (`grand-1..6.svg`). An API
+  older than this look refuses to save or publish it, so release the API before the web.
 - **Editing happens on the page.** Click words to type, hover a section to move, copy, hide or delete
   it. The draft saves itself, one save at a time, with undo and redo. Each save names the version it
   started from (`baseUpdatedAt`); a stale one gets `CONFLICT` and never overwrites.

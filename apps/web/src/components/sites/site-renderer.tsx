@@ -1,4 +1,4 @@
-import type { PublicSiteContent, SitePage, SiteSection } from "@repo/contracts";
+import type { HeroSection, PublicSiteContent, SitePage, SiteSection } from "@repo/contracts";
 
 import { siteWords, type SiteCtx } from "./context";
 import { renderSection } from "./registry";
@@ -33,17 +33,20 @@ export function SiteRenderer({
     isHome: !current,
     anchors: new Set(shown.flatMap(({ section }) => (section.id ? [section.id] : []))),
   };
-  const opensWithHero = shown[0]?.section.key === "hero";
+  const first = shown[0]?.section;
+  const opensWithHero = first?.key === "hero";
+  // The grand header is see-through, but only over the school's own colour or a photo.
+  const overlay = site.look === "grand" && (opensWithHero ? (first.content as HeroSection).layout !== "split" : Boolean(current));
   return (
     <div style={themeStyle(content.theme)} data-look={site.look} lang={site.lang} className="site-root min-h-[100dvh]">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[70] focus:bg-[var(--site-primary)] focus:px-5 focus:py-2 focus:text-[var(--site-on-primary)]">
         {siteWords(site.lang).skip}
       </a>
       <div id="top" />
-      <SiteNav chrome={content.chrome} nav={content.nav} site={{ ...site, anchors: [...site.anchors] }} />
+      <SiteNav chrome={content.chrome} nav={content.nav} site={{ ...site, anchors: [...site.anchors] }} overlay={overlay} />
       <main id="main">
         {current && !opensWithHero ? (
-          <div className={`bg-[var(--site-primary)] px-4 text-[var(--site-on-primary)] md:px-6 ${site.look === "playful" ? "pb-14 pt-36" : "py-14 sm:py-20"}`}>
+          <div className={`bg-[var(--site-primary)] px-4 text-[var(--site-on-primary)] md:px-6 ${site.look === "playful" || overlay ? "pb-14 pt-36" : "py-14 sm:py-20"}`}>
             <h1 data-region="page" data-cpath="title" className="site-heading mx-auto max-w-6xl text-4xl sm:text-5xl">{current.title}</h1>
           </div>
         ) : !opensWithHero && site.look === "playful" ? (

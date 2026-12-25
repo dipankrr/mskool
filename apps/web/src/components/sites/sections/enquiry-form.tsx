@@ -59,7 +59,7 @@ export function EnquiryForm({
 
   if (state === "sent") {
     return (
-      <div role="status" className="site-card grid min-h-64 place-items-center p-8 text-center">
+      <div role="status" className="site-card site-solid grid min-h-64 place-items-center p-8 text-center">
         <p className="site-heading max-w-[24ch] text-2xl text-[var(--site-primary)]">{thanks || t.thanks}</p>
       </div>
     );
@@ -68,7 +68,7 @@ export function EnquiryForm({
   const err = (name: string) => (error?.field === name ? { "aria-invalid": true, "aria-describedby": "enquiry-error" } : {});
   const extra = <span className="font-normal opacity-65"> ({t.optional})</span>;
   return (
-    <form noValidate onSubmit={(e) => void send(e)} className="site-card grid gap-4 p-6 sm:grid-cols-2 sm:p-8">
+    <form noValidate onSubmit={(e) => void send(e)} className="site-card site-solid grid gap-4 p-6 sm:grid-cols-2 sm:p-8">
       <label className="text-sm font-bold">{t.parent}<input name="parentName" autoComplete="name" maxLength={120} className={field} {...err("parentName")} /></label>
       <label className="text-sm font-bold">{t.phone}<input name="phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={16} className={field} {...err("phone")} /></label>
       <label className="text-sm font-bold">{t.child}{extra}<input name="childName" maxLength={120} className={field} /></label>

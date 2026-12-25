@@ -6,6 +6,7 @@ import {
   Figtree,
   Hind_Siliguri,
   Lora,
+  Marcellus,
   Noto_Serif_Bengali,
   Nunito,
   Source_Sans_3,
@@ -15,7 +16,7 @@ import "./site.css";
 
 /**
  * The shell of every school's website (ADR-041): no desk, no sign-in, one
- * fixed theme. Nine fonts are declared but none is preloaded, so a visitor
+ * fixed theme. Ten fonts are declared but none is preloaded, so a visitor
  * downloads only the two or three their school uses. The names here match
  * SITE_FONTS in components/sites/theme.tsx.
  */
@@ -25,11 +26,12 @@ const bricolage = Bricolage_Grotesque({ subsets: ["latin"], variable: "--site-fo
 const figtree = Figtree({ subsets: ["latin"], variable: "--site-font-figtree", display: "swap", preload: false });
 const sourceSans = Source_Sans_3({ subsets: ["latin"], variable: "--site-font-source-sans", display: "swap", preload: false });
 const lora = Lora({ subsets: ["latin"], variable: "--site-font-lora", display: "swap", preload: false });
+const marcellus = Marcellus({ subsets: ["latin"], weight: "400", variable: "--site-font-marcellus", display: "swap", preload: false });
 const balooDa = Baloo_Da_2({ subsets: ["bengali", "latin"], variable: "--site-font-baloo-da", display: "swap", preload: false });
 const hind = Hind_Siliguri({ subsets: ["bengali", "latin"], weight: ["400", "500", "600", "700"], variable: "--site-font-hind", display: "swap", preload: false });
 const notoSerifBn = Noto_Serif_Bengali({ subsets: ["bengali", "latin"], variable: "--site-font-noto-serif-bn", display: "swap", preload: false });
 
-const fonts = [baloo2, nunito, bricolage, figtree, sourceSans, lora, balooDa, hind, notoSerifBn];
+const fonts = [baloo2, nunito, bricolage, figtree, sourceSans, lora, marcellus, balooDa, hind, notoSerifBn];
 
 export const metadata: Metadata = {
   robots: { index: true, follow: true },

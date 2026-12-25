@@ -6,7 +6,7 @@ import { AccentWord } from "./decor";
 import { SiteImage } from "./site-image";
 
 /**
- * The pieces the sections share. The three looks differ in site.css
+ * The pieces the sections share. The four looks differ in site.css
  * (corners, borders, shadows, buttons) and here where the shape differs.
  */
 
@@ -24,6 +24,7 @@ export function Section({
   index,
   alt,
   narrow,
+  aside,
   children,
 }: {
   site: SiteCtx;
@@ -31,12 +32,15 @@ export function Section({
   /** The playful look decides by kind of section; the others alternate. */
   alt?: boolean;
   narrow?: boolean;
+  /** Heading and list. The grand look sets the two side by side on a wide screen. */
+  aside?: boolean;
   children: ReactNode;
 }) {
+  const grand = site.look === "grand";
   const tinted = site.look === "playful" ? alt : index % 2 === 0;
   return (
     <section className={`site-section px-4 md:px-6 ${tinted ? "bg-[var(--site-surface-alt)]" : ""}`}>
-      <div className={`mx-auto ${narrow ? "max-w-3xl" : "max-w-6xl"}`}>{children}</div>
+      <div className={`mx-auto ${narrow && !grand ? "max-w-3xl" : "max-w-6xl"} ${aside && grand ? "site-aside" : ""}`}>{children}</div>
     </section>
   );
 }
@@ -44,7 +48,7 @@ export function Section({
 export function SectionHeader({ site, title, subtitle }: { site: SiteCtx; title: string; subtitle?: string }) {
   const words = title.split(" ");
   const last = words.length - 1;
-  const left = site.look === "modern";
+  const left = site.look === "modern" || site.look === "grand";
   return (
     <div className={left ? "max-w-2xl" : "mx-auto max-w-3xl text-center"}>
       {/* data-edit-rich: the underline is decoration, so the canvas treats the
@@ -89,6 +93,17 @@ export function Ctas({
           {cta.label}
         </a>
       ))}
+    </div>
+  );
+}
+
+/** The grand look's window: a photo in a tall arch with a thin moulding around it. */
+export function Arch({ src, alt, cpath, className = "", ratio = "aspect-[3/4]", priority }: { src: string; alt: string; cpath?: string; className?: string; ratio?: string; priority?: boolean }) {
+  return (
+    <div data-cpath={cpath} className={`site-arch ${className}`}>
+      <div className={`site-arch-pane ${ratio}`}>
+        <SiteImage src={src} alt={alt} width={900} height={1200} priority={priority} sizes="(min-width: 1024px) 40vw, 90vw" className="h-full w-full object-cover" />
+      </div>
     </div>
   );
 }
