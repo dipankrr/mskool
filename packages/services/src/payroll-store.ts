@@ -387,7 +387,7 @@ export type Quote = {
   pay: { figures: PayFigures; advances: { advance: AdvanceFact; amount: bigint }[]; advance: bigint; change: bigint; changeReason: string | null; net: bigint; over: bigint } | null;
 };
 
-export const toLine = (r: typeof payrollLines.$inferSelect): PayrollLine => ({ id: r.id, staffId: r.staffId, month: r.month, kind: r.kind, label: r.label, note: r.note, amount: r.amount });
+export const toLine = (r: typeof payrollLines.$inferSelect): PayrollLine => ({ id: r.id, staffId: r.staffId, month: r.month, kind: r.kind, forMonth: r.forMonth, label: r.label, note: r.note, amount: r.amount });
 
 export async function linesOf(tx: Reader, b: Branch, month: PayMonth, staffIds: readonly string[]): Promise<PayrollLine[]> {
   if (!staffIds.length) return [];

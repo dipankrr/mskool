@@ -126,6 +126,8 @@ export const payrollLineSchema = z.object({
   staffId: z.uuid(),
   month: z.string(),
   kind: z.enum(payrollLineKindEnum.enumValues),
+  /** The final month a correction is for. */
+  forMonth: z.string().nullable(),
   label: z.string(),
   note: z.string().nullable(),
   amount: z.string(),
