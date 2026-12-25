@@ -1369,7 +1369,12 @@ export class FeesDashboardService {
           and(
             eq(studentEnrollments.academicYearId, session.id),
             // Students who left still owe what they were billed, so they stay in their class's row.
-            or(inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]), sql`${perStudent.billed} is not null`),
+            // Old dues count too: a school joining part-way may bill a leaver nothing else.
+            or(
+              inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
+              sql`${perStudent.billed} is not null`,
+              sql`${carried.balance} > 0`,
+            ),
             scopeWhere(scopes, ENROLLMENT_SCOPE),
           ),
         )

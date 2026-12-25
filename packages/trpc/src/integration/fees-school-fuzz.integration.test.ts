@@ -60,6 +60,8 @@ import { afterAll, beforeAll, describe, it, vi } from "vitest";
  *
  * `FEES_SCHOOL_RUNS`, `FEES_SCHOOL_STEPS` and `FEES_SCHOOL_SEED` widen or replay.
  * `FEES_SCHOOL_TOGETHER=80` makes most steps two people at the same instant.
+ * Four in ten schools join mskool part-way through the session, with their
+ * students already there (`FEES_SCHOOL_MID=1` all of them, `0` none).
  */
 const RUNS = Number(process.env.FEES_SCHOOL_RUNS ?? 4);
 const STEPS = Number(process.env.FEES_SCHOOL_STEPS ?? 25);
@@ -121,7 +123,7 @@ interface Kid {
   busId: string | null;
 }
 
-async function makeSchool(seed: number, rand: () => number) {
+async function makeSchool(seed: number, rand: () => number, first: string | null, taken: string[]) {
   const tag = `fs-${seed}-${randomUUID().slice(0, 6)}`;
   const org = await organizationService.createOrganization({ name: tag, legalName: tag, slug: tag });
   const school = await organizationService.createSchool(org.id, { name: tag, legalName: tag, code: "FSZ", board: "cbse" });
@@ -137,6 +139,7 @@ async function makeSchool(seed: number, rand: () => number) {
         endDate,
         originalEndDate: endDate,
         isCurrent,
+        ...(isCurrent ? { onMskoolFrom: first } : {}),
         status: isCurrent ? "active" : "closing",
       })
       .returning();
@@ -187,6 +190,9 @@ async function makeSchool(seed: number, rand: () => number) {
   };
   await feesBillingService.setSessionSettings(scope, yearId, { dueDay: [1, 10, 28][Math.floor(rand() * 3)] ?? 10 });
   const structure = await feesService.createFeeStructure(scope, { academicYearId: yearId, classId: klass.id, name: "Six" }, admin.id);
+  if (first) {
+    await feesBillingService.setSessionSettings(scope, yearId, { takenBeforeMskool: taken.map((k) => heads[k as keyof typeof heads]) } as Parameters<typeof feesBillingService.setSessionSettings>[2]);
+  }
   // A second plan for the same class, splitting the year differently.
   const second = await feesService.createFeeStructure(scope, { academicYearId: yearId, classId: klass.id, name: "Six day boarding" }, admin.id);
   const lineIds: Record<string, string> = {};
@@ -244,7 +250,13 @@ async function makeSchool(seed: number, rand: () => number) {
     } as Parameters<typeof enrollmentService.createEnrollment>[1]);
     const { assignment } = await feesBillingService.billEnrollment(
       scope,
-      { enrollmentId: e.id, feeStructureId: structure.id, feeEffectiveFrom: joined, joiningMonthFullCharge: fullMonth } as Parameters<
+      {
+        enrollmentId: e.id,
+        feeStructureId: structure.id,
+        // A school joining part-way leaves the start to the app, as onboarding does.
+        ...(first ? {} : { feeEffectiveFrom: joined }),
+        joiningMonthFullCharge: fullMonth,
+      } as Parameters<
         typeof feesBillingService.billEnrollment
       >[1],
       admin.id,
@@ -441,6 +453,34 @@ const PICKED = (d: Due) => ({
   status: d.paymentStatus,
 });
 
+/**
+ * What a child already in the school owes for the rest of the session, worked
+ * out from the calendar alone: nothing that ended before the first day, nothing
+ * already taken, a quarter or half joined part-way by its months left.
+ */
+function midYearByHand(first: string, taken: string[], heads: Record<string, string>, termIds: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  const months = Array.from({ length: 12 }, (_, i) => `${i < 9 ? 2026 : 2027}-${String(((i + 3) % 12) + 1).padStart(2, "0")}`);
+  const now = months.indexOf(first.slice(0, 7));
+  const skip = (head: string, startMonth: number) => taken.includes(head) && `${months[startMonth]}-01` < first;
+  months.forEach((m, i) => {
+    if (i >= now && !skip("tuition", i)) out[`${heads.tuition}|${m}`] = "333.35";
+  });
+  const block = (head: string, size: number, paise: number, key: (n: number) => string) => {
+    for (let n = 0; n * size < 12; n++) {
+      const left = Math.min(size, (n + 1) * size - now);
+      if (left > 0 && !skip(head, n * size)) out[`${heads[head]}|${key(n)}`] = r(Math.floor((paise * left) / size));
+    }
+  };
+  block("lab", 3, 500_00, (n) => `q:${months[n * 3]}`);
+  block("activity", 6, 901_00, (n) => `h:${months[n * 6]}`);
+  // A term is charged whole; one that has ended is not.
+  for (const [i, [start, end]] of [[START, "2026-09-15"], ["2026-09-16", END]].entries()) {
+    if (end! >= first && !(taken.includes("exam") && start! < first)) out[`${heads.exam}|term:${termIds[i]}`] = "700.00";
+  }
+  return out;
+}
+
 describe("a small school at random", () => {
   for (let run = 0; run < RUNS; run++) {
     const seed = BASE_SEED + run;
@@ -449,12 +489,44 @@ describe("a small school at random", () => {
       const pick = <T,>(xs: T[]): T | undefined => xs[Math.floor(rand() * xs.length)];
       let today = START;
       on(today);
-      const w = await makeSchool(seed, rand);
-      const steps: string[] = [];
+      // Its own dice, so a seed is the same school as before in everything else.
+      const dice = prng(seed ^ 0x51ed);
+      const midChance = process.env.FEES_SCHOOL_MID === undefined ? 0.4 : Number(process.env.FEES_SCHOOL_MID);
+      const first = dice() < midChance ? addDays(START, 1 + Math.floor(dice() * 340)) : null;
+      const taken = ["tuition", "lab", "exam", "activity", "admission", "sports", "art"].filter(() => dice() < 0.5);
+      if (first) {
+        today = first;
+        on(today);
+      }
+      const w = await makeSchool(seed, rand, first, taken);
+      const steps: string[] = first ? [`joined mskool on ${first}, had taken ${taken.join(", ") || "nothing"}`] : [];
       let atOnce = false;
       const why = () => `@@ seed ${seed} (${JSON.stringify(w.rule)}):\n  ${steps.join("\n  ")}`;
       await w.kid(START, false, true);
       await w.kid(START, true, true);
+      if (first) {
+        const wrong: string[] = [];
+        const termIds = (await db.select().from(terms).where(eq(terms.academicYearId, w.yearId)).orderBy(terms.sequenceNumber)).map((t) => t.id);
+        for (const [k, kid] of w.kids.entries()) {
+          const [rec] = await db.select().from(studentFeeAssignments).where(eq(studentFeeAssignments.id, kid.assignmentId));
+          if (!rec) throw new Error("record");
+          const plan = await feesBillingService.planFor(db, rec);
+          const got = Object.fromEntries(plan.map((p) => [`${p.feeHeadId}|${p.periodKey}`, r(Number(p.amountCents))]));
+          const want = midYearByHand(first, taken, w.heads, termIds);
+          // Marked a new admission, and the school didn't say it had taken the admission fee.
+          if (k === 1 && !taken.includes("admission")) want[`${w.heads.admission}|once`] = "1000.00";
+          for (const key of new Set([...Object.keys(got), ...Object.keys(want)])) {
+            const name = Object.entries(w.heads).find(([, id]) => key.startsWith(id))?.[0];
+            if (got[key] !== want[key]) wrong.push(`Kid${k} ${name} ${key.split("|")[1]}: billed ${got[key] ?? "nothing"}, by hand ${want[key] ?? "nothing"}`);
+          }
+          for (const p of plan) if (p.dueDate < first) wrong.push(`Kid${k} ${p.description} is due ${p.dueDate}, before the first day`);
+          // What they still owed the school on paper, typed in by hand.
+          if (dice() < 0.6) {
+            await feesBillingService.createOpeningBalance(w.scope, { studentId: kid.id, academicYearId: w.yearId, amount: "1810.75", description: "Before mskool" }, w.adminId);
+          }
+        }
+        if (wrong.length) throw new Error(`BROKEN ${wrong.join("\nBROKEN ")}\n${why()}`);
+      }
 
       const sweep = () => feesBillingService.generateThrough(w.scope, { academicYearId: w.yearId });
       const modeOf = (mode: string) => ({
@@ -776,7 +848,9 @@ describe("a small school at random", () => {
         joiner: [
           0.7,
           async () => {
-            if (w.kids.length < 4) await w.kid(today, rand() < 0.5, rand() < 0.5);
+            // A child who was there all along, typed in late, or one who joins today.
+            const late = first !== null && dice() < 0.5;
+            if (w.kids.length < 4) await w.kid(late ? START : today, late ? false : rand() < 0.5, rand() < 0.5);
           },
         ],
         twoCashiers: [
@@ -821,7 +895,7 @@ describe("a small school at random", () => {
       const names = Object.keys(actions);
       const weight = sum(names, (n) => actions[n]?.[0] ?? 0);
       // Some families pay before the session's first day.
-      if (rand() < 0.4) {
+      if (rand() < 0.4 && !first) {
         for (const kid of w.kids) await feesBillingService.generateInstallments(w.scope, kid.assignmentId, db, { through: "all" });
         today = "2026-03-20";
         on(today);

@@ -2,6 +2,8 @@ import {
   academicService,
   enrollmentService,
   feesBillingService,
+  feesCollectionService,
+  feesDashboardService,
   feesService,
   organizationService,
   setupService,
@@ -330,5 +332,36 @@ describe("fees for a school that joins mid-session (ADR-087)", () => {
     };
     expect(await onceOf(before)).toBe(0);
     expect(await onceOf(after)).toBe(1);
+  });
+
+  it("old dues of a child who left before being billed stay in their class's total", async () => {
+    const owed = async () => {
+      const desk = await feesDashboardService.desk([w.scope], { organizationId: w.orgId, academicYearId: w.yearId }, true);
+      return Number(desk?.byClass.find((c) => c.classId === w.classId)?.owed);
+    };
+    const before = await owed();
+    const st = await student("Leaver", `${w.startYear}-04-01`);
+    await feesBillingService.createOpeningBalance(w.scope, { studentId: st.id, academicYearId: w.yearId, amount: "750.00" }, w.adminId);
+    await enrollmentService.leaveEnrollment(w.scope, w.adminId, st.enrollmentId, { to: "withdrawn", leftOn: `${w.startYear}-05-01` });
+    expect(await owed()).toBe(before + 750);
+  });
+
+  it("a family that paid ahead on paper: a payment with the old date settles the month", async () => {
+    const st = await student("Ahead", `${w.startYear}-04-01`);
+    await feesBillingService.billEnrollment(w.scope, { enrollmentId: st.enrollmentId }, w.adminId);
+    const march = (await duesOf(st.id)).at(-1)!;
+    const p = await feesCollectionService.recordPayment(
+      w.scope,
+      {
+        studentId: st.id,
+        academicYearId: w.yearId,
+        paymentDate: `${w.startYear}-04-10`,
+        paymentMode: "cash",
+        allocations: [{ installmentId: march.id, amount: march.netAmount }],
+      } as Parameters<typeof feesCollectionService.recordPayment>[1],
+      w.adminId,
+    );
+    expect(p).toMatchObject({ paymentDate: `${w.startYear}-04-10`, lateFeeAmount: "0.00" });
+    expect((await duesOf(st.id)).at(-1)).toMatchObject({ id: march.id, paymentStatus: "paid" });
   });
 });
