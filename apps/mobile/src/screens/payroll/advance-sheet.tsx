@@ -2,6 +2,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { ThemedText } from "../../components/themed-text";
+import { newId } from "../../lib/new-id";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
@@ -90,6 +91,7 @@ function CashSheet({ advance, person, today, onClose }: { advance: PayAdvance; p
   const { scope } = usePayScope();
   const back = trpc.payroll.advance.returned.useMutation();
   const { pending, error, save } = useSave(onClose);
+  const [id] = useState(() => newId());
   const [amount, setAmount] = useState(toDigits(advance.owed));
   const [on, setOn] = useState(today);
   const value = paise(amount);
@@ -100,7 +102,7 @@ function CashSheet({ advance, person, today, onClose }: { advance: PayAdvance; p
       sub={`${person.name}, ${t.owed(rupees(advance.owed))}`}
       onClose={onClose}
       locked={pending}
-      footer={<Big title={c.save} loading={pending} disabled={value <= ZERO || over} onPress={() => void save(() => back.mutateAsync({ ...scope, advanceId: advance.id, amount, returnedOn: on }))} testID="cash-save" />}
+      footer={<Big title={c.save} loading={pending} disabled={value <= ZERO || over} onPress={() => void save(() => back.mutateAsync({ ...scope, id, advanceId: advance.id, amount, returnedOn: on }))} testID="cash-save" />}
     >
       <Amount label={t.cashAmount} value={amount} onChange={setAmount} big error={over ? t.cashTooMuch(rupees(advance.owed)) : null} testID="cash-amount" />
       <View style={styles.row}>

@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { ErrorCard } from "../../components/error-card";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
+import { newId } from "../../lib/new-id";
 import { trpc } from "../../lib/trpc";
 import { useSave } from "../staff-days/data";
 import { Big, Field, Refusal, Strip } from "../staff-days/ui";
@@ -43,6 +44,7 @@ function Form({ due, people }: { due?: PayDue; people: readonly PayPerson[] }) {
   const add = trpc.payroll.oldDue.add.useMutation();
   const change = trpc.payroll.oldDue.change.useMutation();
   const { pending, error, save } = useSave(() => router.back());
+  const [id] = useState(() => newId());
   const [staffId, setStaffId] = useState<string | null>(due?.staffId ?? null);
   const [amount, setAmount] = useState(toDigits(due?.amount));
   const [note, setNote] = useState(due?.note ?? "");
@@ -58,7 +60,7 @@ function Form({ due, people }: { due?: PayDue; people: readonly PayPerson[] }) {
           title={c.save}
           loading={pending}
           disabled={!staffId || paise(amount) <= ZERO}
-          onPress={() => void save(async () => void (due ? await change.mutateAsync({ ...scope, openingDueId: due.id, amount, note: words }) : await add.mutateAsync({ ...scope, staffId: staffId!, amount, note: words })))}
+          onPress={() => void save(async () => void (due ? await change.mutateAsync({ ...scope, openingDueId: due.id, amount, note: words }) : await add.mutateAsync({ ...scope, id, staffId: staffId!, amount, note: words })))}
           testID="old-due-save"
         />
       }

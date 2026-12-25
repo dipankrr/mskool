@@ -4,6 +4,7 @@ import { StyleSheet, View } from "react-native";
 import { AppIcon } from "../../components/app-icon";
 import type { AppIconName } from "../../components/app-icon";
 import { ThemedText } from "../../components/themed-text";
+import { newId } from "../../lib/new-id";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
@@ -120,13 +121,14 @@ export function WrongSheet({ data, isLocked, onClose }: { data: PayMonth; isLock
 }
 
 /** A bonus or a one-time cut on a draft, or with `fixes`, a correction for a month that is already final. */
-export function LineSheet({ person, month, fixes, onClose }: { person: PayPerson; month: string; fixes?: string; onClose: () => void }) {
+export function LineSheet({ person, month, fixes, start, onClose }: { person: PayPerson; month: string; fixes?: string; start?: { label: string; direction: "add" | "cut"; amount: bigint }; onClose: () => void }) {
   const { scope } = usePayScope();
   const add = trpc.payroll.draft.addLine.useMutation();
   const { pending, error, save } = useSave(onClose);
-  const [label, setLabel] = useState("");
-  const [direction, setDirection] = useState<"add" | "cut">("add");
-  const [amount, setAmount] = useState("");
+  const [id] = useState(() => newId());
+  const [label, setLabel] = useState(start?.label ?? "");
+  const [direction, setDirection] = useState<"add" | "cut">(start?.direction ?? "add");
+  const [amount, setAmount] = useState(start ? String(start.amount / 100n) : "");
   const t = c.line;
   const typed = paise(amount);
   const to = monthOnly(month);
@@ -143,7 +145,7 @@ export function LineSheet({ person, month, fixes, onClose }: { person: PayPerson
           title={typed > ZERO ? (fixes ? c.wrong.addTo(to) : direction === "add" ? t.go(rupees(typed)) : t.goCut(rupees(typed))) : c.save}
           loading={pending}
           disabled={label.trim().length < 2 || typed <= ZERO}
-          onPress={() => void save(() => add.mutateAsync({ ...scope, staffId: person.staffId, month, label: label.trim(), direction, amount, ...(fixes ? { forMonth: fixes } : {}) }))}
+          onPress={() => void save(() => add.mutateAsync({ ...scope, id, staffId: person.staffId, month, label: label.trim(), direction, amount, ...(fixes ? { forMonth: fixes } : {}) }))}
           testID="line-go"
         />
       }

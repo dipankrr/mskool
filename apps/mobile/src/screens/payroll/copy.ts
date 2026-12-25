@@ -196,6 +196,16 @@ export const payrollCopy = {
     reopenGo: (month: string) => `Reopen ${month}`,
     addTo: (month: string) => `Add to ${month}`,
   },
+  changed: {
+    title: "Days changed after the pay was fixed",
+    was: (month: string, was: string, now: string) => `${month} was ${was}. It comes to ${now} now.`,
+    add: (amount: string) => `Add ${amount}`,
+    cut: (amount: string) => `Cut ${amount}`,
+    makeIt: (now: string) => `Make it ${now}`,
+    again: "Work it out",
+    settle: (amount: string) => `Already paid, so settle ${amount} with them.`,
+    reason: (month: string) => `${month} days corrected`,
+  },
   line: {
     title: "One-time amount",
     sub: (month: string) => `On ${month} only. Other months don't change.`,

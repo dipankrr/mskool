@@ -1,0 +1,72 @@
+import { useState } from "react";
+
+import { trpc } from "../../lib/trpc";
+import { colors } from "../../theme/brand-admin";
+import { useSave } from "../staff-days/data";
+import { CardBox, Face, Line, Refusal, Section, SmallButton, monthOnly } from "../staff-days/ui";
+import { payrollCopy as c } from "./copy";
+import { byId, groupOf, usePayScope } from "./data";
+import type { ChangedPay, PayMonth } from "./data";
+import { ZERO, paise, rupees } from "./logic";
+import { LineSheet } from "./run-sheets";
+import { ChangeSlipSheet } from "./sheets";
+
+const t = c.changed;
+
+/**
+ * Days that changed after a month's pay was fixed: a last day typed late, a
+ * joining date put right, a holiday declared afterwards. Nothing moves by
+ * itself: each row says what it was, what it comes to now, and puts it right.
+ */
+export function ChangedList({ data }: { data: PayMonth }) {
+  const { scope, can, isLocked } = usePayScope();
+  const again = trpc.payroll.draft.finalisePerson.useMutation();
+  const { pending, error, save } = useSave();
+  const [open, setOpen] = useState<ChangedPay | null>(null);
+  const people = byId(data.people);
+  const rows = data.changed.filter((x) => people.has(x.staffId));
+  if (!rows.length) return null;
+  // A final month takes its corrections on the one after it.
+  const lineMonth = data.added ? data.next?.month : data.month;
+  const gap = (x: ChangedPay) => (paise(x.amount) < ZERO ? -paise(x.amount) : paise(x.amount));
+  const person = open ? people.get(open.staffId) : undefined;
+  const slip = open?.fix === "slip" ? data.slips.find((s) => s.id === open.slipId) : undefined;
+  const reason = open ? t.reason(monthOnly(open.month)) : "";
+
+  const button = (x: ChangedPay) => {
+    if (x.fix === "settle" || (x.fix === "line" && !lineMonth) || isLocked(people.get(x.staffId)) || !(x.fix === "again" ? can.pay : can.manage)) return undefined;
+    const title = x.fix === "line" ? (paise(x.amount) < ZERO ? t.cut(rupees(gap(x))) : t.add(rupees(gap(x)))) : x.fix === "again" ? t.again : t.makeIt(rupees(x.now));
+    const press = () => (x.fix === "again" ? void save(() => again.mutateAsync({ ...scope, staffId: x.staffId, month: x.month, again: true })) : setOpen(x));
+    return <SmallButton title={title} disabled={pending} onPress={press} testID="changed-fix" />;
+  };
+
+  return (
+    <>
+      <Section title={t.title} right={String(rows.length)}>
+        <CardBox>
+          {rows.map((x, i) => {
+            const who = people.get(x.staffId)!;
+            return (
+              <Line
+                key={x.slipId}
+                last={i === rows.length - 1}
+                leading={<Face name={who.name} group={groupOf(who)} />}
+                title={who.name}
+                lines={3}
+                sub={[t.was(monthOnly(x.month), rupees(x.was), rupees(x.now)), x.fix === "settle" ? t.settle(rupees(gap(x))) : null].filter(Boolean).join(" ")}
+                subTone={colors.tone.caution.fg}
+                right={button(x)}
+                testID={`changed-${who.employeeCode}`}
+              />
+            );
+          })}
+        </CardBox>
+      </Section>
+      <Refusal text={error} />
+      {open?.fix === "line" && person && lineMonth ? (
+        <LineSheet person={person} month={lineMonth} fixes={open.month} start={{ label: reason, direction: paise(open.amount) < ZERO ? "cut" : "add", amount: gap(open) }} onClose={() => setOpen(null)} />
+      ) : null}
+      {open && slip && person ? <ChangeSlipSheet slip={slip} person={person} start={{ amount: paise(slip.net) + paise(open.amount), reason }} onClose={() => setOpen(null)} /> : null}
+    </>
+  );
+}

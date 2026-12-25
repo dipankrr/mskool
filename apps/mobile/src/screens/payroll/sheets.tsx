@@ -198,7 +198,7 @@ export function HoldSheet({ slip, name, onClose }: { slip: PaySlip; name: string
 }
 
 /** One person gets less, or more, this month only (frame 32). */
-export function ChangeSlipSheet({ slip, person, onClose }: { slip: PaySlip; person: PayPerson; onClose: () => void }) {
+export function ChangeSlipSheet({ slip, person, start, onClose }: { slip: PaySlip; person: PayPerson; start?: { amount: bigint; reason: string }; onClose: () => void }) {
   const t = c.changeSlip;
   const { scope } = usePayScope();
   const change = trpc.payroll.changeSlip.useMutation();
@@ -208,8 +208,8 @@ export function ChangeSlipSheet({ slip, person, onClose }: { slip: PaySlip; pers
   const [days, setDays] = useState(String(slip.days));
   const [advance, setAdvance] = useState(toDigits(slip.advance));
   // Null while the amount should follow the days and the advance by itself.
-  const [typed, setTyped] = useState<string | null>(paise(slip.change) !== ZERO ? String(paise(slip.net) / 100n) : null);
-  const [reason, setReason] = useState(slip.changeReason ?? "");
+  const [typed, setTyped] = useState<string | null>(start ? String(start.amount / 100n) : paise(slip.change) !== ZERO ? String(paise(slip.net) / 100n) : null);
+  const [reason, setReason] = useState(start?.reason ?? slip.changeReason ?? "");
   const [tried, setTried] = useState(false);
   const n = readHalves(days, 31);
   const normal = normalPay(slip, daily ? n : null, advance);

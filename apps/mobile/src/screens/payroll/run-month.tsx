@@ -9,6 +9,7 @@ import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
 import { dayShort } from "../staff-days/data";
 import { Big, CardBox, Face, Hint, Line, MonthBar, Pills, Refusal, Section, SmallButton, Strip, monthOnly } from "../staff-days/ui";
+import { ChangedList } from "./changed-list";
 import { payrollCopy as c } from "./copy";
 import { byId, groupOf, paidLine, payable, slipTarget, useDocument, usePayScope } from "./data";
 import type { PayDraft, PayMonth, SlipLike } from "./data";
@@ -87,6 +88,7 @@ function Draft({ data, rows, bar, pull }: { data: PayMonth; rows: readonly Row[]
             />
           </View>
           {now === "all" || now === "fix" ? <FixList draft={draft} people={people} daysOnly /> : null}
+          {now === "all" || now === "fix" ? <ChangedList data={data} /> : null}
           {draft.unpaidFrom === "typed" ? <Strip tone="neutral" icon="info" text={t.typed} /> : null}
           <Section title={t.people} style={draft.unmarked.length ? undefined : styles.first}>
             <CardBox>
@@ -167,6 +169,7 @@ function Final({ info, data, rows, bar, pull }: { info: PayReady; data: PayMonth
         />
       </View>
       <Steps at={done ? 3 : 2} />
+      <ChangedList data={data} />
       {data.next?.lines.length ? <WaitingLines next={data.next} people={people} isLocked={isLocked} /> : null}
       {open.length ? (
         <Section title={t.stillOpen} right={c.people(open.length)}>

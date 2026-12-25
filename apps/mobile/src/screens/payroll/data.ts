@@ -20,6 +20,7 @@ export type PayrollInfo = Out["info"];
 export type PayrollHome = Out["home"];
 export type PayMonth = Out["month"];
 export type PayPerson = PayMonth["people"][number];
+export type ChangedPay = PayMonth["changed"][number];
 export type PaySlip = PayMonth["slips"][number];
 /** A slip, or a draft of one: the draft has no id until the month is final. */
 export type SlipLike = Omit<PaySlip, "id"> & { id?: string };

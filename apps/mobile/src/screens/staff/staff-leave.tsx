@@ -5,11 +5,13 @@ import { router } from "expo-router";
 import { AppIcon } from "../../components/app-icon";
 import { CapsuleButton } from "../../components/capsule-button";
 import { ChoicePills } from "../../components/choice-pills";
+import { DateField } from "../../components/date-field";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { thrownMessage } from "../../lib/errors";
+import { todayIso } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
@@ -51,6 +53,7 @@ export function StaffLeaveScreen({ id }: { id: string }) {
   const deactivate = trpc.staff.deactivate.useMutation();
   const assign = trpc.assignment.teacherAssignment.create.useMutation();
   const [reason, setReason] = useState<(typeof REASONS)[number]["id"]>("resigned");
+  const [lastDay, setLastDay] = useState(todayIso);
   const [handover, setHandover] = useState<Record<string, { staffId: string; name: string; photo?: { id: string; url: string } | null }>>({});
   const [picking, setPicking] = useState<Slot | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -83,7 +86,7 @@ export function StaffLeaveScreen({ id }: { id: string }) {
     setSaving(true);
     setError(null);
     try {
-      await deactivate.mutateAsync({ organizationId, id, data: { status: reason } });
+      await deactivate.mutateAsync({ organizationId, id, data: { status: reason, lastDay } });
       for (const slot of slots) {
         const next = handover[slot.key];
         if (!next) continue;
@@ -147,6 +150,10 @@ export function StaffLeaveScreen({ id }: { id: string }) {
         onChange={(next) => setReason(next)}
         testIDPrefix="leave-reason"
       />
+
+      <View style={styles.lastDay}>
+        <DateField label="Last working day" value={lastDay} onChange={setLastDay} maximumDate={todayIso()} help="Their pay stops after this day." testID="leave-last-day" />
+      </View>
 
       <View style={styles.labelRow}>
         <ThemedText variant="sectionLabel">Who takes over</ThemedText>
@@ -249,6 +256,7 @@ const styles = StyleSheet.create({
   person: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface },
   grow: { flex: 1, minWidth: 0 },
   label: { marginTop: spacing.lg, marginBottom: spacing.xs + 2, marginLeft: spacing.xs },
+  lastDay: { marginTop: spacing.lg },
   labelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: spacing.lg, marginBottom: spacing.xs + 2, paddingHorizontal: spacing.xs },
   card: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
   pad: { padding: spacing.lg },
