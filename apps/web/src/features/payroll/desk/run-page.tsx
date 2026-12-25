@@ -1,6 +1,6 @@
 "use client";
 
-import { BanknoteIcon, CalendarDaysIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, CoinsIcon, LockIcon, PauseIcon, PrinterIcon, TrendingDownIcon, Undo2Icon } from "lucide-react";
+import { BanknoteIcon, CalendarDaysIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, CoinsIcon, LockIcon, PauseIcon, PrinterIcon, TrendingDownIcon, TriangleAlertIcon, Undo2Icon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
@@ -10,9 +10,9 @@ import { cn } from "@/lib/utils";
 
 import { ChangedList, NextLines, plusMinus } from "./changed-list";
 import { payrollCopy as c } from "./copy";
-import { byId, longDate, monthLong, monthLongYear, payable, rupees, rupeesOf, shortDate, slipTarget, usePayrollPrint, usePayrollScope, useSave, type DraftPerson, type PayDraft, type PayMonth, type PayPerson } from "./data";
+import { byId, longDate, monthLong, monthLongYear, payable, rupees, rupeesOf, shortDate, slipTarget, usePayrollPrint, usePayrollScope, useSave, type DraftPerson, type PayDraft, type PayMonth } from "./data";
 import { PayDialog, SalaryDialog } from "./dialogs";
-import { firstNames, signed } from "./logic";
+import { firstNames } from "./logic";
 import type { ReadyInfo } from "./ready";
 import { DaysCell, DaysDialog, FinaliseDialog, HoldDraftDialog, ReopenDialog, SuspendedPayDialog } from "./run-dialogs";
 import { counts, figuresOf, runRows, statusOf, totalsOf, type RunRow, type RunStatus } from "./run-logic";
@@ -338,6 +338,7 @@ function FixList({ draft, rows, name, onOpen, onPick }: { draft: PayDraft; rows:
       needs_days: { tone: "amber", icon: <CalendarDaysIcon />, title: f.needsDays(who), sub: f.needsDaysSub(rupees(draftPerson.rate)), button: f.typeDays, run: () => onOpen({ kind: "days", row: x }) },
       suspended: { tone: "grey", icon: <PauseIcon />, title: f.suspended(who), sub: f.suspendedSub, button: f.decide, run: () => onOpen({ kind: "suspended", row: x }) },
       short: { tone: "red", icon: <TrendingDownIcon />, title: f.short(who, rupees(draftPerson.short)), sub: f.shortSub, button: f.open, run: () => onPick(x.staffId) },
+      mismatch: { tone: "red", icon: <TriangleAlertIcon />, title: f.mismatch(who), sub: f.mismatchSub(rupees(x.slip?.net), rupees(draftPerson.second)), button: f.open, run: () => onPick(x.staffId) },
     };
     const { button, run, ...row } = look[draftPerson.problem!];
     return (
@@ -451,6 +452,8 @@ function StatusTag({ status, slip }: { status: RunStatus; slip: RunRow["slip"] }
       return <Tag tone="neu">{s.suspended}</Tag>;
     case "short":
       return <Tag tone="cri">{s.short}</Tag>;
+    case "mismatch":
+      return <Tag tone="cri">{s.mismatch}</Tag>;
     case "unmarked":
       return <Tag tone="cau">{s.unmarked(status.days)}</Tag>;
     case "notFinal":

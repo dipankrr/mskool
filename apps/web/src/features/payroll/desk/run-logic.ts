@@ -14,7 +14,7 @@ export type RunRow = {
   draft: DraftPerson | null;
   held: string | null;
 };
-export type RunStatus = { kind: "held" | "no_salary" | "needs_days" | "suspended" | "short" | "ready" | "notFinal" | "slip" } | { kind: "unmarked"; days: number };
+export type RunStatus = { kind: "held" | "no_salary" | "needs_days" | "suspended" | "short" | "mismatch" | "ready" | "notFinal" | "slip" } | { kind: "unmarked"; days: number };
 
 export function runRows(data: PayMonth, people: ReadonlyMap<string, PayPerson>): RunRow[] {
   const rows: RunRow[] = [];
@@ -39,7 +39,7 @@ export function statusOf(row: RunRow, data: Pick<PayMonth, "added">, draft: Pick
 }
 
 /** In the totals: worked out, the deductions fit, and not on hold (D11). */
-export const counts = (row: RunRow, added: boolean) => row.held === null && row.slip !== null && row.draft?.problem !== "short" && (added ? row.draft === null : true);
+export const counts = (row: RunRow, added: boolean) => row.held === null && row.slip !== null && row.draft?.problem !== "short" && row.draft?.problem !== "mismatch" && (added ? row.draft === null : true);
 
 const add = (lines: readonly { amount: string }[]) => lines.reduce((n, l) => n + signed(l.amount), 0n);
 export function figuresOf(slip: SlipLike) {

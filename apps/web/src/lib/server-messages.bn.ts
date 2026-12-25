@@ -1347,6 +1347,14 @@ export const SERVER_PATTERNS_BN: ReadonlyArray<readonly [RegExp, string]> = [
     "{2}-এর জন্য {1}-এর বেতন আগেই ফাইনাল, তাই ওখানে বেতনের ধরন বদলানো যাবে না। 1 {3} থেকে শুরু করুন।",
   ],
   [
+    /^(.+?)'s pay for (.+?) was worked out twice and the two amounts differ, so nothing was saved for them\. Contact mskool support\.$/,
+    "{1}-এর {2} মাসের বেতন দু'বার হিসেবে দু'রকম এসেছে, তাই কিছু সেভ হয়নি। mskool সাপোর্টে জানান।",
+  ],
+  [
+    /^The payroll books didn't add up after this change, so nothing was saved\. Contact mskool support\.$/,
+    "এই বদলের পর বেতনের হিসেব মিলছিল না, তাই কিছু সেভ হয়নি। mskool সাপোর্টে জানান।",
+  ],
+  [
     /^(.+?) runs on full payroll, so it is finalised instead\.$/,
     "{1} পুরো পেরোলে চলে, তাই এটা ফাইনাল করা হয়।",
   ],

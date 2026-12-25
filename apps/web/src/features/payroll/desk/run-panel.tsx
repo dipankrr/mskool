@@ -124,6 +124,7 @@ export function RunPanel({ row, data, today, earlier, onClose }: { row: RunRow; 
         ) : null}
 
         {draft?.problem === "short" ? <Note>{c.run.fix.short(person.name, rupees(draft.short))}</Note> : null}
+        {draft?.problem === "mismatch" ? <Note>{c.run.fix.mismatchSub(rupees(slip?.net), rupees(draft.second))}</Note> : null}
         {draft?.unmarked.length ? <Note>{p.unmarked(draft.unmarked.length)}</Note> : null}
         {held !== null ? (
           <Note>
@@ -167,7 +168,7 @@ export function RunPanel({ row, data, today, earlier, onClose }: { row: RunRow; 
               )}
             </>
           ) : null}
-          {data.added && (draft || held !== null) && can.pay && !isLocked(person) && !stop && draft?.problem !== "short" ? (
+          {data.added && (draft || held !== null) && can.pay && !isLocked(person) && !stop && draft?.problem !== "short" && draft?.problem !== "mismatch" ? (
             <button type="button" className={cn(btn.pri, "h-[30px] px-2.5 text-[12.5px]")} disabled={finalising} onClick={() => finalise(row.staffId, month, person.name)}>
               <LockIcon />
               {p.finalise}

@@ -112,8 +112,8 @@ function DraftCard({ draft, people }: { draft: NonNullable<PayrollHome["draft"]>
     ...(draft.countUnmarked ? [] : draft.unmarked.map((d) => ({ key: d.date, text: c.home.notMarked(shortDate(d.date)), href: `/staff/attendance?date=${d.date}`, label: c.home.mark, red: false }))),
     ...draft.people.flatMap((p) => {
       if (!p.problem || p.heldReason) return [];
-      const text = { no_salary: c.home.noSalary, needs_days: c.home.needsDays, suspended: c.home.suspended, short: c.home.short }[p.problem](name(p.staffId));
-      return [{ key: p.staffId, text, href, label: c.open, red: p.problem === "no_salary" || p.problem === "short" }];
+      const text = { no_salary: c.home.noSalary, needs_days: c.home.needsDays, suspended: c.home.suspended, short: c.home.short, mismatch: c.home.mismatch }[p.problem](name(p.staffId));
+      return [{ key: p.staffId, text, href, label: c.open, red: p.problem === "no_salary" || p.problem === "short" || p.problem === "mismatch" }];
     }),
   ];
   return (
@@ -251,7 +251,7 @@ function Leavers({ data, onOpen }: { data: PayrollHome; onOpen: (staffId: string
 
 // ── The whole year ─────────────────────────────────────────────────────────
 
-const WAIT = { no_salary: c.year.noSalary, needs_days: c.year.needsDays, suspended: c.year.suspended, ready: c.year.ready, short: c.year.short };
+const WAIT = { no_salary: c.year.noSalary, needs_days: c.year.needsDays, suspended: c.year.suspended, ready: c.year.ready, short: c.year.short, mismatch: c.year.mismatch };
 /** A figure in the grid: rupees, or days when unpaid days are shown. */
 const shownAs = (view: YearView, n: bigint) => (view === "unpaid" ? (n ? String(Number(n) / 2) : c.nothing) : bare(n));
 /** On hold in full payroll is never in a total (D11). */

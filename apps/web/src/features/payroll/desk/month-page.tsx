@@ -1,6 +1,6 @@
 "use client";
 
-import { BanknoteIcon, CalendarDaysIcon, CheckIcon, PauseIcon, PrinterIcon, UserPlusIcon } from "lucide-react";
+import { BanknoteIcon, CalendarDaysIcon, CheckIcon, PauseIcon, PrinterIcon, TriangleAlertIcon, UserPlusIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -327,12 +327,14 @@ function Waiting({ data, people, canManage, onOpen }: { data: PayMonth; people: 
     no_salary: { icon: <BanknoteIcon />, tint: "bg-danger-tint text-danger" },
     needs_days: { icon: <CalendarDaysIcon />, tint: "bg-caution-tint text-caution" },
     suspended: { icon: <PauseIcon />, tint: "bg-neutral-tint text-neutral" },
+    mismatch: { icon: <TriangleAlertIcon />, tint: "bg-danger-tint text-danger" },
     ready: { icon: <UserPlusIcon />, tint: "bg-primary-tint text-primary-strong" },
   };
   const text = (x: PayWaiting, p: PayPerson): [string, string] => {
     if (x.reason === "no_salary") return [w.noSalary(p.name), p.leftOn ? w.noSalaryLeft(jobLine(p)) : jobLine(p) ? w.noSalarySub(jobLine(p)) : w.noSalaryNoJob];
     if (x.reason === "needs_days") return [w.days(p.name), data.added ? w.daysSub(rupees(x.rate), monthLong(data.month)) : w.daysSoon(rupees(x.rate))];
     if (x.reason === "suspended") return [w.suspended(p.name), w.suspendedSub];
+    if (x.reason === "mismatch") return [w.mismatch(p.name), w.mismatchSub];
     return [w.ready(p.name), w.readySub(rupees(x.net))];
   };
   return (
@@ -346,7 +348,7 @@ function Waiting({ data, people, canManage, onOpen }: { data: PayMonth; people: 
           const person = people.get(x.staffId)!;
           const [title, sub] = text(x, person);
           const action =
-            !canManage || isLocked(person)
+            !canManage || isLocked(person) || x.reason === "mismatch"
               ? null
               : x.reason === "no_salary"
                 ? { label: w.setSalary, run: () => onOpen({ kind: "salary", person }) }

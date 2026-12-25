@@ -209,6 +209,11 @@ export function SettlementDialog({ staffId, today, onClose }: { staffId: string;
             </div>
           ) : null}
           <BigRow label={total < 0n ? p.payToSchool : p.payInFull} value={rupeesOf(total < 0n ? -total : total)} />
+          {s.changed.map((x) => (
+            <p key={x.month} className="mt-3 text-caution">
+              {p.changed(monthLong(x.month), rupeesOf(signed(x.amount) < 0n ? -signed(x.amount) : signed(x.amount)), signed(x.amount) < 0n)}
+            </p>
+          ))}
           {s.paysUnusedLeave || !slip?.detail ? null : <p className="mt-3 text-muted-foreground">{p.noLeave}</p>}
         </Sheet>
       </PaperDialog>
