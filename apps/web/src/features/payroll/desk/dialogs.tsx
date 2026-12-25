@@ -151,10 +151,11 @@ export function PayDialog({ targets, today, onClose }: { targets: readonly PayTa
 }
 
 /** One question with a typed reason: cancel, hold, close. */
-export function ReasonDialog({ title, body, placeholder, confirm, dismiss, danger, pending, onClose, onSave }: { title: string; body: string; placeholder: string; confirm: string; dismiss?: string; danger?: boolean; pending: boolean; onClose: () => void; onSave: (reason: string) => void }) {
+export function ReasonDialog({ title, body, warning, placeholder, confirm, dismiss, danger, pending, onClose, onSave }: { title: string; body: string; warning?: string | null; placeholder: string; confirm: string; dismiss?: string; danger?: boolean; pending: boolean; onClose: () => void; onSave: (reason: string) => void }) {
   const [reason, setReason] = useState("");
   return (
     <DeskDialog title={title} body={body} confirm={confirm} dismiss={dismiss} danger={danger} pending={pending} disabled={reason.trim().length < 3} onClose={onClose} onSubmit={() => onSave(reason.trim())}>
+      {warning ? <p className="rounded-[10px] bg-caution-tint px-4 py-2.5 text-[13px]">{warning}</p> : null}
       <Field label={c.cancelPay.why}>
         <input autoFocus className={inputClass} value={reason} maxLength={255} placeholder={placeholder} onChange={(e) => setReason(e.target.value)} />
       </Field>

@@ -249,6 +249,7 @@ export const payrollCopyBn: Translation<PayrollCopyEn> = {
   reopen: {
     title: (month: string) => `${month} আবার খুলবেন?`,
     body: "এখনও কেউ বেতন পাননি, তাই আবার ড্রাফট করা যাবে। আবার ফাইনাল না করা পর্যন্ত স্টাফ স্লিপ দেখতে পাবেন না।",
+    twice: (next: string, month: string, list: string) => `${month}-এর জন্য ${next}-এ আগে থেকেই আছে: ${list}। ${month}-এও ঠিক করলে ${next} থেকে এটা সরিয়ে দিন, না হলে দুবার ধরা হবে।`,
     placeholder: "একজনের ছুটি ভুল হয়েছে",
     done: (month: string) => `${month} আবার ড্রাফট হল।`,
   },

@@ -4,9 +4,9 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
-import { plusMinus, type Fix } from "./changed-list";
+import { type Fix } from "./changed-list";
 import { payrollCopy as c } from "./copy";
-import { paise, rupees, rupeesOf, shortDate, type PayPayment, type PayPerson, type PaySlip } from "./data";
+import { paise, plusMinus, rupees, rupeesOf, shortDate, type PayPayment, type PayPerson, type PaySlip } from "./data";
 import { runCopy as t } from "./run-copy";
 import type { Part } from "./run-logic";
 import { Card, PersonCell, Tag, Tick, btn, rowOpens, td as baseTd, th as baseTh } from "./ui";

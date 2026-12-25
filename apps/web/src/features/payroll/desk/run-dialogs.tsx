@@ -8,9 +8,9 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { monthLong, paise, rupees, rupeesOf, usePayrollScope, useSave, type DraftPerson, type PayDraft, type SlipLike } from "./data";
+import { monthLong, paise, plusMinus, rupees, rupeesOf, usePayrollScope, useSave, type DraftPerson, type PayDraft, type PayMonth, type SlipLike } from "./data";
 import { ReasonDialog } from "./dialogs";
-import { firstNames, readDays } from "./logic";
+import { firstNames, readDays, signed } from "./logic";
 import { grossOf, takenOf } from "./slip-lines";
 import { DeskDialog, Field, RupeeInput, Seg, btn, inputClass } from "./ui";
 
@@ -74,15 +74,19 @@ export function FinaliseDialog({ draft, names, slips, onClose }: { draft: PayDra
   );
 }
 
-export function ReopenDialog({ month, onClose }: { month: string; onClose: () => void }) {
+/** Amounts typed by hand for this month stay in the next one, so fixing the month too would count them twice. */
+export function ReopenDialog({ month, next, nameOf, onClose }: { month: string; next: PayMonth["next"]; nameOf: (staffId: string) => string; onClose: () => void }) {
   const { scope } = usePayrollScope();
   const reopen = trpc.payroll.draft.reopen.useMutation();
   const { pending, save } = useSave(onClose);
   const name = monthLong(month);
+  const typed = (next?.lines ?? []).filter((l) => l.kind === "correction" && l.forMonth === month);
+  const list = typed.map((l) => `${nameOf(l.staffId)} ${plusMinus(signed(l.amount))}`).join(", ");
   return (
     <ReasonDialog
       title={c.reopen.title(name)}
       body={c.reopen.body}
+      warning={next && typed.length ? c.reopen.twice(monthLong(next.month), name, list) : null}
       placeholder={c.reopen.placeholder}
       confirm={c.run.reopen}
       pending={pending}

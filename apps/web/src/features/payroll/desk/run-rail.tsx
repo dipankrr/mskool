@@ -7,9 +7,8 @@ import type { ReactNode } from "react";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
-import { plusMinus } from "./changed-list";
 import { payrollCopy as c } from "./copy";
-import { longDate, monthLong, rupees, rupeesOf, shortDate, usePayrollScope, useSave, type PayDraft, type PayMonth } from "./data";
+import { longDate, monthLong, plusMinus, rupees, rupeesOf, shortDate, usePayrollScope, useSave, type PayDraft, type PayMonth } from "./data";
 import { firstNames } from "./logic";
 import { runCopy as t } from "./run-copy";
 import { sumsOf, totalsOf, type RunRow, type SumKey } from "./run-logic";

@@ -257,6 +257,7 @@ const payrollCopyEn = {
   reopen: {
     title: (month: string) => `Reopen ${month}?`,
     body: "Nobody is paid yet, so it can go back to a draft. Staff stop seeing their slips until you finalise again.",
+    twice: (next: string, month: string, list: string) => `${next} already has this for ${month}: ${list}. If you fix it in ${month} too, remove it from ${next}, or it counts twice.`,
     placeholder: "Wrong leave for one person",
     done: (month: string) => `${month} is a draft again.`,
   },

@@ -2,9 +2,9 @@
 
 import { cn } from "@/lib/utils";
 
-import { fixBtn, plusMinus, type Fix } from "./changed-list";
+import { fixBtn, type Fix } from "./changed-list";
 import { payrollCopy as c } from "./copy";
-import { payable, rupees, rupeesOf, shortDate, usePayrollScope, type DraftPerson, type PayMonth, type PayPayment } from "./data";
+import { payable, plusMinus, rupees, rupeesOf, shortDate, usePayrollScope, type DraftPerson, type PayMonth, type PayPayment } from "./data";
 import { runCopy as t } from "./run-copy";
 import { DaysCell } from "./run-dialogs";
 import { addedOf, cutsOf, dayCount, figuresOf, type Before, type RunRow, type RunStatus } from "./run-logic";

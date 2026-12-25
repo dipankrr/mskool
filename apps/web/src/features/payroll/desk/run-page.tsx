@@ -6,9 +6,9 @@ import { useCallback, useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
-import { NextLines, plusMinus, useChanged } from "./changed-list";
+import { NextLines, useChanged } from "./changed-list";
 import { payrollCopy as c } from "./copy";
-import { byId, longDate, monthLong, payable, rupees, rupeesOf, sameNames, slipTarget, usePayrollPrint, usePayrollScope, type PayMonth, type PayPayment, type SlipLike } from "./data";
+import { byId, longDate, monthLong, payable, plusMinus, rupees, rupeesOf, sameNames, slipTarget, usePayrollPrint, usePayrollScope, type PayMonth, type PayPayment, type SlipLike } from "./data";
 import { PayDialog, SalaryDialog } from "./dialogs";
 import type { PayTarget } from "./logic";
 import { MonthHead } from "./month-head";
@@ -285,7 +285,7 @@ export function RunBody({ info, data, stale }: { info: ReadyInfo; data: PayMonth
       </div>
 
       {open?.kind === "finalise" && draft ? <FinaliseDialog draft={draft} names={name} slips={counted.flatMap((x) => (x.slip ? [x.slip] : []))} onClose={() => setOpen(null)} /> : null}
-      {open?.kind === "reopen" ? <ReopenDialog month={month} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === "reopen" ? <ReopenDialog month={month} next={data.next} nameOf={name} onClose={() => setOpen(null)} /> : null}
       {open?.kind === "pay" ? <PayDialog targets={[open.target]} today={info.today} onClose={() => setOpen(null)} /> : null}
       {open?.kind === "slip" && open.row.slip?.detail ? <SlipPaperDialog slip={{ ...open.row.slip, detail: open.row.slip.detail }} person={open.row.person} onClose={() => setOpen(null)} /> : null}
       {open?.kind === "salary" ? <SalaryDialog person={open.row.person} current={null} latestMonth={null} startMonth={month} today={info.today} onClose={() => setOpen(null)} /> : null}

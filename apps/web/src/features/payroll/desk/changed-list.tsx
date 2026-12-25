@@ -9,7 +9,7 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { byId, monthLong, rupees, rupeesOf, usePayrollScope, useSave, type ChangedPay, type PayMonth, type PayPerson } from "./data";
+import { byId, monthLong, plusMinus, rupees, rupeesOf, usePayrollScope, useSave, type ChangedPay, type PayMonth, type PayPerson } from "./data";
 import { ChangeSlipDialog } from "./dialogs";
 import { signed } from "./logic";
 import { runCopy as t } from "./run-copy";
@@ -17,8 +17,6 @@ import { LineDialog } from "./run-dialogs";
 import { btn } from "./ui";
 
 /** What a month needs somebody for, however it is run, and what waits for the next one. */
-
-export const plusMinus = (n: bigint) => (n === 0n ? c.nothing : n > 0n ? `+${rupeesOf(n)}` : `−${rupeesOf(-n)}`);
 
 /** A row of "Fix first": who, what is wrong, and the button that settles it. */
 export type Fix = {

@@ -141,3 +141,6 @@ export function sameNames(people: Iterable<Pick<PayPerson, "staffId" | "name">>)
 
 /** Their job, or that they left, on a page about one person. */
 export const jobLine = (p: PayPerson) => (p.leftOn ? c.left(shortDate(p.leftOn)) : (p.designation ?? p.employeeCode));
+
+/** "+₹500" or "−₹500". The joiner keeps the sign and the amount on one line. */
+export const plusMinus = (n: bigint) => (n === 0n ? c.nothing : n > 0n ? `+\u2060${rupeesOf(n)}` : `−\u2060${rupeesOf(-n)}`);
