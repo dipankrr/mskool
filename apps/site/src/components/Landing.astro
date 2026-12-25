@@ -36,6 +36,45 @@ const pageData = JSON.stringify({ hero: d.hero, chatHi: d.chatHi, ans: d.ans });
   <FloatingActions d={d} />
   <script type="application/json" id="page-data" set:html={pageData} />
   <script>
-    import "../scripts/landing.js";
+    // 1. The headline is on screen (see Layout.astro): bring the hero to life.
+    // 2. An idle moment, or the first touch, scroll or key press: draw and start the rest.
+    const root = document.documentElement;
+    const INPUT = ["pointerdown", "touchstart", "wheel", "keydown", "click"];
+    // Not captured, so the drifting chip rows (they scroll too) do not count, only the page.
+    addEventListener("scroll", below, { passive: true });
+    let started: Promise<unknown> | undefined;
+    function below() {
+      if (started) return started;
+      INPUT.forEach((n) => removeEventListener(n, below, true));
+      removeEventListener("scroll", below);
+      root.classList.remove("below-wait");
+      return (started = import("../scripts/landing.js"));
+    }
+    // Undrawn sections only have a guessed height, so a jump past them would land off target.
+    // Build everything first, then go.
+    async function jumpTo(hash: string, behavior: ScrollBehavior) {
+      const target = document.getElementById(hash.slice(1));
+      if (!target) return;
+      await below();
+      root.classList.add("measured");
+      target.scrollIntoView({ behavior });
+    }
+    addEventListener("click", (e) => {
+      const link = (e.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
+      if (!link || link.hash.length < 2 || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      if (location.hash !== link.hash) history.pushState(null, "", link.hash);
+      jumpTo(link.hash, matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth");
+    });
+    async function hero() {
+      await import("../scripts/hero.js");
+      const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200));
+      setTimeout(() => idle(below, { timeout: 2000 }), 1200);
+    }
+    INPUT.forEach((n) => addEventListener(n, below, { capture: true, passive: true }));
+    // A link straight to a section, but not a refresh: that starts at the top.
+    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    if (location.hash && nav?.type !== "reload") jumpTo(location.hash, "instant");
+    if ("painted" in window) hero(); else addEventListener("painted", hero, { once: true });
   </script>
 </Layout>

@@ -42,7 +42,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **`ShellBar` on Attendance, Students, Homework and Fees**: waiting on the owner. Each screen has its own header now.
 - **Homework**: push notifications; match and file quiz types.
 - **Web Staff, School settings, Print desks (2026-12-10)**: not walked: staff export CSV, move branch, extend a role, closing session fees, reopen and run a session, add or close a branch, adding an ID or report card design, a real printer. Staff attendance and Certificates stay Soon (no backend).
-- **Landing site (`apps/site`)**: Privacy and Terms pages, a native read of the Hindi and Bengali, self-hosted fonts, a check on a real phone. Its hosting is not written down in `docs/DEPLOYMENT.md`.
+- **Landing site (`apps/site`)**: a native read of the Hindi and Bengali, a speed and look check on a real phone. After changing copy or icons the build may ask to regenerate trimmed fonts: steps at the top of `scripts/fonts.mjs` and `scripts/icons.mjs`. Its hosting is not written down in `docs/DEPLOYMENT.md`.
 - **API in production**: the API is up on Hostinger with both workers off (see the API deploy entry in the Done log). Still open: a cron entry point so the workers can run there, a production Neon branch and migration run, and a mobile build against `https://api.mskool.in`.
 - **Object storage in production**: bucket and env set-up.
 - **Exam screens revamp (ADR-076)**: owner review fixes done 2026-11-20 (no-section column, draft exam = Papers, colours). Not yet walked: any Save from Papers (copy, Start fresh, Fill dates, Mark all, Same as, the sheet's parts), the Results view, a teacher-only login, iOS. Results still computed by hand from the class screen.

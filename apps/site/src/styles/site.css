@@ -668,3 +668,27 @@ body::before{content:"";position:fixed;inset:0;background:url(/brand/doodles.svg
 .foot .row{border-top:1px solid var(--line);padding-top:22px;margin-top:36px}
 /* nav: Modules hides on narrow phones when the language switch is also there */
 @media(max-width:479px){.nav .nl-wide{display:none}}
+
+/* ================= loading speed ================= */
+/* Letters embedded in the page (src/hero-fonts.json). */
+/* Each letter has its own blur, so words waiting their turn would keep dozens of blur layers alive. */
+.rot .w:not(.on,.out){visibility:hidden}
+/* At the top nothing passes behind the glass bar, so skip its blur (recomputed every frame). */
+.nav:not(.solid) .bar{backdrop-filter:none;-webkit-backdrop-filter:none}
+.hero h1{font-family:"Hero",var(--display)}
+.hero .cta{font-family:"Hero cta",var(--sans)}
+.lang a[lang=hi]{font-family:"Label hi",var(--sans)}
+.lang a[lang=bn]{font-family:"Label bn",var(--sans)}
+/* Sections below the first screen are not laid out, painted, or given fonts until they are near.
+   The heights are stand-ins until a section has been drawn once. */
+/* Until the headline has been painted (see Layout.astro), nothing else is drawn or asks for fonts.
+   The stage has a fixed height, so nothing moves when it comes in. The sections below wait for an
+   idle moment or the first touch (see Landing.astro). */
+.prepaint .stage>*,.objs-wait .stage>:not(.phone),.prepaint i[class^="ph"]{display:none}
+.prepaint body,.prepaint .brand,.prepaint .lang a:not([lang=hi],[lang=bn]){font-family:system-ui,sans-serif}
+.day,.tools,.famsec,.roles,.ask2,.apply2,.foot{content-visibility:auto;contain-intrinsic-size:auto none auto 900px}
+.measured :is(.day,.tools,.famsec,.roles,.ask2,.apply2,.foot){content-visibility:visible}
+/* display:none, because Chrome lays out content-visibility:hidden sections once anyway and fetches
+   their fonts. The spacer keeps the page scrollable. */
+.below-wait main>section:not(.hero),.below-wait .foot{display:none}
+.below-wait main::after{content:"";display:block;height:7000px}
