@@ -91,7 +91,10 @@ function Settlement({ info }: { info: PayReady }) {
       </Section>
       <Section title={t.stillDue}>
         <CardBox>
-          {s.dues.length ? (
+          {s.waiting.map((l, i) => (
+            <Line key={l.id} last={!s.dues.length && i === s.waiting.length - 1} title={l.label} lines={2} sub={l.note} right={<MoneyEnd amount={signedRupees(paise(l.amount))} amountTone={paise(l.amount) < ZERO ? colors.tone.critical.fg : undefined} />} />
+          ))}
+          {s.dues.length || s.waiting.length ? (
             s.dues.map((d, i) => <Line key={d.id} last={i === s.dues.length - 1} title={d.month ? monthAndYear(d.month) : c.pay.old} sub={paise(d.paid) > ZERO ? t.lessPaid(rupees(d.amount), rupees(d.paid)) : d.held ? c.status.held : d.note} right={<MoneyEnd amount={rupees(d.left)} />} />)
           ) : (
             <Line last title={t.nothing} />

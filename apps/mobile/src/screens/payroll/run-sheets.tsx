@@ -145,7 +145,7 @@ export function LineSheet({ person, month, fixes, start, onClose }: { person: Pa
           title={typed > ZERO ? (fixes ? c.wrong.addTo(to) : direction === "add" ? t.go(rupees(typed)) : t.goCut(rupees(typed))) : c.save}
           loading={pending}
           disabled={label.trim().length < 2 || typed <= ZERO}
-          onPress={() => void save(() => add.mutateAsync({ ...scope, id, staffId: person.staffId, month, label: label.trim(), direction, amount, ...(fixes ? { forMonth: fixes } : {}) }))}
+          onPress={() => void save(() => add.mutateAsync({ ...scope, id, staffId: person.staffId, month, label: label.trim(), direction, amount, ...(fixes ? { forMonth: fixes, days: Boolean(start) } : {}) }))}
           testID="line-go"
         />
       }

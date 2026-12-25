@@ -276,8 +276,9 @@ export function AddToMonthSheet({ waiting, person, month, onClose }: { waiting: 
   const max = waiting.maxDays ?? 31;
   const n = readHalves(days, max);
   const full = paise(waiting.net);
-  // Pay is whole rupees, so half of an odd amount rounds down to one.
-  const amount = share === "full" ? full : share === "half" ? (full / 200n) * 100n : ZERO;
+  // Only the suspended days are cut. Pay is whole rupees, so half of an odd amount rounds down to one.
+  const stopped = paise(waiting.stopped ?? "0");
+  const amount = share === "full" ? full : full - stopped + (share === "half" ? (stopped / 200n) * 100n : ZERO);
   return (
     <Sheet
       title={person.name}

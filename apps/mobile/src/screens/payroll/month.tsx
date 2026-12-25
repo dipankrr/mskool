@@ -12,6 +12,7 @@ import { spacing } from "../../theme/tokens";
 import { dayShort, useSave, usePull } from "../staff-days/data";
 import { Big, CardBox, Face, Hint, Line, MonthBar, Pills, Refusal, Section, Sheet, Strip, monthOnly } from "../staff-days/ui";
 import { ChangedList } from "./changed-list";
+import { WaitingLines } from "./run-sheets";
 import { payrollCopy as c } from "./copy";
 import { byId, groupOf, jobLine, paidLine, payable, slipNote, useDocument, usePayScope } from "./data";
 import type { PayMonth, PayPerson, PayWaiting, SlipLike } from "./data";
@@ -120,6 +121,7 @@ function Month({ info }: { info: PayReady }) {
             <Strip tone="neutral" icon="clock" text={t.soon(dayShort(data.dueOn))} />
           )}
           {data.added ? <ChangedList data={data} /> : null}
+          {data.next?.lines.length ? <WaitingLines next={data.next} people={people} isLocked={isLocked} /> : null}
           {data.waiting.length && show !== "paid" ? (
             <Section title={c.home.notAdded} right={String(data.waiting.length)}>
               <WaitingList data={data} canManage={can.manage} isLocked={isLocked} onAdd={setAdding} />

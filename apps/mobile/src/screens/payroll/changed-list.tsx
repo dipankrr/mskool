@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { useState } from "react";
 
 import { trpc } from "../../lib/trpc";
@@ -34,6 +35,8 @@ export function ChangedList({ data }: { data: PayMonth }) {
   const reason = open ? t.reason(monthOnly(open.month)) : "";
 
   const button = (x: ChangedPay) => {
+    // The month's own page adds them, asking for their days if it needs to.
+    if (x.fix === "missed") return <SmallButton title={t.open(monthOnly(x.month))} onPress={() => router.push({ pathname: "/payroll", params: { month: x.month } })} testID="changed-open" />;
     if (x.fix === "settle" || (x.fix === "line" && !lineMonth) || isLocked(people.get(x.staffId)) || !(x.fix === "again" ? can.pay : can.manage)) return undefined;
     const title = x.fix === "line" ? (paise(x.amount) < ZERO ? t.cut(rupees(gap(x))) : t.add(rupees(gap(x)))) : x.fix === "again" ? t.again : t.makeIt(rupees(x.now));
     const press = () => (x.fix === "again" ? void save(() => again.mutateAsync({ ...scope, staffId: x.staffId, month: x.month, again: true })) : setOpen(x));
@@ -48,12 +51,12 @@ export function ChangedList({ data }: { data: PayMonth }) {
             const who = people.get(x.staffId)!;
             return (
               <Line
-                key={x.slipId}
+                key={`${x.staffId} ${x.month}`}
                 last={i === rows.length - 1}
                 leading={<Face name={who.name} group={groupOf(who)} />}
                 title={who.name}
                 lines={3}
-                sub={[t.was(monthOnly(x.month), rupees(x.was), rupees(x.now)), x.fix === "settle" ? t.settle(rupees(gap(x))) : null].filter(Boolean).join(" ")}
+                sub={[x.fix === "missed" ? t.missed(monthOnly(x.month), rupees(x.now)) : t.was(monthOnly(x.month), rupees(x.was), rupees(x.now)), x.fix === "settle" ? t.settle(rupees(gap(x))) : null].filter(Boolean).join(" ")}
                 subTone={colors.tone.caution.fg}
                 right={button(x)}
                 testID={`changed-${who.employeeCode}`}

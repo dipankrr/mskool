@@ -19,7 +19,7 @@ import { radius, spacing } from "../../theme/tokens";
 import { PhotoSourceSheet } from "../students/student-photo";
 import { InviteSheet } from "./invite-sheet";
 import { StaffRolesCard } from "./staff-roles";
-import { MoveSheet, StatusSheet, statusText } from "./staff-status";
+import { BringBackSheet, MoveSheet, StatusSheet, statusText } from "./staff-status";
 import type { WorkStatus } from "./staff-status";
 import { JoinPill } from "./join-pill";
 import { StaffAvatar, useStaffPhotoUploader } from "./staff-photo";
@@ -51,7 +51,7 @@ export function StaffProfileScreen({ id }: { id: string }) {
   const [moveOpen, setMoveOpen] = useState(false);
   const utils = trpc.useUtils();
   const removePhoto = trpc.staff.removePhoto.useMutation();
-  const bringBack = trpc.staff.reactivate.useMutation();
+  const [backOpen, setBackOpen] = useState(false);
   const canEdit = has("staff:update");
 
   if (row.isPending) {
@@ -294,22 +294,12 @@ export function StaffProfileScreen({ id }: { id: string }) {
         <CapsuleButton
           title={`Bring ${data.firstName} back`}
           variant="secondary"
-          onPress={() =>
-            void bringBack
-              .mutateAsync({ organizationId: orgId, id })
-              .then(() => Promise.all([utils.staff.byId.invalidate(), utils.staff.list.invalidate()]))
-              .catch(() => undefined)
-          }
-          loading={bringBack.isPending}
+          onPress={() => setBackOpen(true)}
           style={{ alignSelf: "stretch", marginTop: spacing.lg }}
           testID="profile-bring-back"
         />
       ) : null}
-      {bringBack.error ? (
-        <ThemedText variant="meta" style={styles.errorText}>
-          {thrownMessage(bringBack.error)}
-        </ThemedText>
-      ) : null}
+      {backOpen ? <BringBackSheet staffId={id} firstName={data.firstName} leftOn={data.dateOfLeaving} onClose={() => setBackOpen(false)} /> : null}
 
       <PhotoSourceSheet
         visible={sheet}
