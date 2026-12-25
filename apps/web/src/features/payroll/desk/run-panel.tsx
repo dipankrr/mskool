@@ -1,6 +1,6 @@
 "use client";
 
-import { CoinsIcon, LockIcon, PauseIcon, PlusIcon, ReceiptIcon, UsersIcon, XIcon } from "lucide-react";
+import { BookTextIcon, ChevronLeftIcon, ChevronRightIcon, CoinsIcon, LockIcon, PauseIcon, PlusIcon, ReceiptIcon, UsersIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -12,6 +12,7 @@ import { longDate, monthLong, paise, payable, rupees, slipTarget, usePayrollScop
 import { CancelPaymentDialog, PayDialog, SalaryDialog } from "./dialogs";
 import { signed } from "./logic";
 import { SettlementDialog, SlipPaperDialog } from "./paper";
+import { runCopy as t } from "./run-copy";
 import { AdvanceNowDialog, DaysDialog, HoldDraftDialog, LineDialog, SuspendedPayDialog, useAnswer } from "./run-dialogs";
 import type { RunRow } from "./run-logic";
 import { DayStrip, SlipLines, daysLine } from "./slip-lines";
@@ -30,11 +31,11 @@ export function useFinalisePerson() {
 const Note = ({ children }: { children: ReactNode }) => <p className="mt-3 rounded-[10px] bg-caution-tint px-3.5 py-2.5 text-[13px]">{children}</p>;
 
 /**
- * One person's month beside the list: how the pay is made up, line by line,
+ * One person's month, where the sums were beside the list: how the pay is made up, line by line,
  * and everything that can still be done about it. It stays open while you go
  * down the list, so a whole draft can be checked without closing anything.
  */
-export function RunPanel({ row, status, data, today, earlier, onClose }: { row: RunRow; status: ReactNode; data: PayMonth; today: string; /** Owed to them from earlier months, in words. */ earlier: string | null; onClose: () => void }) {
+export function RunPanel({ row, status, data, today, earlier, onBefore, onNext, onClose }: { row: RunRow; status: ReactNode; data: PayMonth; today: string; /** Owed to them from earlier months, in words. */ earlier: string | null; /** The people above and below in the list. Not set at its ends. */ onBefore?: () => void; onNext?: () => void; onClose: () => void }) {
   const { scope, can, isLocked } = usePayrollScope();
   const removeLine = trpc.payroll.draft.removeLine.useMutation();
   const { pending: removing, save } = useSave(() => undefined);
@@ -101,20 +102,28 @@ export function RunPanel({ row, status, data, today, earlier, onClose }: { row: 
   if (slip?.id && payable(slip) && can.pay) main.push({ label: p.record, icon: <CoinsIcon aria-hidden />, run: () => setOpen("pay") });
 
   return (
-    <Card className="h-fit max-h-[calc(100dvh-88px)] overflow-hidden max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-40 max-xl:h-dvh max-xl:max-h-none max-xl:w-[min(420px,100vw)] max-xl:rounded-none max-xl:shadow-pop xl:sticky xl:top-[72px]">
-      <aside ref={box} aria-label={person.name} className="max-h-[inherit] overflow-y-auto overscroll-contain px-[18px] py-4 max-xl:h-full">
-        <div className="flex items-start gap-3">
-          <Face name={person.name} seed={person.staffId} size={38} />
-          <div className="min-w-0 flex-1">
-            <b className="block truncate text-[15px] font-semibold">{person.name}</b>
-            <span className="block truncate text-xs text-muted-foreground">{[person.designation, person.employeeCode].filter(Boolean).join(" · ")}</span>
-          </div>
-          <button type="button" className={btn.iconSm} aria-label={p.close} title={p.close} onClick={onClose}>
+    <Card className="h-fit max-h-[calc(100dvh-88px)] overflow-hidden max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-40 max-xl:h-dvh max-xl:max-h-none max-xl:w-[min(400px,100vw)] max-xl:rounded-none max-xl:shadow-pop xl:sticky xl:top-[72px]">
+      <aside ref={box} aria-label={person.name} className="max-h-[inherit] overflow-y-auto overscroll-contain px-4 pt-2.5 pb-4 max-xl:h-full">
+        <div className="-mx-1.5 mb-1.5 flex items-center gap-0.5">
+          <button type="button" className={btn.iconSm} aria-label={t.person.before} title={t.person.before} disabled={!onBefore} onClick={onBefore}>
+            <ChevronLeftIcon aria-hidden />
+          </button>
+          <button type="button" className={btn.iconSm} aria-label={t.person.next} title={t.person.next} disabled={!onNext} onClick={onNext}>
+            <ChevronRightIcon aria-hidden />
+          </button>
+          <button type="button" className={cn(btn.iconSm, "ml-auto")} aria-label={p.close} title={p.close} onClick={onClose}>
             <XIcon aria-hidden />
           </button>
         </div>
+        <div className="flex items-start gap-3">
+          <Face name={person.name} seed={person.staffId} size={36} />
+          <div className="min-w-0 flex-1">
+            <b className="block text-[15px] leading-tight font-semibold [overflow-wrap:anywhere]">{person.name}</b>
+            <span className="block truncate text-xs text-muted-foreground">{[person.designation, person.employeeCode].filter(Boolean).join(" · ")}</span>
+          </div>
+        </div>
 
-        <div className="mt-4 flex items-end justify-between gap-3">
+        <div className="mt-3.5 flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
           <div>
             <span className="text-[12.5px] font-medium text-muted-foreground">{draft ? c.run.stats.toPay : c.slip.net}</span>
             <div className={cn("font-heading text-[30px] leading-[1.15] font-medium tabular-nums", draft?.problem === "short" && "text-danger")}>
@@ -195,6 +204,10 @@ export function RunPanel({ row, status, data, today, earlier, onClose }: { row: 
               {p.seeSlip}
             </button>
           ) : null}
+          <Link href={`/payroll/ledger/${row.staffId}`} className={btn.secSm}>
+            <BookTextIcon aria-hidden />
+            {c.slip.ledger}
+          </Link>
           {person.leftOn ? (
             <button type="button" className={btn.secSm} onClick={() => setOpen("settle")}>
               <UsersIcon aria-hidden />
@@ -219,7 +232,7 @@ export function RunPanel({ row, status, data, today, earlier, onClose }: { row: 
                 <li key={x.id} className="flex items-center gap-2 border-b py-2 last:border-b-0">
                   <span className={cn("min-w-0 flex-1", x.cancelled && "text-faint")}>
                     <b className={cn("font-semibold tabular-nums", x.cancelled && "line-through")}>{rupees(x.amount)}</b>
-                    <span className="block truncate text-xs text-muted-foreground">{[longDate(x.paidOn), c.mode[x.mode], x.reference].filter(Boolean).join(" · ")}</span>
+                    <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{[longDate(x.paidOn), c.mode[x.mode], x.reference, x.by ? c.slip.by(x.by) : null].filter(Boolean).join(" · ")}</span>
                     {x.cancelled ? <span className="block text-xs">{[c.slip.cancelled, x.cancelReason].filter(Boolean).join(": ")}</span> : null}
                   </span>
                   {can.pay && !x.cancelled ? <RowMenu items={[{ label: c.slip.cancelPayment, onClick: () => setOpen(x), danger: true }]} /> : null}

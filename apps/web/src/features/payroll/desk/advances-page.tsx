@@ -8,7 +8,7 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { byId, longDate, monthLong, paise, rupees, rupeesOf, shortDate, usePayrollScope, type PayAdvance } from "./data";
+import { byId, longDate, monthLong, paise, rupees, rupeesOf, sameNames, shortDate, usePayrollScope, type PayAdvance, type PayPerson } from "./data";
 import { CashBackDialog, CloseAdvanceDialog, EditAdvanceDialog, GiveAdvanceDialog } from "./dialogs";
 import { sum } from "./logic";
 import { PayrollReady, type ReadyInfo } from "./ready";
@@ -41,6 +41,7 @@ function AdvancesBody({ info }: { info: ReadyInfo }) {
   const shown = view === "open" ? owing : all;
   const total = sum(all.map((a) => a.owed));
   const nextMonth = data?.nextMonth ?? info.nextMonth.month;
+  const twins = sameNames([...new Set(all.map((a) => a.staffId))].flatMap((id): PayPerson | never[] => people.get(id) ?? []));
   const name = (a: PayAdvance) => people.get(a.staffId)?.name ?? "";
 
   return (
@@ -102,7 +103,7 @@ function AdvancesBody({ info }: { info: ReadyInfo }) {
                     const line = backLine(a);
                     return (
                       <tr key={a.id}>
-                        <td className={cn(td, "pl-[18px]")}>{person ? <PersonCell person={person} /> : null}</td>
+                        <td className={cn(td, "pl-[18px]")}>{person ? <PersonCell person={person} twin={twins.has(person.staffId)} /> : null}</td>
                         <td className={td}>
                           {a.beforeMskool ? t.before : longDate(a.givenOn)}
                           {a.reason ? <span className="block max-w-[200px] truncate text-xs text-muted-foreground">{a.reason}</span> : null}

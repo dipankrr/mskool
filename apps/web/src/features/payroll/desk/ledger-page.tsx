@@ -14,7 +14,7 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { byId, dueTarget, longDate, monthLong, monthLongYear, paise, rupeesOf, shortDate, usePayrollPrint, usePayrollScope, type LedgerLine } from "./data";
+import { byId, dueTarget, longDate, monthLong, monthLongYear, paise, rupeesOf, sameNames, shortDate, usePayrollPrint, usePayrollScope, type LedgerLine } from "./data";
 import { PayDialog } from "./dialogs";
 import { signed, sum } from "./logic";
 import { SettlementDialog } from "./paper";
@@ -108,6 +108,7 @@ function LedgerBody({ info }: { info: ReadyInfo }) {
   const names = byId(data?.people ?? []);
   const lineNames = byId(lines.data?.people ?? []);
   const q = query.trim().toLowerCase();
+  const twins = sameNames(names.values());
   const rows = (data?.rows ?? [])
     .filter((r) => names.has(r.staffId) && names.get(r.staffId)!.name.toLowerCase().includes(q))
     .sort((a, b) => names.get(a.staffId)!.name.localeCompare(names.get(b.staffId)!.name));
@@ -204,7 +205,7 @@ function LedgerBody({ info }: { info: ReadyInfo }) {
                   rows.map((r) => (
                     <tr key={r.staffId} {...rowOpens(() => router.push(`/payroll/ledger/${r.staffId}`))}>
                       <td className={cn(td, "pl-[18px]")}>
-                        <PersonCell person={names.get(r.staffId)!} />
+                        <PersonCell person={names.get(r.staffId)!} twin={twins.has(r.staffId)} />
                       </td>
                       <td className={cn(td, num, "text-muted-foreground")}>{bare(r.start)}</td>
                       <td className={cn(td, num)}>{bare(r.added)}</td>
@@ -254,6 +255,7 @@ function LedgerBody({ info }: { info: ReadyInfo }) {
                         <Link href={`/payroll/ledger/${l.staffId}`} className="font-semibold hover:underline">
                           {lineNames.get(l.staffId)?.name}
                         </Link>
+                        {twins.has(l.staffId) ? <span className="block text-xs text-muted-foreground">{lineNames.get(l.staffId)?.employeeCode}</span> : null}
                       </td>
                       <What line={l} onSlip={setSlip} />
                       <Moves line={l} last />

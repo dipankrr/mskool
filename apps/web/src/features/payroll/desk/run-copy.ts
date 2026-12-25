@@ -1,0 +1,148 @@
+import { pickCopy, type Translation } from "@/lib/i18n";
+
+/** Words only the "This month" page uses. Everything it shares with the rest of payroll is in copy.ts. */
+const en = {
+  fix: "Fix first",
+  changedSince: "Days changed since",
+  different: "Different this month",
+  same: "Same as usual",
+  paying: "Paying",
+  allPaid: "Everyone is paid",
+  cols: { change: "Added or cut", pay: "Pay", why: "What is different" },
+
+  was: (what: string) => `was ${what}`,
+  short: {
+    tax: "tax",
+    advance: "advance",
+    suspended: "suspended",
+    joined: "before joining",
+    left: "after leaving",
+    away: "days away",
+  },
+
+  tag: {
+    suspended: "Suspended",
+    noPay: "No salary set",
+    left: (month: string) => `Not in ${month}`,
+    changed: (month: string) => `${month} days changed`,
+    missed: (month: string) => `Not paid for ${month}`,
+  },
+  notInTotals: "Not in the totals yet.",
+  moreCut: (amount: string) => `Deductions are ${amount} more than the pay.`,
+  payAndCuts: (pay: string, cuts: string) => `Pay ${pay}, deductions ${cuts}.`,
+  notInTotal: "not in the total",
+
+  sums: {
+    toPay: (month: string) => `To pay in ${month}`,
+    salaries: "Salaries",
+    notHere: "Days not employed",
+    suspended: "Suspended days",
+    unpaid: "Unpaid days",
+    extra: "Bonus and extra",
+    other: "Other cuts",
+    how: "How it adds up",
+  },
+  check: {
+    ready: (n: number) => `${n === 1 ? "1 person" : `${n} people`} ready`,
+    fix: (n: number) => `${n === 1 ? "1 person" : `${n} people`} to fix`,
+    changed: (n: number) => (n === 1 ? "1 older change to settle" : `${n} older changes to settle`),
+    days: (n: number) => (n === 1 ? "1 day not marked" : `${n} days not marked`),
+    from: (day: string) => `${day} or later`,
+    open: "It can be finalised now",
+  },
+  earlier: "Due from earlier, not in this",
+
+  leftToPay: "left to pay",
+  notYet: "Not yet",
+  paidBefore: (amount: string, when: string) => `${amount} paid, ${when}`,
+  payments: (n: number, last: string) => `${n} payments, last ${last}`,
+  paidOf: (paid: number, all: number) => `${paid} of ${all}`,
+  tickAll: "Tick everyone listed",
+  tick: (name: string) => `Tick ${name}`,
+  box: {
+    by: "Paid by",
+    modes: { bank_transfer: "Bank", cash: "Cash", upi: "UPI", cheque: "Cheque" },
+    date: "Date",
+    reference: "Reference",
+    optional: "Optional",
+    mark: (n: number, amount: string) => `Mark ${n} paid · ${amount}`,
+    none: "Tick who you paid",
+    hidden: (n: number) => `${n} of them ${n === 1 ? "isn't" : "aren't"} in the list on screen now.`,
+    one: "To pay a different amount, use Mark paid on their row.",
+  },
+  person: { before: "Person before", next: "Next person" },
+};
+
+const bn: Translation<typeof en> = {
+  fix: "আগে ঠিক করুন",
+  changedSince: "পরে দিন বদলেছে",
+  different: "এই মাসে আলাদা",
+  same: "যেমন হয় তেমনই",
+  paying: "দেওয়া চলছে",
+  allPaid: "সবাই পেয়ে গেছেন",
+  cols: { change: "যোগ বা কাটা", pay: "পাবেন", why: "কী আলাদা" },
+
+  was: (what: string) => `আগে ${what}`,
+  short: {
+    tax: "ট্যাক্স",
+    advance: "অ্যাডভান্স",
+    suspended: "সাসপেন্ড",
+    joined: "জয়েনের আগে",
+    left: "ছাড়ার পরে",
+    away: "ছিলেন না",
+  },
+
+  tag: {
+    suspended: "সাসপেন্ডেড",
+    noPay: "বেতন সেট নেই",
+    left: (month: string) => `${month}-এ নেই`,
+    changed: (month: string) => `${month}-এর দিন বদলেছে`,
+    missed: (month: string) => `${month}-এর বেতন পাননি`,
+  },
+  notInTotals: "এখনও মোটে ধরা নেই।",
+  moreCut: (amount: string) => `ডিডাকশন বেতনের চেয়ে ${amount} বেশি।`,
+  payAndCuts: (pay: string, cuts: string) => `বেতন ${pay}, ডিডাকশন ${cuts}।`,
+  notInTotal: "মোটে ধরা নেই",
+
+  sums: {
+    toPay: (month: string) => `${month}-এ দিতে হবে`,
+    salaries: "বেতন",
+    notHere: "যে কদিন কাজে ছিলেন না",
+    suspended: "সাসপেন্ডের দিন",
+    unpaid: "বিনা বেতনের দিন",
+    extra: "বোনাস আর বাড়তি",
+    other: "অন্য কাটা",
+    how: "হিসেবটা দেখুন",
+  },
+  check: {
+    ready: (n: number) => `${n} জন রেডি`,
+    fix: (n: number) => `${n} জনের ঠিক করতে হবে`,
+    changed: (n: number) => `আগের ${n} টি বদল মেটাতে হবে`,
+    days: (n: number) => `${n} দিনের হাজিরা নেই`,
+    from: (day: string) => `${day} বা তার পরে`,
+    open: "এখন ফাইনাল করা যাবে",
+  },
+  earlier: "আগের বাকি, এতে ধরা নেই",
+
+  leftToPay: "এখনও দিতে হবে",
+  notYet: "এখনও নয়",
+  paidBefore: (amount: string, when: string) => `${amount} দেওয়া, ${when}`,
+  payments: (n: number, last: string) => `${n} টি পেমেন্ট, শেষ ${last}`,
+  paidOf: (paid: number, all: number) => `${all}-এ ${paid}`,
+  tickAll: "লিস্টের সবাইকে টিক",
+  tick: (name: string) => `${name}-কে টিক`,
+  box: {
+    by: "কীভাবে দিলেন",
+    modes: { bank_transfer: "ব্যাঙ্ক", cash: "ক্যাশ", upi: "UPI", cheque: "চেক" },
+    date: "তারিখ",
+    reference: "রেফারেন্স",
+    optional: "না দিলেও চলবে",
+    mark: (n: number, amount: string) => `${n} জন পেইড · ${amount}`,
+    none: "কাকে দিলেন টিক দিন",
+    hidden: (n: number) => `এঁদের ${n} জন এখন স্ক্রিনের লিস্টে নেই।`,
+    one: "অন্য অ্যামাউন্ট দিলে তাঁর নামের পাশে পেইড মার্ক টিপুন।",
+  },
+  person: { before: "আগের জন", next: "পরের জন" },
+};
+
+export const runCopy = pickCopy(en, bn);

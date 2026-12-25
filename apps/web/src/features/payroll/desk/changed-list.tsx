@@ -1,9 +1,10 @@
 "use client";
 
-import { CalendarClockIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, UserPlusIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import Link from "next/link";
-import { Children, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
+import type { Tone } from "@/features/fees/desk/ui";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
@@ -11,124 +12,70 @@ import { payrollCopy as c } from "./copy";
 import { byId, monthLong, rupees, rupeesOf, usePayrollScope, useSave, type ChangedPay, type PayMonth, type PayPerson } from "./data";
 import { ChangeSlipDialog } from "./dialogs";
 import { signed } from "./logic";
+import { runCopy as t } from "./run-copy";
 import { LineDialog } from "./run-dialogs";
-import { Card, btn } from "./ui";
+import { btn } from "./ui";
 
-/** What a month opens with, however it is run: where it stands, what needs a hand, and what waits for the next one. */
+/** What a month needs somebody for, however it is run, and what waits for the next one. */
 
 export const plusMinus = (n: bigint) => (n === 0n ? c.nothing : n > 0n ? `+${rupeesOf(n)}` : `−${rupeesOf(-n)}`);
 
-/** How far the month has got, in one line, on top of its figures. `at` is the step it is in now. */
-export function MonthSummary({ steps, at, children }: { steps: readonly string[]; at: number; children: ReactNode }) {
-  const figures = Children.toArray(children);
-  return (
-    <Card className="mb-4 overflow-hidden">
-      <ol className="flex flex-wrap items-center gap-1.5 border-b px-[18px] py-2 text-[12.5px]">
-        {steps.map((step, i) => (
-          <li key={step} aria-current={i === at ? "step" : undefined} className="flex items-center gap-1.5">
-            {i ? <ChevronRightIcon className="size-3.5 text-faint" aria-hidden /> : null}
-            <span className={cn("inline-flex items-center gap-1 leading-[22px] text-muted-foreground", i === at && "rounded-full bg-primary-tint px-2.5 font-semibold text-primary-strong")}>
-              {i < at || (i === at && i === steps.length - 1) ? <CheckIcon className="size-3.5 text-primary" strokeWidth={2.6} aria-hidden /> : null}
-              {step}
-            </span>
-          </li>
-        ))}
-      </ol>
-      <div className={cn("grid grid-cols-2 gap-px bg-border [&>*]:bg-card", figures.length === 3 ? "max-lg:[&>*:first-child]:col-span-2 lg:grid-cols-[1.35fr_1fr_1fr]" : "lg:grid-cols-[1.35fr_1fr_1fr_1fr]")}>{figures}</div>
-    </Card>
-  );
-}
+/** A row of "Fix first": who, what is wrong, and the button that settles it. */
+export type Fix = {
+  key: string;
+  person: PayPerson;
+  tag: { tone: Tone; text: string };
+  sub: string;
+  actions: ReactNode;
+  /** A box to type their days in, where the school types them. */
+  days?: ReactNode;
+  /** Set when the row opens this person's month. */
+  onOpen?: () => void;
+};
+/** The button that settles a row. */
+export const fixBtn = cn(btn.pri, "h-[30px] rounded-lg px-2.5 text-[12.5px]");
 
-/** Paid out of the month's total. The one place either amount is said. */
-export function PaidBar({ paid, net }: { paid: bigint; net: bigint }) {
-  return (
-    <>
-      <span className="mt-2 block h-1 overflow-hidden rounded-full bg-neutral-tint" aria-hidden>
-        <i className="block h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${net > 0n ? Number((paid * 100n) / net) : 0}%` }} />
-      </span>
-      <span className="mt-1.5 block tabular-nums">{c.month.stats.paidOf(rupeesOf(paid), rupeesOf(net))}</span>
-    </>
-  );
-}
+const FEW = 3;
 
-const TINT = { red: "bg-danger-tint text-danger", amber: "bg-caution-tint text-caution", grey: "bg-neutral-tint text-neutral", green: "bg-primary-tint text-primary-strong" };
-export type Concern = { key: string; tone: keyof typeof TINT; icon: ReactNode; title: string; sub: string; action?: ReactNode };
-const SHOWN = 4;
-
-/** Everything in the month that needs somebody, most urgent first. No box when there is nothing. */
-export function Attention({ rows, right }: { rows: readonly Concern[]; right?: ReactNode }) {
-  const [all, setAll] = useState(false);
-  const a = c.month.attention;
-  if (!rows.length) return null;
-  return (
-    <Card className="mb-4 overflow-hidden">
-      <h2 className="flex min-h-[46px] items-center gap-2 px-[18px] text-sm font-semibold">
-        {a.title}
-        <span className="grid h-5 min-w-5 place-items-center rounded-full bg-foreground px-1.5 text-[11.5px] text-white tabular-nums">{rows.length}</span>
-        {right ? <span className="ml-auto">{right}</span> : null}
-      </h2>
-      <ul>
-        {(all ? rows : rows.slice(0, SHOWN)).map((x) => (
-          <li key={x.key} className="flex items-center gap-3 border-t px-[18px] py-2.5">
-            <span className={cn("grid size-8 shrink-0 place-items-center rounded-[9px] [&_svg]:size-[17px]", TINT[x.tone])} aria-hidden>
-              {x.icon}
-            </span>
-            <span className="min-w-0 flex-1">
-              <b className="block text-[13.5px] font-semibold">{x.title}</b>
-              <span className="block text-[12.5px] text-muted-foreground tabular-nums">{x.sub}</span>
-            </span>
-            {x.action}
-          </li>
-        ))}
-      </ul>
-      {rows.length > SHOWN ? (
-        <div className="border-t px-2 py-1.5">
-          <button type="button" className={btn.ghostSm} aria-expanded={all} onClick={() => setAll(!all)}>
-            {all ? a.fewer : a.all(rows.length)}
-            <ChevronDownIcon className={cn("transition-transform", all && "rotate-180")} aria-hidden />
-          </button>
-        </div>
-      ) : null}
-    </Card>
-  );
-}
-
-/** Corrections this month made that the next one will pay: one line, with the amounts inside. */
+/** Corrections this month made that the next one will pay. A few are listed; more open on a click. */
 export function NextLines({ next, people }: { next: NonNullable<PayMonth["next"]>; people: ReadonlyMap<string, PayPerson> }) {
   const { scope, can, isLocked } = usePayrollScope();
   const remove = trpc.payroll.draft.removeLine.useMutation();
   const { pending, save } = useSave(() => undefined);
-  const [open, setOpen] = useState(false);
   const lines = next.lines.flatMap((l) => {
     const person = people.get(l.staffId);
     return person ? [{ ...l, person }] : [];
   });
+  const [asked, setAsked] = useState<boolean | null>(null);
+  const open = asked ?? lines.length <= FEW;
   if (!lines.length) return null;
   return (
-    <Card className="mb-4 overflow-hidden">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-[18px] py-2.5 text-left text-[13.5px] outline-none hover:bg-sunk focus-visible:bg-sunk">
-        <span className="min-w-0 flex-1">
-          {c.run.waitingFor(lines.length, monthLong(next.month))}, <b className="font-semibold tabular-nums">{plusMinus(lines.reduce((n, l) => n + signed(l.amount), 0n))}</b>
+    <div>
+      <button type="button" aria-expanded={open} onClick={() => setAsked(!open)} className="flex w-full items-baseline gap-3 rounded-md py-1 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25">
+        <span className="flex min-w-0 flex-1 items-center text-muted-foreground">
+          {c.run.waitingFor(lines.length, monthLong(next.month))}
+          <ChevronDownIcon className={cn("ml-1 size-3.5 shrink-0 text-faint transition-transform", open && "rotate-180")} aria-hidden />
         </span>
-        <ChevronDownIcon className={cn("size-4 shrink-0 text-faint transition-transform", open && "rotate-180")} aria-hidden />
+        <b className="font-semibold tabular-nums">{plusMinus(lines.reduce((n, l) => n + signed(l.amount), 0n))}</b>
       </button>
       {open ? (
         <ul>
           {lines.map((l) => (
-            <li key={l.id} className="flex items-center gap-3 border-t px-[18px] py-2 text-[13.5px]">
-              <b className="font-semibold">{l.person.name}</b>
-              <span className="min-w-0 flex-1 truncate text-muted-foreground">{l.label}</span>
-              <b className="font-semibold tabular-nums">{plusMinus(signed(l.amount))}</b>
-              {can.manage && !isLocked(l.person) ? (
-                <button type="button" className={btn.ghostSm} aria-label={`${c.run.remove}: ${l.person.name}, ${l.label}`} disabled={pending} onClick={() => void save(() => remove.mutateAsync({ ...scope, lineId: l.id }), c.line.removed)}>
-                  {c.run.remove}
-                </button>
-              ) : null}
+            <li key={l.id} className="flex items-baseline gap-3 py-1">
+              <span className="min-w-0 flex-1">
+                {l.label}, {l.person.name}
+                {can.manage && !isLocked(l.person) ? (
+                  <button type="button" className={cn(btn.link, "ml-2 text-xs disabled:opacity-50")} aria-label={`${c.run.remove}: ${l.person.name}, ${l.label}`} disabled={pending} onClick={() => void save(() => remove.mutateAsync({ ...scope, lineId: l.id }), c.line.removed)}>
+                    {c.run.remove}
+                  </button>
+                ) : null}
+              </span>
+              <span className="tabular-nums">{plusMinus(signed(l.amount))}</span>
             </li>
           ))}
         </ul>
       ) : null}
-    </Card>
+    </div>
   );
 }
 
@@ -138,7 +85,7 @@ export function NextLines({ next, people }: { next: NonNullable<PayMonth["next"]
  * itself. Each row says what the pay was, what it comes to now, and has the one
  * button that puts it right.
  */
-export function useChanged(data: PayMonth | undefined): { rows: Concern[]; dialog: ReactNode } {
+export function useChanged(data: PayMonth | undefined): { rows: Fix[]; dialog: ReactNode } {
   const { scope, can, isLocked } = usePayrollScope();
   const people = useMemo(() => byId(data?.people ?? []), [data]);
   const again = trpc.payroll.draft.finalisePerson.useMutation();
@@ -156,31 +103,33 @@ export function useChanged(data: PayMonth | undefined): { rows: Concern[]; dialo
   const action = (x: ChangedPay) => {
     if (x.fix === "settle") return null;
     // The month's own page adds them, asking for their days if it needs to.
-    if (x.fix === "missed") return <Link href={`/payroll/month?month=${x.month}`} className={btn.secSm}>{w.open(monthLong(x.month))}</Link>;
+    if (x.fix === "missed") return <Link href={`/payroll/month?month=${x.month}`} className={fixBtn} aria-label={`${w.open(monthLong(x.month))}: ${name(x)}`}>{w.open(monthLong(x.month))}</Link>;
     if (x.fix === "line" && !lineMonth) return null;
     if (isLocked(people.get(x.staffId)) || !(x.fix === "again" ? can.pay : can.manage)) return null;
     const run = () => (x.fix === "again" ? void save(() => again.mutateAsync({ ...scope, staffId: x.staffId, month: x.month, again: true }), w.done(name(x), monthLong(x.month))) : setOpen(x));
+    const label = x.fix === "line" ? (signed(x.amount) < 0n ? w.cut(rupeesOf(gap(x))) : w.add(rupeesOf(gap(x)))) : x.fix === "again" ? w.again : w.makeIt(rupees(x.now));
     return (
-      <button type="button" className={btn.secSm} disabled={pending} onClick={run}>
-        {x.fix === "line" ? (signed(x.amount) < 0n ? w.cut(rupeesOf(gap(x))) : w.add(rupeesOf(gap(x)))) : x.fix === "again" ? w.again : w.makeIt(rupees(x.now))}
+      <button type="button" className={fixBtn} disabled={pending} aria-label={`${label}: ${name(x)}`} onClick={run}>
+        {label}
       </button>
     );
   };
 
-  const rows = data.changed
-    .filter((x) => people.has(x.staffId))
-    .map((x): Concern => {
-      const missed = x.fix === "missed";
-      const was = w.was(rupees(x.was), rupees(x.now));
-      return {
+  const rows = data.changed.flatMap((x): Fix[] => {
+    const person = people.get(x.staffId);
+    if (!person) return [];
+    const missed = x.fix === "missed";
+    const was = w.was(rupees(x.was), rupees(x.now));
+    return [
+      {
         key: `changed ${x.staffId} ${x.month}`,
-        tone: "amber",
-        icon: missed ? <UserPlusIcon /> : <CalendarClockIcon />,
-        title: (missed ? w.missedLine : w.line)(name(x), monthLong(x.month)),
+        person,
+        tag: { tone: "cau", text: (missed ? t.tag.missed : t.tag.changed)(monthLong(x.month)) },
         sub: missed ? w.missed(rupees(x.now)) : x.fix === "settle" ? `${was} ${w.settle(rupeesOf(gap(x)))}` : was,
-        action: action(x),
-      };
-    });
+        actions: action(x),
+      },
+    ];
+  });
 
   const dialog =
     open?.fix === "line" && lineMonth ? (

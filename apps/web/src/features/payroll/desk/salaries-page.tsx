@@ -8,7 +8,7 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { byId, longDate, paise, rupees, rupeesOf, usePayrollScope, type PayPerson } from "./data";
+import { byId, longDate, paise, rupees, rupeesOf, sameNames, usePayrollScope, type PayPerson } from "./data";
 import { SalaryDialog } from "./dialogs";
 import { sum } from "./logic";
 import { PayrollReady, type ReadyInfo } from "./ready";
@@ -42,6 +42,7 @@ function SalariesBody({ info }: { info: ReadyInfo }) {
   const q = query.trim().toLowerCase();
   const listed = showLeft ? (data?.people ?? []) : working;
   const isMissing = new Set(missing.map((p) => p.staffId));
+  const twins = sameNames(listed);
   // People with no salary come first: they are the ones waiting for somebody.
   const shown = (only === "notSet" ? missing : [...missing, ...listed.filter((p) => !isMissing.has(p.staffId))]).filter((p) => p.name.toLowerCase().includes(q));
   // A deduction nobody has gets no column, and without deductions the usual pay is just the salary.
@@ -110,7 +111,7 @@ function SalariesBody({ info }: { info: ReadyInfo }) {
                   return (
                     <tr key={p.staffId} {...opens} className={cn("group", opens.className)}>
                       <td className={cn(td, "pl-[18px]")}>
-                        <PersonCell person={p} />
+                        <PersonCell person={p} twin={twins.has(p.staffId)} />
                       </td>
                       <td className={td}>
                         <Tag tone="neu" className={p.teaching ? "bg-area-staff-tint text-area-staff" : "bg-area-students-tint text-area-students"}>

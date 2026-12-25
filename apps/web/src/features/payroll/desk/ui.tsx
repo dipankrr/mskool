@@ -7,7 +7,7 @@ import { Card, Face, Skeleton, Tag, btn, inputClass } from "@/features/academics
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { jobLine, paise, rupees, type PayPerson, type PaySlip } from "./data";
+import { paise, rupees, underName, type PayPerson, type PaySlip } from "./data";
 import { readRupees } from "./logic";
 
 export { Card, CardHead, DeskDialog, Face, Field, PageHead, RowMenu, Seg, Skeleton, Switch, Tag, Tick, btn, inputClass, td, th } from "@/features/academics/desk/ui";
@@ -68,14 +68,44 @@ export function Figure({ label, value, sub, lead, tone }: { label: string; value
   );
 }
 
-/** A face, a name and a job. The row's own click opens them, so this is never a second link. */
-export function PersonCell({ person, size = 34 }: { person: PayPerson; size?: number }) {
+/** How much of the money is paid, as a ring with the share in the middle. */
+export function PaidRing({ paid, net, size = 112 }: { paid: bigint; net: bigint; size?: number }) {
+  // Never 100% while something is left, never 0% once something is paid.
+  const share = net > 0n ? Number((paid * 1000n) / net) / 10 : 0;
+  const pct = paid >= net && net > 0n ? 100 : paid > 0n ? Math.min(99, Math.max(1, Math.round(share))) : 0;
+  const r = 15.5;
+  const round = 2 * Math.PI * r;
+  return (
+    <span className="relative inline-grid shrink-0 place-items-center" style={{ width: size, height: size }} role="img" aria-label={c.ring(pct)}>
+      <svg viewBox="0 0 36 36" className="absolute inset-0 size-full -rotate-90" aria-hidden>
+        <circle cx="18" cy="18" r={r} fill="none" stroke="#F0DDB6" strokeWidth="4.5" />
+        {pct ? <circle cx="18" cy="18" r={r} fill="none" stroke="#5DA577" strokeWidth="4.5" strokeDasharray={`${(round * pct) / 100} ${round}`} /> : null}
+      </svg>
+      <span className="relative text-center leading-tight" aria-hidden>
+        <b className="block font-heading font-medium tabular-nums" style={{ fontSize: size * 0.2 }}>
+          {pct}%
+        </b>
+        <span className="block text-muted-foreground" style={{ fontSize: Math.max(11, size * 0.105) }}>
+          {c.ringPaid}
+        </span>
+      </span>
+    </span>
+  );
+}
+
+/**
+ * A face and a name. Under it, only what matters for pay: that they left, or
+ * `note`. `twin` adds the employee code when two people share the name.
+ * The row's own click opens them, so this is never a second link.
+ */
+export function PersonCell({ person, note, twin, size = 34 }: { person: PayPerson; note?: string | null; twin?: boolean; size?: number }) {
+  const under = [note, underName(person, twin)].filter(Boolean).join(" · ");
   return (
     <span className="flex min-w-0 items-center gap-[11px]">
       <Face name={person.name} seed={person.staffId} size={size} />
       <span className="min-w-0">
         <b className="block truncate text-[13.5px] font-semibold">{person.name}</b>
-        <span className="block truncate text-xs text-muted-foreground">{jobLine(person)}</span>
+        {under ? <span className="block truncate text-xs text-muted-foreground">{under}</span> : null}
       </span>
     </span>
   );

@@ -8,7 +8,7 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { byId, dueTarget, longDate, monthLong, monthLongYear, paise, rupees, rupeesOf, usePayrollScope, type PayDue } from "./data";
+import { byId, dueTarget, longDate, monthLong, monthLongYear, paise, rupees, rupeesOf, sameNames, usePayrollScope, type PayDue, type PayPerson } from "./data";
 import { CloseOldDueDialog, OldDueDialog, PayDialog, useReleaseHold } from "./dialogs";
 import { sum } from "./logic";
 import { SettlementDialog } from "./paper";
@@ -48,6 +48,7 @@ function DueBody({ info }: { info: ReadyInfo }) {
   const people = byId(data?.people ?? []);
   const dues = data?.dues ?? [];
   const held = dues.filter((d) => d.held);
+  const twins = sameNames(grouped(dues).flatMap((g): PayPerson | never[] => people.get(g[0]!.staffId) ?? []));
   const name = (d: PayDue) => people.get(d.staffId)?.name ?? "";
   const owes = data ? paise(data.advancesOwed) > 0n : false;
 
@@ -125,7 +126,7 @@ function DueBody({ info }: { info: ReadyInfo }) {
                     const many = group.length > 1;
                     const who = person ? (
                       <>
-                        <PersonCell person={person} />
+                        <PersonCell person={person} twin={twins.has(person.staffId)} />
                         {person.leftOn ? (
                           <button type="button" className={cn(btn.link, "ml-[45px] text-[12.5px]")} aria-label={`${c.home.settle}: ${person.name}`} onClick={() => setOpen({ kind: "settle", staffId: person.staffId })}>
                             {c.home.settle}
