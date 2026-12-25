@@ -676,7 +676,7 @@ body::before{content:"";position:fixed;inset:0;background:url(/brand/doodles.svg
 /* At the top nothing passes behind the glass bar, so skip its blur (recomputed every frame). */
 .nav:not(.solid) .bar{backdrop-filter:none;-webkit-backdrop-filter:none}
 .hero h1{font-family:"Hero",var(--display)}
-.hero .cta{font-family:"Hero cta",var(--sans)}
+.hero .cta,.nav .nl{font-family:"Hero cta",var(--sans)}
 .lang a[lang=hi]{font-family:"Label hi",var(--sans)}
 .lang a[lang=bn]{font-family:"Label bn",var(--sans)}
 /* Sections below the first screen are not laid out, painted, or given fonts until they are near.
@@ -684,11 +684,15 @@ body::before{content:"";position:fixed;inset:0;background:url(/brand/doodles.svg
 /* Until the headline has been painted (see Layout.astro), nothing else is drawn or asks for fonts.
    The stage has a fixed height, so nothing moves when it comes in. The sections below wait for an
    idle moment or the first touch (see Landing.astro). */
-.prepaint .stage>*,.objs-wait .stage>:not(.phone),.prepaint i[class^="ph"]{display:none}
+.prepaint .stage>*,.objs-wait .stage>:not(.phone):not(.in),.prepaint i[class^="ph"]{display:none}
+.prepaint .wa-fab,.prepaint .dock{display:none}
 .prepaint body,.prepaint .brand,.prepaint .lang a:not([lang=hi],[lang=bn]){font-family:system-ui,sans-serif}
 .day,.tools,.famsec,.roles,.ask2,.apply2,.foot{content-visibility:auto;contain-intrinsic-size:auto none auto 900px}
 .measured :is(.day,.tools,.famsec,.roles,.ask2,.apply2,.foot){content-visibility:visible}
 /* display:none, because Chrome lays out content-visibility:hidden sections once anyway and fetches
    their fonts. The spacer keeps the page scrollable. */
-.below-wait main>section:not(.hero),.below-wait .foot{display:none}
+.below-wait main>section:not(.hero,.ready),.below-wait .foot{display:none}
 .below-wait main::after{content:"";display:block;height:7000px}
+/* The phone mockups are in Clash; the Bookie chat inside one speaks the page's language. */
+:lang(bn) .scr{font-family:"Clash Grotesk","Anek Bangla",sans-serif}
+:lang(hi) .scr{font-family:"Clash Grotesk","Anek Devanagari",sans-serif}

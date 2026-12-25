@@ -58,6 +58,14 @@ const pageData = JSON.stringify({ hero: d.hero, chatHi: d.chatHi, ans: d.ans });
       await below();
       root.classList.add("measured");
       target.scrollIntoView({ behavior });
+      // Fonts arriving mid-scroll can shift things a little: settle on target, unless the visitor
+      // has taken over.
+      const taken = new AbortController();
+      ["touchstart", "wheel", "keydown", "pointerdown"].forEach((n) => addEventListener(n, () => taken.abort(), { passive: true, signal: taken.signal }));
+      addEventListener("scrollend", () => {
+        if (Math.abs(target.getBoundingClientRect().top) > 4) target.scrollIntoView({ behavior: "instant" });
+        taken.abort();
+      }, { once: true, signal: taken.signal });
     }
     addEventListener("click", (e) => {
       const link = (e.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
@@ -69,7 +77,25 @@ const pageData = JSON.stringify({ hero: d.hero, chatHi: d.chatHi, ans: d.ans });
     async function hero() {
       await import("../scripts/hero.js");
       const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200));
-      setTimeout(() => idle(below, { timeout: 2000 }), 1200);
+      // Section by section while the visitor looks at the hero; a touch or scroll brings in the rest
+      // at once.
+      const waiting = [...document.querySelectorAll("main>section:not(.hero)")];
+      // Their fonts first: laying out Bengali without its font means a slow search for a substitute,
+      // and then doing it all again.
+      const fonts = ({
+        en: ['700 1em "Kalam"'],
+        hi: ['700 semi-condensed 1em "Anek Devanagari"'],
+        bn: ['700 semi-condensed 1em "Anek Bangla"'],
+      } as Record<string, string[]>)[root.lang] ?? [];
+      const ready = Promise.all([...fonts, '500 1em "IBM Plex Mono"', '600 1em "Anek Bangla"'].map((f) => document.fonts.load(f, "a").catch(() => [])));
+      function next() {
+        if (started) return;
+        const section = waiting.shift();
+        if (!section) return below();
+        section.classList.add("ready");
+        setTimeout(() => idle(next, { timeout: 1000 }), 60);
+      }
+      setTimeout(() => ready.then(() => idle(next, { timeout: 2000 })), 1200);
     }
     INPUT.forEach((n) => addEventListener(n, below, { capture: true, passive: true }));
     // A link straight to a section, but not a refresh: that starts at the top.

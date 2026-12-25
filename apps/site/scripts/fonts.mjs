@@ -30,8 +30,9 @@ const OUT_CSS = path.join(root, "src/styles/fonts.css");
 const OUT_HERO = path.join(root, "src/hero-fonts.json");
 const MANIFEST = path.join(root, "scripts/fonts-used.json");
 
+// The full stop "।" (U+0964) sits in the Devanagari block but Bengali uses it too.
 const INDIC = {
-  "Anek Bangla": { file: "AnekBangla", re: /[\u0980-\u09ff\u200c\u200d]+/g, lang: "bn" },
+  "Anek Bangla": { file: "AnekBangla", re: /[\u0980-\u09ff\u0964\u0965\u200c\u200d]+/g, lang: "bn" },
   "Anek Devanagari": { file: "AnekDevanagari", re: /[\u0900-\u097f\u200c\u200d]+/g, lang: "hi" },
 };
 const CUTS = [
@@ -64,10 +65,11 @@ used.hero = {
   bn: heroCopy("bn").replace(/"(pre|words|suf)":|["\n[\]]/g, "").replace(/\s+/g, " ").trim(),
   hi: heroCopy("hi").replace(/"(pre|words|suf)":|["\n[\]]/g, "").replace(/\s+/g, " ").trim(),
 };
-// The two hero buttons: without their font on the first paint, the Hindi link wraps to a second
-// line and the phone below jumps when the font arrives.
+// The two hero buttons and the two menu links. Without their font on the first paint, the Hindi link wraps to a second
+// line and the phone below jumps when the font arrives; and laying out Bengali or Hindi with no
+// font at hand makes the browser search the whole system for one, which is slow.
 const t = (lang, key) => new RegExp(`"${key}": "([^"]*)"`).exec(read(`src/i18n/${lang}.ts`))[1];
-used.cta = Object.fromEntries(["en", "bn", "hi"].map((l) => [l, t(l, "cta") + " " + t(l, "seeday")]));
+used.cta = Object.fromEntries(["en", "bn", "hi"].map((l) => [l, ["cta", "seeday", "nav.modules", "nav.pricing"].map((k) => t(l, k)).join(" ")]));
 const LABEL = /LANG_LABEL[^{]*\{([^}]*)\}/.exec(read("src/i18n/index.ts"))[1];
 
 if (process.argv.includes("--check")) {

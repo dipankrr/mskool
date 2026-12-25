@@ -36,7 +36,7 @@ addEventListener('resize',()=>{fitWords()});
 renderHero();startHero();
 
 /* ================= feature chips: two rows that drift, and can be swiped ================= */
-(function(){
+(async function(){
   const C={att:['var(--att)','var(--att-bg)'],fee:['var(--fee)','var(--fee-bg)'],ex:['var(--ex)','var(--ex-bg)'],hw:['var(--hw)','var(--hw-bg)'],stu:['var(--stu)','var(--stu-bg)'],tch:['var(--tch)','var(--tch-bg)'],tr:['var(--trust)','#EFE9F7'],fam:['#1D63C7','#E8F1FD']};
   const F={
    att:[['list-checks','Daily attendance'],['clock','Period attendance'],['hourglass','Late and leave'],['calendar-check','Attendance calendar'],['clock-counter-clockwise','Corrections with history'],['chart-bar','Live school totals']],
@@ -51,8 +51,11 @@ renderHero();startHero();
   const keys=Object.keys(F),all=[];let k=0;while(all.length<keys.reduce((n,x)=>n+F[x].length,0)){const key=keys[k%keys.length],arr=F[key],idx=Math.floor(k/keys.length);if(arr[idx])all.push([key,...arr[idx]]);k++}
   const rows=[...document.querySelectorAll('.chiprow')],half=[all.filter((_,i)=>i%2===0),all.filter((_,i)=>i%2===1)];
   const chip=([a,ic,l])=>`<span class="fc" style="--f:${C[a][0]};--b:${C[a][1]}"><i class="ph ph-${ic}"></i>${l}</span>`;
-  rows.forEach((r,ri)=>{const html=half[ri].map(chip).join('');r.innerHTML=html+html;r.setAttribute('aria-label',half[ri].map(x=>x[2]).join(', '))});
+  // One row per step, and the drift starts once the phone and papers have landed.
+  const pause=ms=>new Promise(r=>setTimeout(r,ms));
+  for(const [ri,r] of rows.entries()){await pause(30);const html=half[ri].map(chip).join('');r.innerHTML=html+html;r.setAttribute('aria-label',half[ri].map(x=>x[2]).join(', '))}
   if(reduce)return;
+  await pause(1200);
   const state=rows.map((r,ri)=>({r,dir:ri?-1:1,idle:0,pos:0,half:0}));
   // Measure only when the size can change, never per frame.
   const measure=()=>state.forEach(s=>{s.half=s.r.scrollWidth/2});

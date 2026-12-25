@@ -72,7 +72,13 @@ const OG_LOCALE: Record<Lang, string> = { en: "en_IN", hi: "hi_IN", bn: "bn_IN" 
           if (shown) return; shown = true;
           d.classList.remove("prepaint");
           setTimeout(function () { window.painted = true; dispatchEvent(new Event("painted")); }, 60);
-          setTimeout(function () { d.classList.remove("objs-wait"); }, 300);
+          // Then the papers, one at a time, so no single step is long on a cheap phone.
+          setTimeout(function next() {
+            var el = document.querySelector(".stage>:not(.phone):not(.in)");
+            if (!el) return d.classList.remove("objs-wait");
+            el.classList.add("in");
+            setTimeout(next, 70);
+          }, 300);
         }
         function begin() {
           if (began) return; began = true;
