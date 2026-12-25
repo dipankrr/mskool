@@ -1,5 +1,6 @@
 import type { HomeAttendanceTodayInput, HomeSchool, HomeTimetable } from "@repo/contracts";
 import { ownersOn, placeLessons, slotsOf, dayOf, teachersOf, timedRows, weekdayOf } from "@repo/contracts/timetable";
+import { applyCovers, awayThen } from "@repo/contracts/timetable-cover";
 import { scopeWhere, type DataScope } from "@repo/authz";
 import { db } from "@repo/db";
 import {
@@ -7,8 +8,6 @@ import {
   classes,
   sections,
   staff,
-  staffAttendanceMarks,
-  staffLeaves,
   studentEnrollments,
   students,
   subjects,
@@ -19,6 +18,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-
 import { ENROLLED_STATUSES, LEFT_STATUSES, todayInIst } from "./enrollment-status";
 import { monthKey, monthsBetween } from "./fees-maths";
 import { staffLoginService } from "./staff-login.service";
+import { awayOn, coversOn, type Away } from "./timetable-cover.service";
 import { lessonsOf, ownedBy, runningOn, type Branch } from "./timetable-store";
 
 /**
@@ -37,36 +37,6 @@ const ENROLLMENT_SCOPE = {
 const STAFF_SCOPE = { organizationId: staff.organizationId, schoolId: staff.schoolId };
 
 const nameOf = (p: { firstName: string; lastName: string | null }) => `${p.firstName} ${p.lastName ?? ""}`.trim();
-
-/** Who is away on a date. A mark speaks for its day; without one, a recorded leave does (staff rules L10). */
-async function awayOn(b: Branch, staffIds: string[], date: string): Promise<Map<string, "day" | "first" | "second">> {
-  const out = new Map<string, "day" | "first" | "second">();
-  if (staffIds.length === 0) return out;
-  const [marks, leaves] = await Promise.all([
-    db
-      .select({ staffId: staffAttendanceMarks.staffId, status: staffAttendanceMarks.status })
-      .from(staffAttendanceMarks)
-      .where(and(eq(staffAttendanceMarks.organizationId, b.organizationId), eq(staffAttendanceMarks.date, date), inArray(staffAttendanceMarks.staffId, staffIds))),
-    db
-      .select({ staffId: staffLeaves.staffId, half: staffLeaves.half })
-      .from(staffLeaves)
-      .where(
-        and(
-          eq(staffLeaves.organizationId, b.organizationId),
-          inArray(staffLeaves.staffId, staffIds),
-          lte(staffLeaves.fromDate, date),
-          gte(staffLeaves.toDate, date),
-          isNull(staffLeaves.cancelledAt),
-        ),
-      ),
-  ]);
-  for (const l of leaves) out.set(l.staffId, l.half ?? "day");
-  for (const m of marks) {
-    if (m.status === "absent") out.set(m.staffId, "day");
-    else if (m.status && out.get(m.staffId) === "day") out.delete(m.staffId);
-  }
-  return out;
-}
 
 export class HomeDeskService {
   async timetable(b: Branch, input: HomeAttendanceTodayInput, caller: { userId: string; seesAway: boolean }): Promise<HomeTimetable> {
@@ -93,8 +63,11 @@ export class HomeDeskService {
     const weekday = weekdayOf(date);
     const ids = sectionRows.map((s) => s.sectionId);
     const lessons = await lessonsOf(db, b, running, eq(L.weekday, weekday), ownedBy(ownersOn(setup, ids, date)));
-    const placed = placeLessons(setup, lessons, ids, date);
-    const staffIds = [...new Set(placed.flatMap(teachersOf))];
+    const planned = placeLessons(setup, lessons, ids, date);
+    // Today's covers over the timetable: whoever takes the period is its teacher.
+    const covers = await coversOn(db, b, input.academicYearId, date);
+    const placed = applyCovers(planned, covers, weekday);
+    const staffIds = [...new Set([...planned, ...placed].flatMap(teachersOf))];
     const subjectIds = [...new Set(placed.flatMap((l) => (l.subjectId ? [l.subjectId] : [])))];
     const [people, subjectRows, away] = await Promise.all([
       staffIds.length
@@ -109,7 +82,7 @@ export class HomeDeskService {
             .from(subjects)
             .where(and(eq(subjects.organizationId, b.organizationId), inArray(subjects.id, subjectIds)))
         : [],
-      caller.seesAway ? awayOn(b, staffIds, date) : new Map<string, "day" | "first" | "second">(),
+      caller.seesAway ? awayOn(b, staffIds, date) : new Map<string, Away>(),
     ]);
     const person = new Map(people.map((p) => [p.id, p]));
     const subject = new Map(subjectRows.map((s) => [s.id, s.name]));
@@ -121,8 +94,6 @@ export class HomeDeskService {
         const owner = ownersOn(setup, [s.sectionId], date)[0]!;
         const day = dayOf(setup, owner, weekday);
         const slots = slotsOf(day);
-        // A half-day leave splits the section's day by its periods.
-        const middle = Math.ceil(slots.length / 2);
         return {
           ...s,
           lessons: slots.map((slot) => {
@@ -132,13 +103,15 @@ export class HomeDeskService {
               what: lesson ? (lesson.subjectId ? (subject.get(lesson.subjectId) ?? null) : lesson.label) : null,
               teachers: (lesson ? teachersOf(lesson) : []).flatMap((id) => {
                 const p = person.get(id);
-                const off = away.get(id);
                 if (!p) return [];
+                const cover = covers.find((c) => c.ownerId === owner && c.period === slot.period && c.staffId === id);
+                const covered = cover ? person.get(cover.awayId) : undefined;
                 return [{
                   staffId: id,
                   name: nameOf(p),
-                  away: off === "day" || (off === "first" && slot.period < middle) || (off === "second" && slot.period >= middle),
+                  away: awayThen(away.get(id)?.part, setup, { ownerId: owner, weekday, period: slot.period }),
                   isMe: p.userId === caller.userId,
+                  coverFor: covered ? nameOf(covered) : null,
                 }];
               }),
             };

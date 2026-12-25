@@ -4757,3 +4757,30 @@ away from a computer when a class has no teacher.
 classes on a phone: too small to read or tap.
 
 **Not done.** One-day cover for an absent teacher, what families see.
+
+## ADR-109 - One-day cover: laid over the timetable, never written into it
+
+**Context.** A teacher is absent and someone has to take their periods today. Changing the timetable for
+that would change every week, and publishing is a change from a date on.
+
+**Decision.**
+- **A cover is one row** in `timetable_covers`: class (or classes sitting together), period, date, who is
+  away, who takes it. The timetable is not touched. Everything that shows a day lays that day's covers over
+  the running lessons with one shared function, `applyCovers` (`@repo/contracts/timetable-cover`).
+- **Who is away** comes from staff attendance and leave, half days included. The office can also name
+  someone, which marks nobody absent. A name with no cover given is not stored.
+- **The office chooses; the app suggests.** Only teachers free by the clock are offered, those who teach the
+  class or the subject first, then those with fewer periods and fewer recent covers. "Fill all" uses the
+  same suggestions and never gives one teacher two places at once. A shared lesson whose other teacher is
+  there needs nobody.
+- **Attendance follows.** When the person who marks a section is away, whoever covers their first period
+  there may mark it that day, and gets the reminder.
+- **Teachers are told after one minute**, one message per day however many periods. Taken back within the
+  minute, nobody is told anything.
+- **Rows go when the session closes**, like the days of ADR-105.
+- **Setting covers needs `timetable:update`.** Seeing them needs `timetable:read`.
+
+**Rejected.** Editing the draft for one day: it would publish for every week. Filling by itself with nobody
+looking: the office knows things the app does not.
+
+**Not done.** A printed cover slip, teachers asking for or refusing a cover, what families see.

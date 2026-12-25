@@ -11,7 +11,7 @@ const keys = (groups: ReturnType<typeof buildNav>) =>
 describe("buildNav", () => {
   it("shows only Home to someone with no grants", () => {
     const groups = buildNav(withGrants());
-    expect(keys(groups)).toEqual(["home", "profile"]);
+    expect(keys(groups)).toEqual(["home", "notifications", "profile"]);
   });
 
   it("drops a group the caller holds nothing in", () => {
@@ -23,13 +23,13 @@ describe("buildNav", () => {
   it("filters sub-lines one by one", () => {
     const groups = buildNav(withGrants("student:read", "student:create"));
     const students = groups[1]!.items.find((item) => item.key === "students")!;
-    expect(students.subs.map((sub) => sub.key)).toEqual(["students-all", "students-admit"]);
+    expect(students.subs.map((sub) => sub.key)).toEqual(["students-all", "students-admit", "students-add-many"]);
   });
 
   it("never lets a sub-line rescue a parent the caller cannot open", () => {
     // Print is its own line: editing students is enough to print admission slips.
     const groups = buildNav(withGrants("student:create", "student:update"));
-    expect(keys(groups)).toEqual(["home", "profile", "print"]);
+    expect(keys(groups)).toEqual(["home", "notifications", "profile", "print"]);
   });
 
   it("opens an item directly when one sub-line is all that is left", () => {
@@ -41,15 +41,19 @@ describe("buildNav", () => {
   });
 
   it("needs a write grant for Branches and Sessions, as More did", () => {
-    expect(keys(buildNav(withGrants("school:read", "academic_year:read")))).toEqual(["home", "profile"]);
+    expect(keys(buildNav(withGrants("school:read", "academic_year:read")))).toEqual(["home", "notifications", "profile"]);
     expect(keys(buildNav(withGrants("school:read", "school:update")))).toContain("branches");
+  });
+
+  it("shows a person's own attendance and salary only when they have them", () => {
+    expect(keys(buildNav(withGrants(), { attendance: true, salary: true }))).toEqual(["home", "notifications", "my-attendance", "my-salary", "profile"]);
   });
 
   it("opens Timetable for whoever may read it", () => {
     const groups = buildNav(withGrants("timetable:read"));
-    const timetable = groups.find((group) => group.key === "academics")!.items.find((item) => item.key === "timetable")!;
-    expect(timetable).toMatchObject({ href: "/timetable", subs: [] });
-    expect(timetable.soon).toBeUndefined();
+    const lines = (g: typeof groups) => g.find((group) => group.key === "daily")!.items.find((item) => item.key === "timetable")!.subs.map((sub) => sub.key);
+    expect(lines(groups)).toEqual(["timetable-open", "timetable-now"]);
+    expect(lines(buildNav(withGrants("timetable:read", "timetable:update")))).toEqual(["timetable-open", "timetable-now", "timetable-cover", "timetable-review"]);
     expect(keys(buildNav(withGrants("exam:read")))).not.toContain("timetable");
   });
 });

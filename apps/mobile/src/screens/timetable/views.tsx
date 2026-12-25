@@ -3,6 +3,7 @@ import { PanResponder, Pressable, StyleSheet, View, useWindowDimensions, type St
 import * as Haptics from "expo-haptics";
 import Animated, { FadeIn, ZoomIn } from "react-native-reanimated";
 
+import { teachersOf } from "@repo/contracts/timetable";
 import { freeTeachers, keyOf, parseKey } from "@repo/contracts/timetable-board";
 
 import { AppIcon } from "../../components/app-icon";
@@ -93,10 +94,13 @@ export function DayList({
   weekday,
   now,
   pop,
+  covers,
   onOpen,
   onNowAt,
 }: {
   model: Model;
+  /** Lesson key and teacher → whom they take it for that day. */
+  covers: ReadonlyMap<string, { awayId: string }>;
   who: Subject;
   date: string;
   weekday: number;
@@ -176,7 +180,9 @@ export function DayList({
     const gap = noTeacher(l);
     const tone = cls ? words.tone(l) : (tones?.get(l.sectionIds[0]!) ?? words.tone(l));
     const name = cls ? words.what(l) : words.title(l.sectionIds);
-    const under = cls ? (gap ? c.noTeacher : words.staff(l)) : words.what(l);
+    const cover = teachersOf(l).map((id) => covers.get(`${l.key}|${id}`)).find(Boolean);
+    const line = cls ? (gap ? c.noTeacher : words.staff(l)) : words.what(l);
+    const under = cover ? `${line}, ${c.forTeacher(words.first(cover.awayId))}` : line;
     const popped = pop.has(l.key);
     return (
       <View style={styles.row} onLayout={on ? (e) => onNowAt(e.nativeEvent.layout.y) : undefined}>
@@ -193,8 +199,7 @@ export function DayList({
             style={({ pressed }) => [
               styles.block,
               { backgroundColor: gap ? RED_TINT : tone.bg },
-              on ? styles.blockOn : null,
-              on ? { backgroundColor: gap ? RED : tone.strong, boxShadow: `0 12px 26px -10px ${gap ? RED : tone.strong}` } : null,
+              on ? [styles.blockOn, { borderColor: gap ? RED : tone.strong }] : null,
               state === "past" ? styles.past : null,
               pressed ? PRESSED : null,
             ]}
@@ -202,12 +207,16 @@ export function DayList({
             {on ? (
               <>
                 <View style={styles.nowLine}>
-                  <ThemedText style={styles.nowText}>{c.nowPeriod(l.period)}</ThemedText>
-                  <ThemedText style={styles.nowText}>{c.minLeft(left)}</ThemedText>
+                  <View style={styles.grow}>
+                    <ThemedText style={[styles.name, { color: gap ? RED : tone.fg }]} numberOfLines={2}>{name}</ThemedText>
+                    {under ? <ThemedText style={[styles.under, { color: gap ? RED : tone.fg }]} numberOfLines={1}>{under}</ThemedText> : null}
+                  </View>
+                  <View style={styles.nowSide}>
+                    <ThemedText style={[styles.nowText, { color: gap ? RED : tone.fg }]}>{c.home.now}</ThemedText>
+                    <ThemedText style={[styles.nowLeft, { color: gap ? RED : tone.fg }]}>{c.minLeft(left)}</ThemedText>
+                  </View>
                 </View>
-                <ThemedText style={styles.nowName} numberOfLines={2}>{name}</ThemedText>
-                {under ? <ThemedText style={styles.nowUnder} numberOfLines={1}>{under}</ThemedText> : null}
-                <Bar value={(now! - item.a) / (item.b - item.a)} />
+                <Bar value={(now! - item.a) / (item.b - item.a)} color={gap ? RED : tone.strong} />
               </>
             ) : (
               <>
@@ -231,10 +240,11 @@ function Dot({ small }: { small?: boolean }) {
   return <View style={small ? styles.dotSmall : styles.dot} pointerEvents="none" />;
 }
 
-export function Bar({ value, style }: { value: number; style?: StyleProp<ViewStyle> }) {
+/** How much of the period has gone, in the lesson's own colour. */
+export function Bar({ value, color, style }: { value: number; color: string; style?: StyleProp<ViewStyle> }) {
   return (
     <View style={[styles.bar, style]}>
-      <View style={[styles.barFill, { width: `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%` }]} />
+      <View style={[styles.barFill, { backgroundColor: color, width: `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%` }]} />
     </View>
   );
 }
@@ -306,7 +316,7 @@ export function WeekGrid({
                 const low = !l ? "" : cls ? (gap ? c.nobody : words.first(l.staffId)) : words.short(l);
                 const verdict = swap && cell.key ? swap.verdict(cell.key) : null;
                 const cur = !swap && cell.key ? isNow(cell.key) && Boolean(l) && !gap && !clash : false;
-                const fg = verdict === "self" ? "#FFFFFF" : verdict === "fits" ? colors.accentDeep : verdict === "no" ? "#7A8494" : cur ? "#FFFFFF" : gap || clash ? RED : tone?.fg;
+                const fg = verdict === "self" ? "#FFFFFF" : verdict === "fits" ? colors.accentDeep : verdict === "no" ? "#7A8494" : gap || clash ? RED : tone?.fg;
                 const can = Boolean(cell.key) && (Boolean(l) || Boolean(swap) || (cls && model.canEdit));
                 const popped = Boolean(cell.key && pop.has(cell.key));
                 return (
@@ -323,7 +333,8 @@ export function WeekGrid({
                       }}
                       style={({ pressed }) => [
                         styles.cell,
-                        l ? { backgroundColor: cur ? tone!.strong : tone!.bg } : styles.cellFree,
+                        l ? { backgroundColor: tone!.bg } : styles.cellFree,
+                        cur ? { borderWidth: 2, borderColor: tone!.strong } : null,
                         gap || clash ? styles.cellNo : null,
                         verdict === "self" ? styles.cellSelf : verdict === "fits" ? styles.cellFits : verdict === "no" ? styles.cellCant : null,
                         pressed ? PRESSED : null,
@@ -556,17 +567,19 @@ const styles = StyleSheet.create({
   timeB: { fontSize: 11, fontFamily: fontFamily.medium, color: colors.muted, ...tabular },
   pastTime: { opacity: 0.6 },
   past: { opacity: 0.5 },
-  block: { flex: 1, minHeight: 62, borderRadius: 16, paddingVertical: 9, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", gap: 12 },
+  // Grows with its text: `flex: 1` would hold it at the minimum and spill over the next row.
+  block: { flexGrow: 1, minHeight: 62, borderRadius: 16, paddingVertical: 9, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", gap: 12 },
   name: { fontSize: 17, lineHeight: 22, letterSpacing: -0.2, ...semibold },
   under: { fontSize: 14, lineHeight: 18, opacity: 0.88 },
   p: { fontSize: 12, opacity: 0.75, ...semibold },
-  blockOn: { minHeight: 108, flexDirection: "column", alignItems: "stretch", gap: 0, paddingTop: 12, paddingBottom: 14 },
-  nowLine: { flexDirection: "row", justifyContent: "space-between" },
-  nowText: { fontSize: 13, color: "#FFFFFF", ...semibold, ...tabular },
-  nowName: { fontSize: 23, lineHeight: 28, letterSpacing: -0.3, fontFamily: fontFamily.bold, color: "#FFFFFF", marginTop: 2 },
-  nowUnder: { fontSize: 14, color: "#FFFFFF", opacity: 0.9, marginBottom: 10 },
-  bar: { height: 6, borderRadius: 9, backgroundColor: "rgba(255, 255, 255, 0.28)", overflow: "hidden", marginTop: "auto" },
-  barFill: { height: 6, borderRadius: 9, backgroundColor: "#FFFFFF" },
+  // The lesson going on is the same flat block as the others, with an outline and the time that has gone.
+  blockOn: { flexDirection: "column", alignItems: "stretch", gap: 9, borderWidth: 2, paddingVertical: 9, paddingHorizontal: 12 },
+  nowLine: { flexDirection: "row", gap: 12 },
+  nowSide: { alignItems: "flex-end" },
+  nowText: { fontSize: 14, lineHeight: 22, ...semibold },
+  nowLeft: { fontSize: 13, lineHeight: 18, ...tabular },
+  bar: { height: 4, borderRadius: 9, backgroundColor: "rgba(16, 24, 40, 0.1)", overflow: "hidden" },
+  barFill: { height: 4, borderRadius: 9 },
   free: { flex: 1, minHeight: 46, borderRadius: 16, borderWidth: 1.5, borderColor: LINE, paddingHorizontal: 13, flexDirection: "row", alignItems: "center", gap: 8 },
   freeOn: { backgroundColor: colors.surface, borderColor: colors.surface, minHeight: 56 },
   freeText: { flex: 1, fontSize: 14, color: colors.muted },

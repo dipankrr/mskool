@@ -33,7 +33,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **Fees tab (phone, `fees-tab-v7.html` in the Mint colours of `fees-tab-colors.html`)**: built, see the Done log. Not walked: iOS, TalkBack, a real phone, a closed session, paused dues, a teacher without `fee_report:read`. Open ideas: remind everyone who owes in one go; whether the Students tab takes the mint too. In Android menus the clock turns white on the mint while a menu is open.
 - **Students tab (phone, `students-tab-v7.html`)**: built, see the Done log. Not walked: iOS, TalkBack, a real phone, a school with over 50 students in one list on the new side labels. A phone search skips a parent's second number.
 - **Marks desk (bulk marks entry)**: mockup `docs/design/mobile/prototype/marks-desk.html` (role-aware queue of papers, own keypad with auto-next, down a subject / across a student / class grid, bulk fill). Waiting on the owner's review and 6 open questions; needs `exam.marks.desk` and `exam.marks.classSheet` reads. Not built.
-- **Timetable** (ADR-104): built on the web, on local `main`, not pushed. Migrations 0093 to 0095 are on the shared database since 2026-12-24. On the phone since 2026-12-25 (ADR-107): see it, and change teacher, subject, swap, free, publish. Left: one-day cover for an absent teacher, what families see, iOS, a real phone, TalkBack.
+- **Timetable** (ADR-104): built on the web, on local `main`, not pushed. Migrations 0093 to 0095 are on the shared database since 2026-12-24. On the phone since 2026-12-25 (ADR-107): see it, and change teacher, subject, swap, free, publish. One-day cover for an absent teacher since 2026-12-25 (ADR-109). Left: what families see, iOS, a real phone, TalkBack.
 - **Web Home** (ADR-106): built from `home.html` plus the day's timetable. Not walked: a branch with a real published timetable (checked with sample data in the browser), rows for students absent 3 days or more, a period-wise school, Bangla read by a school clerk.
 - **Who marks attendance** (ADR-105): built on web and phone, on local `main`, not pushed. Migration 0096 is on the shared database since 2026-12-25. Not walked: iOS, a real phone, the pushes arriving on a device.
 - **Family app, the other tabs**: Attendance, Homework, Fees and Exams are unchanged since before the Home rebuild. They need backend that does not exist yet: timetable reads, class diary, exam marks for families, notices.
@@ -77,6 +77,10 @@ What is still open, one line each. Last checked against git and the code on 2026
 ---
 
 ## Done log (newest first)
+
+### 2026-12-25 — One-day cover, and menus that lead everywhere (ADR-109)
+
+Phone `/timetable-cover`, web `/timetable/cover`: who is away, one tap to fill all their periods, change any, name someone else as away. Covers show on Home, the day view and Whole school, move attendance to whoever covers the first period, and tell the teachers. Migration `0097_timetable_covers` is **not on the shared database yet**. `fix/fees-audit` has its own 0097 and 0098: regenerate those after merging, or drizzle skips them. The phone sidebar gained Timetable (with its screens), Who marks attendance, Fees check, Add many students, Notifications, My attendance and My salary; More gained Timetable and Cover. The period running now is drawn flat. Walked in a phone-size browser and on the web desk on a local database; not on Android, iOS or a real phone, and no push seen arriving.
 
 ### 2026-12-25 — Timetable on the phone (ADR-107)
 

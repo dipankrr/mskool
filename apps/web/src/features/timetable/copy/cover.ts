@@ -1,0 +1,55 @@
+import { pickCopy } from "@/lib/i18n";
+
+import { coverCopyBn } from "./cover.bn";
+
+const periods = (n: number) => (n === 1 ? "1 period" : `${n} periods`);
+const coverCopyEn = {
+  title: "Cover",
+  sub: "Give the periods of a teacher who is away to someone else, for one day. The timetable stays as it is.",
+  back: "Timetable",
+  failed: "This didn't load",
+  retry: "Try again",
+  past: "This day is over, so nothing can change.",
+  noTimetable: "No timetable is running on this day",
+  noTimetableBody: "Publish the timetable first. Then the periods of anyone who is away show here.",
+  closed: (why: string | null) => (why ? `No school: ${why}` : "No school on this day"),
+  nobody: "Nobody is away",
+  nobodyBody: "Teachers marked absent or on leave show here with their periods.",
+  cantSee: "You can't see staff attendance, so add who is away.",
+  noneToTeach: "They have no periods on this day.",
+  need: (n: number) => (n === 1 ? "1 period needs a teacher" : `${n} periods need a teacher`),
+  allSet: "Every period has a teacher",
+  away: (names: readonly string[]) => (names.length > 2 ? `${names.length} teachers are away` : names.length === 2 ? `${names[0]} and ${names[1]} are away` : `${names[0]} is away`),
+  fill: (n: number) => (n === 1 ? "Fill it" : `Fill all ${n}`),
+  fillSome: (n: number) => `Fill ${n}`,
+  fillHint: "Picks teachers who are free then, first those who know the class. Change any of them after.",
+  told: "Teachers are told a minute after you choose them.",
+  why: { absent: "Absent", leave: "On leave", picked: "Added by you" },
+  part: { first: "First half", second: "Second half" },
+  period: (n: number) => `Period ${n}`,
+  pick: "Pick a teacher",
+  suggested: (name: string) => `Give to ${name}`,
+  change: "Change",
+  nobodyTook: "Nobody took it",
+  withName: (name: string) => `${name} is there`,
+  addAway: "Someone else is away",
+  addTitle: "Who is away?",
+  addBody: "Only for this day. It doesn't mark them absent.",
+  thatDay: (n: number) => (n ? `${periods(n)} that day` : "No periods that day"),
+  notAway: "Not away",
+  who: (cls: string) => `Who takes ${cls}?`,
+  where: (what: string, period: number, time: string, name: string) => `${what}, period ${period}, ${time}. In place of ${name}.`,
+  knows: (cls: string) => `Teaches ${cls}`,
+  knowsSubject: (what: string) => `Teaches ${what}`,
+  lately: (n: number) => `Covered ${periods(n)} this month`,
+  choose: "Choose",
+  takeBack: "Take it back",
+  noneFree: "Every teacher has a class then.",
+  find: "Find a teacher",
+  noMatch: "No teacher by that name.",
+  saved: (n: number) => (n === 1 ? "1 period given" : `${n} periods given`),
+  taken: "Taken back",
+};
+
+export type CoverCopy = typeof coverCopyEn;
+export const coverCopy = pickCopy<CoverCopy>(coverCopyEn, coverCopyBn);

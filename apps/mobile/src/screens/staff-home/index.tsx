@@ -151,7 +151,7 @@ export function StaffHomeScreen() {
         <SetupCard />
       ),
     // On a holiday the day card has said it already.
-    timetable: d.timetable.data && dayKind !== "holiday" && dayKind !== "weekend" ? <TimetableCard bundle={d.timetable.data} office={d.can.changeTimetable} /> : null,
+    timetable: d.timetable.data && dayKind !== "holiday" && dayKind !== "weekend" ? <TimetableCard bundle={d.timetable.data} office={d.can.changeTimetable} ids={{ organizationId: organizationId ?? "", schoolId: activeSchoolId ?? "", academicYearId: d.yearId }} /> : null,
     myAttendance: d.attendance.isError ? (
       <SectionError onRetry={() => void d.attendance.refetch()} />
     ) : (
@@ -183,6 +183,8 @@ export function StaffHomeScreen() {
     if (d.fees.isFetched) void d.fees.refetch();
     if (d.markers.isFetched) void d.markers.refetch();
     if (d.timetable.isFetched) void d.timetable.refetch();
+    void utils.timetable.coverDay.invalidate();
+    void utils.timetable.covers.invalidate();
     if (d.org.isFetched) void d.org.refetch();
   };
 

@@ -166,6 +166,8 @@ export const homeLessonSchema = z.object({
       /** On leave or absent then. Always false without `staff_attendance:read`. */
       away: z.boolean(),
       isMe: z.boolean(),
+      /** Takes this period today in place of someone (ADR-109). */
+      coverFor: z.string().nullable(),
     }),
   ),
 });

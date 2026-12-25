@@ -46,6 +46,7 @@ export const shellCopyBn: Translation<ShellCopyEn> = {
     classes: "ক্লাস",
     subjects: "বিষয়",
     timetable: "রুটিন",
+    cover: "বদলি ক্লাস",
     teaching: "কে কী পড়ান",
     terms: "টার্ম",
     idCards: "আইডি কার্ড",

@@ -1,4 +1,8 @@
 import {
+  coverDayInputSchema,
+  coverDaySchema,
+  setCoversSchema,
+  timetableCoverSchema,
   publishTimetableResultSchema,
   publishTimetableSchema,
   saveTimetableResultSchema,
@@ -7,7 +11,7 @@ import {
   timetablePublishCheckSchema,
   timetableUsageSchema,
 } from "@repo/contracts";
-import { timetableService } from "@repo/services";
+import { timetableCoverService, timetableService } from "@repo/services";
 import { z } from "zod";
 import { router, staffListProcedure, staffProcedure } from "../trpc";
 
@@ -128,6 +132,36 @@ export const timetableRouter = router({
       await timetableService.cancelUpcoming(ctx.scope, input.versionId);
       return { ok: true as const };
     }),
+
+  // ── One-day cover (ADR-109) ─────────────────────────────────────────────
+
+  /** Who takes whose period between two dates: everyone who sees the timetable sees this. */
+  covers: staffListProcedure("timetable:read")
+    .meta({ openapi: { method: "GET", path: "/timetable/covers", tags: ["timetable"], summary: "Periods taken by someone else between two dates", protect: true } })
+    .input(
+      z
+        .object({ academicYearId: z.uuid(), from: z.iso.date(), to: z.iso.date() })
+        .refine((d) => d.from <= d.to && Date.parse(d.to) - Date.parse(d.from) <= 31 * 86_400_000, "Choose up to a month."),
+    )
+    .output(z.array(timetableCoverSchema))
+    .query(({ ctx, input }) =>
+      timetableCoverService.list({ organizationId: ctx.organizationId, schoolId: ctx.schoolId }, input.academicYearId, input.from, input.to),
+    ),
+
+  /** The office's page: who is away on a date, and who is free for each period. */
+  coverDay: staffProcedure("timetable:update")
+    .meta({ openapi: { method: "POST", path: "/timetable/cover-day", tags: ["timetable"], summary: "Who is away on a date, their periods, and who could take each", protect: true } })
+    .input(coverDayInputSchema)
+    .output(coverDaySchema)
+    .query(({ ctx, input }) =>
+      timetableCoverService.day(ctx.scope, input, ctx.can("staff_attendance:read")),
+    ),
+
+  setCovers: staffProcedure("timetable:update")
+    .meta({ openapi: { method: "POST", path: "/timetable/set-covers", tags: ["timetable"], summary: "Give periods of one date to other teachers, or take them back", protect: true } })
+    .input(setCoversSchema)
+    .output(z.object({ given: z.number().int(), removed: z.number().int() }))
+    .mutation(({ ctx, input }) => timetableCoverService.set(ctx.scope, input, ctx.userId)),
 
   /** How many running periods an assignment has, asked before ending it. */
   usage: staffListProcedure("teacher_assignment:read")

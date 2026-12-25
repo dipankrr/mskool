@@ -22,12 +22,13 @@ const CLOCK = new Intl.DateTimeFormat(intlLocale, { hour: "numeric", minute: "2-
 /** 500 → "8:20". The day has one morning and one afternoon, so the half is left out. */
 const clock = (m: number) => CLOCK.formatToParts(new Date(m * 60_000)).filter((p) => p.type === "hour" || p.type === "minute" || (p.type === "literal" && p.value === ":")).map((p) => p.value).join("");
 
-const teacherNames = (l: Lesson) => l.teachers.map((x) => x.name).join(", ");
+const first = (name: string) => name.split(" ")[0]!;
+const teacherNames = (l: Lesson) => l.teachers.map((x) => (x.coverFor ? `${x.name}, ${t.inPlace(first(x.coverFor))}` : x.name)).join(", ");
 
 function lessonTip(s: SectionDay, l: Lesson) {
   return tip({
     title: `${shortSection(s)} · ${t.period(l.period + 1)} · ${clock(l.a)} – ${clock(l.b)}`,
-    rows: l.what ? [[l.what, l.teachers.map((x) => (x.away ? `${x.name} (${t.away})` : x.name)).join(", ") || t.nobody]] : [[t.free, ""]],
+    rows: l.what ? [[l.what, l.teachers.map((x) => (x.away ? `${x.name} (${t.away})` : x.coverFor ? `${x.name} (${t.inPlace(x.coverFor)})` : x.name)).join(", ") || t.nobody]] : [[t.free, ""]],
   });
 }
 
@@ -205,6 +206,7 @@ export function TimetableCard() {
           <span className="flex flex-wrap items-center gap-2">
             {q.offReason === null ? status : q.offReason ? t.offToday(q.offReason) : t.offPlain}
             {away ? <Tag tone="cri">{t.awayCount(away)}</Tag> : null}
+            {away && has("timetable:update") ? <TextLink href={`/timetable/cover?date=${q.date}`}>{t.cover}</TextLink> : null}
           </span>
         }
         right={

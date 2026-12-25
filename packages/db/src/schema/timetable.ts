@@ -91,3 +91,35 @@ export const timetableLessons = pgTable(
     check("timetable_lessons_cell", sql`${t.weekday} BETWEEN 0 AND 6 AND ${t.period} BETWEEN 0 AND 23`),
   ],
 );
+
+/**
+ * ONE-DAY COVER (ADR-109): who takes one period on one date in place of the
+ * teacher who is away. Laid over the running timetable when a day is read;
+ * the timetable never changes. The rows go when their session closes.
+ */
+export const timetableCovers = pgTable(
+  "timetable_covers",
+  {
+    id: uuid().primaryKey().default(sql`uuidv7()`),
+    organizationId: uuid().notNull().references(() => organizations.id),
+    schoolId: uuid().notNull().references(() => schools.id),
+    academicYearId: uuid().notNull().references(() => academicYears.id),
+    date: date().notNull(),
+    /** Whose grid, as in the timetable: a section, or a group sitting together (which has no table). */
+    ownerId: uuid().notNull(),
+    period: smallint().notNull(),
+    awayStaffId: uuid().notNull().references(() => staff.id, { onDelete: "cascade" }),
+    staffId: uuid().notNull().references(() => staff.id, { onDelete: "cascade" }),
+    createdBy: text().references(() => user.id),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("timetable_covers_lesson_uq").on(t.schoolId, t.date, t.ownerId, t.period, t.awayStaffId),
+    index("timetable_covers_org_idx").on(t.organizationId),
+    index("timetable_covers_year_idx").on(t.academicYearId),
+    index("timetable_covers_staff_idx").on(t.staffId),
+    index("timetable_covers_away_idx").on(t.awayStaffId),
+    check("timetable_covers_someone_else", sql`${t.staffId} <> ${t.awayStaffId}`),
+    check("timetable_covers_period", sql`${t.period} BETWEEN 0 AND 23`),
+  ],
+);

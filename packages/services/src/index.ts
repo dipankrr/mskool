@@ -197,3 +197,5 @@ export { parentMessageService } from "./parent-message.service";
 
 // The timetable (ADR-104): the draft, dated versions, and what runs today.
 export { timetableService } from "./timetable.service";
+// One-day cover for a teacher who is away (ADR-109).
+export { clearCoverDays, timetableCoverService } from "./timetable-cover.service";

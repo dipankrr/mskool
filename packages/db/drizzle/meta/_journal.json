@@ -680,6 +680,13 @@
       "when": 1798137857538,
       "tag": "0096_attendance_markers",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1798157580483,
+      "tag": "0097_timetable_covers",
+      "breakpoints": true
     }
   ]
 }

@@ -4,7 +4,7 @@ import { axis, bellAt, calendarEvents, commonBells, doingAt, mainDueDates, month
 
 const LABEL = { holiday: "Holiday", half: "Half day", exam: "Exam day" };
 const day = (date: string, dayType: string, reason: string | null = null) => ({ date, dayType, reason });
-const teacher = (name: string, away = false) => ({ staffId: name, name, away, isMe: false });
+const teacher = (name: string, away = false) => ({ staffId: name, name, away, isMe: false, coverFor: null });
 const lesson = (period: number, a: number, teachers = [teacher("Rita")], what: string | null = "Maths"): Lesson => ({ period, a, b: a + 40, what, teachers });
 const section = (id: string, lessons: Lesson[], breaks: SectionDay["breaks"] = []): SectionDay => ({ sectionId: id, className: "6", sectionName: id, lessons, breaks });
 
