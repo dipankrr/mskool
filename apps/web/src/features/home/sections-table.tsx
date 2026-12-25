@@ -8,7 +8,7 @@ import { useState } from "react";
 import { Avatar, attendedPct, dayShort, sectionLabel } from "@/features/attendance/desk/shared";
 import { monthLong, monthShort, paise } from "@/features/fees/desk/format";
 import { Card, Seg, Skeleton, Tag, btn, td, th } from "@/features/fees/desk/ui";
-import { ALONE, trpc } from "@/lib/trpc/client";
+import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { band } from "./attendance-card";
@@ -52,8 +52,8 @@ export function SectionsTable() {
   const { args, has, ready } = useBase();
   const a = useAttendance();
   const fees = useFees();
-  const monthly = trpc.attendance.monthly.useQuery(args, { ...ALONE, enabled: a.enabled, staleTime: 5 * 60_000 });
-  const teaching = trpc.assignment.overview.useQuery(args, { ...ALONE, enabled: ready && has("teacher_assignment:read") && a.enabled, staleTime: 60_000, retry: false });
+  const monthly = trpc.attendance.monthly.useQuery(args, { enabled: a.enabled, staleTime: 5 * 60_000 });
+  const teaching = trpc.assignment.overview.useQuery(args, { enabled: ready && has("teacher_assignment:read") && a.enabled, staleTime: 60_000, retry: false });
   const [sort, setSort] = useState<"need" | "order">("need");
   const [all, setAll] = useState(false);
   if (!a.enabled) return null;

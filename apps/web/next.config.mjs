@@ -13,8 +13,15 @@ const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").repl
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Next's own gzip holds a streamed API answer until the last part is ready.
+  // The host in front (Vercel) compresses, and streams while it does.
+  compress: false,
   // Site pictures on this address go through the optimiser (components/sites/site-image.tsx).
-  env: { NEXT_PUBLIC_FILES_BASE_URL: (process.env.PUBLIC_FILES_BASE_URL ?? "").replace(/\/$/, "") },
+  env: {
+    NEXT_PUBLIC_FILES_BASE_URL: (process.env.PUBLIC_FILES_BASE_URL ?? "").replace(/\/$/, ""),
+    // What the browser remembers between visits is dropped when a new build goes out (features/session/remembered.ts).
+    NEXT_PUBLIC_BUILD: process.env.NODE_ENV === "production" ? String(Date.now()) : "dev",
+  },
   allowedDevOrigins: ["192.168.0.105", "sheep-puppy-enlighten.ngrok-free.dev"],
   images: {
     remotePatterns: [

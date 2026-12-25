@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { countsList, dayShort, sectionLabel, timeOf } from "@/features/attendance/desk/shared";
 import { modeLabel, rupees } from "@/features/fees/desk/format";
 import { Card, Skeleton } from "@/features/fees/desk/ui";
-import { ALONE, trpc } from "@/lib/trpc/client";
+import { trpc } from "@/lib/trpc/client";
 
 import { Blank, Head } from "./bits";
 import { homeCopy } from "./copy";
@@ -21,7 +21,7 @@ type Item = { id: string; at: string; color: string; href: string; text: ReactNo
 /** Receipts, sections marked and admissions, newest first. */
 export function FeedCard() {
   const { args, has, ready, today } = useBase();
-  const receipts = trpc.fees.dashboard.receipts.useQuery({ ...args, pageSize: SHOWN }, { ...ALONE, enabled: ready && has("fee_payment:read"), staleTime: 30_000 });
+  const receipts = trpc.fees.dashboard.receipts.useQuery({ ...args, pageSize: SHOWN }, { enabled: ready && has("fee_payment:read"), staleTime: 30_000 });
   const attendance = useAttendance();
   const school = useSchool();
   if (!has("fee_payment:read") && !attendance.enabled && !has("student:read")) return null;

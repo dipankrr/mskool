@@ -44,13 +44,14 @@ export const meRouter = router({
       // affects which menu items render. Every action the UI offers is
       // re-checked server-side by can(), where SENSITIVE_PERMISSIONS bypasses
       // the cache anyway.
-      const authCache = await getUserAuthCache(user.id);
-
       // ADR-007/008: the portal identity. The same ownership list every
       // portal.* query filters by (getOwnedStudentIds) — surfaced once here so
       // the client can route a family login to the portal shell instead of the
       // staff one. No staff assignments does not mean "no access".
-      const ownedStudentIds = await getOwnedStudentIds(user.id);
+      const [memberships, ownedStudentIds] = await Promise.all([
+        getUserAuthCache(user.id).then((authCache) => identityService.getMemberships(authCache)),
+        getOwnedStudentIds(user.id),
+      ]);
 
       return {
         user: {
@@ -65,7 +66,7 @@ export const meRouter = router({
           // user row). Drives the forced first-login change screen.
           mustChangePassword: (user as { mustChangePassword?: boolean | null }).mustChangePassword ?? false,
         },
-        memberships: await identityService.getMemberships(authCache),
+        memberships,
         portal: ownedStudentIds.length > 0 ? { studentIds: ownedStudentIds } : null,
       };
     }),

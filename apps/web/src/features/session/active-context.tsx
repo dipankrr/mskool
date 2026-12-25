@@ -37,6 +37,7 @@ import type {
   StaffScopeArgs,
   WriteScopeArgs,
 } from "@/lib/trpc/types";
+import { recall, remember } from "./remembered";
 import { useMe } from "./use-me";
 
 /**
@@ -282,13 +283,13 @@ export function useActiveContextState(): ActiveContextState {
  * not. Mounted *inside* the shell, so the navigation, the org name and the theme
  * toggle stay usable while this shows a skeleton.
  */
-export function ActiveContextGate({ children }: { children: ReactNode }) {
+export function ActiveContextGate({ children, loading = <ContextSkeleton /> }: { children: ReactNode; loading?: ReactNode }) {
   const state = useActiveContextState();
   const me = useMe();
   const router = useRouter();
   const pathname = usePathname();
 
-  if (state.status === "loading") return <ContextSkeleton />;
+  if (state.status === "loading") return <>{loading}</>;
 
   // No branch to open (ADR-067 point 7): every branch screen would be refused, so
   // say so once instead. Org pages still render — Branches is where a new org
@@ -371,6 +372,7 @@ function ContextMessage({
 export function ActiveContextProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const me = useMe();
+  const utils = trpc.useUtils();
 
   /**
    * `null` means "localStorage has not been read yet", which is not the same as
@@ -382,8 +384,14 @@ export function ActiveContextProvider({ children }: { children: ReactNode }) {
   const [stored, setStored] = useState<StoredContext | null>(null);
 
   useEffect(() => {
+    // The last visit's answers stand in until this visit's arrive. Dated zero, so both are fetched again.
+    const last = recall();
+    if (last && !utils.me.get.getData()) {
+      utils.me.get.setData(undefined, last.me, { updatedAt: 0 });
+      utils.academic.year.list.setData({ organizationId: last.organizationId, schoolId: last.schoolId }, last.sessions, { updatedAt: 0 });
+    }
     setStored(readStoredContext());
-  }, []);
+  }, [utils]);
 
   /** A selection is a merge, and always persists what it resolved to. */
   const select = useCallback((patch: StoredContext) => {
@@ -426,6 +434,12 @@ export function ActiveContextProvider({ children }: { children: ReactNode }) {
       // default never retries it, and the shell must still render.
     },
   );
+
+  useEffect(() => {
+    if (me.isFetchedAfterMount && me.isSuccess && organizationId && schoolId && sessionsQuery.data) {
+      remember({ me: me.data, organizationId, schoolId, sessions: sessionsQuery.data });
+    }
+  }, [me.isFetchedAfterMount, me.isSuccess, me.data, organizationId, schoolId, sessionsQuery.data]);
 
   // The branch is in the query key, so a cached list is always this branch's.
   const branchSessions = sessionsQuery.data ?? NO_SESSIONS;

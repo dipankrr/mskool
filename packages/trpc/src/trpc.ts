@@ -718,11 +718,10 @@ async function resolveListScopes(
   const userId = ctx.session.user.id;
   const { organizationId } = input;
 
-  const node = await resolveNode(organizationId, addressedNodeId(input));
-
-  const authCache = await getUserAuthCache(userId, {
-    skipCache: SENSITIVE_PERMISSIONS.has(permission),
-  });
+  const [node, authCache] = await Promise.all([
+    resolveNode(organizationId, addressedNodeId(input)),
+    getUserAuthCache(userId, { skipCache: SENSITIVE_PERMISSIONS.has(permission) }),
+  ]);
 
   const scopes = getDataScopes(
     authCache,

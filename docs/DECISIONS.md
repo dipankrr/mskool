@@ -4734,6 +4734,19 @@ in, what came in, what is owed, what needs doing and what every class is having 
 **Not stored, so not shown.** What was owed at the end of past months. The Owed tile shows what is still
 owed, by the month it was for.
 
+**Amended 2026-12-25: opening fast.** Home sat behind a chain of requests (who am I, then
+the sessions, then the cards) and showed a different placeholder at each step.
+
+- The web client sends calls made together as one streamed request (`httpBatchStreamLink`):
+  one session check, and each answer lands when it is ready. Next's own gzip is off,
+  because it holds the stream until the end; the host in front compresses.
+- The browser keeps `me.get` and the session list from the last visit
+  (`features/session/remembered.ts`) and opens with them while fresh ones load. They are
+  hints: the server checks every call. Dropped at sign-in, sign-out and on a new build.
+- The sign-in check streams in beside the dashboard shell instead of ahead of it. A
+  signed-out visitor may see the empty shell for a moment before /login.
+- One placeholder, in Home's own shape. The API's pool default is 20, not 10.
+
 ## ADR-107 - The timetable on the phone: see everything, make small changes
 
 **Context.** ADR-104 built the timetable on the web. Teachers have only the phone, and the office is often

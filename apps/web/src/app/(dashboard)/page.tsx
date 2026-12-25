@@ -15,9 +15,9 @@ import { useEffect, type ComponentType } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useClasses } from "@/features/classes/use-classes";
 import { HomePage as Home } from "@/features/home/home-page";
+import { HomeSkeleton } from "@/features/home/home-skeleton";
 import { useSections } from "@/features/sections/use-sections";
 import { useActiveContext } from "@/features/session/active-context";
 import { copy } from "@/lib/copy";
@@ -49,7 +49,7 @@ type Step = {
 function ToSetup() {
   const router = useRouter();
   useEffect(() => router.replace("/setup"), [router]);
-  return <Skeleton className="h-24 w-full" />;
+  return <HomeSkeleton />;
 }
 
 export default function HomePage() {
@@ -102,18 +102,7 @@ export default function HomePage() {
   // With a session running the day can start loading; what is missing, if anything, shows once it is known.
   if (loading && currentSession) return <Home />;
 
-  if (loading) {
-    return (
-      <>
-        <PageHeader title={greeting} description={membership.organization.name} />
-        <div className="flex flex-col gap-3">
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-24 w-full" />
-        </div>
-      </>
-    );
-  }
+  if (loading) return <HomeSkeleton />;
 
   const steps: Step[] = [
     {
