@@ -1,4 +1,5 @@
 import { datesBetween, weekdayOf } from "./calendar-tools";
+import { inSpan, type Span } from "./payroll-maths";
 
 /**
  * STAFF ATTENDANCE, THE RULES (ADR-089). Pure: facts in, answers out. Numbers
@@ -47,6 +48,8 @@ export type Person = {
   staffId: string;
   joinedOn: string | null;
   leftOn: string | null;
+  /** Between leaving once and coming back. */
+  away?: readonly Span[];
   teaches: boolean;
   /** Newest first. */
   profiles: readonly { from: string; group: Group | null; weekdays: Week | null }[];
@@ -104,7 +107,7 @@ export function ruleFor(cal: Calendar, person: Person, date: string): DayRule {
 export const employedOn = (cal: Calendar, person: Person, date: string): boolean =>
   date >= cal.startsOn && employed(person, date);
 const employed = (person: Person, date: string): boolean =>
-  (!person.joinedOn || date >= person.joinedOn) && (!person.leftOn || date <= person.leftOn);
+  (!person.joinedOn || date >= person.joinedOn) && (!person.leftOn || date <= person.leftOn) && !inSpan(person.away ?? [], date);
 
 /** The days of one leave that count, before any mark: days off are skipped unless the leave says otherwise (L3, L9). */
 export function leaveDays(cal: Calendar, person: Person, leave: Pick<Leave, "from" | "to" | "half" | "daysOff">): string[] {

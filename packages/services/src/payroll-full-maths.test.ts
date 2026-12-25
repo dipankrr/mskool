@@ -29,7 +29,7 @@ const ask = (over: Partial<FullInput>): FullInput => ({
   basis: "month",
   days: november(),
   typedDays: null,
-  suspended: false,
+  suspended: [],
   suspendedPay: null,
   lines: [],
   payOut: null,
@@ -141,7 +141,7 @@ describe("edge cases", () => {
   });
 
   it("suspended waits for an answer, then pays full, half or nothing (A14)", () => {
-    const over = { salaries: [salary(30000, cuts(1800, 0))], suspended: true };
+    const over = { salaries: [salary(30000, cuts(1800, 0))], suspended: [{ from: "2022-01-01", to: null }] };
     expect(fullPay(ask(over)).state).toBe("suspended");
     expect(pay({ ...over, suspendedPay: "full" }).beforeAdvance).toBe(rs(28200));
     expect(pay({ ...over, suspendedPay: "half" }).earned).toBe(rs(15000));

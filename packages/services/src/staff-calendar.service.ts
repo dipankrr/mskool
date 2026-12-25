@@ -19,6 +19,7 @@ import { todayInIst } from "./enrollment-status";
 import { monthEnd, monthStart } from "./payroll-maths";
 import { inBranch, type Branch, type Tx } from "./payroll-store";
 import { refuse } from "./service-error";
+import { suspendedOn } from "./staff-breaks";
 import { PersonDays, dayRule, groupWeekOn, leaveYearOf, leaveYearStart, type Calendar, type Group, type Week } from "./staff-attendance-maths";
 import { checkInSettingsOf } from "./staff-check-in.service";
 import { attendanceSettings, bare, calendarOf, dayShift, inAttendance, openBook, staffBranch, startedSettings, type Book } from "./staff-attendance-store";
@@ -191,7 +192,7 @@ export class StaffCalendarService {
       for (const d of datesBetween(from, to)) {
         const [a, z] = [was.state(d), now.state(d)];
         if (a.kind === z.kind) continue;
-        if (z.kind === "unmarked" && !p.suspended) toMark += 1;
+        if (z.kind === "unmarked" && !suspendedOn(p, d)) toMark += 1;
         if (z.kind !== "off") continue;
         if (a.kind === "leave" || a.kind === "half") leaveBack += a.days ?? 1;
         else if (a.kind !== "unmarked" && a.kind !== "future") marksHidden += 1;

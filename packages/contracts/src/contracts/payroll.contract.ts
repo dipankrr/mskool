@@ -213,6 +213,8 @@ export const payrollWaitingSchema = z.object({
   maxDays: z.number().int().nullable(),
   /** What they would get, when it can be worked out. */
   net: z.string().nullable(),
+  /** The part of `net` for the days they were suspended. The rest was worked, so it is paid either way. */
+  stopped: z.string().nullable(),
 });
 export type PayrollWaiting = z.infer<typeof payrollWaitingSchema>;
 
@@ -281,7 +283,8 @@ export const payrollHomeSchema = z.object({
 export const changedPaySchema = z.object({
   staffId: z.uuid(),
   month: z.string(),
-  slipId: z.uuid(),
+  /** Null when that month never paid them. */
+  slipId: z.uuid().nullable(),
   /** What the slip earned, and what the days on record come to now. */
   was: z.string(),
   now: z.string(),
@@ -290,8 +293,9 @@ export const changedPaySchema = z.object({
   /**
    * How: a line on the open month, the slip worked out again, a new amount on
    * the slip, or nothing the app can do because the money is already with them.
+   * `missed`: they were entered after that month was done, so it has no pay for them.
    */
-  fix: z.enum(["line", "again", "slip", "settle"]),
+  fix: z.enum(["line", "again", "slip", "settle", "missed"]),
 });
 export type ChangedPay = z.infer<typeof changedPaySchema>;
 
@@ -456,6 +460,8 @@ export const payrollSettlementSchema = z.object({
   finalised: z.boolean(),
   /** Months before the last one, and old amounts. */
   dues: z.array(salaryDueSchema),
+  /** Typed for a month after the last one, and not paid yet. Signed. */
+  waiting: z.array(payrollLineSchema),
   /** Still owed to the school after the last pay. */
   advanceOwed: z.string(),
   /** Signed: below zero they owe the school. */
@@ -589,6 +595,8 @@ export const addPayrollLineInput = z.object({
   amount: someRupees,
   /** The finalised month this puts right. */
   forMonth: payMonthSchema.optional(),
+  /** It is for days that changed after that month was final, so it goes if the month is worked out again. */
+  days: z.boolean().optional(),
 });
 export type AddPayrollLineInput = z.infer<typeof addPayrollLineInput>;
 export const removePayrollLineInput = z.object({ lineId: z.uuid() });

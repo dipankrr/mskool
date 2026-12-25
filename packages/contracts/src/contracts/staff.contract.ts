@@ -143,8 +143,22 @@ export const deactivateStaffSchema = z.object({
   note: z.string().max(500).nullish(),
   /** The last day they worked, when they leave. Pay stops after it. Left out, today. */
   lastDay: isoDate.optional(),
+  /** The first day of a suspension. Left out, today. */
+  from: isoDate.optional(),
 });
 export type DeactivateStaffInput = z.infer<typeof deactivateStaffSchema>;
+
+/**
+ * Back after leaving, or a suspension lifted. The days before `backOn` aren't
+ * paid (left), or are paid as the office decides (suspended).
+ */
+export const reactivateStaffSchema = z.object({
+  /** The first day back at work. Left out, today. */
+  backOn: isoDate.optional(),
+  /** They never left, or were never suspended: it was recorded by mistake. */
+  mistake: z.boolean().optional(),
+});
+export type ReactivateStaffInput = z.infer<typeof reactivateStaffSchema>;
 
 /** On leave and back (2026-11-15). Leave keeps the sign-in and classes. */
 export const setStaffLeaveSchema = z.object({

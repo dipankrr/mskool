@@ -100,7 +100,7 @@ ${facts(person, [...(person.joinedOn ? [["Joined", longDate(person.joinedOn)] as
 <h3>Last month, ${esc(monthOf(s.month))}</h3>
 ${slip ? slipTables(slip) : "<p>No pay for this month.</p>"}
 <table><tr><th>In total</th><th class="num">Amount</th></tr>
-${slip ? row("Last pay", rs(slip.net)) : ""}${slip && has(slip.paid) ? row("Already paid from it", `-${rs(slip.paid)}`) : ""}${dues.join("")}${has(s.advanceOwed) ? row("Advance not yet paid back", `-${rs(s.advanceOwed)}`) : ""}</table>
+${slip ? row("Last pay", rs(slip.net)) : ""}${slip && has(slip.paid) ? row("Already paid from it", `-${rs(slip.paid)}`) : ""}${dues.join("")}${s.waiting.map((l) => row(l.label, rs(l.amount))).join("")}${has(s.advanceOwed) ? row("Advance not yet paid back", `-${rs(s.advanceOwed)}`) : ""}</table>
 <div class="net"><span>${owing ? "To be paid to the school" : "To pay in full"}</span><span>${esc(rs(end))}</span></div>
 <div class="words">${esc(amountInWords(end))}</div>
 <div class="signs">${signatureBlock("Staff member")}${signatureBlock("For the school")}</div></div>`;

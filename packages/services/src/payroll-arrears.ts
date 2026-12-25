@@ -37,7 +37,7 @@ async function difference(tx: Reader, b: Branch, settings: Settings, person: Per
     }
   }
   const [was, now] = [before, after].map((rows) =>
-    payFor({ month: slip.month, joinedOn: person.joinedOn, leftOn: person.leftOn, salaries: rows.map(asMaths), daysWorked: Number(slip.days) }),
+    payFor({ month: slip.month, joinedOn: person.joinedOn, leftOn: person.leftOn, away: person.away, salaries: rows.map(asMaths), daysWorked: Number(slip.days) }),
   );
   if (was?.state !== "ready" || now?.state !== "ready" || was.figures.payKind !== now.figures.payKind) return 0n;
   return arrearsFor({ earned, employed: slip.detail ? toCents(slip.detail.employed) : earned }, was.figures.earned, now.figures.earned);
@@ -128,7 +128,7 @@ export async function arrearsOfHeld(tx: Tx, b: Branch, settings: Settings, userI
   }
 }
 
-/** A month worked out again already has the new salary in it, so its arrears come off the months after it. */
+/** A month worked out again already has the new salary and the right days in it, so what was added for those comes off the months after it. */
 export async function dropArrears(tx: Tx, b: Branch, userId: string, month: PayMonth, staffId?: string) {
   await tx
     .update(payrollLines)
@@ -136,7 +136,7 @@ export async function dropArrears(tx: Tx, b: Branch, userId: string, month: PayM
     .where(
       and(
         inBranch(payrollLines, b),
-        eq(payrollLines.kind, "arrears"),
+        inArray(payrollLines.kind, ["arrears", "days"]),
         eq(payrollLines.forMonth, month),
         gt(payrollLines.month, month),
         staffId ? eq(payrollLines.staffId, staffId) : undefined,

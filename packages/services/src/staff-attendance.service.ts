@@ -9,6 +9,7 @@ import { todayInIst } from "./enrollment-status";
 import { monthEnd, monthStart } from "./payroll-maths";
 import { inBranch, type Branch, type Reader, type Tx } from "./payroll-store";
 import { refuse } from "./service-error";
+import { suspendedOn } from "./staff-breaks";
 import { dayRule, fingerprint, ruleFor, totalsOf, type Mark } from "./staff-attendance-maths";
 import { checkInsOn, countWaiting, noteWaiting, waitingByDay } from "./staff-check-in-store";
 import {
@@ -109,7 +110,7 @@ export class StaffAttendanceService {
       startsOn: book.settings.startsOn,
       groups: { teaching: ruleOf("teaching"), office: ruleOf("office") },
       people: book.people
-        .filter((p) => !p.suspended)
+        .filter((p) => !suspendedOn(p, date))
         .flatMap((p) => {
           const days = book.of(p.staffId)!;
           const state = days.state(date);
@@ -285,9 +286,9 @@ export class StaffAttendanceService {
       const waiting = await waitingByDay(tx, b);
       const asked = new Set(waiting.flatMap((w) => w.staffIds.map((id) => `${id}|${w.date}`)));
       for (const p of book.people) {
-        if (p.suspended || p.recordSaysAway) continue;
+        if (p.recordSaysAway) continue;
         const days = book.of(p.staffId)!;
-        for (const date of sorted) if (days.state(date).kind === "unmarked" && !asked.has(`${p.staffId}|${date}`)) writes.push({ staffId: p.staffId, date, mark: { status: "present" } });
+        for (const date of sorted) if (days.state(date).kind === "unmarked" && !suspendedOn(p, date) && !asked.has(`${p.staffId}|${date}`)) writes.push({ staffId: p.staffId, date, mark: { status: "present" } });
       }
       await writeMarks(tx, b, userId, writes);
       return { marks: writes.length };

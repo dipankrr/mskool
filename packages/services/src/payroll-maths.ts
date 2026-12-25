@@ -100,6 +100,23 @@ export function inForce(salaries: readonly SalaryRow[], month: PayMonth): Salary
   return upTo.slice(Math.max(0, running - 1));
 }
 
+/** A stretch of days, both ends included. No `to` means it still goes on. */
+export type Span = { from: string; to: string | null };
+export const inSpan = (spans: readonly Span[], date: string): boolean => spans.some((s) => date >= s.from && (s.to === null || date <= s.to));
+export const dateIn = (month: PayMonth, day: number): string => `${month}-${String(day).padStart(2, "0")}`;
+
+/** The days of a month somebody was employed: from joining to leaving, less the time between leaving once and coming back (C14). */
+export function daysHere(input: { month: PayMonth; joinedOn: string | null; leftOn: string | null; away?: readonly Span[] }): number[] {
+  return Array.from({ length: lengthOf(input.month) }, (_, i) => i + 1).filter((d) => {
+    const date = dateIn(input.month, d);
+    return (!input.joinedOn || date >= input.joinedOn) && (!input.leftOn || date <= input.leftOn) && !inSpan(input.away ?? [], date);
+  });
+}
+
+/** Whether any day they were here in the month was a suspended one, so the office says what those days pay (A14). */
+export const suspendedIn = (person: { joinedOn: string | null; leftOn: string | null; away: readonly Span[]; suspensions: readonly Span[] }, month: PayMonth): boolean =>
+  daysHere({ ...person, month }).some((d) => inSpan(person.suspensions, dateIn(month, d)));
+
 /**
  * What one person earns in a month (rules S2, S4, T2, T5):
  *
@@ -115,23 +132,21 @@ export function payFor(input: {
   month: PayMonth;
   joinedOn: string | null;
   leftOn: string | null;
+  away?: readonly Span[];
   salaries: readonly SalaryRow[];
   daysWorked?: number | null;
 }): PayResult {
   const { month } = input;
   const total = lengthOf(month);
-  const from = input.joinedOn && input.joinedOn > monthStart(month) ? input.joinedOn : monthStart(month);
-  const to = input.leftOn && input.leftOn < monthEnd(month) ? input.leftOn : monthEnd(month);
-  if (from > monthEnd(month) || to < monthStart(month) || from > to) return { state: "not_employed" };
+  const here = daysHere(input);
+  if (!here.length) return { state: "not_employed" };
 
   const rows = inForce(input.salaries, month);
   const last = rows.at(-1);
   if (!last) return { state: "no_salary" };
   if (last.payKind === "none") return { state: "not_paid" };
 
-  const firstDay = Number(from.slice(8, 10));
-  const lastDay = Number(to.slice(8, 10));
-  const employed = lastDay - firstDay + 1;
+  const employed = here.length;
 
   let earned: bigint;
   let days: number;
@@ -148,8 +163,8 @@ export function payFor(input: {
       const starts = i === 0 || row.effectiveFrom < monthStart(month) ? 1 : Number(row.effectiveFrom.slice(8, 10));
       const next = rows[i + 1];
       const ends = next ? Number(next.effectiveFrom.slice(8, 10)) - 1 : total;
-      const n = Math.min(ends, lastDay) - Math.max(starts, firstDay) + 1;
-      if (n > 0 && row.payKind === "monthly") weighted += row.amount * BigInt(n);
+      const n = here.filter((d) => d >= starts && d <= ends).length;
+      if (row.payKind === "monthly") weighted += row.amount * BigInt(n);
     });
     earned = toRupee(weighted, BigInt(total));
   }

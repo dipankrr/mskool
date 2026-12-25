@@ -19,7 +19,6 @@ import {
   rs,
   savedBefore,
   standing,
-  wayOn,
   type Branch,
   type PayActor,
   type PersonFact,
@@ -42,14 +41,15 @@ const DAY = (date: string) => `${Number(date.slice(8, 10))} ${monthName(date.sli
  */
 export class PayrollRunService {
   /** A month somebody may still type about: the open draft, or a finalised month for a person it left out. */
-  private async editable(tx: Tx, b: Branch, staffId: string, month: PayMonth, actor: PayActor) {
+  private async editable(tx: Tx, b: Branch, staffId: string, month: PayMonth, actor: PayActor, tracked = false) {
     const settings = await requireSettings(tx, b);
     const at = await standing(tx, b, settings);
     const person = await personIn(tx, b, staffId, actor.userId);
     assertNotOwn(person, actor);
     const final = at.months.find((m) => m.month === month);
     if (month !== at.open && !final) throw refuse("CONFLICT", `${monthName(month)} isn't open yet.`);
-    if ((final?.way ?? at.way) !== "full") throw refuse("CONFLICT", `${monthName(month)} only tracks payments. Change the amount instead.`);
+    // A tracked month still takes what puts a final one right: the school stopped running full payroll after it.
+    if ((final?.way ?? at.way) !== "full" && !(tracked && !final)) throw refuse("CONFLICT", `${monthName(month)} only tracks payments. Change the amount instead.`);
     if (final) {
       const [slip] = await tx
         .select({ id: salarySlips.id })
@@ -98,7 +98,7 @@ export class PayrollRunService {
         const [row] = await tx.select().from(payrollLines).where(and(eq(payrollLines.id, input.id), eq(payrollLines.organizationId, b.organizationId)));
         if (savedBefore(row, b, amount)) return OK;
       }
-      const { at, person } = await this.editable(tx, b, input.staffId, input.month, actor);
+      const { at, person } = await this.editable(tx, b, input.staffId, input.month, actor, Boolean(input.forMonth));
       if (input.forMonth && !at.months.some((m) => m.month === input.forMonth)) {
         throw refuse("CONFLICT", `${monthName(input.forMonth)} isn't final yet. Change it there.`);
       }
@@ -107,7 +107,7 @@ export class PayrollRunService {
         ...b,
         staffId: person.staffId,
         month: input.month,
-        kind: input.forMonth ? "correction" : "one_time",
+        kind: !input.forMonth ? "one_time" : input.days ? "days" : "correction",
         forMonth: input.forMonth ?? null,
         label: input.label,
         note: input.forMonth ? `For ${monthName(input.forMonth)}` : null,
@@ -126,7 +126,7 @@ export class PayrollRunService {
         .from(payrollLines)
         .where(and(eq(payrollLines.id, lineId), inBranch(payrollLines, b), isNull(payrollLines.removedAt)));
       if (!line) throw refuse("NOT_FOUND", "That line isn't there any more.");
-      await this.editable(tx, b, line.staffId, line.month, actor);
+      await this.editable(tx, b, line.staffId, line.month, actor, true);
       await tx.update(payrollLines).set({ removedAt: new Date(), removedBy: actor.userId }).where(eq(payrollLines.id, line.id));
       return OK;
     });
@@ -177,7 +177,7 @@ export class PayrollRunService {
       await tx.insert(payrollMonths).values({ ...b, month: input.month, way: "full", addedBy: actor.userId });
       await addSlips(tx, b, actor.userId, input.month, ready.map((d) => toNewSlip(d, d.answer?.heldReason ?? null)));
       const next = shiftMonth(input.month, 1);
-      if (at.latest && wayOn(at.ways, next) === "full") {
+      if (at.latest) {
         await arrearsOfHeld(tx, b, at.settings, actor.userId, at.latest.month, next, (m) => `${monthName(m)}, salary changed while on hold`);
       }
       // A slip on hold isn't ready yet: that person hears it when the hold is let go.
