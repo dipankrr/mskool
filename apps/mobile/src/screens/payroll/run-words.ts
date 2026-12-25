@@ -16,6 +16,7 @@ export function whyOf(row: RunRow & { state: RunState }, raisedOn?: string | nul
   if (state === "needs_days") return w.needsDays;
   if (state === "suspended") return w.suspended;
   if (state === "short") return w.short;
+  if (state === "mismatch") return w.mismatch;
   if (!slip) return null;
   const inMonth = (d: string | null | undefined) => Boolean(d?.startsWith(slip.month));
   const cut = draft?.lines.filter((l) => paise(l.amount) < ZERO) ?? [];

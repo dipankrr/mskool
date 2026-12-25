@@ -14,7 +14,7 @@ export type RunRow = {
   draft: DraftPerson | null;
   held: string | null;
 };
-export type RunState = "held" | "no_salary" | "needs_days" | "suspended" | "short" | "unmarked" | "notFinal" | "changed" | "ready" | "slip";
+export type RunState = "held" | "no_salary" | "needs_days" | "suspended" | "short" | "mismatch" | "unmarked" | "notFinal" | "changed" | "ready" | "slip";
 
 export function stateOf(row: Omit<RunRow, "person">, added: boolean, countUnmarked: boolean): RunState {
   if (row.held !== null) return "held";
@@ -28,7 +28,7 @@ export function stateOf(row: Omit<RunRow, "person">, added: boolean, countUnmark
 const isPlain = (slip: SlipLike) => slip.payKind === "monthly" && slip.detail !== null && slip.detail.earnings.length === 1 && paise(slip.detail.earnings[0]!.amount) === paise(slip.detail.full) && paise(slip.advance) === ZERO;
 
 /** People to fix first, then whoever differs from a usual month; full months sink to the bottom (frame 31). */
-const WEIGHT: Record<RunState, number> = { no_salary: 0, needs_days: 0, suspended: 0, short: 0, notFinal: 0, unmarked: 1, held: 2, changed: 3, ready: 4, slip: 4 };
+const WEIGHT: Record<RunState, number> = { no_salary: 0, needs_days: 0, suspended: 0, short: 0, mismatch: 0, notFinal: 0, unmarked: 1, held: 2, changed: 3, ready: 4, slip: 4 };
 export const needsFix = (state: RunState) => WEIGHT[state] < 2;
 
 export function runRows(data: PayMonth): (RunRow & { state: RunState })[] {
@@ -47,7 +47,7 @@ export function runRows(data: PayMonth): (RunRow & { state: RunState })[] {
 }
 
 /** In the totals: worked out, the deductions fit, and not on hold (D11). */
-export const counts = (row: Pick<RunRow, "held" | "slip" | "draft">, added: boolean) => row.held === null && row.slip !== null && row.draft?.problem !== "short" && (added ? row.draft === null : true);
+export const counts = (row: Pick<RunRow, "held" | "slip" | "draft">, added: boolean) => row.held === null && row.slip !== null && row.draft?.problem !== "short" && row.draft?.problem !== "mismatch" && (added ? row.draft === null : true);
 
 const add = (lines: readonly { amount: string }[]) => lines.reduce((n, l) => n + paise(l.amount), ZERO);
 export const grossOf = (slip: SlipLike) => (slip.detail ? add(slip.detail.earnings) : paise(slip.earned));

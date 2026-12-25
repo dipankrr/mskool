@@ -76,6 +76,10 @@ function Settlement({ info }: { info: PayReady }) {
       </CardBox>
       {!s.finalised && slip ? <Strip tone="caution" icon="info" text={t.canChange(monthOnly(s.month))} /> : null}
 
+      {s.changed.map((x) => (
+        <Strip key={x.month} tone="caution" icon="info" text={t.changed(monthOnly(x.month), rupees(paise(x.amount) < ZERO ? -paise(x.amount) : paise(x.amount)), paise(x.amount) < ZERO)} />
+      ))}
+
       <Section title={t.lastMonth(monthAndYear(s.month))}>
         {slip ? (
           <CardBox>

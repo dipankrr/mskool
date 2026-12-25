@@ -173,7 +173,7 @@ export function WaitingList({ data, canManage, isLocked, onAdd }: { data: Pick<P
         const person = people.get(w.staffId);
         if (!person) return null;
         const soon = data.added === false;
-        const open = !canManage || isLocked(person) ? undefined : w.reason === "no_salary" ? () => router.push({ pathname: "/payroll/salary-form", params: { staffId: w.staffId } }) : soon ? undefined : () => onAdd(w);
+        const open = !canManage || isLocked(person) ? undefined : w.reason === "no_salary" ? () => router.push({ pathname: "/payroll/salary-form", params: { staffId: w.staffId } }) : soon || w.reason === "mismatch" ? undefined : () => onAdd(w);
         return (
           <Line
             key={w.staffId}

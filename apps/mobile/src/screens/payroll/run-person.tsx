@@ -46,7 +46,7 @@ export function RunPerson({ data, staffId, pull }: { data: PayMonth; staffId: st
   const close = () => setOpen(null);
   const typedDays = data.draft?.unpaidFrom === "typed" || draft.typedDays !== null;
   const earlier = data.earlier.find((e) => e.staffId === staffId);
-  const stop = problem === "no_salary" ? t.noSalary : problem === "needs_days" ? t.needsDays : problem === "suspended" ? t.suspended : problem === "short" ? `${c.run.why.short}: ${c.run.shortSub(rupees(draft.short ?? "0"))}.` : null;
+  const stop = problem === "no_salary" ? t.noSalary : problem === "needs_days" ? t.needsDays : problem === "suspended" ? t.suspended : problem === "short" ? `${c.run.why.short}: ${c.run.shortSub(rupees(draft.short ?? "0"))}.` : problem === "mismatch" ? c.run.mismatchSub(rupees(slip?.net ?? "0"), draft.second ? rupees(draft.second) : "?") : null;
   const toSalary = () => router.push({ pathname: "/payroll/salary-form", params: { staffId, month } });
 
   const go =
@@ -78,7 +78,7 @@ export function RunPerson({ data, staffId, pull }: { data: PayMonth; staffId: st
       backAccessibilityLabel={c.back}
       action={mine && held === null && !data.added ? { label: t.hold, onPress: () => setOpen("hold"), testID: "person-hold" } : undefined}
       {...pull}
-      footer={slip && problem !== "short" ? <Foot label={t.toPay} amount={rupees(slip.net)}>{go}</Foot> : go}
+      footer={slip && problem !== "short" && problem !== "mismatch" ? <Foot label={t.toPay} amount={rupees(slip.net)}>{go}</Foot> : go}
     >
       {held !== null ? (
         <CardBox style={styles.pad}>
@@ -90,7 +90,7 @@ export function RunPerson({ data, staffId, pull }: { data: PayMonth; staffId: st
           ) : null}
         </CardBox>
       ) : null}
-      {stop ? <Strip tone={problem === "short" ? "critical" : "caution"} icon="warning" text={stop} /> : null}
+      {stop ? <Strip tone={problem === "short" || problem === "mismatch" ? "critical" : "caution"} icon="warning" text={stop} /> : null}
       {person.leftOn ? <Strip tone="neutral" icon="leave" text={t.leftOn(dayShort(person.leftOn))} /> : null}
       {draft.unmarked.length ? <Strip tone="caution" icon="warning" text={t.notMarked(draft.unmarked.length)} /> : null}
 

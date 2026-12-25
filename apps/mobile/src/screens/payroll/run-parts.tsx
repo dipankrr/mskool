@@ -44,6 +44,7 @@ const PROBLEM: Record<NonNullable<DraftPerson["problem"]>, (name: string, p: Dra
   needs_days: (name) => ({ title: t.needsDays(firstName(name)), sub: t.needsDaysSub }),
   suspended: (name) => ({ title: t.suspended(name), sub: t.suspendedSub }),
   short: (name, p) => ({ title: t.short(firstName(name)), sub: t.shortSub(rupees(p.short ?? "0")) }),
+  mismatch: (name, p) => ({ title: t.mismatch(firstName(name)), sub: t.mismatchSub(rupees(p.slip?.net ?? "0"), p.second ? rupees(p.second) : "?") }),
 };
 const DAYS_SHOWN = 2;
 
@@ -73,7 +74,7 @@ export function FixList({ draft, people, daysOnly }: { draft: PayDraft; people: 
           <CardBox>
             {stuck.map((p, i) => {
               const words = PROBLEM[p.problem!](people.get(p.staffId)?.name ?? "", p);
-              return <Line key={p.staffId} last={i === last} leading={<Tile icon={p.problem === "needs_days" ? "calendar" : "fees"} hue={p.problem === "short" ? colors.tone.critical : colors.tone.caution} />} title={words.title} lines={2} sub={words.sub} onPress={() => openPerson(p.staffId, draft.month)} testID={`fix-${people.get(p.staffId)?.employeeCode}`} />;
+              return <Line key={p.staffId} last={i === last} leading={<Tile icon={p.problem === "needs_days" ? "calendar" : "fees"} hue={p.problem === "short" || p.problem === "mismatch" ? colors.tone.critical : colors.tone.caution} />} title={words.title} lines={2} sub={words.sub} onPress={() => openPerson(p.staffId, draft.month)} testID={`fix-${people.get(p.staffId)?.employeeCode}`} />;
             })}
             {shown.map((d, i) => (
               <Line key={d.date} last={stuck.length + i === last} leading={<Tile icon="warning" hue={colors.tone.caution} />} title={t.unmarked(dayShort(d.date))} sub={t.unmarkedSub(d.staffIds.length)} onPress={() => openDay(d.date)} testID={`fix-day-${d.date}`} />
@@ -102,6 +103,7 @@ export function StateTag({ state }: { state: RunState }) {
   if (state === "no_salary") return <Tag text={t.state.noSalary} hue={colors.tone.caution} />;
   if (state === "needs_days") return <Tag text={t.state.needsDays} hue={colors.tone.caution} />;
   if (state === "suspended") return <Tag text={t.state.suspended} hue={colors.tone.caution} />;
+  if (state === "mismatch") return <Tag text={t.state.mismatch} hue={colors.tone.critical} />;
   return <Tag text={t.state.short} hue={colors.tone.critical} />;
 }
 

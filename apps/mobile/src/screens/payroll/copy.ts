@@ -96,6 +96,8 @@ export const payrollCopy = {
     suspendedSub: "Choose what they get for those days",
     short: (name: string) => `${name}'s deductions are too big`,
     shortSub: (amount: string) => `${amount} more than the pay`,
+    mismatch: (name: string) => `${name}'s pay needs checking`,
+    mismatchSub: (one: string, two: string) => `Two checks gave ${one} and ${two}. Hold them and contact mskool.`,
     nothing: "Nothing left to fix",
     people: "People",
     peopleSub: (n: number) => `${n} this month`,
@@ -122,6 +124,7 @@ export const payrollCopy = {
       needsDays: "Type the days",
       suspended: "Suspended",
       short: "More taken off than earned",
+      mismatch: "Pay needs checking",
       held: (why: string) => `On hold: ${why}`,
       notMarked: (n: number) => `${dayCount(n)} not marked`,
       unpaid: (n: number) => `${dayCount(n)} unpaid`,
@@ -130,7 +133,7 @@ export const payrollCopy = {
       full: "Full month",
       notFinal: "Not finalised yet",
     },
-    state: { noSalary: "No salary", needsDays: "Type days", suspended: "Decide pay", short: "Below zero" },
+    state: { noSalary: "No salary", needsDays: "Type days", suspended: "Decide pay", short: "Below zero", mismatch: "Check" },
   },
   /** A day's letter on a slip, in words. */
   strip: {
@@ -205,7 +208,7 @@ export const payrollCopy = {
     missed: (month: string, now: string) => `${month} has no pay for them. It comes to ${now}.`,
     open: (month: string) => `Open ${month}`,
     again: "Work it out",
-    settle: (amount: string) => `Already paid, so settle ${amount} with them.`,
+    settle: (amount: string) => `This can't be changed now. Settle ${amount} with them.`,
     reason: (month: string) => `${month} days corrected`,
   },
   line: {
@@ -252,6 +255,7 @@ export const payrollCopy = {
     toSchool: "To be paid to the school",
     canChange: (month: string) => `${month} isn't final, so this can still change.`,
     noLeave: "This school doesn't pay out unused leave.",
+    changed: (month: string, amount: string, less: boolean) => `${month}'s pay was fixed before the days changed. It should be ${amount} ${less ? "less" : "more"}. This total doesn't count that.`,
     open: "Final settlement",
   },
 
@@ -278,6 +282,7 @@ export const payrollCopy = {
       needs_days: "Type the days worked",
       needs_days_soon: "Paid by the day. You type the days later",
       suspended: "Suspended. Decide what they get",
+      mismatch: "Two checks gave different amounts. Contact mskool",
       ready: (net: string) => `Would get ${net}`,
     },
     old: "This is an older month. What is still unpaid here is also on Salary due.",
