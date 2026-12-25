@@ -124,7 +124,7 @@ One switch for the school, off at the start. When it is on, the school picks one
 | P5 | Finalised | Slips and that month's attendance are locked. |
 | P6 | A mistake found, nobody paid | Reopen with a reason. |
 | P7 | A mistake found after paying | The month stays. The correction is a line in the next month, with the reason. Someone who has left still gets it, as a slip with only that line. |
-| P7a | A last day, joining date or holiday was typed after the month was final | The page says who it changed, what the pay was and what it comes to now. Still working: a line in the next month. Left and not paid: the slip is worked out again to the last day. Left and already paid: the office settles it with them. Three final months back. |
+| P7a | A last day, joining date or holiday was typed after the month was final | The page says who it changed, what the pay was and what it comes to now. Still working: a line in the next month. Left and not paid: the slip is worked out again to the last day. Left and already paid, or an advance in it was closed since: the office settles it with them. Three final months back. |
 | P7c | Someone is entered after a month they worked in was final | The page lists each month that never paid them, with a button that opens it (last three final months). |
 | P7d | An amount is waiting for next month, but next month only tracks payments | It is added to that month's pay. A cut bigger than the pay takes it to zero, and the rest goes to the month after. |
 | P7b | Save is pressed again after the reply was lost | Recorded once. If a figure was changed in between, it says what is already saved. |
@@ -134,6 +134,8 @@ One switch for the school, off at the start. When it is on, the school picks one
 | P11 | The same month twice | Not possible: one slip per person per month. |
 | P12 | A school that doesn't mark attendance | Type each person's unpaid days. Everything else works. A school that doesn't cut for absence can just track payments (T1). |
 | P13 | Rounding | Every amount is rounded to the rupee, so the slip always adds up. |
+| P15 | Two sums differ | Every pay is worked out twice, two separate ways. If they differ, that person shows "Pay needs checking" with both amounts and is left out. Hold them, finalise the rest, and contact mskool. |
+| P16 | A save would leave the books not adding up | Nothing from that save is kept. |
 | P14 | Fees | Salaries never enter the fee ledger or fee reports. |
 
 ## 7. Salary due and the year
@@ -149,7 +151,7 @@ which staff owe the school.
 | D4 | Paying several months together | Each month gets its own payment entry, oldest first. |
 | D5 | Paying more than is due | Refused. Extra money is recorded as an advance. |
 | D6 | Someone is owed salary and also owes an advance | Both are shown. They are never set against each other by themselves, except when the person leaves. |
-| D7 | Final settlement | One page for someone who left: last pay, unpaid earlier months, leave paid out, less the advance. It can be printed and signed. |
+| D7 | Final settlement | One page for someone who left: last pay, unpaid earlier months, leave paid out, less the advance. Pay fixed before their days changed is named under the total, not counted in it. It can be printed and signed. |
 | D8 | Someone who left owes more than their last pay | The last pay is zero and the rest stays as an open advance, shown as owed to the school. Record it when they pay, or close it with a reason. |
 | D9 | An old amount was typed wrong | It can be changed until something is paid from it. After that, it is closed with a reason and typed again. |
 | D10 | The year view | April to March, every person by month. Months before mskool are blank, not zero. People who left stay on it. |

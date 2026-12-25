@@ -4857,3 +4857,27 @@ the old leaving date was not kept.
 
 **Not done.** Only the last three final months are looked at. A suspension can't be edited afterwards, only
 lifted.
+
+## ADR-112 - Payroll checks itself before it saves
+
+**Context.** Every school starts at once, so there is no trial month in one school to catch a mistake.
+A wrong amount has to be stopped by the app, before anybody is paid.
+
+**Decision.**
+
+- **Every pay is worked out twice.** `payroll-check.ts` reads the raw rows itself, counts day by day and
+  shares no code with the first sum. They may differ by half a rupee for each printed line, for rounding.
+- **A difference stops that person only.** They show as "Pay needs checking" with both amounts and are left out
+  of the total. The office holds them and finalises the rest. In a tracked month they are not added. If the
+  second sum breaks, that counts as a difference.
+- **Every payroll save adds the books up before it is kept.** `payroll-books-check.ts` adds slips, payments,
+  advances and the ledger against each other inside the same transaction. A new fault undoes the whole save.
+  A fault that was there before is only logged, so an old problem never locks a school out.
+- **Both write `[payroll] …` to the server log**, with the school, person and month.
+- **A correction that can't be made isn't offered.** When the slip took back from an advance that was closed
+  since, the difference is left to settle by hand.
+- **A final settlement names pay that was fixed before the days changed**, and by how much. It isn't in the
+  total: nothing records whether it was settled by hand.
+
+**Not done.** The second sum takes arrears for a late raise, each day's mark (present, leave, paid or not) and
+the unused leave days as given. Nobody is alerted: the log has to be read, or the school calls.
