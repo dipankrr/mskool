@@ -12,7 +12,7 @@ export function NoticesSectionView({ content, site, index }: SectionProps<Notice
   const fmt = new Intl.DateTimeFormat(site.lang === "bn" ? "bn-IN-u-nu-latn" : "en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   const dated = content.items.some((item) => item.date);
   return (
-    <Section site={site} index={index} alt aside>
+    <Section site={site} index={index} alt>
       <SectionHeader site={site} title={content.title} subtitle={content.subtitle} />
       <ul className="site-card mx-auto mt-10 max-w-4xl divide-y divide-[color-mix(in_srgb,var(--site-ink)_12%,transparent)] overflow-hidden">
         {content.items.map((item, i) => (
@@ -43,16 +43,16 @@ export function StepsSectionView({ content, site, index }: SectionProps<StepsSec
           </li>
         ))}
       </ol>
-      <Ctas site={site} ctas={content.ctas} className={`mt-10 ${site.look === "modern" || site.look === "grand" ? "" : "justify-center"}`} />
+      <Ctas site={site} ctas={content.ctas} className={`mt-10 ${site.look === "modern" ? "" : "justify-center"}`} />
     </Section>
   );
 }
 
 export function TableSectionView({ content, site, index }: SectionProps<TableSection>) {
   return (
-    <Section site={site} index={index} aside>
+    <Section site={site} index={index}>
       <SectionHeader site={site} title={content.title} subtitle={content.subtitle} />
-      <div className="site-card site-solid mx-auto mt-10 w-full max-w-4xl overflow-x-auto" tabIndex={0} role="region" aria-label={content.title}>
+      <div className="site-card mx-auto mt-10 max-w-4xl overflow-x-auto" tabIndex={0} role="region" aria-label={content.title}>
         <table className="w-full border-collapse text-left text-[15px]">
           <thead>
             <tr className="bg-[var(--site-primary)] text-[var(--site-on-primary)]">
@@ -134,7 +134,7 @@ export function ContactSectionView({ content, site, index }: SectionProps<Contac
         ) : null}
       </div>
       {content.mapEmbedUrl ? (
-        <div className="site-card site-solid mt-6 overflow-hidden">
+        <div className="site-card mt-6 overflow-hidden">
           <iframe src={content.mapEmbedUrl} title={t.map} loading="lazy" className="h-80 w-full border-0" referrerPolicy="no-referrer-when-downgrade" />
         </div>
       ) : null}

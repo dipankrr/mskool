@@ -41,7 +41,7 @@ export function DesignPanel({ content, change, readOnly }: { content: PublicSite
               >
                 <span className="flex h-12 items-center gap-1.5 px-2.5" style={{ background: tpl.theme.colorPrimary }} aria-hidden>
                   <span className="h-1.5 w-9 rounded-full" style={{ background: tpl.theme.colorOnPrimary }} />
-                  <span className="h-3.5 w-7" style={{ background: tpl.theme.colorAccent, borderRadius: tpl.theme.look === "grand" ? 0 : tpl.theme.look === "classic" ? 2 : tpl.theme.look === "modern" ? 5 : 99 }} />
+                  <span className="h-3.5 w-7" style={{ background: tpl.theme.colorAccent, borderRadius: tpl.theme.look === "classic" ? 2 : tpl.theme.look === "modern" ? 5 : 99 }} />
                 </span>
                 <span className="block px-2.5 py-1.5 text-[12.5px] font-semibold">{t.templates[tpl.id]![0]}</span>
                 <span className="block px-2.5 pb-2 text-xs text-muted-foreground">{t.looks[tpl.theme.look ?? "playful"]}</span>

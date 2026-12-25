@@ -4539,8 +4539,10 @@ this adds to it and closes its "image picker", "enquiry form", "multi-page" and 
   filled from facts the school already gave (name, branches, phones, classes, board). What we do not
   know is a `[bracket]` to fill in or a hidden section, **never an invented claim**. Changing style
   later keeps every word and photo.
-  A fourth look, `grand` (2026-12-25), carries the premium template Arcade: arched photo windows,
-  Marcellus headings, a see-through header, and its own sample pictures (`grand-1..6.svg`). An API
+  A fourth look, `grand` (2026-12-25), carries the premium template Skyline. It has its own section
+  components (`sections/grand-sections.tsx`, `grand-chrome.tsx`, `grand.css`): a full-screen photo,
+  very large type, colour blocks, cards that stack on scroll, and rendered sample pictures
+  (`skyline-1..6.webp`). A first try, Arcade (arches, carved lettering), was rejected as dated. An API
   older than this look refuses to save or publish it, so release the API before the web.
 - **Editing happens on the page.** Click words to type, hover a section to move, copy, hide or delete
   it. The draft saves itself, one save at a time, with undo and redo. Each save names the version it

@@ -2,7 +2,7 @@ import type { FacultySection, FaqSection, GallerySection, MessageSection, Testim
 
 import type { SectionProps } from "../context";
 import { DoodleBlob, DoodleFace } from "../decor";
-import { Arch, cycle, Photo, PRE, Section, SectionHeader, SOFT } from "../parts";
+import { cycle, Photo, PRE, Section, SectionHeader, SOFT } from "../parts";
 import { SiteImage } from "../site-image";
 import { GalleryGrid } from "./gallery-grid";
 
@@ -22,7 +22,6 @@ const initials = (name: string) =>
 
 export function FacultySectionView({ content, site, index }: SectionProps<FacultySection>) {
   const playful = site.look === "playful";
-  const grand = site.look === "grand";
   return (
     <Section site={site} index={index}>
       <SectionHeader site={site} title={content.title} subtitle={content.subtitle} />
@@ -41,7 +40,7 @@ export function FacultySectionView({ content, site, index }: SectionProps<Facult
                 </div>
               </div>
             ) : (
-              <div data-cpath={`members.${i}.imageUrl`} className={`aspect-[4/5] w-full overflow-hidden ${grand ? "site-arch-cut" : ""} bg-[color-mix(in_srgb,var(--site-primary)_10%,var(--site-surface))]`}>
+              <div data-cpath={`members.${i}.imageUrl`} className="aspect-[4/5] w-full overflow-hidden bg-[color-mix(in_srgb,var(--site-primary)_10%,var(--site-surface))]">
                 {m.imageUrl ? (
                   <SiteImage src={m.imageUrl} alt={m.name} width={480} height={600} sizes="(min-width: 1024px) 25vw, 50vw" className="h-full w-full object-cover" />
                 ) : (
@@ -49,7 +48,7 @@ export function FacultySectionView({ content, site, index }: SectionProps<Facult
                 )}
               </div>
             )}
-            <div className={playful ? "mt-5" : grand ? "pt-5" : "p-4 sm:p-5"}>
+            <div className={playful ? "mt-5" : "p-4 sm:p-5"}>
               <h3 data-cpath={`members.${i}.name`} className="site-heading text-lg">{m.name}</h3>
               <p data-cpath={`members.${i}.designation`} className="mt-1 text-sm font-semibold text-[var(--site-primary)]">{m.designation}</p>
               {m.qualification ? <p data-cpath={`members.${i}.qualification`} className={`mt-1 text-sm ${SOFT}`}>{m.qualification}</p> : null}
@@ -63,7 +62,7 @@ export function FacultySectionView({ content, site, index }: SectionProps<Facult
 
 export function FaqSectionView({ content, site, index }: SectionProps<FaqSection>) {
   return (
-    <Section site={site} index={index} alt narrow aside>
+    <Section site={site} index={index} alt narrow>
       <SectionHeader site={site} title={content.title} subtitle={content.subtitle} />
       <div className="mt-10 space-y-3">
         {content.items.map((item, i) => (
@@ -85,10 +84,10 @@ export function MessageSectionView({ content, site, index }: SectionProps<Messag
   return (
     <Section site={site} index={index} alt>
       <div className={`grid items-start gap-10 md:gap-14 ${photo ? "md:grid-cols-[minmax(0,320px)_1fr]" : "mx-auto max-w-3xl"}`}>
-        {photo && site.look === "grand" ? <Arch src={content.imageUrl!} alt={content.name} cpath="imageUrl" className="mx-auto w-[78%] max-w-[320px] md:w-full" /> : photo ? <Photo site={site} src={content.imageUrl} alt={content.name} i={2} cpath="imageUrl" className="site-tilt-l mx-auto w-full max-w-[320px]" imageClass="aspect-[4/5]" width={640} height={800} /> : null}
+        {photo ? <Photo site={site} src={content.imageUrl} alt={content.name} i={2} cpath="imageUrl" className="site-tilt-l mx-auto w-full max-w-[320px]" imageClass="aspect-[4/5]" width={640} height={800} /> : null}
         <div>
           <h2 data-cpath="title" className="site-heading text-3xl text-[var(--site-primary)] sm:text-4xl">{content.title}</h2>
-          <p data-cpath="body" className={`mt-5 max-w-[65ch] ${site.look === "grand" ? "text-lg leading-[1.8] sm:text-xl sm:leading-[1.75]" : "text-base leading-[1.75] sm:text-lg"} ${PRE} ${SOFT}`}>{content.body}</p>
+          <p data-cpath="body" className={`mt-5 max-w-[65ch] text-base leading-[1.75] sm:text-lg ${PRE} ${SOFT}`}>{content.body}</p>
           <p data-cpath="name" className="site-heading mt-7 text-xl">{content.name}</p>
           {content.designation ? <p data-cpath="designation" className={`mt-1 text-sm ${SOFT}`}>{content.designation}</p> : null}
         </div>

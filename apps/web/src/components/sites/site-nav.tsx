@@ -13,16 +13,14 @@ type NavSite = Omit<SiteCtx, "anchors"> & { anchors: string[] };
 /**
  * The header: an optional announcement line, a contact strip, then the menu.
  * The playful look floats a glass pill over the page; the others keep a solid
- * bar at the top. With `overlay` that bar starts see-through over the opening
- * photo and turns solid on scroll.
+ * bar at the top.
  */
-export function SiteNav({ chrome, nav, site: given, overlay = false }: { chrome: SiteChrome; nav: SiteLink[]; site: NavSite; overlay?: boolean }) {
+export function SiteNav({ chrome, nav, site: given }: { chrome: SiteChrome; nav: SiteLink[]; site: NavSite }) {
   const site = { ...given, anchors: new Set(given.anchors) };
   const t = siteWords(site.lang);
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const playful = site.look === "playful";
-  const clear = overlay && !scrolled && !open;
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -46,7 +44,7 @@ export function SiteNav({ chrome, nav, site: given, overlay = false }: { chrome:
     <a href={home} data-region="chrome" className="flex min-w-0 items-center gap-2.5">
       {chrome.logoUrl ? (
         <span data-cpath="logoUrl" className="shrink-0">
-          <SiteImage src={chrome.logoUrl} alt="" width={48} height={48} className={playful ? "size-10 rounded-full bg-white object-contain p-0.5" : `size-11 object-contain ${site.look === "grand" ? "rounded-full bg-white p-0.5" : ""}`} />
+          <SiteImage src={chrome.logoUrl} alt="" width={48} height={48} className={playful ? "size-10 rounded-full bg-white object-contain p-0.5" : "size-11 object-contain"} />
         </span>
       ) : null}
       <span className="min-w-0">
@@ -103,15 +101,13 @@ export function SiteNav({ chrome, nav, site: given, overlay = false }: { chrome:
           </div>
         </header>
       ) : (
-        <header className={`sticky top-0 z-50 ${overlay ? "h-0" : ""}`}>
-          <div className={`transition-[background-color,color,box-shadow] duration-300 ${clear ? "text-[var(--site-on-primary)]" : "bg-[var(--site-surface)] text-[var(--site-ink)]"} ${scrolled ? "shadow-[0_1px_0_rgba(0,0,0,0.08),0_8px_24px_rgba(0,0,0,0.06)]" : ""}`}>
+        <header className={`sticky top-0 z-50 bg-[var(--site-surface)] text-[var(--site-ink)] transition-shadow ${scrolled ? "shadow-[0_1px_0_rgba(0,0,0,0.08),0_8px_24px_rgba(0,0,0,0.06)]" : ""}`}>
           <nav aria-label={t.mainMenu} className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-4 py-3 md:px-6">
             {brand}
             <div data-region="nav" className="hidden items-center gap-6 lg:flex">{links}</div>
             {toggle}
           </nav>
           {menu}
-          </div>
         </header>
       )}
     </>
