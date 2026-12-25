@@ -15,7 +15,7 @@ import { dayShort, useSave } from "../staff-days/data";
 import { Frame } from "../staff-days/ready";
 import { Big, CardBox, Face, Hint, Line, Option, Pills, Refusal, Section, SmallButton, Strip, monthOnly } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
-import { groupOf, jobLine, usePayScope } from "./data";
+import { groupOf, sameNames, underName, usePayScope } from "./data";
 import type { PayPerson, PayWay } from "./data";
 import { EMPTY_ROW, ZERO, dueDate, lastCheck, paise, reasonFor, reasonOf, rowIsSet, rowProblem, rupees, shiftMonth, usualOf } from "./logic";
 import type { SetupRow } from "./logic";
@@ -65,6 +65,8 @@ function Run({ today, people, saved, isLocked }: { today: string; people: readon
   const wrong = typing.filter((p) => rows[p.staffId] && rowProblem(rows[p.staffId]!));
   const own = people.filter((p) => isLocked(p));
   const person = typing.find((p) => p.staffId === at);
+  const twins = sameNames(people);
+  const under = (p: PayPerson) => underName(p, twins.has(p.staffId));
 
   // Android's back button steps back inside the set-up before leaving it.
   useEffect(() => {
@@ -112,7 +114,7 @@ function Run({ today, people, saved, isLocked }: { today: string; people: readon
         <Section title={t.toType} right={c.people(toType.length)}>
           <CardBox>
             {toType.map((p, i) => (
-              <Line key={p.staffId} last={i === toType.length - 1} leading={<Face name={p.name} group={groupOf(p)} />} title={p.name} sub={jobLine(p)} right={<SmallButton tone="good" title={t.type} accessibilityLabel={`${t.type}, ${p.name}`} onPress={() => setAt(p.staffId)} testID={`type-${p.employeeCode}`} />} onPress={() => setAt(p.staffId)} />
+              <Line key={p.staffId} last={i === toType.length - 1} leading={<Face name={p.name} group={groupOf(p)} />} title={p.name} sub={under(p)} right={<SmallButton tone="good" title={t.type} accessibilityLabel={`${t.type}, ${p.name}`} onPress={() => setAt(p.staffId)} testID={`type-${p.employeeCode}`} />} onPress={() => setAt(p.staffId)} />
             ))}
           </CardBox>
         </Section>
@@ -129,7 +131,7 @@ function Run({ today, people, saved, isLocked }: { today: string; people: readon
                   last={i === typed.length - 1}
                   leading={<Face name={p.name} group={groupOf(p)} />}
                   title={p.name}
-                  sub={problem ? t.problem[problem] : lastCheck(row).state === "open" ? t.differs : jobLine(p)}
+                  sub={problem ? [under(p), t.problem[problem]].filter(Boolean).join(" · ") : lastCheck(row).state === "open" ? [under(p), t.differs].filter(Boolean).join(" · ") : under(p)}
                   subTone={problem ? colors.tone.critical.fg : lastCheck(row).state === "open" ? colors.tone.caution.fg : undefined}
                   right={<ThemedText variant="bodyStrong">{row.kind === "none" ? c.salaries.notPaid : rupees(row.amount)}</ThemedText>}
                   onPress={() => setAt(p.staffId)}
@@ -143,7 +145,7 @@ function Run({ today, people, saved, isLocked }: { today: string; people: readon
       ) : null}
       {own.length ? (
         <CardBox style={styles.own}>
-          <Line last leading={<Face name={own[0]!.name} group={groupOf(own[0]!)} />} title={own[0]!.name} sub={t.own} />
+          <Line last leading={<Face name={own[0]!.name} group={groupOf(own[0]!)} />} title={own[0]!.name} sub={[under(own[0]!), t.own].filter(Boolean).join(" · ")} />
         </CardBox>
       ) : null}
     </ScreenFrame>

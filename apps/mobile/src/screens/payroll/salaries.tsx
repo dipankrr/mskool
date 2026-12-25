@@ -13,10 +13,10 @@ import { spacing } from "../../theme/tokens";
 import { dayShort, matches, usePull } from "../staff-days/data";
 import { CardBox, Face, Hint, Line, Section } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
-import { byId, groupOf, jobLine, usePayScope } from "./data";
+import { byId, groupOf, sameNames, underName, usePayScope } from "./data";
 import type { PayPerson } from "./data";
 import { ZERO, paise, rupees } from "./logic";
-import { FIND_FROM, Find, MoneyEnd, MoneyHero } from "./parts";
+import { FIND_FROM, Find, MoneyEnd, Amount } from "./parts";
 import { PayrollReady } from "./ready";
 
 const t = c.salaries;
@@ -37,6 +37,8 @@ function Salaries() {
   const unset = people.filter((p) => !current.has(p.staffId) && !upcoming.has(p.staffId));
   const toSet = unset.filter((p) => matches(p, query));
   const shown = people.filter((p) => !unset.includes(p) && matches(p, query));
+  const twins = sameNames(people);
+  const under = (p: PayPerson) => underName(p, twins.has(p.staffId));
   const canSet = (p: PayPerson) => can.manage && !isLocked(p);
   const monthly = people.reduce((n, p) => {
     const s = current.get(p.staffId);
@@ -57,7 +59,7 @@ function Salaries() {
         )
       ) : (
         <>
-          <MoneyHero kicker={t.total} value={rupees(monthly)} sub={daily ? t.daily : c.people(people.length - unset.length)} />
+          <Amount label={t.total} value={rupees(monthly)} sub={daily ? t.daily : c.people(people.length - unset.length)} />
           {people.length > FIND_FROM ? <Find value={query} onChange={setQuery} testID="find-salary" /> : null}
           {toSet.length ? (
             <Section title={t.unset} right={String(toSet.length)}>
@@ -68,7 +70,7 @@ function Salaries() {
                     last={i === toSet.length - 1}
                     leading={<Face name={p.name} group={groupOf(p)} />}
                     title={p.name}
-                    sub={jobLine(p)}
+                    sub={under(p)}
                     right={
                       canSet(p) ? (
                         <ThemedText variant="bodyStrong" color={colors.accentDeep}>
@@ -95,7 +97,7 @@ function Salaries() {
                       last={i === shown.length - 1}
                       leading={<Face name={p.name} group={groupOf(p)} />}
                       title={p.name}
-                      sub={next ? t.from(rupees(next.amount), dayShort(next.effectiveFrom)) : jobLine(p)}
+                      sub={[under(p), next ? t.from(rupees(next.amount), dayShort(next.effectiveFrom)) : null].filter(Boolean).join(" · ")}
                       subTone={next ? colors.accentDeep : undefined}
                       right={s && s.payKind !== "none" ? <MoneyEnd amount={rupees(s.amount)} word={s.payKind === "daily" ? t.aDay : null} /> : s ? <ThemedText variant="meta">{t.notPaid}</ThemedText> : undefined}
                       onPress={() => router.push({ pathname: "/payroll/salary", params: { staffId: p.staffId } })}

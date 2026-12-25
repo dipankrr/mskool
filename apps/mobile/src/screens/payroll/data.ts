@@ -81,6 +81,20 @@ export function useDocument() {
 }
 
 export const groupOf = (p: Pick<PayPerson, "teaching">) => (p.teaching ? ("teaching" as const) : ("office" as const));
+/** Under a name in a list: that they left, and which one they are when two share a name. Never the job. */
+export const underName = (p: PayPerson, twin = false) => [p.leftOn ? c.left(dayShort(p.leftOn)) : null, twin ? p.employeeCode : null].filter(Boolean).join(" · ") || null;
+
+/** People in this list whose name someone else in it has too. Paying the wrong one is real money. */
+export function sameNames(people: Iterable<Pick<PayPerson, "staffId" | "name">>): ReadonlySet<string> {
+  const byName = new Map<string, string[]>();
+  for (const p of people) {
+    const key = p.name.trim().toLowerCase();
+    byName.set(key, [...(byName.get(key) ?? []), p.staffId]);
+  }
+  return new Set([...byName.values()].filter((ids) => ids.length > 1).flat());
+}
+
+/** For a page about one person. */
 export const jobLine = (p: PayPerson) => (p.leftOn ? c.left(dayShort(p.leftOn)) : (p.designation ?? p.employeeCode));
 export const byId = <T extends { staffId: string }>(rows: readonly T[]): Map<string, T> => new Map(rows.map((r) => [r.staffId, r]));
 

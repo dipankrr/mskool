@@ -11,12 +11,13 @@ import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
 import { firstName, useSave, usePull } from "../staff-days/data";
 import { Big, CardBox, Face, GROUP_HUE, Hint, Line, Refusal, Section, Sheet, SmallButton, Strip, Tile } from "../staff-days/ui";
+import { areaCopy as a } from "./area-copy";
 import { payrollCopy as c } from "./copy";
-import { byId, dueTarget, groupOf, monthAndYear, usePayScope } from "./data";
+import { byId, dueTarget, groupOf, monthAndYear, sameNames, underName, usePayScope } from "./data";
 import type { PayDue, PayPerson } from "./data";
 import { ZERO, paise, rupees, sum } from "./logic";
 import { openSlip } from "./month";
-import { MoneyEnd, MoneyHero, Under, perPerson } from "./parts";
+import { MoneyEnd, Amount, Under, perPerson } from "./parts";
 import { PayrollReady } from "./ready";
 import type { PayReady } from "./ready";
 import { PaySheet, ReasonSheet } from "./sheets";
@@ -40,6 +41,7 @@ function Due({ info }: { info: PayReady }) {
   const dues = page.data?.dues ?? [];
   const people = byId(page.data?.people ?? []);
   const groups = perPerson(dues);
+  const twins = sameNames(groups.flatMap((g): PayPerson | never[] => people.get(g.staffId) ?? []));
   const held = sum(dues.filter((d) => d.held).map((d) => d.left));
   const total = sum(dues.map((d) => d.left));
   const owe = page.data ? paise(page.data.advancesOwed) : ZERO;
@@ -68,12 +70,12 @@ function Due({ info }: { info: PayReady }) {
         <>
           {dues.length ? (
             <>
-              <MoneyHero
-                look="due"
-                kicker={t.title}
+              <Amount
+                tone="due"
+                label={a.dueSum}
                 value={rupees(total)}
-                sub={t.sub(new Set(dues.map((d) => d.staffId)).size)}
-                figures={
+                sub={a.dueSub(groups.length)}
+                rows={
                   held > ZERO
                     ? [
                         { key: "now", value: rupees(total - held), label: t.now },
@@ -90,6 +92,7 @@ function Due({ info }: { info: PayReady }) {
                     const many = g.rows.length > 1;
                     // What is on hold can't be paid, so the total is a button only when all of it can.
                     const payAll = can.pay && !g.rows.some((d) => d.held);
+                    const under = p ? underName(p, twins.has(p.staffId)) : null;
                     const face = <Face name={p?.name ?? "?"} group={p ? groupOf(p) : "office"} />;
                     return (
                       <Fragment key={g.staffId}>
@@ -97,6 +100,7 @@ function Due({ info }: { info: PayReady }) {
                           <Line
                             leading={face}
                             title={p?.name ?? ""}
+                            sub={under}
                             right={<MoneyEnd amount={rupees(sum(g.rows.map((d) => d.left)))} word={payAll ? t.payEach : null} tone={colors.accentDeep} />}
                             onPress={payAll ? () => setOpen({ kind: "all", due: g.rows[0]! }) : undefined}
                             testID={`due-all-${p?.employeeCode}`}
@@ -108,7 +112,7 @@ function Due({ info }: { info: PayReady }) {
                             last={n === groups.length - 1 && i === g.rows.length - 1}
                             leading={many ? <Under /> : face}
                             title={many ? dueName(d) : (p?.name ?? "")}
-                            sub={many ? dueMore(d) : [dueName(d), dueMore(d)].filter(Boolean).join(", ")}
+                            sub={many ? dueMore(d) : [under, dueName(d), dueMore(d)].filter(Boolean).join(" · ")}
                             right={<MoneyEnd amount={rupees(d.left)} word={d.held ? c.status.held : can.pay ? t.payOne : null} tone={d.held ? colors.muted : colors.accentDeep} />}
                             onPress={() => setOpen({ kind: "one", due: d })}
                             testID={`due-${p?.employeeCode}`}

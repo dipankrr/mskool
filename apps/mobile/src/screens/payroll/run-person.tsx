@@ -8,42 +8,54 @@ import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
 import { dayShort, useSave } from "../staff-days/data";
-import { Big, CardBox, Hint, Line, Refusal, Section, SmallButton, Strip, monthOnly } from "../staff-days/ui";
+import { Big, CardBox, Hint, Line, Refusal, SmallButton, StepBar, Strip, monthOnly } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
-import { jobLine, usePayScope } from "./data";
+import { usePayScope } from "./data";
 import type { PayMonth, SlipDetail, SlipLike } from "./data";
 import { ZERO, noteLine, paise, rupees, signedRupees, sum } from "./logic";
-import { MoneyHero } from "./parts";
-import { runRows } from "./run-logic";
-import { DayStrip } from "./run-parts";
+import { monthCopy } from "./month-copy";
+import { Amount } from "./parts";
+import { draftGroups, runRows, usualOf } from "./run-logic";
+import { DayStrip, PayRow, PayRule, titleNote, useMonthBefore } from "./run-parts";
 import { AdvanceNowSheet, DaysSheet, HoldDraftSheet, LineSheet, SuspendedPaySheet, useAnswer } from "./run-sheets";
-import { whyOf } from "./run-words";
 
 const t = c.person;
+const m = monthCopy.person;
 type Open = "line" | "hold" | "advance" | "days" | "suspended" | null;
 
 /**
  * One person in a draft (frames 32 and 33): what they get, how it is made up
- * line by line, and everything that can still change it. "Next person" walks the list
- * in the order the month shows it, so a whole draft is checked without going back.
+ * line by line, and everything that can still change it. The arrows and "Next person" walk
+ * the list in the order the month shows it, so a whole draft is checked without going back.
  */
-export function RunPerson({ data, staffId, pull }: { data: PayMonth; staffId: string; pull: { refreshing: boolean; onRefresh: () => void } }) {
+export function RunPerson({ data, staffId, ask, pull }: { data: PayMonth; staffId: string; ask?: string; pull: { refreshing: boolean; onRefresh: () => void } }) {
   const { scope, can, isLocked } = usePayScope();
-  const [open, setOpen] = useState<Open>(null);
+  const before = useMonthBefore(data);
+  const [open, setOpen] = useState<Open>(() => {
+    // The month's own button leads here with its question already up, for whoever may answer it.
+    const found = data.draft?.people.find((p) => p.staffId === staffId);
+    const allowed = can.manage && !isLocked(data.people.find((p) => p.staffId === staffId));
+    return allowed && ((ask === "days" && found?.problem === "needs_days") || (ask === "suspended" && found?.problem === "suspended")) ? ask : null;
+  });
   const removeLine = trpc.payroll.draft.removeLine.useMutation();
   const finalise = trpc.payroll.draft.finalisePerson.useMutation();
   const { pending, error, save } = useSave();
   const release = useAnswer();
-  const rows = runRows(data);
+  const usual = usualOf(data, before);
+  const groups = draftGroups(runRows(data).filter((r) => r.draft), usual);
+  const rows = data.added ? [...groups.held, ...groups.fix, ...groups.different, ...groups.same] : [...groups.fix, ...groups.different, ...groups.same, ...groups.held];
   const at = rows.findIndex((r) => r.staffId === staffId);
   const row = rows[at];
   if (!row?.draft) return null;
   const { person, slip, draft, held } = row;
   const { month } = data;
   const mine = can.manage && !isLocked(person);
-  const next = rows.slice(at + 1).find((r) => r.draft);
+  const [previous, next] = [rows[at - 1], rows[at + 1]];
+  const goTo = (r: typeof next) => (r ? () => router.setParams({ staffId: r.staffId }) : null);
+  const { raisedOn = null, was = null } = usual.get(staffId) ?? {};
   const detail = slip?.detail ?? null;
   const problem = draft.problem;
+  const untrusted = problem === "short" || problem === "mismatch";
   const close = () => setOpen(null);
   const typedDays = data.draft?.unpaidFrom === "typed" || draft.typedDays !== null;
   const earlier = data.earlier.find((e) => e.staffId === staffId);
@@ -60,7 +72,7 @@ export function RunPerson({ data, staffId, pull }: { data: PayMonth; staffId: st
     ) : data.added && slip && !problem && can.pay && !isLocked(person) ? (
       <Big title={t.finalise} icon="lock" loading={pending} onPress={() => void save(() => finalise.mutateAsync({ ...scope, staffId, month }))} testID="person-go" />
     ) : (
-      <Big title={next ? t.next : t.done} tone="plain" onPress={() => (next ? router.setParams({ staffId: next.staffId }) : router.back())} testID="person-next" />
+      <Big title={next ? t.next : t.done} tone="plain" onPress={goTo(next) ?? (() => router.back())} testID="person-next" />
     );
 
   // An advance someone owes always has its line, at ₹0 when this month skips it.
@@ -74,7 +86,7 @@ export function RunPerson({ data, staffId, pull }: { data: PayMonth; staffId: st
     <ScreenFrame
       key={staffId}
       title={person.name}
-      meta={jobLine(person)}
+      meta={titleNote(person)}
       titleInTopRow
       compactTitle
       backAccessibilityLabel={c.back}
@@ -82,13 +94,16 @@ export function RunPerson({ data, staffId, pull }: { data: PayMonth; staffId: st
       footerVariant="floating"
       footer={go}
     >
-      {slip && problem !== "short" && problem !== "mismatch" ? (
-        <MoneyHero
-          kicker={held !== null ? `${monthOnly(month)} · ${c.status.held}` : data.added ? `${monthOnly(month)} · ${c.run.why.notFinal}` : c.run.draft(monthOnly(month))}
-          value={rupees(slip.net)}
-          sub={held === null && !data.added ? whyOf(row, data.usual.find((u) => u.staffId === staffId)?.raisedOn) : null}
-          testID="person-hero"
-        />
+      {rows.length > 1 ? <StepBar label={m.place(at + 1, rows.length)} previous={m.before} next={m.after} onPrevious={goTo(previous)} onNext={goTo(next)} /> : null}
+      {slip && !untrusted ? (
+        <View style={styles.top}>
+          <Amount
+            label={held !== null ? `${monthOnly(month)} · ${c.status.held}` : data.added ? `${monthOnly(month)} · ${c.run.why.notFinal}` : m.gets(monthOnly(month))}
+            value={rupees(slip.net)}
+            sub={raisedOn || was ? noteLine([monthCopy.newSalary(raisedOn && dayShort(raisedOn), was && rupees(was))]) : null}
+            testID="person-hero"
+          />
+        </View>
       ) : null}
       {held !== null ? (
         <CardBox style={styles.pad}>
@@ -106,51 +121,49 @@ export function RunPerson({ data, staffId, pull }: { data: PayMonth; staffId: st
 
       {detail && slip ? (
         <>
-          <Section title={c.run.earned} right={rupees(sum(detail.earnings.map((l) => l.amount)))}>
-            <CardBox>
-              {detail.earnings.map((l, i) => {
-                const line = oneTime(l.label, paise(l.amount));
-                return <Line key={i} last={i === detail.earnings.length - 1} title={l.label} lines={2} sub={l.note} right={<LineEnd amount={signedRupees(l.amount)} cut={paise(l.amount) < ZERO}>{line ? removable(line.id, l.label) : null}</LineEnd>} />;
-              })}
-            </CardBox>
-          </Section>
-          {detail.deductions.length ? (
-            <Section title={c.run.off} right={rupees(sum(detail.deductions.map((l) => l.amount)))}>
-              <CardBox>
-                {detail.deductions.map((l, i) => {
-                  const advance = l.label === c.slip.advance;
-                  const line = advance ? undefined : oneTime(l.label, -paise(l.amount));
-                  return (
-                    <Line
-                      key={i}
-                      last={i === detail.deductions.length - 1}
-                      title={l.label}
-                      lines={2}
-                      sub={l.note}
-                      right={
-                        <LineEnd amount={signedRupees(-paise(l.amount))} cut={paise(l.amount) > ZERO}>
-                          {advance && mine ? <SmallButton title={t.change} accessibilityLabel={`${t.change}, ${l.label}`} onPress={() => setOpen("advance")} testID="change-advance" /> : line ? removable(line.id, l.label) : null}
-                        </LineEnd>
-                      }
-                    />
-                  );
-                })}
-              </CardBox>
-            </Section>
-          ) : null}
-          <Days
-            slip={slip}
-            detail={detail}
-            edit={mine && typedDays ? <SmallButton title={t.change} accessibilityLabel={`${t.change}, ${draft.rate ? c.typeDays.worked : c.typeDays.unpaid}`} onPress={() => setOpen("days")} testID="type-days" /> : null}
-            onRegister={detail.strip ? () => router.push({ pathname: "/staff-days/person", params: { staffId, month } }) : undefined}
-          />
+          <CardBox style={styles.sum}>
+            {detail.earnings.map((l, i) => {
+              const line = oneTime(l.label, paise(l.amount));
+              return <PayRow key={i} label={l.label} under={l.note} value={signedRupees(l.amount)} valueTone={paise(l.amount) < ZERO ? colors.tone.critical.fg : undefined} action={line ? removable(line.id, l.label) : null} />;
+            })}
+            {detail.earnings.length > 1 || detail.deductions.length ? <PayRow strong label={c.run.earned} value={rupees(sum(detail.earnings.map((l) => l.amount)))} /> : null}
+            {detail.deductions.length ? <PayRule /> : null}
+            {detail.deductions.map((l, i) => {
+              const advance = l.label === c.slip.advance;
+              const line = advance ? undefined : oneTime(l.label, -paise(l.amount));
+              return (
+                <PayRow
+                  key={i}
+                  label={l.label}
+                  under={l.note}
+                  value={signedRupees(-paise(l.amount))}
+                  action={advance && mine ? <SmallButton title={t.change} accessibilityLabel={`${t.change}, ${l.label}`} onPress={() => setOpen("advance")} testID="change-advance" /> : line ? removable(line.id, l.label) : null}
+                />
+              );
+            })}
+            {detail.deductions.length > 1 ? <PayRow strong label={c.run.off} value={signedRupees(-sum(detail.deductions.map((l) => l.amount)))} /> : null}
+            {untrusted ? null : (
+              <>
+                <PayRule />
+                <PayRow strong label={m.toPay} value={rupees(slip.net)} />
+              </>
+            )}
+          </CardBox>
+          <Days slip={slip} detail={detail} onRegister={detail.strip ? () => router.push({ pathname: "/staff-days/person", params: { staffId, month } }) : undefined} />
         </>
       ) : null}
       <Refusal text={error ?? release.error} />
       {isLocked(person) && can.manage ? <Hint>{c.slip.own}</Hint> : null}
 
       <CardBox style={styles.links}>
-        {mine && slip ? <Line title={t.oneTime} sub={t.oneTimeSub} onPress={() => setOpen("line")} testID="add-line" /> : null}
+        {mine && typedDays && slip && detail ? (
+          <Line
+            title={draft.rate ? c.typeDays.worked : c.typeDays.unpaid}
+            sub={c.days(draft.rate ? slip.days : detail.unpaid)}
+            right={<SmallButton title={t.change} accessibilityLabel={`${t.change}, ${draft.rate ? c.typeDays.worked : c.typeDays.unpaid}`} onPress={() => setOpen("days")} testID="type-days" />}
+          />
+        ) : null}
+        {mine && slip ? <Line title={m.oneTime} sub={m.oneTimeSub} onPress={() => setOpen("line")} testID="add-line" /> : null}
         {mine && slip && person.suspended && problem !== "suspended" ? <Line title={t.suspendedPay} onPress={() => setOpen("suspended")} testID="suspended" /> : null}
         {mine && held === null && !data.added ? <Line title={t.hold} sub={c.draftHold.sub} onPress={() => setOpen("hold")} testID="person-hold" /> : null}
         {person.leftOn ? <Line title={t.settle} onPress={() => router.push({ pathname: "/payroll/settlement", params: { staffId } })} testID="open-settlement" /> : null}
@@ -167,59 +180,45 @@ export function RunPerson({ data, staffId, pull }: { data: PayMonth; staffId: st
   );
 }
 
-/** The days behind the pay: one row, and each day in its own square where attendance has them. */
-export function Days({ slip, detail, edit, onRegister }: { slip: SlipLike; detail: SlipDetail; edit?: React.ReactNode; onRegister?: () => void }) {
+/** The days behind the pay in one line, and each day in its own square where attendance has them. */
+export function Days({ slip, detail, onRegister }: { slip: SlipLike; detail: SlipDetail; onRegister?: () => void }) {
   const daily = slip.payKind === "daily";
+  const worked = daily ? slip.days : detail.worked;
   const facts = noteLine([
-    !daily && detail.worked !== null ? c.run.why.typedDays(detail.worked) : null,
-    daily && detail.unpaid ? c.run.why.unpaid(detail.unpaid) : null,
+    worked !== null ? c.run.why.typedDays(worked) : null,
     detail.paidLeave ? t.paidLeave(detail.paidLeave) : null,
+    detail.unpaid ? c.run.why.unpaid(detail.unpaid) : daily ? null : m.noUnpaid,
     detail.late ? t.late(detail.late) : null,
   ]);
   return (
     <CardBox style={styles.days}>
-      <Line
-        last={!detail.strip && !onRegister}
-        title={daily ? c.typeDays.worked : c.typeDays.unpaid}
-        lines={2}
-        sub={facts}
-        right={
-          <View style={styles.daysEnd}>
-            <ThemedText variant="bodyStrong" color={!daily && detail.unpaid ? colors.tone.critical.fg : undefined}>
-              {c.days(daily ? slip.days : detail.unpaid)}
-            </ThemedText>
-            {edit}
-          </View>
-        }
-      />
+      {facts ? (
+        <ThemedText variant="meta" style={styles.facts}>
+          {facts}
+        </ThemedText>
+      ) : null}
       {detail.strip ? (
         <View style={styles.strip}>
           <DayStrip strip={detail.strip} />
         </View>
       ) : null}
-      {onRegister ? <Line last title={t.attendance} onPress={onRegister} testID="see-attendance" /> : null}
+      {onRegister ? (
+        <View style={styles.register}>
+          <Line last title={t.attendance} onPress={onRegister} testID="see-attendance" />
+        </View>
+      ) : null}
     </CardBox>
-  );
-}
-
-function LineEnd({ amount, cut, children }: { amount: string; cut?: boolean; children?: React.ReactNode }) {
-  return (
-    <View style={styles.end}>
-      <ThemedText variant="bodyStrong" color={cut ? colors.tone.critical.fg : undefined} style={styles.amount}>
-        {amount}
-      </ThemedText>
-      {children}
-    </View>
   );
 }
 
 const styles = StyleSheet.create({
   pad: { padding: spacing.lg, marginTop: spacing.md },
   acts: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.md },
-  days: { marginTop: spacing.xl },
-  daysEnd: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  strip: { padding: spacing.md },
-  end: { alignItems: "flex-end", gap: spacing.xs },
-  amount: { fontVariant: ["tabular-nums"] },
-  links: { marginTop: spacing.xl },
+  top: { marginTop: spacing.md },
+  sum: { marginTop: spacing.lg, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  days: { marginTop: spacing.md },
+  facts: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
+  strip: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
+  register: { borderTopWidth: 1, borderTopColor: colors.hairline },
+  links: { marginTop: spacing.md },
 });

@@ -15,7 +15,7 @@ import { payrollCopy as c } from "./copy";
 import { monthAndYear, useDocument, usePayScope } from "./data";
 import type { MySalary } from "./data";
 import { ZERO, noteLine, paise, rupees } from "./logic";
-import { HeroGo, MoneyEnd, MoneyHero } from "./parts";
+import { AmountGo, MoneyEnd, Amount } from "./parts";
 import { SlipLines } from "./slip";
 
 const t = c.mine;
@@ -112,22 +112,22 @@ function Newest({ month, onOpen }: { month: MyMonth; onOpen: () => void }) {
   const partly = paise(slip.paid) > ZERO && paise(slip.left) > ZERO;
   const nonePaid = paise(slip.paid) <= ZERO && paise(slip.left) > ZERO;
   return (
-    <MoneyHero
-      kicker={monthOnly(month.month)}
+    <Amount
+      label={`${monthOnly(month.month)} pay`}
       value={rupees(slip.net)}
       sub={[noteOf(month), paise(slip.left) <= ZERO && last ? t.paidOn(dayShort(last.paidOn), c.modeShort[last.mode].toLowerCase()) : nonePaid ? t.notPaid : null].filter(Boolean).join(" · ")}
-      figures={
+      rows={
         partly
           ? [
               { key: "paid", value: rupees(slip.paid), label: t.paid },
-              { key: "left", value: rupees(slip.left), label: t.toCome },
+              { key: "left", value: rupees(slip.left), label: t.toCome, tone: "due" },
             ]
           : []
       }
       testID="my-newest"
     >
-      <HeroGo title={t.open} onPress={onOpen} testID="my-open" />
-    </MoneyHero>
+      <AmountGo title={t.open} onPress={onOpen} testID="my-open" />
+    </Amount>
   );
 }
 

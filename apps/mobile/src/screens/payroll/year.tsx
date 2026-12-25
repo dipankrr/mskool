@@ -14,8 +14,8 @@ import { spacing } from "../../theme/tokens";
 import { usePull } from "../staff-days/data";
 import { CardBox, Face, Line, Section, StepBar, monthOnly } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
-import { byId, groupOf, monthAndYear, usePayScope } from "./data";
-import type { PaySlip } from "./data";
+import { byId, groupOf, monthAndYear, sameNames, underName, usePayScope } from "./data";
+import type { PayPerson, PaySlip } from "./data";
 import { ZERO, monthsOfYear, paise, rupees, sum } from "./logic";
 import { MoneyEnd } from "./parts";
 import { PayrollReady } from "./ready";
@@ -68,6 +68,7 @@ function Year({ info }: { info: PayReady }) {
     .filter((r) => r.person)
     .sort((a, b) => a.person!.name.localeCompare(b.person!.name));
 
+  const twins = sameNames(rows.map((r): PayPerson => r.person!));
   return (
     <ScreenFrame title={t.title} titleInTopRow compactTitle backAccessibilityLabel={c.back} {...pull}>
       {!data ? (
@@ -149,7 +150,7 @@ function Year({ info }: { info: PayReady }) {
                       last={i === rows.length - 1}
                       leading={<Face name={r.person!.name} group={groupOf(r.person!)} />}
                       title={r.person!.name}
-                      sub={[t.count(r.slips.length), unpaid ? t.unpaid(unpaid) : null].filter(Boolean).join(" · ")}
+                      sub={[underName(r.person!, twins.has(r.person!.staffId)), t.count(r.slips.length), unpaid ? t.unpaid(unpaid) : null].filter(Boolean).join(" · ")}
                       right={<MoneyEnd amount={rupees(netOf(r.slips))} word={left === ZERO ? null : left === netOf(r.slips) ? t.nonePaid : t.due(rupees(left))} />}
                       onPress={() => router.push({ pathname: "/payroll/salary", params: { staffId: r.person!.staffId } })}
                       testID={`year-person-${r.person!.employeeCode}`}

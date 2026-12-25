@@ -12,10 +12,10 @@ import { usePull } from "../staff-days/data";
 import { CardBox, Face, Line, Section } from "../staff-days/ui";
 import { AdvanceProgress, AdvanceSheet, advanceLine, givenLine } from "./advance-sheet";
 import { payrollCopy as c } from "./copy";
-import { byId, groupOf, usePayScope } from "./data";
-import type { PayAdvance } from "./data";
+import { byId, groupOf, sameNames, underName, usePayScope } from "./data";
+import type { PayAdvance, PayPerson } from "./data";
 import { ZERO, paise, rupees, sum } from "./logic";
-import { MoneyEnd, MoneyHero, Under, perPerson } from "./parts";
+import { MoneyEnd, Amount, Under, perPerson } from "./parts";
 import { PayrollReady } from "./ready";
 import type { PayReady } from "./ready";
 
@@ -37,6 +37,8 @@ function Advances({ info }: { info: PayReady }) {
   const done = all.filter((a) => paise(a.owed) <= ZERO);
   const person = open ? people.get(open.staffId) : undefined;
   const groups = perPerson(owing);
+  const twins = sameNames(perPerson(all).flatMap((g): PayPerson | never[] => people.get(g.staffId) ?? []));
+  const under = (p: PayPerson | undefined) => (p ? underName(p, twins.has(p.staffId)) : null);
   const nextMonth = page.data?.nextMonth ?? info.nextMonth.month;
   return (
     <ScreenFrame
@@ -60,7 +62,7 @@ function Advances({ info }: { info: PayReady }) {
         <>
           {owing.length ? (
             <>
-              <MoneyHero kicker={t.hero} value={rupees(sum(owing.map((a) => a.owed)))} sub={t.heroSub(new Set(owing.map((a) => a.staffId)).size)} />
+              <Amount label={t.hero} value={rupees(sum(owing.map((a) => a.owed)))} sub={t.heroSub(new Set(owing.map((a) => a.staffId)).size)} />
               <Section title={t.open}>
                 <CardBox>
                   {groups.map((g, n) => {
@@ -69,13 +71,14 @@ function Advances({ info }: { info: PayReady }) {
                     const face = <Face name={p?.name ?? "?"} group={p ? groupOf(p) : "office"} />;
                     return (
                       <Fragment key={g.staffId}>
-                        {many ? <Line leading={face} title={p?.name ?? ""} sub={t.count(g.rows.length)} right={<MoneyEnd amount={rupees(sum(g.rows.map((a) => a.owed)))} />} /> : null}
+                        {many ? <Line leading={face} title={p?.name ?? ""} sub={[under(p), t.count(g.rows.length)].filter(Boolean).join(" · ")} right={<MoneyEnd amount={rupees(sum(g.rows.map((a) => a.owed)))} />} /> : null}
                         {g.rows.map((a, i) => (
                           <Line
                             key={a.id}
                             last={n === groups.length - 1 && i === g.rows.length - 1}
                             leading={many ? <Under /> : face}
                             title={many ? givenLine(a) : (p?.name ?? "")}
+                            sub={many ? null : under(p)}
                             lines={many ? 2 : 1}
                             below={<AdvanceProgress advance={a} nextMonth={p?.leftOn ? null : nextMonth} />}
                             right={<MoneyEnd amount={rupees(a.owed)} />}
@@ -103,7 +106,7 @@ function Advances({ info }: { info: PayReady }) {
                       last={i === done.length - 1}
                       leading={<Face name={p?.name ?? "?"} group={p ? groupOf(p) : "office"} />}
                       title={p?.name ?? ""}
-                      sub={advanceLine(a)}
+                      sub={[under(p), advanceLine(a)].filter(Boolean).join(" · ")}
                       right={<MoneyEnd amount={rupees(a.amount)} />}
                       onPress={() => setOpen(a)}
                       testID={`advance-${p?.employeeCode}`}

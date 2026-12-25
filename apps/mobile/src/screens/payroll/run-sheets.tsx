@@ -11,7 +11,7 @@ import { radius, spacing } from "../../theme/tokens";
 import { firstName, useSave } from "../staff-days/data";
 import { Big, Face, Field, Hint, Label, Line, Option, Pills, Refusal, Section, Sheet, SmallButton, monthOnly } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
-import { groupOf, jobLine, usePayScope } from "./data";
+import { groupOf, sameNames, underName, usePayScope } from "./data";
 import type { DraftPerson, PayDraft, PayMonth, PayPerson } from "./data";
 import { ZERO, paise, payForDays, readHalves, rupees, signedRupees, sum, wire } from "./logic";
 import { fewNames } from "./run-logic";
@@ -91,6 +91,7 @@ export function WrongSheet({ data, isLocked, onClose }: { data: PayMonth; isLock
   const [who, setWho] = useState<PayPerson | null>(null);
   const finalised = new Set(data.slips.filter((s) => !s.held).map((s) => s.staffId));
   const people = data.people.filter((p) => finalised.has(p.staffId) && !isLocked(p)).sort((a, b) => a.name.localeCompare(b.name));
+  const twins = sameNames(people);
   if (who && next) return <LineSheet person={who} month={next} fixes={data.month} onClose={onClose} />;
   return (
     <Sheet
@@ -109,7 +110,7 @@ export function WrongSheet({ data, isLocked, onClose }: { data: PayMonth; isLock
         <Section title={t.pick}>
           <View style={styles.list}>
             {people.map((p, i) => (
-              <Line key={p.staffId} last={i === people.length - 1} leading={<Face name={p.name} group={groupOf(p)} />} title={p.name} sub={jobLine(p)} onPress={() => setWho(p)} testID={`wrong-${p.employeeCode}`} />
+              <Line key={p.staffId} last={i === people.length - 1} leading={<Face name={p.name} group={groupOf(p)} />} title={p.name} sub={underName(p, twins.has(p.staffId))} onPress={() => setWho(p)} testID={`wrong-${p.employeeCode}`} />
             ))}
           </View>
         </Section>
@@ -257,6 +258,7 @@ export function WaitingLines({ next, people, isLocked }: { next: NonNullable<Pay
   const { scope, can } = usePayScope();
   const remove = trpc.payroll.draft.removeLine.useMutation();
   const { pending, error, save } = useSave();
+  const twins = sameNames([...new Set(next.lines.map((l) => l.staffId))].flatMap((id): PayPerson | never[] => people.get(id) ?? []));
   return (
     <>
       <Fold title={c.run.waiting(monthOnly(next.month))} sub={c.people(new Set(next.lines.map((l) => l.staffId)).size)} amount={signedRupees(sum(next.lines.map((l) => l.amount)), true)} testID="waiting-lines">
@@ -267,7 +269,7 @@ export function WaitingLines({ next, people, isLocked }: { next: NonNullable<Pay
               key={l.id}
               last={i === next.lines.length - 1}
               title={person?.name ?? ""}
-              sub={`${l.label}, ${signedRupees(l.amount, true)}`}
+              sub={[person && twins.has(person.staffId) ? person.employeeCode : null, `${l.label}, ${signedRupees(l.amount, true)}`].filter(Boolean).join(" · ")}
               right={can.manage && !isLocked(person) ? <SmallButton title={c.person.remove} disabled={pending} onPress={() => void save(() => remove.mutateAsync({ ...scope, lineId: l.id }))} accessibilityLabel={`${c.person.remove} ${l.label}, ${person?.name ?? ""}`} testID="remove-line" /> : null}
             />
           );
