@@ -11,7 +11,7 @@ import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
 import { dayShort, usePull } from "../staff-days/data";
 import { Big, CardBox, Face, Figures, Hint, Line, Section, SmallButton, Strip } from "../staff-days/ui";
-import { AdvanceSheet, advanceLine } from "./advance-sheet";
+import { AdvanceProgress, AdvanceSheet, advanceLine, givenLine } from "./advance-sheet";
 import { payrollCopy as c } from "./copy";
 import { dueTarget, groupOf, jobLine, monthAndYear, payable, slipTarget, usePayScope } from "./data";
 import type { PayAdvance, PersonPage } from "./data";
@@ -56,6 +56,8 @@ function Salary({ info, page, refreshing, onRefresh }: { info: PayReady; page: P
   const owed = sum(advances.map((a) => a.owed));
   const due = sum([...dues.map((d) => d.left), ...latest.map((s) => s.left)]);
   const canEdit = can.manage && !isLocked(person);
+  const quiet = (amount: bigint) => (amount > ZERO ? undefined : colors.muted);
+  const year = sum(slips.filter((s) => months.has(s.month)).map((s) => s.net));
   const form = () => router.push({ pathname: "/payroll/salary-form", params: { staffId: person.staffId } });
 
   return (
@@ -97,25 +99,38 @@ function Salary({ info, page, refreshing, onRefresh }: { info: PayReady; page: P
       {isLocked(person) && can.manage ? <Hint>{c.slip.own}</Hint> : null}
       {person.leftOn ? <Strip tone="neutral" icon="leave" text={t.leftNote(dayShort(person.leftOn))} /> : null}
       {person.leftOn && (info.settings.way === "full" || slips.some((s) => s.detail)) ? (
-        <View style={styles.acts}>
-          <SmallButton title={c.settlement.open} icon="document" onPress={() => router.push({ pathname: "/payroll/settlement", params: { staffId: person.staffId } })} testID="salary-settlement" />
-        </View>
+        <CardBox style={styles.gap}>
+          <Line last title={c.settlement.open} onPress={() => router.push({ pathname: "/payroll/settlement", params: { staffId: person.staffId } })} testID="salary-settlement" />
+        </CardBox>
       ) : null}
       <Figures
         style={styles.gap}
         items={[
-          { key: "year", value: rupees(sum(slips.filter((s) => months.has(s.month)).map((s) => s.net))), label: t.thisYear },
-          { key: "due", value: rupees(due), label: t.due, tone: due > ZERO ? colors.tone.caution.fg : undefined },
-          { key: "advance", value: rupees(owed), label: t.advance },
+          { key: "due", value: rupees(due), label: t.due, tone: due > ZERO ? colors.tone.caution.fg : colors.muted },
+          { key: "advance", value: rupees(owed), label: t.advance, tone: quiet(owed) },
+          { key: "year", value: rupees(year), label: t.thisYear, tone: quiet(year) },
         ]}
       />
 
       {advances.length ? (
         <Section title={t.advances}>
           <CardBox>
-            {advances.map((a, i) => (
-              <Line key={a.id} last={i === advances.length - 1} title={c.advances.given(rupees(a.amount), dayShort(a.givenOn))} sub={advanceLine(a)} right={<MoneyEnd amount={rupees(a.owed)} />} onPress={() => setAdvance(a)} testID="person-advance" />
-            ))}
+            {advances.map((a, i) => {
+              const open = paise(a.owed) > ZERO;
+              return (
+                <Line
+                  key={a.id}
+                  last={i === advances.length - 1}
+                  title={givenLine(a)}
+                  lines={2}
+                  sub={open ? null : advanceLine(a)}
+                  below={open ? <AdvanceProgress advance={a} nextMonth={person.leftOn ? null : info.nextMonth.month} /> : undefined}
+                  right={<MoneyEnd amount={rupees(open ? a.owed : a.amount)} word={open ? t.stillOwed : null} />}
+                  onPress={() => setAdvance(a)}
+                  testID="person-advance"
+                />
+              );
+            })}
           </CardBox>
         </Section>
       ) : null}

@@ -64,8 +64,9 @@ function PayMany({ info }: { info: PayReady }) {
       footer={
         slips.length && can.pay ? (
           <Foot label={c.people(picked.length)} amount={rupees(sum(picked.map((s) => s.left)))}>
+            <Refusal text={error} />
             <Big
-              title={t.goMany(picked.length)}
+              title={picked.length ? t.goMany(picked.length) : t.pick}
               loading={pending}
               disabled={!picked.length}
               onPress={() => {
@@ -94,7 +95,7 @@ function PayMany({ info }: { info: PayReady }) {
             <DateBox label={t.date} value={paidOn} text={dayName(paidOn)} max={info.today} onChange={setPaidOn} testID="pay-date" />
             <Field style={styles.grow} label={t.reference} placeholder={c.optional} value={reference} maxLength={100} onChangeText={setReference} testID="pay-reference" />
           </View>
-          <Section title={c.people(slips.length)} right={picked.length ? t.clear : t.all} onRight={() => setOff(picked.length ? new Set(slips.map((s) => s.id)) : new Set())}>
+          <Section title={c.people(slips.length)} right={off.size ? t.all : t.clear} onRight={pending ? undefined : () => setOff(off.size ? new Set() : new Set(slips.map((s) => s.id)))}>
             <CardBox>
               {slips.map((s, i) => {
                 const person = people.get(s.staffId);
@@ -117,7 +118,6 @@ function PayMany({ info }: { info: PayReady }) {
               })}
             </CardBox>
           </Section>
-          <Refusal text={error} />
         </>
       )}
     </ScreenFrame>

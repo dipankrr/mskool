@@ -67,7 +67,7 @@ function Form({ due, people }: { due?: PayDue; people: readonly PayPerson[] }) {
     >
       <WhoBox people={due ? people : people.filter((p) => !isLocked(p))} staffId={staffId} onPick={due ? undefined : setStaffId} />
       <Amount label={t.amount} value={amount} onChange={setAmount} big testID="old-due-amount" />
-      <Field label={t.for} placeholder={t.forPh} value={note} maxLength={255} onChangeText={setNote} testID="old-due-note" />
+      <Field label={t.for} right={c.optional} placeholder={t.forPh} value={note} maxLength={255} onChangeText={setNote} testID="old-due-note" />
       <Strip tone="neutral" icon="history" text={t.note} />
       <Refusal text={error} />
     </ScreenFrame>

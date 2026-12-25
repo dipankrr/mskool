@@ -14,8 +14,8 @@ export const rupees = (amount: string | bigint): string => formatMoney(typeof am
 /** A slip line can take away: "−₹2,400". */
 export const signedRupees = (amount: string | bigint, plus = false): string => {
   const n = typeof amount === "bigint" ? amount : paise(amount);
-  // The joiner keeps "−₹550" on one line.
-  return n < ZERO ? `−\u2060${rupees(-n)}` : `${plus && n > ZERO ? "+" : ""}${rupees(n)}`;
+  // The joiner keeps "−₹550" and "+₹550" on one line.
+  return n < ZERO ? `−\u2060${rupees(-n)}` : `${plus && n > ZERO ? "+\u2060" : ""}${rupees(n)}`;
 };
 export const sum = (amounts: readonly string[]): bigint => amounts.reduce((n, a) => n + paise(a), ZERO);
 

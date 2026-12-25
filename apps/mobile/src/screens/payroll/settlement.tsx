@@ -66,10 +66,10 @@ function Settlement({ info }: { info: PayReady }) {
           </View>
         </View>
         <View style={styles.total}>
-          <ThemedText variant="meta" style={styles.grow}>
+          <ThemedText variant="bodyStrong" style={styles.grow}>
             {total < ZERO ? t.toSchool : t.toPay}
           </ThemedText>
-          <ThemedText variant="numeric" color={total < ZERO ? colors.tone.caution.fg : colors.ink} testID="settlement-total">
+          <ThemedText variant="numeric" style={styles.amount} color={total < ZERO ? colors.tone.caution.fg : colors.ink} testID="settlement-total">
             {rupees(total < ZERO ? -total : total)}
           </ThemedText>
         </View>
@@ -84,7 +84,7 @@ function Settlement({ info }: { info: PayReady }) {
         {slip ? (
           <CardBox>
             {lines.map((l, i) => (
-              <Line key={i} title={l.label} lines={2} sub={l.note} right={<MoneyEnd amount={signedRupees(l.amount)} amountTone={l.amount < ZERO ? colors.tone.critical.fg : undefined} />} />
+              <Line key={i} title={l.label} lines={2} sub={l.note} right={<MoneyEnd amount={signedRupees(l.amount)} />} />
             ))}
             <Line last={paise(slip.paid) === ZERO} title={t.lastPay} right={<MoneyEnd amount={rupees(slip.net)} />} />
             {paise(slip.paid) > ZERO ? <Line last title={t.alreadyPaid} right={<MoneyEnd amount={signedRupees(-paise(slip.paid))} />} /> : null}
@@ -96,7 +96,7 @@ function Settlement({ info }: { info: PayReady }) {
       <Section title={t.stillDue}>
         <CardBox>
           {s.waiting.map((l, i) => (
-            <Line key={l.id} last={!s.dues.length && i === s.waiting.length - 1} title={l.label} lines={2} sub={l.note} right={<MoneyEnd amount={signedRupees(paise(l.amount))} amountTone={paise(l.amount) < ZERO ? colors.tone.critical.fg : undefined} />} />
+            <Line key={l.id} last={!s.dues.length && i === s.waiting.length - 1} title={l.label} lines={2} sub={l.note} right={<MoneyEnd amount={signedRupees(paise(l.amount))} />} />
           ))}
           {s.dues.length || s.waiting.length ? (
             s.dues.map((d, i) => <Line key={d.id} last={i === s.dues.length - 1} title={d.month ? monthAndYear(d.month) : c.pay.old} sub={paise(d.paid) > ZERO ? t.lessPaid(rupees(d.amount), rupees(d.paid)) : d.held ? c.status.held : d.note} right={<MoneyEnd amount={rupees(d.left)} />} />)
@@ -108,7 +108,7 @@ function Settlement({ info }: { info: PayReady }) {
       {paise(s.advanceOwed) > ZERO ? (
         <Section title={t.owed}>
           <CardBox>
-            <Line last title={t.advance} right={<MoneyEnd amount={signedRupees(-paise(s.advanceOwed))} amountTone={colors.tone.critical.fg} />} />
+            <Line last title={t.advance} right={<MoneyEnd amount={signedRupees(-paise(s.advanceOwed))} />} />
           </CardBox>
         </Section>
       ) : null}
@@ -128,6 +128,7 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   head: { padding: spacing.lg, gap: spacing.md },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md },
-  total: { flexDirection: "row", alignItems: "center", paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: "rgba(16, 24, 40, 0.08)" },
+  amount: { fontSize: 28, letterSpacing: -0.8 },
+  total: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: "rgba(16, 24, 40, 0.08)" },
   acts: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.lg },
 });

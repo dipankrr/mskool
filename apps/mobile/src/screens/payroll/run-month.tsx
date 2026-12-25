@@ -4,20 +4,21 @@ import { router } from "expo-router";
 
 import { EmptyState } from "../../components/empty-state";
 import { ScreenFrame } from "../../components/screen-frame";
+import { ThemedText } from "../../components/themed-text";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
-import { dayShort } from "../staff-days/data";
+import { dayShort, matches } from "../staff-days/data";
 import { Big, CardBox, Face, Hint, Line, MonthBar, Pills, Refusal, Section, SmallButton, Strip, monthOnly } from "../staff-days/ui";
 import { ChangedList } from "./changed-list";
 import { payrollCopy as c } from "./copy";
 import { byId, groupOf, paidLine, payable, slipTarget, useDocument, usePayScope } from "./data";
-import type { PayDraft, PayMonth, SlipLike } from "./data";
+import type { PayDraft, PayMonth } from "./data";
 import { ZERO, paise, rupees } from "./logic";
-import { Foot, MoneyEnd, MoneyHero } from "./parts";
+import { FIND_FROM, Find, Foot, MoneyEnd, MoneyHero } from "./parts";
 import type { PayReady } from "./ready";
-import { counts, needsFix, runRows, totalsOf } from "./run-logic";
-import { FixList, StateTag, Steps, openPerson } from "./run-parts";
+import { counts, isStuck, runRows, totalsOf } from "./run-logic";
+import { FixList, LineWithButton, StateTag, openPerson } from "./run-parts";
 import { FinaliseSheet, WaitingLines, WrongSheet } from "./run-sheets";
 import { whyOf } from "./run-words";
 import { PaySheet } from "./sheets";
@@ -33,24 +34,37 @@ export function RunMonth({ info, data, onMonth, pull }: { info: PayReady; data: 
   return data.added ? <Final info={info} data={data} rows={rows} bar={bar} pull={pull} /> : <Draft data={data} rows={rows} bar={bar} pull={pull} />;
 }
 
-/** The button that makes it final, or the one thing in its way. */
-function FinaliseBig({ draft, onPress }: { draft: PayDraft; onPress: () => void }) {
+/** The button that makes it final. Until it can be pressed, one quiet line says what is in the way. */
+function FinaliseFoot({ draft, stuck, onPress }: { draft: PayDraft; stuck: readonly Row[]; onPress: () => void }) {
   const { can } = usePayScope();
-  if (!can.pay) return <Hint>{t.someoneElse}</Hint>;
-  const stop = !draft.open ? t.from(dayShort(draft.opensOn)) : draft.toFix ? t.fixFirst(draft.toFix) : null;
-  return <Big title={stop ?? t.finalise(monthOnly(draft.month))} icon={stop ? undefined : "lock"} disabled={Boolean(stop) || draft.ready === 0} onPress={onPress} testID="finalise" />;
+  const stop = !draft.open ? t.from(dayShort(draft.opensOn)) : draft.toFix ? t.fixFirst(draft.toFix) : !can.pay ? t.someoneElse : draft.ready === 0 ? t.noneReady : null;
+  if (!stop) return <Big title={t.finalise(monthOnly(draft.month))} icon="lock" onPress={onPress} testID="finalise" />;
+  return (
+    <>
+      <ThemedText variant="meta" style={styles.stop}>
+        {stop}
+      </ThemedText>
+      {draft.open && stuck.length && can.manage ? <Big title={t.fixPeople(stuck.length)} onPress={() => openPerson(stuck[0]!.staffId, draft.month)} testID="fix-first" /> : null}
+    </>
+  );
 }
 
 function Draft({ data, rows, bar, pull }: { data: PayMonth; rows: readonly Row[]; bar: React.ReactNode; pull: Pull }) {
   const [show, setShow] = useState<"all" | "fix" | "full" | "held">("all");
+  const [query, setQuery] = useState("");
   const [asking, setAsking] = useState(false);
   const { draft } = data;
   const people = byId(data.people);
   const raised = new Map(data.usual.map((u) => [u.staffId, u.raisedOn]));
-  const inShow = { all: rows, fix: rows.filter((r) => needsFix(r.state)), full: rows.filter((r) => r.state === "ready"), held: rows.filter((r) => r.held !== null) };
-  // A chip can empty under you: the last thing fixed, the last hold removed.
+  // Whoever is stuck has their own section on top, so the list below is everyone else.
+  const stuck = rows.filter((r) => isStuck(r.state));
+  const rest = rows.filter((r) => !isStuck(r.state));
+  const inShow = { all: rest, fix: rest.filter((r) => r.state === "unmarked"), full: rest.filter((r) => r.state === "ready"), held: rest.filter((r) => r.held !== null) };
+  // A chip can empty under you: the last day marked, the last hold removed.
   const now = inShow[show].length ? show : "all";
-  const shown = inShow[now];
+  const finding = rows.length > FIND_FROM && query.trim() !== "";
+  const shown = finding ? rows.filter((r) => matches(r.person, query)) : inShow[now];
+  const chips = !finding && inShow.fix.length + inShow.full.length + inShow.held.length > 0;
   const totals = totalsOf(rows.filter((r) => counts(r, false)));
 
   return (
@@ -63,7 +77,7 @@ function Draft({ data, rows, bar, pull }: { data: PayMonth; rows: readonly Row[]
       footer={
         draft && rows.length ? (
           <Foot label={t.total(totals.people)} amount={rupees(totals.net)}>
-            <FinaliseBig draft={draft} onPress={() => setAsking(true)} />
+            <FinaliseFoot draft={draft} stuck={stuck} onPress={() => setAsking(true)} />
           </Foot>
         ) : undefined
       }
@@ -74,42 +88,62 @@ function Draft({ data, rows, bar, pull }: { data: PayMonth; rows: readonly Row[]
       ) : (
         <>
           <View style={styles.gap}>
-            <Pills
-              scroll
-              value={now}
-              onChange={setShow}
-              options={[
-                { value: "all", label: t.all(rows.length) },
-                ...(inShow.fix.length ? [{ value: "fix" as const, label: t.toFix(inShow.fix.length) }] : []),
-                ...(inShow.full.length ? [{ value: "full" as const, label: t.fullMonth(inShow.full.length) }] : []),
-                ...(inShow.held.length ? [{ value: "held" as const, label: t.onHold(inShow.held.length) }] : []),
+            <MoneyHero
+              kicker={t.draft(monthOnly(data.month))}
+              value={rupees(totals.net)}
+              sub={t.toPaySoFar(totals.people, rows.filter((r) => r.held !== null).length, draft.toFix)}
+              figures={[
+                { key: "earned", value: rupees(totals.gross), label: t.earned },
+                { key: "off", value: rupees(totals.cuts), label: t.off },
               ]}
-              testIDPrefix="show"
+              testID="month-hero"
             />
           </View>
-          {now === "all" || now === "fix" ? <FixList draft={draft} people={people} daysOnly /> : null}
-          {now === "all" || now === "fix" ? <ChangedList data={data} /> : null}
+          <FixList draft={draft} people={people} />
+          <ChangedList data={data} />
           {draft.unpaidFrom === "typed" ? <Strip tone="neutral" icon="info" text={t.typed} /> : null}
-          <Section title={t.people} style={draft.unmarked.length ? undefined : styles.first}>
-            <CardBox>
-              {shown.map((r, i) => {
-                const stuck = r.draft?.problem && r.held === null;
-                return (
-                  <Line
-                    key={r.staffId}
-                    last={i === shown.length - 1}
-                    leading={<Face name={r.person.name} group={groupOf(r.person)} />}
-                    title={r.person.name}
-                    sub={whyOf(r, raised.get(r.staffId))}
-                    subTone={stuck ? colors.tone.caution.fg : undefined}
-                    right={stuck ? <StateTag state={r.state} /> : r.held !== null ? <MoneyEnd amount={r.slip ? rupees(r.slip.net) : "—"} amountTone={colors.muted} word={c.status.held} /> : <MoneyEnd amount={rupees(r.slip?.net ?? "0")} />}
-                    onPress={() => openPerson(r.staffId, data.month)}
-                    testID={`person-${r.person.employeeCode}`}
-                  />
-                );
-              })}
-            </CardBox>
-          </Section>
+          {rest.length ? (
+            <Section title={stuck.length ? t.everyoneElse : t.people} right={c.people(rest.length)}>
+              {rows.length > FIND_FROM || chips ? (
+                <View style={styles.tools}>
+                  {rows.length > FIND_FROM ? <Find value={query} onChange={setQuery} testID="find-person" /> : null}
+                  {chips ? (
+                    <Pills
+                      scroll
+                      value={now}
+                      onChange={setShow}
+                      options={[
+                        { value: "all", label: t.all(rest.length) },
+                        ...(inShow.fix.length ? [{ value: "fix" as const, label: t.notMarked(inShow.fix.length) }] : []),
+                        ...(inShow.full.length ? [{ value: "full" as const, label: t.fullMonth(inShow.full.length) }] : []),
+                        ...(inShow.held.length ? [{ value: "held" as const, label: t.onHold(inShow.held.length) }] : []),
+                      ]}
+                      testIDPrefix="show"
+                    />
+                  ) : null}
+                </View>
+              ) : null}
+              {finding && !shown.length ? <Hint>{c.salaries.noMatch}</Hint> : null}
+              <CardBox>
+                {shown.map((r, i) => {
+                  const bad = isStuck(r.state);
+                  return (
+                    <Line
+                      key={r.staffId}
+                      last={i === shown.length - 1}
+                      leading={<Face name={r.person.name} group={groupOf(r.person)} />}
+                      title={r.person.name}
+                      sub={whyOf(r, raised.get(r.staffId))}
+                      subTone={bad ? colors.tone.caution.fg : undefined}
+                      right={bad ? <StateTag state={r.state} /> : r.held !== null ? <MoneyEnd amount={r.slip ? rupees(r.slip.net) : "—"} amountTone={colors.muted} word={c.status.held} /> : <MoneyEnd amount={rupees(r.slip?.net ?? "0")} />}
+                      onPress={() => openPerson(r.staffId, data.month)}
+                      testID={`person-${r.person.employeeCode}`}
+                    />
+                  );
+                })}
+              </CardBox>
+            </Section>
+          ) : null}
         </>
       )}
       {asking && draft ? <FinaliseSheet draft={draft} people={people} onClose={() => setAsking(false)} /> : null}
@@ -123,6 +157,7 @@ function Final({ info, data, rows, bar, pull }: { info: PayReady; data: PayMonth
   const print = trpc.payroll.print.slips.useMutation();
   const doc = useDocument();
   const [wrong, setWrong] = useState(false);
+  const [query, setQuery] = useState("");
   const [paying, setPaying] = useState<Row | null>(null);
   const people = byId(data.people);
   const totals = totalsOf(rows.filter((r) => counts(r, true)));
@@ -130,6 +165,9 @@ function Final({ info, data, rows, bar, pull }: { info: PayReady; data: PayMonth
   const isPaid = (r: Row) => r.state === "slip" && r.slip !== null && paise(r.slip.left) <= ZERO;
   const open = rows.filter((r) => !isPaid(r));
   const paid = rows.filter(isPaid);
+  const long = rows.length > FIND_FROM;
+  const found = (list: readonly Row[]) => (long ? list.filter((r) => matches(r.person, query)) : list);
+  const [openShown, paidShown] = [found(open), found(paid)];
   const toPay = data.slips.filter(payable);
   const month = monthOnly(data.month);
   const done = left === ZERO && !open.length;
@@ -168,38 +206,44 @@ function Final({ info, data, rows, bar, pull }: { info: PayReady; data: PayMonth
           testID="month-hero"
         />
       </View>
-      <Steps at={done ? 3 : 2} />
       <ChangedList data={data} />
       {data.next?.lines.length ? <WaitingLines next={data.next} people={people} isLocked={isLocked} /> : null}
-      {open.length ? (
-        <Section title={t.stillOpen} right={c.people(open.length)}>
+      {long ? (
+        <>
+          <Find value={query} onChange={setQuery} testID="find-person" />
+          {!openShown.length && !paidShown.length ? <Hint>{c.salaries.noMatch}</Hint> : null}
+        </>
+      ) : null}
+      {openShown.length ? (
+        <Section title={t.stillOpen} right={c.people(openShown.length)}>
           <CardBox>
-            {open.map((r, i) => {
-              const slip = r.slip as SlipLike | null;
-              const canPay = r.state === "slip" && can.pay;
-              return (
-                <Line
-                  key={r.staffId}
-                  last={i === open.length - 1}
-                  leading={<Face name={r.person.name} group={groupOf(r.person)} />}
-                  title={r.person.name}
-                  sub={r.state === "slip" && slip ? c.status.still(rupees(slip.left)) : whyOf(r)}
-                  right={canPay ? <SmallButton tone="good" title={c.due.payOne} onPress={() => setPaying(r)} accessibilityLabel={`${c.due.payOne} ${r.person.name}`} testID={`pay-${r.person.employeeCode}`} /> : r.state === "slip" && slip ? <MoneyEnd amount={rupees(slip.left)} /> : undefined}
-                  onPress={() => openPerson(r.staffId, data.month)}
-                  testID={`person-${r.person.employeeCode}`}
-                />
+            {openShown.map((r, i) => {
+              const slip = r.state === "slip" ? r.slip : null;
+              const row = {
+                last: i === openShown.length - 1,
+                leading: <Face name={r.person.name} group={groupOf(r.person)} />,
+                title: r.person.name,
+                onPress: () => openPerson(r.staffId, data.month),
+                testID: `person-${r.person.employeeCode}`,
+              };
+              if (!slip) return <Line key={r.staffId} {...row} sub={whyOf(r)} />;
+              const sub = c.status.still(rupees(slip.left));
+              return can.pay ? (
+                <LineWithButton key={r.staffId} {...row} sub={sub} button={<SmallButton tone="good" title={c.due.payOne} onPress={() => setPaying(r)} accessibilityLabel={`${c.due.payOne} ${r.person.name}`} testID={`pay-${r.person.employeeCode}`} />} />
+              ) : (
+                <Line key={r.staffId} {...row} sub={sub} right={<MoneyEnd amount={rupees(slip.left)} />} />
               );
             })}
           </CardBox>
         </Section>
       ) : null}
-      {paid.length ? (
-        <Section title={t.paidInFull} right={c.people(paid.length)}>
+      {paidShown.length ? (
+        <Section title={t.paidInFull} right={c.people(paidShown.length)}>
           <CardBox>
-            {paid.map((r, i) => (
+            {paidShown.map((r, i) => (
               <Line
                 key={r.staffId}
-                last={i === paid.length - 1}
+                last={i === paidShown.length - 1}
                 leading={<Face name={r.person.name} group={groupOf(r.person)} />}
                 title={r.person.name}
                 sub={(r.slip?.id && paidLine(data.payments, r.slip.id)) || whyOf(r)}
@@ -218,4 +262,4 @@ function Final({ info, data, rows, bar, pull }: { info: PayReady; data: PayMonth
   );
 }
 
-const styles = StyleSheet.create({ gap: { marginTop: spacing.md }, first: { marginTop: spacing.lg } });
+const styles = StyleSheet.create({ gap: { marginTop: spacing.md }, tools: { gap: spacing.md, marginBottom: spacing.md }, stop: { textAlign: "center", paddingVertical: spacing.sm } });

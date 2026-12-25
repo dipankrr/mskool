@@ -29,7 +29,8 @@ const isPlain = (slip: SlipLike) => slip.payKind === "monthly" && slip.detail !=
 
 /** People to fix first, then whoever differs from a usual month; full months sink to the bottom (frame 31). */
 const WEIGHT: Record<RunState, number> = { no_salary: 0, needs_days: 0, suspended: 0, short: 0, mismatch: 0, notFinal: 0, unmarked: 1, held: 2, changed: 3, ready: 4, slip: 4 };
-export const needsFix = (state: RunState) => WEIGHT[state] < 2;
+/** Their pay can't be worked out or trusted until somebody acts. */
+export const isStuck = (state: RunState) => WEIGHT[state] === 0 && state !== "notFinal";
 
 export function runRows(data: PayMonth): (RunRow & { state: RunState })[] {
   const people = new Map(data.people.map((p) => [p.staffId, p]));

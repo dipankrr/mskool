@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 
@@ -10,12 +10,12 @@ import { trpc } from "../../lib/trpc";
 import { spacing } from "../../theme/tokens";
 import { usePull } from "../staff-days/data";
 import { CardBox, Face, Line, Section } from "../staff-days/ui";
-import { AdvanceSheet, advanceLine } from "./advance-sheet";
+import { AdvanceProgress, AdvanceSheet, advanceLine, givenLine } from "./advance-sheet";
 import { payrollCopy as c } from "./copy";
 import { byId, groupOf, usePayScope } from "./data";
 import type { PayAdvance } from "./data";
 import { ZERO, paise, rupees, sum } from "./logic";
-import { MoneyEnd, MoneyHero } from "./parts";
+import { MoneyEnd, MoneyHero, Under, perPerson } from "./parts";
 import { PayrollReady } from "./ready";
 import type { PayReady } from "./ready";
 
@@ -36,25 +36,8 @@ function Advances({ info }: { info: PayReady }) {
   const owing = all.filter((a) => paise(a.owed) > ZERO);
   const done = all.filter((a) => paise(a.owed) <= ZERO);
   const person = open ? people.get(open.staffId) : undefined;
-  const list = (rows: readonly PayAdvance[]) => (
-    <CardBox>
-      {rows.map((a, i) => {
-        const p = people.get(a.staffId);
-        return (
-          <Line
-            key={a.id}
-            last={i === rows.length - 1}
-            leading={<Face name={p?.name ?? "?"} group={p ? groupOf(p) : "office"} />}
-            title={p?.name ?? ""}
-            sub={advanceLine(a)}
-            right={<MoneyEnd amount={rupees(paise(a.owed) > ZERO ? a.owed : a.amount)} />}
-            onPress={() => setOpen(a)}
-            testID={`advance-${p?.employeeCode}`}
-          />
-        );
-      })}
-    </CardBox>
-  );
+  const groups = perPerson(owing);
+  const nextMonth = page.data?.nextMonth ?? info.nextMonth.month;
   return (
     <ScreenFrame
       title={t.title}
@@ -78,15 +61,61 @@ function Advances({ info }: { info: PayReady }) {
           {owing.length ? (
             <>
               <MoneyHero kicker={t.hero} value={rupees(sum(owing.map((a) => a.owed)))} sub={t.heroSub(new Set(owing.map((a) => a.staffId)).size)} />
-              <Section title={t.open}>{list(owing)}</Section>
+              <Section title={t.open}>
+                <CardBox>
+                  {groups.map((g, n) => {
+                    const p = people.get(g.staffId);
+                    const many = g.rows.length > 1;
+                    const face = <Face name={p?.name ?? "?"} group={p ? groupOf(p) : "office"} />;
+                    return (
+                      <Fragment key={g.staffId}>
+                        {many ? <Line leading={face} title={p?.name ?? ""} sub={t.count(g.rows.length)} right={<MoneyEnd amount={rupees(sum(g.rows.map((a) => a.owed)))} />} /> : null}
+                        {g.rows.map((a, i) => (
+                          <Line
+                            key={a.id}
+                            last={n === groups.length - 1 && i === g.rows.length - 1}
+                            leading={many ? <Under /> : face}
+                            title={many ? givenLine(a) : (p?.name ?? "")}
+                            lines={many ? 2 : 1}
+                            below={<AdvanceProgress advance={a} nextMonth={p?.leftOn ? null : nextMonth} />}
+                            right={<MoneyEnd amount={rupees(a.owed)} />}
+                            onPress={() => setOpen(a)}
+                            testID={`advance-${p?.employeeCode}`}
+                          />
+                        ))}
+                      </Fragment>
+                    );
+                  })}
+                </CardBox>
+              </Section>
             </>
           ) : (
             <EmptyState icon="fees" title={t.emptyTitle} message={t.emptySub} />
           )}
-          {done.length ? <Section title={t.done}>{list(done)}</Section> : null}
+          {done.length ? (
+            <Section title={t.done}>
+              <CardBox>
+                {done.map((a, i) => {
+                  const p = people.get(a.staffId);
+                  return (
+                    <Line
+                      key={a.id}
+                      last={i === done.length - 1}
+                      leading={<Face name={p?.name ?? "?"} group={p ? groupOf(p) : "office"} />}
+                      title={p?.name ?? ""}
+                      sub={advanceLine(a)}
+                      right={<MoneyEnd amount={rupees(a.amount)} />}
+                      onPress={() => setOpen(a)}
+                      testID={`advance-${p?.employeeCode}`}
+                    />
+                  );
+                })}
+              </CardBox>
+            </Section>
+          ) : null}
         </>
       )}
-      {open && person ? <AdvanceSheet advance={open} person={person} today={info.today} nextMonth={page.data?.nextMonth ?? info.nextMonth.month} onClose={() => setOpen(null)} /> : null}
+      {open && person ? <AdvanceSheet advance={open} person={person} today={info.today} nextMonth={nextMonth} onClose={() => setOpen(null)} /> : null}
     </ScreenFrame>
   );
 }

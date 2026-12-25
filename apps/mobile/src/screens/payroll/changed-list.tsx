@@ -4,11 +4,12 @@ import { useState } from "react";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { useSave } from "../staff-days/data";
-import { CardBox, Face, Line, Refusal, Section, SmallButton, monthOnly } from "../staff-days/ui";
+import { Face, Line, Refusal, SmallButton, monthOnly } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
 import { byId, groupOf, usePayScope } from "./data";
 import type { ChangedPay, PayMonth } from "./data";
-import { ZERO, paise, rupees } from "./logic";
+import { ZERO, paise, rupees, signedRupees, sum } from "./logic";
+import { Fold } from "./run-parts";
 import { LineSheet } from "./run-sheets";
 import { ChangeSlipSheet } from "./sheets";
 
@@ -18,6 +19,7 @@ const t = c.changed;
  * Days that changed after a month's pay was fixed: a last day typed late, a
  * joining date put right, a holiday declared afterwards. Nothing moves by
  * itself: each row says what it was, what it comes to now, and puts it right.
+ * One row until it is opened, so it never pushes the people off the page.
  */
 export function ChangedList({ data }: { data: PayMonth }) {
   const { scope, can, isLocked } = usePayScope();
@@ -34,6 +36,8 @@ export function ChangedList({ data }: { data: PayMonth }) {
   const slip = open?.fix === "slip" ? data.slips.find((s) => s.id === open.slipId) : undefined;
   const reason = open ? t.reason(monthOnly(open.month)) : "";
 
+  const count = new Set(rows.map((x) => x.staffId)).size;
+
   const button = (x: ChangedPay) => {
     // The month's own page adds them, asking for their days if it needs to.
     if (x.fix === "missed") return <SmallButton title={t.open(monthOnly(x.month))} onPress={() => router.push({ pathname: "/payroll", params: { month: x.month } })} testID="changed-open" />;
@@ -45,8 +49,7 @@ export function ChangedList({ data }: { data: PayMonth }) {
 
   return (
     <>
-      <Section title={t.title} right={String(rows.length)}>
-        <CardBox>
+      <Fold title={t.title} sub={rows.every((x) => x.fix === "settle") ? t.settleSub(count) : c.people(count)} amount={signedRupees(sum(rows.map((x) => x.amount)), true)} testID="changed-days">
           {rows.map((x, i) => {
             const who = people.get(x.staffId)!;
             return (
@@ -63,8 +66,7 @@ export function ChangedList({ data }: { data: PayMonth }) {
               />
             );
           })}
-        </CardBox>
-      </Section>
+      </Fold>
       <Refusal text={error} />
       {open?.fix === "line" && person && lineMonth ? (
         <LineSheet person={person} month={lineMonth} fixes={open.month} start={{ label: reason, direction: paise(open.amount) < ZERO ? "cut" : "add", amount: gap(open) }} onClose={() => setOpen(null)} />

@@ -84,11 +84,11 @@ function Form({ info, people, salaries }: { info: PayReady; people: readonly Pay
       <TakeBack key={owed > ZERO ? "on" : "off"} owed={owed} monthly={monthly} setMonthly={setMonthly} start={start} setStart={setStart} nextMonth={info.nextMonth.month} />
       <View style={styles.row}>
         <DateBox label={t.date} value={givenOn} text={dayName(givenOn)} max={info.today} onChange={setGivenOn} testID="advance-date" />
-        <Field style={styles.grow} label={t.reason} placeholder={t.reasonPh} value={reason} maxLength={255} onChangeText={setReason} testID="advance-reason" />
       </View>
+      <Field label={t.reason} right={c.optional} placeholder={t.reasonPh} value={reason} maxLength={255} onChangeText={setReason} testID="advance-reason" />
       <Refusal text={error} />
     </ScreenFrame>
   );
 }
 
-const styles = StyleSheet.create({ grow: { flex: 1 }, row: { flexDirection: "row", gap: 8 } });
+const styles = StyleSheet.create({ row: { flexDirection: "row" } });

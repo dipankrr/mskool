@@ -10,13 +10,13 @@ import { ThemedText } from "../../components/themed-text";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
-import { dayShort, usePull } from "../staff-days/data";
-import { CardBox, Face, Line, Pills, Section, SmallButton, Strip, monthOnly } from "../staff-days/ui";
+import { dayShort, matches, usePull } from "../staff-days/data";
+import { CardBox, Face, Hint, Line, Pills, Section, SmallButton, Strip, monthOnly } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
 import { byId, groupOf, usePayScope } from "./data";
 import { ZERO, paise, rupees } from "./logic";
-import { lineAmount, lineLabel } from "./ledger-words";
-import { MoneyEnd } from "./parts";
+import { lineAmount, lineLabel, rowWords } from "./ledger-words";
+import { FIND_FROM, Find, MoneyEnd } from "./parts";
 import { PayrollReady } from "./ready";
 import type { PayReady } from "./ready";
 import { YearBar } from "./year-bar";
@@ -35,12 +35,15 @@ function Ledger({ info }: { info: PayReady }) {
   const { scope } = usePayScope();
   const [year, setYear] = useState<number>();
   const [view, setView] = useState<"person" | "line">("person");
+  const [query, setQuery] = useState("");
   const page = trpc.payroll.ledger.people.useQuery({ ...scope, year }, { placeholderData: (prev) => prev });
   const pull = usePull(page.refetch);
   const data = page.data;
   const people = byId(data?.people ?? []);
   // Someone with money due comes before everyone who is square (B2).
-  const rows = [...(data?.rows ?? [])].sort((a, b) => Number(paise(b.due) - paise(a.due)) || (people.get(a.staffId)?.name ?? "").localeCompare(people.get(b.staffId)?.name ?? ""));
+  const all = [...(data?.rows ?? [])].sort((a, b) => Number(paise(b.due) - paise(a.due)) || (people.get(a.staffId)?.name ?? "").localeCompare(people.get(b.staffId)?.name ?? ""));
+  const long = all.length > FIND_FROM;
+  const rows = long ? all.filter((r) => matches(people.get(r.staffId) ?? { name: "", designation: null }, query)) : all;
 
   return (
     <ScreenFrame title={t.title} titleInTopRow compactTitle backAccessibilityLabel={c.back} {...pull}>
@@ -84,6 +87,7 @@ function Ledger({ info }: { info: PayReady }) {
               testIDPrefix="view"
             />
           </View>
+          {view === "person" && long ? <Find value={query} onChange={setQuery} testID="find-ledger" /> : null}
           {view === "line" ? (
             <Lines key={data.year} year={data.year} />
           ) : rows.length ? (
@@ -97,22 +101,16 @@ function Ledger({ info }: { info: PayReady }) {
                     last={i === rows.length - 1}
                     leading={<Face name={p?.name ?? "?"} group={p ? groupOf(p) : "office"} />}
                     title={p?.name ?? ""}
-                    sub={t.line(rupees(r.added), rupees(r.paid))}
-                    right={
-                      due === ZERO ? (
-                        <ThemedText variant="meta">{t.nothingDue}</ThemedText>
-                      ) : (
-                        <ThemedText variant="bodyStrong" color={colors.tone.caution.fg}>
-                          {rupees(due)}
-                        </ThemedText>
-                      )
-                    }
+                    sub={rowWords(r)}
+                    right={due === ZERO ? <ThemedText variant="meta">{t.nothingDue}</ThemedText> : <MoneyEnd amount={rupees(due)} />}
                     onPress={() => openPersonLedger(r.staffId)}
                     testID={`ledger-${p?.employeeCode}`}
                   />
                 );
               })}
             </CardBox>
+          ) : all.length ? (
+            <Hint>{c.salaries.noMatch}</Hint>
           ) : (
             <EmptyState icon="wallet" title={t.empty} style={styles.gap} />
           )}
@@ -167,7 +165,7 @@ function Lines({ year }: { year: number }) {
                     leading={<Face name={p?.name ?? "?"} group={p ? groupOf(p) : "office"} />}
                     title={p?.name ?? ""}
                     sub={[lineLabel(l), l.note].filter(Boolean).join(", ")}
-                    right={<MoneyEnd amount={a.text} word={a.word} tone={a.tone} amountTone={a.amountTone} />}
+                    right={<MoneyEnd amount={a.text} word={a.word} />}
                     onPress={() => openPersonLedger(l.staffId)}
                   />
                 );

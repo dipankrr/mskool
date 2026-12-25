@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import type { ComponentProps, ReactNode } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 
+import { AppIcon } from "../../components/app-icon";
 import { ThemedText } from "../../components/themed-text";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
@@ -39,6 +41,38 @@ export function Steps({ at }: { at: 0 | 1 | 2 | 3 }) {
   );
 }
 
+/** A side matter in one row: how many people and how much, opening in place to its rows. */
+export function Fold({ title, sub, amount, children, testID }: { title: string; sub: string; amount: string; children: ReactNode; testID?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <CardBox style={styles.gap}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${title}, ${sub}, ${amount}`} onPress={() => setOpen(!open)} style={({ pressed }) => [styles.fold, pressed ? styles.pressed : null]} testID={testID}>
+        <View style={styles.grow}>
+          <ThemedText variant="bodyStrong">{title}</ThemedText>
+          <ThemedText variant="meta">{sub}</ThemedText>
+        </View>
+        <ThemedText variant="bodyStrong" style={styles.amount}>
+          {amount}
+        </ThemedText>
+        <AppIcon name={open ? "chevronUp" : "chevronDown"} size={20} color={colors.chevron} />
+      </Pressable>
+      {open ? <View style={styles.foldBody}>{children}</View> : null}
+    </CardBox>
+  );
+}
+
+/** A row that opens, with a button of its own beside it: a button can't sit inside another one. */
+export function LineWithButton({ button, last, ...line }: Omit<ComponentProps<typeof Line>, "right" | "wash"> & { button: ReactNode }) {
+  return (
+    <View style={[styles.beside, last ? null : styles.ruled]}>
+      <View style={styles.grow}>
+        <Line {...line} last right={null} />
+      </View>
+      {button}
+    </View>
+  );
+}
+
 const PROBLEM: Record<NonNullable<DraftPerson["problem"]>, (name: string, p: DraftPerson) => { title: string; sub: string }> = {
   no_salary: (name) => ({ title: t.noSalary(name), sub: t.noSalarySub }),
   needs_days: (name) => ({ title: t.needsDays(firstName(name)), sub: t.needsDaysSub }),
@@ -48,11 +82,8 @@ const PROBLEM: Record<NonNullable<DraftPerson["problem"]>, (name: string, p: Dra
 };
 const DAYS_SHOWN = 2;
 
-/**
- * Only what stops the month from being finalised, each a tap from its fix.
- * `daysOnly` leaves the people out, where the list below already starts with them.
- */
-export function FixList({ draft, people, daysOnly }: { draft: PayDraft; people: ReadonlyMap<string, PayPerson>; daysOnly?: boolean }) {
+/** Only what stops the month from being finalised, each a tap from its fix. */
+export function FixList({ draft, people }: { draft: PayDraft; people: ReadonlyMap<string, PayPerson> }) {
   const { scope, can } = usePayScope();
   const count = trpc.payroll.draft.countUnmarked.useMutation();
   const { pending, error, save } = useSave();
@@ -61,7 +92,7 @@ export function FixList({ draft, people, daysOnly }: { draft: PayDraft; people: 
   // Half a month nobody marked is one job, not fifteen rows above everything else.
   const shown = allDays || days.length <= DAYS_SHOWN + 1 ? days : days.slice(0, DAYS_SHOWN);
   // Someone on hold is left out, so their problem can wait too.
-  const stuck = daysOnly ? [] : draft.people.filter((p) => p.problem && !p.heldReason);
+  const stuck = draft.people.filter((p) => p.problem && !p.heldReason);
   const set = (on: boolean) => void save(() => count.mutateAsync({ ...scope, month: draft.month, on }));
   const counted = draft.countUnmarked && draft.unmarked.length > 0;
   if (!days.length && !stuck.length && !counted) return null;
@@ -74,7 +105,7 @@ export function FixList({ draft, people, daysOnly }: { draft: PayDraft; people: 
           <CardBox>
             {stuck.map((p, i) => {
               const words = PROBLEM[p.problem!](people.get(p.staffId)?.name ?? "", p);
-              return <Line key={p.staffId} last={i === last} leading={<Tile icon={p.problem === "needs_days" ? "calendar" : "fees"} hue={p.problem === "short" || p.problem === "mismatch" ? colors.tone.critical : colors.tone.caution} />} title={words.title} lines={2} sub={words.sub} onPress={() => openPerson(p.staffId, draft.month)} testID={`fix-${people.get(p.staffId)?.employeeCode}`} />;
+              return <Line key={p.staffId} last={i === last} leading={<Tile icon={p.problem === "needs_days" ? "calendar" : "fees"} hue={p.problem === "short" || p.problem === "mismatch" ? colors.tone.critical : colors.tone.caution} />} title={words.title} lines={2} below={<ThemedText variant="meta">{words.sub}</ThemedText>} onPress={() => openPerson(p.staffId, draft.month)} testID={`fix-${people.get(p.staffId)?.employeeCode}`} />;
             })}
             {shown.map((d, i) => (
               <Line key={d.date} last={stuck.length + i === last} leading={<Tile icon="warning" hue={colors.tone.caution} />} title={t.unmarked(dayShort(d.date))} sub={t.unmarkedSub(d.staffIds.length)} onPress={() => openDay(d.date)} testID={`fix-day-${d.date}`} />
@@ -145,6 +176,13 @@ export function DayStrip({ strip }: { strip: string }) {
 }
 
 const styles = StyleSheet.create({
+  grow: { flex: 1, minWidth: 0 },
+  amount: { fontVariant: ["tabular-nums"] },
+  fold: { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 60, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  foldBody: { borderTopWidth: 1, borderTopColor: colors.hairline },
+  pressed: { backgroundColor: colors.field },
+  beside: { flexDirection: "row", alignItems: "center", paddingRight: spacing.md },
+  ruled: { borderBottomWidth: 1, borderBottomColor: colors.hairline },
   steps: { flexDirection: "row", gap: 4, marginTop: spacing.lg, marginHorizontal: 4 },
   step: { flex: 1, gap: 6 },
   track: { height: 5, borderRadius: 3, backgroundColor: "#D5DAE2", overflow: "hidden" },

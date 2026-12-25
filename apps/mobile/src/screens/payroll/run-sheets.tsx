@@ -9,12 +9,13 @@ import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
 import { firstName, useSave } from "../staff-days/data";
-import { Big, CardBox, Face, Field, Hint, Label, Line, Option, Pills, Refusal, Section, Sheet, SmallButton, monthOnly } from "../staff-days/ui";
+import { Big, Face, Field, Hint, Label, Line, Option, Pills, Refusal, Section, Sheet, SmallButton, monthOnly } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
 import { groupOf, jobLine, usePayScope } from "./data";
 import type { DraftPerson, PayDraft, PayMonth, PayPerson } from "./data";
-import { ZERO, paise, payForDays, readHalves, rupees, wire } from "./logic";
+import { ZERO, paise, payForDays, readHalves, rupees, signedRupees, sum, wire } from "./logic";
 import { fewNames } from "./run-logic";
+import { Fold } from "./run-parts";
 import { Amount, ReasonSheet } from "./sheets";
 
 /** Full payroll's questions (ADR-091): everything that can be said about a draft, and making it final. */
@@ -257,24 +258,23 @@ export function WaitingLines({ next, people, isLocked }: { next: NonNullable<Pay
   const remove = trpc.payroll.draft.removeLine.useMutation();
   const { pending, error, save } = useSave();
   return (
-    <Section title={c.run.waiting(monthOnly(next.month))}>
-      <CardBox>
+    <>
+      <Fold title={c.run.waiting(monthOnly(next.month))} sub={c.people(new Set(next.lines.map((l) => l.staffId)).size)} amount={signedRupees(sum(next.lines.map((l) => l.amount)), true)} testID="waiting-lines">
         {next.lines.map((l, i) => {
           const person = people.get(l.staffId);
-          const n = paise(l.amount);
           return (
             <Line
               key={l.id}
               last={i === next.lines.length - 1}
               title={person?.name ?? ""}
-              sub={`${l.label}, ${n < ZERO ? "−" : "+"}${rupees(n < ZERO ? -n : n)}`}
+              sub={`${l.label}, ${signedRupees(l.amount, true)}`}
               right={can.manage && !isLocked(person) ? <SmallButton title={c.person.remove} disabled={pending} onPress={() => void save(() => remove.mutateAsync({ ...scope, lineId: l.id }))} accessibilityLabel={`${c.person.remove} ${l.label}, ${person?.name ?? ""}`} testID="remove-line" /> : null}
             />
           );
         })}
-      </CardBox>
+      </Fold>
       <Refusal text={error} />
-    </Section>
+    </>
   );
 }
 

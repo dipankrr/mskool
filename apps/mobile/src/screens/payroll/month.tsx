@@ -9,7 +9,7 @@ import { Skeleton } from "../../components/skeleton";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
-import { dayShort, useSave, usePull } from "../staff-days/data";
+import { dayShort, matches, useSave, usePull } from "../staff-days/data";
 import { Big, CardBox, Face, Hint, Line, MonthBar, Pills, Refusal, Section, Sheet, Strip, monthOnly } from "../staff-days/ui";
 import { ChangedList } from "./changed-list";
 import { WaitingLines } from "./run-sheets";
@@ -17,7 +17,7 @@ import { payrollCopy as c } from "./copy";
 import { byId, groupOf, jobLine, paidLine, payable, slipNote, useDocument, usePayScope } from "./data";
 import type { PayMonth, PayPerson, PayWaiting, SlipLike } from "./data";
 import { ZERO, paise, rupees, sum } from "./logic";
-import { Foot, MoneyEnd } from "./parts";
+import { FIND_FROM, Find, Foot, MoneyEnd } from "./parts";
 import { PayrollReady } from "./ready";
 import type { PayReady } from "./ready";
 import { RunMonth } from "./run-month";
@@ -46,6 +46,7 @@ function Month({ info }: { info: PayReady }) {
   const params = useLocalSearchParams<{ month?: string }>();
   const [month, setMonth] = useState(params.month ?? startMonth(info));
   const [show, setShow] = useState<"all" | "toPay" | "paid">("all");
+  const [query, setQuery] = useState("");
   const [adding, setAdding] = useState<PayWaiting | null>(null);
   const [askAdd, setAskAdd] = useState(false);
   const page = trpc.payroll.month.useQuery({ ...scope, month });
@@ -57,7 +58,9 @@ function Month({ info }: { info: PayReady }) {
   const slips = data?.slips ?? [];
   const toPay = slips.filter((s) => payable(s));
   const paid = slips.filter((s) => paise(s.left) <= ZERO);
-  const shown = show === "toPay" ? slips.filter((s) => paise(s.left) > ZERO) : show === "paid" ? paid : slips;
+  const inShow = show === "toPay" ? slips.filter((s) => paise(s.left) > ZERO) : show === "paid" ? paid : slips;
+  const long = slips.length > FIND_FROM;
+  const shown = long && query.trim() ? inShow.filter((s) => matches(people.get(s.staffId) ?? { name: "", designation: null }, query)) : inShow;
   const left = sum(slips.map((s) => s.left));
   // Each month keeps the way it was run, so going back through them can change the page.
   if (data?.way === "full") return <RunMonth key={month} info={info} data={data} onMonth={setMonth} pull={pull} />;
@@ -127,8 +130,11 @@ function Month({ info }: { info: PayReady }) {
               <WaitingList data={data} canManage={can.manage} isLocked={isLocked} onAdd={setAdding} />
             </Section>
           ) : null}
+          {long ? (
+            <Find value={query} onChange={setQuery} testID="find-person" />
+          ) : null}
           {shown.length ? (
-            <CardBox style={data.waiting.length ? styles.below : styles.gap}>
+            <CardBox style={data.waiting.length && !long ? styles.below : styles.gap}>
               {shown.map((s, i) => {
                 const person = people.get(s.staffId);
                 const usual = data.usual.find((u) => u.staffId === s.staffId);
@@ -150,6 +156,8 @@ function Month({ info }: { info: PayReady }) {
                 );
               })}
             </CardBox>
+          ) : inShow.length ? (
+            <Hint>{c.salaries.noMatch}</Hint>
           ) : slips.length ? (
             <EmptyState icon="checkCircle" title={show === "toPay" ? c.pay.nothing : t.nobody} style={styles.gap} />
           ) : data.waiting.length ? null : (
@@ -180,7 +188,7 @@ export function WaitingList({ data, canManage, isLocked, onAdd }: { data: Pick<P
             last={i === data.waiting.length - 1}
             leading={<Face name={person.name} group={groupOf(person)} />}
             title={person.name}
-            sub={w.reason === "ready" ? t.waiting.ready(rupees(w.net ?? "0")) : w.reason === "needs_days" && soon ? t.waiting.needs_days_soon : t.waiting[w.reason]}
+            sub={w.reason === "ready" ? t.waiting.ready(rupees(w.net ?? "0")) : soon && w.reason === "needs_days" ? t.waiting.needs_days_soon : soon && w.reason === "suspended" ? t.waiting.suspended_soon : t.waiting[w.reason]}
             subTone={open ? colors.tone.caution.fg : undefined}
             onPress={open}
             testID={`waiting-${person.employeeCode}`}

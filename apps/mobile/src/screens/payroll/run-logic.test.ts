@@ -1,5 +1,5 @@
 import type { PayMonth, PayPerson, SlipLike } from "./data";
-import { counts, draftTotals, fewNames, needsFix, runRows, totalsOf } from "./run-logic";
+import { counts, draftTotals, fewNames, isStuck, runRows, totalsOf } from "./run-logic";
 import { changesOf, whyOf } from "./run-words";
 
 // Its module reaches the API client, which a plain test can't load.
@@ -46,7 +46,7 @@ describe("a full month on the phone", () => {
       ["b", "changed"],
       ["a", "ready"],
     ]);
-    expect(rows.filter((r) => needsFix(r.state))).toHaveLength(2);
+    expect(rows.filter((r) => isStuck(r.state)).map((r) => r.staffId)).toEqual(["e"]);
   });
 
   it("totals everyone but those on hold or stuck, the same on home and in the month", () => {
@@ -69,6 +69,7 @@ describe("a full month on the phone", () => {
   it("once final, a person left out is first and never in the total", () => {
     const rows = runRows(month({ added: true, slips: [{ ...slip("a"), id: "1" }], draft: { countUnmarked: false, people: [drafted("b")] } }));
     expect(rows.map((r) => r.state)).toEqual(["notFinal", "slip"]);
+    expect(rows.some((r) => isStuck(r.state))).toBe(false);
     expect(totalsOf(rows.filter((r) => counts(r, true))).people).toBe(1);
   });
 });
