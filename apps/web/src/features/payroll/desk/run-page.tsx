@@ -8,6 +8,7 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
+import { ChangedList } from "./changed-list";
 import { payrollCopy as c } from "./copy";
 import { byId, longDate, monthLong, monthLongYear, payable, rupees, rupeesOf, shortDate, slipTarget, usePayrollPrint, usePayrollScope, useSave, type DraftPerson, type PayDraft, type PayMonth, type PayPerson } from "./data";
 import { PayDialog, SalaryDialog } from "./dialogs";
@@ -152,6 +153,7 @@ export function RunBody({ info, data, stale }: { info: ReadyInfo; data: PayMonth
       </Figures>
 
       {draft && !added ? <FixList draft={draft} rows={rows} name={name} onOpen={setOpen} onPick={setPickedId} /> : null}
+      <ChangedList data={data} />
       {added && data.reopen === "paid" && data.next ? (
         <Strip icon={<LockIcon />}>
           <b className="font-semibold">{r.lockPaid(month)}</b> {r.lockPaidSub(monthLong(data.next.month))}

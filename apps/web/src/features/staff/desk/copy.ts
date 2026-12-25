@@ -221,6 +221,8 @@ const staffCopyEn = {
     body: "Their classes end today, their sign-in switches off and their number is freed. Marks and homework they entered keep their name.",
     reason: "Why",
     reasons: { resigned: "Resigned", retired: "Retired", terminated: "Let go" },
+    lastDay: "Last working day",
+    lastDayHint: "Their pay stops after this day.",
     handover: "Who takes over their classes",
     handoverHint: "Leave a line empty and it shows up as a gap in Teaching.",
     nothing: "They don't teach any classes this session.",

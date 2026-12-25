@@ -100,13 +100,14 @@ export function HoldDraftDialog({ staffId, name, month, onClose }: { staffId: st
 }
 
 /** A bonus or a one-time cut on this draft, or with `fixes`, a correction for a month that is already final. */
-export function LineDialog({ staffId, name, month, fixes, onClose }: { staffId: string; name: string; month: string; fixes?: string; onClose: () => void }) {
+export function LineDialog({ staffId, name, month, fixes, start, onClose }: { staffId: string; name: string; month: string; fixes?: string; start?: { label: string; direction: "add" | "cut"; amount: bigint }; onClose: () => void }) {
   const { scope } = usePayrollScope();
   const add = trpc.payroll.draft.addLine.useMutation();
   const { pending, save } = useSave(onClose);
-  const [label, setLabel] = useState("");
-  const [direction, setDirection] = useState<"add" | "cut">("add");
-  const [amount, setAmount] = useState("");
+  const [id] = useState(() => crypto.randomUUID());
+  const [label, setLabel] = useState(start?.label ?? "");
+  const [direction, setDirection] = useState<"add" | "cut">(start?.direction ?? "add");
+  const [amount, setAmount] = useState(start ? String(start.amount / 100n) : "");
   const l = c.line;
   const to = monthLong(month);
   return (
@@ -117,7 +118,7 @@ export function LineDialog({ staffId, name, month, fixes, onClose }: { staffId: 
       pending={pending}
       disabled={label.trim().length < 2 || paise(amount || "0") <= 0n}
       onClose={onClose}
-      onSubmit={() => void save(() => add.mutateAsync({ ...scope, staffId, month, label: label.trim(), direction, amount, ...(fixes ? { forMonth: fixes } : {}) }), fixes ? l.fixDone(to) : l.done)}
+      onSubmit={() => void save(() => add.mutateAsync({ ...scope, id, staffId, month, label: label.trim(), direction, amount, ...(fixes ? { forMonth: fixes } : {}) }), fixes ? l.fixDone(to) : l.done)}
     >
       <Field label={fixes ? l.why : l.what}>
         <input autoFocus className={inputClass} value={label} maxLength={60} placeholder={fixes ? l.whyPlaceholder : l.placeholder} onChange={(e) => setLabel(e.target.value)} />

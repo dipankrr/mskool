@@ -215,6 +215,8 @@ export const staffCopyBn: Translation<StaffCopyEn> = {
     body: "আজ থেকে এঁর ক্লাস বন্ধ, লগইন বন্ধ, আর নম্বরটা ছাড়া হবে। এঁর দেওয়া নম্বর আর হোমওয়ার্কে এঁর নামই থাকবে।",
     reason: "কেন",
     reasons: { resigned: "রিজাইন", retired: "রিটায়ার", terminated: "বাদ দেওয়া" },
+    lastDay: "শেষ কাজের দিন",
+    lastDayHint: "এই দিনের পরে আর বেতন হিসেব হবে না।",
     handover: "এঁর ক্লাস কে নেবেন",
     handoverHint: "কোনো লাইন ফাঁকা রাখলে 'কে কী পড়ান'-এ ফাঁক হিসেবে দেখাবে।",
     nothing: "এই সেশনে ইনি কোনো ক্লাস নেন না।",

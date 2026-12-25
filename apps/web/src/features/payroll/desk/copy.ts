@@ -304,6 +304,18 @@ const payrollCopyEn = {
     placeholder: "Wrong leave for one person",
     done: (month: string) => `${month} is a draft again.`,
   },
+  changed: {
+    title: "Days changed after the pay was fixed",
+    line: (name: string, month: string) => `${name}'s ${month} pay`,
+    was: (was: string, now: string) => `Was ${was}. With the days on record now it comes to ${now}.`,
+    add: (amount: string) => `Add ${amount}`,
+    cut: (amount: string) => `Cut ${amount}`,
+    makeIt: (now: string) => `Make it ${now}`,
+    settle: (amount: string) => `Already paid. Settle ${amount} with them.`,
+    reason: (month: string) => `${month} days corrected`,
+    again: "Work it out again",
+    done: (name: string, month: string) => `${name}'s ${month} pay is worked out again.`,
+  },
   line: {
     title: "One-time line",
     sub: (name: string, month: string) => `Only on ${name}'s ${month} slip.`,

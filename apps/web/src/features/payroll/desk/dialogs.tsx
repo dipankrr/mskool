@@ -209,7 +209,7 @@ export function useReleaseHold() {
 // ── One month's amount ─────────────────────────────────────────────────────
 
 /** Change what one person gets this month: the amount, days worked, or the advance taken back. */
-export function ChangeSlipDialog({ slip, name, onClose }: { slip: PaySlip; name: string; onClose: () => void }) {
+export function ChangeSlipDialog({ slip, name, start, onClose }: { slip: PaySlip; name: string; start?: { amount: bigint; reason: string }; onClose: () => void }) {
   const { scope } = usePayrollScope();
   const change = trpc.payroll.changeSlip.useMutation();
   const { pending, save } = useSave(onClose);
@@ -217,8 +217,8 @@ export function ChangeSlipDialog({ slip, name, onClose }: { slip: PaySlip; name:
   const [days, setDays] = useState(String(slip.days));
   const [advance, setAdvance] = useState(String(paise(slip.advance) / 100n));
   // Null while the amount should follow the days and the advance by itself.
-  const [typed, setTyped] = useState<string | null>(paise(slip.change.replace("-", "")) > 0n ? String(paise(slip.net) / 100n) : null);
-  const [reason, setReason] = useState(slip.changeReason ?? "");
+  const [typed, setTyped] = useState<string | null>(start ? String(start.amount / 100n) : paise(slip.change.replace("-", "")) > 0n ? String(paise(slip.net) / 100n) : null);
+  const [reason, setReason] = useState(start?.reason ?? slip.changeReason ?? "");
   const [tried, setTried] = useState(false);
 
   const halves = Math.round(Number(days) * 2);
@@ -493,6 +493,7 @@ export function OldDueDialog({ people, due, onClose }: { people: readonly PayPer
   const add = trpc.payroll.oldDue.add.useMutation();
   const change = trpc.payroll.oldDue.change.useMutation();
   const { pending, save } = useSave(onClose);
+  const [id] = useState(() => crypto.randomUUID());
   const [staffId, setStaffId] = useState(due?.staffId ?? "");
   const [amount, setAmount] = useState(digits(due?.amount));
   const [note, setNote] = useState(due?.note ?? "");
@@ -508,7 +509,7 @@ export function OldDueDialog({ people, due, onClose }: { people: readonly PayPer
       onSubmit={() =>
         void (due
           ? save(() => change.mutateAsync({ ...scope, openingDueId: due.id, amount, note: note.trim() || undefined }), c.due.oldChanged)
-          : save(() => add.mutateAsync({ ...scope, staffId, amount, note: note.trim() || undefined }), c.due.oldDone(name)))
+          : save(() => add.mutateAsync({ ...scope, id, staffId, amount, note: note.trim() || undefined }), c.due.oldDone(name)))
       }
     >
       {due ? null : <PersonSelect people={people} value={staffId} onChange={setStaffId} label={c.due.person} />}
@@ -578,6 +579,7 @@ export function GiveAdvanceDialog({ people, staffId: given, nextMonth, today, on
   const { scope } = usePayrollScope();
   const give = trpc.payroll.advance.give.useMutation();
   const { pending, save } = useSave(onClose);
+  const [id] = useState(() => crypto.randomUUID());
   const [staffId, setStaffId] = useState(given ?? "");
   const [amount, setAmount] = useState("");
   const [givenOn, setGivenOn] = useState(today);
@@ -596,7 +598,7 @@ export function GiveAdvanceDialog({ people, staffId: given, nextMonth, today, on
       disabled={!staffId || owed <= 0n || each <= 0n || each > owed || !givenOn || givenOn > today}
       onClose={onClose}
       onSubmit={() =>
-        void save(() => give.mutateAsync({ ...scope, staffId, amount, givenOn, monthly, takeBackFrom: start, reason: reason.trim() || undefined }), c.advances.given(rupeesOf(owed), name))
+        void save(() => give.mutateAsync({ ...scope, id, staffId, amount, givenOn, monthly, takeBackFrom: start, reason: reason.trim() || undefined }), c.advances.given(rupeesOf(owed), name))
       }
     >
       <PersonSelect people={people} value={staffId} onChange={setStaffId} label={c.due.person} />
@@ -643,6 +645,7 @@ export function CashBackDialog({ advance, name, today, onClose }: { advance: Pay
   const { scope } = usePayrollScope();
   const back = trpc.payroll.advance.returned.useMutation();
   const { pending, save } = useSave(onClose);
+  const [id] = useState(() => crypto.randomUUID());
   const [amount, setAmount] = useState(digits(advance.owed));
   const [on, setOn] = useState(today);
   const value = paise(amount || "0");
@@ -655,7 +658,7 @@ export function CashBackDialog({ advance, name, today, onClose }: { advance: Pay
       pending={pending}
       disabled={value <= 0n || tooMuch || !on || on > today}
       onClose={onClose}
-      onSubmit={() => void save(() => back.mutateAsync({ ...scope, advanceId: advance.id, amount, returnedOn: on }), c.advances.cashDone(rupeesOf(value)))}
+      onSubmit={() => void save(() => back.mutateAsync({ ...scope, id, advanceId: advance.id, amount, returnedOn: on }), c.advances.cashDone(rupeesOf(value)))}
     >
       <div className="grid grid-cols-2 gap-3">
         <Field label={c.advances.cashAmount} error={tooMuch ? c.advances.cashTooMuch(rupees(advance.owed)) : null}>

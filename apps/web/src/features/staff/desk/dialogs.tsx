@@ -600,6 +600,7 @@ export function LeaveDialog({ person, onClose, onDone }: { person: Person; onClo
   const deactivate = trpc.staff.deactivate.useMutation();
   const assign = trpc.assignment.teacherAssignment.create.useMutation();
   const [reason, setReason] = useState<"resigned" | "retired" | "terminated">("resigned");
+  const [lastDay, setLastDay] = useState(todayIst());
   const [handover, setHandover] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
@@ -625,7 +626,7 @@ export function LeaveDialog({ person, onClose, onDone }: { person: Person; onClo
   async function confirm() {
     setBusy(true);
     try {
-      await deactivate.mutateAsync({ organizationId, schoolId: schoolId ?? undefined, id: person.id, data: { status: reason } });
+      await deactivate.mutateAsync({ organizationId, schoolId: schoolId ?? undefined, id: person.id, data: { status: reason, lastDay } });
       for (const slot of slots) {
         const next = handover[slot.key];
         if (!next || !schoolId) continue;
@@ -655,7 +656,7 @@ export function LeaveDialog({ person, onClose, onDone }: { person: Person; onClo
   }
 
   return (
-    <DeskDialog title={c.leave.title(person.firstName)} body={c.leave.body} confirm={c.leave.confirm(person.firstName)} danger pending={busy} wide onClose={onClose} onSubmit={() => void confirm()}>
+    <DeskDialog title={c.leave.title(person.firstName)} body={c.leave.body} confirm={c.leave.confirm(person.firstName)} danger pending={busy} disabled={!lastDay || lastDay > todayIst()} wide onClose={onClose} onSubmit={() => void confirm()}>
       <Field label={c.leave.reason}>
         <div className="flex gap-1.5">
           {(Object.keys(c.leave.reasons) as (keyof typeof c.leave.reasons)[]).map((r) => (
@@ -669,6 +670,9 @@ export function LeaveDialog({ person, onClose, onDone }: { person: Person; onClo
             </button>
           ))}
         </div>
+      </Field>
+      <Field label={c.leave.lastDay} hint={c.leave.lastDayHint}>
+        <input type="date" className={cn(inputClass, "w-[190px]")} value={lastDay} max={todayIst()} onChange={(e) => setLastDay(e.target.value)} />
       </Field>
       <div className="grid gap-2">
         <div>

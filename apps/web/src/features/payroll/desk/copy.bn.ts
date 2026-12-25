@@ -296,6 +296,18 @@ export const payrollCopyBn: Translation<PayrollCopyEn> = {
     placeholder: "একজনের ছুটি ভুল হয়েছে",
     done: (month: string) => `${month} আবার ড্রাফট হল।`,
   },
+  changed: {
+    title: "বেতন ফাইনাল হওয়ার পরে দিন বদলেছে",
+    line: (name: string, month: string) => `${name}-এর ${month}-এর বেতন`,
+    was: (was: string, now: string) => `ছিল ${was}। এখনকার দিনের হিসেবে হয় ${now}।`,
+    add: (amount: string) => `${amount} যোগ`,
+    cut: (amount: string) => `${amount} কাটুন`,
+    makeIt: (now: string) => `${now} করে দিন`,
+    settle: (amount: string) => `পেমেন্ট হয়ে গেছে। ${amount} ওঁর সঙ্গে মিটিয়ে নিন।`,
+    reason: (month: string) => `${month}-এর দিন ঠিক করা হয়েছে`,
+    again: "আবার হিসেব করুন",
+    done: (name: string, month: string) => `${name}-এর ${month}-এর বেতন আবার হিসেব হয়েছে।`,
+  },
   line: {
     title: "এককালীন লাইন",
     sub: (name: string, month: string) => `শুধু ${name}-এর ${month}-এর স্লিপে।`,

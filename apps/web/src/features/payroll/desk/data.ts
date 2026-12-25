@@ -19,6 +19,7 @@ type Out = inferRouterOutputs<AppRouter>["payroll"];
 export type PayrollInfo = Out["info"];
 export type PayrollHome = Out["home"];
 export type PayMonth = Out["month"];
+export type ChangedPay = PayMonth["changed"][number];
 export type PayPerson = PayMonth["people"][number];
 export type PaySlip = PayMonth["slips"][number];
 /** A slip as every screen reads it. A draft has no id yet. */
