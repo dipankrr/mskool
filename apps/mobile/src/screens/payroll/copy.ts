@@ -173,6 +173,7 @@ export const payrollCopy = {
     correctSub: (month: string) => `Adds a line to one person's ${month} pay`,
     reopen: (month: string) => `Reopen ${month}`,
     reopenSub: "Back to a draft. Slips are hidden until you finalise again",
+    twice: (next: string, month: string, list: string) => `${next} already has this for ${month}: ${list}. If you fix it in ${month} too, remove it from ${next}, or it counts twice.`,
     reopenOff: "Only before anyone is paid",
     pick: "Who",
     reopenPh: "Wrong leave for one person",

@@ -9,7 +9,7 @@ import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
 import { firstName, useSave } from "../staff-days/data";
-import { Big, Face, Field, Hint, Label, Line, Option, Pills, Refusal, Section, Sheet, SmallButton, monthOnly } from "../staff-days/ui";
+import { Big, Face, Field, Hint, Label, Line, Option, Pills, Refusal, Section, Sheet, SmallButton, Strip, monthOnly } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
 import { groupOf, sameNames, underName, usePayScope } from "./data";
 import type { DraftPerson, PayDraft, PayMonth, PayPerson } from "./data";
@@ -92,6 +92,9 @@ export function WrongSheet({ data, isLocked, onClose }: { data: PayMonth; isLock
   const finalised = new Set(data.slips.filter((s) => !s.held).map((s) => s.staffId));
   const people = data.people.filter((p) => finalised.has(p.staffId) && !isLocked(p)).sort((a, b) => a.name.localeCompare(b.name));
   const twins = sameNames(people);
+  // Amounts typed by hand for this month stay in the next one, so fixing the month too would count them twice.
+  const typed = (data.next?.lines ?? []).filter((l) => l.kind === "correction" && l.forMonth === data.month);
+  const list = typed.map((l) => `${data.people.find((p) => p.staffId === l.staffId)?.name ?? ""} ${signedRupees(l.amount, true)}`).join(", ");
   if (who && next) return <LineSheet person={who} month={next} fixes={data.month} onClose={onClose} />;
   return (
     <Sheet
@@ -115,7 +118,10 @@ export function WrongSheet({ data, isLocked, onClose }: { data: PayMonth; isLock
           </View>
         </Section>
       ) : canReopen ? (
-        <Field label={c.why} placeholder={t.reopenPh} value={reason} maxLength={255} onChangeText={setReason} testID="reopen-why" />
+        <>
+          {data.next && typed.length ? <Strip tone="caution" icon="warningCircle" text={t.twice(monthOnly(data.next.month), month, list)} /> : null}
+          <Field label={c.why} placeholder={t.reopenPh} value={reason} maxLength={255} onChangeText={setReason} testID="reopen-why" />
+        </>
       ) : null}
       <Refusal text={error} />
     </Sheet>
