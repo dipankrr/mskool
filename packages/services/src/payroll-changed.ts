@@ -1,6 +1,6 @@
 import type { ChangedPay } from "@repo/contracts";
-import { payrollLines, salarySlips } from "@repo/db/schema";
-import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { payrollLines, salarySlips, staffAdvanceReturns, staffAdvances } from "@repo/db/schema";
+import { and, asc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
 
 import { fromCents, toCents } from "./fees-maths";
 import { draftFor, withoutSlip } from "./payroll-draft";
@@ -53,12 +53,18 @@ async function changedIn(tx: Reader, b: Branch, settings: Settings, open: PayMon
   const ids = slips.map((s) => s.staffId);
   // Someone who moved branch has their days there now, so this branch can't say.
   const people = (await peopleOf(tx, b, "", ids)).filter((p) => ids.includes(p.staffId) && p.schoolId === b.schoolId);
-  const [draft, lines] = await Promise.all([
+  const [draft, lines, closed] = await Promise.all([
     draftFor(tx, b, settings, month, people),
     tx
       .select({ staffId: payrollLines.staffId, kind: payrollLines.kind, amount: payrollLines.amount })
       .from(payrollLines)
       .where(and(eq(payrollLines.organizationId, b.organizationId), inArray(payrollLines.staffId, ids), eq(payrollLines.forMonth, month), isNull(payrollLines.removedAt))),
+    // An advance the slip took back from, closed since: taking the slip out would lose that money.
+    tx
+      .select({ slipId: staffAdvanceReturns.slipId })
+      .from(staffAdvanceReturns)
+      .innerJoin(staffAdvances, eq(staffAdvances.id, staffAdvanceReturns.advanceId))
+      .where(and(eq(staffAdvanceReturns.organizationId, b.organizationId), inArray(staffAdvanceReturns.slipId, slips.map((s) => s.id)), gt(staffAdvanceReturns.amount, "0"), isNotNull(staffAdvances.closedAt))),
   ]);
   return slips.flatMap((s) => {
     const person = people.find((p) => p.staffId === s.staffId);
@@ -73,7 +79,7 @@ async function changedIn(tx: Reader, b: Branch, settings: Settings, open: PayMon
     return row(s, now?.pay?.figures.earned ?? 0n, typed(false), typed(true), (amount) => {
       // Someone who has left has no next pay to cut it from. Unpaid, the slip itself is put right.
       if (amount > 0n || !person.leftOn || person.leftOn >= monthStart(open)) return "line";
-      return newest && toCents(s.paid) === 0n ? "again" : "settle";
+      return newest && toCents(s.paid) === 0n && !closed.some((c) => c.slipId === s.id) ? "again" : "settle";
     });
   });
 }

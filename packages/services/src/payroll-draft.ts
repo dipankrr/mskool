@@ -5,11 +5,12 @@ import { and, eq, inArray } from "drizzle-orm";
 import { datesBetween, dayShift } from "./calendar-tools";
 import { todayInIst } from "./enrollment-status";
 import { fromCents, toCents } from "./fees-maths";
+import { checkPay } from "./payroll-check";
 import { fullPay, payDay, unusedLeave, type FullPay, type FullResult, type Line, type PayDay } from "./payroll-full-maths";
 import { dateIn, daysHere, inForce, monthEnd, monthStart, rs, spreadAcross, takeBack, type PayMonth } from "./payroll-maths";
 import type { NewSlip } from "./payroll-slips";
 import { asMaths, linesOf, liveSlip, openAdvances, peopleOf, salariesOf, type AdvanceFact, type Branch, type PersonFact, type Reader, type Settings, type Standing } from "./payroll-store";
-import { leaveYearOf } from "./staff-attendance-maths";
+import { leaveYearOf, type DayState } from "./staff-attendance-maths";
 import { asPaidHere, stillPaidHere, suspendedOn } from "./staff-breaks";
 import { attendanceSettings, openBook, type Book } from "./staff-attendance-store";
 
@@ -30,6 +31,11 @@ export type DraftPerson = {
   /** Working days nobody marked, counted as worked for now (P3). */
   unmarked: string[];
   advanceOwed: bigint;
+  /** What the days are on record as, and leave paid out, for the second sum. */
+  attendance: ReadonlyMap<string, DayState> | null;
+  payOutDays: number;
+  /** The second sum came to something else, so nobody can finalise this yet (ADR-112). */
+  mismatch: { net: string | null } | null;
   /** Set when the pay can be worked out, even when deductions are more than it. */
   pay: { figures: FullPay; advances: { advance: AdvanceFact; amount: bigint }[]; advance: bigint; net: bigint; detail: SlipDetail } | null;
 };
@@ -88,6 +94,7 @@ export async function draftFor(
     const days = daysOf(book, person, month, kindIn(salary) === "daily");
     // Saving a different kind of pay forgets the days typed for the old one (forgetDays), so the preview does too.
     const typed = kindIn(salary) === kindIn(saved) ? answer?.typedDays : null;
+    const payOut = leavePaidOut(book, settings, person, month);
     const result = fullPay({
       month,
       joinedOn: person.joinedOn,
@@ -100,15 +107,34 @@ export async function draftFor(
       suspended: person.suspensions,
       suspendedPay: answer?.suspendedPay ?? null,
       lines: mine.map((l) => ({ kind: l.kind, label: l.label, note: l.note, amount: toCents(l.amount) })),
-      payOut: leavePaidOut(book, settings, person, month),
+      payOut,
     });
     if (result.state === "not_employed" || result.state === "not_paid") return [];
     const unmarked = (days ?? []).filter((d) => d.unmarked).map((d) => d.date);
     const owing = advances.get(person.staffId) ?? [];
     const pay = result.state === "ready" ? withAdvance(result.pay, owing, person, month, answer) : null;
-    return [{ person, result, answer, lines: mine, unmarked, advanceOwed: owing.reduce((n, a) => n + toCents(a.owed), 0n), pay }];
+    const record = days === null ? undefined : book?.of(person.staffId);
+    const attendance = record ? new Map(datesBetween(monthStart(month), monthEnd(month)).map((d) => [d, record.state(d)])) : null;
+    return [{ person, result, answer, lines: mine, unmarked, advanceOwed: owing.reduce((n, a) => n + toCents(a.owed), 0n), attendance, payOutDays: payOut?.days ?? 0, mismatch: null, pay }];
   });
   return { people: rows, fromAttendance: book !== null };
+}
+
+/** The same draft with every pay worked out a second time. Whatever is about to become a slip goes through here. */
+export async function checked(tx: Reader, b: Branch, settings: Settings, month: PayMonth, draft: Draft): Promise<Draft> {
+  const found = await checkPay(
+    tx,
+    b,
+    month,
+    settings.dayBasis,
+    draft.people.flatMap((d) =>
+      d.pay && d.pay.figures.short === 0n
+        ? [{ staffId: d.person.staffId, ...d.pay.figures, advance: d.pay.advance, net: d.pay.net, detail: d.pay.detail, attendance: d.attendance, payOutDays: d.payOutDays }]
+        : [],
+    ),
+  );
+  if (!found.size) return draft;
+  return { ...draft, people: draft.people.map((d) => ({ ...d, mismatch: found.get(d.person.staffId) ?? null })) };
 }
 
 function daysOf(book: Book | null, person: PersonFact, month: PayMonth, daily: boolean): PayDay[] | null {
@@ -211,11 +237,12 @@ export function draftSlip(d: DraftPerson, month: PayMonth): Omit<SalarySlipRow, 
 const problemOf = (d: DraftPerson): PayrollDraftPerson["problem"] => {
   const { state } = d.result;
   if (state === "no_salary" || state === "needs_days" || state === "suspended") return state;
+  if (d.mismatch) return "mismatch";
   return d.pay && d.pay.figures.short > 0n ? "short" : null;
 };
 
-/** Slips can be made for these: worked out, and the deductions fit in the pay. */
-export const readyOf = (people: readonly DraftPerson[]) => people.flatMap((d) => (d.pay && d.pay.figures.short === 0n ? [{ ...d, pay: d.pay }] : []));
+/** Slips can be made for these: worked out, twice the same, and the deductions fit in the pay. */
+export const readyOf = (people: readonly DraftPerson[]) => people.flatMap((d) => (d.pay && d.pay.figures.short === 0n && !d.mismatch ? [{ ...d, pay: d.pay }] : []));
 
 export function toNewSlip(d: DraftPerson & { pay: NonNullable<DraftPerson["pay"]> }, held: string | null): NewSlip {
   const { figures, advances, net, detail } = d.pay;
@@ -243,6 +270,7 @@ export function draftView(settings: Settings, at: Standing, month: PayMonth, { p
         problem: problemOf(d),
         slip: draftSlip(d, month),
         short: d.pay && d.pay.figures.short > 0n ? fromCents(d.pay.figures.short) : null,
+        second: d.mismatch?.net ?? null,
         rate: waitingDays ? fromCents(waitingDays.rate) : d.pay?.figures.payKind === "daily" ? fromCents(d.pay.figures.salary) : null,
         maxDays: waitingDays?.maxDays ?? (d.pay ? d.pay.figures.daysInMonth - d.pay.figures.notEmployed : null),
         unmarked: d.unmarked,
@@ -262,6 +290,6 @@ export function draftView(settings: Settings, at: Standing, month: PayMonth, { p
 
 /** The open month's draft, for everyone still without a slip in it. */
 export async function openDraft(tx: Reader, b: Branch, settings: Settings, at: Standing, userId: string) {
-  const draft = await draftFor(tx, b, settings, at.open, await withoutSlip(tx, b, at.open, userId));
+  const draft = await checked(tx, b, settings, at.open, await draftFor(tx, b, settings, at.open, await withoutSlip(tx, b, at.open, userId)));
   return { people: draft.people, view: draftView(settings, at, at.open, draft) };
 }

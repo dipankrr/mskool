@@ -89,6 +89,8 @@ function slipTables(slip: Omit<SalarySlipRow, "id">): string {
 }
 
 /** The final settlement (D7), one page, to sign. */
+const size = (amount: string) => (toCents(amount) < 0n ? -toCents(amount) : toCents(amount));
+
 export function renderSettlement(heading: PrintIdentity, s: PayrollSettlement): FeeDocument {
   const { person, slip } = s;
   const owing = toCents(s.total) < 0n;
@@ -103,6 +105,7 @@ ${slip ? slipTables(slip) : "<p>No pay for this month.</p>"}
 ${slip ? row("Last pay", rs(slip.net)) : ""}${slip && has(slip.paid) ? row("Already paid from it", `-${rs(slip.paid)}`) : ""}${dues.join("")}${s.waiting.map((l) => row(l.label, rs(l.amount))).join("")}${has(s.advanceOwed) ? row("Advance not yet paid back", `-${rs(s.advanceOwed)}`) : ""}</table>
 <div class="net"><span>${owing ? "To be paid to the school" : "To pay in full"}</span><span>${esc(rs(end))}</span></div>
 <div class="words">${esc(amountInWords(end))}</div>
+${s.changed.map((x) => `<p>${esc(`${monthOf(x.month)} was fixed before the days changed. It should be ${rs(fromCents(size(x.amount)))} ${toCents(x.amount) < 0n ? "less" : "more"}. This total doesn't count that.`)}</p>`).join("")}
 <div class="signs">${signatureBlock("Staff member")}${signatureBlock("For the school")}</div></div>`;
   return {
     html: pageShell({ title: "Final settlement", size: A4, body, css: CSS, identity: heading }),

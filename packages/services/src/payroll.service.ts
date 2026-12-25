@@ -28,6 +28,7 @@ import { fromCents, toCents } from "./fees-maths";
 import { draftFor, withoutSlip } from "./payroll-draft";
 import { addArrears, arrearsOf } from "./payroll-arrears";
 import { dayName } from "./payroll-full-maths";
+import { checkQuotes } from "./payroll-check";
 import { addSlips } from "./payroll-slips";
 import { attendanceSettings } from "./staff-attendance-store";
 import { inForce, monthsDue, monthStart, payFor, shiftMonth, spreadAcross, suspendedIn, type PayMonth } from "./payroll-maths";
@@ -46,6 +47,7 @@ import {
   peopleOf,
   personIn,
   quotesFor,
+  twoSums,
   requireSettings,
   rs,
   salariesOf,
@@ -376,8 +378,10 @@ export class PayrollService {
   // Adding a month
   // -------------------------------------------------------------------------
 
-  /** Slips for everyone whose pay can be worked out. */
-  private async addPeople(tx: Tx, b: Branch, actor: PayActor | null, month: PayMonth, quotes: readonly Changed[]): Promise<number> {
+  /** Slips for everyone whose pay can be worked out, twice the same. Anyone else stays on the month's waiting list. */
+  private async addPeople(tx: Tx, b: Branch, actor: PayActor | null, month: PayMonth, all: readonly Changed[], days?: number): Promise<number> {
+    const wrong = await checkQuotes(tx, b, month, all, days);
+    const quotes = all.filter((q) => !wrong.has(q.person.staffId));
     const added = await addSlips(
       tx,
       b,
@@ -471,7 +475,8 @@ export class PayrollService {
       if (quote.pay.figures.payKind === "daily") this.checkDays(quote.pay.figures.days, person, input.month);
       const amount = input.amount === undefined ? 0n : toCents(input.amount) - quote.pay.net;
       if (amount !== 0n && !input.reason) throw refuse("BAD_REQUEST", "Say why the amount is different.");
-      await this.addPeople(tx, b, actor, input.month, [{ ...quote, change: { amount, reason: amount ? input.reason! : null } }]);
+      const done = await this.addPeople(tx, b, actor, input.month, [{ ...quote, change: { amount, reason: amount ? input.reason! : null } }], input.days);
+      if (!done) throw refuse("CONFLICT", twoSums(person.name, month));
       return OK;
     });
   }

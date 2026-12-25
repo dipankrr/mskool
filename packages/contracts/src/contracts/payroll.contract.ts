@@ -136,10 +136,12 @@ export type PayrollLine = z.infer<typeof payrollLineSchema>;
 export const payrollDraftPersonSchema = z.object({
   staffId: z.uuid(),
   /** What stops this person being finalised. */
-  problem: z.enum(["no_salary", "needs_days", "suspended", "short"]).nullable(),
+  problem: z.enum(["no_salary", "needs_days", "suspended", "short", "mismatch"]).nullable(),
   slip: salarySlipSchema.omit({ id: true }).nullable(),
   /** How much the deductions are more than the pay. */
   short: z.string().nullable(),
+  /** `mismatch`: every pay is worked out twice, and this is what the second one came to (ADR-112). */
+  second: z.string().nullable(),
   /** One day's pay and the most days to type, for someone paid by the day. */
   rate: z.string().nullable(),
   maxDays: z.number().int().nullable(),
@@ -207,7 +209,7 @@ export type SalaryPaymentRow = z.infer<typeof salaryPaymentSchema>;
 /** Why someone isn't in an added month yet. `ready` needs only a press of Add. */
 export const payrollWaitingSchema = z.object({
   staffId: z.uuid(),
-  reason: z.enum(["no_salary", "needs_days", "suspended", "ready"]),
+  reason: z.enum(["no_salary", "needs_days", "suspended", "ready", "mismatch"]),
   /** One day's pay, for someone paid by the day. */
   rate: z.string().nullable(),
   maxDays: z.number().int().nullable(),
@@ -462,6 +464,8 @@ export const payrollSettlementSchema = z.object({
   dues: z.array(salaryDueSchema),
   /** Typed for a month after the last one, and not paid yet. Signed. */
   waiting: z.array(payrollLineSchema),
+  /** Months whose pay was fixed before the days changed, and by how much it is out. Signed, and not in the total. */
+  changed: z.array(z.object({ month: z.string(), amount: z.string() })),
   /** Still owed to the school after the last pay. */
   advanceOwed: z.string(),
   /** Signed: below zero they owe the school. */

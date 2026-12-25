@@ -31,6 +31,7 @@ import { and, asc, desc, eq, inArray, isNull, or, sql, type AnyColumn, type SQL 
 import { todayInIst } from "./enrollment-status";
 import { fromCents, toCents } from "./fees-maths";
 import { lengthOf, monthEnd, payFor, rs, shiftMonth, takeBack, type PayFigures, type PayMonth, type PayResult, type SalaryRow } from "./payroll-maths";
+import { assertBooks } from "./payroll-books-check";
 import { refuse } from "./service-error";
 import { asPaidHere, breaksOf, type Breaks } from "./staff-breaks";
 
@@ -66,7 +67,9 @@ export function branchOf(scope: DataScope): Branch {
 export async function locked<T>(branch: Branch, work: (tx: Tx) => Promise<T>): Promise<T> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('payroll'), hashtext(${branch.schoolId}))`);
-    return work(tx);
+    const done = await work(tx);
+    await assertBooks(tx, branch);
+    return done;
   });
 }
 
@@ -74,6 +77,10 @@ export const inBranch = (table: { organizationId: AnyColumn; schoolId: AnyColumn
   and(eq(table.organizationId, b.organizationId), eq(table.schoolId, b.schoolId))!;
 
 export { rs };
+
+/** Said when a pay came out differently the second time (ADR-112). */
+export const twoSums = (name: string, month: string) =>
+  `${name}'s pay for ${month} was worked out twice and the two amounts differ, so nothing was saved for them. Contact mskool support.`;
 
 const PERSON = {
   staffId: staff.id,

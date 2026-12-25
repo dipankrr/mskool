@@ -5,7 +5,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import { fromCents, toCents } from "./fees-maths";
 import { arrearsOfHeld, dropArrears } from "./payroll-arrears";
-import { draftFor, openDraft, readyOf, toNewSlip, type DraftPerson } from "./payroll-draft";
+import { checked, draftFor, openDraft, readyOf, toNewSlip, type DraftPerson } from "./payroll-draft";
 import { monthEnd, shiftMonth, type PayMonth } from "./payroll-maths";
 import { addSlips, voidSlips } from "./payroll-slips";
 import {
@@ -19,6 +19,7 @@ import {
   rs,
   savedBefore,
   standing,
+  twoSums,
   type Branch,
   type PayActor,
   type PersonFact,
@@ -212,7 +213,9 @@ export class PayrollRunService {
       if (slip && !slip.heldAt && !redo) throw refuse("CONFLICT", `${person.name}'s pay for ${month} is already finalised.`);
 
       const again = !slip || input.month === at.latest?.month;
-      const [draft] = again ? (await draftFor(tx, b, settings, input.month, [person])).people : [];
+      const workOut = async () => checked(tx, b, settings, input.month, await draftFor(tx, b, settings, input.month, [person]));
+      const [draft] = again ? (await workOut()).people : [];
+      if (draft?.mismatch) throw refuse("CONFLICT", twoSums(person.name, month));
       if (redo && !draft) {
         // They had left before the month began.
         await voidSlips(tx, b, actor.userId, [slip!], "Left before this month");
@@ -228,8 +231,9 @@ export class PayrollRunService {
         if (slip) await voidSlips(tx, b, actor.userId, [slip], redo ? "Worked out again to the last day" : "Worked out again after the hold");
         if (slip) await dropArrears(tx, b, actor.userId, input.month, person.staffId);
         // The advance this slip had taken is owed again now, so the figures are asked for once more.
-        const [fresh] = slip ? readyOf((await draftFor(tx, b, settings, input.month, [person])).people) : readyOf([draft]);
-        await addSlips(tx, b, actor.userId, input.month, [toNewSlip(fresh!, null)]);
+        const [fresh] = readyOf(slip ? (await workOut()).people : [draft]);
+        if (!fresh) throw refuse("CONFLICT", twoSums(person.name, month));
+        await addSlips(tx, b, actor.userId, input.month, [toNewSlip(fresh, null)]);
       }
       await tx
         .update(payrollAnswers)

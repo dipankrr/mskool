@@ -31,7 +31,8 @@ import { fromCents, toCents } from "./fees-maths";
 import { dueDateOf, monthEnd, monthsDue, monthStart, shiftMonth, suspendedIn, usualPay, yearOf } from "./payroll-maths";
 import { renderPersonLedger, renderSettlement, renderSlips } from "./payroll-documents";
 import { changedBefore, changedInTracked, LOOK_BACK, missedBefore } from "./payroll-changed";
-import { draftFor, draftSlip, draftView, openDraft, withoutSlip } from "./payroll-draft";
+import { checkQuotes } from "./payroll-check";
+import { checked, draftFor, draftSlip, draftView, openDraft, withoutSlip } from "./payroll-draft";
 import { refuse } from "./service-error";
 import {
   addedMonths,
@@ -156,7 +157,7 @@ export class PayrollBooksService {
       const waiting = await this.waitingFor(b, row.month, userId);
       return { waiting, draft: null, count: waiting.length };
     }
-    const draft = await draftFor(db, b, settings, row.month, await withoutSlip(db, b, row.month, userId));
+    const draft = await checked(db, b, settings, row.month, await draftFor(db, b, settings, row.month, await withoutSlip(db, b, row.month, userId)));
     return { waiting: [], draft, count: draft.people.filter((d) => !d.answer?.heldReason).length };
   }
 
@@ -164,6 +165,7 @@ export class PayrollBooksService {
     const people = await withoutSlip(db, b, month, userId);
     const off = people.filter((p) => suspendedIn(p, month));
     const [quotes, worked] = await Promise.all([quotesFor(db, b, month, people), quotesFor(db, b, month, off.map((p) => ({ ...p, away: [...p.away, ...p.suspensions] })))]);
+    const wrong = await checkQuotes(db, b, month, quotes);
     const stoppedOf = ({ person, pay }: Quote) => {
       if (!pay) return null;
       const lost = pay.figures.earned - (worked.find((q) => q.person.staffId === person.staffId)?.pay?.figures.earned ?? 0n);
@@ -175,6 +177,7 @@ export class PayrollBooksService {
       if (result.state === "no_salary") return [{ ...row, reason: "no_salary" }];
       if (result.state === "needs_days") return [{ ...row, reason: "needs_days", rate: fromCents(result.rate), maxDays: result.maxDays }];
       if (result.state !== "ready") return [];
+      if (wrong.has(person.staffId)) return [{ ...row, reason: "mismatch" }];
       return [suspendedIn(person, month) ? { ...row, reason: "suspended", stopped: stoppedOf(quote) } : { ...row, reason: "ready" }];
     });
   }
@@ -685,13 +688,17 @@ export class PayrollBooksService {
     const [person, at] = await Promise.all([personIn(db, b, staffId, userId), standing(db, b, settings)]);
     if (!person.leftOn) throw refuse("CONFLICT", `${person.name} hasn't left, so there is nothing to settle.`);
     const month = person.leftOn.slice(0, 7);
-    const [unpaid, advances, [paidFor], waiting] = await Promise.all([
+    const [unpaid, advances, theirs, waiting, days] = await Promise.all([
       this.unpaid(b, at, staffId),
       openAdvances(db, b, [staffId]),
-      db.select().from(salarySlips).where(and(eq(salarySlips.organizationId, b.organizationId), liveSlip, eq(salarySlips.staffId, staffId), eq(salarySlips.month, month))),
+      db.select().from(salarySlips).where(and(eq(salarySlips.organizationId, b.organizationId), liveSlip, eq(salarySlips.staffId, staffId))),
       // Typed for the open month, which comes after their last one.
       month < at.open ? linesOf(db, b, at.open, [staffId]) : [],
+      changedBefore(db, b, settings, at),
     ]);
+    const paidFor = theirs.find((s) => s.month === month);
+    const recent = new Set(at.months.slice(-LOOK_BACK).map((m) => m.month));
+    const tracked = await changedInTracked(db, b, theirs.filter((s) => s.schoolId === b.schoolId && recent.has(s.month)));
     const row = paidFor?.schoolId === b.schoolId ? paidFor : undefined;
     let slip: PayrollSettlement["slip"] = row ? toSlip(row) : null;
     // Not in the books yet, or entered after their last month was done.
@@ -715,6 +722,7 @@ export class PayrollBooksService {
       finalised: Boolean(row),
       dues,
       waiting,
+      changed: [...days.filter((x) => x.staffId === staffId), ...tracked].map(({ month: m, amount }) => ({ month: m, amount })),
       advanceOwed: fromCents(advanceOwed),
       total: fromCents(waiting.reduce((n, l) => n + toCents(l.amount), 0n) + (slip ? toCents(slip.left) : 0n) + dues.reduce((n, d) => n + toCents(d.left), 0n) - advanceOwed),
       paysUnusedLeave: settings.unusedLeaveTypeId !== null,
