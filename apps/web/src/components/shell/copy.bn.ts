@@ -65,7 +65,7 @@ export const shellCopyBn: Translation<ShellCopyEn> = {
     payMonth: "এই মাস",
     salaryDue: "বাকি বেতন",
     payLedger: "লেজার",
-    salaries: "বেতন",
+    salaries: "স্টাফের বেতন",
     advances: "অ্যাডভান্স",
     paySettings: "সেটিংস",
     setup: "স্কুল সেটআপ",

@@ -209,7 +209,7 @@ function LedgerBody({ info }: { info: ReadyInfo }) {
                       <td className={cn(td, num, "text-muted-foreground")}>{bare(r.start)}</td>
                       <td className={cn(td, num)}>{bare(r.added)}</td>
                       <td className={cn(td, num)}>{bare(r.paid)}</td>
-                      <td className={cn(td, num, "font-semibold", signed(r.due) > 0n ? "text-caution" : "text-faint")}>{bare(r.due)}</td>
+                      <td className={cn(td, num, signed(r.due) === 0n && "text-faint")}>{bare(r.due)}</td>
                       <td className={cn(td, num, "border-l pr-[18px]", signed(r.advance) === 0n && "text-faint")}>{bare(r.advance)}</td>
                     </tr>
                   ))
@@ -220,7 +220,7 @@ function LedgerBody({ info }: { info: ReadyInfo }) {
                   <tr className="font-semibold [&>td]:bg-sunk [&>td]:py-3">
                     <td className="pl-[18px]">{t.total}</td>
                     {(["start", "added", "paid", "due"] as const).map((k) => (
-                      <td key={k} className={cn("px-3.5", num)}>
+                      <td key={k} className={cn("px-3.5", num, k === "due" && signed(data.totals.due) > 0n && "text-caution")}>
                         {bare(data.totals[k])}
                       </td>
                     ))}

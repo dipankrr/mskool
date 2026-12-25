@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dueDate, EMPTY_ROW, lastCheck, reasonFor, reasonOf, firstNames, gridTotals, monthsOfYear, monthsToReturn, pasteInto, readRupees, rowProblem, slipFigure, spread, type PayTarget } from "./logic";
+import { dueDate, EMPTY_ROW, lastCheck, reasonFor, reasonOf, firstNames, gridTotals, monthsOfYear, monthsToReturn, pasteInto, readRupees, rowProblem, slipFigure, spread, yearColumns, type PayTarget } from "./logic";
 
 const target = (id: string, left: string): PayTarget => ({ kind: "month", id, staffId: "s", name: "Sunita", month: "2026-10", left });
 
@@ -11,6 +11,12 @@ describe("months", () => {
   });
   it("pay is added in the month after", () => {
     expect(dueDate("2026-12", 5)).toBe("2027-01-05");
+  });
+  it("folds the months before payroll began and the months to come", () => {
+    const show = (first: string, last: string) => yearColumns(monthsOfYear(2026), first, last).map((x) => (x.kind === "gap" ? `${x.from}>${x.to}${x.before ? " before" : ""}` : x.month));
+    expect(show("2026-11", "2026-12")).toEqual(["2026-04>2026-10 before", "2026-11", "2026-12", "2027-01>2027-03"]);
+    expect(show("2025-06", "2027-05")).toEqual(monthsOfYear(2026));
+    expect(show("2026-12", "")).toEqual(["2026-04>2026-11 before", "2026-12>2027-03"]);
   });
 });
 

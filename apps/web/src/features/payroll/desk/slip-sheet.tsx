@@ -41,10 +41,10 @@ export function SlipSheet({ staffId, slipId, known, today, onClose }: { staffId:
   );
 }
 
-function Line({ label, value, strong, className }: { label: ReactNode; value: string; strong?: boolean; className?: string }) {
+function Line({ label, value }: { label: ReactNode; value: string }) {
   return (
-    <div className={cn("flex items-baseline justify-between gap-4 border-b py-2 last:border-b-0", strong && "border-t border-b-0 border-line-strong pt-2.5 text-[15px]", className)}>
-      <span className={strong ? "font-semibold" : "text-muted-foreground"}>{label}</span>
+    <div className="flex items-baseline justify-between gap-4 border-b py-2 last:border-b-0">
+      <span className="text-muted-foreground">{label}</span>
       <b className="font-semibold tabular-nums">{value}</b>
     </div>
   );
@@ -90,7 +90,7 @@ function SlipBody({ slip, person, payments, today }: { slip: PaySlip; person: Pa
           <div className="mt-3">
             {slip.detail.strip ? <DayStrip strip={slip.detail.strip} /> : null}
             {days ? <p className="mt-2 mb-1 text-[12.5px] text-muted-foreground">{days}.</p> : null}
-            <SlipLines slip={{ ...slip, detail: slip.detail }} net={c.slip.net} />
+            <SlipLines slip={{ detail: slip.detail }} />
           </div>
         ) : (
         <div className="mt-4 text-[13.5px]">
@@ -105,7 +105,6 @@ function SlipBody({ slip, person, payments, today }: { slip: PaySlip; person: Pa
           />
           {(["pf", "esi", "professionalTax", "tds", "advance"] as const).map((k) => (paise(slip[k]) > 0n ? <Line key={k} label={c.slip[k]} value={minus(slip[k])} /> : null))}
           {change !== 0n ? <Line label={slip.changeReason ?? (change > 0n ? c.slip.added : c.slip.cut)} value={change > 0n ? `+${rupeesOf(change)}` : rupeesOf(change)} /> : null}
-          <Line strong label={c.slip.net} value={rupees(slip.net)} />
         </div>
         )}
 
@@ -130,20 +129,19 @@ function SlipBody({ slip, person, payments, today }: { slip: PaySlip; person: Pa
         ) : (
           <p className="mt-1.5 text-[13px] text-muted-foreground">{c.slip.noPayments}</p>
         )}
-        {paise(slip.left) > 0n && paise(slip.paid) > 0n ? <Line strong label={c.slip.left} value={rupees(slip.left)} className="mt-1 text-caution" /> : null}
       </div>
 
       <div className="flex items-center gap-2 border-t px-6 py-4">
         <button type="button" className={btn.iconSm} aria-label={c.slip.print} title={c.slip.print} disabled={busy} onClick={() => void printSlips([slip.id])}>
-          <PrinterIcon />
+          <PrinterIcon aria-hidden />
         </button>
         <Link href={`/payroll/ledger/${person.staffId}`} className={btn.iconSm} aria-label={c.slip.ledger} title={c.slip.ledger}>
-          <BookTextIcon />
+          <BookTextIcon aria-hidden />
         </Link>
         {canChange ? (
           <RowMenu
             items={[
-              slip.held ? { label: c.slip.release, onClick: () => release(slip.id) } : payable(slip) && { label: c.slip.hold, onClick: () => setDialog("hold") },
+              slip.held ? !can.pay && { label: c.slip.release, onClick: () => release(slip.id) } : payable(slip) && { label: c.slip.hold, onClick: () => setDialog("hold") },
             ]}
           />
         ) : null}
@@ -155,7 +153,7 @@ function SlipBody({ slip, person, payments, today }: { slip: PaySlip; person: Pa
         ) : null}
         {canChange ? (
           <button type="button" className={btn.sec} onClick={() => setDialog("change")}>
-            <PencilIcon />
+            <PencilIcon aria-hidden />
             {c.slip.change}
           </button>
         ) : null}

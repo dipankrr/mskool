@@ -175,6 +175,18 @@ export type YearSlip = {
   held: boolean;
   detail: { unpaid: number; earnings: readonly { amount: string }[]; deductions: readonly { amount: string }[] } | null;
 };
+export type YearColumn = { kind: "month"; month: string } | { kind: "gap"; from: string; to: string; before: boolean };
+
+/** The year's columns: a month each while payroll runs, and one narrow column for the months before it began and one for those to come. */
+export function yearColumns(months: readonly string[], first: string, last: string): YearColumn[] {
+  const gap = (run: string[], before: boolean): YearColumn[] => (run.length ? [{ kind: "gap", from: run[0]!, to: run.at(-1)!, before }] : []);
+  return [
+    ...gap(months.filter((m) => m < first), true),
+    ...months.filter((m) => m >= first && m <= last).map((month): YearColumn => ({ kind: "month", month })),
+    ...gap(months.filter((m) => m >= first && m > last), false),
+  ];
+}
+
 export type YearView = "net" | "earned" | "cuts" | "unpaid";
 
 /**

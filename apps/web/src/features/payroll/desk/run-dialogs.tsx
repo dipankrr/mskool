@@ -51,16 +51,16 @@ export function FinaliseDialog({ draft, names, slips, onClose }: { draft: PayDra
       onSubmit={() => void save(() => finalise.mutateAsync({ ...scope, month: draft.month, people: draft.ready, net: draft.net }), f.done(month))}
     >
       <div className="text-[13.5px]">
+        <div className="pb-2">
+          <span className="text-[12.5px] font-medium text-muted-foreground">{f.net}</span>
+          <b className="block font-heading text-[30px] leading-[1.15] font-medium tabular-nums">{rupees(draft.net)}</b>
+        </div>
         {rows.map(([label, value]) => (
-          <div key={label} className="flex justify-between gap-4 border-b py-2">
+          <div key={label} className="flex justify-between gap-4 border-t py-2">
             <span className="text-muted-foreground">{label}</span>
             <b className="font-semibold tabular-nums">{value}</b>
           </div>
         ))}
-        <div className="flex items-baseline justify-between gap-4 pt-2.5">
-          <span className="font-semibold">{f.net}</span>
-          <b className="font-heading text-2xl font-medium tabular-nums">{rupees(draft.net)}</b>
-        </div>
       </div>
       {held.length ? <p className="rounded-[10px] bg-caution-tint px-4 py-2.5 text-[13px]">{f.held(held.length, few.more ? c.pay.andMore(few.names, few.more) : few.names)}</p> : null}
       <div className="flex gap-3 rounded-[10px] bg-sunk px-4 py-3 text-[13px]">
@@ -114,7 +114,7 @@ export function LineDialog({ staffId, name, month, fixes, start, onClose }: { st
     <DeskDialog
       title={fixes ? l.fixTitle(to, name) : l.title}
       body={fixes ? l.fixSub(monthLong(fixes), to) : l.sub(name, to)}
-      confirm={fixes ? c.run.panel.addTo(to) : l.save}
+      confirm={l.save}
       pending={pending}
       disabled={label.trim().length < 2 || paise(amount || "0") <= 0n}
       onClose={onClose}

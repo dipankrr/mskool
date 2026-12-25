@@ -34,7 +34,7 @@ const Note = ({ children }: { children: ReactNode }) => <p className="mt-3 round
  * and everything that can still be done about it. It stays open while you go
  * down the list, so a whole draft can be checked without closing anything.
  */
-export function RunPanel({ row, data, today, earlier, onClose }: { row: RunRow; data: PayMonth; today: string; /** Owed to them from earlier months, in words. */ earlier: string | null; onClose: () => void }) {
+export function RunPanel({ row, status, data, today, earlier, onClose }: { row: RunRow; status: ReactNode; data: PayMonth; today: string; /** Owed to them from earlier months, in words. */ earlier: string | null; onClose: () => void }) {
   const { scope, can, isLocked } = usePayrollScope();
   const removeLine = trpc.payroll.draft.removeLine.useMutation();
   const { pending: removing, save } = useSave(() => undefined);
@@ -85,6 +85,20 @@ export function RunPanel({ row, data, today, earlier, onClose }: { row: RunRow; 
 
   const stop = draft?.problem === "no_salary" ? p.noSalary : draft?.problem === "needs_days" ? p.needsDays : draft?.problem === "suspended" ? p.suspended : null;
   const days = slip?.detail ? daysLine(slip.detail) : null;
+  const wrong = draft?.problem === "short" || draft?.problem === "mismatch";
+  const holdable = Boolean(draft) && mine && !data.added && held === null;
+
+  // What this person needs next comes first and is the one full button. The rest wait below.
+  const main: { label: string; icon?: ReactNode; busy?: boolean; run: () => void }[] = [];
+  if (draft && mine) {
+    if (draft.problem === "no_salary") main.push({ label: p.setSalary, run: () => setOpen("salary") });
+    if (draft.problem === "needs_days") main.push({ label: c.run.fix.typeDays, run: () => setOpen("days") });
+    if (draft.problem === "suspended") main.push({ label: c.run.fix.decide, run: () => setOpen("suspended") });
+    if (draft.problem === "mismatch" && holdable) main.push({ label: p.hold, icon: <PauseIcon aria-hidden />, run: () => setOpen("hold") });
+    if (!data.added && held !== null) main.push({ label: p.release, busy: answering, run: () => answer(row.staffId, month, { heldReason: null }, c.slip.released) });
+  }
+  if (data.added && (draft || held !== null) && can.pay && !isLocked(person) && !stop && !wrong) main.push({ label: p.finalise, icon: <LockIcon aria-hidden />, busy: finalising, run: () => finalise(row.staffId, month, person.name) });
+  if (slip?.id && payable(slip) && can.pay) main.push({ label: p.record, icon: <CoinsIcon aria-hidden />, run: () => setOpen("pay") });
 
   return (
     <Card className="h-fit max-h-[calc(100dvh-88px)] overflow-hidden max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-40 max-xl:h-dvh max-xl:max-h-none max-xl:w-[min(420px,100vw)] max-xl:rounded-none max-xl:shadow-pop xl:sticky xl:top-[72px]">
@@ -96,9 +110,38 @@ export function RunPanel({ row, data, today, earlier, onClose }: { row: RunRow; 
             <span className="block truncate text-xs text-muted-foreground">{[person.designation, person.employeeCode].filter(Boolean).join(" · ")}</span>
           </div>
           <button type="button" className={btn.iconSm} aria-label={p.close} title={p.close} onClick={onClose}>
-            <XIcon />
+            <XIcon aria-hidden />
           </button>
         </div>
+
+        <div className="mt-4 flex items-end justify-between gap-3">
+          <div>
+            <span className="text-[12.5px] font-medium text-muted-foreground">{draft ? c.run.stats.toPay : c.slip.net}</span>
+            <div className={cn("font-heading text-[30px] leading-[1.15] font-medium tabular-nums", draft?.problem === "short" && "text-danger")}>
+              {draft?.problem === "short" ? `−${rupees(draft.short)}` : slip ? rupees(slip.net) : c.nothing}
+            </div>
+          </div>
+          {status}
+        </div>
+        {stop ? <p className="mt-2 text-[13.5px]">{stop}</p> : null}
+        {draft?.problem === "short" ? <Note>{c.run.fix.short(person.name, rupees(draft.short))}</Note> : null}
+        {draft?.problem === "mismatch" ? <Note>{c.run.fix.mismatchSub(rupees(slip?.net), rupees(draft.second))}</Note> : null}
+        {draft?.unmarked.length ? <Note>{p.unmarked(draft.unmarked.length)}</Note> : null}
+        {held ? (
+          <Note>
+            <b className="font-semibold">{p.held}</b> {held}
+          </Note>
+        ) : null}
+        {main.length ? (
+          <div className="mt-3 grid gap-2">
+            {main.map((m, i) => (
+              <button key={m.label} type="button" className={i ? btn.sec : btn.pri} disabled={m.busy} onClick={m.run}>
+                {m.icon}
+                {m.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
 
         {slip?.detail?.strip ? (
           <div className="mt-4">
@@ -116,85 +159,45 @@ export function RunPanel({ row, data, today, earlier, onClose }: { row: RunRow; 
           </p>
         ) : null}
 
-        {stop ? <p className="mt-4 text-[13.5px]">{stop}</p> : null}
         {slip?.detail ? (
           <div className="mt-2">
-            <SlipLines slip={{ ...slip, detail: slip.detail }} net={draft ? c.run.stats.toPay : c.slip.net} after={after} />
+            <SlipLines slip={{ detail: slip.detail }} after={after} />
           </div>
         ) : null}
 
-        {draft?.problem === "short" ? <Note>{c.run.fix.short(person.name, rupees(draft.short))}</Note> : null}
-        {draft?.problem === "mismatch" ? <Note>{c.run.fix.mismatchSub(rupees(slip?.net), rupees(draft.second))}</Note> : null}
-        {draft?.unmarked.length ? <Note>{p.unmarked(draft.unmarked.length)}</Note> : null}
-        {held !== null ? (
-          <Note>
-            <b className="font-semibold">{p.held}</b> {held}
-          </Note>
-        ) : null}
-
         <div className="mt-4 flex flex-wrap gap-2">
-          {draft && mine ? (
-            <>
-              {draft.problem === "no_salary" ? (
-                <button type="button" className={btn.secSm} onClick={() => setOpen("salary")}>
-                  {p.setSalary}
-                </button>
-              ) : null}
-              {draft.problem === "needs_days" ? (
-                <button type="button" className={btn.secSm} onClick={() => setOpen("days")}>
-                  {c.run.fix.typeDays}
-                </button>
-              ) : null}
-              {person.suspended && draft.problem !== "no_salary" ? (
-                <button type="button" className={btn.secSm} onClick={() => setOpen("suspended")}>
-                  {p.suspendedPay}
-                </button>
-              ) : null}
-              {slip ? (
-                <button type="button" className={btn.secSm} onClick={() => setOpen("line")}>
-                  <PlusIcon />
-                  {p.addLine}
-                </button>
-              ) : null}
-              {data.added ? null : held !== null ? (
-                <button type="button" className={btn.secSm} disabled={answering} onClick={() => answer(row.staffId, month, { heldReason: null }, c.slip.released)}>
-                  {p.release}
-                </button>
-              ) : (
-                <button type="button" className={btn.secSm} onClick={() => setOpen("hold")}>
-                  <PauseIcon />
-                  {p.hold}
-                </button>
-              )}
-            </>
-          ) : null}
-          {data.added && (draft || held !== null) && can.pay && !isLocked(person) && !stop && draft?.problem !== "short" && draft?.problem !== "mismatch" ? (
-            <button type="button" className={cn(btn.pri, "h-[30px] px-2.5 text-[12.5px]")} disabled={finalising} onClick={() => finalise(row.staffId, month, person.name)}>
-              <LockIcon />
-              {p.finalise}
+          {draft && mine && person.suspended && draft.problem !== "no_salary" && draft.problem !== "suspended" ? (
+            <button type="button" className={btn.secSm} onClick={() => setOpen("suspended")}>
+              {p.suspendedPay}
             </button>
           ) : null}
-          {slip?.id && payable(slip) && can.pay ? (
-            <button type="button" className={cn(btn.pri, "h-[30px] px-2.5 text-[12.5px]")} onClick={() => setOpen("pay")}>
-              <CoinsIcon />
-              {p.record}
+          {draft && mine && slip ? (
+            <button type="button" className={btn.secSm} onClick={() => setOpen("line")}>
+              <PlusIcon aria-hidden />
+              {p.addLine}
+            </button>
+          ) : null}
+          {holdable && draft?.problem !== "mismatch" ? (
+            <button type="button" className={btn.secSm} onClick={() => setOpen("hold")}>
+              <PauseIcon aria-hidden />
+              {p.hold}
             </button>
           ) : null}
           {slip?.id && held === null && mine && data.next ? (
             <button type="button" className={btn.secSm} onClick={() => setOpen("fix")}>
-              <PlusIcon />
-              {p.addTo(monthLong(data.next.month))}
+              <PlusIcon aria-hidden />
+              {p.fixIn(monthLong(data.next.month))}
             </button>
           ) : null}
           {slip?.detail ? (
             <button type="button" className={btn.secSm} onClick={() => setOpen("slip")}>
-              <ReceiptIcon />
+              <ReceiptIcon aria-hidden />
               {p.seeSlip}
             </button>
           ) : null}
           {person.leftOn ? (
             <button type="button" className={btn.secSm} onClick={() => setOpen("settle")}>
-              <UsersIcon />
+              <UsersIcon aria-hidden />
               {p.settle}
             </button>
           ) : null}
@@ -224,12 +227,6 @@ export function RunPanel({ row, data, today, earlier, onClose }: { row: RunRow; 
               ))}
             </ul>
           </>
-        ) : null}
-        {slip?.id && paise(slip.paid) > 0n && paise(slip.left) > 0n ? (
-          <div className="flex justify-between border-t border-line-strong pt-2 text-[13.5px] font-semibold text-caution">
-            <span>{c.slip.left}</span>
-            <span className="tabular-nums">{rupees(slip.left)}</span>
-          </div>
         ) : null}
       </aside>
 

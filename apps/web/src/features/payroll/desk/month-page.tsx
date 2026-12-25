@@ -1,22 +1,21 @@
 "use client";
 
 import { BanknoteIcon, CalendarDaysIcon, CheckIcon, PauseIcon, PrinterIcon, TriangleAlertIcon, UserPlusIcon } from "lucide-react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
-import { ChangedList, NextLines } from "./changed-list";
+import { Attention, MonthSummary, NextLines, PaidBar, useChanged, type Concern } from "./changed-list";
 import { payrollCopy as c } from "./copy";
 import { byId, jobLine, longDate, monthLong, monthLongYear, paise, payable, rupees, rupeesOf, shortDate, slipTarget, usePayrollPrint, usePayrollScope, useSave, type PayMonth, type PayPerson, type PaySlip, type PayWaiting } from "./data";
 import { AddToMonthDialog, ChangeSlipDialog, PayDialog, SalaryDialog } from "./dialogs";
 import { sum } from "./logic";
-import { MonthArrows, RunBody } from "./run-page";
+import { EarlierFigure, MonthArrows, RunBody, foot } from "./run-page";
 import { PayrollReady, type ReadyInfo } from "./ready";
 import { SlipSheet } from "./slip-sheet";
-import { Card, DeskDialog, Failed, Figure, Figures, PageHead, PageSkeleton, PersonCell, SearchBox, Seg, SlipStatus, TableSkeleton, Tick, btn, orDash, rowOpens, td, th } from "./ui";
+import { Card, DeskDialog, Failed, Figure, PageHead, PageSkeleton, PersonCell, SearchBox, Seg, SlipStatus, TableSkeleton, Tick, btn, orDash, rowOpens, td, th } from "./ui";
 
 type Tab = "all" | "toPay" | "paid";
 type Open =
@@ -60,6 +59,7 @@ function TrackedMonth({ info, data, asked, stale }: { info: ReadyInfo; data: Pay
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<Open | null>(null);
+  const changed = useChanged(data);
   const month = data?.month ?? asked ?? info.latestMonth ?? info.nextMonth.month;
   useEffect(() => setPicked(new Set()), [month]);
 
@@ -81,6 +81,10 @@ function TrackedMonth({ info, data, asked, stale }: { info: ReadyInfo; data: Pay
       if (!next.delete(id)) next.add(id);
       return next;
     });
+  const listed = { net: sum(shown.map((s) => s.net)), paid: sum(shown.map((s) => s.paid)) };
+  // A column nobody has anything in only pushes the others apart.
+  const paidCol = slips.some((s) => paise(s.paid) > 0n);
+  const cols = paidCol ? 7 : 6;
   const pickable = shown.filter(payable);
   const allPicked = pickable.length > 0 && pickable.every((s) => picked.has(s.id));
 
@@ -101,13 +105,13 @@ function TrackedMonth({ info, data, asked, stale }: { info: ReadyInfo; data: Pay
             <>
               {slips.length ? (
                 <button type="button" className={btn.sec} disabled={busy} onClick={() => void printSlips(slips.map((s) => s.id))}>
-                  <PrinterIcon />
+                  <PrinterIcon aria-hidden />
                   {c.month.printAll}
                 </button>
               ) : null}
               {can.pay && openSlips.length ? (
                 <button type="button" className={btn.pri} onClick={() => setOpen({ kind: "pay", slips: openSlips })}>
-                  <CheckIcon />
+                  <CheckIcon aria-hidden />
                   {c.month.markAll}
                 </button>
               ) : null}
@@ -120,26 +124,23 @@ function TrackedMonth({ info, data, asked, stale }: { info: ReadyInfo; data: Pay
         }
       />
 
-      {data && !data.added ? <SoonFigures data={data} /> : <AddedFigures data={data} slips={slips} month={month} />}
+      <Summary data={data} slips={slips} />
 
-      {data?.waiting.some((w) => data.added || w.reason !== "ready") ? (
-        <Waiting data={data} people={people} canManage={can.manage} onOpen={setOpen} />
-      ) : null}
-
-      {data?.added ? <ChangedList data={data} /> : null}
+      {data ? <Waiting data={data} people={people} changed={changed.rows} canManage={can.manage} onOpen={setOpen} /> : null}
+      {changed.dialog}
       {data?.next?.lines.length ? <NextLines next={data.next} people={people} /> : null}
 
       {data && !data.added ? (
         <SoonTable data={data} people={people} />
       ) : (
         <>
-          <div className="mb-3 flex items-center gap-3">
+          <div className="mb-3 flex flex-wrap items-center gap-3">
             <Seg value={tab} label={c.month.cols.status} onChange={setTab} options={(["all", "toPay", "paid"] as const).map((v) => ({ value: v, label: c.month.tabs[v] }))} />
-            <SearchBox value={query} onChange={setQuery} placeholder={c.month.search} className="w-72" />
+            <SearchBox value={query} onChange={setQuery} placeholder={c.month.search} className="w-56" />
           </div>
           <Card className="overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[860px] border-separate border-spacing-0 text-[13.5px]">
+              <table className="w-full border-separate border-spacing-0 text-[13.5px]">
                 <thead>
                   <tr>
                     <th className={cn(th, "w-12 pl-[18px]")}>
@@ -152,17 +153,17 @@ function TrackedMonth({ info, data, asked, stale }: { info: ReadyInfo; data: Pay
                     <th className={cn(th, "pl-0")}>{c.month.cols.person}</th>
                     <th className={cn(th, "text-right")}>{c.month.cols.usual}</th>
                     <th className={cn(th, "text-right")}>{c.month.cols.this}</th>
-                    <th className={cn(th, "text-right")}>{c.month.cols.paid}</th>
+                    {paidCol ? <th className={cn(th, "text-right")}>{c.month.cols.paid}</th> : null}
                     <th className={cn(th, "pl-8")}>{c.month.cols.status}</th>
                     <th className={th} />
                   </tr>
                 </thead>
                 <tbody>
                   {!data ? (
-                    <TableSkeleton cols={7} />
+                    <TableSkeleton cols={cols} />
                   ) : shown.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">
+                      <td colSpan={cols} className="px-4 py-12 text-center text-muted-foreground">
                         {slips.length ? c.month.empty : c.month.emptyMonth}
                       </td>
                     </tr>
@@ -193,19 +194,19 @@ function TrackedMonth({ info, data, asked, stale }: { info: ReadyInfo; data: Pay
                               </span>
                             ) : null}
                           </td>
-                          <td className={cn(td, "text-right tabular-nums", paise(slip.paid) === 0n && "text-faint")}>{orDash(slip.paid)}</td>
+                          {paidCol ? <td className={cn(td, "text-right tabular-nums", paise(slip.paid) === 0n && "text-faint")}>{orDash(slip.paid)}</td> : null}
                           <td className={cn(td, "pl-8")}>
                             <SlipStatus slip={slip} />
                           </td>
                           <td className={cn(td, "pr-[18px] text-right")}>
                             <span className="inline-flex items-center gap-1">
                               {can.manage && !isLocked(person) && paise(slip.left) > 0n ? (
-                                <button type="button" className={btn.ghostSm} onClick={() => setOpen({ kind: "change", slip })}>
+                                <button type="button" className={btn.ghostSm} aria-label={`${c.month.change}: ${person.name}`} onClick={() => setOpen({ kind: "change", slip })}>
                                   {c.month.change}
                                 </button>
                               ) : null}
                               {can.pay && payable(slip) ? (
-                                <button type="button" className={btn.secSm} onClick={() => setOpen({ kind: "pay", slips: [slip] })}>
+                                <button type="button" className={btn.secSm} aria-label={`${c.month.markPaid}: ${person.name}`} onClick={() => setOpen({ kind: "pay", slips: [slip] })}>
                                   {c.month.markPaid}
                                 </button>
                               ) : null}
@@ -216,6 +217,19 @@ function TrackedMonth({ info, data, asked, stale }: { info: ReadyInfo; data: Pay
                     })
                   )}
                 </tbody>
+                {shown.length ? (
+                  <tfoot>
+                    <tr className={foot}>
+                      <td />
+                      <td className="!pl-0">{c.run.total(shown.length)}</td>
+                      <td />
+                      <td className="text-right">{rupeesOf(listed.net)}</td>
+                      {paidCol ? <td className="text-right">{listed.paid ? rupeesOf(listed.paid) : c.nothing}</td> : null}
+                      <td />
+                      <td />
+                    </tr>
+                  </tfoot>
+                ) : null}
               </table>
             </div>
           </Card>
@@ -254,127 +268,97 @@ function TrackedMonth({ info, data, asked, stale }: { info: ReadyInfo; data: Pay
   );
 }
 
-function AddedFigures({ data, slips, month }: { data: PayMonth | undefined; slips: PaySlip[]; month: string }) {
-  const net = sum(slips.map((s) => s.net));
-  const paid = sum(slips.map((s) => s.paid));
-  const left = net - paid;
-  const open = slips.filter((s) => paise(s.left) > 0n).length;
+/** Where the month stands and its few figures, before it is added and after. */
+function Summary({ data, slips }: { data: PayMonth | undefined; slips: readonly PaySlip[] }) {
+  const s = c.month.stats;
+  const steps = [c.month.steps.soon, c.month.steps.added, c.month.steps.paid];
+  if (data && !data.added) {
+    const ready = data.waiting.filter((w) => w.reason === "ready");
+    return (
+      <MonthSummary steps={steps} at={0}>
+        <Figure lead label={s.expected} value={rupeesOf(sum(ready.map((w) => w.net ?? "0")))} sub={s.expectedSub} />
+        <Figure label={s.ready} value={String(ready.length)} sub={s.ofAll(data.waiting.length)} />
+        <EarlierFigure data={data} />
+      </MonthSummary>
+    );
+  }
+  const net = sum(slips.map((x) => x.net));
+  const paid = sum(slips.map((x) => x.paid));
+  const open = slips.filter((x) => paise(x.left) > 0n).length;
   return (
-    <Figures>
-      <Figure lead label={c.month.stats.left} value={data ? rupeesOf(left) : null} sub={c.people(open)} />
-      <Figure label={monthLong(month)} value={data ? rupeesOf(net) : null} sub={c.people(slips.length)} />
+    <MonthSummary steps={steps} at={!data ? -1 : slips.length && !open && !data.waiting.length ? 2 : 1}>
       <Figure
-        label={c.month.stats.paid}
-        value={data ? rupeesOf(paid) : null}
+        lead
+        label={s.left}
+        value={data ? rupeesOf(net - paid) : null}
         sub={
-          <>
-            {c.month.stats.paidSub(slips.length - open)}
-            <span className="mt-2 block h-1 overflow-hidden rounded-full bg-neutral-tint" aria-hidden>
-              <i className="block h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${net > 0n ? Number((paid * 100n) / net) : 0}%` }} />
-            </span>
-          </>
+          data ? (
+            <>
+              {c.people(open)}
+              <PaidBar paid={paid} net={net} />
+            </>
+          ) : null
         }
       />
-      <Figure
-        label={c.month.stats.earlier}
-        value={data ? rupees(data.earlierDue) : null}
-        sub={
-          data && data.earlierPeople > 0 ? (
-            <Link href="/payroll/due" className={btn.link}>
-              {c.month.stats.seeWho}
-            </Link>
-          ) : (
-            c.month.stats.earlierNone
-          )
-        }
-      />
-    </Figures>
+      <Figure label={s.full} value={data ? String(slips.length - open) : null} sub={data ? s.ofAll(slips.length) : null} />
+      {!data || data.isLatest ? <EarlierFigure data={data} /> : null}
+    </MonthSummary>
   );
 }
 
-function SoonFigures({ data }: { data: PayMonth }) {
-  const ready = data.waiting.filter((w) => w.reason === "ready");
-  return (
-    <Figures>
-      <Figure lead label={c.month.stats.expected} value={rupeesOf(sum(ready.map((w) => w.net ?? "0")))} sub={c.home.soon(longDate(data.dueOn))} />
-      <Figure label={c.month.stats.ready} value={String(ready.length)} sub={c.month.stats.readySub} />
-      <Figure label={c.month.stats.notReady} value={String(data.waiting.length - ready.length)} sub={data.waiting.length > ready.length ? c.month.stats.notReadySub : undefined} />
-      <Figure
-        label={c.month.stats.earlier}
-        value={rupees(data.earlierDue)}
-        sub={
-          data.earlierPeople ? (
-            <Link href="/payroll/due" className={btn.link}>
-              {c.month.stats.seeWho}
-            </Link>
-          ) : (
-            c.month.stats.earlierNone
-          )
-        }
-      />
-    </Figures>
-  );
-}
+const URGENT: readonly PayWaiting["reason"][] = ["mismatch", "no_salary", "needs_days", "suspended", "ready"];
 
-/** People the month can't work out yet, each with the one thing that fixes it. */
-function Waiting({ data, people, canManage, onOpen }: { data: PayMonth; people: Map<string, PayPerson>; canManage: boolean; onOpen: (o: Open) => void }) {
+/** People the month can't work out yet or left out, and pay whose days changed since, each with the one thing that fixes it. */
+function Waiting({ data, people, changed, canManage, onOpen }: { data: PayMonth; people: Map<string, PayPerson>; changed: readonly Concern[]; canManage: boolean; onOpen: (o: Open) => void }) {
   const { scope, isLocked } = usePayrollScope();
   const add = trpc.payroll.addToMonth.useMutation();
   const { pending, save } = useSave(() => undefined);
   const w = c.month.waiting;
-  const rows = data.waiting.filter((x) => people.has(x.staffId) && (data.added || x.reason !== "ready"));
-  const look = {
-    no_salary: { icon: <BanknoteIcon />, tint: "bg-danger-tint text-danger" },
-    needs_days: { icon: <CalendarDaysIcon />, tint: "bg-caution-tint text-caution" },
-    suspended: { icon: <PauseIcon />, tint: "bg-neutral-tint text-neutral" },
-    mismatch: { icon: <TriangleAlertIcon />, tint: "bg-danger-tint text-danger" },
-    ready: { icon: <UserPlusIcon />, tint: "bg-primary-tint text-primary-strong" },
+  const look: Record<PayWaiting["reason"], { icon: ReactNode; tone: Concern["tone"] }> = {
+    no_salary: { icon: <BanknoteIcon />, tone: "red" },
+    needs_days: { icon: <CalendarDaysIcon />, tone: "amber" },
+    suspended: { icon: <PauseIcon />, tone: "grey" },
+    mismatch: { icon: <TriangleAlertIcon />, tone: "red" },
+    ready: { icon: <UserPlusIcon />, tone: "green" },
   };
   const text = (x: PayWaiting, p: PayPerson): [string, string] => {
     if (x.reason === "no_salary") return [w.noSalary(p.name), p.leftOn ? w.noSalaryLeft(jobLine(p)) : jobLine(p) ? w.noSalarySub(jobLine(p)) : w.noSalaryNoJob];
     if (x.reason === "needs_days") return [w.days(p.name), data.added ? w.daysSub(rupees(x.rate), monthLong(data.month)) : w.daysSoon(rupees(x.rate))];
-    if (x.reason === "suspended") return [w.suspended(p.name), w.suspendedSub];
+    if (x.reason === "suspended") return [w.suspended(p.name), data.added ? w.suspendedSub : w.suspendedSoon];
     if (x.reason === "mismatch") return [w.mismatch(p.name), w.mismatchSub];
     return [w.ready(p.name), w.readySub(rupees(x.net))];
   };
-  return (
-    <Card className="mb-4">
-      <h2 className="flex items-center gap-2 px-[18px] py-3.5 text-sm font-semibold">
-        {data.added ? w.title : w.soonTitle}
-        <span className="grid h-5 min-w-5 place-items-center rounded-full bg-foreground px-1.5 text-[11.5px] text-white tabular-nums">{rows.length}</span>
-      </h2>
-      <ul className="max-h-[340px] overflow-y-auto">
-        {rows.map((x) => {
-          const person = people.get(x.staffId)!;
-          const [title, sub] = text(x, person);
-          const action =
-            !canManage || isLocked(person) || x.reason === "mismatch"
+  const waiting = data.waiting
+    .filter((x) => people.has(x.staffId) && (data.added || x.reason !== "ready"))
+    .sort((a, b) => URGENT.indexOf(a.reason) - URGENT.indexOf(b.reason))
+    .map((x): Concern => {
+      const person = people.get(x.staffId)!;
+      const [title, sub] = text(x, person);
+      const action =
+        !canManage || isLocked(person) || x.reason === "mismatch"
+          ? null
+          : x.reason === "no_salary"
+            ? { label: w.setSalary, run: () => onOpen({ kind: "salary", person }) }
+            : !data.added
               ? null
-              : x.reason === "no_salary"
-                ? { label: w.setSalary, run: () => onOpen({ kind: "salary", person }) }
-                : !data.added
-                  ? null
-                  : x.reason === "ready"
-                    ? { label: w.add, run: () => void save(() => add.mutateAsync({ ...scope, staffId: x.staffId, month: data.month }), c.addOne.done(person.name, monthLong(data.month))) }
-                    : { label: x.reason === "needs_days" ? w.typeDays : w.decide, run: () => onOpen({ kind: "add", waiting: x }) };
-          return (
-            <li key={x.staffId} className="flex items-center gap-3.5 border-t px-[18px] py-2.5">
-              <span className={cn("grid size-8 shrink-0 place-items-center rounded-[9px] [&_svg]:size-[17px]", look[x.reason].tint)}>{look[x.reason].icon}</span>
-              <span className="min-w-0 flex-1">
-                <b className="block truncate text-[13.5px] font-semibold">{title}</b>
-                <span className="block truncate text-[12.5px] text-muted-foreground">{sub}</span>
-              </span>
-              {action ? (
-                <button type="button" className={btn.secSm} disabled={pending} onClick={action.run}>
-                  {action.label}
-                </button>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-    </Card>
-  );
+              : x.reason === "ready"
+                ? { label: w.add, run: () => void save(() => add.mutateAsync({ ...scope, staffId: x.staffId, month: data.month }), c.addOne.done(person.name, monthLong(data.month))) }
+                : { label: x.reason === "needs_days" ? w.typeDays : w.decide, run: () => onOpen({ kind: "add", waiting: x }) };
+      return {
+        key: x.staffId,
+        ...look[x.reason],
+        title,
+        sub,
+        action: action ? (
+          <button type="button" className={btn.secSm} disabled={pending} aria-label={`${action.label}: ${person.name}`} onClick={action.run}>
+            {action.label}
+          </button>
+        ) : null,
+      };
+    });
+  // Someone only left out can wait behind pay that is wrong.
+  const late = waiting.filter((x) => x.tone === "green");
+  return <Attention rows={[...waiting.filter((x) => x.tone !== "green"), ...(data.added ? changed : []), ...late]} />;
 }
 
 /** The month that hasn't been added: who is ready and what they would get. */
@@ -407,6 +391,13 @@ function SoonTable({ data, people }: { data: PayMonth; people: Map<string, PayPe
             );
           })}
         </tbody>
+        <tfoot>
+          <tr className={foot}>
+            <td className="!pl-[18px]">{c.run.total(ready.length)}</td>
+            <td />
+            <td className="!pr-[18px] text-right">{rupeesOf(sum(ready.map((w) => w.net ?? "0")))}</td>
+          </tr>
+        </tfoot>
       </table>
     </Card>
   );
