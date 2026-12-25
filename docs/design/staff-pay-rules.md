@@ -44,7 +44,8 @@ as the school one, and the office changes the days that differ. Keeping it right
 | A12 | Joined or left mid-month | Days before joining and after leaving are blank, never absent. |
 | A13 | No joining date on file | They count from the school's start date. Payroll asks for the date first. |
 | A14 | Suspended | Not on the marking list. Payroll asks: full, half or no pay for those days. |
-| A15 | Moved branch mid-month | Each branch marks its own days. The branch they are in on the last day pays the whole month. |
+| A14a | Suspended for part of a month | The first day and the day it was lifted are typed (default today). Only those days are cut; the rest is paid in full. It still counts in that month's pay after it is lifted, or after they leave. |
+| A15 | Moved branch mid-month | Each branch marks its own days. The branch they are in on the last day pays the whole month. If that branch has no payroll for the month, the old one still pays it, and any amount already waiting for them. |
 | A16 | The marker marks themselves | Allowed, and the history shows it. |
 | A17 | The school starts mid-year | Staff attendance counts from a start date. Earlier months are typed as totals. |
 | A18 | Working off-site (exam duty, a trip) | "On duty" counts as present. |
@@ -124,6 +125,8 @@ One switch for the school, off at the start. When it is on, the school picks one
 | P6 | A mistake found, nobody paid | Reopen with a reason. |
 | P7 | A mistake found after paying | The month stays. The correction is a line in the next month, with the reason. Someone who has left still gets it, as a slip with only that line. |
 | P7a | A last day, joining date or holiday was typed after the month was final | The page says who it changed, what the pay was and what it comes to now. Still working: a line in the next month. Left and not paid: the slip is worked out again to the last day. Left and already paid: the office settles it with them. Three final months back. |
+| P7c | Someone is entered after a month they worked in was final | The page lists each month that never paid them, with a button that opens it (last three final months). |
+| P7d | An amount is waiting for next month, but next month only tracks payments | It is added to that month's pay. A cut bigger than the pay takes it to zero, and the rest goes to the month after. |
 | P7b | Save is pressed again after the reply was lost | Recorded once. If a figure was changed in between, it says what is already saved. |
 | P8 | Paying | mskool records it; it does not send money. Date, method and reference per person, or many at once. |
 | P9 | Paid in parts | Each payment is recorded; "₹10,000 still to pay" stays on the list. |
@@ -169,6 +172,7 @@ payroll", and the other choice is full payroll.
 | T8 | Changing an amount after paying | Not below what is already paid. A cut after that goes into the next month. |
 | T9 | Not paid by the next month | It moves to Salary due against its own month (D1). |
 | T10 | Slips | Each person still gets a slip. It just has fewer lines. |
+| T5a | Left, then came back | The first day back is typed (default today). The days between are not paid and not marked. "They never left" undoes a leaving typed by mistake, and cuts nothing. |
 | T11 | Switching to full payroll, or back | From a month that has not started yet. Older months, payments and the ledger stay as they are. |
 | T12 | Staff attendance | Can be on or off. It never changes pay in this mode. |
 

@@ -4827,3 +4827,33 @@ Save whose reply is lost is pressed again.
 
 **Not done.** Someone who comes back after leaving is paid for the gap too, because only one last day is
 kept. A person moved to a branch that has no payroll before the old branch finalises is on nobody's list.
+
+## ADR-111 - Days away, suspensions and moves are kept with their dates
+
+**Context.** The staff row says how someone is now. Pay asks how they were on each day of a month. With only
+one leaving date and one status, someone who came back was paid for the gap, a suspension cut the whole month
+and was forgotten once lifted, and someone moved to a branch without payroll was paid by nobody.
+
+**Decision.**
+
+- **`staff_breaks`** keeps three kinds of row. `away`: the days between leaving and coming back. `suspended`:
+  open until it is lifted or they leave. `moved`: the branch they left and the day. The staff row stays the
+  answer to "now"; pay and attendance read the breaks for a date.
+- **The office types the dates** (default today): first day back, first day of a suspension, the day it is
+  lifted. "They never left" records no break.
+- **The old branch still pays** the month of a move, and amounts already waiting, when the new branch has no
+  payroll for that month. After that month it pays no salary.
+- **A line for corrected days has its own kind, `days`.** Working a month out again drops `arrears` and
+  `days` lines made for it, because the month now has them. Lines typed by hand stay. A hand-typed line counts
+  against an offered correction only when it goes the same way, so a bonus never hides one.
+- **A tracked month honours lines waiting for it.** What is left of a cut bigger than the pay is a new line on
+  the next month.
+- **Months that never paid someone are named** (`fix: "missed"`), and a final settlement includes a last month
+  that was left out and amounts still waiting.
+
+**Backfill.** Migration 0098 opens a row for everyone suspended now (from the audit log's date, or the last
+change to the row) and one for each past move. Someone who left and came back before this has no `away` row:
+the old leaving date was not kept.
+
+**Not done.** Only the last three final months are looked at. A suspension can't be edited afterwards, only
+lifted.
