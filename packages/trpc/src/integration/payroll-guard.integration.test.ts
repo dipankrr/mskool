@@ -185,6 +185,21 @@ describe("somebody left, and the office records it later", () => {
     await expect(payrollRunService.finalisePerson(scope, admin, { staffId: stays, month: NOV, again: true })).rejects.toThrow(/already finalised/);
   });
 
+  it("isn't offered again when an advance the month took back from was closed since", async () => {
+    const id = await hire("Oli");
+    await start([{ staffId: id, amount: "30000" }]);
+    await payrollMoneyService.giveAdvance(scope, admin, { id: randomUUID(), staffId: id, amount: "8000", givenOn: "2026-11-10", monthly: "5000", takeBackFrom: NOV });
+    clock("2026-12-03");
+    await finalise(NOV);
+    const [advance] = (await payrollBooksService.advances(scope, admin.userId)).advances;
+    await payrollMoneyService.closeAdvance(scope, admin, advance!.id, "Let go");
+    await staffService.deactivateStaff(scope, id, { status: "resigned", lastDay: "2026-11-20" }, admin.userId);
+    expect((await view(DEC)).changed).toMatchObject([{ staffId: id, amount: "-10000.00", fix: "settle" }]);
+    // The settlement would have them paid in full, so it says so too, also on paper.
+    expect((await payrollBooksService.printSettlement(scope, admin.userId, id)).html).toContain("It should be ₹10,000 less");
+    expect((await payrollBooksService.settlement(scope, admin.userId, id)).changed).toEqual([{ month: NOV, amount: "-10000.00" }]);
+  });
+
   it("is left to settle by hand once they have the money, and the slip goes when they left before the month", async () => {
     const paid = await hire("Lata");
     const never = await hire("Mina");
@@ -222,6 +237,7 @@ describe("somebody left, and the office records it later", () => {
     await staffService.deactivateStaff(scope, id, { status: "resigned", lastDay: "2026-11-20" }, admin.userId);
     const { changed, slips } = await view(NOV);
     expect(changed).toEqual([{ staffId: id, month: NOV, slipId: slips[0]!.id, was: "30000.00", now: "20000.00", amount: "-10000.00", fix: "slip" }]);
+    expect((await payrollBooksService.settlement(scope, admin.userId, id)).changed).toEqual([{ month: NOV, amount: "-10000.00" }]);
     await payrollService.changeSlip(scope, admin, { slipId: slips[0]!.id, amount: "20000", reason: "Left 20 Nov" });
     expect((await view(NOV)).changed).toEqual([]);
   });

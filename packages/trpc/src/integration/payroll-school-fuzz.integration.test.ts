@@ -639,7 +639,9 @@ class School {
         const owedLine = lines.some((l) => l.staffId === m.id && l.month === month && !l.removedAt);
         if (((worked && kind !== "none") || owedLine) && !seen.has(m.id)) this.bug(`${m.name} is missing from ${month}`);
       }
+      for (const w of view.waiting) if (w.reason === "mismatch") this.bug(`${nameOf(w.staffId)} ${month}: the app's own second sum disagrees`);
       for (const p of view.draft?.people ?? []) {
+        if (p.problem === "mismatch") this.bug(`${nameOf(p.staffId)} ${month}: the app's own second sum says ${p.second}, not ${p.slip?.net}`);
         const m = this.men.find((x) => x.id === p.staffId)!;
         // Paid by the day, the days still to come aren't worked yet.
         if (!p.slip || (p.slip.payKind === "daily" && !view.draft!.open)) continue;
@@ -672,6 +674,11 @@ class School {
       const pending = s.finalised || !s.slip ? 0 : cents(s.slip.net) + cents(s.slip.advance);
       const later = s.waiting.reduce((n, l) => n + cents(l.amount), 0);
       if (cents(s.total) !== owed + pending + later - lent) this.bug(`${m.name}: settlement ${s.total}, by the rows ${(owed + pending - lent) / 100}`);
+      // What the open month says is out for them, their settlement says too.
+      const now = await payrollBooksService.month(scope, admin.userId, {});
+      const named = now.changed.filter((x) => x.staffId === m.id && x.fix !== "missed").map((x) => `${x.month} ${x.amount}`);
+      const said = s.changed.map((x) => `${x.month} ${x.amount}`);
+      if (now.way === "full" && named.some((x) => !said.includes(x))) this.bug(`${m.name}: the settlement says ${said.join(", ") || "nothing"} changed, the month ${named.join(", ")}`);
     }
   }
 }

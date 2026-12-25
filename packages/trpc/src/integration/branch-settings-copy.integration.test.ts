@@ -45,7 +45,7 @@ beforeAll(async () => {
       firstMonth: month,
       way: "full",
       dueDay: 1,
-      people: [{ staffId: people[i]!.id, payKind: "monthly", amount: i ? "20000" : "90000", pf: "0", professionalTax: "0", advanceOwed: "0", salaryOwed: "0" }],
+      people: [{ staffId: people[i]!.id, payKind: "monthly", amount: i ? "20000" : "90000", pf: "0", esi: "0", professionalTax: "0", tds: "0", advanceOwed: "0", salaryOwed: "0" }],
     });
   }
   const from = await types("from");
