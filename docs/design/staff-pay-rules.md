@@ -20,7 +20,7 @@ as the school one, and the office changes the days that differ. Keeping it right
 | C7 | A date outside any session, or before the school calendar is set up | Staff days come from the staff working week, so no date is ever blank. |
 | C8 | A holiday is added after that day was marked | Marks stay but stop counting; leave taken that day is given back. Shown before saving. |
 | C9 | A holiday is removed after the day has passed | The day becomes "not marked" and must be marked. Nobody turns absent by themselves. |
-| C10 | A holiday changes in a finalised month | That month does not change. The difference is offered as a line in the next month. |
+| C10 | A holiday changes in a finalised month | That month does not change. The difference is offered as a line in the next month, on both months' pages (P7). |
 | C11 | Several things say different about one day | The first that applies decides: a staff change for that date, then a holiday in the school calendar, then the person's own week, then their group's week. Opening a day shows which one decided. |
 | C12 | An exam day, or a half day for students | Staff work a full day unless a staff change says otherwise **(choice)**. |
 | C13 | What passes between the two calendars | Only holidays, and only from the school calendar to staff. Students' weekly days off are not copied, and nothing on the staff calendar changes student attendance. |
@@ -123,6 +123,8 @@ One switch for the school, off at the start. When it is on, the school picks one
 | P5 | Finalised | Slips and that month's attendance are locked. |
 | P6 | A mistake found, nobody paid | Reopen with a reason. |
 | P7 | A mistake found after paying | The month stays. The correction is a line in the next month, with the reason. Someone who has left still gets it, as a slip with only that line. |
+| P7a | A last day, joining date or holiday was typed after the month was final | The page says who it changed, what the pay was and what it comes to now. Still working: a line in the next month. Left and not paid: the slip is worked out again to the last day. Left and already paid: the office settles it with them. Three final months back. |
+| P7b | Save is pressed again after the reply was lost | Recorded once. If a figure was changed in between, it says what is already saved. |
 | P8 | Paying | mskool records it; it does not send money. Date, method and reference per person, or many at once. |
 | P9 | Paid in parts | Each payment is recorded; "₹10,000 still to pay" stays on the list. |
 | P10 | A payment marked by mistake | Cancelled with a reason. The record stays. |
@@ -161,7 +163,7 @@ payroll", and the other choice is full payroll.
 | T2 | How much | Their salary, less the PF, tax and advance typed for them. Absent days never change it. |
 | T3 | Someone gets less or more this month | Change that month's amount and type a reason. Next month goes back to normal. |
 | T4 | Paying | One person, part of it, or "Mark all paid". Each payment has a date and a method, as in P8 and P9. |
-| T5 | Joined or left mid-month | Paid for the days they were employed (P1). |
+| T5 | Joined or left mid-month | Paid for the days they were employed (P1). The office types the last working day; it need not be the day it is entered. |
 | T6 | Paid by the day | They wait at the top until the days worked are typed. |
 | T7 | No salary typed | They wait at the top too. The month still goes out for everyone else. |
 | T8 | Changing an amount after paying | Not below what is already paid. A cut after that goes into the next month. |

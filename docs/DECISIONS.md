@@ -4784,3 +4784,30 @@ that would change every week, and publishing is a change from a date on.
 looking: the office knows things the app does not.
 
 **Not done.** A printed cover slip, teachers asking for or refusing a cover, what families see.
+
+## ADR-110 - Payroll that is typed late, or pressed twice
+
+**Context.** An audit on 2026-12-25 ran random made-up schools against a separate day-by-day sum. The sums
+held. What was missing was real office life: a teacher who left on the 20th is recorded on the 3rd, and a
+Save whose reply is lost is pressed again.
+
+**Decision.**
+
+- **The last working day is typed** when someone is marked as left (default today, never after today or
+  before joining). Pay stops after it.
+- **Days that changed after the pay was fixed are shown, never moved.** `changedBefore` works the last three
+  final months out again and lists who now comes to something else: a last day, a joining date, a holiday.
+  A tracked month shows the same on itself. Raises are not in it; they add their own arrears (ADR-091).
+- **Each row names its fix**: a line on the open month, a new amount on a tracked slip, the unpaid slip of
+  someone who left worked out again (the old one is voided), or settle by hand once it is paid.
+- **This changes ADR-091's "a final slip is never edited"** in one case: newest final month, person has left,
+  nothing paid. There is no later pay to put a correction on.
+- **One id per press.** Advances, cash back, one-time lines and old amounts take an id made when the form
+  opens, used as the row's own id. The same press again is recorded once; other figures under that id are
+  refused with what is on record. Payments already had `batchId`; it now refuses changed figures too.
+- **A month follows the pay kind in force in that month**, not the newest one typed.
+
+**Rejected.** Correcting final months by themselves: slips may already be printed and handed over.
+
+**Not done.** Someone who comes back after leaving is paid for the gap too, because only one last day is
+kept. A person moved to a branch that has no payroll before the old branch finalises is on nobody's list.
