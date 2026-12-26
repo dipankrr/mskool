@@ -12,11 +12,12 @@ import {
   students,
   subjects,
 } from "@repo/db/schema";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, not, sql } from "drizzle-orm";
 
 import { requireSchoolId } from "../academic.service";
 import { attendanceMarkersService } from "../attendance-markers.service";
 import { examMarksService } from "../exam-marks.service";
+import { feeHeldSql } from "../fees-hold";
 import { refuse } from "../service-error";
 import { notificationService, type EmitInput } from "./notification.service";
 import { istDate } from "./time";
@@ -111,9 +112,13 @@ export const deskRemindersService = {
           eq(studentEnrollments.schoolId, schoolId),
           inArray(students.id, studentIds),
           inArray(studentEnrollments.enrollmentStatus, ["admitted", "studying"]),
+          not(feeHeldSql(sql`${studentEnrollments.classId}`, sql`${studentEnrollments.academicYearId}`)),
         ),
       );
     const ids = kids.map((k) => k.id);
+    if (ids.length === 0 && studentIds.length > 0) {
+      throw refuse("CONFLICT", "Earlier payments are still being added for this class. Press Finished on its sheet first, then remind.");
+    }
     const withApp = new Set(
       ids.length
         ? (

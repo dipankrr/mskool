@@ -701,6 +701,13 @@
       "when": 1798295819260,
       "tag": "0099_fee_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1798296129159,
+      "tag": "0100_old_fees",
+      "breakpoints": true
     }
   ]
 }

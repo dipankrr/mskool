@@ -306,6 +306,15 @@ export function wasHereBefore(day: string, j: JoinFacts): boolean {
 }
 
 /**
+ * The school's first day on mskool as far as fees go. A school that joined a few
+ * days or weeks in can choose to bill from the session's start (ADR-113): then
+ * the session's first day is that day, and nothing before it was left out.
+ */
+export function feesFirstDay(year: { startDate: string; onMskoolFrom: string | null; billFromStart?: boolean | null }): string | null {
+  return year.billFromStart ? year.startDate : year.onMskoolFrom;
+}
+
+/**
  * The first day a student's fees run from, when nobody picked one. Students
  * brought in with the school start on its first day; one known to have come
  * after that starts on the day they came.

@@ -1,4 +1,5 @@
 import { moneySave, type Touch } from "./fees-guard";
+import { feesOldService } from "./fees-old.service";
 import { atSchoolLevel, requireSchoolId } from "./academic.service";
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
 import {
@@ -12,6 +13,9 @@ import {
   monthsBetween,
   periodSpanOf,
   feeStartOf,
+  feesFirstDay,
+  daysLateOf,
+  knownJoinDate,
   nextDay,
   pickStructure,
   planDues,
@@ -127,6 +131,90 @@ const DUES_RUN_STALE_MS = 30 * 60_000;
 export type FeeGenerationMode = "monthly_auto" | "monthly_manual";
 
 type AssignmentRow = typeof studentFeeAssignments.$inferSelect;
+
+type JoinRow = { admissionDate: string | null; enrollmentDate: string; createdAt: Date; isNewAdmission: boolean | null };
+type FirstDay = { startDate: string; onMskoolFrom: string | null; billFromStart: boolean | null } | undefined;
+/** `earlier`: at this school in another session. `billedBefore`: the school billed one. */
+type PastFacts = { earlier: boolean; billedBefore: boolean };
+
+export type SheetEnrollment = JoinRow & {
+  id: string;
+  organizationId: string;
+  studentId: string;
+  classId: string;
+  sectionId: string | null;
+};
+export type SheetStudent = {
+  assignment: AssignmentRow | null;
+  planId: string | null;
+  newUnknown: boolean;
+  isNew: boolean;
+  dues: {
+    id: string | null;
+    feeHeadId: string;
+    periodKey: string;
+    description: string;
+    dueDate: string;
+    netAmount: string;
+    paidAmount: string;
+    status: string;
+    monthly: boolean;
+    service: boolean;
+    only: "new" | "old" | null;
+  }[];
+};
+
+function joinFacts(e: JoinRow, startedAt: Date | null): JoinFacts {
+  return {
+    admissionDate: e.admissionDate,
+    enrollmentDate: e.enrollmentDate,
+    typedOn: istDateOf(e.createdAt),
+    isNewAdmission: e.isNewAdmission,
+    admittedAfterStart: Boolean(startedAt && e.createdAt > startedAt),
+  };
+}
+
+/**
+ * From which day a student is billed, and whether they are new this session.
+ *
+ * Staff's answer at admission wins; the rest is only the guess (decision 13).
+ * New means no earlier enrollment at this school. In the school's first billed
+ * session everyone looks that way, so there it also takes being admitted after
+ * Start billing: the students already there are not new just because the app is.
+ * Next April they have an earlier enrollment anyway.
+ *
+ * A school that joined part-way (ADR-087) adds classes after Start billing too, so
+ * in its first billed session a student who was there before its first day on
+ * mskool is not new either, and one known to have come after it is.
+ */
+function decideBilling(e: JoinRow, startedAt: Date | null, year: FirstDay, past: PastFacts) {
+  const first = year ? feesFirstDay(year) : null;
+  const joined = joinFacts(e, startedAt);
+  const guess = past.earlier
+    ? false
+    : !past.billedBefore && first
+      ? !wasHereBefore(first, joined)
+      : joined.admittedAfterStart || past.billedBefore;
+  return {
+    effectiveFrom: feeStartOf(first ?? year?.startDate ?? e.enrollmentDate, first, joined),
+    isNewStudent: e.isNewAdmission ?? guess,
+  };
+}
+
+/** A family pays admission from about this long before the session. */
+const ADMISSION_SEASON_DAYS = 183;
+
+/**
+ * Whether "new or not" would only be guessed, so the sheet has to ask. Admitted on
+ * 28 December for a session from 1 January is a new student, though the guess
+ * says they were there before it began.
+ */
+function newIsAGuess(e: JoinRow, year: FirstDay, past: PastFacts): boolean {
+  if (e.isNewAdmission !== null || past.earlier || !year) return false;
+  const known = knownJoinDate(joinFacts(e, null));
+  if (!known) return true;
+  return known < year.startDate && daysLateOf(known, year.startDate) <= ADMISSION_SEASON_DAYS;
+}
 
 /**
  * Refuses a fee write in a closed session (fee rules R22). Reads stay open, and
@@ -898,34 +986,18 @@ export class FeesBillingService {
     }
 
     const [year] = await exec
-      .select({ startDate: academicYears.startDate, onMskoolFrom: academicYears.onMskoolFrom })
+      .select({ startDate: academicYears.startDate, onMskoolFrom: academicYears.onMskoolFrom, billFromStart: feeSessionSettings.billFromStart })
       .from(academicYears)
+      .leftJoin(feeSessionSettings, and(eq(feeSessionSettings.academicYearId, academicYears.id), eq(feeSessionSettings.schoolId, academicYears.schoolId)))
       .where(eq(academicYears.id, enrollment.academicYearId));
-    const onMskoolFrom = year?.onMskoolFrom ?? null;
-
-    const startedAt = structure.billingStartedAt;
-    const admittedAfterStart = Boolean(startedAt && enrollment.createdAt > startedAt);
-    const firstDay = onMskoolFrom ?? year?.startDate ?? enrollment.enrollmentDate;
-    const joined: JoinFacts = {
-      admissionDate: enrollment.admissionDate,
-      enrollmentDate: enrollment.enrollmentDate,
-      typedOn: istDateOf(enrollment.createdAt),
-      isNewAdmission: enrollment.isNewAdmission,
-      admittedAfterStart,
-    };
-    const effectiveFrom = input.feeEffectiveFrom ?? feeStartOf(firstDay, onMskoolFrom, joined);
+    const past = await this.pastOf(exec, schoolId, [enrollment.studentId], enrollment.academicYearId);
+    const decided = decideBilling(enrollment, structure.billingStartedAt, year, {
+      earlier: past.earlier.has(enrollment.studentId),
+      billedBefore: past.billedBefore,
+    });
+    const effectiveFrom = input.feeEffectiveFrom ?? decided.effectiveFrom;
     const joiningMonthFullCharge = input.joiningMonthFullCharge ?? true;
-
-    // Staff's answer at admission wins; the rule is only the guess (decision 13).
-    const isNewStudent =
-      enrollment.isNewAdmission ??
-      (await this.isNewStudent(exec, {
-        schoolId,
-        studentId: enrollment.studentId,
-        academicYearId: enrollment.academicYearId,
-        onMskoolFrom,
-        joined,
-      }));
+    const isNewStudent = decided.isNewStudent;
 
     const [assignment] = await exec
       .insert(studentFeeAssignments)
@@ -949,63 +1021,48 @@ export class FeesBillingService {
     return assignment;
   }
 
-  /**
-   * New means no earlier enrollment at this school. In the school's first
-   * billed session everyone looks that way, so there it also takes being
-   * admitted after Start billing: the students already there are not new just
-   * because the app is. Next April they have an earlier enrollment anyway.
-   *
-   * A school that joined part-way (ADR-087) adds classes after Start billing
-   * too, so in its first billed session a student who was there before its first
-   * day on mskool is not new either, and one known to have come after it is.
-   */
-  private async isNewStudent(
-    exec: Executor,
-    args: {
-      schoolId: string;
-      studentId: string;
-      academicYearId: string;
-      onMskoolFrom: string | null;
-      joined: JoinFacts;
-    },
-  ): Promise<boolean> {
-    const [earlierEnrollment] = await exec
-      .select({ id: studentEnrollments.id })
-      .from(studentEnrollments)
-      .where(
-        and(
-          eq(studentEnrollments.schoolId, args.schoolId),
-          eq(studentEnrollments.studentId, args.studentId),
-          ne(studentEnrollments.academicYearId, args.academicYearId),
-        ),
-      )
-      .limit(1);
-    if (earlierEnrollment) return false;
-
-    const [billedBefore] = await exec
-      .select({ id: studentFeeAssignments.id })
-      .from(studentFeeAssignments)
-      .where(
-        and(
-          eq(studentFeeAssignments.schoolId, args.schoolId),
-          ne(studentFeeAssignments.academicYearId, args.academicYearId),
-        ),
-      )
-      .limit(1);
-
-    if (!billedBefore && args.onMskoolFrom) return !wasHereBefore(args.onMskoolFrom, args.joined);
-    if (args.joined.admittedAfterStart) return true;
-    return Boolean(billedBefore);
+  /** Who was at this school in another session, and whether it ever billed one. */
+  private async pastOf(exec: Executor, schoolId: string, studentIds: string[], academicYearId: string) {
+    const [earlier, [billedBefore]] = await Promise.all([
+      studentIds.length === 0
+        ? []
+        : exec
+            .selectDistinct({ studentId: studentEnrollments.studentId })
+            .from(studentEnrollments)
+            .where(
+              and(
+                eq(studentEnrollments.schoolId, schoolId),
+                inArray(studentEnrollments.studentId, studentIds),
+                ne(studentEnrollments.academicYearId, academicYearId),
+              ),
+            ),
+      exec
+        .select({ id: studentFeeAssignments.id })
+        .from(studentFeeAssignments)
+        .where(and(eq(studentFeeAssignments.schoolId, schoolId), ne(studentFeeAssignments.academicYearId, academicYearId)))
+        .limit(1),
+    ]);
+    return { earlier: new Set(earlier.map((e) => e.studentId)), billedBefore: Boolean(billedBefore) };
   }
 
   /** Fee record and dues together, so a student is never left half billed. */
   async billEnrollment(scope: DataScope, input: AssignFeeStructureInput, actorId: string | null) {
-    return moneySave("bill a student", requireSchoolId(scope), async (tx, touch) => {
-      const assignment = await this.assignFeeStructure(scope, input, actorId, tx);
-      touch(assignment.studentId);
-      const { inserted } = await this.generateInstallments(scope, assignment.id, tx);
-      return { assignment, inserted };
-    });
+    return moneySave("bill a student", requireSchoolId(scope), (tx, touch) => this.billOne(tx, touch, scope, input, actorId));
+  }
+
+  /**
+   * One student's fee record and dues, and with them whatever the school already
+   * took on paper (ADR-113). EVERY way of billing a student comes through here, so
+   * no button and no nightly job can bill somebody as unpaid while their old
+   * payments sit in the class sheet.
+   */
+  private async billOne(tx: Tx, touch: Touch, scope: DataScope, input: AssignFeeStructureInput, actorId: string | null) {
+    const sheet = await feesOldService.beforeBilling(tx, scope, input.enrollmentId);
+    const assignment = await this.assignFeeStructure(scope, input, actorId, tx);
+    touch(assignment.studentId);
+    const { inserted } = await this.generateInstallments(scope, assignment.id, tx);
+    if (sheet) await feesOldService.saveRow(tx, touch, scope, sheet, actorId);
+    return { assignment, inserted };
   }
 
   /**
@@ -1109,11 +1166,129 @@ export class FeesBillingService {
     return this.billCohort(scope, input, actorId);
   }
 
+  /** Start billing from the class sheet: as many students as fit in the time, the caller asks for the rest. */
+  async billFromSheet(scope: DataScope, input: BillClassInput, actorId: string, opts: { skip: string[]; until: number }) {
+    return this.billCohort(scope, input, actorId, opts);
+  }
+
+  /**
+   * What each student of a class owes this session, for the sheet of old payments:
+   * dues already made as they stand, and the ones still to come as they would be
+   * made. A student not billed yet is worked out both as new and as old, because
+   * the sheet can ask. Reads only.
+   */
+  async sheetDues(exec: Executor, schoolId: string, academicYearId: string, enrollments: SheetEnrollment[]) {
+    const out = new Map<string, SheetStudent>();
+    if (enrollments.length === 0) return out;
+    const studentIds = enrollments.map((e) => e.studentId);
+    const classIds = [...new Set(enrollments.map((e) => e.classId))];
+    const [assignments, structuresBy, [year], past] = await Promise.all([
+      exec
+        .select()
+        .from(studentFeeAssignments)
+        .where(and(eq(studentFeeAssignments.schoolId, schoolId), eq(studentFeeAssignments.academicYearId, academicYearId), inArray(studentFeeAssignments.studentId, studentIds))),
+      Promise.all(classIds.map(async (id) => [id, await this.structuresOfClass(exec, schoolId, academicYearId, id)] as const)),
+      exec
+        .select({ startDate: academicYears.startDate, onMskoolFrom: academicYears.onMskoolFrom, billFromStart: feeSessionSettings.billFromStart })
+        .from(academicYears)
+        .leftJoin(feeSessionSettings, and(eq(feeSessionSettings.academicYearId, academicYears.id), eq(feeSessionSettings.schoolId, academicYears.schoolId)))
+        .where(eq(academicYears.id, academicYearId)),
+      this.pastOf(exec, schoolId, studentIds, academicYearId),
+    ]);
+    const structuresOf = new Map(structuresBy);
+    const billedOf = new Map(assignments.map((a) => [a.studentId, a]));
+    const asked: { row: AssignmentRow; studentId: string; as: "new" | "old" | null }[] = [];
+
+    for (const e of enrollments) {
+      const billed = billedOf.get(e.studentId);
+      if (billed) {
+        out.set(e.studentId, { assignment: billed, planId: billed.feeStructureId, newUnknown: false, isNew: billed.isNewStudent, dues: [] });
+        asked.push({ row: billed, studentId: e.studentId, as: null });
+        continue;
+      }
+      const structures = structuresOf.get(e.classId) ?? [];
+      const plan = pickStructure(structures, e.sectionId) ?? (structures.length === 1 ? structures[0] : undefined);
+      if (!plan) {
+        out.set(e.studentId, { assignment: null, planId: null, newUnknown: false, isNew: false, dues: [] });
+        continue;
+      }
+      const facts = { earlier: past.earlier.has(e.studentId), billedBefore: past.billedBefore };
+      const guess = decideBilling(e, plan.billingStartedAt, year, facts);
+      out.set(e.studentId, { assignment: null, planId: plan.id, newUnknown: newIsAGuess(e, year, facts), isNew: guess.isNewStudent, dues: [] });
+      for (const as of ["new", "old"] as const) {
+        const decided = decideBilling({ ...e, isNewAdmission: as === "new" }, plan.billingStartedAt, year, facts);
+        asked.push({
+          studentId: e.studentId,
+          as,
+          row: {
+            id: randomUUID(),
+            organizationId: e.organizationId,
+            schoolId,
+            studentId: e.studentId,
+            enrollmentId: e.id,
+            academicYearId,
+            feeStructureId: plan.id,
+            feeEffectiveFrom: decided.effectiveFrom,
+            joiningMonthFullCharge: true,
+            isNewStudent: decided.isNewStudent,
+            pauses: [],
+            plans: [],
+            planMoves: [],
+            status: "active",
+            createdBy: null,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        });
+      }
+    }
+
+    const missing = await this.missingDues(exec, asked.map((a) => a.row), new Set(), "all");
+    const made = assignments.length
+      ? await exec.select().from(feeInstallments).where(inArray(feeInstallments.studentFeeAssignmentId, assignments.map((a) => a.id)))
+      : [];
+    const services = new Set(
+      (
+        await exec
+          .select({ studentId: studentOptionalFeeSubscriptions.studentId, feeHeadId: studentOptionalFeeSubscriptions.feeHeadId })
+          .from(studentOptionalFeeSubscriptions)
+          .where(and(eq(studentOptionalFeeSubscriptions.academicYearId, academicYearId), inArray(studentOptionalFeeSubscriptions.studentId, studentIds)))
+      ).map((s) => `${s.studentId}|${s.feeHeadId}`),
+    );
+    for (const { row, studentId, as } of asked) {
+      const mine = out.get(studentId)!;
+      const planned = missing.get(row.id)?.rows ?? [];
+      const all = [...made.filter((d) => as === null && d.studentFeeAssignmentId === row.id && !d.periodKey.startsWith("one:")), ...planned];
+      for (const d of all) {
+        const twin = as === null ? undefined : mine.dues.find((x) => x.only !== null && x.only !== as && x.feeHeadId === d.feeHeadId && x.periodKey === d.periodKey && x.netAmount === d.netAmount);
+        // The same fee either way is one fee.
+        if (twin) twin.only = null;
+        else {
+          mine.dues.push({
+            id: "id" in d && d.id ? d.id : null,
+            feeHeadId: d.feeHeadId,
+            periodKey: d.periodKey,
+            description: d.description ?? "",
+            dueDate: d.dueDate,
+            netAmount: d.netAmount,
+            paidAmount: d.paidAmount ?? "0",
+            status: d.paymentStatus ?? "unpaid",
+            monthly: d.periodMonth != null,
+            service: services.has(`${studentId}|${d.feeHeadId}`),
+            only: as,
+          });
+        }
+      }
+    }
+    return out;
+  }
+
   private async billCohort(
     scope: DataScope,
     input: BillClassInput & { feeStructureId?: string },
     actorId: string,
-  ): Promise<BillClassOutput> {
+    opts: { skip?: string[]; until?: number } = {},
+  ): Promise<BillClassOutput & { more?: boolean }> {
     const schoolId = requireSchoolId(scope);
 
     const [klass] = await db
@@ -1234,13 +1409,17 @@ export class FeesBillingService {
       }
     }
     if (toStart.size > 0) {
+      // A class with a sheet of old payments: its families wait for Finished.
+      await feesOldService.classStarted(input.academicYearId, input.classId, actorId);
       await db
         .update(feeStructures)
         .set({ billingStartedAt: new Date() })
         .where(and(inArray(feeStructures.id, [...toStart]), isNull(feeStructures.billingStartedAt)));
     }
 
+    let more = false;
     for (const e of enrollments) {
+      if (opts.skip?.includes(e.studentId)) continue;
       const who = {
         studentId: e.studentId,
         enrollmentId: e.enrollmentId,
@@ -1283,16 +1462,20 @@ export class FeesBillingService {
         continue;
       }
 
+      // A long class outlasts one request; the caller asks again for the rest.
+      if (opts.until && Date.now() > opts.until) {
+        more = true;
+        break;
+      }
       try {
         const billed = await moneySave("bill a class", schoolId, async (tx, touch) => {
-          touch(e.studentId);
-          const assignment = await this.assignFeeStructure(
+          const { assignment, inserted } = await this.billOne(
+            tx,
+            touch,
             scope,
             { enrollmentId: e.enrollmentId, feeStructureId: structureId },
             actorId,
-            tx,
           );
-          const { inserted } = await this.generateInstallments(scope, assignment.id, tx);
           return { assignmentId: assignment.id, installmentsCreated: inserted };
         });
         result.billed.push({ ...who, ...billed });
@@ -1324,7 +1507,7 @@ export class FeesBillingService {
     result.billedCount = result.billed.length;
     result.skippedCount = result.skipped.length;
     result.refusedCount = result.refused.length;
-    return result;
+    return more ? { ...result, more } : result;
   }
 
   // -------------------------------------------------------------------------
@@ -1476,6 +1659,7 @@ export class FeesBillingService {
           startDate: academicYears.startDate,
           endDate: academicYears.endDate,
           onMskoolFrom: academicYears.onMskoolFrom,
+          billFromStart: feeSessionSettings.billFromStart,
           takenBeforeMskool: feeSessionSettings.takenBeforeMskool,
           dueDay: feeSessionSettings.dueDay,
           chargedMonths: feeSessionSettings.chargedMonths,
@@ -1975,7 +2159,8 @@ export class FeesBillingService {
   async createOpeningBalance(
     scope: DataScope,
     input: CreateOpeningBalanceInput,
-    actorId: string,
+    actorId: string | null,
+    outer?: Tx,
   ) {
     const schoolId = requireSchoolId(scope);
     const originId = input.originAcademicYearId ?? null;
@@ -2079,7 +2264,7 @@ export class FeesBillingService {
       });
 
       return balance;
-    });
+    }, outer);
   }
 
   /**
@@ -2806,6 +2991,7 @@ export class FeesBillingService {
       .select({
         startDate: academicYears.startDate,
         onMskoolFrom: academicYears.onMskoolFrom,
+        billFromStart: feeSessionSettings.billFromStart,
         saved: feeSessionSettings.takenBeforeMskool,
       })
       .from(academicYears)
@@ -2816,7 +3002,7 @@ export class FeesBillingService {
       .where(and(eq(academicYears.id, academicYearId), eq(academicYears.schoolId, schoolId)));
     const back = (year?.saved ?? []).filter((id) => !takenBeforeMskool.includes(id));
     if (!year || back.length === 0) return { studentCount: 0, amount: "0.00" };
-    const from = year.onMskoolFrom ?? nextDay(year.startDate);
+    const from = takenBeforeDay(year);
 
     const read = (moved: boolean) => db
       .select({
@@ -3373,14 +3559,22 @@ export class FeesBillingService {
  * they cover lines starting on that day and students in by then.
  */
 function takenBeforeFor(
-  year: { onMskoolFrom: string | null; startDate: string; takenBeforeMskool: string[] | null } | undefined,
+  year: { onMskoolFrom: string | null; billFromStart: boolean | null; startDate: string; takenBeforeMskool: string[] | null } | undefined,
   joined: JoinFacts | null,
 ): { headIds: Set<string>; from: string } | null {
   const heads = year?.takenBeforeMskool ?? [];
   if (!year || heads.length === 0) return null;
-  const from = year.onMskoolFrom ?? nextDay(year.startDate);
+  const from = takenBeforeDay(year);
   if (joined && !wasHereBefore(from, joined)) return null;
   return { headIds: new Set(heads), from };
+}
+
+/**
+ * Fees "taken before" are those starting before this day. A school billing from
+ * the session's start took them in the run-up to it, like one that joined on time.
+ */
+export function takenBeforeDay(year: { startDate: string; onMskoolFrom: string | null; billFromStart?: boolean | null }): string {
+  return (year.billFromStart ? null : year.onMskoolFrom) ?? nextDay(year.startDate);
 }
 
 /** Services bill monthly at their own price, from their own window. */

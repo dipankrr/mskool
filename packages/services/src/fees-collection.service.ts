@@ -1,3 +1,4 @@
+import { isFeeHeld } from "./fees-hold";
 import { moneySave } from "./fees-guard";
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
 import {
@@ -189,6 +190,9 @@ function fullName(parts: {
 const IMMEDIATE_MODES = new Set(["cash", "upi", "card", "online_portal"]);
 const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
 
+/** Money taken on the school's own paper, typed in when it joins (ADR-113). */
+export type PaperPayment = { number: string | null; waiting: boolean };
+
 type MatrixInstallment = {
   studentId: string;
   feeHeadId: string;
@@ -211,6 +215,20 @@ function alreadySaved(payment: { receiptNumber: string; amount: string; totalAmo
 /** Months before a session that its fees can be taken in, and how long after it starts such a date can still be typed. */
 const EARLY_MONTHS = 6;
 const EARLY_TYPED_WITHIN_DAYS = 90;
+
+/** The first day a paper receipt for this session can carry. */
+export function earliestPaperDay(session: { startDate: string }): string {
+  const [y, m] = session.startDate.split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(y, m - 1 - EARLY_MONTHS, 1)).toISOString().slice(0, 10);
+}
+
+/** A school joining in December still has receipts from before April, whenever it types them. */
+function assertPaperDate(date: string, session: { startDate: string; endDate: string }) {
+  if (date > todayInIst()) throw refuse("BAD_REQUEST", "The payment date can't be in the future.");
+  if (date < earliestPaperDay(session) || date > session.endDate) {
+    throw refuse("BAD_REQUEST", "The payment date is too far from this session.");
+  }
+}
 
 /**
  * A real calendar date not in the future, inside the session. A closing
@@ -570,7 +588,7 @@ export class FeesCollectionService {
     scope: DataScope,
     input: RecordPaymentInput,
     actorId: string | null,
-    opts?: { mode?: "online_portal"; tx?: Tx },
+    opts?: { mode?: "online_portal"; tx?: Tx; paper?: PaperPayment },
   ) {
     const schoolId = requireSchoolId(scope);
     const openingAllocations = input.openingBalanceAllocations ?? [];
@@ -661,7 +679,7 @@ export class FeesCollectionService {
       // The installments, ROW-LOCKED IN DETERMINISTIC ID ORDER, then the
       // carried-forward balances the same way — every path takes installment
       // locks before opening-balance locks, so the order is global.
-      const priced = await this.lockAndPrice(tx, scope, schoolId, input);
+      const priced = await this.lockAndPrice(tx, scope, schoolId, input, Boolean(opts?.paper));
       const lateFeeCents = priced.lateFeeCents;
       if (input.expectedTotal && toCents(input.expectedTotal) !== allocationCents + lateFeeCents) {
         throw refuse(
@@ -673,7 +691,8 @@ export class FeesCollectionService {
       }
       await this.lockOpeningBalances(tx, schoolId, input, openingAllocations);
       if (input.askIfRepeated) await this.askIfJustTaken(tx, input, allocationCents, lateFeeCents);
-      assertMoneyDate("The payment date", input.paymentDate, session);
+      if (opts?.paper) assertPaperDate(input.paymentDate, session);
+      else assertMoneyDate("The payment date", input.paymentDate, session);
 
       // Claimed last, just before the insert (#11): the counter row is the one
       // lock every cashier of the school shares, so it is held for as short a
@@ -702,7 +721,8 @@ export class FeesCollectionService {
       // recordGatewayPayment inherits the same late-fee policy: online payments
       // pay it too, by design.
       const persistedMode = wireMode;
-      const paymentStatus = IMMEDIATE_MODES.has(persistedMode) ? "cleared" : "pending";
+      // An old transfer or cheque reached the bank long ago, unless we're told it hasn't.
+      const paymentStatus = (opts?.paper ? !opts.paper.waiting : IMMEDIATE_MODES.has(persistedMode)) ? "cleared" : "pending";
 
       const [payment] = await tx
         .insert(feePayments)
@@ -725,6 +745,7 @@ export class FeesCollectionService {
           statusUpdatedBy: actorId ?? null,
           statusReason: paymentStatus === "pending" ? "Awaiting confirmation" : null,
           remarks: input.remarks ?? null,
+          paperReceiptNumber: opts?.paper?.number ?? null,
           collectedBy: actorId ?? null,
           clientReference: input.clientReference ?? null,
         })
@@ -830,7 +851,7 @@ export class FeesCollectionService {
 
       // A cheque waits for clearPayment. Old receipts typed in at onboarding
       // are history, not news, so they alert no one.
-      if (payment.paymentStatus === "cleared" && isRecentPayment(payment.paymentDate)) {
+      if (payment.paymentStatus === "cleared" && !opts?.paper && isRecentPayment(payment.paymentDate)) {
         await notifyFeeReceived(tx, payment);
       }
 
@@ -952,6 +973,8 @@ export class FeesCollectionService {
     scope: DataScope,
     schoolId: string,
     input: RecordPaymentInput,
+    // Money on a paper receipt: what it says is what was taken, so nothing is added.
+    paper = false,
   ): Promise<{ lateFeeCents: bigint; charges: Map<string, bigint>; waived: Map<string, bigint> }> {
     const discounts = input.discounts ?? [];
     const discountOf = new Map(discounts.map((d) => [d.installmentId, toCents(d.amount)]));
@@ -1014,7 +1037,7 @@ export class FeesCollectionService {
       }
     }
 
-    const priced = await this.priceDues(locked, amountOf, input.paymentDate, scope, tx);
+    const priced = paper ? new Map<string, bigint>() : await this.priceDues(locked, amountOf, input.paymentDate, scope, tx);
     if (input.waiveLateFee) {
       return { lateFeeCents: 0n, charges: new Map(), waived: priced };
     }
@@ -1033,7 +1056,9 @@ export class FeesCollectionService {
     exec: Pick<typeof db, "select"> = db,
   ): Promise<Map<string, bigint>> {
     const paying = rows.filter((row) => (amountOf.get(row.id) ?? 0n) > 0n);
-    if (paying.length === 0) return new Map();
+    if (!paying[0]) return new Map();
+    // Still typing in what this class paid before: nobody is late yet (ADR-113).
+    if (await isFeeHeld(exec, paying[0].studentId, paying[0].academicYearId)) return new Map();
 
     const assignmentId = rows.find((row) => row.studentFeeAssignmentId)?.studentFeeAssignmentId;
     let structureId: string | null = null;

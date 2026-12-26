@@ -10,6 +10,7 @@
     "./student-draft": "./src/student-draft.ts",
     "./whatsapp": "./src/whatsapp.ts",
     "./fee-questions": "./src/fee-questions.ts",
+    "./old-fees": "./src/old-fees.ts",
     "./parent-messages": "./src/parent-messages.ts",
     "./register-draft": "./src/register-draft.ts",
     "./setup-template": "./src/setup-template.ts",

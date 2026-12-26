@@ -123,3 +123,6 @@ export * from "./contracts/parent-message.contract";
 
 // Timetable (ADR-104). Its rules are in "@repo/contracts/timetable", shared with the web.
 export * from "./contracts/timetable.contract";
+
+// Fees already paid (ADR-113). Its rules are in "@repo/contracts/old-fees", shared with the web.
+export * from "./contracts/old-fees.contract";

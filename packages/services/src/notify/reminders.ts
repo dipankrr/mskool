@@ -2,6 +2,7 @@ import { getRedis } from "@repo/authz";
 import { db } from "@repo/db";
 import { sql } from "drizzle-orm";
 import { attendanceMarkersService } from "../attendance-markers.service";
+import { feeHeldSql } from "../fees-hold";
 import { loadTakers, sitsPaper } from "../subject-lookup";
 import { notificationService, type EmitInput } from "./notification.service";
 
@@ -116,7 +117,8 @@ async function feesDue(kind: "fees.due_soon" | "fees.overdue", from: string, to 
       AND e.enrollment_status IN ('admitted', 'studying')
     WHERE i.due_date BETWEEN ${from}::date AND ${to}::date
       AND i.payment_status IN ('unpaid', 'partial')
-      AND i.balance_amount > 0`);
+      AND i.balance_amount > 0
+      AND NOT ${feeHeldSql(sql`e.class_id`, sql`e.academic_year_id`)}`);
   return rows<{ student_id: string; organization_id: string; school_id: string; due_date: string }>(r).map((x) => ({
     kind,
     organizationId: x.organization_id,

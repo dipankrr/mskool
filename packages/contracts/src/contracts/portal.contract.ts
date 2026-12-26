@@ -205,6 +205,11 @@ export const portalFeeSummarySchema = z.object({
   academicYear: z.object({ id: z.uuid(), name: z.string(), isCurrent: z.boolean() }),
   /** False until the school assigns a fee structure to the child. */
   feeAssigned: z.boolean(),
+  /**
+   * The school has just joined and is still adding what was paid before. The
+   * amounts would be wrong, so they are all empty: show a message, not a number.
+   */
+  settling: z.boolean(),
   totals: z.object({
     dueNow: money,
     thisMonth: money,

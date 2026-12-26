@@ -6,6 +6,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { feeDocumentsService } from "./fee-documents.service";
 import { feesCollectionService } from "./fees-collection.service";
 import { feesDashboardService } from "./fees-dashboard.service";
+import { isFeeHeld } from "./fees-hold";
 import { fromCents, toCents } from "./fees-maths";
 import { todayInIst } from "./enrollment-status";
 import { resolvePortalChild, type PortalChild } from "./portal-child";
@@ -42,7 +43,8 @@ class PortalFeesService {
     const child = await resolvePortalChild(ownedStudentIds, input.studentId, input.academicYearId);
     const scope = childScope(child);
 
-    const [summary, payments, heads] = await Promise.all([
+    const [settling, summary, payments, heads] = await Promise.all([
+      isFeeHeld(db, child.studentId, child.academicYearId),
       feesDashboardService.studentSummary(
         [scope],
         {
@@ -62,15 +64,35 @@ class PortalFeesService {
     const headName = new Map(heads.map((h) => [h.id, h.name]));
     const thisMonth = todayInIst().slice(0, 7);
 
-    return {
-      student: {
+    const student = {
         id: child.studentId,
         name: summary.student.name,
         className: summary.student.className,
         sectionName: summary.student.sectionName,
         rollNumber: summary.student.rollNumber,
-      },
-      academicYear: { id: child.academicYearId, name: child.year.name, isCurrent: child.year.isCurrent },
+      };
+    const academicYear = { id: child.academicYearId, name: child.year.name, isCurrent: child.year.isCurrent };
+    if (settling) {
+      // No amount leaves the server: until the school presses Finished, any
+      // figure here would ask a family for money it has already paid (ADR-113).
+      const none = "0.00";
+      return {
+        student,
+        academicYear,
+        feeAssigned: summary.feeRecord != null,
+        settling,
+        totals: { dueNow: none, thisMonth: none, overdue: none, previousDues: none, later: none, paid: none, concession: none, discount: none },
+        months: [],
+        dues: [],
+        previousDues: [],
+        concessions: [],
+        payments,
+      };
+    }
+    return {
+      student,
+      academicYear,
+      settling,
       feeAssigned: summary.feeRecord != null,
       // A school that bills monthly hasn't made the coming months' dues, but the
       // family still owes a year's fee. What is planned counts as still to come,

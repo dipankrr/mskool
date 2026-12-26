@@ -78,6 +78,7 @@ export * from "./fees-alert.service";
 export * from "./fees-second-look.service";
 export { feesGuard } from "./fees-guard";
 export * from "./fees-session.service";
+export * from "./fees-old.service";
 
 // Fees: printed documents. The API fills a template and returns HTML; the client
 // turns it into a PDF. Templates live here so a layout fix needs no app release.

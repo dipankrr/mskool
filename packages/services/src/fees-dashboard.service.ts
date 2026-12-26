@@ -1,7 +1,7 @@
 import { atSchoolLevel, requireSchoolId, yearVisibilityWhere } from "./academic.service";
 import { whatsappDigits } from "@repo/contracts/whatsapp";
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
-import { feesBillingService, firstPlanOf, onOnePlan, onSeveralPlans } from "./fees-billing.service";
+import { feesBillingService, firstPlanOf, onOnePlan, onSeveralPlans, takenBeforeDay } from "./fees-billing.service";
 import {
   concessionKey,
   concessionShares,
@@ -277,7 +277,7 @@ export class FeesDashboardService {
     sure = false,
   ): Promise<number> {
     const [year] = await db
-      .select({ startDate: academicYears.startDate, onMskoolFrom: academicYears.onMskoolFrom, taken: feeSessionSettings.takenBeforeMskool })
+      .select({ startDate: academicYears.startDate, onMskoolFrom: academicYears.onMskoolFrom, billFromStart: feeSessionSettings.billFromStart, taken: feeSessionSettings.takenBeforeMskool })
       .from(academicYears)
       .leftJoin(
         feeSessionSettings,
@@ -287,7 +287,7 @@ export class FeesDashboardService {
     const taken = year?.taken ?? [];
     // Fees collected before mskool are never billed to a student who was there by
     // then: `takenBeforeFor` and `wasHereBefore` in the billing engine, as SQL.
-    const from = year ? (year.onMskoolFrom ?? nextDay(year.startDate)) : "";
+    const from = year ? takenBeforeDay(year) : "";
     const typedOn = sql`(${studentEnrollments.createdAt} at time zone 'Asia/Kolkata')::date`;
     const known = sql`coalesce(${students.admissionDate}, case when ${studentEnrollments.enrollmentDate} = ${typedOn} then null else ${studentEnrollments.enrollmentDate} end)`;
     const alreadyTaken = taken.length

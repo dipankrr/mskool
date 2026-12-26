@@ -26,6 +26,7 @@ import { schoolRouter } from "./routers/school.router";
 import { staffRouter } from "./routers/staff.router";
 import { storageRouter } from "./routers/storage.router";
 import { studentRouter } from "./routers/student.router";
+import { oldFeesRouter } from "./routers/old-fees.router";
 import { studentDraftRouter } from "./routers/student_draft.router";
 import { setupRouter } from "./routers/setup.router";
 import { subjectRouter } from "./routers/subject.router";
@@ -51,6 +52,7 @@ export const appRouter = router({
   student: studentRouter,
   // Add many students (ADR-084): draft sheets per section, saved through admit.
   studentDraft: studentDraftRouter,
+  oldFees: oldFeesRouter,
   // Parents' contact truth: guardian.list/add/update/detach. Family logins
   // follow the contact record, so these writes move credentials with them
   // (ADR-037's follow-up).

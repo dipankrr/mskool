@@ -53,6 +53,7 @@ export class FeesSecondLookService {
             schoolOn: schools.isActive,
             mode: schools.feeGenerationMode,
             taken: feeSessionSettings.takenBeforeMskool,
+            billFromStart: feeSessionSettings.billFromStart,
             chargedMonths: feeSessionSettings.chargedMonths,
           })
           .from(academicYears)
@@ -162,7 +163,7 @@ export class FeesSecondLookService {
                   if (!covers || !p.billing || p.due > today) continue;
                   if (p.whoPays === "new_students" && !r.isNew) continue;
                   // Taken before mskool, or a one-time fee a move may have skipped: not certain.
-                  if ((year.taken ?? []).includes(p.headId) && p.start <= (year.onMskoolFrom ?? year.startDate)) continue;
+                  if ((year.taken ?? []).includes(p.headId) && p.start <= (year.billFromStart ? year.startDate : year.onMskoolFrom ?? year.startDate)) continue;
                   if (p.frequency === "once") {
                     if (r.moves.length === 0 && r.from <= today) must(p.headId, p.key);
                   } else if (here(p.start, p.end)) must(p.headId, p.key);

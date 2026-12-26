@@ -1286,7 +1286,10 @@ export class FeesService {
     scope: DataScope,
     assignmentId: string,
     input: CreateConcessionInput,
-    actorId: string,
+    actorId: string | null,
+    // From the sheet of old payments: inside its own save, not news to the family,
+    // and exactly these dues with exactly this much off each.
+    opts: { tx?: Tx; quiet?: boolean; shares?: Map<string, bigint> } = {},
   ) {
     const schoolId = requireSchoolId(scope);
 
@@ -1368,11 +1371,13 @@ export class FeesService {
         );
       }
 
-      const coveredPeriods = coveredPeriodsFor(plan, frozen, {
-        feeHeadId: input.feeHeadId ?? null,
-        validFrom: input.validFrom,
-        validTo: input.validTo ?? null,
-      });
+      const coveredPeriods = opts.shares
+        ? [...opts.shares.keys()].filter((key) => !frozen.has(key))
+        : coveredPeriodsFor(plan, frozen, {
+            feeHeadId: input.feeHeadId ?? null,
+            validFrom: input.validFrom,
+            validTo: input.validTo ?? null,
+          });
       if (coveredPeriods.length === 0) {
         throw refuse(
           "CONFLICT",
@@ -1418,7 +1423,7 @@ export class FeesService {
 
       // A flat amount is spread over what is left; a percentage is of the fee
       // itself, and stops at what is left.
-      const split = concessionShares(
+      const split = opts.shares ?? concessionShares(
         [{ calculationType: input.calculationType, valueCents, coveredPeriods }],
         coveredPeriods.map((key) => ({
           key,
@@ -1462,7 +1467,7 @@ export class FeesService {
         .select({ isCurrent: academicYears.isCurrent })
         .from(academicYears)
         .where(eq(academicYears.id, assignment.academicYearId));
-      if (year?.isCurrent) {
+      if (year?.isCurrent && !opts.quiet) {
         await notificationService.emit(tx, {
           kind: "fees.concession",
           organizationId: assignment.organizationId,
@@ -1473,7 +1478,7 @@ export class FeesService {
         });
       }
       return concession;
-    });
+    }, opts.tx);
   }
 
   /**

@@ -397,6 +397,9 @@ export const feeSessionSettings = pgTable(
     // their one-time and per-term lines that start before that day are not
     // billed this session.
     takenBeforeMskool: jsonb().$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    // Bill from the session's first day even though the school joined later
+    // (ADR-113). Null: nobody has been asked, so it bills from the day it joined.
+    billFromStart: boolean(),
 
     updatedAt: timestamp({ withTimezone: true })
       .notNull()
@@ -406,6 +409,84 @@ export const feeSessionSettings = pgTable(
   (t) => [
     primaryKey({ columns: [t.schoolId, t.academicYearId] }),
     check("fee_session_settings_due_day", sql`"due_day" BETWEEN 1 AND 31`),
+  ],
+);
+
+/**
+ * FEES ALREADY PAID (ADR-113): one student's row of the class sheet, filled from
+ * the school's paper before billing starts. Scratch, not money: nothing here is
+ * counted anywhere. Billing the student saves it as real old dues and payments in
+ * the same transaction, and empties it. The shape is in "@repo/contracts/old-fees".
+ */
+export const feeOldRows = pgTable(
+  "fee_old_rows",
+  {
+    id: uuid().primaryKey().default(sql`uuidv7()`),
+    organizationId: uuid()
+      .notNull()
+      .references(() => organizations.id),
+    schoolId: uuid()
+      .notNull()
+      .references(() => schools.id),
+    academicYearId: uuid()
+      .notNull()
+      .references(() => academicYears.id),
+    studentId: uuid()
+      .notNull()
+      .references(() => students.id),
+    values: jsonb().$type<Record<string, unknown>>().notNull(),
+    // Goes up by one on every save, so two people in one class can't undo each
+    // other: a save made on an older version is refused and shown the newer row.
+    version: integer().notNull().default(1),
+    // Why the last try to save it as real money failed, if it did.
+    saveError: text(),
+    updatedBy: text().references(() => user.id),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    uniqueIndex("fee_old_rows_student_year_uq").on(t.studentId, t.academicYearId),
+    index("fee_old_rows_school_year_idx").on(t.schoolId, t.academicYearId),
+  ],
+);
+
+/**
+ * Where one class's sheet stands. Between `startedAt` and `finishedAt` the class
+ * is billing while old payments are still being typed in: families see no amount,
+ * no reminder goes out and no late fee is charged.
+ */
+export const feeOldClasses = pgTable(
+  "fee_old_classes",
+  {
+    organizationId: uuid()
+      .notNull()
+      .references(() => organizations.id),
+    schoolId: uuid()
+      .notNull()
+      .references(() => schools.id),
+    academicYearId: uuid()
+      .notNull()
+      .references(() => academicYears.id),
+    classId: uuid()
+      .notNull()
+      .references(() => classes.id),
+    // What the school's own register adds up to, for checking against.
+    registerTotal: numeric({ precision: 12, scale: 2 }),
+    startedAt: timestamp({ withTimezone: true }),
+    startedBy: text().references(() => user.id),
+    finishedAt: timestamp({ withTimezone: true }),
+    finishedBy: text().references(() => user.id),
+    updatedAt: timestamp({ withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    primaryKey({ columns: [t.academicYearId, t.classId] }),
+    index("fee_old_classes_school_idx").on(t.schoolId, t.academicYearId),
   ],
 );
 
@@ -1202,6 +1283,8 @@ export const feePayments = pgTable(
     statusReason: varchar({ length: 255 }),
 
     remarks: varchar({ length: 500 }),
+    // The number on the school's own paper receipt, for money taken before mskool.
+    paperReceiptNumber: varchar({ length: 50 }),
     // The staff member who collected / entered it.
     collectedBy: text().references(() => user.id),
 
