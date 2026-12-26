@@ -1,10 +1,9 @@
 "use client";
 
-import type { AppRouter } from "@repo/trpc";
-import type { inferRouterOutputs } from "@trpc/server";
 import { CircleCheckIcon } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { useActiveContext } from "@/features/session/active-context";
@@ -13,62 +12,33 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { feesCopy } from "../copy";
-import { localMonthLabel } from "../format";
 import { Card, Skeleton, btn } from "../ui";
 import { checkCopy as t } from "./copy";
-
-type Check = inferRouterOutputs<AppRouter>["fees"]["check"]["list"];
-type Kind = Check["groups"][number]["kind"];
-type Item = Check["groups"][number]["items"][number];
-
-const SHOWN = 5;
+import { IgnoredTable, ProblemTable, hrefOf, type Check, type Item, type Kind } from "./problem-table";
 
 /** Problems that lose money now; the last two only make it harder to collect. */
 export const isMoney = (kind: Kind) => kind !== "same_child" && kind !== "no_phone";
 
-function hrefOf(kind: Kind, item: Item): string {
-  switch (kind) {
-    case "class_no_plan":
-    case "not_started":
-    case "periods_missing":
-    case "retired_type":
-      return `/fees/setup?step=plans${item.classId ? `&class=${item.classId}` : ""}`;
-    case "dues_missing":
-      return "/fees/setup?step=dues";
-    case "no_class":
-    case "same_child":
-    case "no_phone":
-      return `/students/${item.studentId}`;
-    default:
-      return `/fees/students/${item.studentId}`;
-  }
-}
+type Group = Check["groups"][number];
+const IGNORED = "ignored";
 
-/** "June 2026" → the page's language, keeping the year; a term's name passes through. */
-const period = (label: string) => {
-  const [month = "", year] = label.split(" ");
-  return year && /^\d{4}$/.test(year) ? `${localMonthLabel(month)} ${year}` : label;
-};
+/** Missing dues come as one row holding the number of them. */
+const countOf = (group: Group) => (group.kind === "dues_missing" ? (group.items[0]?.count ?? 0) : group.count);
 
-function subOf(kind: Kind, item: Item): string {
-  const parts = [item.place];
-  if (kind === "wrong_plan") parts.push(t.place.plansTo(item.details[0] ?? "", item.details[1] ?? ""));
-  else if (kind === "plan_unclear") parts.push(t.place.choose(item.details.join(", ")));
-  else if (kind === "not_billed") parts.push(t.place.plan(item.details[0] ?? ""));
-  else if (kind === "periods_missing") parts.push(item.details.map(period).join(", "));
-  else if (kind === "same_child" || kind === "no_class") parts.push(t.place.admission(item.details.join(", ")));
-  else if (item.count !== null) parts.push(t.students(item.count));
-  return parts.filter(Boolean).join(" · ");
-}
-
-/** FEES CHECK — what quietly loses money: who, why, and one way to put it right. */
+/**
+ * FEES CHECK — what quietly loses money. The problems are a short list on the
+ * left, worst first; the right side is the one being worked on. The choice is
+ * in the address, so Back from a student returns to the same list.
+ */
 export function CheckPage() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const show = useSearchParams().get("show");
   const { scopeArgs, activeSession, has } = useActiveContext();
   const utils = trpc.useUtils();
   const yearId = activeSession?.id ?? "";
   const args = { ...scopeArgs(), academicYearId: yearId };
   const check = trpc.fees.check.list.useQuery(args, { enabled: Boolean(yearId) && has("fee_structure:read") });
-  const [open, setOpen] = useState<Kind[]>([]);
   const refresh = () => utils.fees.check.list.invalidate();
   const onError = (error: unknown) => {
     toast.error(errorMessage(error));
@@ -80,17 +50,37 @@ export function CheckPage() {
   const canMark = has("fee_structure:update");
   const data = check.data;
 
-  const mark = async (kind: Kind, item: Item) => {
-    if (kind === "dues_missing") return;
-    await intend.mutateAsync({ ...args, data: { kind, id: item.id, fingerprint: item.fingerprint } });
-    await refresh();
-    toast.success(t.marked);
-  };
   const putBack = async (kind: Kind, id: string) => {
     await undo.mutateAsync({ ...args, kind, id });
     await refresh();
     toast.success(t.back);
   };
+  const ignore = async (kind: Kind, item: Item) => {
+    if (kind === "dues_missing") return;
+    await intend.mutateAsync({ ...args, data: { kind, id: item.id, fingerprint: item.fingerprint } });
+    await refresh();
+    toast.success(t.ignoredOne(item.name), {
+      action: { label: t.putBack, onClick: () => void putBack(kind, item.id).catch(() => undefined) },
+    });
+  };
+
+  const groups = data?.groups ?? [];
+  const ignored = data?.intended ?? [];
+  const onIgnored = ignored.length > 0 && show === IGNORED;
+  const current = onIgnored ? undefined : (groups.find((g) => g.kind === show) ?? groups[0]);
+  const open = (value: string) => router.replace(`${pathname}?show=${value}`, { scroll: false });
+
+  const section = (title: string, list: Group[]) =>
+    list.length > 0 ? (
+      <div>
+        <h2 className="px-2.5 pb-1.5 text-xs font-semibold text-muted-foreground">{title}</h2>
+        {list.map((g) => (
+          <Pick key={g.kind} on={g === current} count={countOf(g)} tone={isMoney(g.kind) ? "text-danger" : "text-caution"} onClick={() => open(g.kind)}>
+            {t.kinds[g.kind].short}
+          </Pick>
+        ))}
+      </div>
+    ) : null;
 
   return (
     <div className="pb-10">
@@ -107,90 +97,93 @@ export function CheckPage() {
           </button>
         </Card>
       ) : !data ? (
-        <div className="grid gap-3.5">
-          <Skeleton className="h-28 rounded-[14px]" />
-          <Skeleton className="h-28 rounded-[14px]" />
-        </div>
+        <Skeleton className="h-[420px] rounded-[14px]" />
+      ) : groups.length === 0 && ignored.length === 0 ? (
+        <Card>
+          <AllGood />
+        </Card>
       ) : (
-        <div className="grid gap-3.5">
-          {data.groups.length === 0 ? (
-            <Card className="flex items-center gap-3 px-[18px] py-6">
-              <CircleCheckIcon className="size-6 flex-none text-primary" aria-hidden />
-              <span>
-                <b className="block text-[14.5px] font-semibold">{t.allGoodTitle}</b>
-                <span className="text-[13.5px] text-muted-foreground">{t.allGood}</span>
-              </span>
-            </Card>
-          ) : null}
-          {data.groups.map((group) => {
-            const w = t.kinds[group.kind];
-            const all = open.includes(group.kind);
-            const rows = all ? group.items : group.items.slice(0, SHOWN);
-            const title = group.kind === "dues_missing" ? w.title(group.items[0]?.count ?? 0) : w.title(group.count);
-            return (
-              <Card key={group.kind} className="overflow-hidden">
-                <div className="flex gap-3 px-[18px] pt-4 pb-3">
-                  <span className={cn("mt-[7px] size-2 flex-none rounded-full", isMoney(group.kind) ? "bg-danger" : "bg-caution")} aria-hidden />
-                  <div>
-                    <h2 className="text-[15px] font-semibold">{title}</h2>
-                    <p className="mt-0.5 text-[13px] text-muted-foreground">{w.why}</p>
-                  </div>
+        <Card className="grid overflow-clip lg:min-h-[420px] lg:grid-cols-[264px_minmax(0,1fr)]">
+          <nav aria-label={t.title} className="border-b px-2.5 py-4 lg:border-r lg:border-b-0">
+            <div className="grid gap-5 lg:sticky lg:top-20">
+              {section(t.losing, groups.filter((g) => isMoney(g.kind)))}
+              {section(t.also, groups.filter((g) => !isMoney(g.kind)))}
+              {ignored.length > 0 ? (
+                <div className={cn(groups.length > 0 && "border-t pt-3")}>
+                  <Pick on={onIgnored} count={ignored.length} tone="text-muted-foreground" onClick={() => open(IGNORED)}>
+                    {t.ignored}
+                  </Pick>
                 </div>
-                <ul>
-                  {rows.map((item) => (
-                    <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-[18px] py-2.5 pl-[38px]">
-                      {group.kind === "dues_missing" ? null : (
-                        <span className="min-w-0 flex-1">
-                          <b className="block truncate text-[13.5px] font-semibold">{item.name}</b>
-                          <span className="block text-[12.5px] text-muted-foreground">{subOf(group.kind, item)}</span>
-                        </span>
-                      )}
-                      {canMark && group.kind !== "dues_missing" ? (
-                        <button type="button" className={btn.ghostSm} title={t.intendHint} disabled={busy} onClick={() => void mark(group.kind, item).catch(() => undefined)}>
-                          {t.intend}
-                        </button>
-                      ) : null}
-                      <Link href={hrefOf(group.kind, item)} className={btn.secSm}>
-                        {w.fix}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-                {!all && group.items.length > SHOWN ? (
-                  <button type="button" className={cn(btn.ghostSm, "mx-3 mb-2.5 mt-1")} onClick={() => setOpen((x) => [...x, group.kind])}>
-                    {t.showAll(group.count)}
-                  </button>
+              ) : null}
+            </div>
+          </nav>
+
+          <div className="min-w-0">
+            {onIgnored ? (
+              <>
+                <Head title={t.ignored} why={t.ignoredWhy} />
+                <IgnoredTable items={ignored} canMark={canMark} busy={busy} onPutBack={(kind, id) => void putBack(kind, id).catch(() => undefined)} />
+              </>
+            ) : current ? (
+              <>
+                <Head title={t.kinds[current.kind].title(countOf(current))} why={t.kinds[current.kind].why} />
+                {current.kind === "dues_missing" ? (
+                  current.items[0] ? (
+                    <Link href={hrefOf(current.kind, current.items[0])} className={cn(btn.pri, "mx-[22px] mb-5")}>
+                      {t.kinds.dues_missing.fix}
+                    </Link>
+                  ) : null
+                ) : (
+                  <ProblemTable kind={current.kind} items={current.items} canMark={canMark} busy={busy} onIgnore={(item) => void ignore(current.kind, item).catch(() => undefined)} />
+                )}
+                {current.count > current.items.length ? (
+                  <p className="border-t px-[22px] py-3 text-[12.5px] text-muted-foreground">{t.more(current.count - current.items.length)}</p>
                 ) : null}
-                {all && group.count > group.items.length ? (
-                  <p className="border-t px-[38px] py-2.5 text-[12.5px] text-muted-foreground">{t.more(group.count - group.items.length)}</p>
-                ) : null}
-              </Card>
-            );
-          })}
-          {data.intended.length > 0 ? (
-            <details className="rounded-[14px] bg-card shadow-card">
-              <summary className="cursor-pointer px-[18px] py-3.5 text-[13.5px] font-semibold text-ink-2">{t.intended(data.intended.length)}</summary>
-              <ul>
-                {data.intended.map((item) => (
-                  <li key={`${item.kind}:${item.id}`} className="flex items-center gap-3 border-t px-[18px] py-2.5">
-                    <span className="min-w-0 flex-1">
-                      <b className="block truncate text-[13.5px] font-semibold">{item.name}</b>
-                      <span className="block text-[12.5px] text-muted-foreground">
-                        {t.kinds[item.kind].title(1)} · {subOf(item.kind, item)}
-                      </span>
-                    </span>
-                    {canMark ? (
-                      <button type="button" className={btn.ghostSm} disabled={busy} onClick={() => void putBack(item.kind, item.id).catch(() => undefined)}>
-                        {t.putBack}
-                      </button>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ) : null}
-        </div>
+              </>
+            ) : (
+              <AllGood />
+            )}
+          </div>
+        </Card>
       )}
+    </div>
+  );
+}
+
+function Pick({ on, count, tone, onClick, children }: { on: boolean; count: number; tone: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-current={on || undefined}
+      onClick={onClick}
+      className={cn(
+        "flex min-h-9 w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-[13.5px] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25",
+        on ? "bg-neutral-tint font-semibold" : "font-medium text-ink-2 hover:bg-sunk",
+      )}
+    >
+      <span className="min-w-0 flex-1">{children}</span>
+      <span className={cn("font-semibold tabular-nums", tone)}>{count}</span>
+    </button>
+  );
+}
+
+function Head({ title, why }: { title: string; why: string }) {
+  return (
+    <div className="px-[22px] pt-5 pb-3.5">
+      <h2 className="text-[17px] font-semibold">{title}</h2>
+      <p className="mt-1 max-w-[80ch] text-[13.5px] text-muted-foreground">{why}</p>
+    </div>
+  );
+}
+
+function AllGood() {
+  return (
+    <div className="flex items-center gap-3 px-[22px] py-6">
+      <CircleCheckIcon className="size-6 flex-none text-primary" aria-hidden />
+      <span>
+        <b className="block text-[14.5px] font-semibold">{t.allGoodTitle}</b>
+        <span className="text-[13.5px] text-muted-foreground">{t.allGood}</span>
+      </span>
     </div>
   );
 }

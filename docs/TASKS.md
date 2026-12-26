@@ -79,6 +79,10 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ## Done log (newest first)
 
+### 2026-12-26 — Web Fees check, one problem at a time
+
+`/fees/check` was a stack of equal boxes. Now the problems are a short list on the left (losing money, then also worth fixing, then ignored) and the chosen one is a table with its own columns. The choice is in the address (`?show=`), so Back from a fix returns to it. "This is intended" reads Ignore on the web. Types and lint pass; walked in English and Bangla, at 1440 and 800 wide, with one ignore and put back. Only five of the twelve kinds had data to look at. The phone screen is unchanged.
+
 ### 2026-12-25 — One-day cover, and menus that lead everywhere (ADR-109)
 
 Phone `/timetable-cover`, web `/timetable/cover`: who is away, one tap to fill all their periods, change any, name someone else as away. Covers show on Home, the day view and Whole school, move attendance to whoever covers the first period, and tell the teachers. Migration `0097_timetable_covers` is **not on the shared database yet**. `fix/fees-audit` has its own 0097 and 0098: regenerate those after merging, or drizzle skips them. The phone sidebar gained Timetable (with its screens), Who marks attendance, Fees check, Add many students, Notifications, My attendance and My salary; More gained Timetable and Cover. The period running now is drawn flat. Walked on the Android emulator, a phone-size browser and the web desk on a local database; not on iOS or a real phone, and no push seen arriving.
