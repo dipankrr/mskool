@@ -1,15 +1,17 @@
 import type { PayrollDraft, PayrollDraftPerson, PayrollLine, SalaryHistoryRow, SalarySlipRow } from "@repo/contracts";
-import { payrollAnswers, payrollLines, salarySlips, type SlipDetail } from "@repo/db/schema";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { payrollAnswers, salarySlips, type SlipDetail } from "@repo/db/schema";
+import { and, eq, inArray } from "drizzle-orm";
 
-import { datesBetween } from "./calendar-tools";
+import { datesBetween, dayShift } from "./calendar-tools";
 import { todayInIst } from "./enrollment-status";
 import { fromCents, toCents } from "./fees-maths";
+import { checkPay } from "./payroll-check";
 import { fullPay, payDay, unusedLeave, type FullPay, type FullResult, type Line, type PayDay } from "./payroll-full-maths";
-import { monthEnd, monthStart, rs, spreadAcross, takeBack, type PayMonth } from "./payroll-maths";
+import { dateIn, daysHere, inForce, monthEnd, monthStart, rs, spreadAcross, takeBack, type PayMonth } from "./payroll-maths";
 import type { NewSlip } from "./payroll-slips";
-import { asMaths, liveSlip, openAdvances, peopleOf, salariesOf, type AdvanceFact, type Branch, type PersonFact, type Reader, type Settings, type Standing } from "./payroll-store";
-import { leaveYearOf } from "./staff-attendance-maths";
+import { asMaths, linesOf, liveSlip, openAdvances, peopleOf, salariesOf, type AdvanceFact, type Branch, type PersonFact, type Reader, type Settings, type Standing } from "./payroll-store";
+import { leaveYearOf, type DayState } from "./staff-attendance-maths";
+import { asPaidHere, stillPaidHere, suspendedOn } from "./staff-breaks";
 import { attendanceSettings, openBook, type Book } from "./staff-attendance-store";
 
 /**
@@ -29,34 +31,28 @@ export type DraftPerson = {
   /** Working days nobody marked, counted as worked for now (P3). */
   unmarked: string[];
   advanceOwed: bigint;
+  /** What the days are on record as, and leave paid out, for the second sum. */
+  attendance: ReadonlyMap<string, DayState> | null;
+  payOutDays: number;
+  /** The second sum came to something else, so nobody can finalise this yet (ADR-112). */
+  mismatch: { net: string | null } | null;
   /** Set when the pay can be worked out, even when deductions are more than it. */
   pay: { figures: FullPay; advances: { advance: AdvanceFact; amount: bigint }[]; advance: bigint; net: bigint; detail: SlipDetail } | null;
 };
 
 const money = ({ label, note, amount }: Line) => ({ label, note, amount: fromCents(amount) });
-export const toLine = (r: typeof payrollLines.$inferSelect): PayrollLine => ({ id: r.id, staffId: r.staffId, month: r.month, kind: r.kind, label: r.label, note: r.note, amount: r.amount });
-
-export async function linesOf(tx: Reader, b: Branch, month: PayMonth, staffIds: readonly string[]): Promise<PayrollLine[]> {
-  if (!staffIds.length) return [];
-  const rows = await tx
-    .select()
-    .from(payrollLines)
-    .where(and(eq(payrollLines.organizationId, b.organizationId), eq(payrollLines.month, month), inArray(payrollLines.staffId, [...staffIds]), isNull(payrollLines.removedAt)))
-    .orderBy(asc(payrollLines.id));
-  return rows.map(toLine);
-}
-
 /** Staff attendance for the month, or null when this branch types its unpaid days (P12). */
 export async function attendanceFor(tx: Reader, b: Branch, settings: Settings, month: PayMonth, staffIds: readonly string[]): Promise<Book | null> {
   if (settings.unpaidFrom === "typed" || !staffIds.length) return null;
   const attendance = await attendanceSettings(tx, b);
   if (!attendance || attendance.startsOn > monthEnd(month)) return null;
-  return openBook(tx, b, "", { from: monthStart(month), to: monthEnd(month), staffIds });
+  return openBook(tx, b, "", { from: monthStart(month), to: monthEnd(month), staffIds, movedToo: true });
 }
 
 /** People who could be paid by this branch for a month and have no slip for it anywhere (P11). */
 export async function withoutSlip(tx: Reader, b: Branch, month: PayMonth, userId: string): Promise<PersonFact[]> {
-  const people = await peopleOf(tx, b, userId);
+  const moved = await stillPaidHere(tx, b, month);
+  const people = await peopleOf(tx, b, userId, moved);
   if (!people.length) return [];
   const has = await tx
     .select({ staffId: salarySlips.staffId })
@@ -72,10 +68,11 @@ export async function draftFor(
   b: Branch,
   settings: Settings,
   month: PayMonth,
-  people: readonly PersonFact[],
+  staffed: readonly PersonFact[],
   /** Salaries to pretend with, for showing a raise before it is saved. */
   pretend?: ReadonlyMap<string, SalaryHistoryRow[]>,
 ): Promise<Draft> {
+  const people = staffed.map((p) => asPaidHere(p, b, month));
   const ids = people.map((p) => p.staffId);
   if (!ids.length) return { people: [], fromAttendance: false };
   const [salaries, advances, answers, lines, book] = await Promise.all([
@@ -91,41 +88,67 @@ export async function draftFor(
   const rows = people.flatMap((person): DraftPerson[] => {
     const answer = answers.find((a) => a.staffId === person.staffId) ?? null;
     const mine = lines.filter((l) => l.staffId === person.staffId);
-    const salary = (pretend?.get(person.staffId) ?? salaries.get(person.staffId) ?? []).map(asMaths);
-    const days = daysOf(book, person, month, salary[0]?.payKind === "daily");
+    const saved = (salaries.get(person.staffId) ?? []).map(asMaths);
+    const salary = pretend?.get(person.staffId)?.map(asMaths) ?? saved;
+    const kindIn = (rows: typeof saved) => inForce(rows, month).at(-1)?.payKind;
+    const days = daysOf(book, person, month, kindIn(salary) === "daily");
+    // Saving a different kind of pay forgets the days typed for the old one (forgetDays), so the preview does too.
+    const typed = kindIn(salary) === kindIn(saved) ? answer?.typedDays : null;
+    const payOut = leavePaidOut(book, settings, person, month);
     const result = fullPay({
       month,
       joinedOn: person.joinedOn,
       leftOn: person.leftOn,
+      away: person.away,
       salaries: salary,
       basis: settings.dayBasis,
       days,
-      typedDays: days === null && answer?.typedDays != null ? Number(answer.typedDays) : null,
-      suspended: person.suspended,
+      typedDays: days === null && typed != null ? Number(typed) : null,
+      suspended: person.suspensions,
       suspendedPay: answer?.suspendedPay ?? null,
       lines: mine.map((l) => ({ kind: l.kind, label: l.label, note: l.note, amount: toCents(l.amount) })),
-      payOut: leavePaidOut(book, settings, person, month),
+      payOut,
     });
     if (result.state === "not_employed" || result.state === "not_paid") return [];
     const unmarked = (days ?? []).filter((d) => d.unmarked).map((d) => d.date);
     const owing = advances.get(person.staffId) ?? [];
     const pay = result.state === "ready" ? withAdvance(result.pay, owing, person, month, answer) : null;
-    return [{ person, result, answer, lines: mine, unmarked, advanceOwed: owing.reduce((n, a) => n + toCents(a.owed), 0n), pay }];
+    const record = days === null ? undefined : book?.of(person.staffId);
+    const attendance = record ? new Map(datesBetween(monthStart(month), monthEnd(month)).map((d) => [d, record.state(d)])) : null;
+    return [{ person, result, answer, lines: mine, unmarked, advanceOwed: owing.reduce((n, a) => n + toCents(a.owed), 0n), attendance, payOutDays: payOut?.days ?? 0, mismatch: null, pay }];
   });
   return { people: rows, fromAttendance: book !== null };
+}
+
+/** The same draft with every pay worked out a second time. Whatever is about to become a slip goes through here. */
+export async function checked(tx: Reader, b: Branch, settings: Settings, month: PayMonth, draft: Draft): Promise<Draft> {
+  const found = await checkPay(
+    tx,
+    b,
+    month,
+    settings.dayBasis,
+    draft.people.flatMap((d) =>
+      d.pay && d.pay.figures.short === 0n
+        ? [{ staffId: d.person.staffId, ...d.pay.figures, advance: d.pay.advance, net: d.pay.net, detail: d.pay.detail, attendance: d.attendance, payOutDays: d.payOutDays }]
+        : [],
+    ),
+  );
+  if (!found.size) return draft;
+  return { ...draft, people: draft.people.map((d) => ({ ...d, mismatch: found.get(d.person.staffId) ?? null })) };
 }
 
 function daysOf(book: Book | null, person: PersonFact, month: PayMonth, daily: boolean): PayDay[] | null {
   const days = book?.of(person.staffId);
   if (!book || !days) return null;
-  const first = person.joinedOn && person.joinedOn > monthStart(month) ? person.joinedOn : monthStart(month);
+  const here = new Set(daysHere({ ...person, month }).map((d) => dateIn(month, d)));
+  const [first] = here;
   // Somebody paid by the day needs every day on record. Others are only cut for days that are.
-  if (daily && first < book.settings.startsOn) return null;
+  if (daily && first && first < book.settings.startsOn) return null;
   return datesBetween(monthStart(month), monthEnd(month)).map((date) => {
     const day = payDay(date, days.state(date));
-    if (day.code === "-" && date >= first && (!person.leftOn || date <= person.leftOn)) return { ...day, code: "N" };
+    if (day.code === "-" && here.has(date)) return { ...day, code: "N" };
     // A suspended person isn't on the marking list (A14).
-    return person.suspended ? { ...day, unmarked: false } : day;
+    return suspendedOn(person, date) ? { ...day, unmarked: false } : day;
   });
 }
 
@@ -139,8 +162,15 @@ function leavePaidOut(book: Book | null, settings: Settings, person: PersonFact,
   const perYear = own ?? type.daysPerYear;
   if (perYear === null) return null;
   // Their own figure is already for the part of the year they were here.
-  const joined = own == null ? person.joinedOn : null;
-  return { name: type.name, days: unusedLeave(perYear, days.balance(type.id, year).used, joined, person.leftOn) };
+  if (own != null) return { name: type.name, days: unusedLeave(perYear, days.balance(type.id, year).used, null, person.leftOn) };
+  // Somebody who left before was paid out then, so this time counts from the day they came back.
+  const back = person.away.map((s) => dayShift(s.to!, 1)).filter((d) => leaveYearOf(d) === year).at(-1);
+  if (!back) return { name: type.name, days: unusedLeave(perYear, days.balance(type.id, year).used, person.joinedOn, person.leftOn) };
+  const taken = datesBetween(back, person.leftOn).reduce((n, date) => {
+    const s = days.state(date);
+    return s.typeId === type.id ? n + (s.paid ?? 0) : n;
+  }, 0);
+  return { name: type.name, days: unusedLeave(perYear, taken, back, person.leftOn) };
 }
 
 function withAdvance(figures: FullPay, advances: readonly AdvanceFact[], person: PersonFact, month: PayMonth, answer: Answer | null) {
@@ -207,11 +237,12 @@ export function draftSlip(d: DraftPerson, month: PayMonth): Omit<SalarySlipRow, 
 const problemOf = (d: DraftPerson): PayrollDraftPerson["problem"] => {
   const { state } = d.result;
   if (state === "no_salary" || state === "needs_days" || state === "suspended") return state;
+  if (d.mismatch) return "mismatch";
   return d.pay && d.pay.figures.short > 0n ? "short" : null;
 };
 
-/** Slips can be made for these: worked out, and the deductions fit in the pay. */
-export const readyOf = (people: readonly DraftPerson[]) => people.flatMap((d) => (d.pay && d.pay.figures.short === 0n ? [{ ...d, pay: d.pay }] : []));
+/** Slips can be made for these: worked out, twice the same, and the deductions fit in the pay. */
+export const readyOf = (people: readonly DraftPerson[]) => people.flatMap((d) => (d.pay && d.pay.figures.short === 0n && !d.mismatch ? [{ ...d, pay: d.pay }] : []));
 
 export function toNewSlip(d: DraftPerson & { pay: NonNullable<DraftPerson["pay"]> }, held: string | null): NewSlip {
   const { figures, advances, net, detail } = d.pay;
@@ -239,6 +270,7 @@ export function draftView(settings: Settings, at: Standing, month: PayMonth, { p
         problem: problemOf(d),
         slip: draftSlip(d, month),
         short: d.pay && d.pay.figures.short > 0n ? fromCents(d.pay.figures.short) : null,
+        second: d.mismatch?.net ?? null,
         rate: waitingDays ? fromCents(waitingDays.rate) : d.pay?.figures.payKind === "daily" ? fromCents(d.pay.figures.salary) : null,
         maxDays: waitingDays?.maxDays ?? (d.pay ? d.pay.figures.daysInMonth - d.pay.figures.notEmployed : null),
         unmarked: d.unmarked,
@@ -258,6 +290,6 @@ export function draftView(settings: Settings, at: Standing, month: PayMonth, { p
 
 /** The open month's draft, for everyone still without a slip in it. */
 export async function openDraft(tx: Reader, b: Branch, settings: Settings, at: Standing, userId: string) {
-  const draft = await draftFor(tx, b, settings, at.open, await withoutSlip(tx, b, at.open, userId));
+  const draft = await checked(tx, b, settings, at.open, await draftFor(tx, b, settings, at.open, await withoutSlip(tx, b, at.open, userId)));
   return { people: draft.people, view: draftView(settings, at, at.open, draft) };
 }

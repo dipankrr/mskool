@@ -126,6 +126,8 @@ export const payrollLineSchema = z.object({
   staffId: z.uuid(),
   month: z.string(),
   kind: z.enum(payrollLineKindEnum.enumValues),
+  /** The final month a correction is for. */
+  forMonth: z.string().nullable(),
   label: z.string(),
   note: z.string().nullable(),
   amount: z.string(),
@@ -136,10 +138,12 @@ export type PayrollLine = z.infer<typeof payrollLineSchema>;
 export const payrollDraftPersonSchema = z.object({
   staffId: z.uuid(),
   /** What stops this person being finalised. */
-  problem: z.enum(["no_salary", "needs_days", "suspended", "short"]).nullable(),
+  problem: z.enum(["no_salary", "needs_days", "suspended", "short", "mismatch"]).nullable(),
   slip: salarySlipSchema.omit({ id: true }).nullable(),
   /** How much the deductions are more than the pay. */
   short: z.string().nullable(),
+  /** `mismatch`: every pay is worked out twice, and this is what the second one came to (ADR-112). */
+  second: z.string().nullable(),
   /** One day's pay and the most days to type, for someone paid by the day. */
   rate: z.string().nullable(),
   maxDays: z.number().int().nullable(),
@@ -207,12 +211,14 @@ export type SalaryPaymentRow = z.infer<typeof salaryPaymentSchema>;
 /** Why someone isn't in an added month yet. `ready` needs only a press of Add. */
 export const payrollWaitingSchema = z.object({
   staffId: z.uuid(),
-  reason: z.enum(["no_salary", "needs_days", "suspended", "ready"]),
+  reason: z.enum(["no_salary", "needs_days", "suspended", "ready", "mismatch"]),
   /** One day's pay, for someone paid by the day. */
   rate: z.string().nullable(),
   maxDays: z.number().int().nullable(),
   /** What they would get, when it can be worked out. */
   net: z.string().nullable(),
+  /** The part of `net` for the days they were suspended. The rest was worked, so it is paid either way. */
+  stopped: z.string().nullable(),
 });
 export type PayrollWaiting = z.infer<typeof payrollWaitingSchema>;
 
@@ -277,6 +283,26 @@ export const payrollHomeSchema = z.object({
   leavers: z.array(z.object({ staffId: z.uuid(), toPay: z.string() })),
 });
 
+/** Days that changed after a month's pay was fixed: a last day typed late, a joining date put right, a new holiday. */
+export const changedPaySchema = z.object({
+  staffId: z.uuid(),
+  month: z.string(),
+  /** Null when that month never paid them. */
+  slipId: z.uuid().nullable(),
+  /** What the slip earned, and what the days on record come to now. */
+  was: z.string(),
+  now: z.string(),
+  /** Still to be put right, after anything already typed for it. Signed. */
+  amount: z.string(),
+  /**
+   * How: a line on the open month, the slip worked out again, a new amount on
+   * the slip, or nothing the app can do because the money is already with them.
+   * `missed`: they were entered after that month was done, so it has no pay for them.
+   */
+  fix: z.enum(["line", "again", "slip", "settle", "missed"]),
+});
+export type ChangedPay = z.infer<typeof changedPaySchema>;
+
 export const payrollMonthInput = z.object({ month: payMonthSchema.optional() });
 export const payrollMonthSchema = z.object({
   month: z.string(),
@@ -302,6 +328,8 @@ export const payrollMonthSchema = z.object({
   /** What a normal month pays, per person. Null when paid by the day. */
   usual: z.array(z.object({ staffId: z.uuid(), net: z.string().nullable(), raisedOn: z.string().nullable() })),
   waiting: z.array(payrollWaitingSchema),
+  /** Full payroll: on the open month for the final ones just before it, and on the newest final one for itself. Tracking: on the month itself. */
+  changed: z.array(changedPaySchema),
   payments: z.array(salaryPaymentSchema),
   earlierDue: z.string(),
   earlierPeople: z.number().int(),
@@ -436,6 +464,10 @@ export const payrollSettlementSchema = z.object({
   finalised: z.boolean(),
   /** Months before the last one, and old amounts. */
   dues: z.array(salaryDueSchema),
+  /** Typed for a month after the last one, and not paid yet. Signed. */
+  waiting: z.array(payrollLineSchema),
+  /** Months whose pay was fixed before the days changed, and by how much it is out. Signed, and not in the total. */
+  changed: z.array(z.object({ month: z.string(), amount: z.string() })),
   /** Still owed to the school after the last pay. */
   advanceOwed: z.string(),
   /** Signed: below zero they owe the school. */
@@ -555,13 +587,22 @@ export const payrollAnswerInput = z.object({
 });
 export type PayrollAnswerInput = z.infer<typeof payrollAnswerInput>;
 
+/**
+ * One id per press of Save, kept while the form is open. A press whose reply
+ * was lost is sent again with the same id, and is recorded once.
+ */
+const pressId = { id: z.uuid().optional() };
+
 export const addPayrollLineInput = z.object({
+  ...pressId,
   ...atMonth,
   label: z.string().trim().min(2, "Type what it is for.").max(60),
   direction: z.enum(["add", "cut"]),
   amount: someRupees,
   /** The finalised month this puts right. */
   forMonth: payMonthSchema.optional(),
+  /** It is for days that changed after that month was final, so it goes if the month is worked out again. */
+  days: z.boolean().optional(),
 });
 export type AddPayrollLineInput = z.infer<typeof addPayrollLineInput>;
 export const removePayrollLineInput = z.object({ lineId: z.uuid() });
@@ -570,7 +611,8 @@ export const countUnmarkedInput = z.object({ month: payMonthSchema, on: z.boolea
 /** The figures on screen when Finalise was pressed. If the draft moved since, it is refused. */
 export const finalisePayrollInput = z.object({ month: payMonthSchema, people: z.number().int().min(0), net: z.string() });
 export type FinalisePayrollInput = z.infer<typeof finalisePayrollInput>;
-export const finalisePersonInput = z.object(atMonth);
+/** `again`: work out a finalised, unpaid slip again, for someone who has left (rule C10). */
+export const finalisePersonInput = z.object({ ...atMonth, again: z.boolean().optional() });
 export const reopenPayrollInput = z.object({ month: payMonthSchema, reason });
 export const payrollSettlementInput = z.object({ staffId: z.uuid() });
 
@@ -589,13 +631,14 @@ export type RecordSalaryPaymentsInput = z.infer<typeof recordSalaryPaymentsInput
 
 export const cancelSalaryPaymentInput = z.object({ paymentId: z.uuid(), reason });
 
-export const addOpeningDueInput = z.object({ staffId: z.uuid(), amount: someRupees, note: text(255).optional() });
+export const addOpeningDueInput = z.object({ ...pressId, staffId: z.uuid(), amount: someRupees, note: text(255).optional() });
 export type AddOpeningDueInput = z.infer<typeof addOpeningDueInput>;
 export const changeOpeningDueInput = z.object({ openingDueId: z.uuid(), amount: someRupees, note: text(255).optional() });
 export type ChangeOpeningDueInput = z.infer<typeof changeOpeningDueInput>;
 export const closeOpeningDueInput = z.object({ openingDueId: z.uuid(), reason });
 
 export const giveAdvanceInput = z.object({
+  ...pressId,
   staffId: z.uuid(),
   amount: someRupees,
   givenOn: isoDate,
@@ -606,7 +649,7 @@ export const giveAdvanceInput = z.object({
 export type GiveAdvanceInput = z.infer<typeof giveAdvanceInput>;
 export const updateAdvanceInput = z.object({ advanceId: z.uuid(), monthly: someRupees, takeBackFrom: payMonthSchema });
 export type UpdateAdvanceInput = z.infer<typeof updateAdvanceInput>;
-export const returnAdvanceInput = z.object({ advanceId: z.uuid(), amount: someRupees, returnedOn: isoDate, note: text(255).optional() });
+export const returnAdvanceInput = z.object({ ...pressId, advanceId: z.uuid(), amount: someRupees, returnedOn: isoDate, note: text(255).optional() });
 export type ReturnAdvanceInput = z.infer<typeof returnAdvanceInput>;
 export const closeAdvanceInput = z.object({ advanceId: z.uuid(), reason });
 

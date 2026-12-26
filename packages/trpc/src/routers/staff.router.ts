@@ -2,6 +2,7 @@ import {
   createStaffLoginInput,
   createStaffSchema,
   deactivateStaffSchema,
+  reactivateStaffSchema,
   moveStaffSchema,
   resetStaffLoginInput,
   setStaffLeaveSchema,
@@ -228,10 +229,10 @@ export const staffRouter = router({
         protect: true,
       },
     })
-    .input(z.object({ id: z.uuid() }))
+    .input(z.object({ id: z.uuid(), data: reactivateStaffSchema.optional() }))
     .output(staffSelectSchema)
     .mutation(async ({ ctx, input }) => {
-      const row = await staffService.reactivateStaff(ctx.scope, input.id, ctx.userId);
+      const row = await staffService.reactivateStaff(ctx.scope, input.id, ctx.userId, input.data);
 
       if (!row) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Staff member not found." });

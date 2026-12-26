@@ -1,19 +1,16 @@
 ---
 // Only the icons the site uses (scripts/icons.mjs), not the full 1,530-icon Phosphor set.
-// All fonts are served by the site itself (no Fontshare or Google requests): scripts/latin-fonts.mjs.
-import "../styles/latin-fonts.css";
 import "../styles/icons.css";
-// Trimmed, self-hosted Anek Bangla and Devanagari (scripts/indic-fonts.mjs). Only downloaded on
-// pages that show Bengali or Hindi text.
-import "../styles/indic-fonts.css";
+// Self-hosted fonts, trimmed to what the site draws (scripts/fonts.mjs).
+import "../styles/fonts.css";
 import "../styles/site.css";
 import { LANGS, PATH, type Lang } from "../i18n";
 import { SITE_URL } from "../config";
-// Hero headline fonts, preloaded. Imported so the URL carries the build's content hash.
+// Just the headline's letters and the two language-switch labels, embedded in the landing page so
+// the headline is right on the very first paint (2 to 7 KB).
+import heroFonts from "../hero-fonts.json";
+// The other pages preload their heading font. Imported so the URL carries the content hash.
 import clashUrl from "../fonts/ClashGrotesk-600.woff2?url";
-import bnDisplayUrl from "../fonts/AnekBangla-display.woff2?url";
-import hiDisplayUrl from "../fonts/AnekDevanagari-display.woff2?url";
-const HERO_FONT: Record<Lang, string> = { en: clashUrl, bn: bnDisplayUrl, hi: hiDisplayUrl };
 
 interface Props {
   lang: Lang; title: string; description: string;
@@ -24,6 +21,16 @@ interface Props {
 }
 const { lang, title, description, path = "", alternates = true } = Astro.props;
 const url = (l: Lang) => new URL(PATH[l] + path, SITE_URL).href;
+const embedded = heroFonts[lang] + heroFonts["label-hi"] + heroFonts["label-bn"];
+// Chrome fetches a page's HTML when a finger or pointer lands on its link, so it opens at once.
+const speculation = JSON.stringify({ prefetch: [{ where: { and: [{ href_matches: "/*" }, { not: { href_matches: "/*.*" } }] }, eagerness: "moderate" }] });
+// Fonts the first screen draws with, fetched right after the headline is painted.
+const SHARED = ['600 1em "Clash Grotesk"', '1em "Phosphor"', '1em "Phosphor-Bold"', '1em "Phosphor-Fill"', '400 1em "IBM Plex Mono"', '600 1em "IBM Plex Mono"'];
+const HERO_FONTS: Record<Lang, string[]> = {
+  en: [...SHARED, '400 1em "Clash Grotesk"', '500 1em "Clash Grotesk"', '400 1em "Kalam"'],
+  hi: [...SHARED, '400 1em "Anek Devanagari"', '600 1em "Anek Devanagari"'],
+  bn: [...SHARED, '400 1em "Anek Bangla"', '600 1em "Anek Bangla"'],
+};
 const OG_LOCALE: Record<Lang, string> = { en: "en_IN", hi: "hi_IN", bn: "bn_IN" };
 ---
 <!doctype html>
@@ -48,9 +55,44 @@ const OG_LOCALE: Record<Lang, string> = { en: "en_IN", hi: "hi_IN", bn: "bn_IN" 
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="mSkool: retire the register. School management on one phone." />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="/brand/app-icon.svg" type="image/svg+xml" />
-    {/* The hero headline is the largest thing on screen: fetch its font early. */}
-    <link rel="preload" as="font" type="font/woff2" href={HERO_FONT[lang]} crossorigin />
+    <link rel="icon" href="/brand/app-icon-114.png" type="image/png" />
+    {alternates
+      ? <style is:inline set:html={embedded}></style>
+      : <link rel="preload" as="font" type="font/woff2" href={clashUrl} crossorigin />}
+    {/* Landing page: 1. paint the headline and buttons; 2. fetch the hero's fonts; 3. show the phone
+        once, in its real fonts (every late font would lay it all out again). Then "painted" starts
+        the page script. The timers cover slow connections and browsers that don't report paints. */}
+    {alternates && <script is:inline define:vars={{ fonts: HERO_FONTS[lang] }}>
+      (function (d) {
+        var began = false, shown = false;
+        d.classList.add("prepaint", "objs-wait", "below-wait");
+        // A refresh starts at the top, not halfway down.
+        if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+        function show() {
+          if (shown) return; shown = true;
+          d.classList.remove("prepaint");
+          setTimeout(function () { window.painted = true; dispatchEvent(new Event("painted")); }, 60);
+          // Then the papers, one at a time, so no single step is long on a cheap phone.
+          setTimeout(function next() {
+            var el = document.querySelector(".stage>:not(.phone):not(.in)");
+            if (!el) return d.classList.remove("objs-wait");
+            el.classList.add("in");
+            setTimeout(next, 70);
+          }, 300);
+        }
+        function begin() {
+          if (began) return; began = true;
+          setTimeout(show, 1500);
+          if (!document.fonts || !document.fonts.load) return show();
+          Promise.all(fonts.map(function (f) { return document.fonts.load(f, "a").catch(function () {}); })).then(show);
+        }
+        try { new PerformanceObserver(function (l) { if (l.getEntriesByName("first-contentful-paint").length) begin(); }).observe({ type: "paint", buffered: true }); } catch (e) {}
+        setTimeout(begin, 1200);
+        // If the page script never arrives, still show the rest of the page.
+        setTimeout(function () { d.classList.remove("below-wait"); }, 6000);
+      })(document.documentElement);
+    </script>}
+    <script is:inline type="speculationrules" set:html={speculation}></script>
   </head>
   <body>
     <slot />

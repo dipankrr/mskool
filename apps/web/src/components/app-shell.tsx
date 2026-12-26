@@ -21,6 +21,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { SetupGuideBar } from "@/features/setup/guide/guide-bar";
+import { HomeSkeleton } from "@/features/home/home-skeleton";
 import { ActiveContextGate, useActiveContextState } from "@/features/session/active-context";
 
 /** English names as extra search words, so Ctrl K finds "fees" in Bangla too. */
@@ -99,7 +100,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="desk-canvas flex min-w-0 flex-col">
           <TopBar current={current} onMenu={() => setMenuOpen(true)} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
           <main className="w-full max-w-[1400px] flex-1 px-4 pt-1.5 pb-16 md:px-8">
-            <ActiveContextGate>
+            <ActiveContextGate loading={pathname === "/" ? <HomeSkeleton /> : undefined}>
               <SetupGuideBar />
               {children}
             </ActiveContextGate>

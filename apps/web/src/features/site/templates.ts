@@ -35,6 +35,7 @@ export const PALETTES = {
   leaf: palette("#1E6B4A", "#F2B705", "#FFFFFF", "#F1F6F1", "#17261F"),
   plum: palette("#5A2A63", "#EE8A3C", "#FFFFFF", "#F8F3F8", "#2A1B2D"),
   slate: palette("#27343D", "#2F9C95", "#FFFFFF", "#F2F5F6", "#1A2328"),
+  coral: palette("#17181C", "#FF6B42", "#FFFFFF", "#F3F2EF", "#17181C"),
 } satisfies Record<string, Palette>;
 export type PaletteName = keyof typeof PALETTES;
 
@@ -44,6 +45,7 @@ export const TEMPLATES: SiteTemplate[] = [
   { id: "ujjwal-kids", version: 2, language: "en", theme: { look: "playful", ...PALETTES.forest, fontHeading: "Baloo 2", fontBody: "Nunito" }, sections: FULL },
   { id: "heritage", version: 1, language: "en", theme: { look: "classic", ...PALETTES.navy, fontHeading: "Lora", fontBody: "Source Sans 3" }, sections: ["hero", "stats", "message", "about", "cardGrid", "notices", "faculty", "gallery", "testimonials", "steps", "faq", "ctaBanner", "enquiry", "contact"] },
   { id: "horizon", version: 1, language: "en", theme: { look: "modern", ...PALETTES.cobalt, fontHeading: "Bricolage Grotesque", fontBody: "Figtree" }, sections: ["hero", "stats", "cardGrid", "about", "gallery", "steps", "testimonials", "faculty", "message", "notices", "faq", "ctaBanner", "enquiry", "contact"] },
+  { id: "skyline", version: 1, language: "en", theme: { look: "grand", ...PALETTES.coral, fontHeading: "Instrument Sans", fontBody: "Instrument Sans" }, sections: ["hero", "stats", "about", "cardGrid", "message", "gallery", "faculty", "steps", "testimonials", "notices", "faq", "ctaBanner", "enquiry", "contact"] },
   { id: "pathshala", version: 1, language: "bn", theme: { look: "classic", ...PALETTES.brick, fontHeading: "Noto Serif Bengali", fontBody: "Hind Siliguri" }, sections: ["hero", "stats", "about", "message", "cardGrid", "notices", "faculty", "gallery", "steps", "testimonials", "faq", "ctaBanner", "enquiry", "contact"] },
   { id: "junior", version: 1, language: "en", theme: { look: "playful", ...PALETTES.sky, fontHeading: "Baloo 2", fontBody: "Nunito" }, sections: ["hero", "about", "cardGrid", "gallery", "stats", "faculty", "testimonials", "steps", "message", "notices", "faq", "ctaBanner", "enquiry", "contact"] },
   { id: "one-page", version: 1, language: "en", theme: { look: "modern", ...PALETTES.leaf, fontHeading: "Figtree", fontBody: "Figtree" }, sections: ["hero", "about", "notices", "table", "enquiry", "contact"] },
@@ -56,9 +58,12 @@ export const BANGLA_FONTS: Record<NonNullable<SiteTheme["look"]>, Pick<SiteTheme
   playful: { fontHeading: "Baloo Da 2", fontBody: "Hind Siliguri" },
   classic: { fontHeading: "Noto Serif Bengali", fontBody: "Hind Siliguri" },
   modern: { fontHeading: "Hind Siliguri", fontBody: "Hind Siliguri" },
+  grand: { fontHeading: "Anek Bangla", fontBody: "Hind Siliguri" },
 };
 
-const PIC = (n: 1 | 2 | 3 | 4 | 5 | 6) => `/site-templates/placeholder-${n}.svg`;
+type PicNo = 1 | 2 | 3 | 4 | 5 | 6;
+/** The sample pictures. The grand look has its own set: sunlit school buildings, rendered for us. */
+const picture = (look: SiteTheme["look"]) => (n: PicNo) => `/site-templates/${look === "grand" ? `skyline-${n}.webp` : `placeholder-${n}.svg`}`;
 
 const BOARD_EN: Record<string, string> = { cbse: "CBSE", icse: "ICSE", ib: "IB", state: "the state board" };
 const BOARD_BN: Record<string, string> = { cbse: "CBSE", icse: "ICSE", ib: "IB", state: "রাজ্য বোর্ড" };
@@ -156,10 +161,11 @@ export function mapFor(address: string): string {
 }
 
 /** One section's first content. Also what "Add a section" inserts. */
-export function sectionStarter(key: SectionKey, facts: SiteFacts, lang: SiteLanguage): unknown {
+export function sectionStarter(key: SectionKey, facts: SiteFacts, lang: SiteLanguage, look?: SiteTheme["look"]): unknown {
+  const PIC = picture(look);
   const k = read(facts);
   const w = lang === "bn" ? wordsBn(k) : wordsEn(k);
-  const pic = (n: 1 | 2 | 3 | 4 | 5 | 6) => ({ url: PIC(n), alt: "" });
+  const pic = (n: PicNo) => ({ url: PIC(n), alt: "" });
   switch (key) {
     case "hero":
       return {
@@ -170,7 +176,7 @@ export function sectionStarter(key: SectionKey, facts: SiteFacts, lang: SiteLang
     case "stats":
       return { items: w.stats.map(([value, label]) => ({ value, label })) };
     case "about":
-      return { ...w.about, images: [pic(2)], ctas: [] };
+      return { ...w.about, images: [pic(look === "grand" ? 5 : 2)], ctas: [] };
     case "cardGrid": {
       const g = groups(k.classes);
       return {
@@ -195,7 +201,7 @@ export function sectionStarter(key: SectionKey, facts: SiteFacts, lang: SiteLang
     case "table":
       return { title: w.table.title, columns: w.table.columns, rows: (k.classes.length > 0 ? k.classes : ["[Class]"]).map((c) => [c, w.table.cell, w.table.cell]) };
     case "ctaBanner":
-      return { ...w.banner, ctas: [{ label: w.apply, href: "#enquiry", style: "primary" }] };
+      return { ...w.banner, ...(look === "grand" ? { imageUrl: PIC(3) } : {}), ctas: [{ label: w.apply, href: "#enquiry", style: "primary" }] };
     case "enquiry":
       return { ...w.enquiry, classes: k.classes.map((c) => c.slice(0, 60)) };
     case "contact":
@@ -255,7 +261,7 @@ export function buildSite(template: SiteTemplate, facts: SiteFacts, name = facts
   const k = read(named);
   const w = template.language === "bn" ? wordsBn(k) : wordsEn(k);
   const sections: SiteSection[] = template.sections.map((key) => {
-    const starter = sectionStarter(key, named, template.language);
+    const starter = sectionStarter(key, named, template.language, template.theme.look);
     const content = showcase ? unbracket(starter) : dropPrompts(key, starter);
     const hidden = !showcase && (NEEDS_PHOTOS.includes(key) || (key !== "contact" && hasPrompt(content)));
     return { key, ...(anchorFor(key) ? { id: anchorFor(key) } : {}), ...(hidden ? { hidden: true } : {}), content };

@@ -249,18 +249,19 @@ const siteCopyEn = {
   fonts: "Letters",
   headingFont: "Headings",
   bodyFont: "Text",
-  looks: { playful: "Playful", classic: "Classic", modern: "Modern" },
+  looks: { playful: "Playful", classic: "Classic", modern: "Modern", grand: "Bold" },
 
   // Templates
   templates: {
     "ujjwal-kids": ["Little Garden", "Bright and playful. For nursery and primary schools."],
     heritage: ["Heritage", "Formal, with a big photo. For established schools."],
     horizon: ["Horizon", "Clean and modern, with large photos."],
+    skyline: ["Skyline", "Premium. A full-screen photo, very large lettering, and sections that move as you scroll."],
     pathshala: ["পাঠশালা", "A site in Bangla, for Bangla medium schools."],
     junior: ["Blue Sky", "Playful in blue and pink. For play schools."],
     "one-page": ["One Page", "Only what parents need: about, fees, contact."],
   } as Record<string, [string, string]>,
-  palettes: { forest: "Forest", sky: "Sky", navy: "Navy", brick: "Brick", cobalt: "Cobalt", leaf: "Leaf", plum: "Plum", slate: "Slate" },
+  palettes: { forest: "Forest", sky: "Sky", navy: "Navy", brick: "Brick", cobalt: "Cobalt", leaf: "Leaf", plum: "Plum", slate: "Slate", coral: "Coral" },
   startTitle: "Make your school website",
   startBody: "Pick a style. We fill in what mskool already knows: your name, address, phone and classes. Nobody sees the site until you publish.",
   startName: "School name on the website",

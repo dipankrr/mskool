@@ -4534,11 +4534,16 @@ this adds to it and closes its "image picker", "enquiry form", "multi-page" and 
 
 **Decision.**
 
-- **A template is data, not code per school.** Three looks (`playful`, `classic`, `modern`) are CSS on
-  `[data-look]`; six templates pair a look with colours, fonts, sections and words. A new site is
+- **A template is data, not code per school.** Looks (`playful`, `classic`, `modern`) are CSS on
+  `[data-look]`; templates pair a look with colours, fonts, sections and words. A new site is
   filled from facts the school already gave (name, branches, phones, classes, board). What we do not
   know is a `[bracket]` to fill in or a hidden section, **never an invented claim**. Changing style
   later keeps every word and photo.
+  A fourth look, `grand` (2026-12-25), carries the premium template Skyline. It has its own section
+  components (`sections/grand-sections.tsx`, `grand-chrome.tsx`, `grand.css`): a full-screen photo,
+  very large type, colour blocks, cards that stack on scroll, and rendered sample pictures
+  (`skyline-1..6.webp`). A first try, Arcade (arches, carved lettering), was rejected as dated. An API
+  older than this look refuses to save or publish it, so release the API before the web.
 - **Editing happens on the page.** Click words to type, hover a section to move, copy, hide or delete
   it. The draft saves itself, one save at a time, with undo and redo. Each save names the version it
   started from (`baseUpdatedAt`); a stale one gets `CONFLICT` and never overwrites.
@@ -4734,6 +4739,19 @@ in, what came in, what is owed, what needs doing and what every class is having 
 **Not stored, so not shown.** What was owed at the end of past months. The Owed tile shows what is still
 owed, by the month it was for.
 
+**Amended 2026-12-25: opening fast.** Home sat behind a chain of requests (who am I, then
+the sessions, then the cards) and showed a different placeholder at each step.
+
+- The web client sends calls made together as one streamed request (`httpBatchStreamLink`):
+  one session check, and each answer lands when it is ready. Next's own gzip is off,
+  because it holds the stream until the end; the host in front compresses.
+- The browser keeps `me.get` and the session list from the last visit
+  (`features/session/remembered.ts`) and opens with them while fresh ones load. They are
+  hints: the server checks every call. Dropped at sign-in, sign-out and on a new build.
+- The sign-in check streams in beside the dashboard shell instead of ahead of it. A
+  signed-out visitor may see the empty shell for a moment before /login.
+- One placeholder, in Home's own shape. The API's pool default is 20, not 10.
+
 ## ADR-107 - The timetable on the phone: see everything, make small changes
 
 **Context.** ADR-104 built the timetable on the web. Teachers have only the phone, and the office is often
@@ -4760,7 +4778,7 @@ classes on a phone: too small to read or tap.
 
 ## ADR-108 - Fees check themselves: on every save, and by a second calculation each day
 
-**Status:** built 2026-12-25 on `fix/fees-audit`. Migrations 0097 and 0098 are **not** on the shared database.
+**Status:** built 2026-12-25 on `fix/fees-audit`. Migration 0099 is **not** on the shared database.
 
 **Context.** Real schools will put real money through this. The daily check (ADR-082) finds a
 problem up to a day late, and it only asks whether the books agree with each other: a due that was
@@ -4785,3 +4803,111 @@ never made, or made at the wrong price, agrees with itself.
 **Consequences.** A new fee write must use `moneySave` and name its students, or nothing checks it.
 A new fee rule goes in the save check if stored rows can show it, and in the second calculation if it
 is about what should exist. Rules: `docs/design/fee-rules.md` section 12.
+
+## ADR-109 - One-day cover: laid over the timetable, never written into it
+
+**Context.** A teacher is absent and someone has to take their periods today. Changing the timetable for
+that would change every week, and publishing is a change from a date on.
+
+**Decision.**
+- **A cover is one row** in `timetable_covers`: class (or classes sitting together), period, date, who is
+  away, who takes it. The timetable is not touched. Everything that shows a day lays that day's covers over
+  the running lessons with one shared function, `applyCovers` (`@repo/contracts/timetable-cover`).
+- **Who is away** comes from staff attendance and leave, half days included. The office can also name
+  someone, which marks nobody absent. A name with no cover given is not stored.
+- **The office chooses; the app suggests.** Only teachers free by the clock are offered, those who teach the
+  class or the subject first, then those with fewer periods and fewer recent covers. "Fill all" uses the
+  same suggestions and never gives one teacher two places at once. A shared lesson whose other teacher is
+  there needs nobody.
+- **Attendance follows.** When the person who marks a section is away, whoever covers their first period
+  there may mark it that day, and gets the reminder.
+- **Teachers are told after one minute**, one message per day however many periods. Taken back within the
+  minute, nobody is told anything.
+- **Rows go when the session closes**, like the days of ADR-105.
+- **Setting covers needs `timetable:update`.** Seeing them needs `timetable:read`.
+
+**Rejected.** Editing the draft for one day: it would publish for every week. Filling by itself with nobody
+looking: the office knows things the app does not.
+
+**Not done.** A printed cover slip, teachers asking for or refusing a cover, what families see.
+
+## ADR-110 - Payroll that is typed late, or pressed twice
+
+**Context.** An audit on 2026-12-25 ran random made-up schools against a separate day-by-day sum. The sums
+held. What was missing was real office life: a teacher who left on the 20th is recorded on the 3rd, and a
+Save whose reply is lost is pressed again.
+
+**Decision.**
+
+- **The last working day is typed** when someone is marked as left (default today, never after today or
+  before joining). Pay stops after it.
+- **Days that changed after the pay was fixed are shown, never moved.** `changedBefore` works the last three
+  final months out again and lists who now comes to something else: a last day, a joining date, a holiday.
+  A tracked month shows the same on itself. Raises are not in it; they add their own arrears (ADR-091).
+- **Each row names its fix**: a line on the open month, a new amount on a tracked slip, the unpaid slip of
+  someone who left worked out again (the old one is voided), or settle by hand once it is paid.
+- **This changes ADR-091's "a final slip is never edited"** in one case: newest final month, person has left,
+  nothing paid. There is no later pay to put a correction on.
+- **One id per press.** Advances, cash back, one-time lines and old amounts take an id made when the form
+  opens, used as the row's own id. The same press again is recorded once; other figures under that id are
+  refused with what is on record. Payments already had `batchId`; it now refuses changed figures too.
+- **A month follows the pay kind in force in that month**, not the newest one typed.
+
+**Rejected.** Correcting final months by themselves: slips may already be printed and handed over.
+
+**Not done.** Someone who comes back after leaving is paid for the gap too, because only one last day is
+kept. A person moved to a branch that has no payroll before the old branch finalises is on nobody's list.
+
+## ADR-111 - Days away, suspensions and moves are kept with their dates
+
+**Context.** The staff row says how someone is now. Pay asks how they were on each day of a month. With only
+one leaving date and one status, someone who came back was paid for the gap, a suspension cut the whole month
+and was forgotten once lifted, and someone moved to a branch without payroll was paid by nobody.
+
+**Decision.**
+
+- **`staff_breaks`** keeps three kinds of row. `away`: the days between leaving and coming back. `suspended`:
+  open until it is lifted or they leave. `moved`: the branch they left and the day. The staff row stays the
+  answer to "now"; pay and attendance read the breaks for a date.
+- **The office types the dates** (default today): first day back, first day of a suspension, the day it is
+  lifted. "They never left" records no break.
+- **The old branch still pays** the month of a move, and amounts already waiting, when the new branch has no
+  payroll for that month. After that month it pays no salary.
+- **A line for corrected days has its own kind, `days`.** Working a month out again drops `arrears` and
+  `days` lines made for it, because the month now has them. Lines typed by hand stay. A hand-typed line counts
+  against an offered correction only when it goes the same way, so a bonus never hides one.
+- **A tracked month honours lines waiting for it.** What is left of a cut bigger than the pay is a new line on
+  the next month.
+- **Months that never paid someone are named** (`fix: "missed"`), and a final settlement includes a last month
+  that was left out and amounts still waiting.
+
+**Backfill.** Migration 0098 opens a row for everyone suspended now (from the audit log's date, or the last
+change to the row) and one for each past move. Someone who left and came back before this has no `away` row:
+the old leaving date was not kept.
+
+**Not done.** Only the last three final months are looked at. A suspension can't be edited afterwards, only
+lifted.
+
+## ADR-112 - Payroll checks itself before it saves
+
+**Context.** Every school starts at once, so there is no trial month in one school to catch a mistake.
+A wrong amount has to be stopped by the app, before anybody is paid.
+
+**Decision.**
+
+- **Every pay is worked out twice.** `payroll-check.ts` reads the raw rows itself, counts day by day and
+  shares no code with the first sum. They may differ by half a rupee for each printed line, for rounding.
+- **A difference stops that person only.** They show as "Pay needs checking" with both amounts and are left out
+  of the total. The office holds them and finalises the rest. In a tracked month they are not added. If the
+  second sum breaks, that counts as a difference.
+- **Every payroll save adds the books up before it is kept.** `payroll-books-check.ts` adds slips, payments,
+  advances and the ledger against each other inside the same transaction. A new fault undoes the whole save.
+  A fault that was there before is only logged, so an old problem never locks a school out.
+- **Both write `[payroll] …` to the server log**, with the school, person and month.
+- **A correction that can't be made isn't offered.** When the slip took back from an advance that was closed
+  since, the difference is left to settle by hand.
+- **A final settlement names pay that was fixed before the days changed**, and by how much. It isn't in the
+  total: nothing records whether it was settled by hand.
+
+**Not done.** The second sum takes arrears for a late raise, each day's mark (present, leave, paid or not) and
+the unused leave days as given. Nobody is alerted: the log has to be read, or the school calls.

@@ -638,7 +638,7 @@ rows except rows explicitly moved to a named later step here.
 
 ## 5. Deferred (not dropped)
 
-Timetable for families (staff have it, ADR-107); push/WhatsApp delivery
+Timetable for families (staff have it, ADR-107; one-day cover ADR-109); push/WhatsApp delivery
 (in-app feed rides step 6, delivery its own later phase); gateway payments
 (read-only fees first, ADR-009 webhook with live keys later). EAS/store setup
 and Sentry are release gates before the first external pilot. Family shell +

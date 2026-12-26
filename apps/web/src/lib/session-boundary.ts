@@ -39,6 +39,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useCallback } from "react";
 
+import { forget } from "@/features/session/remembered";
+
 /** Verbatim twin of active-context's key — see the note in clearSessionState. */
 const ACTIVE_CONTEXT_KEY = "mskool.active-context.v1";
 
@@ -50,6 +52,7 @@ export function useSessionBoundary() {
     // 1. Every cached answer dies: permissions, lists, calendars — all of
     // it belonged to someone else now.
     queryClient.removeQueries();
+    forget();
 
     // 2. The persisted org/branch/session selection dies with it. The
     // next user's own defaults resolve fresh on their first load, the

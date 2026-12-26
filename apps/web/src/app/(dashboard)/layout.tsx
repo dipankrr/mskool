@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { AppShell } from "@/components/app-shell";
 import { ActiveContextProvider } from "@/features/session/active-context";
@@ -17,7 +17,10 @@ export const dynamic = "force-dynamic";
  * Bounces to /login when the incoming cookie is not a valid session, then hands off
  * to the client shell. Three layers, in this order for a reason:
  *
- *   session gate     — server-side, so an unauthenticated request never renders app UI
+ *   session gate     — server-side; it streams in beside the page rather than ahead of it, so
+ *                      the shell shows at once and a signed-out visitor is sent to /login
+ *                      when the answer comes. No school data is in the shell; the API checks
+ *                      every read for itself.
  *   context provider — calls `me.get`, resolves organization, branch and session
  *   AppShell         — navigation and switchers, visible in every context state
  *
@@ -26,18 +29,24 @@ export const dynamic = "force-dynamic";
  * until the context resolves, and `ActiveContextGate` inside the shell is what
  * enforces that.
  */
-export default async function ProtectedLayout({
+export default function ProtectedLayout({
   children,
 }: {
   children: ReactNode;
 }) {
-  if (!(await hasServerSession())) {
-    redirect("/login");
-  }
-
   return (
-    <ActiveContextProvider>
-      <AppShell>{children}</AppShell>
-    </ActiveContextProvider>
+    <>
+      <Suspense fallback={null}>
+        <SessionGate />
+      </Suspense>
+      <ActiveContextProvider>
+        <AppShell>{children}</AppShell>
+      </ActiveContextProvider>
+    </>
   );
+}
+
+async function SessionGate() {
+  if (!(await hasServerSession())) redirect("/login");
+  return null;
 }

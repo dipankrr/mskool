@@ -6,6 +6,7 @@ import { EmptyState } from "../../components/empty-state";
 import { ErrorCard } from "../../components/error-card";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
+import { newId } from "../../lib/new-id";
 import { trpc } from "../../lib/trpc";
 import { dayName, useSave } from "../staff-days/data";
 import { Big, DateBox, Field, Refusal } from "../staff-days/ui";
@@ -42,6 +43,7 @@ function Form({ info, people, salaries }: { info: PayReady; people: readonly Pay
   const params = useLocalSearchParams<{ staffId?: string }>();
   const give = trpc.payroll.advance.give.useMutation();
   const { pending, error, save } = useSave(() => router.back());
+  const [id] = useState(() => newId());
   const [staffId, setStaffId] = useState<string | null>(params.staffId ?? null);
   const [amount, setAmount] = useState("");
   const [givenOn, setGivenOn] = useState(info.today);
@@ -62,7 +64,7 @@ function Form({ info, people, salaries }: { info: PayReady; people: readonly Pay
           title={t.save}
           loading={pending}
           disabled={!staffId || owed <= ZERO || each <= ZERO || each > owed}
-          onPress={() => void save(() => give.mutateAsync({ ...scope, staffId: staffId!, amount, givenOn, monthly, takeBackFrom: start, reason: reason.trim() || undefined }))}
+          onPress={() => void save(() => give.mutateAsync({ ...scope, id, staffId: staffId!, amount, givenOn, monthly, takeBackFrom: start, reason: reason.trim() || undefined }))}
           testID="advance-save"
         />
       }
@@ -82,11 +84,11 @@ function Form({ info, people, salaries }: { info: PayReady; people: readonly Pay
       <TakeBack key={owed > ZERO ? "on" : "off"} owed={owed} monthly={monthly} setMonthly={setMonthly} start={start} setStart={setStart} nextMonth={info.nextMonth.month} />
       <View style={styles.row}>
         <DateBox label={t.date} value={givenOn} text={dayName(givenOn)} max={info.today} onChange={setGivenOn} testID="advance-date" />
-        <Field style={styles.grow} label={t.reason} placeholder={t.reasonPh} value={reason} maxLength={255} onChangeText={setReason} testID="advance-reason" />
       </View>
+      <Field label={t.reason} right={c.optional} placeholder={t.reasonPh} value={reason} maxLength={255} onChangeText={setReason} testID="advance-reason" />
       <Refusal text={error} />
     </ScreenFrame>
   );
 }
 
-const styles = StyleSheet.create({ grow: { flex: 1 }, row: { flexDirection: "row", gap: 8 } });
+const styles = StyleSheet.create({ row: { flexDirection: "row" } });

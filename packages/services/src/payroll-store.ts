@@ -1,6 +1,7 @@
 import type { DataScope } from "@repo/authz";
 import type {
   PayrollEntryKind,
+  PayrollLine,
   PayrollPerson,
   PayrollWay,
   SalaryDue,
@@ -11,6 +12,7 @@ import type {
 import { db } from "@repo/db";
 import {
   payrollLedgerEntries,
+  payrollLines,
   payrollMonths,
   payrollSettings,
   payrollWays,
@@ -19,6 +21,7 @@ import {
   staff,
   staffAdvanceReturns,
   staffAdvances,
+  staffBreaks,
   staffLeaveTypes,
   staffSalaries,
   user,
@@ -27,8 +30,10 @@ import { and, asc, desc, eq, inArray, isNull, or, sql, type AnyColumn, type SQL 
 
 import { todayInIst } from "./enrollment-status";
 import { fromCents, toCents } from "./fees-maths";
-import { monthEnd, payFor, shiftMonth, takeBack, type PayFigures, type PayMonth, type PayResult, type SalaryRow } from "./payroll-maths";
+import { lengthOf, monthEnd, payFor, rs, shiftMonth, takeBack, type PayFigures, type PayMonth, type PayResult, type SalaryRow } from "./payroll-maths";
+import { assertBooks } from "./payroll-books-check";
 import { refuse } from "./service-error";
+import { asPaidHere, breaksOf, type Breaks } from "./staff-breaks";
 
 /**
  * What the payroll services share (ADR-088): the branch a call is about, the
@@ -62,14 +67,20 @@ export function branchOf(scope: DataScope): Branch {
 export async function locked<T>(branch: Branch, work: (tx: Tx) => Promise<T>): Promise<T> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('payroll'), hashtext(${branch.schoolId}))`);
-    return work(tx);
+    const done = await work(tx);
+    await assertBooks(tx, branch);
+    return done;
   });
 }
 
 export const inBranch = (table: { organizationId: AnyColumn; schoolId: AnyColumn }, b: Branch): SQL =>
   and(eq(table.organizationId, b.organizationId), eq(table.schoolId, b.schoolId))!;
 
-export { rs } from "./payroll-maths";
+export { rs };
+
+/** Said when a pay came out differently the second time (ADR-112). */
+export const twoSums = (name: string, month: string) =>
+  `${name}'s pay for ${month} was worked out twice and the two amounts differ, so nothing was saved for them. Contact mskool support.`;
 
 const PERSON = {
   staffId: staff.id,
@@ -86,7 +97,7 @@ const PERSON = {
   status: staff.status,
 } as const;
 
-export type PersonFact = PayrollPerson & { schoolId: string };
+export type PersonFact = PayrollPerson & { schoolId: string } & Breaks;
 
 function toPerson(
   row: {
@@ -104,8 +115,10 @@ function toPerson(
     status: string;
   },
   userId: string,
+  breaks: Breaks,
 ): PersonFact {
   return {
+    ...breaks,
     staffId: row.staffId,
     schoolId: row.schoolId,
     name: [row.firstName, row.middleName, row.lastName].filter(Boolean).join(" "),
@@ -127,10 +140,11 @@ export async function peopleOf(tx: Reader, b: Branch, userId: string, also: read
     .from(staff)
     .where(and(eq(staff.organizationId, b.organizationId), also.length ? or(here, inArray(staff.id, [...new Set(also)])) : here))
     .orderBy(asc(staff.firstName), asc(staff.lastName), asc(staff.id));
-  return rows.map((r) => toPerson(r, userId));
+  const breaks = await breaksOf(tx, b.organizationId, rows);
+  return rows.map((r) => toPerson(r, userId, breaks.get(r.staffId)!));
 }
 
-/** One person this branch may act on: on its staff, or already in its payroll. */
+/** One person this branch may act on: on its staff, moved from it, or already in its payroll. */
 export async function personIn(tx: Reader, b: Branch, staffId: string, userId: string): Promise<PersonFact> {
   const [row] = await tx
     .select(PERSON)
@@ -145,11 +159,12 @@ export async function personIn(tx: Reader, b: Branch, staffId: string, userId: s
             staff.id,
             tx.select({ id: payrollLedgerEntries.staffId }).from(payrollLedgerEntries).where(inBranch(payrollLedgerEntries, b)),
           ),
+          inArray(staff.id, tx.select({ id: staffBreaks.staffId }).from(staffBreaks).where(and(inBranch(staffBreaks, b), eq(staffBreaks.kind, "moved")))),
         ),
       ),
     );
   if (!row) throw refuse("NOT_FOUND", "Staff member not found.");
-  return toPerson(row, userId);
+  return toPerson(row, userId, (await breaksOf(tx, b.organizationId, [row])).get(row.staffId)!);
 }
 
 /** Rule W4: nobody changes their own pay, except the org admin. */
@@ -232,6 +247,22 @@ export async function payOutTypes(tx: Reader, b: Branch) {
     .orderBy(asc(staffLeaveTypes.position), asc(staffLeaveTypes.id));
 }
 
+/**
+ * Is this a press that was already saved? The reply can be lost after the save
+ * went through, and then the same press comes again with the same id. A
+ * different figure under that id is not the same press: they are told what is
+ * on record instead of being left to think the new one went in.
+ */
+export function savedBefore(row: { schoolId: string; amount: string } | undefined, b: Branch, amount: bigint): boolean {
+  if (!row) return false;
+  if (row.schoolId !== b.schoolId) throw refuse("CONFLICT", "This belongs to another branch.");
+  if (toCents(row.amount) !== amount) {
+    const was = toCents(row.amount);
+    throw refuse("CONFLICT", `This was already saved as ${rs(was < 0n ? -was : was)}. Close it and look at the page before adding more.`);
+  }
+  return true;
+}
+
 /** Slips that count. Reopening a month voids its slips and keeps them. */
 export const liveSlip = isNull(salarySlips.voidedAt);
 
@@ -301,7 +332,7 @@ export async function advancesWhere(tx: Reader, b: Branch, where: SQL): Promise<
     .select()
     .from(staffAdvances)
     .where(and(eq(staffAdvances.organizationId, b.organizationId), where))
-    .orderBy(asc(staffAdvances.givenOn), asc(staffAdvances.id));
+    .orderBy(asc(staffAdvances.givenOn), asc(staffAdvances.createdAt), asc(staffAdvances.id));
   if (!rows.length) return [];
   const returns = await tx
     .select({
@@ -315,7 +346,7 @@ export async function advancesWhere(tx: Reader, b: Branch, where: SQL): Promise<
     .from(staffAdvanceReturns)
     .leftJoin(salarySlips, eq(salarySlips.id, staffAdvanceReturns.slipId))
     .where(inArray(staffAdvanceReturns.advanceId, rows.map((r) => r.id)))
-    .orderBy(asc(staffAdvanceReturns.returnedOn), asc(staffAdvanceReturns.id));
+    .orderBy(asc(staffAdvanceReturns.returnedOn), asc(staffAdvanceReturns.createdAt), asc(staffAdvanceReturns.id));
   return rows.map((r) => {
     const mine = returns.filter((x) => x.advanceId === r.id && toCents(x.amount) > 0n);
     const back = mine.reduce((n, x) => n + toCents(x.amount), 0n);
@@ -353,31 +384,61 @@ export type Quote = {
   person: PersonFact;
   result: PayResult;
   /** Set when the pay can be worked out. */
-  pay: { figures: PayFigures; advances: { advance: AdvanceFact; amount: bigint }[]; advance: bigint; net: bigint } | null;
+  pay: { figures: PayFigures; advances: { advance: AdvanceFact; amount: bigint }[]; advance: bigint; change: bigint; changeReason: string | null; net: bigint; over: bigint } | null;
 };
 
-export async function quotesFor(tx: Reader, b: Branch, month: PayMonth, people: readonly PersonFact[], daysWorked?: number): Promise<Quote[]> {
+export const toLine = (r: typeof payrollLines.$inferSelect): PayrollLine => ({ id: r.id, staffId: r.staffId, month: r.month, kind: r.kind, forMonth: r.forMonth, label: r.label, note: r.note, amount: r.amount });
+
+export async function linesOf(tx: Reader, b: Branch, month: PayMonth, staffIds: readonly string[]): Promise<PayrollLine[]> {
+  if (!staffIds.length) return [];
+  const rows = await tx
+    .select()
+    .from(payrollLines)
+    .where(and(eq(payrollLines.organizationId, b.organizationId), eq(payrollLines.month, month), inArray(payrollLines.staffId, [...staffIds]), isNull(payrollLines.removedAt)))
+    .orderBy(asc(payrollLines.createdAt), asc(payrollLines.id));
+  return rows.map(toLine);
+}
+
+/** A month with no pay of its own, for an amount that is still to be paid in it. */
+const NOTHING = (month: PayMonth): PayFigures => ({ payKind: "monthly", salary: 0n, days: 0, daysInMonth: lengthOf(month), earned: 0n, pf: 0n, esi: 0n, professionalTax: 0n, tds: 0n, beforeAdvance: 0n });
+
+/**
+ * A tracked month's pay. An amount can be waiting for it from full payroll: the
+ * person moved here from a branch that runs it, or this branch stopped. It is
+ * added to the pay; `over` is the part of a cut that is more than the pay.
+ */
+
+export async function quotesFor(tx: Reader, b: Branch, month: PayMonth, staffed: readonly PersonFact[], daysWorked?: number): Promise<Quote[]> {
+  const people = staffed.map((p) => asPaidHere(p, b, month));
   const ids = people.map((p) => p.staffId);
   const salaries = await salariesOf(tx, b, ids);
   const advances = await openAdvances(tx, b, ids);
+  const lines = await linesOf(tx, b, month, ids);
   return people.map((person) => {
     const result = payFor({
       month,
       joinedOn: person.joinedOn,
       leftOn: person.leftOn,
+      away: person.away,
       salaries: (salaries.get(person.staffId) ?? []).map(asMaths),
       daysWorked,
     });
-    if (result.state !== "ready") return { person, result, pay: null };
+    const waiting = lines.filter((l) => l.staffId === person.staffId);
+    const sum = waiting.reduce((n, l) => n + toCents(l.amount), 0n);
+    const only = sum > 0n && (result.state === "not_employed" || result.state === "not_paid");
+    if (result.state !== "ready" && !only) return { person, result, pay: null };
+    const figures = result.state === "ready" ? result.figures : NOTHING(month);
+    const change = -sum > figures.beforeAdvance ? -figures.beforeAdvance : sum;
+    const changeReason = change ? waiting.map((l) => l.label).join(", ").slice(0, 255) : null;
     const mine = advances.get(person.staffId) ?? [];
     const parts = takeBack(
       mine.map((a) => ({ id: a.id, owed: toCents(a.owed), monthly: toCents(a.monthly), takeBackFrom: a.takeBackFrom })),
       month,
-      result.figures.beforeAdvance,
+      figures.beforeAdvance + change,
       person.leftOn !== null && person.leftOn.slice(0, 7) <= month,
     ).map((x) => ({ advance: mine.find((a) => a.id === x.id)!, amount: x.amount }));
     const advance = parts.reduce((n, x) => n + x.amount, 0n);
-    return { person, result, pay: { figures: result.figures, advances: parts, advance, net: result.figures.beforeAdvance - advance } };
+    return { person, result: { state: "ready", figures }, pay: { figures, advances: parts, advance, change, changeReason, net: figures.beforeAdvance + change - advance, over: change - sum } };
   });
 }
 

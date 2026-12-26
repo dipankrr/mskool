@@ -4,7 +4,7 @@ import * as Haptics from "expo-haptics";
 import { router, type Href } from "expo-router";
 import Animated, { ZoomIn } from "react-native-reanimated";
 
-import { teachersOf } from "@repo/contracts/timetable";
+import { addDays, teachersOf, weekdayOf } from "@repo/contracts/timetable";
 import { parseKey, type Doc } from "@repo/contracts/timetable-board";
 import { handOver, setLesson } from "@repo/contracts/timetable-edits";
 
@@ -18,7 +18,7 @@ import { errorMessage } from "../../lib/errors";
 import { formatShortWeekday } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
-import { fontFamily, shadow } from "../../theme/tokens";
+import { fontFamily } from "../../theme/tokens";
 import { StaffAvatar } from "../staff/staff-photo";
 import {
   candidates,
@@ -220,12 +220,21 @@ export function WhoSheet({ model, date, close, goTo, who }: SheetProps & { who: 
 
 // ── One period ─────────────────────────────────────────────────────────────
 
-export function PeriodSheet({ model, date, close, open, goTo, act, sheetKey, onSwap }: SheetProps & { sheetKey: string; onSwap: (key: string) => void }) {
+export function PeriodSheet({ model, date, close, open, goTo, act, sheetKey, onSwap, coverDate, covers }: SheetProps & {
+  sheetKey: string;
+  onSwap: (key: string) => void;
+  /** The day a one-day change would be for. */
+  coverDate: string;
+  covers: readonly { date: string; ownerId: string; period: number; staffName: string }[];
+}) {
   const { board, words, canEdit } = model;
   const { hasAny, has } = usePermissions();
-  const { ids, cls, title, when } = useWhen(model, sheetKey);
+  const { ids, cls, title, when, ownerId, weekday, period } = useWhen(model, sheetKey);
   const l = board.lesson(sheetKey);
   if (!l) return null;
+  // Its next day from the one on screen: a Monday period can be covered on a Monday.
+  const day = addDays(coverDate, (weekday - weekdayOf(coverDate) + 7) % 7);
+  const given = covers.find((x) => x.date === day && x.ownerId === ownerId && x.period === period);
   const tone = words.tone(l);
   const gap = noTeacher(l);
   const mine = Boolean(words.me && teachersOf(l).includes(words.me));
@@ -267,12 +276,14 @@ export function PeriodSheet({ model, date, close, open, goTo, act, sheetKey, onS
         )}
       </View>
       {together.length > ids.length && canEdit ? <Note icon="classwork">{c.sitsWith(words.classes(together))}</Note> : null}
+      {canEdit && given ? <Note icon="person" tint={colors.accentTint} ink={colors.accentDeep}>{c.takesIt(given.staffName, formatShortWeekday(day))}</Note> : null}
       {canEdit ? (
         <View style={styles.acts}>
+          {l.staffId ? <Act testID="tt-act-cover" label={c.oneDay} icon="calendar" bg={RED_TINT} fg={RED} onPress={() => go({ pathname: "/timetable-cover", params: { date: day, away: l.staffId! } })} /> : null}
           <Act testID="tt-act-teacher" label={l.staffId ? c.changeTeacher : c.pickTeacher} icon="person" bg={BLUE_TINT} fg={BLUE} onPress={() => open({ is: "teacher", key: sheetKey, all: false })} />
           <Act testID="tt-act-swap" label={c.swap} icon="swap" bg={colors.accentTint} fg={colors.accentDeep} onPress={() => onSwap(sheetKey)} />
           <Act testID="tt-act-subject" label={c.changeSubject} icon="homework" bg={colors.area.homework.bg} fg={colors.area.homework.fg} onPress={() => open({ is: "subject", key: sheetKey })} />
-          <Act testID="tt-act-free" label={c.makeFree} icon="close" bg="#ECEEF3" fg="#344054" onPress={() => act(setLesson(board, sheetKey, null), c.removed(words.what(l)), [sheetKey])} />
+          <Act low={Boolean(l.staffId)} testID="tt-act-free" label={c.makeFree} icon="close" bg="#ECEEF3" fg="#344054" onPress={() => act(setLesson(board, sheetKey, null), c.removed(words.what(l)), [sheetKey])} />
         </View>
       ) : mine ? (
         <View style={styles.acts}>
@@ -752,8 +763,8 @@ const styles = StyleSheet.create({
   tileText: { fontSize: 14, textAlign: "center", ...semibold },
   showAll: { minHeight: 48, alignItems: "center", justifyContent: "center" },
   dateBox: { marginHorizontal: 20, marginTop: 12 },
-  cta: { marginTop: 18, marginHorizontal: 20, height: 56, borderRadius: 99, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center", boxShadow: shadow.floating },
-  ctaOff: { backgroundColor: "#98A2B3", boxShadow: "none" },
+  cta: { marginTop: 18, marginHorizontal: 20, height: 56, borderRadius: 99, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
+  ctaOff: { backgroundColor: "#98A2B3" },
   ctaText: { color: "#FFFFFF", fontSize: 16, ...semibold },
   done: { alignItems: "center", paddingTop: 22 },
   doneMark: { width: 76, height: 76, borderRadius: 99, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },

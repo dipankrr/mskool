@@ -15,8 +15,8 @@ import { spacing } from "../../theme/tokens";
 import { dayName, useSave } from "../staff-days/data";
 import { Big, CardBox, DateBox, Field, Hint, Label, Line, Pills, Refusal, Section, monthOnly } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
-import { byId, jobLine, payable, usePayScope } from "./data";
-import type { PaySlip } from "./data";
+import { byId, payable, sameNames, underName, usePayScope } from "./data";
+import type { PayPerson, PaySlip } from "./data";
 import { rupees, sum } from "./logic";
 import { Foot } from "./parts";
 import { PayrollReady } from "./ready";
@@ -47,6 +47,7 @@ function PayMany({ info }: { info: PayReady }) {
   // Held still while a save finishes, or the paid ones would drop out of the list under the spinner.
   const [sent, setSent] = useState<PaySlip[] | null>(null);
   const slips = sent ?? (page.data?.slips ?? []).filter((s) => payable(s));
+  const twins = sameNames(slips.flatMap((s): PayPerson | never[] => people.get(s.staffId) ?? []));
   const picked = slips.filter((s) => !off.has(s.id));
   const toggle = (id: string) =>
     setOff((was) => {
@@ -64,8 +65,9 @@ function PayMany({ info }: { info: PayReady }) {
       footer={
         slips.length && can.pay ? (
           <Foot label={c.people(picked.length)} amount={rupees(sum(picked.map((s) => s.left)))}>
+            <Refusal text={error} />
             <Big
-              title={t.goMany(picked.length)}
+              title={picked.length ? t.goMany(picked.length) : t.pick}
               loading={pending}
               disabled={!picked.length}
               onPress={() => {
@@ -94,18 +96,19 @@ function PayMany({ info }: { info: PayReady }) {
             <DateBox label={t.date} value={paidOn} text={dayName(paidOn)} max={info.today} onChange={setPaidOn} testID="pay-date" />
             <Field style={styles.grow} label={t.reference} placeholder={c.optional} value={reference} maxLength={100} onChangeText={setReference} testID="pay-reference" />
           </View>
-          <Section title={c.people(slips.length)} right={picked.length ? t.clear : t.all} onRight={() => setOff(picked.length ? new Set(slips.map((s) => s.id)) : new Set())}>
+          <Section title={c.people(slips.length)} right={off.size ? t.all : t.clear} onRight={pending ? undefined : () => setOff(off.size ? new Set() : new Set(slips.map((s) => s.id)))}>
             <CardBox>
               {slips.map((s, i) => {
                 const person = people.get(s.staffId);
                 const on = !off.has(s.id);
+                const under = person ? underName(person, twins.has(person.staffId)) : null;
                 return (
-                  <Pressable key={s.id} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={`${person?.name}, ${rupees(s.left)}`} disabled={pending} onPress={() => toggle(s.id)} testID={`pick-${person?.employeeCode}`}>
+                  <Pressable key={s.id} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={[person?.name, under, rupees(s.left)].filter(Boolean).join(", ")} disabled={pending} onPress={() => toggle(s.id)} testID={`pick-${person?.employeeCode}`}>
                     <Line
                       last={i === slips.length - 1}
                       leading={<View style={[styles.box, on ? styles.boxOn : null]}>{on ? <AppIcon name="check" size={17} color={colors.onAccent} /> : null}</View>}
                       title={person?.name ?? ""}
-                      sub={person ? jobLine(person) : null}
+                      sub={under}
                       right={
                         <ThemedText variant="bodyStrong" color={on ? colors.ink : colors.muted}>
                           {rupees(s.left)}
@@ -117,7 +120,6 @@ function PayMany({ info }: { info: PayReady }) {
               })}
             </CardBox>
           </Section>
-          <Refusal text={error} />
         </>
       )}
     </ScreenFrame>

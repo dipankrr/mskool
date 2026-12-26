@@ -119,6 +119,45 @@ export const staff = pgTable(
   ],
 );
 
+export const staffBreakKindEnum = pgEnum("staff_break_kind", ["away", "suspended", "moved"]);
+
+/**
+ * WHERE SOMEONE'S TIME HERE WAS BROKEN (ADR-111). The staff row only says how
+ * things are now; pay needs to know which days were what:
+ *
+ * - `away`: left and came back. Written when they come back, for the days between;
+ * - `suspended`: from the first day of a suspension, open until it is lifted or they leave;
+ * - `moved`: `school_id` is the branch they left, `from_date` the day they moved. It has no end.
+ *
+ * A break that ends before it begins has no days in it (suspended and let go the same day).
+ */
+export const staffBreaks = pgTable(
+  "staff_breaks",
+  {
+    id: uuid().primaryKey().default(sql`uuidv7()`),
+    organizationId: uuid()
+      .notNull()
+      .references(() => organizations.id),
+    schoolId: uuid()
+      .notNull()
+      .references(() => schools.id),
+    staffId: uuid()
+      .notNull()
+      .references(() => staff.id),
+    kind: staffBreakKindEnum().notNull(),
+    fromDate: date().notNull(),
+    /** The last day of it. Null while it goes on. */
+    toDate: date(),
+    createdBy: text().references(() => user.id),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("staff_breaks_staff_idx").on(t.staffId),
+    index("staff_breaks_school_kind_idx").on(t.schoolId, t.kind),
+    index("staff_breaks_org_idx").on(t.organizationId),
+  ],
+);
+
 /**
  * A JOINING CODE (ADR-068): the office hands a staff member a 6-digit code
  * (WhatsApp, read out, printed); with it and their phone they set their own

@@ -31,6 +31,7 @@ import { assignmentIsCurrent } from "./assignment-access.service";
 import { todayInIst } from "./enrollment-status";
 import { notificationService, type EmitInput } from "./notify/notification.service";
 import { refuse } from "./service-error";
+import { timetableCoverService } from "./timetable-cover.service";
 import { timetableService } from "./timetable.service";
 
 /**
@@ -42,7 +43,8 @@ import { timetableService } from "./timetable.service";
  *   1. the office: a role other than teaching that holds `attendance:create`
  *      over the section;
  *   2. the school's choice (`attendance_policies.who_marks`);
- *   3. someone else named for that day (a dated `attendance_markers` row).
+ *   3. someone else named for that day (a dated `attendance_markers` row), or
+ *      whoever covers the periods of the one who marks it (ADR-109).
  *
  * When the choice gives a section nobody (no timetable yet, nobody picked),
  * its own teachers mark it, so a class is never left without one.
@@ -139,7 +141,7 @@ export class AttendanceMarkersService {
     const policy = await this.policyOf(b);
     const who = preview ?? policy.who;
 
-    const [first, chosen, covers, taught] = await Promise.all([
+    const [first, chosen, dated, taught, takers] = await Promise.all([
       who === "timetable" ? timetableService.firstTeachersOn(b, sectionIds, date, policy.everyPeriod) : new Map<string, string[]>(),
       who === "chosen"
         ? db.select({ sectionId: M.sectionId, staffId: M.staffId }).from(M).where(and(branchRows(b), inArray(M.sectionId, sectionIds), isNull(M.fromDate)))
@@ -148,10 +150,14 @@ export class AttendanceMarkersService {
       who === "any_teacher"
         ? []
         : db
-            .selectDistinct({ sectionId: STA.sectionId, staffId: STA.staffId })
+            .selectDistinct({ sectionId: STA.sectionId, staffId: STA.staffId, role: STA.role })
             .from(STA)
             .where(and(eq(STA.organizationId, b.organizationId), eq(STA.schoolId, b.schoolId), inArray(STA.sectionId, sectionIds), assignmentIsCurrent())),
+      date >= todayInIst() && (who === "section_teachers" || who === "chosen") ? timetableCoverService.takersOn(b, sectionIds, date) : [],
     ]);
+    // The one who marks the class is away: whoever takes their first period there marks it.
+    const marksIt = who === "chosen" ? chosen : taught.filter((t) => t.role === "class_teacher");
+    const covers = [...dated, ...takers.filter((t) => marksIt.some((m) => m.sectionId === t.sectionId && m.staffId === t.awayId))];
     const ids = new Set<string>([...first.values()].flat());
     for (const r of [...chosen, ...covers, ...taught]) ids.add(r.staffId);
     const people = ids.size

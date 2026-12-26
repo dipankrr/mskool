@@ -157,7 +157,7 @@ export function SiteEditor({ site }: { site: SiteRow }) {
     setOpen({ kind: "section", index: i + 1 });
   };
   const addSection = (key: SectionKey, at: number) => {
-    const section: SiteSection = { key, id: freeId(sections, anchorFor(key) ?? "top-part"), content: sectionStarter(key, facts.data ?? { ...BLANK_FACTS, orgName: content.chrome.orgName }, content.language ?? "en") };
+    const section: SiteSection = { key, id: freeId(sections, anchorFor(key) ?? "top-part"), content: sectionStarter(key, facts.data ?? { ...BLANK_FACTS, orgName: content.chrome.orgName }, content.language ?? "en", content.theme.look) };
     editSections((l) => [...l.slice(0, at), section, ...l.slice(at)]);
     setAsk(null);
     setTab("sections");

@@ -18,6 +18,12 @@ export function datesBetween(from: string, to: string): string[] {
   return out;
 }
 
+export const dayShift = (date: string, by: number): string => {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + by);
+  return d.toISOString().slice(0, 10);
+};
+
 /** 0 = Sunday … 6 = Saturday, like `Date.getUTCDay()`. */
 export function weekdayOf(iso: string): number {
   return new Date(`${iso}T00:00:00Z`).getUTCDay();

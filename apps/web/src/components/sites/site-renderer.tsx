@@ -1,7 +1,9 @@
-import type { PublicSiteContent, SitePage, SiteSection } from "@repo/contracts";
+import type { HeroSection, PublicSiteContent, SitePage, SiteSection } from "@repo/contracts";
 
 import { siteWords, type SiteCtx } from "./context";
+import { GrandFooter, GrandNav } from "./grand-chrome";
 import { renderSection } from "./registry";
+import { fit, heroIsPhoto } from "./sections/grand-sections";
 import { SiteFooter } from "./site-footer";
 import { SiteNav } from "./site-nav";
 import { themeStyle } from "./theme";
@@ -33,16 +35,28 @@ export function SiteRenderer({
     isHome: !current,
     anchors: new Set(shown.flatMap(({ section }) => (section.id ? [section.id] : []))),
   };
-  const opensWithHero = shown[0]?.section.key === "hero";
+  const first = shown[0]?.section;
+  const opensWithHero = first?.key === "hero";
+  const grand = site.look === "grand";
+  const hero = (opensWithHero ? first : content.sections.find((s) => s.key === "hero" && !s.hidden))?.content as HeroSection | undefined;
+  const flat = { ...site, anchors: [...site.anchors] };
   return (
     <div style={themeStyle(content.theme)} data-look={site.look} lang={site.lang} className="site-root min-h-[100dvh]">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[70] focus:bg-[var(--site-primary)] focus:px-5 focus:py-2 focus:text-[var(--site-on-primary)]">
         {siteWords(site.lang).skip}
       </a>
       <div id="top" />
-      <SiteNav chrome={content.chrome} nav={content.nav} site={{ ...site, anchors: [...site.anchors] }} />
+      {grand ? (
+        <GrandNav chrome={content.chrome} nav={content.nav} cta={hero?.ctas?.[0]} site={flat} overlay={opensWithHero && heroIsPhoto(first.content as HeroSection)} />
+      ) : (
+        <SiteNav chrome={content.chrome} nav={content.nav} site={flat} />
+      )}
       <main id="main">
-        {current && !opensWithHero ? (
+        {grand && !opensWithHero ? (
+          <div className="g-wrap g-page-title">
+            {current ? <h1 data-region="page" data-cpath="title" className="site-heading" style={fit(current.title, 0.85)}>{current.title}</h1> : null}
+          </div>
+        ) : current && !opensWithHero ? (
           <div className={`bg-[var(--site-primary)] px-4 text-[var(--site-on-primary)] md:px-6 ${site.look === "playful" ? "pb-14 pt-36" : "py-14 sm:py-20"}`}>
             <h1 data-region="page" data-cpath="title" className="site-heading mx-auto max-w-6xl text-4xl sm:text-5xl">{current.title}</h1>
           </div>
@@ -52,7 +66,7 @@ export function SiteRenderer({
         ) : null}
         {shown.map(({ section, at }, i) => renderSection(section, i, site, shown[i - 1]?.section.key, String(at)))}
       </main>
-      <SiteFooter footer={content.footer} chrome={content.chrome} site={site} />
+      {grand ? <GrandFooter footer={content.footer} chrome={content.chrome} site={flat} /> : <SiteFooter footer={content.footer} chrome={content.chrome} site={site} />}
       {content.chrome.whatsapp ? <WhatsappButton number={content.chrome.whatsapp} name={content.chrome.orgName} lang={site.lang} /> : null}
     </div>
   );

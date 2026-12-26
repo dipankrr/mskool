@@ -11,6 +11,7 @@ import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { thrownMessage } from "../../lib/errors";
+import { todayIso } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, radius, spacing } from "../../theme/tokens";
@@ -58,7 +59,10 @@ export function StatusSheet({
   const [note, setNote] = useState(initialNote ?? "");
   const busy = setLeave.isPending || deactivate.isPending || reactivate.isPending;
   const error = setLeave.error ?? deactivate.error ?? reactivate.error;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
+  const [from, setFrom] = useState<string | null>(today);
+  const suspending = pick === "suspended" && status !== "suspended";
+  const lifting = pick === "active" && status === "suspended";
 
   const allowed = (id: WorkStatus | "left") =>
     id === "on_leave"
@@ -82,9 +86,9 @@ export function StatusSheet({
     if (pick === "on_leave") {
       await setLeave.mutateAsync({ ...base, data: { onLeave: true, until, note: note.trim() || null } });
     } else if (pick === "suspended") {
-      await deactivate.mutateAsync({ ...base, data: { status: "suspended", note: note.trim() || null } });
+      await deactivate.mutateAsync({ ...base, data: { status: "suspended", note: note.trim() || null, from: from ?? undefined } });
     } else if (status === "suspended") {
-      await reactivate.mutateAsync(base);
+      await reactivate.mutateAsync({ ...base, data: { backOn: from ?? undefined } });
     } else {
       await setLeave.mutateAsync({ ...base, data: { onLeave: false } });
     }
@@ -167,6 +171,16 @@ export function StatusSheet({
           testID="status-until"
         />
       ) : null}
+      {suspending || lifting ? (
+        <DateField
+          label={suspending ? "Suspended from" : "Back at work from"}
+          value={from}
+          onChange={setFrom}
+          maximumDate={today}
+          help={suspending ? "Each month asks what these days are paid." : "Full pay starts again on this day."}
+          testID="status-from"
+        />
+      ) : null}
       {pick === "on_leave" || pick === "suspended" ? (
         <TextInput
           value={note}
@@ -188,6 +202,67 @@ export function StatusSheet({
         </View>
       ) : null}
       {error ? <ThemedText variant="meta" style={styles.error}>{thrownMessage(error)}</ThemedText> : null}
+    </FormSheet>
+  );
+}
+
+/** Back after leaving: from which day, or that they never left. */
+export function BringBackSheet({ staffId, firstName, leftOn, onClose }: { staffId: string; firstName: string; leftOn: string | null; onClose: () => void }) {
+  const { organizationId, schoolId } = useActiveContext();
+  const utils = trpc.useUtils();
+  const reactivate = trpc.staff.reactivate.useMutation();
+  const today = todayIso();
+  // Marked as left today, the only way back is that it was a mistake.
+  const [mistake, setMistake] = useState(Boolean(leftOn && leftOn >= today));
+  const [backOn, setBackOn] = useState<string | null>(today);
+
+  async function save() {
+    if (!organizationId) return;
+    await reactivate.mutateAsync({ organizationId, schoolId: schoolId ?? undefined, id: staffId, data: mistake ? { mistake } : { backOn: backOn ?? undefined } });
+    await Promise.all([utils.staff.byId.invalidate(), utils.staff.list.invalidate()]);
+    onClose();
+  }
+
+  const options = [
+    { on: !mistake, set: false, title: "They came back", line: "The days they were away aren't paid" },
+    { on: mistake, set: true, title: "They never left", line: "Marked as left by mistake, so no days are taken out" },
+  ];
+  return (
+    <FormSheet
+      title={`Bring ${firstName} back`}
+      onClose={onClose}
+      testIDPrefix="back"
+      footer={
+        <CapsuleButton
+          title={`Bring ${firstName} back`}
+          onPress={() => void save().catch(() => undefined)}
+          disabled={reactivate.isPending || (!mistake && (!backOn || Boolean(leftOn && backOn <= leftOn)))}
+          loading={reactivate.isPending}
+          style={{ alignSelf: "stretch" }}
+          testID="back-save"
+        />
+      }
+    >
+      <View style={styles.card}>
+        {options.map((o, i) => (
+          <Pressable
+            key={o.title}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: o.on }}
+            onPress={() => setMistake(o.set)}
+            style={[styles.row, i > 0 ? styles.line : null, o.on ? styles.rowOn : null]}
+            testID={o.set ? "back-mistake" : "back-returned"}
+          >
+            <View style={styles.grow}>
+              <ThemedText variant="bodyStrong">{o.title}</ThemedText>
+              <ThemedText variant="meta">{o.line}</ThemedText>
+            </View>
+            <View style={[styles.radio, o.on ? styles.radioOn : null]} />
+          </Pressable>
+        ))}
+      </View>
+      {mistake ? null : <DateField label="First day back" value={backOn} onChange={setBackOn} maximumDate={today} testID="back-on" />}
+      {reactivate.error ? <ThemedText variant="meta" style={styles.error}>{thrownMessage(reactivate.error)}</ThemedText> : null}
     </FormSheet>
   );
 }

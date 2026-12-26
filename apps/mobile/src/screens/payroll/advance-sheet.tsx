@@ -2,6 +2,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { ThemedText } from "../../components/themed-text";
+import { newId } from "../../lib/new-id";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
@@ -23,6 +24,32 @@ export function advanceLine(a: PayAdvance): string {
   return `${t.line(rupees(a.monthly))}, ${t.from(monthOnly(a.takeBackFrom))}`;
 }
 
+/** "₹5,000 on 3 Nov", or that it is older than mskool. */
+export const givenLine = (a: PayAdvance) => (a.beforeMskool ? t.before : t.given(rupees(a.amount), dayShort(a.givenOn)));
+
+function BackBar({ advance }: { advance: PayAdvance }) {
+  return (
+    <Bar
+      parts={[
+        { key: "back", value: Number(sum(advance.returns.map((r) => r.amount)) / 100n), color: colors.accent },
+        { key: "left", value: Number(paise(advance.owed) / 100n), color: "#E3E6EC" },
+      ]}
+    />
+  );
+}
+
+/** Under an open advance in a list: how much is back, and what the next pay takes. */
+export function AdvanceProgress({ advance, nextMonth }: { advance: PayAdvance; /** Null for someone who left: their last pay settles it. */ nextMonth: string | null }) {
+  const [owed, monthly] = [paise(advance.owed), paise(advance.monthly)];
+  return (
+    <View style={styles.progress}>
+      <ThemedText variant="meta">{t.back(rupees(sum(advance.returns.map((r) => r.amount))), rupees(advance.amount))}</ThemedText>
+      <BackBar advance={advance} />
+      {nextMonth ? <ThemedText variant="meta">{t.next(rupees(monthly < owed ? monthly : owed), monthOnly(advance.takeBackFrom > nextMonth ? advance.takeBackFrom : nextMonth))}</ThemedText> : null}
+    </View>
+  );
+}
+
 /** One advance: what came back so far, and the three things that can change about it. */
 export function AdvanceSheet({ advance, person, today, nextMonth, onClose }: { advance: PayAdvance; person: PayPerson; today: string; nextMonth: string; onClose: () => void }) {
   const { can, isLocked } = usePayScope();
@@ -30,13 +57,12 @@ export function AdvanceSheet({ advance, person, today, nextMonth, onClose }: { a
   if (step === "monthly") return <MonthlySheet advance={advance} person={person} nextMonth={nextMonth} onClose={onClose} />;
   if (step === "cash") return <CashSheet advance={advance} person={person} today={today} onClose={onClose} />;
   if (step === "close") return <CloseSheet advance={advance} person={person} onClose={onClose} />;
-  const back = sum(advance.returns.map((r) => r.amount));
   const open = paise(advance.owed) > ZERO;
   return (
-    <Sheet title={person.name} sub={[advance.beforeMskool ? t.before : t.given(rupees(advance.amount), dayShort(advance.givenOn)), advance.reason].filter(Boolean).join(". ")} leading={<Face name={person.name} group={groupOf(person)} size={46} />} onClose={onClose} testID="advance-sheet">
+    <Sheet title={person.name} sub={[givenLine(advance), advance.reason].filter(Boolean).join(". ")} leading={<Face name={person.name} group={groupOf(person)} size={46} />} onClose={onClose} testID="advance-sheet">
       <View style={styles.head}>
         <ThemedText variant="numeric">{open ? t.owed(rupees(advance.owed)) : advance.closedReason !== null ? t.closed : t.allBack}</ThemedText>
-        <Bar parts={[{ key: "back", value: Number(back / 100n), color: colors.accent }, { key: "left", value: Number(paise(advance.owed) / 100n), color: "#E3E6EC" }]} />
+        <BackBar advance={advance} />
         <ThemedText variant="meta">{advanceLine(advance)}</ThemedText>
       </View>
       <Label text={t.backs} />
@@ -90,6 +116,7 @@ function CashSheet({ advance, person, today, onClose }: { advance: PayAdvance; p
   const { scope } = usePayScope();
   const back = trpc.payroll.advance.returned.useMutation();
   const { pending, error, save } = useSave(onClose);
+  const [id] = useState(() => newId());
   const [amount, setAmount] = useState(toDigits(advance.owed));
   const [on, setOn] = useState(today);
   const value = paise(amount);
@@ -100,7 +127,7 @@ function CashSheet({ advance, person, today, onClose }: { advance: PayAdvance; p
       sub={`${person.name}, ${t.owed(rupees(advance.owed))}`}
       onClose={onClose}
       locked={pending}
-      footer={<Big title={c.save} loading={pending} disabled={value <= ZERO || over} onPress={() => void save(() => back.mutateAsync({ ...scope, advanceId: advance.id, amount, returnedOn: on }))} testID="cash-save" />}
+      footer={<Big title={c.save} loading={pending} disabled={value <= ZERO || over} onPress={() => void save(() => back.mutateAsync({ ...scope, id, advanceId: advance.id, amount, returnedOn: on }))} testID="cash-save" />}
     >
       <Amount label={t.cashAmount} value={amount} onChange={setAmount} big error={over ? t.cashTooMuch(rupees(advance.owed)) : null} testID="cash-amount" />
       <View style={styles.row}>
@@ -124,6 +151,7 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   row: { flexDirection: "row" },
   head: { gap: spacing.sm, marginTop: spacing.sm },
+  progress: { gap: spacing.xs, marginTop: spacing.xxs },
   back: { flexDirection: "row", alignItems: "center", paddingVertical: spacing.sm, paddingHorizontal: spacing.xs },
   acts: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.lg },
 });

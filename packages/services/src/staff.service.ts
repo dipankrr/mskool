@@ -4,6 +4,7 @@ import { revokeUserSessions, setUserPassword } from "@repo/auth/credentials";
 import type {
   CreateStaffInput,
   DeactivateStaffInput,
+  ReactivateStaffInput,
   SetStaffLeaveInput,
   UpdateStaffInput,
 } from "@repo/contracts";
@@ -22,10 +23,14 @@ import { and, asc, eq, gt, ilike, inArray, isNotNull, isNull, ne, or, sql } from
 import { invalidateUserAuthCache } from "@repo/authz";
 
 import { assignmentAccessService } from "./assignment-access.service";
+import { dayShift } from "./calendar-tools";
 import { todayInIst } from "./enrollment-status";
 import { roleService } from "./role.service";
 import { refuse } from "./service-error";
+import { addBreak, breaksOf, endSuspension } from "./staff-breaks";
 import { staffLoginService } from "./staff-login.service";
+
+const LEFT: readonly string[] = ["resigned", "retired", "terminated"];
 
 /** Starter designations offered before a school has any of its own (ADR-068). */
 const STARTER_DESIGNATIONS = [
@@ -219,6 +224,10 @@ export class StaffService {
       throw new Error("Nothing to update — send at least one field.");
     }
     const patch = { ...input };
+    if (input.dateOfJoining) {
+      const now = await this.getStaffById(scope, staffId);
+      if (now?.dateOfLeaving && input.dateOfJoining > now.dateOfLeaving) throw refuse("BAD_REQUEST", "That is after they left.");
+    }
     if (input.phone !== undefined) {
       if (!input.phone) {
         throw new Error("A staff member needs a phone number: it is how they sign in.");
@@ -264,6 +273,14 @@ export class StaffService {
     const leaving = input.status !== "suspended";
     const current = await this.getStaffById(scope, staffId);
     if (!current) return null;
+    const who = { organizationId: scope.organizationId, schoolId: current.schoolId, staffId, createdBy: actorUserId };
+    const { away } = (await breaksOf(db, scope.organizationId, [{ staffId, status: current.status }])).get(staffId)!;
+    const cameBack = away.at(-1)?.to;
+    if (!leaving) this.checkSuspension(current, input.from, cameBack);
+    const lastDay = input.lastDay ?? todayIst();
+    if (leaving && lastDay > todayIst()) throw refuse("BAD_REQUEST", "The last day can't be after today. Record it once they have left.");
+    if (leaving && current.dateOfJoining && lastDay < current.dateOfJoining) throw refuse("BAD_REQUEST", "That is before they joined.");
+    if (leaving && cameBack && lastDay <= cameBack) throw refuse("BAD_REQUEST", "That is before they came back.");
     // Leaving or a suspension switches the sign-in off. The status write
     // shares the last-admin check's transaction (and its org lock), so two
     // admins removing each other at once cannot both pass.
@@ -277,7 +294,7 @@ export class StaffService {
         .update(staff)
         .set({
           status: input.status,
-          dateOfLeaving: leaving ? todayIst() : null,
+          dateOfLeaving: leaving ? lastDay : null,
           statusUntil: null,
           statusNote: input.note?.trim() || null,
         })
@@ -288,6 +305,8 @@ export class StaffService {
           ),
         )
         .returning();
+      if (leaving) await endSuspension(tx, scope.organizationId, staffId, dayShift(lastDay, 1));
+      else if (current.status !== "suspended") await addBreak(tx, who, "suspended", { from: input.from ?? todayIst(), to: null });
       return updated;
     });
 
@@ -314,6 +333,13 @@ export class StaffService {
     }
 
     return row ?? null;
+  }
+
+  private checkSuspension(current: { status: string; dateOfJoining: string | null }, from: string | undefined, cameBack: string | null | undefined) {
+    if (LEFT.includes(current.status)) throw refuse("CONFLICT", "They have left. Bring them back first.");
+    if (!from) return;
+    if (from > todayIst()) throw refuse("BAD_REQUEST", "A suspension can't start after today.");
+    if ((current.dateOfJoining && from < current.dateOfJoining) || (cameBack && from <= cameBack)) throw refuse("BAD_REQUEST", "They weren't working here on that day.");
   }
 
   /** The next free "EMP-###" code in the organisation (the add form's default). */
@@ -355,12 +381,13 @@ export class StaffService {
   /**
    * The way back from a deactivation (M7): suspension ends, a resignation
    * is withdrawn, a mistake is undone. The leaving date clears — an active
-   * record with a leaving date is a contradiction. Role assignments and
+   * record with a leaving date is a contradiction. The days between are kept
+   * as a break, so pay and attendance don't count them (ADR-111). Role assignments and
    * sessions are deliberately NOT touched here (ADR-035 defers
    * deprovisioning automation): revoking roles and resetting the password
    * stay explicit acts, and the UI says so where the credential lives.
    */
-  async reactivateStaff(scope: DataScope, staffId: string, actorUserId?: string) {
+  async reactivateStaff(scope: DataScope, staffId: string, actorUserId?: string, input: ReactivateStaffInput = {}) {
     const row = await this.getStaffById(scope, staffId);
     if (!row) return null;
     if (row.status === "active") {
@@ -371,11 +398,20 @@ export class StaffService {
     if (row.status !== "suspended" && row.status !== "on_leave" && row.phone) {
       await staffLoginService.requireUsablePhone(scope.organizationId, row.phone, staffId);
     }
-    const [updated] = await db
-      .update(staff)
-      .set({ status: "active", dateOfLeaving: null, statusUntil: null, statusNote: null })
-      .where(eq(staff.id, staffId))
-      .returning();
+    const backOn = input.backOn ?? todayIst();
+    if (backOn > todayIst()) throw refuse("BAD_REQUEST", "The day they are back can't be after today.");
+    if (input.backOn && row.dateOfLeaving && backOn <= row.dateOfLeaving) throw refuse("BAD_REQUEST", "They are back after their last day, not on it or before.");
+    const updated = await db.transaction(async (tx) => {
+      if (row.status === "suspended") await endSuspension(tx, scope.organizationId, staffId, input.mistake ? null : backOn);
+      const away = row.dateOfLeaving && !input.mistake ? { from: dayShift(row.dateOfLeaving, 1), to: dayShift(backOn, -1) } : null;
+      if (away && away.from <= away.to) await addBreak(tx, { organizationId: scope.organizationId, schoolId: row.schoolId, staffId, createdBy: actorUserId ?? null }, "away", away);
+      const [back] = await tx
+        .update(staff)
+        .set({ status: "active", dateOfLeaving: null, statusUntil: null, statusNote: null })
+        .where(eq(staff.id, staffId))
+        .returning();
+      return back;
+    });
 
     if (updated && row.status === "suspended" && actorUserId) {
       await staffLoginService.reinstate(scope.organizationId, staffId, actorUserId);
@@ -433,16 +469,16 @@ export class StaffService {
       .where(and(eq(staff.id, staffId), eq(staff.organizationId, organizationId)));
     if (!row) return null;
     if (row.schoolId === toSchoolId) {
-      throw new Error("They already work at this branch.");
+      throw refuse("BAD_REQUEST", "They already work at this branch.");
     }
     if (row.status !== "active" && row.status !== "on_leave") {
-      throw new Error("Only current staff can be moved.");
+      throw refuse("CONFLICT", "Only current staff can be moved.");
     }
     const [target] = await db
       .select({ id: schools.id })
       .from(schools)
       .where(and(eq(schools.id, toSchoolId), eq(schools.organizationId, organizationId)));
-    if (!target) throw new Error("That branch is not in this organisation.");
+    if (!target) throw refuse("NOT_FOUND", "That branch is not in this organisation.");
 
     await assignmentAccessService.endAllForStaff(organizationId, staffId, row.schoolId, actorUserId);
     const now = new Date();
@@ -485,11 +521,12 @@ export class StaffService {
           isNull(staffPendingRoles.cancelledAt),
         ),
       );
-    const [updated] = await db
-      .update(staff)
-      .set({ schoolId: toSchoolId })
-      .where(eq(staff.id, staffId))
-      .returning();
+    const updated = await db.transaction(async (tx) => {
+      // The old branch still pays the month they moved in when the new one doesn't run payroll (A15).
+      await addBreak(tx, { organizationId, schoolId: row.schoolId, staffId, createdBy: actorUserId }, "moved", { from: todayIst(), to: null });
+      const [moved] = await tx.update(staff).set({ schoolId: toSchoolId }).where(eq(staff.id, staffId)).returning();
+      return moved;
+    });
     await db.insert(authzAuditLog).values({
       organizationId,
       action: "staff_moved",

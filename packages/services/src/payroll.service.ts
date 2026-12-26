@@ -28,9 +28,10 @@ import { fromCents, toCents } from "./fees-maths";
 import { draftFor, withoutSlip } from "./payroll-draft";
 import { addArrears, arrearsOf } from "./payroll-arrears";
 import { dayName } from "./payroll-full-maths";
+import { checkQuotes } from "./payroll-check";
 import { addSlips } from "./payroll-slips";
 import { attendanceSettings } from "./staff-attendance-store";
-import { inForce, monthsDue, monthStart, payFor, shiftMonth, spreadAcross, type PayMonth } from "./payroll-maths";
+import { inForce, monthsDue, monthStart, payFor, shiftMonth, spreadAcross, suspendedIn, type PayMonth } from "./payroll-maths";
 import {
   addedMonths,
   advanceEffects,
@@ -46,6 +47,7 @@ import {
   peopleOf,
   personIn,
   quotesFor,
+  twoSums,
   requireSettings,
   rs,
   salariesOf,
@@ -65,6 +67,7 @@ import {
   type Tx,
 } from "./payroll-store";
 import { refuse } from "./service-error";
+import { trackedNow } from "./payroll-changed";
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 export const monthName = (m: PayMonth): string => MONTH_NAMES[Number(m.slice(5, 7)) - 1] ?? m;
@@ -224,7 +227,7 @@ export class PayrollService {
             .from(payrollLines)
             .where(and(inBranch(payrollLines, b), gte(payrollLines.month, from), isNull(payrollLines.removedAt)))
             .limit(1);
-          if (waiting) throw refuse("CONFLICT", `Amounts are waiting for ${monthName(from)}. Remove them first, because just tracking payments doesn't use them.`);
+          if (waiting) throw refuse("CONFLICT", `Amounts are waiting for ${monthName(from)}. Remove them first. You can change each person's amount once payments are only tracked.`);
         }
         await tx
           .insert(payrollWays)
@@ -319,7 +322,7 @@ export class PayrollService {
         .from(salarySlips)
         .where(and(eq(salarySlips.staffId, person.staffId), liveSlip, eq(salarySlips.month, latest.month)));
       if (has) return { keptMonth: input.effectiveFrom.slice(0, 7) <= latest.month ? latest.month : null, addedTo: null, arrears };
-      if (latest.way === "full" || person.schoolId !== b.schoolId || person.suspended) return { keptMonth: null, addedTo: null, arrears };
+      if (latest.way === "full" || person.schoolId !== b.schoolId || suspendedIn(person, latest.month)) return { keptMonth: null, addedTo: null, arrears };
       const added = await this.addPeople(tx, b, actor, latest.month, await quotesFor(tx, b, latest.month, [person]));
       return { keptMonth: null, addedTo: added ? latest.month : null, arrears };
     });
@@ -342,9 +345,10 @@ export class PayrollService {
     const [before] = now.people;
     const [then] = next.people;
     const netOf = (d: typeof before) => (d?.pay ? d.pay.net : null);
-    const net = netOf(then);
+    // What earlier lines already take beyond the pay eats into the new line first.
+    const net = then?.pay ? then.pay.net - then.pay.figures.short + late : null;
     return {
-      draft: before || then ? { month: at.open, before: netOf(before) === null ? null : fromCents(netOf(before)!), after: net === null ? null : fromCents(net + late > 0n ? net + late : 0n) } : null,
+      draft: before || then ? { month: at.open, before: netOf(before) === null ? null : fromCents(netOf(before)!), after: net === null ? null : fromCents(net > 0n ? net : 0n) } : null,
       arrears: late ? { month: at.open, amount: fromCents(late) } : null,
     };
   }
@@ -374,9 +378,11 @@ export class PayrollService {
   // Adding a month
   // -------------------------------------------------------------------------
 
-  /** Slips for everyone whose pay can be worked out. */
-  private async addPeople(tx: Tx, b: Branch, actor: PayActor | null, month: PayMonth, quotes: readonly Changed[]): Promise<number> {
-    return addSlips(
+  /** Slips for everyone whose pay can be worked out, twice the same. Anyone else stays on the month's waiting list. */
+  private async addPeople(tx: Tx, b: Branch, actor: PayActor | null, month: PayMonth, all: readonly Changed[], days?: number): Promise<number> {
+    const wrong = await checkQuotes(tx, b, month, all, days);
+    const quotes = all.filter((q) => !wrong.has(q.person.staffId));
+    const added = await addSlips(
       tx,
       b,
       actor?.userId ?? null,
@@ -384,15 +390,33 @@ export class PayrollService {
       quotes.flatMap(({ person, pay, change }) => {
         if (!pay) return [];
         const more = change?.amount ?? 0n;
-        return [{ person, figures: pay.figures, advances: pay.advances, change: more, changeReason: change?.reason ?? null, net: pay.net + more }];
+        const reason = [pay.changeReason, change?.reason].filter(Boolean).join(", ").slice(0, 255) || null;
+        return [{ person, figures: pay.figures, advances: pay.advances, change: pay.change + more, changeReason: reason, net: pay.net + more }];
       }),
     );
+    // A cut that was more than the pay carries on into the next month.
+    const over = quotes.filter((q) => q.pay && q.pay.over > 0n);
+    if (over.length) {
+      await tx.insert(payrollLines).values(
+        over.map(({ person, pay }) => ({
+          ...b,
+          staffId: person.staffId,
+          month: shiftMonth(month, 1),
+          kind: "one_time" as const,
+          label: (pay!.changeReason ?? "Left over").slice(0, 60),
+          note: `Left over from ${monthName(month)}`,
+          amount: fromCents(-pay!.over),
+          createdBy: actor?.userId ?? null,
+        })),
+      );
+    }
+    return added;
   }
 
   private async addMonth(tx: Tx, b: Branch, actor: PayActor | null, month: PayMonth): Promise<number> {
     await tx.insert(payrollMonths).values({ ...b, month, addedBy: actor?.userId ?? null });
     // A suspended person waits: the office decides what they get (rule A14).
-    const people = (await withoutSlip(tx, b, month, "")).filter((p) => !p.suspended);
+    const people = (await withoutSlip(tx, b, month, "")).filter((p) => !suspendedIn(p, month));
     return this.addPeople(tx, b, actor, month, await quotesFor(tx, b, month, people));
   }
 
@@ -451,17 +475,19 @@ export class PayrollService {
       if (quote.pay.figures.payKind === "daily") this.checkDays(quote.pay.figures.days, person, input.month);
       const amount = input.amount === undefined ? 0n : toCents(input.amount) - quote.pay.net;
       if (amount !== 0n && !input.reason) throw refuse("BAD_REQUEST", "Say why the amount is different.");
-      await this.addPeople(tx, b, actor, input.month, [{ ...quote, change: { amount, reason: amount ? input.reason! : null } }]);
+      const done = await this.addPeople(tx, b, actor, input.month, [{ ...quote, change: { amount, reason: amount ? input.reason! : null } }], input.days);
+      if (!done) throw refuse("CONFLICT", twoSums(person.name, month));
       return OK;
     });
   }
 
   /** Days worked can't be more than the days they were employed that month. */
-  private checkDays(days: number, person: { joinedOn: string | null; leftOn: string | null }, month: PayMonth) {
+  private checkDays(days: number, person: PersonFact, month: PayMonth) {
     const asked = payFor({
       month,
       joinedOn: person.joinedOn,
       leftOn: person.leftOn,
+      away: person.away,
       salaries: [{ payKind: "daily", amount: 1n, pf: 0n, esi: 0n, professionalTax: 0n, tds: 0n, effectiveFrom: monthStart(month) }],
     });
     if (asked.state === "needs_days" && days > asked.maxDays) {
@@ -514,6 +540,10 @@ export class PayrollService {
         cuts = { pf, esi, professionalTax, tds };
         ({ days, earned } = again.figures);
       }
+      // Their last day or joining date changed after this was added. A new amount is typed for the days as they are
+      // now, so the slip follows them, and a bonus already on it stays a bonus (T5).
+      const [now] = input.amount === undefined || slip.payKind !== "monthly" ? [] : await trackedNow(tx, b, [slip]);
+      if (now) ({ days, earned, cuts } = now);
       const beforeAdvance = earned - cuts.pf - cuts.esi - cuts.professionalTax - cuts.tds;
 
       const wasAdvance = toCents(slip.advance);
@@ -525,7 +555,8 @@ export class PayrollService {
       const kept = base + toCents(slip.change);
       const net = input.amount !== undefined ? toCents(input.amount) : kept > 0n ? kept : 0n;
       const change = net - base;
-      const reason = change === 0n ? null : input.reason || (change === toCents(slip.change) ? slip.changeReason : null);
+      const bonus = now && change === toCents(slip.change) ? slip.changeReason : null;
+      const reason = change === 0n ? null : bonus || input.reason || (change === toCents(slip.change) ? slip.changeReason : null);
       if (change !== 0n && !reason) throw refuse("BAD_REQUEST", "Say why the amount is different.");
       if (net < toCents(slip.paid)) {
         throw refuse("CONFLICT", `${rs(slip.paid)} is already paid, so the amount can't be less. Take the rest off next month's pay.`);
@@ -548,6 +579,7 @@ export class PayrollService {
         .where(eq(salarySlips.id, slip.id));
       const { here, elsewhere } = advanceEffects(b, moves, slip.month, slip.id);
       const why =
+        (now ? input.reason : null) ??
         reason ??
         (days !== Number(slip.days) ? `${days} days worked` : advance !== wasAdvance ? `Advance taken back: ${rs(advance)}` : "Back to the normal amount");
       await writeLedger(tx, b, actor.userId, [

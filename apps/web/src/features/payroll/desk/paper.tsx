@@ -193,7 +193,10 @@ export function SettlementDialog({ staffId, today, onClose }: { staffId: string;
           </div>
           <div className="mt-4">
             <Head>{p.stillDue}</Head>
-            {s.dues.length ? (
+            {s.waiting.map((l) => (
+              <PaperRow key={l.id} label={l.label} note={l.note} value={rupeesOf(paise(l.amount))} />
+            ))}
+            {s.dues.length || s.waiting.length ? (
               s.dues.map((d) => <PaperRow key={d.id} label={d.month ? monthLongYear(d.month) : c.pay.old} note={paise(d.paid) > 0n ? p.lessPaid(rupees(d.amount), rupees(d.paid)) : d.held ? c.status.held : d.note} value={rupees(d.left)} />)
             ) : (
               <p className="py-1 text-muted-foreground">{p.nothing}</p>
@@ -206,6 +209,11 @@ export function SettlementDialog({ staffId, today, onClose }: { staffId: string;
             </div>
           ) : null}
           <BigRow label={total < 0n ? p.payToSchool : p.payInFull} value={rupeesOf(total < 0n ? -total : total)} />
+          {s.changed.map((x) => (
+            <p key={x.month} className="mt-3 text-caution">
+              {p.changed(monthLong(x.month), rupeesOf(signed(x.amount) < 0n ? -signed(x.amount) : signed(x.amount)), signed(x.amount) < 0n)}
+            </p>
+          ))}
           {s.paysUnusedLeave || !slip?.detail ? null : <p className="mt-3 text-muted-foreground">{p.noLeave}</p>}
         </Sheet>
       </PaperDialog>

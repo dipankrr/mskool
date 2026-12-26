@@ -138,6 +138,8 @@ export const homeCopyEn = {
     free: "Free",
     nobody: "No teacher",
     away: "away",
+    inPlace: (name: string) => `for ${name}`,
+    cover: "Give to someone",
     section: "Section",
     mixed: "Some sections follow other timings. Times shown are most sections'; each section's lesson is picked by the clock.",
     awayCount: (n: number) => `${s(n, "period")} with the teacher away`,

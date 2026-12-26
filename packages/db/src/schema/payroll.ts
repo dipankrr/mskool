@@ -279,9 +279,13 @@ export const payrollAnswers = pgTable(
   ],
 );
 
-export const payrollLineKindEnum = pgEnum("payroll_line_kind", ["one_time", "arrears", "correction"]);
+export const payrollLineKindEnum = pgEnum("payroll_line_kind", ["one_time", "arrears", "correction", "days"]);
 
-/** An amount added to or cut from one month's slip (rules S3, S7, P7). Removed, never deleted. */
+/**
+ * An amount added to or cut from one month's slip (rules S3, S7, P7). Removed,
+ * never deleted. `arrears` and `days` put a final month right for a raise or
+ * for days that changed; if that month is worked out again they go.
+ */
 export const payrollLines = pgTable(
   "payroll_lines",
   {

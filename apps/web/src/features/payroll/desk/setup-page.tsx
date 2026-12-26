@@ -10,7 +10,7 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { longDate, monthLong, rupees, type PayWay, usePayrollScope, useSave, type PayPerson } from "./data";
+import { longDate, monthLong, rupees, sameNames, type PayWay, usePayrollScope, useSave, type PayPerson } from "./data";
 import { dueDate, EMPTY_ROW, GRID_COLS, gridTotals, lastCheck, pasteInto, reasonFor, reasonOf, readRupees, rowIsSet, rowProblem, shiftMonth, type Grid, type GridCol, type GridRow } from "./logic";
 import { Card, Choice, DeskDialog, Failed, PageHead, PersonCell, TableSkeleton, btn, inputClass, th } from "./ui";
 
@@ -80,6 +80,7 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
   const table = useRef<HTMLTableElement>(null);
   useEffect(() => keepDraft(scope.schoolId, grid), [grid, scope.schoolId]);
 
+  const twins = useMemo(() => sameNames(people ?? []), [people]);
   const order = useMemo(() => (people ?? []).map((p) => p.staffId), [people]);
   // Only the org admin may type their own salary, so anyone else's own row is locked.
   const own = useMemo(() => new Set((people ?? []).filter((p) => p.isMe && !isOrgAdmin).map((p) => p.staffId)), [people, isOrgAdmin]);
@@ -220,7 +221,7 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
                   return (
                     <tr key={p.staffId} className="focus-within:[&>td]:bg-sunk [&>td]:border-b [&>td]:px-1.5 [&>td]:py-1.5">
                       <td className="!pl-[18px]">
-                        <PersonCell person={p} size={30} />
+                        <PersonCell person={p} twin={twins.has(p.staffId)} size={30} />
                         {wrong ? <span className="block text-xs text-danger">{t.problem[wrong]}</span> : locked ? <span className="block text-xs text-muted-foreground">{t.own}</span> : null}
                       </td>
                       {cols.map((col) => (
@@ -308,6 +309,7 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
                     <tr key={p.staffId} className="[&>td]:border-b [&>td]:py-2">
                       <td>
                         <b className="font-semibold">{p.name}</b>
+                        {twins.has(p.staffId) ? <span className="block text-xs text-muted-foreground">{p.employeeCode}</span> : null}
                         {!row.pf && diff > 0n && Number(row.amount) >= 15000 ? <span className="block text-xs text-caution">{t.check.noPf}</span> : null}
                       </td>
                       <td className="text-right tabular-nums">{rupees(fromPaise(last + diff))}</td>

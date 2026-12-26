@@ -57,16 +57,12 @@ export class IdentityService {
 
     if (orgIds.length === 0) return [];
 
-    const orgRows = await db
-      .select()
-      .from(organizations)
-      .where(inArray(organizations.id, orgIds));
+    // Every page waits for this call, so what can be asked together is.
+    const orgRows = db.select().from(organizations).where(inArray(organizations.id, orgIds));
 
-    const memberships: Membership[] = [];
-
-    for (const organization of orgRows) {
+    const accessIn = async (organizationId: string): Promise<Omit<Membership, "organization">> => {
       const assignments = authCache.assignments.filter(
-        (a) => a.organizationId === organization.id,
+        (a) => a.organizationId === organizationId,
       );
 
       // "Which schools may this user see in this org" is the list question, so
@@ -74,7 +70,7 @@ export class IdentityService {
       // the org node, yet must still see their own branch. Reusing
       // listSchools() keeps the tenancy filter in exactly one place.
       const scopes = getDataScopes(authCache, "school:read", {
-        organizationId: organization.id,
+        organizationId,
         schoolId: null,
         classId: null,
         sectionId: null,
@@ -84,9 +80,9 @@ export class IdentityService {
       // get the org with no schools rather than a 403, because the session and
       // the membership are both valid; only that one list is empty.
       const ownSchools = records
-        .filter((r) => r.organizationId === organization.id)
+        .filter((r) => r.organizationId === organizationId)
         .map((r) => ({
-          organizationId: organization.id,
+          organizationId,
           schoolId: r.schoolId,
           classId: null,
           sectionId: null,
@@ -97,20 +93,23 @@ export class IdentityService {
           : assignments.length === 0 && ownSchools.length > 0
             ? await organizationService.listSchools(ownSchools)
             : [];
-      const logos = await schoolLogos(organization.id, schools.map((s) => s.id));
+      const [logos, homeSchoolId] = await Promise.all([
+        schoolLogos(organizationId, schools.map((s) => s.id)),
+        this.homeSchoolId(authCache.userId, organizationId, schools),
+      ]);
 
-      memberships.push({
-        organization,
+      return {
         scopeTypes: [...new Set(assignments.map((a) => a.scopeType))],
         roleTypes: [...new Set(assignments.map((a) => a.roleType))],
-        permissions: permissionsInOrg(authCache, organization.id),
-        orgWidePermissions: permissionsInOrg(authCache, organization.id, "org"),
+        permissions: permissionsInOrg(authCache, organizationId),
+        orgWidePermissions: permissionsInOrg(authCache, organizationId, "org"),
         schools: schools.map((s) => ({ ...s, logo: logos.get(s.id) ?? null })),
-        homeSchoolId: await this.homeSchoolId(authCache.userId, organization.id, schools),
-      });
-    }
+        homeSchoolId,
+      };
+    };
 
-    return memberships;
+    const [organizationRows, access] = await Promise.all([orgRows, Promise.all(orgIds.map(accessIn))]);
+    return organizationRows.map((organization) => ({ organization, ...access[orgIds.indexOf(organization.id)]! }));
   }
 
   /**

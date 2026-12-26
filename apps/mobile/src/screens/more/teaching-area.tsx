@@ -39,6 +39,7 @@ export function TeachingArea() {
   const day = new Map((attendance.data?.sections ?? []).map((section) => [section.sectionId, section]));
 
   const shortcuts: Shortcut[] = [
+    has("timetable:read") ? { key: "timetable", label: "Timetable", icon: "clock", hue, onPress: () => router.push("/timetable") } : null,
     has("marks:create") ? { key: "marks", label: "Enter marks", icon: "marks", hue, add: true, onPress: () => openMoreArea("exams") } : null,
     has("homework:create") ? { key: "homework", label: "Give homework", icon: "homework", hue, add: true, onPress: () => router.push("/homework/give") } : null,
     has("attendance:create") ? { key: "mark", label: "Mark attendance", icon: "attendance", hue, add: true, onPress: () => router.navigate("/attendance") } : null,

@@ -1,21 +1,15 @@
-// mSkool landing behaviour, moved from docs/design/landing/landing-v5.html.
-// Each language is its own page now, so there is no runtime translation here.
-// The page passes its language and copy in <script type="application/json" id="page-data">.
-const PAGE=JSON.parse(document.getElementById('page-data').textContent);
-const lang=document.documentElement.lang;
+// Everything below the first screen. Loaded by Landing.astro when the browser is idle or on the
+// visitor's first touch, scroll or key press, whichever comes first. The hero is in hero.js.
+import { PAGE, lang, reduce } from './page-data.js';
 const ANS={[lang]:PAGE.ans};
 const CHAT_HI={[lang]:PAGE.chatHi};
 const NO_LABEL=document.querySelector('#nBtn span')?.textContent||'';
 const QZ_TAP=document.querySelector('#qres span')?.textContent||'';
-if('scrollRestoration' in history)history.scrollRestoration='manual';
-if(!location.hash)window.scrollTo(0,0);
 function rowTo(b){const r=b.parentElement;if(!r||r.scrollWidth<=r.clientWidth)return;r.scrollTo({left:b.offsetLeft-r.offsetLeft-(r.clientWidth-b.offsetWidth)/2,behavior:'smooth'})}
 const stampIt=el=>{el.classList.remove('hit');void el.offsetWidth;el.classList.add('hit')};
-const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/* nav + dock */
-const nav=document.getElementById('nav'),dock=document.getElementById('dock');
-new IntersectionObserver(([e])=>nav.classList.toggle('solid',!e.isIntersecting)).observe(document.getElementById('topSentinel'));
+/* dock: hidden over the hero and over the demo form */
+const dock=document.getElementById('dock');
 let heroIn=true,applyIn=false;const dockSync=()=>dock.classList.toggle('up',!heroIn&&!applyIn);
 new IntersectionObserver(([e])=>{heroIn=e.isIntersecting;dockSync()},{threshold:.1}).observe(document.getElementById('hero'));
 new IntersectionObserver(([e])=>{applyIn=e.isIntersecting;dockSync()},{threshold:.05}).observe(document.getElementById('apply'));
@@ -68,13 +62,15 @@ document.querySelectorAll('.kids button').forEach(b=>b.onclick=()=>showKid(+b.da
 /* ask bookie: a chat */
 const msgs=document.getElementById('msgs'),chips=[...document.querySelectorAll('#chips button')];
 const now=()=>{const d=new Date();return d.getHours()%12+':'+String(d.getMinutes()).padStart(2,'0')};
-function addMsg(cls,text){const m=document.createElement('div');m.className='msg '+cls;m.innerHTML=text+`<time>${now()}</time>`;msgs.appendChild(m);msgs.scrollTop=msgs.scrollHeight;return m}
+// Reading scrollHeight here on load would make the browser lay out the far-off chat section.
+let chatReady=false;
+function addMsg(cls,text){const m=document.createElement('div');m.className='msg '+cls;m.innerHTML=text+`<time>${now()}</time>`;msgs.appendChild(m);if(chatReady)msgs.scrollTop=msgs.scrollHeight;return m}
 function resetChat(){msgs.innerHTML='';addMsg('b',CHAT_HI[lang]);chips.forEach(c=>c.disabled=false)}
 let busy=false;
 chips.forEach(c=>c.onclick=()=>{if(busy)return;busy=true;c.disabled=true;addMsg('u',c.textContent);
   const t=document.createElement('div');t.className='msg b typing';t.innerHTML='<i></i><i></i><i></i>';msgs.appendChild(t);msgs.scrollTop=msgs.scrollHeight;
   setTimeout(()=>{t.remove();addMsg('b',ANS[lang][c.dataset.q]);busy=false},reduce?0:900)});
-resetChat();
+resetChat();chatReady=true;
 
 /* demo form: opens WhatsApp with the details filled in; the visitor presses send */
 const letter=document.getElementById('letter');
@@ -85,36 +81,6 @@ letter.addEventListener('submit',e=>{e.preventDefault();const empty=[...letter.q
   const num=letter.dataset.wa;
   if(num){const go=document.createElement('a');go.href='https://wa.me/'+num+'?text='+encodeURIComponent(msg);go.target='_blank';go.rel='noopener';document.body.append(go);go.click();go.remove()}
   letter.classList.add('sent')});
-
-/* ================= rotating hero line ================= */
-const HERO={[lang]:PAGE.hero};
-const LIT=['.o-reg','.o-rcpt','.o-rc','.o-hw',null];
-const h1=document.getElementById('h1');let hi=0,heroTimer=null,wordEls=[];
-const svgNS='http://www.w3.org/2000/svg';
-function renderHero(){
-  const H=HERO[lang];h1.querySelector('.pre').textContent=H.pre;h1.querySelector('.suf').textContent=H.suf;
-  const rot=h1.querySelector('.rot');rot.innerHTML='';
-  wordEls=H.words.map(w=>{const s=document.createElement('span');s.className='w'+(H.split?'':' whole');
-    if(H.split){[...w].forEach((c,i)=>{const ch=document.createElement('span');ch.className='ch';ch.style.setProperty('--i',i);ch.textContent=c;s.appendChild(ch)})}else s.textContent=w;
-    rot.appendChild(s);return s});
-  const svg=document.createElementNS(svgNS,'svg');svg.setAttribute('viewBox','0 0 100 10');svg.setAttribute('preserveAspectRatio','none');
-  const p=document.createElementNS(svgNS,'path');p.setAttribute('d','M2 6 C 20 2, 35 9, 52 5 S 85 2, 98 6');p.setAttribute('pathLength','1');p.setAttribute('vector-effect','non-scaling-stroke');svg.appendChild(p);rot.appendChild(svg);
-  fitWords();hi=0;showWord(0,true);
-}
-function fitWords(){const rot=h1.querySelector('.rot'),cw=rot.clientWidth;wordEls.forEach(s=>{s.style.fontSize='';const w=s.scrollWidth;if(w>cw)s.style.fontSize=(cw/w)+'em'})}
-function showWord(i,first){
-  const prev=wordEls[hi];
-  if(!first&&prev&&prev!==wordEls[i]){prev.classList.remove('on');prev.classList.add('out');setTimeout(()=>prev.classList.remove('out'),900)}
-  wordEls[i].classList.remove('out');wordEls[i].classList.add('on');
-  const svg=h1.querySelector('.rot svg'),txt=wordEls[i];
-  const w=txt.getBoundingClientRect().width;
-  svg.style.width=Math.max(40,w*.92)+'px';svg.classList.remove('draw');void svg.getBoundingClientRect();svg.classList.add('draw');
-  document.querySelectorAll('.obj').forEach(o=>o.classList.remove('lit'));if(LIT[i])document.querySelector(LIT[i])?.classList.add('lit');
-  hi=i;
-}
-function startHero(){if(reduce||heroTimer)return;heroTimer=setInterval(()=>{if(heroIn)showWord((hi+1)%wordEls.length)},2700)}
-addEventListener('resize',()=>{fitWords()});
-renderHero();startHero();
 
 /* ================= gadgets ================= */
 /* receipt printer: the number only goes up */
@@ -174,36 +140,6 @@ for(let d=1;d<=30;d++){const b=document.createElement('button');b.textContent=d;
   b.onclick=()=>{if(d>16)return;cal.querySelectorAll('.sel').forEach(x=>x.classList.remove('sel'));b.classList.add('sel');const wd=WD[d%7];
     cdet.innerHTML=s?`<b>${wd} ${d} Nov</b> · ${s[1]}, ${s[2]}`:`<b>${wd} ${d} Nov</b> · Present, marked 8:4${d%10} am`};
   cal.appendChild(b)}
-
-/* ================= feature chips: two rows that drift, and can be swiped ================= */
-(function(){
-  const C={att:['var(--att)','var(--att-bg)'],fee:['var(--fee)','var(--fee-bg)'],ex:['var(--ex)','var(--ex-bg)'],hw:['var(--hw)','var(--hw-bg)'],stu:['var(--stu)','var(--stu-bg)'],tch:['var(--tch)','var(--tch-bg)'],tr:['var(--trust)','#EFE9F7'],fam:['#1D63C7','#E8F1FD']};
-  const F={
-   att:[['list-checks','Daily attendance'],['clock','Period attendance'],['hourglass','Late and leave'],['calendar-check','Attendance calendar'],['clock-counter-clockwise','Corrections with history'],['chart-bar','Live school totals']],
-   fee:[['squares-four','Fee structures'],['seal-percent','Concessions'],['calendar-blank','Instalments'],['timer','Late fees'],['wallet','Cash, UPI and cheque'],['bank','Cheque clearing'],['printer','58 mm thermal receipts'],['file-text','A4 and half-page receipts'],['qr-code','Due notices with UPI QR'],['book-bookmark','Day book'],['warning-circle','Who owes'],['arrow-u-up-left','Refunds'],['certificate','No-dues certificate'],['receipt','Fee statements']],
-   ex:[['pencil-line','Marks entry'],['medal','Grading'],['file-pdf','Report cards'],['paper-plane-tilt','Publish results']],
-   hw:[['book-open-text','Homework'],['check-square','Auto-checked quizzes'],['fire','Homework streaks']],
-   stu:[['user-plus','Admissions'],['identification-badge','Student profiles'],['users-three','Guardians and siblings'],['camera','Photo day'],['identification-card','ID cards'],['flag','Student status']],
-   tch:[['user-gear','Staff roles'],['chalkboard-teacher','Class teachers'],['chalkboard','Subject teachers'],['graph','Teaching assignments']],
-   tr:[['buildings','Multi-branch trusts'],['swap','Branch switching'],['calendar','Academic sessions'],['sliders','Academic setup']],
-   fam:[['house-line','Family app'],['users','One login for all children'],['whatsapp-logo','WhatsApp sharing'],['translate','Bengali and Hindi headings'],['device-mobile','Android and iPhone'],['desktop','Web for the office']]};
-  // round-robin across areas so colours mix
-  const keys=Object.keys(F),all=[];let k=0;while(all.length<keys.reduce((n,x)=>n+F[x].length,0)){const key=keys[k%keys.length],arr=F[key],idx=Math.floor(k/keys.length);if(arr[idx])all.push([key,...arr[idx]]);k++}
-  const rows=[...document.querySelectorAll('.chiprow')],half=[all.filter((_,i)=>i%2===0),all.filter((_,i)=>i%2===1)];
-  const chip=([a,ic,l])=>`<span class="fc" style="--f:${C[a][0]};--b:${C[a][1]}"><i class="ph ph-${ic}"></i>${l}</span>`;
-  rows.forEach((r,ri)=>{const html=half[ri].map(chip).join('');r.innerHTML=html+html;r.setAttribute('aria-label',half[ri].map(x=>x[2]).join(', '))});
-  if(reduce)return;
-  const state=rows.map((r,ri)=>({r,dir:ri?-1:1,idle:0,pos:0}));
-  requestAnimationFrame(()=>state.forEach(s=>{if(s.dir<0)s.r.scrollLeft=s.r.scrollWidth/4;s.pos=s.r.scrollLeft}));
-  const hold=s=>{s.idle=performance.now()+2500};
-  state.forEach(s=>['pointerdown','touchstart','wheel'].forEach(ev=>s.r.addEventListener(ev,()=>hold(s),{passive:true})));
-  state.forEach(s=>s.r.addEventListener('scroll',()=>{if(performance.now()<s.idle)s.pos=s.r.scrollLeft},{passive:true}));
-  let last=performance.now();
-  function tick(t){const dt=Math.min(50,t-last);last=t;
-    if(heroIn)state.forEach(s=>{if(t<s.idle)return;const half=s.r.scrollWidth/2;s.pos+=s.dir*dt*.035;if(s.pos>=half)s.pos-=half;if(s.pos<=0)s.pos+=half;s.r.scrollLeft=s.pos});
-    requestAnimationFrame(tick)}
-  requestAnimationFrame(tick);
-})();
 
 /* ================= gadget carousel: auto-swipe and play each demo ================= */
 (function(){
@@ -266,8 +202,8 @@ for(let d=1;d<=30;d++){const b=document.createElement('button');b.textContent=d;
     panel.style.setProperty('--f',r[2]);panel.style.setProperty('--b',r[3]);
     document.getElementById('rlIcon').className='ph-fill ph-'+r[1];document.getElementById('rlName').textContent=r[0];document.getElementById('rlLine').textContent=r[4];
     document.getElementById('rlList').innerHTML=r[5].map((f,k)=>`<li style="--k:${k}"><i class="ph ph-${f[0]}"></i>${f[1]}</li>`).join('');
-    rowTo(btns[i])}
-  show(0);
+    if(drawn)rowTo(btns[i])}
+  let drawn=false;show(0);drawn=true; // no measuring on load: the section is off screen
   // gently walk through the roles until someone taps one
   let ri=0,rt=null,rlIn=false,touched=false;
   btns.forEach(b=>b.addEventListener('click',()=>{touched=true;clearInterval(rt)}));

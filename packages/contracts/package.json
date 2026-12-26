@@ -15,6 +15,7 @@
     "./setup-template": "./src/setup-template.ts",
     "./site-hosts": "./src/site-hosts.ts",
     "./timetable": "./src/timetable.ts",
+    "./timetable-cover": "./src/timetable-cover.ts",
     "./timetable-board": "./src/timetable-board.ts",
     "./timetable-edits": "./src/timetable-edits.ts",
     "./timetable-save": "./src/timetable-save.ts"

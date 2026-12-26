@@ -25,6 +25,7 @@ import { buildWorld } from "./world";
 
 const RUN = String(Date.now()).slice(-7);
 const phone = (n: number) => `8${RUN}${String(n).padStart(2, "0")}`;
+const UNTIL = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
 
 describe("staff roles and status", () => {
   let scope: DataScope;
@@ -110,8 +111,8 @@ describe("staff roles and status", () => {
 
   it("on leave keeps the sign-in; back clears it", async () => {
     const { staffId } = await addAndJoin(4, "Leave");
-    const away = await staffService.setLeave(scope, staffId, { onLeave: true, until: "2026-12-20", note: "Family" });
-    expect([away!.status, away!.statusUntil, away!.statusNote]).toEqual(["on_leave", "2026-12-20", "Family"]);
+    const away = await staffService.setLeave(scope, staffId, { onLeave: true, until: UNTIL, note: "Family" });
+    expect([away!.status, away!.statusUntil, away!.statusNote]).toEqual(["on_leave", UNTIL, "Family"]);
     expect(await staffLoginService.accountState(phone(4))).toBe("password");
     const back = await staffService.setLeave(scope, staffId, { onLeave: false });
     expect([back!.status, back!.statusUntil]).toEqual(["active", null]);

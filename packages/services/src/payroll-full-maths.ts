@@ -1,5 +1,5 @@
 import type { DayState } from "./staff-attendance-maths";
-import { inForce, lengthOf, monthEnd, monthStart, rs, toRupee, type Deductions, type PayKind, type PayMonth, type SalaryRow } from "./payroll-maths";
+import { dateIn, daysHere, inForce, inSpan, lengthOf, monthStart, rs, toRupee, type Deductions, type PayKind, type PayMonth, type SalaryRow, type Span } from "./payroll-maths";
 
 /**
  * FULL PAYROLL, THE SUMS (ADR-091). Pure: facts in, one person's month out,
@@ -10,7 +10,7 @@ import { inForce, lengthOf, monthEnd, monthStart, rs, toRupee, type Deductions, 
 export type DayBasis = "month" | "fixed_30" | "fixed_26";
 export type SuspendedPay = "full" | "half" | "none";
 export type Line = { label: string; note: string | null; amount: bigint };
-export type ExtraLine = { kind: "one_time" | "arrears" | "correction"; label: string; note: string | null; amount: bigint };
+export type ExtraLine = { kind: "one_time" | "arrears" | "correction" | "days"; label: string; note: string | null; amount: bigint };
 
 /** What one day of attendance means for pay. */
 export type PayDay = {
@@ -110,13 +110,16 @@ export type FullInput = {
   month: PayMonth;
   joinedOn: string | null;
   leftOn: string | null;
+  /** Between leaving once and coming back. */
+  away?: readonly Span[];
   salaries: readonly SalaryRow[];
   basis: DayBasis;
   /** Every day of the month from attendance. Null where the office types the days (P12). */
   days: readonly PayDay[] | null;
   /** Unpaid days, or days worked for someone paid by the day. */
   typedDays: number | null;
-  suspended: boolean;
+  /** The suspended stretches. The office decides what those days pay, and only those (A14). */
+  suspended: readonly Span[];
   suspendedPay: SuspendedPay | null;
   lines: readonly ExtraLine[];
   /** Days of leave paid out because they left (S11). */
@@ -125,34 +128,39 @@ export type FullInput = {
 
 export function fullPay(input: FullInput): FullResult {
   const { month } = input;
-  const [start, end, total] = [monthStart(month), monthEnd(month), lengthOf(month)];
-  const from = input.joinedOn && input.joinedOn > start ? input.joinedOn : start;
-  const to = input.leftOn && input.leftOn < end ? input.leftOn : end;
+  const [start, total] = [monthStart(month), lengthOf(month)];
+  const here = daysHere(input);
   const rows = inForce(input.salaries, month);
   const last = rows.at(-1);
   // Amounts typed for a month with no pay of its own are still paid: a correction for somebody who left.
-  if (from > to) return input.lines.length ? { state: "ready", pay: linesOnly(input, last) } : { state: "not_employed" };
+  if (!here.length) return input.lines.length ? { state: "ready", pay: linesOnly(input, last) } : { state: "not_employed" };
   if (!last) return { state: "no_salary" };
   if (last.payKind === "none") return input.lines.length ? { state: "ready", pay: linesOnly(input, last) } : { state: "not_paid" };
-  const firstDay = Number(from.slice(8, 10));
-  const lastDay = Number(to.slice(8, 10));
-  const employedDays = lastDay - firstDay + 1;
+  const [firstDay, lastDay, employedDays] = [here[0]!, here.at(-1)!, here.length];
+  const stopped = here.filter((d) => inSpan(input.suspended, dateIn(month, d)));
   const daily = last.payKind === "daily";
   if (daily && input.days === null && input.typedDays === null) return { state: "needs_days", rate: last.amount, maxDays: employedDays };
-  if (input.suspended && !input.suspendedPay) return { state: "suspended" };
+  if (stopped.length && !input.suspendedPay) return { state: "suspended" };
 
-  const days = input.days ?? [];
+  // Nobody marks a suspended day (A14). What it pays is the office's answer, so attendance has no say in it.
+  const isStopped = (d: PayDay) => stopped.includes(Number(d.date.slice(8, 10)));
+  const days = (input.days ?? []).map((d) => (isStopped(d) ? { ...d, worked: daily ? d.worked : 0, leave: 0, unpaid: 0, extra: false, late: false, unmarked: false } : d));
   const count = (key: "worked" | "leave" | "unpaid") => days.reduce((n, d) => n + d[key], 0);
   const earnings: Line[] = [];
   let full: bigint;
   let employed: bigint;
   let unpaid = count("unpaid");
   let worked: number | null = input.days ? count("worked") : null;
+  /** The pay of the suspended days, for the office's answer to take from. */
+  let ofStopped = 0n;
 
   if (daily) {
     worked = input.typedDays ?? worked ?? 0;
     unpaid = 0;
     full = employed = payForDays(last.amount, worked, 1);
+    // Typed days don't say which day they were, so they are only suspended ones when the whole month was.
+    const suspendedDays = input.typedDays === null ? days.filter(isStopped).reduce((n, d) => n + d.worked, 0) : stopped.length === here.length ? worked : 0;
+    ofStopped = payForDays(last.amount, suspendedDays, 1);
     earnings.push({ label: `${daysName(worked)} worked`, note: `${rs(last.amount)} a day`, amount: full });
   } else {
     // One stretch per salary in the month. The last one takes the rounding, so they add up to the whole.
@@ -163,10 +171,10 @@ export function fullPay(input: FullInput): FullResult {
       return ends >= starts && row.payKind === "monthly" ? [{ amount: row.amount, starts, ends }] : [];
     });
     const salaryOn = (day: number) => stretches.find((s) => day >= s.starts && day <= s.ends)?.amount ?? 0n;
-    const weigh = (a: number, b: number) =>
-      stretches.reduce((n, s) => n + s.amount * BigInt(Math.max(0, Math.min(s.ends, b) - Math.max(s.starts, a) + 1)), 0n);
-    full = toRupee(weigh(1, total), BigInt(total));
-    employed = toRupee(weigh(firstDay, lastDay), BigInt(total));
+    const all = Array.from({ length: total }, (_, i) => i + 1);
+    const payOf = (list: readonly number[]) => toRupee(list.reduce((n, d) => n + salaryOn(d), 0n), BigInt(total));
+    full = payOf(all);
+    employed = payOf(here);
     let shown = 0n;
     stretches.forEach((s, i) => {
       const n = s.ends - s.starts + 1;
@@ -175,10 +183,21 @@ export function fullPay(input: FullInput): FullResult {
       earnings.push(stretches.length === 1 ? { label: "Monthly salary", note: null, amount } : { label: `Salary ${rs(s.amount)}`, note: `${n} of ${total} days`, amount });
     });
 
-    const outside = full - employed;
-    const before = firstDay === 1 ? 0n : lastDay === total ? outside : toRupee(weigh(1, firstDay - 1), BigInt(total));
-    if (firstDay > 1) earnings.push({ label: "Before joining", note: `${daysName(firstDay - 1)}, joined ${dayName(from)}`, amount: -before });
-    if (lastDay < total) earnings.push({ label: "After leaving", note: `${daysName(total - lastDay)}, left ${dayName(to)}`, amount: before - outside });
+    const on = (day: number) => dayName(dateIn(month, day));
+    const joined = input.joinedOn === dateIn(month, firstDay);
+    const between = all.filter((d) => d > firstDay && d < lastDay && !here.includes(d));
+    const outside = [
+      { days: all.slice(0, firstDay - 1), label: joined ? "Before joining" : "Before coming back", why: `${joined ? "joined" : "back"} ${on(firstDay)}` },
+      { days: between, label: "Away", why: between.length ? `back ${on(between.at(-1)! + 1)}` : "" },
+      { days: all.slice(lastDay), label: "After leaving", why: `left ${on(lastDay)}` },
+    ].filter((p) => p.days.length);
+    // The last of these takes the rounding too.
+    let off = 0n;
+    outside.forEach((p, i) => {
+      const amount = i === outside.length - 1 ? full - employed - off : payOf(p.days);
+      off += amount;
+      earnings.push({ label: p.label, note: `${daysName(p.days.length)}, ${p.why}`, amount: -amount });
+    });
 
     // Unpaid days can take all of the pay, and never more than that (P1).
     let room = employed;
@@ -200,6 +219,8 @@ export function fullPay(input: FullInput): FullResult {
         earnings.push({ label: `Extra ${daysName(g.n)} worked`, note: `${listed(g.dates)} · ${g.n === 1 ? "a day off" : "days off"}`, amount: payForDays(g.salary, g.n, basis) });
       }
     }
+    const share = payOf(stopped);
+    ofStopped = stopped.length === here.length || share > room ? room : share;
     if (input.payOut && input.payOut.days > 0) {
       const each = salaryOn(lastDay);
       earnings.push({
@@ -210,10 +231,15 @@ export function fullPay(input: FullInput): FullResult {
     }
   }
 
-  if (input.suspended && input.suspendedPay !== "full") {
-    const now = sum(earnings);
-    const off = input.suspendedPay === "half" ? now - toRupee(now, 2n) : now;
-    if (off > 0n) earnings.push({ label: input.suspendedPay === "half" ? "Suspended, half pay" : "Suspended, no pay", note: null, amount: -off });
+  if (stopped.length && input.suspendedPay !== "full") {
+    const off = input.suspendedPay === "half" ? ofStopped - toRupee(ofStopped, 2n) : ofStopped;
+    if (off > 0n) {
+      earnings.push({
+        label: input.suspendedPay === "half" ? "Suspended, half pay" : "Suspended, no pay",
+        note: stopped.length === here.length ? null : `${daysName(stopped.length)}, from ${dayName(dateIn(month, stopped[0]!))}`,
+        amount: -off,
+      });
+    }
   }
 
   const earned = sum(earnings);

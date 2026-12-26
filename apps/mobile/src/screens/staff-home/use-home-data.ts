@@ -122,6 +122,7 @@ export function useHomeData({ allBranches }: { allBranches: boolean }) {
     org,
     markers,
     timetable,
+    yearId,
   };
 }
 

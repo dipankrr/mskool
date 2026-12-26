@@ -125,6 +125,7 @@ export function AcademicsArea() {
 
   const create = (pathname: string): Href => ({ pathname, params: { create: "1" } }) as Href;
   const shortcuts: Shortcut[] = [
+    has("timetable:read") ? { key: "timetable", label: "Timetable", icon: "clock", hue, onPress: () => router.push("/timetable") } : null,
     has("class:create") ? { key: "add-class", label: "Add a class", icon: "stack", hue, add: true, onPress: () => router.push(create("/class-section")) } : null,
     has("section:create") ? { key: "add-section", label: "Add a section", icon: "room", hue, add: true, onPress: () => router.push("/class-section") } : null,
     has("subject:create") ? { key: "add-subject", label: "Add a subject", icon: "subject", hue, add: true, onPress: () => router.push(create("/subject-mapping")) } : null,

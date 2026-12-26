@@ -3,13 +3,14 @@ import { useState } from "react";
 import { GROUP_HUE, CardBox, Face, Line, SmallButton, Tile } from "../staff-days/ui";
 import { PickPerson } from "../staff-days/pick-person";
 import { payrollCopy as c } from "./copy";
-import { groupOf, jobLine } from "./data";
+import { groupOf, jobLine, sameNames, underName } from "./data";
 import type { PayPerson } from "./data";
 
 /** Who a form is about. With `onPick` it can be changed; without it the person is fixed. */
 export function WhoBox({ people, staffId, onPick, sub }: { people: readonly PayPerson[]; staffId: string | null; onPick?: (staffId: string) => void; sub?: string | null }) {
   const [open, setOpen] = useState(false);
   const person = people.find((p) => p.staffId === staffId);
+  const twins = sameNames(people);
   return (
     <>
       <CardBox>
@@ -28,7 +29,7 @@ export function WhoBox({ people, staffId, onPick, sub }: { people: readonly PayP
       {open && onPick ? (
         <PickPerson
           title={c.due.pick}
-          people={people.map((p) => ({ staffId: p.staffId, name: p.name, designation: p.designation, employeeCode: p.employeeCode, group: groupOf(p), note: p.leftOn ? jobLine(p) : undefined }))}
+          people={people.map((p) => ({ staffId: p.staffId, name: p.name, designation: p.designation, employeeCode: p.employeeCode, group: groupOf(p), note: underName(p, twins.has(p.staffId)) ?? "" }))}
           onPick={(id) => {
             onPick(id);
             setOpen(false);

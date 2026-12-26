@@ -122,6 +122,7 @@ export function StaffArea() {
   ].filter((need) => need !== null);
 
   const shortcuts: Shortcut[] = [
+    has("timetable:update") ? { key: "cover", label: "Cover a teacher", icon: "swap", hue, onPress: () => router.push("/timetable-cover") } : null,
     has("staff:create") ? { key: "add", label: "Add staff", icon: "personAdd", hue, add: true, onPress: () => router.push("/staff-form") } : null,
     has("teacher_assignment:create") ? { key: "assign", label: "Assign a teacher", icon: "school", hue, add: true, onPress: () => router.push("/teaching") } : null,
     has("role_assignment:assign") ? { key: "role", label: "Give a role", icon: "shield", hue, add: true, onPress: () => router.push("/roles") } : null,

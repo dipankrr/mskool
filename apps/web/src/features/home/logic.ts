@@ -94,7 +94,7 @@ export function axis(max: number): { top: number; ticks: number[] } {
 
 // ── The timetable ──────────────────────────────────────────────────────────
 
-export type Teacher = { staffId: string; name: string; away: boolean; isMe: boolean };
+export type Teacher = { staffId: string; name: string; away: boolean; isMe: boolean; /** Whose period this is, when they take it for someone away. */ coverFor: string | null };
 export type Lesson = { period: number; a: number; b: number; what: string | null; teachers: Teacher[] };
 export type SectionDay = { sectionId: string; className: string; sectionName: string; lessons: Lesson[]; breaks: { name: string; a: number; b: number }[] };
 export type Bell = { a: number; b: number; period: number | null; name: string };

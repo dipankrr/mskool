@@ -8,6 +8,7 @@ import {
   roleAssignments,
   staff,
   studentEnrollments,
+  timetableCovers,
 } from "@repo/db/schema";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { EventRow, KindDef, Target } from "./kinds";
@@ -138,6 +139,15 @@ export async function permissionHolders(
 /** "Thu 24 Dec", or "Thu 24 Dec to Mon 28 Dec". */
 const markerDays = (params: Record<string, unknown>, f: { day: (iso: string) => string }) =>
   str(params.to) && str(params.to) !== str(params.from) ? `${f.day(str(params.from))} – ${f.day(str(params.to))}` : f.day(str(params.from));
+
+const coverLabel = (p: Record<string, unknown>) => `P${String(p.period ?? "")} ${str(p.section, "a class")}`;
+const coverWords = (p: Record<string, unknown>, f: { day: (iso: string) => string; num: (n: number) => string }) => ({
+  period: f.num(Number(p.period ?? 0)),
+  section: str(p.section, "a class"),
+  subject: str(p.what, "A period"),
+  teacher: str(p.teacher, "a teacher"),
+  day: f.day(str(p.date)),
+});
 
 /** The class itself, once its first day is here; before that, just Attendance. */
 const markerLink = (ev: EventRow) => (str(ev.params.sectionId) ? `/attendance?sectionId=${str(ev.params.sectionId)}` : "/attendance");
@@ -625,6 +635,58 @@ export const MORE_KINDS = {
       sample: staffSample({ section: "Class 6 B", from: "2026-12-24", to: "2026-12-28" }),
     },
     link: (ev) => markerLink(ev),
+  },
+
+  // ── One-day cover (ADR-109) ───────────────────────────────────────────────
+
+  "timetable.cover_given": {
+    category: "staff",
+    audience: "staff",
+    // The office may still be choosing.
+    delayMs: MIN,
+    targets: async (_ex, ev) => userTarget(ev).map((t) => ({ ...t, item: ev.sourceId ? { sourceId: ev.sourceId, label: coverLabel(ev.params) } : undefined })),
+    stillValid: async (ex, ev, targets) => {
+      if (!ev.sourceId) return [];
+      const [row] = await ex.select({ id: timetableCovers.id }).from(timetableCovers).where(eq(timetableCovers.id, ev.sourceId));
+      return row ? targets : [];
+    },
+    groupKey: (ev) => `timetable.cover:${str(ev.params.date)}`,
+    text: {
+      name: "Takes a period for someone away",
+      about: "To the teacher, a minute after the office asks them to take another teacher's period for a day.",
+      fills: {
+        period: "The period's number",
+        section: "The class and section",
+        subject: "The subject",
+        teacher: "Who is away",
+        day: "The day",
+        count: "How many periods",
+        list: "The periods, up to three and “and N more”",
+      },
+      cases: {
+        one: { when: "One period", title: "Please take period {period} in {section}", body: "{subject} on {day}, in place of {teacher}." },
+        many: { when: "Several on a day", title: "Please take {count} more periods on {day}", body: "{list}" },
+      },
+      values: ({ params, count, labels }, f) => ({ ...coverWords(params, f), count: f.num(count), list: f.list(labels) }),
+      sample: staffSample({ date: "2026-12-24", period: 3, section: "Class 7 B", what: "Maths", teacher: "Rita Roy" }),
+    },
+    link: () => "/timetable",
+  },
+
+  "timetable.cover_removed": {
+    category: "staff",
+    audience: "staff",
+    delayMs: 0,
+    targets: async (_ex, ev) => userTarget(ev),
+    text: {
+      name: "Period taken back",
+      about: "To the teacher, when a period they were asked to take is no longer theirs.",
+      fills: { period: "The period's number", section: "The class and section", subject: "The subject", teacher: "Who was away", day: "The day" },
+      cases: { one: { when: "Always", title: "You no longer take period {period} in {section}", body: "{subject} on {day}." } },
+      values: ({ params }, f) => coverWords(params, f),
+      sample: staffSample({ date: "2026-12-24", period: 3, section: "Class 7 B", what: "Maths", teacher: "Rita Roy" }),
+    },
+    link: () => "/timetable",
   },
 
   "attendance.cover_removed": {

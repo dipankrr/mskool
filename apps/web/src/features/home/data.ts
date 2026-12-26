@@ -9,7 +9,7 @@ import { usePolicy } from "@/features/attendance/desk/use-policy";
 import { paise } from "@/features/fees/desk/format";
 import { useActiveContext } from "@/features/session/active-context";
 import { todayIso } from "@/lib/format";
-import { ALONE, trpc } from "@/lib/trpc/client";
+import { trpc } from "@/lib/trpc/client";
 
 import { homeCopy } from "./copy";
 import { addDays, calendarEvents, mainDueDates, nextSchoolDay, runningTotal, weekdayOf, type HomeEvent } from "./logic";
@@ -60,7 +60,7 @@ function useToday(): string {
 
 export function useTrend() {
   const { args, today, has, ready } = useBase();
-  return trpc.attendance.trend.useQuery({ ...args, to: today, days: 30 }, { ...ALONE, enabled: ready && has("attendance:read"), staleTime: MIN });
+  return trpc.attendance.trend.useQuery({ ...args, to: today, days: 30 }, { enabled: ready && has("attendance:read"), staleTime: MIN });
 }
 
 /**
@@ -70,14 +70,14 @@ export function useTrend() {
 export function useAttendance() {
   const { args, today, has, ready, schoolId } = useBase();
   const enabled = ready && has("attendance:read");
-  const first = trpc.home.attendanceToday.useQuery({ ...args, date: today }, { ...ALONE, enabled, staleTime: 30_000, refetchInterval: MIN });
+  const first = trpc.home.attendanceToday.useQuery({ ...args, date: today }, { enabled, staleTime: 30_000, refetchInterval: MIN });
   const trend = useTrend();
   const kind = first.data?.day?.kind;
   const off = kind === "holiday" || kind === "weekend";
   const markedToday = first.data?.sections.some((s) => s.marked > 0) ?? false;
   const last = trend.data?.filter((d) => d.date < today).at(-1)?.date ?? null;
   const date = off && !markedToday && last ? last : today;
-  const past = trpc.home.attendanceToday.useQuery({ ...args, date }, { ...ALONE, enabled: enabled && date !== today, staleTime: 5 * MIN });
+  const past = trpc.home.attendanceToday.useQuery({ ...args, date }, { enabled: enabled && date !== today, staleTime: 5 * MIN });
   const policy = usePolicy(schoolId ?? "");
   const lateCounts = policy.data?.lateCountsAsPresent ?? true;
   const shown = date === today ? first : past;
@@ -126,9 +126,9 @@ export function useAttendance() {
 export function useFees() {
   const { args, has, ready, today } = useBase();
   const enabled = ready && has("fee_report:read");
-  const overview = trpc.fees.dashboard.overview.useQuery(args, { ...ALONE, enabled, staleTime: 30_000 });
-  const desk = trpc.fees.dashboard.desk.useQuery(args, { ...ALONE, enabled, staleTime: 30_000 });
-  const home = trpc.home.fees.useQuery(args, { ...ALONE, enabled, staleTime: 30_000 });
+  const overview = trpc.fees.dashboard.overview.useQuery(args, { enabled, staleTime: 30_000 });
+  const desk = trpc.fees.dashboard.desk.useQuery(args, { enabled, staleTime: 30_000 });
+  const home = trpc.home.fees.useQuery(args, { enabled, staleTime: 30_000 });
 
   const month = useMemo(() => {
     const h = home.data;
@@ -163,19 +163,19 @@ export const signed = (amount: string) => (amount.startsWith("-") ? -paise(amoun
 
 export function useSchool() {
   const { args, has, ready } = useBase();
-  return trpc.home.school.useQuery(args, { ...ALONE, enabled: ready && has("student:read"), staleTime: MIN });
+  return trpc.home.school.useQuery(args, { enabled: ready && has("student:read"), staleTime: MIN });
 }
 
 export function useExams() {
   const { args, has, ready } = useBase();
-  return trpc.exam.exam.list.useQuery(args, { ...ALONE, enabled: ready && has("exam:read"), staleTime: MIN });
+  return trpc.exam.exam.list.useQuery(args, { enabled: ready && has("exam:read"), staleTime: MIN });
 }
 
 // ── The calendar ───────────────────────────────────────────────────────────
 
 export function useSchoolCalendar() {
   const { args, has, ready } = useBase();
-  return trpc.attendance.calendar.list.useQuery(args, { ...ALONE, enabled: ready && has("attendance:read"), staleTime: 5 * MIN });
+  return trpc.attendance.calendar.list.useQuery(args, { enabled: ready && has("attendance:read"), staleTime: 5 * MIN });
 }
 
 export function useEvents() {
@@ -212,9 +212,9 @@ export function useTimetableDay() {
   const off = known ? todayRow?.dayType === "holiday" || todayRow?.dayType === "weekend" : weekdayOf(today) === 6;
   const next = off ? (known ? nextSchoolDay(calendar.data!, today) : addDays(today, 1)) : null;
   const date = next ?? today;
-  const waiting = calendar.isLoading;
-  const q = trpc.home.timetable.useQuery({ ...args, date }, { ...ALONE, enabled: enabled && !waiting, staleTime: 5 * MIN, refetchInterval: 5 * MIN });
-  return { ...q, enabled, date, isToday: date === today, loading: enabled && (waiting || q.isLoading), offReason: off ? (todayRow?.reason ?? attendance.off?.reason ?? "") : null };
+  // Read beside the calendar, not after it: only a day off needs a second read, for the next school day.
+  const q = trpc.home.timetable.useQuery({ ...args, date }, { enabled, staleTime: 5 * MIN, refetchInterval: 5 * MIN });
+  return { ...q, enabled, date, isToday: date === today && !calendar.isLoading, loading: enabled && (calendar.isLoading || q.isLoading), offReason: off ? (todayRow?.reason ?? attendance.off?.reason ?? "") : null };
 }
 
 /** "Class 10" + "A" → "10 A": a tile has room for the number, not the word. */

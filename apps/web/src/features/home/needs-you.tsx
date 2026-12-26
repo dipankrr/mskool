@@ -10,7 +10,7 @@ import { dayShort } from "@/features/attendance/desk/shared";
 import { monthLong, paise, rupees, rupeesOf } from "@/features/fees/desk/format";
 import { Card, Skeleton, btn } from "@/features/fees/desk/ui";
 import { errorMessage } from "@/lib/errors";
-import { ALONE, trpc } from "@/lib/trpc/client";
+import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { AreaIcon, Blank, Head, type Hue, type Icon } from "./bits";
@@ -47,7 +47,7 @@ function useTasks(): { tasks: Task[]; loading: boolean } {
   const timetable = useTimetableDay();
   const fees = useFees();
   const exams = useExams();
-  const photos = trpc.student.photoCoverage.useQuery(args, { ...ALONE, enabled: ready && has("student:update"), staleTime: 60_000 });
+  const photos = trpc.student.photoCoverage.useQuery(args, { enabled: ready && has("student:update"), staleTime: 60_000 });
   const remind = trpc.deskReminders.attendance.useMutation();
   // Marks are only looked at for the exams whose marks are being entered or checked.
   const marking = (exams.data ?? []).filter((e) => e.status === "marks_entry" || (e.status === "under_verification" && e.publishedClasses < e.scheduledClasses)).slice(0, 4);

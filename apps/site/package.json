@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev --port 4321",
-    "build": "node scripts/icons.mjs --check && node scripts/indic-fonts.mjs --check && astro build",
+    "build": "node scripts/icons.mjs --check && node scripts/fonts.mjs --check && astro build",
     "preview": "astro preview --port 4321",
     "check-types": "astro-check",
     "og": "node og/render.mjs"

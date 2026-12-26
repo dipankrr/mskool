@@ -8,9 +8,9 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { monthLong, paise, rupees, rupeesOf, usePayrollScope, useSave, type DraftPerson, type PayDraft, type SlipLike } from "./data";
+import { monthLong, paise, plusMinus, rupees, rupeesOf, usePayrollScope, useSave, type DraftPerson, type PayDraft, type PayMonth, type SlipLike } from "./data";
 import { ReasonDialog } from "./dialogs";
-import { firstNames, readDays } from "./logic";
+import { firstNames, readDays, signed } from "./logic";
 import { grossOf, takenOf } from "./slip-lines";
 import { DeskDialog, Field, RupeeInput, Seg, btn, inputClass } from "./ui";
 
@@ -51,16 +51,16 @@ export function FinaliseDialog({ draft, names, slips, onClose }: { draft: PayDra
       onSubmit={() => void save(() => finalise.mutateAsync({ ...scope, month: draft.month, people: draft.ready, net: draft.net }), f.done(month))}
     >
       <div className="text-[13.5px]">
+        <div className="pb-2">
+          <span className="text-[12.5px] font-medium text-muted-foreground">{f.net}</span>
+          <b className="block font-heading text-[30px] leading-[1.15] font-medium tabular-nums">{rupees(draft.net)}</b>
+        </div>
         {rows.map(([label, value]) => (
-          <div key={label} className="flex justify-between gap-4 border-b py-2">
+          <div key={label} className="flex justify-between gap-4 border-t py-2">
             <span className="text-muted-foreground">{label}</span>
             <b className="font-semibold tabular-nums">{value}</b>
           </div>
         ))}
-        <div className="flex items-baseline justify-between gap-4 pt-2.5">
-          <span className="font-semibold">{f.net}</span>
-          <b className="font-heading text-2xl font-medium tabular-nums">{rupees(draft.net)}</b>
-        </div>
       </div>
       {held.length ? <p className="rounded-[10px] bg-caution-tint px-4 py-2.5 text-[13px]">{f.held(held.length, few.more ? c.pay.andMore(few.names, few.more) : few.names)}</p> : null}
       <div className="flex gap-3 rounded-[10px] bg-sunk px-4 py-3 text-[13px]">
@@ -74,15 +74,19 @@ export function FinaliseDialog({ draft, names, slips, onClose }: { draft: PayDra
   );
 }
 
-export function ReopenDialog({ month, onClose }: { month: string; onClose: () => void }) {
+/** Amounts typed by hand for this month stay in the next one, so fixing the month too would count them twice. */
+export function ReopenDialog({ month, next, nameOf, onClose }: { month: string; next: PayMonth["next"]; nameOf: (staffId: string) => string; onClose: () => void }) {
   const { scope } = usePayrollScope();
   const reopen = trpc.payroll.draft.reopen.useMutation();
   const { pending, save } = useSave(onClose);
   const name = monthLong(month);
+  const typed = (next?.lines ?? []).filter((l) => l.kind === "correction" && l.forMonth === month);
+  const list = typed.map((l) => `${nameOf(l.staffId)} ${plusMinus(signed(l.amount))}`).join(", ");
   return (
     <ReasonDialog
       title={c.reopen.title(name)}
       body={c.reopen.body}
+      warning={next && typed.length ? c.reopen.twice(monthLong(next.month), name, list) : null}
       placeholder={c.reopen.placeholder}
       confirm={c.run.reopen}
       pending={pending}
@@ -100,24 +104,25 @@ export function HoldDraftDialog({ staffId, name, month, onClose }: { staffId: st
 }
 
 /** A bonus or a one-time cut on this draft, or with `fixes`, a correction for a month that is already final. */
-export function LineDialog({ staffId, name, month, fixes, onClose }: { staffId: string; name: string; month: string; fixes?: string; onClose: () => void }) {
+export function LineDialog({ staffId, name, month, fixes, start, onClose }: { staffId: string; name: string; month: string; fixes?: string; start?: { label: string; direction: "add" | "cut"; amount: bigint }; onClose: () => void }) {
   const { scope } = usePayrollScope();
   const add = trpc.payroll.draft.addLine.useMutation();
   const { pending, save } = useSave(onClose);
-  const [label, setLabel] = useState("");
-  const [direction, setDirection] = useState<"add" | "cut">("add");
-  const [amount, setAmount] = useState("");
+  const [id] = useState(() => crypto.randomUUID());
+  const [label, setLabel] = useState(start?.label ?? "");
+  const [direction, setDirection] = useState<"add" | "cut">(start?.direction ?? "add");
+  const [amount, setAmount] = useState(start ? String(start.amount / 100n) : "");
   const l = c.line;
   const to = monthLong(month);
   return (
     <DeskDialog
       title={fixes ? l.fixTitle(to, name) : l.title}
       body={fixes ? l.fixSub(monthLong(fixes), to) : l.sub(name, to)}
-      confirm={fixes ? c.run.panel.addTo(to) : l.save}
+      confirm={l.save}
       pending={pending}
       disabled={label.trim().length < 2 || paise(amount || "0") <= 0n}
       onClose={onClose}
-      onSubmit={() => void save(() => add.mutateAsync({ ...scope, staffId, month, label: label.trim(), direction, amount, ...(fixes ? { forMonth: fixes } : {}) }), fixes ? l.fixDone(to) : l.done)}
+      onSubmit={() => void save(() => add.mutateAsync({ ...scope, id, staffId, month, label: label.trim(), direction, amount, ...(fixes ? { forMonth: fixes, days: Boolean(start) } : {}) }), fixes ? l.fixDone(to) : l.done)}
     >
       <Field label={fixes ? l.why : l.what}>
         <input autoFocus className={inputClass} value={label} maxLength={60} placeholder={fixes ? l.whyPlaceholder : l.placeholder} onChange={(e) => setLabel(e.target.value)} />

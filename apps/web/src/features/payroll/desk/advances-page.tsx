@@ -8,7 +8,7 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { byId, longDate, monthLong, paise, rupees, rupeesOf, shortDate, usePayrollScope, type PayAdvance } from "./data";
+import { byId, longDate, monthLong, paise, rupees, rupeesOf, sameNames, shortDate, usePayrollScope, type PayAdvance, type PayPerson } from "./data";
 import { CashBackDialog, CloseAdvanceDialog, EditAdvanceDialog, GiveAdvanceDialog } from "./dialogs";
 import { sum } from "./logic";
 import { PayrollReady, type ReadyInfo } from "./ready";
@@ -41,13 +41,14 @@ function AdvancesBody({ info }: { info: ReadyInfo }) {
   const shown = view === "open" ? owing : all;
   const total = sum(all.map((a) => a.owed));
   const nextMonth = data?.nextMonth ?? info.nextMonth.month;
+  const twins = sameNames([...new Set(all.map((a) => a.staffId))].flatMap((id): PayPerson | never[] => people.get(id) ?? []));
   const name = (a: PayAdvance) => people.get(a.staffId)?.name ?? "";
 
   return (
     <div className="pb-12">
       <PageHead
         title={t.title}
-        sub={data ? (total > 0n ? t.sub(rupeesOf(total)) : t.subNone) : " "}
+        sub={data ? (total > 0n ? t.sub(rupeesOf(total)) : shown.length ? t.subNone : undefined) : " "}
         right={
           can.manage && data ? (
             <button type="button" className={btn.pri} onClick={() => setOpen({ kind: "give" })}>
@@ -79,13 +80,12 @@ function AdvancesBody({ info }: { info: ReadyInfo }) {
       ) : (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[920px] border-separate border-spacing-0 text-[13.5px]">
+            <table className="w-full min-w-[820px] border-separate border-spacing-0 text-[13.5px]">
               <thead>
                 <tr>
                   <th className={cn(th, "pl-[18px]")}>{t.cols.person}</th>
                   <th className={th}>{t.cols.given}</th>
-                  <th className={cn(th, "text-right")}>{t.cols.amount}</th>
-                  <th className={cn(th, "pl-8")}>{t.cols.back}</th>
+                  <th className={th}>{t.cols.back}</th>
                   <th className={cn(th, "text-right")}>{t.cols.next}</th>
                   <th className={cn(th, "text-right")}>{t.cols.owed}</th>
                   <th className={cn(th, "w-12")} />
@@ -93,7 +93,7 @@ function AdvancesBody({ info }: { info: ReadyInfo }) {
               </thead>
               <tbody>
                 {!data ? (
-                  <TableSkeleton cols={7} rows={4} />
+                  <TableSkeleton cols={6} rows={4} />
                 ) : (
                   shown.map((a) => {
                     const person = people.get(a.staffId);
@@ -103,30 +103,31 @@ function AdvancesBody({ info }: { info: ReadyInfo }) {
                     const line = backLine(a);
                     return (
                       <tr key={a.id}>
-                        <td className={cn(td, "pl-[18px]")}>{person ? <PersonCell person={person} /> : null}</td>
+                        <td className={cn(td, "pl-[18px]")}>{person ? <PersonCell person={person} twin={twins.has(person.staffId)} /> : null}</td>
                         <td className={td}>
                           {a.beforeMskool ? t.before : longDate(a.givenOn)}
                           {a.reason ? <span className="block max-w-[200px] truncate text-xs text-muted-foreground">{a.reason}</span> : null}
                         </td>
-                        <td className={cn(td, "text-right font-semibold tabular-nums")}>{rupees(a.amount)}</td>
-                        <td className={cn(td, "pl-8")}>
+                        <td className={td}>
                           <span className="flex items-center gap-2.5">
                             <span className="h-1.5 w-[110px] overflow-hidden rounded-full bg-neutral-tint" aria-hidden>
                               <i className="block h-full rounded-full bg-primary" style={{ width: `${share}%` }} />
                             </span>
-                            <span className="tabular-nums">{rupeesOf(back)}</span>
+                            <span className="tabular-nums">{t.backOf(rupeesOf(back), rupees(a.amount))}</span>
                           </span>
                           <span className="block max-w-[240px] truncate text-xs text-muted-foreground" title={line}>
                             {line || t.none}
                           </span>
                         </td>
                         <td className={cn(td, "text-right")}>
-                          {left > 0n ? (
+                          {left === 0n ? null : person?.leftOn ? (
+                            <span className="text-faint">{c.nothing}</span>
+                          ) : (
                             <>
-                              <span className="tabular-nums">{rupees(a.monthly)}</span>
-                              {a.takeBackFrom > nextMonth ? <span className="block text-xs text-muted-foreground">{t.startsWith(monthLong(a.takeBackFrom))}</span> : null}
+                              <span className="tabular-nums">{rupeesOf(left < paise(a.monthly) ? left : paise(a.monthly))}</span>
+                              <span className="block text-xs text-muted-foreground">{t.monthPay(monthLong(a.takeBackFrom > nextMonth ? a.takeBackFrom : nextMonth))}</span>
                             </>
-                          ) : null}
+                          )}
                         </td>
                         <td className={cn(td, "text-right")}>
                           {left > 0n ? (

@@ -124,5 +124,77 @@ export const publishTimetableSchema = z.object({
 export type PublishTimetableInput = z.infer<typeof publishTimetableSchema>;
 export const publishTimetableResultSchema = z.object({ version: timetableVersionSchema, assigned: z.number().int(), ended: z.number().int() });
 
+// ── One-day cover (ADR-109) ────────────────────────────────────────────────
+
+const awayPart = z.enum(["day", "first", "second"]);
+
+/** A day's covers as everyone who can read the timetable sees them. */
+export const timetableCoverSchema = z.object({
+  date: isoDate,
+  ownerId: z.uuid(),
+  period,
+  awayId: z.uuid(),
+  awayName: z.string(),
+  staffId: z.uuid(),
+  staffName: z.string(),
+});
+export type TimetableCover = z.infer<typeof timetableCoverSchema>;
+
+export const coverLessonSchema = z.object({
+  /** Names the lesson when setting its cover. A joint lesson is named by its first class. */
+  ownerId: z.uuid(),
+  period,
+  a: z.number().int(),
+  b: z.number().int(),
+  where: z.string(),
+  what: z.string(),
+  /** The other teacher of a shared lesson, who is there: nobody else is needed. */
+  withName: z.string().nullable(),
+  cover: z.object({ staffId: z.uuid(), name: z.string() }).nullable(),
+  suggest: z.uuid().nullable(),
+  /** Who has no lesson then, best first. */
+  free: z.array(z.object({ staffId: z.uuid(), today: z.number().int(), between: z.boolean(), knowsClass: z.boolean(), knowsSubject: z.boolean() })),
+});
+export type CoverLesson = z.infer<typeof coverLessonSchema>;
+
+export const coverDaySchema = z.object({
+  date: isoDate,
+  /** A published timetable is running on this date. */
+  published: z.boolean(),
+  /** The school is closed that day. */
+  closed: z.object({ reason: z.string().nullable() }).nullable(),
+  /** False when the caller may not see who is absent, so has to say it. */
+  seesAway: z.boolean(),
+  people: z.array(
+    z.object({
+      staffId: z.uuid(),
+      name: z.string(),
+      part: awayPart,
+      /** `picked`: the office named them here; nothing else says they are away. */
+      why: z.enum(["absent", "leave", "picked"]),
+      lessons: z.array(coverLessonSchema),
+    }),
+  ),
+  /** Everyone who teaches here: names for the lists, and who else can be named as away. */
+  teachers: z.array(z.object({ staffId: z.uuid(), name: z.string(), lessons: z.number().int(), covers: z.number().int() })),
+});
+export type CoverDay = z.infer<typeof coverDaySchema>;
+
+export const coverDayInputSchema = z.object({
+  academicYearId: z.uuid(),
+  date: isoDate,
+  /** Away by the office's word, though attendance and leave don't say so. */
+  alsoAway: z.array(z.uuid()).max(30).default([]),
+});
+export type CoverDayInput = z.infer<typeof coverDayInputSchema>;
+
+export const setCoversSchema = z.object({
+  academicYearId: z.uuid(),
+  date: isoDate,
+  /** Null takes the cover back. */
+  items: z.array(z.object({ ownerId: z.uuid(), period, awayId: z.uuid(), staffId: z.uuid().nullable() })).min(1).max(200),
+});
+export type SetCoversInput = z.infer<typeof setCoversSchema>;
+
 /** How many running periods an assignment has, asked before it is ended in Teaching. */
 export const timetableUsageSchema = z.object({ periods: z.number().int() });

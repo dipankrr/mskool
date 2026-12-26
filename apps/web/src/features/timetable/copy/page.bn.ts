@@ -7,6 +7,7 @@ export const pageCopyBn: Translation<PageCopy> = {
   byClass: "ক্লাস ধরে",
   byTeacher: "টিচার ধরে",
   wholeSchool: "পুরো স্কুল",
+  cover: "বদলি ক্লাস",
   timings: "স্কুলের সময়",
   print: "প্রিন্ট",
   undo: "আগের মতো (Ctrl Z)",

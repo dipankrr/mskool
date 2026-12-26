@@ -27,6 +27,7 @@ import {
   type TimetableLesson,
   type TimetableSetup,
 } from "@repo/contracts/timetable";
+import { applyCovers } from "@repo/contracts/timetable-cover";
 import { db } from "@repo/db";
 import {
   classes,
@@ -44,6 +45,7 @@ import { and, asc, eq, gt, inArray, isNotNull, isNull, notInArray, or, sql } fro
 
 import { assignmentAccessService, assignmentIsCurrent, todayUtc } from "./assignment-access.service";
 import { assignmentService } from "./assignment.service";
+import { coversOn } from "./timetable-cover.service";
 import { todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
 import {
@@ -208,6 +210,7 @@ export class TimetableService {
    * Who has each section's first period on a date, from the version running
    * then: who marks attendance when the school takes that from the timetable
    * (ADR-105). `every` asks for everyone with a period that day instead.
+   * Whoever covers a period for the day has it.
    */
   async firstTeachersOn(b: Branch, sectionIds: string[], date: string, every = false): Promise<Map<string, string[]>> {
     const out = new Map<string, string[]>();
@@ -220,7 +223,12 @@ export class TimetableService {
       const ids = rows.filter((r) => r.academicYearId === yearId).map((r) => r.id);
       const running = await runningOn(db, b, yearId, date);
       const setup = running?.setup ?? EMPTY_SETUP;
-      const lessons = await lessonsOf(db, b, running, eq(L.weekday, weekdayOf(date)), ownedBy(ownersOn(setup, ids, date)));
+      const weekday = weekdayOf(date);
+      const [plain, covers] = await Promise.all([
+        lessonsOf(db, b, running, eq(L.weekday, weekday), ownedBy(ownersOn(setup, ids, date))),
+        coversOn(db, b, yearId, date),
+      ]);
+      const lessons = applyCovers(plain, covers, weekday);
       for (const id of ids) out.set(id, (every ? dayTeachers : firstTeachers)(setup, lessons, id, date));
     }
     return out;

@@ -136,6 +136,8 @@ export const homeCopyBn: Translation<HomeCopyEn> = {
     free: "ফাঁকা",
     nobody: "টিচার নেই",
     away: "আসেননি",
+    inPlace: (name) => `${name}-এর বদলে`,
+    cover: "অন্য কাউকে দিন",
     section: "সেকশন",
     mixed: "কিছু সেকশনের টাইম আলাদা। এখানে বেশিরভাগ সেকশনের টাইম দেখানো হয়েছে, প্রতিটা সেকশনের ক্লাস ঘড়ির সময় ধরে দেখায়।",
     awayCount: (n) => `${n} টি পিরিয়ডে টিচার আসেননি`,

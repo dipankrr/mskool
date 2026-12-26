@@ -51,6 +51,7 @@ const shellCopyEn = {
     classes: "Classes",
     subjects: "Subjects",
     timetable: "Timetable",
+    cover: "Cover",
     teaching: "Teaching",
     terms: "Terms",
     idCards: "ID cards",

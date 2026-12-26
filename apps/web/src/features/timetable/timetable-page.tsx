@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangleIcon, CheckIcon, ClockIcon, CloudOffIcon, PrinterIcon, Redo2Icon, Undo2Icon } from "lucide-react";
+import { AlertTriangleIcon, ArrowLeftRightIcon, CheckIcon, ClockIcon, CloudOffIcon, PrinterIcon, Redo2Icon, Undo2Icon } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -151,6 +151,7 @@ export function TimetableDesk({ model }: { model: TimetableModel }) {
                     <button type="button" className={btn.sec} onClick={() => setDialog({ kind: "timings" })}><ClockIcon />{c.timings}</button>
                   </>
                 ) : null}
+                {canEdit && bundle.live ? <Link href="/timetable/cover" className={btn.sec}><ArrowLeftRightIcon />{c.cover}</Link> : null}
                 {started && view !== "school" ? <button type="button" className={btn.sec} onClick={() => window.print()}><PrinterIcon />{c.print}</button> : null}
                 {canEdit && started ? (
                   <button type="button" className={btn.pri} disabled={!save.dirty} onClick={() => setDialog({ kind: "publish" })}>{bundle.live || upcoming ? c.publishChanges : c.publish}</button>

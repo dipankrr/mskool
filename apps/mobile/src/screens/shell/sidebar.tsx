@@ -26,6 +26,7 @@ import {
 } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { copy } from "../../lib/copy";
+import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, motion, radius, spacing, touch } from "../../theme/tokens";
 import { buildNav, itemForPath, searchNav } from "./nav";
@@ -77,12 +78,17 @@ function Panel({ onClose, onGo }: { onClose: () => void; onGo: GoTo }) {
   const width = Math.min(MAX_WIDTH, Math.round(screenWidth * 0.86));
   const pathname = usePathname();
   const { has } = usePermissions();
-  const { academicYear, branches, schoolId } = useActiveContext();
+  const { academicYear, branches, organizationId, schoolId } = useActiveContext();
   const logo = branches.find((b) => b.id === schoolId)?.logo;
   const organizationName = useActiveOrganizationName();
   const branchName = useActiveBranchName();
 
-  const groups = useMemo(() => buildNav(has), [has]);
+  // Their own attendance and salary: the same reads, and the same rule, as the account sheet.
+  const mine = { organizationId: organizationId ?? "" };
+  const asked = { enabled: Boolean(organizationId), staleTime: 300_000, retry: false };
+  const attendance = Boolean(trpc.staffAttendance.my.today.useQuery(mine, asked).data);
+  const salary = Boolean(trpc.payroll.my.slips.useQuery(mine, asked).data);
+  const groups = useMemo(() => buildNav(has, { attendance, salary }), [has, attendance, salary]);
   const here = itemForPath(groups, pathname);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(here ? [here] : []));
   const [query, setQuery] = useState("");

@@ -23,6 +23,7 @@ import { formatShortWeekday } from "../../lib/format";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily } from "../../theme/tokens";
+import { boardOn, useCovers } from "./covers";
 import { lessonsOfTeacher, openAt, schoolDays, weekDates, type Who } from "./logic";
 import { DoneSheet, PeriodSheet, ReviewSheet, SubjectSheet, TeacherSheet, WhoSheet, type Sheet, type SheetProps } from "./sheets";
 import { timetableCopy as c } from "./timetable-copy";
@@ -120,6 +121,11 @@ function Timetable({ model, ids, now }: { model: Model; ids: { organizationId: s
   // Before today only the week's own dates pass by: the grid running from today on is the one to show.
   const date = shown < board.from ? board.from : shown;
   const dayNow = weekday === todayWd ? minute : null;
+  // One day's list is that day as it really is, with whoever covers for someone away.
+  const span = [...dates.values()].sort();
+  const covers = useCovers(ids, span[0]!, span.at(-1)!).data;
+  const dayModel = useMemo(() => ({ ...model, board: boardOn(board, covers ?? [], shown) }), [model, board, covers, shown]);
+  const coverFor = useMemo(() => new Map((covers ?? []).filter((x) => x.date === shown).map((x) => [`${keyOf(x.ownerId, weekday, x.period)}|${x.staffId}`, x])), [covers, shown, weekday]);
   const [at, setAt] = useState(() => openAt(board, date, weekday, dayNow));
   const nowAt = useMemo(() => {
     if (minute === null) return null;
@@ -355,7 +361,7 @@ function Timetable({ model, ids, now }: { model: Model; ids: { organizationId: s
         {!swap && later ? <View style={styles.off}><AppIcon name="calendar" size={18} color="#3730A3" /><ThemedText style={styles.offText}>{c.startsLater(later)}</ThemedText></View> : null}
         {who.kind === "school" && !swap ? (
           <SchoolView
-            model={model}
+            model={dayModel}
             date={date}
             weekday={weekday}
             now={dayNow}
@@ -373,7 +379,7 @@ function Timetable({ model, ids, now }: { model: Model; ids: { organizationId: s
         ) : who.kind !== "school" ? (
           <SwipeDays onSwipe={swipe}>
             <View style={{ minHeight: height * 0.6 }}>
-              <DayList key={`${who.id}${weekday}`} model={model} who={who} date={date} weekday={weekday} now={dayNow} pop={pop} onOpen={openKey} onNowAt={land} />
+              <DayList key={`${who.id}${weekday}`} model={dayModel} covers={coverFor} who={who} date={date} weekday={weekday} now={dayNow} pop={pop} onOpen={openKey} onNowAt={land} />
             </View>
           </SwipeDays>
         ) : null}
@@ -408,7 +414,7 @@ function Timetable({ model, ids, now }: { model: Model; ids: { organizationId: s
       <BottomSheetModal ref={ref} enablePanDownToClose onDismiss={() => setSheet(null)} backgroundStyle={{ backgroundColor: colors.surface }} handleIndicatorStyle={{ backgroundColor: colors.grabber }}>
         <SheetScrollView key={sheet?.is ?? "none"} opensAt={0.8} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + 22 }}>
           {sheet?.is === "who" ? <WhoSheet {...props} who={who} /> : null}
-          {sheet?.is === "period" ? <PeriodSheet {...props} sheetKey={sheet.key} onSwap={startSwap} /> : null}
+          {sheet?.is === "period" ? <PeriodSheet {...props} model={canEdit || view === "week" ? model : dayModel} coverDate={view === "day" && shown >= now.date && inSession ? shown : now.date} covers={covers ?? []} sheetKey={sheet.key} onSwap={startSwap} /> : null}
           {sheet?.is === "teacher" ? <TeacherSheet {...props} sheetKey={sheet.key} all={sheet.all} /> : null}
           {sheet?.is === "subject" ? <SubjectSheet {...props} sheetKey={sheet.key} /> : null}
           {sheet?.is === "review" ? <ReviewSheet {...props} ids={ids} /> : null}
@@ -448,7 +454,7 @@ const styles = StyleSheet.create({
   troubleText: { flex: 1, fontSize: 14, lineHeight: 19, color: "#FFFFFF" },
   troubleGo: { height: 40, borderRadius: 99, paddingHorizontal: 14, justifyContent: "center", backgroundColor: "#FFFFFF" },
   troubleGoText: { fontSize: 14, color: colors.tone.critical.fg, ...semibold },
-  bar: { position: "absolute", left: 16, right: 16, minHeight: 62, borderRadius: 20, backgroundColor: BLUE, flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 18, paddingRight: 9, paddingVertical: 8, boxShadow: "0 14px 30px -8px rgba(29, 99, 199, 0.6)" },
+  bar: { position: "absolute", left: 16, right: 16, minHeight: 62, borderRadius: 20, backgroundColor: BLUE, flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 18, paddingRight: 9, paddingVertical: 8 },
   barTitle: { color: "#FFFFFF", fontSize: 16, lineHeight: 20, ...semibold },
   barText: { color: "rgba(255, 255, 255, 0.9)", fontSize: 13, lineHeight: 17 },
   barGo: { height: 44, borderRadius: 99, paddingHorizontal: 18, justifyContent: "center", backgroundColor: "#FFFFFF" },

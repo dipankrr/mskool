@@ -15,7 +15,7 @@ import { payrollCopy as c } from "./copy";
 import { monthAndYear, useDocument, usePayScope } from "./data";
 import type { MySalary } from "./data";
 import { ZERO, noteLine, paise, rupees } from "./logic";
-import { HeroGo, MoneyEnd, MoneyHero } from "./parts";
+import { AmountGo, MoneyEnd, Amount } from "./parts";
 import { SlipLines } from "./slip";
 
 const t = c.mine;
@@ -75,7 +75,7 @@ export function MySalaryScreen() {
                     leading={<Tile icon={m.slip ? "document" : "clock"} hue={colors.tone.neutral} />}
                     title={monthAndYear(m.month)}
                     sub={noteOf(m)}
-                    right={m.slip ? <MoneyEnd amount={rupees(m.slip.net)} word={paise(m.slip.left) > ZERO ? c.status.part(rupees(m.slip.left)) : null} tone={dueWord} /> : null}
+                    right={m.slip ? <MoneyEnd amount={rupees(m.slip.net)} word={paise(m.slip.left) <= ZERO ? null : paise(m.slip.paid) > ZERO ? c.status.part(rupees(m.slip.left)) : t.notPaid} tone={dueWord} /> : null}
                     onPress={m.slip ? () => setOpen(m) : undefined}
                     testID={`my-${m.month}`}
                   />
@@ -110,25 +110,24 @@ function Newest({ month, onOpen }: { month: MyMonth; onOpen: () => void }) {
   const payments = counted(month);
   const last = payments[0];
   const partly = paise(slip.paid) > ZERO && paise(slip.left) > ZERO;
+  const nonePaid = paise(slip.paid) <= ZERO && paise(slip.left) > ZERO;
   return (
-    <MoneyHero
-      kicker={monthOnly(month.month)}
+    <Amount
+      label={`${monthOnly(month.month)} pay`}
       value={rupees(slip.net)}
-      sub={[noteOf(month), paise(slip.left) <= ZERO && last ? t.paidOn(dayShort(last.paidOn), c.modeShort[last.mode].toLowerCase()) : null].filter(Boolean).join(" · ")}
-      figures={
+      sub={[noteOf(month), paise(slip.left) <= ZERO && last ? t.paidOn(dayShort(last.paidOn), c.modeShort[last.mode].toLowerCase()) : nonePaid ? t.notPaid : null].filter(Boolean).join(" · ")}
+      rows={
         partly
           ? [
               { key: "paid", value: rupees(slip.paid), label: t.paid },
-              { key: "left", value: rupees(slip.left), label: t.toCome },
+              { key: "left", value: rupees(slip.left), label: t.toCome, tone: "due" },
             ]
-          : paise(slip.left) > ZERO
-            ? [{ key: "left", value: rupees(slip.left), label: t.toCome }]
-            : []
+          : []
       }
       testID="my-newest"
     >
-      <HeroGo title={t.open} onPress={onOpen} testID="my-open" />
-    </MoneyHero>
+      <AmountGo title={t.open} onPress={onOpen} testID="my-open" />
+    </Amount>
   );
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronRightIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -7,7 +8,7 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { byId, longDate, paise, rupees, rupeesOf, usePayrollScope, type PayPerson } from "./data";
+import { byId, longDate, paise, rupees, rupeesOf, sameNames, usePayrollScope, type PayPerson } from "./data";
 import { SalaryDialog } from "./dialogs";
 import { sum } from "./logic";
 import { PayrollReady, type ReadyInfo } from "./ready";
@@ -39,13 +40,23 @@ function SalariesBody({ info }: { info: ReadyInfo }) {
   const set = working.length - missing.length;
   const sub = paidHere.some((s) => s!.payKind === "daily") ? t.subDaily(set, working.length, total) : t.sub(set, working.length, total);
   const q = query.trim().toLowerCase();
-  const shown = (only === "notSet" ? missing : showLeft ? (data?.people ?? []) : working).filter((p) => p.name.toLowerCase().includes(q));
+  const listed = showLeft ? (data?.people ?? []) : working;
+  const isMissing = new Set(missing.map((p) => p.staffId));
+  const twins = sameNames(listed);
+  // People with no salary come first: they are the ones waiting for somebody.
+  const shown = (only === "notSet" ? missing : [...missing, ...listed.filter((p) => !isMissing.has(p.staffId))]).filter((p) => p.name.toLowerCase().includes(q));
+  // A deduction nobody has gets no column, and without deductions the usual pay is just the salary.
+  const paid = listed.flatMap((p) => current.get(p.staffId) ?? []).filter((s) => s.payKind !== "none");
+  const has = { pf: paid.some((s) => paise(s.pf) > 0n), tax: paid.some((s) => paise(s.professionalTax) > 0n), other: paid.some((s) => sum([s.esi, s.tds]) > 0n) };
+  const usual = has.pf || has.tax || has.other;
+  const cuts = Number(has.pf) + Number(has.tax) + Number(has.other) + Number(usual);
+  const cols = 5 + cuts;
   const left = (data?.people.length ?? 0) - working.length;
 
   return (
     <div className="pb-12">
       <PageHead title={t.title} sub={data ? sub : " "} />
-      <div className="mb-3 flex items-center gap-3">
+      <div className="mb-3 flex flex-wrap items-center gap-3">
         {missing.length || only === "notSet" ? (
           <Seg
             value={only}
@@ -67,25 +78,26 @@ function SalariesBody({ info }: { info: ReadyInfo }) {
       </div>
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[960px] border-separate border-spacing-0 text-[13.5px]">
+          <table className="w-full border-separate border-spacing-0 text-[13.5px]" style={{ minWidth: 660 + cuts * 90 }}>
             <thead>
               <tr>
                 <th className={cn(th, "pl-[18px]")}>{t.cols.person}</th>
                 <th className={th}>{t.cols.group}</th>
                 <th className={cn(th, "text-right")}>{t.cols.salary}</th>
                 <th className={th}>{t.cols.since}</th>
-                <th className={cn(th, "text-right")}>{t.cols.pf}</th>
-                <th className={cn(th, "text-right")}>{t.cols.tax}</th>
-                <th className={cn(th, "text-right")}>{t.cols.other}</th>
-                <th className={cn(th, "pr-[18px] text-right")}>{t.cols.usual}</th>
+                {has.pf ? <th className={cn(th, "text-right")}>{t.cols.pf}</th> : null}
+                {has.tax ? <th className={cn(th, "text-right")}>{t.cols.tax}</th> : null}
+                {has.other ? <th className={cn(th, "text-right")}>{t.cols.other}</th> : null}
+                {usual ? <th className={cn(th, "text-right")}>{t.cols.usual}</th> : null}
+                <th className={cn(th, "w-32")} />
               </tr>
             </thead>
             <tbody>
               {!data ? (
-                <TableSkeleton cols={8} />
+                <TableSkeleton cols={cols} />
               ) : shown.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">
+                  <td colSpan={cols} className="px-4 py-12 text-center text-muted-foreground">
                     {data.people.length ? t.empty : t.noStaff}
                   </td>
                 </tr>
@@ -94,11 +106,12 @@ function SalariesBody({ info }: { info: ReadyInfo }) {
                   const s = current.get(p.staffId);
                   const soon = upcoming.get(p.staffId);
                   const other = s ? sum([s.esi, s.tds]) : 0n;
-                  const cuts = s ? sum([s.pf, s.esi, s.professionalTax, s.tds]) : 0n;
+                  const cut = s ? sum([s.pf, s.esi, s.professionalTax, s.tds]) : 0n;
+                  const opens = rowOpens(() => router.push(`/payroll/salaries/${p.staffId}`));
                   return (
-                    <tr key={p.staffId} {...rowOpens(() => router.push(`/payroll/salaries/${p.staffId}`))}>
+                    <tr key={p.staffId} {...opens} className={cn("group", opens.className)}>
                       <td className={cn(td, "pl-[18px]")}>
-                        <PersonCell person={p} />
+                        <PersonCell person={p} twin={twins.has(p.staffId)} />
                       </td>
                       <td className={td}>
                         <Tag tone="neu" className={p.teaching ? "bg-area-staff-tint text-area-staff" : "bg-area-students-tint text-area-students"}>
@@ -121,20 +134,23 @@ function SalariesBody({ info }: { info: ReadyInfo }) {
                       <td className={cn(td, "text-muted-foreground")}>{s ? longDate(s.effectiveFrom) : null}</td>
                       {s && s.payKind !== "none" ? (
                         <>
-                          <td className={cn(td, "text-right tabular-nums")}>{orDash(s.pf)}</td>
-                          <td className={cn(td, "text-right tabular-nums")}>{orDash(s.professionalTax)}</td>
-                          <td className={cn(td, "text-right tabular-nums")}>{other > 0n ? rupeesOf(other) : c.nothing}</td>
-                          <td className={cn(td, "pr-[18px] text-right font-semibold tabular-nums")}>{s.payKind === "monthly" ? rupeesOf(paise(s.amount) - cuts) : c.nothing}</td>
+                          {has.pf ? <td className={cn(td, "text-right tabular-nums")}>{orDash(s.pf)}</td> : null}
+                          {has.tax ? <td className={cn(td, "text-right tabular-nums")}>{orDash(s.professionalTax)}</td> : null}
+                          {has.other ? <td className={cn(td, "text-right tabular-nums")}>{other > 0n ? rupeesOf(other) : c.nothing}</td> : null}
+                          {usual ? <td className={cn(td, "text-right font-semibold tabular-nums")}>{s.payKind === "monthly" ? rupeesOf(paise(s.amount) - cut) : c.nothing}</td> : null}
                         </>
-                      ) : (
-                        <td className={cn(td, "pr-[18px] text-right")} colSpan={4}>
-                          {!s && !soon && can.manage && !isLocked(p) && !p.leftOn ? (
-                            <button type="button" className={cn(btn.pri, "h-[30px] rounded-lg px-2.5 text-[12.5px]")} onClick={() => setSetting(p)}>
-                              {t.set}
-                            </button>
-                          ) : null}
-                        </td>
-                      )}
+                      ) : cuts ? (
+                        <td className={td} colSpan={cuts} />
+                      ) : null}
+                      <td className={cn(td, "pr-3.5 text-right")}>
+                        {!s && !soon && can.manage && !isLocked(p) && !p.leftOn ? (
+                          <button type="button" className={cn(btn.pri, "h-[30px] rounded-lg px-2.5 text-[12.5px]")} aria-label={`${t.set}: ${p.name}`} onClick={() => setSetting(p)}>
+                            {t.set}
+                          </button>
+                        ) : (
+                          <ChevronRightIcon className="ml-auto size-4 text-faint group-hover:text-foreground" aria-hidden />
+                        )}
+                      </td>
                     </tr>
                   );
                 })
@@ -143,6 +159,7 @@ function SalariesBody({ info }: { info: ReadyInfo }) {
           </table>
         </div>
       </Card>
+      {shown.length ? <p className="mt-3 text-[12.5px] text-muted-foreground">{can.manage ? t.foot : t.footRead}</p> : null}
       {setting ? <SalaryDialog person={setting} current={null} latestMonth={info.latestMonth} today={info.today} onClose={() => setSetting(null)} /> : null}
     </div>
   );

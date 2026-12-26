@@ -4,6 +4,7 @@ import { todayInIst } from "./enrollment-status";
 import { fromCents, toCents } from "./fees-maths";
 import { feesBillingService, lockSessionRow } from "./fees-billing.service";
 import { clearMarkerDays } from "./attendance-markers.service";
+import { clearCoverDays } from "./timetable-cover.service";
 import { refuse } from "./service-error";
 import { scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
 import { db } from "@repo/db";
@@ -333,6 +334,7 @@ export class FeesSessionService {
         .set({ status: "closed", closedAt: sql`now()`, closedBy: actorId })
         .where(eq(academicYears.id, year.id));
       await clearMarkerDays(tx, scope.organizationId, year.id);
+      await clearCoverDays(tx, scope.organizationId, year.id);
 
       return {
         carriedCount,

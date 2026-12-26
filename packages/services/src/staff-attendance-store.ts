@@ -17,10 +17,11 @@ import {
 } from "@repo/db/schema";
 import { and, asc, between, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 
-import { datesBetween } from "./calendar-tools";
+import { datesBetween, dayShift } from "./calendar-tools";
 import { todayInIst } from "./enrollment-status";
 import { inBranch, type Branch, type Reader, type Tx } from "./payroll-store";
 import { refuse } from "./service-error";
+import { breaksOf, suspendedOn, type Breaks } from "./staff-breaks";
 import {
   PersonDays,
   groupOn,
@@ -69,11 +70,7 @@ export async function closedMonths(tx: Reader, b: Branch): Promise<ReadonlySet<s
 const MONTH = new Intl.DateTimeFormat("en-IN", { month: "long", timeZone: "UTC" });
 export const closedSaying = (date: string) => `${MONTH.format(new Date(`${date}T00:00:00Z`))}'s pay is final, so its attendance can't change.`;
 
-export const dayShift = (date: string, by: number): string => {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + by);
-  return d.toISOString().slice(0, 10);
-};
+export { dayShift };
 
 export async function attendanceSettings(tx: Reader, b: Branch) {
   const [row] = await tx
@@ -133,12 +130,12 @@ export type BookPerson = Person & {
   employeeCode: string;
   designation: string | null;
   isMe: boolean;
-  /** Suspended people aren't on the marking list (A14). */
-  suspended: boolean;
+  /** Suspended people aren't on the marking list for those days (A14). */
+  suspensions: Breaks["suspensions"];
   recordSaysAway: boolean;
 };
 
-async function peopleIn(tx: Reader, b: Branch, userId: string, staffIds?: readonly string[]) {
+async function peopleIn(tx: Reader, b: Branch, userId: string, staffIds?: readonly string[], movedToo = false) {
   const rows = await tx
     .select({
       staffId: staff.id,
@@ -156,14 +153,16 @@ async function peopleIn(tx: Reader, b: Branch, userId: string, staffIds?: readon
     .from(staff)
     .where(
       and(
-        inBranch(staff, b),
+        movedToo ? eq(staff.organizationId, b.organizationId) : inBranch(staff, b),
         // Someone marked as left with no date can't be placed on any day.
         or(isNotNull(staff.dateOfLeaving), sql`${staff.status} not in ('resigned', 'retired', 'terminated')`),
         staffIds ? inArray(staff.id, [...staffIds]) : undefined,
       ),
     )
     .orderBy(asc(staff.firstName), asc(staff.lastName), asc(staff.id));
+  const breaks = await breaksOf(tx, b.organizationId, rows);
   return rows.map((r) => ({
+    ...breaks.get(r.staffId)!,
     staffId: r.staffId,
     name: [r.firstName, r.middleName, r.lastName].filter(Boolean).join(" "),
     employeeCode: r.employeeCode,
@@ -173,7 +172,6 @@ async function peopleIn(tx: Reader, b: Branch, userId: string, staffIds?: readon
     // A leaving date on someone who is back at work is from an earlier stay.
     leftOn: LEFT.includes(r.status) ? r.leftOn : null,
     isMe: r.userId !== null && r.userId === userId,
-    suspended: r.status === "suspended",
     recordSaysAway: r.status === "on_leave",
   }));
 }
@@ -238,14 +236,15 @@ function byStaff<T extends { staffId: string }>(rows: readonly T[]): Map<string,
 /**
  * Everything needed to answer for `from` to `to`. Leave, days off earned and
  * the days somebody turned up on leave are loaded from the start whatever the
- * range, because a balance is the sum of all of them.
+ * range, because a balance is the sum of all of them. `movedToo` is for payroll,
+ * which names the people it pays, one who moved to another branch among them.
  */
-export async function openBook(tx: Reader, b: Branch, userId: string, range: { from: string; to: string; staffIds?: readonly string[] }): Promise<Book> {
+export async function openBook(tx: Reader, b: Branch, userId: string, range: { from: string; to: string; staffIds?: readonly string[]; movedToo?: boolean }): Promise<Book> {
   const [settings, closed, typeRows, people] = await Promise.all([
     startedSettings(tx, b),
     closedMonths(tx, b),
     tx.select().from(staffLeaveTypes).where(eq(staffLeaveTypes.organizationId, b.organizationId)).orderBy(asc(staffLeaveTypes.position), asc(staffLeaveTypes.id)),
-    peopleIn(tx, b, userId, range.staffIds),
+    peopleIn(tx, b, userId, range.staffIds, range.staffIds && range.movedToo),
   ]);
   const ids = people.map((p) => p.staffId);
   type StaffColumn = typeof staffLeaves.staffId | typeof staffAttendanceMarks.staffId | typeof staffWorkProfiles.staffId | typeof staffLeaveBalances.staffId;
@@ -366,12 +365,11 @@ export function leftOn(book: Book, days: PersonDays, date: string) {
 /** Working days in the range with someone who has no mark, newest first (A2). */
 export function gapsIn(book: Book, from: string, to: string) {
   if (from > to) return [];
-  const people = book.people.filter((p) => !p.suspended);
   return datesBetween(from, to)
     // A change to the calendar can leave gaps in a month that is already final. There is nothing to do about them.
     .filter((date) => !book.closed(date))
     .reverse()
-    .map((date) => ({ date, names: people.filter((p) => book.of(p.staffId)!.state(date).kind === "unmarked").map((p) => p.name) }))
+    .map((date) => ({ date, names: book.people.filter((p) => !suspendedOn(p, date) && book.of(p.staffId)!.state(date).kind === "unmarked").map((p) => p.name) }))
     .filter((g) => g.names.length > 0);
 }
 

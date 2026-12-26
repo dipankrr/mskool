@@ -7,6 +7,7 @@ const pageCopyEn = {
   byClass: "By class",
   byTeacher: "By teacher",
   wholeSchool: "Whole school",
+  cover: "Cover",
   timings: "School timings",
   print: "Print",
   undo: "Undo (Ctrl Z)",

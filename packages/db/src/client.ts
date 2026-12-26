@@ -17,7 +17,7 @@ import * as schema from "./schema";
  * Cost: no statement reuse, so a little more planning work per query. Fine at
  * our scale, and unavoidable while we pool this way.
  */
-const queryClient = postgres(env.DATABASE_URL, { prepare: false, max: env.DB_POOL_MAX ?? 10 });
+const queryClient = postgres(env.DATABASE_URL, { prepare: false, max: env.DB_POOL_MAX ?? 20 });
 
 // `casing` must match drizzle.config.ts, or generated SQL and runtime
 // queries will disagree about column names.

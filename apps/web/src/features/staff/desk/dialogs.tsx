@@ -494,6 +494,9 @@ export function StatusDialog({ person, onClose, onLeave }: { person: Person; onC
   const [pick, setPick] = useState<Pick4>(now);
   const [until, setUntil] = useState(person.status === "on_leave" ? (person.statusUntil ?? "") : "");
   const [note, setNote] = useState(person.status === now ? (person.statusNote ?? "") : "");
+  const [from, setFrom] = useState(todayIst());
+  const suspending = pick === "suspended" && now !== "suspended";
+  const lifting = pick === "active" && now === "suspended";
   const [busy, setBusy] = useState(false);
   const args = { organizationId, schoolId: schoolId ?? undefined, id: person.id } as const;
 
@@ -514,11 +517,11 @@ export function StatusDialog({ person, onClose, onLeave }: { person: Person; onC
         await setLeave.mutateAsync({ ...args, data: { onLeave: true, until: until || null, note: note.trim() || null } });
       } else if (pick === "suspended") {
         if (now === "on_leave") await setLeave.mutateAsync({ ...args, data: { onLeave: false } });
-        await deactivate.mutateAsync({ ...args, data: { status: "suspended", note: note.trim() || null } });
+        await deactivate.mutateAsync({ ...args, data: { status: "suspended", note: note.trim() || null, ...(suspending ? { from } : {}) } });
       } else if (now === "on_leave") {
         await setLeave.mutateAsync({ ...args, data: { onLeave: false } });
       } else if (now === "suspended") {
-        await reactivate.mutateAsync(args);
+        await reactivate.mutateAsync({ ...args, data: { backOn: from } });
       }
       void refresh();
       toast.success(c.statusDialog.saved);
@@ -537,7 +540,7 @@ export function StatusDialog({ person, onClose, onLeave }: { person: Person; onC
       confirm={pick === "left" ? c.statusDialog.next : c.statusDialog.save}
       pending={busy}
       danger={pick === "left"}
-      disabled={pick === now && pick === "active"}
+      disabled={(pick === now && pick === "active") || ((suspending || lifting) && (!from || from > todayIst()))}
       onClose={onClose}
       onSubmit={() => void save()}
     >
@@ -571,6 +574,11 @@ export function StatusDialog({ person, onClose, onLeave }: { person: Person; onC
           <input type="date" className={inputClass} value={until} min={todayIst()} onChange={(e) => setUntil(e.target.value)} />
         </Field>
       ) : null}
+      {suspending || lifting ? (
+        <Field label={suspending ? c.statusDialog.from : c.statusDialog.lifted} hint={suspending ? c.statusDialog.fromHint : c.statusDialog.liftedHint}>
+          <input type="date" className={cn(inputClass, "w-[190px]")} value={from} max={todayIst()} onChange={(e) => setFrom(e.target.value)} />
+        </Field>
+      ) : null}
       {pick === "on_leave" || pick === "suspended" ? (
         <Field label={c.statusDialog.note}>
           <textarea className={cn(inputClass, "h-16 py-2")} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder={c.statusDialog.notePlaceholder} />
@@ -600,6 +608,7 @@ export function LeaveDialog({ person, onClose, onDone }: { person: Person; onClo
   const deactivate = trpc.staff.deactivate.useMutation();
   const assign = trpc.assignment.teacherAssignment.create.useMutation();
   const [reason, setReason] = useState<"resigned" | "retired" | "terminated">("resigned");
+  const [lastDay, setLastDay] = useState(todayIst());
   const [handover, setHandover] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
@@ -625,7 +634,7 @@ export function LeaveDialog({ person, onClose, onDone }: { person: Person; onClo
   async function confirm() {
     setBusy(true);
     try {
-      await deactivate.mutateAsync({ organizationId, schoolId: schoolId ?? undefined, id: person.id, data: { status: reason } });
+      await deactivate.mutateAsync({ organizationId, schoolId: schoolId ?? undefined, id: person.id, data: { status: reason, lastDay } });
       for (const slot of slots) {
         const next = handover[slot.key];
         if (!next || !schoolId) continue;
@@ -655,7 +664,7 @@ export function LeaveDialog({ person, onClose, onDone }: { person: Person; onClo
   }
 
   return (
-    <DeskDialog title={c.leave.title(person.firstName)} body={c.leave.body} confirm={c.leave.confirm(person.firstName)} danger pending={busy} wide onClose={onClose} onSubmit={() => void confirm()}>
+    <DeskDialog title={c.leave.title(person.firstName)} body={c.leave.body} confirm={c.leave.confirm(person.firstName)} danger pending={busy} disabled={!lastDay || lastDay > todayIst()} wide onClose={onClose} onSubmit={() => void confirm()}>
       <Field label={c.leave.reason}>
         <div className="flex gap-1.5">
           {(Object.keys(c.leave.reasons) as (keyof typeof c.leave.reasons)[]).map((r) => (
@@ -669,6 +678,9 @@ export function LeaveDialog({ person, onClose, onDone }: { person: Person; onClo
             </button>
           ))}
         </div>
+      </Field>
+      <Field label={c.leave.lastDay} hint={c.leave.lastDayHint}>
+        <input type="date" className={cn(inputClass, "w-[190px]")} value={lastDay} max={todayIst()} onChange={(e) => setLastDay(e.target.value)} />
       </Field>
       <div className="grid gap-2">
         <div>
@@ -713,22 +725,47 @@ export function LeaveDialog({ person, onClose, onDone }: { person: Person; onClo
   );
 }
 
-export function BringBackDialog({ person, onClose }: { person: Person; onClose: () => void }) {
+export function BringBackDialog({ person, onClose }: { person: Person & Pick<StaffOne, "dateOfLeaving">; onClose: () => void }) {
   const { organizationId, schoolId } = useActiveContext();
   const refresh = useRefreshStaff();
   const reactivate = trpc.staff.reactivate.useMutation();
+  const today = todayIst();
+  const left = person.dateOfLeaving;
+  // Marked as left today, the only way back is that it was a mistake.
+  const [mistake, setMistake] = useState(Boolean(left && left >= today));
+  const [backOn, setBackOn] = useState(today);
   return (
-    <ConfirmDialog
+    <DeskDialog
       title={c.back.title(person.firstName)}
       body={c.back.body}
       confirm={c.back.confirm}
+      pending={reactivate.isPending}
+      disabled={!mistake && (!backOn || backOn > today || Boolean(left && backOn <= left))}
       onClose={onClose}
-      onConfirm={async () => {
-        await reactivate.mutateAsync({ organizationId, schoolId: schoolId ?? undefined, id: person.id });
-        void refresh();
-        toast.success(c.back.done(person.firstName));
+      onSubmit={async () => {
+        try {
+          await reactivate.mutateAsync({ organizationId, schoolId: schoolId ?? undefined, id: person.id, data: mistake ? { mistake } : { backOn } });
+          void refresh();
+          toast.success(c.back.done(person.firstName));
+          onClose();
+        } catch (e) {
+          toast.error(errorMessage(e));
+        }
       }}
-    />
+    >
+      {mistake ? null : (
+        <Field label={c.back.on} hint={c.back.onHint}>
+          <input type="date" className={cn(inputClass, "w-[190px]")} value={backOn} max={today} onChange={(e) => setBackOn(e.target.value)} />
+        </Field>
+      )}
+      <label className="flex items-start gap-2.5 text-[13.5px]">
+        <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={mistake} onChange={(e) => setMistake(e.target.checked)} />
+        <span>
+          {c.back.mistake}
+          <span className="block text-xs text-muted-foreground">{c.back.mistakeHint}</span>
+        </span>
+      </label>
+    </DeskDialog>
   );
 }
 

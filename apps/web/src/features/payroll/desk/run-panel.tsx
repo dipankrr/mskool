@@ -1,6 +1,6 @@
 "use client";
 
-import { CoinsIcon, LockIcon, PauseIcon, PlusIcon, ReceiptIcon, UsersIcon, XIcon } from "lucide-react";
+import { BookTextIcon, ChevronLeftIcon, ChevronRightIcon, CoinsIcon, LockIcon, PauseIcon, PlusIcon, ReceiptIcon, UsersIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -12,6 +12,7 @@ import { longDate, monthLong, paise, payable, rupees, slipTarget, usePayrollScop
 import { CancelPaymentDialog, PayDialog, SalaryDialog } from "./dialogs";
 import { signed } from "./logic";
 import { SettlementDialog, SlipPaperDialog } from "./paper";
+import { runCopy as t } from "./run-copy";
 import { AdvanceNowDialog, DaysDialog, HoldDraftDialog, LineDialog, SuspendedPayDialog, useAnswer } from "./run-dialogs";
 import type { RunRow } from "./run-logic";
 import { DayStrip, SlipLines, daysLine } from "./slip-lines";
@@ -30,11 +31,11 @@ export function useFinalisePerson() {
 const Note = ({ children }: { children: ReactNode }) => <p className="mt-3 rounded-[10px] bg-caution-tint px-3.5 py-2.5 text-[13px]">{children}</p>;
 
 /**
- * One person's month beside the list: how the pay is made up, line by line,
+ * One person's month, where the sums were beside the list: how the pay is made up, line by line,
  * and everything that can still be done about it. It stays open while you go
  * down the list, so a whole draft can be checked without closing anything.
  */
-export function RunPanel({ row, data, today, earlier, onClose }: { row: RunRow; data: PayMonth; today: string; /** Owed to them from earlier months, in words. */ earlier: string | null; onClose: () => void }) {
+export function RunPanel({ row, status, data, today, earlier, onBefore, onNext, onClose }: { row: RunRow; status: ReactNode; data: PayMonth; today: string; /** Owed to them from earlier months, in words. */ earlier: string | null; /** The people above and below in the list. Not set at its ends. */ onBefore?: () => void; onNext?: () => void; onClose: () => void }) {
   const { scope, can, isLocked } = usePayrollScope();
   const removeLine = trpc.payroll.draft.removeLine.useMutation();
   const { pending: removing, save } = useSave(() => undefined);
@@ -85,20 +86,71 @@ export function RunPanel({ row, data, today, earlier, onClose }: { row: RunRow; 
 
   const stop = draft?.problem === "no_salary" ? p.noSalary : draft?.problem === "needs_days" ? p.needsDays : draft?.problem === "suspended" ? p.suspended : null;
   const days = slip?.detail ? daysLine(slip.detail) : null;
+  const wrong = draft?.problem === "short" || draft?.problem === "mismatch";
+  const holdable = Boolean(draft) && mine && !data.added && held === null;
+
+  // What this person needs next comes first and is the one full button. The rest wait below.
+  const main: { label: string; icon?: ReactNode; busy?: boolean; run: () => void }[] = [];
+  if (draft && mine) {
+    if (draft.problem === "no_salary") main.push({ label: p.setSalary, run: () => setOpen("salary") });
+    if (draft.problem === "needs_days") main.push({ label: c.run.fix.typeDays, run: () => setOpen("days") });
+    if (draft.problem === "suspended") main.push({ label: c.run.fix.decide, run: () => setOpen("suspended") });
+    if (draft.problem === "mismatch" && holdable) main.push({ label: p.hold, icon: <PauseIcon aria-hidden />, run: () => setOpen("hold") });
+    if (!data.added && held !== null) main.push({ label: p.release, busy: answering, run: () => answer(row.staffId, month, { heldReason: null }, c.slip.released) });
+  }
+  if (data.added && (draft || held !== null) && can.pay && !isLocked(person) && !stop && !wrong) main.push({ label: p.finalise, icon: <LockIcon aria-hidden />, busy: finalising, run: () => finalise(row.staffId, month, person.name) });
+  if (slip?.id && payable(slip) && can.pay) main.push({ label: p.record, icon: <CoinsIcon aria-hidden />, run: () => setOpen("pay") });
 
   return (
-    <Card className="h-fit max-h-[calc(100dvh-88px)] overflow-hidden max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-40 max-xl:h-dvh max-xl:max-h-none max-xl:w-[min(420px,100vw)] max-xl:rounded-none max-xl:shadow-pop xl:sticky xl:top-[72px]">
-      <aside ref={box} aria-label={person.name} className="max-h-[inherit] overflow-y-auto overscroll-contain px-[18px] py-4 max-xl:h-full">
-        <div className="flex items-start gap-3">
-          <Face name={person.name} seed={person.staffId} size={38} />
-          <div className="min-w-0 flex-1">
-            <b className="block truncate text-[15px] font-semibold">{person.name}</b>
-            <span className="block truncate text-xs text-muted-foreground">{[person.designation, person.employeeCode].filter(Boolean).join(" · ")}</span>
-          </div>
-          <button type="button" className={btn.iconSm} aria-label={p.close} title={p.close} onClick={onClose}>
-            <XIcon />
+    <Card className="h-fit max-h-[calc(100dvh-88px)] overflow-hidden max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-40 max-xl:h-dvh max-xl:max-h-none max-xl:w-[min(400px,100vw)] max-xl:rounded-none max-xl:shadow-pop xl:sticky xl:top-[72px]">
+      <aside ref={box} aria-label={person.name} className="max-h-[inherit] overflow-y-auto overscroll-contain px-4 pt-2.5 pb-4 max-xl:h-full">
+        <div className="-mx-1.5 mb-1.5 flex items-center gap-0.5">
+          <button type="button" className={btn.iconSm} aria-label={t.person.before} title={t.person.before} disabled={!onBefore} onClick={onBefore}>
+            <ChevronLeftIcon aria-hidden />
+          </button>
+          <button type="button" className={btn.iconSm} aria-label={t.person.next} title={t.person.next} disabled={!onNext} onClick={onNext}>
+            <ChevronRightIcon aria-hidden />
+          </button>
+          <button type="button" className={cn(btn.iconSm, "ml-auto")} aria-label={p.close} title={p.close} onClick={onClose}>
+            <XIcon aria-hidden />
           </button>
         </div>
+        <div className="flex items-start gap-3">
+          <Face name={person.name} seed={person.staffId} size={36} />
+          <div className="min-w-0 flex-1">
+            <b className="block text-[15px] leading-tight font-semibold [overflow-wrap:anywhere]">{person.name}</b>
+            <span className="block truncate text-xs text-muted-foreground">{[person.designation, person.employeeCode].filter(Boolean).join(" · ")}</span>
+          </div>
+        </div>
+
+        <div className="mt-3.5 flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
+          <div>
+            <span className="text-[12.5px] font-medium text-muted-foreground">{draft ? c.run.stats.toPay : c.slip.net}</span>
+            <div className={cn("font-heading text-[30px] leading-[1.15] font-medium tabular-nums", draft?.problem === "short" && "text-danger")}>
+              {draft?.problem === "short" ? `−${rupees(draft.short)}` : slip ? rupees(slip.net) : c.nothing}
+            </div>
+          </div>
+          {status}
+        </div>
+        {stop ? <p className="mt-2 text-[13.5px]">{stop}</p> : null}
+        {draft?.problem === "short" ? <Note>{c.run.fix.short(person.name, rupees(draft.short))}</Note> : null}
+        {draft?.problem === "mismatch" ? <Note>{c.run.fix.mismatchSub(rupees(slip?.net), rupees(draft.second))}</Note> : null}
+        {draft?.unmarked.length ? <Note>{p.unmarked(draft.unmarked.length)}</Note> : null}
+        {held ? (
+          <Note>
+            <b className="font-semibold">{p.held}</b> {held}
+          </Note>
+        ) : null}
+        {main.length ? (
+          <div className="mt-3 grid gap-2">
+            {main.map((m, i) => (
+              <button key={m.label} type="button" className={i ? btn.sec : btn.pri} disabled={m.busy} onClick={m.run}>
+                {m.icon}
+                {m.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
 
         {slip?.detail?.strip ? (
           <div className="mt-4">
@@ -116,84 +168,49 @@ export function RunPanel({ row, data, today, earlier, onClose }: { row: RunRow; 
           </p>
         ) : null}
 
-        {stop ? <p className="mt-4 text-[13.5px]">{stop}</p> : null}
         {slip?.detail ? (
           <div className="mt-2">
-            <SlipLines slip={{ ...slip, detail: slip.detail }} net={draft ? c.run.stats.toPay : c.slip.net} after={after} />
+            <SlipLines slip={{ detail: slip.detail }} after={after} />
           </div>
         ) : null}
 
-        {draft?.problem === "short" ? <Note>{c.run.fix.short(person.name, rupees(draft.short))}</Note> : null}
-        {draft?.unmarked.length ? <Note>{p.unmarked(draft.unmarked.length)}</Note> : null}
-        {held !== null ? (
-          <Note>
-            <b className="font-semibold">{p.held}</b> {held}
-          </Note>
-        ) : null}
-
         <div className="mt-4 flex flex-wrap gap-2">
-          {draft && mine ? (
-            <>
-              {draft.problem === "no_salary" ? (
-                <button type="button" className={btn.secSm} onClick={() => setOpen("salary")}>
-                  {p.setSalary}
-                </button>
-              ) : null}
-              {draft.problem === "needs_days" ? (
-                <button type="button" className={btn.secSm} onClick={() => setOpen("days")}>
-                  {c.run.fix.typeDays}
-                </button>
-              ) : null}
-              {person.suspended && draft.problem !== "no_salary" ? (
-                <button type="button" className={btn.secSm} onClick={() => setOpen("suspended")}>
-                  {p.suspendedPay}
-                </button>
-              ) : null}
-              {slip ? (
-                <button type="button" className={btn.secSm} onClick={() => setOpen("line")}>
-                  <PlusIcon />
-                  {p.addLine}
-                </button>
-              ) : null}
-              {data.added ? null : held !== null ? (
-                <button type="button" className={btn.secSm} disabled={answering} onClick={() => answer(row.staffId, month, { heldReason: null }, c.slip.released)}>
-                  {p.release}
-                </button>
-              ) : (
-                <button type="button" className={btn.secSm} onClick={() => setOpen("hold")}>
-                  <PauseIcon />
-                  {p.hold}
-                </button>
-              )}
-            </>
-          ) : null}
-          {data.added && (draft || held !== null) && can.pay && !isLocked(person) && !stop && draft?.problem !== "short" ? (
-            <button type="button" className={cn(btn.pri, "h-[30px] px-2.5 text-[12.5px]")} disabled={finalising} onClick={() => finalise(row.staffId, month, person.name)}>
-              <LockIcon />
-              {p.finalise}
+          {draft && mine && person.suspended && draft.problem !== "no_salary" && draft.problem !== "suspended" ? (
+            <button type="button" className={btn.secSm} onClick={() => setOpen("suspended")}>
+              {p.suspendedPay}
             </button>
           ) : null}
-          {slip?.id && payable(slip) && can.pay ? (
-            <button type="button" className={cn(btn.pri, "h-[30px] px-2.5 text-[12.5px]")} onClick={() => setOpen("pay")}>
-              <CoinsIcon />
-              {p.record}
+          {draft && mine && slip ? (
+            <button type="button" className={btn.secSm} onClick={() => setOpen("line")}>
+              <PlusIcon aria-hidden />
+              {p.addLine}
+            </button>
+          ) : null}
+          {holdable && draft?.problem !== "mismatch" ? (
+            <button type="button" className={btn.secSm} onClick={() => setOpen("hold")}>
+              <PauseIcon aria-hidden />
+              {p.hold}
             </button>
           ) : null}
           {slip?.id && held === null && mine && data.next ? (
             <button type="button" className={btn.secSm} onClick={() => setOpen("fix")}>
-              <PlusIcon />
-              {p.addTo(monthLong(data.next.month))}
+              <PlusIcon aria-hidden />
+              {p.fixIn(monthLong(data.next.month))}
             </button>
           ) : null}
           {slip?.detail ? (
             <button type="button" className={btn.secSm} onClick={() => setOpen("slip")}>
-              <ReceiptIcon />
+              <ReceiptIcon aria-hidden />
               {p.seeSlip}
             </button>
           ) : null}
+          <Link href={`/payroll/ledger/${row.staffId}`} className={btn.secSm}>
+            <BookTextIcon aria-hidden />
+            {c.slip.ledger}
+          </Link>
           {person.leftOn ? (
             <button type="button" className={btn.secSm} onClick={() => setOpen("settle")}>
-              <UsersIcon />
+              <UsersIcon aria-hidden />
               {p.settle}
             </button>
           ) : null}
@@ -215,7 +232,7 @@ export function RunPanel({ row, data, today, earlier, onClose }: { row: RunRow; 
                 <li key={x.id} className="flex items-center gap-2 border-b py-2 last:border-b-0">
                   <span className={cn("min-w-0 flex-1", x.cancelled && "text-faint")}>
                     <b className={cn("font-semibold tabular-nums", x.cancelled && "line-through")}>{rupees(x.amount)}</b>
-                    <span className="block truncate text-xs text-muted-foreground">{[longDate(x.paidOn), c.mode[x.mode], x.reference].filter(Boolean).join(" · ")}</span>
+                    <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{[longDate(x.paidOn), c.mode[x.mode], x.reference, x.by ? c.slip.by(x.by) : null].filter(Boolean).join(" · ")}</span>
                     {x.cancelled ? <span className="block text-xs">{[c.slip.cancelled, x.cancelReason].filter(Boolean).join(": ")}</span> : null}
                   </span>
                   {can.pay && !x.cancelled ? <RowMenu items={[{ label: c.slip.cancelPayment, onClick: () => setOpen(x), danger: true }]} /> : null}
@@ -223,12 +240,6 @@ export function RunPanel({ row, data, today, earlier, onClose }: { row: RunRow; 
               ))}
             </ul>
           </>
-        ) : null}
-        {slip?.id && paise(slip.paid) > 0n && paise(slip.left) > 0n ? (
-          <div className="flex justify-between border-t border-line-strong pt-2 text-[13.5px] font-semibold text-caution">
-            <span>{c.slip.left}</span>
-            <span className="tabular-nums">{rupees(slip.left)}</span>
-          </div>
         ) : null}
       </aside>
 

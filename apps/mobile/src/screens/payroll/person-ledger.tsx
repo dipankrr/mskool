@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 
 import { EmptyState } from "../../components/empty-state";
@@ -11,7 +11,7 @@ import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
 import { dayShort, firstName, usePull } from "../staff-days/data";
-import { CardBox, Figures, Hint, Line, Refusal, Section, SmallButton } from "../staff-days/ui";
+import { CardBox, Figures, Hint, Line, Refusal, Section } from "../staff-days/ui";
 import { payrollCopy as c } from "./copy";
 import { useDocument, usePayScope } from "./data";
 import { ZERO, paise, rupees } from "./logic";
@@ -58,11 +58,14 @@ function PersonLedger() {
           <YearBar year={data.year} years={data.years} onYear={setYear} />
           <Figures
             items={[
-              { key: "due", value: rupees(data.totals.due), label: t.dueNow, tone: paise(data.totals.due) > ZERO ? colors.tone.caution.fg : undefined },
-              { key: "advance", value: rupees(data.totals.advance), label: t.advance },
+              { key: "due", value: rupees(data.totals.due), label: t.dueNow, tone: paise(data.totals.due) > ZERO ? colors.tone.caution.fg : colors.muted },
+              { key: "advance", value: rupees(data.totals.advance), label: t.advance, tone: paise(data.totals.advance) === ZERO ? colors.muted : undefined },
             ]}
           />
-          <Section title={t.every} right={t.after}>
+          <CardBox style={styles.link}>
+            <Line last title={t.openSalary} onPress={() => router.push({ pathname: "/payroll/salary", params: { staffId } })} testID="open-salary" />
+          </CardBox>
+          <Section title={t.every}>
             {lines.length || opening ? (
               <CardBox>
                 {lines.map((l, i) => {
@@ -79,24 +82,21 @@ function PersonLedger() {
                       lines={2}
                       title={lineLabel(l)}
                       sub={l.note}
-                      right={<MoneyEnd amount={a.text} word={l.due === null ? null : rupees(l.due)} amountTone={a.word ? colors.tone.caution.fg : a.amountTone} />}
+                      right={<MoneyEnd amount={a.text} word={l.due === null ? null : t.dueAfter(rupees(l.due))} />}
                     />
                   );
                 })}
-                {opening ? <Line last title={t.brought} right={<MoneyEnd amount={rupees(opening.due)} />} /> : null}
+                {opening ? <Line last title={t.brought} sub={paise(opening.advance) !== ZERO ? `${t.advance} ${rupees(opening.advance)}` : null} right={<MoneyEnd amount={t.dueAfter(rupees(opening.due))} />} /> : null}
               </CardBox>
             ) : (
               <EmptyState icon="wallet" title={t.empty} />
             )}
           </Section>
           <Hint>{t.foot}</Hint>
-          <View style={styles.open}>
-            <SmallButton title={t.openSalary} onPress={() => router.push({ pathname: "/payroll/salary", params: { staffId } })} testID="open-salary" />
-          </View>
         </>
       )}
     </ScreenFrame>
   );
 }
 
-const styles = StyleSheet.create({ day: { width: 48 }, open: { alignItems: "flex-start", marginTop: spacing.lg } });
+const styles = StyleSheet.create({ day: { width: 48 }, link: { marginTop: spacing.md } });

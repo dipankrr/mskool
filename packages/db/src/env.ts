@@ -23,7 +23,7 @@ export const env = createEnv({
   DIRECT_DATABASE_URL: z.url().optional(),
 
   /**
-   * Connections the API keeps open (postgres.js `max`, default 10). Tests set
+   * Connections the API keeps open (postgres.js `max`, default 20: Home alone asks for more than ten things at once). Tests set
    * it to 1 to catch a query that runs on the pool while its caller holds a
    * transaction: under load that pattern deadlocks the pool (every connection
    * a transaction waiting for one more), and with one connection it hangs at

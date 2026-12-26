@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 import { payrollCopy as c } from "./copy";
-import { lineMoney, rupees, rupeesOf, type SlipLike } from "./data";
+import { lineMoney, rupeesOf, type SlipLike } from "./data";
 import { signed, sum } from "./logic";
 
 export type SlipDetail = NonNullable<SlipLike["detail"]>;
@@ -12,10 +12,10 @@ type Line = SlipDetail["earnings"][number];
 export const grossOf = (detail: SlipDetail) => sum(detail.earnings.map((l) => l.amount));
 export const takenOf = (detail: SlipDetail) => sum(detail.deductions.map((l) => l.amount));
 
-function Row({ label, note, value, tone, after }: { label: string; note?: string | null; value: string; tone?: "cut" | "total" | "net"; after?: ReactNode }) {
-  const total = tone === "total" || tone === "net";
+function Row({ label, note, value, tone, after }: { label: string; note?: string | null; value: string; tone?: "cut" | "total"; after?: ReactNode }) {
+  const total = tone === "total";
   return (
-    <div className={cn("flex items-baseline justify-between gap-4 border-b py-2", total && "border-b-0 border-t border-t-line-strong", tone === "net" && "text-[16px]")}>
+    <div className={cn("flex items-baseline justify-between gap-4 border-b py-2", !total && "last:border-b-0", total && "border-line-strong")}>
       <span className="min-w-0">
         <span className={cn(total && "font-semibold")}>{label}</span>
         {after}
@@ -27,21 +27,21 @@ function Row({ label, note, value, tone, after }: { label: string; note?: string
 }
 
 /**
- * Every line of a full month's slip, from the salary down to what is paid.
+ * Every line of a full month's slip, from the salary down to the deductions.
+ * What is left to pay is not one of them: it already heads the panel.
  * `after` puts a small button beside a line that can still be changed.
  */
-export function SlipLines({ slip, net, after }: { slip: SlipLike & { detail: SlipDetail }; net: string; after?: (line: Line, side: "earn" | "cut") => ReactNode }) {
+export function SlipLines({ slip, after }: { slip: { detail: SlipDetail }; after?: (line: Line, side: "earn" | "cut") => ReactNode }) {
   const { earnings, deductions } = slip.detail;
   return (
     <div className="text-[13.5px]">
       {earnings.map((l, i) => (
         <Row key={`e${i}`} label={l.label} note={l.note} value={lineMoney(l.amount)} tone={signed(l.amount) < 0n ? "cut" : undefined} after={after?.(l, "earn")} />
       ))}
-      <Row label={c.slip.earned} value={rupeesOf(grossOf(slip.detail))} tone="total" />
+      {deductions.length ? <Row label={c.slip.earned} value={rupeesOf(grossOf(slip.detail))} tone="total" /> : null}
       {deductions.map((l, i) => (
         <Row key={`d${i}`} label={l.label} note={l.note} value={rupeesOf(-signed(l.amount))} after={after?.(l, "cut")} />
       ))}
-      <Row label={net} value={rupees(slip.net)} tone="net" />
     </div>
   );
 }
