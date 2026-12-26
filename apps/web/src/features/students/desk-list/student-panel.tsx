@@ -16,6 +16,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
 import { buttonVariants } from "@/components/ui/button";
+import { feesCopy } from "@/features/fees/desk/copy";
 import { useActiveContext } from "@/features/session/active-context";
 import { todayIso } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -301,7 +302,7 @@ function OverviewTab({ data, row, collectHref, profileHref }: { data: StudentPan
                 <PhoneIcon aria-hidden className="size-4" />
               </a>
             ) : null}
-            <WhatsAppButton look="tile" digits={guardian.whatsapp} name={guardian.name} text={waText} className={guardian.phone ? undefined : "ml-auto"} />
+            <WhatsAppButton look="tile" digits={guardian.whatsapp} name={guardian.name} text={waText} why={whyNotAsk(row)} className={guardian.phone ? undefined : "ml-auto"} />
           </div>
         ) : (
           <NotAvailable>{p.family.none}</NotAvailable>
@@ -455,6 +456,10 @@ function ResultsTab({ data, profileHref }: { data: StudentPanelData; profileHref
 const quick =
   "flex flex-col items-center gap-[5px] px-1 pt-3 pb-[11px] text-xs font-semibold text-ink-2 outline-none transition-colors duration-150 hover:bg-sunk focus-visible:bg-sunk focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-primary/25 [&+&]:border-l aria-disabled:pointer-events-none aria-disabled:opacity-45 [&>svg]:size-[18px] [&>svg]:text-primary-strong";
 
+/** Why this family can't be asked for fees yet, when that is what the WhatsApp would do (ADR-113). */
+const whyNotAsk = (row: RosterRow): string | undefined =>
+  row.dues?.held && hasMoney(row.dues.amount) ? feesCopy.dues.settling.wait : undefined;
+
 /** What a WhatsApp to this family says: the fees reminder when they owe, else a hello. */
 function useWhatsappText(row: RosterRow): string | undefined {
   const { m, school } = useParentMessages();
@@ -478,6 +483,7 @@ export function StudentPanel({ row, onClose }: { row: RosterRow; onClose: () => 
   const collectHref = can.collect ? `/fees/collect?studentId=${row.id}` : null;
   const phone = row.guardian?.phone?.replace(/\s+/g, "") ?? null;
   const waText = useWhatsappText(row);
+  const notYet = whyNotAsk(row);
   const isNew = Boolean(row.admissionDate && row.admissionDate >= `${todayIso().slice(0, 8)}01`);
   const src = row.photo?.thumbUrl ?? row.photo?.url;
 
@@ -566,7 +572,19 @@ export function StudentPanel({ row, onClose }: { row: RosterRow; onClose: () => 
             {p.actions.call}
           </span>
         )}
-        {row.guardian?.whatsapp ? (
+        {row.guardian?.whatsapp && notYet ? (
+          <button
+            type="button"
+            aria-disabled
+            title={notYet}
+            aria-label={notYet}
+            // The reason shows on hover, so this one keeps its pointer.
+            className={cn(quick, "cursor-not-allowed aria-disabled:pointer-events-auto")}
+          >
+            <WhatsAppIcon />
+            {waCopy.short}
+          </button>
+        ) : row.guardian?.whatsapp ? (
           <a href={whatsappLink(row.guardian.whatsapp, waText)} target="_blank" rel="noreferrer" className={cn(quick, "text-[#128C4A]")}>
             <WhatsAppIcon />
             {waCopy.short}

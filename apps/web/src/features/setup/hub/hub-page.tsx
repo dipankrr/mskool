@@ -538,6 +538,7 @@ const SKIPPABLE = new Set([
   "people.subjectTeachers",
   "before.oldDues",
   "before.feesTaken",
+  "before.oldPayments",
   "fees.heads",
   "fees.plans",
   "fees.billing",

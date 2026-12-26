@@ -50,6 +50,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **Cleanup**: `apps/mobile/src/screens/more/showcase-card.tsx` is no longer used. It carries an owner edit, so it was left in place.
 
 - **Fees check themselves (ADR-108, `docs/design/fee-rules.md` section 12)**: built on `fix/fees-audit`, not pushed. Migration 0099 is not on the shared database. Open: the email key and address in production, the hourly job, then `FEES_CHECK_ON_SAVE=block` after a few quiet weeks.
+- **Fees already paid (ADR-113, `docs/design/fee-rules.md` section 13)**: a sheet per class, then Start billing, on web. Built on `fix/fees-audit`, not pushed. Migration 0100 is not on the shared database. Open: entering it on the phone, printing on a real printer, refunds given on paper.
 - **Fees hardening (ADR-082, `docs/design/fee-rules.md`)**: built. Open: set `CRON_SECRET` and the daily cron-job.org call in production; "change from a chosen month" (frequency, moving students to another structure); prorating the rejoin month; an online payment after a close tries the closed year (no gateway live); performance (sweep lease heartbeat, parallel dashboard queries, day book and cheque filters in SQL, search index).
 
 ### Not checked on a device

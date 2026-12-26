@@ -1546,6 +1546,8 @@ export const feeDashboardRowSchema = z.object({
   rollNumber: z.string().nullable(),
   enrollmentStatus: z.string(),
   billed: z.boolean(),
+  /** Their class's earlier payments are still being added, so nobody asks for `dueNow` yet (ADR-113). */
+  held: z.boolean(),
   dueNow: z.string(),
   thisMonth: z.string(),
   overdue: z.string(),
@@ -1611,6 +1613,8 @@ export const feeStudentSummarySchema = z.object({
     enrollmentId: z.uuid().nullable(),
     enrollmentStatus: z.string().nullable(),
   }),
+  /** Their class's earlier payments are still being added, so nobody asks for the amount yet (ADR-113). */
+  held: z.boolean(),
   feeRecord: z
     .object({
       id: z.uuid(),

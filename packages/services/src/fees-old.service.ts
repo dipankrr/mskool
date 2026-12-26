@@ -54,6 +54,8 @@ type Year = { id: string; name: string; startDate: string; endDate: string; onMs
 
 /** One request saves for this long, then says how many are left. */
 const SAVE_FOR_MS = 20_000;
+/** Payments that count as received: a bounced, reversed or cancelled one is not. */
+const TAKEN = ["pending", "cleared"] as const;
 
 const keyOf = (feeHeadId: string, periodKey: string) => `${feeHeadId}:${periodKey}`;
 const paiseOf = (amount: string) => Number(toCents(amount));
@@ -246,7 +248,7 @@ class FeesOldService {
   async board(scope: DataScope, academicYearId: string): Promise<OldFeeBoard> {
     const schoolId = requireSchoolId(scope);
     const year = await this.yearOf(db, schoolId, academicYearId);
-    const [classRows, kids, rows, marks, plans, billed] = await Promise.all([
+    const [classRows, kids, rows, marks, plans, billed, paid] = await Promise.all([
       db
         .select({ id: classes.id, name: classes.name })
         .from(classes)
@@ -273,7 +275,13 @@ class FeesOldService {
         .select({ studentId: studentFeeAssignments.studentId })
         .from(studentFeeAssignments)
         .where(and(eq(studentFeeAssignments.schoolId, schoolId), eq(studentFeeAssignments.academicYearId, academicYearId))),
+      db
+        .select({ studentId: feePayments.studentId, amount: sql<string>`sum(${feePayments.amount} + ${feePayments.lateFeeAmount})` })
+        .from(feePayments)
+        .where(and(eq(feePayments.schoolId, schoolId), eq(feePayments.academicYearId, academicYearId), inArray(feePayments.paymentStatus, [...TAKEN])))
+        .groupBy(feePayments.studentId),
     ]);
+    const paidBy = new Map(paid.map((p) => [p.studentId, paiseOf(p.amount)]));
     const rowOf = new Map(rows.map((r) => [r.studentId, r]));
     const billedIds = new Set(billed.map((b) => b.studentId));
     const markOf = new Map(marks.map((m) => [m.classId, m]));
@@ -298,8 +306,11 @@ class FeesOldService {
           name: c.name,
           state: this.stateOf(c.id, plans, markOf.get(c.id)),
           students: mine.length,
-          looked: have.filter((r) => !isUntouched(r.row)).length,
-          received: filled.reduce((sum, r) => sum + r.row.receipts.reduce((n, x) => n + receiptTotal(x), 0), 0),
+          looked: mine.filter((k) => billedIds.has(k.studentId) || have.some((r) => r.studentId === k.studentId && !isUntouched(r.row))).length,
+          // On the sheet, and in mskool already.
+          received:
+            filled.reduce((sum, r) => sum + r.row.receipts.reduce((n, x) => n + receiptTotal(x), 0), 0) +
+            mine.reduce((sum, k) => sum + (paidBy.get(k.studentId) ?? 0), 0),
           waiting: filled.length,
           failed: have.filter((r) => r.saveError).length,
           billed: mine.filter((k) => billedIds.has(k.studentId)).length,
@@ -331,7 +342,7 @@ class FeesOldService {
         ? db
             .select()
             .from(feePayments)
-            .where(and(eq(feePayments.schoolId, schoolId), eq(feePayments.academicYearId, input.academicYearId), inArray(feePayments.studentId, ids)))
+            .where(and(eq(feePayments.schoolId, schoolId), eq(feePayments.academicYearId, input.academicYearId), inArray(feePayments.studentId, ids), inArray(feePayments.paymentStatus, [...TAKEN])))
             .orderBy(desc(feePayments.paymentDate), desc(feePayments.receiptNumber))
         : [],
     ]);

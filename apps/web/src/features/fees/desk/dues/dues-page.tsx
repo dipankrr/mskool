@@ -121,6 +121,14 @@ export function DuesPage() {
     placeholderData: (prev) => prev,
   });
 
+  // Classes whose earlier payments are still being typed in (ADR-113): what they
+  // owe isn't known yet, so nobody asks them. The server refuses the reminder too.
+  const oldFees = trpc.oldFees.board.useQuery(
+    { ...scopeArgs(), academicYearId: yearId },
+    { enabled: Boolean(yearId) && has("student_fee_assignment:create"), staleTime: 30 * 1000 },
+  );
+  const settling = useMemo(() => (oldFees.data?.classes ?? []).filter((c) => c.state === "started").map((c) => c.name), [oldFees.data]);
+
   const classes = useClasses();
   const sections = useSections();
   const classList = useMemo(() => classes.data ?? [], [classes.data]);
@@ -129,6 +137,7 @@ export function DuesPage() {
   const data = list.data;
   const rows = data?.rows ?? [];
   const tickedRows = rows.filter((r) => ticked.has(r.studentId));
+  const askRows = tickedRows.filter((r) => paise(r.dueNow) > 0n && !r.held);
   const [waQueue, setWaQueue] = useState(false);
   const { m, school } = useParentMessages();
   const allTicked = rows.length > 0 && rows.every((r) => ticked.has(r.studentId));
@@ -215,6 +224,15 @@ export function DuesPage() {
           />
         </div>
       </div>
+
+      {settling.length ? (
+        <p className="mb-3.5 rounded-[10px] bg-caution-tint px-3.5 py-2.5 text-[13px] text-ink-2">
+          {t.settling.notice(settling.join(", "))}{" "}
+          <Link href="/fees/old" className={btn.link}>
+            {t.settling.open}
+          </Link>
+        </p>
+      ) : null}
 
       <div role="tablist" className="mb-3.5 flex gap-1 border-b border-line-strong">
         {(["owes", "paid", "not_billed", "all"] as const).map((key) => {
@@ -438,26 +456,25 @@ export function DuesPage() {
       <BulkBar
         count={tickedRows.length}
         busy={busy}
-        onNotices={() => void print("notices", tickedRows.filter((r) => paise(r.dueNow) > 0n).map((r) => r.studentId))}
-        canNotices={tickedRows.some((r) => paise(r.dueNow) > 0n)}
-        onRemind={() => setRemindIds(tickedRows.filter((r) => paise(r.dueNow) > 0n).map((r) => r.studentId))}
+        onNotices={() => void print("notices", askRows.map((r) => r.studentId))}
+        canNotices={askRows.length > 0}
+        why={askRows.length === 0 && tickedRows.some((r) => r.held) ? t.settling.wait : undefined}
+        onRemind={() => setRemindIds(askRows.map((r) => r.studentId))}
         onWhatsapp={() => setWaQueue(true)}
-        canWhatsapp={tickedRows.some((r) => r.parentWhatsapp && paise(r.dueNow) > 0n)}
+        canWhatsapp={askRows.some((r) => r.parentWhatsapp)}
         onExport={() => void exportCsv(tickedRows)}
         onClear={() => setTicked(new Set())}
       />
       <WhatsAppQueue
         open={waQueue}
         onOpenChange={setWaQueue}
-        items={tickedRows
-          .filter((r) => paise(r.dueNow) > 0n)
-          .map((r) => ({
-            key: r.studentId,
-            student: r.studentName,
-            parent: r.parentName ?? "",
-            digits: r.parentWhatsapp,
-            text: m?.dues({ parent: r.parentName, child: r.studentName, school, amount: r.dueNow, since: r.oldestDueDate }),
-          }))}
+        items={askRows.map((r) => ({
+          key: r.studentId,
+          student: r.studentName,
+          parent: r.parentName ?? "",
+          digits: r.parentWhatsapp,
+          text: m?.dues({ parent: r.parentName, child: r.studentName, school, amount: r.dueNow, since: r.oldestDueDate }),
+        }))}
       />
       {remindIds ? (
         <DeskDialog
@@ -524,6 +541,7 @@ function DueRow({
   on: boolean;
   onTick: () => void;
   canCollect: boolean;
+  /** Its class's earlier payments are still being added, so nobody is asked for money yet. */
   onRemind: () => void;
   labels: string[];
 }) {
@@ -598,7 +616,15 @@ function DueRow({
             </a>
           ) : null}
           {owes ? (
-            <button type="button" onClick={onRemind} className={btn.iconSm} title={t.bulk.remindRow} aria-label={t.bulk.remindRow}>
+            // aria-disabled, not disabled: the reason must still show on hover.
+            <button
+              type="button"
+              onClick={row.held ? undefined : onRemind}
+              aria-disabled={row.held}
+              className={cn(btn.iconSm, row.held && "cursor-not-allowed opacity-45")}
+              title={row.held ? t.settling.wait : t.bulk.remindRow}
+              aria-label={row.held ? t.settling.wait : t.bulk.remindRow}
+            >
               <BellIcon aria-hidden />
             </button>
           ) : null}
@@ -610,6 +636,7 @@ function DueRow({
         <WhatsAppButton
           digits={row.parentWhatsapp}
           name={row.parentName ?? ""}
+          why={row.held && owes ? t.settling.wait : undefined}
           text={
             owes
               ? m?.dues({ parent: row.parentName, child: row.studentName, school, amount: row.dueNow, since: row.oldestDueDate })
@@ -633,6 +660,7 @@ const bulkAction =
 function BulkBar({
   count,
   busy,
+  why,
   canNotices,
   onNotices,
   onRemind,
@@ -643,6 +671,8 @@ function BulkBar({
 }: {
   count: number;
   busy: string | null;
+  /** Why nobody ticked can be asked yet, in place of each button's hint. */
+  why: string | undefined;
   canNotices: boolean;
   onNotices: () => void;
   onRemind: () => void;
@@ -666,15 +696,15 @@ function BulkBar({
         )}
       >
         <span className="mr-2.5 font-semibold whitespace-nowrap tabular-nums">{b.selected(count)}</span>
-        <button type="button" className={bulkAction} disabled={!canNotices || busy !== null} onClick={onNotices}>
+        <button type="button" className={bulkAction} disabled={!canNotices || busy !== null} title={why} onClick={onNotices}>
           <PrinterIcon aria-hidden />
           {b.notices}
         </button>
-        <button type="button" className={bulkAction} disabled={!canNotices || busy !== null} title={b.remindHint} onClick={onRemind}>
+        <button type="button" className={bulkAction} disabled={!canNotices || busy !== null} title={why ?? b.remindHint} onClick={onRemind}>
           <SendIcon aria-hidden />
           {b.remind}
         </button>
-        <button type="button" className={bulkAction} disabled={!canWhatsapp || busy !== null} title={b.whatsappHint} onClick={onWhatsapp}>
+        <button type="button" className={bulkAction} disabled={!canWhatsapp || busy !== null} title={why ?? b.whatsappHint} onClick={onWhatsapp}>
           <WhatsAppIcon />
           {b.whatsapp}
         </button>

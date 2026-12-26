@@ -3571,10 +3571,12 @@ function takenBeforeFor(
 
 /**
  * Fees "taken before" are those starting before this day. A school billing from
- * the session's start took them in the run-up to it, like one that joined on time.
+ * the session's start has every fee on its sheet, to be ticked there: leaving one
+ * out would hide it, and the money already paid for it. So none start before.
  */
 export function takenBeforeDay(year: { startDate: string; onMskoolFrom: string | null; billFromStart?: boolean | null }): string {
-  return (year.billFromStart ? null : year.onMskoolFrom) ?? nextDay(year.startDate);
+  if (year.billFromStart) return year.startDate;
+  return year.onMskoolFrom ?? nextDay(year.startDate);
 }
 
 /** Services bill monthly at their own price, from their own window. */

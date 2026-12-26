@@ -12,6 +12,7 @@ export type SetupStatus = Omit<Status, "steps"> & { steps: SetupStepRow[] };
 const NEEDS: Record<string, readonly Permission[]> = {
   "before.oldDues": ["student_fee_assignment:create"],
   "before.feesTaken": ["fee_structure:update", "fee_structure:create"],
+  "before.oldPayments": ["student_fee_assignment:create"],
   "fees.settings": ["fee_structure:update", "fee_structure:create"],
   "fees.heads": ["fee_head:create"],
   "fees.plans": ["fee_structure:create"],

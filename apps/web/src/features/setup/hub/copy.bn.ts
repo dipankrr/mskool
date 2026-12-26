@@ -22,6 +22,7 @@ export const STEP_TEXT_BN: Record<string, StepText> = {
   "people.classTeachers": { title: "ক্লাস টিচার", cta: "দিন", time: "5 মিনিট", why: "ক্লাস টিচার নিজের সেকশনের হাজিরা নেন।" },
   "before.oldDues": { title: "পুরনো বাকি", cta: "বাকি অ্যাড", time: "প্রায় 10 মিনিট", why: "যাতে আগের পাওনা টাকাও বাকিগুলোর সাথে জমা নেওয়া যায়।" },
   "before.feesTaken": { title: "mskool-এর আগে নেওয়া ফি", cta: "ফি বেছে নিন", time: "2 মিনিট", why: "যাতে পরিবারকে দুবার বিল না হয়।" },
+  "before.oldPayments": { title: "আগেই জমা হওয়া ফি", cta: "শিট খুলুন", time: "ক্লাস প্রতি প্রায় 10 মিনিট", why: "যাতে পরিবারের কাছে শুধু আসল বাকিটাই চাওয়া হয়।" },
   "before.attendance": { title: "প্রথম দিনের আগের হাজিরা", cta: "রেজিস্টার খুলুন", time: "সেকশন প্রতি 5 মিনিট", why: "যাতে mskool-এর আগের মাসগুলোও হাজিরার % এ ধরা হয়।" },
   "before.termOneMarks": { title: "টার্ম 1-এর নম্বর", cta: "খুলুন" },
   "fees.settings": { title: "মাস আর শেষ তারিখ", cta: "দেখে নিন" },

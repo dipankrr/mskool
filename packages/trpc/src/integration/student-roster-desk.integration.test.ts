@@ -12,6 +12,7 @@ import {
   feeHeads,
   feeInstallments,
   guardians,
+  notificationEvents,
   studentAssignments,
   studentEnrollments,
   studentGuardians,
@@ -111,6 +112,7 @@ describe("the Students list's desk columns and filters", () => {
       .from(studentGuardians)
       .where(inArray(studentGuardians.studentId, testStudents));
 
+    await db.delete(notificationEvents).where(inArray(notificationEvents.studentId, testStudents));
     await db.delete(feeInstallments).where(inArray(feeInstallments.studentId, testStudents));
     await db
       .delete(studentAssignments)
@@ -174,7 +176,7 @@ describe("the Students list's desk columns and filters", () => {
     const { rows } = await list(none);
     const a = rows.find((row) => row.id === withGuardian.id);
     const b = rows.find((row) => row.id === without.id);
-    expect(a?.guardian).toEqual({ name: "Asha Desk", relation: "mother", phone: "9000000001" });
+    expect(a?.guardian).toEqual({ name: "Asha Desk", relation: "mother", phone: "9000000001", whatsapp: "9000000001" });
     expect(a?.hasGuardian).toBe(true);
     expect(a?.admissionDate).toBe("2020-06-01");
     expect(b?.guardian).toBeNull();
@@ -300,10 +302,12 @@ describe("the Students list's desk columns and filters", () => {
     expect(rows.find((row) => row.id === owing.id)?.dues).toEqual({
       amount: "700.00",
       oldestDueDate: "2026-02-10",
+      held: false,
     });
     expect(rows.find((row) => row.id === clear.id)?.dues).toEqual({
       amount: "0.00",
       oldestDueDate: null,
+      held: false,
     });
 
     const withDues = (await list(all, { hasDues: true })).rows.map((row) => row.id);

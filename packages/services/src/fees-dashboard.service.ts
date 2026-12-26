@@ -2,6 +2,7 @@ import { atSchoolLevel, requireSchoolId, yearVisibilityWhere } from "./academic.
 import { whatsappDigits } from "@repo/contracts/whatsapp";
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
 import { feesBillingService, firstPlanOf, onOnePlan, onSeveralPlans, takenBeforeDay } from "./fees-billing.service";
+import { feeHeldSql, isFeeHeld } from "./fees-hold";
 import {
   concessionKey,
   concessionShares,
@@ -1739,6 +1740,7 @@ export class FeesDashboardService {
           rollNumber: studentEnrollments.rollNumber,
           enrollmentStatus: studentEnrollments.enrollmentStatus,
           billed: sql<boolean>`${billedFlag}`,
+          held: feeHeldSql(sql`${studentEnrollments.classId}`, sql`${studentEnrollments.academicYearId}`),
           dueNow: sql<string>`${dueNow}::numeric(12,2)::text`,
           thisMonth: sql<string>`coalesce(${dues.thisMonth}, 0)::numeric(12,2)::text`,
           overdue: sql<string>`coalesce(${dues.overdue}, 0)::numeric(12,2)::text`,
@@ -1886,6 +1888,7 @@ export class FeesDashboardService {
         rollNumber: row.rollNumber,
         enrollmentStatus: row.enrollmentStatus,
         billed: row.billed,
+        held: row.held,
         dueNow: row.dueNow,
         thisMonth: row.thisMonth,
         overdue: row.overdue,
@@ -2258,6 +2261,7 @@ export class FeesDashboardService {
         enrollmentId: enrollment.enrollmentId,
         enrollmentStatus: enrollment.enrollmentStatus,
       },
+      held: await isFeeHeld(db, enrollment.studentId, session.id),
       feeRecord: record ?? null,
       structureChoices,
       totals: {

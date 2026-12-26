@@ -363,7 +363,7 @@ export class FeeDocumentsService {
     scope: DataScope,
     input: { academicYearId: string; classId?: string; sectionId?: string },
     includeHistory: boolean,
-  ): Promise<{ rows: OwingStudent[]; total: string } | null> {
+  ): Promise<{ rows: (OwingStudent & { held: boolean })[]; total: string } | null> {
     const list = await feesDashboardService.list(
       [scope],
       {
@@ -399,6 +399,7 @@ export class FeeDocumentsService {
         overdue: row.overdue,
         previousDues: row.previousDues,
         overdueMonths: row.overdueMonths,
+        held: row.held,
       })),
       total: list.totalDue,
     };
@@ -426,6 +427,11 @@ export class FeeDocumentsService {
     }
     if (owing.rows.length === 0) {
       throw refuse("CONFLICT", "Nobody here owes anything right now.");
+    }
+    // What a held class owes isn't known yet (ADR-113), so no paper asks for it.
+    owing.rows = owing.rows.filter((row) => !row.held);
+    if (owing.rows.length === 0) {
+      throw refuse("CONFLICT", "Earlier payments are still being added for this class. Press Finished on its sheet first, then print.");
     }
     if (owing.rows.length > MAX_NOTICES) {
       throw refuse("BAD_REQUEST", `That's ${owing.rows.length} notices. Choose one class at a time.`);

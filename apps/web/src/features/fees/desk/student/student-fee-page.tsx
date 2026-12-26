@@ -244,6 +244,7 @@ function Header({ data, fees }: { data: Summary; fees: Fees }) {
                   look="labelled"
                   digits={whatsappDigits(parent)}
                   name={parentName ?? ""}
+                  why={data.held && dueNow > 0n ? feesCopy.dues.settling.wait : undefined}
                   text={
                     dueNow > 0n
                       ? m?.dues({ parent: parentName, child: s.name, school, amount: fromPaise(dueNow), since: oldest })

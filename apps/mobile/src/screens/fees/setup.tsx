@@ -26,6 +26,7 @@ import { useSessionOpen } from "../../hooks/use-session-open";
 import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
+import { joinedMidSession } from "../../lib/fees";
 import { feesCopy } from "../../lib/fees-copy";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
@@ -237,7 +238,9 @@ export function FeeSetupScreen() {
   const confirmStart = (row: { id: string; name: string; waitingStudents: number }) => {
     Alert.alert(
       steps.billing.confirmTitle(row.name),
-      steps.billing.confirmBody(row.waitingStudents),
+      [steps.billing.confirmBody(row.waitingStudents), joinedMidSession(academicYear) ? steps.billing.paidFirst : null]
+        .filter(Boolean)
+        .join("\n\n"),
       [
         { text: copy.common.cancel, style: "cancel" },
         { text: steps.billing.action, onPress: () => void start(row) },

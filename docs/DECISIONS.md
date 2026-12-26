@@ -4911,3 +4911,33 @@ A wrong amount has to be stopped by the app, before anybody is paid.
 
 **Not done.** The second sum takes arrears for a late raise, each day's mark (present, leave, paid or not) and
 the unused leave days as given. Nobody is alerted: the log has to be read, or the school calls.
+
+## ADR-113 - Fees already paid: a sheet per class first, then billing
+
+**Status:** built 2026-12-26 on `fix/fees-audit`. Migration 0100 is **not** on the shared database.
+
+**Context.** A school joining mid-session has months of money already collected on paper. Billing
+first shows every family a wrong amount until someone types all the old receipts in, and it can
+charge late fees and send reminders for money that was paid.
+
+**Decision.**
+
+- **The sheet comes before the bills.** Each class has a sheet (`/fees/old`) with the amounts from
+  its fee plan. What is typed is a draft (`fee_old_rows`): it is not in collections, receipts, the
+  ledger or the family app.
+- **Start billing saves one student at a time**: old dues, bills and old payments together, in one
+  transaction, and the draft is emptied in it. A dropped connection stops between students, and
+  pressing again carries on. Every road to a bill goes through `billOne`, so a student billed some
+  other way still gets their draft.
+- **Old payments keep their own day and paper receipt number**, tell no parent, and count on the day
+  the money came.
+- **Until the class is Finished** families see "Your school is adding earlier payments" and no
+  amount; there are no reminders and no late fee. Staff see the amount with a note.
+- **Never guessed:** whether a student is new, when it changes what they are charged, is asked and
+  stops billing until answered. Everything else that looks odd is a question, not a stop.
+- **There is no "undo billing".** A finished sheet can be opened again to add more; a wrong payment is
+  reversed like any other.
+- The rules live in `@repo/contracts/old-fees`, used by both the screen and the server.
+
+**Consequences.** A new fee read that families can see must check `held`. A new road to a bill must
+use `billOne`. "Bulk collect" (many students paying today) is a different feature and is not this.

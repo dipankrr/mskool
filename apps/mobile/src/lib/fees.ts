@@ -1194,3 +1194,8 @@ export function groupDues<
   }
   return groups;
 }
+
+/** The school joined mskool part-way through this session, so some fees may already be paid. */
+export function joinedMidSession(year: { startDate: string; onMskoolFrom?: string | null } | null | undefined): boolean {
+  return Boolean(year?.onMskoolFrom && year.onMskoolFrom > year.startDate);
+}

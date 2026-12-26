@@ -458,3 +458,17 @@ save that notices sends it.
 Known and left: "Today collected" and the overview are per session, so April's money taken in
 March is not in this session's figures. The day book has it. A concession given while a student is
 away skips the months cancelled for that. Concessions never cover services; the screen says so.
+
+## 13. Fees already paid (ADR-113, 2026-12-26)
+
+- A draft on the sheet is not money. Nothing counts it until billing starts for that student.
+- Received on the sheet = drafts + payments in mskool that are cleared or waiting. A bounced, reversed
+  or cancelled one counts as nothing.
+- A payment on the sheet can never cover more than what is left of a fee. More than that is typed as a
+  month ahead, or it stops billing.
+- One student is saved whole or not at all. Pressing twice, or two people pressing, saves once.
+- Two people changing the same student: the first is kept and the second is told.
+- A fee's own date never moves the bill: a December payment for January pays January's bill.
+- While a class is not Finished: no amount, reminder or late fee reaches a family.
+- Not possible on the sheet: letting off a whole fee when nothing was paid (give a concession after
+  billing), and a refund given on paper before mskool.

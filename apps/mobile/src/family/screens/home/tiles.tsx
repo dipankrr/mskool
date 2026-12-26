@@ -21,7 +21,10 @@ export function Tiles({ home }: { home: Home }) {
 
   const counts = overview.data?.month?.counts ?? null;
   const fee = fees.data;
-  const set = fee?.feeAssigned ?? false;
+  // While the school is still typing in earlier payments the amounts are empty,
+  // not zero: that must never read as "Paid" (ADR-113).
+  const settling = fee?.settling ?? false;
+  const set = !settling && (fee?.feeAssigned ?? false);
   const due = fee && set ? (parseMoney(fee.totals.dueNow) ?? 0n) > 0n : false;
   const exam = nextExam(exams.data);
   const days = examDays(exam, home.today);
@@ -43,7 +46,7 @@ export function Tiles({ home }: { home: Home }) {
           testID="home-fees"
           label={t("home.tileFees")}
           value={!set ? "–" : due ? format.money(fee?.totals.dueNow) : t("home.feesPaid")}
-          note={!set ? t("home.feesNotSet") : due ? t("home.dueNow") : t("home.allClear")}
+          note={settling ? t("home.feesSettling") : !set ? t("home.feesNotSet") : due ? t("home.dueNow") : t("home.allClear")}
           color={!set ? "faint" : due ? "critical" : "positive"}
           loading={fees.isPending}
           onPress={() => router.navigate("/family/fees")}

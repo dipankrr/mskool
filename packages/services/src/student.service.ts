@@ -1,5 +1,6 @@
 import { moneySave } from "./fees-guard";
 import { feesBillingService } from "./fees-billing.service";
+import { feeHeldSql } from "./fees-hold";
 import { dueNowMonthEnd, dueNowSql } from "./fees-dashboard.service";
 import { attendanceDaysSql, attendancePercentSql, loadAttendanceSoFarContext } from "./attendance-to-date";
 import { storageService } from "./storage.service";
@@ -962,6 +963,7 @@ export class StudentService {
         oldestDueDate: fees
           ? sql<string | null>`case when ${fees.visible} then ${fees.oldestDueDate} end`
           : sql<string | null>`null::text`,
+        held: fees ? feeHeldSql(sql`${year.classId}`, sql`${year.academicYearId}`) : sql<boolean>`false`,
       })
       .from(students)
       .leftJoin(
@@ -980,6 +982,7 @@ export class StudentService {
                 amount: row.duesAmount,
                 // Nothing due now has no oldest day, even if a later due is open.
                 oldestDueDate: row.duesAmount === "0.00" ? null : row.oldestDueDate,
+                held: row.held,
               }
             : null,
       });

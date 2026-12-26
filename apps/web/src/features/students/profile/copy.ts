@@ -86,6 +86,7 @@ const profileCopyEn = {
     emergency: (name: string, phone: string) => `Emergency contact: ${name} · ${phone}`,
     overdue: (amount: string) => `${amount} in fees is overdue`,
     dueNow: (amount: string) => `${amount} in fees is due now`,
+    feesSettling: "Earlier payments are still being added for this class, so the amount isn't final",
     absences: (count: number, of: number) => `Absent ${count} of the last ${of} marked days`,
     failed: (subjects: string) => `Failed in ${subjects}`,
     dropped: (points: number) => `Result dropped ${points} points from last term`,

@@ -79,6 +79,7 @@ export const profileCopyBn: Translation<ProfileCopyEn> = {
     emergency: (name: string, phone: string) => `ইমার্জেন্সি কন্টাক্ট: ${name} · ${phone}`,
     overdue: (amount: string) => `${amount} ফি বাকি পড়ে আছে`,
     dueNow: (amount: string) => `${amount} ফি এখন দিতে হবে`,
+    feesSettling: "এই ক্লাসের আগের পেমেন্ট এখনও লেখা চলছে, তাই এই অঙ্ক চূড়ান্ত নয়",
     absences: (count: number, of: number) => `শেষ ${of} দিনের মধ্যে ${count} দিন অ্যাবসেন্ট`,
     failed: (subjects: string) => `${subjects}-এ ফেল`,
     dropped: (points: number) => `রেজাল্ট গত টার্মের থেকে ${points} পয়েন্ট কমেছে`,

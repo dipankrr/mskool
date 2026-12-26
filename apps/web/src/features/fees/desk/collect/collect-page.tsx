@@ -33,7 +33,7 @@ import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
 import { feesCopy } from "../copy";
-import { initials, modeLabel, monthLong, monthShort, monthSpan, paise, printHtml, rupees, rupeesOf, shortDate } from "../format";
+import { initials, longDate, modeLabel, monthLong, monthShort, monthSpan, paise, printHtml, rupees, rupeesOf, shortDate } from "../format";
 import { TodayCounter } from "../overview/overview-page";
 import { StudentFeeDialog } from "../student/dialogs";
 import { paidUpTo, useStudentFeeWrites, type Summary } from "../student/use-student-fees";
@@ -419,6 +419,10 @@ function Desk({
   const [amountText, setAmountText] = useState(() => typedRupees(tickedBalance));
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [mode, setMode] = useState<ModeKey>("cash");
+  // The day the money came in, when it wasn't today; "" while a date is half typed.
+  const [paidOn, setPaidOn] = useState<string | null>(null);
+  const [datePicking, setDatePicking] = useState(false);
+  const paymentDate = paidOn ?? today;
   const [ref, setRef] = useState("");
   const [bank, setBank] = useState("");
   const [chequeDate, setChequeDate] = useState("");
@@ -434,7 +438,7 @@ function Desk({
   const [repeated, setRepeated] = useState<string | null>(null);
   // `before` is the summary the payment was taken against; the card waits for a
   // newer one before it says what is still due, so it never shows the old balance.
-  const [done, setDone] = useState<null | { receipt: string; id: string; total: string; mode: string; pending: boolean; before: Summary; reloaded: boolean }>(null);
+  const [done, setDone] = useState<null | { receipt: string; id: string; total: string; mode: string; pending: boolean; date: string; before: Summary; reloaded: boolean }>(null);
   const [queued, setQueued] = useState<{ id: string; first: string } | null>(null);
   const [charging, setCharging] = useState(false);
   const attempt = useRef<string>(crypto.randomUUID());
@@ -457,11 +461,12 @@ function Desk({
       data: {
         studentId: data.student.id,
         academicYearId: yearId,
-        paymentDate: today,
+        // The late fee follows the day it was paid.
+        paymentDate,
         allocations: dueAllocs.map((a) => ({ installmentId: a.item.id, amount: fromPaise(a.amount) })),
       },
     },
-    { enabled: can.collect && dueAllocs.length > 0 && !done, staleTime: 10 * 1000, placeholderData: (prev) => prev, retry: false },
+    { enabled: can.collect && dueAllocs.length > 0 && paymentDate !== "" && !done, staleTime: 10 * 1000, placeholderData: (prev) => prev, retry: false },
   );
   // Until the late fee for exactly these months is in, the total isn't known.
   const quoting = dueAllocs.length > 0 && (quote.isPlaceholderData || !quote.data);
@@ -489,6 +494,7 @@ function Desk({
     badDiscount ||
     (discountOn && discount > 0n && discountReason.trim().length < 1) ||
     modeNeeds ||
+    paymentDate === "" ||
     quoting ||
     total <= 0n ||
     busy !== null;
@@ -566,7 +572,7 @@ function Desk({
         data: {
           studentId: data.student.id,
           academicYearId: yearId,
-          paymentDate: today,
+          paymentDate,
           paymentMode: mode,
           allocations: dueAllocs.map((a) => ({ installmentId: a.item.id, amount: fromPaise(a.amount) })),
           openingBalanceAllocations: prevAllocs.map((a) => ({ openingBalanceId: a.item.id, amount: fromPaise(a.amount) })),
@@ -589,9 +595,13 @@ function Desk({
         total: payment.totalAmount ?? payment.amount,
         mode: payment.paymentMode,
         pending: payment.paymentStatus === "pending",
+        date: paymentDate,
         before: data,
         reloaded: false,
       });
+      // An old date must never carry over to the next payment.
+      setPaidOn(null);
+      setDatePicking(false);
       await writes.refresh();
       // Says the reload is over even when nothing changed (see DonePanel).
       void utils.fees.dashboard.student
@@ -695,6 +705,7 @@ function Desk({
             look="labelled"
             digits={parent ? whatsappDigits(parent) : null}
             name={parent?.firstName ?? ""}
+            why={data.held && paise(data.totals.dueNow) > 0n ? feesCopy.dues.settling.wait : undefined}
             text={
               paise(data.totals.dueNow) > 0n
                 ? m?.dues({ parent: parentName, child: data.student.name, school, amount: data.totals.dueNow, since: oldest?.dueDate })
@@ -869,7 +880,34 @@ function Desk({
           </Section>
 
           <Section>
-            <Label>{t.pay.paidBy}</Label>
+            <Label
+              right={
+                datePicking ? (
+                  <input
+                    type="date"
+                    autoFocus
+                    max={today}
+                    value={paymentDate}
+                    onChange={(e) => setPaidOn(e.target.value)}
+                    onBlur={() => {
+                      if (!paidOn || paidOn === today) setPaidOn(null);
+                      setDatePicking(false);
+                    }}
+                    aria-label={t.pay.date}
+                    className="h-7 rounded-lg border border-line-strong bg-card px-2 text-[12.5px] font-medium text-foreground outline-none focus:border-primary focus:ring-[3px] focus:ring-primary/15"
+                  />
+                ) : (
+                  <span className="font-medium">
+                    {paidOn ? t.pay.paidOn(longDate(paidOn)) : t.pay.paidToday} ·{" "}
+                    <button type="button" className={btn.link} onClick={() => setDatePicking(true)}>
+                      {t.pay.changeDate}
+                    </button>
+                  </span>
+                )
+              }
+            >
+              {t.pay.paidBy}
+            </Label>
             <div className="grid grid-cols-3 gap-1.5">
               {MODES.map((m) => (
                 <button
@@ -979,6 +1017,7 @@ function Desk({
                   />
                 )
               ) : null}
+              {paidOn && paidOn !== today ? <Row label={t.pay.date} value={longDate(paidOn)} /> : null}
               <div className="mt-0.5 flex items-center justify-between border-t border-line-strong pt-[9px] text-[15px] font-semibold">
                 <span>{t.pay.toCollect}</span>
                 <b className="font-heading text-2xl font-medium tabular-nums">{rupeesOf(total > 0n ? total : 0n)}</b>
@@ -1268,7 +1307,7 @@ function DonePanel({
   onPrint,
   onNext,
 }: {
-  done: { receipt: string; total: string; mode: string; pending: boolean; before: Summary; reloaded: boolean };
+  done: { receipt: string; total: string; mode: string; pending: boolean; date: string; before: Summary; reloaded: boolean };
   data: Summary;
   parentWhatsapp: string | null;
   parentName: string | null;
@@ -1295,9 +1334,10 @@ function DonePanel({
           school,
           amount: done.total,
           receipt: done.receipt,
-          date: todayIso(),
-          // What is left is only known once the figures after this payment are in.
-          balance: fresh ? data.totals.dueNow : null,
+          date: done.date,
+          // What is left is only known once the figures after this payment are in,
+          // and, for a held class, once its earlier payments are (ADR-113).
+          balance: fresh && !data.held ? data.totals.dueNow : null,
         }),
       )
     : null;
@@ -1310,6 +1350,12 @@ function DonePanel({
       <p className="mt-1 mb-4 text-[13.5px] text-muted-foreground">
         {d.receipt(done.receipt, modeLabel(done.mode).toLowerCase(), data.student.name)}
         <br />
+        {done.date !== todayIso() ? (
+          <>
+            {t.pay.paidOn(longDate(done.date))}
+            <br />
+          </>
+        ) : null}
         {done.pending ? d.waiting : status}
       </p>
       <div className="grid gap-2">

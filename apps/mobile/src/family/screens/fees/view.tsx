@@ -10,7 +10,7 @@ import { concessionKey, isPositive, modeKey, nextUp, PAYMENT_TONE, splitDues } f
 import type { FeeSummary, PaymentStatus } from "../../lib/fees";
 import { Enter } from "../../motion";
 import { useFamilyTheme } from "../../theme";
-import { FButton, FRow, FRowStack, FText } from "../../ui";
+import { FButton, FEmptyState, FRow, FRowStack, FText } from "../../ui";
 import { SectionHead } from "../home/parts";
 import { DueRow } from "./due-row";
 import { FeesHero } from "./hero";
@@ -34,6 +34,8 @@ export type StatementAction = { busy: boolean; error: boolean; share: () => void
  * the dues that make up "now", the next month, concessions, payments (tap
  * for the receipt) and the statement PDF. Read-only: fees are paid at the
  * school. Takes its data as a prop so the dev preview can show every state.
+ * While the school is still adding earlier payments (`settling`) there is no
+ * amount to show: a message, and the payments already in.
  */
 export function FeesView({
   data,
@@ -60,7 +62,11 @@ export function FeesView({
 
   return (
     <>
-      <FeesHero data={data} today={today} replayKey={data.student.id} />
+      {data.settling ? (
+        <FEmptyState testID="fees-settling" title={t("settling.title")} body={t("settling.body")} />
+      ) : (
+        <FeesHero data={data} today={today} replayKey={data.student.id} />
+      )}
 
       {now.length > 0 || previous.length > 0 ? (
         <View testID="fees-to-pay" style={{ gap: theme.space.md }}>
@@ -126,64 +132,69 @@ export function FeesView({
         </View>
       ) : null}
 
-      <View testID="fees-payments" style={{ gap: theme.space.md }}>
-        <SectionHead title={t("payments")} />
-        {data.payments.length === 0 ? (
-          <FText variant="body" color="muted">
-            {t("paymentsNone")}
-          </FText>
-        ) : (
-          <FRowStack>
-            {payments.map((p) => {
-              const mode = t(`mode.${modeKey(p.paymentMode)}`);
-              return (
-                <FRow
-                  key={p.id}
-                  testID={`fees-payment-${p.id}`}
-                  leading={<PaymentMark status={p.status} />}
-                  title={format.date(p.paymentDate, "dayMonthYear")}
-                  subtitle={
-                    p.status === "cleared"
-                      ? t("paymentRow.sub", { mode, receipt: p.receiptNumber })
-                      : t("paymentRow.subStatus", { mode, receipt: p.receiptNumber, status: t(`status.${p.status}`) })
-                  }
-                  subtitleTone={p.status === "cleared" ? undefined : PAYMENT_TONE[p.status]}
-                  value={format.money(p.totalAmount)}
-                  valueVariant="heading"
-                  onPress={() => onPayment(p.id)}
-                />
-              );
-            })}
-          </FRowStack>
-        )}
-        {!allPayments && data.payments.length > MAX_PAYMENTS ? (
-          <FButton
-            testID="fees-payments-all"
-            label={t("paymentRow.all", { count: data.payments.length })}
-            variant="quiet"
-            size="sm"
-            onPress={() => setAllPayments(true)}
-            style={styles.start}
-          />
-        ) : null}
-      </View>
+      {/* "No payments yet" would be wrong while they are still being typed in. */}
+      {data.settling && data.payments.length === 0 ? null : (
+        <View testID="fees-payments" style={{ gap: theme.space.md }}>
+          <SectionHead title={t("payments")} />
+          {data.payments.length === 0 ? (
+            <FText variant="body" color="muted">
+              {t("paymentsNone")}
+            </FText>
+          ) : (
+            <FRowStack>
+              {payments.map((p) => {
+                const mode = t(`mode.${modeKey(p.paymentMode)}`);
+                return (
+                  <FRow
+                    key={p.id}
+                    testID={`fees-payment-${p.id}`}
+                    leading={<PaymentMark status={p.status} />}
+                    title={format.date(p.paymentDate, "dayMonthYear")}
+                    subtitle={
+                      p.status === "cleared"
+                        ? t("paymentRow.sub", { mode, receipt: p.receiptNumber })
+                        : t("paymentRow.subStatus", { mode, receipt: p.receiptNumber, status: t(`status.${p.status}`) })
+                    }
+                    subtitleTone={p.status === "cleared" ? undefined : PAYMENT_TONE[p.status]}
+                    value={format.money(p.totalAmount)}
+                    valueVariant="heading"
+                    onPress={() => onPayment(p.id)}
+                  />
+                );
+              })}
+            </FRowStack>
+          )}
+          {!allPayments && data.payments.length > MAX_PAYMENTS ? (
+            <FButton
+              testID="fees-payments-all"
+              label={t("paymentRow.all", { count: data.payments.length })}
+              variant="quiet"
+              size="sm"
+              onPress={() => setAllPayments(true)}
+              style={styles.start}
+            />
+          ) : null}
+        </View>
+      )}
 
-      <View style={{ gap: theme.space.sm }}>
-        <FButton
-          testID="fees-statement"
-          label={t("statement")}
-          icon="receipt"
-          variant="secondary"
-          block
-          loading={statement.busy}
-          onPress={statement.share}
-        />
-        {statement.error ? (
-          <FText variant="meta" color="critical" align="center">
-            {t("documentFailed")}
-          </FText>
-        ) : null}
-      </View>
+      {data.settling ? null : (
+        <View style={{ gap: theme.space.sm }}>
+          <FButton
+            testID="fees-statement"
+            label={t("statement")}
+            icon="receipt"
+            variant="secondary"
+            block
+            loading={statement.busy}
+            onPress={statement.share}
+          />
+          {statement.error ? (
+            <FText variant="meta" color="critical" align="center">
+              {t("documentFailed")}
+            </FText>
+          ) : null}
+        </View>
+      )}
     </>
   );
 }

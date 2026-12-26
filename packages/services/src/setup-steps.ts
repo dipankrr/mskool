@@ -36,6 +36,11 @@ export type SetupFacts = {
   feePlansBilling: number;
   feeSettingsSaved: boolean;
   takenBeforeCount: number;
+  /** Fees are billed from the session's first day, though the school joined later (ADR-113). */
+  billFromStart: boolean;
+  /** Classes with a fee plan, and those billing with nothing left to add from before. */
+  classesPlanned: number;
+  classesPaidIn: number;
   receiptNumberSet: boolean;
   oldDuesStudents: number;
   subjectTypeCount: number;
@@ -56,6 +61,8 @@ type StepDef = {
   module: SetupModuleKey;
   title: string;
   needs?: string[];
+  /** Can be started though what it needs isn't settled for the whole school. */
+  open?: (f: SetupFacts) => boolean;
   midYear?: boolean;
   optional?: boolean;
   later?: boolean;
@@ -78,6 +85,9 @@ export function isMidYear(f: Pick<SetupFacts, "session">): boolean {
   const s = f.session;
   return Boolean(s?.onMskoolFrom && s.onMskoolFrom > s.startDate);
 }
+
+/** The class sheet of fees already paid is this school's way in: it bills and records old payments together. */
+const usesOldPayments = (f: SetupFacts) => isMidYear(f) || f.answers.feesCollected === "yes";
 
 export const SETUP_STEPS: StepDef[] = [
   // School details
@@ -231,7 +241,10 @@ export const SETUP_STEPS: StepDef[] = [
     base: (f) =>
       f.oldDuesStudents > 0
         ? { state: "done", fact: `${n(f.oldDuesStudents, "student")} owe money from before mskool` }
-        : { state: "todo", fact: "What families owed before mskool, so it's collected with the rest" },
+        : usesOldPayments(f)
+          ? // The sheet has a box for it, so it isn't a second job to do.
+            { state: "def", fact: "Typed in the same sheet as fees already paid" }
+          : { state: "todo", fact: "What families owed before mskool, so it's collected with the rest" },
   },
   {
     key: "before.feesTaken",
@@ -239,11 +252,32 @@ export const SETUP_STEPS: StepDef[] = [
     title: "Fees taken before mskool",
     midYear: true,
     needs: ["fees.heads"],
-    show: (f) => f.answers.feesCollected === "yes",
+    // Billing from the session's start charges those fees and records what was paid.
+    show: (f) => f.answers.feesCollected === "yes" && !f.billFromStart,
     base: (f) =>
       f.takenBeforeCount > 0
         ? { state: "done", fact: `${n(f.takenBeforeCount, "fee type")} won't be billed again` }
         : { state: "todo", fact: "Pick the fees you already collected, so they aren't billed again", warn: true },
+  },
+  {
+    key: "before.oldPayments",
+    module: "before",
+    title: "Fees already paid",
+    midYear: true,
+    needs: ["people.students", "fees.plans"],
+    // Done class by class, so one class with a plan is enough to begin.
+    open: (f) => f.classesPlanned > 0 && f.studentCount > 0,
+    show: usesOldPayments,
+    base: (f) =>
+      f.classesPlanned > 0 && f.classesPaidIn === f.classesPlanned
+        ? { state: "done", fact: "Every class is done" }
+        : {
+            state: "todo",
+            fact:
+              f.classesPaidIn > 0
+                ? `${f.classesPaidIn} of ${n(f.classesPlanned, "class", "classes")} done`
+                : "Enter what families have paid, then start billing",
+          },
   },
   {
     key: "before.attendance",
@@ -321,7 +355,8 @@ export const SETUP_STEPS: StepDef[] = [
     key: "fees.billing",
     module: "fees",
     title: "Start billing",
-    needs: ["fees.plans", "people.students"],
+    // The sheet of fees already paid starts billing itself, a class at a time.
+    needs: ["fees.plans", "people.students", "before.oldPayments"],
     base: (f) =>
       f.feePlans > 0 && f.feePlansBilling === f.feePlans
         ? { state: "done", fact: "Every plan is billing" }
@@ -483,9 +518,10 @@ export function buildSetupSteps(facts: SetupFacts, skipped: ReadonlySet<string>)
     const b = bases.get(d.key)!;
     state.set(d.key, b.state === "todo" && skipped.has(d.key) ? "skip" : b.state);
   }
+  const waits = (d: StepDef) => (d.open?.(facts) ? [] : (d.needs ?? []));
   // A "first" step that is ready to do takes "next" ahead of the list order.
   const firstReady = shown.find(
-    (d) => d.first && state.get(d.key) === "todo" && (d.needs ?? []).every((k) => !state.has(k) || SETTLED.includes(state.get(k)!)),
+    (d) => d.first && state.get(d.key) === "todo" && waits(d).every((k) => !state.has(k) || SETTLED.includes(state.get(k)!)),
   );
   let nextGiven = false;
   for (const d of shown) {
@@ -493,7 +529,7 @@ export function buildSetupSteps(facts: SetupFacts, skipped: ReadonlySet<string>)
     let s = state.get(d.key)!;
     let waitsOn: string | null = null;
     if (s === "todo") {
-      const unmet = (d.needs ?? []).find((k) => state.has(k) && !SETTLED.includes(state.get(k)!));
+      const unmet = waits(d).find((k) => state.has(k) && !SETTLED.includes(state.get(k)!));
       if (unmet) {
         s = "wait";
         waitsOn = titles.get(unmet) ?? null;
@@ -529,6 +565,7 @@ export const SKIPPABLE = new Set([
   "people.subjectTeachers",
   "before.oldDues",
   "before.feesTaken",
+  "before.oldPayments",
   "fees.heads",
   "fees.plans",
   "fees.billing",

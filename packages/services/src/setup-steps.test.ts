@@ -27,6 +27,9 @@ const empty: SetupFacts = {
   feePlansBilling: 0,
   feeSettingsSaved: false,
   takenBeforeCount: 0,
+  billFromStart: false,
+  classesPlanned: 0,
+  classesPaidIn: 0,
   receiptNumberSet: false,
   oldDuesStudents: 0,
   subjectTypeCount: 0,
@@ -160,6 +163,50 @@ describe("setup steps: next-release steps settled by an answer", () => {
     const s = byKey(mid)["before.termOneMarks"]!;
     expect(s.state).toBe("def");
     expect(s.later).toBe(false);
+  });
+});
+
+describe("setup steps: fees already paid", () => {
+  const mid = { ...empty, session: { ...session, onMskoolFrom: "2026-12-15" }, answered: true };
+  const ready = { ...mid, studentCount: 90, classCount: 3, feePlans: 3, classesPlanned: 3 };
+
+  it("shows for a school that joined partway or already took fees, and nobody else", () => {
+    expect(byKey(mid)["before.oldPayments"]).toMatchObject({ midYear: true, counted: true });
+    expect(byKey({ ...empty, session, answers: { feesCollected: "yes" as const } })["before.oldPayments"]).toMatchObject({ midYear: false });
+    expect(byKey({ ...empty, session })["before.oldPayments"]).toBeUndefined();
+  });
+
+  it("waits for students and fee plans", () => {
+    expect(byKey(mid)["before.oldPayments"]).toMatchObject({ state: "wait", waitsOn: "Bring in your students" });
+    expect(byKey({ ...mid, studentCount: 90 })["before.oldPayments"]!.waitsOn).toBe("Fee plans");
+    // One class has its plan and another does not: that one can begin.
+    expect(["todo", "next"]).toContain(byKey({ ...mid, studentCount: 90, classesPlanned: 1 })["before.oldPayments"]!.state);
+  });
+
+  it("counts the classes, and is done when every one is", () => {
+    const at = (classesPaidIn: number) => byKey({ ...ready, classesPaidIn })["before.oldPayments"]!;
+    expect(at(0).fact).toBe("Enter what families have paid, then start billing");
+    expect(at(1).fact).toBe("1 of 3 classes done");
+    expect(at(1).state).not.toBe("done");
+    expect(at(3).state).toBe("done");
+  });
+
+  it("billing comes after it, until it is skipped", () => {
+    expect(byKey(ready)["fees.billing"]).toMatchObject({ state: "wait", waitsOn: "Fees already paid" });
+    expect(["todo", "next"]).toContain(byKey(ready, ["before.oldPayments"])["fees.billing"]!.state);
+    expect(["todo", "next"]).toContain(byKey({ ...ready, session })["fees.billing"]!.state);
+  });
+
+  it("old dues go in the same sheet, so they aren't a second thing to do", () => {
+    expect(byKey(ready)["before.oldDues"]).toMatchObject({ state: "def", counted: false });
+    expect(byKey({ ...ready, oldDuesStudents: 2 })["before.oldDues"]!.state).toBe("done");
+    expect(byKey({ ...ready, session, answers: { oldDues: "yes" as const } })["before.oldDues"]!.state).not.toBe("def");
+  });
+
+  it("nothing to tick as taken when billing from the session's start", () => {
+    const yes = { ...ready, answers: { feesCollected: "yes" as const } };
+    expect(byKey(yes)["before.feesTaken"]).toBeDefined();
+    expect(byKey({ ...yes, billFromStart: true })["before.feesTaken"]).toBeUndefined();
   });
 });
 

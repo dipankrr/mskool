@@ -160,9 +160,10 @@ export const studentRosterRow = z.object({
   /**
    * Fees due now: unpaid up to the end of this month (the fee matrix's
    * `dueNowAmount`), with the oldest unpaid due day. Null when the caller holds
-   * no fee read; `{ amount: "0.00", oldestDueDate: null }` when nothing is due.
+   * no fee read; amount "0.00" and no oldest day when nothing is due. `held`:
+   * the class's earlier payments are still being added, so nobody asks yet (ADR-113).
    */
-  dues: z.object({ amount: z.string(), oldestDueDate: isoDate.nullable() }).nullable(),
+  dues: z.object({ amount: z.string(), oldestDueDate: isoDate.nullable(), held: z.boolean() }).nullable(),
   /**
    * Web desk list columns (2026-12). The stored record's own fields, for the
    * Columns menu and Export. Ride on `student:read`. Aadhaar never leaves the

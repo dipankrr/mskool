@@ -355,6 +355,23 @@ export function markPaid(student: OldFeeStudent, row: OldFeeRow, key: string, st
   return { ...row, receipts, nothingPaid: false, prices: { ...row.prices, [key]: cell.due.net } };
 }
 
+/** Sets what a fee got on the day of the stamp, in place of whatever was marked on it. */
+export function setAmount(student: OldFeeStudent, row: OldFeeRow, key: string, amount: number, stamp: OldFeeStamp, newId: string): OldFeeRow {
+  const due = student.dues.find((d) => d.key === key);
+  const on = row.receipts.filter((r) => (r.items[key] ?? 0) > 0);
+  // Marked on one receipt: the amount changes there, its day and number stay.
+  if (on.length === 1 && amount > 0) {
+    return { ...row, receipts: row.receipts.map((r) => (r === on[0] ? { ...r, items: { ...r.items, [key]: amount } } : r)) };
+  }
+  const clear = unmark(row, key);
+  if (amount <= 0) return clear;
+  const same = clear.receipts.findIndex((r) => r.date === stamp.date && r.mode === stamp.mode && stamp.mode !== "cheque");
+  const receipts = same >= 0 ? [...clear.receipts] : [...clear.receipts, { id: newId, date: stamp.date, mode: stamp.mode, items: {} }];
+  const at = same >= 0 ? same : receipts.length - 1;
+  receipts[at] = { ...receipts[at]!, items: { ...receipts[at]!.items, [key]: amount } };
+  return { ...clear, receipts, nothingPaid: false, prices: due ? { ...clear.prices, [key]: due.net } : clear.prices };
+}
+
 /** Moves a fee's marks to another fee, for a month typed under the wrong one. */
 export function moveMark(student: OldFeeStudent, row: OldFeeRow, from: string, to: string): OldFeeRow {
   const target = student.dues.find((d) => d.key === to);
@@ -485,12 +502,14 @@ export function readPaste(
   students: PasteStudent[],
   dues: PasteDueColumn[],
   priceOf: (studentId: string, key: string) => number | null,
+  /** What somebody said the columns are, in place of the guess. */
+  given?: PasteColumn[],
 ): { columns: PasteColumn[]; headings: string[]; rows: PastedRow[] } | null {
   const lines = text.replace(/\r/g, "").split("\n").map((l) => l.split("\t").map((c) => c.trim())).filter((l) => l.some(Boolean));
   const headings = lines[0];
   if (!headings || lines.length < 2) return null;
-  const columns = readHeadings(headings, dues);
-  if (!columns.some((c) => c === "name" || c === "admission" || c === "roll")) return null;
+  const columns = given ?? readHeadings(headings, dues);
+  if (!given && !columns.some((c) => c === "name" || c === "admission" || c === "roll")) return null;
 
   const rows = lines.slice(1).map((cells, i): PastedRow => {
     const row: PastedRow = { line: i + 2, name: "", admissionNumber: "", studentId: null, why: "no_match", maybe: [], bad: [], date: null, number: null, mode: null, oldDue: null, items: {} };

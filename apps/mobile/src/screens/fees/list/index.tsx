@@ -27,7 +27,8 @@ import { copy } from "../../../lib/copy";
 import { feesListCopy as words } from "../../../lib/fees-list-copy";
 import { formatMoney, isPositiveMoney } from "../../../lib/money";
 import { trpc } from "../../../lib/trpc";
-import { openWhatsapp } from "../../../lib/whatsapp";
+import { Alert } from "../../../lib/alert";
+import { openWhatsapp, whatsappCopy } from "../../../lib/whatsapp";
 import { colors } from "../../../theme/brand-admin";
 import { radius, spacing } from "../../../theme/tokens";
 import { AnchoredMenu, ClassGrid, MenuRow, useAnchoredMenu } from "../../students/list/menu";
@@ -173,6 +174,10 @@ export function FeesListScreen() {
   const whatsappRow = useCallback(
     (row: FeeRow) => {
       if (!row.parentWhatsapp) return;
+      if (row.held) {
+        Alert.alert(whatsappCopy.feesNotFinal);
+        return;
+      }
       openWhatsapp(
         row.parentWhatsapp,
         m?.dues({ parent: row.parentName, child: row.studentName, school, amount: row.dueNow, since: row.oldestDueDate }),

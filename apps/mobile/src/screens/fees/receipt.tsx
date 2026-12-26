@@ -178,7 +178,8 @@ export function ReceiptScreen() {
         amount: payment.totalAmount ?? payment.amount,
         receipt: payment.receiptNumber,
         date: payment.paymentDate,
-        balance: justRecorded && !standing.isFetching ? (standing.data?.totals.dueNow ?? null) : null,
+        // A held class's balance isn't known until its earlier payments are in (ADR-113).
+        balance: justRecorded && !standing.isFetching && !standing.data?.held ? (standing.data?.totals.dueNow ?? null) : null,
       }),
     );
   };

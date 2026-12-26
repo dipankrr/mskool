@@ -12,7 +12,7 @@ import {
   students,
   subjects,
 } from "@repo/db/schema";
-import { and, eq, inArray, not, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { requireSchoolId } from "../academic.service";
 import { attendanceMarkersService } from "../attendance-markers.service";
@@ -103,7 +103,7 @@ export const deskRemindersService = {
     const schoolId = requireSchoolId(scope);
     const today = istDate(new Date());
     const kids = await db
-      .selectDistinct({ id: students.id })
+      .selectDistinct({ id: students.id, held: feeHeldSql(sql`${studentEnrollments.classId}`, sql`${studentEnrollments.academicYearId}`) })
       .from(students)
       .innerJoin(studentEnrollments, eq(studentEnrollments.studentId, students.id))
       .where(
@@ -112,11 +112,11 @@ export const deskRemindersService = {
           eq(studentEnrollments.schoolId, schoolId),
           inArray(students.id, studentIds),
           inArray(studentEnrollments.enrollmentStatus, ["admitted", "studying"]),
-          not(feeHeldSql(sql`${studentEnrollments.classId}`, sql`${studentEnrollments.academicYearId}`)),
         ),
       );
-    const ids = kids.map((k) => k.id);
-    if (ids.length === 0 && studentIds.length > 0) {
+    const held = new Set(kids.filter((k) => k.held).map((k) => k.id));
+    const ids = [...new Set(kids.map((k) => k.id))].filter((id) => !held.has(id));
+    if (ids.length === 0 && held.size > 0) {
       throw refuse("CONFLICT", "Earlier payments are still being added for this class. Press Finished on its sheet first, then remind.");
     }
     const withApp = new Set(

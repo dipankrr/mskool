@@ -92,23 +92,50 @@ export function WhatsAppIcon({ className }: { className?: string }) {
  * The button. Renders nothing without a WhatsApp-able number, so a screen can
  * place it beside Call without its own check. `icon` is the 30px square used
  * beside Call icons, `tile` the tinted 32px one beside the tinted Call tiles,
- * `labelled` the small secondary button with the word.
+ * `labelled` the small secondary button with the word. With `why` the button
+ * stays in its place, greyed, and says why the family can't be messaged yet.
  */
 export function WhatsAppButton({
   digits,
   text,
   name = "",
   look = "icon",
+  why,
   className,
 }: {
   digits: string | null | undefined;
   text?: string;
   name?: string;
   look?: "icon" | "labelled" | "tile";
+  why?: string;
   className?: string;
 }) {
   if (!digits) return null;
   const label = waCopy.label(name);
+  if (why) {
+    return (
+      // aria-disabled, not disabled: the reason must still show on hover.
+      <button
+        type="button"
+        aria-disabled
+        title={why}
+        aria-label={why}
+        onClick={(e) => e.stopPropagation()}
+        className={cn(
+          "inline-flex shrink-0 cursor-not-allowed items-center justify-center gap-1.5 font-medium text-faint",
+          look === "icon"
+            ? "size-[30px] rounded-lg [&_svg]:size-[17px]"
+            : look === "tile"
+              ? "size-8 rounded-[9px] bg-sunk [&_svg]:size-[17px]"
+              : "h-[30px] rounded-lg border border-line-strong bg-card px-2.5 text-[12.5px] [&_svg]:size-3.5",
+          className,
+        )}
+      >
+        <WhatsAppIcon />
+        {look === "labelled" ? waCopy.short : null}
+      </button>
+    );
+  }
   return (
     <a
       href={whatsappLink(digits, text)}

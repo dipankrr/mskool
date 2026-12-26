@@ -11,7 +11,7 @@ import { ThemedText } from "../../../components/themed-text";
 import { useActiveContext } from "../../../hooks/use-active-context";
 import { isPositiveMoney } from "../../../lib/money";
 import { useParentMessages } from "../../../hooks/use-parent-messages";
-import { openWhatsapp } from "../../../lib/whatsapp";
+import { openWhatsapp, whatsappCopy } from "../../../lib/whatsapp";
 import { usePermissions } from "../../../hooks/use-permissions";
 import { Alert } from "../../../lib/alert";
 import { copy } from "../../../lib/copy";
@@ -386,6 +386,7 @@ export function StudentSheet({
     student.dues && isPositiveMoney(student.dues.amount)
       ? m?.dues({ parent: parentName, child: studentName(student), school, amount: student.dues.amount, since: student.dues.oldestDueDate })
       : m?.hello({ parent: parentName, child: studentName(student), school });
+  const held = Boolean(student.dues?.held && isPositiveMoney(student.dues.amount));
   const actions = sheetActions({
     hasParent: parents.length > 0,
     gone,
@@ -457,6 +458,7 @@ export function StudentSheet({
                 key={parent.key}
                 parent={parent}
                 whatsappText={whatsappTextFor(parent.name)}
+                held={held}
                 first={index === 0}
                 onEdit={
                   canUpdate && parent.key !== "row" ? () => openParent(parent.key) : undefined
@@ -603,11 +605,14 @@ function AlertLine({
 function ParentRow({
   parent,
   whatsappText,
+  held,
   first,
   onEdit,
 }: {
   parent: SheetParent;
   whatsappText: string | undefined;
+  /** The class's earlier payments are still being added, so nobody asks for fees yet. */
+  held: boolean;
   first: boolean;
   onEdit?: () => void;
 }) {
@@ -644,8 +649,9 @@ function ParentRow({
             <RoundButton
               icon="whatsapp"
               label={words.whatsapp(parent.name)}
-              hint={words.whatsappHint}
-              onPress={() => openWhatsapp(mobile, whatsappText)}
+              hint={held ? whatsappCopy.feesNotFinal : words.whatsappHint}
+              muted={held}
+              onPress={() => (held ? Alert.alert(whatsappCopy.feesNotFinal) : openWhatsapp(mobile, whatsappText))}
               testID={`student-sheet-whatsapp-${parent.key}`}
             />
           ) : null}
@@ -668,6 +674,7 @@ function RoundButton({
   label,
   hint,
   solid = false,
+  muted = false,
   onPress,
   testID,
 }: {
@@ -675,6 +682,8 @@ function RoundButton({
   label: string;
   hint?: string;
   solid?: boolean;
+  /** Greyed, but it still takes the tap, which says why. */
+  muted?: boolean;
   onPress: () => void;
   testID: string;
 }) {
@@ -688,11 +697,12 @@ function RoundButton({
       style={({ pressed }) => [
         styles.circle,
         solid ? styles.circleSolid : null,
+        muted ? styles.circleMuted : null,
         pressed ? styles.pressed : null,
       ]}
       testID={testID}
     >
-      <AppIcon name={icon} size={20} color={solid ? colors.onAccent : colors.accentDeep} />
+      <AppIcon name={icon} size={20} color={muted ? colors.chevron : solid ? colors.onAccent : colors.accentDeep} />
     </Pressable>
   );
 }
@@ -940,6 +950,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.accentTint,
+  },
+  circleMuted: {
+    backgroundColor: colors.field,
   },
   circleSolid: {
     backgroundColor: colors.accent,

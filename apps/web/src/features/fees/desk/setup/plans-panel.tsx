@@ -1,10 +1,12 @@
 "use client";
 
 import { CheckIcon, CopyIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState, useEffect, useRef } from "react";
 import { toast } from "sonner";
 
+import { Dialog as Modal, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -213,8 +215,16 @@ function PlanView({
   const lines = trpc.fees.structure.listLines.useQuery({ ...writes.scope(), id: plan.id }, { staleTime: 60 * 1000 });
   const [who, setWho] = useState<"old" | "new">("old");
   const [billing, setBilling] = useState(false);
+  const [asking, setAsking] = useState(false);
   const firstDay = data.session?.onMskoolFrom;
-  const midYear = firstDay && firstDay > (data.session?.startDate ?? "") ? firstDay : null;
+  const midYear = firstDay && firstDay > (data.session?.startDate ?? "") && !data.oldFees?.billFromStart ? firstDay : null;
+  // Fees already paid (ADR-113): a class with a sheet in use is billed from there,
+  // so its old payments are saved with its dues.
+  const old = data.oldFees?.classes.find((c) => c.classId === plan.classId);
+  const sheet = `/fees/old/${plan.classId}`;
+  const filled = old?.state === "filling" && old.looked > 0;
+  const viaSheet = filled || old?.state === "started" || (old?.waiting ?? 0) > 0;
+  const askFirst = Boolean(data.oldFees?.session.joinedOn) && old?.state === "filling" && old.looked === 0;
   // Setup's "Start billing" link: straight to the button, below the long fee table.
   const toBilling = useSearchParams().get("find") === "unbilled" && Boolean(lines.data);
   const billingBox = useRef<HTMLDivElement>(null);
@@ -478,11 +488,15 @@ function PlanView({
           <div className="min-w-0 flex-1">
             <b className="block font-semibold text-primary-strong">{t.billedFrom(billed)}</b>
             <span className="text-[12.5px] text-ink-2">
-              {waiting ? t.missed(waiting) : t.noneMissed} {t.changeNote}
+              {waiting ? t.missed(waiting) : t.noneMissed} {waiting && viaSheet ? t.missedInSheet : t.changeNote}
             </span>
           </div>
-          {waiting && data.can.bill ? (
-            <button type="button" className={cn(btn.pri, "h-[30px] px-3 text-[12.5px]")} disabled={billing} onClick={() => void bill()}>
+          {waiting && data.can.bill && viaSheet ? (
+            <Link href={sheet} className={cn(btn.pri, "h-[30px] px-3 text-[12.5px]")}>
+              {t.openSheet}
+            </Link>
+          ) : waiting && data.can.bill ? (
+            <button type="button" className={cn(btn.pri, "h-[30px] px-3 text-[12.5px]")} disabled={billing || data.oldFeesLoading} onClick={() => void bill()}>
               {t.billMissed(waiting)}
             </button>
           ) : null}
@@ -492,17 +506,58 @@ function PlanView({
           <div className="min-w-0 flex-1">
             <b className="block font-semibold text-caution">{t.notStarted}</b>
             <span className="text-[12.5px] text-ink-2">
-              {t.notStartedSub(waiting)}
-              {midYear ? ` ${t.fromFirstDay(longDate(midYear))}` : ""}
+              {viaSheet ? (
+                filled ? t.sheetFilled : t.sheetStarted
+              ) : (
+                <>
+                  {t.notStartedSub(waiting)}
+                  {midYear ? ` ${t.fromFirstDay(longDate(midYear))}` : ""}
+                </>
+              )}
             </span>
           </div>
-          {data.can.bill ? (
-            <button type="button" className={cn(btn.pri, "h-[30px] px-3 text-[12.5px]")} disabled={billing || !lines.data?.length} onClick={() => void bill()}>
+          {data.can.bill && viaSheet ? (
+            <Link href={sheet} className={cn(btn.pri, "h-[30px] px-3 text-[12.5px]")}>
+              {t.openSheet}
+            </Link>
+          ) : data.can.bill ? (
+            <button
+              type="button"
+              className={cn(btn.pri, "h-[30px] px-3 text-[12.5px]")}
+              disabled={billing || data.oldFeesLoading || !lines.data?.length}
+              onClick={() => (askFirst ? setAsking(true) : void bill())}
+            >
               {t.start}
             </button>
           ) : null}
         </div>
       )}
+
+      {asking ? (
+        <Modal open onOpenChange={(open) => (open ? undefined : setAsking(false))}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{t.paidFirst.title}</DialogTitle>
+              <DialogDescription>{t.paidFirst.body}</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <button
+                type="button"
+                className={btn.sec}
+                onClick={() => {
+                  setAsking(false);
+                  void bill();
+                }}
+              >
+                {t.paidFirst.no}
+              </button>
+              <Link href={sheet} className={btn.pri}>
+                {t.paidFirst.yes}
+              </Link>
+            </DialogFooter>
+          </DialogContent>
+        </Modal>
+      ) : null}
     </Card>
   );
 }

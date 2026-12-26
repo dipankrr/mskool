@@ -33,6 +33,7 @@ const STEPS_EN: Record<string, StepCopy> = {
   "people.classTeachers": { title: "Class teachers", cta: "Assign", act: () => "/teaching?gaps=1", href: "/teaching", time: "5 min", why: "Class teachers mark attendance for their section." },
   "before.oldDues": { title: "Old dues", cta: "Add dues", act: () => "/fees/setup?step=prev&create=1", href: "/fees/setup?step=prev", time: "About 10 min", why: "So money owed from before is collected with the rest." },
   "before.feesTaken": { title: "Fees taken before mskool", cta: "Pick fees", act: () => "/fees/setup?step=taken", href: "/fees/setup?step=taken", time: "2 min", why: "So families aren't billed twice." },
+  "before.oldPayments": { title: "Fees already paid", cta: "Open the sheets", act: () => "/fees/old", href: "/fees/old", time: "About 10 min a class", why: "So families are only asked for what is really due." },
   "before.attendance": { title: "Attendance before your first day", cta: "Open the Register", act: () => "/attendance/register", href: "/setup/start", time: "5 min a section", why: "So attendance percentages include the months before mskool." },
   "before.termOneMarks": { title: "Term 1 marks", cta: "Open", act: () => "/exams", href: "/exams" },
   "fees.settings": { title: "Months and due day", cta: "Review", act: () => "/fees/setup?step=months", href: "/fees/setup?step=months" },

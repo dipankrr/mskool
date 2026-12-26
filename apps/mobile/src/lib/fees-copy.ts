@@ -413,6 +413,9 @@ export const feesCopy = {
           count === 0
             ? "No students are waiting yet. New admissions will be billed on their own."
             : `Creates dues up to this month for ${students(count)}. Check the amounts first: a due doesn't change once it's created.`,
+        /** Added to the confirm when the school joined mskool mid-session (ADR-113). */
+        paidFirst:
+          "If families have already paid some fees, enter them first on the computer: Fees, Fees already paid.",
         waiting: (count: number) =>
           count === 1 ? "1 fee structure has not started" : `${count} fee structures have not started`,
         done: "All fee structures are billing",

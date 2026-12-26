@@ -26,6 +26,7 @@ import {
 import { usePermissions } from "../../hooks/use-permissions";
 import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
+import { joinedMidSession } from "../../lib/fees";
 import { toFriendlyError } from "../../lib/errors";
 import { feesCopy } from "../../lib/fees-copy";
 import { feesWarningCopy } from "../../lib/fees-warning-copy";
@@ -80,7 +81,7 @@ export function FeeStructureScreen() {
     structureId?: string;
     className?: string;
   }>();
-  const { organizationId, schoolId, ready, yearPending } = useActiveContext();
+  const { organizationId, schoolId, ready, years, yearPending } = useActiveContext();
   const branchName = useBranchMeta();
   const { has } = usePermissions();
   const sessionOpen = useSessionOpen();
@@ -376,9 +377,15 @@ export function FeeStructureScreen() {
   };
 
   const confirmBillClass = () => {
+    const year = years.find((row) => row.id === structure.data?.academicYearId);
     Alert.alert(
       copy.fees.setup.structure.billConfirmTitle,
-      copy.fees.setup.structure.billConfirmBody(className ?? ""),
+      [
+        copy.fees.setup.structure.billConfirmBody(className ?? ""),
+        joinedMidSession(year) ? feesCopy.setup.steps.billing.paidFirst : null,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
       [
         { text: copy.common.cancel, style: "cancel" },
         {

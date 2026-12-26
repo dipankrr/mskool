@@ -3,6 +3,10 @@
     "title": "Fees aren't set yet",
     "body": "The school hasn't set up fees for this session. They'll show here once it does."
   },
+  "settling": {
+    "title": "Your school is adding earlier payments",
+    "body": "What you have already paid is being entered. Your fees will show here when it's done."
+  },
   "monthA11y": "{{month}}: {{state}}, {{balance}} left",
   "monthState": {
     "overdue": "Overdue",

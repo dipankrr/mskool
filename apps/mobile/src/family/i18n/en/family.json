@@ -121,6 +121,7 @@
     "allClear": "all clear",
     "feesPaid": "Paid",
     "feesNotSet": "not set",
+    "feesSettling": "updating",
     "examOn": "On now",
     "examIn_one": "Tomorrow",
     "examIn_other": "{{count}} days",

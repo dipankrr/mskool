@@ -24,6 +24,8 @@ export const whatsappCopy = {
   openedOne: "Opened",
   opened: (done: number, all: number) => `${done} of ${all} opened`,
   oneAtATime: "WhatsApp opens one chat at a time. Send, come back, and open the next.",
+  /** The class's earlier payments are still being added, so its amounts aren't final (ADR-113). */
+  feesNotFinal: "Earlier payments are still being added for this class, so don't ask yet",
   noNumber: "No WhatsApp number saved",
   done: "Done",
 };

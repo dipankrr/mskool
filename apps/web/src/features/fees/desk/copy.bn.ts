@@ -236,6 +236,10 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
       tooMuch: "যা টিক দেওয়া আছে তার থেকে বেশি। আরও মাস টিক দিন, বা সারা বছরের বাকিটা জমা নিন।",
       quick: { old: "পুরনো", upTo: (m) => `${m} পর্যন্ত`, all: "সব বাকি" },
       paidBy: "কীভাবে দিল",
+      paidToday: "আজ জমা",
+      paidOn: (day) => `জমা ${day}`,
+      changeDate: "বদলান",
+      date: "জমার তারিখ",
       modes: { cash: "ক্যাশ", upi: "UPI", cheque: "চেক", neft_rtgs: "NEFT / RTGS", card: "কার্ড", dd: "DD" },
       modeNote: {
         upi: "সঙ্গে সঙ্গে ক্লিয়ার।",
@@ -405,6 +409,11 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
       previous: "আগের",
       oldest: "সবচেয়ে পুরনো বাকি",
       lastPaid: "শেষ জমা",
+    },
+    settling: {
+      notice: (classes) => `${classes}-এর আগের পেমেন্ট এখনও অ্যাড হচ্ছে। এদের বাকির অঙ্ক এখনও ফাইনাল নয়।`,
+      open: "শিট খুলুন",
+      wait: "এই ক্লাসের আগের পেমেন্ট এখনও অ্যাড হচ্ছে, তাই এখনই টাকা চাইবেন না",
     },
     months: (n) => `${n} মাস`,
     never: "কখনও না",

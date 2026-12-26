@@ -46,7 +46,8 @@ export const StudentFeeRow = memo(function StudentFeeRow({
   const unbilled = !row.billed && state.kind === "due" ? words.notBilled : null;
 
   const canMessage = Boolean(onWhatsapp && row.parentWhatsapp && state.kind === "due");
-  const messageLabel = whatsappCopy.label(row.parentName ?? "");
+  // Greyed but still tappable while the class is held: the tap says why.
+  const messageLabel = row.held ? whatsappCopy.feesNotFinal : whatsappCopy.label(row.parentName ?? "");
 
   return (
     <Pressable
@@ -124,10 +125,10 @@ export const StudentFeeRow = memo(function StudentFeeRow({
           accessibilityLabel={messageLabel}
           hitSlop={4}
           onPress={() => onWhatsapp?.(row)}
-          style={({ pressed }) => [styles.whatsapp, pressed ? styles.whatsappPressed : null]}
+          style={({ pressed }) => [styles.whatsapp, row.held ? styles.whatsappHeld : null, pressed ? styles.whatsappPressed : null]}
           testID={`fees-list-whatsapp-${row.studentId}`}
         >
-          <AppIcon name="whatsapp" size={20} color={WHATSAPP_GREEN} />
+          <AppIcon name="whatsapp" size={20} color={row.held ? colors.chevron : WHATSAPP_GREEN} />
         </Pressable>
       ) : (
         <AppIcon name="chevronRight" size={16} color={colors.chevron} />
@@ -177,6 +178,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     backgroundColor: "#E3F7EA",
   },
+  whatsappHeld: { backgroundColor: colors.field },
   whatsappPressed: { opacity: 0.6 },
   who: { flex: 1, minWidth: 0 },
   name: { lineHeight: 19 },

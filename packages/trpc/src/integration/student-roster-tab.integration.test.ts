@@ -12,6 +12,7 @@ import { db } from "@repo/db";
 import {
   dailyAttendanceStatus,
   guardians,
+  notificationEvents,
   studentAssignments,
   studentEnrollments,
   studentGuardians,
@@ -158,6 +159,7 @@ describe("the Students tab's roster additions", () => {
     await db
       .delete(studentAssignments)
       .where(inArray(studentAssignments.studentEnrollmentId, testEnrollments));
+    await db.delete(notificationEvents).where(inArray(notificationEvents.studentId, testStudents));
     await db.delete(dailyAttendanceStatus).where(inArray(dailyAttendanceStatus.studentId, testStudents));
     await db.delete(studentGuardians).where(inArray(studentGuardians.studentId, testStudents));
     if (links.length > 0) {

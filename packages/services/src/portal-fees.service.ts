@@ -274,6 +274,10 @@ class PortalFeesService {
     input: { studentId: string; academicYearId?: string },
   ) {
     const child = await resolvePortalChild(ownedStudentIds, input.studentId, input.academicYearId);
+    // A statement is nothing but amounts, and until Finished they are wrong (ADR-113).
+    if (await isFeeHeld(db, child.studentId, child.academicYearId)) {
+      throw refuse("CONFLICT", "Your school is adding earlier payments. The statement will be ready when it's done.");
+    }
     const document = await feeDocumentsService.statement(
       childScope(child),
       { academicYearId: child.academicYearId, studentId: child.studentId },

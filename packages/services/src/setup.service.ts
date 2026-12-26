@@ -8,6 +8,7 @@ import {
   classSubjectMappings,
   dailyAttendanceStatus,
   feeHeads,
+  feeOldClasses,
   feePayments,
   feeSessionSettings,
   feeStructureLines,
@@ -197,6 +198,9 @@ async function loadFacts(schoolId: string) {
     feePlansBilling: 0,
     feeSettingsSaved: false,
     takenBeforeCount: 0,
+    billFromStart: false,
+    classesPlanned: 0,
+    classesPaidIn: 0,
     receiptNumberSet: false,
     oldDuesStudents: 0,
     subjectTypeCount: num(subjectTypeCount),
@@ -229,6 +233,7 @@ async function loadFacts(schoolId: string) {
       billed,
       marked,
       before,
+      addingOld,
     ] = await Promise.all([
       db.select({ total: count() }).from(terms).where(inYear(terms)),
       db
@@ -294,7 +299,7 @@ async function loadFacts(schoolId: string) {
             exists(db.select({ one: sql`1` }).from(feeStructureLines).where(eq(feeStructureLines.feeStructureId, feeStructures.id))),
           ),
         ),
-      db.select({ taken: feeSessionSettings.takenBeforeMskool, months: feeSessionSettings.chargedMonths }).from(feeSessionSettings).where(inYear(feeSessionSettings)),
+      db.select({ taken: feeSessionSettings.takenBeforeMskool, months: feeSessionSettings.chargedMonths, fromStart: feeSessionSettings.billFromStart }).from(feeSessionSettings).where(inYear(feeSessionSettings)),
       db.select({ n: receiptNumberSequences.lastNumber }).from(receiptNumberSequences).where(inYear(receiptNumberSequences)),
       db
         .select({ total: countDistinct(openingBalances.studentId) })
@@ -313,6 +318,11 @@ async function loadFacts(schoolId: string) {
             .from(dailyAttendanceStatus)
             .where(and(inYear(dailyAttendanceStatus), lt(dailyAttendanceStatus.date, session.onMskoolFrom)))
         : Promise.resolve([{ total: 0 }]),
+      // Classes billing while their old payments are still being typed in (ADR-113).
+      db
+        .select({ classId: feeOldClasses.classId })
+        .from(feeOldClasses)
+        .where(and(inYear(feeOldClasses), isNotNull(feeOldClasses.startedAt), isNull(feeOldClasses.finishedAt))),
     ]);
     facts.sectionsBefore = num(before);
     // A school already marking or billing has told us where it is.
@@ -338,6 +348,13 @@ async function loadFacts(schoolId: string) {
     // Saving only "taken before mskool" makes the row too; the months are chosen when they're listed.
     facts.feeSettingsSaved = (feeSettings[0]?.months.length ?? 0) > 0;
     facts.takenBeforeCount = feeSettings[0]?.taken.length ?? 0;
+    facts.billFromStart = feeSettings[0]?.fromStart === true;
+    const billing = new Set(plans.filter((p) => p.started != null).map((p) => p.classId));
+    const adding = new Set(addingOld.map((c) => c.classId));
+    // Only classes still in use: the sheet's list has no others to finish.
+    const plannedClasses = classIds.filter((id) => planned.has(id));
+    facts.classesPlanned = plannedClasses.length;
+    facts.classesPaidIn = plannedClasses.filter((id) => billing.has(id) && !adding.has(id)).length;
     facts.receiptNumberSet = receipt.length > 0;
     facts.oldDuesStudents = num(oldDues);
     facts.reportCardDesigns = num(designs);

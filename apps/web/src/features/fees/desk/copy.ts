@@ -238,6 +238,10 @@ export const feesCopyEn = {
       tooMuch: "That's more than everything ticked. Tick more months, or use Pay the rest of the year.",
       quick: { old: "Old", upTo: (m: string) => `to ${m}`, all: "All due" },
       paidBy: "Paid by",
+      paidToday: "Paid today",
+      paidOn: (day: string) => `Paid on ${day}`,
+      changeDate: "Change",
+      date: "Payment date",
       modes: { cash: "Cash", upi: "UPI", cheque: "Cheque", neft_rtgs: "NEFT / RTGS", card: "Card", dd: "DD" },
       modeNote: {
         upi: "Clears straight away.",
@@ -408,6 +412,11 @@ export const feesCopyEn = {
       previous: "Previous",
       oldest: "Oldest due",
       lastPaid: "Last paid",
+    },
+    settling: {
+      notice: (classes: string) => `Earlier payments are still being added for ${classes}. Their amounts aren't final.`,
+      open: "Open the sheets",
+      wait: "Earlier payments are still being added for this class, so don't ask yet",
     },
     months: (n: number) => `${n} month${n === 1 ? "" : "s"}`,
     never: "Never",

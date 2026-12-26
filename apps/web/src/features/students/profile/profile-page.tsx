@@ -622,6 +622,7 @@ function HeadsUp({ record, data }: { record: StudentRecord; data: ProfileData })
     const t = data.fees.data.totals;
     if (hasMoney(t.overdue)) lines.push({ key: "fee", tone: "danger", text: c.heads.overdue(rupees(t.overdue)) });
     else if (hasMoney(t.dueNow)) lines.push({ key: "fee", tone: "caution", text: c.heads.dueNow(rupees(t.dueNow)) });
+    if (data.fees.data.held) lines.push({ key: "held", tone: "caution", text: c.heads.feesSettling });
   }
   if (data.attendance.state === "ready") {
     const marked = data.attendance.data.days.filter((d) => d.status !== "none").slice(-7);

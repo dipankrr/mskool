@@ -31,6 +31,8 @@ export type HeaderAction = {
    */
   iconOnly?: boolean;
   accessibilityHint?: string;
+  /** Greyed, but it still takes the tap, which says why it can't be used yet. */
+  muted?: boolean;
   testID?: string;
 };
 
@@ -281,12 +283,12 @@ export function HeaderActionButton({ action }: { action: HeaderAction }) {
       ]}
     >
       {action.icon ? (
-        <AppIcon name={action.icon} size={16} color={colors.accentDeep} />
+        <AppIcon name={action.icon} size={16} color={action.muted ? colors.chevron : colors.accentDeep} />
       ) : null}
       {action.iconOnly ? null : (
         <ThemedText
           variant="caption"
-          color={colors.accentDeep}
+          color={action.muted ? colors.muted : colors.accentDeep}
           numberOfLines={1}
           maxFontSizeMultiplier={1.4}
         >

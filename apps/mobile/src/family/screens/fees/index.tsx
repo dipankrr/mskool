@@ -37,7 +37,7 @@ export function FamilyFees() {
     );
   }
 
-  if (data && !data.feeAssigned) {
+  if (data && !data.feeAssigned && !data.settling) {
     return (
       <FScreen bottomSpace={space} header={header} onRefresh={() => void summary.refetch()} refreshing={summary.isRefetching}>
         <FEmptyState title={t("notSet.title")} body={t("notSet.body")} />

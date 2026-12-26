@@ -41,6 +41,8 @@ export function useSetup() {
   const printing = trpc.fees.printing.get.useQuery(scopeArgs(), { ...opts, enabled: on && has("fee_payment:read") });
   const lateRules = trpc.fees.structure.listLateFeeRules.useQuery(scopeArgs(), opts);
   const lastRun = trpc.fees.duesRun.latest.useQuery(year, opts);
+  // Always fresh: the sheet is filled on another page, and it decides where Start billing goes (ADR-113).
+  const oldFees = trpc.oldFees.board.useQuery(year, { enabled: on && has("student_fee_assignment:create"), staleTime: 0 });
 
   return {
     yearId,
@@ -61,6 +63,8 @@ export function useSetup() {
     printing: printing.data,
     lateRules: lateRules.data,
     lastRun: lastRun.data,
+    oldFees: oldFees.data,
+    oldFeesLoading: oldFees.isLoading,
     loading: !status.data || !desk.data || !heads.data || !structures.data || !settings.data,
   };
 }
@@ -92,6 +96,7 @@ function usePlanWrites() {
       utils.fees.subscription.list.invalidate(),
       utils.fees.ledger.listOpeningBalances.invalidate(),
       utils.fees.duesRun.latest.invalidate(),
+      utils.oldFees.board.invalidate(),
       utils.fees.correct.oldPrices.invalidate(),
     ]);
   };

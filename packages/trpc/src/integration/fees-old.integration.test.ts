@@ -192,6 +192,9 @@ describe("the class sheet, before billing", () => {
     await feesOldService.setFrom(s.scope, { academicYearId: s.yearId, billFromStart: true });
     expect(await months()).toBe(4);
     expect(fromJoining).toBeLessThan(4);
+    // A fee ticked as "already collected" is on the sheet all the same: that is where it is ticked now.
+    await feesBillingService.setSessionSettings(s.scope, s.yearId, { takenBeforeMskool: [s.heads.annual] });
+    expect((await s.sheet(c.classId)).of(kid).facts.dues.some((d) => d.headId === s.heads.annual)).toBe(true);
   });
 
   it("filling it bills nobody and shows no money anywhere", async () => {
@@ -345,6 +348,23 @@ describe("Start billing with old payments", () => {
   });
 
   it("the books add up", async () => {
+    expect(await s.breaks()).toEqual([]);
+  });
+
+  it("the board and the sheet count saved money, and not a cheque that bounced", async () => {
+    const received = async () => {
+      const board = (await feesOldService.board(s.scope, s.yearId)).classes.find((x) => x.classId === c.classId)!;
+      const saved = Object.values(kids).flatMap((id) => sheet.of(id).saved);
+      return { looked: board.looked, board: board.received, sheet: saved.reduce((n, p) => n + p.amount, 0) };
+    };
+    let sheet = await s.sheet(c.classId);
+    const was = await received();
+    const marked = Object.entries(rows).reduce((n, [k, r]) => n + oldFeeTotals(before.of(kids[k]!).facts, r).received, 0);
+    expect(was).toEqual({ looked: 9, board: marked, sheet: marked });
+    const [cheque] = await s.paymentsOf(kids.cheque!);
+    await feesCollectionService.bouncePayment(s.scope, { paymentId: cheque!.id, reason: "No money in the account" } as never, adminId);
+    sheet = await s.sheet(c.classId);
+    expect(await received()).toEqual({ looked: 9, board: marked - 50000, sheet: marked - 50000 });
     expect(await s.breaks()).toEqual([]);
   });
 

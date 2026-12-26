@@ -170,6 +170,7 @@ export function StudentFeeDeskScreen() {
     data && isPositiveMoney(data.totals.dueNow)
       ? m?.dues({ parent: parentName, child: data.student.name, school, amount: data.totals.dueNow, since: oldestOpen })
       : m?.hello({ parent: parentName, child: data?.student.name ?? "", school });
+  const held = Boolean(data?.held && isPositiveMoney(data.totals.dueNow));
   const title =
     data?.student.name ??
     (typeof params.studentName === "string" ? params.studentName : copy.fees.desk.title);
@@ -230,7 +231,9 @@ export function StudentFeeDeskScreen() {
               label: whatsappCopy.label(parentName),
               icon: "whatsapp",
               iconOnly: true,
-              onPress: () => openWhatsapp(whatsapp, whatsappText),
+              accessibilityHint: held ? whatsappCopy.feesNotFinal : undefined,
+              muted: held,
+              onPress: () => (held ? Alert.alert(whatsappCopy.feesNotFinal) : openWhatsapp(whatsapp, whatsappText)),
               testID: "fee-desk-whatsapp",
             }
           : undefined
