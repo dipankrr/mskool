@@ -7,6 +7,7 @@ import {
   concessionKey,
   concessionShares,
   coveredPeriodsFor,
+  coverNewDues,
   fromCents,
   monthsBetween,
   periodOptions,
@@ -1461,7 +1462,11 @@ export class FeesService {
       // What earlier concessions and discounts leave on each due. A second
       // concession can only take from that, and what it records is what it took.
       const before = concessionShares(
-        await feesBillingService.concessionRulesOf(tx, assignment.id),
+        coverNewDues(
+          await feesBillingService.concessionRulesOf(tx, assignment.id),
+          plan,
+          new Set(existing.map((row) => concessionKey(row.feeHeadId, row.periodKey))),
+        ),
         [...amounts.entries()].map(([key, amountCents]) => ({ key, amountCents })),
       );
       const discountOf = new Map(
@@ -1559,6 +1564,12 @@ export class FeesService {
     actorId: string,
   ) {
     return moneySave("withdraw a concession", requireSchoolId(scope), async (tx, touch) => {
+      // The fee record first, as billing takes them: billing may add to this row.
+      const [found] = await tx
+        .select({ assignmentId: feeConcessions.studentFeeAssignmentId })
+        .from(feeConcessions)
+        .where(and(eq(feeConcessions.id, concessionId), scopeWhere(atSchoolLevel(scope), CONCESSION_SCOPE)));
+      if (found) await lockFeeRecord(tx, found.assignmentId);
       const [concession] = await tx
         .update(feeConcessions)
         .set({
@@ -1586,7 +1597,6 @@ export class FeesService {
         touch(owner.studentId);
         await assertSessionOpen(tx, owner.academicYearId);
       }
-      await lockFeeRecord(tx, concession.studentFeeAssignmentId);
       await feesBillingService.recomputeAssignmentConcessions(
         scope,
         concession.studentFeeAssignmentId,

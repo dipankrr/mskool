@@ -850,4 +850,30 @@ describe("wrong money that every total agrees with", () => {
     expect(await month()).toMatchObject({ paymentStatus: "partial", netAmount: "400.00", balanceAmount: "250.00" });
     await rulesHold([kid.id], "started again");
   });
+
+  it("a percentage covers a fee added to the plan later; one on a single fee, or rupees off, doesn't", async () => {
+    const off = (kid: { assignmentId: string }, over: object) =>
+      feesService.createConcession(w.scope, kid.assignmentId, {
+        concessionType: "other", calculationType: "percentage", value: "10.00", validFrom: w.sessionStart, ...over,
+      } as Parameters<typeof feesService.createConcession>[2], w.adminId);
+    const [all, one, flat] = [await billed("alloff"), await billed("oneoff"), await billed("flatoff")];
+    const given = await off(all, {});
+    await off(one, { feeHeadId: w.tuitionId });
+    await off(flat, { calculationType: "flat", value: "100.00" });
+    const [plan] = await db.select({ id: studentFeeAssignments.feeStructureId }).from(studentFeeAssignments).where(eq(studentFeeAssignments.id, all.assignmentId));
+    const [head] = await db.insert(feeHeads).values({ organizationId: w.orgId, schoolId: w.schoolId, name: `Computer ${RUN}`, category: "one_time" }).returning();
+    await feesService.createFeeStructureLine(w.scope, plan!.id, { feeHeadId: head!.id, frequency: "once", amount: "500.00", whoPays: "everyone" } as Parameters<typeof feesService.createFeeStructureLine>[2]);
+    const computer = async (kid: { id: string; assignmentId: string }) => {
+      await feesBillingService.generateInstallments(w.scope, kid.assignmentId, db, { through: "all" });
+      return (await duesOf(kid.id)).find((d) => d.feeHeadId === head!.id);
+    };
+    expect(await computer(all)).toMatchObject({ concessionAmount: "50.00", netAmount: "450.00" });
+    expect(await computer(one)).toMatchObject({ concessionAmount: "0.00", netAmount: "500.00" });
+    expect(await computer(flat)).toMatchObject({ concessionAmount: "0.00", netAmount: "500.00" });
+    await rulesHold([all.id, one.id, flat.id], "a fee added after the concessions");
+    // Withdrawn, it comes off the added fee too.
+    await feesService.voidConcession(w.scope, given.id, "test", w.adminId);
+    expect(await computer(all)).toMatchObject({ concessionAmount: "0.00", netAmount: "500.00" });
+    await rulesHold([all.id], "withdrawn after");
+  });
 });

@@ -75,6 +75,9 @@ status can change. **Holds** (ADR-103).
 **R6. Concessions give exactly what was granted.** A percentage gives that share
 of each due it covers. A flat concession gives its amount spread over the dues it
 covers, never more in total, and the full amount once all of them exist.
+A percentage also covers what is added after it was given, on its fee and inside its dates: a fee put
+on the plan, a month, the admission fee of a student marked new (owner, 2026-12-27). A due already
+made keeps what was decided for it. Services stay outside, and a flat amount never grows.
 **Broken (#10):** if the schedule's amounts change after some of those dues exist,
 the total given drifts away from the amount granted.
 
@@ -538,5 +541,5 @@ adds back-dated payments and one month's price or date changed by hand. It found
 - **Paid or waived, moved to another plan, then the cheque bounced (or it was refunded, or the waiver
   undone)**: it came back at the old plan's price. It is the new plan's, as for any unpaid month.
 
-Known and left: a concession covers the fees there were when it was given (or when the student changed
-plan). A fee or month added to the plan later is asked for in full until another concession is given.
+It also showed that a percentage on "All fees" did not reach a fee added to the plan later. The owner
+decided it should (R6).

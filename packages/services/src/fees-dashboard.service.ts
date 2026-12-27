@@ -6,6 +6,7 @@ import { feeHeldSql, isFeeHeld } from "./fees-hold";
 import {
   concessionKey,
   concessionShares,
+  coverNewDues,
   daysInMonth,
   fromCents,
   isoOf,
@@ -2344,11 +2345,11 @@ export class FeesDashboardService {
     const own = raised.filter((row) => row.studentFeeAssignmentId === assignmentId);
     const amounts = new Map(plan.map((d) => [concessionKey(d.feeHeadId, d.periodKey), d.amountCents]));
     for (const row of own) amounts.set(concessionKey(row.feeHeadId, row.periodKey), toCents(row.amount));
+    const taken = new Set(own.map((row) => concessionKey(row.feeHeadId, row.periodKey)));
     const shares = concessionShares(
-      await feesBillingService.concessionRulesOf(db, assignmentId),
+      coverNewDues(await feesBillingService.concessionRulesOf(db, assignmentId), plan, taken),
       [...amounts.entries()].map(([key, amountCents]) => ({ key, amountCents })),
     );
-    const taken = new Set(own.map((row) => concessionKey(row.feeHeadId, row.periodKey)));
     return plan
       .filter((d) => !taken.has(concessionKey(d.feeHeadId, d.periodKey)))
       .map((d) => ({

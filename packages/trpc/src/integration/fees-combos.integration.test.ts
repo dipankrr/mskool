@@ -308,7 +308,7 @@ interface Kid {
   spans: { plan: number; from: string | null }[];
   /** Ever changed plan: what was paid then keeps that plan's price. */
   moved: boolean;
-  offs: { id: string; from: string; to: string | null; pct: number | null; flat: number; head: string | null; keys: string[]; live: boolean }[];
+  offs: { id: string; from: string; to: string | null; pct: number | null; flat: number; head: string | null; keys: string[]; known: Set<string>; edge: Set<string>; live: boolean }[];
   bus: { id: string; from: string; live: boolean } | null; busKeys: string[];
   waived: string[]; cancelled: string[]; oneOffs: number;
   /** What each due was first made at, by "head|period". */
@@ -413,7 +413,12 @@ async function compare(s: School, kid: Kid, whole: boolean): Promise<string[]> {
     // Percentages exactly; flat ones by their total, below.
     if (!kid.offs.some((o) => o.pct === null)) {
       let off = 0;
-      for (const o of kid.offs) if (o.live && o.keys.includes(key)) off += Math.floor((gross * o.pct!) / 100);
+      const [head] = key.split("|");
+      const reaches = (o: (typeof kid.offs)[number]) => head !== "bus" && (!o.head || head === o.head) && w.due >= o.from && (!o.to || w.due <= o.to);
+      // Its date moved into the window since: whether it was made by then isn't told by the rules.
+      if (kid.offs.some((o) => o.live && o.edge.has(key) && reaches(o))) continue;
+      // What was added after a percentage was given is covered too.
+      for (const o of kid.offs) if (o.live && (o.keys.includes(key) || (!o.known.has(key) && reaches(o)))) off += Math.floor((gross * o.pct!) / 100);
       off = Math.min(off, gross);
       if (paise(d.concessionAmount) !== off) say(`has ₹${d.concessionAmount} off, should have ₹${money(off)}`);
     }
@@ -502,7 +507,9 @@ async function giveOff(s: School, kid: Kid, pct: number | null, flat: number, he
   } as Parameters<typeof feesService.createConcession>[2], s.admin);
   // Months away when a flat one was given are left out: only what may come back is unsure.
   if (pct === null && (kid.leftNow || kid.pausedNow)) for (const a of ["tuition", "lab", "admission", "sports", "extra"]) for (const h of ["monthly", "quarterly", "half_yearly", "term_wise"]) for (const p of periodsOf(h, s.cal, s.mix.dueDay, s.cal.months)) if (!plan.has(`${a}|${p.key}`)) kid.unsure.add(`${a}|${p.key}`);
-  kid.offs.push({ id: c.id, from, to, pct, flat, head, keys, live: true });
+  const known = new Set([...plan.keys(), ...rows.map((d) => nameOf(s, d))]);
+  const edge = new Set([...known].filter((k) => !keys.includes(k) && !settled.has(k)));
+  kid.offs.push({ id: c.id, from, to, pct, flat, head, keys, known, edge, live: true });
 }
 
 async function bus(s: School, kid: Kid, from: string) {
@@ -734,8 +741,7 @@ function comparable(undone: Late, events: Event[]): boolean {
   if (undone === "percent") return !any("flatOff", "voidOff", "waive", "cancelDue");
   if (undone === "flat") return !any("flatOff", "voidOff", "dropMonth", "moveNext", "moveWhole", "waive", "cancelDue");
   if (undone === "newFlip") return !any("flatOff", "percentOff", "voidOff", "priceUp", "priceUpCorrect", "newFlip", "waive", "cancelDue", "leave");
-  // A concession covers the fees there were when it was given, or when they moved.
-  if (undone === "move") return !any("addFee", "moveNext", "moveWhole", "flatOff", "percentOff", "voidOff", "priceUp", "priceUpCorrect", "periodPrice", "waive", "cancelDue", "payHalf", "payAll", "payDiscount", "payAhead", "payBack", "refundPart", "bounce", "refundAll");
+  if (undone === "move") return !any("moveNext", "moveWhole", "flatOff", "percentOff", "voidOff", "priceUp", "priceUpCorrect", "periodPrice", "waive", "cancelDue", "payHalf", "payAll", "payDiscount", "payAhead", "payBack", "refundPart", "bounce", "refundAll");
   if (any("percentOff", "flatOff", "voidOff", "moveNext", "moveWhole", "priceUpCorrect", "waive", "cancelDue", "payDiscount", "newFlip")) return false;
   return !undone.startsWith("ahead") || !any("priceUp", "dueDay", "dropMonth", "periodPrice", "periodDue");
 }

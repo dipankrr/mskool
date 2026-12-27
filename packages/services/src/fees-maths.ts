@@ -460,6 +460,9 @@ export interface ConcessionRule {
    * schedule changes can't move the total (fee rules R6).
    */
   fixedShares?: Record<string, bigint> | null;
+  /** Which concession, and what it was given on: lets a percentage reach fees added later. */
+  id?: string;
+  window?: { feeHeadId: string | null; validFrom: string; validTo: string | null };
 }
 
 /**
@@ -530,6 +533,22 @@ export function coveredPeriodsFor(
         !frozenKeys.has(concessionKey(d.feeHeadId, d.periodKey)),
     )
     .map((d) => concessionKey(d.feeHeadId, d.periodKey));
+}
+
+/**
+ * A percentage also covers what is added after it was given: a fee put on the
+ * plan, a month, the admission fee of a student marked new (fee rules R6). So
+ * any planned due not made yet, on its fee and inside its dates, is covered. A
+ * due already made keeps what was decided for it, and a flat amount keeps the
+ * split it was given with.
+ */
+export function coverNewDues(rules: ConcessionRule[], plan: PlannedDue[], madeKeys: Set<string>): ConcessionRule[] {
+  return rules.map((rule) => {
+    if (rule.calculationType !== "percentage" || !rule.window) return rule;
+    const covered = new Set(rule.coveredPeriods);
+    const more = coveredPeriodsFor(plan, madeKeys, rule.window).filter((key) => !covered.has(key));
+    return more.length === 0 ? rule : { ...rule, coveredPeriods: [...rule.coveredPeriods, ...more] };
+  });
 }
 
 // ---------------------------------------------------------------------------

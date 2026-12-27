@@ -6,6 +6,7 @@ import {
   awayRangesOf,
   concessionKey,
   concessionShares,
+  coverNewDues,
   dueDateIn,
   endOfMonthIso,
   fromCents,
@@ -133,6 +134,12 @@ const DUES_RUN_STALE_MS = 30 * 60_000;
 export type FeeGenerationMode = "monthly_auto" | "monthly_manual";
 
 type AssignmentRow = typeof studentFeeAssignments.$inferSelect;
+interface MissingDues {
+  through: string | null;
+  rows: (typeof feeInstallments.$inferInsert)[];
+  /** Concession id, and the new dues it reaches that it didn't list. */
+  covers: [string, string[]][];
+}
 
 type JoinRow = { admissionDate: string | null; enrollmentDate: string; createdAt: Date; isNewAdmission: boolean | null };
 type FirstDay = { startDate: string; onMskoolFrom: string | null; billFromStart: boolean | null } | undefined;
@@ -1868,7 +1875,11 @@ export class FeesBillingService {
   private async concessionRulesFor(exec: Executor, assignmentIds: string[]): Promise<Map<string, ConcessionRule[]>> {
     const rows = await exec
       .select({
+        id: feeConcessions.id,
         assignmentId: feeConcessions.studentFeeAssignmentId,
+        feeHeadId: feeConcessions.feeHeadId,
+        validFrom: feeConcessions.validFrom,
+        validTo: feeConcessions.validTo,
         calculationType: feeConcessions.calculationType,
         value: feeConcessions.value,
         coveredPeriods: feeConcessions.coveredPeriods,
@@ -1885,6 +1896,8 @@ export class FeesBillingService {
     const out = new Map<string, ConcessionRule[]>();
     for (const row of rows) {
       const rule: ConcessionRule = {
+        id: row.id,
+        window: { feeHeadId: row.feeHeadId, validFrom: row.validFrom, validTo: row.validTo },
         calculationType: row.calculationType,
         valueCents: toCents(row.value),
         coveredPeriods: row.coveredPeriods,
@@ -1987,6 +2000,13 @@ export class FeesBillingService {
         if (toCents(row.concessionAmount) > 0n) conceded.add(row.assignmentId);
       }
     }
+    // Kept on the concession, so these dues stay covered from now on.
+    for (const [id, keys] of assignments.flatMap((a) => missing.get(a.id)?.covers ?? [])) {
+      await exec
+        .update(feeConcessions)
+        .set({ coveredPeriods: sql`${feeConcessions.coveredPeriods} || ${JSON.stringify(keys)}::jsonb` })
+        .where(eq(feeConcessions.id, id));
+    }
     await syncConcessionLedgers(exec, [...conceded]);
     return result;
   }
@@ -2041,19 +2061,19 @@ export class FeesBillingService {
       .orderBy(asc(studentFeeAssignments.id));
   }
 
-  /** The dues each student should have by their cut-off and doesn't. Reads only. */
+  /**
+   * The dues each student should have by their cut-off and doesn't, and which of
+   * them each percentage concession newly covers. Reads only.
+   */
   private async missingDues(
     exec: Executor,
     assignments: AssignmentRow[],
     closed: Set<string>,
     requested: string | "all" | undefined,
-  ): Promise<Map<string, { through: string | null; rows: (typeof feeInstallments.$inferInsert)[] }>> {
+  ): Promise<Map<string, MissingDues>> {
     const throughs = await this.throughOf(exec, assignments, requested);
-    const out = new Map(
-      assignments.map((a) => [
-        a.id,
-        { through: throughs.get(a.id) ?? null, rows: [] as (typeof feeInstallments.$inferInsert)[] },
-      ]),
+    const out = new Map<string, MissingDues>(
+      assignments.map((a) => [a.id, { through: throughs.get(a.id) ?? null, rows: [], covers: [] }]),
     );
     const billable = assignments.filter((a) => a.status === "active" && !closed.has(a.academicYearId));
     if (billable.length === 0) return out;
@@ -2111,16 +2131,24 @@ export class FeesBillingService {
       for (const row of have) {
         amounts.set(concessionKey(row.feeHeadId, row.periodKey), toCents(row.amount));
       }
+      const given = rules.get(assignment.id) ?? [];
+      const reaching = coverNewDues(given, plan, exists);
       const shares = concessionShares(
-        rules.get(assignment.id) ?? [],
+        reaching,
         [...amounts.entries()].map(([key, amountCents]) => ({ key, amountCents })),
       );
-      return [{ assignment, due, shares }];
+      const making = new Set(due.map((d) => concessionKey(d.feeHeadId, d.periodKey)));
+      const covers = reaching.flatMap((rule, i): [string, string[]][] => {
+        const more = rule.coveredPeriods.slice(given[i]?.coveredPeriods.length ?? 0).filter((key) => making.has(key));
+        return rule.id && more.length > 0 ? [[rule.id, more]] : [];
+      });
+      return [{ assignment, due, shares, covers }];
     });
     if (wanted.length === 0) return out;
 
     const floors = await this.notLateBefore(exec, [...new Set(wanted.map((w) => w.assignment.feeStructureId))]);
-    for (const { assignment, due, shares } of wanted) {
+    for (const { assignment, due, shares, covers } of wanted) {
+      out.get(assignment.id)?.covers.push(...covers);
       const floor = floors.get(assignment.feeStructureId);
       const rows = due.map((d) => {
         const share = shares.get(concessionKey(d.feeHeadId, d.periodKey)) ?? 0n;

@@ -41,6 +41,7 @@ import {
   concessionKey,
   concessionShares,
   coveredPeriodsFor,
+  coverNewDues,
   fromCents,
   pickStructure,
   toCents,
@@ -769,7 +770,7 @@ export class FeesCorrectionService {
     const amounts = new Map(plan.map((d) => [keyOf(d), d.amountCents]));
     for (const d of dues) amounts.set(keyOf(d), toCents(d.amount));
     const shares = concessionShares(
-      await feesBillingService.concessionRulesOf(tx, record.id),
+      coverNewDues(await feesBillingService.concessionRulesOf(tx, record.id), plan, made),
       [...amounts].map(([key, amountCents]) => ({ key, amountCents })),
     );
     return (
