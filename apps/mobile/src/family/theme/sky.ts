@@ -2,6 +2,7 @@ import { skyExams } from "./sky-exams";
 import { skyFees } from "./sky-fees";
 import { skyHome } from "./sky-home";
 import { skyHomework } from "./sky-homework";
+import { skyProfile } from "./sky-profile";
 
 /**
  * The new family look (2026-12, from `docs/design/mobile/prototype/*-v5.html`):
@@ -22,6 +23,7 @@ export const sky = {
   exams: skyExams,
   homework: skyHomework,
   home: skyHome,
+  profile: skyProfile,
 
   ink,
   soft,

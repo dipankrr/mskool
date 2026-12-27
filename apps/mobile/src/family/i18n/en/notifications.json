@@ -3,25 +3,22 @@
   "bellCount_one": "Notifications, {{count}} new",
   "bellCount_other": "Notifications, {{count}} new",
   "title": "Notifications",
-  "back": "Back",
   "newA11y": "New: {{title}}",
   "empty": {
-    "title": "Nothing new",
-    "body": "We'll tell you when something happens."
+    "title": "No notifications yet",
+    "body": "Absences, homework, fees and results will show here."
   },
   "time": {
-    "now": "Just now",
-    "minutes_one": "{{count}} min ago",
-    "minutes_other": "{{count}} min ago",
-    "hours_one": "{{count}} hr ago",
-    "hours_other": "{{count}} hr ago",
-    "yesterday": "Yesterday"
+    "now": "Now",
+    "minutes_one": "{{count}} min",
+    "minutes_other": "{{count}} min",
+    "hours_one": "{{count}} hr",
+    "hours_other": "{{count}} hr"
   },
-  "withChild": "{{name}} · {{time}}",
   "moreFailed": "Couldn't load older ones.",
   "off": {
     "title": "Notifications are off",
-    "body": "Turn them on in phone settings to hear about absences, homework, fees and results.",
+    "body": "They can be turned on in the phone's settings.",
     "action": "Open settings"
   },
   "prompt": {
@@ -29,5 +26,10 @@
     "body": "Absences, homework, fees and results, as soon as the school shares them.",
     "turnOn": "Turn on",
     "notNow": "Not now"
-  }
+  },
+  "new_one": "{{count}} new",
+  "new_other": "{{count}} new",
+  "none": "Nothing new",
+  "today": "Today",
+  "yesterday": "Yesterday"
 }

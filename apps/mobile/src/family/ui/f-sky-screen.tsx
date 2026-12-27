@@ -23,6 +23,8 @@ import type { SkyHue } from "../theme";
 /** How far the sky reaches under the first card, and above the top when the page is pulled down. */
 export const UNDER_CARD = 34;
 const OVER_TOP = 400;
+/** More is asked for this long before the end shows. */
+const NEAR_END = 600;
 
 /**
  * The frame of a new-look screen: a coloured sky holding the header and the
@@ -37,6 +39,7 @@ export function FSkyScreen({
   children,
   onRefresh,
   refreshing = false,
+  onEndReached,
   bottomSpace = 0,
   dock,
   atEnd = false,
@@ -51,6 +54,8 @@ export function FSkyScreen({
   children: ReactNode;
   onRefresh?: () => void;
   refreshing?: boolean;
+  /** Called while the end is near: a list that loads more. */
+  onEndReached?: () => void;
   bottomSpace?: number;
   /** The page's main action, fixed at the foot and lifted by the keyboard. */
   dock?: ReactNode;
@@ -84,6 +89,10 @@ export function FSkyScreen({
   const [darkClock, setDarkClock] = useState(false);
   const focused = useIsFocused();
 
+  const nearEnd = useSharedValue(false);
+  const endless = onEndReached !== undefined;
+  const reachEnd = () => onEndReached?.();
+
   const onScroll = useAnimatedScrollHandler({
     onScroll: (event) => {
       const limit = footY.value - insets.top;
@@ -91,6 +100,10 @@ export function FSkyScreen({
       scrollY.value = event.contentOffset.y;
       const now = scrollY.value > limit;
       if (now !== before) runOnJS(setDarkClock)(now);
+      if (!endless) return;
+      const near = event.layoutMeasurement.height + event.contentOffset.y >= event.contentSize.height - NEAR_END;
+      if (near && !nearEnd.value) runOnJS(reachEnd)();
+      nearEnd.value = near;
     },
   });
 

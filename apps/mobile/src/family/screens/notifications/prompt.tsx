@@ -1,11 +1,10 @@
 import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
-import { AppIcon } from "../../../components/app-icon";
 import { usePushPrompt } from "../../../hooks/use-push";
 import { Enter } from "../../motion";
 import { useFamilyTheme } from "../../theme";
-import { FBox, FButton, FCard, FSkyButton, FText } from "../../ui";
+import { FBox, FSkyButton, FText } from "../../ui";
 
 /**
  * Asked on Home after sign-in, never at first launch: what they'll get, then
@@ -41,23 +40,25 @@ export function PushPromptCard({ asking = false, onYes, onLater }: { asking?: bo
 
 /** The inbox's top card when the phone refused for good: only settings can change it. */
 export function FamilyPushOff() {
-  const { t } = useTranslation("notifications");
-  const theme = useFamilyTheme();
   const prompt = usePushPrompt();
-  if (!prompt.blocked) return null;
+  return prompt.blocked ? <PushOffCard onSettings={prompt.openSettings} /> : null;
+}
+
+export function PushOffCard({ onSettings }: { onSettings: () => void }) {
+  const { t } = useTranslation("notifications");
+  const { sky } = useFamilyTheme();
   return (
-    <FCard testID="push-off">
-      <View style={[styles.row, { gap: theme.space.md }]}>
-        <AppIcon name="bellOff" size={22} color={theme.color.muted} />
-        <View style={styles.text}>
-          <FText variant="label">{t("off.title")}</FText>
-          <FText variant="meta" color="muted">
-            {t("off.body")}
-          </FText>
-        </View>
+    <FBox testID="push-off" style={styles.card}>
+      <View>
+        <FText variant="skyHeading" tint={sky.ink} accessibilityRole="header">
+          {t("off.title")}
+        </FText>
+        <FText variant="skyNote" tint={sky.soft}>
+          {t("off.body")}
+        </FText>
       </View>
-      <FButton label={t("off.action")} size="sm" variant="primary" onPress={prompt.openSettings} style={styles.start} />
-    </FCard>
+      <FSkyButton look="soft" label={t("off.action")} onPress={onSettings} />
+    </FBox>
   );
 }
 
@@ -65,7 +66,5 @@ const styles = StyleSheet.create({
   prompt: { marginTop: 12 },
   card: { padding: 18, gap: 14 },
   buttons: { flexDirection: "row", gap: 10 },
-  row: { flexDirection: "row", alignItems: "center" },
-  text: { flex: 1, minWidth: 0, gap: 2 },
-  start: { alignSelf: "flex-start" },
+  text: { flex: 1, minWidth: 0 },
 });

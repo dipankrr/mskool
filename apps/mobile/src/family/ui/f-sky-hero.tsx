@@ -4,8 +4,8 @@ import { StyleSheet, View } from "react-native";
 import { useFamilyTheme } from "../theme";
 import { FText } from "./f-text";
 
-/** A short last word ("Exercise 4", "check it") never stands on a line alone. */
-const keepLast = (text: string) => text.replace(/ (\S{1,4})$/, "\u00a0$1");
+/** A short last word ("Exercise 4", "check it") never stands on a line alone. A long pair may part: together it could be too wide. */
+const keepLast = (text: string) => text.replace(/(\S+) (\S{1,4})$/, (all, word: string, last: string) => (word.length + last.length > 10 ? all : `${word}\u00a0${last}`));
 
 /** The one main fact on the sky, with a drawing at its end. */
 export function FSkyHero({ children, art, compact = false }: { children: ReactNode; art?: ReactNode; compact?: boolean }) {

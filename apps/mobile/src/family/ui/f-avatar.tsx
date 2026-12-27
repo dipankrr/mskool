@@ -31,7 +31,7 @@ export function FAvatar({ name, photo, size = 36, ring }: { name: string; photo?
         ring ? { boxShadow: size > 48 ? `0 0 0 2px ${sky.white}, 0 0 0 5px ${ring}` : `0 0 0 2px ${ring}` } : null,
       ]}
     >
-      <FText variant={size > 48 ? "skyTitle" : size > 44 ? "skyHeading" : "skyNoteStrong"} tint={colors.fg} allowFontScaling={false}>
+      <FText variant={size > 80 ? "skyWordSmall" : size > 48 ? "skyTitle" : size > 44 ? "skyHeading" : "skyNoteStrong"} tint={colors.fg} allowFontScaling={false}>
         {[...name.trim()][0]?.toUpperCase() ?? ""}
       </FText>
       {show ? (

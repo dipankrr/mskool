@@ -1,16 +1,17 @@
+import type { ComponentProps } from "react";
 import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
+import type { Href } from "expo-router";
 import { useTranslation } from "react-i18next";
 
 import { childClass, useFamilyChild } from "../../child-context";
 import type { FamilyChild } from "../../child-context";
 import { Town } from "../../art/home";
-import { FBox, FEmptyState, FErrorState, FScreen, FSkeleton, FSkyError, FSkyScreen, useFamilyTabBarSpace } from "../../ui";
-import { AddChild } from "../add-child";
+import { FBox, FSkeleton, FSkyEmpty, FSkyError, FSkyScreen, useFamilyTabBarSpace } from "../../ui";
 import { Offline } from "../homework/shared";
 import { FamilyBell } from "../notifications/bell";
 import { FamilyPushPrompt } from "../notifications/prompt";
-import { SignOutButton } from "../sign-out-button";
+import { SignOutButton } from "../sign-out";
 import type { HomeChild } from "./head";
 import { isNight } from "./head";
 import type { TileGoal } from "./tiles";
@@ -30,21 +31,10 @@ export function FamilyHome() {
   const studentId = child?.studentId ?? "";
   const home = useHome(studentId);
 
-  if (query.isError && !query.data) {
+  const nobody = query.isSuccess && children.length === 0;
+  if ((query.isError && !query.data) || nobody) {
     return (
-      <FScreen bottomSpace={space}>
-        <FErrorState onRetry={() => void query.refetch()} />
-        <SignOutButton />
-      </FScreen>
-    );
-  }
-  if (query.isSuccess && children.length === 0) {
-    return (
-      <FScreen bottomSpace={space}>
-        <FEmptyState title={t("noChildren.title")} body={t("noChildren.body")} />
-        <AddChild onAdded={() => query.refetch()} />
-        <SignOutButton />
-      </FScreen>
+      <HomeAlone night={isNight(home.data.now)} space={space} error={nobody ? null : query.error} onRetry={() => void query.refetch()} onAdd={() => router.push("/family/add-child" as Href)} />
     );
   }
 
@@ -108,8 +98,20 @@ export function FamilyHome() {
   );
 }
 
+/** Home with no child to show: none linked to this phone yet, or the list could not be read. */
+export function HomeAlone({ night, space, error, onRetry, onAdd }: { night: boolean; space: number; error: ComponentProps<typeof FSkyError>["cause"]; onRetry: () => void; onAdd: () => void }) {
+  const { t } = useTranslation("family");
+  return (
+    <FSkyScreen testID="family-home-empty" hue="blue" bottomSpace={space} backdrop={<Town night={night} />} top={<View style={styles.alone} />}>
+      {error ? <FSkyError cause={error} onRetry={onRetry} /> : <FSkyEmpty title={t("noChildren.title")} body={t("noChildren.body")} action={t("addChild.heading")} onAction={onAdd} />}
+      <SignOutButton />
+    </FSkyScreen>
+  );
+}
+
 const styles = StyleSheet.create({
   head: { height: 54 },
+  alone: { height: 160 },
   hero: { height: 196, justifyContent: "center", paddingLeft: 8 },
   cards: { gap: 12 },
   card: { padding: 16 },

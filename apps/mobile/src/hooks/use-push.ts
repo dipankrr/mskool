@@ -219,6 +219,8 @@ export function usePushPrompt() {
 
   return {
     offer: state?.offer ?? false,
+    /** Not allowed yet, or refused: nothing reaches this phone. */
+    off: Boolean(state?.permission && !state.permission.granted),
     blocked: Boolean(state?.permission && !state.permission.granted && !state.permission.canAskAgain),
     asking,
     turnOn,

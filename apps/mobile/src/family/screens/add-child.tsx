@@ -1,118 +1,86 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { router } from "expo-router";
 import { isTRPCClientError } from "@trpc/client";
 import { useTranslation } from "react-i18next";
 
-import { AppIcon } from "../../components/app-icon";
 import { trpc } from "../../lib/trpc";
-import { codeDigits } from "../lib/sign-in";
-import { useFamilyTheme } from "../theme";
-import { FButton, FCard, FRow, FRowStack, FText, FTextField } from "../ui";
+import { TickStamp } from "../art/fees";
+import { Envelope } from "../art/home";
+import { useFamilyChild } from "../child-context";
+import { FCodeBoxes } from "../ui";
+import { AuthFrame } from "./auth/frame";
 
 /**
  * A child added after the parent joined (ADR-097): the school sends a new
  * code, and the signed-in parent enters it here. The password is untouched.
  */
-export function AddChild({ onAdded }: { onAdded: () => Promise<unknown> }) {
+export function FamilyAddChild() {
+  const { query } = useFamilyChild();
+  const redeem = trpc.portalAccess.redeemCode.useMutation();
+  return (
+    <AddChildView
+      onRedeem={async (code) => {
+        const out = await redeem.mutateAsync({ code });
+        await query.refetch();
+        return out.added;
+      }}
+      onBack={() => (router.canGoBack() ? router.back() : router.replace("/family/home"))}
+    />
+  );
+}
+
+/** Uses the code and answers with how many children it brought. */
+export function AddChildView({ onRedeem, onBack: back }: { onRedeem: (code: string) => Promise<number>; onBack: () => void }) {
   const { t } = useTranslation("family");
-  const theme = useFamilyTheme();
-  const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-  const redeem = trpc.portalAccess.redeemCode.useMutation();
+  /** How many children the code brought; null until it has been used. */
+  const [added, setAdded] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
 
   async function submit() {
-    if (redeem.isPending) return;
-    if (code.length !== 6) {
-      setError(t("addChild.invalid"));
-      return;
-    }
+    if (busy) return;
+    if (code.length !== 6) return setError(t("addChild.invalid"));
     setError(null);
+    setBusy(true);
     try {
-      const out = await redeem.mutateAsync({ code });
-      await onAdded();
-      setCode("");
-      setOpen(false);
-      setDone(out.added > 0 ? t("addChild.added", { count: out.added }) : t("addChild.already"));
+      setAdded(await onRedeem(code));
     } catch (cause) {
       const known = isTRPCClientError(cause) && cause.data?.code === "BAD_REQUEST";
       setError(known ? t("addChild.mismatch") : t("addChild.network"));
+    } finally {
+      setBusy(false);
     }
   }
 
-  if (!open) {
+  if (added !== null) {
     return (
-      <View style={{ gap: theme.space.sm }}>
-        <FRowStack>
-          <FRow
-            testID="profile-add-child"
-            title={t("addChild.title")}
-            subtitle={t("addChild.subtitle")}
-            leading={<AppIcon name="personAdd" size={22} color={theme.color.ink} />}
-            onPress={() => {
-              setDone(null);
-              setOpen(true);
-            }}
-          />
-        </FRowStack>
-        {done ? (
-          <FText testID="profile-add-child-done" variant="meta" color="muted" accessibilityLiveRegion="polite">
-            {done}
-          </FText>
-        ) : null}
-      </View>
+      <AuthFrame
+        id="done"
+        testID="add-child-done"
+        hue="green"
+        title={t(added > 0 ? "addChild.doneTitle" : "addChild.alreadyTitle")}
+        note={added > 0 ? t("addChild.added", { count: added }) : t("addChild.already")}
+        art={<TickStamp size={92} />}
+        action={t("addChild.done")}
+        onAction={back}
+      />
     );
   }
-
   return (
-    <FCard testID="profile-add-child-card" style={{ gap: theme.space.lg }}>
-      <View style={{ gap: theme.space.xs }}>
-        <FText variant="heading" accessibilityRole="header">
-          {t("addChild.title")}
-        </FText>
-        <FText variant="body" color="muted">
-          {t("addChild.body")}
-        </FText>
-      </View>
-      <FTextField
-        testID="profile-add-child-code"
+    <AuthFrame id="code" testID="add-child" title={t("addChild.heading")} note={t("addChild.body")} art={<Envelope width={104} />} busy={busy} onBack={back} action={t("addChild.action")} onAction={() => void submit()}>
+      <FCodeBoxes
+        testID="add-child-code"
         label={t("addChild.codeLabel")}
-        error={error ?? undefined}
+        error={error}
         value={code}
-        onChangeText={(value) => {
-          setCode(codeDigits(value));
+        onChange={(value) => {
+          setCode(value);
           if (error) setError(null);
         }}
-        keyboardType="number-pad"
-        textContentType="oneTimeCode"
-        autoComplete="sms-otp"
-        autoFocus
-        maxLength={7}
-        returnKeyType="go"
-        onSubmitEditing={() => void submit()}
-        editable={!redeem.isPending}
+        onDone={() => void submit()}
+        editable={!busy}
       />
-      <View style={{ gap: theme.space.sm }}>
-        <FButton
-          testID="profile-add-child-submit"
-          block
-          label={t("addChild.action")}
-          loading={redeem.isPending}
-          onPress={() => void submit()}
-        />
-        <FButton
-          testID="profile-add-child-cancel"
-          block
-          variant="quiet"
-          label={t("addChild.cancel")}
-          onPress={() => {
-            setOpen(false);
-            setCode("");
-            setError(null);
-          }}
-        />
-      </View>
-    </FCard>
+    </AuthFrame>
   );
 }
