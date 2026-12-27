@@ -4946,7 +4946,7 @@ use `billOne`. "Bulk collect" (many students paying today) is a different featur
 
 **Context.** The owner found the family app plain and asked for a premium, lightly playful one that
 parents still understand at once. Five mockups were agreed (`docs/design/mobile/prototype/student-*-v5.html`).
-Attendance is the first one built; Fees, Exams, Homework and Home follow.
+Attendance, Fees and Exams are built; Homework and Home follow.
 
 **Decision.**
 
@@ -4963,6 +4963,17 @@ Attendance is the first one built; Fees, Exams, Homework and Home follow.
   (ADR-061 is unchanged), so the screen says how many there were, behind the info button
   beside the counts (owner, 2026-12-27).
 - **Words are not in the code.** All text is in `src/family/i18n/en`, so a language is a new folder.
+- **Fees come in one read.** `portalFees.summary` sends each payment with what it paid for, so opening a
+  receipt or a month asks the server for nothing. The sums on the page are the server's; the app only
+  groups them.
+- **Exams come in one read, and a held result stays held.** `portalExam.results.session`,
+  `results.document` and `schedule.admitCard` replace `results.list` and `results.card`, which ignored a
+  result the school had withheld. Hard rule 8 is unchanged: only published cards and sheets are read.
+- **A rank gets laurels in the top half only.** Lower down, the place is on the report card and nowhere else.
+- **Class averages are rounded for families**, to a whole mark, or one decimal when the paper is out of
+  20 or less.
 
 **Consequences.** `month` and `overview` stay for older app builds and Home. Arrival time, the reason
 for an absence and asking for leave are in the mockup but not here: they need a teacher side first.
+A family can download an admit card even when the school is holding it for dues, because no such hold
+is stored. App builds from before this change lose their Exams results, since the old routes are gone.
