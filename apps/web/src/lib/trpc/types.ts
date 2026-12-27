@@ -109,7 +109,6 @@ export type ClassSubjectMappingRow =
   RouterOutputs["assignment"]["subjectMapping"]["list"][number];
 export type SectionTeacherAssignmentRow =
   RouterOutputs["assignment"]["teacherAssignment"]["list"][number];
-export type PublishedReportCard = RouterOutputs["portalExam"]["results"]["list"][number];
 
 // Staff & roles (ADR-008, ADR-035). The employment register and the
 // assignment views the browser receives.

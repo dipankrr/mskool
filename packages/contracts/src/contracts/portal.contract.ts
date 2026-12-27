@@ -220,6 +220,27 @@ export const portalFeePaymentRowSchema = z.object({
   refundedAmount: money,
 });
 
+/** A payment with what it paid for. */
+export const portalFeePaymentSchema = portalFeePaymentRowSchema.extend({
+  allocations: z.array(
+    z.object({
+      feeHeadName: z.string(),
+      description: z.string().nullable(),
+      periodKey: z.string(),
+      dueDate: isoDate,
+      amount: money,
+      lateFeeAmount: money,
+    }),
+  ),
+  previousDues: z.array(
+    z.object({
+      label: z.string().nullable(),
+      originAcademicYearName: z.string().nullable(),
+      amount: money,
+    }),
+  ),
+});
+
 export const portalFeeSummarySchema = z.object({
   student: z.object({
     id: z.uuid(),
@@ -288,32 +309,12 @@ export const portalFeeSummarySchema = z.object({
   /** Type and amount only, never the reason (owner F2). */
   concessions: z.array(z.object({ concessionType: z.string(), amount: money })),
   /** Every payment this session, newest first, bounced and cancelled too (F3). */
-  payments: z.array(portalFeePaymentRowSchema),
+  payments: z.array(portalFeePaymentSchema),
 });
 
 export const portalFeePaymentInputSchema = z.object({
   studentId: z.uuid(),
   paymentId: z.uuid(),
-});
-
-export const portalFeePaymentSchema = portalFeePaymentRowSchema.extend({
-  allocations: z.array(
-    z.object({
-      feeHeadName: z.string(),
-      description: z.string().nullable(),
-      periodKey: z.string(),
-      dueDate: isoDate,
-      amount: money,
-      lateFeeAmount: money,
-    }),
-  ),
-  previousDues: z.array(
-    z.object({
-      label: z.string().nullable(),
-      originAcademicYearName: z.string().nullable(),
-      amount: money,
-    }),
-  ),
 });
 
 /** Finished HTML the phone prints or shares as a PDF (ADR-059). */
@@ -377,3 +378,110 @@ export const portalExamDetailSchema = portalExamBase.extend({
 
 export type PortalExamListItem = z.infer<typeof portalExamListSchema>[number];
 export type PortalExamDetail = z.infer<typeof portalExamDetailSchema>;
+
+// ---------------------------------------------------------------------------
+// Exams: published results
+// ---------------------------------------------------------------------------
+
+/** Marks and percentages as decimal strings ("72.50"). */
+const mark = z.string();
+
+/**
+ * One subject on the child's published card. `marks` and `grade` both null:
+ * absent when `absent` says so, otherwise the subject was not marked for
+ * this child (exempted, or no paper for them).
+ */
+const portalResultSubjectSchema = z.object({
+  subjectId: z.uuid(),
+  name: z.string(),
+  marks: mark.nullable(),
+  fullMarks: mark.nullable(),
+  percent: mark.nullable(),
+  grade: z.string().nullable(),
+  absent: z.boolean(),
+  /** Null: no pass mark applies. */
+  passed: z.boolean().nullable(),
+  /** Adds to the total. A subject given only a grade usually does not. */
+  counts: z.boolean(),
+  /** The whole class, every section. Null when fewer than two students have marks. */
+  classHighest: mark.nullable(),
+  classAverage: mark.nullable(),
+  /** Written 38 of 40; in a term or final, each exam behind it. */
+  parts: z.array(
+    z.object({
+      name: z.string(),
+      marks: mark.nullable(),
+      fullMarks: mark.nullable(),
+      grade: z.string().nullable(),
+      absent: z.boolean(),
+    }),
+  ),
+});
+
+const portalResultBase = z.object({
+  /** The card: a corrected card is a new version with a new id. */
+  id: z.uuid(),
+  kind: z.enum(["exam", "term", "final"]),
+  /** Set on an exam's result; the same id as in the date sheet. */
+  examId: z.uuid().nullable(),
+  termId: z.uuid().nullable(),
+  label: z.string(),
+});
+
+export const portalResultSchema = z.discriminatedUnion("state", [
+  portalResultBase.extend({
+    state: z.literal("published"),
+    publishedAt: z.iso.datetime(),
+    version: z.number().int(),
+    total: mark.nullable(),
+    fullMarks: mark.nullable(),
+    percent: mark.nullable(),
+    grade: z.string().nullable(),
+    passed: z.boolean().nullable(),
+    /** A final result's decision; null on an exam or a term. */
+    outcome: z.string().nullable(),
+    remark: z.string().nullable(),
+    /** `since`: the school began marking on mskool part way through. */
+    attendance: z
+      .object({ attended: z.number().int(), working: z.number().int(), since: isoDate.nullable() })
+      .nullable(),
+    /** The child's own place only, and only where the school shows ranks. */
+    rank: z.object({ place: z.number().int(), of: z.number().int() }).nullable(),
+    classHighest: mark.nullable(),
+    classAverage: mark.nullable(),
+    subjects: z.array(portalResultSubjectSchema),
+    /** What a term or final is made of: "Unit test 1", "Half-yearly". */
+    madeOf: z.array(z.string()),
+    gradeKey: z.array(z.object({ label: z.string(), min: mark, max: mark })),
+  }),
+  /** The school is holding it. Nothing else is said: no marks, no reason. */
+  portalResultBase.extend({ state: z.literal("withheld") }),
+]);
+
+export const portalResultsSchema = z.object({
+  academicYear: z.object({ id: z.uuid(), name: z.string() }),
+  student: z.object({
+    name: z.string(),
+    className: z.string(),
+    sectionName: z.string().nullable(),
+    rollNumber: z.string().nullable(),
+    admissionNumber: z.string(),
+  }),
+  /** Latest published first. */
+  results: z.array(portalResultSchema),
+});
+
+export const portalResultDocumentInputSchema = portalChildInputSchema.extend({
+  cardId: z.uuid(),
+});
+
+/** Finished HTML the phone turns into a PDF, like a fee receipt. */
+export const portalExamDocumentSchema = z.object({
+  html: z.string(),
+  fileName: z.string(),
+  width: z.number(),
+  height: z.number(),
+});
+
+export type PortalResults = z.infer<typeof portalResultsSchema>;
+export type PortalResult = z.infer<typeof portalResultSchema>;

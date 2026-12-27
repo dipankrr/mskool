@@ -13,7 +13,6 @@ import {
   gradingScaleSelectSchema,
   overrideEligibilityInput,
   passCriteriaSelectSchema,
-  publishedReportCardSelectSchema,
   saveComponentResultInput,
   saveExamComponentsInput,
   saveExamSchedulesInput,
@@ -67,6 +66,9 @@ import {
   portalExamDetailInputSchema,
   portalExamDetailSchema,
   portalExamListSchema,
+  portalExamDocumentSchema,
+  portalResultDocumentInputSchema,
+  portalResultsSchema,
   admitCardDocumentInput,
   admitCardDocumentSchema,
   admitCardListInput,
@@ -805,8 +807,9 @@ export const examRouter = router({
 
 /**
  * THE PORTAL DOOR — `portalExam.results.*`. studentProcedure (ownership
- * only, no can()); the queries touch `published_report_cards` and NOTHING
- * else (hard rule 8). No live marks, no drafts, nothing unpublished.
+ * only, no can()); marks come from `published_report_cards` and the class's
+ * published sheet, never the live tables (hard rule 8). A held result says
+ * only that it is held.
  */
 export const portalExamRouter = router({
   // The family date sheet (ADR-062): exams from scheduled onward, the
@@ -823,21 +826,26 @@ export const portalExamRouter = router({
       .input(portalExamDetailInputSchema)
       .output(portalExamDetailSchema)
       .query(({ ctx, input }) => portalExamScheduleService.detail(ctx.studentIds, input)),
+
+    // This child's card alone: no other student, and nothing about fees.
+    admitCard: studentProcedure
+      .meta({ openapi: { method: "GET", path: "/portal/exam/schedule/{examId}/admit-card", tags: ["portal"], summary: "The child's admit card, ready to print", protect: true } })
+      .input(portalExamDetailInputSchema)
+      .output(portalExamDocumentSchema)
+      .query(({ ctx, input }) => portalExamScheduleService.admitCard(ctx.studentIds, input)),
   }),
 
   results: router({
-    list: studentProcedure
-      .meta({ openapi: { method: "GET", path: "/portal/exam/results", tags: ["portal"], summary: "The family's current report cards", protect: true } })
-      .input(z.object({ academicYearId: z.uuid().optional() }))
-      .output(z.array(publishedReportCardSelectSchema))
-      .query(({ ctx, input }) =>
-        portalResultsService.listOwnedCards(ctx.studentIds, input.academicYearId),
-      ),
+    session: studentProcedure
+      .meta({ openapi: { method: "GET", path: "/portal/exam/results", tags: ["portal"], summary: "The child's published results for the session", protect: true } })
+      .input(portalChildInputSchema)
+      .output(portalResultsSchema)
+      .query(({ ctx, input }) => portalResultsService.session(ctx.studentIds, input)),
 
-    card: studentProcedure
-      .meta({ openapi: { method: "GET", path: "/portal/exam/results/{cardId}", tags: ["portal"], summary: "One published report card", protect: true } })
-      .input(z.object({ cardId: z.uuid() }))
-      .output(publishedReportCardSelectSchema.nullable())
-      .query(({ ctx, input }) => portalResultsService.getOwnedCard(ctx.studentIds, input.cardId)),
+    document: studentProcedure
+      .meta({ openapi: { method: "GET", path: "/portal/exam/results/{cardId}/document", tags: ["portal"], summary: "One published report card, ready to print", protect: true } })
+      .input(portalResultDocumentInputSchema)
+      .output(portalExamDocumentSchema)
+      .query(({ ctx, input }) => portalResultsService.document(ctx.studentIds, input)),
   }),
 });

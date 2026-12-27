@@ -1,7 +1,16 @@
 import { db } from "@repo/db";
-import { feeHeads, feePayments, feeRefunds } from "@repo/db/schema";
+import {
+  academicYears,
+  feeHeads,
+  feeInstallments,
+  feePayments,
+  feeRefunds,
+  financialTransactions,
+  openingBalances,
+  paymentAllocations,
+} from "@repo/db/schema";
 import type { DataScope } from "@repo/authz";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { feeDocumentsService } from "./fee-documents.service";
 import { feesCollectionService } from "./fees-collection.service";
@@ -31,6 +40,16 @@ function childScope(child: PortalChild): DataScope {
     classId: null,
     sectionId: null,
   };
+}
+
+function groupBy<T, R>(rows: T[], key: (row: T) => string, pick: (row: T) => R): Map<string, R[]> {
+  const groups = new Map<string, R[]>();
+  for (const row of rows) {
+    const list = groups.get(key(row));
+    if (list) list.push(pick(row));
+    else groups.set(key(row), [pick(row)]);
+  }
+  return groups;
 }
 
 const PAYMENT_NOT_FOUND = "Payment not found.";
@@ -149,7 +168,11 @@ class PortalFeesService {
     };
   }
 
-  /** Every payment this session, newest first, bounced and cancelled included (F3). */
+  /**
+   * Every payment this session, newest first, bounced and cancelled included
+   * (F3), each with what it paid for: the fee card stamps a month with the day
+   * it was paid. Four queries for any number of payments.
+   */
   private async payments(child: PortalChild) {
     const rows = await db
       .select({
@@ -170,12 +193,86 @@ class PortalFeesService {
         ),
       )
       .orderBy(desc(feePayments.paymentDate), desc(feePayments.createdAt));
-    const refunded = await this.refundedOf(child, rows.map((r) => r.id));
+    const ids = rows.map((r) => r.id);
+    const [refunded, allocations, previousDues] = await Promise.all([
+      this.refundedOf(child, ids),
+      this.allocationsOf(child, ids),
+      this.previousDuesOf(child, rows.map((r) => r.receiptNumber)),
+    ]);
     return rows.map((r) => ({
       ...r,
+      allocations: allocations.get(r.id) ?? [],
+      previousDues: previousDues.get(r.receiptNumber) ?? [],
       totalAmount: fromCents(toCents(r.amount) + toCents(r.lateFeeAmount)),
       refundedAmount: refunded.get(r.id) ?? "0.00",
     }));
+  }
+
+  /** What each payment paid for, as `getPaymentDetail` lists it for one. */
+  private async allocationsOf(child: PortalChild, paymentIds: string[]) {
+    if (paymentIds.length === 0) return new Map<string, never[]>();
+    const rows = await db
+      .select({
+        paymentId: paymentAllocations.paymentId,
+        feeHeadName: feeHeads.name,
+        description: feeInstallments.description,
+        periodKey: feeInstallments.periodKey,
+        dueDate: feeInstallments.dueDate,
+        amount: paymentAllocations.amountAllocated,
+        lateFeeAmount: paymentAllocations.lateFeeAmount,
+      })
+      .from(paymentAllocations)
+      .innerJoin(
+        feeInstallments,
+        and(
+          eq(feeInstallments.id, paymentAllocations.installmentId),
+          eq(feeInstallments.schoolId, paymentAllocations.schoolId),
+        ),
+      )
+      .innerJoin(
+        feeHeads,
+        and(eq(feeHeads.id, feeInstallments.feeHeadId), eq(feeHeads.schoolId, feeInstallments.schoolId)),
+      )
+      .where(
+        and(
+          eq(paymentAllocations.schoolId, child.schoolId),
+          inArray(paymentAllocations.paymentId, paymentIds),
+        ),
+      )
+      .orderBy(asc(feeInstallments.dueDate), asc(feeHeads.name), asc(feeInstallments.periodKey));
+    return groupBy(rows, (r) => r.paymentId, ({ paymentId: _paymentId, ...row }) => row);
+  }
+
+  /** The last sessions' dues each receipt paid, from its ledger rows (ADR-049). */
+  private async previousDuesOf(child: PortalChild, receiptNumbers: string[]) {
+    if (receiptNumbers.length === 0) return new Map<string, never[]>();
+    const rows = await db
+      .select({
+        receiptNumber: financialTransactions.receiptNumber,
+        label: openingBalances.description,
+        originAcademicYearName: academicYears.name,
+        amount: financialTransactions.amount,
+      })
+      .from(financialTransactions)
+      .innerJoin(
+        openingBalances,
+        and(
+          eq(openingBalances.id, financialTransactions.referenceId),
+          eq(openingBalances.schoolId, financialTransactions.schoolId),
+        ),
+      )
+      .leftJoin(academicYears, eq(academicYears.id, openingBalances.originAcademicYearId))
+      .where(
+        and(
+          eq(financialTransactions.schoolId, child.schoolId),
+          eq(financialTransactions.academicYearId, child.academicYearId),
+          inArray(financialTransactions.receiptNumber, receiptNumbers),
+          eq(financialTransactions.transactionType, "opening_balance_payment"),
+          eq(financialTransactions.referenceTable, "opening_balances"),
+        ),
+      )
+      .orderBy(asc(financialTransactions.createdAt), asc(financialTransactions.id));
+    return groupBy(rows, (r) => r.receiptNumber ?? "", ({ receiptNumber: _receiptNumber, ...row }) => row);
   }
 
   private async refundedOf(child: PortalChild, paymentIds: string[]) {

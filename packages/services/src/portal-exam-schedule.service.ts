@@ -9,6 +9,7 @@ import {
 } from "@repo/db/schema";
 import { and, asc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 
+import { admitCardService } from "./admit-card.service";
 import { todayInIst } from "./enrollment-status";
 import { resolvePortalChild, type PortalChild } from "./portal-child";
 import { refuse } from "./service-error";
@@ -234,6 +235,41 @@ class PortalExamScheduleService {
         };
       }),
     };
+  }
+
+  /**
+   * The child's own admit card, the same page the school prints (ADR-077).
+   * The scope is the child's section, one ticked student, and fee visibility
+   * "none", so no dues are read and no amount or notice can print.
+   */
+  async admitCard(
+    ownedStudentIds: readonly string[],
+    input: { studentId: string; examId: string; academicYearId?: string },
+  ) {
+    const child = await resolvePortalChild(ownedStudentIds, input.studentId, input.academicYearId);
+    // The same door as the date sheet: a draft, or an exam with no paper for this child, is not found.
+    const papers = await loadPapers(child, [input.examId]);
+    if (papers.length === 0) throw refuse("NOT_FOUND", "Exam not found.");
+    const { html, fileName, width, height } = await admitCardService.document(
+      {
+        organizationId: child.organizationId,
+        schoolId: child.schoolId,
+        classId: child.classId,
+        sectionId: child.sectionId,
+      },
+      {
+        examId: input.examId,
+        duesAsOf: todayInIst(),
+        who: "selected",
+        studentIds: [child.studentId],
+        dues: "card",
+        alsoNotices: false,
+        layout: "two",
+        timetable: true,
+      },
+      "none",
+    );
+    return { html, fileName, width, height };
   }
 }
 

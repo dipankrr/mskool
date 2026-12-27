@@ -1172,6 +1172,7 @@ async function main() {
     "portalAttendance.session",
     "portalFees.summary",
     "portalExam.schedule.list",
+    "portalExam.results.session",
   ]) {
     const own = await query(parentCookie, path, { studentId: ownedChildId });
     report(`the parent reads ${path} for the owned child`, own.ok, own.ok ? "ok" : `code ${own.code}`);

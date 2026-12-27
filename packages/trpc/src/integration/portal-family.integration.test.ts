@@ -10,6 +10,8 @@ import {
   attendancePolicies,
   attendanceRecords,
   attendanceSummary,
+  classes,
+  classSubjectMappings,
   dailyAttendanceStatus,
   examComponents,
   examSubjectSchedules,
@@ -18,12 +20,20 @@ import {
   feeInstallments,
   notificationEvents,
   notifications,
+  publishedReportCards,
+  resultSetups,
+  schools,
+  sections,
   storageObjects,
   studentAssignments,
+  studentComponentResults,
   studentEnrollments,
   studentPhotos,
   studentPortalAccess,
   students,
+  subjects,
+  subjectTypes,
+  terms,
   user,
 } from "@repo/db/schema";
 import {
@@ -34,6 +44,9 @@ import {
   feesCollectionService,
   feesService,
   organizationService,
+  resultNotesService,
+  resultsPublishService,
+  resultsV2Service,
   studentService,
 } from "@repo/services";
 
@@ -550,6 +563,189 @@ describe("family exam date sheet", () => {
   }, 60_000);
 });
 
+describe("family results", () => {
+  const RRUN = `pfam-res-${RUN}`;
+  const w = {} as {
+    scope: DataScope;
+    yearId: string;
+    classId: string;
+    termId: string;
+    staffId: string;
+    parentId: string;
+    childId: string;
+    otherId: string;
+    unitTestId: string;
+    halfYearlyId: string;
+    unpublishedId: string;
+  };
+  type Target = { kind: "exam"; examId: string } | { kind: "term"; termId: string };
+  const key = (target: Target) => ({ academicYearId: w.yearId, classId: w.classId, target });
+
+  const publish = async (target: Target, reason?: string) => {
+    const view = await resultsV2Service.classResult(w.scope, key(target));
+    return resultsPublishService.publish(w.scope, w.staffId, { ...key(target), digest: view.digest, confirmDefault: true, reason: reason ?? null });
+  };
+  const session = () => callerFor(w.parentId).portalExam.results.session({ studentId: w.childId });
+  type Result = Awaited<ReturnType<typeof session>>["results"][number];
+  const published = (results: Result[], pick: (r: Result) => boolean) => {
+    const found = results.filter(pick);
+    expect(found).toHaveLength(1);
+    const [one] = found;
+    if (one?.state !== "published") throw new Error("Expected a published result.");
+    return one;
+  };
+
+  beforeAll(async () => {
+    const org = await organizationService.createOrganization({ name: `${RRUN} Org`, legalName: `${RRUN} Trust`, slug: RRUN });
+    const [school] = await db.insert(schools).values({ organizationId: org.id, name: "Results School", legalName: "Results School", code: "RES" }).returning();
+    const base = { organizationId: org.id, schoolId: school!.id };
+    w.scope = { ...base, classId: null, sectionId: null };
+    w.staffId = await makeUser("result-staff");
+    w.parentId = await makeUser("result-parent");
+    const [year] = await db.insert(academicYears).values({ ...base, name: "2025-26", startDate: "2025-04-01", endDate: "2026-03-31", originalEndDate: "2026-03-31", isCurrent: true }).returning();
+    w.yearId = year!.id;
+    const [term] = await db.insert(terms).values({ ...base, academicYearId: w.yearId, name: "Term 1", sequenceNumber: 1, startDate: "2025-04-01", endDate: "2025-09-30" }).returning();
+    w.termId = term!.id;
+    const [klass] = await db.insert(classes).values({ ...base, name: "Class 7", numericOrder: 7 }).returning();
+    w.classId = klass!.id;
+    const [section] = await db.insert(sections).values({ ...base, academicYearId: w.yearId, classId: w.classId, name: "B" }).returning();
+    const [type] = await db.insert(subjectTypes).values({ ...base, name: "Main" }).returning();
+    const [maths, english] = await db.insert(subjects).values([{ ...base, name: "Maths" }, { ...base, name: "English" }]).returning();
+    await db.insert(classSubjectMappings).values([maths!, english!].map((x) => ({ ...base, academicYearId: w.yearId, classId: w.classId, subjectId: x.id, subjectTypeId: type!.id })));
+
+    const kid = async (firstName: string, roll: string) => {
+      const [row] = await db.insert(students).values({ ...base, admissionNumber: `${RRUN}-${roll}`, firstName, lastName: "Result", dateOfBirth: "2013-01-01", gender: "female" }).returning();
+      await db.insert(studentEnrollments).values({ ...base, studentId: row!.id, academicYearId: w.yearId, classId: w.classId, sectionId: section!.id, rollNumber: roll, enrollmentDate: "2025-04-01" });
+      return row!.id;
+    };
+    w.childId = await kid("Aditi", "4");
+    w.otherId = await kid("Zubeida", "5");
+    await grant(w.parentId, w.childId);
+
+    const exam = async (name: string, date: string, marks: [number, number, number, number]) => {
+      const [row] = await db.insert(exams).values({ ...base, academicYearId: w.yearId, termId: w.termId, name, status: "under_verification", createdBy: w.staffId }).returning();
+      for (const [i, subject] of [maths!, english!].entries()) {
+        const [paper] = await db.insert(examSubjectSchedules).values({ ...base, examId: row!.id, classId: w.classId, subjectId: subject.id, examDate: date, startTime: "10:00:00", durationMinutes: 90, passMarks: "17.00", venue: "12" }).returning();
+        const parts = await db
+          .insert(examComponents)
+          .values([
+            { ...base, scheduleId: paper!.id, name: "Written", sequenceNumber: 1, maxMarks: "40.00", passMarks: "13.00", weightagePercentage: "80.00" },
+            { ...base, scheduleId: paper!.id, name: "Oral", sequenceNumber: 2, maxMarks: "10.00", passMarks: "3.00", weightagePercentage: "20.00" },
+          ])
+          .returning();
+        const mark = (studentId: string, part: number, marks: number) => ({ ...base, studentId, examId: row!.id, scheduleId: paper!.id, componentId: parts[part]!.id, marksObtained: marks.toFixed(2), resultStatus: "entered" as const });
+        await db.insert(studentComponentResults).values([
+          mark(w.childId, 0, marks[i]!), mark(w.childId, 1, 8),
+          mark(w.otherId, 0, marks[i + 2]!), mark(w.otherId, 1, 5),
+        ]);
+      }
+      return row!.id;
+    };
+    w.unitTestId = await exam("Unit test 1", "2025-07-10", [30, 28, 20, 38]);
+    w.halfYearlyId = await exam("Half-yearly", "2025-09-10", [35, 31, 22, 26]);
+    w.unpublishedId = await exam("Hidden exam", "2025-08-10", [11, 11, 11, 11]);
+    await publish({ kind: "exam", examId: w.unitTestId });
+    await publish({ kind: "exam", examId: w.halfYearlyId });
+  }, 480_000);
+
+  afterAll(async () => {
+    await db.delete(studentPortalAccess).where(eq(studentPortalAccess.userId, w.parentId));
+  });
+
+  it("gives this child's published results with class figures, and nobody else's", async () => {
+    const data = await session();
+    expect(data.student).toMatchObject({ name: "Aditi Result", className: "Class 7", sectionName: "B", rollNumber: "4" });
+    expect(data.results.some((r) => r.examId === w.unpublishedId)).toBe(false);
+    const unit = published(data.results, (r) => r.examId === w.unitTestId);
+    expect(unit).toMatchObject({ kind: "exam", label: "Unit test 1", total: "74.00", fullMarks: "100.00", percent: "74.00", version: 1 });
+    // Maths 38 v 25, English 36 v 43: 74 and 68, so first of two.
+    expect(unit.rank).toEqual({ place: 1, of: 2 });
+    const maths = unit.subjects.find((s) => s.name === "Maths")!;
+    expect(maths).toMatchObject({ marks: "38.00", fullMarks: "50.00", classHighest: "38.00", classAverage: "31.50", absent: false });
+    expect(maths.parts.map((p) => [p.name, p.marks, p.fullMarks])).toEqual([["Written", "30.00", "40.00"], ["Oral", "8.00", "10.00"]]);
+
+    const text = JSON.stringify(data);
+    expect(text).not.toContain(w.otherId);
+    expect(text).not.toContain("Zubeida");
+    expect(text).not.toContain("Hidden exam");
+    expect(text).not.toContain("ranks");
+  }, 60_000);
+
+  it("refuses another family's child, and a card that is not this child's", async () => {
+    const parent = callerFor(w.parentId);
+    await expectCode(parent.portalExam.results.session({ studentId: w.otherId }), "NOT_FOUND");
+    const [foreign] = await db.select({ id: publishedReportCards.id }).from(publishedReportCards).where(and(eq(publishedReportCards.studentId, w.otherId), eq(publishedReportCards.examId, w.unitTestId)));
+    await expectCode(parent.portalExam.results.document({ studentId: w.childId, cardId: foreign!.id }), "NOT_FOUND");
+    await expectCode(parent.portalExam.results.document({ studentId: w.otherId, cardId: foreign!.id }), "NOT_FOUND");
+    await expectCode(parent.portalExam.schedule.admitCard({ studentId: w.otherId, examId: w.unitTestId }), "NOT_FOUND");
+  }, 60_000);
+
+  it("prints one card and one admit card: this child only, no fees", async () => {
+    const parent = callerFor(w.parentId);
+    const unit = published((await session()).results, (r) => r.examId === w.unitTestId);
+    const card = await parent.portalExam.results.document({ studentId: w.childId, cardId: unit.id });
+    expect(card.html).toContain("Aditi");
+    expect(card.html).not.toContain("Zubeida");
+    expect(card.fileName).toMatch(/\.pdf$/);
+
+    const admit = await parent.portalExam.schedule.admitCard({ studentId: w.childId, examId: w.unitTestId });
+    expect(admit.html).toContain("Aditi");
+    expect(admit.html).not.toContain("Zubeida");
+    expect(admit.html).not.toMatch(/Fees due|₹/);
+  }, 120_000);
+
+  it("hides the place when the school does not show ranks", async () => {
+    const [setup] = await db
+      .insert(resultSetups)
+      .values({ organizationId: w.scope.organizationId, schoolId: w.scope.schoolId!, academicYearId: w.yearId, kind: "exam", examId: w.unitTestId, choice: "one_only", method: "weighted", showRank: false, createdBy: w.staffId })
+      .returning();
+    const results = (await session()).results;
+    expect(published(results, (r) => r.examId === w.unitTestId).rank).toBeNull();
+    expect(published(results, (r) => r.examId === w.halfYearlyId).rank).toEqual({ place: 1, of: 2 });
+    await db.delete(resultSetups).where(eq(resultSetups.id, setup!.id));
+  }, 60_000);
+
+  it("a corrected card replaces the old one", async () => {
+    const before = published((await session()).results, (r) => r.examId === w.unitTestId);
+    const [row] = await db
+      .select({ id: studentComponentResults.id })
+      .from(studentComponentResults)
+      .where(and(eq(studentComponentResults.studentId, w.childId), eq(studentComponentResults.examId, w.unitTestId), eq(studentComponentResults.marksObtained, "30.00")));
+    await resultsPublishService.correctMark(w.scope, w.staffId, { componentResultId: row!.id, marks: "33.00", grade: null, isAbsent: false, isMedical: false, isExempted: false, exemptionType: null, reason: "Totalled wrong", revisionType: "marks_correction" });
+    // Corrected but not published again: families still see the old card.
+    expect(published((await session()).results, (r) => r.examId === w.unitTestId).total).toBe("74.00");
+    await publish({ kind: "exam", examId: w.unitTestId }, "Totalled wrong");
+    const results = (await session()).results;
+    const after = published(results, (r) => r.examId === w.unitTestId);
+    expect(after).toMatchObject({ total: "77.00", version: 2 });
+    expect(after.id).not.toBe(before.id);
+    expect(JSON.stringify(results)).not.toContain("Totalled wrong");
+    await expectCode(callerFor(w.parentId).portalExam.results.document({ studentId: w.childId, cardId: before.id }), "NOT_FOUND");
+  }, 240_000);
+
+  it("a held result says only that it is held, and so does a term made of it alone", async () => {
+    // The default term is its last exam, so Term 1 carries the Half-yearly's numbers.
+    await publish({ kind: "term", termId: w.termId });
+    const open = (await session()).results;
+    expect(published(open, (r) => r.termId === w.termId).total).toBe("82.00");
+    const held = { ...key({ kind: "exam", examId: w.halfYearlyId }), studentIds: [w.childId] };
+    await resultNotesService.hold(w.scope, w.staffId, { ...held, reason: "Library books not returned" });
+
+    const results = (await session()).results;
+    for (const result of [results.find((r) => r.examId === w.halfYearlyId)!, results.find((r) => r.termId === w.termId)!]) {
+      expect(result.state).toBe("withheld");
+      expect(Object.keys(result).sort()).toEqual(["examId", "id", "kind", "label", "state", "termId"]);
+      await expectCode(callerFor(w.parentId).portalExam.results.document({ studentId: w.childId, cardId: result.id }), "CONFLICT");
+    }
+    expect(JSON.stringify(results)).not.toContain("Library");
+    // The other exam is not touched.
+    expect(published(results, (r) => r.examId === w.unitTestId).total).toBe("77.00");
+
+    await resultNotesService.release(w.scope, w.staffId, held);
+    expect(published((await session()).results, (r) => r.examId === w.halfYearlyId).total).toBe("82.00");
+  }, 300_000);
+});
+
 describe("family fees", () => {
   const FRUN = `pfam-${RUN}`;
   const w = {} as {
@@ -673,6 +869,9 @@ describe("family fees", () => {
       status: "cleared",
       refundedAmount: "0.00",
     });
+    // What a payment paid for comes with the list, the same as the payment's own read.
+    const { payments } = summary;
+    expect(payments[0]).toEqual(await callerFor(w.parentId).portalFees.payment({ studentId: w.childId, paymentId: w.paymentId }));
     const text = JSON.stringify(summary);
     expect(text).not.toContain("collectedBy");
     expect(text).not.toContain("Staff-only note");
