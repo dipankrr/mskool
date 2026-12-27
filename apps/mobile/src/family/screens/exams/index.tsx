@@ -1,180 +1,173 @@
+import { useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { router } from "expo-router";
 import { useTranslation } from "react-i18next";
-import type { inferRouterOutputs } from "@trpc/server";
-import type { AppRouter } from "@repo/trpc";
 
 import { todayIso } from "../../../lib/format";
 import { trpc } from "../../../lib/trpc";
 import { useFamilyChild } from "../../child-context";
-import { useFormat } from "../../i18n/format";
-import { daysUntil, EXAM_TONE, splitExams } from "../../lib/exams";
-import { Enter, Reveal } from "../../motion";
+import { examEntries, firstEntry } from "../../lib/exams";
+import { Glyph } from "../../art";
 import { useFamilyTheme } from "../../theme";
-import {
-  FCard,
-  FEmptyState,
-  FErrorState,
-  FMascot,
-  FOfflineNote,
-  FPill,
-  FRow,
-  FRowStack,
-  FScreen,
-  FSkeleton,
-  FText,
-  useFamilyTabBarSpace,
-} from "../../ui";
-import { FamilyTabHeader } from "../tab-header";
+import { FBox, FSkeleton, FSkyEmpty, FSkyError, FSkyScreen, FTap, FText, useFamilyTabBarSpace } from "../../ui";
+import type { Tab } from "./types";
+import { useExamDocument } from "./use-exam-document";
+import { useSeenResults } from "./use-seen-results";
+import { ExamsView, hasPapers } from "./view";
 
-type Exam = inferRouterOutputs<AppRouter>["portalExam"]["schedule"]["list"][number];
+function clockNow(): string {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+}
+
+/** The Exams tab. */
+export function FamilyExams() {
+  return <Exams space={useFamilyTabBarSpace()} />;
+}
+
+type Picked = { studentId: string; key: string; tab: Tab };
 
 /**
- * Family Exams: the next exam up top, then what's coming up and what's done.
- * Tap an exam for the child's own date sheet. Never marks (hard rule 8).
+ * Family Exams: date sheets and published results in one place. Results come
+ * from the cards the school has published, never from live marks (hard rule 8),
+ * and a held one says only that it is held.
  */
-export function FamilyExams() {
+export function Exams({ examId, onBack, space = 0 }: { examId?: string; onBack?: () => void; space?: number }) {
   const { t } = useTranslation("exams");
-  const { t: tf } = useTranslation("family");
-  const theme = useFamilyTheme();
-  const space = useFamilyTabBarSpace();
-  const { child } = useFamilyChild();
+  const { t: tc } = useTranslation();
+  const { sky } = useFamilyTheme();
+  const { child, children } = useFamilyChild();
   const studentId = child?.studentId ?? "";
-  const list = trpc.portalExam.schedule.list.useQuery({ studentId }, { enabled: studentId.length > 0 });
-  const header = <FamilyTabHeader title={tf("tabs.exams")} />;
+  const enabled = studentId.length > 0;
 
-  if (list.isError && !list.data) {
+  const list = trpc.portalExam.schedule.list.useQuery({ studentId }, { enabled });
+  const results = trpc.portalExam.results.session.useQuery({ studentId }, { enabled });
+  const { seen, ready, markSeen } = useSeenResults(studentId);
+  const documents = useExamDocument(studentId);
+
+  // The family's own pick belongs to one child; another child starts afresh.
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const mine = picked?.studentId === studentId ? picked : null;
+
+  const today = todayIso();
+  const loaded = list.data && results.data && ready ? { exams: list.data, session: results.data } : null;
+  const entries = loaded ? examEntries(loaded.exams, loaded.session.results) : [];
+  const wanted = mine?.key ?? examId;
+  const entry = entries.find((e) => e.key === wanted) ?? (examId && !mine ? null : firstEntry(entries, seen, today));
+  const tab = mine?.tab ?? "results";
+
+  const exam = entry && hasPapers(entry) && (entry.result === null || tab === "dates") ? entry.exam : null;
+  const sheet = trpc.portalExam.schedule.detail.useQuery({ studentId, examId: exam?.id ?? "" }, { enabled: enabled && exam !== null });
+
+  const failed = list.isError || results.isError;
+  const refresh = () => {
+    void list.refetch();
+    void results.refetch();
+    if (exam) void sheet.refetch();
+  };
+  const refreshing = list.isRefetching || results.isRefetching;
+
+  if (!loaded || !entry || !child) {
+    const broken = failed && !loaded;
     return (
-      <FScreen bottomSpace={space} header={header}>
-        <FErrorState onRetry={() => void list.refetch()} />
-      </FScreen>
-    );
-  }
-
-  const { current, past } = splitExams(list.data ?? []);
-  const [next, ...later] = current;
-  const open = (exam: Exam) => router.push({ pathname: "/family/exam/[id]", params: { id: exam.id } });
-
-  return (
-    <FScreen
-      testID="family-exams"
-      bottomSpace={space}
-      header={header}
-      refreshing={list.isRefetching}
-      onRefresh={() => void list.refetch()}
-    >
-      {list.isError && list.data ? <FOfflineNote /> : null}
-      <Reveal
-        loading={list.isPending}
-        placeholder={
-          <View style={{ gap: theme.components.row.stackGap }}>
-            <FSkeleton height={150} radius="xl" />
-            <FSkeleton height={80} radius="lg" />
-            <FSkeleton height={80} radius="lg" />
+      <FSkyScreen
+        testID="family-exams-loading"
+        hue="blue"
+        bottomSpace={space}
+        onRefresh={broken || loaded ? refresh : undefined}
+        refreshing={refreshing}
+        top={
+          <View style={[styles.top, loaded || broken ? null : styles.loadingTop]}>
+            {onBack ? (
+              <FTap testID="exams-back" label={t("back")} onPress={onBack} style={styles.back}>
+                <Glyph name="left" color={sky.white} />
+              </FTap>
+            ) : null}
+            <FText variant="skyTitle" tint={sky.white} accessibilityRole="header" style={styles.grow}>
+              {t("title")}
+            </FText>
           </View>
         }
       >
-        {list.data && list.data.length === 0 ? (
-          <FEmptyState title={t("none.title")} body={t("none.body")} />
+        {broken ? (
+          <FSkyError cause={list.error ?? results.error} onRetry={refresh} />
+        ) : loaded ? (
+          examId ? (
+            <FSkyEmpty testID="exams-gone" title={tc("gone.title")} body={tc("gone.body")} />
+          ) : (
+            <FSkyEmpty testID="exams-none" title={t("none.title")} body={t("none.body")} />
+          )
         ) : (
-          <View style={{ gap: theme.components.screen.sectionGap }}>
-            {next ? <NextCard exam={next} onPress={() => open(next)} /> : null}
-            {later.length > 0 ? (
-              <ExamList title={t("current")} exams={later} onOpen={open} />
-            ) : null}
-            {past.length > 0 ? <ExamList title={t("past")} exams={past} onOpen={open} /> : null}
-          </View>
+          <FBox style={styles.loading}>
+            <FSkeleton onSky height={230} radius="md" />
+            <FSkeleton onSky height={64} radius="sm" />
+          </FBox>
         )}
-      </Reveal>
-    </FScreen>
-  );
-}
+      </FSkyScreen>
+    );
+  }
 
-function useExamLine() {
-  const { t } = useTranslation("exams");
-  return (exam: Exam) =>
-    exam.term ? t("typeTerm", { type: t(`type.${exam.examType}`), term: exam.term.name }) : t(`type.${exam.examType}`);
-}
-
-function NextCard({ exam, onPress }: { exam: Exam; onPress: () => void }) {
-  const { t } = useTranslation("exams");
-  const format = useFormat();
-  const theme = useFamilyTheme();
-  const line = useExamLine();
-  const days = exam.firstDate ? daysUntil(exam.firstDate, todayIso()) : null;
-  const when =
-    exam.state === "ongoing"
-      ? t("onNow")
-      : days === null
-        ? null
-        : days <= 0
-          ? t("startsToday")
-          : t("startsIn", { count: days });
+  const { student, academicYear } = loaded.session;
+  const keep = (next: Partial<Picked>) => setPicked({ studentId, key: entry.key, tab, ...next });
+  const offline = failed || (sheet.isError && sheet.data !== undefined);
 
   return (
-    <FCard testID="exams-next" onPress={onPress} label={exam.name}>
-      <View style={[styles.row, { gap: theme.space.md }]}>
-        <View style={[styles.flex, { gap: theme.space.xs }]}>
-          <FText variant="meta" color="muted">
-            {t("next")}
+    <ExamsView
+      key={studentId}
+      entries={entries}
+      entry={entry}
+      onPick={(key) => keep({ key, tab: "results" })}
+      tab={tab}
+      onTab={(next) => keep({ tab: next })}
+      papers={exam ? sheet.data?.papers : undefined}
+      papersSlot={
+        sheet.isError ? (
+          <FSkyError cause={sheet.error} onRetry={() => void sheet.refetch()} />
+        ) : (
+          <FBox style={styles.loading}>
+            <FSkeleton onSky height={230} radius="md" />
+          </FBox>
+        )
+      }
+      seen={seen}
+      onOpenResult={(cardId) => {
+        // Stay on this exam: once seen, it may no longer be the one that opens first.
+        keep({});
+        markSeen(cardId);
+      }}
+      now={{ today, clock: clockNow() }}
+      child={{
+        name: student.name,
+        photo: child.photo?.url ?? null,
+        className: student.sectionName ? t("report.classSection", { className: student.className, section: student.sectionName }) : student.className,
+        rollNumber: student.rollNumber,
+        admissionNumber: student.admissionNumber,
+        schoolName: child.schoolName,
+        schoolLogo: child.schoolLogo?.url ?? null,
+        session: academicYear.name,
+      }}
+      label={children.length > 1 ? child.firstName : null}
+      reportDownload={entry.result?.state === "published" ? documents("report", entry.result.id) : undefined}
+      admitDownload={exam ? documents("admit", exam.id) : undefined}
+      onBack={onBack}
+      notice={
+        offline ? (
+          <FText variant="skyNoteStrong" tint={sky.white} align="center" style={styles.offline}>
+            {tc("offline")}
           </FText>
-          <FText variant="title">{exam.name}</FText>
-          <FText variant="meta" color="muted">
-            {line(exam)}
-          </FText>
-        </View>
-        <FMascot size={64} mood="calm" look="right" />
-      </View>
-      {when ? (
-        <FText variant="heading" color={exam.state === "ongoing" ? "caution" : "info"}>
-          {when}
-        </FText>
-      ) : null}
-      <View style={[styles.row, styles.wrap, { gap: theme.space.sm }]}>
-        <FPill label={format.dateRange(exam.firstDate, exam.lastDate)} tone="neutral" icon="calendar" />
-        <FPill label={t("papers", { count: exam.paperCount })} tone="neutral" />
-      </View>
-    </FCard>
-  );
-}
-
-function ExamList({ title, exams, onOpen }: { title: string; exams: Exam[]; onOpen: (exam: Exam) => void }) {
-  const { t } = useTranslation("exams");
-  const format = useFormat();
-  const theme = useFamilyTheme();
-  return (
-    <View style={{ gap: theme.space.md }}>
-      <FText variant="heading">{title}</FText>
-      <FRowStack>
-        {exams.map((exam, index) => (
-          <Enter key={exam.id} index={index}>
-            <FRow
-              testID={`exams-row-${exam.id}`}
-              title={exam.name}
-              subtitle={t("rowSub", {
-                dates: format.dateRange(exam.firstDate, exam.lastDate),
-                state: t(`state.${exam.state}`),
-              })}
-              subtitleTone={EXAM_TONE[exam.state]}
-              onPress={() => onOpen(exam)}
-            />
-          </Enter>
-        ))}
-      </FRowStack>
-    </View>
+        ) : undefined
+      }
+      onRefresh={refresh}
+      refreshing={refreshing}
+      bottomSpace={space}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  wrap: {
-    flexWrap: "wrap",
-  },
-  flex: {
-    flex: 1,
-    minWidth: 0,
-  },
+  grow: { flex: 1, minWidth: 0 },
+  top: { flexDirection: "row", alignItems: "center", minHeight: 48, paddingHorizontal: 4, marginBottom: 14 },
+  loadingTop: { alignItems: "flex-start", minHeight: 206 },
+  back: { width: 44, height: 44, marginLeft: -12, alignItems: "center", justifyContent: "center" },
+  loading: { padding: 16, gap: 16 },
+  offline: { marginTop: 10 },
 });

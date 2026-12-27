@@ -1,45 +1,152 @@
 {
-  "next": "Next exam",
-  "startsIn_one": "Starts tomorrow",
-  "startsIn_other": "Starts in {{count}} days",
-  "startsToday": "Starts today",
-  "onNow": "On now",
-  "current": "Coming up",
-  "past": "Done",
+  "title": "Exams",
+  "choose": "Choose an exam",
+  "group": {
+    "coming": "Coming up",
+    "done": "Done"
+  },
+  "tab": {
+    "results": "Results",
+    "dates": "Dates"
+  },
   "none": {
     "title": "No exams yet",
-    "body": "When the school sets a date sheet, it shows up here."
+    "body": "Dates and results show up here."
   },
-  "papers_one": "{{count}} paper",
-  "papers_other": "{{count}} papers",
-  "type": {
-    "regular": "Exam",
-    "supplementary": "Supplementary",
-    "improvement": "Improvement",
-    "mock": "Mock test",
-    "test": "Class test"
+  "value": {
+    "new": "New",
+    "onNow": "On now",
+    "checking": "Checking",
+    "onHold": "On hold",
+    "today": "Today",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days"
   },
-  "typeTerm": "{{type}} · {{term}}",
-  "state": {
-    "upcoming": "Upcoming",
-    "ongoing": "On now",
-    "marks_being_checked": "Marks being checked",
-    "results_out": "Results out"
+  "outOf": "/{{full}}",
+  "marksOf": "{{marks}} of {{full}}",
+  "change": {
+    "up": "Up {{value}}% from {{name}}",
+    "down": "Down {{value}}% from {{name}}",
+    "same": "Same as {{name}}"
   },
-  "stateNote": {
-    "marks_being_checked": "The papers are done. Teachers are checking the marks.",
-    "results_out": "Results are out. The school shares the report card."
+  "madeOf": {
+    "one": "From {{a}}",
+    "two": "From {{a}} and {{b}}",
+    "many_one": "From {{a}}, {{b}} and {{count}} more",
+    "many_other": "From {{a}}, {{b}} and {{count}} more"
+  },
+  "gradesOnly": "Grades",
+  "rank": {
+    "of": "of {{count}}",
+    "a11y": "Rank {{place}} of {{count}} in class"
+  },
+  "subject": {
+    "total": "Total",
+    "absent": "Absent",
+    "absentShort": "Ab",
+    "notMarked": "Not marked",
+    "none": "–",
+    "marks": "Marks",
+    "average": "Class average",
+    "highest": "Highest",
+    "is": {
+      "plain": "{{name}}",
+      "highest": "{{name}}, highest in class",
+      "above": "{{name}}, {{by}} above average",
+      "below": "{{name}}, {{by}} below average",
+      "same": "{{name}}, same as average",
+      "failed": "{{name}}, below pass mark",
+      "absent": "{{name}}, absent",
+      "notMarked": "{{name}}, not marked"
+    },
+    "column": "{{name}}, {{marks}} of {{full}}",
+    "grade": "Grade"
+  },
+  "remark": "Class teacher’s remark",
+  "fresh": {
+    "title": "Result is out",
+    "subjects_one": "{{count}} subject",
+    "subjects_other": "{{count}} subjects",
+    "open": "See result"
+  },
+  "held": {
+    "title": "On hold",
+    "heading": "Your school is holding this result",
+    "body": "Ask the school office."
+  },
+  "missing": {
+    "title": "No result yet",
+    "body": "The class has its results, but there isn’t one here. Ask the school office."
+  },
+  "checking": {
+    "title": "Marks being checked",
+    "body": "The result comes here when it is ready"
+  },
+  "report": {
+    "title": "Report card",
+    "name": "Name",
+    "class": "Class",
+    "roll": "Roll",
+    "admission": "Adm. no.",
+    "subject": "Subject",
+    "percent": "Percent",
+    "attendance": "Attendance",
+    "attended": "{{attended}} of {{working}}",
+    "attendanceSince": "Attendance is counted from {{date}}.",
+    "band": "{{label}} from {{min}}%",
+    "outcome": {
+      "passed": "Passed",
+      "notPassed": "Not passed",
+      "promoted": "Promoted",
+      "promoted_needs_support": "Promoted, needs support",
+      "re_exam": "Re-exam",
+      "compartment": "Compartment",
+      "not_promoted": "Not promoted",
+      "not_promoted_attendance": "Not promoted, low attendance"
+    },
+    "result": "Result",
+    "rank": "Rank",
+    "heading": "{{name}}, {{session}}",
+    "classSection": "{{className}} {{section}}"
+  },
+  "admit": {
+    "title": "Admit card",
+    "room": "Room",
+    "date": "Date",
+    "time": "Time"
+  },
+  "download": {
+    "button": "Download",
+    "failed": "Couldn’t download it. Check your connection and try again.",
+    "browser": {
+      "title": "Save as PDF",
+      "body": "In the next screen, choose Save as PDF.",
+      "go": "Continue",
+      "cancel": "Cancel"
+    }
   },
   "sheet": {
-    "back": "Back",
-    "dateSheet": "Date sheet",
-    "today": "Today",
-    "next": "Next",
-    "time": "{{time}} · {{duration}}",
-    "venue": "Room {{venue}}",
-    "maxMarks": "{{marks}} marks",
-    "part": "{{name}} {{marks}}",
-    "noPapers": "No papers for this class yet."
+    "papers": "Papers",
+    "done": "{{done}} of {{count}} done",
+    "tomorrow": "Tomorrow",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "untilFirst": "until the first paper\n{{dates}}",
+    "when": {
+      "today": "Today at {{time}}",
+      "todayRoom": "Today at {{time}}, {{room}}",
+      "tomorrow": "Tomorrow at {{time}}",
+      "tomorrowRoom": "Tomorrow at {{time}}, {{room}}",
+      "day": "{{day}} at {{time}}",
+      "dayRoom": "{{day}} at {{time}}, {{room}}"
+    },
+    "allDone": "All done",
+    "noDates": "No dates yet",
+    "noDatesBody": "The school will add them later",
+    "time": "Time",
+    "room": "Room",
+    "marks": "Marks",
+    "roomNumber": "room\u00a0{{room}}"
   },
-  "rowSub": "{{dates}} · {{state}}"
+  "back": "Back"
 }
