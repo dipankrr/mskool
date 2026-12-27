@@ -3,7 +3,7 @@ import { Redirect, router } from "expo-router";
 
 import "../../family/i18n";
 import { FamilyLogin } from "../../family/screens/auth/family-login";
-import { Welcome } from "../../family/screens/auth/welcome";
+import { Welcome } from "../../family/screens/welcome";
 import { useMe } from "../../hooks/use-me";
 import { clearLoginChoice, readLoginChoice, saveLoginChoice } from "../../lib/login-choice";
 import type { LoginChoice } from "../../lib/login-choice";

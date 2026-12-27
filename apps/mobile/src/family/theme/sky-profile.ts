@@ -30,6 +30,4 @@ export const skyProfile = {
   lock: { body: ["#FFE58A", "#FFC73A", "#F29A0C"], arm: ["#F4F7FC", "#B7C2D6"], hole: "#8A5200", shine: "rgba(255, 255, 255, 0.4)" },
   code: { bg: "#F1F5FB", radius: 16, ring: "#1F5AE6", bad: "#DD3F2B" },
   step: { rest: "rgba(255, 255, 255, 0.28)", on: "#FFD250", radius: 3 },
-  /** The two doors on the first screen. */
-  door: { radius: 30, family: { bg: "#FFC93C", fg: "#3B2800", soft: "#5A3D00" }, staff: { bg: "#FFFFFF", fg: "#14213F", soft: "#5E6C8C" } },
 } as const;
