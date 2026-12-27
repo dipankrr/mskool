@@ -1,7 +1,7 @@
 "use client";
 
 import { WhatsAppButton, WhatsAppIcon, WhatsAppQueue, useParentMessages } from "@/components/whatsapp";
-import { BellIcon, CheckIcon, ChevronDownIcon, ClockIcon, LayersIcon, PencilIcon, PrinterIcon, UserPlusIcon, XIcon } from "lucide-react";
+import { BellIcon, CalendarOffIcon, CheckIcon, ChevronDownIcon, ClockIcon, LayersIcon, PencilIcon, PrinterIcon, UserPlusIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { createContext, useContext, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -11,6 +11,7 @@ import { Card, CardHead, Skeleton, Tag, btn } from "@/features/fees/desk/ui";
 import { printHtml } from "@/features/fees/desk/format";
 import { DeskPopover } from "@/features/students/desk-list/desk-popover";
 import { usePolicy } from "@/features/attendance/desk/use-policy";
+import { nextSchoolDay } from "@/features/home/logic";
 import { useActiveContext } from "@/features/session/active-context";
 import { intlLocale } from "@/lib/i18n";
 import { errorMessage } from "@/lib/errors";
@@ -99,11 +100,13 @@ export function TodayPage() {
   const lateCounts = policy.data?.lateCountsAsPresent ?? true;
 
   const allSections = useMemo(() => day.data?.sections ?? [], [day.data]);
-  // A section with nobody in it has nothing to mark; it stays out of the day.
-  const sections = useMemo(() => allSections.filter((s) => s.students > 0), [allSections]);
+  const offDay = day.data?.day && (day.data.day.kind === "holiday" || day.data.day.kind === "weekend") ? day.data.day : null;
+  const isOff = offDay !== null;
+  // A section with nobody in it has nothing to mark; it stays out of the day. On a day
+  // off nothing is waiting to be marked, so only sections with saved marks are shown.
+  const sections = useMemo(() => allSections.filter((s) => s.students > 0 && (!isOff || s.marked > 0)), [allSections, isOff]);
   const marked = sections.filter((s) => s.marked > 0);
   const unmarked = sections.filter((s) => s.marked === 0);
-  const offDay = day.data?.day && (day.data.day.kind === "holiday" || day.data.day.kind === "weekend") ? day.data.day : null;
   const allDone = sections.length > 0 && unmarked.length === 0;
   const lastAt = marked.map((s) => s.markedBy?.at).filter((x): x is string => Boolean(x)).sort().pop() ?? null;
   const people = useMemo(() => away.data ?? [], [away.data]);
@@ -211,15 +214,17 @@ export function TodayPage() {
         </div>
       </div>
 
-      {offDay ? (
+      {offDay && sections.length > 0 ? (
         <Card className="mb-4 px-5 py-4 text-muted-foreground">
-          {t.holiday(offDay.reason || t.dayKinds[offDay.kind] || "")}
+          {t.holidayMarked(offDay.reason || t.dayKinds[offDay.kind] || "")}
         </Card>
       ) : null}
 
       {/* hero */}
       {day.isLoading || (!day.data && !day.isError) ? (
         <Card className="mb-4 h-[200px] p-5"><Skeleton className="h-full w-full" /></Card>
+      ) : offDay && sections.length === 0 ? (
+        <DayOff what={offDay.reason || t.dayKinds[offDay.kind] || ""} date={date} trend={trend.data} onPick={setDate} />
       ) : sections.length === 0 ? (
         <Card className="mb-4 px-5 py-8 text-center text-muted-foreground">{t.noSections}</Card>
       ) : (
@@ -443,6 +448,41 @@ export function TodayPage() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** A holiday or weekly off with nothing marked: why, when school is next on, and the last day that was marked. */
+function DayOff({ what, date, trend, onPick }: { what: string; date: string; trend: { date: string; marked: number; attended: number }[] | undefined; onPick: (date: string) => void }) {
+  const { scopeArgs, activeSession } = useActiveContext();
+  const calendar = trpc.attendance.calendar.list.useQuery({ ...scopeArgs(), academicYearId: activeSession?.id ?? "" }, { enabled: Boolean(activeSession), staleTime: 5 * 60_000 });
+  const next = calendar.data ? nextSchoolDay(calendar.data, date) : null;
+  const last = trend?.filter((d) => d.date < date && d.marked > 0).at(-1);
+  return (
+    <Card className="mb-4 px-6 py-6">
+      <div className="flex items-start gap-4">
+        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-sunk text-muted-foreground"><CalendarOffIcon className="size-5" /></span>
+        <div className="min-w-0 flex-1">
+          <h2 className="font-heading text-[22px] leading-tight font-semibold tracking-[-0.01em]">{what}</h2>
+          <p className="mt-1 text-[14.5px] text-muted-foreground">{t.dayOff.body(dayLong(date))}</p>
+        </div>
+        <Link href="/attendance/calendar" className={btn.secSm}>{t.dayOff.calendar}</Link>
+      </div>
+      <div className="mt-5 flex flex-wrap gap-x-14 gap-y-4 border-t pt-4">
+        <div>
+          <div className="text-[12.5px] font-medium text-muted-foreground">{t.dayOff.next}</div>
+          {calendar.isLoading ? <Skeleton className="mt-1.5 h-5 w-40" /> : <div className="mt-0.5 text-[15px] font-semibold">{next ? dayLong(next) : t.dayOff.nextUnknown}</div>}
+        </div>
+        {last ? (
+          <div>
+            <div className="text-[12.5px] font-medium text-muted-foreground">{t.dayOff.last}</div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[15px] font-semibold">
+              <span>{dayLong(last.date)} · {t.dayOff.lastPct(((last.attended / last.marked) * 100).toFixed(1))}</span>
+              <button type="button" onClick={() => onPick(last.date)} className={btn.secSm}>{t.dayOff.seeLast}</button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </Card>
   );
 }
 

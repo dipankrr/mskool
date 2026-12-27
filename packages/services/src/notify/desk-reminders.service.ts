@@ -1,6 +1,7 @@
 import type { DataScope } from "@repo/authz";
 import { db } from "@repo/db";
 import {
+  academicCalendar,
   classes,
   dailyAttendanceStatus,
   examSubjectSchedules,
@@ -28,7 +29,7 @@ import { istDate } from "./time";
  * a key, so a second press within the window tells nobody twice and says so.
  *
  *   attendance  whoever marks each unmarked section that day (ADR-105),
- *               at most once per section per 30 minutes;
+ *               at most once per section per 30 minutes, never on a day off;
  *   fees        the families of the ticked students, once per child per day;
  *   marks       each teacher with written papers still short of marks, once
  *               per teacher per exam per hour.
@@ -60,11 +61,27 @@ export const deskRemindersService = {
     const schoolId = requireSchoolId(scope);
     const today = istDate(new Date());
     const rows = await db
-      .select({ id: sections.id, name: sections.name, className: classes.name })
+      .select({ id: sections.id, name: sections.name, className: classes.name, yearId: sections.academicYearId })
       .from(sections)
       .innerJoin(classes, eq(classes.id, sections.classId))
       .where(and(eq(sections.organizationId, scope.organizationId), eq(sections.schoolId, schoolId), inArray(sections.id, sectionIds)));
     if (rows.length === 0) throw refuse("NOT_FOUND", "Those sections are not in this branch.");
+
+    // Nobody marks on a day off, so nobody is told to. A day the calendar doesn't list still goes out.
+    const [off] = await db
+      .select({ id: academicCalendar.id })
+      .from(academicCalendar)
+      .where(
+        and(
+          eq(academicCalendar.organizationId, scope.organizationId),
+          eq(academicCalendar.schoolId, schoolId),
+          inArray(academicCalendar.academicYearId, [...new Set(rows.map((r) => r.yearId))]),
+          eq(academicCalendar.date, today),
+          inArray(academicCalendar.dayType, ["holiday", "weekend"]),
+        ),
+      )
+      .limit(1);
+    if (off) throw refuse("CONFLICT", "Today is a day off in the school calendar, so there is no attendance to remind about.");
 
     const marked = new Set(
       (

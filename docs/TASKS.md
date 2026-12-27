@@ -75,11 +75,14 @@ What is still open, one line each. Last checked against git and the code on 2026
 - `pnpm smoke:authz`: needs an empty database. Not run since the family reads (ADR-061/062) and the calendar (ADR-069) added checks.
 - Web Playwright since the fees overhaul.
 - `check:builders` fails on two lines of `exam.router.ts` (an overlap gate on a write, a marks write without `subjectGate`). Old, not looked into.
-- Web lint: one old error in `features/attendance/desk/today/today-page.tsx` (`useMemo` dependencies).
 
 ---
 
 ## Done log (newest first)
+
+### 2026-12-27 — Attendance on a day off (web)
+
+On a holiday or weekly off, `/attendance` shows the reason, the next school day and the last marked day, with nothing to mark or remind. If some sections were marked that day, only those show. `deskReminders.attendance` refuses on a day off. Gates: types (services, web, api, mobile), web lint for the attendance desk, `desk-reminders`, `home` and `attendance-markers` integration. Walked as admin in English and Bangla. Not walked: a named holiday, a day off with saved marks (the demo has none).
 
 ### 2026-12-26 — Web Fees check, one problem at a time
 

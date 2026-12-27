@@ -12,7 +12,7 @@ import { beforeAll, describe, expect, it } from "vitest";
  */
 
 import { db } from "@repo/db";
-import { notificationEvents } from "@repo/db/schema";
+import { academicCalendar, notificationEvents } from "@repo/db/schema";
 import { and, eq, like } from "drizzle-orm";
 
 import { appRouter } from "../router";
@@ -60,6 +60,32 @@ describe("desk reminders", () => {
       .where(and(eq(notificationEvents.kind, "attendance.remind"), like(notificationEvents.dedupeKey, `attendance.remind:${w.section6aId}:%`)))) {
       expect(e.recipientUserId).toBeTruthy();
       expect(e.schoolId).toBe(w.schoolA1Id);
+    }
+  });
+
+  it("attendance: refuses on a holiday or weekly off, and sends nothing", async () => {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+    const key = and(eq(academicCalendar.schoolId, w.schoolA1Id), eq(academicCalendar.academicYearId, w.currentYearAId), eq(academicCalendar.date, today));
+    const [before] = await db.select().from(academicCalendar).where(key);
+    const setDay = (dayType: "holiday" | "weekend" | "working") =>
+      db
+        .insert(academicCalendar)
+        .values({ ...at, academicYearId: w.currentYearAId, date: today, dayType })
+        .onConflictDoUpdate({ target: [academicCalendar.schoolId, academicCalendar.academicYearId, academicCalendar.date], set: { dayType } });
+    const remind = () => code(admin("deskReminders.attendance", { ...at, sectionIds: [w.section6aId] }));
+    const events = async () => (await db.select({ id: notificationEvents.id }).from(notificationEvents).where(like(notificationEvents.dedupeKey, `attendance.remind:${w.section6aId}:%`))).length;
+    try {
+      const sent = await events();
+      for (const off of ["holiday", "weekend"] as const) {
+        await setDay(off);
+        expect(await remind()).toBe("CONFLICT");
+      }
+      expect(await events()).toBe(sent);
+      await setDay("working");
+      expect(await remind()).toBe("OK");
+    } finally {
+      if (before) await db.update(academicCalendar).set({ dayType: before.dayType }).where(key);
+      else await db.delete(academicCalendar).where(key);
     }
   });
 
