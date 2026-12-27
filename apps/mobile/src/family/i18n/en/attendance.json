@@ -1,46 +1,46 @@
 {
   "title": "Attendance",
-  "yearSoFar": "This session so far",
-  "yearDays": "{{attended}} of {{working}} working days",
-  "yearNone": "Nothing marked yet this session",
   "period": {
     "month": "Month",
     "term": "Term",
     "year": "Year"
   },
-  "previous": "Previous",
-  "next": "Next",
   "counts": {
     "present": "Present",
-    "absent": "Absent",
     "late": "Late",
     "halfDay": "Half day",
-    "leave": "Leave",
-    "working": "Working days"
+    "absent": "Absent",
+    "leave": "Leave"
   },
-  "lateCounts": "Late days count as present at this school.",
-  "lateNotCounted": "Late days don't count as present at this school.",
-  "noCounts": "Nothing marked yet for this period.",
-  "noTerms": "This session has no terms yet.",
+  "unmarked_one": "{{count}} day was not marked",
+  "unmarked_other": "{{count}} days were not marked",
+  "lateCounts": "Late days count as present",
+  "lateNotCounted": "Late days don't count as present",
   "calendar": {
     "title": "Calendar",
     "weekdays": {
-      "mon": "M",
-      "tue": "T",
-      "wed": "W",
-      "thu": "T",
-      "fri": "F",
-      "sat": "S",
-      "sun": "S"
+      "mon": "Mon",
+      "tue": "Tue",
+      "wed": "Wed",
+      "thu": "Thu",
+      "fri": "Fri",
+      "sat": "Sat",
+      "sun": "Sun"
     },
-    "dayA11y": "{{date}}: {{status}}"
+    "dayA11y": "{{date}}: {{status}}",
+    "mark": {
+      "late": "Late",
+      "halfDay": "Half",
+      "absent": "Absent",
+      "leave": "Leave"
+    }
   },
   "look": {
     "present": "Present",
     "absent": "Absent",
     "late": "Late",
     "halfDay": "Half day",
-    "leave": "On leave",
+    "leave": "Leave",
     "holiday": "Holiday",
     "notMarked": "Not marked",
     "upcoming": "Coming up",
@@ -48,20 +48,88 @@
     "none": "No school"
   },
   "rank": {
-    "title": "Section ranking",
     "headline": "Rank {{rank}} of {{count}}",
-    "in": "In {{section}}, by attendance so far",
-    "top": "Top of the section",
-    "youName": "{{name}} (you)",
+    "of": "of {{count}}",
+    "a11y": "Rank {{rank}} of {{count}} in class",
+    "showAll": "Show all {{count}}",
+    "you": "Your place",
     "hidden": "The school shows only your own rank.",
-    "running": "This period is still running, so ranks can change.",
+    "running": {
+      "month": "Ranks can change until the month ends",
+      "term": "Ranks can change until the term ends",
+      "year": "Ranks can change until the session ends"
+    },
     "reason": {
-      "no_section": "Not ranked: no section yet.",
-      "not_enrolled": "Not ranked: not enrolled in this period.",
-      "not_started": "Not ranked yet: this period hasn't started.",
-      "no_marks": "Not ranked yet: nothing marked so far.",
-      "too_few_days": "Not ranked yet: needs {{count}} working days."
+      "no_section": "No section yet, so no rank.",
+      "not_enrolled": "Not in this class during this time.",
+      "not_started": "This has not started yet.",
+      "no_marks": "Nothing marked yet, so no rank.",
+      "too_few_days": "Ranks start after {{count}} working days."
     }
   },
-  "periodSummary": "{{attended}} of {{working}} working days · {{percent}}"
+  "previousMonth": "Previous month",
+  "nextMonth": "Next month",
+  "previousTerm": "Previous term",
+  "nextTerm": "Next term",
+  "chooseMonth": "Choose a month",
+  "chooseTerm": "Choose a term",
+  "soFar": "{{attended}} of {{working}} working days, {{percent}}",
+  "workingDays": "working days",
+  "ofWorking": "/{{working}}",
+  "nothingMarked": "Nothing marked yet",
+  "noTerms": "No terms yet",
+  "noTermsNote": "The school has not added terms for this session.",
+  "termFrom": "From {{date}}",
+  "today": {
+    "present": "Present",
+    "late": "Late",
+    "halfDay": "Half day",
+    "absent": "Absent",
+    "leave": "On leave",
+    "notMarked": "Not marked yet",
+    "holiday": "No school",
+    "upcoming": "Not marked yet",
+    "notEnrolled": "Not joined yet",
+    "none": "No school"
+  },
+  "streak": {
+    "inARow": "days in a row",
+    "bestInARow": "best in a row",
+    "bestRun": "Best run, {{count}} days"
+  },
+  "dayNote": {
+    "present": "Came on time",
+    "late": "Came after the bell",
+    "halfDay": "Came for half the day",
+    "absent": "Did not come",
+    "leave": "On leave",
+    "holiday": "No school",
+    "notMarked": "Attendance was not taken",
+    "upcoming": "School day",
+    "notEnrolled": "Before joining",
+    "none": "No school"
+  },
+  "session": {
+    "title": "This session so far",
+    "days": "{{attended}} of {{working}} working days"
+  },
+  "year": {
+    "full": "Full",
+    "monthA11y": "{{month}}: came {{attended}} of {{working}} days"
+  },
+  "missed": {
+    "title": "Missed days",
+    "none": "No missed days",
+    "showAll": "Show all {{count}}"
+  },
+  "badges": {
+    "title": "Badges",
+    "next": "Next badge",
+    "goal": "{{count}} days in a row",
+    "progress": "/{{count}} days",
+    "earned": "Earned",
+    "days": "{{count}} days",
+    "fullMonth": "Full month",
+    "a11y": "{{run}} of {{goal}} days in a row"
+  }
 }

@@ -52,6 +52,13 @@ export function createFormat(t: TFunction) {
       });
     },
 
+    /** `"Wednesday, 9 December"`. */
+    fullDay(iso: string): string {
+      const p = parts(iso);
+      if (!p) return "—";
+      return t("date.fullDay", { weekday: this.weekdayLong(iso), day: p.day, month: monthLong(p.month) });
+    },
+
     /** The day of the month, `"7"`, for calendar cells. */
     day(iso: string): string {
       const p = parts(iso);

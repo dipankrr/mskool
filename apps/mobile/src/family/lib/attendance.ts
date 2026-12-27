@@ -114,7 +114,68 @@ export function dayLook(info: MonthDay | null, iso: string, today: string): DayL
   }
 }
 
-/** True when the rank deserves a cheer: in the visible top list. */
-export function isTopRank(rank: number | null, topSize = 10): boolean {
-  return rank !== null && rank <= topSize;
+/** The child was at school that day, in full or part. */
+export function came(look: DayLook): boolean {
+  return look === "present" || look === "late" || look === "halfDay";
+}
+
+/** A school day the child missed. */
+export function missed(look: DayLook): boolean {
+  return look === "absent" || look === "leave";
+}
+
+export type SeenDay = { date: string; look: DayLook; label: string | null };
+
+/** The days as a family sees them, oldest first. */
+export function seenDays(days: readonly MonthDay[], today: string): SeenDay[] {
+  return days.map((day) => ({ date: day.date, look: dayLook(day, day.date, today), label: day.label }));
+}
+
+/**
+ * Days at school in a row: the run still going, and the longest. A missed
+ * day ends a run; holidays, weekends and unmarked days neither add nor end.
+ */
+export function runs(days: readonly SeenDay[]): { current: number; best: number } {
+  let current = 0;
+  let best = 0;
+  for (const { look } of days) {
+    if (came(look)) best = Math.max(best, ++current);
+    else if (missed(look)) current = 0;
+  }
+  return { current, best };
+}
+
+/** The runs that earn a badge. */
+export const BADGE_RUNS = [5, 10, 20, 50, 100, 150, 200] as const;
+
+/** The next run to aim for; null once every one is earned. */
+export function nextBadge(best: number): number | null {
+  return BADGE_RUNS.find((n) => n > best) ?? null;
+}
+
+/** Badges already earned by the longest run, biggest first. */
+export function earnedRuns(best: number): number[] {
+  return BADGE_RUNS.filter((n) => n <= best).reverse();
+}
+
+type MonthCounts = { month: string; counts: { workingDays: number; daysAttended: number } | null };
+
+/** Months that are over and had no day missed, latest first. */
+export function fullMonths(months: readonly MonthCounts[], today: string): string[] {
+  return months
+    .filter((m) => m.month < monthKeyOf(today) && m.counts && m.counts.workingDays > 0 && m.counts.daysAttended >= m.counts.workingDays)
+    .map((m) => m.month)
+    .reverse();
+}
+
+/** Days inside a stretch of dates, both ends included. */
+export function between<T extends { date: string }>(days: readonly T[], from: string, to: string): T[] {
+  return days.filter((day) => day.date >= from && day.date <= to);
+}
+
+type FiveCounts = { workingDays: number; daysPresent: number; daysLate: number; daysHalfDay: number; daysAbsent: number; daysOnLeave: number };
+
+/** Working days the school never marked: they lower the percentage, so the screen says how many. */
+export function unmarkedDays(c: FiveCounts): number {
+  return Math.max(0, c.workingDays - c.daysPresent - c.daysLate - c.daysHalfDay - c.daysAbsent - c.daysOnLeave);
 }

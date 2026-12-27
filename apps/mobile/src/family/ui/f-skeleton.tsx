@@ -21,12 +21,15 @@ export function FSkeleton({
   width = "100%",
   height = 16,
   radius,
+  onSky = false,
   style,
 }: {
   width?: DimensionValue;
   height?: number;
   /** A theme radius name; defaults to the skeleton block's. */
   radius?: "sm" | "md" | "lg" | "xl" | "full";
+  /** On a white card of the new look, the pale ground colour. */
+  onSky?: boolean;
   /** Layout only. */
   style?: StyleProp<ViewStyle>;
 }) {
@@ -51,7 +54,7 @@ export function FSkeleton({
         {
           width,
           height,
-          backgroundColor: k.bg,
+          backgroundColor: onSky ? theme.sky.ground : k.bg,
           borderRadius: radius ? theme.radius[radius] : k.radius,
         },
         animated,

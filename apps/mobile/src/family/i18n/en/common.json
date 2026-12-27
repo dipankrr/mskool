@@ -66,6 +66,7 @@
     "dayMonth": "{{day}} {{month}}",
     "dayMonthYear": "{{day}} {{month}} {{year}}",
     "weekdayDayMonth": "{{weekday}}, {{day}} {{month}}",
+    "fullDay": "{{weekday}}, {{day}} {{month}}",
     "monthYear": "{{month}} {{year}}",
     "range": "{{from}} – {{to}}"
   },

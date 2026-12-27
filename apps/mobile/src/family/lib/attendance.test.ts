@@ -1,5 +1,17 @@
-import { clampMonth, dayLook, isTopRank, monthBounds, monthGrid, monthKeyOf, shiftMonth } from "./attendance";
-import type { MonthDay } from "./attendance";
+import {
+  clampMonth,
+  dayLook,
+  earnedRuns,
+  fullMonths,
+  monthBounds,
+  monthGrid,
+  monthKeyOf,
+  nextBadge,
+  runs,
+  shiftMonth,
+  unmarkedDays,
+} from "./attendance";
+import type { DayLook, MonthDay, SeenDay } from "./attendance";
 
 const day = (date: string, extra: Partial<MonthDay> = {}): MonthDay => ({
   date,
@@ -34,6 +46,12 @@ describe("family attendance rules", () => {
     expect(weeks[1]![0]).toMatchObject({ kind: "day", day: 2, info: { status: "present" } });
   });
 
+  it("counts working days nobody marked", () => {
+    const c = { workingDays: 21, daysPresent: 4, daysLate: 1, daysHalfDay: 0, daysAbsent: 0, daysOnLeave: 0 };
+    expect(unmarkedDays(c)).toBe(16);
+    expect(unmarkedDays({ ...c, workingDays: 5 })).toBe(0);
+  });
+
   it("reads each day for a family", () => {
     const today = "2026-11-07";
     expect(dayLook(day("2026-11-02"), "2026-11-02", today)).toBe("present");
@@ -46,10 +64,34 @@ describe("family attendance rules", () => {
     expect(dayLook(day("2026-11-10"), "2026-11-10", today)).toBe("upcoming");
     expect(dayLook(null, "2026-11-01", today)).toBe("none");
   });
+});
 
-  it("cheers a top-ten rank only", () => {
-    expect(isTopRank(3)).toBe(true);
-    expect(isTopRank(11)).toBe(false);
-    expect(isTopRank(null)).toBe(false);
+describe("runs and badges", () => {
+  const day = (n: number, look: DayLook): SeenDay => ({ date: `2026-12-${String(n).padStart(2, "0")}`, look, label: null });
+
+  it("a holiday or an unmarked day keeps the run; a missed day ends it", () => {
+    const days = [day(1, "present"), day(2, "holiday"), day(3, "late"), day(4, "notMarked"), day(5, "halfDay"), day(6, "absent"), day(7, "present"), day(8, "upcoming")];
+    expect(runs(days)).toEqual({ current: 1, best: 3 });
+    expect(runs([...days, day(9, "leave")])).toEqual({ current: 0, best: 3 });
+    expect(runs([])).toEqual({ current: 0, best: 0 });
+  });
+
+  it("badges follow the longest run", () => {
+    expect(nextBadge(0)).toBe(5);
+    expect(nextBadge(5)).toBe(10);
+    expect(nextBadge(200)).toBeNull();
+    expect(earnedRuns(4)).toEqual([]);
+    expect(earnedRuns(20)).toEqual([20, 10, 5]);
+  });
+
+  it("a full month is over and has nothing missed", () => {
+    const counts = (workingDays: number, daysAttended: number) => ({ workingDays, daysAttended });
+    const months = [
+      { month: "2026-10", counts: counts(12, 12) },
+      { month: "2026-11", counts: counts(22, 21) },
+      { month: "2026-12", counts: counts(5, 5) },
+    ];
+    expect(fullMonths(months, "2026-12-17")).toEqual(["2026-10"]);
+    expect(fullMonths([{ month: "2026-10", counts: null }], "2026-12-17")).toEqual([]);
   });
 });

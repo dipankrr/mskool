@@ -1,5 +1,6 @@
 import { handFont, palette } from "./palette";
 import { color, radius, space, tone } from "./roles";
+import { sky } from "./sky";
 
 /**
  * Layer 3 of the family theme: one block per component. A component reads
@@ -137,18 +138,15 @@ export const components = {
   tabBar: {
     height: 68,
     radius: radius.full,
-    bg: color.surface,
+    bg: sky.tabBar.bg,
     padding: 6,
     margin: space.lg,
-    shadow: "0 10px 30px rgba(27, 27, 26, 0.10)",
-    border: color.hairline,
-    activeBg: color.accent,
-    activeFg: color.onAccent,
-    fg: color.muted,
-    iconSize: 22,
-    /** The pill behind the active icon. An exact radius (half the height):
-     *  Android can draw a 999 radius square when the background toggles. */
-    iconPill: { width: 56, height: 32, radius: radius.md },
+    shadow: sky.tabBar.shadow,
+    border: sky.line,
+    activeFg: sky.tabBar.active,
+    fg: sky.tabBar.fg,
+    iconSize: 25,
+    iconPill: { width: 56, height: 28 },
   },
 
   sheet: {

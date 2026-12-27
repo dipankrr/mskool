@@ -18,17 +18,22 @@ export function FSegment<K extends string>({
   value,
   onChange,
   testID,
+  onSky = false,
   style,
 }: {
   options: FSegmentOption<K>[];
   value: K;
   onChange: (key: K) => void;
   testID?: string;
+  /** Set into the coloured top of a new-look screen. */
+  onSky?: boolean;
   /** Layout only. */
   style?: StyleProp<ViewStyle>;
 }) {
-  const { components, motion } = useFamilyTheme();
-  const s = components.segment;
+  const { components, motion, sky } = useFamilyTheme();
+  const s = onSky
+    ? { ...sky.segment, trackBg: sky.inset, activeBg: sky.white, activeFg: sky.ink, fg: sky.white }
+    : { ...components.segment, thumbRadius: components.segment.radius };
   const [layouts, setLayouts] = useState<Record<string, { x: number; width: number }>>({});
   const x = useSharedValue(0);
   const width = useSharedValue(0);
@@ -70,7 +75,7 @@ export function FSegment<K extends string>({
       <Animated.View
         style={[
           styles.thumb,
-          { top: s.padding, bottom: s.padding, borderRadius: s.radius, backgroundColor: s.activeBg },
+          { top: s.padding, bottom: s.padding, borderRadius: s.thumbRadius, backgroundColor: s.activeBg },
           active ? null : styles.hidden,
           thumb,
         ]}
@@ -92,7 +97,7 @@ export function FSegment<K extends string>({
             }}
             style={styles.item}
           >
-            <FText variant="label" numberOfLines={1} tint={selected ? s.activeFg : s.fg}>
+            <FText variant={onSky ? "skyNoteStrong" : "label"} numberOfLines={1} tint={selected ? s.activeFg : s.fg}>
               {option.label}
             </FText>
           </Pressable>

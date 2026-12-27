@@ -78,6 +78,11 @@ export const fontFiles = {
     medium: "ClashGrotesk-Medium",
     semibold: "ClashGrotesk-Semibold",
     bold: "ClashGrotesk-Bold",
+    // The new look (`sky.ts`) is set in Inter: its figures stay clear at every size.
+    skyRegular: "Inter-Regular",
+    skyMedium: "Inter-Medium",
+    skySemibold: "Inter-Semibold",
+    skyBold: "Inter-Bold",
   },
 } as const;
 

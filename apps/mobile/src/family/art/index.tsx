@@ -1,0 +1,147 @@
+import Svg, { Circle, Defs, G, LinearGradient, Path, Stop, Text as SvgText } from "react-native-svg";
+
+import { useFamilyTheme } from "../theme";
+import type { MedalColor } from "../theme";
+
+/**
+ * The new look's drawings. All decorative: the text beside each one, or the
+ * label on its wrapper, says the same thing to a screen reader.
+ */
+
+const hidden = { accessibilityElementsHidden: true, importantForAccessibility: "no-hide-descendants" } as const;
+
+/** Soft clouds along the foot of the sky; stretches to any width. */
+export function Clouds({ height = 150 }: { height?: number }) {
+  const { sky } = useFamilyTheme();
+  return (
+    <Svg width="100%" height={height} viewBox="0 0 393 150" preserveAspectRatio="none" {...hidden}>
+      <Path d="M0 96Q26 60 66 74 86 34 132 48 176 22 206 66 250 48 272 84 318 58 344 88 372 78 393 92V150H0Z" fill={sky.cloud} />
+      <Path d="M0 126Q50 92 96 112 140 84 186 112 240 90 282 116 334 96 393 122V150H0Z" fill={sky.cloud} />
+    </Svg>
+  );
+}
+
+/** A run of days, as a flame with the count inside. */
+export function Flame({ count, width = 104 }: { count: number; width?: number }) {
+  const { sky, font } = useFamilyTheme();
+  return (
+    <Svg width={width} height={(width * 100) / 104} viewBox="7 0 104 100" {...hidden}>
+      <Defs>
+        <LinearGradient id="flameOuter" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={sky.flame.outer[0]} />
+          <Stop offset="1" stopColor={sky.flame.outer[1]} />
+        </LinearGradient>
+        <LinearGradient id="flameInner" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={sky.flame.inner[0]} />
+          <Stop offset="1" stopColor={sky.flame.inner[1]} />
+        </LinearGradient>
+      </Defs>
+      <Path d="M62 2c5 18 33 30 33 61a36 36 0 0 1-72 0c0-15 7-25 15-34 2 8 7 12 12 12C55 27 51 14 62 2Z" fill="url(#flameOuter)" />
+      <Path d="M59 96a26 26 0 0 1-26-26c0-14 14-20 21-33 13 10 31 17 31 33a26 26 0 0 1-26 26Z" fill="url(#flameInner)" />
+      <SvgText x="59" y="80" textAnchor="middle" fontFamily={font("skyBold")} fontSize={count > 99 ? 24 : 30} letterSpacing="-1.5" fill={sky.flame.number}>
+        {String(count)}
+      </SvgText>
+    </Svg>
+  );
+}
+
+const LEAVES = Array.from({ length: 6 }, (_, i) => {
+  const deg = 106 + i * 22;
+  const a = (deg * Math.PI) / 180;
+  return { x: 59 + 42 * Math.cos(a), y: 50 + 42 * Math.sin(a), r: deg + 90 };
+});
+
+/** A laurel wreath; the rank is set as text inside it by the caller. */
+export function Laurel({ width = 128 }: { width?: number }) {
+  const { sky } = useFamilyTheme();
+  const side = LEAVES.map((leaf) => (
+    <G key={leaf.r} transform={`translate(${leaf.x.toFixed(1)} ${leaf.y.toFixed(1)}) rotate(${leaf.r})`}>
+      <Path d="M0 0Q7-9 17-7 13 3 0 0Z" transform="rotate(-8)" />
+      <Path d="M0 0Q5 10 15 11 14 1 0 0Z" transform="rotate(4)" opacity={0.9} />
+    </G>
+  ));
+  return (
+    <Svg width={width} height={(width * 104) / 118} viewBox="0 0 118 104" {...hidden}>
+      <Defs>
+        <LinearGradient id="laurel" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={sky.laurel[0]} />
+          <Stop offset="1" stopColor={sky.laurel[1]} />
+        </LinearGradient>
+      </Defs>
+      <G fill={sky.laurel[1]}>{side}</G>
+      <G fill={sky.laurel[1]} transform="matrix(-1 0 0 1 118 0)">
+        {side}
+      </G>
+    </Svg>
+  );
+}
+
+/** A ribboned medal with a short mark in the middle ("20", "AUG"). */
+export function Medal({ color, mark, size = 62 }: { color: MedalColor; mark: string; size?: number }) {
+  const { sky, font } = useFamilyTheme();
+  const [light, main, dark] = sky.medal[color];
+  const id = `medal-${color}`;
+  return (
+    <Svg width={size} height={size} viewBox="0 0 76 76" {...hidden}>
+      <Defs>
+        <LinearGradient id={id} x1="0" y1="0" x2="0.6" y2="1">
+          <Stop offset="0" stopColor={light} />
+          <Stop offset="1" stopColor={main} />
+        </LinearGradient>
+      </Defs>
+      <Path d="M22 44 14 71l11-4 7 8 6-25ZM54 44l8 27-11-4-7 8-6-25Z" fill={dark} />
+      <Circle cx="38" cy="32" r="29" fill={dark} />
+      <Circle cx="38" cy="30.5" r="28" fill={`url(#${id})`} />
+      <Circle cx="38" cy="30.5" r="21" fill="none" stroke={sky.medalShine} strokeWidth="2" />
+      <Path d="M17 24a22 22 0 0 1 13-14" stroke={sky.medalShine} strokeWidth="3.5" strokeLinecap="round" fill="none" />
+      <SvgText x="38" y={mark.length > 2 ? 36 : 38} textAnchor="middle" fontFamily={font("skyBold")} fontSize={mark.length > 2 ? 15 : 21} letterSpacing="-0.6" fill={sky.white}>
+        {mark}
+      </SvgText>
+    </Svg>
+  );
+}
+
+export function Crown({ width = 32 }: { width?: number }) {
+  const { sky } = useFamilyTheme();
+  return (
+    <Svg width={width} height={(width * 24) / 34} viewBox="0 0 34 24" {...hidden}>
+      <Path d="M4 21 2 6l8 6 7-10 7 10 8-6-2 15Z" fill={sky.crown.fill} stroke={sky.crown.edge} strokeWidth="1.5" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+const TAB_PATHS = {
+  home: ["M4 10.8 12 4l8 6.800V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z", "M9.500 20v-5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v5"],
+  homework: ["M12 6.500C10 5 7 4.500 3.500 4.700v13.600c3.500-.2 6.500.3 8.500 1.700 2-1.400 5-1.900 8.500-1.700V4.700C17 4.500 14 5 12 6.500Z", "M12 6.500V20"],
+  attendance: ["M7 5h10a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Z", "M8 3v4M16 3v4", "m8.800 13.300 2.200 2.200 4.200-4.500"],
+  exams: ["M7.500 4h9v5.500a4.500 4.500 0 0 1-9 0Z", "M7.500 6H4.300c0 3 1.200 4.700 3.500 5M16.500 6h3.200c0 3-1.200 4.700-3.500 5", "M12 14v3.500M8.500 20h7M9.800 20c0-1.600.8-2.500 2.200-2.500s2.200.9 2.200 2.500"],
+  fees: ["M5.500 6H17a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7.500A1.500 1.500 0 0 1 5.500 6Z", "M20 11h-4a2 2 0 0 0 0 4h4", "M4.200 7C4.600 5 5.800 4 7.500 4H16"],
+} as const;
+
+export type TabIconName = keyof typeof TAB_PATHS;
+
+/** The tab bar's line icons. */
+export function TabIcon({ name, color, size = 25 }: { name: TabIconName; color: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" {...hidden}>
+      {TAB_PATHS[name].map((d) => (
+        <Path key={d} d={d} />
+      ))}
+    </Svg>
+  );
+}
+
+const GLYPHS = {
+  down: "m6 9.500 6 6 6-6",
+  left: "m14.500 6-6 6 6 6",
+  right: "m9.500 6 6 6-6 6",
+  tick: "m5.500 12.500 4.500 4.500 9-10",
+} as const;
+
+export function Glyph({ name, color, size = 22, weight = 2.8 }: { name: keyof typeof GLYPHS; color: string; size?: number; weight?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={weight} strokeLinecap="round" strokeLinejoin="round" {...hidden}>
+      <Path d={GLYPHS[name]} />
+    </Svg>
+  );
+}

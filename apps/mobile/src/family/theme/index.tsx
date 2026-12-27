@@ -8,13 +8,14 @@ import { components } from "./components";
 import { fontFiles, lineHeightScale } from "./palette";
 import { color, motion, radius, space, tone, touch, type } from "./roles";
 import type { FontWeightName, TypeVariant } from "./roles";
+import { sky } from "./sky";
 
 /**
  * The family theme, read ONLY through `useFamilyTheme()`. Today it is one
  * static object; the hook is the seam for dark mode or a school's own colour
  * later, with no screen or component change.
  */
-const baseTheme = { color, tone, space, radius, type, motion, touch, components } as const;
+const baseTheme = { color, tone, space, radius, type, motion, touch, components, sky } as const;
 
 export type FamilyTheme = typeof baseTheme & {
   script: Script;
@@ -65,3 +66,4 @@ export function useFamilyTheme(): FamilyTheme {
 }
 
 export type { Tone, TypeVariant } from "./roles";
+export type { MedalColor, SkyDay, SkyHue } from "./sky";

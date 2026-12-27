@@ -4,12 +4,12 @@ import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { BottomTabBarProps } from "expo-router/js-tabs";
 
-import { AppIcon } from "../../components/app-icon";
-import type { AppIconName } from "../../components/app-icon";
+import { TabIcon } from "../art";
+import type { TabIconName } from "../art";
 import { useFamilyTheme } from "../theme";
 import { FText } from "./f-text";
 
-export type FTabItem = { key: string; label: string; icon: AppIconName };
+export type FTabItem = { key: string; label: string; icon: TabIconName };
 
 /** Bottom room a tab screen needs so its last row clears the floating bar. */
 export function useFamilyTabBarSpace(): number {
@@ -18,8 +18,8 @@ export function useFamilyTabBarSpace(): number {
 }
 
 /**
- * The floating bar as a plain view: icon in a pill over a label, the active
- * tab's pill filled. Look from `components.tabBar`.
+ * The floating bar as a plain view: a line icon over a label, the active
+ * tab in colour. Look from `components.tabBar`.
  */
 export function FTabBarView({
   items,
@@ -66,21 +66,11 @@ export function FTabBarView({
             style={[styles.tab, { gap: theme.space.xxs }]}
           >
             <View style={[styles.iconPill, { width: k.iconPill.width, height: k.iconPill.height }]}>
-              {/* Its own view, mounted when active: on Android a background that
-                  switches from transparent to a colour can lose its rounding. */}
-              {focused ? (
-                <View
-                  style={[
-                    StyleSheet.absoluteFill,
-                    { borderRadius: k.iconPill.radius, backgroundColor: k.activeBg },
-                  ]}
-                />
-              ) : null}
-              <AppIcon name={item.icon} size={k.iconSize} color={focused ? k.activeFg : k.fg} />
+              <TabIcon name={item.icon} size={k.iconSize} color={focused ? k.activeFg : k.fg} />
             </View>
             <FText
-              variant="caption"
-              tint={focused ? theme.color.ink : k.fg}
+              variant="skyTiny"
+              tint={focused ? k.activeFg : k.fg}
               numberOfLines={1}
               maxFontSizeMultiplier={1.15}
               // Five tabs on a 360-wide phone: a long word shrinks instead of touching its neighbour.
@@ -101,7 +91,7 @@ export function FTabBarView({
  * The bar for expo-router's `Tabs`. Each screen sets `title` (translated)
  * and `tabBarIcon` via the layout; a hidden tab (`href: null`) is skipped.
  */
-export function FTabBar({ state, descriptors, navigation, icons }: BottomTabBarProps & { icons: Record<string, AppIconName> }) {
+export function FTabBar({ state, descriptors, navigation, icons }: BottomTabBarProps & { icons: Record<string, TabIconName> }) {
   const insets = useSafeAreaInsets();
   const { components } = useFamilyTheme();
   const items: FTabItem[] = state.routes

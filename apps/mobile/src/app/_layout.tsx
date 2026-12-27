@@ -27,6 +27,10 @@ const FONTS = {
   "ClashGrotesk-Medium": require("../../assets/fonts/ClashGrotesk-Medium.ttf"),
   "ClashGrotesk-Semibold": require("../../assets/fonts/ClashGrotesk-Semibold.ttf"),
   "ClashGrotesk-Bold": require("../../assets/fonts/ClashGrotesk-Bold.ttf"),
+  "Inter-Regular": require("../../assets/fonts/Inter-Regular.ttf"),
+  "Inter-Medium": require("../../assets/fonts/Inter-Medium.ttf"),
+  "Inter-Semibold": require("../../assets/fonts/Inter-Semibold.ttf"),
+  "Inter-Bold": require("../../assets/fonts/Inter-Bold.ttf"),
   "Caveat-Bold": require("../../assets/fonts/Caveat-Bold.ttf"),
 } as const;
 

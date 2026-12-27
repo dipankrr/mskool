@@ -69,10 +69,32 @@ export const type = {
   caption: { size: 12, font: "semibold", tracking: 0.6, leading: "normal" },
   number: { size: 32, font: "bold", tracking: -1, leading: "tight" },
   numberHero: { size: 56, font: "bold", tracking: -2.4, leading: "tight" },
+  // The new look (`sky.ts`).
+  skyNumber: { size: 72, font: "skyBold", tracking: -4, leading: "tight" },
+  skyWord: { size: 50, font: "skyBold", tracking: -1.8, leading: "tight" },
+  skyWordSmall: { size: 36, font: "skyBold", tracking: -1.3, leading: "tight" },
+  skyFigure: { size: 32, font: "skyBold", tracking: -1.4, leading: "tight" },
+  skyTitle: { size: 26, font: "skyBold", tracking: -0.9, leading: "normal" },
+  skyCount: { size: 24, font: "skyBold", tracking: -0.9, leading: "normal" },
+  skyHeading: { size: 19, font: "skyBold", tracking: -0.5, leading: "normal" },
+  skyRowStrong: { size: 17, font: "skySemibold", tracking: -0.35, leading: "normal" },
+  skyRow: { size: 17, font: "skyMedium", tracking: -0.35, leading: "normal" },
+  skyNoteStrong: { size: 15, font: "skySemibold", tracking: -0.15, leading: "normal" },
+  skyNote: { size: 15, font: "skyRegular", tracking: -0.1, leading: "normal" },
+  skySmall: { size: 13.5, font: "skyMedium", tracking: -0.1, leading: "normal" },
+  skyTiny: { size: 12, font: "skySemibold", tracking: -0.1, leading: "normal" },
 } as const;
 
 export type TypeVariant = keyof typeof type;
-export type FontWeightName = "regular" | "medium" | "semibold" | "bold";
+export type FontWeightName =
+  | "regular"
+  | "medium"
+  | "semibold"
+  | "bold"
+  | "skyRegular"
+  | "skyMedium"
+  | "skySemibold"
+  | "skyBold";
 
 /** Motion: one place to tune how the family side feels. */
 export const motion = {

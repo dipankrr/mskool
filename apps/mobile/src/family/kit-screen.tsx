@@ -214,7 +214,7 @@ function Kit() {
           onPress={setTab}
           items={[
             { key: "home", label: t("tabs.home"), icon: "home" },
-            { key: "attendance", label: t("tabs.attendance"), icon: "calendar" },
+            { key: "attendance", label: t("tabs.attendance"), icon: "attendance" },
             { key: "fees", label: t("tabs.fees"), icon: "fees" },
             { key: "exams", label: t("tabs.exams"), icon: "exams" },
           ]}

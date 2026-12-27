@@ -10,6 +10,7 @@ import Animated, {
   useReducedMotion,
   useSharedValue,
   withDelay,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 
@@ -143,4 +144,46 @@ export function useCountUp(target: number, { enabled = true, replayKey }: { enab
   }, [target, enabled, reduced, replayKey, motion.countUp]);
 
   return value;
+}
+
+/**
+ * Opens and closes a block by height, so what sits below slides instead of
+ * jumping. The content stays mounted while it closes.
+ */
+export function Fold({ open, children }: { open: boolean; children: ReactNode }) {
+  const { motion } = useFamilyTheme();
+  const [height, setHeight] = useState(0);
+  const progress = useSharedValue(open ? 1 : 0);
+  useEffect(() => {
+    progress.set(
+      withTiming(open ? 1 : 0, { duration: motion.base, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System }),
+    );
+  }, [open, motion.base, progress]);
+  const style = useAnimatedStyle(() => ({ height: progress.value * height, opacity: progress.value }), [height]);
+  return (
+    <Animated.View style={[{ overflow: "hidden" }, style]} pointerEvents={open ? "auto" : "none"}>
+      <View
+        style={{ position: "absolute", left: 0, right: 0, top: 0 }}
+        onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
+        accessibilityElementsHidden={!open}
+        importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+      >
+        {children}
+      </View>
+    </Animated.View>
+  );
+}
+
+/** One small spring in, for the drawing beside the headline. Replays when `replayKey` changes. */
+export function Pop({ children, replayKey }: { children: ReactNode; replayKey?: unknown }) {
+  const { motion } = useFamilyTheme();
+  const reduced = useReducedMotion();
+  const scale = useSharedValue(reduced ? 1 : 0.82);
+  useEffect(() => {
+    if (reduced) return;
+    scale.set(0.82);
+    scale.set(withSpring(1, motion.spring));
+  }, [reduced, replayKey, motion.spring, scale]);
+  const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  return <Animated.View style={style}>{children}</Animated.View>;
 }
