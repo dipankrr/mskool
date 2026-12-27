@@ -197,6 +197,24 @@ export type PortalAttendanceSession = z.infer<typeof portalAttendanceSessionSche
 // Timetable
 // ---------------------------------------------------------------------------
 
+export const portalChildDetailsInputSchema = z.object({ studentId: z.uuid() });
+
+/**
+ * What the family Profile adds to the child's summary: the facts on an ID
+ * card, the class teacher, and how to reach the school. Each guardian of a
+ * child sees the same, so nothing here is about another guardian.
+ */
+export const portalChildDetailsSchema = z.object({
+  admissionNumber: z.string(),
+  dateOfBirth: isoDate,
+  /** "O+" */
+  bloodGroup: z.string().nullable(),
+  /** Null when the school does not use class teachers, or none is set. */
+  classTeacher: z.object({ name: z.string(), photo: imageRefSchema.nullable() }).nullable(),
+  school: z.object({ phone: z.string().nullable(), address: z.string().nullable() }),
+});
+export type PortalChildDetails = z.infer<typeof portalChildDetailsSchema>;
+
 export const portalTimetableInputSchema = z.object({ studentId: z.uuid() });
 
 /** Minutes after midnight. */

@@ -5,10 +5,12 @@ import {
   movePlanSchema,
   studentSelectSchema,
   updateEnrollmentSchema,
+  portalChildDetailsInputSchema,
+  portalChildDetailsSchema,
   portalChildSummarySchema,
 } from "@repo/contracts";
 import { can, loadScopeNode } from "@repo/authz";
-import { enrollmentService, feesBillingService, listPortalChildren } from "@repo/services";
+import { enrollmentService, feesBillingService, listPortalChildren, portalChildDetails } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
@@ -387,5 +389,19 @@ export const portalRouter = router({
       })
       .output(z.array(portalChildSummarySchema))
       .query(({ ctx }) => listPortalChildren(ctx.studentIds)),
+    /** ADR-116: what Profile's ID card adds to the summary. */
+    details: studentProcedure
+      .meta({
+        openapi: {
+          method: "GET",
+          path: "/portal/children/details",
+          tags: ["portal"],
+          summary: "One child's ID card facts, class teacher and school contact",
+          protect: true,
+        },
+      })
+      .input(portalChildDetailsInputSchema)
+      .output(portalChildDetailsSchema)
+      .query(({ ctx, input }) => portalChildDetails(ctx.studentIds, input.studentId)),
   }),
 });

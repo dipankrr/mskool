@@ -18,7 +18,7 @@ import type { DataScope } from "@repo/authz";
 import { invalidateUserAuthCache } from "@repo/authz";
 import { addDays, weekdayOf, type TimetableSetup } from "@repo/contracts/timetable";
 import { db } from "@repo/db";
-import { academicYears, classSubjectMappings, staff, studentPortalAccess, subjects } from "@repo/db/schema";
+import { academicYears, classSubjectMappings, schools, sectionTeacherAssignments, staff, studentPortalAccess, subjects } from "@repo/db/schema";
 import { academicService, enrollmentService, studentService, todayInIst } from "@repo/services";
 import { eq } from "drizzle-orm";
 import { appRouter } from "../router";
@@ -36,6 +36,7 @@ let childA: string;
 let childB: string;
 let childNoSection: string;
 let stranger: string;
+let sectionA: string;
 const teacher = {} as Record<"Rita" | "Sen", string>;
 
 const read = async (studentId: string) => {
@@ -62,6 +63,7 @@ beforeAll(async () => {
   args = { ...own, academicYearId: year.id };
   const six = await academicService.createClass(scope as never, { name: "Class 6", numericOrder: 6 });
   const a = (await academicService.createSection(scope as never, { name: "A", classId: six.id, academicYearId: year.id })).id;
+  sectionA = a;
   const b = (await academicService.createSection(scope as never, { name: "B", classId: six.id, academicYearId: year.id })).id;
   const [maths, science] = await db.insert(subjects).values(["Maths", "Science"].map((name) => ({ ...own, name }))).returning();
   await db.insert(classSubjectMappings).values([maths!, science!].map((s, i) => ({ ...own, classId: six.id, academicYearId: year.id, subjectId: s.id, sequenceNumber: i })));
@@ -150,5 +152,24 @@ describe("a child's classes", () => {
     expect((await read(childNoSection)).out).toMatchObject({ days: [], teachers: [] });
     expect(await codeOf(parent.portalTimetable.days({ studentId: stranger }))).toBe("NOT_FOUND");
     expect(await codeOf(admin.portalTimetable.days({ studentId: childA }))).toBe("FORBIDDEN");
+  });
+});
+
+describe("a child's details (ADR-116)", () => {
+  it("gives the card's facts and the school's contact, and the class teacher only where the school has them", async () => {
+    await db.insert(sectionTeacherAssignments).values({ ...args, sectionId: sectionA, staffId: teacher.Rita, role: "class_teacher", effectiveFrom: addDays(TODAY, -10) });
+    await db.update(schools).set({ phone: "033 1234 5678", city: "Kolkata", classTeachersEnabled: false }).where(eq(schools.id, args.schoolId));
+    const off = await parent.portal.children.details({ studentId: childA });
+    expect(off).toMatchObject({ admissionNumber: `PT-${RUN}-Asha`, dateOfBirth: "2015-01-01", bloodGroup: null, classTeacher: null, school: { phone: "033 1234 5678" } });
+    expect(off.school.address).toContain("Kolkata");
+    await db.update(schools).set({ classTeachersEnabled: true }).where(eq(schools.id, args.schoolId));
+    expect((await parent.portal.children.details({ studentId: childA })).classTeacher).toEqual({ name: "Rita Roy", photo: null });
+    expect((await parent.portal.children.details({ studentId: childB })).classTeacher).toBeNull();
+    expect((await parent.portal.children.details({ studentId: childNoSection })).classTeacher).toBeNull();
+  });
+
+  it("is refused for anyone else's child, and for a staff login", async () => {
+    expect(await codeOf(parent.portal.children.details({ studentId: stranger }))).toBe("NOT_FOUND");
+    expect(await codeOf(admin.portal.children.details({ studentId: childA }))).toBe("FORBIDDEN");
   });
 });

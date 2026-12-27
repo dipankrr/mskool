@@ -1171,6 +1171,7 @@ async function main() {
     "portalAttendance.overview",
     "portalAttendance.session",
     "portalTimetable.days",
+    "portal.children.details",
     "portalFees.summary",
     "portalExam.schedule.list",
     "portalExam.results.session",

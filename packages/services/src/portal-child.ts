@@ -1,15 +1,21 @@
+import type { PortalChildDetails } from "@repo/contracts";
 import { db } from "@repo/db";
 import {
   academicYears,
   classes,
   schools,
   sections,
+  sectionTeacherAssignments,
+  staff,
+  staffPhotos,
   studentEnrollments,
   studentPhotos,
   students,
 } from "@repo/db/schema";
 import { and, desc, eq, inArray } from "drizzle-orm";
 
+import { assignmentIsCurrent } from "./assignment-access.service";
+import { todayInIst } from "./enrollment-status";
 import { schoolLogos } from "./school-logo";
 import { refuse } from "./service-error";
 import { storageService } from "./storage.service";
@@ -178,4 +184,82 @@ export async function listPortalChildren(ownedStudentIds: readonly string[]) {
     });
   }
   return children.sort((a, b) => a.firstName.localeCompare(b.firstName));
+}
+
+const BLOOD_GROUP: Record<NonNullable<(typeof students.$inferSelect)["bloodGroup"]>, string> = {
+  a_positive: "A+",
+  a_negative: "A-",
+  b_positive: "B+",
+  b_negative: "B-",
+  o_positive: "O+",
+  o_negative: "O-",
+  ab_positive: "AB+",
+  ab_negative: "AB-",
+};
+
+/** What the family Profile adds to the child's summary (ADR-116). */
+export async function portalChildDetails(
+  ownedStudentIds: readonly string[],
+  studentId: string,
+): Promise<PortalChildDetails> {
+  const child = await resolvePortalChild(ownedStudentIds, studentId);
+  const S = sectionTeacherAssignments;
+  const [[person], [school], [teacher]] = await Promise.all([
+    db
+      .select({
+        admissionNumber: students.admissionNumber,
+        dateOfBirth: students.dateOfBirth,
+        bloodGroup: students.bloodGroup,
+      })
+      .from(students)
+      .where(and(eq(students.id, studentId), eq(students.organizationId, child.organizationId))),
+    db
+      .select({
+        phone: schools.phone,
+        addressLine1: schools.addressLine1,
+        addressLine2: schools.addressLine2,
+        city: schools.city,
+        pincode: schools.pincode,
+        classTeachers: schools.classTeachersEnabled,
+      })
+      .from(schools)
+      .where(eq(schools.id, child.schoolId)),
+    child.sectionId
+      ? db
+          .select({ firstName: staff.firstName, lastName: staff.lastName, photoId: staffPhotos.objectId })
+          .from(S)
+          .innerJoin(staff, eq(staff.id, S.staffId))
+          .leftJoin(staffPhotos, eq(staffPhotos.staffId, staff.id))
+          .where(
+            and(
+              eq(S.organizationId, child.organizationId),
+              eq(S.schoolId, child.schoolId),
+              eq(S.sectionId, child.sectionId),
+              eq(S.role, "class_teacher"),
+              assignmentIsCurrent(todayInIst()),
+            ),
+          )
+          .limit(1)
+      : [],
+  ]);
+  if (!person || !school) throw refuse("NOT_FOUND", NOT_FOUND_MESSAGE);
+
+  const shown = school.classTeachers ? teacher : undefined;
+  const photos = await storageService.imageRefs(child.organizationId, [shown?.photoId]);
+  const address = [school.addressLine1, school.addressLine2, [school.city, school.pincode].filter(Boolean).join(" ")]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(", ");
+  return {
+    admissionNumber: person.admissionNumber,
+    dateOfBirth: person.dateOfBirth,
+    bloodGroup: person.bloodGroup ? BLOOD_GROUP[person.bloodGroup] : null,
+    classTeacher: shown
+      ? {
+          name: [shown.firstName, shown.lastName].filter(Boolean).join(" "),
+          photo: shown.photoId ? (photos.get(shown.photoId) ?? null) : null,
+        }
+      : null,
+    school: { phone: school.phone?.trim() || null, address: address || null },
+  };
 }
