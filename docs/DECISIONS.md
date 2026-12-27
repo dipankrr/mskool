@@ -5022,11 +5022,11 @@ can use the same rules later; it is not built.
   teachers.
 - **Notifications are grouped by day**, and "new" means newer than the last visit. The child's face shows
   only when the family has more than one child here.
-- **Family and staff sign in on one frame** (`src/family/screens/auth/frame.tsx`): phone number, then a
-  password, or a code and a new password. A new password is typed once with a button to show it, for
-  staff as well, instead of twice.
+- **Families sign in one small step at a time** (`src/family/screens/auth/frame.tsx`): phone number, then
+  a password, or a code and a new password, typed once with a button to show it.
+- **The first screen and staff sign-in keep their own look** (owner). Both were redrawn and put back.
 - **Signing out asks once.** The next sign-in needs the password, and a parent may not remember it.
 - **Adding a child is a page, not a sheet**, so the keyboard never covers the code.
 
-**Consequences.** Staff's own change-password page keeps its old look. The sign-in rules and routes of
+**Consequences.** The sign-in rules and routes of
 ADR-097 are unchanged.
