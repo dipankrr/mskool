@@ -9,7 +9,7 @@ import type { PortalDetail } from "../../lib/homework";
 import { useLocalTicks } from "../../lib/use-local-ticks";
 import { FBox, FSkeleton, FSkyError, FSkyHero, FSkyScreen, FSkyWord } from "../../ui";
 import { HomeworkDetailView } from "./detail-view";
-import { useNow } from "./parts";
+import { useNow } from "../../lib/use-now";
 import { Offline, PageHead } from "./shared";
 import { pagesFrom, useSendPhotos } from "./use-send-photos";
 

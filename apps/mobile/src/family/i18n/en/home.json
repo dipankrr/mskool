@@ -1,0 +1,112 @@
+{
+  "profile": "Profile",
+  "openProfile": "{{name}}, {{class}}. Open profile",
+  "chooseChild": "{{name}}, {{class}}. Choose child",
+  "today": "Today",
+  "tomorrow": "Tomorrow",
+  "head": {
+    "todo": "{{count}} to do",
+    "ready": "All ready",
+    "free": "No homework",
+    "holidays": "Holidays",
+    "exam": "Exam",
+    "test": "Test",
+    "absent": "Absent",
+    "leave": "On leave",
+    "inSchool": "In school",
+    "present": "Present",
+    "late": "Came late",
+    "half_day": "Half day",
+    "over": "School is over",
+    "result": "Result is out",
+    "newSession": "New session"
+  },
+  "note": {
+    "schoolAt": "School at {{time}}",
+    "halfDayAt": "Half day, school at {{time}}",
+    "halfDay": "Half day",
+    "forTomorrow": "For tomorrow",
+    "forDay": "For {{day}}",
+    "forDayAt": "For {{day}}, school at {{time}}",
+    "starts": "School starts",
+    "startsFirst": "Starts with {{subject}}",
+    "opens": "School opens {{date}}",
+    "closed": "School is closed for now",
+    "sessionStarts": "School starts {{date}}",
+    "notMarked": "Attendance is not marked yet",
+    "markedPresent": "Marked present",
+    "markedLate": "Came late today",
+    "markedHalfDay": "Marked half day",
+    "paper": "{{subject}}\n{{time}}",
+    "paperDay": "{{subject}}\n{{day}}, {{time}}",
+    "venue": "{{paper}}, {{venue}}"
+  },
+  "seeResult": "See result",
+  "classes": {
+    "title": "Classes",
+    "missed": "Classes missed",
+    "now": "Now",
+    "left_one": "{{teacher}}, {{count}} min left",
+    "left_other": "{{teacher}}, {{count}} min left",
+    "leftOnly_one": "{{count}} min left",
+    "leftOnly_other": "{{count}} min left",
+    "test": "Test",
+    "quiz": "Quiz",
+    "teachers": "{{first}} and {{second}}",
+    "a11y": "{{name}}, {{time}}, {{teacher}}"
+  },
+  "papers": {
+    "title": "Papers",
+    "left_one": "{{count}} left",
+    "left_other": "{{count}} left"
+  },
+  "list": {
+    "homework": "Homework",
+    "holiday": "Holiday homework",
+    "given": "Given in class today",
+    "count": "{{done}} of {{total}} done",
+    "bring": "To bring",
+    "bringA11y": "{{title}}, {{subject}}"
+  },
+  "progress": "Progress",
+  "attendance": {
+    "run_one": "{{count}} day in a row",
+    "run_other": "{{count}} days in a row",
+    "toBadge_one": "{{count}} more for the {{goal}} day badge",
+    "toBadge_other": "{{count}} more for the {{goal}} day badge",
+    "month": "Attendance, {{month}}",
+    "days": "{{attended}} of {{working}} days",
+    "best_one": "Best run this year, {{count}} day",
+    "best_other": "Best run this year, {{count}} days"
+  },
+  "result": {
+    "outOf": "out of {{full}}",
+    "rankOf": "of {{count}}",
+    "starts": "starts {{date}}"
+  },
+  "fees": {
+    "title": "Fees",
+    "overdue": "Fees overdue",
+    "wasDue": "Was due on {{date}}",
+    "earlier": "Some of it is from before",
+    "toPay": "to pay",
+    "next": "due next",
+    "nothing": "Nothing to pay",
+    "allPaid": "All paid",
+    "waiting": "Payment being checked",
+    "settling": "Being updated",
+    "stamp": "PAID"
+  },
+  "homework": {
+    "title": "Homework",
+    "done": "of {{total}} done"
+  },
+  "news": {
+    "title": "From school",
+    "replied": "{{teacher}} replied",
+    "checked": "{{teacher}} checked {{title}}",
+    "sentBack": "{{teacher}} sent back {{title}}",
+    "gave": "New from {{teacher}}",
+    "with": "{{subject}}, {{detail}}"
+  }
+}

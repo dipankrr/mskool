@@ -5,7 +5,7 @@ import { trpc } from "../../../lib/trpc";
 import { useFamilyChild } from "../../child-context";
 import { FBox, FSkeleton, FSkyError } from "../../ui";
 import { backToHomework } from "./detail";
-import { useNow } from "./parts";
+import { useNow } from "../../lib/use-now";
 import { firstBoard, QuestionsView } from "./questions-view";
 import type { Board } from "./questions-view";
 

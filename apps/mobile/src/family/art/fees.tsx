@@ -294,8 +294,10 @@ export function ChequeArt({ width = 112 }: { width?: number }) {
   );
 }
 
-/** The day to pay by, torn from a calendar. `alert` pins a red mark on it: the day has gone. */
-export function DuePage({ month, day, alert = false, width = 100 }: { month: string; day: string; alert?: boolean; width?: number }) {
+const MARKS = { late: "M86 83.500v7.500M86 96v.1", missed: "m81.500 85.500 9 9m0-9-9 9", good: "m80.500 90.500 4 4 7.500-8" } as const;
+
+/** The day to pay by, torn from a calendar. `mark` pins a round one on it: the day has gone, was missed, or went well. */
+export function DuePage({ month, day, mark, width = 100 }: { month: string; day: string; mark?: "late" | "missed" | "good"; width?: number }) {
   const { sky, font } = useFamilyTheme();
   const c = sky.fees.page;
   return (
@@ -315,11 +317,11 @@ export function DuePage({ month, day, alert = false, width = 100 }: { month: str
       <SvgText x={49} y={78} textAnchor="middle" fontFamily={font("skyBold")} fontSize={38} letterSpacing="-2" fill={sky.ink}>
         {day}
       </SvgText>
-      {alert ? (
+      {mark ? (
         <>
           <Circle cx={86} cy={90} r={16} fill={sky.white} />
-          <Circle cx={86} cy={90} r={12.5} fill={c.alert} />
-          <Path d="M86 83.500v7.500M86 96v.1" stroke={sky.white} strokeWidth={3.4} strokeLinecap="round" />
+          <Circle cx={86} cy={90} r={12.5} fill={mark === "good" ? c.good : c.alert} />
+          <Path d={MARKS[mark]} stroke={sky.white} strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" fill="none" />
         </>
       ) : null}
     </Svg>

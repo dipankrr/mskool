@@ -1,5 +1,6 @@
 import { skyExams } from "./sky-exams";
 import { skyFees } from "./sky-fees";
+import { skyHome } from "./sky-home";
 import { skyHomework } from "./sky-homework";
 
 /**
@@ -16,10 +17,11 @@ const line = "#E9EEF6";
 const white = "#FFFFFF";
 
 export const sky = {
-  /** Colours only the Fees, Exams and Homework screens use. */
+  /** Colours only one of the screens uses. */
   fees: skyFees,
   exams: skyExams,
   homework: skyHomework,
+  home: skyHome,
 
   ink,
   soft,

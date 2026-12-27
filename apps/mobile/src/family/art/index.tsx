@@ -22,7 +22,7 @@ export function Clouds({ height = 150 }: { height?: number }) {
 }
 
 /** A run of days, as a flame with the count inside. */
-export function Flame({ count, width = 104 }: { count: number; width?: number }) {
+export function Flame({ count, width = 104 }: { /** Left out when the words beside it say it. */ count?: number; width?: number }) {
   const { sky, font } = useFamilyTheme();
   return (
     <Svg width={width} height={(width * 100) / 104} viewBox="7 0 104 100" {...hidden}>
@@ -38,9 +38,11 @@ export function Flame({ count, width = 104 }: { count: number; width?: number })
       </Defs>
       <Path d="M62 2c5 18 33 30 33 61a36 36 0 0 1-72 0c0-15 7-25 15-34 2 8 7 12 12 12C55 27 51 14 62 2Z" fill="url(#flameOuter)" />
       <Path d="M59 96a26 26 0 0 1-26-26c0-14 14-20 21-33 13 10 31 17 31 33a26 26 0 0 1-26 26Z" fill="url(#flameInner)" />
-      <SvgText x="59" y="80" textAnchor="middle" fontFamily={font("skyBold")} fontSize={count > 99 ? 24 : 30} letterSpacing="-1.5" fill={sky.flame.number}>
-        {String(count)}
-      </SvgText>
+      {count === undefined ? null : (
+        <SvgText x="59" y="80" textAnchor="middle" fontFamily={font("skyBold")} fontSize={count > 99 ? 24 : 30} letterSpacing="-1.5" fill={sky.flame.number}>
+          {String(count)}
+        </SvgText>
+      )}
     </Svg>
   );
 }
@@ -193,6 +195,7 @@ const GLYPHS = {
   picture: "M7.500 4.500h9a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-9a4 4 0 0 1-4-4v-7a4 4 0 0 1 4-4ZM8.800 8.100a1.500 1.500 0 1 1 0 3 1.500 1.500 0 0 1 0-3ZM4.500 17 9 13l3 2.600 3.500-3.600 4.500 4.500",
   type: "M5 6.500V6h14v.5M12 6v13M9 19h6",
   chat: "M7.500 4.500h9A2.500 2.500 0 0 1 19 7v6a2.500 2.500 0 0 1-2.500 2.500H11l-4 4v-4A2 2 0 0 1 5 13.500V7a2.500 2.500 0 0 1 2.500-2.500Z",
+  bell: "M18 10a6 6 0 0 0-12 0c0 5.500-2 7-2 7h16s-2-1.500-2-7M10 20.500a2.200 2.200 0 0 0 4 0",
   retry: "M19 12a7 7 0 1 1-2.100-5M19 4v3.500h-3.500",
 } as const;
 

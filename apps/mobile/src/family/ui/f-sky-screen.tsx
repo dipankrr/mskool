@@ -21,7 +21,7 @@ import { useFamilyTheme } from "../theme";
 import type { SkyHue } from "../theme";
 
 /** How far the sky reaches under the first card, and above the top when the page is pulled down. */
-const UNDER_CARD = 34;
+export const UNDER_CARD = 34;
 const OVER_TOP = 400;
 
 /**
@@ -32,6 +32,8 @@ const OVER_TOP = 400;
 export function FSkyScreen({
   hue,
   top,
+  backdrop,
+  under = UNDER_CARD,
   children,
   onRefresh,
   refreshing = false,
@@ -42,6 +44,10 @@ export function FSkyScreen({
 }: {
   hue: SkyHue;
   top: ReactNode;
+  /** Drawn along the foot of the sky in place of the clouds. */
+  backdrop?: ReactNode;
+  /** How far the sky goes on past `top`; less than nothing when no card stands there to cover it. */
+  under?: number;
   children: ReactNode;
   onRefresh?: () => void;
   refreshing?: boolean;
@@ -121,11 +127,12 @@ export function FSkyScreen({
           ) : undefined
         }
       >
-        <Animated.View pointerEvents="none" style={[styles.sky, { height: OVER_TOP + foot + UNDER_CARD }, skyStyle]}>
-          <Clouds />
+        <Animated.View pointerEvents="none" style={[styles.sky, { height: OVER_TOP + foot + under }, skyStyle]}>
+          {backdrop ?? <Clouds />}
         </Animated.View>
         <View
-          style={{ paddingTop: insets.top + 6, paddingHorizontal: 16 }}
+          // Above the cards, so a drawing may hang over the first one.
+          style={[styles.top, { paddingTop: insets.top + 6 }]}
           onLayout={(e) => {
             const height = e.nativeEvent.layout.height;
             footY.set(height);
@@ -159,6 +166,7 @@ export function FSkyScreen({
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   sky: { position: "absolute", left: 0, right: 0, top: -OVER_TOP, justifyContent: "flex-end", overflow: "hidden" },
+  top: { paddingHorizontal: 16, zIndex: 1 },
   cards: { paddingHorizontal: 16 },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0 },
   dock: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 24, flexDirection: "row", alignItems: "center", gap: 10 },

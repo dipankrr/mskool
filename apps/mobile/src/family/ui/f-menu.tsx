@@ -10,8 +10,8 @@ import type { SkyHue } from "../theme";
 import { FTap } from "./f-box";
 import { FText } from "./f-text";
 
-/** `note` is a quiet second line; `heading` starts a group above this row. */
-export type FMenuItem = { key: string; label: string; note?: string; heading?: string; value?: ReactNode; selected?: boolean; disabled?: boolean };
+/** `lead` stands before the label, `note` is a quiet second line; `heading` starts a group above this row. */
+export type FMenuItem = { key: string; label: string; note?: string; heading?: string; value?: ReactNode; lead?: ReactNode; selected?: boolean; disabled?: boolean };
 
 /** A short list that drops from the control that opened it. `top` is where, in window points. */
 export function FMenu({
@@ -81,6 +81,7 @@ export function FMenu({
               onPress={() => onPick(item.key)}
               style={[styles.row, { borderRadius: sky.round.menuRow }, item.selected ? { backgroundColor: sky.hue[hue].tint } : null]}
             >
+              {item.lead}
               <View style={[styles.grow, item.note ? styles.two : null]}>
                 <FText variant={item.selected ? "skyRowStrong" : "skyRow"} tint={item.disabled ? sky.soft : sky.ink} numberOfLines={1}>
                   {item.label}

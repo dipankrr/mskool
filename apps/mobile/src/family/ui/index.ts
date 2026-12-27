@@ -11,7 +11,7 @@ export { FMenu } from "./f-menu";
 export type { FMenuItem } from "./f-menu";
 export { FSkyButton } from "./f-sky-button";
 export { FSkyHero, FSkyNote, FSkyWord } from "./f-sky-hero";
-export { FSkyScreen } from "./f-sky-screen";
+export { FSkyScreen, UNDER_CARD } from "./f-sky-screen";
 export { FSkyEmpty, FSkyError } from "./f-sky-state";
 export { FButton } from "./f-button";
 export type { FButtonSize, FButtonVariant } from "./f-button";

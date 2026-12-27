@@ -1,25 +1,18 @@
 import { useCallback } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import type { Href } from "expo-router";
 import { useTranslation } from "react-i18next";
 
-import { AppIcon } from "../../../components/app-icon";
 import { badgeLabel } from "../../../lib/push-data";
 import { trpc } from "../../../lib/trpc";
+import { Glyph } from "../../art";
 import { useFamilyTheme } from "../../theme";
-import { FText } from "../../ui";
+import { FTap, FText } from "../../ui";
 
-/**
- * The bell beside the profile button on Home: opens the inbox, with a coral
- * count of what came since the inbox was last opened ("9+" past nine).
- */
+/** The bell on Home's sky: opens the inbox, with a count of what came since it was last opened ("9+" past nine). */
 export function FamilyBell() {
-  const { t } = useTranslation("notifications");
-  const theme = useFamilyTheme();
-  const k = theme.components.inbox;
   const unseen = trpc.portalNotifications.unseenCount.useQuery(undefined, { staleTime: 30_000 });
-  const label = badgeLabel(unseen.data);
   const { refetch } = unseen;
 
   // Back on Home (from the inbox or anywhere): the count is fresh.
@@ -29,55 +22,29 @@ export function FamilyBell() {
     }, [refetch]),
   );
 
+  return <BellView count={unseen.data ?? 0} onPress={() => router.push("/family/notifications" as Href)} />;
+}
+
+export function BellView({ count, onPress }: { count: number; onPress: () => void }) {
+  const { t } = useTranslation("notifications");
+  const { sky } = useFamilyTheme();
+  const { bell } = sky.home;
+  const label = badgeLabel(count);
   return (
-    <Pressable
-      testID="home-bell"
-      accessibilityRole="button"
-      accessibilityLabel={unseen.data ? t("bellCount", { count: unseen.data }) : t("bell")}
-      hitSlop={8}
-      // Typed routes regenerate on the next `expo start`; until then the new route needs the cast.
-      onPress={() => router.push("/family/notifications" as Href)}
-    >
-      <View
-        style={[
-          styles.center,
-          {
-            width: k.bell.size,
-            height: k.bell.size,
-            borderRadius: k.bell.size / 2,
-            backgroundColor: k.bell.bg,
-            borderWidth: 1,
-            borderColor: k.bell.border,
-          },
-        ]}
-      >
-        <AppIcon name="bell" size={k.bell.icon} color={k.bell.fg} />
-      </View>
+    <FTap testID="home-bell" label={count ? t("bellCount", { count }) : t("bell")} hitSlop={6} scaleTo={0.92} onPress={onPress} style={[styles.bell, { borderRadius: bell.radius, backgroundColor: sky.inset }]}>
+      <Glyph name="bell" size={23} weight={2.1} color={sky.white} />
       {label ? (
-        <View
-          style={[
-            styles.center,
-            styles.badge,
-            {
-              height: k.badge.height,
-              minWidth: k.badge.minWidth,
-              borderRadius: k.badge.height / 2,
-              paddingHorizontal: theme.space.xs,
-              backgroundColor: k.badge.bg,
-              borderColor: k.badge.ring,
-            },
-          ]}
-        >
-          <FText variant="caption" tint={k.badge.fg}>
+        <View style={[styles.badge, { backgroundColor: bell.badge, borderRadius: bell.badgeRadius }]}>
+          <FText variant="skyTiny" tint={bell.badgeFg} allowFontScaling={false}>
             {label}
           </FText>
         </View>
       ) : null}
-    </Pressable>
+    </FTap>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { alignItems: "center", justifyContent: "center" },
-  badge: { position: "absolute", top: -4, right: -6, borderWidth: 2 },
+  bell: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderCurve: "continuous" },
+  badge: { position: "absolute", top: -5, right: -5, minWidth: 20, height: 20, paddingHorizontal: 5, alignItems: "center", justifyContent: "center" },
 });

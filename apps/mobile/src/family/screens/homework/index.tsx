@@ -9,7 +9,7 @@ import { useLocalTicks } from "../../lib/use-local-ticks";
 import { useFamilyTheme } from "../../theme";
 import { FBox, FSkeleton, FSkyError, FSkyHero, FSkyScreen, FSkyWord, FText, useFamilyTabBarSpace } from "../../ui";
 import { HomeworkListView } from "./list-view";
-import { useNow } from "./parts";
+import { useNow } from "../../lib/use-now";
 import { Offline } from "./shared";
 
 /** The Homework tab: one read of the session's homework, split into weeks on the phone. */

@@ -216,7 +216,8 @@ function Rows({ items, now, onOpen, words, dated = false, dim = false }: { items
   );
 }
 
-function HomeworkRow({ item, first, words, dated, quiet, onPress }: { item: HomeworkItem; first: boolean; words: Words; dated: boolean; quiet: boolean; onPress: () => void }) {
+/** One homework in a list. Home shows the same row. */
+export function HomeworkRow({ item, first, words, dated = false, quiet = false, onPress }: { item: HomeworkItem; first: boolean; words: Words; dated?: boolean; quiet?: boolean; onPress: () => void }) {
   const { t } = useTranslation("homework");
   const { t: tc } = useTranslation();
   const format = useFormat();

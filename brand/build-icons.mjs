@@ -2,7 +2,7 @@
 // Run from the repo root:  pnpm brand:build
 //
 // brand/app-icon.svg          -> icon, Android adaptive layers, favicon
-// brand/bookie/mascot.svg     -> splash screen image
+// brand/bookie/mascot.svg     -> splash screen image, and Bookie on family Home
 // brand/bookie/bookie-mono.svg -> Android themed (monochrome) icon
 //
 // Android needs the icon in two layers. The layer named "background" (and "doodles",
@@ -105,4 +105,5 @@ const mono = splitLayers(`${read('bookie/bookie-mono.svg').replace('<path id="si
 save(path.join(mobile, 'android-icon-monochrome.png'), render(fitFront(mono), 1024));
 
 save(path.join(mobile, 'splash-icon.png'), render(read('bookie/mascot.svg'), 1024));
+save(path.join(mobile, 'bookie.png'), render(read('bookie/mascot.svg'), 436));
 console.log('Done. The phone shows a new icon only after a new app build (EAS), not an over-the-air update.');

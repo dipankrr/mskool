@@ -1,40 +1,49 @@
-import { addDays, bookieSays, dayKind, lookAhead, subjectsDue, todayAttendance, todayStory, tonightPlan } from "./home";
+import {
+  addDays,
+  aheadHead,
+  aimOf,
+  clockAt,
+  dayKind,
+  givenOn,
+  homePages,
+  homeworkOf,
+  homeworkRecord,
+  lessonTag,
+  lookAhead,
+  needsFor,
+  newsFrom,
+  phaseOf,
+  todayHead,
+} from "./home";
 import type { MonthDay } from "./attendance";
-import type { PortalItem } from "./homework";
+import type { Lesson } from "./home";
+import type { HomeworkItem } from "./homework";
 
 const NOW = new Date(2026, 10, 16, 18, 40); // Mon 16 Nov 2026, 6:40 pm
 const TODAY = "2026-11-16";
+const TOMORROW = "2026-11-17";
 
-type Over = { [K in keyof PortalItem]?: PortalItem[K] | Date } & { id: string };
+type Over = { [K in keyof HomeworkItem]?: HomeworkItem[K] | Date } & { id: string };
 
-function item(over: Over): PortalItem {
-  const { id, ...rest } = over;
+function item({ id, ...rest }: Over): HomeworkItem {
   return {
     studentAssignmentId: id,
     kind: "homework",
     comesBack: "sent",
-    gradingMode: "none",
-    maxMarks: null,
     title: id,
-    book: null,
     subjectName: "Maths",
-    teacherName: "Mrs. Rao",
-    estimatedMinutes: null,
     givenAt: new Date(2026, 10, 14),
     dueAt: new Date(2026, 10, 17, 8, 0),
-    closeAt: new Date(2026, 10, 17, 8, 0),
     word: "to_do",
-    checkStatus: null,
-    marks: null,
-    grade: null,
-    remark: null,
-    hasNote: false,
-    canUntick: false,
     isNew: false,
     newReplies: 0,
     ...rest,
-  } as unknown as PortalItem;
+  } as unknown as HomeworkItem;
 }
+
+const at = (day: number, hour = 8) => new Date(2026, 10, day, hour);
+const ids = (items: readonly HomeworkItem[]) => items.map((i) => i.studentAssignmentId);
+const lesson = (name: string): Lesson => ({ kind: "lesson", name, isSubject: true, starts: 470, ends: 510, teachers: [] });
 
 function day(date: string, over: Partial<MonthDay> = {}): MonthDay {
   return { date, dayType: "working", label: null, enrolled: true, status: null, ...over };
@@ -47,221 +56,141 @@ describe("days", () => {
   });
 
   it("takes a day the school has not filled in as school, except Sunday", () => {
-    expect(dayKind(undefined, "2026-11-17")).toBe("school");
+    expect(dayKind(undefined, TOMORROW)).toBe("school");
     expect(dayKind(undefined, "2026-11-22")).toBe("weekend");
     expect(dayKind({ dayType: "working" }, "2026-11-22")).toBe("school");
   });
 
   it("finds the next school day past a holiday and a Sunday", () => {
-    const sat = "2026-11-21";
-    const ahead = lookAhead([day("2026-11-22", { dayType: "weekend" }), day("2026-11-23", { dayType: "holiday", label: "Founder's Day" })], sat);
+    const ahead = lookAhead([day("2026-11-22", { dayType: "weekend" }), day("2026-11-23", { dayType: "holiday", label: "Founder's Day" })], "2026-11-21");
     expect(ahead.tomorrow).toEqual({ date: "2026-11-22", kind: "weekend", label: null });
     expect(ahead.next).toEqual({ date: "2026-11-24", kind: "school", daysAway: 3 });
+    expect(aimOf(ahead)).toBe("day");
   });
 
-  it("keeps the holiday's name for tomorrow", () => {
-    const ahead = lookAhead([day("2026-11-17", { dayType: "holiday", label: "Founder's Day" })], TODAY);
-    expect(ahead.tomorrow.label).toBe("Founder's Day");
-    expect(ahead.next?.daysAway).toBe(2);
-  });
-
-  it("has no next school day in a long break", () => {
-    const days = Array.from({ length: 12 }, (_, i) => day(addDays(TODAY, i + 1), { dayType: "holiday" }));
-    expect(lookAhead(days, TODAY).next).toBeNull();
+  it("calls a longer break holidays", () => {
+    const off = (n: number) => Array.from({ length: n }, (_, i) => day(addDays(TODAY, i + 1), { dayType: "holiday" }));
+    expect(aimOf(lookAhead(off(4), TODAY))).toBe("holidays");
+    expect(aimOf(lookAhead(off(12), TODAY))).toBe("holidays");
   });
 });
 
-describe("tonightPlan", () => {
-  const until = "2026-11-17";
+describe("which page opens", () => {
+  const school = { starts: 470, ends: 810 };
+  const clock = (h: number, m = 0) => new Date(2026, 10, 16, h, m);
 
-  it("lists work due by the next school day and leaves later work out", () => {
-    const plan = tonightPlan(
-      [item({ id: "tomorrow" }), item({ id: "friday", dueAt: new Date(2026, 10, 20, 8) })],
-      NOW,
-      until,
-      new Set(),
-    );
-    expect(plan.work.map((r) => r.item.studentAssignmentId)).toEqual(["tomorrow"]);
-    expect(plan).toMatchObject({ total: 1, left: 1 });
+  it("reads the time against the day's bells, or usual hours without a timetable", () => {
+    expect(phaseOf(school, clock(7, 49))).toBe("before");
+    expect(phaseOf(school, clock(7, 50))).toBe("during");
+    expect(phaseOf(school, clock(13, 30))).toBe("after");
+    expect(phaseOf(undefined, clock(13, 30))).toBe("during");
+    expect(clockAt(470)).toBe("07:50");
   });
 
-  it("keeps work finished for those days as done, and drops older finished work", () => {
-    const plan = tonightPlan(
+  it("is today until school ends, then the next day", () => {
+    const opens = (phase: "before" | "during" | "after", status: MonthDay["status"] = null) => homePages({ schoolToday: true, phase, status }).opens;
+    expect([opens("before"), opens("during"), opens("after")]).toEqual(["today", "today", "ahead"]);
+    expect(opens("after", "present")).toBe("ahead");
+    expect(opens("after", "absent")).toBe("today");
+  });
+
+  it("has only the next school day on a day off", () => {
+    expect(homePages({ schoolToday: false, phase: "during", status: null })).toEqual({ pages: ["ahead"], opens: "ahead" });
+  });
+});
+
+describe("what the top says", () => {
+  const today = (over: Partial<Parameters<typeof todayHead>[0]>) => todayHead({ status: null, phase: "during", school: { starts: 470 }, paper: false, ...over });
+
+  it("puts an absence before everything, even an exam", () => {
+    expect(today({ status: "absent", paper: true }).kind).toBe("absent");
+    expect(today({ status: "on_leave" }).kind).toBe("leave");
+    expect(today({ paper: true }).kind).toBe("exam");
+  });
+
+  it("follows the day", () => {
+    expect(today({ phase: "before" })).toEqual({ kind: "starts", at: 470 });
+    expect(today({})).toEqual({ kind: "inSchool", status: "not_marked" });
+    expect(today({ status: "late" })).toEqual({ kind: "inSchool", status: "late" });
+    expect(today({ phase: "after", status: "present" })).toEqual({ kind: "came", status: "present" });
+    expect(today({ phase: "after" }).kind).toBe("over");
+  });
+
+  it("never claims a time it does not know", () => {
+    expect(today({ school: undefined, phase: "before" }).kind).toBe("plain");
+    expect(today({ school: undefined, status: "present" })).toEqual({ kind: "came", status: "present" });
+  });
+
+  it("says what is left for the next day", () => {
+    const ahead = (left: number, total: number, over = {}) => aheadHead({ aim: "day", paper: false, needs: { left, total }, ...over });
+    expect(ahead(3, 4)).toEqual({ kind: "todo", count: 3 });
+    expect(ahead(0, 4).kind).toBe("ready");
+    expect(ahead(0, 0).kind).toBe("free");
+    expect(ahead(3, 4, { paper: true }).kind).toBe("exam");
+    expect(ahead(3, 4, { aim: "holidays" }).kind).toBe("holidays");
+  });
+});
+
+describe("what a day needs", () => {
+  it("takes the days up to the next school day, and late or returned work", () => {
+    const needs = needsFor(
       [
-        item({ id: "open" }),
+        item({ id: "tomorrow" }),
+        item({ id: "later", dueAt: at(20) }),
+        item({ id: "late", dueAt: at(12) }),
+        item({ id: "back", dueAt: at(13), word: "redo" }),
+        item({ id: "history", dueAt: at(12), word: "sent" }),
+        item({ id: "missed", dueAt: at(12), word: "missed" }),
         item({ id: "sent", word: "sent" }),
-        item({ id: "old", word: "checked", dueAt: new Date(2026, 10, 13, 8) }),
       ],
+      TOMORROW,
+      TOMORROW,
       NOW,
-      until,
-      new Set(),
     );
-    expect(plan.work.map((r) => [r.item.studentAssignmentId, r.done])).toEqual([
-      ["open", false],
-      ["sent", true],
-    ]);
-    expect(plan).toMatchObject({ total: 2, left: 1 });
+    expect(ids(needs.work)).toEqual(["back", "late", "tomorrow", "sent"]);
+    expect(needs).toMatchObject({ total: 4, left: 3 });
   });
 
-  it("still shows open work that is past due", () => {
-    const plan = tonightPlan([item({ id: "late", dueAt: new Date(2026, 10, 15, 8) })], NOW, until, new Set());
-    expect(plan.left).toBe(1);
+  it("does not count this morning's work as tomorrow's before it is due", () => {
+    const morning = new Date(2026, 10, 16, 7, 0);
+    const items = [item({ id: "due today", dueAt: at(16, 9) })];
+    expect(needsFor(items, TOMORROW, TOMORROW, morning).total).toBe(0);
+    expect(needsFor(items, TODAY, TODAY, morning).total).toBe(1);
   });
 
-  it("puts bring-to-class work in the bag, ticked only on the phone", () => {
-    const items = [item({ id: "chart", comesBack: "brought" }), item({ id: "sum" })];
-    const before = tonightPlan(items, NOW, until, new Set());
-    expect(before.work.map((r) => r.item.studentAssignmentId)).toEqual(["sum"]);
-    expect(before.bag.map((r) => [r.item.studentAssignmentId, r.done, r.action])).toEqual([["chart", false, "local"]]);
-    expect(tonightPlan(items, NOW, until, new Set(["chart"])).bagLeft).toBe(0);
-  });
-
-  it("uses a phone tick for homework that sends nothing back", () => {
-    const items = [item({ id: "practice", comesBack: "none" })];
-    expect(tonightPlan(items, NOW, until, new Set()).left).toBe(1);
-    expect(tonightPlan(items, NOW, until, new Set(["practice"])).left).toBe(0);
-  });
-
-  it("picks the action from what comes back", () => {
-    const plan = tonightPlan(
-      [item({ id: "a", comesBack: "tick" }), item({ id: "b", kind: "quiz" }), item({ id: "c" })],
-      NOW,
-      until,
-      new Set(),
-    );
-    expect(Object.fromEntries(plan.work.map((r) => [r.item.studentAssignmentId, r.action]))).toEqual({
-      a: "tick",
-      b: "quiz",
-      c: "send",
-    });
-  });
-
-  it("keeps a finished row in its place", () => {
-    const plan = tonightPlan(
-      [item({ id: "first", word: "sent" }), item({ id: "second", dueAt: new Date(2026, 10, 17, 9) })],
-      NOW,
-      until,
-      new Set(),
-    );
-    expect(plan.work.map((r) => r.item.studentAssignmentId)).toEqual(["first", "second"]);
-  });
-
-  it("puts a redo first and adds up the minutes left", () => {
-    const plan = tonightPlan(
-      [
-        item({ id: "a", estimatedMinutes: 20 }),
-        item({ id: "redo", word: "redo", estimatedMinutes: 10, dueAt: new Date(2026, 10, 17, 9) }),
-        item({ id: "sent", word: "sent", estimatedMinutes: 30 }),
-      ],
-      NOW,
-      until,
-      new Set(),
-    );
-    expect(plan.work[0]?.item.studentAssignmentId).toBe("redo");
-    expect(plan.minutes).toBe(30);
-    expect(plan.hasRedo).toBe(true);
-  });
-
-  it("skips missed and over work", () => {
-    expect(tonightPlan([item({ id: "m", word: "missed" }), item({ id: "o", word: "over" })], NOW, until, new Set()).total).toBe(0);
+  it("keeps things to bring apart, done once ticked", () => {
+    const needs = needsFor([item({ id: "chart", comesBack: "brought", ready: true }), item({ id: "atlas", comesBack: "brought" })], TOMORROW, TOMORROW, NOW);
+    expect(ids(needs.bring)).toEqual(["chart", "atlas"]);
+    expect(needs).toMatchObject({ work: [], total: 2, left: 1 });
   });
 });
 
-describe("subjectsDue", () => {
-  it("names each subject once, in due order", () => {
-    const items = [
-      item({ id: "a", subjectName: "English", dueAt: new Date(2026, 10, 17, 10) }),
-      item({ id: "b", subjectName: "Maths", dueAt: new Date(2026, 10, 17, 8) }),
-      item({ id: "c", subjectName: "Maths", dueAt: new Date(2026, 10, 17, 9) }),
-      item({ id: "d", subjectName: "Hindi", dueAt: new Date(2026, 10, 18, 9) }),
-    ];
-    expect(subjectsDue(items, "2026-11-17")).toEqual(["Maths", "English"]);
+describe("a lesson's homework", () => {
+  const quiz = item({ id: "quiz", kind: "quiz" });
+  const map = item({ id: "map", subjectName: "History", givenAt: at(16, 11), dueAt: at(21) });
+
+  it("is what is due that day, or was given today", () => {
+    expect(ids(homeworkOf([quiz, map], lesson("maths "), TOMORROW, TODAY))).toEqual(["quiz"]);
+    expect(ids(homeworkOf([quiz, map], lesson("History"), TODAY, TODAY))).toEqual(["map"]);
+    expect(homeworkOf([quiz, map], lesson("History"), TOMORROW, TODAY)).toEqual([]);
+    expect(ids(givenOn([quiz, map], TODAY))).toEqual(["map"]);
+  });
+
+  it("tags a class test first, then a quiz still to do", () => {
+    expect(lessonTag([quiz], ["Maths"], lesson("Maths"), TOMORROW)).toBe("test");
+    expect(lessonTag([quiz], [], lesson("Maths"), TOMORROW)).toBe("quiz");
+    expect(lessonTag([item({ id: "q", kind: "quiz", word: "checked" })], [], lesson("Maths"), TOMORROW)).toBeNull();
   });
 });
 
-describe("today", () => {
-  it("reads today's mark, a day off, or nothing yet", () => {
-    expect(todayAttendance([day(TODAY, { status: "present" })], TODAY)).toEqual({ kind: "status", status: "present" });
-    expect(todayAttendance([day(TODAY, { dayType: "holiday", label: "Diwali" })], TODAY)).toEqual({
-      kind: "off",
-      day: "holiday",
-      label: "Diwali",
-    });
-    expect(todayAttendance([day(TODAY)], TODAY)).toEqual({ kind: "none" });
-    expect(todayAttendance([], TODAY)).toEqual({ kind: "none" });
+describe("news and the record", () => {
+  it("skips homework already on the page", () => {
+    const items = [item({ id: "old", isNew: true, dueAt: at(10) }), item({ id: "new", newReplies: 1, dueAt: at(12) }), item({ id: "shown", isNew: true }), item({ id: "quiet" })];
+    expect(ids(newsFrom(items, new Set(["shown"])))).toEqual(["new", "old"]);
   });
 
-  it("tells given today, came back, and replies apart", () => {
-    const story = todayStory(
-      [
-        item({ id: "given", givenAt: new Date(2026, 10, 16, 11) }),
-        item({ id: "back", word: "checked", isNew: true, newReplies: 1 }),
-        item({ id: "reply", newReplies: 2 }),
-        item({ id: "quiet" }),
-      ],
-      NOW,
-    );
-    expect(story.given.map((i) => i.studentAssignmentId)).toEqual(["given"]);
-    expect(story.back.map((i) => i.studentAssignmentId)).toEqual(["back"]);
-    expect(story.replies.map((i) => i.studentAssignmentId)).toEqual(["reply"]);
-  });
-});
-
-describe("bookieSays", () => {
-  const tomorrowSchool = lookAhead([], TODAY);
-  const base = {
-    ahead: tomorrowSchool,
-    examSubject: null,
-    exam: { on: false, inDays: null },
-    absentToday: false,
-  };
-  const plan = (over: Partial<Parameters<typeof bookieSays>[0]["plan"]>) => ({
-    total: 3,
-    left: 3,
-    bagLeft: 0,
-    bagTotal: 0,
-    hasRedo: false,
-    ...over,
-  });
-
-  it("counts down as the work gets done", () => {
-    expect(bookieSays({ ...base, plan: plan({}) })).toEqual({ mood: "calm", line: "things", count: 3 });
-    expect(bookieSays({ ...base, plan: plan({ left: 2 }) })).toEqual({ mood: "calm", line: "goodStart", count: 2 });
-    expect(bookieSays({ ...base, plan: plan({ left: 1 }) })).toEqual({ mood: "happy", line: "oneMore" });
-  });
-
-  it("asks for the bag, then cheers when both are done", () => {
-    expect(bookieSays({ ...base, plan: plan({ left: 0, bagLeft: 2, bagTotal: 2 }) })).toEqual({
-      mood: "happy",
-      line: "bagNext",
-      count: 2,
-    });
-    expect(bookieSays({ ...base, plan: plan({ left: 0, bagTotal: 2 }) })).toEqual({ mood: "cheer", line: "allSetTomorrow" });
-  });
-
-  it("puts an exam on the next school day first while work is left", () => {
-    expect(bookieSays({ ...base, examSubject: "Maths", plan: plan({}) })).toEqual({
-      mood: "focus",
-      line: "examTomorrow",
-      subject: "Maths",
-    });
-    expect(bookieSays({ ...base, examSubject: "Maths", plan: plan({ left: 0 }) }).mood).toBe("cheer");
-  });
-
-  it("worries about a redo and about a missed day", () => {
-    expect(bookieSays({ ...base, plan: plan({ hasRedo: true }) }).line).toBe("redo");
-    expect(bookieSays({ ...base, absentToday: true, plan: plan({}) }).line).toBe("missedToday");
-  });
-
-  it("on a quiet night talks about exams, a day off, or nothing", () => {
-    const quiet = plan({ total: 0, left: 0 });
-    expect(bookieSays({ ...base, plan: quiet })).toEqual({ mood: "happy", line: "nothing" });
-    expect(bookieSays({ ...base, plan: quiet, exam: { on: false, inDays: 4 } })).toEqual({
-      mood: "focus",
-      line: "examsSoon",
-      count: 4,
-    });
-    const holiday = lookAhead([day("2026-11-17", { dayType: "holiday" })], TODAY);
-    expect(bookieSays({ ...base, ahead: holiday, plan: quiet })).toEqual({ mood: "sleepy", line: "noSchool" });
+  it("counts homework that is over", () => {
+    const items = [item({ id: "a", dueAt: at(10), word: "checked" }), item({ id: "b", dueAt: at(11), word: "missed" }), item({ id: "c", dueAt: at(12), word: "over" }), item({ id: "d" })];
+    expect(homeworkRecord(items, TODAY)).toEqual({ done: 1, of: 2 });
   });
 });

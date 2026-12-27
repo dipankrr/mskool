@@ -1,13 +1,14 @@
+import type { inferRouterOutputs } from "@trpc/server";
+import type { AppRouter } from "@repo/trpc";
+
 import type { MonthDay } from "./attendance";
 import { addDays, isoOf } from "./days";
-import { isOpen } from "./homework";
-import type { PortalItem } from "./homework";
+import { dueDay, isOpen } from "./homework";
+import type { HomeworkItem } from "./homework";
 
 /**
- * The rules behind family Home, the evening loop: what counts as tonight's
- * work, what goes in the bag, what the next school day is, what happened
- * today, and the one line Bookie says. Pure, so they are tested without a
- * screen.
+ * The rules behind family Home: which day it is about, the one thing the top
+ * says, and what that day needs. Pure, so they are tested without a screen.
  */
 
 // ---------------------------------------------------------------------------
@@ -75,205 +76,157 @@ export function lookAhead(days: readonly MonthDay[], today: string): Ahead {
   };
 }
 
+/** A break this long is a holiday, not a weekend: Home stops getting ready for the next day. */
+const LONG_BREAK = 4;
+
+export type Aim = "holidays" | "day";
+
+/** What the page about the days to come is for. */
+export function aimOf(ahead: Ahead): Aim {
+  return ahead.next && ahead.next.daysAway < LONG_BREAK ? "day" : "holidays";
+}
+
 // ---------------------------------------------------------------------------
-// Tonight and the bag
+// Classes
 // ---------------------------------------------------------------------------
 
-/** How a row gets finished from Home. */
-export type TonightAction =
-  /** Ticked on the server, right on Home. */
-  | "tick"
-  /** Nothing goes back to the teacher: a tick kept on this phone only. */
-  | "local"
-  /** Opens its own page: photos or typed work. */
-  | "send"
-  | "quiz";
+export type Timetable = inferRouterOutputs<AppRouter>["portalTimetable"]["days"];
+export type ClassDay = Timetable["days"][number];
+export type ClassRow = ClassDay["rows"][number];
+export type Lesson = Extract<ClassRow, { kind: "lesson" }>;
 
-export type TonightRow = { item: PortalItem; done: boolean; action: TonightAction };
+export const minutesNow = (now: Date) => now.getHours() * 60 + now.getMinutes();
+/** 470 → "07:50", as the formatters take it. */
+export const clockAt = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
-export type TonightPlan = {
-  work: TonightRow[];
-  bag: TonightRow[];
+/** Used only to choose what to open with when the school has no timetable; never shown. */
+const USUAL = { starts: 8 * 60, ends: 14 * 60 };
+
+export type Phase = "before" | "during" | "after";
+
+export function phaseOf(day: Pick<ClassDay, "starts" | "ends"> | undefined, now: Date): Phase {
+  const { starts, ends } = day ?? USUAL;
+  const at = minutesNow(now);
+  return at < starts ? "before" : at < ends ? "during" : "after";
+}
+
+// ---------------------------------------------------------------------------
+// Which page
+// ---------------------------------------------------------------------------
+
+export type HomePage = "today" | "ahead";
+export type DayStatus = NonNullable<MonthDay["status"]>;
+
+/**
+ * The pages there are, and the one Home opens with. A day off has nothing to
+ * say about today, so it goes straight to the next school day. A child who is
+ * away today opens on today: that is the news.
+ */
+export function homePages(input: { schoolToday: boolean; phase: Phase; status: DayStatus | null }): { pages: HomePage[]; opens: HomePage } {
+  if (!input.schoolToday) return { pages: ["ahead"], opens: "ahead" };
+  const away = input.status === "absent" || input.status === "on_leave";
+  return { pages: ["today", "ahead"], opens: away || input.phase !== "after" ? "today" : "ahead" };
+}
+
+// ---------------------------------------------------------------------------
+// The one thing the top says
+// ---------------------------------------------------------------------------
+
+export type TodayHead =
+  | { kind: "absent" }
+  | { kind: "leave" }
+  | { kind: "exam" }
+  | { kind: "starts"; at: number }
+  | { kind: "inSchool"; status: DayStatus }
+  | { kind: "came"; status: "present" | "late" | "half_day" }
+  /** School is over and nobody marked attendance. */
+  | { kind: "over" }
+  /** No timetable and no mark: only the day's name is known. */
+  | { kind: "plain" };
+
+export function todayHead(input: { status: DayStatus | null; phase: Phase; school: Pick<ClassDay, "starts"> | undefined; paper: boolean }): TodayHead {
+  const status = input.status ?? "not_marked";
+  if (status === "absent") return { kind: "absent" };
+  if (status === "on_leave") return { kind: "leave" };
+  if (input.paper) return { kind: "exam" };
+  if (input.school && input.phase === "before" && status === "not_marked") return { kind: "starts", at: input.school.starts };
+  if (input.school && input.phase === "during") return { kind: "inSchool", status };
+  if (status !== "not_marked") return { kind: "came", status };
+  return { kind: input.school ? "over" : "plain" };
+}
+
+export type AheadHead = { kind: "holidays" } | { kind: "exam" } | { kind: "todo"; count: number } | { kind: "ready" } | { kind: "free" };
+
+export function aheadHead(input: { aim: Aim; paper: boolean; needs: Pick<Needs, "left" | "total"> }): AheadHead {
+  if (input.aim === "holidays") return { kind: "holidays" };
+  if (input.paper) return { kind: "exam" };
+  if (input.needs.left > 0) return { kind: "todo", count: input.needs.left };
+  return { kind: input.needs.total > 0 ? "ready" : "free" };
+}
+
+// ---------------------------------------------------------------------------
+// What a day needs
+// ---------------------------------------------------------------------------
+
+/** Homework as Home counts it: finished, or ticked on this phone when nothing goes to the teacher. */
+export const isDone = (item: HomeworkItem) => item.ready === true || !isOpen(item);
+
+export type Needs = {
+  work: HomeworkItem[];
+  /** Work that is carried to class and handed over there. */
+  bring: HomeworkItem[];
   total: number;
   left: number;
-  bagLeft: number;
-  /** The teachers' estimates for the work still left, added up. */
-  minutes: number;
-  /** Something was sent back to redo. */
-  hasRedo: boolean;
 };
 
-function actionOf(item: PortalItem): TonightAction {
-  if (item.comesBack === "tick") return "tick";
-  if (item.comesBack === "brought" || item.comesBack === "none") return "local";
-  if (item.comesBack === "questions" || item.kind === "quiz") return "quiz";
-  return "send";
-}
+const byDue = (a: HomeworkItem, b: HomeworkItem) => Number(b.word === "redo") - Number(a.word === "redo") || new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
 
 /**
- * Tonight: everything due by the end of the next school day (`until`), so a
- * Saturday evening already shows Monday's work. Work finished for those days
- * stays on the list as done, in its place (a ticked row must not jump away
- * from the finger), so the count means something. Things to carry to
- * class go to the bag instead of the work list.
- *
- * `localTicks` are the phone-only ticks: bag items, and homework that sends
- * nothing back.
+ * What is due from one day to another, both included: a Saturday evening asks
+ * for Sunday to Monday. Work still open that was due by `cutoff` (late, or
+ * sent back) is needed too; what was finished for an earlier day is history.
  */
-export function tonightPlan(
-  items: readonly PortalItem[],
-  now: Date,
-  until: string,
-  localTicks: ReadonlySet<string>,
-): TonightPlan {
-  const today = isoOf(now);
-  const rows: TonightRow[] = [];
-  for (const item of items) {
-    if (item.word === "missed" || item.word === "over") continue;
-    const dueDay = isoOf(new Date(item.dueAt));
-    if (dueDay > until) continue;
-    const open = isOpen(item);
-    // Finished work for a day already gone is history, not tonight.
-    if (!open && dueDay < today) continue;
-    const action = actionOf(item);
-    const done = action === "local" && open ? localTicks.has(item.studentAssignmentId) : !open;
-    rows.push({ item, done, action });
-  }
-  rows.sort(
-    (a, b) =>
-      Number(b.item.word === "redo") - Number(a.item.word === "redo") ||
-      new Date(a.item.dueAt).getTime() - new Date(b.item.dueAt).getTime(),
-  );
-  const work = rows.filter((r) => r.item.comesBack !== "brought");
-  const bag = rows.filter((r) => r.item.comesBack === "brought");
-  const leftRows = work.filter((r) => !r.done);
-  return {
-    work,
-    bag,
-    total: work.length,
-    left: leftRows.length,
-    bagLeft: bag.filter((r) => !r.done).length,
-    minutes: leftRows.reduce((sum, r) => sum + (r.item.estimatedMinutes ?? 0), 0),
-    hasRedo: leftRows.some((r) => r.item.word === "redo"),
-  };
+export function needsFor(items: readonly HomeworkItem[], from: string, until: string, cutoff: Date): Needs {
+  const all = items
+    .filter((item) => item.word !== "missed" && item.word !== "over")
+    .filter((item) => {
+      const day = dueDay(item);
+      return (from <= day && day <= until) || (!isDone(item) && new Date(item.dueAt).getTime() <= cutoff.getTime());
+    })
+    .sort(byDue);
+  const bring = all.filter((item) => item.comesBack === "brought");
+  return { work: all.filter((item) => item.comesBack !== "brought"), bring, total: all.length, left: all.filter((item) => !isDone(item)).length };
 }
 
-/** Subjects with something due on `date`, in due order, each once. */
-export function subjectsDue(items: readonly PortalItem[], date: string): string[] {
-  const seen = new Set<string>();
-  [...items]
-    .filter((i) => i.word !== "missed" && i.word !== "over" && isoOf(new Date(i.dueAt)) === date)
-    .sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime())
-    .forEach((i) => seen.add(i.subjectName));
-  return [...seen];
+/** Homework given on a day, oldest first. */
+export function givenOn(items: readonly HomeworkItem[], iso: string): HomeworkItem[] {
+  return items
+    .filter((item) => isoOf(new Date(item.givenAt)) === iso)
+    .sort((a, b) => new Date(a.givenAt).getTime() - new Date(b.givenAt).getTime());
 }
 
-// ---------------------------------------------------------------------------
-// Today at school
-// ---------------------------------------------------------------------------
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-export type TodayAttendance =
-  | { kind: "status"; status: NonNullable<MonthDay["status"]> }
-  | { kind: "off"; day: "holiday" | "weekend"; label: string | null }
-  | { kind: "none" };
-
-/** Today's line on the timeline: the mark, or why there is none. */
-export function todayAttendance(days: readonly MonthDay[], today: string): TodayAttendance {
-  const info = days.find((d) => d.date === today);
-  const kind = dayKind(info, today);
-  if (isOff(kind)) return { kind: "off", day: kind as "holiday" | "weekend", label: info?.label ?? null };
-  if (!info || !info.enrolled || info.status === null) return { kind: "none" };
-  return { kind: "status", status: info.status };
+/** A lesson's own homework: due that day, or given in it when the day is today. */
+export function homeworkOf(items: readonly HomeworkItem[], lesson: Lesson, iso: string, today: string): HomeworkItem[] {
+  return items.filter((item) => sameName(item.subjectName, lesson.name) && (dueDay(item) === iso || (iso === today && isoOf(new Date(item.givenAt)) === today)));
 }
 
-export type TodayStory = {
-  /** Homework given today, oldest first. */
-  given: PortalItem[];
-  /** Results and send-backs not opened yet. */
-  back: PortalItem[];
-  /** Homework with teacher messages not read yet (and nothing else new). */
-  replies: PortalItem[];
-};
-
-export function todayStory(items: readonly PortalItem[], now: Date): TodayStory {
-  const today = isoOf(now);
-  const back = items.filter((i) => i.isNew);
-  const backIds = new Set(back.map((i) => i.studentAssignmentId));
-  return {
-    given: items
-      .filter((i) => isoOf(new Date(i.givenAt)) === today)
-      .sort((a, b) => new Date(a.givenAt).getTime() - new Date(b.givenAt).getTime()),
-    back,
-    replies: items.filter((i) => i.newReplies > 0 && !backIds.has(i.studentAssignmentId)),
-  };
+/** The word a lesson carries that day: a class test, or a quiz still to do for it. */
+export function lessonTag(items: readonly HomeworkItem[], tests: readonly string[], lesson: Lesson, iso: string): "test" | "quiz" | null {
+  if (tests.some((name) => sameName(name, lesson.name))) return "test";
+  return items.some((item) => item.kind === "quiz" && !isDone(item) && dueDay(item) === iso && sameName(item.subjectName, lesson.name)) ? "quiz" : null;
 }
 
-// ---------------------------------------------------------------------------
-// Bookie
-// ---------------------------------------------------------------------------
+/** Results and messages not opened yet, newest due first; homework already on the page is not said twice. */
+export function newsFrom(items: readonly HomeworkItem[], shown: ReadonlySet<string>): HomeworkItem[] {
+  return items
+    .filter((item) => (item.isNew || item.newReplies > 0) && !shown.has(item.studentAssignmentId))
+    .sort((a, b) => new Date(b.dueAt).getTime() - new Date(a.dueAt).getTime());
+}
 
-export type BookieMoodName = "calm" | "happy" | "cheer" | "worried" | "focus" | "sleepy";
-
-export type BookieLineKey =
-  | "allSet"
-  | "allSetTomorrow"
-  | "bagNext"
-  | "packBag"
-  | "examTomorrow"
-  | "examNext"
-  | "redo"
-  | "missedToday"
-  | "noSchool"
-  | "things"
-  | "oneMore"
-  | "goodStart"
-  | "examsOn"
-  | "examsSoon"
-  | "nothing";
-
-export type BookieSays = {
-  mood: BookieMoodName;
-  line: BookieLineKey;
-  count?: number;
-  subject?: string;
-};
-
-/**
- * Bookie's one line: the most pressing thing wins. An exam on the next school
- * day beats everything while there is work left; a finished list and a packed
- * bag is the cheer.
- */
-export function bookieSays(input: {
-  plan: Pick<TonightPlan, "total" | "left" | "bagLeft" | "hasRedo"> & { bagTotal: number };
-  ahead: Ahead | null;
-  /** The subject of the first paper on the next school day, if any. */
-  examSubject: string | null;
-  /** An exam is running, or days until the next one starts (within a week). */
-  exam: { on: boolean; inDays: number | null };
-  absentToday: boolean;
-}): BookieSays {
-  const { plan, ahead, examSubject, exam, absentToday } = input;
-  const nextIsTomorrow = ahead?.next?.daysAway === 1;
-  const hasAnything = plan.total > 0 || plan.bagTotal > 0;
-
-  if (hasAnything && plan.left === 0 && plan.bagLeft === 0) {
-    return { mood: "cheer", line: nextIsTomorrow ? "allSetTomorrow" : "allSet" };
-  }
-  if (examSubject !== null) {
-    return { mood: "focus", line: nextIsTomorrow ? "examTomorrow" : "examNext", subject: examSubject };
-  }
-  if (plan.total > 0 && plan.left === 0) return { mood: "happy", line: "bagNext", count: plan.bagLeft };
-  if (plan.hasRedo) return { mood: "worried", line: "redo" };
-  if (plan.left > 0) {
-    if (absentToday && plan.left === plan.total) return { mood: "worried", line: "missedToday" };
-    if (plan.left === plan.total) return { mood: "calm", line: "things", count: plan.left };
-    if (plan.left === 1) return { mood: "happy", line: "oneMore" };
-    return { mood: "calm", line: "goodStart", count: plan.left };
-  }
-  if (plan.bagLeft > 0) return { mood: "calm", line: "packBag", count: plan.bagLeft };
-  // Nothing to do tonight.
-  if (exam.on) return { mood: "focus", line: "examsOn" };
-  if (exam.inDays !== null && exam.inDays <= 7) return { mood: "focus", line: "examsSoon", count: exam.inDays };
-  if (ahead && isOff(ahead.tomorrow.kind)) return { mood: "sleepy", line: "noSchool" };
-  return { mood: "happy", line: "nothing" };
+/** Homework of the session that is over, and how much of it was done. */
+export function homeworkRecord(items: readonly HomeworkItem[], today: string): { done: number; of: number } {
+  const over = items.filter((item) => dueDay(item) < today && item.word !== "over");
+  return { done: over.filter((item) => isDone(item) && item.word !== "missed").length, of: over.length };
 }

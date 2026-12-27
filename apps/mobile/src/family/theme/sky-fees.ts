@@ -15,7 +15,7 @@ export const skyFees = {
   paid: { paper: "#FFFFFF", ink: "#0C7A4B" },
 
   /** The page from a calendar, on the sky. */
-  page: { paper: ["#FFFFFF", "#F1F4FA"], head: "#FFC531", headInk: "#6B4300", shade: "rgba(11, 16, 48, 0.2)", alert: "#DD3F2B" },
+  page: { paper: ["#FFFFFF", "#F1F4FA"], head: "#FFC531", headInk: "#6B4300", shade: "rgba(11, 16, 48, 0.2)", alert: "#DD3F2B", good: "#1FA060" },
 
   /** What the small drawings are made of. */
   draw: {

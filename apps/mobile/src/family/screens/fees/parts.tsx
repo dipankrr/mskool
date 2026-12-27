@@ -45,7 +45,7 @@ export function FeesHero({ top, session, replayKey }: { top: FeesTop; session: s
   const { t, format, date, month } = useFeeWords();
   const { sky } = useFamilyTheme();
 
-  const page = (iso: string, alert = false) => <DuePage month={format.month(iso, "short").toUpperCase()} day={format.day(iso)} alert={alert} />;
+  const page = (iso: string, alert = false) => <DuePage month={format.month(iso, "short").toUpperCase()} day={format.day(iso)} mark={alert ? "late" : undefined} />;
 
   let word = "";
   let note = "";

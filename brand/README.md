@@ -38,7 +38,7 @@ All written to `apps/mobile/assets/images/`:
 | `app-icon.svg`, layers `background` + `doodles` | `android-icon-background.png` |
 | `app-icon.svg`, every other layer | `android-icon-foreground.png`, shrunk to fit Android's safe circle |
 | `bookie/bookie-mono.svg` | `android-icon-monochrome.png` |
-| `bookie/mascot.svg` | `splash-icon.png` |
+| `bookie/mascot.svg` | `splash-icon.png`, `bookie.png` (family Home) |
 
 ## Common changes
 
