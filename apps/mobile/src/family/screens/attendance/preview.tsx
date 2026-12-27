@@ -128,10 +128,10 @@ function Preview({ params }: { params: Params }) {
           onPress={() => undefined}
           items={[
             { key: "home", label: "Home", icon: "home" },
-            { key: "attendance", label: "Attendance", icon: "attendance" },
             { key: "homework", label: "Homework", icon: "homework" },
-            { key: "fees", label: "Fees", icon: "fees" },
+            { key: "attendance", label: "Attendance", icon: "attendance" },
             { key: "exams", label: "Exams", icon: "exams" },
+            { key: "fees", label: "Fees", icon: "fees" },
           ]}
         />
       </View>
