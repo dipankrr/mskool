@@ -16,7 +16,7 @@ import {
   wholeInsideAway,
 } from "./fees-maths";
 import { moneySave } from "./fees-guard";
-import { assertSessionOpen, awayNow, billedFromPlan, cancelIfStillAway, dueDateOnReturn, feesBillingService, lockDuesOf, lockFeeRecord } from "./fees-billing.service";
+import { assertSessionOpen, awayNow, billedFromPlan, cancelIfStillAway, cancelReopenedForTimeAway, dueDateOnReturn, feesBillingService, lockDuesOf, lockFeeRecord, undoAwayWriteOffs } from "./fees-billing.service";
 import { todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
 import { notificationService } from "./notify/notification.service";
@@ -1209,6 +1209,8 @@ export class FeesService {
           )
           .returning({ id: feeInstallments.id });
         await cancelIfStillAway(tx, assignment, back.map((d) => d.id));
+        // And the rest of a month written off when the service stopped.
+        await undoAwayWriteOffs(tx, assignment, subscription.subscribedFrom, input.feeHeadId);
         // Its dues now, not at the next sweep: the family may be at the counter.
         await feesBillingService.generateInstallments(scope, assignment.id, tx);
       }
@@ -1300,6 +1302,19 @@ export class FeesService {
               gt(feeInstallments.dueDate, todayInIst()),
             ),
           );
+        // Part of a later month already paid: the rest of it isn't owed.
+        const partPaid = await tx
+          .select({ id: feeInstallments.id })
+          .from(feeInstallments)
+          .where(
+            and(
+              eq(feeInstallments.studentFeeAssignmentId, assignment.id),
+              eq(feeInstallments.feeHeadId, subscription.feeHeadId),
+              eq(feeInstallments.paymentStatus, "partial"),
+              gt(feeInstallments.dueDate, todayInIst()),
+            ),
+          );
+        await cancelReopenedForTimeAway(tx, partPaid.map((d) => d.id));
       }
       return subscription;
     });

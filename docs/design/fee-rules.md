@@ -523,3 +523,20 @@ What it found, all needing two things to meet:
 
 Left as they are: a student away while prices are corrected keeps the old price on dues already made; it
 shows in the plan's list of old prices once they are back. Someone who has left gets no new dues.
+
+### Done early, undone late (2026-12-27)
+
+A second round of 1,033 mixes (`COMBO_ROUND=2`): one of two children has something done in the fourth
+month (paid, a cheque, the year paid ahead, a waiver, a cancelled due, a concession, marked new, moved
+plan) and undone in the ninth, with three other events between. Afterwards both must owe the same. It also
+adds back-dated payments and one month's price or date changed by hand. It found:
+
+- **Bus paid ahead, stopped, then refunded**: the refunded months were owed again. They are cancelled as
+  "service stopped", or the rest written off when only part went back.
+- **Service stopped with part of a later month paid**: the rest was still asked for. It is written off,
+  and owed again if the service is started again.
+- **Paid or waived, moved to another plan, then the cheque bounced (or it was refunded, or the waiver
+  undone)**: it came back at the old plan's price. It is the new plan's, as for any unpaid month.
+
+Known and left: a concession covers the fees there were when it was given (or when the student changed
+plan). A fee or month added to the plan later is asked for in full until another concession is given.

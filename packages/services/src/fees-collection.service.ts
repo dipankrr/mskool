@@ -2078,7 +2078,7 @@ export class FeesCollectionService {
       await this.postWaiver(tx, due, -(whole + forgiven), `Waiver undone: ${why}`, actorId);
       const away = await cancelReopenedForTimeAway(tx, [due.id]);
       if (away.size > 0) {
-        throw refuse("CONFLICT", "This isn't owed any more: the student was away for all of it, or has moved to another fee plan.");
+        throw refuse("CONFLICT", "This isn't owed any more: the student was away for all of it, stopped the service, or has moved to another fee plan.");
       }
       // A concession given while it was waived didn't reach it.
       if (due.studentFeeAssignmentId && !due.periodKey.startsWith("one:")) {

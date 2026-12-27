@@ -44,7 +44,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  *
  * On its own it runs the mixes that once found a mistake. `COMBO_ALL=1` runs
  * every mix (about 25 minutes in 3 lanes), `COMBO_SHARD=0/3` a part,
- * `COMBO_COUNT=100` a spread, `COMBO_ONLY=17` one.
+ * `COMBO_COUNT=100` a spread, `COMBO_ONLY=17` one. `COMBO_ROUND=2` picks the
+ * second round: something done early and undone late.
  */
 
 // ---------------------------------------------------------------------------
@@ -56,7 +57,19 @@ const EVENTS = [
   "moveNext", "moveWhole", "waive", "cancelDue", "oneOff", "newFlip", "percentOff", "flatOff", "voidOff", "busOn", "busOff",
   "priceUp", "priceUpCorrect", "dueDay", "dropMonth", "addFee", "lateRule",
 ] as const;
-type Event = (typeof EVENTS)[number];
+type Event = (typeof EVENTS)[number] | "periodPrice" | "periodDue" | "payBack";
+
+/**
+ * The second round: something done early and undone only after three other
+ * events. One child has it, its twin doesn't, and afterwards both must owe the
+ * same.
+ */
+const EVENTS2 = [...EVENTS, "periodPrice", "periodDue", "payBack"] as const;
+const LATE = [
+  "payReverse", "chequeBounce", "chequeCancel", "aheadReverse", "aheadRefund", "aheadRefundHalf",
+  "waive", "cancelDue", "percent", "flat", "newFlip", "move",
+] as const;
+type Late = (typeof LATE)[number];
 
 const PARTS = {
   calendar: ["apr", "jan", "midmonth", "jun", "tenMonths"],
@@ -79,8 +92,8 @@ const PARTS = {
   e2: EVENTS,
   e3: EVENTS,
 } as const;
-type Mix = { [K in keyof typeof PARTS]: (typeof PARTS)[K][number] };
-const NAMES = Object.keys(PARTS) as (keyof Mix)[];
+type Mix = Omit<{ [K in keyof typeof PARTS]: (typeof PARTS)[K][number] }, "e1" | "e2" | "e3"> & { e1: Event; e2: Event; e3: Event; undone?: Late };
+const PARTS2 = { ...PARTS, e1: EVENTS2, e2: EVENTS2, e3: EVENTS2, undone: LATE } as const;
 
 function dice(seed: number) {
   let a = seed >>> 0;
@@ -94,10 +107,11 @@ function dice(seed: number) {
 }
 
 /** Mixes in which every pair of values of every two parts appears. */
-function allPairs(seed: number): Mix[] {
+function allPairs(seed: number, parts: Record<string, readonly unknown[]>): Mix[] {
+  const names = Object.keys(parts);
   const rand = dice(seed);
   const id = (i: number, a: number, j: number, b: number) => (i < j ? `${i}.${a}|${j}.${b}` : `${j}.${b}|${i}.${a}`);
-  const sizes = NAMES.map((n) => PARTS[n].length);
+  const sizes = names.map((n) => parts[n]!.length);
   const left = new Set<string>();
   sizes.forEach((sa, i) => sizes.forEach((sb, j) => {
     if (i < j) for (let a = 0; a < sa; a++) for (let b = 0; b < sb; b++) left.add(id(i, a, j, b));
@@ -133,7 +147,7 @@ function allPairs(seed: number): Mix[] {
     best.forEach((a, i) => best.forEach((b, j) => { if (i < j) left.delete(id(i, a, j, b)); }));
     out.push(best);
   }
-  return out.map((row) => Object.fromEntries(NAMES.map((n, i) => [n, PARTS[n][row[i]!]])) as unknown as Mix);
+  return out.map((row) => Object.fromEntries(names.map((n, i) => [n, parts[n]![row[i]!]])) as unknown as Mix);
 }
 
 // ---------------------------------------------------------------------------
@@ -280,7 +294,7 @@ async function makeSchool(mix: Mix, upfront: boolean, admin: string) {
     await rule({ ...flat, grace: 0, value: 7_700, per: "fee", from: `${months[5]}-01` });
   }
   for (const p of plans) await feesBillingService.startBilling(scope, p.id, admin);
-  return { ...base, scope, yearId, cal, heads, plans, rules, rule, secs, classId: klass.id, first, admin, upfront, charged: [...charged], mix, tag, kids: [] as Kid[], dropped: undefined as string | undefined };
+  return { ...base, scope, yearId, cal, heads, plans, rules, rule, secs, classId: klass.id, first, admin, upfront, charged: [...charged], mix, tag, kids: [] as Kid[], dropped: undefined as string | undefined, edits: new Map<string, { amount?: number; due?: string }>() };
 }
 interface Rule { id: string; grace: number; kind: "flat" | "per_day" | "percentage"; value: number; cap: number | null; per: "fee" | "month"; from: string; to: string | null; plan: string | null; on: boolean }
 type School = Awaited<ReturnType<typeof makeSchool>>;
@@ -292,6 +306,8 @@ interface Kid {
   away: { from: string; to: string | null; why: "left" | "paused" }[]; leftNow: boolean; pausedNow: boolean;
   /** Which plan prices a period, by its first day. */
   spans: { plan: number; from: string | null }[];
+  /** Ever changed plan: what was paid then keeps that plan's price. */
+  moved: boolean;
   offs: { id: string; from: string; to: string | null; pct: number | null; flat: number; head: string | null; keys: string[]; live: boolean }[];
   bus: { id: string; from: string; live: boolean } | null; busKeys: string[];
   waived: string[]; cancelled: string[]; oneOffs: number;
@@ -338,12 +354,14 @@ function byHand(s: School, kid: Kid, ignoreAway = false): Map<string, { full: nu
           if ((span.from && p.start < span.from) || (until && p.start >= until)) continue;
           if (p.end < kid.from || isAway(p)) continue;
         }
-        let asked = fee.amount;
+        const edit = s.edits.get(`${span.plan}|${fee.head}|${p.key}`);
+        const full = edit?.amount ?? fee.amount;
+        let asked = full;
         if (kid.from > p.start) {
           if (fee.how === "monthly" && !s.mix.fullMonth) asked = Math.floor((asked * (days(kid.from, p.end) + 1)) / (days(p.start, p.end) + 1));
           if (fee.how === "quarterly" || fee.how === "half_yearly") asked = Math.floor((asked * p.months.filter((m) => m >= kid.from.slice(0, 7)).length) / p.months.length);
         }
-        out.set(`${fee.head}|${p.key}`, { full: fee.amount, asked, due: max(p.due, floor), head: fee.head, start: p.start, end: p.end });
+        out.set(`${fee.head}|${p.key}`, { full, asked, due: max(edit?.due ?? p.due, floor), head: fee.head, start: p.start, end: p.end });
       }
     }
   }
@@ -365,7 +383,7 @@ async function compare(s: School, kid: Kid, whole: boolean): Promise<string[]> {
   const want = byHand(s, kid);
   const rows = await rowsOf(kid);
   const seen = new Set<string>();
-  const moved = kid.spans.length > 1 || kid.spans[0]!.plan !== 0;
+  const moved = kid.moved;
   for (const d of rows) {
     if (d.periodKey.startsWith("one:")) continue;
     const key = nameOf(s, d);
@@ -459,12 +477,12 @@ async function pay(s: School, kid: Kid, choose: (d: Row) => number, extra: Recor
   const rows = await rowsOf(kid);
   const chosen = rows.filter(open).map((d) => ({ installmentId: d.id, amount: choose(d) })).filter((a) => a.amount > 0);
   if (chosen.length === 0) return null;
-  const by = lateByHand(s, kid, rows, new Set(chosen.map((a) => a.installmentId)), clock);
+  const by = lateByHand(s, kid, rows, new Set(chosen.map((a) => a.installmentId)), String(extra.paymentDate ?? clock));
   const p = await feesCollectionService.recordPayment(s.scope, {
     studentId: kid.id, academicYearId: s.yearId, paymentDate: min(clock, s.cal.end), paymentMode: "cash",
     allocations: chosen.map((a) => ({ ...a, amount: money(a.amount) })), ...extra,
   } as Parameters<typeof feesCollectionService.recordPayment>[1], s.admin);
-  if (paise(p.lateFeeAmount) !== by) throw new Error(`WRONG late fee ₹${p.lateFeeAmount} on ${clock}, by hand ₹${money(by)}`);
+  if (paise(p.lateFeeAmount) !== by) throw new Error(`WRONG late fee ₹${p.lateFeeAmount} on ${String(extra.paymentDate ?? clock)}, by hand ₹${money(by)}`);
   kid.paidIn += paise(p.amount) + paise(p.lateFeeAmount);
   return p;
 }
@@ -555,13 +573,14 @@ async function move(s: School, kid: Kid, whole: boolean) {
     await feesCorrectionService.movePlan(s.scope, { ...input, startsOn: start.startsOn, skipHeads: [], expected: shown.dueAfter } as Parameters<typeof feesCorrectionService.movePlan>[1], s.admin);
   }
   const before = new Set(byHand(s, kid).keys());
+  kid.moved = true;
   const kept = start.startsOn === null ? [] : kid.spans.filter((x) => x.from === null || x.from < start.startsOn!);
   kid.spans = [...kept, { plan: to, from: start.startsOn }];
   if (kept.at(-1)?.plan === to) kid.spans = kept;
   // A percentage follows them to the new plan's periods in its dates; dues already made are repriced.
   const after = byHand(s, kid);
   for (const o of kid.offs) if (o.live && o.pct !== null) o.keys.push(...[...after].filter(([k, p]) => !before.has(k) && (!o.head || p.head === o.head) && p.due >= o.from && (!o.to || p.due <= o.to) && !o.keys.includes(k)).map(([k]) => k));
-  for (const k of after.keys()) if (start.startsOn === null || (after.get(k)!.start >= start.startsOn && !k.endsWith("|once"))) kid.madeAt.delete(k);
+  for (const k of [...kid.madeAt.keys()]) if (start.startsOn === null || ((after.get(k)?.start ?? "") >= start.startsOn && !k.endsWith("|once"))) kid.madeAt.delete(k);
 }
 
 async function event(s: School, kid: Kid, e: Event) {
@@ -570,6 +589,7 @@ async function event(s: School, kid: Kid, e: Event) {
   switch (e) {
     case "payAll": await pay(s, kid, dueNow); return;
     case "payHalf": await pay(s, kid, (d) => Math.floor(dueNow(d) / 2)); return;
+    case "payBack": await pay(s, kid, dueNow, { paymentDate: max(plus(clock, -12), kid.from, s.first ?? s.cal.start) }); return;
     case "payDiscount": {
       const d = rows.find((x) => open(x) && x.dueDate <= clock && leftOn(x) > 1_000);
       if (d) await pay(s, kid, (x) => dueNow(x) - (x.id === d.id ? 1_000 : 0), { discounts: [{ installmentId: d.id, amount: "10.00" }], discountReason: "round" });
@@ -648,6 +668,78 @@ async function event(s: School, kid: Kid, e: Event) {
   }
 }
 
+/** Does something now and gives back how to undo it later. */
+async function early(s: School, kid: Kid, what: Late): Promise<(() => Promise<void>) | null> {
+  const rows = await rowsOf(kid);
+  const oldest = rows.find((d) => d.paymentStatus === "unpaid" && d.dueDate <= clock && !d.periodKey.startsWith("one:"));
+  const cheque = { paymentMode: "cheque", transactionReference: "7", bankName: "SBI", chequeDate: clock };
+  const gone = (p: { amount: string; lateFeeAmount: string }) => { kid.paidIn -= paise(p.amount) + paise(p.lateFeeAmount); };
+  switch (what) {
+    case "payReverse": {
+      const p = await pay(s, kid, dueNow);
+      return p && (async () => { await feesCollectionService.reversePayment(s.scope, { paymentId: p.id, reason: "undo" }, s.admin); gone(p); });
+    }
+    case "chequeBounce": {
+      const p = await pay(s, kid, dueNow, cheque);
+      return p && (async () => { await feesCollectionService.bouncePayment(s.scope, { paymentId: p.id, reason: "undo" }, s.admin); gone(p); });
+    }
+    case "chequeCancel": {
+      const p = await pay(s, kid, (d) => Math.ceil(dueNow(d) / 2), cheque);
+      return p && (async () => { await feesCollectionService.cancelPayment(s.scope, { paymentId: p.id, reason: "undo" }, s.admin); gone(p); });
+    }
+    case "aheadReverse":
+    case "aheadRefund":
+    case "aheadRefundHalf": {
+      await feesBillingService.generateInstallments(s.scope, kid.recordId, db, { through: "all" });
+      await noteMade(s, kid);
+      const p = await pay(s, kid, leftOn);
+      if (!p) return null;
+      const whole = paise(p.amount) + paise(p.lateFeeAmount);
+      return async () => {
+        if (what === "aheadReverse") {
+          await feesCollectionService.reversePayment(s.scope, { paymentId: p.id, reason: "undo" }, s.admin);
+          gone(p);
+        } else await feesCollectionService.recordRefund(s.scope, { originalPaymentId: p.id, refundAmount: money(what === "aheadRefund" ? whole : Math.floor(whole / 2)), refundDate: clock, refundMode: "cash", reason: "undo" }, s.admin);
+      };
+    }
+    case "waive": {
+      if (!oldest) return null;
+      await event(s, kid, "waive");
+      const key = nameOf(s, oldest);
+      return async () => { await feesCollectionService.undoWaiver(s.scope, oldest.id, "undo", s.admin); kid.waived.splice(kid.waived.indexOf(key), 1); };
+    }
+    case "cancelDue": {
+      if (!oldest) return null;
+      await event(s, kid, "cancelDue");
+      const key = nameOf(s, oldest);
+      return async () => { await feesBillingService.restoreDue(s.scope, oldest.id, "undo", s.admin); kid.cancelled.splice(kid.cancelled.indexOf(key), 1); };
+    }
+    case "percent":
+    case "flat": {
+      await (what === "percent" ? giveOff(s, kid, 40, 0, null, s.cal.start, null) : giveOff(s, kid, null, 55_555, null, s.cal.start, null));
+      const o = kid.offs.at(-1)!;
+      return async () => { if (o.live) { await feesService.voidConcession(s.scope, o.id, "undo", s.admin); o.live = false; } };
+    }
+    case "newFlip":
+      await event(s, kid, "newFlip");
+      return () => event(s, kid, "newFlip");
+    case "move":
+      await move(s, kid, true);
+      return () => move(s, kid, true);
+  }
+}
+/** What an event after it makes different for good, by the rules: the twins can't be compared. */
+function comparable(undone: Late, events: Event[]): boolean {
+  const any = (...xs: Event[]) => events.some((e) => xs.includes(e));
+  if (undone === "percent") return !any("flatOff", "voidOff", "waive", "cancelDue");
+  if (undone === "flat") return !any("flatOff", "voidOff", "dropMonth", "moveNext", "moveWhole", "waive", "cancelDue");
+  if (undone === "newFlip") return !any("flatOff", "percentOff", "voidOff", "priceUp", "priceUpCorrect", "newFlip", "waive", "cancelDue", "leave");
+  // A concession covers the fees there were when it was given, or when they moved.
+  if (undone === "move") return !any("addFee", "moveNext", "moveWhole", "flatOff", "percentOff", "voidOff", "priceUp", "priceUpCorrect", "periodPrice", "waive", "cancelDue", "payHalf", "payAll", "payDiscount", "payAhead", "payBack", "refundPart", "bounce", "refundAll");
+  if (any("percentOff", "flatOff", "voidOff", "moveNext", "moveWhole", "priceUpCorrect", "waive", "cancelDue", "payDiscount", "newFlip")) return false;
+  return !undone.startsWith("ahead") || !any("priceUp", "dueDay", "dropMonth", "periodPrice", "periodDue");
+}
+
 /** What the office changes for everyone. */
 async function schoolEvent(s: School, e: Event) {
   const line = s.plans[0]!.lines.tuition!;
@@ -673,6 +765,15 @@ async function schoolEvent(s: School, e: Event) {
         else kid.unsure.add(key);
       }
     }
+  }
+  if (e === "periodPrice" || e === "periodDue") {
+    const lines = await feesService.listFeeStructureLines(s.scope, s.plans[0]!.id);
+    const row = lines.find((l) => l.id === line)?.periods.find((p) => p.startDate > clock);
+    if (!row) return;
+    const change = e === "periodPrice" ? { amount: 77_700 } : { due: plus(row.dueDate, 9) };
+    await feesService.updateLinePeriod(s.scope, row.id, e === "periodPrice" ? { amount: "777.00" } : { dueDate: change.due });
+    const key = `0|tuition|${row.periodKey}`;
+    s.edits.set(key, { ...s.edits.get(key), ...change });
   }
   if (e === "dueDay") await feesService.saveSettingsOntoLines(s.scope, s.yearId, { dueDay: s.mix.dueDay === 10 ? 20 : 10 });
   if (e === "dropMonth") {
@@ -752,7 +853,7 @@ async function live(mix: Mix, n: number, admin: string, upfront: boolean): Promi
     if (rec.feeEffectiveFrom !== from) wrong.push(`${name}: fees start ${rec.feeEffectiveFrom}, should start ${from}`);
     const kid: Kid = {
       name, id: st.id, enrollmentId: e.id, recordId: rec.id, wobbly, from: rec.feeEffectiveFrom, isNew: mix.isNew, hereBefore: Boolean(s.first && came < s.first),
-      away: [], leftNow: false, pausedNow: false, spans: [{ plan: 0, from: null }], offs: [], bus: null, busKeys: [], waived: [], cancelled: [], oneOffs: 0,
+      away: [], leftNow: false, pausedNow: false, spans: [{ plan: 0, from: null }], moved: false, offs: [], bus: null, busKeys: [], waived: [], cancelled: [], oneOffs: 0,
       madeAt: new Map(), unsure: new Set(), flippedAway: false, refusals: [], paidIn: 0, paidBack: 0,
     };
     s.kids.push(kid);
@@ -764,6 +865,8 @@ async function live(mix: Mix, n: number, admin: string, upfront: boolean): Promi
     if (mix.concession === "two") await tryOff(() => giveOff(s, kid, 95, 0, "lab", s.cal.start, null));
     if (mix.bus !== "none") await bus(s, kid, mix.bus === "start" ? s.cal.start : max(start, `${m[3]}-20`));
   };
+  let undo: (() => Promise<void>) | null = null;
+  let undid = false;
   const plan: Record<number, Event> = { 4: mix.e1, 5: mix.e2, 7: mix.e3 };
   const until: Record<number, Event[]> = {};
   try {
@@ -778,6 +881,27 @@ async function live(mix: Mix, n: number, admin: string, upfront: boolean): Promi
         await admit("Ann", false);
         await admit("Wob", true);
         await sweep();
+      }
+      const wob = s.kids[1];
+      if (mix.undone && i === 3 && wob) {
+        at(`${month}-28`);
+        await sweep();
+        story.push(`${clock} Wob: ${mix.undone}`);
+        undo = await early(s, wob, mix.undone).catch((x: unknown) => { if (!refused(x)) throw x; story.push(`  refused: ${(x as Error).message}`); return null; });
+        await noteMade(s, wob);
+        await check(`Wob ${mix.undone} ${clock}`);
+      }
+      if (mix.undone && i === 8) {
+        at(`${month}-${String(mix.day).padStart(2, "0")}`);
+        if (undo && wob) {
+          story.push(`${clock} Wob: ${mix.undone} undone`);
+          undid = await undo().then(() => true, (x: unknown) => { if (!refused(x)) throw x; story.push(`  refused: ${(x as Error).message}`); return false; });
+          await noteMade(s, wob);
+          await check(`Wob undid ${mix.undone} ${clock}`);
+          if (undid && comparable(mix.undone, [mix.e1, mix.e2, mix.e3])) note(`Wob undid ${mix.undone}`, await owedAlike(s));
+        }
+        for (const kid of s.kids) await pay(s, kid, (d) => Math.ceil(dueNow(d) / 2)).catch((x: unknown) => { if (!refused(x)) throw x; });
+        await check(`half paid ${clock}`);
       }
       const e = plan[i];
       if (e || until[i]) at(`${month}-${String(mix.day).padStart(2, "0")}`);
@@ -795,7 +919,7 @@ async function live(mix: Mix, n: number, admin: string, upfront: boolean): Promi
         await check(`${b} ended ${clock}`);
       }
       if (e) {
-        for (const kid of s.kids.filter((k) => k.wobbly)) {
+        for (const kid of s.kids.filter((k) => k.wobbly && !mix.undone)) {
           await wobble(s, kid, n + i).catch((x: unknown) => { if (!refused(x)) throw x; });
           await noteMade(s, kid);
         }
@@ -842,6 +966,23 @@ async function live(mix: Mix, n: number, admin: string, upfront: boolean): Promi
   return { s, story, wrong };
 }
 
+/** What each of the two is asked for, due by due, whatever has been paid. */
+async function owedAlike(s: School): Promise<string[]> {
+  const [a, b] = s.kids as [Kid, Kid];
+  if (JSON.stringify(a.refusals) !== JSON.stringify(b.refusals)) return [];
+  const read = async (kid: Kid) => new Map((await rowsOf(kid)).filter((d) => d.paymentStatus !== "cancelled" && !d.periodKey.startsWith("one:") && (d.dueDate <= clock || paise(d.paidAmount) > 0)).map((d) => [nameOf(s, d), d]));
+  const [x, y] = [await read(a), await read(b)];
+  return [...new Set([...x.keys(), ...y.keys()])].flatMap((k) => {
+    const [p, q] = [x.get(k), y.get(k)];
+    // Months ahead still paid for, or not made yet for one of them.
+    // Withdrawing a concession leaves what was paid with it alone.
+    if (s.mix.undone && ["percent", "flat"].includes(s.mix.undone) && [p, q].some((d) => d && (paise(d.paidAmount) > 0 || d.paymentStatus === "waived"))) return [];
+    if ((!p && q && paise(q.paidAmount) > 0) || (!q && p && paise(p.paidAmount) > 0)) return [];
+    const [n, m] = [p, q].map((d) => (d ? money(paise(d.netAmount) + paise(d.discountAmount)) : "nothing"));
+    return n === m ? [] : [`${k}: without it ${n}, after undoing it ${m} (${q?.paymentStatus ?? "none"})`];
+  });
+}
+
 /** The same child in different schools or with a wobble: the same dues. */
 async function twins(a: { s: School; kid: Kid }, b: { s: School; kid: Kid }): Promise<string[]> {
   if (JSON.stringify(a.kid.refusals) !== JSON.stringify(b.kid.refusals)) return [];
@@ -859,7 +1000,7 @@ async function twins(a: { s: School; kid: Kid }, b: { s: School; kid: Kid }): Pr
       return JSON.stringify(out);
     };
     const [p, q] = [await paidOn(a.kid), await paidOn(b.kid)];
-    return p === q ? [] : [`paid by date: ${p} / ${q}`];
+    return p === q || a.s.mix.undone ? [] : [`paid by date: ${p} / ${q}`];
   }
   return [...new Set([...x.keys(), ...y.keys()])].filter((k) => x.get(k) !== y.get(k)).map((k) => `${k}: ${x.get(k) ?? "nothing"} / ${y.get(k) ?? "nothing"}`);
 }
@@ -869,13 +1010,17 @@ afterAll(() => { vi.useRealTimers(); });
 
 describe("every moving part with every other", () => {
   it("owes what the rules say, billed monthly or upfront, with or without detours", async () => {
-    const mixes = allPairs(7);
+    const rounds = [allPairs(7, PARTS), allPairs(11, PARTS2)] as const;
+    const second = process.env.COMBO_ROUND === "2";
+    const mixes = rounds[second ? 1 : 0];
     // Left alone: the mixes that found a mistake, so none comes back.
-    const found = "80,100,121,125,326,400,424,452,720,730,773";
-    const only = (process.env.COMBO_ONLY ?? (process.env.COMBO_COUNT ? undefined : found))?.split(",").map(Number);
+    const alone = !process.env.COMBO_ONLY && !process.env.COMBO_COUNT && !process.env.COMBO_ALL;
+    const foundThen = [80, 100, 121, 125, 326, 400, 424, 452, 720, 730, 773].map((n) => ({ mix: rounds[0][n]!, n }));
+    const foundLate = [40, 504, 661, 738].map((n) => ({ mix: rounds[1][n]!, n }));
+    const only = process.env.COMBO_ONLY?.split(",").map(Number);
     const [shard, of] = (process.env.COMBO_SHARD ?? "0/1").split("/").map(Number) as [number, number];
     const step = process.env.COMBO_ALL ? 1 : Math.ceil(mixes.length / Number(process.env.COMBO_COUNT ?? 12));
-    const chosen = mixes.map((mix, n) => ({ mix, n })).filter(({ n }) => (only && !process.env.COMBO_ALL ? only.includes(n) && only.indexOf(n) % of === shard : n % step === 0 && Math.floor(n / step) % of === shard));
+    const chosen = alone ? [...foundThen, ...foundLate] : mixes.map((mix, n) => ({ mix, n })).filter(({ n }) => (only && !process.env.COMBO_ALL ? only.includes(n) && only.indexOf(n) % of === shard : n % step === 0 && Math.floor(n / step) % of === shard));
     const adminId = `u-fx-${randomUUID().slice(0, 8)}`;
     await db.insert(user).values({ id: adminId, name: "Admin", email: `${adminId}@combos.test`, emailVerified: true, createdAt: new Date(), updatedAt: new Date() });
     const failures: string[] = [];
@@ -888,9 +1033,9 @@ describe("every moving part with every other", () => {
       const wrong = [...a.wrong.map((x) => `monthly: ${x}`), ...b.wrong.map((x) => `upfront: ${x}`)];
       const [ann, wob] = a.s.kids;
       const twinA = b.s.kids[0];
-      if (ann && wob) wrong.push(...(await twins({ s: a.s, kid: ann }, { s: a.s, kid: wob })).map((x) => `with a detour ${n % 7}: ${x}`));
+      if (ann && wob && !mix.undone) wrong.push(...(await twins({ s: a.s, kid: ann }, { s: a.s, kid: wob })).map((x) => `with a detour ${n % 7}: ${x}`));
       // A price, date or month changed for dues not made yet reaches them only where they weren't.
-      const timed = [mix.e1, mix.e2, mix.e3].some((e) => ["priceUp", "dueDay", "dropMonth"].includes(e))
+      const timed = [mix.e1, mix.e2, mix.e3].some((e) => ["priceUp", "dueDay", "dropMonth", "periodPrice", "periodDue"].includes(e))
         // Dues made before they left keep their price until corrected; they show in the list to correct.
         || (a.s.kids.some((k) => k.away.some((x) => x.from !== x.to)) && [mix.e1, mix.e2, mix.e3].includes("priceUpCorrect"));
       if (ann && twinA && !timed) wrong.push(...(await twins({ s: a.s, kid: ann }, { s: b.s, kid: twinA })).map((x) => `monthly / upfront: ${x}`));

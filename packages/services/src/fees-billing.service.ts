@@ -48,6 +48,8 @@ import {
   feeDuesRuns,
   feeHeads,
   feeInstallments,
+  feePayments,
+  paymentAllocations,
   feeLinePeriods,
   feeSessionSettings,
   feeStructureLines,
@@ -64,7 +66,7 @@ import {
   students,
   terms,
 } from "@repo/db/schema";
-import { and, asc, desc, eq, exists, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, gte, inArray, isNull, lte, lt, ne, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getRedis } from "@repo/authz";
 
@@ -584,7 +586,7 @@ async function writeOffAway(
     amount: fromCents(rest),
     referenceId: due.id,
     referenceTable: "fee_installments",
-    description: `Not owed: ${reason === "left" ? "left" : reason === "paused" ? "paused" : "billing cancelled"} for all of ${due.description ?? due.periodKey}`,
+    description: `Not owed: ${reason === "left" ? "left" : reason === "paused" ? "paused" : reason === "service_stopped" ? "service stopped" : "billing cancelled"} for all of ${due.description ?? due.periodKey}`,
     transactionDate: todayInIst(),
   });
 }
@@ -594,10 +596,11 @@ async function writeOffAway(
  * for part of (period ends on or after `backOn`), then settles again any still
  * wholly inside other time away.
  */
-async function undoAwayWriteOffs(
+export async function undoAwayWriteOffs(
   exec: Executor,
   assignment: { id: string; academicYearId: string },
   backOn: string,
+  feeHeadId?: string,
 ) {
   const written = await exec
     .select()
@@ -606,6 +609,7 @@ async function undoAwayWriteOffs(
       and(
         eq(feeInstallments.studentFeeAssignmentId, assignment.id),
         sql`${feeInstallments.awayWrittenOff} > 0`,
+        feeHeadId ? eq(feeInstallments.feeHeadId, feeHeadId) : undefined,
       ),
     );
   const spans = await periodSpans(exec, assignment.academicYearId, written);
@@ -800,6 +804,82 @@ async function leftBehindByMove(exec: Executor, due: typeof feeInstallments.$inf
 }
 
 /**
+ * A service's month the student had stopped it before: due after the day it was
+ * stopped, and not taken up again for that month.
+ */
+async function serviceStoppedBefore(exec: Executor, due: typeof feeInstallments.$inferSelect): Promise<boolean> {
+  const subs = await exec
+    .select()
+    .from(studentOptionalFeeSubscriptions)
+    .where(
+      and(
+        eq(studentOptionalFeeSubscriptions.studentId, due.studentId),
+        eq(studentOptionalFeeSubscriptions.academicYearId, due.academicYearId),
+        eq(studentOptionalFeeSubscriptions.feeHeadId, due.feeHeadId),
+      ),
+    );
+  const mine = subs.filter(
+    (s) => s.subscribedFrom.slice(0, 7) <= due.periodKey && (!s.subscribedTo || due.periodKey <= s.subscribedTo.slice(0, 7)),
+  );
+  // Stopping is the last thing that happens to a subscription.
+  return mine.length > 0 && mine.every((s) => s.status !== "active" && istDateOf(s.updatedAt) < due.dueDate);
+}
+
+/**
+ * A due that was paid or waived when the student changed plan kept its old
+ * price. With that money gone, or the waiver undone, it is asked for again, and what they owe is the new plan's
+ * price, as if it had been unpaid all along. A closed session is left as it was.
+ */
+async function priceOfPlanMovedTo(exec: Executor, due: typeof feeInstallments.$inferSelect) {
+  if (toCents(due.paidAmount) !== 0n || toCents(due.discountAmount) !== 0n || !due.studentFeeAssignmentId) return;
+  const [record] = await exec
+    .select({ assignment: studentFeeAssignments, session: academicYears.status })
+    .from(studentFeeAssignments)
+    .innerJoin(academicYears, eq(academicYears.id, studentFeeAssignments.academicYearId))
+    .where(eq(studentFeeAssignments.id, due.studentFeeAssignmentId));
+  const move = record?.assignment.planMoves.at(-1);
+  if (!record || !move || record.session === "closed") return;
+  // Priced since the move already, or first settled after it: that price stands.
+  if (due.priceHistory.some((h) => h.at >= move.at)) return;
+  const movedOn = istDateOf(new Date(move.at));
+  const [paidBefore] = await exec
+    .select({ id: feePayments.id })
+    .from(paymentAllocations)
+    .innerJoin(feePayments, eq(feePayments.id, paymentAllocations.paymentId))
+    .where(and(eq(paymentAllocations.installmentId, due.id), lte(feePayments.paymentDate, movedOn)))
+    .limit(1);
+  const [waivedBefore] = paidBefore
+    ? []
+    : await exec
+        .select({ id: financialTransactions.id })
+        .from(financialTransactions)
+        .where(
+          and(
+            eq(financialTransactions.referenceId, due.id),
+            eq(financialTransactions.transactionType, "waiver_applied"),
+            lte(financialTransactions.transactionDate, movedOn),
+          ),
+        )
+        .limit(1);
+  if (!paidBefore && !waivedBefore) return;
+  const planned = (await feesBillingService.plansFor(exec, [record.assignment], { ignoreAway: true }))
+    .get(record.assignment.id)
+    ?.find((d) => d.feeHeadId === due.feeHeadId && d.periodKey === due.periodKey);
+  if (!planned || planned.feeStructureId !== move.toStructureId || planned.amountCents === toCents(due.amount)) return;
+  const amount = fromCents(planned.amountCents);
+  await exec
+    .update(feeInstallments)
+    .set({
+      amount,
+      concessionAmount: "0",
+      netAmount: amount,
+      priceHistory: [...due.priceHistory, { from: due.amount, to: amount, at: new Date().toISOString(), by: null }],
+    })
+    .where(eq(feeInstallments.id, due.id));
+  await feesBillingService.settleConcessions(exec, record.assignment.id);
+}
+
+/**
  * R3 after money goes back. A refund, bounce or reversal can reopen a due the
  * student was wholly away for: a family paid the year ahead, the child left in
  * November, and the school refunds December to March. Those months were never
@@ -807,6 +887,8 @@ async function leftBehindByMove(exec: Executor, due: typeof feeInstallments.$inf
  * "paused", so rejoining or restoring reopens it), not owed. A due left part
  * paid (part of the month given back) has the rest written off as a discount
  * with a non-cash ledger row: it shows paid at what the school kept.
+ *
+ * A service's months after it was stopped are the same ("service_stopped").
  *
  * Returns the dues it settled; what was reopened on them is not owed again
  * anywhere.
@@ -838,7 +920,11 @@ export async function cancelReopenedForTimeAway(
       cancelled.add(due.id);
       continue;
     }
-    if (due.periodKey === "once") continue;
+    const stopped = await serviceStoppedBefore(exec, due);
+    if (due.periodKey === "once") {
+      await priceOfPlanMovedTo(exec, due);
+      continue;
+    }
     const [row] = await exec
       .select({ enrollment: studentEnrollments, pauses: studentFeeAssignments.pauses })
       .from(studentFeeAssignments)
@@ -850,12 +936,18 @@ export async function cancelReopenedForTimeAway(
     const period = { startDate: span.startDate, endDate: span.endDate };
     const leaving = awayRangesOf(row.enrollment.leavingHistory, []);
     if (row.enrollment.leftOn) leaving.push({ from: row.enrollment.leftOn, to: null });
-    const reason: DueCancelReason | null = wholeInsideAway(period, leaving)
-      ? "left"
-      : wholeInsideAway(period, [...leaving, ...row.pauses])
-        ? "paused"
-        : null;
-    if (!reason) continue;
+    // The service first: coming back must not bring a stopped one back.
+    const reason: DueCancelReason | null = stopped
+      ? "service_stopped"
+      : wholeInsideAway(period, leaving)
+        ? "left"
+        : wholeInsideAway(period, [...leaving, ...row.pauses])
+          ? "paused"
+          : null;
+    if (!reason) {
+      await priceOfPlanMovedTo(exec, due);
+      continue;
+    }
     const paidCents = toCents(due.paidAmount);
     if (paidCents === 0n) {
       await exec
@@ -2632,7 +2724,9 @@ export class FeesBillingService {
             "CONFLICT",
             now?.reason === "moved"
               ? "This due is from the fee plan the student was on before, so it isn't owed."
-              : "The student was away for all of this period, so it isn't owed.",
+              : now?.reason === "service_stopped"
+                ? "This service was stopped before this month, so it isn't owed. Start the service again instead."
+                : "The student was away for all of this period, so it isn't owed.",
           );
         }
       }

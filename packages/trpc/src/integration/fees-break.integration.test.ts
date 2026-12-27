@@ -828,4 +828,26 @@ describe("wrong money that every total agrees with", () => {
     expect(nameRules(await feesIntegrityService.check({ schoolId: w.schoolId, studentIds: [kid.id] }))).toContain("R17");
     await db.execute(sql`update fee_refunds set refund_amount = 100 where id = ${back!.id}`);
   });
+
+  it("a service stopped with part of a later month paid asks for no more, until it is started again", async () => {
+    const kid = await billed("halfbus");
+    const [head] = await db.insert(feeHeads).values({ organizationId: w.orgId, schoolId: w.schoolId, name: `Bus ${RUN}`, category: "optional" }).returning();
+    const start = () =>
+      feesService.createSubscription(w.scope, {
+        studentId: kid.id, academicYearId: w.yearId, feeHeadId: head!.id, monthlyAmount: "400.00", annualAmount: "4800.00", subscribedFrom: TODAY,
+      } as Parameters<typeof feesService.createSubscription>[1], w.adminId);
+    const sub = await start();
+    await feesBillingService.generateInstallments(w.scope, kid.assignmentId, db, { through: "all" });
+    const later = (await duesOf(kid.id)).filter((d) => d.feeHeadId === head!.id && d.dueDate > TODAY);
+    // The session's last month has nothing after it.
+    if (later.length === 0) return;
+    const month = async () => (await duesOf(kid.id)).find((d) => d.id === later[0]!.id)!;
+    await pay(kid.id, [{ installmentId: later[0]!.id, amount: "150.00" }]);
+    await feesService.cancelSubscription(w.scope, sub.id);
+    expect(await month()).toMatchObject({ paymentStatus: "paid", netAmount: "150.00", balanceAmount: "0.00" });
+    await rulesHold([kid.id], "stopped with a month part paid");
+    await start();
+    expect(await month()).toMatchObject({ paymentStatus: "partial", netAmount: "400.00", balanceAmount: "250.00" });
+    await rulesHold([kid.id], "started again");
+  });
 });
