@@ -4946,7 +4946,7 @@ use `billOne`. "Bulk collect" (many students paying today) is a different featur
 
 **Context.** The owner found the family app plain and asked for a premium, lightly playful one that
 parents still understand at once. Five mockups were agreed (`docs/design/mobile/prototype/student-*-v5.html`).
-Attendance, Fees and Exams are built; Homework and Home follow.
+Attendance, Fees, Exams and Homework are built; Home follows.
 
 **Decision.**
 
@@ -4970,6 +4970,11 @@ Attendance, Fees and Exams are built; Homework and Home follow.
   `results.document` and `schedule.admitCard` replace `results.list` and `results.card`, which ignored a
   result the school had withheld. Hard rule 8 is unchanged: only published cards and sheets are read.
 - **A rank gets laurels in the top half only.** Lower down, the place is on the report card and nowhere else.
+- **Homework opens on the next day that has any**, in a week of days, and stays there when it is all
+  done. Finishing one happens on its own page, never in the list (owner). Work is added, sent and
+  changed on that page; changing starts from the pages already sent.
+- **Work brought to class is ticked on the phone only.** It counts as done for the family and never
+  reaches the teacher, as on Home.
 - **Class averages are rounded for families**, to a whole mark, or one decimal when the paper is out of
   20 or less.
 
