@@ -1,121 +1,179 @@
 {
-  "notSet": {
-    "title": "Fees aren't set yet",
-    "body": "The school hasn't set up fees for this session. They'll show here once it does."
+  "date": "{{day}} {{month}}",
+  "monthRange": "{{from}} to {{to}}",
+  "monthRangeShort": "{{from}}–{{to}}",
+  "child": "{{name}}, {{class}}",
+  "childSection": "{{name}}, {{class}} {{section}}",
+  "switchChild": "Choose a child",
+  "top": {
+    "toPay": "To pay",
+    "nothing": "Nothing to pay",
+    "allPaid": "All paid",
+    "allPaidNote": "No fee left for {{session}}",
+    "unset": "No fees yet",
+    "unsetNote": "The school has not set them",
+    "settling": "Not ready yet",
+    "settlingNote": "The school is adding earlier payments",
+    "waitingPaper": "Cheque is with the bank",
+    "waitingOther": "A payment is being checked",
+    "next": "Next {{amount}} in {{month}}",
+    "noneDue": "No fee is due now"
   },
-  "settling": {
-    "title": "Your school is adding earlier payments",
-    "body": "What you have already paid is being entered. Your fees will show here when it's done."
+  "note": {
+    "by": "By {{date}}",
+    "late": "Late, was due {{date}}",
+    "lateMonths_one": "{{count}} month late",
+    "lateMonths_other": "{{count}} months late",
+    "lateSince": "Late since {{date}}",
+    "returnedPaper": "Cheque was returned",
+    "returnedOther": "A payment did not go through",
+    "previousAll": "From earlier sessions",
+    "previousSome": "Some is from earlier sessions"
   },
-  "monthA11y": "{{month}}: {{state}}, {{balance}} left",
-  "monthState": {
-    "overdue": "Overdue",
-    "due": "Due",
-    "upcoming": "Upcoming",
-    "paid": "Paid",
-    "none": "Nothing billed"
+  "empty": {
+    "unset": "For questions, ask the school office.",
+    "settling": "The amount shows here once every payment is in."
   },
-  "dueOn": "Due {{date}}",
-  "overdueSince": "Overdue since {{date}}",
-  "paidOn": "Paid",
-  "partPaid": "{{paid}} of {{net}} paid",
-  "previousDues": "From earlier sessions",
-  "previousDue": "Previous dues",
-  "concessions": "Concessions",
-  "concessionType": {
-    "sibling_discount": "Sibling discount",
-    "staff_ward": "Staff ward",
-    "merit_scholarship": "Merit scholarship",
-    "need_based": "Need-based",
-    "rte_waiver": "RTE waiver",
-    "management_discount": "Management discount",
-    "other": "Concession"
+  "bill": {
+    "title": "{{month}} fee",
+    "titleMany": "What it is for",
+    "openMonth": "See what is in it",
+    "total": "Total",
+    "previous": "Earlier sessions",
+    "previousOf": "Earlier session, {{session}}",
+    "office": "Pay at the school office",
+    "officeNote": "Shows here once the school records it"
   },
-  "payments": "Payments",
-  "paymentsNone": "No payments yet this session.",
-  "paymentSub": "{{date}} · {{mode}}",
-  "mode": {
-    "cash": "Cash",
-    "upi": "UPI",
-    "cheque": "Cheque",
-    "neft_rtgs": "Bank transfer",
-    "card": "Card",
-    "dd": "Demand draft",
-    "online": "Online",
+  "line": {
+    "concession": "Concession",
+    "discount": "Discount",
+    "lateFee": "Late fee",
+    "paid": "Already paid",
+    "paidWaiting": "Paid or with the bank",
+    "notBilled": "Not billed yet",
     "other": "Other"
   },
-  "status": {
-    "pending": "Pending",
-    "cleared": "Received",
-    "bounced": "Bounced",
-    "reversed": "Reversed",
-    "cancelled": "Cancelled"
+  "concessionType": {
+    "sibling_discount": "Sibling discount",
+    "staff_ward": "Staff child discount",
+    "merit_scholarship": "Merit scholarship",
+    "need_based": "Need-based help",
+    "rte_waiver": "RTE",
+    "management_discount": "School discount",
+    "other": "Concession"
   },
-  "statusNote": {
-    "pending": "The school is waiting for the bank to confirm this payment.",
-    "bounced": "This payment did not go through. The dues it covered are open again.",
-    "reversed": "This payment was returned. The dues it covered are open again.",
-    "cancelled": "This payment was cancelled. No money moved."
+  "waiting": {
+    "paper": "Cheque",
+    "other": "Payment being checked",
+    "given": "Given on {{date}}"
   },
-  "refunded": "{{amount}} refunded",
-  "statement": "Download statement",
+  "card": {
+    "title": "Fee card",
+    "a11y": "{{month}}: {{state}}, {{amount}}",
+    "state": {
+      "paid": "Paid",
+      "waiting": "Being checked",
+      "late": "Late",
+      "part": "Part paid",
+      "due": "To pay",
+      "next": "Later",
+      "none": "No fee"
+    },
+    "cheque": "Cheque",
+    "paid": "Paid",
+    "waiting": "With the bank",
+    "left": "Left this session",
+    "leftShort": "Left"
+  },
+  "month": {
+    "paid": "Paid",
+    "paidOn": "Paid on {{date}}",
+    "late": "Late, was due {{date}}",
+    "due": "Pay by {{date}}",
+    "part": "{{amount}} paid, pay the rest by {{date}}",
+    "partLate": "{{amount}} paid, the rest was due {{date}}",
+    "waitingPaper": "Cheque is with the bank",
+    "waitingOther": "The payment is being checked",
+    "planned": "The school has not made this bill yet",
+    "none": "No fee for this month",
+    "left": "Left",
+    "receipt": "See receipt",
+    "payment": "See payment"
+  },
+  "payments": {
+    "title": "Payments",
+    "titleSettling": "Added so far",
+    "all_one": "Show all {{count}}",
+    "all_other": "Show all {{count}}",
+    "row": "{{date}}, {{mode}}",
+    "waitingPaper": "Cheque, waiting for the bank",
+    "waitingOther": "Not confirmed yet",
+    "returnedPaper": "Cheque returned",
+    "returnedOther": "Did not go through",
+    "reversed": "Reversed by the school",
+    "cancelled": "Cancelled",
+    "refunded": "Refunded",
+    "partRefunded": "{{amount}} refunded",
+    "a11y": "{{title}}, {{amount}}, {{note}}"
+  },
+  "cover": {
+    "part": "Part of {{month}}",
+    "previous": "Earlier sessions",
+    "withPrevious": "{{title}} and earlier dues",
+    "some_one": "{{count}} fee",
+    "some_other": "{{count}} fees",
+    "unknown": "Payment"
+  },
+  "mode": {
+    "cash": "cash",
+    "upi": "UPI",
+    "cheque": "cheque",
+    "neft_rtgs": "bank transfer",
+    "card": "card",
+    "dd": "demand draft",
+    "online": "online",
+    "other": "other"
+  },
   "receipt": {
-    "title": "Receipt {{number}}",
-    "back": "Back",
-    "paidFor": "What it paid",
-    "lateFee": "Late fee {{amount}}",
+    "title": "Payment",
+    "number": "Receipt {{number}}",
+    "stamp": "PAID",
+    "stampA11y": "Stamped paid",
+    "headMonth": "{{head}}, {{month}}",
+    "total": {
+      "paid": "Paid",
+      "partRefunded": "Paid",
+      "refunded": "Refunded",
+      "waiting": "Being checked",
+      "returned": "Not received",
+      "reversed": "Reversed",
+      "cancelled": "Cancelled"
+    },
+    "note": {
+      "waitingPaper": "The school is waiting for the bank. There is nothing more to pay for this unless the cheque comes back.",
+      "waitingOther": "The school is waiting to confirm this payment. There is nothing more to pay for this unless it does not arrive.",
+      "returnedPaper": "The bank did not pay this cheque, so it does not count as paid.",
+      "returnedOther": "This money did not reach the school, so it does not count as paid.",
+      "reversed": "The school reversed this payment, so it does not count as paid.",
+      "cancelled": "The school cancelled this payment, so it does not count as paid.",
+      "refunded": "All of this payment was refunded.",
+      "partRefunded": "{{amount}} of this payment was refunded."
+    },
     "share": "Share receipt",
-    "print": "Print",
     "shareTitle": "Fee receipt",
-    "lateFeeRow": "Late fee"
+    "print": "Print"
   },
+  "sibling": {
+    "payBy": "{{amount}} by {{date}}",
+    "late": "{{amount}}, late",
+    "pay": "{{amount}} to pay"
+  },
+  "statement": "Download statement",
   "browserPdf": {
     "title": "Save it as a PDF",
     "body": "In the next window, choose “Save as PDF” in place of a printer. Then send the file to anyone.",
     "go": "Continue",
     "cancel": "Cancel"
   },
-  "documentFailed": "Couldn't make the PDF. Try again.",
-  "dueTitle": "{{head}} · {{month}}",
-  "hero": {
-    "toPay": "To pay now",
-    "lateSince": "Late since {{date}}",
-    "earlier": "From earlier sessions",
-    "payBy": "Pay by {{date}}",
-    "wasDue": "Was due {{date}}",
-    "allPaid": "All paid",
-    "next": "Next: {{amount}} on {{date}}",
-    "nothingDue": "Nothing is due right now.",
-    "yearPaid": "Session paid",
-    "yearPaidBody": "No fee is left for this session.",
-    "part": {
-      "overdue": "Overdue",
-      "thisMonth": "This month",
-      "previousDues": "Earlier sessions"
-    }
-  },
-  "year": {
-    "title": "This session",
-    "percent": "{{percent}}% paid",
-    "paidOf": "{{paid}} of {{total}} paid",
-    "toCome": "{{amount}} to come",
-    "monthNone": "Nothing billed this month.",
-    "monthPlanned": "{{amount}}. The school hasn't billed it yet, so there is nothing to pay now.",
-    "close": "Close {{month}}"
-  },
-  "toPay": {
-    "title": "What to pay",
-    "note": "Fees are paid at the school. A payment shows here once the school records it."
-  },
-  "comingUp": {
-    "title": "Coming up",
-    "sub_one": "Due {{date}} · {{count}} fee",
-    "sub_other": "Due {{date}} · {{count}} fees",
-    "more": "{{amount}} more later in the session"
-  },
-  "paymentRow": {
-    "sub": "{{mode}} · {{receipt}}",
-    "subStatus": "{{mode}} · {{receipt}} · {{status}}",
-    "all": "Show all {{count}} payments"
-  }
+  "documentFailed": "Couldn't make the PDF. Try again."
 }

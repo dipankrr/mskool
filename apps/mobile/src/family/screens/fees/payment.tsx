@@ -3,167 +3,96 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
 
 import { trpc } from "../../../lib/trpc";
+import { Glyph } from "../../art";
 import { useFamilyChild } from "../../child-context";
-import { useFormat } from "../../i18n/format";
-import { isPositive, modeKey, PAYMENT_TONE } from "../../lib/fees";
-import { Reveal } from "../../motion";
+import { counts, paymentLook } from "../../lib/fees";
 import { useFamilyTheme } from "../../theme";
-import {
-  FButton,
-  FErrorState,
-  FHeader,
-  FNumber,
-  FPill,
-  FRow,
-  FRowStack,
-  FScreen,
-  FSkeleton,
-  FText,
-} from "../../ui";
+import { FBox, FSkeleton, FSkyError, FSkyScreen, FTap, FText } from "../../ui";
+import { PaymentMark, ReceiptBody } from "./sheet";
 import { useFeeDocument } from "./use-fee-document";
-import { useDueLabel } from "./use-due-label";
+import { useFeeWords } from "./use-fee-words";
 
-/**
- * One payment: amount, date and mode, its status (with what it means when it
- * didn't go through), what it paid, and the school's receipt to share or
- * print.
- */
+/** One payment on a page of its own: where a notification leads. Inside Fees the same receipt opens as a sheet. */
 export function FamilyPayment() {
-  const { t } = useTranslation("fees");
-  const format = useFormat();
-  const dueLabel = useDueLabel();
-  const theme = useFamilyTheme();
+  const { t, format, paidBy } = useFeeWords();
+  const { t: tc } = useTranslation();
+  const { sky } = useFamilyTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { child } = useFamilyChild();
   const studentId = child?.studentId ?? "";
-  const payment = trpc.portalFees.payment.useQuery(
-    { studentId, paymentId: id ?? "" },
-    { enabled: studentId.length > 0 && !!id },
-  );
+  const query = trpc.portalFees.payment.useQuery({ studentId, paymentId: id ?? "" }, { enabled: studentId.length > 0 && !!id });
   const receipt = useFeeDocument();
-  const data = payment.data;
+  const data = query.data;
+  const look = data ? paymentLook(data) : null;
   const back = () => (router.canGoBack() ? router.back() : router.replace("/family/fees"));
 
-  const header = (
-    <FHeader
-      title={data ? t("receipt.title", { number: data.receiptNumber }) : ""}
-      onBack={back}
-      backLabel={t("receipt.back")}
-    />
-  );
-
-  if (payment.isError && !data) {
-    return (
-      <FScreen header={header}>
-        <FErrorState cause={payment.error} onBack={back} onRetry={() => void payment.refetch()} />
-      </FScreen>
-    );
-  }
-
   return (
-    <FScreen testID="family-payment" header={header}>
-      <Reveal
-        loading={payment.isPending}
-        placeholder={
-          <View style={{ gap: theme.space.sm }}>
-            <FSkeleton width="55%" height={56} />
-            <FSkeleton width="40%" height={14} />
-          </View>
-        }
-      >
-        {data ? (
-          <View style={{ gap: theme.space.sm }}>
-            <FNumber
-              value={Number(data.totalAmount)}
-              format={(n) => format.money(n.toFixed(2))}
-              size="numberHero"
-              countUp={false}
-            />
-            <FText variant="meta" color="muted">
-              {t("paymentSub", { date: format.date(data.paymentDate, "dayMonthYear"), mode: t(`mode.${modeKey(data.paymentMode)}`) })}
+    <FSkyScreen
+      testID="family-payment"
+      hue={look === null || look === "waiting" ? "blue" : counts(look) ? "green" : "orange"}
+      onRefresh={() => void query.refetch()}
+      refreshing={query.isRefetching}
+      top={
+        <View>
+          <View style={styles.head}>
+            <FTap testID="payment-back" label={tc("back")} onPress={back} style={[styles.back, { borderRadius: sky.round.button, backgroundColor: sky.inset }]}>
+              <Glyph name="left" size={21} color={sky.white} />
+            </FTap>
+            <FText variant="skyTitle" tint={sky.white} accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.1} style={styles.grow}>
+              {t("receipt.title")}
             </FText>
-            <View style={[styles.row, { gap: theme.space.sm }]}>
-              <FPill label={t(`status.${data.status}`)} tone={PAYMENT_TONE[data.status]} />
-              {isPositive(data.refundedAmount) ? (
-                <FPill label={t("refunded", { amount: format.money(data.refundedAmount) })} tone="info" />
-              ) : null}
-            </View>
-            {data.status !== "cleared" ? (
-              <FText variant="body" color="muted">
-                {t(`statusNote.${data.status}`)}
-              </FText>
+          </View>
+          <View style={styles.hero}>
+            {data ? (
+              <>
+                <View style={styles.grow}>
+                  <FText variant="skyWord" tint={sky.white} tabular numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.1}>
+                    {format.money(data.totalAmount)}
+                  </FText>
+                  <FText variant="skyRow" tint={sky.onSkySoft} numberOfLines={2}>
+                    {paidBy(data)}
+                  </FText>
+                  <FText variant="skyRow" tint={sky.onSkySoft} numberOfLines={1}>
+                    {t("receipt.number", { number: data.receiptNumber })}
+                  </FText>
+                </View>
+                <PaymentMark payment={data} size={100} />
+              </>
             ) : null}
           </View>
-        ) : null}
-      </Reveal>
-
+        </View>
+      }
+    >
       {data ? (
-        <>
-          <View style={{ gap: theme.space.md }}>
-            <FText variant="heading">{t("receipt.paidFor")}</FText>
-            <FRowStack>
-              {data.allocations.map((a, index) => (
-                <FRow
-                  key={`${a.periodKey}-${index}`}
-                  title={dueLabel(a)}
-                  subtitle={
-                    isPositive(a.lateFeeAmount)
-                      ? t("receipt.lateFee", { amount: format.money(a.lateFeeAmount) })
-                      : t("dueOn", { date: format.date(a.dueDate) })
-                  }
-                  value={format.money(a.amount)}
-                  valueVariant="heading"
-                />
-              ))}
-              {isPositive(data.lateFeeAmount) ? (
-                <FRow title={t("receipt.lateFeeRow")} value={format.money(data.lateFeeAmount)} valueVariant="heading" />
-              ) : null}
-              {data.previousDues.map((d, index) => (
-                <FRow
-                  key={`prev-${index}`}
-                  title={d.label ?? t("previousDue")}
-                  subtitle={d.originAcademicYearName}
-                  value={format.money(d.amount)}
-                  valueVariant="heading"
-                />
-              ))}
-            </FRowStack>
-          </View>
-
-          <View style={{ gap: theme.space.sm }}>
-            <FButton
-              testID="payment-share"
-              label={t("receipt.share")}
-              icon="share"
-              block
-              loading={receipt.busy}
-              onPress={() => void receipt.share({ kind: "receipt", studentId, paymentId: data.id }, t("receipt.shareTitle"))}
-            />
-            <FButton
-              testID="payment-print"
-              label={t("receipt.print")}
-              icon="print"
-              variant="secondary"
-              block
-              disabled={receipt.busy}
-              onPress={() => void receipt.print({ kind: "receipt", studentId, paymentId: data.id })}
-            />
-            {receipt.error ? (
-              <FText variant="meta" color="critical" align="center">
-                {t("documentFailed")}
-              </FText>
-            ) : null}
-          </View>
-        </>
-      ) : null}
-    </FScreen>
+        <FBox testID="payment-receipt" style={styles.box}>
+          <ReceiptBody
+            payment={data}
+            actions={{
+              busy: receipt.busy,
+              error: receipt.error,
+              share: (paymentId) => void receipt.share({ kind: "receipt", studentId, paymentId }, t("receipt.shareTitle")),
+              print: (paymentId) => void receipt.print({ kind: "receipt", studentId, paymentId }),
+            }}
+          />
+        </FBox>
+      ) : query.isError ? (
+        <FSkyError cause={query.error} onRetry={() => void query.refetch()} />
+      ) : (
+        <FBox style={styles.loading}>
+          <FSkeleton onSky height={44} radius="sm" />
+          <FSkeleton onSky height={44} radius="sm" />
+          <FSkeleton onSky height={50} radius="md" />
+        </FBox>
+      )}
+    </FSkyScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-  },
+  grow: { flex: 1, minWidth: 0 },
+  head: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48 },
+  back: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  hero: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 138, paddingTop: 14, paddingBottom: 24, paddingLeft: 8, paddingRight: 6 },
+  box: { paddingHorizontal: 20, paddingTop: 6, paddingBottom: 20 },
+  loading: { padding: 20, gap: 14 },
 });

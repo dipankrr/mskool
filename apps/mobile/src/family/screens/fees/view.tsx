@@ -1,216 +1,213 @@
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
-import { AppIcon } from "../../../components/app-icon";
-import type { AppIconName } from "../../../components/app-icon";
-import { parseMoney, toMoneyString } from "../../../lib/money";
-import { useFormat } from "../../i18n/format";
-import { concessionKey, isPositive, modeKey, nextUp, PAYMENT_TONE, splitDues } from "../../lib/fees";
-import type { FeeSummary, PaymentStatus } from "../../lib/fees";
-import { Enter } from "../../motion";
+import { Glyph } from "../../art";
+import { billOf, feeCard, feesTop, sessionMoney } from "../../lib/fees";
+import type { FeeSummary, FeesTop } from "../../lib/fees";
 import { useFamilyTheme } from "../../theme";
-import { FButton, FEmptyState, FRow, FRowStack, FText } from "../../ui";
-import { SectionHead } from "../home/parts";
-import { DueRow } from "./due-row";
-import { FeesHero } from "./hero";
-import { FeesYear } from "./year";
+import { FAvatar, FBox, FMascot, FMenu, FSheet, FSkyButton, FSkyScreen, FTap, FText } from "../../ui";
+import type { FMenuItem } from "../../ui";
+import { BillCard, FeeCard, PaymentsCard, WaitingCard } from "./cards";
+import { FeesHero, hueOf } from "./parts";
+import { MonthDetail, ReceiptDetail } from "./sheet";
+import type { ReceiptActions } from "./sheet";
+import { useFeeWords } from "./use-fee-words";
 
-/** Payments shown before "Show all". */
-const MAX_PAYMENTS = 3;
+/** What the sheet shows. */
+export type FeesOpen = { kind: "month"; month: string } | { kind: "receipt"; id: string };
 
-const PAYMENT_ICON: Record<PaymentStatus, AppIconName> = {
-  cleared: "check",
-  pending: "clock",
-  bounced: "warning",
-  reversed: "refund",
-  cancelled: "close",
-};
-
-export type StatementAction = { busy: boolean; error: boolean; share: () => void };
+export type FeesSibling = { id: string; name: string; photo: string | null; /** Null while it loads or when it failed: the class shows instead. */ top: FeesTop | null; className: string };
 
 /**
- * Family Fees, top to bottom: what to pay now, the session at a glance,
- * the dues that make up "now", the next month, concessions, payments (tap
- * for the receipt) and the statement PDF. Read-only: fees are paid at the
- * school. Takes its data as a prop so the dev preview can show every state.
- * While the school is still adding earlier payments (`settling`) there is no
- * amount to show: a message, and the payments already in.
+ * Family Fees, drawn. It has no queries of its own, so the preview can show
+ * every situation. The top says what to pay, the first card what it is made
+ * of; the fee card and the payments are the record.
  */
 export function FeesView({
   data,
   today,
-  onPayment,
+  child,
+  childItems = [],
+  siblings = [],
+  onChild,
   statement,
+  receipt,
+  notice,
+  onRefresh,
+  refreshing,
+  bottomSpace,
+  opened = null,
 }: {
   data: FeeSummary;
   today: string;
-  onPayment: (paymentId: string) => void;
-  statement: StatementAction;
+  /** The child's name on the control; null when the family has one child. */
+  child: string | null;
+  childItems?: FMenuItem[];
+  siblings?: FeesSibling[];
+  onChild: (studentId: string) => void;
+  statement: { busy: boolean; error: boolean; share: () => void };
+  receipt: ReceiptActions;
+  notice?: ReactNode;
+  onRefresh?: () => void;
+  refreshing?: boolean;
+  bottomSpace?: number;
+  opened?: FeesOpen | null;
 }) {
-  const { t } = useTranslation("fees");
-  const format = useFormat();
-  const theme = useFamilyTheme();
-  const [month, setMonth] = useState<string | null>(null);
-  const [allPayments, setAllPayments] = useState(false);
+  const { t } = useFeeWords();
+  const { t: tf } = useTranslation("family");
+  const { sky } = useFamilyTheme();
+  const [menu, setMenu] = useState<number | null>(null);
+  const picker = useRef<View>(null);
+  const [visible, setVisible] = useState(opened !== null);
+  // Kept while the sheet slides away, so it does not go blank first.
+  const [open, setOpen] = useState<FeesOpen | null>(opened);
+  const show = (next: FeesOpen) => {
+    setOpen(next);
+    setVisible(true);
+  };
 
-  const { now, later } = splitDues(data.dues, today);
-  const previous = data.previousDues.filter((d) => isPositive(d.balance));
-  const next = nextUp(later);
-  const afterNext = next ? (parseMoney(data.totals.later) ?? 0n) - (parseMoney(next.amount) ?? 0n) : 0n;
-  const payments = allPayments ? data.payments : data.payments.slice(0, MAX_PAYMENTS);
+  const { top, bill, cells, money } = useMemo(
+    () => ({
+      top: feesTop(data, today),
+      bill: data.settling ? null : billOf(data, today),
+      cells: data.settling ? [] : feeCard(data, today),
+      money: sessionMoney(data),
+    }),
+    [data, today],
+  );
+  const hue = hueOf(top);
+  const waiting = data.settling ? [] : data.payments.filter((p) => p.status === "pending");
+  const empty = top.kind === "settling" || top.kind === "unset";
+  const cell = open?.kind === "month" ? cells.find((c) => c.month === open.month) : undefined;
+  const payment = open?.kind === "receipt" ? data.payments.find((p) => p.id === open.id) : undefined;
+  const openMonth = (month: string) => show({ kind: "month", month });
+  const openPayment = (id: string) => show({ kind: "receipt", id });
 
   return (
     <>
-      {data.settling ? (
-        <FEmptyState testID="fees-settling" title={t("settling.title")} body={t("settling.body")} />
-      ) : (
-        <FeesHero data={data} today={today} replayKey={data.student.id} />
-      )}
-
-      {now.length > 0 || previous.length > 0 ? (
-        <View testID="fees-to-pay" style={{ gap: theme.space.md }}>
-          <SectionHead title={t("toPay.title")} aside={format.money(data.totals.dueNow)} />
-          <FRowStack>
-            {previous.map((d) => (
-              <FRow
-                key={d.id}
-                title={d.label ?? t("previousDue")}
-                subtitle={t("previousDues")}
-                subtitleTone="critical"
-                value={format.money(d.balance)}
-                valueVariant="heading"
-              />
-            ))}
-            {now.map((due, index) => (
-              <Enter key={due.id} index={index}>
-                <DueRow due={due} today={today} />
-              </Enter>
-            ))}
-          </FRowStack>
-          <FText variant="meta" color="faint">
-            {t("toPay.note")}
-          </FText>
-        </View>
-      ) : null}
-
-      {data.months.length > 0 ? <FeesYear data={data} today={today} selected={month} onSelect={setMonth} /> : null}
-
-      {next ? (
-        <View testID="fees-coming-up" style={{ gap: theme.space.md }}>
-          <SectionHead title={t("comingUp.title")} />
-          <FRowStack>
-            <FRow
-              title={format.month(next.month, "long")}
-              subtitle={t("comingUp.sub", { count: next.count, date: format.date(next.date) })}
-              value={format.money(next.amount)}
-              valueVariant="heading"
-            />
-          </FRowStack>
-          {afterNext > 0n ? (
-            <FText variant="meta" color="faint">
-              {t("comingUp.more", { amount: format.money(toMoneyString(afterNext)) })}
-            </FText>
+      <FSkyScreen
+        testID="family-fees"
+        hue={hue}
+        onRefresh={onRefresh}
+        refreshing={refreshing}
+        bottomSpace={bottomSpace}
+        top={
+          <View>
+            <View style={styles.head}>
+              <FText variant="skyTitle" tint={sky.white} accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.1} style={styles.grow}>
+                {tf("tabs.fees")}
+              </FText>
+              {child ? (
+                <View ref={picker} collapsable={false} style={styles.shrink}>
+                  <FTap
+                    testID="fees-child"
+                    label={child}
+                    hint={t("switchChild")}
+                    onPress={() => picker.current?.measureInWindow((_x, y, _w, height) => setMenu(y + height + 4))}
+                    style={[styles.child, { borderRadius: sky.round.button, backgroundColor: sky.inset }]}
+                  >
+                    <FText variant="skyNoteStrong" tint={sky.white} numberOfLines={1} maxFontSizeMultiplier={1.2} style={styles.shrink}>
+                      {child}
+                    </FText>
+                    <Glyph name="down" size={16} color={sky.white} />
+                  </FTap>
+                </View>
+              ) : null}
+            </View>
+            {notice}
+            <FeesHero top={top} session={data.academicYear.name} replayKey={data.student.id} />
+          </View>
+        }
+      >
+        <View style={styles.stack}>
+          {empty ? (
+            <FBox testID={`fees-${top.kind}`} style={styles.empty}>
+              <FMascot size={132} mood="calm" />
+              <FText variant="skyRow" tint={sky.ink} align="center">
+                {t(top.kind === "unset" ? "empty.unset" : "empty.settling")}
+              </FText>
+            </FBox>
           ) : null}
+          {bill ? <BillCard bill={bill} data={data} cells={cells} onMonth={openMonth} /> : null}
+          {waiting.length > 0 ? <WaitingCard payments={waiting} data={data} onPayment={openPayment} /> : null}
+          {siblings.map((s) => (
+            <SiblingRow key={s.id} sibling={s} onPress={() => onChild(s.id)} />
+          ))}
+          {cells.length > 0 ? <FeeCard cells={cells} money={money} data={data} onMonth={openMonth} /> : null}
         </View>
-      ) : null}
-
-      {data.concessions.length > 0 ? (
-        <View style={{ gap: theme.space.md }}>
-          <SectionHead title={t("concessions")} />
-          <FRowStack>
-            {data.concessions.map((c, index) => (
-              <FRow
-                key={`${c.concessionType}-${index}`}
-                title={t(`concessionType.${concessionKey(c.concessionType)}`)}
-                value={format.money(c.amount)}
-                valueVariant="heading"
-                valueColor="positive"
-              />
-            ))}
-          </FRowStack>
-        </View>
-      ) : null}
-
-      {/* "No payments yet" would be wrong while they are still being typed in. */}
-      {data.settling && data.payments.length === 0 ? null : (
-        <View testID="fees-payments" style={{ gap: theme.space.md }}>
-          <SectionHead title={t("payments")} />
-          {data.payments.length === 0 ? (
-            <FText variant="body" color="muted">
-              {t("paymentsNone")}
-            </FText>
-          ) : (
-            <FRowStack>
-              {payments.map((p) => {
-                const mode = t(`mode.${modeKey(p.paymentMode)}`);
-                return (
-                  <FRow
-                    key={p.id}
-                    testID={`fees-payment-${p.id}`}
-                    leading={<PaymentMark status={p.status} />}
-                    title={format.date(p.paymentDate, "dayMonthYear")}
-                    subtitle={
-                      p.status === "cleared"
-                        ? t("paymentRow.sub", { mode, receipt: p.receiptNumber })
-                        : t("paymentRow.subStatus", { mode, receipt: p.receiptNumber, status: t(`status.${p.status}`) })
-                    }
-                    subtitleTone={p.status === "cleared" ? undefined : PAYMENT_TONE[p.status]}
-                    value={format.money(p.totalAmount)}
-                    valueVariant="heading"
-                    onPress={() => onPayment(p.id)}
-                  />
-                );
-              })}
-            </FRowStack>
-          )}
-          {!allPayments && data.payments.length > MAX_PAYMENTS ? (
-            <FButton
-              testID="fees-payments-all"
-              label={t("paymentRow.all", { count: data.payments.length })}
-              variant="quiet"
-              size="sm"
-              onPress={() => setAllPayments(true)}
-              style={styles.start}
-            />
-          ) : null}
-        </View>
-      )}
-
-      {data.settling ? null : (
-        <View style={{ gap: theme.space.sm }}>
-          <FButton
-            testID="fees-statement"
-            label={t("statement")}
-            icon="receipt"
-            variant="secondary"
-            block
-            loading={statement.busy}
-            onPress={statement.share}
-          />
-          {statement.error ? (
-            <FText variant="meta" color="critical" align="center">
-              {t("documentFailed")}
-            </FText>
-          ) : null}
-        </View>
-      )}
+        {data.payments.length > 0 ? <PaymentsCard data={data} onPayment={openPayment} /> : null}
+        {empty ? null : (
+          <>
+            <FSkyButton testID="fees-statement" look="soft" icon="download" label={t("statement")} loading={statement.busy} onPress={statement.share} style={styles.gap} />
+            {statement.error ? (
+              <FText variant="skyNote" tint={sky.hue.red.fg} align="center" style={styles.failed} accessibilityLiveRegion="polite">
+                {t("documentFailed")}
+              </FText>
+            ) : null}
+          </>
+        )}
+      </FSkyScreen>
+      <FMenu
+        testID="fees-child-menu"
+        side="right"
+        open={menu !== null}
+        top={menu ?? 110}
+        hue={hue}
+        onClose={() => setMenu(null)}
+        items={childItems}
+        onPick={(id) => {
+          setMenu(null);
+          onChild(id);
+        }}
+      />
+      <FSheet onSky visible={visible} onDismiss={() => setVisible(false)}>
+        {cell ? <MonthDetail cell={cell} data={data} onPayment={openPayment} /> : null}
+        {payment ? <ReceiptDetail payment={payment} actions={receipt} /> : null}
+      </FSheet>
     </>
   );
 }
 
-function PaymentMark({ status }: { status: PaymentStatus }) {
-  const theme = useFamilyTheme();
-  const k = theme.components.fees.payment;
-  const colors = k.tone[PAYMENT_TONE[status]];
+/** The other child, and what is due for them. Tapping shows their fees. */
+function SiblingRow({ sibling, onPress }: { sibling: FeesSibling; onPress: () => void }) {
+  const { t, format, date } = useFeeWords();
+  const { sky } = useFamilyTheme();
+  const { top } = sibling;
+  const note = !top
+    ? sibling.className
+    : top.kind === "pay"
+      ? top.note.kind === "by"
+        ? t("sibling.payBy", { amount: format.money(top.amount), date: date(top.note.date) })
+        : top.note.kind === "late" || top.note.kind === "lateMonths" || top.note.kind === "lateSince"
+          ? t("sibling.late", { amount: format.money(top.amount) })
+          : t("sibling.pay", { amount: format.money(top.amount) })
+      : t(top.kind === "full" ? "top.allPaid" : top.kind === "unset" ? "top.unset" : top.kind === "settling" ? "top.settling" : "top.nothing");
   return (
-    <View style={[styles.center, { width: k.size, height: k.size, borderRadius: k.size / 2, backgroundColor: colors.bg }]}>
-      <AppIcon name={PAYMENT_ICON[status]} size={20} color={colors.fg} />
-    </View>
+    <FBox testID={`fees-sibling-${sibling.id}`} label={`${sibling.name}, ${note}`} onPress={onPress} style={styles.sibling}>
+      <FAvatar name={sibling.name} photo={sibling.photo} size={40} />
+      <View style={styles.grow}>
+        <FText variant="skyRow" tint={sky.ink} numberOfLines={1}>
+          {sibling.name}
+        </FText>
+        <FText variant="skyNote" tint={sky.soft} numberOfLines={1}>
+          {note}
+        </FText>
+      </View>
+      <Glyph name="right" size={18} weight={2.4} color={sky.soft} />
+    </FBox>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { alignItems: "center", justifyContent: "center" },
-  start: { alignSelf: "flex-start" },
+  grow: { flex: 1, minWidth: 0 },
+  shrink: { flexShrink: 1, minWidth: 0 },
+  head: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingHorizontal: 4 },
+  child: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 13 },
+  stack: { gap: 12 },
+  gap: { marginTop: 12 },
+  failed: { marginTop: 8 },
+  empty: { alignItems: "center", gap: 14, paddingTop: 26, paddingBottom: 28, paddingHorizontal: 30 },
+  sibling: { flexDirection: "row", alignItems: "center", gap: 13, minHeight: 68, paddingLeft: 18, paddingRight: 16, paddingVertical: 8 },
 });
