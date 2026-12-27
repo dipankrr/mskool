@@ -43,6 +43,9 @@ import { CoverDialog } from "../who-marks/parts";
 const t = attendanceCopy.today;
 
 type Scope = { kind: "school" } | { kind: "class"; classId: string } | { kind: "section"; sectionId: string };
+/** One decimal, except a plain 100, which has to fit inside the ring. */
+const pctText = (pct: number) => (pct === 100 ? "100" : pct.toFixed(1));
+
 type FollowTab = "absent" | "other" | "unmarked";
 
 /** Buckets the board by the number in the class name; anything else is pre-primary. */
@@ -90,6 +93,7 @@ export function TodayPage() {
   const [scope, setScope] = useState<Scope>({ kind: "school" });
   const [scopeOpen, setScopeOpen] = useState(false);
   const today = todayIso();
+  const isToday = date === today;
   const enabled = Boolean(yearId) && has("attendance:read");
   const args = { ...scopeArgs(), academicYearId: yearId };
 
@@ -173,7 +177,7 @@ export function TodayPage() {
       <div className="mt-2.5 mb-[18px] flex items-end gap-4">
         <div>
           <h1 className="flex items-center gap-3 font-heading text-[32px] leading-[1.1] font-semibold tracking-[-0.01em]">
-            {t.title}
+            {isToday ? t.title : dayLong(date)}
             {day.data && !offDay && sections.length > 0 ? (
               allDone ? (
                 <Tag tone="pos" className="px-3 text-[13px] leading-7">
@@ -190,9 +194,10 @@ export function TodayPage() {
               )
             ) : null}
           </h1>
-          <p className="mt-1.5 text-[14.5px] text-muted-foreground">{t.subtitle(dayLong(date), activeSession?.name ?? "")}</p>
+          <p className="mt-1.5 text-[14.5px] text-muted-foreground">{isToday ? t.subtitle(dayLong(date), activeSession?.name ?? "") : activeSession?.name}</p>
         </div>
         <div className="ml-auto flex items-center gap-2">
+          {isToday ? null : <button type="button" onClick={() => setDate(today)} className={btn.ghostSm}>{t.backToToday}</button>}
           <DayNav date={date} max={today} onChange={setDate} />
           <DropdownMenu>
             <DropdownMenuTrigger className={btn.sec}>
@@ -239,7 +244,7 @@ export function TodayPage() {
               <div className="flex items-baseline gap-2">
                 <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-caution">
                   <ClockIcon className="size-3.5" />
-                  {t.notDoneYet}
+                  {isToday ? t.notDoneYet : t.notDonePast}
                 </div>
                 <div className="ml-auto font-heading text-[22px] font-medium">
                   {marked.length} <span className="text-sm text-muted-foreground">{t.sectionsOf(sections.length)}</span>
@@ -269,32 +274,34 @@ export function TodayPage() {
                   </button>
                 ))}
               </div>
-              <div className="mt-2.5 flex items-center gap-2">
-                <span className="text-[12.5px] text-muted-foreground">
-                  <b className="text-caution">{t.notMarkedTeachers(unmarked.length)}</b>{" "}
-                  {unmarked.map((s) => sectionLabel(s.className, s.sectionName)).join(", ")}
-                </span>
-                <button
-                  type="button"
-                  disabled={date !== today || remind.busy}
-                  title={date !== today ? t.remindTodayOnly : t.remindHint}
-                  onClick={() => void remind.send(unmarked.map((s) => s.sectionId))}
-                  className={cn(btn.secSm, "ml-auto")}
-                >
-                  <BellIcon />
-                  {t.remindAll(unmarked.length)}
-                </button>
-              </div>
+              {isToday ? (
+                <div className="mt-2.5 flex items-center gap-2">
+                  <span className="text-[12.5px] text-muted-foreground">
+                    <b className="text-caution">{t.notMarkedTeachers(unmarked.length)}</b>{" "}
+                    {unmarked.map((s) => sectionLabel(s.className, s.sectionName)).join(", ")}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={remind.busy}
+                    title={t.remindHint}
+                    onClick={() => void remind.send(unmarked.map((s) => s.sectionId))}
+                    className={cn(btn.secSm, "ml-auto")}
+                  >
+                    <BellIcon />
+                    {t.remindAll(unmarked.length)}
+                  </button>
+                </div>
+              ) : null}
             </div>
           )}
 
           <div className="flex items-center gap-4">
             <StatusRing counts={scopeMarkedN ? scopeCounts : null} size={112} stroke={4}>
-              <b className="block font-heading text-[26px] font-medium tracking-[-0.02em]">{scopePct === null ? "–" : `${scopePct.toFixed(1)}%`}</b>
+              <b className="block font-heading text-[26px] font-medium tracking-[-0.02em]">{scopePct === null ? "–" : `${pctText(scopePct)}%`}</b>
               <small className="mt-0.5 block text-[11px] font-semibold text-muted-foreground">{attendanceCopy.status.present.toLowerCase()}</small>
             </StatusRing>
             <div>
-              <div className="text-[12.5px] font-medium text-muted-foreground">{t.hereToday}</div>
+              <div className="text-[12.5px] font-medium text-muted-foreground">{isToday ? t.hereToday : t.herePast}</div>
               <div className="mt-0.5 font-heading text-[22px] font-medium">
                 {scopeMarkedN ? scopeCounts.present + (lateCounts ? scopeCounts.late : 0) : "–"}{" "}
                 <span className="text-[15px] text-muted-foreground">{t.of(scopeMarkedN || inScope.reduce((a, s) => a + s.students, 0))}</span>
@@ -476,7 +483,7 @@ function DayOff({ what, date, trend, onPick }: { what: string; date: string; tre
           <div>
             <div className="text-[12.5px] font-medium text-muted-foreground">{t.dayOff.last}</div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[15px] font-semibold">
-              <span>{dayLong(last.date)} · {t.dayOff.lastPct(((last.attended / last.marked) * 100).toFixed(1))}</span>
+              <span>{dayLong(last.date)} · {t.dayOff.lastPct(pctText((last.attended / last.marked) * 100))}</span>
               <button type="button" onClick={() => onPick(last.date)} className={btn.secSm}>{t.dayOff.seeLast}</button>
             </div>
           </div>
@@ -720,7 +727,7 @@ function FollowUp({
                 <>
                   <div className="px-2.5 pt-2.5 pb-1 text-[11.5px] font-semibold tracking-[0.06em] text-danger uppercase">{t.runGroup}</div>
                   {longRun.map((p) => <PersonRow key={p.studentId} p={p} showSection />)}
-                  <div className="px-2.5 pt-2.5 pb-1 text-[11.5px] font-semibold tracking-[0.06em] text-faint uppercase">{t.todayGroup}</div>
+                  <div className="px-2.5 pt-2.5 pb-1 text-[11.5px] font-semibold tracking-[0.06em] text-faint uppercase">{date === todayIso() ? t.todayGroup : t.pastGroup}</div>
                 </>
               ) : null}
               {rest.map((p) => <PersonRow key={p.studentId} p={p} showSection />)}
@@ -783,10 +790,10 @@ function SectionPanel({ s, people, date, onClose }: { s: SectionDay; people: Day
       <>
         {head}
         <div className="px-[18px] py-[22px] text-center">
-          <Tag tone="cau" dot className="px-3 text-[13px] leading-[26px]">{t.notMarkedYet}</Tag>
-          <p className="mt-2.5 mb-4 text-muted-foreground">{t.notMarkedBody(date === today ? markerNames(s) : "")}</p>
+          <Tag tone="cau" dot className="px-3 text-[13px] leading-[26px]">{date === today ? t.notMarkedYet : t.notMarked}</Tag>
+          <p className="mt-2.5 mb-4 text-muted-foreground">{date === today ? t.notMarkedBody(markerNames(s)) : t.notMarkedPast}</p>
           <div className="grid gap-2">
-            {s.canMark ? <Link href={`/attendance/mark?section=${s.sectionId}&date=${date}`} className={btn.pri}><CheckIcon />{t.markNow(label)}</Link> : null}
+            {s.canMark ? <Link href={`/attendance/mark?section=${s.sectionId}&date=${date}`} className={btn.pri}><CheckIcon />{date === today ? t.markNow(label) : t.markFor(label, dayShort(date))}</Link> : null}
             <RemindButton sectionId={s.sectionId} date={date} className={btn.sec} label={t.remindTeacher} />
             {has("attendance:update") && date === today ? <button type="button" className={btn.sec} onClick={() => setCover(true)}><UserPlusIcon />{t.someoneElse}</button> : null}
           </div>
@@ -811,12 +818,13 @@ function SectionPanel({ s, people, date, onClose }: { s: SectionDay; people: Day
 
 function RemindButton({ sectionId, date, className, label }: { sectionId: string; date: string; className: string; label: string }) {
   const remind = useRemindSections();
-  const today = todayIso();
+  // A reminder is about today's attendance; a past day has nobody to remind.
+  if (date !== todayIso()) return null;
   return (
     <button
       type="button"
-      disabled={date !== today || remind.busy}
-      title={date !== today ? t.remindTodayOnly : t.remindHint}
+      disabled={remind.busy}
+      title={t.remindHint}
       onClick={() => void remind.send([sectionId])}
       className={className}
     >
