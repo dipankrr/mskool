@@ -4946,7 +4946,7 @@ use `billOne`. "Bulk collect" (many students paying today) is a different featur
 
 **Context.** The owner found the family app plain and asked for a premium, lightly playful one that
 parents still understand at once. Five mockups were agreed (`docs/design/mobile/prototype/student-*-v5.html`,
-and `student-home-v6.html`). All five tabs are built. Profile, notifications and sign-in keep the old look.
+and `student-home-v6.html`). All five tabs are built. Profile, notifications and sign-in followed (ADR-116).
 
 **Decision.**
 
@@ -4978,7 +4978,7 @@ and `student-home-v6.html`). All five tabs are built. Profile, notifications and
 - **Home is about one day.** Today until school ends, then the next school day, with a switch between the
   two. Its classes, homework and things to bring come first; attendance, the last result and fees follow.
   The rules are in `src/family/lib/home.ts`. Home needs only homework to open; any other part that fails
-  is left out. The mascot is on Home and on empty pages, nowhere else.
+  is left out. The mascot is on Home, the first screen and empty pages, nowhere else.
 - **Class averages are rounded for families**, to a whole mark, or one decimal when the paper is out of
   20 or less.
 
@@ -5007,3 +5007,26 @@ kept the timetable for staff and left what families see for later.
 
 **Consequences.** A family sees a cover as soon as it is given. A full weekly timetable page for families
 can use the same rules later; it is not built.
+
+## ADR-116 - Profile, notifications and sign-in in the family look
+
+**Context.** The five tabs had the new look (ADR-114); the pages around them did not.
+
+**Decision.**
+
+- **Profile opens with the child's ID card**, then the school, the other children and the account.
+- **One new read, `portal.children.details`**: admission number, date of birth, blood group, class
+  teacher (name and photo), and the branch's phone and address. It follows ADR-062: one owned child,
+  `NOT_FOUND` for any other. Guardians' names and phones and the home address are left out, since every
+  guardian of the child reads the same thing. The class teacher is sent only when the school uses class
+  teachers.
+- **Notifications are grouped by day**, and "new" means newer than the last visit. The child's face shows
+  only when the family has more than one child here.
+- **Family and staff sign in on one frame** (`src/family/screens/auth/frame.tsx`): phone number, then a
+  password, or a code and a new password. A new password is typed once with a button to show it, for
+  staff as well, instead of twice.
+- **Signing out asks once.** The next sign-in needs the password, and a parent may not remember it.
+- **Adding a child is a page, not a sheet**, so the keyboard never covers the code.
+
+**Consequences.** Staff's own change-password page keeps its old look. The sign-in rules and routes of
+ADR-097 are unchanged.
