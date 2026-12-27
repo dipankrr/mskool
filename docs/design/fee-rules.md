@@ -419,8 +419,13 @@ that names the students it touched. Just before it commits, the rules in
 `fees-second-look.service.ts` works out what each student should have been charged from the
 plan, the dates and the concessions, and compares. It shares no code with the biller, so a
 mistake there can't hide itself. It covers R4 (a due missing or wrongly cancelled; only for
-active schools on automatic), R2 (a price the plan never had) and R6 (a concession that isn't
-what was granted). It only reads.
+active schools on automatic), R2 (a price the plan never had), R6 (a concession that isn't
+what was granted) and R14 (a late fee higher than any of the school's rules could ask for that
+day; not checked for a student who left and came back, whose due dates move). It only reads.
+
+The day counts as checked only once the check has finished. If the server is stopped halfway, the
+running mark runs out after 30 minutes and the next hourly call checks again. One job of the hourly
+run failing never stops the others, and one school failing never stops the next school's dues.
 
 ### 12.3 Who is told
 
@@ -470,5 +475,23 @@ away skips the months cancelled for that. Concessions never cover services; the 
 - Two people changing the same student: the first is kept and the second is told.
 - A fee's own date never moves the bill: a December payment for January pays January's bill.
 - While a class is not Finished: no amount, reminder or late fee reaches a family.
+- Typing, Start billing and Finished on one class wait for each other (`lockSheet`), so a row is
+  counted or refused, never saved behind a closed sheet.
+- A session can't be closed while a class in it is started and not Finished. While the session is
+  closing, a started sheet can still be filled and finished; a new one can't be started.
 - Not possible on the sheet: letting off a whole fee when nothing was paid (give a concession after
   billing), and a refund given on paper before mskool.
+
+## 14. Broken on purpose (2026-12-27)
+
+`fees-break.integration.test.ts` attacks the fees code: connections cut mid-save, everybody pressing
+everything on one student, 90 payments against 20 connections, closing a session while its billing
+changes, rows changed behind the app, ids of another school, rubbish input, Redis down with six
+hourly runs at once. What it changed, besides sections 12.2 and 13:
+
+- **A refund above what the receipt took in** (R17) is now also stopped by the check on every save.
+- **An online payment** never puts more in the books than the gateway sent: when a late fee has come on
+  top, it is refused, not added. The same order number for another student or amount is refused too.
+  Open for when a gateway is chosen: a refused online payment is money received with no receipt, so
+  it needs a place to wait for staff. The same goes for one payment covering two sessions.
+- **A concession of ₹0** is refused with a reason.

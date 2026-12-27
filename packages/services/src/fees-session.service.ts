@@ -10,13 +10,15 @@ import { scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
 import { db } from "@repo/db";
 import {
   academicYears,
+  classes,
   feeInstallments,
+  feeOldClasses,
   feePayments,
   financialTransactions,
   openingBalances,
   schools,
 } from "@repo/db/schema";
-import { and, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Tx;
@@ -205,6 +207,28 @@ export class FeesSessionService {
         throw refuse(
           "CONFLICT",
           `${pending.length} payment${pending.length === 1 ? " is" : "s are"} still waiting to clear (cheque, DD or NEFT). Clear or bounce ${pending.length === 1 ? "it" : "them"} before closing.`,
+        );
+      }
+
+      // What a class paid on paper is still being typed in: carrying its dues
+      // forward now would ask those families again for money already paid.
+      const typing = await tx
+        .select({ name: classes.name })
+        .from(feeOldClasses)
+        .innerJoin(classes, eq(classes.id, feeOldClasses.classId))
+        .where(
+          and(
+            eq(feeOldClasses.schoolId, schoolId),
+            eq(feeOldClasses.academicYearId, year.id),
+            isNotNull(feeOldClasses.startedAt),
+            isNull(feeOldClasses.finishedAt),
+          ),
+        )
+        .orderBy(asc(classes.numericOrder));
+      if (typing.length > 0) {
+        throw refuse(
+          "CONFLICT",
+          `Fees already paid are still being added for ${typing.map((t) => t.name).join(", ")}. Press Finished on ${typing.length === 1 ? "its sheet" : "their sheets"} before closing.`,
         );
       }
 

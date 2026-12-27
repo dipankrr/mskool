@@ -2141,7 +2141,14 @@ export class FeesCollectionService {
           eq(feePayments.clientReference, input.gatewayOrderId),
         ),
       );
-    if (replayed) return replayed;
+    if (replayed) {
+      // The same order number for somebody else, or another amount, is not this payment.
+      const taken = toCents(replayed.amount) + toCents(replayed.lateFeeAmount);
+      if (replayed.studentId !== input.studentId || replayed.paymentMode !== "online_portal" || taken !== toCents(input.amount)) {
+        throw alreadySaved(replayed);
+      }
+      return replayed;
+    }
 
     const systemScope: DataScope = {
       organizationId: input.organizationId,
@@ -2209,6 +2216,9 @@ export class FeesCollectionService {
           amount: fromCents(a.amountCents),
         })),
         clientReference: input.gatewayOrderId,
+        // What the bank sent is all that came in. A late fee on top would be money
+        // the books have and the school doesn't, so that is refused, not added.
+        expectedTotal: input.amount,
         remarks: "Portal payment (gateway webhook)",
       },
       null, // the system context is not a user row (ADR-009)

@@ -115,6 +115,9 @@ function spanOf(
   return span ? { start: span.startDate, end: span.endDate } : null;
 }
 
+/** How long a daily check may run before another call may take over from it. */
+const CHECK_LEASE_SECONDS = 30 * 60;
+
 export class FeesIntegrityService {
   /** Every check, for one school (optionally only some students). */
   async check(filter: Filter, exec: Exec = db): Promise<FeeRuleBreak[]> {
@@ -378,6 +381,7 @@ export class FeesIntegrityService {
   /**
    * R20: the ledger's cash for each receipt is what the receipt took in less its
    * refunds while it stands, and nothing once it has been undone.
+   * R17: and no more was ever refunded on it than it took in.
    */
   private ledgerCashAgrees(books: Books) {
     const out: FeeRuleBreak[] = [];
@@ -390,6 +394,14 @@ export class FeesIntegrityService {
         .reduce((acc, r) => acc + (r.direction === "credit" ? 1n : -1n) * toCents(r.amount), 0n);
       const refunded = (refundsOf.get(payment.id) ?? []).reduce((acc, r) => acc + toCents(r.amount), 0n);
       const want = STANDING.has(payment.status) ? toCents(payment.amount) + toCents(payment.lateFee) - refunded : 0n;
+      const tookIn = toCents(payment.amount) + toCents(payment.lateFee);
+      if (refunded > tookIn) {
+        out.push({
+          rule: "R17",
+          studentId: payment.studentId,
+          message: `Receipt ${payment.receiptNumber} took in ${rupees(tookIn)}, but ${rupees(refunded)} was refunded on it.`,
+        });
+      }
       if (cash !== want) {
         out.push({
           rule: "R20",
@@ -528,22 +540,27 @@ export class FeesIntegrityService {
   /**
    * `checkAll`, the first time it is asked each day (India), else null: the
    * fees job runs hourly and reading every school's money that often is waste.
-   * If Redis can't say, it checks. A check that fails gives the day back.
+   * If Redis can't say, it checks. The day counts as done only once the check
+   * has finished: one that failed, or whose server was stopped halfway, is run
+   * again by a later call.
    */
   async checkAllDaily() {
-    const key = `fees-check:day:${todayInIst()}`;
+    const done = `fees-check:day:${todayInIst()}`;
+    const running = `${done}:running`;
     let claimed = false;
     try {
-      claimed = (await getRedis().set(key, "1", "EX", 2 * 86_400, "NX")) === "OK";
+      if (await getRedis().get(done)) return null;
+      claimed = (await getRedis().set(running, "1", "EX", CHECK_LEASE_SECONDS, "NX")) === "OK";
       if (!claimed) return null;
     } catch {
       // Not knowing is no reason to skip a money check.
     }
     try {
-      return await this.checkAll();
-    } catch (error) {
-      if (claimed) await getRedis().del(key).catch(() => undefined);
-      throw error;
+      const result = await this.checkAll();
+      await getRedis().set(done, "1", "EX", 2 * 86_400).catch(() => undefined);
+      return result;
+    } finally {
+      if (claimed) await getRedis().del(running).catch(() => undefined);
     }
   }
 
@@ -565,7 +582,13 @@ export class FeesIntegrityService {
           found.push({ rule: "CHECK", studentId: null, message: "The daily money check could not finish for this school. See the server log." });
         }
       }
-      await feesAlertService.record(schoolId, "daily check", found, { complete: whole });
+      try {
+        await feesAlertService.record(schoolId, "daily check", found, { complete: whole });
+      } catch (error) {
+        // The caller still hears of it: every break is returned below.
+        console.error(`[fees-check] could not keep the alerts of school ${schoolId}:`, error);
+        found.push({ rule: "CHECK", studentId: null, message: "The daily money check could not save what it found. See the server log." });
+      }
       breaks.push(...found.map((b) => ({ ...b, schoolId })));
     }
     return { schools: schoolIds.length, breaks };

@@ -392,7 +392,7 @@ export type FeeConcession = z.infer<typeof feeConcessionSelectSchema>;
  * workflow.
  */
 export const createConcessionSchema = createInsertSchema(feeConcessions, {
-  value: money,
+  value: money.refine((v) => Number(v) > 0, "Enter an amount above zero."),
   reason: z.string().min(1).max(500).nullish(),
   validFrom: isoDate,
   validTo: isoDate.nullish(),

@@ -1410,11 +1410,14 @@ export class FeesBillingService {
     }
     if (toStart.size > 0) {
       // A class with a sheet of old payments: its families wait for Finished.
-      await feesOldService.classStarted(input.academicYearId, input.classId, actorId);
-      await db
-        .update(feeStructures)
-        .set({ billingStartedAt: new Date() })
-        .where(and(inArray(feeStructures.id, [...toStart]), isNull(feeStructures.billingStartedAt)));
+      // One transaction, so a payment typed meanwhile is seen here or refused there.
+      await db.transaction(async (tx) => {
+        await feesOldService.classStarted(tx, input.academicYearId, input.classId, actorId);
+        await tx
+          .update(feeStructures)
+          .set({ billingStartedAt: new Date() })
+          .where(and(inArray(feeStructures.id, [...toStart]), isNull(feeStructures.billingStartedAt)));
+      });
     }
 
     let more = false;
@@ -2359,7 +2362,8 @@ export class FeesBillingService {
     input: Omit<CreateOneOffChargeInput, "paid">,
     exec: Tx | typeof db = db,
     // `notify: false` when the charge is paid on the spot: the receipt tells the family.
-    opts: { notify?: boolean } = {},
+    // `alreadyPaid`: from a paper receipt, so it goes in even as the session closes.
+    opts: { notify?: boolean; alreadyPaid?: boolean } = {},
   ) {
     const schoolId = requireSchoolId(scope);
     if (toCents(input.amount) <= 0n) {
@@ -2401,7 +2405,7 @@ export class FeesBillingService {
       if (!year) {
         throw refuse("BAD_REQUEST", "Academic year not found in this school.");
       }
-      await assertSessionOpen(tx, year.id, "bill");
+      await assertSessionOpen(tx, year.id, opts.alreadyPaid ? "write" : "bill");
       if (input.dueDate && (input.dueDate < year.startDate || input.dueDate > year.endDate)) {
         throw refuse("BAD_REQUEST", "The charge's date has to be inside the session.");
       }
@@ -3484,13 +3488,21 @@ export class FeesBillingService {
           classId: null,
           sectionId: null,
         };
-        // A closing session takes no new admissions' fees ("bill" refuses them).
-        if (target.status !== "closing") {
-          await this.billUnbilledAdmissions(scope, target.academicYearId);
+        let result: Awaited<ReturnType<FeesBillingService["generateThrough"]>>;
+        try {
+          // A closing session takes no new admissions' fees ("bill" refuses them).
+          if (target.status !== "closing") {
+            await this.billUnbilledAdmissions(scope, target.academicYearId);
+          }
+          result = await this.generateThrough(scope, {
+            academicYearId: target.academicYearId,
+          });
+        } catch (error) {
+          // One school's trouble must not leave every school after it unbilled.
+          failed += 1;
+          console.error(`[fees-worker] school ${target.schoolId} skipped this time:`, error);
+          continue;
         }
-        const result = await this.generateThrough(scope, {
-          academicYearId: target.academicYearId,
-        });
         inserted += result.inserted;
         failed += result.failed.length;
         for (const failure of result.failed) {

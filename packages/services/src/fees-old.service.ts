@@ -207,8 +207,8 @@ class FeesOldService {
     return { sheet, facts };
   }
 
-  private async plannedClasses(schoolId: string, academicYearId: string) {
-    const plans = await db
+  private async plannedClasses(schoolId: string, academicYearId: string, exec: Executor = db) {
+    const plans = await exec
       .select({ classId: feeStructures.classId, startedAt: feeStructures.billingStartedAt })
       .from(feeStructures)
       .where(
@@ -233,6 +233,33 @@ class FeesOldService {
     if (!plans.has.has(classId)) return "no_plan";
     if (mark?.startedAt) return mark.finishedAt ? "finished" : "started";
     return plans.billing.has(classId) ? "billing" : "filling";
+  }
+
+  /**
+   * One lock per class sheet. Typing shares it; starting and finishing take it
+   * alone. So a row is either in before the class starts or finishes, and counted
+   * there, or it is refused: never saved behind it, where nobody would see it.
+   */
+  private async lockSheet(tx: Tx, academicYearId: string, classId: string, how: "typing" | "changing") {
+    const key = sql`hashtextextended(${`fee-sheet:${academicYearId}:${classId}`}, 0)`;
+    await tx.execute(how === "typing" ? sql`select pg_advisory_xact_lock_shared(${key})` : sql`select pg_advisory_xact_lock(${key})`);
+  }
+
+  /** Where the class stands now. Refuses a sheet that takes no more rows. */
+  private async openState(exec: Executor, schoolId: string, academicYearId: string, classId: string) {
+    const plans = await this.plannedClasses(schoolId, academicYearId, exec);
+    const [mark] = await exec
+      .select()
+      .from(feeOldClasses)
+      .where(and(eq(feeOldClasses.academicYearId, academicYearId), eq(feeOldClasses.classId, classId)));
+    const state = this.stateOf(classId, plans, mark);
+    if (state === "finished" || state === "billing") {
+      throw refuse("CONFLICT", "This class's sheet is closed. Open it again to add earlier payments.");
+    }
+    // A class already billing can be completed while its session is closing: its
+    // old payments still have to go in. One not started yet can't start then.
+    await assertSessionOpen(exec, academicYearId, state === "started" ? "write" : "bill");
+    return { state, plans };
   }
 
   /** Whether any student of the session has a fee record. */
@@ -399,17 +426,7 @@ class FeesOldService {
    */
   async save(scope: DataScope, input: OldFeeSaveInput, actorId: string, canLetOff: boolean): Promise<OldFeeSaveOutput> {
     const schoolId = requireSchoolId(scope);
-    await assertSessionOpen(db, input.academicYearId, "bill");
     const kids = new Map((await this.enrolled(db, schoolId, input)).map((k) => [k.studentId, k]));
-    const plans = await this.plannedClasses(schoolId, input.academicYearId);
-    const [mark] = await db
-      .select()
-      .from(feeOldClasses)
-      .where(and(eq(feeOldClasses.academicYearId, input.academicYearId), eq(feeOldClasses.classId, input.classId)));
-    const state = this.stateOf(input.classId, plans, mark);
-    if (state === "finished" || state === "billing") {
-      throw refuse("CONFLICT", "This class's sheet is closed. Open it again to add earlier payments.");
-    }
 
     const out: OldFeeSaveOutput = { saved: [], conflicts: [] };
     // One order for everybody, so two saves of one class can't wait on each other.
@@ -417,6 +434,8 @@ class FeesOldService {
       const kid = kids.get(item.studentId);
       if (!kid) throw refuse("CONFLICT", "One of these students is no longer in this class. Open the sheet again.");
       await db.transaction(async (tx) => {
+        await this.lockSheet(tx, input.academicYearId, input.classId, "typing");
+        await this.openState(tx, schoolId, input.academicYearId, input.classId);
         const [now] = await tx
           .select({ row: feeOldRows, by: user.name })
           .from(feeOldRows)
@@ -510,21 +529,12 @@ class FeesOldService {
     const schoolId = requireSchoolId(scope);
     const until = Date.now() + SAVE_FOR_MS;
     const year = await this.yearOf(db, schoolId, input.academicYearId);
-    await assertSessionOpen(db, year.id, "bill");
     await this.classOf(schoolId, input.classId);
-    const plans = await this.plannedClasses(schoolId, year.id);
+    const { state, plans } = await this.openState(db, schoolId, year.id, input.classId);
     if (!plans.has.has(input.classId)) throw refuse("CONFLICT", "This class has no fee plan yet. Make one first.");
 
     const kids = await this.enrolled(db, schoolId, input);
     const nameById = new Map(kids.map((k) => [k.studentId, nameOf(k)]));
-    const [mark] = await db
-      .select()
-      .from(feeOldClasses)
-      .where(and(eq(feeOldClasses.academicYearId, year.id), eq(feeOldClasses.classId, input.classId)));
-    const state = this.stateOf(input.classId, plans, mark);
-    if (state === "finished" || state === "billing") {
-      throw refuse("CONFLICT", "This class's sheet is closed. Open it again to add earlier payments.");
-    }
     if (state === "filling") {
       // Nothing is made until every row can be: a class started by half would
       // leave the rest to be billed by the monthly job without their payments.
@@ -543,7 +553,10 @@ class FeesOldService {
           `${stuck.length === 1 ? `${nameOf(stuck[0])} needs` : `${stuck.length} students need`} checking before billing can start. Nothing was billed.`,
         );
       }
-      await this.classStarted(year.id, input.classId, actorId, { always: true });
+      await db.transaction(async (tx) => {
+        await this.lockSheet(tx, year.id, input.classId, "changing");
+        await this.classStarted(tx, year.id, input.classId, actorId, { always: true });
+      });
     }
 
     const failed: OldFeeStartOutput["failed"] = [];
@@ -613,17 +626,19 @@ class FeesOldService {
   /**
    * Billing is starting for a class by whichever button. One with old payments
    * waiting in its sheet goes on hold until Finished; one without is billed as ever.
+   * Call it in the transaction that marks the plan as billing.
    */
-  async classStarted(academicYearId: string, classId: string, actorId: string | null, opts: { always?: boolean } = {}) {
-    const [cls] = await db.select({ organizationId: classes.organizationId, schoolId: classes.schoolId }).from(classes).where(eq(classes.id, classId));
+  async classStarted(tx: Tx, academicYearId: string, classId: string, actorId: string | null, opts: { always?: boolean } = {}) {
+    if (!opts.always) await this.lockSheet(tx, academicYearId, classId, "changing");
+    const [cls] = await tx.select({ organizationId: classes.organizationId, schoolId: classes.schoolId }).from(classes).where(eq(classes.id, classId));
     if (!cls) return;
     if (!opts.always) {
-      const kids = await this.enrolled(db, cls.schoolId, { academicYearId, classId });
-      const rows = await this.rowsOf(db, academicYearId, kids.map((k) => k.studentId));
+      const kids = await this.enrolled(tx, cls.schoolId, { academicYearId, classId });
+      const rows = await this.rowsOf(tx, academicYearId, kids.map((k) => k.studentId));
       if (![...rows.values()].some((r) => hasOldFees(r.row))) return;
     }
     const startedAt = new Date();
-    await db
+    await tx
       .insert(feeOldClasses)
       .values({ ...cls, academicYearId, classId, startedAt, startedBy: actorId })
       .onConflictDoUpdate({
@@ -636,7 +651,7 @@ class FeesOldService {
   /** Opens a class's sheet again, for payments found later. Its families wait again until Finished. */
   async reopen(scope: DataScope, input: { academicYearId: string; classId: string }, actorId: string) {
     const schoolId = requireSchoolId(scope);
-    await assertSessionOpen(db, input.academicYearId, "bill");
+    await assertSessionOpen(db, input.academicYearId);
     await this.classOf(schoolId, input.classId);
     const plans = await this.plannedClasses(schoolId, input.academicYearId);
     if (!plans.billing.has(input.classId)) throw refuse("CONFLICT", "Billing hasn't started for this class, so its sheet is already open.");
@@ -662,7 +677,9 @@ class FeesOldService {
   async finish(scope: DataScope, input: { academicYearId: string; classId: string }, actorId: string) {
     const schoolId = requireSchoolId(scope);
     return moneySave("finish old payments", schoolId, async (tx, touch) => {
-      await assertSessionOpen(tx, input.academicYearId, "bill");
+      await this.lockSheet(tx, input.academicYearId, input.classId, "changing");
+      // Not "bill": a session that is closing must still be able to finish its sheets.
+      await assertSessionOpen(tx, input.academicYearId);
       const [mark] = await tx
         .select()
         .from(feeOldClasses)
@@ -873,7 +890,7 @@ class FeesOldService {
             dueDate: date < year.startDate ? year.startDate : date > year.endDate ? year.endDate : date,
           },
           tx,
-          { notify: false },
+          { notify: false, alreadyPaid: true },
         );
         if (!due) throw new Error("The other charge was not made.");
         allocations.push({ installmentId: due.id, amount: rupeesOf(r.other.amount) });
