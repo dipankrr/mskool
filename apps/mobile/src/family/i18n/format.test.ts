@@ -17,7 +17,11 @@ describe("family format", () => {
   });
 
   it("formats ranges and collapses a one-day range", () => {
-    expect(f.dateRange("2026-10-14", "2026-10-20")).toBe("14 Oct – 20 Oct");
+    expect(f.dateRange("2026-10-14", "2026-10-20")).toBe("14 to 20 Oct");
+    expect(f.dateRange("2026-10-28", "2026-11-02")).toBe("28 Oct to 2 Nov");
+    expect(f.timeRange("10:00:00", "11:30")).toBe("10:00 to 11:30 AM");
+    expect(f.timeRange("11:00", "12:30")).toBe("11:00 AM to 12:30 PM");
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 102, 111].map((n) => f.ordinal(n))).toEqual(["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "102nd", "111th"]);
     expect(f.dateRange("2026-10-14", "2026-10-14")).toBe("14 Oct");
   });
 

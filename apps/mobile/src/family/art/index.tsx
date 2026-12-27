@@ -1,4 +1,4 @@
-import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Stop, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop, Text as SvgText } from "react-native-svg";
 
 import { useFamilyTheme } from "../theme";
 import type { MedalColor } from "../theme";
@@ -127,6 +127,37 @@ export function Column({ place, width, height }: { place: 0 | 1 | 2; width: numb
   );
 }
 
+/** A page from a wall calendar: the one date that matters. Read it out on the caller. */
+export function CalendarPage({ month, day, color = "red", size = 96 }: { month: string; day: string; color?: "red" | "yellow"; size?: number }) {
+  const { sky, font } = useFamilyTheme();
+  const paint = sky.calendarPage;
+  return (
+    <Svg width={size} height={(size * 100) / 96} viewBox="0 0 96 100" {...hidden}>
+      <Defs>
+        <LinearGradient id={`page-${color}`} x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={paint[color][0]} />
+          <Stop offset="1" stopColor={paint[color][1]} />
+        </LinearGradient>
+        <LinearGradient id="page-paper" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={paint.paper[0]} />
+          <Stop offset="1" stopColor={paint.paper[1]} />
+        </LinearGradient>
+      </Defs>
+      <Rect x="6" y="14" width="84" height="84" rx="20" fill={paint.edge} />
+      <Rect x="6" y="10" width="84" height="84" rx="20" fill="url(#page-paper)" />
+      <Path d="M6 36V30A20 20 0 0 1 26 10H70A20 20 0 0 1 90 30V36Z" fill={`url(#page-${color})`} />
+      <Rect x="26" y="3" width="6" height="14" rx="3" fill={paint.ring} />
+      <Rect x="64" y="3" width="6" height="14" rx="3" fill={paint.ring} />
+      <SvgText x="48" y="30" textAnchor="middle" fontFamily={font("skyBold")} fontSize="14" letterSpacing="0.5" fill={color === "red" ? sky.white : paint.yellowInk}>
+        {month}
+      </SvgText>
+      <SvgText x="48" y="78" textAnchor="middle" fontFamily={font("skyBold")} fontSize="38" letterSpacing="-1.8" fill={sky.ink}>
+        {day}
+      </SvgText>
+    </Svg>
+  );
+}
+
 const TAB_PATHS = {
   home: ["M4 10.8 12 4l8 6.800V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z", "M9.500 20v-5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v5"],
   homework: ["M12 6.500C10 5 7 4.500 3.500 4.700v13.600c3.500-.2 6.500.3 8.500 1.700 2-1.400 5-1.900 8.500-1.700V4.700C17 4.500 14 5 12 6.500Z", "M12 6.500V20"],
@@ -153,10 +184,14 @@ const GLYPHS = {
   left: "m14.500 6-6 6 6 6",
   right: "m9.500 6 6 6-6 6",
   info: "M12 11.500v5M12 7.600v.01M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18Z",
+  download: "M12 4v11m-4.500-4.200L12 15.300l4.500-4.500M5 19.500h14",
+  share: "M12 15V4m-4 3.800L12 4l4 3.800M6 11.500v6a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-6",
   tick: "m5.500 12.500 4.500 4.500 9-10",
 } as const;
 
-export function Glyph({ name, color, size = 22, weight = 2.8 }: { name: keyof typeof GLYPHS; color: string; size?: number; weight?: number }) {
+export type GlyphName = keyof typeof GLYPHS;
+
+export function Glyph({ name, color, size = 22, weight = 2.8 }: { name: GlyphName; color: string; size?: number; weight?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={weight} strokeLinecap="round" strokeLinejoin="round" {...hidden}>
       <Path d={GLYPHS[name]} />

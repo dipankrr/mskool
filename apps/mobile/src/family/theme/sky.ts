@@ -1,3 +1,6 @@
+import { skyExams } from "./sky-exams";
+import { skyFees } from "./sky-fees";
+
 /**
  * The new family look (2026-12, from `docs/design/mobile/prototype/*-v5.html`):
  * a coloured sky on top that says one thing, white cards over a pale ground.
@@ -12,6 +15,10 @@ const line = "#E9EEF6";
 const white = "#FFFFFF";
 
 export const sky = {
+  /** Colours only the Fees and Exams drawings use. */
+  fees: skyFees,
+  exams: skyExams,
+
   ink,
   soft,
   ground,
@@ -32,6 +39,8 @@ export const sky = {
     blue: { top: "#2660E9", fg: "#1D50D2", tint: "#E7EEFD" },
     green: { top: "#107F4D", fg: "#0C7A4B", tint: "#E3F4EB" },
     red: { top: "#C33A2A", fg: "#B02E20", tint: "#FBE9E6" },
+    orange: { top: "#B4530F", fg: "#9A4508", tint: "#FFF0E2" },
+    violet: { top: "#5B3FD6", fg: "#4C32BC", tint: "#EEEAFC" },
   },
 
   card: {
@@ -97,6 +106,17 @@ export const sky = {
     violet: ["#C3A6FF", "#8257E6", "#6038BF"],
   },
   medalShine: "rgba(255, 255, 255, 0.55)",
+
+  /** Buttons on cards and sheets (`blue`, `soft`) and on the sky (`onSky`). */
+  button: {
+    blue: { bg: "#1F5AE6", fg: white },
+    soft: { bg: "#E7EEFD", fg: "#1D50D2" },
+    onSky: { bg: white, fg: ink },
+    height: 50,
+    radius: 17,
+  },
+  calendarPage: { red: ["#FF6B57", "#E8432F"], yellow: ["#FFD262", "#F8BC34"], paper: ["#FFFFFF", "#EEF2F9"], edge: "#CDD6E6", ring: "#E3E8F1", yellowInk: "#5A3D00" },
+  sheet: { bg: white, grabber: "#D5DCE8", radius: 30 },
 
   segment: { height: 42, padding: 3, radius: 15, thumbRadius: 12 },
   round: { button: 14, pill: 10, menu: 22, menuRow: 16, dateTile: 9 },

@@ -18,6 +18,7 @@ export function FText({
   color = "ink",
   align,
   tint,
+  tabular = false,
   style,
   children,
   ...rest
@@ -27,6 +28,8 @@ export function FText({
   align?: "auto" | "left" | "center" | "right";
   /** For kit components only: a colour taken from their own theme block. */
   tint?: string;
+  /** Figures of one width, for amounts and marks that stand in a column. */
+  tabular?: boolean;
   /** Layout only (margins, flex). Never colours or sizes. */
   style?: StyleProp<TextStyle>;
 }) {
@@ -42,7 +45,7 @@ export function FText({
       style={[
         theme.text(variant),
         { color: fg, textAlign: align },
-        NUMERIC.includes(variant) ? { fontVariant: ["tabular-nums"] } : null,
+        tabular || NUMERIC.includes(variant) ? { fontVariant: ["tabular-nums"] } : null,
         style,
       ]}
     >

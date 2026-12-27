@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { trpc } from "../../../lib/trpc";
 import { childClass, useFamilyChild } from "../../child-context";
 import { useFamilyTheme } from "../../theme";
-import { FBox, FButton, FErrorState, FSkeleton, FSkyScreen, FText, useFamilyTabBarSpace } from "../../ui";
+import { FBox, FSkeleton, FSkyButton, FSkyError, FSkyScreen, FText, useFamilyTabBarSpace } from "../../ui";
 import { AttendanceView, firstChoice } from "./view";
 import type { Choice } from "./view";
 
@@ -58,9 +58,7 @@ export function FamilyAttendance() {
         }
       >
         {session.isError ? (
-          <FBox>
-            <FErrorState cause={session.error} onRetry={() => void session.refetch()} />
-          </FBox>
+          <FSkyError cause={session.error} onRetry={() => void session.refetch()} />
         ) : (
           <FBox style={styles.loading}>
             <FSkeleton onSky height={300} radius="md" />
@@ -90,7 +88,7 @@ export function FamilyAttendance() {
             <FText variant="skyNote" tint={sky.soft} style={styles.grow}>
               {tc("error.title")}
             </FText>
-            <FButton label={tc("retry")} variant="secondary" size="sm" onPress={() => void ranking.refetch()} />
+            <FSkyButton look="soft" fit label={tc("retry")} onPress={() => void ranking.refetch()} />
           </FBox>
         ) : (
           <FBox style={styles.slot}>

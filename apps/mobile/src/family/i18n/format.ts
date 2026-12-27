@@ -72,12 +72,13 @@ export function createFormat(t: TFunction) {
       return t(`weekdayLong.${weekdayOf(p.year, p.month, p.day)}`);
     },
 
-    /** `"15 Oct – 22 Oct"`. */
+    /** `"15 to 22 Oct"`, or `"28 Oct to 2 Nov"` across months. */
     dateRange(from: string | null | undefined, to: string | null | undefined): string {
       if (!from && !to) return "—";
       if (!to || from === to) return this.date(from);
       if (!from) return this.date(to);
-      return t("date.range", { from: this.date(from), to: this.date(to) });
+      const start = from.slice(0, 7) === to.slice(0, 7) ? this.day(from) : this.date(from);
+      return t("date.range", { from: start, to: this.date(to) });
     },
 
     /** A month key `"2026-04"` or a date: `"April 2026"`, or `"Apr"` short. */
@@ -99,6 +100,22 @@ export function createFormat(t: TFunction) {
       const period = hours >= 12 ? t("time.pm") : t("time.am");
       const hour = hours % 12 === 0 ? 12 : hours % 12;
       return t("time.clock", { hour, minute: match[2], period });
+    },
+
+    /** `"10:00 to 11:30 AM"`; both halves of the day are named only when they differ. */
+    timeRange(from: string, to: string): string {
+      const a = CLOCK.exec(from);
+      const b = CLOCK.exec(to);
+      if (!a || !b || Number(a[1]) >= 12 !== Number(b[1]) >= 12) return t("time.range", { from: this.time(from), to: this.time(to) });
+      return t("time.range", { from: t("time.clockBare", { hour: Number(a[1]) % 12 || 12, minute: a[2] }), to: this.time(to) });
+    },
+
+    /** `3` → `"3rd"`. The four forms are English's; another language can write one form four times. */
+    ordinal(n: number): string {
+      const last = n % 10;
+      const teen = n % 100 >= 11 && n % 100 <= 13;
+      const form = teen ? "other" : last === 1 ? "one" : last === 2 ? "two" : last === 3 ? "few" : "other";
+      return t(`ordinal.${form}`, { n });
     },
 
     /** `90` → `"1 hr 30 min"`. */

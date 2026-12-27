@@ -69,8 +69,22 @@ export const type = {
   caption: { size: 12, font: "semibold", tracking: 0.6, leading: "normal" },
   number: { size: 32, font: "bold", tracking: -1, leading: "tight" },
   numberHero: { size: 56, font: "bold", tracking: -2.4, leading: "tight" },
-  // The new look (`sky.ts`).
-  skyNumber: { size: 72, font: "skyBold", tracking: -4, leading: "tight" },
+  // The new look (`sky.ts`), all in Inter. One job each, so a screen reads the
+  // same everywhere. On one card use at most three of them.
+  //   skyNumber     the one big figure on the sky (87%)
+  //   skyWord       the one big word or amount on the sky; skyWordSmall when it is long
+  //   skyFigure     a second figure on the sky, or a card's main figure
+  //   skyTitle      the screen's name or chooser, a sheet's title
+  //   skyCount      figures in tiles and totals
+  //   skyHeading    a card's or section's heading
+  //   skyRowStrong  a row's amount, mark or chosen name
+  //   skyRow        a row's name, body text on the sky
+  //   skyNoteStrong small emphasis: buttons, pills, links
+  //   skyNote       the quiet second line
+  //   skySmall      labels under or over a figure
+  //   skyTiny       labels inside tiles and drawings only
+  // Bold is for figures and headings; a row's name is medium, its value semibold.
+  skyNumber: { size: 72, font: "skyBold", tracking: -3.4, leading: "tight" },
   skyWord: { size: 50, font: "skyBold", tracking: -1.8, leading: "tight" },
   skyWordSmall: { size: 36, font: "skyBold", tracking: -1.3, leading: "tight" },
   skyFigure: { size: 32, font: "skyBold", tracking: -1.4, leading: "tight" },

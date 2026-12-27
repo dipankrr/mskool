@@ -68,10 +68,12 @@
     "weekdayDayMonth": "{{weekday}}, {{day}} {{month}}",
     "fullDay": "{{weekday}}, {{day}} {{month}}",
     "monthYear": "{{month}} {{year}}",
-    "range": "{{from}} – {{to}}"
+    "range": "{{from}} to {{to}}"
   },
   "time": {
     "clock": "{{hour}}:{{minute}} {{period}}",
+    "clockBare": "{{hour}}:{{minute}}",
+    "range": "{{from}} to {{to}}",
     "am": "AM",
     "pm": "PM"
   },
@@ -83,5 +85,11 @@
     "hoursMinutes": "{{hours}} hr {{minutes}} min"
   },
   "percent": "{{value}}%",
+  "ordinal": {
+    "one": "{{n}}st",
+    "two": "{{n}}nd",
+    "few": "{{n}}rd",
+    "other": "{{n}}th"
+  },
   "childLine": "{{name}}, {{detail}}"
 }

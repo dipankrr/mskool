@@ -14,16 +14,20 @@ export function FSheet({
   visible,
   onDismiss,
   title,
+  onSky = false,
   children,
 }: {
   visible: boolean;
   onDismiss: () => void;
   title?: string;
+  /** Opened from a new-look screen: white, with Inter in its title. */
+  onSky?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<BottomSheetModal>(null);
   const theme = useFamilyTheme();
-  const k = theme.components.sheet;
+  const { sheet } = theme.sky;
+  const k = onSky ? { ...theme.components.sheet, ...sheet } : theme.components.sheet;
 
   useEffect(() => {
     if (visible) ref.current?.present();
@@ -40,7 +44,7 @@ export function FSheet({
     >
       <BottomSheetView style={{ paddingHorizontal: k.padding, paddingBottom: theme.space.huge, gap: theme.space.md }}>
         {title ? (
-          <FText variant="heading" accessibilityRole="header">
+          <FText variant={onSky ? "skyTitle" : "heading"} tint={onSky ? theme.sky.ink : undefined} accessibilityRole="header">
             {title}
           </FText>
         ) : null}
