@@ -2,7 +2,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
-import { Crown } from "../../art";
+import { Column } from "../../art";
 import { useFormat } from "../../i18n/format";
 import { useFamilyTheme } from "../../theme";
 import { FAvatar, FBox, FBoxLabel, FTap, FText } from "../../ui";
@@ -12,6 +12,9 @@ type Row = Ranking["top"][number];
 type Me = { name: string; photo: string | null };
 
 const SHOWN = 6;
+const GAP = 10;
+const SIDE = 10;
+const PLACES = ["rank.first", "rank.second", "rank.third"] as const;
 const photoOf = (row: Row) => row.photo?.thumbUrl ?? row.photo?.url ?? null;
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
@@ -25,6 +28,8 @@ export function ClassRanking({ ranking, title, me }: { ranking: Ranking; title: 
   const { sky } = useFamilyTheme();
   const format = useFormat();
   const [all, setAll] = useState(false);
+  const [wide, setWide] = useState(0);
+  const column = Math.max(0, (wide - 2 * SIDE - 2 * GAP) / 3);
   const { you, top } = ranking;
 
   if (you.rank === null && top.length === 0) {
@@ -57,22 +62,25 @@ export function ClassRanking({ ranking, title, me }: { ranking: Ranking; title: 
       <FBoxLabel title={title} note={you.rank !== null ? t("rank.headline", { rank: you.rank, count: ranking.rankedCount }) : undefined} />
       <FBox testID="attendance-ranking" style={styles.box}>
         {podium.length ? (
-          <View style={styles.podium}>
-            {[1, 0, 2].map((place) => {
-              const row = podium[place]!;
-              const step = sky.podium[Math.min(row.rank, 3) - 1]!;
+          <View style={styles.podium} onLayout={(e) => setWide(e.nativeEvent.layout.width)}>
+            {[1, 0, 2].map((at) => {
+              const row = podium[at]!;
+              const place = (Math.min(row.rank, 3) - 1) as 0 | 1 | 2;
+              const step = sky.podium[place];
               return (
-                <View key={place} style={styles.place} accessible accessibilityLabel={`${row.rank}, ${row.name}, ${format.percent(row.percentage)}`}>
-                  {row.rank === 1 ? <Crown /> : null}
-                  <FAvatar name={row.name} photo={photoOf(row)} size={row.rank === 1 ? 64 : 54} ring={row.isYou ? sky.you.bg : row.rank === 1 ? step.bg : undefined} />
+                <View key={at} style={styles.place} accessible accessibilityLabel={`${row.rank}, ${row.name}, ${format.percent(row.percentage)}`}>
                   <FText variant="skyNoteStrong" tint={row.isYou ? sky.you.bg : sky.ink} numberOfLines={1} maxFontSizeMultiplier={1.1}>
                     {firstName(row.name)}
                   </FText>
-                  <View style={[styles.step, { height: step.height, backgroundColor: step.bg, borderRadius: sky.podiumRadius }]}>
-                    <FText variant="skyFigure" tint={step.fg} allowFontScaling={false}>
-                      {String(row.rank)}
+                  <FAvatar name={row.name} photo={photoOf(row)} size={54} ring={step.ring} />
+                  <View style={[styles.step, { height: step.height }]}>
+                    <View style={StyleSheet.absoluteFill}>
+                      {column > 0 ? <Column place={place} width={column} height={step.height} /> : null}
+                    </View>
+                    <FText variant="skyTitle" tint={sky.white} allowFontScaling={false} style={{ marginTop: column * 0.36 + 2 }}>
+                      {t(PLACES[place])}
                     </FText>
-                    <FText variant="skySmall" tint={step.fg} allowFontScaling={false}>
+                    <FText variant="skyNoteStrong" tint={step.fg} allowFontScaling={false}>
                       {format.percent(row.percentage)}
                     </FText>
                   </View>
@@ -130,9 +138,9 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   plain: { padding: 18 },
   box: { padding: 6 },
-  podium: { flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 8, paddingTop: 16, paddingBottom: 8 },
-  place: { flex: 1, alignItems: "center", gap: 6 },
-  step: { alignSelf: "stretch", alignItems: "center", justifyContent: "center", borderCurve: "continuous" },
+  podium: { flexDirection: "row", alignItems: "flex-end", gap: GAP, paddingHorizontal: SIDE, paddingTop: 16 },
+  place: { flex: 1, alignItems: "center", gap: 10 },
+  step: { alignSelf: "stretch", alignItems: "center" },
   row: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 54, paddingLeft: 8, paddingRight: 14 },
   rank: { width: 26 },
   more: { height: 48, alignItems: "center", justifyContent: "center" },

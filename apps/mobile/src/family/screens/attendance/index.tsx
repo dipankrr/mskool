@@ -6,7 +6,6 @@ import { trpc } from "../../../lib/trpc";
 import { childClass, useFamilyChild } from "../../child-context";
 import { useFamilyTheme } from "../../theme";
 import { FBox, FButton, FErrorState, FSkeleton, FSkyScreen, FText, useFamilyTabBarSpace } from "../../ui";
-import { SkyChild } from "../sky-child";
 import { AttendanceView, firstChoice } from "./view";
 import type { Choice } from "./view";
 
@@ -55,7 +54,6 @@ export function FamilyAttendance() {
             <FText variant="skyTitle" tint={sky.white} accessibilityRole="header" style={styles.grow}>
               {t("title")}
             </FText>
-            <SkyChild />
           </View>
         }
       >
@@ -107,7 +105,6 @@ export function FamilyAttendance() {
         photo: child.photo?.thumbUrl ?? child.photo?.url ?? null,
         label: children.length > 1 ? child.firstName : null,
       }}
-      child={<SkyChild />}
       notice={
         offline ? (
           <FText variant="skyNoteStrong" tint={sky.white} align="center" style={styles.offline}>

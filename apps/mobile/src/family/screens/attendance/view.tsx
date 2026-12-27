@@ -12,7 +12,7 @@ import { useFamilyTheme } from "../../theme";
 import type { SkyHue } from "../../theme";
 import { FBox, FMenu, FSegment, FSkyScreen, FTap, FText } from "../../ui";
 import { AttendanceCalendar, CalendarRings } from "./calendar";
-import { Badges, DayPill, FiveCounts, Hero, MissedDays, MonthStrip, PercentHero, RankLaurel, RunFlame } from "./parts";
+import { Badges, DayPill, CountTiles, Hero, MissedDays, MonthStrip, PercentHero, RankLaurel, RunFlame } from "./parts";
 import { ClassRanking } from "./ranking-card";
 import type { Counts, Period, Ranking, SessionAttendance } from "./types";
 
@@ -38,7 +38,6 @@ export function AttendanceView({
   rankingSlot,
   className,
   me,
-  child,
   notice,
   onRefresh,
   refreshing,
@@ -52,8 +51,6 @@ export function AttendanceView({
   rankingSlot?: ReactNode;
   className: string;
   me: { studentId: string; name: string; photo: string | null; label: string | null };
-  /** The child's photo at the end of the header. */
-  child: ReactNode;
   notice?: ReactNode;
   onRefresh?: () => void;
   refreshing?: boolean;
@@ -187,7 +184,6 @@ export function AttendanceView({
             <Arrow side="right" disabled={!canNext} onPress={() => step(1)} label={t(period === "month" ? "nextMonth" : "nextTerm")} />
           </>
         ) : null}
-        {child}
       </View>
       <FSegment
         testID="attendance-period"
@@ -209,10 +205,21 @@ export function AttendanceView({
   const shownInfo = shownDay ? (data.days.find((d) => d.date === shownDay) ?? null) : null;
   const shownLook = shownDay ? dayLook(shownInfo, shownDay, today) : "none";
   const lateNote = data.lateCountsAsPresent ? t("lateCounts") : t("lateNotCounted");
-  const countsNote = (c: Parameters<typeof unmarkedDays>[0]) => {
-    const unmarked = unmarkedDays(c);
-    return unmarked > 0 ? `${t("unmarked", { count: unmarked })}\n${lateNote}` : lateNote;
-  };
+  const unmarked = counts ? unmarkedDays(counts) : 0;
+  const notes = counts
+    ? [
+        t("soFar", { attended: counts.daysAttended, working: counts.workingDays, percent: format.percent(counts.percentage) }),
+        ...(unmarked > 0 ? [t("unmarked", { count: unmarked })] : []),
+        lateNote,
+      ]
+    : [];
+  const countsPart = counts ? (
+    <CountTiles counts={counts} notes={notes} />
+  ) : (
+    <FText variant="skyNote" tint={sky.soft}>
+      {t("nothingMarked")}
+    </FText>
+  );
 
   const menuItems =
     period === "month"
@@ -268,19 +275,7 @@ export function AttendanceView({
                   </View>
                 ) : null}
               </Fold>
-              <View style={styles.counts}>
-                {counts ? <FiveCounts counts={counts} /> : null}
-                <View>
-                  {showsToday && counts ? (
-                    <FText variant="skyNoteStrong" tint={sky.ink}>
-                      {t("soFar", { attended: counts.daysAttended, working: counts.workingDays, percent: format.percent(counts.percentage) })}
-                    </FText>
-                  ) : null}
-                  <FText variant="skyNote" tint={sky.soft}>
-                    {counts ? countsNote(counts) : t("nothingMarked")}
-                  </FText>
-                </View>
-              </View>
+              <View style={styles.counts}>{countsPart}</View>
             </FBox>
             {isNow && data.year ? (
               <FBox
@@ -319,12 +314,7 @@ export function AttendanceView({
                   onPress={() => go({ period: "month", month: m.month })}
                 />
               ))}
-            <View style={[styles.stripsFoot, { borderColor: sky.line }]}>
-              {counts ? <FiveCounts counts={counts} /> : null}
-              <FText variant="skyNote" tint={sky.soft}>
-                {counts ? countsNote(counts) : t("nothingMarked")}
-              </FText>
-            </View>
+            <View style={[styles.stripsFoot, { borderColor: sky.line }]}>{countsPart}</View>
           </FBox>
         ) : null}
 
@@ -388,9 +378,9 @@ const styles = StyleSheet.create({
   segment: { marginTop: 8, marginHorizontal: 4 },
   sub: { marginTop: 4 },
   dayNote: { flexDirection: "row", alignItems: "center", gap: 12, marginHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1 },
-  counts: { padding: 16, gap: 12 },
+  counts: { padding: 14 },
   session: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12, paddingVertical: 15, paddingLeft: 20, paddingRight: 14 },
   strips: { padding: 8 },
-  stripsFoot: { marginHorizontal: 8, marginTop: 8, paddingTop: 14, paddingBottom: 8, borderTopWidth: 1, gap: 12 },
+  stripsFoot: { marginHorizontal: 8, marginTop: 8, paddingTop: 14, paddingBottom: 8, borderTopWidth: 1 },
   of: { flexDirection: "row", alignItems: "baseline" },
 });

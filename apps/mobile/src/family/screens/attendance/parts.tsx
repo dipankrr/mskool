@@ -5,11 +5,11 @@ import { useTranslation } from "react-i18next";
 import Animated, { Easing, ReduceMotion, useAnimatedProps, useSharedValue, withTiming } from "react-native-reanimated";
 import Svg, { Circle, Path } from "react-native-svg";
 
-import { Flame, Laurel, Medal } from "../../art";
+import { Glyph, Flame, Laurel, Medal } from "../../art";
 import { useFormat } from "../../i18n/format";
 import { came, earnedRuns, missed, nextBadge } from "../../lib/attendance";
 import type { DayLook, SeenDay } from "../../lib/attendance";
-import { Pop, useCountUp } from "../../motion";
+import { Fold, Pop, useCountUp } from "../../motion";
 import { useFamilyTheme } from "../../theme";
 import type { MedalColor } from "../../theme";
 import { FBox, FBoxLabel, FTap, FText } from "../../ui";
@@ -109,27 +109,52 @@ const FIVE = [
   ["leave", "daysOnLeave"],
 ] as const;
 
-/** Present, late, half day, absent, leave: the same five everywhere, in the calendar's colours. */
-export function FiveCounts({ counts }: { counts: Counts }) {
+/** Always shown, even at nothing; half day and leave appear only when there are some. */
+const ALWAYS: readonly string[] = ["present", "late", "absent"];
+
+/**
+ * How many of each mark, on tiles in the calendar's colours. How the days
+ * were counted waits behind the info button.
+ */
+export function CountTiles({ counts, notes }: { counts: Counts; notes: readonly string[] }) {
   const { t } = useTranslation("attendance");
-  const { sky, radius } = useFamilyTheme();
+  const { sky } = useFamilyTheme();
+  const [open, setOpen] = useState(false);
   return (
-    <View style={styles.five} testID="attendance-counts">
-      {FIVE.map(([look, key]) => (
-        <View key={look} accessible accessibilityLabel={`${t(`counts.${look}`)} ${counts[key]}`}>
-          <FText variant="skyCount" tint={counts[key] ? sky.ink : sky.zero} maxFontSizeMultiplier={1.2}>
-            {String(counts[key])}
-          </FText>
-          <View style={styles.fiveLabel}>
-            <View style={[styles.dot, { borderRadius: radius.full, backgroundColor: sky.day[look].dot }]}>
-              {look === "halfDay" ? <View style={[styles.dotHalf, { backgroundColor: sky.day.present.dot }]} /> : null}
+    <View testID="attendance-counts">
+      <View style={styles.tiles}>
+        {FIVE.filter(([look, key]) => counts[key] > 0 || ALWAYS.includes(look)).map(([look, key]) => {
+          const none = counts[key] === 0;
+          const paint = sky.day[look];
+          return (
+            <View
+              key={look}
+              accessible
+              accessibilityLabel={`${t(`counts.${look}`)} ${counts[key]}`}
+              style={[styles.tile, { borderRadius: sky.round.button, backgroundColor: none ? sky.zeroBg : paint.pillBg }]}
+            >
+              <FText variant="skyCount" tint={none ? sky.zero : paint.pillFg} maxFontSizeMultiplier={1.2}>
+                {String(counts[key])}
+              </FText>
+              <FText variant="skyTiny" tint={none ? sky.soft : paint.pillFg} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.1}>
+                {t(`counts.${look}`)}
+              </FText>
             </View>
-            <FText variant="skySmall" tint={sky.soft} numberOfLines={1} maxFontSizeMultiplier={1.1}>
-              {t(`counts.${look}`)}
+          );
+        })}
+        <FTap testID="attendance-info" label={t("howCounted")} state={{ expanded: open }} hitSlop={10} onPress={() => setOpen(!open)} style={styles.info}>
+          <Glyph name="info" size={22} weight={2} color={open ? sky.hue.blue.fg : sky.soft} />
+        </FTap>
+      </View>
+      <Fold open={open}>
+        <View style={styles.infoNotes}>
+          {notes.map((note) => (
+            <FText key={note} variant="skyNote" tint={sky.soft}>
+              {note}
             </FText>
-          </View>
+          ))}
         </View>
-      ))}
+      </Fold>
     </View>
   );
 }
@@ -357,10 +382,10 @@ const styles = StyleSheet.create({
   unit: { marginLeft: 6, flexShrink: 1 },
   flame: { alignItems: "center", gap: 2 },
   laurelText: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", paddingBottom: 8 },
-  five: { flexDirection: "row", justifyContent: "space-between" },
-  fiveLabel: { flexDirection: "row", alignItems: "center", gap: 4 },
-  dot: { width: 8, height: 8, overflow: "hidden" },
-  dotHalf: { width: 4, height: 8 },
+  tiles: { flexDirection: "row", alignItems: "center", gap: 6 },
+  tile: { flex: 1, alignItems: "center", paddingVertical: 8, paddingHorizontal: 3, borderCurve: "continuous" },
+  info: { width: 26, height: 44, alignItems: "center", justifyContent: "center" },
+  infoNotes: { paddingTop: 12, gap: 2 },
   pill: { paddingHorizontal: 11, paddingVertical: 4 },
   strip: { flexDirection: "row", alignItems: "center", gap: 8, height: 44, paddingHorizontal: 8 },
   stripMonth: { width: 36 },

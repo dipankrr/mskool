@@ -12,6 +12,7 @@
     "absent": "Absent",
     "leave": "Leave"
   },
+  "howCounted": "How this is counted",
   "unmarked_one": "{{count}} day was not marked",
   "unmarked_other": "{{count}} days were not marked",
   "lateCounts": "Late days count as present",
@@ -50,6 +51,9 @@
   "rank": {
     "headline": "Rank {{rank}} of {{count}}",
     "of": "of {{count}}",
+    "first": "1st",
+    "second": "2nd",
+    "third": "3rd",
     "a11y": "Rank {{rank}} of {{count}} in class",
     "showAll": "Show all {{count}}",
     "you": "Your place",

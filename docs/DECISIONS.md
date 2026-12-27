@@ -4960,7 +4960,8 @@ Attendance is the first one built; Fees, Exams, Homework and Home follow.
   Nothing else about another child leaves the server, and the school's switch that hides names hides
   photos too.
 - **Unmarked days are said out loud.** A working day nobody marked still counts in the percentage
-  (ADR-061 is unchanged), so the screen says how many there were.
+  (ADR-061 is unchanged), so the screen says how many there were, behind the info button
+  beside the counts (owner, 2026-12-27).
 - **Words are not in the code.** All text is in `src/family/i18n/en`, so a language is a new folder.
 
 **Consequences.** `month` and `overview` stay for older app builds and Home. Arrival time, the reason

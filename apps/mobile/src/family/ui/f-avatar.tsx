@@ -28,7 +28,7 @@ export function FAvatar({ name, photo, size = 36, ring }: { name: string; photo?
       style={[
         styles.box,
         { width: size, height: size, borderRadius: size / 2, backgroundColor: colors.bg },
-        ring ? { boxShadow: `0 0 0 ${size > 48 ? 3 : 2}px ${ring}` } : null,
+        ring ? { boxShadow: size > 48 ? `0 0 0 2px ${sky.white}, 0 0 0 5px ${ring}` : `0 0 0 2px ${ring}` } : null,
       ]}
     >
       <FText variant={size > 48 ? "skyTitle" : "skyNoteStrong"} tint={colors.fg} allowFontScaling={false}>

@@ -64,15 +64,17 @@ export const sky = {
     ring: { light: "#FFFFFF", mid: "#C9CFDB", dark: "#AEB6C6", hole: "#DDE1E9" },
   },
 
-  zero: "#A9B4CA",
+  /** A count of nothing, and its tile. */
+  zero: "#8C98B2",
+  zeroBg: "#F4F6FA",
 
+  /** First, second, third: a glass column that fades into the card. */
   podium: [
-    { bg: "#FFC83E", fg: "#4F3300", height: 100 },
-    { bg: "#D0D8E4", fg: "#2C3548", height: 78 },
-    { bg: "#F2B68A", fg: "#5A2703", height: 66 },
+    { top: "#6A3DFF", lid: "#8E63FF", body: "#8450FF", ring: "#7B45FF", fg: white, height: 158 },
+    { top: "#FF7A00", lid: "#FFA23D", body: "#FF9A2B", ring: "#FF9100", fg: "#7A3F00", height: 126 },
+    { top: "#4C7DFF", lid: "#5CB4FF", body: "#4FAEFA", ring: "#1E9DF0", fg: "#124C86", height: 112 },
   ],
-  podiumRadius: 18,
-  crown: { fill: "#FFC02E", edge: "#E99A10" },
+  podiumEdge: "rgba(255, 255, 255, 0.45)",
   you: { bg: "#0F7A49", fg: white, radius: 20 },
 
   /** Letter avatars: one pair per child, picked by name. */

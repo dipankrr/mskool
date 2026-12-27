@@ -5,7 +5,7 @@ import { useLocalSearchParams } from "expo-router";
 import "../../i18n";
 import type { DayStatus, DayType } from "../../lib/attendance";
 import { FamilyThemeProvider } from "../../theme";
-import { FAvatar, FTabBarView, useFamilyTabBarSpace } from "../../ui";
+import { FTabBarView, useFamilyTabBarSpace } from "../../ui";
 import { AttendanceView, firstChoice } from "./view";
 import type { Counts, Ranking, SessionAttendance } from "./types";
 
@@ -119,7 +119,6 @@ function Preview({ params }: { params: Params }) {
         ranking={sampleRanking(choice.period, counts?.percentage ?? "0.00", params.names === "hidden")}
         className="Class 7 · B"
         me={{ studentId: "s", name: "Aditi Sharma", photo: null, label: null }}
-        child={<FAvatar name="Aditi Sharma" size={40} />}
         bottomSpace={space}
       />
       <View style={{ position: "absolute", left: 16, right: 16, bottom: 24 }}>

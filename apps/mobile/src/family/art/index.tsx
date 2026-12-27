@@ -1,4 +1,4 @@
-import Svg, { Circle, Defs, G, LinearGradient, Path, Stop, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Stop, Text as SvgText } from "react-native-svg";
 
 import { useFamilyTheme } from "../theme";
 import type { MedalColor } from "../theme";
@@ -101,11 +101,28 @@ export function Medal({ color, mark, size = 62 }: { color: MedalColor; mark: str
   );
 }
 
-export function Crown({ width = 32 }: { width?: number }) {
+/** A podium column: a lit lid, and a body that fades out at its foot. */
+export function Column({ place, width, height }: { place: 0 | 1 | 2; width: number; height: number }) {
   const { sky } = useFamilyTheme();
+  const paint = sky.podium[place];
+  const rx = width / 2;
+  const ry = width * 0.18;
+  const id = `column-${place}`;
   return (
-    <Svg width={width} height={(width * 24) / 34} viewBox="0 0 34 24" {...hidden}>
-      <Path d="M4 21 2 6l8 6 7-10 7 10 8-6-2 15Z" fill={sky.crown.fill} stroke={sky.crown.edge} strokeWidth="1.5" strokeLinejoin="round" />
+    <Svg width={width} height={height} {...hidden}>
+      <Defs>
+        <LinearGradient id={`${id}-body`} x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={paint.body} />
+          <Stop offset="0.35" stopColor={paint.body} stopOpacity={0.82} />
+          <Stop offset="1" stopColor={paint.body} stopOpacity={0} />
+        </LinearGradient>
+        <LinearGradient id={`${id}-lid`} x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={paint.top} />
+          <Stop offset="1" stopColor={paint.lid} />
+        </LinearGradient>
+      </Defs>
+      <Path d={`M0 ${ry}A${rx} ${ry} 0 0 0 ${width} ${ry}V${height}H0Z`} fill={`url(#${id}-body)`} />
+      <Ellipse cx={rx} cy={ry} rx={rx - 0.5} ry={ry - 0.5} fill={`url(#${id}-lid)`} stroke={sky.podiumEdge} strokeWidth={1} />
     </Svg>
   );
 }
@@ -135,6 +152,7 @@ const GLYPHS = {
   down: "m6 9.500 6 6 6-6",
   left: "m14.500 6-6 6 6 6",
   right: "m9.500 6 6 6-6 6",
+  info: "M12 11.500v5M12 7.600v.01M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18Z",
   tick: "m5.500 12.500 4.500 4.500 9-10",
 } as const;
 
