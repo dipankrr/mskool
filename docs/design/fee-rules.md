@@ -461,7 +461,7 @@ save that notices sends it.
 - **The web Ledger** didn't take off fees written off for time away.
 
 Known and left: "Today collected" and the overview are per session, so April's money taken in
-March is not in this session's figures. The day book has it. A concession given while a student is
+March is not in this session's figures. The day book has it. A flat concession given while a student is
 away skips the months cancelled for that. Concessions never cover services; the screen says so.
 
 ## 13. Fees already paid (ADR-113, 2026-12-26)
@@ -495,3 +495,31 @@ hourly runs at once. What it changed, besides sections 12.2 and 13:
   Open for when a gateway is chosen: a refused online payment is money received with no receipt, so
   it needs a place to wait for staff. The same goes for one payment covering two sessions.
 - **A concession of ₹0** is refused with a reason.
+
+## 15. Everything mixed with everything (2026-12-27)
+
+`fees-combos.integration.test.ts` mixes 19 parts: session calendar, due day, months charged, when the
+school came to mskool, how often each fee is charged, who pays it, late fee rules, joining day,
+concessions, bus, sections, and three events in a row out of 28 (leave, pause, move plan, refund, price
+change and so on). 844 mixes cover every pair of values and every event followed by every other. Each
+is lived billed monthly, billed upfront, and by a twin whose steps are all preceded by something done
+and undone, then closed, reopened and closed. What is owed is worked out in the test from these rules.
+
+What it found, all needing two things to meet:
+
+- **Service stopped while the student was away**, then they came back: the service's months came back
+  too and were charged. Marked not new while away: the same with new-students-only fees.
+- **A fee for new students on one plan and for everybody on the next.** Moving to the second left it
+  cancelled, and changing new or old after moving cancelled it. Never charged either way.
+- **Marked new after moving plan part-way**: two plans' admission fees, and which one was billed was
+  luck. It is the first plan's.
+- **A percentage given while a student was away** missed the months already made, so they came back to
+  full price. A flat amount is spread only over months they are here for.
+- **Service started again in a month it was stopped in**: that month was never charged.
+- **A due that comes back** (moved, marked new, service restarted) kept its old date and could take a
+  late fee for days it wasn't owed. It is due the day it comes back, unless undone the same day.
+- **Months or due day refused for the plans** (a flat concession sat on that month) were still saved for
+  the session: services stopped billing that month while the screen said it had failed. Both or neither.
+
+Left as they are: a student away while prices are corrected keeps the old price on dues already made; it
+shows in the plan's list of old prices once they are back. Someone who has left gets no new dues.

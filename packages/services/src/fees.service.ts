@@ -13,9 +13,10 @@ import {
   toCents,
   type LineFrequency,
   type PeriodOption,
+  wholeInsideAway,
 } from "./fees-maths";
 import { moneySave } from "./fees-guard";
-import { assertSessionOpen, billedFromPlan, cancelIfStillAway, feesBillingService, lockDuesOf, lockFeeRecord } from "./fees-billing.service";
+import { assertSessionOpen, awayNow, billedFromPlan, cancelIfStillAway, dueDateOnReturn, feesBillingService, lockDuesOf, lockFeeRecord } from "./fees-billing.service";
 import { todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
 import { notificationService } from "./notify/notification.service";
@@ -434,9 +435,9 @@ export class FeesService {
    * charged, and every period's due date follows the due day unless it was set
    * by hand. Dues already created never change.
    */
-  async applySettingsToLines(scope: DataScope, academicYearId: string) {
+  async applySettingsToLines(scope: DataScope, academicYearId: string, outer?: Tx) {
     const schoolId = requireSchoolId(scope);
-    return db.transaction(async (tx) => {
+    return (outer ?? db).transaction(async (tx) => {
       await assertSessionOpen(tx, academicYearId, "bill");
       const session = await this.sessionShape(tx, schoolId, academicYearId);
       const dueDay = await feesBillingService.dueDayOf(tx, schoolId, academicYearId);
@@ -538,6 +539,23 @@ export class FeesService {
       }
       return { linesUpdated, periodsKept };
     });
+  }
+
+  /**
+   * Saves a session's settings and puts them on its fees, both or neither. Saved
+   * first and then refused, a month taken out stopped billing for services while
+   * the plans still charged it.
+   */
+  async saveSettingsOntoLines(
+    scope: DataScope,
+    academicYearId: string,
+    data: Parameters<typeof feesBillingService.setSessionSettings>[2],
+  ) {
+    let applied: Awaited<ReturnType<FeesService["applySettingsToLines"]>> | undefined;
+    const settings = await feesBillingService.setSessionSettings(scope, academicYearId, data, async (tx) => {
+      applied = await this.applySettingsToLines(scope, academicYearId, tx);
+    });
+    return { ...settings, ...(applied ? { applied } : {}) };
   }
 
   /** Every period a line of this frequency could charge this session. */
@@ -1165,6 +1183,7 @@ export class FeesService {
           .set({
             paymentStatus: "unpaid",
             cancelReason: null,
+            dueDate: dueDateOnReturn(assignment.academicYearId),
             cancelledAt: null,
             // One with something already given off it (a receipt's discount, a
             // waiver) keeps its own price: those records add up to it.
@@ -1180,9 +1199,11 @@ export class FeesService {
               // Only what stopping the service cancelled: a month cancelled
               // because the student left, or by staff, stays cancelled.
               eq(feeInstallments.cancelReason, "service_stopped"),
-              gte(feeInstallments.dueDate, subscription.subscribedFrom),
+              // By month, as a service's months are made: started on the 20th, the
+              // month due on the 10th is owed.
+              gte(feeInstallments.periodKey, subscription.subscribedFrom.slice(0, 7)),
               subscription.subscribedTo
-                ? lte(feeInstallments.dueDate, subscription.subscribedTo)
+                ? lte(feeInstallments.periodKey, subscription.subscribedTo.slice(0, 7))
                 : undefined,
             ),
           )
@@ -1262,6 +1283,20 @@ export class FeesService {
               eq(feeInstallments.feeHeadId, subscription.feeHeadId),
               eq(feeInstallments.paymentStatus, "unpaid"),
               eq(feeInstallments.paidAmount, "0"),
+              gt(feeInstallments.dueDate, todayInIst()),
+            ),
+          );
+        // Stopped while the student is away: those months are already cancelled
+        // for that, and coming back must not bring the service back with them.
+        await tx
+          .update(feeInstallments)
+          .set({ cancelReason: "service_stopped" })
+          .where(
+            and(
+              eq(feeInstallments.studentFeeAssignmentId, assignment.id),
+              eq(feeInstallments.feeHeadId, subscription.feeHeadId),
+              eq(feeInstallments.paymentStatus, "cancelled"),
+              inArray(feeInstallments.cancelReason, ["left", "paused", "record_cancelled"]),
               gt(feeInstallments.dueDate, todayInIst()),
             ),
           );
@@ -1356,7 +1391,13 @@ export class FeesService {
           .map((row) => concessionKey(row.feeHeadId, row.periodKey)),
       );
 
-      const plan = await feesBillingService.planFor(tx, assignment);
+      // Away right now: months they may never come back for take no part of a flat
+      // amount. A percentage covers them, so it is there if they do come back.
+      const away = await awayNow(tx, assignment.id);
+      const isAway = (due: { periodKey: string; span?: { startDate: string; endDate: string } }) =>
+        due.periodKey !== "once" && due.span !== undefined && wholeInsideAway(due.span, away);
+      const whole = (await feesBillingService.plansFor(tx, [assignment], { ignoreAway: true })).get(assignment.id) ?? [];
+      const plan = whole.filter((due) => !isAway(due));
       if (input.feeHeadId && !plan.some((due) => due.feeHeadId === input.feeHeadId)) {
         throw refuse(
           "BAD_REQUEST",
@@ -1378,6 +1419,17 @@ export class FeesService {
             validFrom: input.validFrom,
             validTo: input.validTo ?? null,
           });
+      const cancelled = new Set(
+        existing.filter((row) => row.paymentStatus === "cancelled").map((row) => concessionKey(row.feeHeadId, row.periodKey)),
+      );
+      const ifOwedAgain =
+        opts.shares || input.calculationType === "flat"
+          ? []
+          : coveredPeriodsFor(whole, new Set([...frozen, ...coveredPeriods].filter((key) => !cancelled.has(key))), {
+              feeHeadId: input.feeHeadId ?? null,
+              validFrom: input.validFrom,
+              validTo: input.validTo ?? null,
+            });
       if (coveredPeriods.length === 0) {
         throw refuse(
           "CONFLICT",
@@ -1448,7 +1500,7 @@ export class FeesService {
           schoolId,
           studentFeeAssignmentId: assignmentId,
           concessionAmount: fromCents(appliedCents),
-          coveredPeriods,
+          coveredPeriods: [...coveredPeriods, ...ifOwedAgain],
           coveredShares,
           approvedBy: actorId,
           approvedAt: new Date(),

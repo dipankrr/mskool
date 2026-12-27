@@ -342,15 +342,28 @@ export function rowsOfPlans<T extends { feeStructureId: string; feeHeadId: strin
   rows: T[],
 ): T[] {
   if (assignment.plans.length === 0) return rows.filter((r) => r.feeStructureId === assignment.feeStructureId);
-  return rows.filter((row) =>
-    assignment.plans.some(
-      (span) =>
+  // In the order they were on them, so the first plan with a one-time fee prices it.
+  const picked = assignment.plans.flatMap((span) =>
+    rows.filter(
+      (row) =>
         span.feeStructureId === row.feeStructureId &&
         (row.frequency === "once"
           ? !span.skipHeads.includes(row.feeHeadId)
           : (!span.from || row.startDate >= span.from) && (!span.until || row.startDate < span.until)),
     ),
   );
+  return [...new Set(picked)];
+}
+
+/**
+ * The date of a due that wasn't owed for a while and is again: it can't be late
+ * for that time, so it is due today (or the session's last day). Undone the same
+ * day it was cancelled, it keeps the date it had.
+ */
+export function dueDateOnReturn(academicYearId: string) {
+  const today = todayInIst();
+  return sql`case when (${feeInstallments.cancelledAt} at time zone 'Asia/Kolkata')::date >= ${today}::date then ${feeInstallments.dueDate}
+    else greatest(${feeInstallments.dueDate}, least(${today}::date, (select ${academicYears.endDate} from ${academicYears} where ${academicYears.id} = ${academicYearId}))) end`;
 }
 
 /** A due's period as dates, for every due of one assignment. */
@@ -744,7 +757,7 @@ export async function cancelIfStillAway(
 }
 
 /** Every span this record's student has been away, still away included. */
-async function awayNow(exec: Executor, assignmentId: string) {
+export async function awayNow(exec: Executor, assignmentId: string) {
   const [row] = await exec
     .select({
       pauses: studentFeeAssignments.pauses,
@@ -2741,6 +2754,11 @@ export class FeesBillingService {
           : await tx
               .select({
                 id: feeInstallments.id,
+                feeHeadId: feeInstallments.feeHeadId,
+                periodKey: feeInstallments.periodKey,
+                cancelledAt: feeInstallments.cancelledAt,
+                amount: feeInstallments.amount,
+                priceHistory: feeInstallments.priceHistory,
                 paidAmount: feeInstallments.paidAmount,
                 paymentStatus: feeInstallments.paymentStatus,
                 cancelReason: feeInstallments.cancelReason,
@@ -2755,7 +2773,21 @@ export class FeesBillingService {
               .for("update");
       // A due settled by a discount has no money on it but is settled all the
       // same; if its receipt fell through it would be owed by the wrong student.
-      if (newOnlyDues.some((d) => d.paymentStatus !== "unpaid" && d.paymentStatus !== "cancelled")) {
+      //
+      // A fee can be for new students on one plan and for everybody on another
+      // they moved to: only what their plans stop asking for changes here.
+      const planned = new Map(
+        ((await this.plansFor(tx, [{ ...assignment, isNewStudent }], { ignoreAway: true })).get(assignment.id) ?? []).map((d) => [
+          concessionKey(d.feeHeadId, d.periodKey),
+          d.amountCents,
+        ]),
+      );
+      const askedOf = (d: { feeHeadId: string; periodKey: string }) => planned.get(concessionKey(d.feeHeadId, d.periodKey));
+      if (
+        newOnlyDues.some(
+          (d) => d.paymentStatus !== "unpaid" && d.paymentStatus !== "cancelled" && !d.periodKey.startsWith("one:") && askedOf(d) === undefined,
+        )
+      ) {
         throw refuse(
           "CONFLICT",
           "A fee for new students already has money on it (or was waived), so this can't change. Refund it first.",
@@ -2774,18 +2806,42 @@ export class FeesBillingService {
         .where(eq(studentEnrollments.id, assignment.enrollmentId));
 
       if (isNewStudent) {
-        const back = newOnlyDues.filter((d) => d.cancelReason === "not_new").map((d) => d.id);
+        const returning = newOnlyDues.filter((d) => d.cancelReason === "not_new" && askedOf(d) !== undefined);
+        const back = returning.map((d) => d.id);
         if (back.length > 0) {
           await tx
             .update(feeInstallments)
-            .set({ paymentStatus: "unpaid", cancelReason: null, cancelledAt: null })
+            .set({ paymentStatus: "unpaid", cancelReason: null, dueDate: dueDateOnReturn(assignment.academicYearId), cancelledAt: null })
             .where(inArray(feeInstallments.id, back));
+          // Moved to another plan meanwhile: it comes back at that plan's price.
+          for (const due of returning) {
+            if (!assignment.planMoves.some((m) => due.cancelledAt && new Date(m.at) >= due.cancelledAt)) continue;
+            const amount = fromCents(askedOf(due) ?? 0n);
+            if (toCents(due.amount) === toCents(amount)) continue;
+            await tx
+              .update(feeInstallments)
+              .set({
+                amount,
+                concessionAmount: "0",
+                netAmount: amount,
+                priceHistory: [...due.priceHistory, { from: due.amount, to: amount, at: new Date().toISOString(), by: null }],
+              })
+              .where(and(eq(feeInstallments.id, due.id), eq(feeInstallments.discountAmount, "0")));
+          }
           await cancelIfStillAway(tx, updated, back);
           await this.settleConcessions(tx, updated.id);
         }
         if (updated.status === "active") await this.generateInstallments(scope, updated.id, tx);
       } else {
-        const off = newOnlyDues.filter((d) => d.paymentStatus === "unpaid").map((d) => d.id);
+        // Those already cancelled for time away too, or coming back would bring them back.
+        const off = newOnlyDues
+          .filter(
+            (d) =>
+              !d.periodKey.startsWith("one:") &&
+              askedOf(d) === undefined &&
+              (d.paymentStatus === "unpaid" || ["left", "paused", "record_cancelled"].includes(d.cancelReason ?? "")),
+          )
+          .map((d) => d.id);
         if (off.length > 0) {
           await tx
             .update(feeInstallments)
@@ -3104,6 +3160,8 @@ export class FeesBillingService {
       nextReceiptNumber?: number;
       takenBeforeMskool?: string[];
     },
+    /** Run in the same save: refused, the settings aren't changed either. */
+    also?: (tx: Tx) => Promise<unknown>,
   ) {
     const schoolId = requireSchoolId(scope);
     const [year] = await db
@@ -3203,6 +3261,7 @@ export class FeesBillingService {
             ),
           );
       }
+      await also?.(tx);
     });
 
     return this.getSessionSettings(scope, academicYearId);

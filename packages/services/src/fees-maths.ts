@@ -361,6 +361,9 @@ export interface PlannedDue {
  */
 export function planDues(input: PlanInput): PlannedDue[] {
   const out: PlannedDue[] = [];
+  // Moved between two plans that both have it: a one-time fee is owed once, at
+  // the price of the plan listed first.
+  const onceSeen = new Set<string>();
   const floorDue = input.billingStartedOn
     ? later(input.effectiveFrom, input.billingStartedOn)
     : input.effectiveFrom;
@@ -386,6 +389,8 @@ export function planDues(input: PlanInput): PlannedDue[] {
     };
 
     if (row.frequency === "once") {
+      if (onceSeen.has(row.feeHeadId)) continue;
+      onceSeen.add(row.feeHeadId);
       out.push({
         ...base,
         description: row.headName,
