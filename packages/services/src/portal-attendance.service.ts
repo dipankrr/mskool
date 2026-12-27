@@ -1,8 +1,10 @@
+import type { ImageRef, PortalAttendanceRanking } from "@repo/contracts";
 import { db } from "@repo/db";
 import {
   academicCalendar,
   attendancePolicies,
   studentEnrollments,
+  studentPhotos,
   students,
   terms,
 } from "@repo/db/schema";
@@ -28,10 +30,11 @@ import { loadCountingInputs, type CountingInputs } from "./attendance-to-date";
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
 import { fullName, resolvePortalChild, type PortalChild } from "./portal-child";
 import { refuse } from "./service-error";
+import { storageService } from "./storage.service";
 
 /**
  * The family attendance reads (ADR-062): `portalAttendance.month`,
- * `.overview` and `.ranking`. Every figure is the "so far" count (ADR-061),
+ * `.overview`, `.session` and `.ranking`. Every figure is the "so far" count (ADR-061),
  * read from `daily_attendance_status` (hard rule 5), never the stored
  * whole-period summary.
  */
@@ -116,6 +119,115 @@ function loadTerms(child: PortalChild) {
     .orderBy(asc(terms.sequenceNumber));
 }
 
+function loadCalendar(child: PortalChild, from: string, to: string) {
+  return db
+    .select({
+      date: academicCalendar.date,
+      dayType: academicCalendar.dayType,
+      reason: academicCalendar.reason,
+    })
+    .from(academicCalendar)
+    .where(
+      and(
+        eq(academicCalendar.schoolId, child.schoolId),
+        eq(academicCalendar.academicYearId, child.academicYearId),
+        between(academicCalendar.date, from, to),
+      ),
+    );
+}
+
+/** Every calendar date in [from, to] with the child's mark: the one day
+ *  builder behind `month` and `session`. */
+function buildDays(
+  inputs: CountingInputs,
+  calendar: Awaited<ReturnType<typeof loadCalendar>>,
+  studentId: string,
+  from: string,
+  to: string,
+  today: string,
+): PortalMonthDay[] {
+  const dayByDate = new Map(calendar.map((d) => [d.date, d]));
+  const statusByDate = new Map(
+    (inputs.statusesByStudent.get(studentId) ?? []).map((s) => [s.date, s.status]),
+  );
+  const ranges = inputs.rangesByStudent.get(studentId) ?? [];
+
+  const days: PortalMonthDay[] = [];
+  const cursor = new Date(`${from}T00:00:00Z`);
+  for (let date = from; date <= to; ) {
+    const day = dayByDate.get(date);
+    const dayType = day?.dayType ?? null;
+    const working = dayType != null && WORKING.has(dayType);
+    const enrolled = isOnBooks(ranges, date);
+    const mark = statusByDate.get(date) ?? null;
+    let status: PortalDayStatus | null = null;
+    // A mark left on a day that became a holiday is not shown (ADR-069).
+    if (mark && working) status = mark;
+    else if (working && enrolled && date <= today) status = "not_marked";
+    days.push({
+      date,
+      dayType,
+      label: working ? null : (day?.reason ?? null),
+      enrolled,
+      status,
+    });
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    date = cursor.toISOString().slice(0, 10);
+  }
+  return days;
+}
+
+function termCounts(
+  inputs: CountingInputs,
+  studentId: string,
+  termRows: Awaited<ReturnType<typeof loadTerms>>,
+  today: string,
+) {
+  return termRows.map((t) => ({
+    id: t.id,
+    name: t.name,
+    startDate: t.startDate,
+    endDate: t.endDate,
+    counts: t.startDate > today ? null : soFar(inputs, studentId, t.startDate, t.endDate, today),
+  }));
+}
+
+/** The "YYYY-MM" keys from `from`'s month to `to`'s, oldest first. */
+function monthKeys(from: string, to: string): string[] {
+  const keys: string[] = [];
+  for (let key = from.slice(0, 7); key <= to.slice(0, 7); ) {
+    keys.push(key);
+    const next = new Date(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)), 1));
+    key = next.toISOString().slice(0, 7);
+  }
+  return keys;
+}
+
+/** Photo links for students the caller has already decided may be shown. */
+async function photosFor(child: PortalChild, studentIds: readonly string[]) {
+  if (studentIds.length === 0) return new Map<string, ImageRef>();
+  const links = await db
+    .select({ studentId: studentPhotos.studentId, objectId: studentPhotos.objectId })
+    .from(studentPhotos)
+    .innerJoin(students, eq(students.id, studentPhotos.studentId))
+    .where(
+      and(
+        eq(students.schoolId, child.schoolId),
+        inArray(studentPhotos.studentId, [...studentIds]),
+      ),
+    );
+  const refs = await storageService.imageRefs(
+    child.organizationId,
+    links.map((l) => l.objectId),
+  );
+  return new Map(
+    links.flatMap((l) => {
+      const ref = refs.get(l.objectId);
+      return ref ? [[l.studentId, ref] as const] : [];
+    }),
+  );
+}
+
 class PortalAttendanceService {
   async month(
     ownedStudentIds: readonly string[],
@@ -127,56 +239,53 @@ class PortalAttendanceService {
 
     const [inputs, calendar] = await Promise.all([
       inputsFor(child, [child.studentId]),
-      db
-        .select({
-          date: academicCalendar.date,
-          dayType: academicCalendar.dayType,
-          reason: academicCalendar.reason,
-        })
-        .from(academicCalendar)
-        .where(
-          and(
-            eq(academicCalendar.schoolId, child.schoolId),
-            eq(academicCalendar.academicYearId, child.academicYearId),
-            between(academicCalendar.date, from, to),
-          ),
-        ),
+      loadCalendar(child, from, to),
     ]);
-
-    const dayByDate = new Map(calendar.map((d) => [d.date, d]));
-    const statusByDate = new Map(
-      (inputs.statusesByStudent.get(child.studentId) ?? []).map((s) => [s.date, s.status]),
-    );
-    const ranges = inputs.rangesByStudent.get(child.studentId) ?? [];
-
-    const days: PortalMonthDay[] = [];
-    const last = Number(to.slice(8, 10));
-    for (let d = 1; d <= last; d += 1) {
-      const date = `${input.month}-${String(d).padStart(2, "0")}`;
-      const day = dayByDate.get(date);
-      const dayType = day?.dayType ?? null;
-      const working = dayType != null && WORKING.has(dayType);
-      const enrolled = isOnBooks(ranges, date);
-      const mark = statusByDate.get(date) ?? null;
-      let status: PortalDayStatus | null = null;
-      // A mark left on a day that became a holiday is not shown (ADR-069).
-      if (mark && working) status = mark;
-      else if (working && enrolled && date <= today) status = "not_marked";
-      days.push({
-        date,
-        dayType,
-        label: working ? null : (day?.reason ?? null),
-        enrolled,
-        status,
-      });
-    }
 
     return {
       month: input.month,
       asOf: today,
       lateCountsAsPresent: inputs.lateCountsAsPresent,
-      days,
+      days: buildDays(inputs, calendar, child.studentId, from, to, today),
       counts: soFar(inputs, child.studentId, from, to, today),
+    };
+  }
+
+  async session(
+    ownedStudentIds: readonly string[],
+    input: { studentId: string; academicYearId?: string },
+  ) {
+    const child = await resolvePortalChild(ownedStudentIds, input.studentId, input.academicYearId);
+    const today = todayInIst();
+    const { startDate, endDate } = child.year;
+    // To the end of the month holding today (or the session's last day);
+    // null when the session has not started.
+    const spanEnd =
+      today < startDate ? null : monthBounds((today < endDate ? today : endDate).slice(0, 7)).to;
+
+    const [inputs, calendar, termRows] = await Promise.all([
+      inputsFor(child, [child.studentId]),
+      spanEnd ? loadCalendar(child, startDate, spanEnd) : [],
+      loadTerms(child),
+    ]);
+
+    return {
+      academicYear: {
+        id: child.academicYearId,
+        name: child.year.name,
+        startDate,
+        endDate,
+        isCurrent: child.year.isCurrent,
+      },
+      asOf: today,
+      lateCountsAsPresent: inputs.lateCountsAsPresent,
+      days: spanEnd ? buildDays(inputs, calendar, child.studentId, startDate, spanEnd, today) : [],
+      months: (spanEnd ? monthKeys(startDate, spanEnd) : []).map((month) => {
+        const { from, to } = monthBounds(month);
+        return { month, counts: soFar(inputs, child.studentId, from, to, today) };
+      }),
+      terms: termCounts(inputs, child.studentId, termRows, today),
+      year: soFar(inputs, child.studentId, startDate, endDate, today),
     };
   }
 
@@ -209,16 +318,7 @@ class PortalAttendanceService {
       asOf: today,
       lateCountsAsPresent: inputs.lateCountsAsPresent,
       month,
-      terms: termRows.map((t) => ({
-        id: t.id,
-        name: t.name,
-        startDate: t.startDate,
-        endDate: t.endDate,
-        counts:
-          t.startDate > today
-            ? null
-            : soFar(inputs, child.studentId, t.startDate, t.endDate, today),
-      })),
+      terms: termCounts(inputs, child.studentId, termRows, today),
       year: soFar(inputs, child.studentId, child.year.startDate, child.year.endDate, today),
     };
   }
@@ -256,7 +356,7 @@ class PortalAttendanceService {
     const empty = (reason: PortalRankingReason, minWorkingDays: number | null = null) => ({
       period,
       topVisible,
-      top: [] as { rank: number; name: string; percentage: string; isYou: boolean }[],
+      top: [] as PortalAttendanceRanking["top"],
       you: { rank: null, percentage: null, workingDays: 0, daysAttended: 0, reason },
       rankedCount: 0,
       sectionSize: 0,
@@ -317,19 +417,26 @@ class PortalAttendanceService {
     let reason: PortalRankingReason | null = null;
     if (!myRank) reason = mine.percentage == null ? "no_marks" : "too_few_days";
 
+    // Only the rows that will be shown get a photo link.
+    const shown = topVisible ? topList(ranked) : [];
+    const photos = await photosFor(
+      child,
+      shown.map((e) => e.studentId),
+    );
+
     return {
       period,
       topVisible,
       // A6: switch off shows the child's own rank only. No other child's
-      // data ever leaves beyond this list: no ids, no counts.
-      top: topVisible
-        ? topList(ranked).map((e) => ({
-            rank: e.rank,
-            name: e.name,
-            percentage: e.percentage,
-            isYou: e.studentId === child.studentId,
-          }))
-        : [],
+      // data ever leaves beyond this list: name, rank, percentage and photo
+      // (the owner asked for photos, 2026-12-27). No ids, no counts.
+      top: shown.map((e) => ({
+        rank: e.rank,
+        name: e.name,
+        percentage: e.percentage,
+        isYou: e.studentId === child.studentId,
+        photo: photos.get(e.studentId) ?? null,
+      })),
       you: {
         rank: myRank?.rank ?? null,
         percentage: mine.percentage,

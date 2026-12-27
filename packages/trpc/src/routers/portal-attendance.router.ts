@@ -4,6 +4,7 @@ import {
   portalAttendanceOverviewSchema,
   portalAttendanceRankingInputSchema,
   portalAttendanceRankingSchema,
+  portalAttendanceSessionSchema,
   portalChildInputSchema,
 } from "@repo/contracts";
 import { portalAttendanceService } from "@repo/services";
@@ -28,6 +29,12 @@ export const portalAttendanceRouter = router({
     .input(portalChildInputSchema)
     .output(portalAttendanceOverviewSchema)
     .query(({ ctx, input }) => portalAttendanceService.overview(ctx.studentIds, input)),
+
+  session: studentProcedure
+    .meta({ openapi: { method: "GET", path: "/portal/attendance/session", tags: ["portal"], summary: "A child's whole session so far: every day, each month, term and the year", protect: true } })
+    .input(portalChildInputSchema)
+    .output(portalAttendanceSessionSchema)
+    .query(({ ctx, input }) => portalAttendanceService.session(ctx.studentIds, input)),
 
   ranking: studentProcedure
     .meta({ openapi: { method: "GET", path: "/portal/attendance/ranking", tags: ["portal"], summary: "The child's section ranking for a month, term or the year", protect: true } })

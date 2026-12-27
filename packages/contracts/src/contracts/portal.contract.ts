@@ -37,6 +37,8 @@ export const portalChildSummarySchema = z.object({
   name: z.string(),
   schoolName: z.string(),
   schoolLogo: imageRefSchema.nullable(),
+  /** The child's own photo. */
+  photo: imageRefSchema.nullable(),
   className: z.string(),
   sectionName: z.string().nullable(),
   rollNumber: z.string().nullable(),
@@ -73,22 +75,31 @@ export const portalAttendanceDayStatusSchema = z.enum([
   "not_marked",
 ]);
 
+/** One calendar date as the family sees it. */
+export const portalAttendanceDaySchema = z.object({
+  date: isoDate,
+  dayType: z.enum(["working", "holiday", "half_day", "weekend", "exam_day"]).nullable(),
+  /** The holiday's name, on non-working days only. */
+  label: z.string().nullable(),
+  enrolled: z.boolean(),
+  status: portalAttendanceDayStatusSchema.nullable(),
+});
+
 export const portalAttendanceMonthSchema = z.object({
   month: monthKey,
   /** Counts stop at this day (today, IST). */
   asOf: isoDate,
   lateCountsAsPresent: z.boolean(),
-  days: z.array(
-    z.object({
-      date: isoDate,
-      dayType: z.enum(["working", "holiday", "half_day", "weekend", "exam_day"]).nullable(),
-      /** The holiday's name, on non-working days only. */
-      label: z.string().nullable(),
-      enrolled: z.boolean(),
-      status: portalAttendanceDayStatusSchema.nullable(),
-    }),
-  ),
+  days: z.array(portalAttendanceDaySchema),
   /** Null when nothing is marked yet this month. */
+  counts: portalAttendanceCountsSchema.nullable(),
+});
+
+export const portalAttendanceTermSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  startDate: isoDate,
+  endDate: isoDate,
   counts: portalAttendanceCountsSchema.nullable(),
 });
 
@@ -98,15 +109,28 @@ export const portalAttendanceOverviewSchema = z.object({
   lateCountsAsPresent: z.boolean(),
   /** This month; null outside the session's dates. */
   month: z.object({ month: monthKey, counts: portalAttendanceCountsSchema.nullable() }).nullable(),
-  terms: z.array(
-    z.object({
-      id: z.uuid(),
-      name: z.string(),
-      startDate: isoDate,
-      endDate: isoDate,
-      counts: portalAttendanceCountsSchema.nullable(),
-    }),
-  ),
+  terms: z.array(portalAttendanceTermSchema),
+  year: portalAttendanceCountsSchema.nullable(),
+});
+
+/** The whole session up to the end of this month, in one read. */
+export const portalAttendanceSessionSchema = z.object({
+  academicYear: z.object({
+    id: z.uuid(),
+    name: z.string(),
+    startDate: isoDate,
+    endDate: isoDate,
+    isCurrent: z.boolean(),
+  }),
+  /** Counts stop at this day (today, IST). */
+  asOf: isoDate,
+  lateCountsAsPresent: z.boolean(),
+  /** Every date from the session's start to the end of the month holding
+   *  today (or the session's end); empty before the session starts. */
+  days: z.array(portalAttendanceDaySchema),
+  /** One per month in that span, oldest first. */
+  months: z.array(z.object({ month: monthKey, counts: portalAttendanceCountsSchema.nullable() })),
+  terms: z.array(portalAttendanceTermSchema),
   year: portalAttendanceCountsSchema.nullable(),
 });
 
@@ -145,6 +169,7 @@ export const portalAttendanceRankingSchema = z.object({
       name: z.string(),
       percentage: percent,
       isYou: z.boolean(),
+      photo: imageRefSchema.nullable(),
     }),
   ),
   you: z.object({
@@ -166,6 +191,7 @@ export const portalAttendanceRankingSchema = z.object({
 export type PortalAttendanceMonth = z.infer<typeof portalAttendanceMonthSchema>;
 export type PortalAttendanceOverview = z.infer<typeof portalAttendanceOverviewSchema>;
 export type PortalAttendanceRanking = z.infer<typeof portalAttendanceRankingSchema>;
+export type PortalAttendanceSession = z.infer<typeof portalAttendanceSessionSchema>;
 
 // ---------------------------------------------------------------------------
 // Fees

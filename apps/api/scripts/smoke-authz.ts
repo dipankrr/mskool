@@ -1169,6 +1169,7 @@ async function main() {
   const foreignChildId = (enrollmentB ?? enrollmentsA.find((e) => e.studentId !== ownedChildId))!.studentId;
   for (const path of [
     "portalAttendance.overview",
+    "portalAttendance.session",
     "portalFees.summary",
     "portalExam.schedule.list",
   ]) {

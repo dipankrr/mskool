@@ -5,12 +5,14 @@ import {
   schools,
   sections,
   studentEnrollments,
+  studentPhotos,
   students,
 } from "@repo/db/schema";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { schoolLogos } from "./school-logo";
 import { refuse } from "./service-error";
+import { storageService } from "./storage.service";
 
 /**
  * The family-read entry point (ADR-062). Every `portal*` read for one child
@@ -135,6 +137,14 @@ export async function resolvePortalChild(
  * are left out. Ordered by first name, so the list is stable.
  */
 export async function listPortalChildren(ownedStudentIds: readonly string[]) {
+  // Every owned child's photo link in one read; the ownership list is the filter.
+  const photoLinks = ownedStudentIds.length
+    ? await db
+        .select({ studentId: studentPhotos.studentId, objectId: studentPhotos.objectId })
+        .from(studentPhotos)
+        .where(inArray(studentPhotos.studentId, [...ownedStudentIds]))
+    : [];
+  const photoIds = new Map(photoLinks.map((p) => [p.studentId, p.objectId]));
   const children = [];
   for (const studentId of ownedStudentIds) {
     let child: PortalChild;
@@ -143,9 +153,12 @@ export async function listPortalChildren(ownedStudentIds: readonly string[]) {
     } catch {
       continue;
     }
-    const [[school], logos] = await Promise.all([
+    const photoId = photoIds.get(studentId);
+    const [[school], logos, photos] = await Promise.all([
       db.select({ name: schools.name }).from(schools).where(eq(schools.id, child.schoolId)),
       schoolLogos(child.organizationId, [child.schoolId]),
+      // Children can be in different organisations, so links are made per child.
+      storageService.imageRefs(child.organizationId, [photoId]),
     ]);
     children.push({
       studentId,
@@ -153,6 +166,7 @@ export async function listPortalChildren(ownedStudentIds: readonly string[]) {
       name: fullName(child),
       schoolName: school?.name ?? "",
       schoolLogo: logos.get(child.schoolId) ?? null,
+      photo: photoId ? (photos.get(photoId) ?? null) : null,
       className: child.className,
       sectionName: child.sectionName,
       rollNumber: child.rollNumber,

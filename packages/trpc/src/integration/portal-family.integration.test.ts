@@ -18,8 +18,10 @@ import {
   feeInstallments,
   notificationEvents,
   notifications,
+  storageObjects,
   studentAssignments,
   studentEnrollments,
+  studentPhotos,
   studentPortalAccess,
   students,
   user,
@@ -124,6 +126,7 @@ const removeTestRows = async () => {
   await db.delete(attendanceSummary).where(inArray(attendanceSummary.studentId, testStudents));
   await db.delete(studentPortalAccess).where(inArray(studentPortalAccess.studentId, testStudents));
   await db.delete(studentEnrollments).where(inArray(studentEnrollments.studentId, testStudents));
+  await db.delete(studentPhotos).where(inArray(studentPhotos.studentId, testStudents));
   await db.delete(notifications).where(inArray(notifications.studentId, testStudents));
   await db.delete(notificationEvents).where(inArray(notificationEvents.studentId, testStudents));
   await db
@@ -196,6 +199,7 @@ describe("family children list", () => {
     expect(z.className.length).toBeGreaterThan(0);
     expect(z.schoolName.length).toBeGreaterThan(0);
     expect(z.schoolLogo).toBeNull();
+    expect(z.photo).toBeNull();
     expect(list.find((c) => c.studentId === amy.id)!.sectionName).toBeNull();
     // Another family’s child never appears.
     expect(list.some((c) => c.studentId === world.ownedStudentId)).toBe(false);
@@ -310,8 +314,80 @@ describe("family attendance", () => {
     expect(calRow?.isYou).toBe(false);
     expect(beaRank).toBeGreaterThan(result.you.rank!);
     // No other child's id or counts ever leave.
-    expect(Object.keys(result.top[0]!).sort()).toEqual(["isYou", "name", "percentage", "rank"]);
+    expect(Object.keys(result.top[0]!).sort()).toEqual(["isYou", "name", "percentage", "photo", "rank"]);
+    expect(anaRow?.photo).toBeNull();
   }, 60_000);
+
+  it("ranking and children: a photo is shown where there is one, null where not", async () => {
+    const [object] = await db
+      .insert(storageObjects)
+      .values({
+        organizationId: world.orgAId,
+        schoolId: world.schoolA1Id,
+        purpose: "student_photo",
+        visibility: "private",
+        status: "ready",
+        parentId: cal.id,
+        path: `${PREFIX}${RUN}/main.webp`,
+        variants: [
+          {
+            name: "main",
+            path: `${PREFIX}${RUN}/main.webp`,
+            contentType: "image/webp",
+            sizeBytes: 1,
+            width: 10,
+            height: 10,
+          },
+        ],
+        attachedAt: new Date(),
+      })
+      .returning();
+    try {
+      await db.insert(studentPhotos).values({ studentId: cal.id, objectId: object!.id });
+      const ranking = await callerFor(parentId).portalAttendance.ranking({ studentId: ana.id, period: "year" });
+      expect(ranking.top.find((r) => r.name === `Cal Fam${RUN}`)?.photo?.id).toBe(object!.id);
+      expect(ranking.top.find((r) => r.name === `Bea Fam${RUN}`)?.photo).toBeNull();
+      const children = await callerFor(parentId).portal.children.list();
+      expect(children.find((c) => c.studentId === cal.id)?.photo?.id).toBe(object!.id);
+      expect(children.find((c) => c.studentId === ana.id)?.photo).toBeNull();
+    } finally {
+      await db.delete(studentPhotos).where(eq(studentPhotos.studentId, cal.id));
+      await db.delete(storageObjects).where(eq(storageObjects.id, object!.id));
+    }
+  }, 60_000);
+
+  it("session: agrees with month and overview, with no gap in the days", async () => {
+    const parent = callerFor(parentId);
+    const session = await parent.portalAttendance.session({ studentId: ana.id });
+    const overview = await parent.portalAttendance.overview({ studentId: ana.id });
+
+    expect(session.asOf).toBe(overview.asOf);
+    expect(session.terms).toEqual(overview.terms);
+    expect(session.year).toEqual(overview.year);
+    expect(session.lateCountsAsPresent).toBe(overview.lateCountsAsPresent);
+
+    const { startDate, endDate } = session.academicYear;
+    expect(session.days.length).toBeGreaterThan(0);
+    expect(session.days[0]!.date).toBe(startDate);
+    for (let i = 1; i < session.days.length; i += 1) {
+      const gap = Date.parse(session.days[i]!.date) - Date.parse(session.days[i - 1]!.date);
+      expect(gap).toBe(86_400_000);
+    }
+    const lastKey = (session.asOf < endDate ? session.asOf : endDate).slice(0, 7);
+    expect(session.months[0]!.month).toBe(startDate.slice(0, 7));
+    expect(session.months.at(-1)!.month).toBe(lastKey);
+    expect(session.days.at(-1)!.date.slice(0, 7)).toBe(lastKey);
+
+    for (const entry of session.months) {
+      const month = await parent.portalAttendance.month({ studentId: ana.id, month: entry.month });
+      expect(entry.counts).toEqual(month.counts);
+      expect(session.days.filter((d) => d.date.startsWith(entry.month))).toEqual(
+        month.days.filter((d) => d.date >= startDate),
+      );
+    }
+
+    await expectCode(parent.portalAttendance.session({ studentId: world.ownedStudentId }), "NOT_FOUND");
+  }, 180_000);
 
   it("ranking: a late joiner below the minimum and a child with no section are not ranked", async () => {
     const late = await callerFor(parentId).portalAttendance.ranking({ studentId: dia.id, period: "year" });
