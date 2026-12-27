@@ -4941,3 +4941,27 @@ charge late fees and send reminders for money that was paid.
 
 **Consequences.** A new fee read that families can see must check `held`. A new road to a bill must
 use `billOne`. "Bulk collect" (many students paying today) is a different feature and is not this.
+
+## ADR-114 - The new family look, starting with Attendance
+
+**Context.** The owner found the family app plain and asked for a premium, lightly playful one that
+parents still understand at once. Five mockups were agreed (`docs/design/mobile/prototype/student-*-v5.html`).
+Attendance is the first one built; Fees, Exams, Homework and Home follow.
+
+**Decision.**
+
+- **One look, in one file.** A coloured sky on top that says one thing, white cards below. Every colour
+  and size is in `src/family/theme/sky.ts`; shared parts are `FSkyScreen`, `FBox`, `FMenu`, `FAvatar`.
+  Screens not rebuilt yet keep the old theme. The tab bar changed for all of them, with the order
+  Home, Homework, Attendance, Exams, Fees.
+- **One read for the screen.** `portalAttendance.session` returns the whole session, so changing month,
+  term or year needs no new request. Only the class ranking is asked for each period.
+- **Photos in the class ranking.** A family sees the photo beside a name the ranking already shows.
+  Nothing else about another child leaves the server, and the school's switch that hides names hides
+  photos too.
+- **Unmarked days are said out loud.** A working day nobody marked still counts in the percentage
+  (ADR-061 is unchanged), so the screen says how many there were.
+- **Words are not in the code.** All text is in `src/family/i18n/en`, so a language is a new folder.
+
+**Consequences.** `month` and `overview` stay for older app builds and Home. Arrival time, the reason
+for an absence and asking for leave are in the mockup but not here: they need a teacher side first.
