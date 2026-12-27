@@ -235,11 +235,6 @@ export const components = {
     },
     /** Rows that are finished are outlined, not filled. */
     doneRow: { bg: "transparent", border: palette.stoneDeep },
-    howTo: { border: "rgba(27, 27, 26, 0.22)" },
-    tick: { size: 168, on: palette.green, off: palette.stone, fg: palette.white, border: "rgba(27, 27, 26, 0.2)" },
-    option: { radius: radius.lg, height: 60, bg: palette.stone, on: palette.blue, onFg: palette.white, right: palette.greenTint, rightEdge: palette.green, wrong: palette.coralTint, wrongEdge: palette.coral },
-    bubble: { mine: palette.ink, mineFg: palette.white, teacher: palette.blueTint, other: palette.stone, radius: radius.lg, corner: 4 },
-    photo: { radius: radius.sm },
   },
 
   /** Home, the evening loop: Bookie's line, tonight's list, the bag, tomorrow, today's timeline. */

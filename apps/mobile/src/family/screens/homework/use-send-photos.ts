@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import * as ImagePicker from "expo-image-picker";
+import type { ImageRef } from "@repo/contracts";
 
 import { prepareImage, putToUploadLink } from "../../../lib/image-upload";
 import { trpc } from "../../../lib/trpc";
@@ -14,6 +15,18 @@ export type Page = {
   status: "uploading" | "ready" | "failed";
   objectId: string | null;
 };
+
+/** Pages already sent, as pages again: the server keeps the ones a change still names. */
+export function pagesFrom(files: readonly ImageRef[]): Page[] {
+  return files.map((file) => ({
+    key: file.id,
+    uri: file.thumbUrl ?? file.url,
+    width: file.width ?? 0,
+    height: file.height ?? 0,
+    status: "ready",
+    objectId: file.id,
+  }));
+}
 
 /**
  * The child's pages for one homework (ADR-063): each picked photo is shrunk,
@@ -93,6 +106,7 @@ export function useSendPhotos(input: { studentId: string; studentAssignmentId: s
 
   return {
     pages,
+    setPages,
     add,
     remove,
     retry,

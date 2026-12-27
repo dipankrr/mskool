@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { RefreshControl, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, RefreshControl, StyleSheet, View } from "react-native";
 import { useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -36,6 +36,8 @@ export function FSkyScreen({
   onRefresh,
   refreshing = false,
   bottomSpace = 0,
+  dock,
+  atEnd = false,
   testID,
 }: {
   hue: SkyHue;
@@ -44,10 +46,15 @@ export function FSkyScreen({
   onRefresh?: () => void;
   refreshing?: boolean;
   bottomSpace?: number;
+  /** The page's main action, fixed at the foot and lifted by the keyboard. */
+  dock?: ReactNode;
+  /** Opens at its end and stays there as it grows: a conversation. */
+  atEnd?: boolean;
   testID?: string;
 }) {
   const { sky, motion } = useFamilyTheme();
   const insets = useSafeAreaInsets();
+  const scroll = useRef<Animated.ScrollView>(null);
   const [foot, setFoot] = useState(260);
   const footY = useSharedValue(260);
   const scrollY = useSharedValue(0);
@@ -88,13 +95,20 @@ export function FSkyScreen({
   });
 
   return (
-    <View testID={testID} style={[styles.fill, { backgroundColor: sky.ground }]}>
+    <KeyboardAvoidingView testID={testID} behavior="padding" style={[styles.fill, { backgroundColor: sky.ground }]}>
+      {/* The keyboard pads the outer view; the foot stands at the end of this one. */}
+      <View style={styles.fill}>
       {focused ? <StatusBar style={darkClock ? "dark" : "light"} /> : null}
       <Animated.ScrollView
+        ref={scroll}
+        onContentSizeChange={() => {
+          if (atEnd) scroll.current?.scrollToEnd({ animated: false });
+        }}
         onScroll={onScroll}
         scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + bottomSpace + 28 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + bottomSpace + (dock ? 104 : 28) }}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           onRefresh ? (
             <RefreshControl
@@ -128,8 +142,17 @@ export function FSkyScreen({
           style={[styles.fade, { height: insets.bottom + bottomSpace }, gradient(`linear-gradient(180deg, ${sky.groundClear} 0%, ${sky.ground} 62%)`)]}
         />
       ) : null}
+      {dock ? (
+        <View
+          pointerEvents="box-none"
+          style={[styles.dock, { paddingBottom: Math.max(insets.bottom, 8) + 10 }, gradient(`linear-gradient(180deg, ${sky.groundClear} 0%, ${sky.ground} 34%)`)]}
+        >
+          {dock}
+        </View>
+      ) : null}
       <Animated.View pointerEvents="none" style={[styles.band, { height: insets.top }, band]} />
-    </View>
+      </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -138,5 +161,6 @@ const styles = StyleSheet.create({
   sky: { position: "absolute", left: 0, right: 0, top: -OVER_TOP, justifyContent: "flex-end", overflow: "hidden" },
   cards: { paddingHorizontal: 16 },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  dock: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 24, flexDirection: "row", alignItems: "center", gap: 10 },
   band: { position: "absolute", left: 0, right: 0, top: 0 },
 });

@@ -1,4 +1,5 @@
 import type { MonthDay } from "./attendance";
+import { addDays, isoOf } from "./days";
 import { isOpen } from "./homework";
 import type { PortalItem } from "./homework";
 
@@ -13,20 +14,7 @@ import type { PortalItem } from "./homework";
 // Days
 // ---------------------------------------------------------------------------
 
-function pad(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
-/** A Date's own calendar day as ISO, never through UTC. */
-export function isoOf(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-/** "2026-11-30" + 1 → "2026-12-01". */
-export function addDays(iso: string, by: number): string {
-  const d = new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)) + by);
-  return isoOf(d);
-}
+export { addDays, isoOf };
 
 function isSunday(iso: string): boolean {
   return new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))).getDay() === 0;

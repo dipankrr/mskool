@@ -1,44 +1,13 @@
 import { useEffect, useState } from "react";
-import { Linking, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 import { useTranslation } from "react-i18next";
 
 import { AppIcon } from "../../../components/app-icon";
-import { countdown, isSettled, resultLabel, shownWord, subjectSlot } from "../../lib/homework";
+import { resultLabel, subjectSlot } from "../../lib/homework";
 import type { Countdown, PortalItem, ShownWord } from "../../lib/homework";
 import { useFamilyTheme } from "../../theme";
-import { FRow, FText } from "../../ui";
-
-const URL = /(https?:\/\/[^\s]+)/g;
-
-/** A typed answer, with any web link tappable. */
-export function LinkedText({ text }: { text: string }) {
-  const theme = useFamilyTheme();
-  const parts = text.split(URL);
-  return (
-    <FText variant="body" selectable>
-      {parts.map((part, i) =>
-        i % 2 === 1 ? (
-          <FText key={i} variant="bodyStrong" tint={theme.tone.info.fg} onPress={() => void Linking.openURL(part)}>
-            {part}
-          </FText>
-        ) : (
-          part
-        ),
-      )}
-    </FText>
-  );
-}
-
-/** A grey box for the child's own typed answer. */
-export function AnswerBox({ text }: { text: string }) {
-  const theme = useFamilyTheme();
-  return (
-    <View style={{ backgroundColor: theme.color.surfaceMuted, borderRadius: theme.radius.lg, padding: theme.space.lg }}>
-      <LinkedText text={text} />
-    </View>
-  );
-}
+import { FText } from "../../ui";
 
 /** The time, refreshed every minute, so countdowns tick while a screen is open. */
 export function useNow(): Date {
@@ -123,12 +92,6 @@ export function useCountdownLabel() {
         : t("closed");
 }
 
-export function countdownTone(c: Countdown): "critical" | "caution" | "muted" {
-  if (c.kind === "left") return c.tone === "neutral" ? "muted" : c.tone;
-  if (c.kind === "lateOpen") return "caution";
-  return "muted";
-}
-
 /** The short result for a Checked row: "9/10", "A", "Excellent". */
 export function useResultText() {
   const { t } = useTranslation("homework");
@@ -138,42 +101,6 @@ export function useResultText() {
     if ("remark" in r) return t(`remark.${r.remark}`);
     return r.value + (r.unit ?? "");
   };
-}
-
-/** A homework row: tile, title, subject with the countdown, and the word. */
-export function HomeworkRow({ item, now, onPress }: { item: PortalItem; now: Date; onPress: () => void }) {
-  const { t } = useTranslation("homework");
-  const theme = useFamilyTheme();
-  const label = useCountdownLabel();
-  const result = useResultText();
-  const word = shownWord(item);
-  const open = item.word === "to_do" || item.word === "redo";
-  const c = countdown(item.dueAt, item.closeAt, now);
-  const settled = isSettled(item);
-  const sub = open
-    ? `${item.subjectName} · ${label(c)}`
-    : item.word === "checked"
-      ? `${item.subjectName} · ${result(item) ?? t(`detail.checkLook.${item.checkStatus ?? "done"}`)}`
-      : item.subjectName;
-  const done = theme.components.homework.doneRow;
-  return (
-    <FRow
-      testID={`hw-row-${item.studentAssignmentId}`}
-      title={item.title}
-      subtitle={sub}
-      subtitleTone={open && c.kind !== "left" ? "caution" : open && c.kind === "left" && c.tone !== "neutral" ? c.tone : undefined}
-      leading={<KindTile kind={item.kind} subject={item.subjectName} />}
-      trailing={
-        <View style={[styles.trail, { gap: theme.space.xs }]}>
-          {item.isNew || item.newReplies > 0 ? <NewMark replies={item.newReplies} isNew={item.isNew} /> : null}
-          <WordPill word={word} result={item.word === "checked" ? result(item) : null} />
-        </View>
-      }
-      chevron={false}
-      onPress={onPress}
-      style={settled ? { backgroundColor: done.bg, borderColor: done.border, borderWidth: 1.5 } : { paddingHorizontal: theme.space.md }}
-    />
-  );
 }
 
 /** A coral dot for a new result, or a speech bubble with the count of unread teacher messages. */
@@ -201,7 +128,6 @@ export function NewMark({ isNew, replies }: { isNew: boolean; replies: number })
 }
 
 const styles = StyleSheet.create({
-  trail: { flexDirection: "row", alignItems: "center" },
   center: { alignItems: "center", justifyContent: "center" },
   pill: { flexDirection: "row", alignItems: "center", minHeight: 28, alignSelf: "center" },
 });

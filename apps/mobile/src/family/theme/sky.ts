@@ -1,5 +1,6 @@
 import { skyExams } from "./sky-exams";
 import { skyFees } from "./sky-fees";
+import { skyHomework } from "./sky-homework";
 
 /**
  * The new family look (2026-12, from `docs/design/mobile/prototype/*-v5.html`):
@@ -15,9 +16,10 @@ const line = "#E9EEF6";
 const white = "#FFFFFF";
 
 export const sky = {
-  /** Colours only the Fees and Exams drawings use. */
+  /** Colours only the Fees, Exams and Homework screens use. */
   fees: skyFees,
   exams: skyExams,
+  homework: skyHomework,
 
   ink,
   soft,
