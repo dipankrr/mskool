@@ -166,6 +166,7 @@ export * from "./portal-child";
 export * from "./attendance-ranking";
 export * from "./portal-attendance.service";
 export * from "./portal-fees.service";
+export * from "./portal-timetable.service";
 export * from "./portal-exam-schedule.service";
 
 // Staff Home's own reads (ADR-072): sections' day, my papers, All branches.

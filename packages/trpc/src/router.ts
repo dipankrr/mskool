@@ -21,6 +21,7 @@ import { staffAttendanceRouter } from "./routers/staff-attendance.router";
 import { portalAccessRouter } from "./routers/portal-access.router";
 import { portalAttendanceRouter } from "./routers/portal-attendance.router";
 import { portalFeesRouter } from "./routers/portal-fees.router";
+import { portalTimetableRouter } from "./routers/portal-timetable.router";
 import { roleRouter } from "./routers/role.router";
 import { schoolRouter } from "./routers/school.router";
 import { staffRouter } from "./routers/staff.router";
@@ -97,6 +98,7 @@ export const appRouter = router({
   portalAttendance: portalAttendanceRouter,
   // The child's fees, read-only: summary, one payment, receipt, statement.
   portalFees: portalFeesRouter,
+  portalTimetable: portalTimetableRouter,
   // The employment register and its login provisioning (ADR-008, ADR-035):
   // staff.list/byId/create/update/deactivate + the login acts.
   staff: staffRouter,

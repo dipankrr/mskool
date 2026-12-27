@@ -4982,3 +4982,24 @@ Attendance, Fees, Exams and Homework are built; Home follows.
 for an absence and asking for leave are in the mockup but not here: they need a teacher side first.
 A family can download an admit card even when the school is holding it for dues, because no such hold
 is stored. App builds from before this change lose their Exams results, since the old routes are gone.
+
+## ADR-115 - Families see the class's timetable
+
+**Context.** The new Home shows what the next school day needs, and that starts with its classes. ADR-104
+kept the timetable for staff and left what families see for later.
+
+**Decision.**
+
+- **One read, `portalTimetable.days`**: a child's classes today and the ten days after, enough to reach
+  the next school day over a long weekend. It follows ADR-062: one child, ownership only, the section
+  from the child.
+- **Only what is published, as it will really run.** The version running on each date, sections that sit
+  together on their dates, and that day's cover. The draft and who is away are never sent.
+- **A teacher is a name and a photo.** No ids, phone or employee code. The photo is the one the school
+  chose for that teacher; a school that has not added one shows a letter.
+- **Holidays stay the calendar's.** This read gives the timetable's weekday; the app asks the attendance
+  read whether the school is open.
+- **A school without a timetable gets an empty list**, and Home leaves the card out.
+
+**Consequences.** A family sees a cover as soon as it is given. A full weekly timetable page for families
+can use the same rules later; it is not built.

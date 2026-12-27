@@ -194,6 +194,49 @@ export type PortalAttendanceRanking = z.infer<typeof portalAttendanceRankingSche
 export type PortalAttendanceSession = z.infer<typeof portalAttendanceSessionSchema>;
 
 // ---------------------------------------------------------------------------
+// Timetable
+// ---------------------------------------------------------------------------
+
+export const portalTimetableInputSchema = z.object({ studentId: z.uuid() });
+
+/** Minutes after midnight. */
+const clock = z.number().int();
+
+/**
+ * The child's classes from today on, with each day's covers in place. A day
+ * with no classes is left out; holidays are the attendance read's to say.
+ */
+export const portalTimetableSchema = z.object({
+  /** Today, IST. */
+  from: isoDate,
+  /** Each teacher once; a lesson points here by position. */
+  teachers: z.array(z.object({ name: z.string(), photo: imageRefSchema.nullable() })),
+  days: z.array(
+    z.object({
+      date: isoDate,
+      /** The first and last bell. */
+      starts: clock,
+      ends: clock,
+      rows: z.array(
+        z.discriminatedUnion("kind", [
+          z.object({ kind: z.literal("break"), name: z.string(), starts: clock, ends: clock }),
+          z.object({
+            kind: z.literal("lesson"),
+            name: z.string(),
+            /** False for a plain label such as "Assembly". */
+            isSubject: z.boolean(),
+            starts: clock,
+            ends: clock,
+            teachers: z.array(z.number().int()),
+          }),
+        ]),
+      ),
+    }),
+  ),
+});
+export type PortalTimetable = z.infer<typeof portalTimetableSchema>;
+
+// ---------------------------------------------------------------------------
 // Fees
 // ---------------------------------------------------------------------------
 

@@ -1170,6 +1170,7 @@ async function main() {
   for (const path of [
     "portalAttendance.overview",
     "portalAttendance.session",
+    "portalTimetable.days",
     "portalFees.summary",
     "portalExam.schedule.list",
     "portalExam.results.session",
