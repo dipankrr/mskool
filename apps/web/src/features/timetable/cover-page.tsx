@@ -3,7 +3,7 @@
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import { CheckIcon, PlusIcon, SearchIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -47,7 +47,7 @@ export function CoverPage() {
   const can = has("timetable:update");
   const day = trpc.timetable.coverDay.useQuery(
     { ...yearArgs, date, alsoAway: said[date] ?? [] },
-    { enabled: can && Boolean(yearId), staleTime: 15_000, retry: false, refetchInterval: 60_000, placeholderData: (old) => (old?.date === date ? old : undefined) },
+    { enabled: can && Boolean(yearId), staleTime: 15_000, retry: false, refetchInterval: 180_000, placeholderData: (old) => (old?.date === date ? old : undefined) },
   );
   const save = trpc.timetable.setCovers.useMutation({ retry: false });
   if (!can) return <NoAccess />;

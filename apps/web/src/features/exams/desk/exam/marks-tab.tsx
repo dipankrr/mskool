@@ -1,7 +1,7 @@
 "use client";
 
 import { BellIcon, CopyIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useMemo } from "react";
 import { toast } from "sonner";
 

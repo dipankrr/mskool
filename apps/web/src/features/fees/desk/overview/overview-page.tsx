@@ -3,7 +3,7 @@
 import { AlertTriangleIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, ListChecksIcon, PlusIcon, PrinterIcon, SettingsIcon } from "lucide-react";
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";

@@ -1,7 +1,7 @@
 "use client";
 
 import { LockIcon, PrinterIcon, SearchIcon, UnlockIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";

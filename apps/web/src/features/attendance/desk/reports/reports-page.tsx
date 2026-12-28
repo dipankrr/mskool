@@ -1,7 +1,7 @@
 "use client";
 
 import { DownloadIcon, PrinterIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 

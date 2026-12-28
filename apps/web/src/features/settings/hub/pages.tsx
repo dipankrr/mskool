@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRightIcon, ImageIcon, SearchIcon, TriangleAlertIcon, UserIcon, XIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 

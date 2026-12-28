@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 
 import { localMonthLabel, monthLong, paise, rupeesOf } from "@/features/fees/desk/format";
 import { Card, Skeleton } from "@/features/fees/desk/ui";

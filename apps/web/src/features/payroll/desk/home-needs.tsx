@@ -1,7 +1,7 @@
 "use client";
 
 import { BanknoteIcon, CalendarDaysIcon, CheckIcon, ClockIcon, PauseIcon, TriangleAlertIcon, UserPlusIcon, WalletIcon, type LucideIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState } from "react";
 
 import { cn } from "@/lib/utils";

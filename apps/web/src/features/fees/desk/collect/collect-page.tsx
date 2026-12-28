@@ -13,7 +13,7 @@ import {
   SearchIcon,
 } from "lucide-react";
 import { whatsappDigits, whatsappLink } from "@repo/contracts/whatsapp";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";

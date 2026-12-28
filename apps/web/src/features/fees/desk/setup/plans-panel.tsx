@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckIcon, CopyIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState, useEffect, useRef } from "react";
 import { toast } from "sonner";

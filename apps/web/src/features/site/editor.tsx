@@ -5,7 +5,7 @@ import {
   ArrowLeftIcon, CopyIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, FileTextIcon, GripVerticalIcon, InboxIcon, MonitorIcon, MoreHorizontalIcon,
   PlusIcon, Redo2Icon, SettingsIcon, SmartphoneIcon, Trash2Icon, TriangleAlertIcon, Undo2Icon,
 } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -228,7 +228,7 @@ export function SiteEditor({ site }: { site: SiteRow }) {
       if (!(await editor.flush())) return void toast.error(t.publishFirst);
       const sent = editor.content;
       await publish.mutateAsync({ ...args, baseUpdatedAt: editor.version() });
-      // The site is live either way; without this it shows a minute later.
+      // The site is live either way; without this it shows up to ten minutes later.
       if (slug) await refreshSite(slug).catch(() => undefined);
       const first = live === null;
       setLive(sent);

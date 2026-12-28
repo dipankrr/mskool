@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckIcon, ContrastIcon, MinusIcon, PauseIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import type { ReactNode } from "react";
 
 import { formatMoneyPlain, fromPaise } from "@/lib/money";

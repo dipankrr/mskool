@@ -2,7 +2,7 @@
 
 import type { FamilyCodeRow, FamilySlipLook, MadeFamilyCode } from "@repo/contracts";
 import { keepPreviousData } from "@tanstack/react-query";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 

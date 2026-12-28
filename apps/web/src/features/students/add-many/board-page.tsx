@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRightIcon, ClipboardPasteIcon, FileSpreadsheetIcon, MoreHorizontalIcon, PencilLineIcon, PlusIcon, ScrollTextIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useMemo, useState } from "react";
 

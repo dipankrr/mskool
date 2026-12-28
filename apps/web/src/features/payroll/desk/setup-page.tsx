@@ -1,7 +1,7 @@
 "use client";
 
 import { ClipboardPasteIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Spinner } from "@/components/ui/spinner";

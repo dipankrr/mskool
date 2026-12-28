@@ -1,7 +1,7 @@
 "use client";
 
 import { BookTextIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState } from "react";
 
 import { trpc } from "@/lib/trpc/client";

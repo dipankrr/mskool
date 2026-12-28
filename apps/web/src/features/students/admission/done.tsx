@@ -2,7 +2,7 @@
 
 import type { MadeFamilyCode } from "@repo/contracts";
 import { CheckIcon, PrinterIcon, ReceiptIcon, UserPlusIcon, UserRoundIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useMemo, useState } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";

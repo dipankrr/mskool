@@ -2,7 +2,7 @@
 
 import type { RoleType } from "@repo/contracts";
 import { LockIcon, RotateCcwIcon, ShieldAlertIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 

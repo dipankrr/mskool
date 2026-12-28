@@ -1,7 +1,7 @@
 "use client";
 
 import { ClockIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Fragment, useState } from "react";
 
 import { dayLong } from "@/features/attendance/desk/shared";

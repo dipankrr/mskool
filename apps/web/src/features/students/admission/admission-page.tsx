@@ -10,7 +10,7 @@ import {
   PhoneIcon,
   UsersIcon,
 } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { GuardianRelation, PossibleDuplicate } from "@repo/contracts";
 

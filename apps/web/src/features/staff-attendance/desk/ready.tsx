@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarDaysIcon, UsersIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState, type ReactNode } from "react";
 
 import { Spinner } from "@/components/ui/spinner";

@@ -1,7 +1,7 @@
 "use client";
 
 import { SparklesIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { memo } from "react";
 
 import { cn } from "@/lib/utils";

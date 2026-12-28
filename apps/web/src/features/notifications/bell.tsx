@@ -39,7 +39,7 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
 
   const count = trpc.notifications.unreadCount.useQuery(undefined, {
-    refetchInterval: 60_000,
+    refetchInterval: 180_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     staleTime: 30_000,

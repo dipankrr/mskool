@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRightIcon, PlusIcon, SettingsIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 

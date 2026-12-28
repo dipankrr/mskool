@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangleIcon, ArrowDownIcon, ArrowUpIcon, CalendarCheckIcon, UsersIcon, WalletIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import type { ReactNode } from "react";
 
 import { dayShort, dayWeekShort } from "@/features/attendance/desk/shared";
