@@ -6,7 +6,7 @@
   "newA11y": "New: {{title}}",
   "empty": {
     "title": "No notifications yet",
-    "body": "Absences, homework, fees and results will show here."
+    "body": "Absences, homework, fees, results and notices will show here."
   },
   "time": {
     "now": "Now",
@@ -23,7 +23,7 @@
   },
   "prompt": {
     "title": "Hear it first",
-    "body": "Absences, homework, fees and results, as soon as the school shares them.",
+    "body": "Absences, homework, fees, results and notices, as soon as the school shares them.",
     "turnOn": "Turn on",
     "notNow": "Not now"
   },
@@ -31,6 +31,8 @@
   "new_other": "{{count}} new",
   "newMore": "{{count}}+ new",
   "none": "Nothing new",
+  "notices": "All notices",
+  "noticesNote": "What the school wrote",
   "today": "Today",
   "yesterday": "Yesterday"
 }

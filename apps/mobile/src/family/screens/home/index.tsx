@@ -16,6 +16,7 @@ import type { HomeChild } from "./head";
 import { isNight } from "./head";
 import type { TileGoal } from "./tiles";
 import { useHome } from "./use-home";
+import { useHomeNotice } from "./use-home-notice";
 import { HomeTop, HomeView } from "./view";
 
 const TAB = { attendance: "/family/attendance", exams: "/family/exams", fees: "/family/fees", homework: "/family/homework" } as const satisfies Record<TileGoal, string>;
@@ -30,6 +31,7 @@ export function FamilyHome() {
   const { child, children, select, query } = useFamilyChild();
   const studentId = child?.studentId ?? "";
   const home = useHome(studentId);
+  const board = useHomeNotice(studentId, home.data.now);
 
   const nobody = query.isSuccess && children.length === 0;
   if ((query.isError && !query.data) || nobody) {
@@ -86,9 +88,11 @@ export function FamilyHome() {
       {...top}
       data={home.data}
       notice={home.offline ? <Offline /> : null}
+      board={board}
       prompt={<FamilyPushPrompt />}
       onHomework={(item) => router.push({ pathname: "/family/homework/[id]", params: { id: item.studentAssignmentId } })}
       onExam={(id) => router.push({ pathname: "/family/exam/[id]", params: { id } })}
+      onNotice={(id) => router.push(`/family/notice/${id}` as Href)}
       onTick={home.tick}
       onGo={(to) => router.navigate(TAB[to])}
       onRefresh={home.refetch}

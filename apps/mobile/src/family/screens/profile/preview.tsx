@@ -55,6 +55,7 @@ function Profile({ name }: { name: string }) {
       onAlerts={noop}
       onSwitch={setId}
       onAdd={noop}
+      onNotices={noop}
       onBack={noop}
     />
   );
@@ -81,6 +82,7 @@ function Inbox({ name }: { name: string }) {
       now={NOW}
       faces={name === "inbox-many" ? new Map([ADITI, ROHAN].map((c) => [c.studentId, { name: c.name, photo: c.thumb }])) : null}
       notice={name === "seen" ? <PushOffCard onSettings={noop} /> : null}
+      onNotices={noop}
       failed={null}
       more={null}
       onMore={noop}

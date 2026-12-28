@@ -5,7 +5,9 @@ import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@repo/trpc";
 
 import { isAppPath, localDay, relativeTime } from "../../../lib/push-data";
+import { Glyph } from "../../art";
 import { Crest, TotalIcon } from "../../art/exams";
+import { PinnedPaper } from "../../art/notices";
 import { DuePage, MethodIcon } from "../../art/fees";
 import { Notebook } from "../../art/homework";
 import { BellArt } from "../../art/profile";
@@ -26,6 +28,7 @@ export function NotificationsView({
   now,
   faces,
   notice,
+  onNotices,
   failed,
   more,
   onMore,
@@ -44,6 +47,8 @@ export function NotificationsView({
   /** Whose news it is, when this login has several children. */
   faces: Faces | null;
   notice?: ReactNode;
+  /** To the notice board. */
+  onNotices: () => void;
   failed: { cause: unknown } | null;
   more: "loading" | "failed" | null;
   onMore: () => void;
@@ -85,6 +90,18 @@ export function NotificationsView({
     >
       <View style={styles.cards}>
         {notice}
+        <FBox testID="notifications-notices" label={[t("notices"), t("noticesNote")].join(", ")} onPress={onNotices} style={styles.board}>
+          <PinnedPaper size={46} />
+          <View style={styles.grow}>
+            <FText variant="skyRowStrong" tint={sky.ink}>
+              {t("notices")}
+            </FText>
+            <FText variant="skyNote" tint={sky.soft}>
+              {t("noticesNote")}
+            </FText>
+          </View>
+          <Glyph name="right" size={20} weight={2.4} color={sky.zero} />
+        </FBox>
         {failed ? (
           <FSkyError cause={failed.cause} onRetry={onRetry} />
         ) : items === null ? (
@@ -132,8 +149,10 @@ export function NotificationsView({
   );
 }
 
+const NOTICE_LINK = "/family/notice/";
+
 /** What the news is about, as a picture. A day's attendance shows the day. */
-function Picture({ category, day }: { category: string; day: string }) {
+function Picture({ category, link, day }: { category: string; link: string | null; day: string }) {
   const format = useFormat();
   const { sky } = useFamilyTheme();
   switch (category) {
@@ -146,6 +165,7 @@ function Picture({ category, day }: { category: string; day: string }) {
     case "results":
       return <TotalIcon size={42} />;
     default:
+      if (link?.startsWith(NOTICE_LINK)) return <PinnedPaper size={44} />;
       return <Crest color={sky.hue.violet.top} size={34} />;
   }
 }
@@ -169,7 +189,7 @@ function Row({ item, day, now, first, fresh, face, onPress }: { item: InboxItem;
     <>
       {first ? null : <View style={[styles.rule, { backgroundColor: sky.line }]} />}
       <View style={styles.picture}>
-        <Picture category={item.category} day={day} />
+        <Picture category={item.category} link={item.link} day={day} />
         {face ? (
           <View style={styles.face}>
             <FAvatar name={face.name} photo={face.photo} size={24} ring={sky.white} />
@@ -213,6 +233,7 @@ const styles = StyleSheet.create({
   gap: { height: 14 },
   cards: { gap: 12 },
   loading: { padding: 18, gap: 14 },
+  board: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 16, paddingVertical: 14 },
   day: { paddingTop: 16, paddingBottom: 6 },
   heading: { paddingHorizontal: 20, paddingBottom: 4 },
   row: { flexDirection: "row", alignItems: "flex-start", gap: 14, minHeight: 72, paddingHorizontal: 16, paddingVertical: 13 },

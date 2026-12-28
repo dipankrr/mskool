@@ -2,11 +2,13 @@ import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
 import { Glyph } from "../../art";
+import { PinnedPaper } from "../../art/notices";
 import { SubjectIcon } from "../../art/subjects";
 import { isDone } from "../../lib/home";
 import type { Needs, Timetable } from "../../lib/home";
 import { needsWork } from "../../lib/homework";
 import type { HomeworkItem } from "../../lib/homework";
+import type { NoticeRow } from "../../lib/notices";
 import { useFamilyTheme } from "../../theme";
 import { FAvatar, FBox, FBoxLabel, FTap, FText } from "../../ui";
 import { HomeworkRow } from "../homework/list-view";
@@ -114,11 +116,12 @@ export function GivenCard({ items, words, onOpen }: { items: readonly HomeworkIt
 
 const MOST = 4;
 
-/** What teachers checked, sent back or wrote since the homework was last opened. */
-export function News({ items, teachers, words, onOpen }: { items: readonly HomeworkItem[]; teachers: Timetable["teachers"]; words: Words; onOpen: (item: HomeworkItem) => void }) {
+/** A notice from the board, and what teachers checked, sent back or wrote since the homework was last opened. */
+export function News({ items, notice, teachers, words, onOpen, onNotice }: { items: readonly HomeworkItem[]; /** The newest from the board, while it is news. */ notice: NoticeRow | null; teachers: Timetable["teachers"]; words: Words; onOpen: (item: HomeworkItem) => void; onNotice: (id: string) => void }) {
   const { t } = useTranslation("home");
+  const { t: tn } = useTranslation("notices");
   const { sky } = useFamilyTheme();
-  if (items.length === 0) return null;
+  if (items.length === 0 && !notice) return null;
   const photo = (name: string) => {
     const p = teachers.find((x) => x.name === name)?.photo;
     return p?.thumbUrl ?? p?.url ?? null;
@@ -127,13 +130,26 @@ export function News({ items, teachers, words, onOpen }: { items: readonly Homew
     <>
       <FBoxLabel title={t("news.title")} />
       <FBox testID="home-news" style={styles.news}>
+        {notice ? (
+          <FTap testID="home-notice" onPress={() => onNotice(notice.id)} scaleTo={0.985} style={styles.row}>
+            <PinnedPaper tag={notice.tag} />
+            <View style={styles.grow}>
+              <FText variant="skyRowStrong" tint={sky.ink} numberOfLines={2}>
+                {notice.title}
+              </FText>
+              <FText variant="skyNote" tint={sky.soft} numberOfLines={1}>
+                {t("news.notice", { tag: tn(`tag.${notice.tag}`) })}
+              </FText>
+            </View>
+          </FTap>
+        ) : null}
         {items.slice(0, MOST).map((item, i) => {
           const replied = item.newReplies > 0;
           const kind = replied ? "replied" : item.word === "redo" ? "sentBack" : item.word === "checked" ? "checked" : "gave";
           const detail = kind === "checked" || needsWork(item) ? words.result(item) : kind === "sentBack" ? null : item.title;
           return (
             <FTap key={item.studentAssignmentId} testID={`home-news-${i}`} onPress={() => onOpen(item)} scaleTo={0.985} style={styles.row}>
-              {i > 0 ? <View style={[styles.rule, { backgroundColor: sky.line }]} /> : null}
+              {i > 0 || notice ? <View style={[styles.rule, { backgroundColor: sky.line }]} /> : null}
               <FAvatar name={item.teacherName} photo={photo(item.teacherName)} size={42} />
               <View style={styles.grow}>
                 <FText variant="skyRowStrong" tint={sky.ink} numberOfLines={2}>

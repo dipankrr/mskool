@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 import * as Haptics from "expo-haptics";
 import Animated, {
   Easing,
   ReduceMotion,
+  runOnJS,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withDelay,
+  withSequence,
   withSpring,
   withTiming,
 } from "react-native-reanimated";
@@ -186,4 +188,50 @@ export function Pop({ children, replayKey }: { children: ReactNode; replayKey?: 
   }, [reduced, replayKey, motion.spring, scale]);
   const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   return <Animated.View style={style}>{children}</Animated.View>;
+}
+
+/** After the page itself has slid in. */
+const DROP_WAIT = 320;
+const DROP = 300;
+const PRESS = 130;
+/** The next paper is on its way as the last one is pinned. */
+const DROP_STEP = 260;
+
+const pressed = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+
+/** A paper falls into place, then its pin goes in with one small tap. Without `drop` both are simply there. */
+export function usePinDrop(drop: boolean, order: number) {
+  const reduced = useReducedMotion();
+  const moves = drop && !reduced;
+  const paper = useSharedValue(moves ? 0 : 1);
+  const pin = useSharedValue(moves ? 0 : 1);
+  useEffect(() => {
+    if (!moves) return;
+    const wait = DROP_WAIT + order * DROP_STEP;
+    paper.set(withDelay(wait, withTiming(1, { duration: DROP, easing: Easing.out(Easing.cubic) })));
+    pin.set(
+      withDelay(
+        wait + DROP - 40,
+        withSequence(
+          withTiming(1.12, { duration: PRESS, easing: Easing.in(Easing.quad) }, (done) => {
+            if (done && Platform.OS !== "web") runOnJS(pressed)();
+          }),
+          withTiming(1, { duration: PRESS }),
+        ),
+      ),
+    );
+    // Once, when the paper first shows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return {
+    paper: useAnimatedStyle(() => ({
+      opacity: Math.min(1, paper.value * 2),
+      transform: [{ translateY: (1 - paper.value) * -34 }, { scale: 1 + (1 - paper.value) * 0.05 }],
+    })),
+    // From above the page to slightly pressed in (1.12), then level.
+    pin: useAnimatedStyle(() => ({
+      opacity: Math.min(1, pin.value * 3),
+      transform: [{ translateY: Math.max(0, 1 - pin.value) * -16 }, { scale: pin.value > 1 ? 1 - (pin.value - 1) : 1 + (1 - pin.value) * 0.7 }],
+    })),
+  };
 }

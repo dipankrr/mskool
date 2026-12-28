@@ -94,5 +94,5 @@ export const fontFiles = {
 export const handFont = "Caveat-Bold";
 
 export const lineHeightScale = {
-  latin: { tight: 1.08, normal: 1.32 },
+  latin: { tight: 1.08, normal: 1.32, open: 1.52 },
 } as const;

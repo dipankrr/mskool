@@ -1,0 +1,47 @@
+{
+  "title": "Notices",
+  "one": "Notice",
+  "all": "All",
+  "filter": "Show notices about",
+  "tag": {
+    "general": "General",
+    "academics": "Academics",
+    "exams": "Exams",
+    "fees": "Fees",
+    "events": "Events",
+    "holidays": "Holidays",
+    "meetings": "Meetings",
+    "sports": "Sports",
+    "transport": "Transport"
+  },
+  "paperA11y": "{{tag}}. {{title}}. {{date}}",
+  "rowMeta": "{{tag}}, {{author}}",
+  "replied": "School replied",
+  "empty": "Nothing pinned yet",
+  "moreFailed": "Couldn't load older ones.",
+  "by": "{{author}}, {{date}}",
+  "edited": "Edited",
+  "seeReply": "The school replied",
+  "photo": "Open photo",
+  "pdf": "PDF",
+  "openFailed": "Couldn't open it",
+  "openFailedBody": "Check the connection and try again.",
+  "linkFailed": "Couldn't open {{address}} on this phone.",
+  "replies": "Replies",
+  "repliesOff": "Replies are closed now.",
+  "write": "Write to the school",
+  "private": "Only the school sees what is written here.",
+  "send": "Send",
+  "sendFailed": "Not sent. Check the connection and try again.",
+  "gone": {
+    "title": "The school took this notice back",
+    "body": "There is nothing left to do here.",
+    "action": "See other notices"
+  },
+  "leave": {
+    "title": "Leave without sending?",
+    "body": "What is written here will be lost.",
+    "stay": "Keep writing",
+    "go": "Leave"
+  }
+}

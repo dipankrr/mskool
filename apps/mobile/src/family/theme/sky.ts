@@ -2,6 +2,7 @@ import { skyExams } from "./sky-exams";
 import { skyFees } from "./sky-fees";
 import { skyHome } from "./sky-home";
 import { skyHomework } from "./sky-homework";
+import { skyNotices } from "./sky-notices";
 import { skyProfile } from "./sky-profile";
 
 /**
@@ -24,6 +25,7 @@ export const sky = {
   homework: skyHomework,
   home: skyHome,
   profile: skyProfile,
+  notices: skyNotices,
 
   ink,
   soft,

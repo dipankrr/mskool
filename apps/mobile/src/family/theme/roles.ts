@@ -79,6 +79,7 @@ export const type = {
   //   skyHeading    a card's or section's heading
   //   skyRowStrong  a row's amount, mark or chosen name
   //   skyRow        a row's name, body text on the sky
+  //   skyRead       a letter to be read: a notice's words, set open
   //   skyNoteStrong small emphasis: buttons, pills, links
   //   skyNote       the quiet second line
   //   skySmall      labels under or over a figure
@@ -93,6 +94,7 @@ export const type = {
   skyHeading: { size: 19, font: "skyBold", tracking: -0.5, leading: "normal" },
   skyRowStrong: { size: 17, font: "skySemibold", tracking: -0.35, leading: "normal" },
   skyRow: { size: 17, font: "skyMedium", tracking: -0.35, leading: "normal" },
+  skyRead: { size: 17, font: "skyRegular", tracking: -0.15, leading: "open" },
   skyNoteStrong: { size: 15, font: "skySemibold", tracking: -0.15, leading: "normal" },
   skyNote: { size: 15, font: "skyRegular", tracking: -0.1, leading: "normal" },
   skySmall: { size: 13.5, font: "skyMedium", tracking: -0.1, leading: "normal" },

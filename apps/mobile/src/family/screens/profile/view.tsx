@@ -33,6 +33,7 @@ export function ProfileView({
   onAlerts,
   onSwitch,
   onAdd,
+  onNotices,
   onBack,
   onRefresh,
   refreshing,
@@ -50,6 +51,7 @@ export function ProfileView({
   onAlerts: () => void;
   onSwitch: (studentId: string) => void;
   onAdd: () => void;
+  onNotices: () => void;
   onBack: () => void;
   onRefresh?: () => void;
   refreshing?: boolean;
@@ -78,15 +80,15 @@ export function ProfileView({
       >
         <IdCard key={child.studentId} child={child} rollNumber={rollNumber} session={session} school={school} details={details} loading={loading} />
 
-        {teacher || phone || address ? (
-          <Enter>
-            <FBoxLabel title={t("profile.school")} />
-            <FBox testID="profile-school" style={styles.list}>
-              {teacher ? <FSkyRow first title={teacher.name} note={t("profile.classTeacher")} lead={<FAvatar name={teacher.name} photo={teacher.photo?.thumbUrl ?? teacher.photo?.url} size={42} />} /> : null}
+        <FBoxLabel title={t("profile.school")} />
+        <FBox testID="profile-school" style={styles.list}>
+          <FSkyRow testID="profile-notices" first icon="notice" color="yellow" title={t("profile.notices")} note={t("profile.noticesNote")} end={right} onPress={onNotices} />
+          {teacher || phone || address ? (
+            <Enter>
+              {teacher ? <FSkyRow title={teacher.name} note={t("profile.classTeacher")} lead={<FAvatar name={teacher.name} photo={teacher.photo?.thumbUrl ?? teacher.photo?.url} size={42} />} /> : null}
               {phone ? (
                 <FSkyRow
                   testID="profile-call"
-                  first={!teacher}
                   icon="call"
                   color="green"
                   title={t("profile.callSchool")}
@@ -95,10 +97,10 @@ export function ProfileView({
                   onPress={() => open(`tel:${phone.replace(/[^\d+]/g, "")}`, t("profile.callSchool"), t("profile.callFailed", { phone }))}
                 />
               ) : null}
-              {address ? <FSkyRow first={!teacher && !phone} icon="pin" color="red" title={t("profile.findSchool")} note={address} /> : null}
-            </FBox>
-          </Enter>
-        ) : null}
+              {address ? <FSkyRow icon="pin" color="red" title={t("profile.findSchool")} note={address} /> : null}
+            </Enter>
+          ) : null}
+        </FBox>
 
         <FBoxLabel title={t("profile.children")} />
         <FBox testID="profile-children" style={styles.list}>

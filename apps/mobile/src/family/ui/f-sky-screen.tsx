@@ -35,6 +35,7 @@ export function FSkyScreen({
   hue,
   top,
   backdrop,
+  topHeight,
   under = UNDER_CARD,
   children,
   onRefresh,
@@ -49,6 +50,8 @@ export function FSkyScreen({
   top: ReactNode;
   /** Drawn along the foot of the sky in place of the clouds. */
   backdrop?: ReactNode;
+  /** How tall `top` will be under the clock, when the first frame has to be right. */
+  topHeight?: number;
   /** How far the sky goes on past `top`; less than nothing when no card stands there to cover it. */
   under?: number;
   children: ReactNode;
@@ -59,16 +62,23 @@ export function FSkyScreen({
   bottomSpace?: number;
   /** The page's main action, fixed at the foot and lifted by the keyboard. */
   dock?: ReactNode;
-  /** Opens at its end and stays there as it grows: a conversation. */
+  /** Opens at its end and stays there as it grows: a conversation. Turned on later, it moves to the end. */
   atEnd?: boolean;
   testID?: string;
 }) {
   const { sky, motion } = useFamilyTheme();
   const insets = useSafeAreaInsets();
   const scroll = useRef<Animated.ScrollView>(null);
-  const [foot, setFoot] = useState(260);
-  const footY = useSharedValue(260);
+  const guess = topHeight === undefined ? 260 : insets.top + topHeight;
+  const [foot, setFoot] = useState(guess);
+  const footY = useSharedValue(guess);
   const scrollY = useSharedValue(0);
+
+  const wasAtEnd = useRef(atEnd);
+  useEffect(() => {
+    if (atEnd && !wasAtEnd.current) scroll.current?.scrollToEnd({ animated: true });
+    wasAtEnd.current = atEnd;
+  }, [atEnd]);
 
   const target = sky.hue[hue].top;
   const from = useSharedValue<string>(target);

@@ -119,7 +119,8 @@ export function PhotoTiles({
   );
 }
 
-function Viewer({ photos, start, onClose }: { photos: readonly Photo[]; start: number; onClose: () => void }) {
+/** Photos full screen, one to a page. */
+export function Viewer({ photos, start, onClose }: { photos: readonly Photo[]; start: number; onClose: () => void }) {
   const { t } = useTranslation("homework");
   const { t: tc } = useTranslation();
   const { sky } = useFamilyTheme();

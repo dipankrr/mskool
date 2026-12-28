@@ -11,6 +11,7 @@ import fees from "./en/fees.json";
 import home from "./en/home.json";
 import homework from "./en/homework.json";
 import kit from "./en/kit.json";
+import notices from "./en/notices.json";
 import notifications from "./en/notifications.json";
 
 /**
@@ -35,7 +36,7 @@ export type LanguageCode = (typeof LANGUAGES)[number]["code"];
 export type Script = (typeof LANGUAGES)[number]["script"];
 
 export const resources = {
-  en: { common, auth, family, attendance, fees, exams, home, homework, kit, notifications },
+  en: { common, auth, family, attendance, fees, exams, home, homework, kit, notices, notifications },
 } as const;
 
 export const defaultNS = "common";

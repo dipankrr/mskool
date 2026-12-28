@@ -8,6 +8,7 @@ import { Town } from "../../art/home";
 import { useFormat } from "../../i18n/format";
 import type { HomePage } from "../../lib/home";
 import type { HomeworkItem } from "../../lib/homework";
+import type { NoticeRow } from "../../lib/notices";
 import { Enter } from "../../motion";
 import { FAvatar, FMenu, FSegment, FSkyScreen, UNDER_CARD } from "../../ui";
 import { useHomeworkWords } from "../homework/use-words";
@@ -68,12 +69,14 @@ export function HomeView({
   siblings,
   bell,
   notice,
+  board = null,
   prompt,
   startPage,
   onChild,
   onProfile,
   onHomework,
   onExam,
+  onNotice,
   onTick,
   onGo,
   onRefresh,
@@ -86,6 +89,8 @@ export function HomeView({
   bell?: ReactNode;
   /** A line under the header: no internet. */
   notice?: ReactNode;
+  /** The newest notice from the school, while it is news. */
+  board?: NoticeRow | null;
   /** Asks to turn on notifications, when it is time to. */
   prompt?: ReactNode;
   startPage?: HomePage;
@@ -93,6 +98,7 @@ export function HomeView({
   onProfile: () => void;
   onHomework: (item: HomeworkItem) => void;
   onExam: (examId: string) => void;
+  onNotice: (noticeId: string) => void;
   onTick: (id: string) => void;
   onGo: (to: TileGoal) => void;
   onRefresh?: () => void;
@@ -163,7 +169,7 @@ export function HomeView({
       <OverdueFees fees={model.fees} onPress={() => onGo("fees")} />
       {prompt}
       <Tiles model={model} go={onGo} />
-      <News items={news} teachers={teachers} words={words} onOpen={onHomework} />
+      <News items={news} notice={board} teachers={teachers} words={words} onOpen={onHomework} onNotice={onNotice} />
     </FSkyScreen>
   );
 }
