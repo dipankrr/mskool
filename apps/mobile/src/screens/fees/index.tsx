@@ -144,6 +144,12 @@ export function FeesScreen({ variant = "pushed" }: { variant?: "pushed" | "tab" 
       onPress: () => setSheet("print"),
     },
     {
+      key: "report",
+      label: words.menu.report,
+      show: canReadReport,
+      onPress: () => router.push("/fees/report"),
+    },
+    {
       key: "ledger",
       label: words.menu.ledger,
       show: canReadReport,

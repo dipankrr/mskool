@@ -412,6 +412,7 @@ export const copy = {
       timetableCover: "Cover for a teacher who is away",
       timetableReview: "Review and publish changes",
       whoMarks: "Who marks attendance",
+      feeReport: "Monthly report",
       feesCheck: "Fees check",
       addMany: "Add many students",
       notifications: "Notifications",

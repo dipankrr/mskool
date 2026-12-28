@@ -28,7 +28,6 @@ export function MonthRing({
   billed: string;
 }) {
   const percent = percentReceived(received, due);
-  const arcs = ringArcs(received, due, ROUND, GAP);
   return (
     <View
       style={styles.row}
@@ -41,6 +40,20 @@ export function MonthRing({
       }
       testID="fees-month-ring"
     >
+      <Ring received={received} due={due} color={colors.onFeesTop} muted={colors.onFeesTopMuted} />
+      <View style={styles.facts}>
+        <Fact label={words.received} value={formatMoney(received)} dot={colors.feesReceived} />
+        <Fact label={words.outOf} value={formatMoney(billed)} />
+      </View>
+    </View>
+  );
+}
+
+/** The ring itself, with the share received in the middle. */
+export function Ring({ received, due, color, muted, word = words.receivedInline, share }: { received: string; due: string; color: string; muted: string; word?: string; /** Written in place of the rounded percent. */ share?: string }) {
+  const percent = percentReceived(received, due);
+  const arcs = ringArcs(received, due, ROUND, GAP);
+  return (
       <View style={styles.ring}>
         <Svg width={SIZE} height={SIZE} style={styles.svg}>
           {percent === null ? <Arc color={colors.onFeesTopLine} length={ROUND} start={0} /> : null}
@@ -54,28 +67,23 @@ export function MonthRing({
         <View style={styles.middle}>
           {percent === null ? null : (
             <ThemedText
-              color={colors.onFeesTop}
+              color={color}
               maxFontSizeMultiplier={1.1}
               style={styles.percent}
             >
-              {percent}%
+              {share ?? `${percent}%`}
             </ThemedText>
           )}
           <ThemedText
             variant="caption"
-            color={colors.onFeesTopMuted}
+            color={muted}
             maxFontSizeMultiplier={1.1}
             style={styles.middleText}
           >
-            {percent === null ? words.nothingBilled : words.receivedInline}
+            {percent === null ? words.nothingBilled : word}
           </ThemedText>
         </View>
       </View>
-      <View style={styles.facts}>
-        <Fact label={words.received} value={formatMoney(received)} dot={colors.feesReceived} />
-        <Fact label={words.outOf} value={formatMoney(billed)} />
-      </View>
-    </View>
   );
 }
 

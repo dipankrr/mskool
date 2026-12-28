@@ -150,6 +150,7 @@ export function buildNav(has: Has, mine: Mine = {}): NavGroup[] {
             { key: "fees-collect", label: n.collect, href: "/fees/collect", action: true, can: has("fee_payment:create") },
             { key: "fees-payments", label: n.payments, href: "/fees/payments", can: has("fee_payment:read") },
             { key: "fees-ledger", label: n.ledger, href: "/fees/ledger", can: has("fee_report:read") },
+            { key: "fees-report", label: n.feeReport, href: "/fees/report", can: has("fee_report:read") },
             { key: "fees-check", label: n.feesCheck, href: "/fees/check", can: canFeeSetup },
             { key: "fees-receipt", label: n.printReceipt, href: "/fees/payments", action: true, can: has("fee_payment:read") },
             { key: "fees-setup", label: n.feeSetup, href: "/fees/setup", can: canFeeSetup },

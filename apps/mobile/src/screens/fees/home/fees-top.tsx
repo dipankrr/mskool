@@ -2,9 +2,10 @@ import type { ReactNode, Ref } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { AppIcon, type AppIconName } from "../../../components/app-icon";
+import { ThemedText } from "../../../components/themed-text";
 import { copy } from "../../../lib/copy";
 import { colors } from "../../../theme/brand-admin";
-import { radius, spacing } from "../../../theme/tokens";
+import { fontFamily, fontSize, radius, spacing } from "../../../theme/tokens";
 
 /**
  * The mint top: the round buttons, then whatever figures fit the state. No
@@ -12,11 +13,14 @@ import { radius, spacing } from "../../../theme/tokens";
  * figures read cleaner without them (owner, 2026-12-19).
  */
 export function FeesTop({
+  title,
   onBack,
   actions,
   overlapped,
   children,
 }: {
+  /** For a screen opened from the tab; the tab itself has none. */
+  title?: string;
   onBack?: () => void;
   actions: ReactNode;
   /** The Collect field sits half over the edge, and brings its own mint. */
@@ -39,7 +43,13 @@ export function FeesTop({
             <AppIcon name="chevronLeft" size={24} color={colors.onFeesTop} />
           </Pressable>
         ) : null}
-        <View style={styles.spacer} />
+        {title ? (
+          <ThemedText accessibilityRole="header" numberOfLines={1} maxFontSizeMultiplier={1.2} color={colors.onFeesTop} style={styles.title}>
+            {title}
+          </ThemedText>
+        ) : (
+          <View style={styles.spacer} />
+        )}
         {actions}
       </View>
       {children}
@@ -105,6 +115,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   spacer: { flex: 1 },
+  title: { flex: 1, fontSize: fontSize.title, fontFamily: fontFamily.semibold, letterSpacing: -0.3 },
   round: {
     width: 40,
     height: 40,

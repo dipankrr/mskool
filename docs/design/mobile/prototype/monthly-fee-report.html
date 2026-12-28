@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Monthly fee report, phone</title>
+<style>
+/* Monthly fee report on the phone (2026-12-28). Mockup only. Same figures as
+   docs/design/web/prototype/monthly-fee-report.html. Mint top and the two-number
+   switch come from the built Fees tab. Every frame is live. */
+@font-face { font-family: Clash; font-weight: 400; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Regular.ttf); }
+@font-face { font-family: Clash; font-weight: 500; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Medium.ttf); }
+@font-face { font-family: Clash; font-weight: 600; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Semibold.ttf); }
+@font-face { font-family: Clash; font-weight: 700; src: url(../../../../apps/mobile/assets/fonts/ClashGrotesk-Bold.ttf); }
+:root{--ink:#101828;--muted:#5D6674;--line:#E6E9EE;--act:#0F7A44;--tint:#E8F5EE;--red:#B42318;--amb:#9A3F06;--bg:#F2F3F7;--field:#ECEEF3;--mint:#D3F0DF;--rc:#0E5A35;--du:#DB4B35;--display:Clash;--t2:#3F5A4B}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#DADBD6;color:var(--ink);font-family:Clash,system-ui,sans-serif;font-size:15px;line-height:1.35;padding:28px 16px 56px}
+button{font:inherit;color:inherit;background:none;border:0;text-align:left;cursor:pointer}button:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+svg{display:block;flex:none}.i{width:20px;height:20px}
+.frames{display:flex;flex-wrap:wrap;gap:36px 28px;justify-content:center}figure{width:360px;max-width:100%}figcaption{margin:0 0 10px 6px;font-size:16px;font-weight:600}
+.phone{position:relative;width:360px;max-width:100%;height:780px;border-radius:36px;overflow:hidden;background:var(--bg);box-shadow:0 0 0 1px rgba(16,24,40,.12),0 18px 40px rgba(16,24,40,.18);font-variant-numeric:tabular-nums}
+.clock{position:absolute;top:0;left:0;right:0;height:32px;padding:4px 26px 0;display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:600;background:var(--mint);z-index:9}.clock i{width:38px;height:8px;border-radius:9px;background:currentColor;opacity:.85}
+.scr{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;padding-bottom:28px}.scr::-webkit-scrollbar{display:none}
+.top{background:var(--mint);padding:36px 16px 14px}
+.ttl{height:48px;display:flex;align-items:center;gap:4px}.ttl h1{font-size:20px;font-weight:600;letter-spacing:-.3px;flex:1}
+.ib{width:44px;height:44px;border-radius:99px;display:flex;align-items:center;justify-content:center}.ib.bk{margin-left:-12px}.ib.w{background:rgba(255,255,255,.6)}.ib:disabled{opacity:.3;cursor:default}
+.mon{display:flex;align-items:center;height:48px;border-radius:14px;background:rgba(255,255,255,.6);padding:0 2px;margin:4px 0 12px}.mon .n{flex:1;height:44px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:16px;font-weight:600}.mon .n svg{width:16px;height:16px}
+.l{transform:rotate(180deg)}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:0 4px}.duo button{padding-bottom:8px;border-bottom:2px solid rgba(14,90,53,.16);color:var(--t2)}.duo span{display:block;font-size:13px}.duo b{display:block;font-size:23px;font-weight:600;letter-spacing:-.4px;line-height:33px}.duo .on{border-color:var(--ink);color:var(--ink)}.duo .on b{font-size:27px}
+.key{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:7px;flex:none}
+.cmp{font-size:13px;color:var(--t2);padding:9px 4px 0}
+.hd{display:flex;align-items:center;justify-content:space-between;padding:18px 20px 8px;min-height:50px}.hd h2{font-size:18px;font-weight:600;letter-spacing:-.2px}.hd button{font-size:14px;font-weight:600;color:var(--act);min-height:44px;margin:-12px 0}
+.card{background:#fff;border-radius:16px;margin:0 16px;overflow:hidden}.first{margin-top:14px}
+.dt{display:flex;justify-content:space-between;align-items:baseline;padding:14px 16px 0;font-size:15px}.dt b{font-size:20px;font-weight:600;letter-spacing:-.3px}
+.bars{display:flex;gap:2px;height:132px;padding:12px 14px 0;cursor:pointer;touch-action:pan-y}.bars>i{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:1px;opacity:.42;border-radius:4px}.bars>i.on{opacity:1}.bars u{display:block;text-decoration:none}.bars u:first-child{border-radius:3px 3px 0 0}
+.ax{display:flex;gap:2px;padding:5px 14px 8px;font-size:11px;color:var(--muted)}.ax span{flex:1;text-align:center;width:0;display:flex;justify-content:center}.ax .on{color:var(--ink);font-weight:700}
+.rw{width:100%;min-height:48px;display:flex;align-items:center;gap:4px;padding:6px 16px}.rw+.rw,.bars~.rw{border-top:1px solid var(--line)}.rw>b,.rw .e{margin-left:auto;font-weight:600;white-space:nowrap;text-align:right}.rw .ch{color:#98A2B3;width:18px;height:18px;margin-right:-4px}
+.rw small{display:block;font-size:13px;color:var(--muted);font-weight:400}.rw strong{font-weight:600}.neg{color:var(--red)}.tot{font-weight:600}
+.nt{font-size:13px;color:var(--muted);padding:9px 20px 0}.nt b{color:var(--amb);font-weight:600}
+.seg{display:flex;background:var(--field);border-radius:12px;padding:3px;margin:0 16px 8px}.seg button{flex:1;height:40px;border-radius:9px;text-align:center;font-size:14px;font-weight:600;color:var(--muted)}.seg .on{background:#fff;color:var(--ink)}
+.rv{display:flex;align-items:center;gap:22px;padding:16px}.ring{position:relative;width:124px;height:124px;flex:none}.ring svg{width:124px;height:124px}.ring div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;color:var(--muted)}.ring b{font-size:28px;font-weight:600;letter-spacing:-.5px;line-height:1.05;color:var(--ink)}
+.kv{font-size:13px;color:var(--muted)}.kv b{display:block;font-size:20px;font-weight:600;line-height:1.25;color:var(--ink)}.kv+.kv{margin-top:10px}
+.cl{width:100%;min-height:56px;display:grid;grid-template-columns:74px 1fr 38px 66px 16px;align-items:center;gap:8px;padding:6px 12px 6px 16px}.cl+.cl{border-top:1px solid var(--line)}.cl strong{font-weight:600}.cl .tr{height:7px;border-radius:9px;background:var(--field);overflow:hidden}.cl .tr i{display:block;height:100%;border-radius:9px}.cl span{font-size:14px;text-align:right}.cl b{font-weight:600;text-align:right}.cl svg{width:16px;height:16px;color:#98A2B3}
+.veil{position:absolute;inset:0;background:rgba(16,24,40,.42);z-index:20}
+.sh{position:absolute;left:0;right:0;bottom:0;max-height:78%;background:#fff;border-radius:24px 24px 0 0;z-index:21;display:flex;flex-direction:column;animation:up .22s cubic-bezier(.2,.8,.2,1)}@keyframes up{from{transform:translateY(40px)}}
+.sh:before{content:"";width:38px;height:4px;border-radius:9px;background:#D5DAE2;margin:8px auto 0;flex:none}
+.sh header{display:flex;align-items:center;padding:6px 8px 10px 20px;border-bottom:1px solid var(--line)}.sh h3{font-size:20px;font-weight:600;letter-spacing:-.3px}.sh header p{font-size:13px;color:var(--muted)}.sh header button{margin-left:auto}
+.sh .bd{overflow-y:auto;scrollbar-width:none;padding-bottom:16px}.sh .rw{padding:6px 20px}.sh .rw:has(.call){padding-right:8px}.call{width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--act)}
+.ft{padding:12px 16px 20px;border-top:1px solid var(--line);display:flex;gap:8px}.bt{flex:1;height:50px;border-radius:14px;background:var(--act);color:#fff;font-weight:600;font-size:16px;text-align:center}.bt.s{background:var(--tint);color:#0B6B3A}
+.mg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:14px 16px 24px}.mg button{height:62px;border-radius:14px;background:var(--bg);text-align:center;font-weight:600}.mg small{display:block;font-size:13px;color:var(--muted);font-weight:400}.mg .on{box-shadow:inset 0 0 0 2px var(--ink)}.mg :disabled{color:#98A2B3;cursor:default}
+.sh .bd:has(.pap){padding:0}.pap{background:#E3E6EB;display:flex;justify-content:center;padding:16px;height:392px;overflow:hidden}.pap div.z{width:254px;height:360px;box-shadow:0 2px 10px rgba(16,24,40,.18)}.pap .a4{transform:scale(.32);transform-origin:0 0}
+.ts{position:absolute;left:16px;right:16px;bottom:20px;background:var(--ink);color:#fff;border-radius:12px;padding:13px 16px;z-index:30;font-weight:500}
+table{width:100%;border-collapse:collapse}th{text-align:left}.a4 .r{text-align:right}.a4 .sign span{text-align:center}
+.a4{width:794px;min-height:1122px;background:#fff;padding:40px 46px;font-size:12px;line-height:1.35;color:#000;display:flex;flex-direction:column}
+.a4 header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #000;padding-bottom:10px}
+.a4 header b{display:block;font-family:var(--display);font-size:21px;font-weight:600;line-height:1.1}
+.a4 header div:last-child{text-align:right}
+.a4 h4{font-size:12.5px;font-weight:600;margin:17px 0 4px}
+.a4 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 32px}
+.a4 td,.a4 th{padding:3.5px 0;border-bottom:1px solid #ddd;font-size:12px;background:none;color:#000}
+.a4 th{font-weight:600;border-bottom-color:#000}
+.a4 .t td{font-weight:600;border-top:1px solid #000;border-bottom:0}
+.a4 .sign{margin-top:auto;display:flex;justify-content:space-between;padding-top:40px}
+.a4 .sign span{border-top:1px solid #000;width:180px;text-align:center;padding-top:5px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></symbol>
+    <symbol id="receipt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
+    <symbol id="dots" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></symbol>
+    <symbol id="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></symbol>
+    <symbol id="userx" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="8" r="4"/><path d="M3 20c0-3.5 3-6 7-6s7 2.5 7 6M17 8l4 4M21 8l-4 4"/></symbol>
+    <symbol id="rupee" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h11M7 9h11M7 4h3a4.5 4.5 0 0 1 0 9H7l8 7"/></symbol>
+    <symbol id="phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2"/></symbol>
+    <symbol id="msg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1.4-4A8 8 0 1 1 8 18.6z"/></symbol>
+    <symbol id="open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+    <symbol id="vlist" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="vclass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+    <symbol id="vyear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="cross" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 7l10 10M17 7 7 17"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="print" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 9V3h10v6M7 17H4v-8h16v8h-3"/><rect x="7" y="14" width="10" height="7"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 4h-6a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z"/></symbol>
+    <symbol id="sort" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m3.5 12.1-1.4 1.4L12 13.4l-2.1 2.1-1.4-1.4 2.1-2.1-2.1-2.1 1.4-1.4 2.1 2.1 2.1-2.1 1.4 1.4-2.1 2.1z"/></symbol>
+    <symbol id="t-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/></symbol>
+    <symbol id="t-att" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="m8 13 3 3 5-6M8 2v4M16 2v4"/></symbol>
+    <symbol id="t-stu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="4"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6M16 4a4 4 0 0 1 0 8M19 14c2 1 3 3 3 6"/></symbol>
+    <symbol id="t-fee" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M16 15h2"/><path d="M6 6l9-3 1 3"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.6 6.8-4M8.6 13.4l6.8 4"/></symbol><symbol id="close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol></defs>
+</svg>
+
+<div class="frames" id="fr"></div>
+<script>
+const MM=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'],ML=['April','May','June','July','August','September','October','November','December','January','February','March'],NOW=8,TODAY=7,SCHOOL='Demo Public School';
+const inr=n=>(n<0?'−':'')+'₹'+Math.abs(Math.round(n)).toLocaleString('en-IN'),sum=a=>a.reduce((x,y)=>x+y,0),lakh=n=>'₹'+(n/1e5).toFixed(1)+'L',yr=m=>m<9?2026:2027,cm=m=>(m+3)%12,dim=m=>new Date(yr(m),cm(m)+1,0).getDate();
+const WAY=[['Cash','#3BA672'],['UPI','#1D63C7'],['Cheque','#8B6FD1'],['Bank transfer','#E0A03A']];
+const CL=[['Nursery',24,.6],['LKG',26,.6],['UKG',28,.65],['Class 1',34,.8],['Class 2',36,.8],['Class 3',35,.85],['Class 4',38,.85],['Class 5',36,.9],['Class 6',40,1],['Class 7',37,1],['Class 8',38,1.05],['Class 9',32,1.2],['Class 10',30,1.25],['Class 11',7,1.4],['Class 12',5,1.4]];
+/* C fees, D discounts, A paid ahead for next month, O older months, L last session, F late fees, E owed at the end, W cheques waiting, R money that went back, X other changes */
+const T=[
+{C:986000,D:41000,A:52000,O:0,L:31000,F:0,E:342600,W:0,w:[.46,.3,.16,.08],R:[['Refund','Rishi Nair','Class 9',4500,'Admission cancelled','Priya Bose',22]],X:[]},
+{C:528000,D:22000,A:30000,O:112000,L:18000,F:2400,E:321800,W:0,w:[.5,.32,.12,.06],R:[['Cheque bounced','Tara Bhatt','Class 4',3600,'Not enough balance','Meena Dutta',19]],X:[]},
+{C:528000,D:22000,A:36000,O:96000,L:9000,F:3100,E:308400,W:0,w:[.48,.36,.1,.06],R:[],X:[]},
+{C:586000,D:22400,A:28000,O:88000,L:7500,F:2900,E:296100,W:0,w:[.46,.37,.11,.06],R:[['Refund','Neel Kapoor','Class 2',1800,'Stopped using the bus','Priya Bose',9],['Cheque bounced','Diya Sharma','Class 10',4800,'Signature did not match','Meena Dutta',24]],X:[]},
+{C:534400,D:22400,A:45000,O:72000,L:4000,F:4200,E:312700,W:0,w:[.45,.4,.1,.05],R:[['Receipt cancelled','Kiara Joshi','UKG',1200,'Entered twice','Rakesh Pal',12]],X:[]},
+{C:534400,D:22400,A:22000,O:104000,L:5100,F:3800,E:284900,W:0,w:[.44,.4,.11,.05],R:[['Cheque bounced','Vivaan Gupta','Class 6',6000,'Not enough balance','Meena Dutta',17]],X:[]},
+{C:586000,D:22400,A:38000,O:61000,L:2500,F:5400,E:338250,W:0,w:[.42,.42,.11,.05],R:[['Refund','Anaya Roy','Class 5',2400,'Paid twice by UPI','Priya Bose',14]],X:[['Late fee let off','Om Verma','Class 7',200,'Parent in hospital','Priya Bose',21]]},
+{C:534400,D:22400,A:41000,O:86000,L:4500,F:6200,E:351900,W:38400,w:[.42,.41,.12,.05],R:[['Cheque bounced','Sana Khan','Class 9',6000,'Not enough balance','Meena Dutta',18],['Refund','Kabir Singh','Class 8',1400,'Stopped using the bus','Priya Bose',11],['Receipt cancelled','Meera Pillai','Class 7',1200,'Entered twice','Rakesh Pal',5]],X:[['Late fee let off','Arjun Rao','Class 9',150,'First time late','Priya Bose',16]]},
+{C:534400,D:22400,A:34000,O:52000,L:2000,F:3600,E:674300,W:38400,w:[.5,.38,.12,0],R:[],X:[]}];
+/* share a total by weights, in steps of ₹50, so parts always add up */
+function share(t,w){const s=sum(w)||1,r=w.map(x=>Math.round(t*x/s/50)*50);r[w.indexOf(Math.max(...w))]+=t-sum(r);return r}
+const rnd=k=>{const x=Math.sin(k*127.1+11.7)*43758.5;return x-Math.floor(x)};
+const BAD=[.5,.5,.6,.8,.9,.7,1.1,.8,1.1,1.5,1.7,1.3,1,.5,.3];
+let open=196000,prev=0;
+T.forEach((t,m)=>{t.open=open;t.P=prev;t.K=open+t.C-t.D-prev-t.O-t.L-t.E;t.paid=t.K+t.O+t.L;t.net=t.paid+t.A+t.F;t.back=sum(t.R.map(r=>r[3]));t.gross=t.net+t.back;
+ t.ways=share(t.gross,t.w);const last=m===NOW?TODAY:dim(m);
+ const dw=k=>Array.from({length:last},(_,i)=>new Date(yr(m),cm(m),i+1).getDay()===0?0:(i<10?3:i<20?1.5:.9)*(.45+rnd(m*97+k*31+i)));
+ const byw=t.ways.map((v,k)=>share(v,dw(k).map((x,i)=>k>1&&rnd(m*13+k*7+i)<.5?0:x)));t.days=Array.from({length:dim(m)},(_,i)=>byw.map(a=>a[i]||0));
+ t.rn=t.days.map(d=>d.map(v=>v?Math.max(1,Math.round(v/1700)):0));t.cnt=t.rn.map(sum);
+ const net=share(t.C-t.D,CL.map(c=>c[1]*c[2])),lt=t.C-t.D-t.P-t.K,pd=t.P+t.K,left=pd<lt?share(pd,CL.map((c,i)=>c[1]*c[2]*(2.2-BAD[i])*(.8+.4*rnd(m*5+i)))).map((x,i)=>net[i]-x):share(lt,CL.map((c,i)=>c[1]*c[2]*BAD[i]*(.8+.4*rnd(m*5+i)))),old=share(t.E-(t.C-t.D-t.P-t.K),CL.map((c,i)=>c[1]*c[2]*BAD[i]*(.6+.7*rnd(3+i))));
+ t.cls=CL.map((c,i)=>({n:c[0],i,s:c[1],f:net[i],p:net[i]-left[i],l:left[i],o:left[i]+old[i],r:(net[i]-left[i])/net[i]}));
+ const hw=m===0?[.6,.1,.05,0,.25]:[.72,.15,.07,[3,6].includes(m)?.08:.01,.01];t.heads=share(t.net-t.F,hw);
+ t.who=[['Meena Dutta',.58],['Rakesh Pal',.35],['Priya Bose',.07]];const c=share(t.ways[0],t.who.map(x=>x[1])),o=share(t.gross-t.ways[0],t.who.map(x=>x[1]));const n=sum(t.cnt),k=[Math.round(n*.58),Math.round(n*.35)];k.push(n-k[0]-k[1]);t.who=t.who.map((x,i)=>[x[0],k[i],c[i],o[i]]);
+ open=t.E;prev=t.A});
+const FN='Aarav Ananya Rohan Ishita Kabir Meera Arjun Diya Vivaan Anaya Reyansh Kiara Sana Neel Tara Om Priyanka Dev Riya Yash Nisha Akash Sneha Farhan Aditi Ritwik Pooja Imran Shreya Karan Mitali Sayan Trisha Zoya Harsh Puja Rahul Moumita Ayaan Lina'.split(' '),LN='Sen Das Khan Gupta Nair Roy Singh Jana Mehta Bose Verma Pillai Ghosh Sharma Paul Joshi Mondal Rao Dutta Ali'.split(' ');
+const person=(i,j)=>{return FN[(i*13+j)%40]+' '+LN[(i*7+j*11+(j>>1))%20]};
+/* who has not paid this month's fee in a class; the amounts add up to the class's "Not paid" */
+function unpaid(m,i){const c=T[m].cls[i];if(!c.l)return[];const full=Math.max(50,Math.round(c.f/c.s/50)*50),n=Math.min(c.s,Math.ceil(c.l/full)),a=Array(n).fill(full);a[n-1]=c.l-full*(n-1);return a.map((v,j)=>({n:person(i,j),v,part:v<full})).sort((x,y)=>y.v-x.v)}
+/* a day's receipts; they add up to the day */
+let no=1000;T.forEach((t,m)=>{t.first=t.cnt.map(c=>{const x=no;no+=c;return x});t.cls.forEach(c=>c.u=unpaid(m,c.i).length);t.un=sum(t.cls.map(c=>c.u))});
+function receipts(m,d){const t=T[m],o=[];t.days[d].forEach((v,k)=>{if(v)share(v,Array.from({length:t.rn[d][k]},(_,j)=>.6+.8*rnd(m*7+d*3+k*11+j))).forEach((a,j)=>o.push({a,k,z:rnd(d*17+k*5+j)}))});return o.sort((a,b)=>a.z-b.z).map((x,j)=>{const c=Math.floor(rnd(m+d*9+j*3)*13);return{...x,n:person(c,(d*3+j)%30),c:CL[c][0],no:'R-26-0'+(t.first[d]+j)}}).reverse()}
+
+const ic=(n,c='')=>`<svg class="i ${c}" aria-hidden="true"><use href="#${n}"/></svg>`,short=n=>n.replace('Class ','Class\u00a0');
+function A4(m){const t=T[m],yrr=yr(m),endD=()=>m===NOW?TODAY:dim(m),forL=t=>[[`${ML[m]} fees`,t.K],['Older months',t.O],['Last session',t.L],['Paid ahead',t.A],['Late fees',t.F]],tb=(l,tot)=>`<table>${l.filter(x=>x[1]).map(([a,b])=>`<tr><td>${a}</td><td class="r">${inr(b)}</td></tr>`).join('')}<tr class="t"><td>${tot[0]}</td><td class="r">${inr(tot[1])}</td></tr></table>`,S=f=>sum(t.cls.map(r=>r[f]));return `<div class="a4"><header><div><b>${SCHOOL}</b>Session 2026-27</div><div><b>Fee report</b>1 to ${endD()} ${ML[m]} ${yr(m)}</div></header>
+ <div class="two"><div><h4>Money received</h4>${tb([...t.ways.map((v,i)=>[WAY[i][0],v]),['Refunded, bounced or cancelled',-t.back]],['Received',t.net])}</div><div><h4>What it was for</h4>${tb(forL(t),['Received',t.net])}</div></div>
+ <h4>What parents owe</h4>${tb([[`Owed on 1 ${ML[m]}`,t.open],[`${ML[m]} fees`,t.C],['Discounts',-t.D],['Already paid ahead',-t.P],[`Paid in ${ML[m]}`,-t.paid]],[`Owed on ${endD()} ${ML[m]}`,t.E])}
+ <h4>Class by class</h4><table><tr><th>Class</th><th class="r">Students</th><th class="r">${ML[m]} fees</th><th class="r">Paid</th><th class="r">Not paid</th><th class="r">Owed with older dues</th></tr>${t.cls.map(r=>`<tr><td>${r.n}</td><td class="r">${r.s}</td><td class="r">${inr(r.f)}</td><td class="r">${inr(r.p)}</td><td class="r">${inr(r.l)}</td><td class="r">${inr(r.o)}</td></tr>`).join('')}<tr class="t"><td>Whole school</td>${['s','f','p','l','o'].map(f=>`<td class="r">${f==='s'?S(f):inr(S(f))}</td>`).join('')}</tr></table>
+ ${t.W?`<p style="margin:12px 0 0">Not counted: ${inr(t.W)} in cheques still waiting to clear.</p>`:''}<div class="sign"><span>Accountant</span><span>Principal</span></div></div>`}
+function mount(cap,init){const s={m:7,tab:'in',by:'time',day:null,low:true,sheet:null,...init},fg=document.createElement('figure');fg.innerHTML=`<figcaption>${cap}</figcaption><div class="phone"><div class="clock">9:41<i></i></div><div class="scr"></div><div class="ov"></div></div>`;document.getElementById('fr').append(fg);
+ const scr=fg.querySelector('.scr'),ov=fg.querySelector('.ov');let tm;
+ const toast=x=>{ov.insertAdjacentHTML('beforeend',`<div class="ts" role="status">${x}</div>`);clearTimeout(tm);tm=setTimeout(()=>ov.querySelector('.ts')?.remove(),2000)};
+ function draw(){const t=T[s.m],M=ML[s.m],run=s.m===NOW,p=s.m?T[s.m-1]:null,best=t.days.reduce((b,d,i)=>sum(d)>sum(t.days[b])?i:b,0);if(s.day===null||!t.cnt[s.day])s.day=best;
+  const pd=p?(run?sum(p.days.slice(0,TODAY).map(sum)):p.net):0,df=t.net-pd,ow=t.E-t.open,mx=Math.max(...t.days.map(sum)),D=t.days[s.day],dn=new Date(yr(s.m),cm(s.m),s.day+1).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'}).replace(',','');
+  const row=(a,b,c='',k='')=>`<div class="rw ${c==='neg'?'':c}">${k?`<i class="key" style="background:${k}"></i>`:''}<span>${a}</span><b class="${c}">${b}</b></div>`;
+  const forl=s.by==='time'?[[`${M} fees`,t.K],['Older months',t.O],['Last session',t.L],['Paid ahead',t.A],['Late fees',t.F]]:[...['Tuition','Transport','Computer','Exam','Admission'].map((n,i)=>[n,t.heads[i]]),['Late fees',t.F]];
+  const ch=[...t.R.map(r=>[...r,1]),...t.X.map(r=>[...r,0])].sort((a,b)=>b[6]-a[6]);
+  const f=t.C-t.D,left=sum(t.cls.map(c=>c.l)),x=(f-left)/f,L=2*Math.PI*52;
+  const IN=`<div class="card first"><div class="dt"><span>${dn}</span><b>${inr(sum(D))}</b></div><div class="bars" data-bars>${t.days.map((d,i)=>`<i class="${i===s.day?'on':''}">${d.map((v,k)=>v?`<u style="height:${v/mx*100}%;background:${WAY[k][1]}"></u>`:'').reverse().join('')}</i>`).join('')}</div><div class="ax">${t.days.map((d,i)=>`<span class="${i===s.day?'on':''}">${i===s.day||([1,8,15,22,29].includes(i+1)&&Math.abs(i-s.day)>1)?i+1:''}</span>`).join('')}</div><button class="rw" data-sheet="day"><span>${t.cnt[s.day]} receipts</span><span class="e"></span>${ic('chev','ch')}</button></div>
+  <div class="hd"><h2>How it was paid</h2></div><div class="card">${t.ways.map((v,i)=>v?row(WAY[i][0],inr(v),'',WAY[i][1]):'').join('')}${t.back?row('Refunded, bounced or cancelled',inr(-t.back),'neg','transparent'):''}</div>${t.W?`<p class="nt">Not counted: <b>${inr(t.W)}</b> in cheques still waiting to clear</p>`:''}
+  <div class="hd"><h2>What it was for</h2></div><div class="seg"><button data-by="time" class="${s.by==='time'?'on':''}">Which month</button><button data-by="head" class="${s.by==='head'?'on':''}">Which fee</button></div><div class="card">${forl.filter(a=>a[1]).map(a=>row(a[0],inr(a[1]))).join('')}</div>
+  <div class="hd"><h2>Refunds and corrections</h2></div><div class="card">${ch.length?ch.map(r=>`<div class="rw"><span><strong>${r[1]}</strong>, ${r[2]}<small>${r[0]}: ${r[4].toLowerCase()}</small></span><span class="e">${inr(r[7]?-r[3]:r[3])}<small>${r[5].split(' ')[0]}, ${r[6]} ${MM[s.m]}</small></span></div>`).join(''):`<div class="rw">None in ${M}${run?' so far':''}</div>`}</div>
+  <div class="hd"><h2>Who took the money</h2></div><div class="card">${t.who.map(w=>`<div class="rw"><span><strong>${w[0]}</strong><small>${w[1]} receipts</small></span><span class="e">${inr(w[2]+w[3])}<small>${inr(w[2])} in cash</small></span></div>`).join('')}</div>`;
+  const cs=[...t.cls].sort((a,b)=>s.low?a.r-b.r:a.i-b.i);
+  const OUT=`<div class="card first"><div class="rv"><div class="ring"><svg viewBox="0 0 124 124" role="img" aria-label="${Math.round(x*100)}% paid"><g fill="none" stroke-width="16" transform="rotate(-90 62 62)"><circle cx="62" cy="62" r="52" stroke="var(--du)" stroke-dasharray="${L*(1-x)-4} ${L}" stroke-dashoffset="${-(L*x+2)}"/><circle cx="62" cy="62" r="52" stroke="var(--rc)" stroke-dasharray="${L*x-4} ${L}" stroke-dashoffset="-2"/></g></svg><div><b>${Math.round(x*100)}%</b>paid</div></div><div><div class="kv"><i class="key" style="background:var(--rc)"></i>${M} fees paid<b>${inr(f-left)}</b></div><div class="kv"><i class="key" style="background:var(--du)"></i>Not paid<b>${inr(left)}</b>${t.un} of ${sum(t.cls.map(c=>c.s))} students</div></div></div></div>
+  <div class="hd"><h2>How it changed</h2></div><div class="card">${row(`Owed on 1 ${M}`,inr(t.open))}<div class="rw"><span>${M} fees<small>After ${inr(t.D)} discounts</small></span><b>+${inr(f)}</b></div><div class="rw"><span>Paid${t.P?`<small>${inr(t.P)} of it before ${M}</small>`:''}</span><b>${inr(-t.paid-t.P)}</b></div>${row(run?'Owed today':`Owed on ${dim(s.m)} ${M}`,inr(t.E),'tot')}</div>
+  <div class="hd" data-cls><h2>${M} fees by class</h2><button data-low>${s.low?'Lowest first':'Class order'}</button></div><p class="nt" style="padding:0 20px 8px;margin-top:-8px">Share paid, and the amount still not paid</p><div class="card">${cs.map(c=>`<button class="cl" data-c="${c.i}" aria-label="${c.n}, ${Math.round(c.r*100)}% paid, ${inr(c.l)} not paid"><strong>${short(c.n)}</strong><span class="tr"><i style="width:${c.r*100}%;background:${Math.round(c.r*100)<75&&!run?'#E0A03A':'#3BA672'}"></i></span><span>${Math.round(c.r*100)}%</span><b>${inr(c.l)}</b>${ic('chev')}</button>`).join('')}</div>`;
+  const y=scr.scrollTop;scr.innerHTML=`<div class="top"><div class="ttl"><button class="ib bk" aria-label="Back">${ic('back')}</button><h1>Monthly report</h1><button class="ib w" data-sheet="share" aria-label="Share or print">${ic('share')}</button></div><div class="mon"><button class="ib" data-mv="-1" aria-label="Month before" ${s.m?'':'disabled'}>${ic('chev','l')}</button><button class="n" data-sheet="month">${M} ${yr(s.m)}${ic('down')}</button><button class="ib" data-mv="1" aria-label="Month after" ${s.m<NOW?'':'disabled'}>${ic('chev')}</button></div>
+  <div class="duo" role="tablist"><button role="tab" aria-selected="${s.tab==='in'}" data-tab="in" class="${s.tab==='in'?'on':''}"><span><i class="key" style="background:var(--rc)"></i>Received</span><b>${inr(t.net)}</b></button><button role="tab" aria-selected="${s.tab==='out'}" data-tab="out" class="${s.tab==='out'?'on':''}"><span><i class="key" style="background:var(--du)"></i>Still owed</span><b>${inr(t.E)}</b></button></div>
+  <p class="cmp">${s.tab==='in'?(p?`${inr(Math.abs(df))} ${df<0?'less':'more'} than ${run?`by ${TODAY} ${ML[s.m-1]}`:ML[s.m-1]}`:'First month of the session'):`${inr(Math.abs(ow))} ${ow>0?'more':'less'} than on 1 ${M}`}</p></div>${s.tab==='in'?IN:OUT}`;scr.scrollTop=y;sheet()}
+ function sheet(){const t=T[s.m],M=ML[s.m];if(!s.sheet){ov.innerHTML='';return}let h,p,b,ft='';
+  if(s.sheet==='day'){const l=receipts(s.m,s.day);h=`${s.day+1} ${M}`;p=`${inr(sum(l.map(x=>x.a)))} from ${l.length} receipts`;b=l.map(x=>`<div class="rw"><span><strong>${x.n}</strong><small>${x.c}, ${x.no}</small></span><span class="e">${inr(x.a)}<small><i class="key" style="background:${WAY[x.k][1]}"></i>${WAY[x.k][0]}</small></span></div>`).join('')}
+  else if(s.sheet==='month'){h='Choose a month';p='Money received in each month';b=`<div class="mg">${MM.map((n,i)=>`<button data-m="${i}" class="${i===s.m?'on':''}" ${i>NOW?'disabled':''}>${ML[i]}<small>${i>NOW?'Not started':inr(T[i].net)}</small></button>`).join('')}</div>`}
+  else if(s.sheet==='share'){h=`${M} fee report`;p='One A4 page';b=`<div class="pap"><div class="z">${A4(s.m)}</div></div>`;ft='<div class="ft"><button class="bt s" data-t="Opens the print screen">Print</button><button class="bt" data-t="Opens WhatsApp, email and more">Share PDF</button></div>'}
+  else{const c=t.cls[s.sheet],l=unpaid(s.m,s.sheet);h=c.n;p=`${l.length} of ${c.s} still to pay ${inr(c.l)} for ${M}`;b=l.map(x=>`<div class="rw"><span><strong>${x.n}</strong>${x.part?'<small>Paid a part</small>':''}</span><span class="e">${inr(x.v)}</span><button class="call" aria-label="Call ${x.n}'s parent" data-t="Calls ${x.n}’s parent">${ic('phone')}</button></div>`).join('')}
+  ov.innerHTML=`<div class="veil" data-x></div><div class="sh" role="dialog" aria-label="${h}"><header><div><h3>${h}</h3><p>${p}</p></div><button class="ib" data-x aria-label="Close">${ic('close')}</button></header><div class="bd">${b}</div>${ft}</div>`}
+ fg.addEventListener('click',e=>{const q=z=>e.target.closest(z);let b;
+  if(q('[data-x]')){s.sheet=null;sheet()}else if(b=q('[data-t]'))toast(b.dataset.t);
+  else if(b=q('[data-m]')){s.m=+b.dataset.m;s.day=null;s.sheet=null;draw()}
+  else if(b=q('[data-mv]')){s.m+=+b.dataset.mv;s.day=null;draw()}
+  else if(b=q('[data-tab]')){s.tab=b.dataset.tab;scr.scrollTop=0;draw()}
+  else if(b=q('[data-by]')){s.by=b.dataset.by;draw()}
+  else if(q('[data-low]')){s.low=!s.low;draw()}
+  else if(b=q('[data-c]')){s.sheet=+b.dataset.c;if(!s.sheet)s.sheet='0';sheet()}
+  else if(b=q('[data-sheet]')){s.sheet=b.dataset.sheet;sheet()}
+  else if(b=q('[data-bars]')){const r=b.getBoundingClientRect(),n=T[s.m].days.length,i=(e.clientX-r.left-14)/(r.width-28)*n-.5,c=T[s.m].cnt.map((v,k)=>v?Math.abs(k-i):99);s.day=c.indexOf(Math.min(...c));draw()}});
+ draw();if(init.to)document.fonts.ready.then(()=>{scr.scrollTop=init.to==='end'?1e4:scr.querySelector(init.to).offsetTop-34});return s}
+const F=[mount('Money received',{}),mount('Further down',{to:'end'}),mount('Still owed',{tab:'out'}),mount('Class by class',{tab:'out',to:'[data-cls]'}),mount('Tap a class',{tab:'out',sheet:9}),mount('Tap the receipts',{sheet:'day'}),mount('Choose a month',{sheet:'month'}),mount('Share or print',{sheet:'share'})];
+</script></body></html>
