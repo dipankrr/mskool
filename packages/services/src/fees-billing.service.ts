@@ -19,6 +19,7 @@ import {
   knownJoinDate,
   nextDay,
   pickStructure,
+  dueDescription,
   planDues,
   toCents,
   wholeInsideAway,
@@ -65,7 +66,7 @@ import {
   students,
   terms,
 } from "@repo/db/schema";
-import { and, asc, desc, eq, exists, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, getTableColumns, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getRedis } from "@repo/authz";
 
@@ -1676,8 +1677,9 @@ export class FeesBillingService {
         .where(inArray(academicYears.id, yearIds)),
 
       exec
-        .select()
+        .select({ ...getTableColumns(studentOptionalFeeSubscriptions), headName: feeHeads.name })
         .from(studentOptionalFeeSubscriptions)
+        .innerJoin(feeHeads, eq(feeHeads.id, studentOptionalFeeSubscriptions.feeHeadId))
         .where(
           and(
             inArray(studentOptionalFeeSubscriptions.studentId, assignments.map((a) => a.studentId)),
@@ -1803,14 +1805,14 @@ export class FeesBillingService {
    *
    * `through` limits which dues are written: only those due on or before that
    * date (see `throughOf` for what leaving it out means). `"all"` forces the
-   * whole session. A student who has left, or whose billing is suspended, gets
-   * nothing new.
+   * whole session. `only` narrows it to the fees somebody paid ahead for. A student
+   * who has left, or whose billing is suspended, gets nothing new.
    */
   async generateInstallments(
     scope: DataScope,
     assignmentId: string,
     exec: Executor = db,
-    options: { through?: string | "all" } = {},
+    options: { through?: string | "all"; only?: (due: { feeHeadId: string; periodKey: string }) => boolean } = {},
   ): Promise<{ inserted: number; through: string | null }> {
     const done = await this.generateMany(scope, [assignmentId], exec, options);
     const result = done.get(assignmentId);
@@ -1827,7 +1829,7 @@ export class FeesBillingService {
     scope: DataScope,
     assignmentIds: string[],
     exec: Executor,
-    options: { through?: string | "all" },
+    options: { through?: string | "all"; only?: (due: { feeHeadId: string; periodKey: string }) => boolean },
     touch?: Touch,
   ): Promise<Map<string, { inserted: number; through: string | null }>> {
     if (exec === db) {
@@ -1852,7 +1854,7 @@ export class FeesBillingService {
     }
 
     const missing = await this.missingDues(exec, assignments, closed, options.through);
-    const values = assignments.flatMap((a) => missing.get(a.id)?.rows ?? []);
+    const values = assignments.flatMap((a) => missing.get(a.id)?.rows ?? []).filter((r) => !options.only || options.only(r));
     const result = new Map(
       assignments.map((a) => [a.id, { inserted: 0, through: missing.get(a.id)?.through ?? null }]),
     );
@@ -3670,7 +3672,7 @@ export function takenBeforeDay(year: { startDate: string; onMskoolFrom: string |
 
 /** Services bill monthly at their own price, from their own window. */
 function subscriptionDues(
-  subscriptions: (typeof studentOptionalFeeSubscriptions.$inferSelect)[],
+  subscriptions: (typeof studentOptionalFeeSubscriptions.$inferSelect & { headName: string })[],
   year: { startDate: string; endDate: string; dueDay: number | null; chargedMonths: string[] | null } | undefined,
   feeEffectiveFrom: string,
   awayRanges: { from: string; to: string | null }[],
@@ -3693,7 +3695,8 @@ function subscriptionDues(
       out.push({
         feeHeadId: sub.feeHeadId,
         periodKey: key,
-        description: `${sub.serviceDetail ?? "Optional service"} — ${key}`,
+        // What a receipt prints: "Bus, Route 3 — January 2027".
+        description: dueDescription(sub.serviceDetail ? `${sub.headName}, ${sub.serviceDetail}` : sub.headName, key),
         amountCents: toCents(sub.monthlyAmount),
         dueDate: dueDateIn(m.year, m.month, dueDay),
         periodMonth: m.month,

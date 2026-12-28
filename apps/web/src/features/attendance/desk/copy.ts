@@ -78,6 +78,8 @@ const attendanceCopyEn = {
     trendMeta: "· present %",
     noTrend: "No marked days yet.",
     holidayMarked: (what: string) => `${what}. Some attendance was saved on this day, so it's shown here.`,
+    startsOn: (day: string) => `Attendance starts on ${day}`,
+    endedOn: (day: string) => `The session ended on ${day}`,
     dayOff: {
       body: (day: string) => `There's no school on ${day}, so there's no attendance to mark.`,
       next: "Next school day",

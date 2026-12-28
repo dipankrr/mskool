@@ -473,6 +473,9 @@ away skips the months cancelled for that. Concessions never cover services; the 
 - "From when" can move back to the session's start after billing, never forward. It gives the same
   bills as a school that chose the start first; bills already made stay as they are.
 - A tick with no day picked is "day not known" and counts the day before the school joined, never today.
+  Set up before the session starts, it counts as yesterday.
+- Paying a coming fee early makes that fee only. April's exam fee isn't due in March because April's
+  tuition was paid in March.
 - A student moved to a billing class before their old payments are saved opens that class's sheet again.
 - Not possible on the sheet: letting off a whole fee when nothing was paid (give a concession after
   billing), and a refund given on paper before mskool.

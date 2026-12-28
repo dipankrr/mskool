@@ -417,9 +417,7 @@ export function planDues(input: PlanInput): PlannedDue[] {
     const start = parseIso(row.startDate);
     out.push({
       ...base,
-      description: isMonth
-        ? `${row.headName} — ${monthKey(start.year, start.month)}`
-        : `${row.headName} — ${row.label}`,
+      description: dueDescription(row.headName, isMonth ? monthKey(start.year, start.month) : row.label),
       amountCents,
       dueDate: later(row.dueDate, floorDue),
       periodMonth: isMonth ? start.month : null,
@@ -808,4 +806,10 @@ export function awayRangesOf(
     ),
     ...pauses,
   ];
+}
+
+/** "Tuition Fee — 2026-04". The column holds 150 letters: a long fee name is cut, never the month. */
+export function dueDescription(name: string, period: string): string {
+  const tail = ` — ${period}`.slice(0, 100);
+  return name.slice(0, 150 - tail.length) + tail;
 }

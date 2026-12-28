@@ -11,6 +11,7 @@ import {
   monthsBetween,
   periodOptions,
   pickLateFeeRule,
+  dueDescription,
   planDues,
   priceLateFees,
   toCents,
@@ -257,6 +258,7 @@ describe("planDues: rules", () => {
   it("names a month's due so the app can read it", () => {
     expect(plan(schedule("monthly", 100000n))[0]?.description).toBe("Tuition Fee — 2026-04");
     expect(plan(schedule("term_wise", 100000n))[0]?.description).toBe("Tuition Fee — Term 1");
+    expect(dueDescription("x".repeat(150), "2026-04")).toBe("x".repeat(140) + " — 2026-04");
   });
 });
 

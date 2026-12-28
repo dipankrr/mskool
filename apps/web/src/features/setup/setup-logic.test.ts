@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { isUntouched, nextAfter } from "./guide/logic";
 import { STEPS } from "./hub/copy";
 import { withRights, type SetupStepRow } from "./hub/rights";
-import { sessionName, yearFrom } from "./start/logic";
+import { firstSessions, sessionName, yearFrom } from "./start/logic";
 import {
   addClass,
   addGrade,
@@ -329,5 +329,16 @@ describe("the template draft", () => {
     expect(templateDraftSchema.safeParse(sent).success).toBe(true);
     // One the school doesn't have is left as it is, to be fixed on its tab.
     expect(forCreate(bad, { ...have, scale: false }, session).grading).toEqual(bad.grading);
+  });
+});
+
+describe("a new school's first session", () => {
+  it("is the one running, and asks only from January to March", () => {
+    expect(firstSessions("2026-12-28")).toEqual({ now: { startDate: "2026-04-01", endDate: "2027-03-31" }, other: null });
+    expect(firstSessions("2027-04-05").now.startDate).toBe("2027-04-01");
+    expect(firstSessions("2027-03-25")).toEqual({
+      now: { startDate: "2026-04-01", endDate: "2027-03-31" },
+      other: { startDate: "2027-04-01", endDate: "2028-03-31" },
+    });
   });
 });

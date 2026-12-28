@@ -259,7 +259,7 @@ function HeadDialog({ head, writes, onClose }: { head: Head | null; writes: Setu
 // Student picker (services, last session's dues)
 // ---------------------------------------------------------------------------
 
-type Picked = { id: string; name: string; klass: string };
+type Picked = { id: string; name: string; klass: string; className: string | null };
 
 function StudentPicker({ value, onChange }: { value: Picked | null; onChange: (v: Picked | null) => void }) {
   const [q, setQ] = useState("");
@@ -287,7 +287,7 @@ function StudentPicker({ value, onChange }: { value: Picked | null; onChange: (v
             <button
               key={r.studentId}
               type="button"
-              onClick={() => onChange({ id: r.studentId, name: r.studentName, klass: [r.className, r.sectionName].filter(Boolean).join(" ") })}
+              onClick={() => onChange({ id: r.studentId, name: r.studentName, klass: [r.className, r.sectionName].filter(Boolean).join(" "), className: r.className ?? null })}
               className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13.5px] hover:bg-sunk"
             >
               <b className="font-semibold">{r.studentName}</b>
@@ -309,6 +309,7 @@ function StudentPicker({ value, onChange }: { value: Picked | null; onChange: (v
 export function ServicesPanel({ data, writes }: { data: SetupData; writes: SetupWrites }) {
   const w = setupCopy.services;
   const [adding, setAdding] = useState(false);
+  useCreateParam(data.can.structure, () => setAdding(true));
   const [stopping, setStopping] = useState<NonNullable<SetupData["desk"]>["services"][number] | null>(null);
   const [filter, setFilter] = useState("all");
   const rows = data.desk?.services ?? [];
@@ -407,8 +408,14 @@ function ServiceDialog({ data, writes, onClose }: { data: SetupData; writes: Set
   const [head, setHead] = useState(optional[0]?.id ?? "");
   const [detail, setDetail] = useState("");
   const [monthly, setMonthly] = useState("");
-  const [from, setFrom] = useState(todayIso());
-  const left = (data.settings?.chargedMonths ?? []).filter((m) => m >= from.slice(0, 7)).length || 1;
+  // Still bringing in the session's fees: the bus counts from its first day too, or
+  // the months before today would never be on the sheet.
+  const start = data.session?.startDate ?? "";
+  const klass = data.oldFees?.classes.find((c) => c.name === student?.className);
+  const early = Boolean(data.oldFees?.billFromStart && start && klass && ["filling", "started"].includes(klass.state));
+  const [picked, setPicked] = useState<string | null>(null);
+  const from = picked ?? (early || todayIso() < start ? start : todayIso());
+  const left = chargedMonthsOf(data.settings, data.session).filter((m) => m >= from.slice(0, 7)).length || 1;
   const autoAnnual = isMoneyString(monthly.trim()) ? rupeesOf(paise(monthly.trim()) * BigInt(left)) : "";
   const [annual, setAnnual] = useState("");
   const annualValue = annual.trim() || (isMoneyString(monthly.trim()) ? (Number(monthly.trim()) * left).toFixed(2) : "");
@@ -444,7 +451,7 @@ function ServiceDialog({ data, writes, onClose }: { data: SetupData; writes: Set
       </div>
       <div className="grid grid-cols-2 gap-3">
         <Pick id="svc-head" label={w.service} value={head} placeholder={w.service} options={optional.map((h) => ({ value: h.id, label: h.name }))} onChange={setHead} />
-        <Text id="svc-from" label={w.from} type="date" value={from} onChange={setFrom} />
+        <Text id="svc-from" label={w.from} type="date" value={from} onChange={setPicked} />
       </div>
       <Text id="svc-detail" label={w.detail} value={detail} onChange={setDetail} hint={w.detailHint} maxLength={255} />
       <div className="grid grid-cols-2 gap-3">

@@ -4,7 +4,7 @@ import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import { useEffect, useMemo, useState } from "react";
 
-import { attendedPct, countsList, sumCounts } from "@/features/attendance/desk/shared";
+import { attendedPct, countsList, offWords, sumCounts } from "@/features/attendance/desk/shared";
 import { usePolicy } from "@/features/attendance/desk/use-policy";
 import { paise } from "@/features/fees/desk/format";
 import { useActiveContext } from "@/features/session/active-context";
@@ -113,7 +113,7 @@ export function useAttendance() {
     updatedAt: first.dataUpdatedAt,
     date,
     isToday: date === today,
-    off: off ? { reason: first.data?.day?.reason ?? null } : null,
+    off: off ? { reason: first.data?.day ? offWords(first.data.day) : null } : null,
     wholeSchool: first.data?.wholeSchool ?? false,
     day,
     previous,
@@ -209,7 +209,7 @@ export function useTimetableDay() {
   const enabled = ready && has("timetable:read");
   const known = (calendar.data?.length ?? 0) > 0;
   const todayRow = calendar.data?.find((d) => d.date === today);
-  const off = known ? todayRow?.dayType === "holiday" || todayRow?.dayType === "weekend" : weekdayOf(today) === 6;
+  const off = known ? todayRow?.dayType === "holiday" || todayRow?.dayType === "weekend" || attendance.off !== null : weekdayOf(today) === 6;
   const next = off ? (known ? nextSchoolDay(calendar.data!, today) : addDays(today, 1)) : null;
   const date = next ?? today;
   // Read beside the calendar, not after it: only a day off needs a second read, for the next school day.

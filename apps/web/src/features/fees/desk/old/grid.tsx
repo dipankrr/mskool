@@ -8,7 +8,8 @@ import { monthShort } from "../format";
 import { cn } from "@/lib/utils";
 
 import { oldFeesCopy as t } from "./copy";
-import { rs, type Column, type Work } from "./use-old-fees";
+import type { Column } from "./columns";
+import { rs, type Work } from "./use-old-fees";
 
 export type Fix = { label: string; run: () => void };
 export type GridHandlers = {

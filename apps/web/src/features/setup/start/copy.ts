@@ -17,6 +17,8 @@ const startCopyEn = {
 
   session: {
     heading: "Your session",
+    which: "Which session are you setting up?",
+    whichHint: "The one running now, or the next one that starts in April.",
     name: "Session",
     nameHint: "How it shows on report cards and receipts.",
     running: "Session",

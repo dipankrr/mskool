@@ -60,8 +60,10 @@ const paise = (s: string) => Math.round(Number(s) * 100);
 let adminId = "";
 let n = 0;
 
-async function makeSchool(opts: { joined?: boolean; from?: boolean | null } = {}) {
+async function makeSchool(opts: { joined?: boolean; from?: boolean | null; starts?: number } = {}) {
   n += 1;
+  const first = monthStart(opts.starts ?? -3);
+  const last = plusDays(monthStart((opts.starts ?? -3) + 12), -1);
   const org = await organizationService.createOrganization({ name: `${RUN}-${n}`, legalName: `${RUN}-${n}`, slug: `${RUN}-${n}` });
   const school = await organizationService.createSchool(org.id, { name: "Old Fees", legalName: "Old Fees", code: `OF${n}`, board: "cbse" });
   const scope = { organizationId: org.id, schoolId: school.id, classId: null, sectionId: null } as Scope;
@@ -71,9 +73,9 @@ async function makeSchool(opts: { joined?: boolean; from?: boolean | null } = {}
       organizationId: org.id,
       schoolId: school.id,
       name: "This session",
-      startDate: START,
-      endDate: plusDays(monthStart(9), -1),
-      originalEndDate: plusDays(monthStart(9), -1),
+      startDate: first,
+      endDate: last,
+      originalEndDate: last,
       onMskoolFrom: opts.joined === false ? null : JOINED,
       isCurrent: true,
       status: "active",
@@ -113,7 +115,7 @@ async function makeSchool(opts: { joined?: boolean; from?: boolean | null } = {}
         studentId: row.id,
         academicYearId: yearId,
         classId,
-        enrollmentDate: START,
+        enrollmentDate: first,
         ...(o.isNew === null ? {} : { isNewAdmission: o.isNew ?? false }),
       } as never);
       return row.id;
@@ -665,6 +667,56 @@ describe("billed from the day it joined, then the older fees are found", () => {
     const owed = await s.dueNow(mover);
     expect(await s.start(b.classId)).toEqual({ done: 1, failed: [] });
     expect(await s.dueNow(mover)).toBe(owed - 50000);
+    expect(await s.breaks()).toEqual([]);
+  }, 120_000);
+});
+
+describe("set up before the session starts", () => {
+  it("takes what was paid early, and asks for nothing else until the session's first month", async () => {
+    const s = await makeSchool({ joined: false, from: true, starts: 1 });
+    const c = await s.klass();
+    const early = await s.kid(c.classId, "Early");
+    const later = await s.kid(c.classId, "Later");
+    const facts = (await s.sheet(c.classId)).of(early).facts;
+    expect(facts.dues.every((d) => d.ahead)).toBe(true);
+    await s.save(c.classId, { [early]: row({ receipts: [receipt({ date: null, items: { [s.tuition(1)]: 50000 } })] }) });
+    expect(await s.start(c.classId)).toEqual({ done: 2, failed: [] });
+
+    // Only the fee that was paid is made: the annual fee, due the same day, isn't owed yet.
+    expect((await s.duesOf(early)).map((d) => [d.feeHeadId, d.netAmount, d.paidAmount])).toEqual([[s.heads.tuition, "500.00", "500.00"]]);
+    expect(await s.duesOf(later)).toEqual([]);
+    // Nobody said which day, so it isn't in today's cash.
+    expect((await s.paymentsOf(early))[0]!.paymentDate < TODAY).toBe(true);
+
+    await feesBillingService.generateThrough(s.scope, { academicYearId: s.yearId, through: plusDays(monthStart(2), -1) });
+    const owed = async (id: string) => (await s.duesOf(id)).reduce((sum, d) => sum + paise(d.netAmount) - paise(d.paidAmount), 0);
+    expect(await owed(early)).toBe(200000);
+    expect(await owed(later)).toBe(250000);
+    expect(await s.breaks()).toEqual([]);
+  }, 120_000);
+});
+
+describe("a service on the sheet", () => {
+  it("is named by its fee, however long its route is", async () => {
+    const s = await makeSchool({ from: true });
+    const c = await s.klass();
+    const rider = await s.kid(c.classId, "Rider");
+    const plain = await s.kid(c.classId, "Plain");
+    const [bus] = await db.insert(feeHeads).values({ organizationId: s.scope.organizationId, schoolId: s.schoolId, name: "Bus", category: "optional" }).returning();
+    const ride = (studentId: string, serviceDetail: string | null) =>
+      feesService.createSubscription(
+        s.scope,
+        { studentId, academicYearId: s.yearId, feeHeadId: bus!.id, serviceDetail, monthlyAmount: "300.00", annualAmount: "3600.00", subscribedFrom: START } as never,
+        adminId,
+      );
+    await ride(rider, "Route 3 ".repeat(30).trim());
+    await ride(plain, null);
+    const key = `${bus!.id}:${monthStart(-3).slice(0, 7)}`;
+    await s.save(c.classId, { [rider]: row({ receipts: [receipt({ items: { [key]: 30000 } })] }) });
+    expect(await s.start(c.classId)).toEqual({ done: 2, failed: [] });
+    const named = async (id: string) => (await s.duesOf(id)).filter((d) => d.feeHeadId === bus!.id).map((d) => d.description);
+    expect((await named(rider))[0]).toMatch(/^Bus, Route 3 /);
+    expect((await named(plain))[0]).toBe(`Bus — ${monthStart(-3).slice(0, 7)}`);
     expect(await s.breaks()).toEqual([]);
   }, 120_000);
 });

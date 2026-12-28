@@ -35,6 +35,7 @@ import { ENROLLED_STATUSES } from "./enrollment-status";
 import { loadTakers } from "./subject-lookup";
 import { feesDashboardService } from "./fees-dashboard.service";
 import { staffLoginService } from "./staff-login.service";
+import { outsideSession } from "./session-day";
 
 /**
  * STAFF HOME (ADR-072). The three reads Home needs that no other screen had:
@@ -160,7 +161,7 @@ export class HomeService {
       .orderBy(asc(classes.numericOrder), asc(sections.name));
 
     const ids = sectionRows.map((r) => r.sectionId);
-    const [enrolled, days, firstMarks, calendarRows] = await Promise.all([
+    const [enrolled, days, firstMarks, calendarRows, [year]] = await Promise.all([
       enrolledBySection(ids, input.academicYearId),
       dayBySection(ids, input.date),
       ids.length === 0
@@ -188,6 +189,10 @@ export class HomeService {
           ),
         )
         .orderBy(asc(academicCalendar.date)),
+      db
+        .select({ startDate: academicYears.startDate, endDate: academicYears.endDate, onMskoolFrom: academicYears.onMskoolFrom })
+        .from(academicYears)
+        .where(and(eq(academicYears.id, input.academicYearId), eq(academicYears.schoolId, schoolId))),
     ]);
 
     const marker = new Map(firstMarks.map((m) => [m.sectionId, m]));
@@ -195,7 +200,7 @@ export class HomeService {
 
     return {
       date: input.date,
-      day: today ? { kind: today.kind as CalendarDayKind, reason: today.reason } : null,
+      day: outsideSession(year, input.date, days.size > 0) ?? (today ? { kind: today.kind as CalendarDayKind, reason: today.reason } : null),
       wholeSchool: coversWholeSchool(scopes),
       sections: sectionRows.map((row) => {
         const day = days.get(row.sectionId);

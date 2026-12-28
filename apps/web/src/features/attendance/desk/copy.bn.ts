@@ -69,6 +69,8 @@ export const attendanceCopyBn: Translation<AttendanceCopyEn> = {
     trendMeta: "· প্রেজেন্ট %",
     noTrend: "এখনও কোনো দিনের হাজিরা নেই।",
     holidayMarked: (what) => `${what}। এই দিনে কিছু হাজিরা সেভ করা আছে, তাই এখানে দেখানো হচ্ছে।`,
+    startsOn: (day) => `হাজিরা শুরু ${day} থেকে`,
+    endedOn: (day) => `সেশন শেষ হয়েছে ${day}`,
     dayOff: {
       body: (day) => `${day} স্কুল ছুটি, তাই হাজিরা নেওয়ার কিছু নেই।`,
       next: "পরের স্কুলের দিন",

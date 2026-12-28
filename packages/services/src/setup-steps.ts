@@ -45,6 +45,9 @@ export type SetupFacts = {
   classesPlanned: number;
   classesPaidIn: number;
   receiptNumberSet: boolean;
+  /** Fee types only some students pay, like the bus, and the students on one. */
+  someFeeTypes: number;
+  serviceStudents: number;
   oldDuesStudents: number;
   /** Students whose family has signed in to the app. */
   familiesJoined: number;
@@ -275,6 +278,16 @@ export const SETUP_STEPS: StepDef[] = [
     needs: ["session.create"],
     base: (f) =>
       f.receiptNumberSet ? { state: "done", fact: "Carries on from your receipt book" } : { state: "def", fact: "Starts at 1" },
+  },
+  // Before the sheets of fees already paid: a bus fee nobody is on isn't on them.
+  {
+    key: "fees.services",
+    module: "fees",
+    title: "Bus and other services",
+    needs: ["people.students"],
+    show: (f) => f.someFeeTypes > 0,
+    base: (f) =>
+      f.serviceStudents > 0 ? { state: "done", fact: `${n(f.serviceStudents, "student")} on it` } : { state: "todo", fact: "No students added to it yet" },
   },
   // Money from before the first day (keys keep "before." since skips are stored by key).
   // It sits here because it needs the fee plans above and comes before billing. Also shows

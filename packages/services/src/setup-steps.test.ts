@@ -33,6 +33,8 @@ const empty: SetupFacts = {
   classesPlanned: 0,
   classesPaidIn: 0,
   receiptNumberSet: false,
+  someFeeTypes: 0,
+  serviceStudents: 0,
   oldDuesStudents: 0,
   familiesJoined: 0,
   oldExams: 0,
@@ -62,6 +64,15 @@ describe("setup steps", () => {
   it("only one step is next", () => {
     const steps = buildSetupSteps(empty, new Set());
     expect(steps.filter((s) => s.state === "next")).toHaveLength(1);
+  });
+
+  it("a school with a bus fee is told to add who uses it, before the fees already paid", () => {
+    const f = { ...empty, session: { ...session, onMskoolFrom: "2026-12-28" }, studentCount: 90, someFeeTypes: 1 };
+    expect(byKey({ ...f, someFeeTypes: 0 })["fees.services"]).toBeUndefined();
+    expect(["todo", "next"]).toContain(byKey(f)["fees.services"]!.state);
+    expect(byKey({ ...f, serviceStudents: 12 })["fees.services"]).toMatchObject({ state: "done", fact: "12 students on it" });
+    const order = buildSetupSteps(f, new Set()).map((x) => x.key);
+    expect(order.indexOf("fees.services")).toBeLessThan(order.indexOf("before.oldPayments"));
   });
 
   it("a skipped step settles what waits on it", () => {

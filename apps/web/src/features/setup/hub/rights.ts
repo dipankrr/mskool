@@ -16,6 +16,7 @@ const NEEDS: Record<string, readonly Permission[]> = {
   "fees.settings": ["fee_structure:update", "fee_structure:create"],
   "fees.heads": ["fee_head:create"],
   "fees.plans": ["fee_structure:create"],
+  "fees.services": ["fee_structure:update", "fee_structure:create"],
   "fees.receipt": ["fee_structure:update", "fee_structure:create"],
   "fees.billing": ["student_fee_assignment:create"],
 };

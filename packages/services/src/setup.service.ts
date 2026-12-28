@@ -8,6 +8,7 @@ import {
   classSubjectMappings,
   dailyAttendanceStatus,
   examSubjectSchedules,
+  studentOptionalFeeSubscriptions,
   feeHeads,
   feeOldClasses,
   feePayments,
@@ -130,6 +131,7 @@ async function loadFacts(schoolId: string) {
     gradingScaleCount,
     passRuleCount,
     feeHeadCount,
+    someHeads,
     staffCount,
     staffWithLogin,
     payments,
@@ -161,6 +163,10 @@ async function loadFacts(schoolId: string) {
         .select({ total: count() })
         .from(feeHeads)
         .where(and(bySchool(feeHeads), eq(feeHeads.isActive, true), eq(feeHeads.isSystem, false))),
+      db
+        .select({ total: count() })
+        .from(feeHeads)
+        .where(and(bySchool(feeHeads), eq(feeHeads.isActive, true), eq(feeHeads.isSystem, false), eq(feeHeads.category, "optional"))),
       db.select({ total: count() }).from(staff).where(working),
       db.select({ total: count() }).from(staff).where(and(working, isNotNull(staff.userId))),
       db.select({ total: count() }).from(feePayments).where(bySchool(feePayments)),
@@ -207,6 +213,8 @@ async function loadFacts(schoolId: string) {
     classesPlanned: 0,
     classesPaidIn: 0,
     receiptNumberSet: false,
+    someFeeTypes: num(someHeads),
+    serviceStudents: 0,
     oldDuesStudents: 0,
     familiesJoined: 0,
     oldExams: 0,
@@ -245,6 +253,7 @@ async function loadFacts(schoolId: string) {
       addingOld,
       joined,
       oldExams,
+      onService,
     ] = await Promise.all([
       db.select({ total: count() }).from(terms).where(inYear(terms)),
       db
@@ -357,7 +366,12 @@ async function loadFacts(schoolId: string) {
             )
             .groupBy(examSubjectSchedules.examId)
         : Promise.resolve([]),
+      db
+        .select({ total: countDistinct(studentOptionalFeeSubscriptions.studentId) })
+        .from(studentOptionalFeeSubscriptions)
+        .where(and(inYear(studentOptionalFeeSubscriptions), eq(studentOptionalFeeSubscriptions.status, "active"))),
     ]);
+    facts.serviceStudents = num(onService);
     facts.sectionsBefore = num(before);
     // A school already marking or billing has told us where it is.
     facts.live = billed.length > 0 || marked.length > 0;

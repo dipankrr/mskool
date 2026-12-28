@@ -4923,6 +4923,10 @@ paid" clash. It shows only for a school that had used it.
 reach back by their own dates, and those classes wait for Finished again. The other way is still
 refused: it would take bills away. A student moved with unsaved old payments, or out of a class
 still being filled, opens the new class's sheet again.
+**2026-12-28, three more schools:** money paid ahead makes only the fee it paid for, not every fee due
+by that day. A payment with no date never counts as today's cash, also when the school is set up
+before its session starts. A bus or other service has its own setup step before this one, and its
+fees carry the fee's own name on receipts ("Bus, Route 3 — January 2027").
 
 **Context.** A school joining mid-session has months of money already collected on paper. Billing
 first shows every family a wrong amount until someone types all the old receipts in, and it can

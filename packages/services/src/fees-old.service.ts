@@ -849,7 +849,11 @@ class FeesOldService {
     const missing = now.facts.dues.filter((d) => paidFor.includes(d.key) && !madeOf(now.dues).has(d.key));
     if (missing.length > 0) {
       const through = missing.reduce((far, d) => (d.dueDate > far ? d.dueDate : far), missing[0]!.dueDate);
-      await feesBillingService.generateInstallments(scope, assignment.id, tx, { through });
+      await feesBillingService.generateInstallments(scope, assignment.id, tx, {
+        through,
+        // Only what was paid: April's exam fee isn't owed in March because April's tuition was.
+        only: (d) => paidFor.includes(keyOf(d.feeHeadId, d.periodKey)),
+      });
       now = await read();
     }
     const dueId = madeOf(now.dues);
@@ -992,8 +996,9 @@ class FeesOldService {
   /** A receipt with no date counts on the day before the school joined: it was certainly paid by then. */
   private unknownDay(year: Year): string {
     const before = dayBefore(year.onMskoolFrom ?? year.startDate);
-    const today = todayInIst();
-    return before < today ? before : today;
+    // Set up before the session starts: yesterday, so it isn't in today's cash.
+    const yesterday = dayBefore(todayInIst());
+    return before < yesterday ? before : yesterday;
   }
 }
 

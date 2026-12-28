@@ -30,6 +30,7 @@ import {
   countsList,
   dayLong,
   dayShort,
+  offWords,
   sectionLabel,
   sumCounts,
   timeOf,
@@ -221,7 +222,7 @@ export function TodayPage() {
 
       {offDay && sections.length > 0 ? (
         <Card className="mb-4 px-5 py-4 text-muted-foreground">
-          {t.holidayMarked(offDay.reason || t.dayKinds[offDay.kind] || "")}
+          {t.holidayMarked(offWords(offDay) || t.dayKinds[offDay.kind] || "")}
         </Card>
       ) : null}
 
@@ -229,7 +230,7 @@ export function TodayPage() {
       {day.isLoading || (!day.data && !day.isError) ? (
         <Card className="mb-4 h-[200px] p-5"><Skeleton className="h-full w-full" /></Card>
       ) : offDay && sections.length === 0 ? (
-        <DayOff what={offDay.reason || t.dayKinds[offDay.kind] || ""} date={date} trend={trend.data} onPick={setDate} />
+        <DayOff what={offWords(offDay) || t.dayKinds[offDay.kind] || ""} date={date} trend={trend.data} onPick={setDate} />
       ) : sections.length === 0 ? (
         <Card className="mb-4 px-5 py-8 text-center text-muted-foreground">{t.noSections}</Card>
       ) : (

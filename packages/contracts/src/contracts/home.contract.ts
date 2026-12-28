@@ -57,7 +57,14 @@ export type HomeSectionDay = z.infer<typeof homeSectionDaySchema>;
 export const homeAttendanceTodaySchema = z.object({
   date: isoDate,
   /** What the calendar says today is; null when the day isn't on it. */
-  day: z.object({ kind: calendarDayKindSchema, reason: z.string().nullable() }).nullable(),
+  day: z
+    .object({
+      kind: calendarDayKindSchema,
+      reason: z.string().nullable(),
+      /** The day is before the school's first day here, or after the session: nobody is waiting to be marked. */
+      outside: z.object({ when: z.enum(["before", "after"]), day: isoDate }).optional(),
+    })
+    .nullable(),
   /** True when one of the caller's grants covers the whole branch. */
   wholeSchool: z.boolean(),
   sections: z.array(homeSectionDaySchema),

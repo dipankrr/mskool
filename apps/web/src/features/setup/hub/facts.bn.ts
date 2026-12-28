@@ -41,6 +41,8 @@ const FACTS: [RegExp, string][] = [
   [/^Every month, due on the 1st$/, "প্রতি মাসে, 1 তারিখে জমা"],
   [/^Tuition, admission, exam fee…$/, "টিউশন, ভর্তি, পরীক্ষার ফি…"],
   [/^Every class has a plan · (\d+) plans?$/, "সব ক্লাসে প্ল্যান আছে · $1 টি প্ল্যান"],
+  [/^(\d+) students? on it$/, "$1 জন অ্যাড করা আছে"],
+  [/^No students added to it yet$/, "এখনও কোনো স্টুডেন্ট অ্যাড করা হয়নি"],
   [/^Carries on from your receipt book$/, "আপনার রসিদ বইয়ের পরের নম্বর থেকে"],
   [/^Starts at 1$/, "1 থেকে শুরু"],
   [/^(\d+) students? owe money from before mskool$/, "$1 জনের mskool-এর আগের বাকি আছে"],

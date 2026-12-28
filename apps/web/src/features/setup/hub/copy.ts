@@ -39,6 +39,7 @@ const STEPS_EN: Record<string, StepCopy> = {
   "fees.settings": { title: "Months and due day", cta: "Review", act: () => "/fees/setup?step=months", href: "/fees/setup?step=months" },
   "fees.heads": { title: "Fee types", cta: "Add a fee type", act: () => "/fees/setup?step=types&create=1", href: "/fees/setup?step=types", time: "5 min", why: "Fee plans are made of fee types." },
   "fees.plans": { title: "Fee plans", cta: "Make a plan", act: () => "/fees/setup?step=plans&find=missing&create=1", href: "/fees/setup?step=plans", time: "About 20 min", why: "A class without a plan can't be billed." },
+  "fees.services": { title: "Bus and other services", cta: "Add students", act: () => "/fees/setup?step=services&create=1", href: "/fees/setup?step=services", time: "About 10 min", why: "Only the students you add are billed for it." },
   "fees.receipt": { title: "Next receipt number", cta: "Review", act: () => "/fees/setup?step=receipts", href: "/fees/setup?step=receipts", time: "1 min", why: "So receipts carry on from your paper book." },
   "fees.billing": { title: "Start billing", cta: "Start billing", act: () => "/fees/setup?step=plans&find=unbilled", href: "/fees/setup?step=plans", time: "2 min", why: "Dues appear for families only after this." },
   "exams.subjectTypes": { title: "Subject types", cta: "Add them", act: () => "/exams/setup?tab=types", href: "/exams/setup?tab=types", time: "2 min", why: "A starter set is one click." },

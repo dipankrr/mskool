@@ -22,6 +22,7 @@ import {
   answersToSave,
   clampIso,
   dayLabel,
+  firstSessions,
   liveList,
   sessionName,
   viewOf,
@@ -60,11 +61,10 @@ export function StartPage() {
 type Status = inferRouterOutputs<AppRouter>["setup"]["status"];
 type Session = NonNullable<Status["session"]>;
 
-/** A new school's first session, until the admin changes it: April to March around today. */
+/** A new school's first session, until the admin changes it. */
 function firstSession(): Pick<Session, "name" | "startDate" | "endDate" | "onMskoolFrom"> {
-  const today = todayIso();
-  const year = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) >= 4 ? 0 : 1);
-  return { name: sessionName(`${year}-04-01`, `${year + 1}-03-31`), startDate: `${year}-04-01`, endDate: `${year + 1}-03-31`, onMskoolFrom: null };
+  const { now } = firstSessions(todayIso());
+  return { ...now, name: sessionName(now.startDate, now.endDate), onMskoolFrom: null };
 }
 
 function Questions({ status, session: running }: { status: Status; session: Session | null }) {
@@ -75,6 +75,9 @@ function Questions({ status, session: running }: { status: Status; session: Sess
   const fresh = running === null;
   const [draft, setDraft] = useState(firstSession);
   const session = running ?? draft;
+  const either = fresh ? firstSessions(todayIso()) : null;
+  // January to March: nothing is assumed until they say which session this is.
+  const [picked, setPicked] = useState(!either?.other);
   const badDates = fresh && session.endDate <= session.startDate;
   const canWrite = has("school_settings:update") && (!fresh || has("academic_year:create"));
 
@@ -93,13 +96,18 @@ function Questions({ status, session: running }: { status: Status; session: Sess
   );
   const moveSession = (next: { startDate?: string; endDate?: string }) => {
     const dates = { startDate: draft.startDate, endDate: draft.endDate, ...next };
+    setPicked(true);
     if (next.startDate) dates.endDate = yearFrom(next.startDate);
     setDraft((d) => ({ ...d, ...dates, name: sessionName(dates.startDate, dates.endDate) }));
-    if (dates.endDate > dates.startDate) setFirstDay((x) => clampIso(x, dates.startDate, dates.endDate));
+    // Another session: its first day here is today again, or its own start.
+    if (dates.endDate > dates.startDate) setFirstDay((x) => clampIso(next.startDate && x > todayIso() ? todayIso() : x, dates.startDate, dates.endDate));
   };
   const set = <K extends keyof StartAnswers>(key: K) => (value: NonNullable<StartAnswers[K]>) => setA((prev) => ({ ...prev, [key]: value }));
 
-  const v = useMemo(() => viewOf(a, session.startDate, firstDay), [a, session.startDate, firstDay]);
+  const v = useMemo(() => {
+    const view = viewOf(a, session.startDate, firstDay);
+    return picked ? view : { ...view, left: view.left + 1 };
+  }, [a, session.startDate, firstDay, picked]);
   const live = useMemo(() => liveList(a, v, session.startDate, firstDay), [a, v, session.startDate, firstDay]);
   const day = dayLabel(firstDay);
   // No classes yet: saving goes on to "What your school looks like" (the template).
@@ -152,6 +160,16 @@ function Questions({ status, session: running }: { status: Status; session: Sess
 
         <fieldset disabled={!canWrite || busy} className="contents">
           <Sec n={1} title={t.session.heading} first>
+            {either?.other ? (
+              <Q title={t.session.which} hint={t.session.whichHint}>
+                <Seg<string>
+                  label={t.session.which}
+                  value={picked ? draft.startDate : undefined}
+                  onChange={(startDate) => moveSession({ startDate })}
+                  options={[either.now, either.other].map((s) => ({ value: s.startDate, label: sessionName(s.startDate, s.endDate) }))}
+                />
+              </Q>
+            ) : null}
             {fresh ? (
               <div className="grid gap-3.5 sm:grid-cols-2 sm:pl-8">
                 <Field label={t.session.starts}>

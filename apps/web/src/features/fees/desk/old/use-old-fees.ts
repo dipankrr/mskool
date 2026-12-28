@@ -20,6 +20,7 @@ import { useActiveContext } from "@/features/session/active-context";
 import { trpc } from "@/lib/trpc/client";
 
 import { monthShort, rupeesOf } from "../format";
+import type { Column } from "./columns";
 import { oldFeesCopy as t } from "./copy";
 
 type Out = inferRouterOutputs<AppRouter>["oldFees"];
@@ -40,8 +41,6 @@ export function useOldFeesBase() {
     allowed: has("student_fee_assignment:create"),
   };
 }
-
-export type Column = { key: string; headId: string; head: string; month: string | null; ahead: boolean; dueDate: string };
 
 /** Every fee any student has, fee by fee: one-time fees first, then the monthly ones, the commonest first. */
 export function columnsOf(students: SheetStudent[]): Column[] {

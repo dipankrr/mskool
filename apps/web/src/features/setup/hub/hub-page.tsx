@@ -545,6 +545,7 @@ const SKIPPABLE = new Set([
   "before.termOneMarks",
   "fees.heads",
   "fees.plans",
+  "fees.services",
   "fees.billing",
   "exams.subjectTypes",
   "exams.grading",

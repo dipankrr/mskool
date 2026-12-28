@@ -84,6 +84,18 @@ export function yearFrom(start: string): string {
   return new Date(Date.UTC(y + 1, m - 1, d - 1)).toISOString().slice(0, 10);
 }
 
+/**
+ * A new school's first session, April to March around today. From January on, a
+ * school may be joining for the session that is ending or for the next one, and only
+ * it knows which: `other` is then the next one, and the page asks.
+ */
+export function firstSessions(today: string): { now: { startDate: string; endDate: string }; other: { startDate: string; endDate: string } | null } {
+  const { y, m } = parts(today);
+  const year = m >= 4 ? y : y - 1;
+  const from = (start: number) => ({ startDate: `${start}-04-01`, endDate: `${start + 1}-03-31` });
+  return { now: from(year), other: m <= 3 ? from(year + 1) : null };
+}
+
 export type StartView = {
   /** The first day is after the session start: section 3 shows. */
   gap: boolean;

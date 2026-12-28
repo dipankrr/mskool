@@ -14,6 +14,8 @@ export const startCopyBn: Translation<StartCopyEn> = {
 
   session: {
     heading: "আপনার সেশন",
+    which: "কোন সেশনের জন্য সেট করছেন?",
+    whichHint: "এখন যেটা চলছে, না এপ্রিল থেকে যেটা শুরু হবে।",
     name: "সেশন",
     nameHint: "রিপোর্ট কার্ড আর রসিদে যেমন দেখাবে।",
     running: "সেশন",
