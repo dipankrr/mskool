@@ -13,6 +13,42 @@ export type WebDialogButton = {
   testID?: string;
 };
 
+/** What differs between the staff side and the family side. */
+export type WebDialogLook = {
+  accent: string;
+  onAccent: string;
+  cancel: string;
+  onCancel: string;
+  ink: string;
+  muted: string;
+  buttonRadius: number;
+  bold: string;
+  semibold: string;
+  regular: string;
+};
+
+const staffLook: WebDialogLook = {
+  accent: colors.accent,
+  onAccent: colors.onAccent,
+  cancel: colors.field,
+  onCancel: colors.ink,
+  ink: colors.ink,
+  muted: colors.muted,
+  buttonRadius: radius.full,
+  bold: fontFamily.bold,
+  semibold: fontFamily.semibold,
+  regular: fontFamily.regular,
+};
+let look = staffLook;
+
+/** The family shell sets its own while it is open; the returned function puts the staff look back. */
+export function setWebDialogLook(next: WebDialogLook): () => void {
+  look = next;
+  return () => {
+    if (look === next) look = staffLook;
+  };
+}
+
 type WebDialog = { dialog: HTMLDialogElement; buttons: HTMLButtonElement[]; close: () => void };
 
 let lastId = 0;
@@ -68,13 +104,13 @@ export function openWebDialog({
     pointerEvents: "auto",
   } satisfies Partial<CSSStyleDeclaration>);
 
-  const heading = text("h2", title, { font: `${fontSize.title}px ${fontFamily.bold}`, color: colors.ink });
+  const heading = text("h2", title, { font: `${fontSize.title}px ${look.bold}`, color: look.ink });
   dialog.setAttribute("aria-labelledby", heading.id);
   dialog.append(heading);
   if (message) {
     const body = text("p", message, {
-      font: `${fontSize.body}px/1.4 ${fontFamily.regular}`,
-      color: colors.muted,
+      font: `${fontSize.body}px/1.4 ${look.regular}`,
+      color: look.muted,
       marginTop: `${spacing.sm}px`,
     });
     dialog.setAttribute("aria-describedby", body.id);
@@ -137,17 +173,17 @@ export function openWebDialog({
     if (button.testID) node.dataset.testid = button.testID;
     const [fill, ink] =
       button.tone === "cancel"
-        ? [colors.field, colors.ink]
+        ? [look.cancel, look.onCancel]
         : button.tone === "destructive"
           ? [colors.tone.critical.bg, colors.tone.critical.fg]
-          : [colors.accent, colors.onAccent];
+          : [look.accent, look.onAccent];
     Object.assign(node.style, {
       flex: stacked ? "none" : "1 1 0",
       minHeight: `${touch.comfortable}px`,
       padding: `${spacing.sm}px ${spacing.lg}px`,
       border: "none",
-      borderRadius: `${radius.full}px`,
-      font: `${fontSize.body}px ${fontFamily.semibold}`,
+      borderRadius: `${look.buttonRadius}px`,
+      font: `${fontSize.body}px ${look.semibold}`,
       backgroundColor: fill,
       color: ink,
       cursor: "pointer",

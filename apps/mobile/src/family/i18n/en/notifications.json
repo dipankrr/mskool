@@ -29,6 +29,7 @@
   },
   "new_one": "{{count}} new",
   "new_other": "{{count}} new",
+  "newMore": "{{count}}+ new",
   "none": "Nothing new",
   "today": "Today",
   "yesterday": "Yesterday"

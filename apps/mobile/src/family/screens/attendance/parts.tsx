@@ -7,7 +7,7 @@ import Svg, { Circle, Path } from "react-native-svg";
 
 import { Glyph, Flame, Laurel, Medal } from "../../art";
 import { useFormat } from "../../i18n/format";
-import { came, earnedRuns, missed, nextBadge } from "../../lib/attendance";
+import { came, earnedRuns, missed, nextBadge, wholePercent } from "../../lib/attendance";
 import type { DayLook, SeenDay } from "../../lib/attendance";
 import { Fold, Pop, useCountUp } from "../../motion";
 import { useFamilyTheme } from "../../theme";
@@ -29,7 +29,7 @@ export function PercentHero({ counts, art, replayKey }: { counts: Counts; art?: 
   const { t } = useTranslation("attendance");
   const { sky } = useFamilyTheme();
   const format = useFormat();
-  const value = useCountUp(Math.round(Number(counts.percentage)), { replayKey });
+  const value = useCountUp(wholePercent(counts.percentage), { replayKey });
   const figure = format.percent(value, 0);
   // The sign is drawn smaller than the number.
   const sign = figure.search(/\D/);

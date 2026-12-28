@@ -179,3 +179,12 @@ type FiveCounts = { workingDays: number; daysPresent: number; daysLate: number; 
 export function unmarkedDays(c: FiveCounts): number {
   return Math.max(0, c.workingDays - c.daysPresent - c.daysLate - c.daysHalfDay - c.daysAbsent - c.daysOnLeave);
 }
+
+/** A share as a whole number. 100 only when nothing was missed, 0 only when nothing was attended. */
+export function wholePercent(percentage: string): number {
+  const n = Number(percentage);
+  const whole = Math.round(n);
+  if (whole === 100 && n < 100) return 99;
+  if (whole === 0 && n > 0) return 1;
+  return whole;
+}

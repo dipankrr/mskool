@@ -249,7 +249,7 @@ export function HomeworkRow({ item, first, words, dated = false, quiet = false, 
           </FText>
           {item.isNew ? <View accessible accessibilityLabel={t("new")} style={[styles.fresh, { backgroundColor: sky.button.blue.bg, borderRadius: sky.homework.dotRadius }]} /> : null}
         </View>
-        <FText variant={replied ? "skyNoteStrong" : "skyNote"} tint={replied ? sky.button.soft.fg : sky.soft} numberOfLines={1}>
+        <FText variant={replied ? "skyNoteStrong" : "skyNote"} tint={replied ? sky.button.soft.fg : sky.soft} numberOfLines={2}>
           {replied ? t("row.replied", { name: item.teacherName }) : words.about(item)}
         </FText>
       </View>
@@ -283,8 +283,9 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 72, paddingLeft: 16, paddingRight: 14, paddingVertical: 10 },
   rule: { position: "absolute", left: 72, right: 16, top: 0, height: 1 },
   lead: { width: 42, alignItems: "center" },
-  name: { flexDirection: "row", alignItems: "center", gap: 7 },
-  fresh: { width: 8, height: 8 },
+  name: { flexDirection: "row", alignItems: "flex-start", gap: 7 },
+  // Level with the first line of the title, however many there are.
+  fresh: { width: 8, height: 8, marginTop: 8 },
   pill: { paddingHorizontal: 10, paddingVertical: 5, flexShrink: 0, maxWidth: 124 },
   all: { marginTop: 10 },
 });

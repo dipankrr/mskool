@@ -139,7 +139,7 @@ export function News({ items, teachers, words, onOpen }: { items: readonly Homew
                 <FText variant="skyRowStrong" tint={sky.ink} numberOfLines={2}>
                   {t(`news.${kind}`, { teacher: item.teacherName, title: item.title })}
                 </FText>
-                <FText variant="skyNote" tint={sky.soft} numberOfLines={1}>
+                <FText variant="skyNote" tint={sky.soft} numberOfLines={2}>
                   {detail ? t("news.with", { subject: item.subjectName, detail }) : item.subjectName}
                 </FText>
               </View>

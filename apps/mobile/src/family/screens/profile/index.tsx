@@ -16,7 +16,7 @@ import type { ProfileChild } from "./view";
 export function FamilyProfile() {
   const { t } = useTranslation("family");
   const { child, children, select, query } = useFamilyChild();
-  const { me } = useMe();
+  const { session } = useMe();
   const push = usePushPrompt();
   const studentId = child?.studentId ?? "";
   // The card opens on what the app already has; these fill in when they arrive.
@@ -50,7 +50,7 @@ export function FamilyProfile() {
       details={details.data ?? null}
       loading={details.isPending}
       others={children.filter((c) => c.studentId !== child.studentId).map(person)}
-      login={me?.user.name ?? null}
+      login={session?.user.username ?? null}
       alertsOff={push.off}
       onAlerts={() => (push.blocked ? push.openSettings() : void push.turnOn())}
       onSwitch={select}

@@ -44,6 +44,7 @@ export function ProfileView({
   details: Details | null;
   loading: boolean;
   others: readonly ProfileChild[];
+  /** The phone number this login signs in with. */
   login: string | null;
   alertsOff: boolean;
   onAlerts: () => void;
@@ -137,7 +138,7 @@ export function ProfileView({
           ) : null}
           <FSkyRow testID="legal-privacy" role="link" first={!alertsOff} icon="shield" color="violet" title={t("profile.privacy")} end={right} onPress={() => web(PRIVACY, t("profile.privacy"))} />
           <FSkyRow testID="legal-delete-account" role="link" icon="bin" color="red" title={t("profile.deleteAccount")} end={right} onPress={() => web(DELETE_ACCOUNT, t("profile.deleteAccount"))} />
-          <FSkyRow testID="family-sign-out" icon="out" color="blue" title={t("profile.signOut")} note={login ? t("profile.signedInAs", { name: login }) : null} onPress={() => setLeaving(true)} />
+          <FSkyRow testID="family-sign-out" icon="out" color="blue" title={t("profile.signOut")} note={login ? t("profile.signedInWith", { phone: login.replace(/^(\d{5})(\d{5})$/, "$1 $2") }) : null} onPress={() => setLeaving(true)} />
         </FBox>
       </FSkyScreen>
       <SignOutSheet visible={leaving} onDismiss={() => setLeaving(false)} />

@@ -6,6 +6,7 @@ import { loadSavedLanguage } from "../../family/i18n";
 import { FamilyChildProvider } from "../../family/child-context";
 import { FamilyThemeProvider, useFamilyTheme } from "../../family/theme";
 import { useMe } from "../../hooks/use-me";
+import { setWebDialogLook } from "../../lib/web-dialog";
 
 /**
  * Family shell guard: a signed-in login that owns at least one child. Other
@@ -40,7 +41,23 @@ export default function FamilyLayout() {
 }
 
 function FamilyStack() {
-  const { color } = useFamilyTheme();
+  const { color, sky, font } = useFamilyTheme();
+  useEffect(
+    () =>
+      setWebDialogLook({
+        accent: sky.button.blue.bg,
+        onAccent: sky.button.blue.fg,
+        cancel: sky.button.soft.bg,
+        onCancel: sky.button.soft.fg,
+        ink: sky.ink,
+        muted: sky.soft,
+        buttonRadius: sky.button.radius,
+        bold: font("skyBold"),
+        semibold: font("skySemibold"),
+        regular: font("skyRegular"),
+      }),
+    [sky, font],
+  );
   return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.canvas } }} />;
 }
 

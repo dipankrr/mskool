@@ -132,8 +132,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     borderWidth: 1,
   },
+  // As wide as its word, plus an equal share of what is left: a long word gets
+  // room from a short one before it has to shrink (a browser cannot shrink it).
   tab: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: "auto",
     minWidth: 0,
     paddingHorizontal: 2,
     alignItems: "center",

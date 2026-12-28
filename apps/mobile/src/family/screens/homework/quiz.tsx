@@ -37,11 +37,13 @@ export function FamilyHomeworkQuiz() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail.data, finished]);
 
-  const attempt = trpc.portalHomework.attempts.get.useQuery({ attemptId: attemptId ?? "" }, { enabled: !!attemptId });
+  // Read afresh on every opening: a copy from before the last answers (left with
+  // the phone's back button, say) would show them as never given.
+  const attempt = trpc.portalHomework.attempts.get.useQuery({ attemptId: attemptId ?? "" }, { enabled: !!attemptId, staleTime: 0, refetchOnMount: "always" });
   const result = trpc.portalHomework.attempts.result.useQuery({ attemptId: attemptId ?? "" }, { enabled: !!attemptId && finished });
 
   const failed = (detail.isError && !detail.data) || start.isError || (attempt.isError && !attempt.data) || (finished && result.isError && !result.data);
-  if (failed || !attempt.data || (finished && result.isPending)) {
+  if (failed || !attempt.data || !attempt.isFetchedAfterMount || (finished && result.isPending)) {
     return (
       <FSkyScreen
         testID="family-homework-quiz-loading"

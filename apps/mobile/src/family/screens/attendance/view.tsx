@@ -293,7 +293,7 @@ export function AttendanceView({
                   </FText>
                 </View>
                 <FText variant="skyFigure" tint={sky.ink} maxFontSizeMultiplier={1.2}>
-                  {format.percent(Math.round(Number(data.year.percentage)), 0)}
+                  {format.percent(data.year.percentage)}
                 </FText>
                 <Glyph name="right" size={20} color={sky.soft} />
               </FBox>

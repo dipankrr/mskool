@@ -21,6 +21,7 @@ export type Faces = ReadonlyMap<string, { name: string; photo: string | null }>;
 /** The inbox, drawn: how many are new on the sky, then a card for each day. */
 export function NotificationsView({
   items,
+  first,
   seenAt,
   now,
   faces,
@@ -36,6 +37,8 @@ export function NotificationsView({
 }: {
   /** Null while loading. */
   items: readonly InboxItem[] | null;
+  /** The first page alone: the count is taken from it, so it stays put while more pages load. */
+  first?: { items: readonly InboxItem[]; more: boolean };
   seenAt: string | null;
   now: Date;
   /** Whose news it is, when this login has several children. */
@@ -54,7 +57,9 @@ export function NotificationsView({
   const { t: tc } = useTranslation();
   const format = useFormat();
   const { sky } = useFamilyTheme();
-  const fresh = items?.filter((item) => isNewer(item.updatedAt, seenAt)).length ?? 0;
+  const counted = first?.items ?? items ?? [];
+  const fresh = counted.filter((item) => isNewer(item.updatedAt, seenAt)).length;
+  const plus = first?.more === true && fresh === counted.length;
   const today = localDay(now);
   const yesterday = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
 
@@ -70,7 +75,7 @@ export function NotificationsView({
           <FSkyHead testID="notifications-back" title={t("title")} onBack={onBack} />
           {items && items.length > 0 ? (
             <FSkyHero compact art={<Pop><BellArt ringing={fresh > 0} /></Pop>}>
-              <FSkyWord testID="notifications-new">{fresh > 0 ? t("new", { count: fresh }) : t("none")}</FSkyWord>
+              <FSkyWord testID="notifications-new">{fresh > 0 ? t(plus ? "newMore" : "new", { count: fresh }) : t("none")}</FSkyWord>
             </FSkyHero>
           ) : (
             <View style={styles.gap} />

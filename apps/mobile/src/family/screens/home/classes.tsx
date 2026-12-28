@@ -262,7 +262,7 @@ const styles = StyleSheet.create({
   bar: { height: 7, marginTop: 7, overflow: "hidden" },
   fill: { height: "100%" },
   break: { width: BREAK, alignItems: "center", justifyContent: "center" },
-  breakText: { width: 116, transform: [{ rotate: "-90deg" }] },
+  breakText: { width: 116, maxWidth: 116, transform: [{ rotate: "-90deg" }] },
   sheetHead: { flexDirection: "row", alignItems: "center", gap: 14 },
   teacher: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 14, paddingTop: 14, borderTopWidth: 1 },
   sheetRows: { marginTop: 10, marginLeft: -16, marginRight: -14 },

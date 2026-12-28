@@ -69,6 +69,7 @@ export function FamilyNotifications() {
   return (
     <NotificationsView
       items={items}
+      first={first ? { items: first.items, more: first.next != null } : undefined}
       seenAt={seenAtOnOpen ?? null}
       now={now}
       faces={faces}

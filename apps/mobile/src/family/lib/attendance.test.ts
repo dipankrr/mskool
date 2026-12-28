@@ -10,6 +10,7 @@ import {
   runs,
   shiftMonth,
   unmarkedDays,
+  wholePercent,
 } from "./attendance";
 import type { DayLook, MonthDay, SeenDay } from "./attendance";
 
@@ -94,4 +95,8 @@ describe("runs and badges", () => {
     expect(fullMonths(months, "2026-12-17")).toEqual(["2026-10"]);
     expect(fullMonths([{ month: "2026-10", counts: null }], "2026-12-17")).toEqual([]);
   });
+});
+
+it("never rounds a missed day away", () => {
+  expect(["100.00", "99.51", "95.65", "0.40", "0.00"].map(wholePercent)).toEqual([100, 99, 96, 1, 0]);
 });

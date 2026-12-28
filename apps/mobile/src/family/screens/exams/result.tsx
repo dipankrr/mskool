@@ -143,7 +143,7 @@ type Column = { key: string; name: string; short: string; marks: string | null; 
 
 function ColumnView({ column, on, closed, delay, wide, onPress }: { column: Column; on: boolean; closed: boolean; delay: number | null; wide: boolean; onPress: () => void }) {
   const { sky } = useFamilyTheme();
-  // Two lines only when every word fits on one; a long word is cut at the end, not in the middle.
+  // Two lines only when every word fits on one; a long word is set a little smaller, then cut at the end.
   const words = column.short.includes(" ") && column.short.split(" ").every((word) => word.length <= 8);
   const inside = (
     <>
@@ -160,6 +160,8 @@ function ColumnView({ column, on, closed, delay, wide, onPress }: { column: Colu
         tint={on && !closed ? sky.ink : sky.soft}
         align="center"
         numberOfLines={words ? 2 : 1}
+        adjustsFontSizeToFit={!words}
+        minimumFontScale={0.8}
         maxFontSizeMultiplier={1.1}
         style={styles.columnName}
       >

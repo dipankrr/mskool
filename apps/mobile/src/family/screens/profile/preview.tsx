@@ -50,7 +50,7 @@ function Profile({ name }: { name: string }) {
       details={name === "loading" ? null : bare ? { ...DETAILS, bloodGroup: null, classTeacher: null, school: { phone: null, address: null } } : DETAILS}
       loading={name === "loading"}
       others={all.filter((c) => c !== child)}
-      login="Priya Sharma"
+      login="9800012345"
       alertsOff={name === "siblings"}
       onAlerts={noop}
       onSwitch={setId}

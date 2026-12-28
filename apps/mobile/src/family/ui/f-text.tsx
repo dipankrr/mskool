@@ -3,6 +3,7 @@ import type { StyleProp, TextProps, TextStyle } from "react-native";
 
 import { useFamilyTheme } from "../theme";
 import type { Tone, TypeVariant } from "../theme";
+import { useFit } from "./use-fit";
 
 export type TextColor = "ink" | "inkSoft" | "muted" | "faint" | "onAccent" | "highlight" | Tone;
 
@@ -34,6 +35,7 @@ export function FText({
   style?: StyleProp<TextStyle>;
 }) {
   const theme = useFamilyTheme();
+  const fitted = useFit(rest.adjustsFontSizeToFit === true && rest.numberOfLines === 1, theme.type[variant].size, rest.minimumFontScale ?? 0.6);
   const fg =
     tint ??
     (color in theme.tone
@@ -41,6 +43,7 @@ export function FText({
       : theme.color[color as Exclude<TextColor, Tone>]);
   return (
     <Text
+      ref={fitted}
       {...rest}
       style={[
         theme.text(variant),

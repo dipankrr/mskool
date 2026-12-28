@@ -30,7 +30,7 @@
     "children": "Children",
     "switchTo": "Switch to {{name}}",
     "account": "Account",
-    "signedInAs": "Signed in as {{name}}",
+    "signedInWith": "Signed in with {{phone}}",
     "alerts": "Notifications are off",
     "alertsBody": "Absences, homework, fees and results",
     "turnOn": "Turn on",
