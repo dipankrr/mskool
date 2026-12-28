@@ -205,3 +205,6 @@ export { parentMessageService } from "./parent-message.service";
 export { timetableService } from "./timetable.service";
 // One-day cover for a teacher who is away (ADR-109).
 export { clearCoverDays, timetableCoverService } from "./timetable-cover.service";
+
+// Notices (ADR-119): written, approved, sent, answered.
+export { noticeService } from "./notice.service";

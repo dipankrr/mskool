@@ -30,6 +30,7 @@ import { studentRouter } from "./routers/student.router";
 import { oldFeesRouter } from "./routers/old-fees.router";
 import { studentDraftRouter } from "./routers/student_draft.router";
 import { setupRouter } from "./routers/setup.router";
+import { noticeRouter, portalNoticeRouter } from "./routers/notice.router";
 import { subjectRouter } from "./routers/subject.router";
 
 // Domain routers land here as each phase ships — see docs/TASKS.md.
@@ -131,6 +132,10 @@ export const appRouter = router({
   notificationText: notificationTextRouter,
   parentMessage: parentMessageRouter,
   deskReminders: deskReminderRouter,
+  // Notices (ADR-119): notice.* writes, approves and answers; portalNotice.* is
+  // the family door (ownership only).
+  notice: noticeRouter,
+  portalNotice: portalNoticeRouter,
 });
 
 

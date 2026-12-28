@@ -126,3 +126,6 @@ export * from "./contracts/timetable.contract";
 
 // Fees already paid (ADR-113). Its rules are in "@repo/contracts/old-fees", shared with the web.
 export * from "./contracts/old-fees.contract";
+
+// Notices (ADR-119): written by the school, read and answered by families and staff.
+export * from "./contracts/notice.contract";

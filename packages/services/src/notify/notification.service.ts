@@ -45,6 +45,7 @@ const DEVICE_STALE_MS = 60 * DAY_MS;
 const MAX_ATTEMPTS = 5;
 // Leaves most of the 10-connection pool for the requests the API is serving.
 const EVENT_WORKERS = 4;
+const INSERT_CHUNK = 1000;
 const TICK_LEASE_KEY = "lock:notify-tick";
 const TICK_LEASE_TTL_MS = 90_000;
 
@@ -58,6 +59,8 @@ export type EmitInput = {
   params?: Record<string, unknown>;
   /** Stops a retried save or a twice-run job from notifying twice. */
   dedupeKey?: string | null;
+  /** Not before this time (a notice set for tomorrow). */
+  sendAt?: Date | null;
 };
 
 export type TickSummary = {
@@ -71,6 +74,10 @@ export type TickSummary = {
   homework?: string;
   summary: string;
 };
+
+function* chunks<T>(list: T[], size: number): Generator<T[]> {
+  for (let i = 0; i < list.length; i += size) yield list.slice(i, i + size);
+}
 
 function isUniqueViolation(err: unknown): boolean {
   for (let e: unknown = err, i = 0; e && i < 4; e = (e as { cause?: unknown }).cause, i++) {
@@ -101,7 +108,7 @@ function eventValues(input: EmitInput, now: number) {
     sourceId: input.sourceId ?? null,
     params: input.params ?? {},
     dedupeKey: input.dedupeKey ?? null,
-    sendAfter: new Date(now + def.delayMs),
+    sendAfter: new Date(Math.max(now + def.delayMs, input.sendAt?.getTime() ?? 0)),
   };
 }
 
@@ -193,6 +200,39 @@ export class NotificationService {
             data: sql`CASE WHEN ${link}::text IS NULL THEN ${pushDeliveries.data} - 'link' ELSE jsonb_set(${pushDeliveries.data}, '{link}', to_jsonb(${link}::text)) END`,
           })
           .where(and(eq(pushDeliveries.notificationId, n.id), eq(pushDeliveries.status, "pending")));
+      }
+    });
+  }
+
+  /**
+   * New words for something already announced (a notice edited after it went
+   * out): events still waiting, inbox rows and pushes not yet sent all change,
+   * nothing is announced again. Only for kinds that never group. Never throws.
+   */
+  async reword(ex: Executor, kind: NotificationKind, sourceId: string, params: Record<string, unknown>): Promise<void> {
+    await guarded(ex, `reword ${kind}`, async (sp) => {
+      await sp
+        .update(notificationEvents)
+        .set({ params })
+        .where(and(eq(notificationEvents.kind, kind), eq(notificationEvents.sourceId, sourceId), eq(notificationEvents.status, "pending")));
+      const def = kindDef(kind)!;
+      const rows = await sp
+        .select({ id: notifications.id, schoolId: notifications.schoolId, firstName: students.firstName })
+        .from(notifications)
+        .leftJoin(students, eq(students.id, notifications.studentId))
+        .where(and(eq(notifications.kind, kind), sql`${notifications.items} @> ${JSON.stringify([{ sourceId }])}::jsonb`));
+      const schoolId = rows[0]?.schoolId;
+      const own = schoolId ? await schoolText(sp, schoolId) : null;
+      for (const part of chunks(rows, INSERT_CHUNK)) {
+        const values = sql.join(
+          part.map((r) => {
+            const text = renderKind(kind, def, { name: r.firstName ?? "", count: 1, labels: [], params }, own);
+            return sql`(${r.id}::uuid, ${text.title}::text, ${text.body}::text)`;
+          }),
+          sql`, `,
+        );
+        await sp.execute(sql`UPDATE notifications AS n SET title = v.title, body = v.body FROM (VALUES ${values}) AS v(id, title, body) WHERE n.id = v.id`);
+        await sp.execute(sql`UPDATE push_deliveries AS d SET title = v.title, body = v.body FROM (VALUES ${values}) AS v(id, title, body) WHERE d.notification_id = v.id AND d.status = 'pending'`);
       }
     });
   }
@@ -391,27 +431,33 @@ export class NotificationService {
 
     await updateRows(tx, toUpdate, false);
     if (toInsert.length) {
-      const inserted = await tx
-        .insert(notifications)
-        .values(toInsert)
-        .returning({ id: notifications.id, studentId: notifications.studentId });
-      const idOf = new Map(inserted.map((r) => [r.studentId!, r.id]));
+      const idOf = new Map<string, string>();
+      // In parts: a whole branch at once would pass Postgres's limit on values per query.
+      for (const part of chunks(toInsert, INSERT_CHUNK)) {
+        const inserted = await tx
+          .insert(notifications)
+          .values(part)
+          .returning({ id: notifications.id, studentId: notifications.studentId });
+        for (const r of inserted) idOf.set(r.studentId!, r.id);
+      }
       for (const m of made) if (!m.id) m.id = idOf.get(m.studentId);
     }
 
+    const pushes = made.flatMap((m) =>
+      (usersOf.get(m.studentId) ?? []).map((userId) => ({
+        notificationId: m.id!,
+        userId,
+        studentId: m.studentId,
+        title: m.title,
+        body: m.body,
+        link: m.link,
+      })),
+    );
+    const buzzed = new Set<string>();
     await this.queuePushes(
       tx,
       def.category,
-      made.flatMap((m) =>
-        (usersOf.get(m.studentId) ?? []).map((userId) => ({
-          notificationId: m.id!,
-          userId,
-          studentId: m.studentId,
-          title: m.title,
-          body: m.body,
-          link: m.link,
-        })),
-      ),
+      def.onePushPerLogin ? pushes.filter((p) => !buzzed.has(p.userId) && buzzed.add(p.userId)) : pushes,
     );
     return made.length;
   }
@@ -525,7 +571,7 @@ export class NotificationService {
         }
       }
     }
-    if (inserts.length) await tx.insert(pushDeliveries).values(inserts);
+    for (const part of chunks(inserts, INSERT_CHUNK)) await tx.insert(pushDeliveries).values(part);
   }
 
   /** Sends waiting pushes in batches of 100. Access is checked again here. */

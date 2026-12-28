@@ -19,6 +19,9 @@ export type StoragePurpose = z.infer<typeof storagePurposeSchema>;
 export const UPLOAD_CONTENT_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 export const uploadContentTypeSchema = z.enum(UPLOAD_CONTENT_TYPES);
 
+/** A photo or a PDF. Only a purpose that says so takes a PDF. */
+export const FILE_CONTENT_TYPES = [...UPLOAD_CONTENT_TYPES, "application/pdf"] as const;
+
 /** The largest upload any purpose accepts. Each purpose has its own, lower cap. */
 export const UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
 
@@ -28,6 +31,9 @@ export const uploadRequestSchema = z.object({
   sizeBytes: z.number().int().positive().max(UPLOAD_MAX_BYTES),
 });
 export type UploadRequest = z.infer<typeof uploadRequestSchema>;
+
+export const fileUploadRequestSchema = uploadRequestSchema.extend({ contentType: z.enum(FILE_CONTENT_TYPES) });
+export type FileUploadRequest = z.infer<typeof fileUploadRequestSchema>;
 
 /**
  * One upload link. The client PUTs the file to `url` with exactly `headers`

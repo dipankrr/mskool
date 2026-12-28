@@ -143,6 +143,10 @@ export const schools = pgTable(
     // The language staff WhatsApp parents in, "en" or "bn" (ADR-102).
     parentMessageLanguage: varchar({ length: 2 }).notNull().default("en"),
 
+    // ADR-119: a notice from someone who may write but not publish (a teacher)
+    // waits for a principal. Off by default: it goes straight out.
+    noticeApproval: boolean().notNull().default(false),
+
     isActive: boolean().notNull().default(true),
 
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),

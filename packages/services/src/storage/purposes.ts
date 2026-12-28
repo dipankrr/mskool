@@ -31,6 +31,8 @@ export interface PurposeRules {
   bucket: Bucket;
   /** The largest upload accepted, before processing. */
   maxUploadBytes: number;
+  /** Also takes a PDF, kept as it was uploaded. */
+  pdf?: true;
   /** The first entry is always `display`, the version records point at. */
   variants: [VariantRule, ...VariantRule[]];
 }
@@ -92,6 +94,15 @@ export const PURPOSES: Record<StoragePurpose, PurposeRules> = {
   homework_teacher_file: {
     bucket: "private",
     maxUploadBytes: 8 * MB,
+    variants: [
+      { name: "display", maxWidth: 2000, maxHeight: 2000, encoding: { kind: "auto", quality: 82 } },
+      thumb,
+    ],
+  },
+  notice_file: {
+    bucket: "private",
+    maxUploadBytes: 8 * MB,
+    pdf: true,
     variants: [
       { name: "display", maxWidth: 2000, maxHeight: 2000, encoding: { kind: "auto", quality: 82 } },
       thumb,
