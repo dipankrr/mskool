@@ -38,6 +38,7 @@ export const shellCopyBn: Translation<ShellCopyEn> = {
     dues: "বাকি",
     receipts: "রসিদ",
     ledger: "লেজার",
+    feeReport: "মাসের রিপোর্ট",
     feesCheck: "ফি চেক",
     oldFees: "আগেই দেওয়া ফি",
     feeSetup: "ফি সেটআপ",
