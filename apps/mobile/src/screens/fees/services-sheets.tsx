@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@repo/trpc";
@@ -10,67 +10,83 @@ import { FormSheet } from "../../components/form-sheet";
 import { Notice } from "../../components/notice";
 import { SelectField } from "../../components/select-field";
 import { SwitchRow } from "../../components/switch-row";
+import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
+import { monthNameOf } from "../../lib/fees";
+import { feesSetupCopy } from "../../lib/fees-setup-copy";
 import { todayIso } from "../../lib/format";
 import { parseMoney, sanitizeAmountInput } from "../../lib/money";
 import { trpc } from "../../lib/trpc";
 import type { Tone } from "../../theme/brand-admin";
 import { spacing } from "../../theme/tokens";
+import { StudentPicker, type Picked } from "./student-picker";
 
 type Head = inferRouterOutputs<AppRouter>["fees"]["head"]["list"][number];
-type Year = inferRouterOutputs<AppRouter>["academic"]["year"]["list"][number];
+type Service = inferRouterOutputs<AppRouter>["fees"]["subscription"]["list"][number];
+const words = feesSetupCopy.services;
 export type Done = { tone: Tone; message: string };
 
-/** One student starts a service: what it is, its price, and from when. */
-export function SubscribeSheet({
-  studentId,
+/**
+ * One student starts a service: what it is, its price, and from when. With
+ * `editing`, a running one is changed instead.
+ */
+export function ServiceSheet({
+  student,
+  onPick,
+  editing,
+  session,
   academicYearId,
   organizationId,
   schoolId,
   heads,
-  assignmentId,
-  canGenerate,
+  billed,
   onClose,
   onDone,
 }: {
-  studentId: string;
+  /** Without one yet, the sheet asks who it is for first. */
+  student: Picked | null;
+  onPick?: (student: Picked) => void;
+  editing?: Service;
+  session: { startDate: string; endDate: string };
   academicYearId: string;
   organizationId: string;
   schoolId: string;
   heads: Head[];
-  assignmentId: string | null;
-  canGenerate: boolean;
+  /** Has a fee record this session, so the service becomes dues at once. */
+  billed: boolean;
   onClose: () => void;
   onDone: (done: Done | null) => void;
 }) {
-  const [feeHeadId, setFeeHeadId] = useState<string | null>(null);
-  const [serviceDetail, setServiceDetail] = useState("");
-  const [monthlyAmount, setMonthlyAmount] = useState("");
-  const [annualAmount, setAnnualAmount] = useState("");
-  const [subscribedFrom, setSubscribedFrom] = useState(todayIso());
-  const [hasEnd, setHasEnd] = useState(false);
-  const [subscribedTo, setSubscribedTo] = useState(todayIso());
+  const [feeHeadId, setFeeHeadId] = useState<string | null>(editing?.feeHeadId ?? null);
+  const [serviceDetail, setServiceDetail] = useState(editing?.serviceDetail ?? "");
+  const [monthlyAmount, setMonthlyAmount] = useState(editing ? editing.monthlyAmount.replace(/\.00$/, "") : "");
+  const [subscribedFrom, setSubscribedFrom] = useState(editing?.subscribedFrom ?? todayIso());
+  const [hasEnd, setHasEnd] = useState(Boolean(editing?.subscribedTo));
+  const [subscribedTo, setSubscribedTo] = useState(editing?.subscribedTo ?? todayIso());
+  const months = useMemo(() => (editing ? changeMonths(editing.subscribedFrom, session) : []), [editing, session]);
+  const [changeFrom, setChangeFrom] = useState(() => {
+    const now = todayIso().slice(0, 7);
+    return months.includes(now) ? now : (months.at(-1) ?? now);
+  });
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
   const create = trpc.fees.subscription.create.useMutation();
-  const generate = trpc.fees.assignment.generateInstallments.useMutation();
+  const update = trpc.fees.subscription.update.useMutation();
   const utils = trpc.useUtils();
 
-  const pending = create.isPending || generate.isPending;
+  const pending = create.isPending || update.isPending;
   const headName = heads.find((head) => head.id === feeHeadId)?.name ?? null;
   const monthly = parseMoney(monthlyAmount);
-  const annual = parseMoney(annualAmount);
+  const detail = serviceDetail.trim() || null;
+  // Past months keep what they were billed, so ask from when only if something they show changes.
+  const asksWhen = Boolean(editing) && billed && ((monthly !== null && monthly !== parseMoney(editing!.monthlyAmount)) || detail !== (editing!.serviceDetail ?? null));
 
   const headError =
     submitted && !feeHeadId ? copy.fees.setup.services.headRequired : undefined;
   const monthlyError =
     submitted && (monthly === null || monthly <= 0n)
-      ? copy.fees.setup.services.amountError
-      : undefined;
-  const annualError =
-    submitted && (annual === null || annual <= 0n)
       ? copy.fees.setup.services.amountError
       : undefined;
   const dateError =
@@ -81,50 +97,19 @@ export function SubscribeSheet({
   const submit = async () => {
     setSubmitted(true);
     setError(null);
-    if (!feeHeadId) return;
+    if (!feeHeadId || !student) return;
     if (monthly === null || monthly <= 0n) return;
-    if (annual === null || annual <= 0n) return;
     if (hasEnd && subscribedTo < subscribedFrom) return;
 
     try {
-      await create.mutateAsync({
-        organizationId,
-        schoolId,
-        data: {
-          studentId,
-          academicYearId,
-          feeHeadId,
-          serviceDetail:
-            serviceDetail.trim().length > 0 ? serviceDetail.trim() : null,
-          monthlyAmount,
-          annualAmount,
-          subscribedFrom,
-          subscribedTo: hasEnd ? subscribedTo : null,
-        },
-      });
-
-      let done: Done = {
-        tone: "positive",
-        message: copy.fees.setup.services.subscribedNotBilled,
-      };
-
-      if (assignmentId && canGenerate) {
-        try {
-          await generate.mutateAsync({
-            organizationId,
-            schoolId,
-            id: assignmentId,
-          });
-          done = {
-            tone: "positive",
-            message: copy.fees.setup.services.subscribedBilled,
-          };
-        } catch {
-          done = {
-            tone: "caution",
-            message: copy.fees.setup.services.subscribedGenerateFailed,
-          };
-        }
+      const at = { organizationId, schoolId };
+      const data = { serviceDetail: detail, monthlyAmount, subscribedFrom, subscribedTo: hasEnd ? subscribedTo : null };
+      let done: Done = { tone: "positive", message: billed ? copy.fees.setup.services.subscribedBilled : copy.fees.setup.services.subscribedNotBilled };
+      if (editing) {
+        const { stayed } = await update.mutateAsync({ ...at, id: editing.id, data: { ...data, changeFrom } });
+        done = { tone: "positive", message: stayed ? `${words.changed} ${words.stayed(stayed)}` : words.changed };
+      } else {
+        await create.mutateAsync({ ...at, data: { ...data, studentId: student.id, academicYearId, feeHeadId } });
       }
 
       await Promise.all([
@@ -140,15 +125,22 @@ export function SubscribeSheet({
     }
   };
 
+  if (!student)
+    return (
+      <FormSheet title={words.pickTitle} onClose={onClose} testIDPrefix="fee-subscribe-sheet" footer={null}>
+        <StudentPicker scope={{ organizationId, schoolId, academicYearId }} onPick={(next) => onPick?.(next)} />
+      </FormSheet>
+    );
+
   return (
     <FormSheet
-      title={copy.fees.setup.services.subscriptionSheetTitle}
+      title={editing ? words.editTitle : copy.fees.setup.services.subscriptionSheetTitle}
       onClose={onClose}
       testIDPrefix="fee-subscribe-sheet"
       footer={
         <View style={styles.sheetFooter}>
           <CapsuleButton
-            title={copy.fees.setup.services.subscribe}
+            title={editing ? words.save : copy.fees.setup.services.subscribe}
             icon="check"
             size="compact"
             loading={pending}
@@ -158,7 +150,8 @@ export function SubscribeSheet({
         </View>
       }
     >
-      {heads.length === 0 ? (
+      <ThemedText variant="name">{editing && headName ? `${student.name} · ${headName}` : student.name}</ThemedText>
+      {!editing && heads.length === 0 ? (
         <Notice
           tone="caution"
           message={copy.fees.setup.services.headEmpty}
@@ -166,6 +159,7 @@ export function SubscribeSheet({
         />
       ) : null}
 
+      {editing ? null : (
       <SelectField
         label={copy.fees.setup.services.headLabel}
         valueLabel={headName}
@@ -176,6 +170,7 @@ export function SubscribeSheet({
         error={headError}
         testID="fee-subscribe-head"
       />
+      )}
 
       <FormField
         label={copy.fees.setup.services.detailLabel}
@@ -197,16 +192,20 @@ export function SubscribeSheet({
         testID="fee-subscribe-monthly"
       />
 
-      <FormField
-        label={copy.fees.setup.services.annualAmountLabel}
-        value={annualAmount}
-        onChangeText={(next) => setAnnualAmount(sanitizeAmountInput(next))}
-        placeholder="18000"
-        keyboardType="decimal-pad"
-        error={annualError}
-        maxLength={10}
-        testID="fee-subscribe-annual"
-      />
+      {asksWhen ? (
+        <View style={styles.when}>
+          <SelectField
+            label={words.changeFrom}
+            valueLabel={monthNameOf(changeFrom)}
+            placeholder={words.changeFrom}
+            options={months.map((month) => ({ id: month, label: monthNameOf(month) }))}
+            currentId={changeFrom}
+            onSelect={setChangeFrom}
+            testID="fee-subscribe-change-from"
+          />
+          <ThemedText variant="meta">{words.changeHelp}</ThemedText>
+        </View>
+      ) : null}
 
       <DateField
         label={copy.fees.setup.services.fromLabel}
@@ -245,152 +244,23 @@ export function SubscribeSheet({
   );
 }
 
-export function OpeningSheet({
-  studentId,
-  academicYearId,
-  organizationId,
-  schoolId,
-  originYears,
-  onClose,
-  onDone,
-}: {
-  studentId: string;
-  academicYearId: string;
-  organizationId: string;
-  schoolId: string;
-  originYears: Year[];
-  onClose: () => void;
-  onDone: (done: Done | null) => void;
-}) {
-  const [originId, setOriginId] = useState<string | null>(null);
-  const [amount, setAmount] = useState("");
-  const [description, setDescription] = useState("");
-  const [submitted, setSubmitted] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-
-  const record = trpc.fees.ledger.recordOpeningBalance.useMutation();
-  const utils = trpc.useUtils();
-
-  const parsed = parseMoney(amount);
-  const originName =
-    originYears.find((year) => year.id === originId)?.name ?? null;
-
-  const originError =
-    submitted && !originId
-      ? copy.fees.setup.services.originRequired
-      : undefined;
-  const amountError =
-    submitted && (parsed === null || parsed <= 0n)
-      ? copy.fees.setup.services.openingAmountError
-      : undefined;
-
-  const submit = async () => {
-    setSubmitted(true);
-    setError(null);
-    if (!originId) return;
-    if (parsed === null || parsed <= 0n) return;
-
-    try {
-      await record.mutateAsync({
-        organizationId,
-        schoolId,
-        data: {
-          studentId,
-          academicYearId,
-          originAcademicYearId: originId,
-          amount,
-          description:
-            description.trim().length > 0 ? description.trim() : null,
-        },
-      });
-      await Promise.all([
-        utils.fees.ledger.listOpeningBalances.invalidate(),
-        utils.fees.ledger.list.invalidate(),
-        utils.fees.matrix.list.invalidate(),
-        utils.fees.matrix.cell.invalidate(),
-        utils.fees.installment.dues.invalidate(),
-        utils.fees.dashboard.invalidate(),
-      ]);
-      onDone({
-        tone: "positive",
-        message: copy.fees.setup.services.recorded,
-      });
-    } catch (cause) {
-      setError(cause);
-    }
-  };
-
-  return (
-    <FormSheet
-      title={copy.fees.setup.services.openingSheetTitle}
-      onClose={onClose}
-      testIDPrefix="fee-opening-sheet"
-      footer={
-        <View style={styles.sheetFooter}>
-          <CapsuleButton
-            title={copy.fees.setup.services.recordBalance}
-            icon="check"
-            size="compact"
-            loading={record.isPending}
-            onPress={() => void submit()}
-            testID="fee-opening-save"
-          />
-        </View>
-      }
-    >
-      {originYears.length === 0 ? (
-        <Notice
-          tone="caution"
-          message={copy.fees.setup.services.originNone}
-          testID="fee-opening-no-origin"
-        />
-      ) : null}
-
-      <SelectField
-        label={copy.fees.setup.services.originLabel}
-        valueLabel={originName}
-        placeholder={copy.fees.setup.services.originPlaceholder}
-        options={originYears.map((year) => ({
-          id: year.id,
-          label: year.name,
-        }))}
-        currentId={originId ?? ""}
-        onSelect={setOriginId}
-        error={originError}
-        testID="fee-opening-origin"
-      />
-
-      <FormField
-        label={copy.fees.setup.services.amountLabel}
-        value={amount}
-        onChangeText={(next) => setAmount(sanitizeAmountInput(next))}
-        placeholder="12000"
-        keyboardType="decimal-pad"
-        error={amountError}
-        maxLength={10}
-        testID="fee-opening-amount"
-      />
-
-      <FormField
-        label={copy.fees.setup.services.descriptionLabel}
-        value={description}
-        onChangeText={setDescription}
-        placeholder={copy.fees.setup.services.descriptionPlaceholder}
-        maxLength={255}
-        testID="fee-opening-description"
-      />
-
-      {error ? (
-        <Notice
-          tone="critical"
-          message={toFriendlyError(error).message}
-          testID="fee-opening-error"
-        />
-      ) : null}
-    </FormSheet>
-  );
+/** Months a change can start in: from the service's first month to next month, inside the session. */
+function changeMonths(from: string, session: { startDate: string; endDate: string }): string[] {
+  const first = (from > session.startDate ? from : session.startDate).slice(0, 7);
+  const [y, m] = todayIso().split("-").map(Number) as [number, number];
+  const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+  const last = [next, session.endDate.slice(0, 7)].sort()[0]!;
+  const out: string[] = [];
+  let [year, month] = first.split("-").map(Number) as [number, number];
+  for (let key = first; key <= last; key = `${year}-${String(month).padStart(2, "0")}`) {
+    out.push(key);
+    month += 1;
+    if (month > 12) [year, month] = [year + 1, 1];
+  }
+  return out.length ? out : [first];
 }
 
 const styles = StyleSheet.create({
+  when: { gap: 6 },
   sheetFooter: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: spacing.sm },
 });

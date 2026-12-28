@@ -4,14 +4,14 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { ThemedText } from "../../../components/themed-text";
 import { feesBooksCopy } from "../../../lib/fees-books-copy";
 import { paymentModeLabel } from "../../../lib/fees";
-import { formatLongWeekday, formatReadableDate } from "../../../lib/format";
+import { formatReadableDate } from "../../../lib/format";
 import { formatMoney, isPositiveMoney } from "../../../lib/money";
 import { colors } from "../../../theme/brand-admin";
 import { fontFamily, fontSize, spacing } from "../../../theme/tokens";
 import { StudentFace } from "../../students/list/student-face";
 import type { FeePaymentDay, FeePaymentListRow } from "../types";
 import { dayTotal, hueOf, money, tileOf, waysOf, type Tab } from "./figures";
-import { cardStyle, DateTile, MoneyTile, ReceiptChip } from "./ui";
+import { cardStyle, DateTile, dayBar, MoneyTile, ReceiptChip } from "./ui";
 
 const words = feesBooksCopy.payments;
 const TILE = { all: "in", cleared: "in", pending: "added", undone: "none" } as const;
@@ -41,12 +41,14 @@ export const PaymentDay = memo(function PaymentDay({
   const tile = tileOf(days, tab, lateFees);
   return (
     <View style={cardStyle} testID={`fee-payments-day-${date}`}>
-      <View style={styles.head} accessible accessibilityRole="header">
-        <DateTile date={date} />
+      <View style={[dayBar, styles.head]} accessible accessibilityRole="header">
+        <DateTile date={date} plain />
         <View style={styles.grow}>
-          <ThemedText variant="name" numberOfLines={1} maxFontSizeMultiplier={1.3}>
-            {today ? feesBooksCopy.today : formatLongWeekday(date).split(",")[0]}
-          </ThemedText>
+          {today ? (
+            <ThemedText variant="name" numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              {feesBooksCopy.today}
+            </ThemedText>
+          ) : null}
           {ways.length ? (
             <View style={styles.ways}>
               {ways.map(({ way, amount }) => (
@@ -61,7 +63,7 @@ export const PaymentDay = memo(function PaymentDay({
             </View>
           ) : null}
         </View>
-        <MoneyTile tone={TILE[tile]} big testID={`fee-payments-day-total-${date}`}>
+        <MoneyTile tone={TILE[tile]} big plain testID={`fee-payments-day-total-${date}`}>
           {formatMoney(money(dayTotal(days, tile, lateFees)))}
         </MoneyTile>
       </View>
@@ -89,7 +91,7 @@ function Row({ row, onOpen }: { row: FeePaymentListRow; onOpen: (id: string) => 
       style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
       testID={`fee-payment-row-${row.id}`}
     >
-      <StudentFace id={row.studentId} name={row.studentName} photo={null} size={38} />
+      <StudentFace id={row.studentId} name={row.studentName} photo={row.photo} size={38} />
       <View style={styles.grow}>
         <ThemedText variant="name" numberOfLines={1} maxFontSizeMultiplier={1.4}>
           {row.studentName}

@@ -91,6 +91,14 @@ export function FeeStructureScreen() {
   const hasFresh = rows.some((line) => line.whoPays === "new_students");
   const grid = useMemo(() => monthGrid(rows, fresh), [rows, fresh]);
   const usual = useMemo(() => usualOf(grid), [grid]);
+  /** Each month, and why it differs from a usual one. */
+  const months = grid.map((month) => {
+    if (!usual || month.total === usual.total) return { month, note: null };
+    const why = oddFees(month, usual);
+    const names = (list: typeof rows) => list.map((line) => headName(line.feeHeadId)).join(", ");
+    return { month, note: why.added.length ? words.plus(names(why.added)) : why.missing.length ? words.less(names(rows.filter((line) => why.missing.includes(line.id)))) : words.other };
+  });
+  const reasons = [...months.reduce((map, { month, note }) => (note ? map.set(note, [...(map.get(note) ?? []), month.key]) : map), new Map<string, string[]>())];
 
   const plain = (body: ReactNode) => (
     <ScreenFrame title={copy.fees.setup.structure.title} backAccessibilityLabel={copy.common.back} titleTestID="fee-structure-title">
@@ -303,7 +311,7 @@ export function FeeStructureScreen() {
       ) : null}
 
       <Heading>{words.fees}</Heading>
-      {lines.data ? fees : lines.isError ? <Failed error={lines.error} retry={() => void lines.refetch()} testID="fee-structure-lines-error" /> : <Skeleton height={200} style={styles.side} />}
+      {lines.data ? fees : lines.isError ? <Failed error={lines.error} retry={() => void lines.refetch()} testID="fee-structure-lines-error" /> : <Skeleton width="auto" height={200} style={styles.side} />}
 
       {grid.length ? (
         <>
@@ -324,35 +332,41 @@ export function FeeStructureScreen() {
           >
             {words.months}
           </Heading>
-          <View style={[cardStyle, styles.grid]}>
-            {grid.map((month) => {
-              const odd = usual !== null && month.total !== usual.total;
-              const why = odd ? oddFees(month, usual) : { added: [], missing: [] };
-              const names = (list: typeof rows) => list.map((line) => headName(line.feeHeadId)).join(", ");
-              const note = !odd ? null : why.added.length ? words.plus(names(why.added)) : why.missing.length ? words.less(names(rows.filter((line) => why.missing.includes(line.id)))) : words.other;
-              return (
-                <Pressable
-                  key={month.key}
-                  accessibilityRole="button"
-                  accessibilityLabel={[monthNameOf(month.key), formatMoney(money(month.total)), note].filter(Boolean).join(", ")}
-                  onPress={() => setOpen({ kind: "month", month: month.key })}
-                  style={({ pressed }) => [styles.month, odd ? styles.monthOdd : null, pressed ? styles.dim : null]}
-                  testID={`fee-structure-month-${month.key}`}
-                >
-                  <ThemedText variant="meta" color={odd ? colors.blueTile.fg : colors.muted} maxFontSizeMultiplier={1.2}>
-                    {monthShortOf(month.key)}
-                  </ThemedText>
-                  <ThemedText numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.2} color={odd ? colors.ink : colors.muted} style={[styles.monthSum, odd ? styles.strong : null]}>
-                    {formatMoney(money(month.total))}
-                  </ThemedText>
-                  {note ? (
-                    <ThemedText variant="meta" color={colors.blueTile.fg} numberOfLines={2} maxFontSizeMultiplier={1.1} style={styles.monthNote}>
-                      {note}
+          <View style={cardStyle}>
+            <View style={styles.grid}>
+              {months.map(({ month, note }) => {
+                const tint = note ? colors.waiting : colors.blueTile;
+                return (
+                  <Pressable
+                    key={month.key}
+                    accessibilityRole="button"
+                    accessibilityLabel={[monthNameOf(month.key), formatMoney(money(month.total)), note].filter(Boolean).join(", ")}
+                    onPress={() => setOpen({ kind: "month", month: month.key })}
+                    style={({ pressed }) => [styles.month, pressed ? styles.dim : null]}
+                    testID={`fee-structure-month-${month.key}`}
+                  >
+                    <View style={[styles.monthTop, { backgroundColor: tint.bg }]}>
+                      <ThemedText color={tint.fg} numberOfLines={1} maxFontSizeMultiplier={1.2} style={styles.monthName}>
+                        {monthShortOf(month.key)}
+                      </ThemedText>
+                    </View>
+                    <ThemedText numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.2} color={month.total === 0n ? colors.muted : colors.ink} style={styles.monthSum}>
+                      {formatMoney(money(month.total))}
                     </ThemedText>
-                  ) : null}
-                </Pressable>
-              );
-            })}
+                  </Pressable>
+                );
+              })}
+            </View>
+            {reasons.map(([note, keys]) => (
+              <View key={note} style={[styles.reason, styles.divider]}>
+                <ThemedText variant="meta" color={colors.waiting.fg} style={styles.reasonMonths}>
+                  {keys.map(monthShortOf).join(", ")}
+                </ThemedText>
+                <ThemedText variant="meta" style={styles.grow}>
+                  {note}
+                </ThemedText>
+              </View>
+            ))}
           </View>
         </>
       ) : null}
@@ -385,7 +399,7 @@ export function FeeStructureScreen() {
       ) : rules.isError ? (
         <Failed error={rules.error} retry={() => void rules.refetch()} testID="fee-structure-rules-error" />
       ) : (
-        <Skeleton height={90} style={styles.side} />
+        <Skeleton width="auto" height={90} style={styles.side} />
       )}
     </View>
   );
@@ -588,14 +602,16 @@ const styles = StyleSheet.create({
   totals: { gap: 6, paddingVertical: spacing.md, paddingLeft: spacing.lg, paddingRight: spacing.md, borderTopWidth: 1, borderTopColor: colors.ink },
   total: { minHeight: 32, flexDirection: "row", alignItems: "center", gap: spacing.md },
   swap: { flexDirection: "row", padding: 3, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.cardLine, backgroundColor: colors.surface },
-  swapPart: { minHeight: 32, justifyContent: "center", paddingHorizontal: spacing.md, borderRadius: 9 },
+  swapPart: { minHeight: 28, justifyContent: "center", paddingHorizontal: spacing.md, borderRadius: 9 },
   swapOn: { backgroundColor: colors.accent },
-  grid: { flexDirection: "row", flexWrap: "wrap", padding: 6 },
-  month: { width: "33.33%", minHeight: 62, paddingVertical: spacing.sm, paddingHorizontal: 10, borderRadius: radius.sm },
-  monthOdd: { backgroundColor: colors.blueTile.bg },
-  monthSum: { fontSize: fontSize.callout, fontFamily: fontFamily.medium, fontVariant: ["tabular-nums"] },
-  strong: { fontFamily: fontFamily.semibold },
-  monthNote: { fontSize: fontSize.fine, lineHeight: 15 },
+  /* Four a row, like a wall calendar. */
+  grid: { flexDirection: "row", flexWrap: "wrap", padding: spacing.sm },
+  month: { width: "25%", padding: 4 },
+  monthTop: { alignItems: "center", paddingVertical: 3, borderTopLeftRadius: 9, borderTopRightRadius: 9 },
+  monthName: { fontSize: fontSize.caption, lineHeight: 17, fontFamily: fontFamily.semibold },
+  monthSum: { paddingVertical: 9, paddingHorizontal: 4, textAlign: "center", fontSize: fontSize.small, fontFamily: fontFamily.semibold, fontVariant: ["tabular-nums"], borderWidth: 1, borderTopWidth: 0, borderColor: colors.cardLine, borderBottomLeftRadius: 9, borderBottomRightRadius: 9 },
+  reason: { flexDirection: "row", gap: spacing.md, paddingVertical: 10, paddingHorizontal: spacing.lg },
+  reasonMonths: { minWidth: 46, maxWidth: "45%", fontFamily: fontFamily.semibold },
   sheetRow: { paddingHorizontal: spacing.xl },
   sheetText: { paddingVertical: spacing.md, paddingHorizontal: spacing.xl },
 });

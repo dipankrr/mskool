@@ -100,7 +100,7 @@ export function WaitingSheet({
       {rows.map((row, index) => (
         <View key={row.id} style={index ? styles.line : null} testID={`fee-payments-waiting-${row.id}`}>
           <Pressable accessibilityRole="button" accessibilityHint={feesBooksCopy.payments.opens} onPress={() => onOpen(row.id)} style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}>
-            <StudentFace id={row.studentId} name={row.studentName} photo={null} size={38} />
+            <StudentFace id={row.studentId} name={row.studentName} photo={row.photo} size={38} />
             <View style={styles.grow}>
               <ThemedText variant="name" numberOfLines={1} maxFontSizeMultiplier={1.3}>
                 {row.studentName}

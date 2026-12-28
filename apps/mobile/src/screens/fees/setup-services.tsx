@@ -18,17 +18,17 @@ import { useSessionOpen } from "../../hooks/use-session-open";
 import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
-import { feesCopy } from "../../lib/fees-copy";
 import { feesSetupCopy } from "../../lib/fees-setup-copy";
 import { formatReadableDate, todayIso } from "../../lib/format";
-import { formatMoney, isPositiveMoney, sumMoney } from "../../lib/money";
+import { formatMoney, sumMoney } from "../../lib/money";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, radius, spacing } from "../../theme/tokens";
 import { StudentFace } from "../students/list/student-face";
-import { BookPage, cardStyle, Finder, MoneyTile } from "./books/ui";
-import { OpeningSheet, SubscribeSheet, type Done } from "./services-sheets";
+import { BookPage, cardStyle, Finder, MoneyTile, TopPill } from "./books/ui";
+import { ServiceSheet, type Done } from "./services-sheets";
 import { CardAction, GroupHead } from "./setup-parts";
+import { useStudentSearch, type Picked } from "./student-picker";
 import type { FeeSetupDesk } from "./types";
 
 const words = feesSetupCopy.services;
@@ -39,7 +39,7 @@ const TINTS = [colors.blueTile, colors.entry.off, colors.entry.in, colors.entry.
 
 /**
  * Who uses transport, hostel and the other optional fees, by service and route,
- * and one student's services with what they still owe from an earlier session
+ * and one student's services
  * (`docs/design/mobile/prototype/fees-more-screens.html`).
  */
 export function FeeServicesScreen() {
@@ -65,19 +65,41 @@ export function FeeServicesScreen() {
   if (!academicYear) return plain(<EmptyState icon="calendar" title={copy.fees.ledger.noYearTitle} message={copy.fees.ledger.noYearBody} testID="fee-services-no-year" />);
 
   const scope = { organizationId, schoolId, academicYearId: academicYear.id };
-  return studentId ? <OneStudent scope={scope} studentId={studentId} name={studentName || copy.fees.collect.studentFallback} /> : <Everyone scope={scope} />;
+  const session = { startDate: academicYear.startDate, endDate: academicYear.endDate };
+  return studentId ? <OneStudent scope={scope} session={session} studentId={studentId} name={studentName || copy.fees.collect.studentFallback} /> : <Everyone scope={scope} session={session} />;
 }
 
 type Scope = { organizationId: string; schoolId: string; academicYearId: string };
+type Session = { startDate: string; endDate: string };
 
-function Everyone({ scope }: { scope: Scope }) {
+/** What the add and edit sheets need, and whether this person may use them. */
+function useServiceSetup(scope: Scope, studentId: string | null) {
+  const { has } = usePermissions();
+  const sessionOpen = useSessionOpen();
+  const canRead = has("fee_head:read");
+  const heads = trpc.fees.head.list.useQuery({ organizationId: scope.organizationId, schoolId: scope.schoolId }, { enabled: canRead, staleTime: 5 * 60_000 });
+  const record = trpc.fees.assignment.byStudent.useQuery({ ...scope, studentId: studentId ?? "" }, { enabled: Boolean(studentId) && has("student_fee_assignment:read"), staleTime: 30_000 });
+  return {
+    heads: heads.data ?? [],
+    optional: (heads.data ?? []).filter((row) => row.category === "optional"),
+    billed: Boolean(record.data),
+    canCreate: has("fee_structure:create") && sessionOpen && canRead,
+    canUpdate: has("fee_structure:update") && sessionOpen,
+  };
+}
+
+function Everyone({ scope, session }: { scope: Scope; session: Session }) {
+  const [adding, setAdding] = useState<Picked | "pick" | null>(null);
+  const picked = adding !== null && adding !== "pick" ? adding : null;
+  const [notice, setNotice] = useState<Done | null>(null);
+  const setup = useServiceSetup(scope, picked?.id ?? null);
   const [typed, setTyped] = useState("");
   const search = useDebounced(typed.trim(), 300);
   const [only, setOnly] = useState<string | null>(null);
   const today = todayIso();
 
   const desk = trpc.fees.dashboard.setupDesk.useQuery(scope, { staleTime: 30_000 });
-  const found = trpc.student.list.useQuery({ organizationId: scope.organizationId, schoolId: scope.schoolId, q: search }, { enabled: search.length > 1, staleTime: 30_000 });
+  const { query: found, rows: foundRows } = useStudentSearch(scope, search);
 
   // A service that has ended stays on the student's own page.
   const live = useMemo(() => (desk.data?.services ?? []).filter((row) => !row.subscribedTo || row.subscribedTo >= today), [desk.data, today]);
@@ -109,17 +131,24 @@ function Everyone({ scope }: { scope: Scope }) {
   }, [shown]);
   const shownIds = new Set(shown.map((row) => row.studentId));
   const using = new Set(live.map((row) => row.studentId));
-  const others = search.length > 1 ? (found.data ?? []).filter((row) => !shownIds.has(row.id)) : [];
+  const others = foundRows.filter((row) => !shownIds.has(row.id));
   // Started already: what this month's bills carry.
   const monthly = sumMoney(live.filter((row) => row.subscribedFrom <= today).map((row) => row.monthlyAmount));
 
   const open = (id: string, name: string) => router.push({ pathname: "/fees/setup/services", params: { studentId: id, studentName: name } });
 
   return (
+    <>
     <BookPage
       title={words.title}
+      actions={setup.canCreate ? <TopPill icon="add" label={words.addShort} say={words.addSay} onPress={() => setAdding("pick")} testID="fee-services-add" /> : undefined}
       head={
         <>
+          {notice ? (
+            <View style={styles.told}>
+              <Notice tone={notice.tone} message={notice.message} testID="fee-services-notice" />
+            </View>
+          ) : null}
           {desk.data && live.length ? (
             <View style={[cardStyle, styles.top]}>
               <ThemedText variant="meta">{words.monthly}</ThemedText>
@@ -176,6 +205,7 @@ function Everyone({ scope }: { scope: Scope }) {
               key={row.id}
               id={row.studentId}
               name={row.studentName}
+              photo={row.photo}
               meta={[
                 [row.className, row.sectionName].filter(Boolean).join(" "),
                 row.subscribedFrom > today ? words.starts(formatReadableDate(row.subscribedFrom)) : row.subscribedTo ? words.ends(formatReadableDate(row.subscribedTo)) : null,
@@ -198,10 +228,9 @@ function Everyone({ scope }: { scope: Scope }) {
             <ThemedText variant="name" style={styles.othersHead}>
               {words.others}
             </ThemedText>
-            {others.map((row) => {
-              const name = [row.firstName, row.middleName, row.lastName].filter(Boolean).join(" ");
-              return <PersonLine key={row.id} id={row.id} name={name} meta={[row.admissionNumber, using.has(row.id) ? null : words.noService].filter(Boolean).join(" · ")} onPress={() => open(row.id, name)} />;
-            })}
+            {others.map((row) => (
+              <PersonLine key={row.id} id={row.id} name={row.name} photo={row.photo} meta={[row.meta, using.has(row.id) ? null : words.noService].filter(Boolean).join(" · ")} onPress={() => open(row.id, row.name)} />
+            ))}
           </View>
         ) : null
       }
@@ -209,13 +238,29 @@ function Everyone({ scope }: { scope: Scope }) {
       refreshing={desk.isRefetching}
       testID="fee-services"
     />
+      {adding ? (
+        <ServiceSheet
+          {...scope}
+          session={session}
+          student={picked}
+          onPick={setAdding}
+          heads={setup.optional}
+          billed={setup.billed}
+          onClose={() => setAdding(null)}
+          onDone={(result) => {
+            setAdding(null);
+            if (result && picked) setNotice({ ...result, message: `${picked.name}: ${result.message}` });
+          }}
+        />
+      ) : null}
+    </>
   );
 }
 
-function PersonLine({ id, name, meta, amount, onPress }: { id: string; name: string; meta: string; amount?: string; onPress: () => void }) {
+function PersonLine({ id, name, photo, meta, amount, onPress }: { id: string; name: string; photo: Service["photo"]; meta: string; amount?: string; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={[name, meta, amount ? `${amount} ${words.perMonth}` : null].filter(Boolean).join(", ")} onPress={onPress} style={({ pressed }) => [styles.row, styles.divider, pressed ? styles.pressed : null]} testID={`fee-services-student-${id}`}>
-      <StudentFace id={id} name={name} photo={null} size={38} />
+      <StudentFace id={id} name={name} photo={photo} size={38} />
       <View style={styles.grow}>
         <ThemedText variant="name" numberOfLines={1} maxFontSizeMultiplier={1.4}>
           {name}
@@ -232,29 +277,28 @@ function PersonLine({ id, name, meta, amount, onPress }: { id: string; name: str
   );
 }
 
-function OneStudent({ scope, studentId, name }: { scope: Scope; studentId: string; name: string }) {
-  const { organizationId, schoolId, academicYearId } = scope;
+function OneStudent({ scope, session, studentId, name }: { scope: Scope; session: Session; studentId: string; name: string }) {
+  const { organizationId, schoolId } = scope;
   const { has } = usePermissions();
   const sessionOpen = useSessionOpen();
-  const canCreate = has("fee_structure:create") && sessionOpen;
-  const canUpdate = has("fee_structure:update") && sessionOpen;
-  const canReadHeads = has("fee_head:read");
-  const [sheet, setSheet] = useState<"subscribe" | "opening" | null>(null);
+  const { heads, optional, billed, canCreate, canUpdate } = useServiceSetup(scope, studentId);
+  /** The service being changed, or "new". */
+  const [sheet, setSheet] = useState<string | null>(null);
   const [notice, setNotice] = useState<Done | null>(null);
   const today = todayIso();
 
   const branch = { organizationId, schoolId };
   const services = trpc.fees.subscription.list.useQuery({ ...scope, includeHistory: true, studentId }, { staleTime: 30_000 });
-  const openings = trpc.fees.ledger.listOpeningBalances.useQuery({ ...scope, studentId }, { staleTime: 30_000 });
-  const heads = trpc.fees.head.list.useQuery(branch, { enabled: canReadHeads, staleTime: 5 * 60_000 });
-  const years = trpc.academic.year.list.useQuery(branch, { staleTime: 5 * 60_000 });
-  const assignment = trpc.fees.assignment.byStudent.useQuery({ ...scope, studentId }, { enabled: has("student_fee_assignment:read"), staleTime: 30_000 });
   const cancel = trpc.fees.subscription.cancel.useMutation();
   const utils = trpc.useUtils();
 
   const running = (row: { status: string; subscribedTo: string | null }) => row.status === "active" && (!row.subscribedTo || row.subscribedTo >= today);
   const rows = [...(services.data ?? [])].sort((a, b) => Number(running(b)) - Number(running(a)) || b.subscribedFrom.localeCompare(a.subscribedFrom));
-  const headName = (id: string) => heads.data?.find((row) => row.id === id)?.name ?? copy.fees.setup.structure.headUnknown;
+  const headName = (id: string) => heads.find((row) => row.id === id)?.name ?? copy.fees.setup.structure.headUnknown;
+
+  /** Kept when a price is changed, for the months billed at it. */
+  const replaced = (row: (typeof rows)[number]) => row.status === "cancelled" && rows.some((other) => other.status === "active" && other.feeHeadId === row.feeHeadId && other.subscribedFrom === row.subscribedFrom);
+  const editing = rows.find((row) => row.id === sheet);
 
   const stop = (id: string) => {
     Alert.alert(copy.fees.setup.services.cancelTitle, copy.fees.setup.services.cancelBody, [
@@ -319,57 +363,25 @@ function OneStudent({ scope, studentId, name }: { scope: Scope; studentId: strin
               {row.serviceDetail ? <ThemedText variant="meta">{row.serviceDetail}</ThemedText> : null}
               <View style={styles.pairLine}>
                 <View style={styles.grow}>
-                  {isPositiveMoney(row.annualAmount) ? <ThemedText variant="meta">{words.yearly(formatMoney(row.annualAmount))}</ThemedText> : null}
                   <ThemedText variant="meta">
                     {row.subscribedTo ? words.fromTo(formatReadableDate(row.subscribedFrom), formatReadableDate(row.subscribedTo)) : row.subscribedFrom > today ? words.starts(formatReadableDate(row.subscribedFrom)) : words.from(formatReadableDate(row.subscribedFrom))}
                   </ThemedText>
                 </View>
                 {!on ? (
                   <ThemedText variant="chip" color={colors.muted}>
-                    {words.stopped}
+                    {replaced(row) ? words.earlier : words.stopped}
                   </ThemedText>
                 ) : canUpdate ? (
-                  <CapsuleButton title={words.stop} variant="destructive" size="mini" disabled={cancel.isPending} onPress={() => stop(row.id)} testID={`fee-services-cancel-${row.id}`} />
+                  <>
+                    <CapsuleButton title={words.edit} variant="secondary" size="mini" onPress={() => setSheet(row.id)} testID={`fee-services-edit-${row.id}`} />
+                    <CapsuleButton title={words.stop} variant="destructive" size="mini" disabled={cancel.isPending} onPress={() => stop(row.id)} testID={`fee-services-cancel-${row.id}`} />
+                  </>
                 ) : null}
               </View>
             </View>
           );
         })}
-        {canCreate && canReadHeads ? <CardAction label={words.add} onPress={() => setSheet("subscribe")} testID="fee-services-add-subscription" /> : null}
-      </View>
-
-      <View style={cardStyle}>
-        <GroupHead icon="calendar" tint={colors.entry.added} title={words.dues} sub={openings.data?.length ? words.duesHelp : undefined} />
-        {openings.isError && !openings.data ? (
-          <View style={styles.pad}>
-            <ErrorCard cause={openings.error} onRetry={() => void openings.refetch()} testID="fee-services-openings-error" />
-          </View>
-        ) : !openings.data ? (
-          <View style={styles.pad}>
-            <Skeleton height={60} />
-          </View>
-        ) : openings.data.length === 0 ? (
-          <ThemedText variant="body" color={colors.muted} style={[styles.pad, styles.divider]}>
-            {words.noDues}
-          </ThemedText>
-        ) : null}
-        {openings.data?.map((row) => (
-          <View key={row.id} style={[styles.item, styles.divider]} testID={`fee-services-opening-${row.id}`}>
-            <View style={styles.pairLine}>
-              <ThemedText variant="name" style={styles.grow}>
-                {copy.fees.setup.services.originOf((row.originAcademicYearId ? years.data?.find((year) => year.id === row.originAcademicYearId)?.name : null) ?? feesCopy.setup.beforeApp)}
-              </ThemedText>
-              <ThemedText variant="name" style={styles.figures}>
-                {formatMoney(row.amount)}
-              </ThemedText>
-            </View>
-            <ThemedText variant="meta" color={row.status === "paid" ? colors.accentDeep : row.status === "waived" ? colors.muted : colors.tone.caution.fg}>
-              {[words.statuses[row.status] ?? row.status, isPositiveMoney(row.paidAmount) && row.status !== "paid" ? `${words.paid(formatMoney(row.paidAmount))}, ${formatMoney(row.balanceAmount ?? "0")} ${words.left}` : null].filter(Boolean).join(" · ")}
-            </ThemedText>
-            {row.description ? <ThemedText variant="meta">{row.description}</ThemedText> : null}
-          </View>
-        ))}
-        {canCreate ? <CardAction label={words.addDues} onPress={() => setSheet("opening")} testID="fee-services-add-opening" /> : null}
+        {canCreate ? <CardAction label={words.add} onPress={() => setSheet("new")} testID="fee-services-add-subscription" /> : null}
       </View>
 
       <View style={[styles.pairLine, styles.side]}>
@@ -388,14 +400,13 @@ function OneStudent({ scope, studentId, name }: { scope: Scope; studentId: strin
         days={NONE}
         dayKey={String}
         renderDay={() => <View />}
-        onRefresh={() => void Promise.all([services.refetch(), openings.refetch()])}
-        refreshing={services.isRefetching || openings.isRefetching}
+        onRefresh={() => void services.refetch()}
+        refreshing={services.isRefetching}
         testID="fee-services-student"
       />
-      {sheet === "subscribe" ? (
-        <SubscribeSheet {...scope} studentId={studentId} heads={(heads.data ?? []).filter((row) => row.category === "optional")} assignmentId={assignment.data?.id ?? null} canGenerate={has("student_fee_assignment:update")} onClose={() => setSheet(null)} onDone={done} />
+      {sheet === "new" || editing ? (
+        <ServiceSheet {...scope} session={session} student={{ id: studentId, name }} editing={editing} heads={editing ? heads : optional} billed={billed} onClose={() => setSheet(null)} onDone={done} />
       ) : null}
-      {sheet === "opening" ? <OpeningSheet {...scope} studentId={studentId} originYears={(years.data ?? []).filter((row) => row.id !== academicYearId)} onClose={() => setSheet(null)} onDone={done} /> : null}
     </>
   );
 }
@@ -406,6 +417,7 @@ const styles = StyleSheet.create({
   gap: { gap: spacing.md },
   first: { marginTop: spacing.xs },
   side: { marginHorizontal: spacing.lg },
+  told: { marginTop: spacing.xs, marginBottom: spacing.md, marginHorizontal: spacing.lg },
   block: { marginTop: spacing.md, marginHorizontal: spacing.lg },
   grow: { flex: 1, minWidth: 0 },
   pad: { paddingVertical: spacing.md, paddingHorizontal: spacing.lg },

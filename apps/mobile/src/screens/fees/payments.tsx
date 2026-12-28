@@ -127,7 +127,7 @@ export function PaymentsScreen() {
           onShare={() => setOpen({ kind: "share" })}
         />
       ) : failed ? null : (
-        <Skeleton height={148} style={styles.block} />
+        <Skeleton width="auto" height={148} style={styles.block} />
       )}
       {failed ? null : (
         <>

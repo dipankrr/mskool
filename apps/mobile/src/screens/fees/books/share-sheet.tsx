@@ -72,7 +72,7 @@ const entryLine = (row: FeeLedgerEntry): string[] => {
 
 /**
  * Everything Payments, the Ledger and one student's ledger can print or send.
- * The Excel file holds the days, name and types the screen shows now.
+ * The list, on paper or as an Excel file, holds the days, name and types the screen shows now.
  */
 export function ShareSheet({
   scope,
@@ -108,7 +108,7 @@ export function ShareSheet({
     return `${period}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
   });
   const payments = "payments" in asked;
-  const list = { id: "list" as const, label: student ? words.studentEntries : payments ? words.payments(when) : words.entries(when), sub: words.excel };
+  const list = { id: "list" as const, label: student ? words.studentEntries : payments ? words.payments(when) : words.entries(when), sub: words.listHelp };
   const all: { id: Choice; label: string; sub: string }[] = student
     ? [...(canReport ? [{ id: "statement" as const, label: words.statement, sub: words.statementHelp }] : []), list]
     : [
@@ -119,12 +119,16 @@ export function ShareSheet({
       ];
   const rows = only ? all.filter((row) => row.id === only) : all;
   const [choice, setChoice] = useState<Choice>(rows[0]!.id);
-  const [busy, setBusy] = useState<"print" | "share" | null>(null);
+  const [busy, setBusy] = useState<"print" | "share" | "file" | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   const load = (): Promise<PrintableDocument> => {
     const base = { organizationId: scope.organizationId, schoolId: scope.schoolId };
     const fresh = { staleTime: 0 };
+    if (choice === "list") {
+      if ("payments" in asked) return utils.fees.document.payments.fetch({ ...base, data: asked.payments }, fresh);
+      return utils.fees.document.entries.fetch({ ...base, data: asked.entries }, fresh);
+    }
     if (choice === "cheques") return utils.fees.document.chequeList.fetch({ ...base, academicYearId: scope.academicYearId }, fresh);
     if (choice === "report") return utils.fees.document.monthReport.fetch({ ...base, data: { academicYearId: scope.academicYearId, month } }, fresh);
     if (choice === "statement") return utils.fees.document.statement.fetch({ ...base, academicYearId: scope.academicYearId, studentId: student!.id }, fresh);
@@ -146,11 +150,11 @@ export function ShareSheet({
     await shareFile({ name: file.name.replace(/[/\\]/g, "-"), mimeType: "text/csv", uti: "public.comma-separated-values-text", content: { text: file.text } }, words.title);
   };
 
-  const run = async (kind: "print" | "share") => {
+  const run = async (kind: "print" | "share" | "file") => {
     setError(null);
     setBusy(kind);
     try {
-      if (choice === "list") await shareList();
+      if (kind === "file") await shareList();
       else if (kind === "print") await printDocument(await load());
       else await shareDocument(await load(), words.title);
     } catch (cause) {
@@ -167,10 +171,11 @@ export function ShareSheet({
       testIDPrefix={testID}
       footer={
         <View style={styles.footer}>
-          {choice === "list" ? null : (
-            <CapsuleButton title={words.print} icon="print" variant="secondary" size="compact" loading={busy === "print"} disabled={busy !== null} onPress={() => void run("print")} style={styles.half} testID={`${testID}-print`} />
-          )}
-          <CapsuleButton title={choice === "list" ? words.file : words.pdf} icon="share" size="compact" loading={busy === "share"} disabled={busy !== null} onPress={() => void run("share")} style={styles.half} testID={`${testID}-share`} />
+          <CapsuleButton title={words.print} icon="print" variant="secondary" size="compact" loading={busy === "print"} disabled={busy !== null} onPress={() => void run("print")} style={styles.half} testID={`${testID}-print`} />
+          {choice === "list" ? (
+            <CapsuleButton title={words.file} variant="secondary" size="compact" loading={busy === "file"} disabled={busy !== null} onPress={() => void run("file")} style={styles.half} testID={`${testID}-file`} />
+          ) : null}
+          <CapsuleButton title={choice === "list" ? words.pdfShort : words.pdf} icon="share" size="compact" loading={busy === "share"} disabled={busy !== null} onPress={() => void run("share")} style={styles.half} testID={`${testID}-share`} />
         </View>
       }
     >

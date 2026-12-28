@@ -166,7 +166,7 @@ export function LedgerScreen() {
           />
         </View>
       ) : !book.data ? (
-        <Skeleton height={146} style={styles.block} />
+        <Skeleton width="auto" height={146} style={styles.block} />
       ) : (
         <View style={[cardStyle, styles.bill, book.isPlaceholderData ? styles.stale : null]}>
           {student || tab === "cash" ? (

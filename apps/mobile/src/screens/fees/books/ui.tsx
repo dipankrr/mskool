@@ -118,7 +118,7 @@ export function TopPill({ label, icon, say, after, onPress, testID }: { label?: 
 
 /**
  * The tabs of a money list: a white bar with one flat green part, and how many
- * are behind each tab under its name.
+ * are behind each tab beside its name.
  */
 export function BookTabs<T extends string>({ value, options, onChange, testID }: { value: T; options: readonly { value: T; label: string; count?: number }[]; onChange: (next: T) => void; testID: string }) {
   return (
@@ -131,6 +131,7 @@ export function BookTabs<T extends string>({ value, options, onChange, testID }:
             key={option.value}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
+            hitSlop={{ top: 5, bottom: 5 }}
             accessibilityLabel={option.count === undefined ? option.label : `${option.label}, ${option.count}`}
             onPress={() => {
               if (on) return;
@@ -156,10 +157,10 @@ export function BookTabs<T extends string>({ value, options, onChange, testID }:
   );
 }
 
-/** The blue calendar tile that heads a day. */
-export function DateTile({ date }: { date: string }) {
+/** The blue calendar tile that heads a day. `plain`: white, for a day bar that has its own colour. */
+export function DateTile({ date, plain }: { date: string; plain?: boolean }) {
   return (
-    <View style={styles.date}>
+    <View style={[styles.date, plain ? styles.onBar : null]}>
       <ThemedText color={colors.blueTile.fg} allowFontScaling={false} style={styles.dateDay}>
         {Number(date.slice(8, 10))}
       </ThemedText>
@@ -172,10 +173,10 @@ export function DateTile({ date }: { date: string }) {
 
 export type EntryTone = keyof typeof colors.entry;
 /** An amount on its light tile. */
-export function MoneyTile({ tone, big, children, testID }: { tone: EntryTone; big?: boolean; children: string; testID?: string }) {
+export function MoneyTile({ tone, big, plain, children, testID }: { tone: EntryTone; big?: boolean; plain?: boolean; children: string; testID?: string }) {
   const { fg, bg } = colors.entry[tone];
   return (
-    <View style={[styles.money, { backgroundColor: bg }]}>
+    <View style={[styles.money, { backgroundColor: plain ? colors.surface : bg }]}>
       <ThemedText color={fg} numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.moneyText, big ? styles.moneyBig : null]} testID={testID}>
         {children}
       </ThemedText>
@@ -287,6 +288,9 @@ export function PickRow({ label, sub, on, many, color, onPress, testID }: { labe
 
 export const cardStyle = { marginHorizontal: spacing.lg, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.cardLine, backgroundColor: colors.surface, overflow: "hidden" } as const;
 
+/** Behind a day's date and total, so it reads apart from the rows under it. */
+export const dayBar = { backgroundColor: "#E9F1FA" } as const;
+
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.canvas },
   day: { marginTop: spacing.md },
@@ -300,13 +304,14 @@ const styles = StyleSheet.create({
   pillRound: { width: 40, paddingHorizontal: 0 },
   pillPressed: { backgroundColor: colors.accentStrong },
   pillText: { fontSize: fontSize.small, fontFamily: fontFamily.semibold },
-  tabs: { flexDirection: "row", marginTop: spacing.md, marginHorizontal: spacing.lg, padding: 3, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.cardLine, backgroundColor: colors.surface },
-  tab: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", borderRadius: radius.sm, paddingHorizontal: 2 },
+  tabs: { flexDirection: "row", marginTop: spacing.md, marginHorizontal: spacing.lg, padding: 3, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.cardLine, backgroundColor: colors.surface },
+  tab: { flexGrow: 1, flexShrink: 1, minHeight: 34, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderRadius: 9, paddingHorizontal: 4 },
   tabOn: { backgroundColor: colors.accent },
-  tabLine: { position: "absolute", left: 0, top: 13, bottom: 13, width: 1, backgroundColor: colors.cardLine },
+  tabLine: { position: "absolute", left: 0, top: 9, bottom: 9, width: 1, backgroundColor: colors.cardLine },
   tabLabel: { fontSize: fontSize.small, fontFamily: fontFamily.semibold },
   tabCount: { fontSize: fontSize.fine, fontFamily: fontFamily.medium, fontVariant: ["tabular-nums"] },
   date: { width: 46, borderRadius: 11, paddingTop: 5, paddingBottom: 6, alignItems: "center", backgroundColor: colors.blueTile.bg },
+  onBar: { backgroundColor: colors.surface },
   dateDay: { fontSize: 20, lineHeight: 23, fontFamily: fontFamily.semibold, letterSpacing: -0.4 },
   dateMonth: { fontSize: 12, lineHeight: 14, fontFamily: fontFamily.medium },
   money: { borderRadius: 8, paddingVertical: 3, paddingHorizontal: 8 },

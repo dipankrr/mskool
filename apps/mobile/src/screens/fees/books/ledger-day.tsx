@@ -15,7 +15,7 @@ import { fontFamily, spacing } from "../../../theme/tokens";
 import type { FeeLedgerEntry } from "../types";
 import { effectOf, money, noteOf, type Effect, type LedgerDay } from "./figures";
 import type { LedgerAsked } from "./share-sheet";
-import { cardStyle, DateTile, MoneyTile, ReceiptChip } from "./ui";
+import { cardStyle, DateTile, dayBar, MoneyTile, ReceiptChip } from "./ui";
 
 const words = feesBooksCopy.ledger;
 /** A whole day of a busy school fits: 200 entries is about 100 payments with late fees. */
@@ -71,10 +71,10 @@ export const FoldingDay = memo(function FoldingDay({
         accessibilityState={{ expanded: open }}
         accessibilityHint={words.showDay}
         onPress={() => onToggle(day.date, !open)}
-        style={({ pressed }) => [styles.head, pressed ? styles.pressed : null]}
+        style={({ pressed }) => [styles.head, open ? dayBar : null, pressed ? styles.pressed : null]}
         testID={`fee-ledger-day-${day.date}`}
       >
-        <DateTile date={day.date} />
+        <DateTile date={day.date} plain={open} />
         <View style={styles.grow}>
           {today ? (
             <ThemedText variant="meta" color={colors.blueTile.fg} maxFontSizeMultiplier={1.3} style={styles.today}>

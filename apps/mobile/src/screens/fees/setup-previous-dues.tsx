@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { StyleSheet, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { CapsuleButton } from "../../components/capsule-button";
 import { Card } from "../../components/card";
@@ -19,14 +19,16 @@ import { formatMoney, parseMoney, sanitizeAmountInput } from "../../lib/money";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, radius, spacing } from "../../theme/tokens";
+import { OpeningSheet } from "./previous-dues-sheet";
 
 const words = feesCopy.setup.previousDues;
 
 /**
  * Previous dues, one class at a time: what students already owed before this.
  * Most rows stay empty, so it reads as a list of exceptions. A student who
- * already has an entry shows it instead of a box; correcting one means cancelling
- * it first, so a wrong amount can't quietly be typed over.
+ * already has an entry shows it, and what is left of it, instead of a box, so a
+ * wrong amount can't quietly be typed over. A tap on a name adds one with the
+ * session it is from and a note.
  */
 export function PreviousDuesScreen() {
   const { organizationId, schoolId, academicYear, ready } = useActiveContext();
@@ -59,6 +61,8 @@ export function PreviousDuesScreen() {
     { schoolId: schoolId ?? "", organizationId: organizationId ?? "", academicYearId: yearId },
     { enabled },
   );
+  const years = trpc.academic.year.list.useQuery({ organizationId: organizationId ?? "", schoolId: schoolId ?? "" }, { enabled, staleTime: 5 * 60_000 });
+  const [adding, setAdding] = useState<{ id: string; name: string } | null>(null);
   const record = trpc.fees.ledger.recordOpeningBalance.useMutation();
   const utils = trpc.useUtils();
 
@@ -67,9 +71,12 @@ export function PreviousDuesScreen() {
     const parsed = parseMoney(value);
     return parsed === null || parsed <= 0n;
   });
-  const existingByStudent = new Map(
-    (existing.data ?? []).map((row) => [row.studentId, row.amount]),
-  );
+  const existingByStudent = new Map<string, NonNullable<typeof existing.data>>();
+  for (const row of existing.data ?? []) existingByStudent.set(row.studentId, [...(existingByStudent.get(row.studentId) ?? []), row]);
+  const originOf = (id: string | null) => {
+    const from = id ? years.data?.find((year) => year.id === id)?.name : null;
+    return from ? copy.fees.setup.services.originOf(from) : feesCopy.setup.beforeApp;
+  };
 
   const saveAll = async () => {
     if (invalid || !schoolId || !organizationId) return;
@@ -123,7 +130,7 @@ export function PreviousDuesScreen() {
       }
     >
       <View style={styles.body}>
-        <ThemedText variant="meta">{words.intro}</ThemedText>
+        <ThemedText variant="meta">{canWrite ? `${words.intro} ${words.tapHelp}` : words.intro}</ThemedText>
         {result ? (
           <Notice tone={result.tone} message={result.message} testID="fee-previous-result" />
         ) : null}
@@ -159,16 +166,36 @@ export function PreviousDuesScreen() {
                   key={student.id}
                   style={[styles.row, index === 0 ? null : styles.divider]}
                 >
-                  <View style={styles.who}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityHint={words.tapHelp}
+                    disabled={!canWrite}
+                    onPress={() => setAdding({ id: student.id, name: [student.firstName, student.lastName].filter(Boolean).join(" ") })}
+                    style={({ pressed }) => [styles.who, pressed ? styles.dim : null]}
+                    testID={`fee-previous-student-${student.id}`}
+                  >
                     <ThemedText variant="bodyStrong" numberOfLines={1}>
                       {[student.firstName, student.lastName].filter(Boolean).join(" ")}
                     </ThemedText>
-                    <ThemedText variant="meta" numberOfLines={1}>
-                      {already
-                        ? words.already(formatMoney(already))
-                        : student.admissionNumber}
-                    </ThemedText>
-                  </View>
+                    {already ? (
+                      already.map((due) => (
+                        <View key={due.id} style={styles.due}>
+                          <View style={styles.who}>
+                            <ThemedText variant="meta">{originOf(due.originAcademicYearId)}</ThemedText>
+                            <ThemedText variant="meta" color={due.status === "paid" ? colors.accentDeep : due.status === "waived" ? colors.muted : colors.tone.caution.fg}>
+                              {due.status === "partial" ? words.paidLeft(formatMoney(due.paidAmount), formatMoney(due.balanceAmount ?? "0")) : (words.statuses[due.status] ?? due.status)}
+                            </ThemedText>
+                            {due.description ? <ThemedText variant="meta">{due.description}</ThemedText> : null}
+                          </View>
+                          <ThemedText variant="bodyStrong">{formatMoney(due.amount)}</ThemedText>
+                        </View>
+                      ))
+                    ) : (
+                      <ThemedText variant="meta" numberOfLines={1}>
+                        {student.admissionNumber}
+                      </ThemedText>
+                    )}
+                  </Pressable>
                   {already || !canWrite ? null : (
                     <TextInput
                       value={amounts[student.id] ?? ""}
@@ -192,6 +219,23 @@ export function PreviousDuesScreen() {
           </Card>
         )}
       </View>
+      {adding ? (
+        <OpeningSheet
+          organizationId={organizationId ?? ""}
+          schoolId={schoolId ?? ""}
+          academicYearId={yearId}
+          studentId={adding.id}
+          studentName={adding.name}
+          originYears={(years.data ?? []).filter((row) => row.id !== yearId)}
+          onClose={() => setAdding(null)}
+          onDone={(done) => {
+            // Typed in its box too: that would save it twice.
+            setAmounts(({ [adding.id]: _, ...rest }) => rest);
+            setAdding(null);
+            if (done) setResult({ tone: "positive", message: done.message });
+          }}
+        />
+      ) : null}
     </ScreenFrame>
   );
 }
@@ -213,6 +257,8 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.hairline,
   },
+  dim: { opacity: 0.6 },
+  due: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   who: {
     flex: 1,
     gap: 2,

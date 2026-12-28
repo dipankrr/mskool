@@ -4022,7 +4022,7 @@ export const copy = {
         count === 1 ? "1 structure" : `${count} structures`,
       structuresHint: "Each class's bill for this session",
       servicesRow: "Student services",
-      servicesDetail: "Optional services and carried-forward dues",
+      servicesDetail: "Transport, hostel and other optional fees",
       servicesHint: "Per student",
       loadError: "Couldn't load the fee configuration.",
       deniedTitle: "Fee setup isn't in your account",
@@ -4228,7 +4228,7 @@ export const copy = {
       },
       services: {
         title: "Student services",
-        meta: "Optional fees and carried-forward dues",
+        meta: "Transport, hostel and other optional fees",
         searchLabel: "Find a student",
         searchPlaceholder: "Name or admission number",
         searchHint: "Searches the active register",

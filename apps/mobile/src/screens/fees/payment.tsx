@@ -233,7 +233,7 @@ export function PaymentScreen() {
           style={({ pressed }) => [styles.student, pressed ? styles.pressed : null]}
           testID="fee-payment-student"
         >
-          <StudentFace id={payment.studentId} name={studentName} photo={null} size={40} />
+          <StudentFace id={payment.studentId} name={studentName} photo={row?.photo ?? null} size={40} />
           <View style={styles.grow}>
             <ThemedText variant="name" numberOfLines={2} maxFontSizeMultiplier={1.4}>
               {studentName}
