@@ -24,11 +24,13 @@ import { Line } from "./parts";
 type Scope = { organizationId: string; schoolId: string; academicYearId: string };
 
 const PAGE = 100;
+/** Room for a sheet's own button under what scrolls. */
+const FOOTER = 72;
 /** Receipts whose money never arrived, or hasn't yet: listed, but in no total. */
 const NOT_IN = new Set(["pending", "bounced", "cancelled"]);
 
-/** Mounted while open, so each opening starts fresh. */
-function Sheet({ title, sub, onClose, children, testID }: { title: string; sub: string; onClose: () => void; children: ReactNode; testID: string }) {
+/** Mounted while open, so each opening starts fresh. `footer` stays put under what scrolls. */
+export function Sheet({ title, sub, onClose, children, footer, testID }: { title: string; sub?: string; onClose: () => void; children: ReactNode; footer?: ReactNode; testID: string }) {
   const ref = useRef<BottomSheetModal>(null);
   useEffect(() => {
     ref.current?.present();
@@ -47,17 +49,20 @@ function Sheet({ title, sub, onClose, children, testID }: { title: string; sub: 
             <ThemedText accessibilityRole="header" variant="name" numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.title}>
               {title}
             </ThemedText>
-            <ThemedText variant="meta" maxFontSizeMultiplier={1.3}>
-              {sub}
-            </ThemedText>
+            {sub ? (
+              <ThemedText variant="meta" maxFontSizeMultiplier={1.3}>
+                {sub}
+              </ThemedText>
+            ) : null}
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel={words.close} onPress={() => ref.current?.dismiss()} style={styles.round} testID={`${testID}-close`}>
             <AppIcon name="close" size={20} color={colors.muted} />
           </Pressable>
         </View>
-        <SheetScrollView opensAt={0.6} below={spacing.xxl}>
+        <SheetScrollView opensAt={0.6} below={footer ? spacing.xxl + FOOTER : spacing.xxl}>
           {children}
         </SheetScrollView>
+        {footer ? <View style={styles.footer}>{footer}</View> : null}
       </BottomSheetView>
     </BottomSheetModal>
   );
@@ -232,6 +237,7 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   round: { width: touch.min, height: touch.min, alignItems: "center", justifyContent: "center" },
   pad: { gap: spacing.sm, padding: spacing.lg },
+  footer: { height: FOOTER, justifyContent: "center", paddingHorizontal: spacing.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
   foot: { paddingVertical: spacing.md, paddingHorizontal: spacing.lg },
   way: { flexDirection: "row", alignItems: "center", gap: 6 },
   call: { width: touch.min, height: touch.min, marginRight: -spacing.sm, alignItems: "center", justifyContent: "center" },

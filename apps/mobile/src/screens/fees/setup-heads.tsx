@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@repo/trpc";
 import type { ReactNode } from "react";
 import { useLocalSearchParams } from "expo-router";
 
+import { AppIcon, type AppIconName } from "../../components/app-icon";
 import { CapsuleButton } from "../../components/capsule-button";
-import { Card } from "../../components/card";
 import { ChoicePills } from "../../components/choice-pills";
 import { EmptyState } from "../../components/empty-state";
 import { ErrorCard } from "../../components/error-card";
@@ -22,183 +22,105 @@ import { usePermissions } from "../../hooks/use-permissions";
 import { Alert } from "../../lib/alert";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
+import { feesSetupCopy } from "../../lib/fees-setup-copy";
 import { feesWarningCopy } from "../../lib/fees-warning-copy";
-import {
-  formatAmountDigits,
-  parseMoney,
-  sanitizeAmountInput,
-} from "../../lib/money";
+import { formatAmountDigits, parseMoney, sanitizeAmountInput } from "../../lib/money";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
-import { spacing, touch } from "../../theme/tokens";
-import { FactChip, SectionHead } from "./status";
+import { spacing } from "../../theme/tokens";
+import { BookPage, cardStyle, TopPill } from "./books/ui";
+import { GroupHead } from "./setup-parts";
 
+const words = feesSetupCopy.heads;
 type Head = inferRouterOutputs<AppRouter>["fees"]["head"]["list"][number];
-type HeadCategory = "regular" | "one_time" | "optional" | "fine";
+type HeadCategory = Head["category"];
 
-const CATEGORY_ORDER: HeadCategory[] = [
-  "regular",
-  "one_time",
-  "optional",
-  "fine",
+const CATEGORY_ORDER = ["regular", "one_time", "optional", "fine"] as const satisfies readonly HeadCategory[];
+const GROUPS: { id: HeadCategory; icon: AppIconName; tint: { fg: string; bg: string } }[] = [
+  { id: "regular", icon: "students", tint: colors.entry.in },
+  { id: "one_time", icon: "receipt", tint: colors.blueTile },
+  { id: "optional", icon: "bus", tint: colors.entry.off },
+  { id: "fine", icon: "warning", tint: colors.entry.added },
+  { id: "refundable", icon: "swap", tint: colors.entry.none },
 ];
 
 /**
- * The school's fee vocabulary (Step 5E). A head is what a bill line names —
- * Tuition, Transport, Lab — and every structure is built from these.
+ * The names a school gives its fees, grouped by who pays them
+ * (`docs/design/mobile/prototype/fees-more-screens.html`).
  *
- * Heads are retired, never deleted: old bills and ledger rows keep pointing
- * at the row forever. `head.list` returns active heads only, so a retired
- * head simply leaves this screen while its history stays intact.
+ * A fee type is retired, never deleted: old bills and ledger rows keep
+ * pointing at it. `head.list` returns the ones in use only.
  */
 export function FeeHeadsScreen() {
-  const { organizationId, schoolId, ready, yearPending } = useActiveContext();
+  const { organizationId, schoolId, academicYear, ready, yearPending } = useActiveContext();
   const { has } = usePermissions();
-
   const canRead = has("fee_head:read");
   const canCreate = has("fee_head:create");
   const canUpdate = has("fee_head:update");
   const { create } = useLocalSearchParams<{ create?: string }>();
 
-  const [sheet, setSheet] = useState<
-    { mode: "create" } | { mode: "edit"; head: Head } | null
+  const [sheet, setSheet] = useState<{ mode: "create" } | { mode: "edit"; head: Head } | null>(
     // The sidebar's "Add a fee head" lands here with the sheet already open.
-  >(() => (create === "1" && canCreate ? { mode: "create" } : null));
+    () => (create === "1" && canCreate ? { mode: "create" } : null),
+  );
   const [notice, setNotice] = useState<string | null>(null);
 
-  const list = trpc.fees.head.list.useQuery(
-    { schoolId: schoolId ?? "", organizationId: organizationId ?? "" },
-    { enabled: ready && canRead && Boolean(organizationId) },
-  );
+  const scope = { organizationId: organizationId ?? "", schoolId: schoolId ?? "" };
+  const enabled = ready && canRead && Boolean(organizationId && schoolId);
+  const list = trpc.fees.head.list.useQuery(scope, { enabled });
+  // Where each is used. Without the right to see it, the names still show.
+  const desk = trpc.fees.dashboard.setupDesk.useQuery({ ...scope, academicYearId: academicYear?.id ?? "" }, { enabled: enabled && has("fee_structure:read") && Boolean(academicYear), staleTime: 30_000 });
+  const use = useMemo(() => (desk.data ? new Map(desk.data.headUse.map((row) => [row.feeHeadId, row])) : null), [desk.data]);
 
-  const heads = list.data ?? [];
-
-  const frame = (children: ReactNode) => (
-    <ScreenFrame
-      title={copy.fees.setup.heads.title}
-      meta={list.data ? copy.fees.setup.heads.meta(heads.length) : null}
-      backAccessibilityLabel={copy.common.back}
-      action={
-        canCreate
-          ? {
-              label: copy.fees.setup.heads.add,
-              icon: "add",
-              onPress: () => setSheet({ mode: "create" }),
-              testID: "fee-heads-add",
-            }
-          : undefined
-      }
-      onRefresh={canRead ? () => void list.refetch() : undefined}
-      refreshing={list.isRefetching}
-      titleTestID="fee-heads-title"
-    >
-      {children}
+  const plain = (body: ReactNode) => (
+    <ScreenFrame title={copy.fees.setup.heads.title} backAccessibilityLabel={copy.common.back} titleTestID="fee-heads-title">
+      {body}
     </ScreenFrame>
   );
+  if (!canRead) return plain(<EmptyState icon="lock" title={copy.fees.setup.deniedTitle} message={copy.fees.setup.deniedBody} testID="fee-heads-denied" />);
+  if (ready && !yearPending && (!organizationId || !schoolId)) return plain(<EmptyState icon="school" title={copy.fees.noBranchTitle} message={copy.fees.noBranchBody} testID="fee-heads-no-branch" />);
 
-  if (!canRead) {
-    return frame(
-      <EmptyState
-        icon="lock"
-        title={copy.fees.setup.deniedTitle}
-        message={copy.fees.setup.deniedBody}
-        testID="fee-heads-denied"
-      />,
-    );
-  }
+  const heads = list.data ?? [];
+  const groups = GROUPS.map((group) => ({ ...group, rows: heads.filter((head) => head.category === group.id) })).filter((group) => group.rows.length > 0);
+  const add = () => setSheet({ mode: "create" });
 
-  if (!ready || yearPending) {
-    return frame(
-      <View style={styles.skeletons}>
-        {[0, 1, 2].map((key) => (
-          <Skeleton key={key} height={76} />
-        ))}
-      </View>,
-    );
-  }
-
-  if (!organizationId || !schoolId) {
-    return frame(
-      <EmptyState
-        icon="school"
-        title={copy.fees.noBranchTitle}
-        message={copy.fees.noBranchBody}
-        testID="fee-heads-no-branch"
-      />,
-    );
-  }
-
-  if (list.isError) {
-    return frame(
-      <ErrorCard
-        cause={list.error}
-        onRetry={() => void list.refetch()}
-        testID="fee-heads-error"
-      />,
-    );
-  }
-
-  if (list.isPending && !list.data) {
-    return frame(
-      <View style={styles.skeletons}>
-        {[0, 1, 2].map((key) => (
-          <Skeleton key={key} height={76} />
-        ))}
-      </View>,
-    );
-  }
-
-  return frame(
-    <View style={styles.body}>
-      {notice ? (
-        <Notice tone="positive" message={notice} testID="fee-heads-notice" />
-      ) : null}
-
-      {heads.length === 0 ? (
-        <EmptyState
-          icon="fees"
-          title={copy.fees.setup.heads.emptyTitle}
-          message={copy.fees.setup.heads.emptyBody}
-          testID="fee-heads-empty"
-        >
-          {canCreate ? (
-            <CapsuleButton
-              title={copy.fees.setup.heads.add}
-              icon="add"
-              variant="secondary"
-              size="compact"
-              onPress={() => setSheet({ mode: "create" })}
-              testID="fee-heads-empty-add"
-            />
-          ) : null}
-        </EmptyState>
-      ) : (
-        <>
-          <SectionHead
-            title={copy.fees.setup.heads.title}
-            hint={copy.fees.setup.heads.meta(heads.length)}
-          />
-          <Card padless>
-            {heads.map((head, index) => (
-              <HeadRow
-                key={head.id}
-                head={head}
-                first={index === 0}
-                onPress={
-                  canUpdate ? () => setSheet({ mode: "edit", head }) : undefined
-                }
-              />
+  return (
+    <>
+      <BookPage
+        title={copy.fees.setup.heads.title}
+        actions={canCreate ? <TopPill label={words.add} say={copy.fees.setup.heads.add} icon="add" onPress={add} testID="fee-heads-add" /> : null}
+        head={
+          <View style={styles.head}>
+            {notice ? <Notice tone="positive" message={notice} testID="fee-heads-notice" /> : null}
+            {list.isError && !list.data ? (
+              <ErrorCard cause={list.error} onRetry={() => void list.refetch()} testID="fee-heads-error" />
+            ) : !list.data ? (
+              <>
+                <Skeleton height={190} />
+                <Skeleton height={130} />
+              </>
+            ) : heads.length === 0 ? (
+              <EmptyState icon="fees" title={copy.fees.setup.heads.emptyTitle} message={copy.fees.setup.heads.emptyBody} testID="fee-heads-empty">
+                {canCreate ? <CapsuleButton title={copy.fees.setup.heads.add} icon="add" variant="secondary" size="compact" onPress={add} testID="fee-heads-empty-add" /> : null}
+              </EmptyState>
+            ) : null}
+          </View>
+        }
+        days={groups}
+        dayKey={(group) => group.id}
+        renderDay={(group) => (
+          <View style={cardStyle} testID={`fee-heads-group-${group.id}`}>
+            <GroupHead icon={group.icon} tint={group.tint} title={words.groups[group.id].title} sub={words.groups[group.id].sub} />
+            {group.rows.map((head) => (
+              <HeadRow key={head.id} head={head} use={use ? (use.get(head.id) ?? NOT_USED) : null} onPress={canUpdate ? () => setSheet({ mode: "edit", head }) : undefined} />
             ))}
-          </Card>
-          {canUpdate ? (
-            <ThemedText variant="caption" style={styles.hint}>
-              {copy.fees.setup.heads.categoryHelp}
-            </ThemedText>
-          ) : null}
-        </>
-      )}
-
-      {sheet ? (
+          </View>
+        )}
+        onRefresh={enabled ? () => void Promise.all([list.refetch(), desk.refetch()]) : undefined}
+        refreshing={list.isRefetching}
+        testID="fee-heads"
+      />
+      {sheet && organizationId && schoolId ? (
         <HeadSheet
           mode={sheet.mode}
           head={sheet.mode === "edit" ? sheet.head : undefined}
@@ -212,76 +134,41 @@ export function FeeHeadsScreen() {
           }}
         />
       ) : null}
-    </View>,
+    </>
   );
 }
 
-function HeadRow({
-  head,
-  first,
-  onPress,
-}: {
-  head: Head;
-  first: boolean;
-  onPress?: () => void;
-}) {
-  const category = head.category as HeadCategory;
-  const tax = parseMoney(head.taxPercentage);
-  const row = (
-    <>
-      <View style={styles.rowText}>
-        <ThemedText variant="bodyStrong" numberOfLines={2}>
+const NOT_USED = { structures: 0, services: 0 };
+
+function HeadRow({ head, use, onPress }: { head: Head; use: { structures: number; services: number } | null; onPress?: () => void }) {
+  const tax = head.taxPercentage && parseMoney(head.taxPercentage) !== null ? formatAmountDigits(head.taxPercentage) : null;
+  const facts = [head.shortCode, head.isTaxable ? words.gst(tax) : null].filter(Boolean).join(" · ");
+  const uses = use ? [use.structures > 0 ? words.used(use.structures) : null, use.services > 0 ? words.students(use.services) : null].filter(Boolean).join(", ") : null;
+  return (
+    <Pressable
+      accessibilityRole={onPress ? "button" : "text"}
+      disabled={!onPress}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
+      testID={`fee-head-row-${head.id}`}
+    >
+      <View style={styles.grow}>
+        <ThemedText variant="name" numberOfLines={2} maxFontSizeMultiplier={1.4}>
           {head.name}
         </ThemedText>
-        <ThemedText variant="meta" numberOfLines={1}>
-          {[
-            head.shortCode,
-            copy.fees.setup.heads.categories[category] ??
-              copy.fees.setup.heads.categories.regular,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </ThemedText>
+        {facts ? <ThemedText variant="meta">{facts}</ThemedText> : null}
         {head.description ? (
-          <ThemedText variant="caption" numberOfLines={2}>
+          <ThemedText variant="meta" numberOfLines={2}>
             {head.description}
           </ThemedText>
         ) : null}
       </View>
-      <View style={styles.rowTrailing}>
-        {head.isTaxable ? (
-          <FactChip
-            label={
-              tax !== null && head.taxPercentage
-                ? `${copy.fees.setup.heads.taxableChip} · ${formatAmountDigits(head.taxPercentage)}%`
-                : copy.fees.setup.heads.taxableChip
-            }
-            tone="caution"
-          />
-        ) : null}
-      </View>
-    </>
-  );
-
-  if (!onPress) {
-    return (
-      <View style={[styles.row, first ? null : styles.divider]}>{row}</View>
-    );
-  }
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={head.name}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.row,
-        first ? null : styles.divider,
-        pressed ? styles.rowPressed : null,
-      ]}
-      testID={`fee-head-row-${head.id}`}
-    >
-      {row}
+      {uses === null ? null : (
+        <ThemedText variant="meta" color={uses ? colors.muted : colors.tone.caution.fg} style={styles.use}>
+          {uses || words.unused}
+        </ThemedText>
+      )}
+      {onPress ? <AppIcon name="chevronRight" size={18} color={colors.chevron} /> : null}
     </Pressable>
   );
 }
@@ -313,6 +200,8 @@ function HeadSheet({
   const [tax, setTax] = useState(
     head?.taxPercentage ? head.taxPercentage.replace(/\.00$/, "") : "",
   );
+  // Open when any of it is filled in, so nothing saved is out of sight.
+  const [more, setMore] = useState(Boolean(head?.shortCode || head?.description || head?.isTaxable));
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -345,6 +234,7 @@ function HeadSheet({
       utils.fees.matrix.list.invalidate(),
       utils.fees.matrix.cell.invalidate(),
       utils.fees.installment.dues.invalidate(),
+      utils.fees.dashboard.invalidate(),
     ]);
   };
 
@@ -477,6 +367,19 @@ function HeadSheet({
         maxLength={150}
         testID="fee-head-name"
       />
+      <ChoicePills
+        label={copy.fees.setup.heads.categoryLabel}
+        value={category}
+        options={(category === "refundable" ? (["refundable"] as const) : CATEGORY_ORDER).map((value) => ({
+          value,
+          label: copy.fees.setup.heads.categories[value],
+        }))}
+        onChange={setCategory}
+        help={copy.fees.setup.heads.categoryHelp}
+        testIDPrefix="fee-head-category"
+      />
+      {more ? (
+        <>
       <FormField
         label={copy.fees.setup.heads.shortCodeLabel}
         value={shortCode}
@@ -486,17 +389,6 @@ function HeadSheet({
         autoCapitalize="characters"
         maxLength={20}
         testID="fee-head-short-code"
-      />
-      <ChoicePills
-        label={copy.fees.setup.heads.categoryLabel}
-        value={category}
-        options={CATEGORY_ORDER.map((value) => ({
-          value,
-          label: copy.fees.setup.heads.categories[value],
-        }))}
-        onChange={setCategory}
-        help={copy.fees.setup.heads.categoryHelp}
-        testIDPrefix="fee-head-category"
       />
       <SwitchRow
         label={copy.fees.setup.heads.taxableLabel}
@@ -528,6 +420,10 @@ function HeadSheet({
         maxLength={255}
         testID="fee-head-description"
       />
+        </>
+      ) : (
+        <CapsuleButton title={words.more} icon="chevronDown" variant="secondary" size="compact" onPress={() => setMore(true)} style={styles.more} testID="fee-head-more" />
+      )}
 
       {error ? (
         <Notice
@@ -541,42 +437,11 @@ function HeadSheet({
 }
 
 const styles = StyleSheet.create({
-  body: {
-    gap: spacing.lg,
-  },
-  skeletons: {
-    gap: spacing.md,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: spacing.md,
-    minHeight: touch.row,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-  },
-  divider: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
-  },
-  rowPressed: {
-    backgroundColor: colors.field,
-  },
-  rowText: {
-    flex: 1,
-    gap: spacing.xxs,
-  },
-  rowTrailing: {
-    alignItems: "flex-end",
-    gap: spacing.xs,
-  },
-  hint: {
-    paddingHorizontal: spacing.xs,
-  },
-  sheetFooter: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: spacing.sm,
-  },
+  head: { gap: spacing.md, marginTop: spacing.xs, marginHorizontal: spacing.lg },
+  row: { minHeight: 58, flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: 9, paddingLeft: spacing.lg, paddingRight: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+  pressed: { backgroundColor: colors.canvas },
+  grow: { flex: 1, minWidth: 0 },
+  use: { flexShrink: 0, maxWidth: "42%", textAlign: "right" },
+  more: { alignSelf: "flex-start" },
+  sheetFooter: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: spacing.sm },
 });

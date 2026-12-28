@@ -16,6 +16,8 @@ const palette = {
   ink: "#101828",
   muted: "#5D6674",
   hairline: "rgba(16, 24, 40, 0.08)",
+  /** The outside edge of a white card: always stronger than the hairlines inside it. */
+  cardLine: "#D3D9E3",
   white: "#FFFFFF",
   emerald: "#0F7A44",
   emeraldDeep: "#0B6B3A",
@@ -108,6 +110,8 @@ export const colors = {
   muted: palette.muted,
   /** 1px separators on surfaces. */
   hairline: palette.hairline,
+  /** 1px border around every white card, so it never melts into the page (owner, 2026-12-28). */
+  cardLine: palette.cardLine,
   /** The one accent — primary actions, active tab. */
   accent: palette.emerald,
   /** Accent text/icons on tints and white. */
@@ -161,6 +165,21 @@ export const colors = {
   onFeesTopLine: "rgba(16, 24, 40, 0.16)",
   feesReceived: "#0E5A35",
   feesDue: "#DB4B35",
+  /**
+   * Payments and Ledger: a colour a way of paying, the light tile behind an
+   * amount (money in, money out, off dues, added to dues), the blue of a date
+   * and of a receipt number, and the orange of money the bank hasn't cleared.
+   */
+  ways: { upi: "#6A4BC6", bank: "#2478B8", cash: "#23804F", cheque: "#C4741A" },
+  entry: {
+    in: { fg: palette.emeraldDeep, bg: "#DDF3E6" },
+    out: { fg: palette.red, bg: "#FDE6E3" },
+    off: { fg: "#4C36A6", bg: "#ECE8FC" },
+    added: { fg: "#9A3B06", bg: "#FDEBD8" },
+    none: { fg: palette.muted, bg: palette.canvas },
+  },
+  blueTile: { fg: "#1B5689", bg: "#E3EFFB" },
+  waiting: { fg: "#7A3206", bg: "#FFF1DF", line: "#F0C48F" },
   /** Sheet grabber. */
   grabber: palette.grabber,
   tone,

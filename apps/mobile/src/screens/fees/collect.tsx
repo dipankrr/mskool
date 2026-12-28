@@ -621,7 +621,7 @@ export function CollectPaymentScreen() {
       ]);
 
       router.replace({
-        pathname: "/fees/receipt/[paymentId]",
+        pathname: "/fees/payments/[paymentId]",
         params: {
           paymentId: payment.id,
           studentId: payment.studentId,

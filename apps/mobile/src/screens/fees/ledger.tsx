@@ -1,378 +1,339 @@
-import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import { keepPreviousData } from "@tanstack/react-query";
 
-import { AppIcon } from "../../components/app-icon";
-import { Card } from "../../components/card";
-import { ChoiceSheet } from "../../components/choice-sheet";
+import { CapsuleButton } from "../../components/capsule-button";
 import { EmptyState } from "../../components/empty-state";
 import { ErrorCard } from "../../components/error-card";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
-import {
-  useBranchMeta,
-  useActiveContext,
-} from "../../hooks/use-active-context";
+import { useActiveContext } from "../../hooks/use-active-context";
+import { useDebounced } from "../../hooks/use-debounced";
 import { usePermissions } from "../../hooks/use-permissions";
 import { copy } from "../../lib/copy";
-import {
-  LEDGER_TYPE_LABEL,
-  ledgerTotals,
-  ledgerTypeLabel,
-} from "../../lib/fees";
-import { formatMoney, parseMoney } from "../../lib/money";
+import { feesBooksCopy } from "../../lib/fees-books-copy";
+import { todayIso } from "../../lib/format";
+import { formatMoney } from "../../lib/money";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
-import { radius, spacing } from "../../theme/tokens";
-import { LedgerRow } from "./ledger-row";
-import { SectionHead } from "./status";
+import { fontFamily, spacing } from "../../theme/tokens";
+import { byDate, ledgerDays, ledgerSums, money, type Effect } from "./books/figures";
+import { entryType, FoldingDay, OpenDay, SIGN } from "./books/ledger-day";
+import { firstPeriod, rangeOf, type Period } from "./books/period";
+import { periodLabel, PeriodSheet, periodWhen } from "./books/period-sheet";
+import { ShareSheet, type LedgerAsked } from "./books/share-sheet";
+import { BookPage, BookTabs, cardStyle, FilterChips, Finder, MoneyTile, PickRow, TopPill } from "./books/ui";
+import { Sheet } from "./report/sheets";
 
-const ALL_TYPES = "all";
+const words = feesBooksCopy.ledger;
+const PAGE = 60;
+type Tab = "cash" | "adjust";
+type EntryType = NonNullable<LedgerAsked["types"]>[number];
+
+const GROUPS: { id: "in" | "out" | "dues"; tab: Tab; types: readonly EntryType[] }[] = [
+  { id: "in", tab: "cash", types: ["fee_payment", "late_fee_charged", "opening_balance_payment", "advance_payment", "security_deposit_received"] },
+  { id: "out", tab: "cash", types: ["fee_refund", "cheque_bounce_charge", "payment_cancelled", "security_deposit_refunded"] },
+  { id: "dues", tab: "adjust", types: ["concession_applied", "waiver_applied", "opening_balance"] },
+];
 
 /**
- * The session's financial ledger (Step 5D), optionally scoped to one student.
- *
- * Append-only server truth: this screen offers no edit, no delete and no
- * retry-a-transition — corrections arrive as offsetting rows. Credits read as
- * money in and debits as money out, matching the web console's vocabulary.
- * The summary describes the rows currently shown, so filtering the type
- * re-reads the same three figures over a smaller set.
- *
- * `ledger.list` joins no student names (documented gap), so the session view
- * identifies a row by its type, description and receipt number. The student
- * view is opened from the desk with the name in the route.
+ * The session's money book, day by day, or one student's
+ * (`docs/design/mobile/prototype/fees-more-screens.html`). It is only ever
+ * added to, so nothing here edits: an entry that came from a payment opens it.
  */
 export function LedgerScreen() {
-  const { organizationId, schoolId, academicYear, yearPending, ready } =
-    useActiveContext();
-  const branchName = useBranchMeta();
-  const params = useLocalSearchParams<{
-    studentId?: string;
-    studentName?: string;
-  }>();
+  const { organizationId, schoolId, academicYear, yearPending, ready } = useActiveContext();
+  const params = useLocalSearchParams<{ studentId?: string; studentName?: string }>();
   const { has } = usePermissions();
-
   const canRead = has("fee_report:read");
-  const studentId =
-    typeof params.studentId === "string" && params.studentId.length > 0
-      ? params.studentId
-      : undefined;
-  const studentName =
-    typeof params.studentName === "string" && params.studentName.length > 0
-      ? params.studentName
-      : null;
+  const canOpen = has("fee_payment:read");
+  const studentId = params.studentId || undefined;
+  const student = studentId ? { id: studentId, name: params.studentName || copy.fees.collect.studentFallback } : undefined;
+  const today = todayIso();
 
-  const [typeFilter, setTypeFilter] = useState(ALL_TYPES);
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [picked, setPicked] = useState<{ year: string; period: Period } | null>(null);
+  const period = picked && picked.year === academicYear?.id ? picked.period : academicYear && !student ? firstPeriod(academicYear, today) : "session";
+  const [tab, setTab] = useState<Tab>("cash");
+  const [typed, setTyped] = useState("");
+  const search = useDebounced(typed.trim(), 300);
+  const [types, setTypes] = useState<EntryType[]>([]);
+  // Days opened or shut by hand; until then only the newest is open.
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [open, setOpen] = useState<"period" | "types" | "share" | null>(null);
+  const [pulling, setPulling] = useState(false);
+  const close = (which: "period" | "types") => setOpen((now) => (now === which ? null : now));
 
-  const list = trpc.fees.ledger.list.useQuery(
+  const scope = { organizationId: organizationId ?? "", schoolId: schoolId ?? "", academicYearId: academicYear?.id ?? "" };
+  const enabled = ready && canRead && Boolean(organizationId && schoolId && academicYear);
+  const asked: LedgerAsked = {
+    ...scope,
+    ...rangeOf(period, today),
+    kind: student ? "all" : tab,
+    types: types.length ? types : undefined,
+    search: search || undefined,
+    studentId,
+  };
+  const narrowed = Boolean(search || types.length);
+  // A month of money folds into days; anything shorter is shown open, page by page.
+  const folded = !student && !narrowed && tab === "cash";
+
+  const book = trpc.fees.dashboard.ledger.useQuery({ ...asked, days: true, pageSize: 5 }, { enabled, placeholderData: keepPreviousData });
+  const list = trpc.fees.dashboard.ledger.useInfiniteQuery(
+    { ...asked, pageSize: PAGE },
     {
-      schoolId: schoolId ?? "",
-      organizationId: organizationId ?? "",
-      academicYearId: academicYear?.id ?? "",
-      studentId,
-    },
-    {
-      enabled:
-        ready &&
-        canRead &&
-        Boolean(organizationId) &&
-        Boolean(academicYear?.id),
+      enabled: enabled && !folded,
+      getNextPageParam: (last, pages) => (pages.length * PAGE < last.total ? pages.length + 1 : undefined),
+      placeholderData: keepPreviousData,
     },
   );
+  const utils = trpc.useUtils();
 
-  const all = useMemo(
-    () =>
-      [...(list.data ?? [])].sort(
-        (left, right) =>
-          right.transactionDate.localeCompare(left.transactionDate) ||
-          right.id.localeCompare(left.id),
-      ),
-    [list.data],
+  const days = useMemo(() => ledgerDays(book.data?.dayTypes ?? []), [book.data]);
+  const dayOf = useMemo(() => new Map(days.map((day) => [day.date, day])), [days]);
+  const sums = useMemo(() => ledgerSums(book.data?.dayTypes ?? []), [book.data]);
+  const rows = useMemo(() => byDate(list.data?.pages.flatMap((page) => page.rows) ?? [], (row) => row.date), [list.data]);
+
+  const toggle = useCallback((date: string, next: boolean) => setTouched((now) => ({ ...now, [date]: next })), []);
+  const openPayment = useCallback(
+    (id: string) => {
+      if (canOpen) router.push({ pathname: "/fees/payments/[paymentId]", params: { paymentId: id } });
+    },
+    [canOpen],
   );
 
-  const typeOptions = useMemo(() => {
-    const present = new Set<string>(all.map((row) => row.transactionType));
-    return Object.keys(LEDGER_TYPE_LABEL)
-      .filter((type) => present.has(type))
-      .map((type) => ({ id: type, label: ledgerTypeLabel(type) }));
-  }, [all]);
-
-  const rows = useMemo(
-    () =>
-      typeFilter === ALL_TYPES
-        ? all
-        : all.filter((row) => row.transactionType === typeFilter),
-    [all, typeFilter],
-  );
-
-  const totals = useMemo(() => ledgerTotals(rows), [rows]);
-  const filtered = typeFilter !== ALL_TYPES;
-  const netNegative = (parseMoney(totals.net) ?? 0n) < 0n;
-
-  const filterLabel = filtered
-    ? ledgerTypeLabel(typeFilter)
-    : copy.fees.ledger.filterAll;
-
-  const frame = (children: ReactNode) => (
-    <ScreenFrame
-      title={copy.fees.ledger.title}
-      meta={
-        studentName
-          ? copy.fees.ledger.studentMeta(studentName)
-          : list.data
-            ? copy.fees.ledger.meta(all.length)
-            : branchName
-      }
-      backAccessibilityLabel={copy.common.back}
-      onRefresh={canRead ? () => void list.refetch() : undefined}
-      refreshing={list.isRefetching}
-      titleTestID="fee-ledger-title"
-    >
-      {children}
+  const plain = (body: ReactNode) => (
+    <ScreenFrame title={words.title} backAccessibilityLabel={copy.common.back} titleTestID="fee-ledger-title">
+      {body}
     </ScreenFrame>
   );
+  if (ready && !canRead) return plain(<EmptyState icon="lock" title={copy.fees.ledger.deniedTitle} message={copy.fees.ledger.deniedBody} testID="fee-ledger-denied" />);
+  if (ready && !organizationId) return plain(<EmptyState icon="school" title={copy.fees.noBranchTitle} message={copy.fees.noBranchBody} testID="fee-ledger-no-branch" />);
+  if (ready && !yearPending && !academicYear) return plain(<EmptyState icon="calendar" title={copy.fees.ledger.noYearTitle} message={copy.fees.ledger.noYearBody} testID="fee-ledger-no-year" />);
 
-  if (!canRead) {
-    return frame(
-      <EmptyState
-        icon="lock"
-        title={copy.fees.ledger.deniedTitle}
-        message={copy.fees.ledger.deniedBody}
-        testID="fee-ledger-denied"
-      />,
-    );
-  }
+  const refresh = () => {
+    setPulling(true);
+    void utils.fees.dashboard.ledger.invalidate().finally(() => setPulling(false));
+  };
+  const setPeriod = (next: Period) => {
+    if (academicYear) setPicked({ year: academicYear.id, period: next });
+    setTouched({});
+    setOpen(null);
+  };
+  const failed = (book.isError && !book.data) || (!folded && list.isError && !list.data);
+  const waiting = !book.data || (!folded && !list.data);
+  const total = book.data?.total ?? 0;
 
-  if (!ready || yearPending) {
-    return frame(
-      <View style={styles.skeletons}>
-        <Skeleton height={132} />
-        <Skeleton height={44} />
-        {[0, 1, 2, 3].map((key) => (
-          <Skeleton key={key} height={84} />
-        ))}
-      </View>,
-    );
-  }
+  const line = (label: string, effect: Effect, testID: string) => (
+    <View style={styles.line}>
+      <ThemedText variant="body" color={colors.muted} maxFontSizeMultiplier={1.3} style={styles.grow}>
+        {label}
+      </ThemedText>
+      <MoneyTile tone={effect} big testID={testID}>
+        {`${sums[effect] === 0n ? "" : SIGN[effect]}${formatMoney(money(sums[effect]))}`}
+      </MoneyTile>
+    </View>
+  );
 
-  if (!organizationId) {
-    return frame(
-      <EmptyState
-        icon="school"
-        title={copy.fees.noBranchTitle}
-        message={copy.fees.noBranchBody}
-        testID="fee-ledger-no-branch"
-      />,
-    );
-  }
-
-  if (!academicYear) {
-    return frame(
-      <EmptyState
-        icon="calendar"
-        title={copy.fees.ledger.noYearTitle}
-        message={copy.fees.ledger.noYearBody}
-        testID="fee-ledger-no-year"
-      />,
-    );
-  }
-
-  if (list.isError) {
-    return frame(
-      <ErrorCard
-        cause={list.error}
-        onRetry={() => void list.refetch()}
-        testID="fee-ledger-error"
-      />,
-    );
-  }
-
-  if (list.isPending && !list.data) {
-    return frame(
-      <View style={styles.skeletons}>
-        <Skeleton height={132} />
-        <Skeleton height={44} />
-        {[0, 1, 2, 3].map((key) => (
-          <Skeleton key={key} height={84} />
-        ))}
-      </View>,
-    );
-  }
-
-  if (all.length === 0) {
-    return frame(
-      <EmptyState
-        icon="ledger"
-        title={copy.fees.ledger.emptyTitle}
-        message={copy.fees.ledger.emptyBody}
-        testID="fee-ledger-empty"
-      />,
-    );
-  }
-
-  return frame(
-    <View style={styles.body}>
-      <Card style={styles.summary}>
-        <View style={styles.summaryRow}>
-          <ThemedText variant="meta">{copy.fees.ledger.summaryIn}</ThemedText>
-          <ThemedText variant="bodyStrong" color={colors.tone.positive.fg}>
-            {formatMoney(totals.credit)}
-          </ThemedText>
-        </View>
-        <View style={styles.summaryRow}>
-          <ThemedText variant="meta">{copy.fees.ledger.summaryOut}</ThemedText>
-          <ThemedText variant="bodyStrong" color={colors.tone.critical.fg}>
-            {formatMoney(totals.debit)}
-          </ThemedText>
-        </View>
-        <View style={[styles.summaryRow, styles.netRow]}>
-          <ThemedText variant="bodyStrong">
-            {copy.fees.ledger.summaryNet}
-          </ThemedText>
-          <ThemedText
-            variant="title"
-            color={netNegative ? colors.tone.caution.fg : colors.ink}
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.15}
-            testID="fee-ledger-net"
-          >
-            {formatMoney(totals.net)}
-          </ThemedText>
-        </View>
-      </Card>
-
-      <View style={styles.filterRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${copy.fees.ledger.filterTitle}: ${filterLabel}`}
-          onPress={() => setSheetOpen(true)}
-          style={({ pressed }) => [
-            styles.chip,
-            pressed ? styles.chipPressed : null,
+  const head = (
+    <>
+      {student ? null : (
+        <BookTabs
+          value={tab}
+          options={[
+            { value: "cash", label: words.money },
+            { value: "adjust", label: words.dues },
           ]}
-          testID="fee-ledger-filter"
-        >
-          <AppIcon name="filter" size={16} color={colors.muted} />
-          <ThemedText variant="meta" numberOfLines={1}>
-            {filterLabel}
-          </ThemedText>
-          <AppIcon name="chevronDown" size={14} color={colors.muted} />
-        </Pressable>
-        {filtered ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={copy.fees.ledger.clearFilter}
-            hitSlop={8}
-            onPress={() => setTypeFilter(ALL_TYPES)}
-            style={({ pressed }) => [
-              styles.clear,
-              pressed ? styles.chipPressed : null,
-            ]}
-            testID="fee-ledger-filter-clear"
-          >
-            <AppIcon name="close" size={16} color={colors.muted} />
-          </Pressable>
-        ) : null}
-      </View>
-
-      {rows.length === 0 ? (
-        <EmptyState
-          icon="search"
-          title={copy.fees.ledger.filteredEmptyTitle}
-          message={copy.fees.ledger.filteredEmptyBody}
-          testID="fee-ledger-filtered-empty"
+          onChange={(next) => {
+            setTab(next);
+            // The types belong to the tab, so they go with it.
+            setTypes([]);
+          }}
+          testID="fee-ledger-tab"
         />
-      ) : (
-        <>
-          <SectionHead
-            title={copy.fees.ledger.title}
-            hint={copy.fees.ledger.count(rows.length, all.length)}
+      )}
+      {failed ? (
+        <View style={styles.block}>
+          <ErrorCard
+            cause={book.error ?? list.error}
+            onRetry={() => {
+              void book.refetch();
+              if (!folded) void list.refetch();
+            }}
+            testID="fee-ledger-error"
           />
-          <Card padless>
-            {rows.map((row, index) => (
-              <LedgerRow key={row.id} row={row} first={index === 0} />
-            ))}
-          </Card>
+        </View>
+      ) : !book.data ? (
+        <Skeleton height={146} style={styles.block} />
+      ) : (
+        <View style={[cardStyle, styles.bill, book.isPlaceholderData ? styles.stale : null]}>
+          {student || tab === "cash" ? (
+            <>
+              {line(student ? words.paid : words.in, "in", "fee-ledger-in")}
+              {line(student ? words.returned : words.out, "out", "fee-ledger-out")}
+              <View style={[styles.line, styles.net]}>
+                <ThemedText variant="bodyStrong" maxFontSizeMultiplier={1.3} style={styles.grow}>
+                  {student ? words.netPaid : words.net}
+                </ThemedText>
+                <ThemedText numberOfLines={1} maxFontSizeMultiplier={1.15} style={styles.netAmount} testID="fee-ledger-net">
+                  {formatMoney(money(sums.in - sums.out))}
+                </ThemedText>
+              </View>
+            </>
+          ) : null}
+          {tab === "adjust" || sums.off > 0n ? line(words.off, "off", "fee-ledger-off") : null}
+          {tab === "adjust" || sums.added > 0n ? line(words.added, "added", "fee-ledger-added") : null}
+        </View>
+      )}
+      {failed ? null : (
+        <>
+          <Finder value={typed} onChange={setTyped} placeholder={student ? words.searchStudent : words.search} filterOn={types.length > 0} onFilter={() => setOpen("types")} testID="fee-ledger" />
+          <FilterChips chips={types.map((type) => ({ id: type, label: entryType(type) }))} onRemove={(id) => setTypes((now) => now.filter((type) => type !== id))} testID="fee-ledger-chip" />
+          {narrowed && book.data ? (
+            <ThemedText variant="meta" style={styles.count} testID="fee-ledger-count">
+              {words.entries(total)}
+            </ThemedText>
+          ) : null}
+          {waiting ? (
+            <View style={[styles.block, styles.gap]}>
+              <Skeleton height={70} />
+              <Skeleton height={70} />
+              <Skeleton height={70} />
+            </View>
+          ) : total === 0 ? (
+            <View style={styles.block}>
+              {narrowed ? (
+                <EmptyState icon="search" title={words.noMatchTitle} message={words.noMatchBody} testID="fee-ledger-filtered-empty">
+                  <CapsuleButton
+                    title={feesBooksCopy.payments.clearFilters}
+                    variant="secondary"
+                    size="compact"
+                    onPress={() => {
+                      setTyped("");
+                      setTypes([]);
+                    }}
+                    testID="fee-ledger-clear-filters"
+                  />
+                </EmptyState>
+              ) : (
+                <EmptyState icon="ledger" title={words.noneTitle(periodWhen(period))} message={words.noneBody} testID="fee-ledger-empty">
+                  {period === "session" ? null : <CapsuleButton title={feesBooksCopy.payments.seeSession} variant="secondary" size="compact" onPress={() => setPeriod("session")} testID="fee-ledger-see-session" />}
+                </EmptyState>
+              )}
+            </View>
+          ) : null}
         </>
       )}
+    </>
+  );
 
-      <ThemedText variant="caption" style={styles.readOnly}>
-        {copy.fees.ledger.readOnly}
-      </ThemedText>
+  const dates = failed || waiting ? [] : folded ? days.map((day) => day.date) : rows.map((day) => day.date);
+  const rowsOf = new Map(rows.map((day) => [day.date, day]));
 
-      <ChoiceSheet
-        visible={sheetOpen}
-        title={copy.fees.ledger.filterTitle}
-        options={[
-          { id: ALL_TYPES, label: copy.fees.ledger.filterAll },
-          ...typeOptions,
-        ]}
-        currentId={typeFilter}
-        onSelect={(next) => {
-          setTypeFilter(next);
-          setSheetOpen(false);
+  return (
+    <>
+      <BookPage
+        title={student ? student.name : words.title}
+        sub={student ? words.title : undefined}
+        actions={
+          <>
+            {academicYear ? <TopPill label={periodLabel(period)} after="chevronDown" onPress={() => setOpen("period")} testID="fee-ledger-period" /> : null}
+            {academicYear ? <TopPill icon="share" say={words.share} onPress={() => setOpen("share")} testID="fee-ledger-share" /> : null}
+          </>
+        }
+        head={head}
+        days={dates}
+        dayKey={(date) => date}
+        renderDay={(date) => {
+          const day = dayOf.get(date);
+          const mine = rowsOf.get(date);
+          return (
+            <View style={book.isPlaceholderData || (!folded && list.isPlaceholderData) ? styles.stale : null}>
+              {folded && day ? (
+                <FoldingDay day={day} today={date === today} open={touched[date] ?? date === days[0]?.date} asked={asked} onToggle={toggle} onPayment={openPayment} />
+              ) : mine ? (
+                <OpenDay day={day} today={date === today} rows={mine} named={!student} onPayment={openPayment} />
+              ) : null}
+            </View>
+          );
         }}
-        onDismiss={() => setSheetOpen(false)}
-        testIDPrefix="fee-ledger-type"
+        foot={
+          failed || waiting ? null : (
+            <>
+              {!folded && list.isFetchNextPageError ? (
+                <View style={styles.block}>
+                  <ErrorCard cause={list.error} onRetry={() => void list.fetchNextPage()} testID="fee-ledger-more-error" />
+                </View>
+              ) : !folded && list.isFetchingNextPage ? (
+                <ActivityIndicator color={colors.accent} accessibilityLabel={feesBooksCopy.loadingMore} style={styles.more} />
+              ) : null}
+              <ThemedText variant="meta" style={styles.foot}>
+                {[narrowed || total === 0 ? null : `${words.entries(total)}.`, words.note, tab === "cash" && !student ? words.chequeNote : null].filter(Boolean).join(" ")}
+              </ThemedText>
+            </>
+          )
+        }
+        onEnd={() => {
+          if (!folded && list.hasNextPage && !list.isFetching) void list.fetchNextPage();
+        }}
+        onRefresh={enabled ? refresh : undefined}
+        refreshing={pulling}
+        testID="fee-ledger"
       />
-    </View>,
+
+      {academicYear && open === "period" ? <PeriodSheet session={academicYear} value={period} onPick={setPeriod} onClose={() => close("period")} testID="fee-ledger-periods" /> : null}
+      {open === "types" ? (
+        <Sheet
+          title={words.typeTitle}
+          onClose={() => close("types")}
+          footer={
+            <View style={styles.pair}>
+              <CapsuleButton title={feesBooksCopy.clearAll} variant="secondary" size="compact" disabled={!types.length} onPress={() => setTypes([])} style={styles.grow} testID="fee-ledger-types-clear" />
+              <CapsuleButton title={feesBooksCopy.done} size="compact" onPress={() => close("types")} style={styles.grow} testID="fee-ledger-types-done" />
+            </View>
+          }
+          testID="fee-ledger-types"
+        >
+          {GROUPS.filter((group) => student || group.tab === tab).map((group) => (
+            <View key={group.id}>
+              <ThemedText variant="chip" color={colors.muted} style={styles.group}>
+                {words.groups[group.id]}
+              </ThemedText>
+              {group.types.map((type) => (
+                <PickRow
+                  key={type}
+                  many
+                  label={entryType(type)}
+                  on={types.includes(type)}
+                  onPress={() => setTypes((now) => (now.includes(type) ? now.filter((id) => id !== type) : [...now, type]))}
+                  testID={`fee-ledger-type-${type}`}
+                />
+              ))}
+            </View>
+          ))}
+        </Sheet>
+      ) : null}
+      {academicYear && open === "share" ? (
+        <ShareSheet scope={scope} session={academicYear} period={period} asked={{ entries: asked }} student={student} canReport={canRead} onClose={() => setOpen(null)} testID="fee-ledger-share-sheet" />
+      ) : null}
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  body: {
-    gap: spacing.lg,
-  },
-  skeletons: {
-    gap: spacing.md,
-  },
-  summary: {
-    gap: spacing.sm,
-  },
-  summaryRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.md,
-  },
-  netRow: {
-    paddingTop: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
-  },
-  filterRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-    minHeight: 44,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.full,
-    backgroundColor: colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.hairline,
-  },
-  chipPressed: {
-    backgroundColor: colors.field,
-  },
-  clear: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.full,
-    backgroundColor: colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.hairline,
-  },
-  readOnly: {
-    paddingHorizontal: spacing.xs,
-  },
+  block: { marginTop: spacing.md, marginHorizontal: spacing.lg },
+  gap: { gap: spacing.md },
+  grow: { flex: 1, minWidth: 0 },
+  stale: { opacity: 0.5 },
+  bill: { marginTop: spacing.md, paddingVertical: spacing.sm, paddingLeft: spacing.lg, paddingRight: spacing.md },
+  line: { minHeight: 40, flexDirection: "row", alignItems: "center", gap: spacing.md },
+  net: { minHeight: 48, marginTop: 4, borderTopWidth: 1, borderTopColor: colors.ink },
+  netAmount: { fontSize: 26, fontFamily: fontFamily.semibold, letterSpacing: -0.6, paddingRight: 8, fontVariant: ["tabular-nums"] },
+  count: { marginTop: spacing.md, marginHorizontal: spacing.xl },
+  more: { marginTop: spacing.xl },
+  foot: { marginTop: spacing.lg, marginHorizontal: spacing.xl },
+  group: { paddingTop: spacing.md, paddingHorizontal: spacing.xl },
+  pair: { flexDirection: "row", gap: spacing.sm },
 });

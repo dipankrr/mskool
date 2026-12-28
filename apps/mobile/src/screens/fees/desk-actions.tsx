@@ -579,7 +579,7 @@ export function OneOffSheet({
       onDone(words.oneOffDone(formatMoney(amount)));
       if (result.payment) {
         router.push({
-          pathname: "/fees/receipt/[paymentId]",
+          pathname: "/fees/payments/[paymentId]",
           params: {
             paymentId: result.payment.id,
             studentId,

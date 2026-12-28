@@ -142,6 +142,7 @@ const iconMap = {
   sport: { ios: "figure.run", android: "directions-run" },
   music: { ios: "music.note", android: "music-note" },
   star: { ios: "star.fill", android: "star" },
+  bus: { ios: "bus.fill", android: "directions-bus" },
   swap: { ios: "arrow.left.arrow.right", android: "swap-horiz" },
   teaching: { ios: "rectangle.inset.filled.and.person.filled", android: "co-present" },
   leave: { ios: "rectangle.portrait.and.arrow.right", android: "logout" },

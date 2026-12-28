@@ -1,6 +1,6 @@
-import { PaymentDetailScreen } from "../../../../screens/fees/payment-detail";
+import { PaymentScreen } from "../../../../screens/fees/payment";
 
-/** One payment's detail and the transitions its status allows. */
-export default function FeePaymentDetailRoute() {
-  return <PaymentDetailScreen />;
+/** One payment and its receipt, with the corrections its status allows. */
+export default function FeePaymentRoute() {
+  return <PaymentScreen />;
 }
