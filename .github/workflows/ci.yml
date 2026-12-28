@@ -121,7 +121,7 @@ jobs:
           src/integration/student-draft src/integration/setup-copy src/integration/desk-reminders
           src/integration/portal-family src/integration/notification-events-fees
 
-  # Every exam and result test, and random schools for two minutes (ADR-117).
+  # Every exam and result test, and random schools for two minutes (ADR-118).
   results:
     runs-on: ubuntu-latest
     timeout-minutes: 30

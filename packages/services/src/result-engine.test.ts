@@ -574,3 +574,39 @@ describe("card columns (ADR-080)", () => {
     expect(m.cells[1]!.cells?.map((c) => [c.column, c.marks])).toEqual([["0:exam:an", h(50)]]);
   });
 });
+
+describe("averages inside averages", () => {
+  it("only the printed number is rounded, and pass follows the printed number", () => {
+    let seed = 5;
+    const int = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+    const avg = (id: string, xs: string[]) => result(id, "term", { kind: "average", sources: xs.map((exam) => ({ exam })) });
+    const names = ["a", "b", "c", "d", "e", "g", "i", "j", "k"];
+    const terms = [0, 1, 2].map((t) => avg(`t${t}`, names.slice(t * 3, t * 3 + 3)));
+    const f = result("f", "final", { kind: "average", sources: terms.map((t) => ({ result: t.resultId })) }, { passRule: rule({ subjectPassPercent: h(33) }) });
+    let onTheLine = 0;
+    for (let n = 0; n < 3000; n++) {
+      const fulls = names.map(() => [15, 30, 35, 60, 70, 90][int(6)]!);
+      const got = fulls.map((m) => Math.round(m * 0.33 * 4 + int(5) - 2) / 4);
+      // By exact fractions over 1260 x 4, a multiple of every full mark.
+      const exact = got.reduce((a, g, i) => a + BigInt(g * 4) * BigInt(1260 / fulls[i]!), 0n) * 10000n; // of 4 x 1260 x 9
+      const whole = 4n * 1260n * 9n;
+      const want = (exact * 2n + whole) / (2n * whole);
+      const m = sub(run([...terms, f], [subj("m")], [student("a", ["m"], Object.fromEntries(names.map((id, i) => [id, { m: paper(got[i]!, fulls[i]!) }])))], "f")[0]!, "m");
+      expect([m.percent, m.passed]).toEqual([want, want >= h(33)]);
+      if (want === h(33)) onTheLine++;
+    }
+    expect(onTheLine).toBeGreaterThan(5);
+  });
+});
+
+describe("grade points", () => {
+  const bands = [{ minMarks: h(60), maxMarks: h(100), gradeLabel: "A", gradePoint: h(9) }, { minMarks: h(0), maxMarks: h(60), gradeLabel: "B", gradePoint: h(8) }];
+  const see = (points: boolean) => computeResult({
+    results: new Map([["e", examResult("e", { resultId: "e", rank: { by: "grade_point", ties: "competition" } })]]),
+    subjects: ["m", "n", "o"].map((id) => subj(id)),
+    students: [student("low", ["m", "n", "o"], { e: { m: paper(10), n: paper(20), o: paper(30) } }), student("high", ["m", "n", "o"], { e: { m: paper(90), n: paper(80), o: paper(30) } })],
+    defaultScale: bands.map((b) => ({ ...b, gradePoint: points ? b.gradePoint : null })),
+  } as EngineInput, "e");
+  it("average is rounded, not cut off: 9, 9, 8 is 8.67", () => expect(see(true).find((r) => r.studentId === "high")!.gradePoint).toBe(h(8.67)));
+  it("ranking by points on a scale without points goes by percentage", () => expect(see(false).map((r) => [r.studentId, r.ranks.class])).toEqual([["low", 2], ["high", 1]]));
+});

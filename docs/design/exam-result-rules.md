@@ -255,13 +255,16 @@ Sources a student has no marks for (not enrolled yet, or a subject taken mid-yea
   - The full marks are worked out automatically: if all the subject's papers have the same full marks, use that (Computer → 50); otherwise use the largest (Maths → 100).
   - A display choice on the result: **Out of the subject's full marks** (default) / **As a percentage**. Today's annual "average / sum" display was this choice.
 - The grand total adds the subjects that count, e.g. 520 / 650.
-- **The full marks are the class's, not the child's** (ADR-117). A child exempt from the practical once, or who joined late, is still shown out of the same full marks as everyone else.
-- Marks are never rounded on the way. Only the number shown is.
+- **The full marks are the class's, not the child's** (ADR-118). A child exempt from the practical once, or who joined late, is still shown out of the same full marks as everyone else.
+- Marks are never rounded on the way, not even by a term inside a final or a second paper on another scale. Only the number shown is.
+- **Pass goes by the number printed.** An average that prints as 33.00 passes a 33 line, even if it is 32.996 underneath. Typed and added marks are compared exactly.
+- The total adds the subjects' marks as printed, so the column adds up on a calculator. The overall percentage is that total.
+- **Grade point** is the average of the counted subjects' points, rounded to two decimals.
 - **Parts count by their real marks.** There is no part weight to type: Theory 80 and Internal 20 count 80 and 20.
 
 ### 4.6 Rank
 
-- **Everyone is ranked.**
+- **Everyone is ranked.** If the result ranks by grade point but the scale has no points, it ranks by percentage.
 - **Rank by:** percentage / total / grade point.
 - **Groups:** class, section, stream.
 - **Ties:** 1, 1, 3 or 1, 1, 2.
@@ -363,7 +366,7 @@ A child with no marks in a result (joined after it, or exempt from all of it) ha
   - A correction obeys the same limits as marks entry: full marks, negative marking, the subject's own grades.
 - **A child added after publishing:** their empty marks can still be typed on the marks sheet, then re-issued. Marks already published change only by a correction.
 - **Attendance alone never marks a card as changed.** It grows every school day. If it changes the outcome, the card differs.
-- **Every result is worked out twice before it is published** (ADR-117). If the two differ, nothing is published.
+- **Every result is worked out twice before it is published** (ADR-118). If the two differ, nothing is published.
   - A grade subject's correction changes the grade. Today the sheet sends a number and erases the grade.
 - **Too many versions:**
   - Version numbers stay internal. Parents see "Updated on 4 Dec".

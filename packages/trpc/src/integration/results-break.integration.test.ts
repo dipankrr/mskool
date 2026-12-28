@@ -5,7 +5,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { school, type Comp } from "./results-world";
 
-/** Every fault found by breaking exams and results on purpose (ADR-117). All but "publish pressed three times" failed before the fixes. */
+/** Every fault found by breaking exams and results on purpose (ADR-118). All but "publish pressed three times" failed before the fixes. */
 
 const W100: Comp[] = [{ name: "Written", max: 100, pass: 33 }];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -179,6 +179,15 @@ describe("cases that got stuck", () => {
     expect(await attempt(() => w.publish({ kind: "final" }))).toContain("Publish every term");
     await w.publish();
     expect(await w.publish({ kind: "final" })).toMatchObject({ issued: 1 });
+  });
+  it("ranks by percentage when the scale has no grade points to rank by", async () => {
+    const w = await one(2);
+    await w.type(w.kids[0]!.id, "60");
+    await w.type(w.kids[1]!.id, "90");
+    await setup(w.S, { kind: "exam", termId: null, examId: w.e.id, choice: "one_only", lines: [line(w.e.id)], rankBy: "grade_point", final: null });
+    const v = await w.S.view(w.c.id, { kind: "exam", examId: w.e.id });
+    expect(v.students.find((s) => s.studentId === w.kids[1]!.id)!.ranks.class).toBe(1);
+    expect(v.students.find((s) => s.studentId === w.kids[0]!.id)!.ranks.class).toBe(2);
   });
   it("one more school day doesn't mark every published card as changed", async () => {
     const w = await one(2);

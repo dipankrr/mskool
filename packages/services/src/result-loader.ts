@@ -283,7 +283,7 @@ export async function loadClassResults(
   const firstDate = (examId: string) => (schedulesByExam.get(examId) ?? []).map((s) => s.examDate).sort()[0] ?? "9999-12-31";
   const classExams = examRows
     .filter((e) => schedulesByExam.has(e.id))
-    .sort((a, b) => firstDate(a.id).localeCompare(firstDate(b.id)) || a.createdAt.getTime() - b.createdAt.getTime());
+    .sort((a, b) => firstDate(a.id).localeCompare(firstDate(b.id)) || a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1));
   const countingInTerm = (termId: string) =>
     classExams.filter((e) => e.termId === termId && e.countsTowardTermResult && e.examType !== "mock" && !OVERLAY_TYPES.has(e.examType));
 

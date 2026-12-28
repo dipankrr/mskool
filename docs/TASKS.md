@@ -49,7 +49,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 - **Admit cards and Print (ADR-077)**: built 2026-11-20 from `docs/design/mobile/prototype/print-admit-cards.html`; walked on the emulator as admin (list, Print sheet, dues day, one student, exam picker, menu, Android print preview of card + notice with UPI QR). Not walked: Collect then back (the paid message), a teacher-only login, an "All sections" print, a real printer, iOS. Instruction text per exam and seat numbers not built.
 - **Cleanup**: `apps/mobile/src/screens/more/showcase-card.tsx` is no longer used. It carries an owner edit, so it was left in place.
 
-- **Results check themselves (ADR-117)**: every result is worked out twice before it is published. Migration 0101 (`pass_marks_own`) must be on a database before this code runs against it. On the web, a late child's marks and re-issue were walked, and the marking dialog opened; nothing was walked on a phone. Medical retest and Re-exam are not exam kinds yet. Publishing a term's only exam so far also issues that term's card (rule 4.1): right at the end of a term, early after its first unit test.
+- **Results check themselves (ADR-118)**: every result is worked out twice before it is published. Migration 0101 (`pass_marks_own`) must be on a database before this code runs against it. On the web, a late child's marks and re-issue were walked, and the marking dialog opened; nothing was walked on a phone. Medical retest and Re-exam are not exam kinds yet. Publishing a term's only exam so far also issues that term's card (rule 4.1): right at the end of a term, early after its first unit test.
 - **Fees check themselves (ADR-108, `docs/design/fee-rules.md` section 12)**: in local main, not pushed. Migration 0099 is on the shared database since 2026-12-27. Open: the email key and address in production, the hourly job, then `FEES_CHECK_ON_SAVE=block` after a few quiet weeks.
 - **Onboarding walk (2026-12-28, `fix/onboarding-walk`)**: a pretend school that joined in December, taken from first sign-in to a parent seeing the right due. Fixed: the order and wording of the setup list, steps held open by empty classes, wrong "next release" tags, setup status lines in Bangla (`hub/facts.bn.ts`: a new line in `setup-steps.ts` needs its Bangla there, a test checks), old students shown as "New", tuition saved as "Once", and **new staff no longer get today as their joining date** (it cut the first month's salary). Then a messy school (half-filled sheets, wrong pastes, billed too soon, answers changed later): "nobody has paid" answered too soon no longer locks April onwards out, rows of another class stay out of a paste, future birth dates are caught, payments typed before a class move aren't forgotten, late old students get a warning. Then three more schools. April start, set up in March: asks which session, the sheet opens on the first month, early money makes only the fee it paid, Home and Attendance say "starts on 1 Apr". Bus, old dues, free and part-paying students: a setup step for services, bus fees named by their fee, the yearly bus price counts every month. Second branch copied from the first: money, receipts and ledgers stay apart. Open: waiting cheques in the bus school and the phone app are not walked; bus students are added one at a time; the web family pages are still placeholders; `students-bulk` integration needs a roll number in its fixture.
 - **Fees broken on purpose (`docs/design/fee-rules.md`, last section)**: in local main since 2026-12-28, not pushed. No migration. Every fee setting and event mixed with every other (section 15, `fees-combos.integration.test.ts`, 844 mixes, and 1,033 more with something undone late) is clean. **Tests due:** percentage concessions now cover fees and months added later (R6), written after that run and never run; do every fees test, 200 random schools and both rounds of mixes before pushing. Open: 318 leftover test schools in the shared database need clearing before alert mails and the hourly job go on; a waiting place for refused online payments when a gateway is chosen.
@@ -83,13 +83,19 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ## Done log (newest first)
 
-### 2026-12-28 — Exams and results, broken on purpose (ADR-117)
+### 2026-12-28 — Exams and results, broken on purpose (ADR-118)
 
 About twenty faults found and fixed: wrong numbers, exams that could never be finished, saves that crossed, input
 taken without looking. Every result is now worked out twice before publishing. `results-break` holds the tests;
-`results-school-fuzz` ran 121 random schools (about 9,700 results) with no difference, and caught all eleven mistakes planted
-in the calculation. Not in the random schools: attendance minimum on finals, ranking by grade point, per-subject
-exam weights.
+`results-school-fuzz` caught every mistake planted in the calculation (19).
+
+Then every kind of school: 25 settings, a fixed list of 82 schools in which every pair of settings that can occur
+together does (3,668 pairs), about 80,000 results on the final code with no difference. Eleven schools as they really run
+(CBSE, KVS, ICSE, ISC, West Bengal, small private, grades only, re-exam) are checked against hand-written sums in
+`results-real-schools`. It found four more faults, all in rounding or ranking (ADR-118). Not checked: three
+or more settings meeting in one exact way, phone screens, iOS, a printer. The checker itself also
+read a setup's exams in no fixed order, which could have refused a good publish; fixed. The West Bengal lower classes' exact marks
+come from one school's page; confirm with a real school.
 
 ### 2026-12-27 — Attendance on a day off (web)
 

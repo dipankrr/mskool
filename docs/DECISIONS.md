@@ -5059,7 +5059,7 @@ alone, never for staff, dropped at the end of the month (Home counts this month'
 Fees and the bell's count travel as their own requests (`ALONE` in `lib/trpc.tsx`), since a batch answers only
 when its slowest read is done; the fees tile holds its place until they land.
 
-## ADR-117 - Results are worked out twice, and what breaking exams on purpose found
+## ADR-118 - Results are worked out twice, and what breaking exams on purpose found
 
 **Context.** Fees and payroll check themselves (ADR-108, ADR-112). Results did not. Building random schools and
 pressing things at the same moment found about twenty faults: wrong numbers, exams nobody could finish, saves
@@ -5086,3 +5086,12 @@ that crossed, and input the server took without looking.
 **Consequences.** `results-school-fuzz` builds random schools with every setting and is run for 100+ schools after
 any change to results (`RESULTS_FUZZ_SEED`, `RESULTS_FUZZ_MS`). `results-break` holds one test per fault.
 Changing a rule means changing it in both sums, on purpose.
+
+**Every kind of school (2026-12-28).** Random was not enough: some settings never met. `results-mixes.ts` lists 25
+settings and a fixed set of 82 schools in which every pair of settings that can occur together does. Two sums
+agreeing does not prove either follows a school's paper scheme, so `results-real-schools` has eleven schools (CBSE,
+KVS, ICSE, ISC, West Bengal, a small private school, grades only, a re-exam) each worked out in the test as its
+office would, by hand-written arithmetic for that school. This found four more faults: averages inside averages
+rounded at each step (a child could miss a pass line by 0.01), a second paper on another scale rounded part by
+part, the average grade point cut off instead of rounded, and nobody ranked when ranking by points on a scale
+without them. A new setting goes into `SETTINGS`.

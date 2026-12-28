@@ -22,7 +22,7 @@ import {
   subjectTypes,
   terms,
 } from "@repo/db/schema";
-import { and, eq, inArray } from "drizzle-orm";
+import { asc, and, eq, inArray } from "drizzle-orm";
 
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import type { DbLike } from "./exam-shared";
@@ -71,8 +71,8 @@ const low = (s: string) => s.trim().toLowerCase();
 const share = (p: Piece) => (p.max === 0 ? 0 : (100 * p.got) / p.max);
 const lineOf = (p: Piece) => (p.max === 0 ? 0 : (100 * p.pass) / p.max);
 const add = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
-/** Rounding left over from the first sum's two decimals, a little for every step. */
-const HAIR = 0.03;
+/** What two printed decimals can hide. */
+const HAIR = 0.0055;
 
 async function read(exec: DbLike, at: { schoolId: string; academicYearId: string; classId: string }) {
   const { schoolId, academicYearId, classId } = at;
@@ -108,12 +108,12 @@ async function read(exec: DbLike, at: { schoolId: string; academicYearId: string
   const setupIds = setups.map((s) => s.id);
   const mappingIds = subjects.map((s) => s.mapping.id);
   const [components, marks, exceptions, adjustments, lines, classParts] = await Promise.all([
-    paperIds.length ? exec.select().from(examComponents).where(inArray(examComponents.scheduleId, paperIds)) : [],
+    paperIds.length ? exec.select().from(examComponents).where(inArray(examComponents.scheduleId, paperIds)).orderBy(asc(examComponents.sequenceNumber)) : [],
     paperIds.length && childIds.length ? exec.select().from(studentComponentResults).where(and(inArray(studentComponentResults.scheduleId, paperIds), inArray(studentComponentResults.studentId, childIds))) : [],
     childIds.length ? exec.select().from(studentSubjectExceptions).where(and(eq(studentSubjectExceptions.academicYearId, academicYearId), eq(studentSubjectExceptions.isActive, true), inArray(studentSubjectExceptions.studentId, childIds))) : [],
     childIds.length ? exec.select().from(resultAdjustments).where(and(eq(resultAdjustments.academicYearId, academicYearId), eq(resultAdjustments.isActive, true), inArray(resultAdjustments.studentId, childIds))) : [],
     setupIds.length
-      ? exec.select({ line: resultSetupLines, source: resultSetupLineSources }).from(resultSetupLines).innerJoin(resultSetupLineSources, eq(resultSetupLineSources.lineId, resultSetupLines.id)).where(inArray(resultSetupLines.setupId, setupIds))
+      ? exec.select({ line: resultSetupLines, source: resultSetupLineSources }).from(resultSetupLines).innerJoin(resultSetupLineSources, eq(resultSetupLineSources.lineId, resultSetupLines.id)).where(inArray(resultSetupLines.setupId, setupIds)).orderBy(asc(resultSetupLines.sequence), asc(resultSetupLineSources.sequence)) // the latest grade is the last one here
       : [],
     mappingIds.length ? exec.select().from(subjectParts).where(and(inArray(subjectParts.mappingId, mappingIds), eq(subjectParts.isActive, true))) : [],
   ]);
@@ -135,7 +135,7 @@ function calculator(f: Facts, attendance: Map<string, number | null>) {
   const firstDay = (examId: string) => papersOf(examId).map((p) => p.examDate).reduce((a, b) => (a < b ? a : b), "9999-12-31");
   const classExams = f.examRows
     .filter((e) => papersOf(e.id).length > 0)
-    .sort((a, b) => (firstDay(a.id) < firstDay(b.id) ? -1 : firstDay(a.id) > firstDay(b.id) ? 1 : a.createdAt.getTime() - b.createdAt.getTime()));
+    .sort((a, b) => (firstDay(a.id) < firstDay(b.id) ? -1 : firstDay(a.id) > firstDay(b.id) ? 1 : a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1)));
   const isSecondChance = (e: { examType: string }) => e.examType === "supplementary" || e.examType === "improvement";
   const countingIn = (termId: string) => classExams.filter((e) => e.termId === termId && e.countsTowardTermResult && e.examType !== "mock" && !isSecondChance(e));
 
@@ -188,6 +188,7 @@ function calculator(f: Facts, attendance: Map<string, number | null>) {
     const fits = f.bands.filter((b) => b.gradingScaleId === scaleId && p >= Number(b.minMarks) && p <= Number(b.maxMarks));
     return fits.sort((a, b) => Number(b.minMarks) - Number(a.minMarks))[0]?.gradeLabel ?? null;
   };
+  const pointOf = (label: string | null, scaleId: string | null): number | null => num(f.bands.find((b) => b.gradingScaleId === scaleId && b.gradeLabel === label)?.gradePoint);
   const scaleOf = (subjectId: string) => {
     const own = subject.get(subjectId)!.scaleId;
     return own && f.bands.some((b) => b.gradingScaleId === own) ? own : classScale;
@@ -385,12 +386,12 @@ function calculator(f: Facts, attendance: Map<string, number | null>) {
         if (l.only && !l.only.includes(subjectId)) continue;
         let xs = l.from.map((k) => sourceScore(child, k, subjectId, l.parts, rule)).filter((x): x is Score => x !== null);
         if (xs.length === 0) continue;
-        if (l.best) xs = [...xs].sort((a, b) => Math.round(share(b) * 100) - Math.round(share(a) * 100)).slice(0, l.best);
+        if (l.best) xs = [...xs].sort((a, b) => share(b) - share(a)).slice(0, l.best);
         lines.push({ score: shape.add ? summed(xs) : blended(xs.map((score) => ({ score, weight: 1 })), outOf(key, subjectId)), weight: l.weight });
       }
       if (lines.length === 0) continue;
       const score = shape.add ? summed(lines.map((l) => l.score)) : blended(lines, outOf(key, subjectId));
-      if (shape.kind !== "exam") score.partFailed = s.ownParts.some((n) => { const p = score.parts.get(n); return !!p && share(p) < lineOf(p) - 0.005; });
+      if (shape.kind !== "exam") score.partFailed = s.ownParts.some((n) => { const p = score.parts.get(n); return !!p && (Math.round(share(p) * 100 + 1e-6) < Math.round(lineOf(p) * 100 + 1e-6) || (!score.rough && p.got < p.pass - 1e-7)); });
       if (!s.graded && score.grade !== null) score.missing = true;
       if (s.graded || score.max === 0) {
         const label = score.grade ?? (s.graded && score.max > 0 && !score.missing && !score.absent ? gradeOf(share(score), scaleOf(subjectId)) : null);
@@ -404,15 +405,19 @@ function calculator(f: Facts, attendance: Map<string, number | null>) {
       subs.set(subjectId, { score, percent: share(score), line: lineOf(score), passed: null, close: false });
     }
     // Grace: must-pass subjects first, then the furthest below, until it runs out.
+    // It is given in hundredths, as the card prints it.
+    const short = (x: { percent: number | null; line: number | null }) => Math.round(x.line! * 100 + 1e-6) - Math.round(x.percent! * 100 + 1e-6);
     let left = rule?.graceAll ?? 0;
     const counts = (id: string) => subject.get(id)!.counts;
-    const below = [...subs].filter(([id, x]) => counts(id) && x.percent !== null && x.percent < x.line! - 0.0001);
+    const below = [...subs].filter(([id, x]) => counts(id) && x.percent !== null && short(x) > 0);
     const weight = (id: string) => (rule?.mustPass.includes(id) ? 0 : 1);
-    below.sort(([a, x], [b, y]) => weight(a) - weight(b) || Math.round((y.line! - y.percent!) * 100) - Math.round((x.line! - x.percent!) * 100) || (a < b ? -1 : 1));
+    below.sort(([a, x], [b, y]) => weight(a) - weight(b) || short(y) - short(x) || (a < b ? -1 : 1));
     for (const [, x] of below) {
-      const give = Math.min(x.line! - x.percent!, rule?.graceEach ?? 0, left);
-      if (give <= 0) continue;
-      left -= give;
+      const printed = Math.min(short(x) / 100, rule?.graceEach ?? 0, left);
+      if (printed <= 0) continue;
+      left -= printed;
+      // Enough to reach the line lands exactly on it.
+      const give = Math.round(printed * 100) === short(x) ? x.line! - x.percent! : printed;
       x.percent! += give;
       x.score.got += (give * x.score.max) / 100;
       x.score.rough = true;
@@ -466,7 +471,7 @@ function calculator(f: Facts, attendance: Map<string, number | null>) {
     done.set(at, out);
     return out;
   };
-  return { resultOf, children: f.children, setupOf, gradeOf, scaleOf, classScale, isGraded: (id: string) => subject.get(id)?.graded ?? false };
+  return { resultOf, children: f.children, setupOf, gradeOf, pointOf, scaleOf, classScale, counts: (id: string) => subject.get(id)?.counts ?? false };
 }
 
 /** Works the class's result out again and lists where the two sums differ. Empty = they agree. */
@@ -507,6 +512,9 @@ export async function secondLook(
     number("total", first.total, mine.total === null ? null : asPercent ? mine.percent : mine.total, 0.01 * (first.subjects.length + 1) + (HAIR * (mine.full ?? 0)) / 100);
     number("full marks", first.fullMarks, mine.full === null ? null : asPercent ? 100 : mine.full, 0.01);
     if (first.percent !== null && first.grade !== calc.gradeOf(Number(first.percent), calc.classScale)) differ("grade", first.grade, calc.gradeOf(Number(first.percent), calc.classScale));
+    // The grade point: the plain average of the counted subjects' points.
+    const points = first.subjects.filter((s) => s.percent !== null && calc.counts(s.subjectId)).map((s) => calc.pointOf(s.grade, calc.scaleOf(s.subjectId))).filter((p): p is number => p !== null);
+    number("grade point", first.card.gradePoint, points.length ? add(points) / points.length : null, 0.0051);
     if (!mine.close && first.passed !== mine.passed) differ("pass", first.passed, mine.passed);
     if (!mine.close && first.outcome !== mine.outcome) differ("outcome", first.outcome, mine.outcome);
     if (first.incomplete !== mine.missing) differ("missing marks", first.incomplete, mine.missing);
@@ -514,7 +522,8 @@ export async function secondLook(
   for (const s of view.students) if (!calc.children.some((c) => c.id === s.studentId)) found.push({ studentId: s.studentId, what: "student", published: "listed", second: "not in the class" });
 
   // Ranks, from the numbers as they will be printed.
-  const scoreOf = (s: ClassResultView["students"][number]) => num(setup?.rankBy === "grade_point" ? s.card.gradePoint : setup?.rankBy === "total" ? s.total : s.percent);
+  const pointed = view.students.some((s) => s.card.gradePoint !== null);
+  const scoreOf = (s: ClassResultView["students"][number]) => num(setup?.rankBy === "grade_point" && pointed ? s.card.gradePoint : setup?.rankBy === "total" ? s.total : s.percent);
   const groupOf = { class: () => "all", section: (id: string) => calc.children.find((c) => c.id === id)?.sectionId ?? null, stream: (id: string) => { const c = calc.children.find((x) => x.id === id); return c?.stream ?? c?.sectionStream ?? null; } };
   for (const kind of ["class", "section", "stream"] as const) {
     for (const s of view.students) {
