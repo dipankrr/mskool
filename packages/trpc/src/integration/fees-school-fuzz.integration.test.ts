@@ -7,6 +7,7 @@ import {
   feesCollectionService,
   feesCorrectionService,
   feesDashboardService,
+  feesReportService,
   feesIntegrityService,
   feesService,
   feesSecondLookService,
@@ -86,6 +87,7 @@ const endOfMonth = (iso: string) => {
   return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
 };
 const isOpen = (d: { paymentStatus: string }) => d.paymentStatus === "unpaid" || d.paymentStatus === "partial";
+const leftOf = (d: Due) => c(d.netAmount) - c(d.paidAmount);
 const standing = (p: { paymentStatus: string }) => p.paymentStatus === "cleared" || p.paymentStatus === "pending";
 
 function prng(seed: number) {
@@ -442,6 +444,70 @@ async function screenBreaks(w: World): Promise<string[]> {
   return out;
 }
 
+/** The monthly report, every month so far: against the ledger, the rows, and the month before. */
+async function reportBreaks(w: World): Promise<string[]> {
+  const out: string[] = [];
+  const input = { organizationId: w.orgId, academicYearId: w.yearId };
+  const latest = await feesReportService.month([w.scope], input, true);
+  if (!latest) throw new Error("no report");
+  const [dues, balances, payments, ledger] = await Promise.all([
+    db.select().from(feeInstallments).where(and(eq(feeInstallments.schoolId, w.schoolId), eq(feeInstallments.academicYearId, w.yearId))),
+    db.select().from(openingBalances).where(and(eq(openingBalances.schoolId, w.schoolId), eq(openingBalances.academicYearId, w.yearId))),
+    db.select().from(feePayments).where(and(eq(feePayments.schoolId, w.schoolId), eq(feePayments.academicYearId, w.yearId))),
+    db.select().from(financialTransactions).where(and(eq(financialTransactions.schoolId, w.schoolId), eq(financialTransactions.academicYearId, w.yearId))),
+  ]);
+  const monthOf = (d: Due) =>
+    d.periodYear && d.periodMonth ? `${d.periodYear}-${String(d.periodMonth).padStart(2, "0")}` : /^[qh]:/.test(d.periodKey) ? d.periodKey.slice(2) : d.dueDate.slice(0, 7);
+  // Money that never arrived: still waiting, cancelled, or a cheque that bounced.
+  const never = new Set(
+    payments
+      .filter((p) => p.paymentStatus === "pending" || p.paymentStatus === "cancelled" || (p.paymentStatus === "bounced" && ["cheque", "dd", "neft_rtgs"].includes(p.paymentMode)))
+      .map((p) => p.receiptNumber),
+  );
+  const cash = ledger.filter((x) => !["opening_balance", "concession_applied", "waiver_applied"].includes(x.transactionType) && !never.has(x.receiptNumber ?? ""));
+  let carried: number | null = null;
+  for (const { month } of latest.months.filter((m) => m.received !== null)) {
+    const rep = month === latest.month ? latest : await feesReportService.month([w.scope], { ...input, month }, true);
+    if (!rep) throw new Error("no report");
+    const eqs = (what: string, a: number, b: number) => {
+      if (a !== b) out.push(`Report ${month} ${what}: shows ${r(a)}, should be ${r(b)}`);
+    };
+    const add = (xs: { amount: string }[]) => sum(xs, (x) => c(x.amount));
+    const ways = add(rep.received.ways);
+    eqs("received", c(rep.received.net), sum(cash.filter((x) => x.transactionDate.startsWith(month)), (x) => (x.direction === "credit" ? 1 : -1) * c(x.amount)));
+    eqs("ways less money back", ways - c(rep.received.back), c(rep.received.net));
+    eqs("strip", c(latest.months.find((m) => m.month === month)?.received), c(rep.received.net));
+    eqs("days", sum(rep.days, (d) => add(d.ways)), ways);
+    eqs("who", sum(rep.who, (x) => c(x.cash) + c(x.other)), ways);
+    const p = rep.paidFor;
+    eqs("which month", c(p.thisMonth) + c(p.older) + c(p.ahead) + c(p.lastSession) + c(p.lateFees), ways);
+    eqs("which fee", add(p.heads) + c(p.lastSession) + c(p.lateFees), ways);
+    eqs("money back rows", add(rep.corrections.filter((x) => x.counted)), c(rep.received.back));
+    const o = rep.owed;
+    eqs("owed adds up", c(o.open) + c(rep.fees.billed) + c(o.again) - c(o.paid), c(o.close));
+    if (carried !== null) eqs("starts where the last month ended", c(o.open), carried);
+    carried = c(o.close);
+    eqs("billed", c(rep.fees.billed), sum(dues.filter((d) => monthOf(d) === month && d.paymentStatus !== "waived" && d.paymentStatus !== "cancelled"), (d) => c(d.netAmount)));
+    eqs("class fees", sum(rep.classes, (x) => c(x.fees)), c(rep.fees.billed));
+    eqs("class left", sum(rep.classes, (x) => c(x.left)), c(rep.fees.left));
+    eqs("class owed", sum(rep.classes, (x) => c(x.owed)), c(o.close));
+    if (month === latest.month) {
+      const open = dues.filter(isOpen);
+      const prev = sum(balances.filter((b) => b.status === "unpaid" || b.status === "partial"), (b) => c(b.amount) - c(b.paidAmount));
+      eqs("owed now", c(o.close), sum(open.filter((d) => monthOf(d) <= month), leftOf) + prev);
+      eqs("month left now", c(rep.fees.left), sum(open.filter((d) => monthOf(d) === month), leftOf));
+    }
+    for (const k of rep.classes) {
+      if (!k.classId) continue;
+      const list = await feesReportService.classStudents([w.scope], { ...input, month, classId: k.classId }, true);
+      eqs("class list", sum(list?.students ?? [], (x) => c(x.left)), c(k.left));
+      eqs("class list count", list?.students.length ?? 0, k.unpaid);
+      if (month === latest.month) eqs("class list now", sum(list?.students ?? [], (x) => c(x.leftNow)), c(k.left));
+    }
+  }
+  return out;
+}
+
 const PICKED = (d: Due) => ({
   net: d.netAmount,
   paid: d.paidAmount,
@@ -566,7 +632,6 @@ describe("a small school at random", () => {
         return p;
       };
       const openDues = async (kid: Kid) => (await duesOf(kid.id)).filter((d) => isOpen(d) && c(d.netAmount) > c(d.paidAmount));
-      const leftOf = (d: Due) => c(d.netAmount) - c(d.paidAmount);
       const cleared = async (kid: Kid, status = "cleared") => pick((await paymentsOf(kid.id)).filter((p) => p.paymentStatus === status));
 
       /** Dues at random, each paid in full, in part, or partly by discount. */
@@ -931,7 +996,7 @@ describe("a small school at random", () => {
           }
           steps[steps.length - 1] += ` (refused: ${(error as Error).message.slice(0, 60)})`;
         }
-        const breaks = [...(await rowBreaks(w, name === "advance")), ...(i % 6 === 5 || i === STEPS - 1 ? await screenBreaks(w) : [])];
+        const breaks = [...(await rowBreaks(w, name === "advance")), ...(i % 6 === 5 || i === STEPS - 1 ? [...(await screenBreaks(w)), ...(await reportBreaks(w))] : [])];
         if (breaks.length) throw new Error(`BROKEN ${breaks.join("\nBROKEN ")}\n${why()}`);
       }
 

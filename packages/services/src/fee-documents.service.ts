@@ -7,6 +7,7 @@ import {
   type DayBookPayment,
 } from "./fee-documents/counter";
 import { dueLabel, rupees, type PrintIdentity } from "./fee-documents/html";
+import { monthReportExcel, renderMonthReport } from "./fee-documents/month-report";
 import {
   renderDefaulters,
   renderNotices,
@@ -21,6 +22,7 @@ import {
   type StudentLabel,
 } from "./fee-documents/student";
 import { feesDashboardService } from "./fees-dashboard.service";
+import { feesReportService } from "./fees-report.service";
 import { feesService } from "./fees.service";
 import { feesCollectionService } from "./fees-collection.service";
 import { fromCents, toCents } from "./fees-maths";
@@ -32,6 +34,8 @@ import type {
   FeeDocument,
   FeeDocumentDayBookInput,
   FeeDocumentDefaultersInput,
+  FeeDocumentFile,
+  FeeDocumentMonthInput,
   FeeDocumentNoticesInput,
   FeePrintSettings,
   FeeReceiptLayout,
@@ -569,6 +573,19 @@ export class FeeDocumentsService {
         })),
       ],
     });
+  }
+
+  /** The monthly fee report on one page, for the trust or the file (ADR-117). */
+  async monthReport(scope: DataScope, input: FeeDocumentMonthInput, includeHistory: boolean): Promise<FeeDocument | null> {
+    const sessionName = await this.sessionName(scope, input.academicYearId);
+    const report = await feesReportService.month([scope], { ...input, organizationId: scope.organizationId }, includeHistory);
+    if (!sessionName || !report) return null;
+    return renderMonthReport(await this.identity(scope, await this.getPrintSettings(scope)), report, sessionName);
+  }
+
+  async monthReportFile(scope: DataScope, input: FeeDocumentMonthInput, includeHistory: boolean): Promise<FeeDocumentFile | null> {
+    const report = await feesReportService.month([scope], { ...input, organizationId: scope.organizationId }, includeHistory);
+    return report && monthReportExcel((await this.schoolHeading(scope)).schoolName, report);
   }
 
   async chequeList(scope: DataScope, academicYearId: string): Promise<FeeDocument | null> {

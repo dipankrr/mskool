@@ -146,7 +146,7 @@ const BALANCE = sql`(${feeInstallments.netAmount} - ${feeInstallments.paidAmount
  * at once, but it still belongs to the month it charges for. Due dates decide
  * only what is late.
  */
-const FEE_MONTH = sql<string>`(case
+export const FEE_MONTH = sql<string>`(case
   when ${feeInstallments.periodYear} is not null then ${feeInstallments.periodYear}::text || '-' || lpad(${feeInstallments.periodMonth}::text, 2, '0')
   when ${feeInstallments.periodKey} ~ '^[qh]:[0-9]{4}-[0-9]{2}$' then substr(${feeInstallments.periodKey}, 3)
   else to_char(${feeInstallments.dueDate}, 'YYYY-MM') end)`;
@@ -223,7 +223,7 @@ export function dueNowMonthEnd(session: { startDate: string; endDate: string }):
 }
 
 export class FeesDashboardService {
-  private async sessionOf(
+  async sessionOf(
     scopes: DataScope[],
     academicYearId: string,
     includeHistory: boolean,

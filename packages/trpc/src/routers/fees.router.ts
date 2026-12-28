@@ -12,6 +12,10 @@ import {
   feeDashboardListOutputSchema,
   feeDashboardOutputSchema,
   feeDeskOverviewSchema,
+  feeMonthClassInputSchema,
+  feeMonthClassSchema,
+  feeMonthReportInputSchema,
+  feeMonthReportSchema,
   feeLedgerSearchInputSchema,
   feeLedgerSearchSchema,
   correctPricesSchema,
@@ -27,6 +31,8 @@ import {
   feeReceiptSearchInputSchema,
   feeReceiptSearchSchema,
   feeDocumentDayBookSchema,
+  feeDocumentFileSchema,
+  feeDocumentMonthSchema,
   feeDocumentDefaultersSchema,
   feeDocumentNoticesSchema,
   feeDocumentSchema,
@@ -92,6 +98,7 @@ import {
   feesCorrectionService,
   feesWarningService,
   feesDashboardService,
+  feesReportService,
   feesService,
   feesSessionService,
 } from "@repo/services";
@@ -431,6 +438,40 @@ export const feesRouter = router({
         if (!desk) throw notFound();
         return desk;
       }),
+    monthReport: staffListProcedure("fee_report:read")
+      .meta({
+        openapi: {
+          method: "GET",
+          path: "/fees/dashboard/month-report",
+          tags: ["fees"],
+          summary: "One month's fee report: money received, that month's fees, what parents owed when it ended",
+          protect: true,
+        },
+      })
+      .input(feeMonthReportInputSchema)
+      .output(feeMonthReportSchema)
+      .query(async ({ ctx, input }) => {
+        const report = await feesReportService.month(ctx.scopes, input, ctx.canWithin(READ_HISTORY));
+        if (!report) throw notFound();
+        return report;
+      }),
+    monthReportClass: staffListProcedure("fee_report:read")
+      .meta({
+        openapi: {
+          method: "GET",
+          path: "/fees/dashboard/month-report/class",
+          tags: ["fees"],
+          summary: "The students of one class who had not paid a month's fees, with their parent's phone",
+          protect: true,
+        },
+      })
+      .input(feeMonthClassInputSchema)
+      .output(feeMonthClassSchema)
+      .query(async ({ ctx, input }) => {
+        const list = await feesReportService.classStudents(ctx.scopes, input, ctx.canWithin(READ_HISTORY));
+        if (!list) throw notFound();
+        return list;
+      }),
     receipts: staffListProcedure("fee_payment:read")
       .meta({
         openapi: {
@@ -598,6 +639,25 @@ export const feesRouter = router({
         const document = await feeDocumentsService.dayBook(ctx.scope, input.data);
         if (!document) throw notFound();
         return document;
+      }),
+
+    monthReport: staffProcedure("fee_report:read")
+      .input(z.object({ data: feeDocumentMonthSchema, ...schoolParent.shape }))
+      .output(feeDocumentSchema)
+      .query(async ({ ctx, input }) => {
+        const document = await feeDocumentsService.monthReport(ctx.scope, input.data, ctx.can(READ_HISTORY));
+        if (!document) throw notFound();
+        return document;
+      }),
+
+    /** The same report as an Excel file. */
+    monthReportFile: staffProcedure("fee_report:read")
+      .input(z.object({ data: feeDocumentMonthSchema, ...schoolParent.shape }))
+      .output(feeDocumentFileSchema)
+      .query(async ({ ctx, input }) => {
+        const file = await feeDocumentsService.monthReportFile(ctx.scope, input.data, ctx.can(READ_HISTORY));
+        if (!file) throw notFound();
+        return file;
       }),
 
     chequeList: staffProcedure("fee_payment:read")

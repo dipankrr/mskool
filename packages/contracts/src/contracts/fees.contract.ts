@@ -1134,6 +1134,121 @@ export const feeDeskOverviewSchema = z.object({
 export type FeeDeskOverview = z.infer<typeof feeDeskOverviewSchema>;
 
 /**
+ * The monthly fee report (ADR-117). Money sits in the month it moved, so a past
+ * month keeps its figures: a receipt undone later comes off the later month.
+ */
+const reportMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+export const feeMonthReportInputSchema = feeDashboardInputSchema.extend({
+  /** Left out, or not started yet: the running month (a past session's last). */
+  month: reportMonth.optional(),
+});
+export type FeeMonthReportInput = z.infer<typeof feeMonthReportInputSchema>;
+const wayAmount = z.object({ mode: z.string(), amount: z.string() });
+export const feeMonthReportSchema = z.object({
+  month: z.string(),
+  from: isoDate,
+  /** Today while the month is running, otherwise its last day. */
+  to: isoDate,
+  running: z.boolean(),
+  /** Every month of the session; `received` is null for one still to come. */
+  months: z.array(z.object({ month: z.string(), received: z.string().nullable() })),
+  /** `net` = the ways added up, less `back` (refunds, and receipts undone this month). */
+  received: z.object({
+    net: z.string(),
+    back: z.string(),
+    ways: z.array(wayAmount),
+    /** Cheques and transfers not cleared yet: in no other figure of the report's money. */
+    waiting: z.object({ count: z.number().int(), amount: z.string() }),
+    /** The month before, up to the same day while this one is running. */
+    before: z.object({ month: z.string(), to: isoDate, net: z.string() }).nullable(),
+  }),
+  /** Days with money, before anything given back. */
+  days: z.array(z.object({ date: isoDate, receipts: z.number().int(), ways: z.array(wayAmount) })),
+  /** What the money taken was for; each split adds up to the ways. */
+  paidFor: z.object({
+    thisMonth: z.string(),
+    older: z.string(),
+    lastSession: z.string(),
+    ahead: z.string(),
+    lateFees: z.string(),
+    /** By fee, without last session's dues and late fees. */
+    heads: z.array(z.object({ name: z.string(), amount: z.string() })),
+  }),
+  /** The month's own fees, after `discounts`, and what was left of them when it ended. */
+  fees: z.object({
+    billed: z.string(),
+    discounts: z.string(),
+    left: z.string(),
+    students: z.number().int(),
+    unpaid: z.number().int(),
+  }),
+  /** open + fees.billed + again - paid = close. `paidBefore` (inside `paid`) was paid ahead in earlier months. */
+  owed: z.object({
+    open: z.string(),
+    /** Money on a closed session's receipt that fell through this month. */
+    again: z.string(),
+    paid: z.string(),
+    paidBefore: z.string(),
+    close: z.string(),
+  }),
+  classes: z.array(
+    z.object({
+      classId: z.uuid().nullable(),
+      className: z.string().nullable(),
+      fees: z.string(),
+      left: z.string(),
+      students: z.number().int(),
+      unpaid: z.number().int(),
+      /** Everything owed at the month's end, older dues too. */
+      owed: z.string(),
+    }),
+  ),
+  corrections: z.array(
+    z.object({
+      kind: z.enum(["refund", "bounced", "reversed", "cancelled"]),
+      /** False when the money had never been counted, so nothing was taken off. */
+      counted: z.boolean(),
+      paymentId: z.uuid(),
+      receiptNumber: z.string(),
+      studentName: z.string(),
+      className: z.string().nullable(),
+      sectionName: z.string().nullable(),
+      amount: z.string(),
+      reason: z.string().nullable(),
+      by: z.string().nullable(),
+      date: isoDate,
+    }),
+  ),
+  /** Not charged this month: late fees let off, dues let off, discounts at the counter. */
+  letOff: z.object({ lateFees: z.string(), fees: z.string(), discounts: z.string() }),
+  who: z.array(z.object({ name: z.string().nullable(), receipts: z.number().int(), cash: z.string(), other: z.string() })),
+});
+export type FeeMonthReport = z.infer<typeof feeMonthReportSchema>;
+
+export const feeMonthClassInputSchema = feeDashboardInputSchema.extend({ month: reportMonth, classId: z.uuid() });
+export type FeeMonthClassInput = z.infer<typeof feeMonthClassInputSchema>;
+export const feeMonthClassSchema = z.object({
+  students: z.array(
+    z.object({
+      studentId: z.uuid(),
+      studentName: z.string(),
+      sectionName: z.string().nullable(),
+      rollNumber: z.string().nullable(),
+      leftSchool: z.boolean(),
+      /** Their class's earlier payments are still being added, so nobody asks yet (ADR-113). */
+      held: z.boolean(),
+      fees: z.string(),
+      /** Not paid when the month ended, and what is still not paid today. */
+      left: z.string(),
+      leftNow: z.string(),
+      parentName: z.string().nullable(),
+      parentPhone: z.string().nullable(),
+    }),
+  ),
+});
+export type FeeMonthClass = z.infer<typeof feeMonthClassSchema>;
+
+/**
  * Fees check: things that aren't errors but quietly lose money, in the order
  * they matter. Every kind is worked out fresh; nothing is stored but what the
  * school marked as intended.
@@ -1759,6 +1874,12 @@ export const feeDocumentDayBookSchema = z.object({
   date: isoDate,
 });
 export type FeeDocumentDayBookInput = z.infer<typeof feeDocumentDayBookSchema>;
+
+export const feeDocumentMonthSchema = z.object({ academicYearId: z.uuid(), month: reportMonth });
+export type FeeDocumentMonthInput = z.infer<typeof feeDocumentMonthSchema>;
+/** An Excel file. */
+export const feeDocumentFileSchema = z.object({ fileName: z.string(), base64: z.string() });
+export type FeeDocumentFile = z.infer<typeof feeDocumentFileSchema>;
 
 const printLines = z
   .string()
