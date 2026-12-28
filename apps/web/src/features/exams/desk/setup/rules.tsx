@@ -11,7 +11,7 @@ import { useCreateParam } from "@/lib/use-create-param";
 import { cn } from "@/lib/utils";
 
 import { examsCopy as e } from "../copy";
-import { useExamBase, useNames, usePassRules, useScales, useYearDefaults, useYearMappings, type PassRule } from "../data";
+import { useExamBase, useNames, useOlderRule, usePassRules, useScales, useYearDefaults, useYearMappings, type PassRule } from "../data";
 import { plain } from "../lib";
 import { Card, CardHead, DeskDialog, Empty, Field, RowMenu, Skeleton, Switch, Tick, btn, inputClass, selectClass, td, th } from "../ui";
 import { setupCopy as c } from "./copy";
@@ -26,6 +26,9 @@ const PRESETS = ["simple_33", "icse_9", "isc_11", "cbse_9_11"] as const;
 export function RulesSection() {
   const { base, has } = useExamBase();
   const rules = usePassRules();
+  const defaults = useYearDefaults();
+  const older = useOlderRule();
+  const showOlder = older && defaults.data && !defaults.data.find((d) => d.classId === null)?.passRuleId;
   const utils = trpc.useUtils();
   const preset = trpc.exam.resultsV2.passRules.applyPreset.useMutation();
   const retire = trpc.exam.resultsV2.passRules.deactivate.useMutation();
@@ -78,6 +81,11 @@ export function RulesSection() {
             ) : null
           }
         />
+        {showOlder ? (
+          <p className="px-[18px] pt-3 text-[13.5px] text-ink-2">
+            {c.rules.older(older.minSubjectsToPass, older.graceMarksAllowed && older.maxGracePerSubject && older.maxGraceTotal ? { per: plain(older.maxGracePerSubject), total: plain(older.maxGraceTotal) } : null)}
+          </p>
+        ) : null}
         {rules.isLoading ? (
           <div className="p-[18px]">
             <Skeleton className="h-24" />

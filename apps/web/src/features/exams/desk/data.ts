@@ -156,3 +156,10 @@ export function paperSubjectIds(mappings: readonly MappingRow[], typeById: Reado
 export function classesOf(papers: readonly { classId: string }[], names: Names): string[] {
   return [...new Set(papers.map((p) => p.classId))].sort(names.byClassOrder);
 }
+
+/** The one rule a school set before named rules; results read it until the school picks a named one. */
+export function useOlderRule() {
+  const { base, yearId, has, ready } = useExamBase();
+  const list = trpc.exam.passCriteria.list.useQuery({ ...base, academicYearId: yearId }, { enabled: ready && Boolean(yearId) && has("exam:read"), staleTime: MIN });
+  return (list.data ?? []).find((r) => r.classId === null) ?? null;
+}

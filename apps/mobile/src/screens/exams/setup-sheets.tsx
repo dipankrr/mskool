@@ -87,7 +87,7 @@ export function FillDatesSheet({
           <TimeField label={c.startsAt} value={startTime} onChange={setStartTime} testID="fill-dates-time" />
         </View>
       </View>
-      <View style={styles.chips}>
+      <View style={[styles.chips, styles.chipsGap]}>
         {(
           [
             ["everyDay", c.everyDay],
@@ -407,6 +407,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: spacing.xs,
+  },
+  chipsGap: {
+    marginVertical: spacing.sm,
   },
   mini: {
     paddingHorizontal: spacing.md,

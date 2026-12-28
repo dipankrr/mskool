@@ -537,6 +537,9 @@ const examsCopyEn = {
     openMarks: "Open marks entry",
     openExam: "Open the exam",
     emptyClass: "No students in this class yet.",
+    nothingInTitle: "No results here yet",
+    nothingIn: "None of this class's exams count toward this result yet. Exams set not to count are left out.",
+    nothingInExam: "This class has no papers in this exam.",
   },
 
   // ---------------------------------------------------------------- eligibility

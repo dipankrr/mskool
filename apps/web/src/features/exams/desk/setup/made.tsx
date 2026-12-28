@@ -35,6 +35,8 @@ export function MadeSection() {
   const current: Pick | null = pick ?? (terms.rows[0] ? { kind: "term", termId: terms.rows[0].id } : { kind: "final", termId: null });
   const key = { ...base, academicYearId: yearId, forClassId: classId, kind: current.kind, termId: current.termId, examId: null };
   const setup = trpc.exam.resultsV2.setup.useQuery(key, { enabled: Boolean(yearId) && has("exam:read"), staleTime: 30_000 });
+  // A class with no setup of its own follows the one saved for every class.
+  const school = trpc.exam.resultsV2.setup.useQuery({ ...key, forClassId: null }, { enabled: Boolean(yearId && classId) && has("exam:read"), staleTime: 30_000 });
 
   if (terms.isLoading || exams.isLoading) return <Skeleton className="h-[420px] rounded-[14px]" />;
 
@@ -74,16 +76,17 @@ export function MadeSection() {
           })}
         </ul>
       </Card>
-      {setup.isLoading ? (
+      {setup.isLoading || (classId && school.isLoading) ? (
         <Skeleton className="h-[420px] rounded-[14px]" />
       ) : setup.isError ? (
         <Note tone="cri">{errorMessage(setup.error)}</Note>
       ) : (
         <SetupForm
-          key={`${current.kind}:${current.termId}:${classId}:${setup.dataUpdatedAt}`}
+          key={`${current.kind}:${current.termId}:${classId}:${setup.dataUpdatedAt}:${classId ? school.dataUpdatedAt : ""}`}
           pick={current}
           classId={classId}
           saved={(setup.data as SavedSetup | null) ?? null}
+          inherited={classId && !setup.data ? ((school.data as SavedSetup | null) ?? null) : null}
           sources={sources}
           lineSources={lineSources}
           examIds={new Set(counted.map((x) => x.id))}
@@ -99,6 +102,7 @@ function SetupForm({
   pick,
   classId,
   saved,
+  inherited,
   sources,
   lineSources,
   examIds,
@@ -108,6 +112,7 @@ function SetupForm({
   pick: Pick;
   classId: string | null;
   saved: SavedSetup | null;
+  inherited: SavedSetup | null;
   sources: { id: string; name: string }[];
   lineSources: { id: string; name: string }[];
   examIds: ReadonlySet<string>;
@@ -120,7 +125,7 @@ function SetupForm({
   const names = useNames();
   const utils = trpc.useUtils();
   const save = trpc.exam.resultsV2.saveSetup.useMutation();
-  const initial = useMemo(() => formOf(saved, sources.map((s) => s.id)), [saved, sources]);
+  const initial = useMemo(() => formOf(saved ?? inherited, sources.map((s) => s.id)), [saved, inherited, sources]);
   const [form, setForm] = useState<SetupForm>(initial);
   const [error, setError] = useState<string | null>(null);
   const canEdit = has("exam:update");
@@ -156,10 +161,10 @@ function SetupForm({
       <div className="flex flex-wrap items-center gap-2 border-b px-6 py-4">
         <h3 className="font-heading text-xl font-semibold">{title}</h3>
         <span className="text-[13px] text-muted-foreground">· {who}</span>
-        <span className="ml-auto text-xs font-medium text-muted-foreground">{saved ? c.made.setFor(who) : c.made.notSet}</span>
+        <span className="ml-auto text-xs font-medium text-muted-foreground">{saved ? c.made.setFor(who) : inherited ? c.made.sameAsSchool : c.made.notSet}</span>
       </div>
       <div className="grid gap-6 px-6 py-5">
-        {!saved ? <Note tone="info">{c.made.notSetBody(pick.kind)}</Note> : null}
+        {!saved ? <Note tone="info">{inherited ? c.made.sameBody : c.made.notSetBody(pick.kind)}</Note> : null}
         {!canEdit ? <Note tone="info">{c.readOnly}</Note> : null}
 
         <fieldset disabled={!canEdit} className="grid gap-6">

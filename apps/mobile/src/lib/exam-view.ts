@@ -283,19 +283,6 @@ export function subjectCards<T extends SittingLike>(
   );
 }
 
-/**
- * Rows for students with no section, in a class that has sections, are not a
- * paper of their own: they never count as "papers complete" or get a grid
- * column (their marks still block verification; the screens say so apart).
- * A class with no sections at all keeps its one row.
- */
-export function placedOnly<T extends { classId: string; sectionId: string | null }>(
-  rows: readonly T[],
-  sectionedClassIds: ReadonlySet<string>,
-): T[] {
-  return rows.filter((row) => row.sectionId !== null || !sectionedClassIds.has(row.classId));
-}
-
 /** A date the server sent as a string or a Date, as an ISO string. */
 export function isoOf(value: string | Date | null | undefined): string | null {
   if (value === null || value === undefined) return null;

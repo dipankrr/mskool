@@ -516,6 +516,9 @@ export const examsCopyBn: Translation<ExamsCopyEn> = {
     openMarks: "নম্বর তোলা খুলুন",
     openExam: "পরীক্ষা খুলুন",
     emptyClass: "এই ক্লাসে এখনও কোনো স্টুডেন্ট নেই।",
+    nothingInTitle: "এখানে এখনও কোনো রেজাল্ট নেই",
+    nothingIn: "এই ক্লাসের কোনো পরীক্ষা এখনও এই রেজাল্টে ধরা হয় না। যেসব পরীক্ষা না-ধরার জন্য সেট করা, সেগুলো বাদ থাকে।",
+    nothingInExam: "এই পরীক্ষায় এই ক্লাসের কোনো পেপার নেই।",
   },
 
   elig: {

@@ -20,6 +20,13 @@ export type PassRule = {
 const n = (v: string | null) => (v === null ? null : String(Number(v)));
 
 /** The rule in short lines, as the list and the editor's read-back show it. */
+/** The one rule a school set before named rules, in words. Results still read it until a named rule is chosen. */
+export function olderRuleLine(r: { minSubjectsToPass: number | null; graceMarksAllowed: boolean; maxGracePerSubject: string | null; maxGraceTotal: string | null }): string {
+  const parts = [r.minSubjectsToPass ? `pass in ${r.minSubjectsToPass} subjects` : "pass every subject"];
+  if (r.graceMarksAllowed && r.maxGracePerSubject && r.maxGraceTotal) parts.push(`grace up to ${Number(r.maxGracePerSubject)} a subject, ${Number(r.maxGraceTotal)} in all`);
+  return parts.join("; ");
+}
+
 export function ruleLines(rule: Omit<PassRule, "id" | "isActive">, subjectName: (id: string) => string | null): string[] {
   const lines: string[] = [];
   const pass = n(rule.subjectPassPercent);

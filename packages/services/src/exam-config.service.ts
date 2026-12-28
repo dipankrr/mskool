@@ -46,6 +46,9 @@ import {
 import { and, asc, eq, inArray, sql, type AnyColumn } from "drizzle-orm";
 import { ensureTermGradeEntries } from "./term-grade-entries";
 
+/** "2025-04-01" as "1 Apr 2025". */
+const dayInWords = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
 /**
  * EXAM CONFIG + BLUEPRINT + LIFECYCLE — B4a of Phase 5 (ADR-032).
  *
@@ -1587,7 +1590,7 @@ export class ExamConfigService {
         throw refuse("BAD_REQUEST", "One of these papers names a section of another class.");
       }
       if (year && (p.examDate < year.startDate || p.examDate > year.endDate)) {
-        throw refuse("BAD_REQUEST", `An exam date is outside session ${year.name} (${year.startDate} to ${year.endDate}). Check the dates.`);
+        throw refuse("BAD_REQUEST", `An exam date is outside session ${year.name} (${dayInWords(year.startDate)} to ${dayInWords(year.endDate)}). Check the dates.`);
       }
     }
   }

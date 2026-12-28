@@ -14,7 +14,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import type { ReactNode } from "react";
 
 import { AppIcon } from "../../components/app-icon";
@@ -877,6 +877,8 @@ export function PaperScreen() {
       <>
         <MarksList
           title={listTitle}
+          // Opened from a notification there is nothing behind it: go to the exam.
+          onBack={() => (router.canGoBack() ? router.back() : router.replace(`/exams/${examId}`))}
           meta={meta}
           notes={
             <>

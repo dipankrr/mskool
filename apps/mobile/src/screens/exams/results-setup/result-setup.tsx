@@ -34,6 +34,10 @@ const t = {
   everyClass: "Every class",
   everyClassDetail: "A class's own setup wins",
   usingDefault: "Not set yet: using the default",
+  sameAsSchool: "Same as every class",
+  sameBody: "Change it and save to give this class its own.",
+  everyDefault: "Each class's last exam that counts",
+  everyDefaultFinal: "Each class's last term with a result",
   defaultBody: "Pick how it should be made and save. Until then, the first publish asks once to confirm this default.",
   saved: "Saved",
   choice: "Made from",
@@ -221,6 +225,8 @@ function SetupEditor({
   const actions = useSetupActions();
   const key = { academicYearId: yearId, forClassId: classId, kind, termId, examId: null };
   const saved = trpc.exam.resultsV2.setup.useQuery({ ...args, ...key }, { enabled: Boolean(yearId), staleTime: 30_000 });
+  // A class with no setup of its own follows the one saved for every class.
+  const school = trpc.exam.resultsV2.setup.useQuery({ ...args, ...key, forClassId: null }, { enabled: Boolean(yearId && classId), staleTime: 30_000 });
   // A line can be for some subjects only (Class 11 sciences); that needs one class.
   const classSubjects = trpc.exam.resultsV2.classSubjects.useQuery({ ...args, academicYearId: yearId, classId: classId ?? "" }, { enabled: Boolean(yearId && classId && args.organizationId), staleTime: 60_000 });
   const lineSubjects = (classSubjects.data ?? []).filter((s) => !s.combinedIntoMappingId).map((s) => ({ id: s.subjectId, name: s.name }));
@@ -232,11 +238,13 @@ function SetupEditor({
   const [justSaved, setJustSaved] = useState(false);
   useUnsavedChanges(dirty, { title: t.leaveTitle, body: t.leaveBody, keepEditing: t.keep, discard: t.leave });
 
-  if (saved.isPending) return <Skeleton height={260} />;
+  if (saved.isPending || (classId && school.isPending)) return <Skeleton height={260} />;
   if (saved.isError) return <ErrorCard cause={saved.error} onRetry={() => void saved.refetch()} testID="result-setup-read-error" />;
-  const shown = form ?? formOf((saved.data as SavedSetup | null) ?? null, defaultId ? [defaultId] : []);
+  const inherited = saved.data || !classId ? null : ((school.data as SavedSetup | null) ?? null);
+  const inUse = (saved.data as SavedSetup | null) ?? inherited;
+  const shown = form ?? formOf(inUse, defaultId ? [defaultId] : []);
   // Moving off a default nobody chose starts clean: the default exam stays ticked otherwise and is easy to save by mistake.
-  const untouchedDefault = !saved.data && !dirty;
+  const untouchedDefault = !inUse && !dirty;
   const nameOf = (id: string) => lineSources.find((s) => s.id === id)?.name ?? "?";
   const edit = (patch: Partial<SetupForm>) => {
     setForm({ ...shown, ...patch });
@@ -278,11 +286,11 @@ function SetupEditor({
     <View style={styles.body}>
       {!canEdit ? <Notice tone="neutral" icon="info" message={t.readonly} testID="result-setup-readonly" /> : null}
       <Card testID="result-setup-sentence">
-        <ThemedText variant="meta">{dirty ? "Not saved yet" : justSaved ? t.saved : saved.data ? "Set up" : t.usingDefault}</ThemedText>
+        <ThemedText variant="meta">{dirty ? "Not saved yet" : justSaved ? t.saved : saved.data ? "Set up" : inherited ? t.sameAsSchool : t.usingDefault}</ThemedText>
         <ThemedText variant="name" style={styles.sentence}>
-          {setupSentence(shown, nameOf)}
+          {untouchedDefault && !classId ? (kind === "final" ? t.everyDefaultFinal : t.everyDefault) : setupSentence(shown, nameOf)}
         </ThemedText>
-        {!saved.data && !dirty ? <ThemedText variant="meta">{t.defaultBody}</ThemedText> : null}
+        {!saved.data && !dirty ? <ThemedText variant="meta">{inherited ? t.sameBody : t.defaultBody}</ThemedText> : null}
       </Card>
 
       <ChoicePills

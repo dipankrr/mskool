@@ -10,7 +10,7 @@ import { examCopy as c } from "../../lib/exam-copy";
 import { printCopy } from "../../lib/print-copy";
 import { countBySegment, isEntryOpen, matchesSegment, sortExams } from "../../lib/exams";
 import type { ExamSegment } from "../../lib/exams";
-import { classesLine, completeCount, dayTile, holdingUp, placedOnly, shortRange } from "../../lib/exam-view";
+import { classesLine, completeCount, dayTile, holdingUp, shortRange } from "../../lib/exam-view";
 import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
 import { ChipRow } from "../exams/chip-row";
@@ -22,7 +22,6 @@ import {
   useExamList,
   useExamProgress,
   useExamScope,
-  useExamSections,
   useMyOpenPapers,
 } from "../exams/use-exam-data";
 import { AREAS } from "./areas";
@@ -57,7 +56,6 @@ export function ExamsArea() {
   // The office counts the whole exam; a teacher counts their own papers.
   const office = scope.canUpdate;
   const progress = useExamProgress(lead?.id ?? null, leadOpen && office);
-  const sections = useExamSections(leadOpen && office);
 
   if (list.isPending && scope.addressable) {
     return (
@@ -76,8 +74,7 @@ export function ExamsArea() {
   const mineIn = (examId: string) => myOpen.filter((paper) => paper.examId === examId);
   const leadMine = lead ? mineIn(lead.id) : [];
   const myLeft = myOpen.filter((paper) => paper.entered < paper.students);
-  const sectioned = new Set((sections.data ?? []).map((row) => row.classId));
-  const leadComplete = progress.data ? completeCount(placedOnly(progress.data.rows, sectioned)) : null;
+  const leadComplete = progress.data ? completeCount(progress.data.rows) : null;
   const leadHolding = progress.data ? holdingUp(progress.data.rows) : [];
 
   const openHub = (examId: string) => router.push({ pathname: "/exams/[examId]", params: { examId } });

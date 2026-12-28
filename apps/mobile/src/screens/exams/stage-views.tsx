@@ -50,12 +50,14 @@ export function PapersBlock({
   allLabel: string;
 }) {
   const [picked, setPicked] = useState<string>("all");
-  const value = picked === "all" || grids.has(picked) ? picked : "all";
+  // One class needs no choosing: its papers show at once.
+  const only = bars.length === 1 && grids.has(bars[0]!.classId) ? bars[0]!.classId : null;
+  const value = only ?? (picked === "all" || grids.has(picked) ? picked : "all");
   const grid = value === "all" ? null : (grids.get(value) ?? null);
   return (
     <>
       <SecHead title={t.marks.papers} />
-      <Pills
+      {only ? null : <Pills
         value={value}
         onChange={setPicked}
         options={[
@@ -63,19 +65,26 @@ export function PapersBlock({
           ...bars.map((bar) => ({ value: bar.classId, label: bar.name, count: `${bar.ready}/${bar.total}` })),
         ]}
         testIDPrefix="exam-papers-pill"
-      />
+      />}
       {grid ? (
         <PaperGrid grid={grid} />
       ) : (
         <XCard testID="exam-papers-bars">
           {bars.map((bar, index) => (
-            <View key={bar.classId} style={[styles.cl, index > 0 ? styles.rule : null]}>
+            <Pressable
+              key={bar.classId}
+              onPress={() => setPicked(bar.classId)}
+              accessibilityRole="button"
+              style={[styles.cl, index > 0 ? styles.rule : null]}
+              testID={`exam-papers-class-${bar.classId}`}
+            >
               <View style={styles.clTop}>
                 <ThemedText style={styles.clName}>{bar.name}</ThemedText>
                 <ThemedText style={styles.clRight}>{t.marks.classReady(bar.ready, bar.total, check)}</ThemedText>
+                <AppIcon name="chevronRight" size={14} color={colors.muted} />
               </View>
               <MeterBar segments={bar.segments} total={bar.total} style={styles.clBar} />
-            </View>
+            </Pressable>
           ))}
         </XCard>
       )}
@@ -354,7 +363,7 @@ const styles = StyleSheet.create({
   right: { marginLeft: "auto" },
 
   cl: { paddingVertical: spacing.md, paddingHorizontal: 14 },
-  clTop: { flexDirection: "row", alignItems: "center" },
+  clTop: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
   clName: { flex: 1, fontSize: fontSize.small, fontFamily: fontFamily.semibold, color: colors.ink },
   clRight: { fontSize: fontSize.fine, color: colors.muted, fontVariant: ["tabular-nums"] },
   clBar: { marginTop: spacing.sm },
