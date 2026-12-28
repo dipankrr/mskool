@@ -57,7 +57,7 @@ export const noticesCopy = {
   andMore: (shown: string, n: number) => `${shown} and ${n} more`,
   reach: {
     students: (n: number, app: number) =>
-      app === 0 ? `${students(n)}, none have the app yet` : app === n ? `${students(n)}, all have the app` : `${students(n)}, ${app} have the app`,
+      app === 0 ? `${students(n)}, none have the app yet` : app === n ? `${students(n)}, all have the app` : `${students(n)}, ${app} ${app === 1 ? "has" : "have"} the app`,
     noStudents: "No students in these classes yet",
     staff: (n: number) => (n === 1 ? "1 staff member" : `${n} staff`),
     noStaff: "No other staff on the app yet",

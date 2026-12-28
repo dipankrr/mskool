@@ -115,7 +115,7 @@ describe("notices", () => {
 
   it("refuses the whole notice when one class isn't theirs", async () => {
     const to = (a: Record<string, unknown>) => code(teacher("notice.create", draft({ audience: { ...NOBODY, toFamilies: true, ...a } })));
-    expect(await to({ sectionIds: [w.section6aId, w.section7aId] })).toBe("BAD_REQUEST");
+    expect(await to({ sectionIds: [w.section6aId], classIds: [w.class7Id] })).toBe("BAD_REQUEST");
     expect(await to({ classIds: [w.class7Id] })).toBe("BAD_REQUEST");
     expect(await to({ wholeSchool: true })).toBe("BAD_REQUEST");
     expect(await to({ toStaff: true, sectionIds: [w.section6aId] })).toBe("BAD_REQUEST");
