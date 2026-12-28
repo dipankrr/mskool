@@ -307,7 +307,13 @@ export class ResultsPublishService {
                 .from(publishedReportCards)
                 .where(and(eq(publishedReportCards.schoolId, schoolId), eq(publishedReportCards.isCurrent, true), inArray(publishedReportCards.termId, sourceTerms), inArray(publishedReportCards.studentId, ids)))
             : [];
-          if (new Set(done.map((d) => d.termId)).size !== new Set(sourceTerms).size) throw refuse("BAD_REQUEST", "Publish every term this result uses first.");
+          const published = new Set(done.map((d) => d.termId));
+          for (const termId of new Set(sourceTerms)) {
+            if (published.has(termId)) continue;
+            // A term with nothing in it for anyone (only a mock, say) has no cards to publish: don't wait for it.
+            const term = await resultsV2Service.build(scope, { ...input, target: { kind: "term", termId } }, tx);
+            if (term.view.students.some((s) => s.subjects.length > 0)) throw refuse("BAD_REQUEST", "Publish every term this result uses first.");
+          }
         }
       }
 

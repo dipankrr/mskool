@@ -173,7 +173,7 @@ async function run(seed: number) {
   };
   const publish = async (target: Target, when: string) => {
     const v = await open(target, when);
-    try { await S.publish(c.id, target, v.digest, { confirmDefault: true, reason: "again" }); } catch (e) { const m = (e as Error).message.replace(/\d+/g, "#").slice(0, 90); refusals.set(m, (refusals.get(m) ?? 0) + 1); if (/two didn't match|changed while publishing/.test(m)) bug("publishing refused for no reason", `${at} ${target.kind} ${when} ${m}`); return; }
+    try { await S.publish(c.id, target, v.digest, { confirmDefault: true, reason: "again" }); } catch (e) { const m = (e as Error).message.replace(/\d+/g, "#").slice(0, 90); refusals.set(m, (refusals.get(m) ?? 0) + 1); if (/two didn't match|changed while publishing|every term this result uses/.test(m)) bug("publishing refused for no reason", `${at} ${target.kind} ${when} ${m}`); return; }
     count.publishes++;
     const w = await S.view(c.id, target);
     if (w.publication.cardsDiffer) bug("a card differs right after publishing", `${at} ${target.kind}`);

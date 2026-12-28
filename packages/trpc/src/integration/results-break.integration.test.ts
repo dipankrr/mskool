@@ -168,6 +168,18 @@ describe("cases that got stuck", () => {
     expect(await w.publish({ kind: "final" }, { confirmDefault: true })).toMatchObject({ issued: 1 });
     expect((await w.see(w.kids[0]!.id, { kind: "final" })).outcome).toBe("compartment");
   });
+  it("a final doesn't wait for a term that has nothing in it", async () => {
+    const w = await one(1);
+    const mock = await w.S.exam(1, { examType: "mock" });
+    const pm = await w.S.paper(mock.id, w.c.id, w.s.id, "2026-11-10", W100);
+    await w.type(w.kids[0]!.id, "50");
+    await w.type(w.kids[0]!.id, "60", 0, pm);
+    const both = w.S.terms.map((t) => ({ ...line(w.e.id), sources: [{ termId: t.id }] }));
+    await setup(w.S, { kind: "final", termId: null, lines: both, final: { whenFailed: "not_promoted", compartmentMaxSubjects: null, minAttendancePercent: null } });
+    expect(await attempt(() => w.publish({ kind: "final" }))).toContain("Publish every term");
+    await w.publish();
+    expect(await w.publish({ kind: "final" })).toMatchObject({ issued: 1 });
+  });
   it("one more school day doesn't mark every published card as changed", async () => {
     const w = await one(2);
     for (const k of w.kids) await w.type(k.id, "60");
