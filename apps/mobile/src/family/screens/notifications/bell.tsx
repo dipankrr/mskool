@@ -5,14 +5,14 @@ import type { Href } from "expo-router";
 import { useTranslation } from "react-i18next";
 
 import { badgeLabel } from "../../../lib/push-data";
-import { trpc } from "../../../lib/trpc";
+import { ALONE, trpc } from "../../../lib/trpc";
 import { Glyph } from "../../art";
 import { useFamilyTheme } from "../../theme";
 import { FTap, FText } from "../../ui";
 
 /** The bell on Home's sky: opens the inbox, with a count of what came since it was last opened ("9+" past nine). */
 export function FamilyBell() {
-  const unseen = trpc.portalNotifications.unseenCount.useQuery(undefined, { staleTime: 30_000 });
+  const unseen = trpc.portalNotifications.unseenCount.useQuery(undefined, { staleTime: 30_000, trpc: ALONE });
   const { refetch } = unseen;
 
   // Back on Home (from the inbox or anywhere): the count is fresh.

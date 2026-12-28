@@ -9,7 +9,7 @@ import { useFormat } from "../../i18n/format";
 import { wholePercent } from "../../lib/exams";
 import { isPaper } from "../../lib/fees";
 import { useFamilyTheme } from "../../theme";
-import { FBoxLabel, FTap, FText } from "../../ui";
+import { FBoxLabel, FSkeleton, FTap, FText } from "../../ui";
 import type { AttendanceTile, HomeModel } from "./model";
 
 const NBSP = "\u00a0";
@@ -180,6 +180,23 @@ function FeesTile({ fees, onPress }: { fees: NonNullable<HomeModel["fees"]>; onP
   }
 }
 
+/** The fees are the last to arrive: the tile stands ready, so nothing moves when they do. */
+function FeesComing() {
+  const { t } = useTranslation("home");
+  const { fg, style } = useTile("yellow");
+  return (
+    <View testID="home-fees-loading" style={[styles.square, style]}>
+      <FText variant="skyNoteStrong" tint={fg} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+        {t("fees.title")}
+      </FText>
+      <View style={styles.art}>
+        <FSkeleton onSky width={74} height={74} radius="lg" />
+      </View>
+      <FSkeleton onSky width="70%" height={18} />
+    </View>
+  );
+}
+
 function HomeworkTile({ record, onPress }: { record: { done: number; of: number }; onPress: () => void }) {
   const { t } = useTranslation("home");
   return (
@@ -197,6 +214,7 @@ export function Tiles({ model, go }: { model: HomeModel; go: Go }) {
   const squares: ReactNode[] = [];
   if (model.result || model.nextExam) squares.push(<ExamTile key="exam" model={model} onPress={() => go("exams")} />);
   if (fees && !overdue && fees.kind !== "unset") squares.push(<FeesTile key="fees" fees={fees} onPress={() => go("fees")} />);
+  if (model.feesPending) squares.push(<FeesComing key="fees" />);
   if (squares.length < 2 && homework) squares.push(<HomeworkTile key="homework" record={homework} onPress={() => go("homework")} />);
   if (!attendance && squares.length === 0) return null;
   return (

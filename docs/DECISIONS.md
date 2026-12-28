@@ -5035,3 +5035,9 @@ ADR-097 are unchanged.
 late dues, priced by the counter's own `quotePayment`. Before it, the app asked for less than the office did.
 The account row shows the phone number the login uses: a login is named after the first child, which read
 wrong to a parent.
+
+**Later (2026-12-28), Home's loading.** The phone keeps a family login's last Home (`family/lib/saved-home.ts`)
+and shows it at once on the next open, then replaces it with the server's answer. It is kept for that login
+alone, never for staff, dropped at the end of the month (Home counts this month's days) and deleted on sign-out.
+Fees and the bell's count travel as their own requests (`ALONE` in `lib/trpc.tsx`), since a batch answers only
+when its slowest read is done; the fees tile holds its place until they land.

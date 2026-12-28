@@ -3,6 +3,7 @@ import { BackHandler } from "react-native";
 import { useTranslation } from "react-i18next";
 
 import { loginByPhone } from "../../../lib/auth";
+import { trpc } from "../../../lib/trpc";
 import { Envelope } from "../../art/home";
 import { LockArt, PhoneArt } from "../../art/profile";
 import { accountStatus, formatPhone, isPhone, join, MIN_PASSWORD, phoneDigits } from "../../lib/sign-in";
@@ -34,6 +35,7 @@ export function FamilyLogin(props: {
 
 function Flow({ onSignedIn, onBack }: { onSignedIn: () => Promise<void>; onBack: () => void }) {
   const { t } = useTranslation("auth");
+  const utils = trpc.useUtils();
   const [step, setStep] = useState<Step>("phone");
   /** Has a password already and is replacing it. */
   const [forgot, setForgot] = useState(false);
@@ -82,6 +84,9 @@ function Flow({ onSignedIn, onBack }: { onSignedIn: () => Promise<void>; onBack:
     try {
       const result = await loginByPhone(digits, secret);
       if (result.error) return setError(result.error.status === 429 ? t("tooMany") : t("wrongPassword"));
+      // Home needs these two first; ask while the session settles.
+      void utils.me.get.prefetch();
+      void utils.portal.children.list.prefetch();
       await onSignedIn();
     } catch {
       setError(t("network"));

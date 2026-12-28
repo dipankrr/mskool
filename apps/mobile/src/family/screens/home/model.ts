@@ -30,6 +30,8 @@ export type HomeData = {
   results: readonly Result[];
   seen: ReadonlySet<string>;
   fees: FeeSummary | undefined;
+  /** Fees are still on their way: their tile keeps its place. */
+  feesPending?: boolean;
 };
 
 export type ExamDay = {
@@ -80,6 +82,7 @@ export type HomeModel = {
   result: Published | null;
   nextExam: Exam | null;
   fees: ReturnType<typeof feesTop> | null;
+  feesPending: boolean;
   homework: { done: number; of: number } | null;
 };
 
@@ -172,6 +175,7 @@ export function homeModel(data: HomeData): HomeModel {
     result: last,
     nextExam: data.exams.filter((e) => e.state === "upcoming" && e.firstDate !== null).sort((a, b) => a.firstDate!.localeCompare(b.firstDate!))[0] ?? null,
     fees: data.fees ? feesTop(data.fees, today) : null,
+    feesPending: !data.fees && data.feesPending === true,
     homework: record.of > 0 ? record : null,
   };
 }

@@ -70,7 +70,8 @@ export function FamilyChildProvider({ children: content }: { children: ReactNode
   }, []);
 
   const list = useMemo(() => query.data ?? [], [query.data]);
-  const child = list.find((c) => c.studentId === savedId) ?? list[0] ?? null;
+  // The list can be on the phone already: wait for the choice, or the first child would show for a moment.
+  const child = savedId === undefined ? null : (list.find((c) => c.studentId === savedId) ?? list[0] ?? null);
 
   const select = useCallback((studentId: string) => {
     setSavedId(studentId);

@@ -1,6 +1,6 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
-import { trpc } from "../../../lib/trpc";
+import { ALONE, trpc } from "../../../lib/trpc";
 import { monthKeyOf, shiftMonth } from "../../lib/attendance";
 import { addDays, isoOf } from "../../lib/home";
 import { withReady } from "../../lib/homework";
@@ -32,9 +32,10 @@ export function useHome(studentId: string) {
   const timetable = trpc.portalTimetable.days.useQuery({ studentId }, { enabled });
   const exams = trpc.portalExam.schedule.list.useQuery({ studentId }, { enabled });
   const results = trpc.portalExam.results.session.useQuery({ studentId }, { enabled });
-  const fees = trpc.portalFees.summary.useQuery({ studentId }, { enabled });
+  const fees = trpc.portalFees.summary.useQuery({ studentId }, { enabled, trpc: ALONE });
   const { seen, ready: seenReady } = useSeenResults(studentId);
   const { ticks, toggle } = useLocalTicks(studentId);
+  const [pulled, setPulled] = useState(false);
 
   // Date sheets only for an exam on today or on the next school day.
   const nextDate = aheadFrom(session.data, following.data?.days ?? [], today).next?.date ?? null;
@@ -59,32 +60,35 @@ export function useHome(studentId: string) {
       results: seenReady ? (results.data?.results ?? []) : [],
       seen,
       fees: fees.data,
+      feesPending: fees.isPending,
     }),
-    [now, items, session.data, following.data, timetable.data, exams.data, examToday, examNext, sheetA.data, sheetB.data, results.data, seenReady, seen, fees.data],
+    [now, items, session.data, following.data, timetable.data, exams.data, examToday, examNext, sheetA.data, sheetB.data, results.data, seenReady, seen, fees.data, fees.isPending],
   );
 
   const reads = [homework, session, timetable, exams, results, fees];
   return {
     data,
     tick: toggle,
-    /** The top would change its mind if it were drawn before these. */
+    /** The top would change its mind if it were drawn before these. Fees, the slowest, only fill a tile. */
     ready:
       homework.data !== undefined &&
       !session.isPending &&
       !timetable.isPending &&
       !exams.isPending &&
+      !results.isPending &&
+      seenReady &&
       !(crossesMonth && following.isPending) &&
       !(examToday && sheetA.isPending) &&
       !(examNext && sheetB.isPending),
     failed: homework.isError && homework.data === undefined,
     error: homework.error,
     offline: reads.some((q) => q.isError && q.data !== undefined),
-    refreshing: reads.some((q) => q.isRefetching),
+    /** Only after a pull: opening on the kept Home updates it quietly. */
+    refreshing: pulled,
     refetch: () => {
-      for (const q of reads) void q.refetch();
-      if (crossesMonth) void following.refetch();
-      if (examToday) void sheetA.refetch();
-      if (examNext) void sheetB.refetch();
+      setPulled(true);
+      const all = [...reads, ...(crossesMonth ? [following] : []), ...(examToday ? [sheetA] : []), ...(examNext ? [sheetB] : [])];
+      void Promise.allSettled(all.map((q) => q.refetch())).then(() => setPulled(false));
     },
   };
 }

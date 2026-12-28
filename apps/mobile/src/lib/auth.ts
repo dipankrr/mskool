@@ -6,6 +6,7 @@ import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 
 import { env } from "../env";
+import { forgetHome } from "../family/lib/saved-home";
 import { copy } from "./copy";
 import { clearLoginChoice } from "./login-choice";
 import { notifyPushChange, unregisterThisPhone } from "./push";
@@ -162,6 +163,7 @@ export async function logout() {
   }
   await queryClient.cancelQueries();
   queryClient.clear();
+  await forgetHome();
   // A signed-out phone may be handed to someone else: start at the welcome screen.
   await clearLoginChoice();
   return result;
@@ -192,6 +194,7 @@ export async function discardDeadSession() {
   }
   await queryClient.cancelQueries();
   queryClient.clear();
+  await forgetHome();
   authClient.$store.notify("$sessionSignal");
 }
 
