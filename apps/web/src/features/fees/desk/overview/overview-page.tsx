@@ -218,7 +218,9 @@ export function OverviewPage() {
                 // whole session at once has them all, and nothing more to be made.
                 const upcoming = d.byMonth.filter((m) => m.month > o.month && m.made).map((m) => m.month);
                 const [y, m] = o.month.split("-").map(Number) as [number, number];
-                const next = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+                const opens = `${(activeSession?.startDate ?? "").slice(0, 7)}-01`;
+                // Set up before the session: its own first month comes next.
+                const next = today < opens ? opens : m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
                 const lastMonth = activeSession?.endDate?.slice(0, 7) ?? "";
                 const toCome = o.month < lastMonth && upcoming.length === 0;
                 return (

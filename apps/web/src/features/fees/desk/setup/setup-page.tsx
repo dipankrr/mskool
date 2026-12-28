@@ -182,8 +182,8 @@ export function SetupPage() {
                 <StepButton key={x} on={step === x} item={items[x]} onClick={() => go({ step: x })} />
               ))}
               <Group>{setupCopy.groups.before}</Group>
-              {/* Fees brought in from the session's start are ticked on their own sheet instead. */}
-              {data.oldFees?.billFromStart ? null : <StepButton on={step === "taken"} item={items.taken} onClick={() => go({ step: "taken" })} />}
+              {/* The sheet of fees already paid does this now: only for a school that had used it. */}
+              {data.oldFees?.billFromStart || !settings?.takenBeforeMskool.length ? null : <StepButton on={step === "taken"} item={items.taken} onClick={() => go({ step: "taken" })} />}
               <StepButton on={step === "prev"} item={items.prev} onClick={() => go({ step: "prev" })} />
               <Group>{setupCopy.groups.counter}</Group>
               {(["dues", "receipts"] as const).map((x) => (

@@ -170,6 +170,13 @@ export const dayLong = (iso: string) => DAY_LONG.format(new Date(`${iso}T00:00:0
 export const dayShort = (iso: string) => DAY_SHORT.format(new Date(`${iso}T00:00:00Z`));
 export const dayWeekShort = (iso: string) => WEEKDAY_SHORT.format(new Date(`${iso}T00:00:00Z`));
 
+/** Why there is no school: the calendar's own words, or the day is outside the session. */
+export function offWords(day: { reason: string | null; outside?: { when: "before" | "after"; day: string } }): string | null {
+  if (!day.outside) return day.reason;
+  const t = attendanceCopy.today;
+  return day.outside.when === "before" ? t.startsOn(dayShort(day.outside.day)) : t.endedOn(dayShort(day.outside.day));
+}
+
 export function addDaysIso(iso: string, n: number): string {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);

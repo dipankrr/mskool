@@ -9,6 +9,7 @@ import {
   feesService,
   organizationService,
   portalFeesService,
+  setupService,
   studentService,
   todayInIst,
 } from "@repo/services";
@@ -31,6 +32,7 @@ import {
   openingBalances,
   studentEnrollments,
   studentFeeAssignments,
+  studentPortalAccess,
   user,
 } from "@repo/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
@@ -58,8 +60,10 @@ const paise = (s: string) => Math.round(Number(s) * 100);
 let adminId = "";
 let n = 0;
 
-async function makeSchool(opts: { joined?: boolean; from?: boolean | null } = {}) {
+async function makeSchool(opts: { joined?: boolean; from?: boolean | null; starts?: number } = {}) {
   n += 1;
+  const first = monthStart(opts.starts ?? -3);
+  const last = plusDays(monthStart((opts.starts ?? -3) + 12), -1);
   const org = await organizationService.createOrganization({ name: `${RUN}-${n}`, legalName: `${RUN}-${n}`, slug: `${RUN}-${n}` });
   const school = await organizationService.createSchool(org.id, { name: "Old Fees", legalName: "Old Fees", code: `OF${n}`, board: "cbse" });
   const scope = { organizationId: org.id, schoolId: school.id, classId: null, sectionId: null } as Scope;
@@ -69,9 +73,9 @@ async function makeSchool(opts: { joined?: boolean; from?: boolean | null } = {}
       organizationId: org.id,
       schoolId: school.id,
       name: "This session",
-      startDate: START,
-      endDate: plusDays(monthStart(9), -1),
-      originalEndDate: plusDays(monthStart(9), -1),
+      startDate: first,
+      endDate: last,
+      originalEndDate: last,
       onMskoolFrom: opts.joined === false ? null : JOINED,
       isCurrent: true,
       status: "active",
@@ -80,7 +84,7 @@ async function makeSchool(opts: { joined?: boolean; from?: boolean | null } = {}
   const head = async (name: string) => (await db.insert(feeHeads).values({ organizationId: org.id, schoolId: school.id, name }).returning())[0]!.id;
   const heads = { tuition: await head("Tuition"), annual: await head("Annual"), admission: await head("Admission") };
   const yearId = year!.id;
-  if (opts.from !== null) await feesOldService.setFrom(scope, { academicYearId: yearId, billFromStart: opts.from ?? true });
+  if (opts.from !== null) await feesOldService.setFrom(scope, { academicYearId: yearId, billFromStart: opts.from ?? true }, adminId);
   await feesService.createLateFeeRule(scope, { gracePeriodDays: 0, calculationType: "per_day", value: "10.00", effectiveFrom: START } as never, adminId);
 
   const s = {
@@ -111,7 +115,7 @@ async function makeSchool(opts: { joined?: boolean; from?: boolean | null } = {}
         studentId: row.id,
         academicYearId: yearId,
         classId,
-        enrollmentDate: START,
+        enrollmentDate: first,
         ...(o.isNew === null ? {} : { isNewAdmission: o.isNew ?? false }),
       } as never);
       return row.id;
@@ -187,9 +191,9 @@ describe("the class sheet, before billing", () => {
     const months = async () => (await s.sheet(c.classId)).of(kid).facts.dues.filter((d) => d.month && !d.ahead).length;
     expect((await feesOldService.board(s.scope, s.yearId)).billFromStart).toBeNull();
     await expect(feesOldService.start(s.scope, { ...c.at, skip: [] }, adminId)).rejects.toThrow(/from when/);
-    await feesOldService.setFrom(s.scope, { academicYearId: s.yearId, billFromStart: false });
+    await feesOldService.setFrom(s.scope, { academicYearId: s.yearId, billFromStart: false }, adminId);
     const fromJoining = await months();
-    await feesOldService.setFrom(s.scope, { academicYearId: s.yearId, billFromStart: true });
+    await feesOldService.setFrom(s.scope, { academicYearId: s.yearId, billFromStart: true }, adminId);
     expect(await months()).toBe(4);
     expect(fromJoining).toBeLessThan(4);
     // A fee ticked as "already collected" is on the sheet all the same: that is where it is ticked now.
@@ -369,7 +373,7 @@ describe("Start billing with old payments", () => {
   });
 
   it("once anyone is billed, from when can't change", async () => {
-    await expect(feesOldService.setFrom(s.scope, { academicYearId: s.yearId, billFromStart: false })).rejects.toThrow(/can't change any more/);
+    await expect(feesOldService.setFrom(s.scope, { academicYearId: s.yearId, billFromStart: false }, adminId)).rejects.toThrow(/can't change any more/);
   });
 
   it("opened again after Finished: a found receipt goes in, and a wrong one stops only that student", async () => {
@@ -528,4 +532,191 @@ describe("random sheets", () => {
       .where(and(eq(studentEnrollments.classId, c.classId)));
     expect(left.filter((x) => (x.fee_old_rows.values as OldFeeRow).receipts.length > 0)).toEqual([]);
   }, 600_000);
+});
+
+describe("the setup list, as classes are brought in", () => {
+  it("an empty class never holds a step open, and one class billing is enough to collect", async () => {
+    const s = await makeSchool({ from: true });
+    const a = await s.klass();
+    const b = await s.klass();
+    await s.klass(); // has a plan and nobody in it
+    const kid = await s.kid(a.classId, "Asha");
+    await s.kid(b.classId, "Bina");
+    const at = async () => {
+      const status = await setupService.getStatus(s.scope);
+      const step = (key: string) => status.steps.find((x) => x.key === key)!;
+      return { collecting: status.collecting, paid: step("before.oldPayments"), billing: step("fees.billing"), families: step("golive.families"), marks: step("before.termOneMarks") };
+    };
+    expect(await at()).toMatchObject({ collecting: false, paid: { module: "fees", fact: "Enter what families have paid, then start billing" }, families: { state: "todo" } });
+
+    await s.start(a.classId);
+    await feesOldService.finish(s.scope, { ...a.at }, adminId);
+    expect(await at()).toMatchObject({ collecting: true, paid: { fact: "1 of 2 classes done" } });
+
+    await s.start(b.classId);
+    await feesOldService.finish(s.scope, { ...b.at }, adminId);
+    expect(await at()).toMatchObject({ paid: { state: "done" }, billing: { state: "done", fact: "Every class with students is billing" } });
+
+    await db.insert(studentPortalAccess).values({ userId: adminId, studentId: kid });
+    expect((await at()).families).toMatchObject({ state: "done", fact: "1 student's family has signed in" });
+  });
+});
+
+/**
+ * "Has anyone paid?" answered No too soon, on the first class. The school is billed
+ * from the day it joined, then finds the paper receipts.
+ */
+describe("billed from the day it joined, then the older fees are found", () => {
+  const admitted = plusDays(monthStart(-1), 4);
+  async function kids(s: School, classId: string) {
+    return {
+      plain: await s.kid(classId, "Plain"),
+      paid: await s.kid(classId, "Paid"),
+      newcomer: await s.kid(classId, "Newcomer", { isNew: null, admitted }),
+      tenth: await s.kid(classId, "Tenth"),
+    };
+  }
+  /** Bills the class, then a tenth off everything for one of them. */
+  async function bill(s: School, planId: string, tenth: string) {
+    await feesBillingService.startBilling(s.scope, planId, adminId);
+    const [record] = await db.select().from(studentFeeAssignments).where(eq(studentFeeAssignments.studentId, tenth));
+    await feesService.createConcession(
+      s.scope,
+      record!.id,
+      { concessionType: "other", calculationType: "percentage", value: "10.00", validFrom: START } as Parameters<typeof feesService.createConcession>[2],
+      adminId,
+    );
+  }
+  const shape = async (s: School, id: string) =>
+    (await s.duesOf(id)).map((d) => `${Object.entries(s.heads).find(([, h]) => h === d.feeHeadId)![0]} ${d.periodKey} ${d.netAmount}`).sort();
+
+  it("the other classes can still say from when, and start from their sheet", async () => {
+    const s = await makeSchool({ from: null });
+    const a = await s.klass();
+    const b = await s.klass();
+    await s.kid(a.classId, "One");
+    const two = await s.kid(b.classId, "Two");
+    await feesBillingService.startBilling(s.scope, a.planId, adminId);
+    await s.save(b.classId, { [two]: row({ nothingPaid: true }) });
+    await expect(s.start(b.classId)).rejects.toThrow(/from when/);
+    await feesOldService.setFrom(s.scope, { academicYearId: s.yearId, billFromStart: false }, adminId);
+    expect(await s.start(b.classId)).toEqual({ done: 1, failed: [] });
+    expect(await s.breaks()).toEqual([]);
+  }, 120_000);
+
+  it("going back to the start gives everyone the bills a school that began there has, and changes none already made", async () => {
+    const right = await makeSchool({ from: true });
+    const rc = await right.klass();
+    const rk = await kids(right, rc.classId);
+    await bill(right, rc.planId, rk.tenth);
+
+    const s = await makeSchool({ from: null });
+    const c = await s.klass();
+    const k = await kids(s, c.classId);
+    await bill(s, c.planId, k.tenth);
+    const before = await s.duesOf(k.paid);
+    const due = before.find((d) => d.periodKey === monthStart(0).slice(0, 7))!;
+    await feesCollectionService.recordPayment(
+      s.scope,
+      { studentId: k.paid, academicYearId: s.yearId, paymentDate: TODAY, paymentMode: "cash", allocations: [{ installmentId: due.id, amount: "500.00" }] } as never,
+      adminId,
+    );
+    const paidBefore = (await s.duesOf(k.paid)).filter((d) => before.some((b) => b.id === d.id));
+
+    expect((await feesOldService.setFrom(s.scope, { academicYearId: s.yearId, billFromStart: true }, adminId)).students).toBe(4);
+    for (const who of ["plain", "paid", "newcomer", "tenth"] as const) expect(await shape(s, k[who]), who).toEqual(await shape(right, rk[who]));
+    const after = await s.duesOf(k.paid);
+    for (const d of paidBefore) expect(after.find((x) => x.id === d.id)).toEqual(d);
+    // Nobody is told an amount until the paper receipts are in.
+    const board = await feesOldService.board(s.scope, s.yearId);
+    expect(board.classes.find((x) => x.classId === c.classId)!.state).toBe("started");
+    expect(await s.breaks()).toEqual([]);
+
+    // The older month goes in as any other, and only what is left is due.
+    const owed = await s.dueNow(k.paid);
+    await s.save(c.classId, { [k.paid]: row({ receipts: [receipt({ items: { [s.tuition(-3)]: 50000, [s.tuition(-2)]: 50000 } })] }) });
+    expect(await s.start(c.classId)).toEqual({ done: 1, failed: [] });
+    expect(await s.dueNow(k.paid)).toBe(owed - 100000);
+    await feesOldService.finish(s.scope, { academicYearId: s.yearId, classId: c.classId }, adminId);
+    // Twice is once, and back again would take bills away.
+    expect((await feesOldService.setFrom(s.scope, { academicYearId: s.yearId, billFromStart: true }, adminId)).students).toBe(0);
+    await expect(feesOldService.setFrom(s.scope, { academicYearId: s.yearId, billFromStart: false }, adminId)).rejects.toThrow(/can't change any more/);
+    expect(await s.breaks()).toEqual([]);
+  }, 120_000);
+
+  it("a student moved with payments not saved yet: the new class opens again until they are", async () => {
+    const s = await makeSchool({ from: true });
+    const a = await s.klass();
+    const b = await s.klass();
+    const mover = await s.kid(a.classId, "Mover");
+    await s.kid(b.classId, "Settled");
+    await feesBillingService.startBilling(s.scope, a.planId, adminId);
+    await feesBillingService.startBilling(s.scope, b.planId, adminId);
+    const stateOf = async (id: string) => (await feesOldService.board(s.scope, s.yearId)).classes.find((x) => x.classId === id)!.state;
+    expect(await stateOf(b.classId)).toBe("billing");
+    await feesOldService.reopen(s.scope, a.at, adminId);
+    await s.save(a.classId, { [mover]: row({ receipts: [receipt({ items: { [s.tuition(-3)]: 50000 } })] }) });
+    const [e] = await db.select().from(studentEnrollments).where(eq(studentEnrollments.studentId, mover));
+    await enrollmentService.moveEnrollment(
+      s.scope,
+      e!.id,
+      { classId: b.classId, sectionId: null, feePlan: { feeStructureId: b.planId, startsOn: null, skipHeads: [] } },
+      adminId,
+    );
+    expect(await stateOf(b.classId)).toBe("started");
+    const owed = await s.dueNow(mover);
+    expect(await s.start(b.classId)).toEqual({ done: 1, failed: [] });
+    expect(await s.dueNow(mover)).toBe(owed - 50000);
+    expect(await s.breaks()).toEqual([]);
+  }, 120_000);
+});
+
+describe("set up before the session starts", () => {
+  it("takes what was paid early, and asks for nothing else until the session's first month", async () => {
+    const s = await makeSchool({ joined: false, from: true, starts: 1 });
+    const c = await s.klass();
+    const early = await s.kid(c.classId, "Early");
+    const later = await s.kid(c.classId, "Later");
+    const facts = (await s.sheet(c.classId)).of(early).facts;
+    expect(facts.dues.every((d) => d.ahead)).toBe(true);
+    await s.save(c.classId, { [early]: row({ receipts: [receipt({ date: null, items: { [s.tuition(1)]: 50000 } })] }) });
+    expect(await s.start(c.classId)).toEqual({ done: 2, failed: [] });
+
+    // Only the fee that was paid is made: the annual fee, due the same day, isn't owed yet.
+    expect((await s.duesOf(early)).map((d) => [d.feeHeadId, d.netAmount, d.paidAmount])).toEqual([[s.heads.tuition, "500.00", "500.00"]]);
+    expect(await s.duesOf(later)).toEqual([]);
+    // Nobody said which day, so it isn't in today's cash.
+    expect((await s.paymentsOf(early))[0]!.paymentDate < TODAY).toBe(true);
+
+    await feesBillingService.generateThrough(s.scope, { academicYearId: s.yearId, through: plusDays(monthStart(2), -1) });
+    const owed = async (id: string) => (await s.duesOf(id)).reduce((sum, d) => sum + paise(d.netAmount) - paise(d.paidAmount), 0);
+    expect(await owed(early)).toBe(200000);
+    expect(await owed(later)).toBe(250000);
+    expect(await s.breaks()).toEqual([]);
+  }, 120_000);
+});
+
+describe("a service on the sheet", () => {
+  it("is named by its fee, however long its route is", async () => {
+    const s = await makeSchool({ from: true });
+    const c = await s.klass();
+    const rider = await s.kid(c.classId, "Rider");
+    const plain = await s.kid(c.classId, "Plain");
+    const [bus] = await db.insert(feeHeads).values({ organizationId: s.scope.organizationId, schoolId: s.schoolId, name: "Bus", category: "optional" }).returning();
+    const ride = (studentId: string, serviceDetail: string | null) =>
+      feesService.createSubscription(
+        s.scope,
+        { studentId, academicYearId: s.yearId, feeHeadId: bus!.id, serviceDetail, monthlyAmount: "300.00", annualAmount: "3600.00", subscribedFrom: START } as never,
+        adminId,
+      );
+    await ride(rider, "Route 3 ".repeat(30).trim());
+    await ride(plain, null);
+    const key = `${bus!.id}:${monthStart(-3).slice(0, 7)}`;
+    await s.save(c.classId, { [rider]: row({ receipts: [receipt({ items: { [key]: 30000 } })] }) });
+    expect(await s.start(c.classId)).toEqual({ done: 2, failed: [] });
+    const named = async (id: string) => (await s.duesOf(id)).filter((d) => d.feeHeadId === bus!.id).map((d) => d.description);
+    expect((await named(rider))[0]).toMatch(/^Bus, Route 3 /);
+    expect((await named(plain))[0]).toBe(`Bus — ${monthStart(-3).slice(0, 7)}`);
+    expect(await s.breaks()).toEqual([]);
+  }, 120_000);
 });

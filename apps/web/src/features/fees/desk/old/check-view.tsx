@@ -12,7 +12,8 @@ import { cn } from "@/lib/utils";
 import { Card, btn, td, th } from "../ui";
 import { oldFeesCopy as t } from "./copy";
 import { Figures, Register, type ClassTotals } from "./rail";
-import { issueText, rs, useOldFeesBase, type Column, type Sheet, type Work } from "./use-old-fees";
+import type { Column } from "./columns";
+import { issueText, rs, useOldFeesBase, type Sheet, type Work } from "./use-old-fees";
 
 type Run = { done: number; all: number; failed: { studentId: string; name: string; reason: string }[]; state: "running" | "stopped" | "over"; why?: string; finished: boolean; more: boolean };
 

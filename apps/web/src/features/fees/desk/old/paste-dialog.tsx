@@ -9,7 +9,8 @@ import { cn } from "@/lib/utils";
 import { shortDate } from "../format";
 import { btn, td, th } from "../ui";
 import { oldFeesCopy as t } from "./copy";
-import { newId, rs, type Column, type Work } from "./use-old-fees";
+import type { Column } from "./columns";
+import { newId, rs, type Work } from "./use-old-fees";
 
 const select = "h-8 rounded-lg border border-line-strong bg-card px-2 text-[13px]";
 

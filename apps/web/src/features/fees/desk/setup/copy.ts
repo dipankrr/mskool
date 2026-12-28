@@ -5,7 +5,7 @@ import { setupCopyBn } from "./copy.bn";
 /** Words for the web Fee setup desk. Mockup: docs/design/web/prototype/fees-desk.html#setup. */
 export const setupCopyEn = {
   title: "Fee setup",
-  billingSince: (date: string) => `billing since ${date}`,
+  billingSince: (date: string) => `billing started ${date}`,
   notBilling: "not billing yet",
   left: (n: number, first: string) => (n === 1 ? `1 thing left: ${first}` : `${n} things left: ${first}, …`),
   allSet: "All set",
@@ -40,7 +40,7 @@ export const setupCopyEn = {
     newPlan: "New plan",
     noPlan: "No plan",
     plansCount: (n: number) => `${n} plans`,
-    billingSince: (date: string) => `Billing since ${date}`,
+    billingSince: (date: string) => `Billing started ${date}`,
     notBilling: "Not billing yet",
     sections: "Sections",
     allSections: "All sections",
@@ -80,6 +80,7 @@ export const setupCopyEn = {
     paidFirst: {
       title: "Have families already paid some of this session's fees?",
       body: "If they have, enter those payments first, so families are only asked for what is really due.",
+      from: (day: string) => `If you choose No, families are billed only from ${day}. Nothing before that is asked for.`,
       yes: "Yes, enter them first",
       no: "No, start billing",
     },

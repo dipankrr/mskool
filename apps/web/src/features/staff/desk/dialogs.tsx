@@ -84,7 +84,9 @@ function initialForm(row: StaffOne | null): FormState {
     teachesClasses: row?.teachesClasses ?? false,
     gender: row?.gender ?? "",
     dateOfBirth: row?.dateOfBirth ?? "",
-    dateOfJoining: row?.dateOfJoining ?? (row ? "" : todayIst()),
+    // Never today by itself: pay and attendance count from this day, and most
+    // people being added have worked here for years.
+    dateOfJoining: row?.dateOfJoining ?? "",
     email: row?.email ?? "",
     qualification: row?.qualification ?? "",
     addressLine1: row?.addressLine1 ?? "",
@@ -181,7 +183,6 @@ export function StaffFormDialog({
       teachesClasses: f.teachesClasses,
       gender: f.gender || null,
       ...(f.dateOfBirth ? { dateOfBirth: f.dateOfBirth } : {}),
-      ...(f.dateOfJoining ? { dateOfJoining: f.dateOfJoining } : {}),
       email: opt(f.email),
       qualification: opt(f.qualification),
       addressLine1: opt(f.addressLine1),
@@ -197,7 +198,12 @@ export function StaffFormDialog({
           organizationId,
           schoolId: schoolId ?? undefined,
           id: row.id,
-          data: { ...data, ...(phoneChanged ? { phone: phone || null } : {}) },
+          data: {
+            ...data,
+            // Only when changed, and null takes a wrong date off again.
+            ...(f.dateOfJoining !== (row.dateOfJoining ?? "") ? { dateOfJoining: f.dateOfJoining || null } : {}),
+            ...(phoneChanged ? { phone: phone || null } : {}),
+          },
         });
         void refresh();
         toast.success(c.form.saved);
@@ -207,7 +213,7 @@ export function StaffFormDialog({
         const made = await create.mutateAsync({
           organizationId,
           schoolId,
-          data: { ...data, phone, ...(f.employeeCode.trim() ? { employeeCode: f.employeeCode.trim() } : {}) },
+          data: { ...data, phone, ...(f.dateOfJoining ? { dateOfJoining: f.dateOfJoining } : {}), ...(f.employeeCode.trim() ? { employeeCode: f.employeeCode.trim() } : {}) },
         });
         for (const role of picks) {
           try {
@@ -357,6 +363,7 @@ export function StaffFormDialog({
                 <input type="date" className={inputClass} value={f.dateOfJoining} onChange={(e) => set("dateOfJoining", e.target.value)} />
               </Field>
             </div>
+            <p className="-mt-1 text-xs text-muted-foreground">{c.form.joinedHint}</p>
             <div className="grid grid-cols-2 gap-3">
               <Field label={c.form.email} error={errors.email}>
                 <input type="email" className={inputClass} value={f.email} onChange={(e) => set("email", e.target.value)} maxLength={255} />

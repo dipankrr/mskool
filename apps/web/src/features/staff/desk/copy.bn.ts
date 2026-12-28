@@ -152,6 +152,7 @@ export const staffCopyBn: Translation<StaffCopyEn> = {
     genders: { male: "পুরুষ", female: "মহিলা", other: "অন্য" },
     dob: "জন্ম তারিখ",
     joined: "জয়েনিংয়ের তারিখ",
+    joinedHint: "জয়েনিং: আগে থেকেই কাজ করলে ফাঁকা রাখুন। নতুন কেউ হলে এই দিন থেকেই হাজিরা আর বেতন ধরা হবে।",
     email: "ইমেল",
     qualification: "যোগ্যতা",
     qualificationPlaceholder: "যেমন M.Sc., B.Ed.",

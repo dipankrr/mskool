@@ -171,6 +171,7 @@ describe("dueLabel", () => {
     expect(dueLabel({ description: "Tuition Fee — 2026-11", feeHeadName: "Tuition" })).toBe(
       "Tuition Fee — November 2026",
     );
+    expect(dueLabel({ description: "Optional service — 2027-01", feeHeadName: "Bus" })).toBe("Bus — January 2027");
     expect(dueLabel({ description: "Admission — once", feeHeadName: "Admission" })).toBe("Admission");
     expect(dueLabel({ description: null, feeHeadName: "Dress" })).toBe("Dress");
   });

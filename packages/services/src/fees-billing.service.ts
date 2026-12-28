@@ -5,6 +5,7 @@ import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
 import {
   awayRangesOf,
   concessionKey,
+  coveredPeriodsFor,
   concessionShares,
   dueDateIn,
   endOfMonthIso,
@@ -18,6 +19,7 @@ import {
   knownJoinDate,
   nextDay,
   pickStructure,
+  dueDescription,
   planDues,
   toCents,
   wholeInsideAway,
@@ -64,7 +66,7 @@ import {
   students,
   terms,
 } from "@repo/db/schema";
-import { and, asc, desc, eq, exists, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, getTableColumns, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getRedis } from "@repo/authz";
 
@@ -1675,8 +1677,9 @@ export class FeesBillingService {
         .where(inArray(academicYears.id, yearIds)),
 
       exec
-        .select()
+        .select({ ...getTableColumns(studentOptionalFeeSubscriptions), headName: feeHeads.name })
         .from(studentOptionalFeeSubscriptions)
+        .innerJoin(feeHeads, eq(feeHeads.id, studentOptionalFeeSubscriptions.feeHeadId))
         .where(
           and(
             inArray(studentOptionalFeeSubscriptions.studentId, assignments.map((a) => a.studentId)),
@@ -1802,14 +1805,14 @@ export class FeesBillingService {
    *
    * `through` limits which dues are written: only those due on or before that
    * date (see `throughOf` for what leaving it out means). `"all"` forces the
-   * whole session. A student who has left, or whose billing is suspended, gets
-   * nothing new.
+   * whole session. `only` narrows it to the fees somebody paid ahead for. A student
+   * who has left, or whose billing is suspended, gets nothing new.
    */
   async generateInstallments(
     scope: DataScope,
     assignmentId: string,
     exec: Executor = db,
-    options: { through?: string | "all" } = {},
+    options: { through?: string | "all"; only?: (due: { feeHeadId: string; periodKey: string }) => boolean } = {},
   ): Promise<{ inserted: number; through: string | null }> {
     const done = await this.generateMany(scope, [assignmentId], exec, options);
     const result = done.get(assignmentId);
@@ -1826,7 +1829,7 @@ export class FeesBillingService {
     scope: DataScope,
     assignmentIds: string[],
     exec: Executor,
-    options: { through?: string | "all" },
+    options: { through?: string | "all"; only?: (due: { feeHeadId: string; periodKey: string }) => boolean },
     touch?: Touch,
   ): Promise<Map<string, { inserted: number; through: string | null }>> {
     if (exec === db) {
@@ -1851,7 +1854,7 @@ export class FeesBillingService {
     }
 
     const missing = await this.missingDues(exec, assignments, closed, options.through);
-    const values = assignments.flatMap((a) => missing.get(a.id)?.rows ?? []);
+    const values = assignments.flatMap((a) => missing.get(a.id)?.rows ?? []).filter((r) => !options.only || options.only(r));
     const result = new Map(
       assignments.map((a) => [a.id, { inserted: 0, through: missing.get(a.id)?.through ?? null }]),
     );
@@ -1923,6 +1926,94 @@ export class FeesBillingService {
     }
     if (write && short.length > 0) await this.generateMany(scope, short, tx, { through: "all" }, touch);
     return { fees, cents };
+  }
+
+  /**
+   * The school now brings fees in from the session's start, though some students
+   * were billed from the day it joined (ADR-113). Their fees start earlier and the
+   * months between are made. Nothing already billed changes: the start only ever
+   * moves back. A start day someone picked by hand is left as it is.
+   */
+  async startEarlier(tx: Tx, touch: Touch, scope: DataScope, year: { id: string; startDate: string; onMskoolFrom: string | null }): Promise<{ classIds: string[]; students: number }> {
+    const schoolId = requireSchoolId(scope);
+    const rows = await tx
+      .select({
+        assignment: studentFeeAssignments,
+        startedAt: feeStructures.billingStartedAt,
+        classId: studentEnrollments.classId,
+        admissionDate: students.admissionDate,
+        enrollmentDate: studentEnrollments.enrollmentDate,
+        createdAt: studentEnrollments.createdAt,
+        isNewAdmission: studentEnrollments.isNewAdmission,
+      })
+      .from(studentFeeAssignments)
+      .innerJoin(studentEnrollments, eq(studentEnrollments.id, studentFeeAssignments.enrollmentId))
+      .innerJoin(students, eq(students.id, studentFeeAssignments.studentId))
+      .innerJoin(feeStructures, eq(feeStructures.id, studentFeeAssignments.feeStructureId))
+      .where(
+        and(
+          eq(studentFeeAssignments.schoolId, schoolId),
+          eq(studentFeeAssignments.academicYearId, year.id),
+          inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
+        ),
+      )
+      .orderBy(asc(studentFeeAssignments.id))
+      .for("no key update", { of: studentFeeAssignments });
+    if (rows.length === 0) return { classIds: [], students: 0 };
+
+    const past = await this.pastOf(tx, schoolId, rows.map((r) => r.assignment.studentId), year.id);
+    const joined = { ...year, billFromStart: false };
+    const start = { ...year, billFromStart: true };
+    // Everyone going to the same day is one update.
+    const groups = new Map<string, { from: string; isNew: boolean; ids: string[] }>();
+    for (const r of rows) {
+      const facts = { earlier: past.earlier.has(r.assignment.studentId), billedBefore: past.billedBefore };
+      const was = decideBilling(r, r.startedAt, joined, facts);
+      const now = decideBilling(r, r.startedAt, start, facts);
+      const byHand = r.assignment.feeEffectiveFrom !== was.effectiveFrom;
+      const from = !byHand && now.effectiveFrom < r.assignment.feeEffectiveFrom ? now.effectiveFrom : r.assignment.feeEffectiveFrom;
+      // Joined in July: here before the school joined mskool, but new this session.
+      const isNew = r.assignment.isNewStudent || (now.isNewStudent && r.isNewAdmission === null && !newIsAGuess(r, start, facts));
+      if (from === r.assignment.feeEffectiveFrom && isNew === r.assignment.isNewStudent) continue;
+      const key = `${from}|${isNew}`;
+      const group = groups.get(key) ?? { from, isNew, ids: [] };
+      group.ids.push(r.assignment.id);
+      groups.set(key, group);
+    }
+    const percents = await tx
+      .select()
+      .from(feeConcessions)
+      .where(
+        and(
+          inArray(feeConcessions.studentFeeAssignmentId, [...groups.values()].flatMap((g) => g.ids)),
+          eq(feeConcessions.status, "active"),
+          eq(feeConcessions.calculationType, "percentage"),
+        ),
+      );
+    const conceded = new Set(percents.map((p) => p.studentFeeAssignmentId));
+    const were = await this.plansFor(tx, rows.map((r) => r.assignment).filter((a) => conceded.has(a.id)));
+
+    for (const g of groups.values()) {
+      await tx.update(studentFeeAssignments).set({ feeEffectiveFrom: g.from, isNewStudent: g.isNew }).where(inArray(studentFeeAssignments.id, g.ids));
+    }
+    // "10% off" covers the months it was given for, by name. The ones that now come
+    // before them are covered too, when its own dates reach back that far.
+    if (percents.length > 0) {
+      const are = await this.plansFor(tx, await this.assignmentsIn(scope, [...conceded], tx));
+      for (const p of percents) {
+        const had = new Set((were.get(p.studentFeeAssignmentId) ?? []).map((d) => concessionKey(d.feeHeadId, d.periodKey)));
+        const fresh = (are.get(p.studentFeeAssignmentId) ?? []).filter((d) => !had.has(concessionKey(d.feeHeadId, d.periodKey)));
+        const more = coveredPeriodsFor(fresh, new Set(), p).filter((key) => !p.coveredPeriods.includes(key));
+        if (more.length === 0) continue;
+        await tx.update(feeConcessions).set({ coveredPeriods: [...p.coveredPeriods, ...more] }).where(eq(feeConcessions.id, p.id));
+      }
+    }
+
+    const ids = rows.map((r) => r.assignment.id);
+    for (let i = 0; i < ids.length; i += DUES_READ_GROUP) {
+      await this.generateMany(scope, ids.slice(i, i + DUES_READ_GROUP), tx, {}, touch);
+    }
+    return { classIds: [...new Set(rows.map((r) => r.classId))], students: rows.length };
   }
 
   private async assignmentsIn(scope: DataScope, ids: string[], exec: Executor) {
@@ -3581,7 +3672,7 @@ export function takenBeforeDay(year: { startDate: string; onMskoolFrom: string |
 
 /** Services bill monthly at their own price, from their own window. */
 function subscriptionDues(
-  subscriptions: (typeof studentOptionalFeeSubscriptions.$inferSelect)[],
+  subscriptions: (typeof studentOptionalFeeSubscriptions.$inferSelect & { headName: string })[],
   year: { startDate: string; endDate: string; dueDay: number | null; chargedMonths: string[] | null } | undefined,
   feeEffectiveFrom: string,
   awayRanges: { from: string; to: string | null }[],
@@ -3604,7 +3695,8 @@ function subscriptionDues(
       out.push({
         feeHeadId: sub.feeHeadId,
         periodKey: key,
-        description: `${sub.serviceDetail ?? "Optional service"} — ${key}`,
+        // What a receipt prints: "Bus, Route 3 — January 2027".
+        description: dueDescription(sub.serviceDetail ? `${sub.headName}, ${sub.serviceDetail}` : sub.headName, key),
         amountCents: toCents(sub.monthlyAmount),
         dueDate: dueDateIn(m.year, m.month, dueDay),
         periodMonth: m.month,

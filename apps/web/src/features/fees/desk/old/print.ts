@@ -1,5 +1,6 @@
 import { oldFeesCopy as t } from "./copy";
-import { rs, type Column, type Sheet } from "./use-old-fees";
+import type { Column } from "./columns";
+import { rs, type Sheet } from "./use-old-fees";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 

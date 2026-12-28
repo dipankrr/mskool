@@ -4919,7 +4919,19 @@ the unused leave days as given. Nobody is alerted: the log has to be read, or th
 
 ## ADR-113 - Fees already paid: a sheet per class first, then billing
 
-**Status:** built 2026-12-26 on `fix/fees-audit`. Migration 0100 is **not** on the shared database.
+**Status:** built 2026-12-26, in local main. Migration 0100 is on the shared database since 2026-12-27.
+**2026-12-28:** in the setup list, old dues and this step sit in **Fees**, after the plans and before
+Start billing. "Fees taken before mskool" is no longer offered beside it: two ways to say "already
+paid" clash. It shows only for a school that had used it.
+**2026-12-28, messy school:** "from when" can still go back to the session's start after billing
+(`startEarlier`): the months between are added, no bill already made changes, percentage concessions
+reach back by their own dates, and those classes wait for Finished again. The other way is still
+refused: it would take bills away. A student moved with unsaved old payments, or out of a class
+still being filled, opens the new class's sheet again.
+**2026-12-28, three more schools:** money paid ahead makes only the fee it paid for, not every fee due
+by that day. A payment with no date never counts as today's cash, also when the school is set up
+before its session starts. A bus or other service has its own setup step before this one, and its
+fees carry the fee's own name on receipts ("Bus, Route 3 — January 2027").
 
 **Context.** A school joining mid-session has months of money already collected on paper. Billing
 first shows every family a wrong amount until someone types all the old receipts in, and it can

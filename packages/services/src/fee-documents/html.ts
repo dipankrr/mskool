@@ -180,6 +180,8 @@ export function dueLabel(row: { description: string | null; feeHeadName: string 
   const description = row.description
     ?.trim()
     .replace(/ — once$/, "")
+    // Service dues made before 2026-12-28 didn't carry the fee's own name.
+    .replace(/^Optional service(?= — )/, () => row.feeHeadName)
     .replace(
       /(\d{4})-(0[1-9]|1[0-2])$/,
       (_, year: string, month: string) => `${MONTH_NAMES[Number(month) - 1]} ${year}`,

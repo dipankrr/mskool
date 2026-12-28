@@ -84,6 +84,18 @@ export function yearFrom(start: string): string {
   return new Date(Date.UTC(y + 1, m - 1, d - 1)).toISOString().slice(0, 10);
 }
 
+/**
+ * A new school's first session, April to March around today. From January on, a
+ * school may be joining for the session that is ending or for the next one, and only
+ * it knows which: `other` is then the next one, and the page asks.
+ */
+export function firstSessions(today: string): { now: { startDate: string; endDate: string }; other: { startDate: string; endDate: string } | null } {
+  const { y, m } = parts(today);
+  const year = m >= 4 ? y : y - 1;
+  const from = (start: number) => ({ startDate: `${start}-04-01`, endDate: `${start + 1}-03-31` });
+  return { now: from(year), other: m <= 3 ? from(year + 1) : null };
+}
+
 export type StartView = {
   /** The first day is after the session start: section 3 shows. */
   gap: boolean;
@@ -138,10 +150,12 @@ export function liveList(a: StartAnswers, v: StartView, sessionStart: string, fi
   const start = dayLabel(sessionStart);
 
   add("basics", L.basics, L.basicsHint);
-  if (a.oldDues === "yes") add("oldDues", L.oldDues, L.oldDuesHint);
+  // Joined partway or already took fees: money from before goes on a sheet per class (ADR-113).
+  const sheet = v.gap || a.feesCollected === "yes";
+  if (a.oldDues === "yes") add("oldDues", L.oldDues, sheet ? L.oldDuesOnSheet : L.oldDuesHint);
   if (a.oldDues === "unsure") add("oldDuesLater", L.oldDuesLater, L.oldDuesLaterHint);
-  if (a.feesCollected === "yes") add("feesTaken", L.feesTaken, L.feesTakenHint);
-  if (a.feesCollected === "yes" && a.paidAhead === "yes") add("paidUpTo", L.paidUpTo, L.paidUpToHint);
+  if (a.feesCollected === "yes") add("feesPaid", L.feesPaid, L.feesPaidHint);
+  if (a.feesCollected === "yes" && a.paidAhead === "yes") add("paidAhead", L.paidAhead, L.paidAheadHint);
 
   if (v.gap) {
     add("workingDays", L.workingDays(day), L.workingDaysHint);
@@ -156,6 +170,7 @@ export function liveList(a: StartAnswers, v: StartView, sessionStart: string, fi
     }
   }
 
-  add("billing", L.billing(monthName(v.countFrom)), L.billingHint);
+  if (sheet) add("billing", L.billingSheet, L.billingSheetHint);
+  else add("billing", L.billing(monthName(v.countFrom)), L.billingHint);
   return out;
 }

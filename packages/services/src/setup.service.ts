@@ -7,6 +7,8 @@ import {
   classes,
   classSubjectMappings,
   dailyAttendanceStatus,
+  examSubjectSchedules,
+  studentOptionalFeeSubscriptions,
   feeHeads,
   feeOldClasses,
   feePayments,
@@ -32,13 +34,15 @@ import {
   staffLeaveBalances,
   staffLeaveTypes,
   staffSalaries,
+  studentComponentResults,
   studentEnrollments,
   studentFeeAssignments,
+  studentPortalAccess,
   subjects,
   subjectTypes,
   terms,
 } from "@repo/db/schema";
-import { and, count, countDistinct, desc, eq, exists, gt, inArray, isNotNull, isNull, lt, ne, notExists, sql } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, notExists, sql } from "drizzle-orm";
 import { assertFirstDayFree, requireSchoolId } from "./academic.service";
 import { assignmentIsCurrent } from "./assignment-access.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
@@ -127,6 +131,7 @@ async function loadFacts(schoolId: string) {
     gradingScaleCount,
     passRuleCount,
     feeHeadCount,
+    someHeads,
     staffCount,
     staffWithLogin,
     payments,
@@ -158,6 +163,10 @@ async function loadFacts(schoolId: string) {
         .select({ total: count() })
         .from(feeHeads)
         .where(and(bySchool(feeHeads), eq(feeHeads.isActive, true), eq(feeHeads.isSystem, false))),
+      db
+        .select({ total: count() })
+        .from(feeHeads)
+        .where(and(bySchool(feeHeads), eq(feeHeads.isActive, true), eq(feeHeads.isSystem, false), eq(feeHeads.category, "optional"))),
       db.select({ total: count() }).from(staff).where(working),
       db.select({ total: count() }).from(staff).where(and(working, isNotNull(staff.userId))),
       db.select({ total: count() }).from(feePayments).where(bySchool(feePayments)),
@@ -196,18 +205,26 @@ async function loadFacts(schoolId: string) {
     classesNoFeePlan: classIds.length,
     feePlans: 0,
     feePlansBilling: 0,
+    feePlansInUse: 0,
+    feePlansInUseBilling: 0,
     feeSettingsSaved: false,
     takenBeforeCount: 0,
     billFromStart: false,
     classesPlanned: 0,
     classesPaidIn: 0,
     receiptNumberSet: false,
+    someFeeTypes: num(someHeads),
+    serviceStudents: 0,
     oldDuesStudents: 0,
+    familiesJoined: 0,
+    oldExams: 0,
+    oldExamsMarked: 0,
     subjectTypeCount: num(subjectTypeCount),
     gradingScaleCount: num(gradingScaleCount),
     passRuleCount: num(passRuleCount),
     reportCardDesigns: 0,
     sectionsBefore: 0,
+    sectionsInUse: 0,
     ...staffPay,
   };
 
@@ -221,7 +238,7 @@ async function loadFacts(schoolId: string) {
       sectionRows,
       mapped,
       calendarRow,
-      studentCount,
+      enrolled,
       pairs,
       pairsTaught,
       classTeacherSections,
@@ -234,6 +251,9 @@ async function loadFacts(schoolId: string) {
       marked,
       before,
       addingOld,
+      joined,
+      oldExams,
+      onService,
     ] = await Promise.all([
       db.select({ total: count() }).from(terms).where(inYear(terms)),
       db
@@ -243,9 +263,10 @@ async function loadFacts(schoolId: string) {
       db.selectDistinct({ classId: classSubjectMappings.classId }).from(classSubjectMappings).where(inYear(classSubjectMappings)),
       db.select({ id: academicCalendar.id }).from(academicCalendar).where(inYear(academicCalendar)).limit(1),
       db
-        .select({ total: countDistinct(studentEnrollments.studentId) })
+        .select({ classId: studentEnrollments.classId, sectionId: studentEnrollments.sectionId, students: countDistinct(studentEnrollments.studentId) })
         .from(studentEnrollments)
-        .where(and(inYear(studentEnrollments), inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]))),
+        .where(and(inYear(studentEnrollments), inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES])))
+        .groupBy(studentEnrollments.classId, studentEnrollments.sectionId),
       // Every (section, subject) the class studies.
       db
         .select({ total: count() })
@@ -323,7 +344,34 @@ async function loadFacts(schoolId: string) {
         .select({ classId: feeOldClasses.classId })
         .from(feeOldClasses)
         .where(and(inYear(feeOldClasses), isNotNull(feeOldClasses.startedAt), isNull(feeOldClasses.finishedAt))),
+      db
+        .select({ total: countDistinct(studentPortalAccess.studentId) })
+        .from(studentPortalAccess)
+        .innerJoin(studentEnrollments, eq(studentEnrollments.studentId, studentPortalAccess.studentId))
+        .where(and(inYear(studentEnrollments), eq(studentPortalAccess.isActive, true))),
+      session.onMskoolFrom
+        ? db
+            .select({
+              examId: examSubjectSchedules.examId,
+              // Marks in every paper: one typed out of seven isn't done.
+              complete: sql<boolean>`bool_and(exists (select 1 from ${studentComponentResults} r where r.schedule_id = ${examSubjectSchedules}.id))`,
+            })
+            .from(examSubjectSchedules)
+            .where(
+              and(
+                eq(examSubjectSchedules.schoolId, schoolId),
+                gte(examSubjectSchedules.examDate, session.startDate),
+                lt(examSubjectSchedules.examDate, session.onMskoolFrom),
+              ),
+            )
+            .groupBy(examSubjectSchedules.examId)
+        : Promise.resolve([]),
+      db
+        .select({ total: countDistinct(studentOptionalFeeSubscriptions.studentId) })
+        .from(studentOptionalFeeSubscriptions)
+        .where(and(inYear(studentOptionalFeeSubscriptions), eq(studentOptionalFeeSubscriptions.status, "active"))),
     ]);
+    facts.serviceStudents = num(onService);
     facts.sectionsBefore = num(before);
     // A school already marking or billing has told us where it is.
     facts.live = billed.length > 0 || marked.length > 0;
@@ -338,21 +386,29 @@ async function loadFacts(schoolId: string) {
     facts.classesNoSection = classIds.filter((id) => !sectioned.has(id)).length;
     facts.classesNoSubjects = classIds.filter((id) => !mappedSet.has(id)).length;
     facts.hasCalendar = calendarRow.length > 0;
-    facts.studentCount = num(studentCount);
+    facts.studentCount = enrolled.reduce((sum, r) => sum + r.students, 0);
+    facts.sectionsInUse = new Set(enrolled.flatMap((r) => (r.sectionId ? [r.sectionId] : []))).size;
+    facts.familiesJoined = num(joined);
+    facts.oldExams = oldExams.length;
+    facts.oldExamsMarked = oldExams.filter((e) => e.complete).length;
+    const peopled = new Set(enrolled.map((r) => r.classId));
     facts.teachingPairs = num(pairs);
     facts.teachingPairsNoTeacher = Math.max(0, num(pairs) - num(pairsTaught));
     facts.sectionsNoClassTeacher = sectionRows.filter((s) => !withClassTeacher.has(s.id)).length;
     facts.classesNoFeePlan = classIds.filter((id) => !planned.has(id)).length;
     facts.feePlans = plans.length;
     facts.feePlansBilling = plans.filter((p) => p.started != null).length;
+    const inUse = plans.filter((p) => peopled.has(p.classId));
+    facts.feePlansInUse = inUse.length;
+    facts.feePlansInUseBilling = inUse.filter((p) => p.started != null).length;
     // Saving only "taken before mskool" makes the row too; the months are chosen when they're listed.
     facts.feeSettingsSaved = (feeSettings[0]?.months.length ?? 0) > 0;
     facts.takenBeforeCount = feeSettings[0]?.taken.length ?? 0;
     facts.billFromStart = feeSettings[0]?.fromStart === true;
     const billing = new Set(plans.filter((p) => p.started != null).map((p) => p.classId));
     const adding = new Set(addingOld.map((c) => c.classId));
-    // Only classes still in use: the sheet's list has no others to finish.
-    const plannedClasses = classIds.filter((id) => planned.has(id));
+    // Only classes still in use, with students: no other has anything to finish.
+    const plannedClasses = classIds.filter((id) => planned.has(id) && peopled.has(id));
     facts.classesPlanned = plannedClasses.length;
     facts.classesPaidIn = plannedClasses.filter((id) => billing.has(id) && !adding.has(id)).length;
     facts.receiptNumberSet = receipt.length > 0;
@@ -376,6 +432,7 @@ export const setupService = {
       session: facts.session,
       answered: facts.answered,
       live: facts.live,
+      collecting: facts.feePlansBilling > 0,
       answers: facts.answers,
       hidden: Boolean(setupRow?.hiddenAt),
       midYear: isMidYear(facts),

@@ -25,6 +25,14 @@ export const oldFeesCopyEn = {
     chosen: (day: string) => `Fees are brought in from ${day}.`,
     change: "Change",
     pick: "Pick this first",
+    earlier: (day: string) => `Families paid before that? Bring in from ${day}`,
+    sureTitle: (day: string) => `Bring in fees from ${day}?`,
+    sureBody: (classes: string, joined: string) =>
+      `${classes} ${classes.includes(",") ? "are" : "is"} already billed from ${joined}. The earlier fees will be added there too, so you can tick what was paid. Bills already made don't change. Until you press Finished for a class, its families see no amount.`,
+    sureYes: (day: string) => `Bring in from ${day}`,
+    moving: "Adding earlier fees…",
+    cancel: "Cancel",
+    moved: (n: number) => `Earlier fees added for ${people(n)}. Tick what they paid, then press Finished.`,
   },
 
   board: {

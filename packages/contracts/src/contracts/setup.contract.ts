@@ -17,7 +17,7 @@ export const setupStepStateSchema = z.enum([
 ]);
 export type SetupStepState = z.infer<typeof setupStepStateSchema>;
 
-export const setupModuleKeySchema = z.enum(["school", "session", "people", "before", "fees", "exams", "golive", "staffAttendance", "payroll"]);
+export const setupModuleKeySchema = z.enum(["school", "session", "people", "fees", "exams", "golive", "before", "staffAttendance", "payroll"]);
 export type SetupModuleKey = z.infer<typeof setupModuleKeySchema>;
 
 export const setupStepSchema = z.object({
@@ -66,6 +66,8 @@ export const setupStatusOutputSchema = z.object({
   answered: z.boolean(),
   /** The school already marks attendance or bills in this session. */
   live: z.boolean(),
+  /** At least one class is billing, so fees can be collected. */
+  collecting: z.boolean(),
   answers: setupAnswersSchema,
   hidden: z.boolean(),
   /** The school joined partway through the session (first day after the session start). */

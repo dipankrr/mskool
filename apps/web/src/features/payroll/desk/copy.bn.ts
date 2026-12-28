@@ -765,6 +765,7 @@ export const payrollCopyBn: Translation<PayrollCopyEn> = {
     filled: (n: number, all: number, total: string) => `${all} জনের মধ্যে ${n} জনের বেতন · মাসে ${total}`,
     daily: (n: number) => `, ${n} জন দিন হিসেবে`,
     kept: "শুরু না করা পর্যন্ত এই কম্পিউটারে রাখা আছে",
+    joined: (day) => `জয়েনিংয়ের দিন ${day} থেকে বেতন`,
     start: "বেতন শুরু করুন",
     emptyOk: (n: number) => `যে ${people(n)}-এর বেতন নেই, পরে লেখা যাবে। ততদিন অপেক্ষায় থাকবেন।`,
     fix: (n: number) => `${n} টি লাইন ঠিক করতে হবে`,

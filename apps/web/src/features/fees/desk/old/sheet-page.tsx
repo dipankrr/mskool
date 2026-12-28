@@ -27,12 +27,13 @@ import { monthLong, monthShort, printHtml } from "../format";
 import { Shell } from "../student/dialogs";
 import { Card, Seg, Skeleton, Tag, btn } from "../ui";
 import { CheckView } from "./check-view";
+import { nextMonthOf, shownColumns, type Column } from "./columns";
 import { oldFeesCopy as t } from "./copy";
 import { Grid, type Fix, type GridHandlers } from "./grid";
 import { PasteDialog } from "./paste-dialog";
 import { blankSheetHtml } from "./print";
 import { ClassStrip, StudentRail } from "./rail";
-import { columnsOf, feeNames, issueText, newId, rs, useOldFeesBase, useSame, useSheet, type Column, type Work } from "./use-old-fees";
+import { columnsOf, feeNames, issueText, newId, rs, useOldFeesBase, useSame, useSheet, type Work } from "./use-old-fees";
 
 type Filter = "all" | "untouched" | "check" | "due";
 
@@ -62,12 +63,9 @@ export function OldFeesSheetPage({ classId }: { classId: string }) {
   const names = useSame(namesNow, JSON.stringify([...namesNow]));
   // A month ahead shows once somebody paid it, or when it is asked for.
   const marked = useMemo(() => new Set(all.flatMap((w) => w.cells.filter((c) => c.marked > 0 || c.due.paid > 0).map((c) => c.due.key))), [all]);
-  const columnsNow = useMemo(() => {
-    const last = every.reduce((far, c) => (c.ahead && c.month && (marked.has(c.key) || extra.includes(c.month)) && c.month > far ? c.month : far), "");
-    return every.filter((c) => !c.ahead || (c.month ? c.month <= last : marked.has(c.key)));
-  }, [every, marked, extra]);
+  const columnsNow = useMemo(() => shownColumns(every, marked, extra), [every, marked, extra]);
   const columns = useSame(columnsNow, columnsNow.map((c) => `${c.key}${c.ahead}`).join());
-  const nextMonth = useMemo(() => every.find((c) => c.month && !columns.includes(c))?.month ?? null, [every, columns]);
+  const nextMonth = useMemo(() => nextMonthOf(every, columns), [every, columns]);
   const totals = useMemo(
     () =>
       all.reduce(
@@ -94,7 +92,9 @@ export function OldFeesSheetPage({ classId }: { classId: string }) {
   }, [all]);
   const shared = useSame(sharedNow, JSON.stringify([...sharedNow]));
 
-  const day: OldFeeStamp = stamp ?? { date: sheet?.today ?? null, mode: "cash" };
+  // Old money, so not today: until someone picks the day it isn't known, and it
+  // counts before the school joined instead of in today's cash.
+  const day: OldFeeStamp = stamp ?? { date: null, mode: "cash" };
   const readOnly = !sheet || sheet.session.closed || sheet.state === "finished" || sheet.state === "billing";
   const needsLook = useCallback((w: Work) => w.issues.length > 0 || w.student.saveError !== null || shared.has(w.student.studentId), [shared]);
   const [held, setHeld] = useState<{ filter: Filter; ids: Set<string> }>({ filter: "all", ids: new Set() });

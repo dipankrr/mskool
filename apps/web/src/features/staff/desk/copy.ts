@@ -158,6 +158,7 @@ const staffCopyEn = {
     genders: { male: "Male", female: "Female", other: "Other" } as Record<string, string>,
     dob: "Date of birth",
     joined: "Date of joining",
+    joinedHint: "Joining: leave empty if they already work here. For someone new, attendance and salary count from this day.",
     email: "Email",
     qualification: "Qualification",
     qualificationPlaceholder: "e.g. M.Sc., B.Ed.",

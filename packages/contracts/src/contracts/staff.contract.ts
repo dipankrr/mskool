@@ -110,7 +110,8 @@ export const updateStaffSchema = createInsertSchema(staff, {
   firstName: z.string().min(1).max(100),
   lastName: z.string().min(1).max(100),
   dateOfBirth: isoDate.optional(),
-  dateOfJoining: isoDate.optional(),
+  // Null takes a wrong date off again: "already here" has no date.
+  dateOfJoining: isoDate.nullish(),
   phone: z.string().min(5).max(20).nullish(),
   email: z.email().nullish(),
   pincode: z

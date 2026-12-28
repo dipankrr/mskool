@@ -1,6 +1,6 @@
 "use client";
 
-import { DRAFT_FIELDS, draftField } from "@repo/contracts/student-draft";
+import { DRAFT_FIELDS, draftField, otherClassRows } from "@repo/contracts/student-draft";
 import { AlertTriangleIcon, DownloadIcon, FileSpreadsheetIcon, UploadCloudIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -61,6 +61,7 @@ export function useTemplate(input: { organizationId: string; schoolId: string; a
  */
 export function ExcelDialog({
   target,
+  className,
   input,
   sections,
   sectionId,
@@ -71,6 +72,8 @@ export function ExcelDialog({
   onClose,
 }: {
   target: string;
+  /** The class alone: a whole-school file's other classes are left out by it. */
+  className: string;
   input: { organizationId: string; schoolId: string; academicYearId: string; classId: string; sectionId?: string };
   sections: { id: string; name: string }[];
   sectionId: string | null;
@@ -88,6 +91,7 @@ export function ExcelDialog({
   const [file, setFile] = useState<{ name: string; out: ReadFileResult } | null>(null);
   const [targets, setTargets] = useState<(string | null)[]>([]);
   const [putting, setPutting] = useState(false);
+  const [anyClass, setAnyClass] = useState(false);
 
   const put = async (out: ReadFileResult, cols: (string | null)[]) => {
     setPutting(true);
@@ -129,7 +133,9 @@ export function ExcelDialog({
   ];
   const matched = targets.filter(Boolean).length;
   const hasName = targets.includes("name");
-  const count = file ? file.out.rows.filter((r) => (r[targets.indexOf("name")] ?? "").trim()).length : 0;
+  const other = file ? otherClassRows(file.out.headers, file.out.rows, className) : null;
+  const taken = file ? (anyClass || !other ? file.out.rows : file.out.rows.filter((_, i) => !other.rows.has(i))) : [];
+  const count = file ? taken.filter((r) => (r[targets.indexOf("name")] ?? "").trim()).length : 0;
 
   return (
     <Dialog open onOpenChange={(o) => (!o && !putting ? onClose() : undefined)}>
@@ -254,13 +260,25 @@ export function ExcelDialog({
               </table>
             </div>
             {!hasName ? <Note tone="cau">{c.excel.needName}</Note> : null}
+            {other && other.rows.size > 0 ? (
+              <Note tone="cau">
+                {c.excel.otherClass(other.rows.size, other.names.slice(0, 6).join(", "), className)}
+                <label className="mt-1.5 flex items-center gap-2 font-medium">
+                  <input type="checkbox" checked={anyClass} onChange={(e) => setAnyClass(e.target.checked)} />
+                  {c.excel.otherClassAdd}
+                </label>
+              </Note>
+            ) : null}
             {error ? <Note tone="cri">{error}</Note> : null}
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground">{file.out.ours ? "" : c.excel.remembered}</span>
-              <button type="button" className={cn(btn.ghost, "ml-auto")} onClick={() => setFile(null)} disabled={putting}>
+              <button type="button" className={cn(btn.ghost, "ml-auto")} onClick={() => {
+                setFile(null);
+                setAnyClass(false);
+              }} disabled={putting}>
                 {c.excel.change}
               </button>
-              <button type="button" className={btn.pri} disabled={!hasName || putting || count === 0} onClick={() => void put(file.out, targets)}>
+              <button type="button" className={btn.pri} disabled={!hasName || putting || count === 0} onClick={() => void put({ ...file.out, rows: taken }, targets)}>
                 {putting ? <Spinner /> : null}
                 {c.excel.put(count)}
               </button>

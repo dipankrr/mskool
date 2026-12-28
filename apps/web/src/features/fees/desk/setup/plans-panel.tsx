@@ -224,7 +224,7 @@ function PlanView({
   const sheet = `/fees/old/${plan.classId}`;
   const filled = old?.state === "filling" && old.looked > 0;
   const viaSheet = filled || old?.state === "started" || (old?.waiting ?? 0) > 0;
-  const askFirst = Boolean(data.oldFees?.session.joinedOn) && old?.state === "filling" && old.looked === 0;
+  const askFirst = Boolean(data.oldFees?.session.joinedOn) && old?.state === "filling" && old.looked === 0 && old.students > 0;
   // Setup's "Start billing" link: straight to the button, below the long fee table.
   const toBilling = useSearchParams().get("find") === "unbilled" && Boolean(lines.data);
   const billingBox = useRef<HTMLDivElement>(null);
@@ -540,6 +540,7 @@ function PlanView({
               <DialogTitle>{t.paidFirst.title}</DialogTitle>
               <DialogDescription>{t.paidFirst.body}</DialogDescription>
             </DialogHeader>
+            {midYear ? <p className="text-[13.5px]">{t.paidFirst.from(longDate(midYear))}</p> : null}
             <DialogFooter>
               <button
                 type="button"
@@ -763,12 +764,21 @@ function LineDialog({
   const w = setupCopy.line;
   const heads = (data.heads ?? []).filter((h) => h.isActive && !h.isSystem && h.category !== "optional" && h.category !== "fine" && (line ? true : !taken.includes(h.id)));
   const [head, setHead] = useState(line?.feeHeadId ?? heads[0]?.id ?? "");
-  const firstKind = data.heads?.find((h) => h.id === head)?.category;
-  const [freq, setFreq] = useState<Line["frequency"]>(line?.frequency ?? (firstKind === "one_time" ? "once" : "monthly"));
+  const usual = (id: string): Line["frequency"] => (data.heads?.find((h) => h.id === id)?.category === "one_time" ? "once" : "monthly");
+  const [freq, setFreq] = useState<Line["frequency"]>(line?.frequency ?? usual(head));
   const [amount, setAmount] = useState(line ? String(Number(line.amount)) : "");
   const [who, setWho] = useState<Line["whoPays"]>(line?.whoPays ?? "everyone");
   const options = trpc.fees.structure.periodOptions.useQuery({ ...writes.scope(), academicYearId: data.yearId, frequency: freq }, { staleTime: 5 * 60 * 1000 });
   const [keys, setKeys] = useState<string[] | null>(line && line.frequency === freq ? line.periods.map((p) => p.periodKey) : null);
+  // Each type starts from how often it is usually charged: "Once" left over from
+  // the admission fee would bill tuition a single time.
+  const pickHead = (id: string) => {
+    setHead(id);
+    if (usual(id) !== usual(head)) {
+      setFreq(usual(id));
+      setKeys(null);
+    }
+  };
   // A fee added to a plan already billing must not charge past months unasked.
   const plan = data.structures?.find((s) => s.id === planId);
   const billing = !line && Boolean(plan?.billingStartedAt);
@@ -812,7 +822,7 @@ function LineDialog({
       {line ? (
         <p className="text-[13.5px] font-semibold">{data.heads?.find((h) => h.id === line.feeHeadId)?.name}</p>
       ) : (
-        <Pick id="line-head" label={w.type} value={head} placeholder={w.type} options={heads.map((h) => ({ value: h.id, label: h.name }))} onChange={setHead} />
+        <Pick id="line-head" label={w.type} value={head} placeholder={w.type} options={heads.map((h) => ({ value: h.id, label: h.name }))} onChange={pickHead} />
       )}
       <div className="grid gap-2">
         <span className="text-[13px] font-medium">{w.often}</span>
