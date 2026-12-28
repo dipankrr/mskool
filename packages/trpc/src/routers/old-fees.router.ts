@@ -53,8 +53,8 @@ export const oldFeesRouter = router({
 
   setFrom: staffProcedure("student_fee_assignment:create")
     .input(oldFeeFromInput.extend(atSchool))
-    .output(ok)
-    .mutation(({ ctx, input }) => feesOldService.setFrom(ctx.scope, input)),
+    .output(ok.extend({ students: z.number() }))
+    .mutation(({ ctx, input }) => feesOldService.setFrom(ctx.scope, input, ctx.userId)),
 
   setRegister: staffProcedure("student_fee_assignment:create")
     .input(oldFeeRegisterInput.extend(atSchool))

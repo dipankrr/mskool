@@ -1,6 +1,6 @@
 "use client";
 
-import { draftField, guessColumns, readYesNo, type DraftFieldKey } from "@repo/contracts/student-draft";
+import { draftField, guessColumns, otherClassRows, readYesNo, type DraftFieldKey } from "@repo/contracts/student-draft";
 import { CameraIcon, CheckCircle2Icon, ChevronRightIcon, DownloadIcon, FileSpreadsheetIcon, MoreHorizontalIcon, ScrollTextIcon, Trash2Icon, UploadIcon, UsersIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { Card, Crumbs, Empty, NoAccess, Note, PageHead, Skeleton, Tabs, Tag, btn } from "@/features/exams/desk/ui";
+import { useOldFeesBase } from "@/features/fees/desk/old/use-old-fees";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
@@ -174,12 +175,15 @@ export function DraftSheetPage() {
   }, [blankRow, lastPosition, draft]);
 
   const paste = useCallback(
-    (rowId: string, key: ColKey, cells: string[][]) => {
+    (rowId: string, key: ColKey, cells: string[][], anyClass = false) => {
       const first = cells[0] ?? [];
       const guesses = guessColumns(first, []);
       const headerMode = cells.length > 1 && guesses.filter(Boolean).length >= 2 && guesses.includes("name");
-      const body = headerMode ? cells.slice(1) : cells;
-      const startRow = Math.max(0, shown.findIndex((r) => r.id === rowId));
+      const pasted = headerMode ? cells.slice(1) : cells;
+      // A row whose own Class column names another class would be charged this one's fees.
+      const other = headerMode && !anyClass && data ? otherClassRows(first, pasted, data.className) : null;
+      const body = other?.rows.size ? pasted.filter((_, i) => !other.rows.has(i)) : pasted;
+      const startRow = anyClass ? shown.length : Math.max(0, shown.findIndex((r) => r.id === rowId));
       const startCol = Math.max(0, columns.findIndex((x) => x.key === key));
       const targetOf = (ci: number): ColKey | null => (headerMode ? ((guesses[ci] as ColKey | null) ?? null) : (columns[startCol + ci]?.key ?? null));
       const patches: { id: string; patch: (r: LocalRow) => Partial<LocalRow> }[] = [];
@@ -219,13 +223,39 @@ export function DraftSheetPage() {
           adds.push(blankRow(pos, values, sectionId));
         }
       });
-      if (patches.length === 0 && adds.length === 0) return;
+      const warnOther = () => {
+        if (!other?.rows.size || !data) return;
+        const left = pasted.filter((_, i) => other.rows.has(i));
+        toast.warning(c.ui.otherClass(left.length, other.names.slice(0, 4).join(", "), data.className), {
+          duration: 30_000,
+          action: { label: c.ui.addAnyway, onClick: () => pasteAgain.current([first, ...left]) },
+        });
+      };
+      if (patches.length === 0 && adds.length === 0) return warnOther();
+      const unused = headerMode ? first.filter((h, i) => h.trim() && !guesses[i]).map((h) => h.trim()) : [];
       draft.change(patches, adds);
+      toast.success(c.sheet.pasted(count, adds.length), headerMode
+          ? {
+              duration: unused.length > 0 ? 12_000 : undefined,
+              description: [
+                c.ui.matchedHeaders(guesses.filter(Boolean).map((g) => (g === "section" ? c.sheet.section : draftField(g as DraftFieldKey).short)).join(", ")),
+                unused.length > 0 ? c.ui.unusedHeaders(unused.join(", ")) : "",
+              ]
+                .filter(Boolean)
+                .join(". "),
+            }
+          : undefined);
+      // After the green one, so they sit in front of it.
       if (noSection > 0) toast.warning(c.ui.pastedNoSection(noSection), { duration: 12_000 });
-      toast.success(c.sheet.pasted(count, adds.length), headerMode ? { description: c.ui.matchedHeaders(guesses.filter(Boolean).map((g) => (g === "section" ? c.sheet.section : draftField(g as DraftFieldKey).short)).join(", ")) } : undefined);
+      warnOther();
     },
-    [shown, columns, lastPosition, find, sectionParam, draft, blankRow],
+    [shown, columns, lastPosition, find, sectionParam, draft, blankRow, data],
   );
+  // "Add them anyway" is pressed later, on the sheet as it is by then: always new rows at the end.
+  const pasteAgain = useRef<(cells: string[][]) => void>(() => undefined);
+  useEffect(() => {
+    pasteAgain.current = (cells) => paste("", "name", cells, true);
+  });
 
   const removeRows = useCallback(
     (ids: string[]) => {
@@ -654,6 +684,7 @@ export function DraftSheetPage() {
       {modal?.kind === "excel" ? (
         <ExcelDialog
           target={target}
+          className={data?.className ?? ""}
           input={draft.input}
           sections={sections}
           sectionId={sectionParam ?? (sections.length === 1 ? sections[0]!.id : null)}
@@ -732,7 +763,7 @@ export function DraftSheetPage() {
         </Dialog>
       ) : null}
       {modal?.kind === "done" ? (
-        <DoneDialog out={modal.out} target={target} leftInDraft={filled.length} onKeep={() => setModal(null)} onBoard={() => router.push("/students/add-many")} />
+        <DoneDialog classId={classId} out={modal.out} target={target} leftInDraft={filled.length} onKeep={() => setModal(null)} onBoard={() => router.push("/students/add-many")} />
       ) : null}
     </>
   );
@@ -835,8 +866,13 @@ function SameDialog({
   );
 }
 
-function DoneDialog({ out, target, leftInDraft, onKeep, onBoard }: { out: DraftSaveResult; target: string; leftInDraft: number; onKeep: () => void; onBoard: () => void }) {
+function DoneDialog({ out, target, classId, leftInDraft, onKeep, onBoard }: { out: DraftSaveResult; target: string; classId: string; leftInDraft: number; onKeep: () => void; onBoard: () => void }) {
   const numbers = out.saved.map((x) => x.admissionNumber).filter(Boolean);
+  // A class that bills already bills them on the spot, as if nothing was ever paid.
+  const fees = useOldFeesBase();
+  const oldFees = trpc.oldFees.board.useQuery(fees.base, { enabled: fees.ready && fees.allowed && out.saved.length > 0 }).data;
+  const state = oldFees?.classes.find((x) => x.classId === classId)?.state;
+  const billed = Boolean(oldFees && (oldFees.session.joinedOn || oldFees.billFromStart) && ["billing", "finished", "started"].includes(state ?? ""));
   return (
     <Dialog open onOpenChange={(o) => (!o ? onKeep() : undefined)}>
       <DialogContent className="sm:max-w-[480px]">
@@ -850,6 +886,11 @@ function DoneDialog({ out, target, leftInDraft, onKeep, onBoard }: { out: DraftS
         <div className="space-y-2 text-[13px]">
           {numbers.length > 0 ? <div className="rounded-[10px] bg-sunk px-3 py-2 text-center text-muted-foreground">{c.save.numbers(numbers)}</div> : null}
           {out.siblings > 0 ? <Note tone="info">{c.save.siblings(out.siblings)}</Note> : null}
+          {billed ? (
+            <Note tone="cau" action={<Link href={`/fees/old/${classId}`} className={btn.secSm}>{c.save.billedAdd}</Link>}>
+              {c.save.billed(out.saved.length)}
+            </Note>
+          ) : null}
           {out.failed.length > 0 ? <Note tone="cri">{c.save.failed(out.failed.length)}</Note> : null}
         </div>
         <div className="grid gap-2">

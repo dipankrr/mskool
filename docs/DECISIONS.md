@@ -4918,6 +4918,11 @@ the unused leave days as given. Nobody is alerted: the log has to be read, or th
 **2026-12-28:** in the setup list, old dues and this step sit in **Fees**, after the plans and before
 Start billing. "Fees taken before mskool" is no longer offered beside it: two ways to say "already
 paid" clash. It shows only for a school that had used it.
+**2026-12-28, messy school:** "from when" can still go back to the session's start after billing
+(`startEarlier`): the months between are added, no bill already made changes, percentage concessions
+reach back by their own dates, and those classes wait for Finished again. The other way is still
+refused: it would take bills away. A student moved with unsaved old payments, or out of a class
+still being filled, opens the new class's sheet again.
 
 **Context.** A school joining mid-session has months of money already collected on paper. Billing
 first shows every family a wrong amount until someone types all the old receipts in, and it can

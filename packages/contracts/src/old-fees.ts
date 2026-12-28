@@ -482,6 +482,7 @@ export function readHeadings(cells: string[], dues: PasteDueColumn[]): PasteColu
       .filter((d) => !taken.has(d.key) && (month < 0 ? !d.month : d.month?.slice(5) === String(month + 1).padStart(2, "0")))
       .find((d) => (words.length === 0 ? d.head === main : words.every((w) => plain(d.head).split(" ").some((h) => h.startsWith(w) || w.startsWith(h)))));
     if (/\b(old|previous|last year|prev)\b/.test(t) && /due|balance|old/.test(t)) return "old";
+    if (/\barrears?\b|\bopening (due|balance)\b|\bbrought forward\b|\b(due|balance|bal)\W*b\W?f\b/.test(t)) return "old";
     if (/\b(receipt|rcpt|bill)\b/.test(t)) return "number";
     if (/\b(date|paid on|day)\b/.test(t)) return "date";
     if (/\b(mode|how)\b/.test(t)) return "mode";

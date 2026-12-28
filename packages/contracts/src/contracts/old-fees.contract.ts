@@ -82,7 +82,7 @@ export const oldFeeBoardSchema = z.object({
   }),
   /** True from the session's start, false from the day it joined, null not answered. */
   billFromStart: z.boolean().nullable(),
-  /** Whether the answer can still change: not once any student is billed. */
+  /** Whether the answer can change either way: not once any student is billed. After that it can only go back to the session's start. */
   canChangeFrom: z.boolean(),
   classes: z.array(
     z.object({

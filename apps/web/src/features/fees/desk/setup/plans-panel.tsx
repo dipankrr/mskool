@@ -224,7 +224,7 @@ function PlanView({
   const sheet = `/fees/old/${plan.classId}`;
   const filled = old?.state === "filling" && old.looked > 0;
   const viaSheet = filled || old?.state === "started" || (old?.waiting ?? 0) > 0;
-  const askFirst = Boolean(data.oldFees?.session.joinedOn) && old?.state === "filling" && old.looked === 0;
+  const askFirst = Boolean(data.oldFees?.session.joinedOn) && old?.state === "filling" && old.looked === 0 && old.students > 0;
   // Setup's "Start billing" link: straight to the button, below the long fee table.
   const toBilling = useSearchParams().get("find") === "unbilled" && Boolean(lines.data);
   const billingBox = useRef<HTMLDivElement>(null);
@@ -540,6 +540,7 @@ function PlanView({
               <DialogTitle>{t.paidFirst.title}</DialogTitle>
               <DialogDescription>{t.paidFirst.body}</DialogDescription>
             </DialogHeader>
+            {midYear ? <p className="text-[13.5px]">{t.paidFirst.from(longDate(midYear))}</p> : null}
             <DialogFooter>
               <button
                 type="button"

@@ -470,5 +470,9 @@ away skips the months cancelled for that. Concessions never cover services; the 
 - Two people changing the same student: the first is kept and the second is told.
 - A fee's own date never moves the bill: a December payment for January pays January's bill.
 - While a class is not Finished: no amount, reminder or late fee reaches a family.
+- "From when" can move back to the session's start after billing, never forward. It gives the same
+  bills as a school that chose the start first; bills already made stay as they are.
+- A tick with no day picked is "day not known" and counts the day before the school joined, never today.
+- A student moved to a billing class before their old payments are saved opens that class's sheet again.
 - Not possible on the sheet: letting off a whole fee when nothing was paid (give a concession after
   billing), and a refund given on paper before mskool.

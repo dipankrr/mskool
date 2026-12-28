@@ -4,6 +4,7 @@ import { atSchoolLevel } from "./academic.service";
 import { ENROLLED_STATUSES, todayInIst, type LeftStatus } from "./enrollment-status";
 import { feesBillingService } from "./fees-billing.service";
 import { feesCorrectionService } from "./fees-correction.service";
+import { feesOldService } from "./fees-old.service";
 import { invalidateUserAuthCache, scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
 import type {
   CreateEnrollmentInput,
@@ -862,6 +863,9 @@ export class EnrollmentService {
         await feesCorrectionService.moveWithin(tx, scope, moved.id, input.feePlan, actorUserId, {
           expected: input.feePlan.expected,
         });
+      }
+      if (moved.classId !== enrollment.classId) {
+        await feesOldService.movedClass(tx, { ...moved, from: enrollment.classId, to: moved.classId }, actorUserId);
       }
       // A new section is news; a class corrected with no section yet is not.
       if (moved.sectionId && moved.sectionId !== enrollment.sectionId) {

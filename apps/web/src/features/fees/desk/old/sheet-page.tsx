@@ -94,7 +94,9 @@ export function OldFeesSheetPage({ classId }: { classId: string }) {
   }, [all]);
   const shared = useSame(sharedNow, JSON.stringify([...sharedNow]));
 
-  const day: OldFeeStamp = stamp ?? { date: sheet?.today ?? null, mode: "cash" };
+  // Old money, so not today: until someone picks the day it isn't known, and it
+  // counts before the school joined instead of in today's cash.
+  const day: OldFeeStamp = stamp ?? { date: null, mode: "cash" };
   const readOnly = !sheet || sheet.session.closed || sheet.state === "finished" || sheet.state === "billing";
   const needsLook = useCallback((w: Work) => w.issues.length > 0 || w.student.saveError !== null || shared.has(w.student.studentId), [shared]);
   const [held, setHeld] = useState<{ filter: Filter; ids: Set<string> }>({ filter: "all", ids: new Set() });

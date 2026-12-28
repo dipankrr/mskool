@@ -80,6 +80,7 @@ export const setupCopyEn = {
     paidFirst: {
       title: "Have families already paid some of this session's fees?",
       body: "If they have, enter those payments first, so families are only asked for what is really due.",
+      from: (day: string) => `If you choose No, families are billed only from ${day}. Nothing before that is asked for.`,
       yes: "Yes, enter them first",
       no: "No, start billing",
     },

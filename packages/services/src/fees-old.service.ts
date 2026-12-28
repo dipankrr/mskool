@@ -466,14 +466,21 @@ class FeesOldService {
     return out;
   }
 
-  /** "Bring in fees from when?" It decides which months are owed at all, so not once anyone is billed. */
-  async setFrom(scope: DataScope, input: { academicYearId: string; billFromStart: boolean }) {
+  /**
+   * "Bring in fees from when?" It decides which months are owed at all. Once anyone
+   * is billed it can only go back to the session's start, for a school that said
+   * "nobody has paid" too soon: that adds the months between and changes no bill.
+   * The other way would take bills away, so it is refused.
+   */
+  async setFrom(scope: DataScope, input: { academicYearId: string; billFromStart: boolean }, actorId: string) {
     const schoolId = requireSchoolId(scope);
-    await db.transaction(async (tx) => {
+    return moneySave("bring in fees from the session's start", schoolId, async (tx, touch) => {
       await assertSessionOpen(tx, input.academicYearId, "bill");
       const year = await this.yearOf(tx, schoolId, input.academicYearId);
-      if (year.billFromStart === input.billFromStart) return;
-      if (await this.anyBilled(tx, schoolId, input.academicYearId)) {
+      if (year.billFromStart === input.billFromStart) return { ok: true, students: 0 };
+      const billed = await this.anyBilled(tx, schoolId, input.academicYearId);
+      // Not answered yet already counts from the day it joined, so saying so changes nothing.
+      if (billed && year.billFromStart === true) {
         throw refuse("CONFLICT", "Billing has started, so this can't change any more: students are already billed from the other day.");
       }
       await tx
@@ -483,8 +490,31 @@ class FeesOldService {
           target: [feeSessionSettings.schoolId, feeSessionSettings.academicYearId],
           set: { billFromStart: input.billFromStart, updatedAt: new Date() },
         });
+      if (!billed || !input.billFromStart) return { ok: true, students: 0 };
+
+      const moved = await feesBillingService.startEarlier(tx, touch, scope, year);
+      // Their families wait again until Finished: what they paid on paper isn't in yet.
+      const now = new Date();
+      if (moved.classIds.length > 0) {
+        await tx
+          .insert(feeOldClasses)
+          .values(
+            moved.classIds.map((classId) => ({
+              organizationId: scope.organizationId,
+              schoolId,
+              academicYearId: input.academicYearId,
+              classId,
+              startedAt: now,
+              startedBy: actorId,
+            })),
+          )
+          .onConflictDoUpdate({
+            target: [feeOldClasses.academicYearId, feeOldClasses.classId],
+            set: { startedAt: now, startedBy: actorId, finishedAt: null, finishedBy: null, updatedAt: now },
+          });
+      }
+      return { ok: true, students: moved.students };
     });
-    return { ok: true };
   }
 
   async setRegister(scope: DataScope, input: { academicYearId: string; classId: string; total: number | null }) {
@@ -630,6 +660,46 @@ class FeesOldService {
         target: [feeOldClasses.academicYearId, feeOldClasses.classId],
         set: { startedAt, startedBy: actorId, updatedAt: startedAt },
         setWhere: isNull(feeOldClasses.startedAt),
+      });
+  }
+
+  /**
+   * A student moved to another class before what they paid on paper was all in. If
+   * the new class bills already, its sheet opens again: otherwise nothing would say
+   * those payments wait to be saved, and the family would be asked for them again.
+   */
+  async movedClass(tx: Tx, move: { organizationId: string; schoolId: string; studentId: string; academicYearId: string; from: string; to: string }, actorId: string | null) {
+    const [record] = await tx
+      .select({ values: feeOldRows.values })
+      .from(feeOldRows)
+      .where(and(eq(feeOldRows.studentId, move.studentId), eq(feeOldRows.academicYearId, move.academicYearId)));
+    const marks = await tx
+      .select()
+      .from(feeOldClasses)
+      .where(and(eq(feeOldClasses.academicYearId, move.academicYearId), inArray(feeOldClasses.classId, [move.from, move.to])));
+    const open = (classId: string) => marks.some((m) => m.classId === classId && m.startedAt && !m.finishedAt);
+    if (open(move.to) || !((record && hasOldFees(asRow(record.values))) || open(move.from))) return;
+    const [billing] = await tx
+      .select({ id: feeStructures.id })
+      .from(feeStructures)
+      .where(
+        and(
+          eq(feeStructures.academicYearId, move.academicYearId),
+          eq(feeStructures.classId, move.to),
+          eq(feeStructures.isActive, true),
+          isNotNull(feeStructures.billingStartedAt),
+        ),
+      )
+      .limit(1);
+    // Not billing yet: the sheet is open, and they are on it.
+    if (!billing) return;
+    const now = new Date();
+    await tx
+      .insert(feeOldClasses)
+      .values({ organizationId: move.organizationId, schoolId: move.schoolId, academicYearId: move.academicYearId, classId: move.to, startedAt: now, startedBy: actorId })
+      .onConflictDoUpdate({
+        target: [feeOldClasses.academicYearId, feeOldClasses.classId],
+        set: { startedAt: now, startedBy: actorId, finishedAt: null, finishedBy: null, updatedAt: now },
       });
   }
 

@@ -133,6 +133,9 @@ export function readDate(raw: string): string | null {
   return null;
 }
 
+/** Today in India. Saving refuses a birth or admission date after it, so the sheet says so first. */
+const todayIst = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+
 /** "12 Apr 2016" for an ISO date. */
 export function showDate(iso: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
@@ -370,6 +373,7 @@ export function readRow(
   const dateOfBirth = readDate(dobRaw);
   if (!dobRaw) need("dateOfBirth", "Birth date missing");
   else if (!dateOfBirth) wrong("dateOfBirth", `Birth date "${dobRaw}" isn't a date`);
+  else if (dateOfBirth > todayIst()) wrong("dateOfBirth", "Birth date is in the future. Check the year");
 
   const genderRaw = cell(values, "gender");
   const gender = readGender(genderRaw);
@@ -379,6 +383,7 @@ export function readRow(
   const doaRaw = cell(values, "admissionDate");
   const admissionDate = doaRaw ? readDate(doaRaw) : null;
   if (doaRaw && !admissionDate) wrong("admissionDate", `Admission date "${doaRaw}" isn't a date`);
+  if (admissionDate && admissionDate > todayIst()) wrong("admissionDate", "Admission date is in the future");
   if (dateOfBirth && admissionDate && admissionDate < dateOfBirth) {
     wrong("admissionDate", "Admission date is before the birth date");
   }
@@ -866,4 +871,51 @@ export function guessColumns(headers: string[], samples: string[][]): (ExcelTarg
     if (all((v) => readDate(v) !== null)) return take(used.has("dateOfBirth") ? "admissionDate" : "dateOfBirth");
     return null;
   });
+}
+
+const CLASS_HEADERS = new Set(["class", "std", "standard", "grade", "class name", "present class", "current class", "class sec", "class section", "std sec", "class div"]);
+const CLASS_NUMERALS = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"];
+const CLASS_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const CLASS_BEFORE_ONE: Record<string, string> = { nursery: "nursery", nur: "nursery", lkg: "lkg", "lowerkg": "lkg", ukg: "ukg", "upperkg": "ukg" };
+
+/**
+ * Which class a cell means: "II", "2", "Class 2", "2nd", "II-B" and "2 B" are
+ * all 2. Null when it isn't plain (a school's own name for a class), and then
+ * nobody should act on it.
+ */
+export function readClassName(raw: string): string | null {
+  const x = raw
+    .toLowerCase()
+    .replace(/\b(class|cls|std|standard|grade|section|sec)\b/g, " ")
+    .replace(/(\d)(st|nd|rd|th)\b/g, "$1")
+    .replace(/[^a-z0-9]+/g, "");
+  if (CLASS_BEFORE_ONE[x]) return CLASS_BEFORE_ONE[x];
+  const digits = /^(\d{1,2})[a-z]*$/.exec(x);
+  if (digits) return String(Number(digits[1]));
+  const word = CLASS_WORDS.indexOf(x);
+  if (word >= 0) return String(word + 1);
+  const roman = /^([ivx]+)[a-h]?$/.exec(x);
+  const at = roman ? CLASS_NUMERALS.indexOf(roman[1]!) : -1;
+  return at >= 0 ? String(at + 1) : null;
+}
+
+/**
+ * Rows of a copied list whose own Class column says a different class than the
+ * sheet they are being put on: a whole-school list, or the wrong class opened.
+ * In the wrong class they would be charged its fees. `names` are as written.
+ */
+export function otherClassRows(headers: readonly string[], rows: readonly (readonly string[])[], className: string): { rows: Set<number>; names: string[] } {
+  const none = { rows: new Set<number>(), names: [] as string[] };
+  const at = headers.findIndex((h) => CLASS_HEADERS.has(plainHeader(h)));
+  const mine = readClassName(className);
+  if (at < 0 || !mine) return none;
+  const names = new Set<string>();
+  rows.forEach((r, i) => {
+    const raw = (r[at] ?? "").trim();
+    const theirs = raw ? readClassName(raw) : null;
+    if (!theirs || theirs === mine) return;
+    none.rows.add(i);
+    names.add(raw);
+  });
+  return { rows: none.rows, names: [...names] };
 }

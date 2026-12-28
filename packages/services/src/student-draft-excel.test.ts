@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
-import { guessColumns } from "@repo/contracts/student-draft";
+import { guessColumns, otherClassRows, readClassName, readRow } from "@repo/contracts/student-draft";
 
 import { buildTemplate, readFile } from "./student-draft-excel";
 
@@ -108,5 +108,29 @@ describe("Add many from Excel (ADR-084)", () => {
       "phone",
       null,
     ]);
+  });
+});
+
+describe("a list with other classes in it", () => {
+  it("reads a class however it is written, and never guesses", () => {
+    for (const x of ["II", "2", "Class 2", "2nd", "Std. II", "II-B", "2 B", "two"]) expect(readClassName(x), x).toBe("2");
+    expect(readClassName("Class 11 Science")).toBe("11");
+    expect(readClassName("U.K.G")).toBe("ukg");
+    for (const x of ["", "Rose", "A", "10+2", "101", "Total"]) expect(readClassName(x), x).toBeNull();
+  });
+
+  it("finds only the rows that plainly name another class", () => {
+    const rows = [["Arjun", "I"], ["Neel", "II"], ["Isha", ""], ["Mou", "Rose"], ["Rik", "1 A"]];
+    expect(otherClassRows(["Name", "Class"], rows, "Class 1")).toEqual({ rows: new Set([1]), names: ["II"] });
+    // No Class column, or a class whose own name says nothing: nothing is judged.
+    expect(otherClassRows(["Name", "Sec"], rows, "Class 1").rows.size).toBe(0);
+    expect(otherClassRows(["Name", "Class"], rows, "Rose").rows.size).toBe(0);
+  });
+
+  it("says a birth or admission date in the future before saving", () => {
+    const row = { name: "Isha Pal", gender: "F", dateOfBirth: "15/11/2090" };
+    expect(readRow(row).row).toBeNull();
+    expect(readRow(row).problems.map((p) => p.message)).toEqual(["Birth date is in the future. Check the year"]);
+    expect(readRow({ ...row, dateOfBirth: "15/11/2019", admissionDate: "1/4/2090" }).row).toBeNull();
   });
 });
