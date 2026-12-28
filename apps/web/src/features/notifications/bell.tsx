@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { leaveThen } from "@/lib/leave-guard";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
@@ -107,7 +108,7 @@ export function NotificationBell() {
     const href = deskHref(item.link);
     if (href) {
       setOpen(false);
-      router.push(href);
+      leaveThen(() => router.push(href));
     }
   };
 

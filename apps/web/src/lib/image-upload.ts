@@ -45,8 +45,8 @@ export async function prepareImage(
   return blob ? { blob, sizeBytes: blob.size, contentType } : null;
 }
 
-/** Sends the prepared image to its upload link, with exactly the signed headers. */
-export async function putToUploadLink(ticket: UploadTicket, image: PreparedImage): Promise<void> {
+/** Sends the prepared image, or a PDF as it is, to its upload link, with exactly the signed headers. */
+export async function putToUploadLink(ticket: UploadTicket, image: Pick<PreparedImage, "blob">): Promise<void> {
   const response = await fetch(ticket.url, {
     method: "PUT",
     headers: ticket.headers,

@@ -20,6 +20,47 @@
 
 /** Whole sentences, matched exactly. */
 export const SERVER_MESSAGES_BN: Readonly<Record<string, string>> = {
+  "That upload was not found. Upload the file again.":
+    "আপলোডটা পাওয়া গেল না। ফাইলটা আবার আপলোড করুন।",
+  "The file hasn't finished uploading. Try again.":
+    "ফাইলটা পুরো আপলোড হয়নি। আবার চেষ্টা করুন।",
+  // Notices (ADR-119)
+  "Choose who gets this notice.":
+    "নোটিশ কারা পাবেন বেছে নিন।",
+  "Choose at least one class.":
+    "অন্তত একটা ক্লাস বেছে নিন।",
+  "This notice was already sent.":
+    "এই নোটিশ আগেই পাঠানো হয়েছে।",
+  "This notice was taken back. Write a new one.":
+    "এই নোটিশ ফিরিয়ে নেওয়া হয়েছে। নতুন করে লিখুন।",
+  "This notice has already gone out, so who gets it can't change. Take it back and send a new one.":
+    "এই নোটিশ চলে গেছে, তাই কারা পাবেন আর বদলানো যাবে না। এটা ফিরিয়ে নিয়ে নতুন করে পাঠান।",
+  "This notice was approved and sent, so it can't change. You can take it back and write a new one.":
+    "এই নোটিশ অ্যাপ্রুভ হয়ে চলে গেছে, তাই আর বদলানো যাবে না। ফিরিয়ে নিয়ে নতুন করে লিখতে পারেন।",
+  "Someone has already decided on this notice.":
+    "এই নোটিশ আগেই কেউ দেখে দিয়েছেন।",
+  "This notice was taken back, so nobody would see your answer.":
+    "এই নোটিশ ফিরিয়ে নেওয়া হয়েছে, তাই আপনার উত্তর কেউ দেখতে পাবেন না।",
+  "This is your own reply. Someone else has to answer it.":
+    "এটা আপনার নিজের লেখা। উত্তর অন্য কেউ দেবেন।",
+  "This is your own notice.":
+    "এটা আপনার নিজের নোটিশ।",
+  "Choose a time within the next year.":
+    "এক বছরের মধ্যে কোনো সময় দিন।",
+  "That time has passed. Choose a later one.":
+    "এই সময় পেরিয়ে গেছে। পরের কোনো সময় দিন।",
+  "You can't write to all staff. Choose your classes.":
+    "আপনি সব স্টাফকে নোটিশ পাঠাতে পারবেন না। নিজের ক্লাস বেছে নিন।",
+  "You can't write to the whole school. Choose your classes.":
+    "আপনি পুরো স্কুলে নোটিশ পাঠাতে পারবেন না। নিজের ক্লাস বেছে নিন।",
+  "No session is running, so there are no classes to write to.":
+    "এখন কোনো সেশন চালু নেই, তাই পাঠানোর মতো ক্লাসও নেই।",
+  "One of these classes isn't yours to write to. Choose the classes again.":
+    "এর মধ্যে একটা ক্লাসে আপনি নোটিশ পাঠাতে পারবেন না। আবার ক্লাস বেছে নিন।",
+  "The school is not taking replies to this notice.":
+    "এই নোটিশে উত্তর দেওয়া বন্ধ আছে।",
+  "You have sent many replies. Wait a while, or call the school.":
+    "আপনি অনেকগুলো উত্তর পাঠিয়েছেন। একটু পরে লিখুন, বা স্কুলে ফোন করুন।",
   "Too many attempts. Try again later.":
     "অনেকবার চেষ্টা হয়েছে। একটু পরে আবার চেষ্টা করুন।",
   "Invalid email or password":

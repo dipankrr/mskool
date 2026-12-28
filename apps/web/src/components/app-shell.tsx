@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/command";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { leaveThen } from "@/lib/leave-guard";
 import { cn } from "@/lib/utils";
 import { SetupGuideBar } from "@/features/setup/guide/guide-bar";
 import { HomeSkeleton } from "@/features/home/home-skeleton";
@@ -78,7 +79,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const go = (href: string) => {
     setPaletteOpen(false);
-    router.push(href);
+    leaveThen(() => router.push(href));
   };
 
   const openFind = () => {

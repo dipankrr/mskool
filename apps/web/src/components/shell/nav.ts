@@ -26,6 +26,7 @@ import {
   PaletteIcon,
   PieChartIcon,
   ReceiptIcon,
+  MegaphoneIcon,
   MessageSquareTextIcon,
   RocketIcon,
   ShieldIcon,
@@ -87,7 +88,7 @@ export type NavPage = {
   match?: readonly string[];
 };
 
-export type NavBadgeKey = "classSetup" | "teachingGaps" | "payWaiting" | "salaryDue" | "staffUnmarked";
+export type NavBadgeKey = "classSetup" | "teachingGaps" | "payWaiting" | "salaryDue" | "staffUnmarked" | "noticesWaiting";
 
 export type NavAction = { label: string; href: string; permission?: NavPermission };
 
@@ -96,7 +97,7 @@ export type NavArea = {
   label: string;
   icon: LucideIcon;
   /** Tint for the area's icon where one is shown in colour (palette, crumbs). */
-  hue: "students" | "attendance" | "fees" | "exams" | "classes" | "print" | "staff" | "settings";
+  hue: "students" | "attendance" | "fees" | "notices" | "exams" | "classes" | "print" | "staff" | "settings";
   pages: readonly NavPage[];
   /** The "+ rows" under the pages, in order. */
   actions?: readonly NavAction[];
@@ -174,6 +175,14 @@ export const NAV: readonly NavGroup[] = [
           { label: t.pages.feeSetup, icon: SlidersHorizontalIcon, setup: true, href: "/fees/setup", permission: "fee_structure:read" },
         ],
         actions: [{ label: t.actions.collectFee, href: "/fees/collect", permission: "fee_payment:create" }],
+      },
+      {
+        id: "notices",
+        label: t.areas.notices,
+        icon: MegaphoneIcon,
+        hue: "notices",
+        pages: [{ label: t.pages.allNotices, icon: ListIcon, href: "/notices", permission: "announcement:read", match: ["/notices/"], badge: "noticesWaiting" }],
+        actions: [{ label: t.actions.writeNotice, href: "/notices/new", permission: "announcement:create" }],
       },
     ],
   },

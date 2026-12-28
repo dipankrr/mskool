@@ -3,6 +3,7 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useSetupHealth } from "@/features/academics/desk/data";
 import { usePayrollInfo } from "@/features/payroll/desk/data";
+import { useNoticeCounts } from "@/features/notices/data";
 import { useActiveContextState } from "@/features/session/active-context";
 import { useAttInfo } from "@/features/staff-attendance/desk/data";
 
@@ -17,19 +18,20 @@ import type { NavBadgeKey } from "./nav";
  */
 type Count = { n: number; hint: string };
 
-const SOURCE: Record<NavBadgeKey, "setup" | "pay" | "staff"> = {
+const SOURCE: Record<NavBadgeKey, "setup" | "pay" | "staff" | "notices"> = {
   classSetup: "setup",
   teachingGaps: "setup",
   payWaiting: "pay",
   salaryDue: "pay",
   staffUnmarked: "staff",
+  noticesWaiting: "notices",
 };
 
 /** The count beside one page. */
 export function NavBadge({ id }: { id: NavBadgeKey }) {
   const state = useActiveContextState();
   if (state.status !== "ready") return null;
-  const Source = SOURCE[id] === "setup" ? SetupCounts : SOURCE[id] === "pay" ? PayCounts : StaffCounts;
+  const Source = COUNTS[SOURCE[id]];
   return <Source ids={[id]} render={(counts) => <Pill count={counts[0]} />} />;
 }
 
@@ -37,7 +39,7 @@ export function NavBadge({ id }: { id: NavBadgeKey }) {
 export function AreaDot({ ids, area }: { ids: readonly NavBadgeKey[]; area: string }) {
   const state = useActiveContextState();
   if (state.status !== "ready" || ids.length === 0) return null;
-  const Source = SOURCE[ids[0]!] === "setup" ? SetupCounts : SOURCE[ids[0]!] === "pay" ? PayCounts : StaffCounts;
+  const Source = COUNTS[SOURCE[ids[0]!]];
   return (
     <Source
       ids={ids}
@@ -87,6 +89,14 @@ function StaffCounts({ ids, render }: SourceProps) {
   const [check, unmarked] = [info?.toCheck ?? 0, info?.unmarkedDays ?? 0];
   return render(ids.map(() => ({ n: check + unmarked, hint: t.staffUnmarkedHint(unmarked, check) })));
 }
+
+function NoticeCounts({ ids, render }: SourceProps) {
+  const counts = useNoticeCounts().data;
+  const [toApprove, needAnswer] = [counts?.toApprove ?? 0, counts?.needAnswer ?? 0];
+  return render(ids.map(() => ({ n: toApprove + needAnswer, hint: t.noticesHint(toApprove, needAnswer) })));
+}
+
+const COUNTS = { setup: SetupCounts, pay: PayCounts, staff: StaffCounts, notices: NoticeCounts };
 
 function Pill({ count }: { count: Count | null | undefined }) {
   if (!count?.n) return null;

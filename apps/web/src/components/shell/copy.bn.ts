@@ -15,6 +15,7 @@ export const shellCopyBn: Translation<ShellCopyEn> = {
     students: "স্টুডেন্ট",
     attendance: "হাজিরা",
     fees: "ফি",
+    notices: "নোটিশ",
     exams: "পরীক্ষা ও রেজাল্ট",
     classes: "ক্লাস ও বিষয়",
     print: "প্রিন্ট ও ডকুমেন্ট",
@@ -42,6 +43,7 @@ export const shellCopyBn: Translation<ShellCopyEn> = {
     feesCheck: "ফি চেক",
     oldFees: "আগেই দেওয়া ফি",
     feeSetup: "ফি সেটআপ",
+    allNotices: "সব নোটিশ",
     exams: "পরীক্ষা",
     results: "রেজাল্ট",
     examSetup: "পরীক্ষা সেটআপ",
@@ -84,6 +86,7 @@ export const shellCopyBn: Translation<ShellCopyEn> = {
     addStudent: "স্টুডেন্ট ভর্তি",
     markAttendance: "হাজিরা নিন",
     collectFee: "ফি জমা নিন",
+    writeNotice: "নোটিশ লিখুন",
     newExam: "নতুন পরীক্ষা",
     addClass: "ক্লাস অ্যাড",
     addStaff: "স্টাফ অ্যাড",
@@ -93,6 +96,8 @@ export const shellCopyBn: Translation<ShellCopyEn> = {
   payWaitingHint: (n: number) => `${n} জনকে এখনও অ্যাড করা হয়নি`,
   staffUnmarkedHint: (days: number, toCheck: number) =>
     [toCheck ? `${toCheck} টি ফোন চেক-ইন দেখা বাকি` : null, days ? `আগের ${days} দিনে কারও হাজিরা বাকি` : null].filter(Boolean).join(", "),
+  noticesHint: (toApprove: number, needAnswer: number) =>
+    [toApprove ? `${toApprove} টি অ্যাপ্রুভ করতে হবে` : null, needAnswer ? `${needAnswer} টি উত্তর বাকি` : null].filter(Boolean).join(", "),
   salaryDueHint: (n: number) => `${n} জনের বেতন বাকি`,
   pinned: "পিন করা",
   pin: (page: string) => `${page} ওপরে পিন করুন`,

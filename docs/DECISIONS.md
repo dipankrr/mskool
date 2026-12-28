@@ -5085,3 +5085,38 @@ made later does change past months' fees.
 
 **Checked.** `fees-report.integration.test.ts` is a story worked out by hand; `fees-school-fuzz` works the report out a
 second way for every month of random schools.
+
+## ADR-119 - Notices, with private replies and approval
+
+**Context.** Schools could remind parents about fees and absences but had no way to say something in their own words.
+`announcement:*` permissions had existed since the start with nothing behind them. (118 is left free: two branches both
+used 117.)
+
+**Decision.**
+
+- **The notice is the record, the notification only announces it.** `notices` stays for good; the inbox row and the push
+  are trimmed as before (ADR-093). Families read old notices from the notice list, not the inbox.
+- **Who gets it is worked out when it is read**, from the child's enrolment in the notice's session (`notice_targets`
+  holds classes and sections). A child admitted in July sees April's notices, and one who changes section sees the new
+  section's. A notice the family has replied to stays visible to them.
+- **Writing is checked per class.** A teacher covers sections but not the branch a notice belongs to, so the calls use
+  `staffListProcedure` and the service checks every picked class and section against the caller's own scopes. One that
+  isn't covered refuses the whole notice. The whole school and staff need a branch-wide right.
+- **Subject teachers may write too** (`announcement:create` added; 0102 gives it to existing organisations).
+- **Approval is a branch switch, off by default** (`schools.notice_approval`). With it on, a notice from someone without
+  branch-wide `announcement:publish` waits. It can be approved, or sent back with a note. An approved notice can't be
+  reworded by its writer, only taken back.
+- **After it goes out, who gets it can't change**, because phones have already rung. Words, tag, files and replies can;
+  the inbox text is changed in place and nobody is alerted twice. Taking it back hides it and removes the inbox rows.
+- **"Scheduled" is not stored.** It is a live notice with a later `publish_at`; reads compare the time and the
+  notification event carries the same time, so no job has to flip it.
+- **Replies are private**: one conversation per child (shared by that child's logins) or per staff member, seen only by
+  the writer and those who can publish. The writer can switch them off for each notice. 20 an hour per conversation.
+- **A retried Send can't send twice**: `client_key` on the notice and on each message.
+- **PDFs** are allowed for `notice_file` only, recognised by their first bytes and stored unchanged.
+
+**Consequences.** One alert per login, even with three children in the school. Alerts still wait for quiet hours, so a
+notice sent at 23:00 is in the app at once and rings at 07:00; the write screens say so. There is no "who has read it".
+Sharing on WhatsApp opens the staff member's own WhatsApp (ADR-096).
+
+**Migration 0102** must be applied after 0101 (`fix/exams-audit`), or 0101 is skipped.
