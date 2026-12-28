@@ -7,6 +7,7 @@ import {
   concessionKey,
   coveredPeriodsFor,
   concessionShares,
+  coverNewDues,
   dueDateIn,
   endOfMonthIso,
   fromCents,
@@ -50,6 +51,8 @@ import {
   feeDuesRuns,
   feeHeads,
   feeInstallments,
+  feePayments,
+  paymentAllocations,
   feeLinePeriods,
   feeSessionSettings,
   feeStructureLines,
@@ -66,7 +69,7 @@ import {
   students,
   terms,
 } from "@repo/db/schema";
-import { and, asc, desc, eq, exists, getTableColumns, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, getTableColumns, gt, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getRedis } from "@repo/authz";
 
@@ -133,6 +136,12 @@ const DUES_RUN_STALE_MS = 30 * 60_000;
 export type FeeGenerationMode = "monthly_auto" | "monthly_manual";
 
 type AssignmentRow = typeof studentFeeAssignments.$inferSelect;
+interface MissingDues {
+  through: string | null;
+  rows: (typeof feeInstallments.$inferInsert)[];
+  /** Concession id, and the new dues it reaches that it didn't list. */
+  covers: [string, string[]][];
+}
 
 type JoinRow = { admissionDate: string | null; enrollmentDate: string; createdAt: Date; isNewAdmission: boolean | null };
 type FirstDay = { startDate: string; onMskoolFrom: string | null; billFromStart: boolean | null } | undefined;
@@ -344,15 +353,28 @@ export function rowsOfPlans<T extends { feeStructureId: string; feeHeadId: strin
   rows: T[],
 ): T[] {
   if (assignment.plans.length === 0) return rows.filter((r) => r.feeStructureId === assignment.feeStructureId);
-  return rows.filter((row) =>
-    assignment.plans.some(
-      (span) =>
+  // In the order they were on them, so the first plan with a one-time fee prices it.
+  const picked = assignment.plans.flatMap((span) =>
+    rows.filter(
+      (row) =>
         span.feeStructureId === row.feeStructureId &&
         (row.frequency === "once"
           ? !span.skipHeads.includes(row.feeHeadId)
           : (!span.from || row.startDate >= span.from) && (!span.until || row.startDate < span.until)),
     ),
   );
+  return [...new Set(picked)];
+}
+
+/**
+ * The date of a due that wasn't owed for a while and is again: it can't be late
+ * for that time, so it is due today (or the session's last day). Undone the same
+ * day it was cancelled, it keeps the date it had.
+ */
+export function dueDateOnReturn(academicYearId: string) {
+  const today = todayInIst();
+  return sql`case when (${feeInstallments.cancelledAt} at time zone 'Asia/Kolkata')::date >= ${today}::date then ${feeInstallments.dueDate}
+    else greatest(${feeInstallments.dueDate}, least(${today}::date, (select ${academicYears.endDate} from ${academicYears} where ${academicYears.id} = ${academicYearId}))) end`;
 }
 
 /** A due's period as dates, for every due of one assignment. */
@@ -573,7 +595,7 @@ async function writeOffAway(
     amount: fromCents(rest),
     referenceId: due.id,
     referenceTable: "fee_installments",
-    description: `Not owed: ${reason === "left" ? "left" : reason === "paused" ? "paused" : "billing cancelled"} for all of ${due.description ?? due.periodKey}`,
+    description: `Not owed: ${reason === "left" ? "left" : reason === "paused" ? "paused" : reason === "service_stopped" ? "service stopped" : "billing cancelled"} for all of ${due.description ?? due.periodKey}`,
     transactionDate: todayInIst(),
   });
 }
@@ -583,10 +605,11 @@ async function writeOffAway(
  * for part of (period ends on or after `backOn`), then settles again any still
  * wholly inside other time away.
  */
-async function undoAwayWriteOffs(
+export async function undoAwayWriteOffs(
   exec: Executor,
   assignment: { id: string; academicYearId: string },
   backOn: string,
+  feeHeadId?: string,
 ) {
   const written = await exec
     .select()
@@ -595,6 +618,7 @@ async function undoAwayWriteOffs(
       and(
         eq(feeInstallments.studentFeeAssignmentId, assignment.id),
         sql`${feeInstallments.awayWrittenOff} > 0`,
+        feeHeadId ? eq(feeInstallments.feeHeadId, feeHeadId) : undefined,
       ),
     );
   const spans = await periodSpans(exec, assignment.academicYearId, written);
@@ -746,7 +770,7 @@ export async function cancelIfStillAway(
 }
 
 /** Every span this record's student has been away, still away included. */
-async function awayNow(exec: Executor, assignmentId: string) {
+export async function awayNow(exec: Executor, assignmentId: string) {
   const [row] = await exec
     .select({
       pauses: studentFeeAssignments.pauses,
@@ -789,6 +813,82 @@ async function leftBehindByMove(exec: Executor, due: typeof feeInstallments.$inf
 }
 
 /**
+ * A service's month the student had stopped it before: due after the day it was
+ * stopped, and not taken up again for that month.
+ */
+async function serviceStoppedBefore(exec: Executor, due: typeof feeInstallments.$inferSelect): Promise<boolean> {
+  const subs = await exec
+    .select()
+    .from(studentOptionalFeeSubscriptions)
+    .where(
+      and(
+        eq(studentOptionalFeeSubscriptions.studentId, due.studentId),
+        eq(studentOptionalFeeSubscriptions.academicYearId, due.academicYearId),
+        eq(studentOptionalFeeSubscriptions.feeHeadId, due.feeHeadId),
+      ),
+    );
+  const mine = subs.filter(
+    (s) => s.subscribedFrom.slice(0, 7) <= due.periodKey && (!s.subscribedTo || due.periodKey <= s.subscribedTo.slice(0, 7)),
+  );
+  // Stopping is the last thing that happens to a subscription.
+  return mine.length > 0 && mine.every((s) => s.status !== "active" && istDateOf(s.updatedAt) < due.dueDate);
+}
+
+/**
+ * A due that was paid or waived when the student changed plan kept its old
+ * price. With that money gone, or the waiver undone, it is asked for again, and what they owe is the new plan's
+ * price, as if it had been unpaid all along. A closed session is left as it was.
+ */
+async function priceOfPlanMovedTo(exec: Executor, due: typeof feeInstallments.$inferSelect) {
+  if (toCents(due.paidAmount) !== 0n || toCents(due.discountAmount) !== 0n || !due.studentFeeAssignmentId) return;
+  const [record] = await exec
+    .select({ assignment: studentFeeAssignments, session: academicYears.status })
+    .from(studentFeeAssignments)
+    .innerJoin(academicYears, eq(academicYears.id, studentFeeAssignments.academicYearId))
+    .where(eq(studentFeeAssignments.id, due.studentFeeAssignmentId));
+  const move = record?.assignment.planMoves.at(-1);
+  if (!record || !move || record.session === "closed") return;
+  // Priced since the move already, or first settled after it: that price stands.
+  if (due.priceHistory.some((h) => h.at >= move.at)) return;
+  const movedOn = istDateOf(new Date(move.at));
+  const [paidBefore] = await exec
+    .select({ id: feePayments.id })
+    .from(paymentAllocations)
+    .innerJoin(feePayments, eq(feePayments.id, paymentAllocations.paymentId))
+    .where(and(eq(paymentAllocations.installmentId, due.id), lte(feePayments.paymentDate, movedOn)))
+    .limit(1);
+  const [waivedBefore] = paidBefore
+    ? []
+    : await exec
+        .select({ id: financialTransactions.id })
+        .from(financialTransactions)
+        .where(
+          and(
+            eq(financialTransactions.referenceId, due.id),
+            eq(financialTransactions.transactionType, "waiver_applied"),
+            lte(financialTransactions.transactionDate, movedOn),
+          ),
+        )
+        .limit(1);
+  if (!paidBefore && !waivedBefore) return;
+  const planned = (await feesBillingService.plansFor(exec, [record.assignment], { ignoreAway: true }))
+    .get(record.assignment.id)
+    ?.find((d) => d.feeHeadId === due.feeHeadId && d.periodKey === due.periodKey);
+  if (!planned || planned.feeStructureId !== move.toStructureId || planned.amountCents === toCents(due.amount)) return;
+  const amount = fromCents(planned.amountCents);
+  await exec
+    .update(feeInstallments)
+    .set({
+      amount,
+      concessionAmount: "0",
+      netAmount: amount,
+      priceHistory: [...due.priceHistory, { from: due.amount, to: amount, at: new Date().toISOString(), by: null }],
+    })
+    .where(eq(feeInstallments.id, due.id));
+  await feesBillingService.settleConcessions(exec, record.assignment.id);
+}
+
+/**
  * R3 after money goes back. A refund, bounce or reversal can reopen a due the
  * student was wholly away for: a family paid the year ahead, the child left in
  * November, and the school refunds December to March. Those months were never
@@ -796,6 +896,8 @@ async function leftBehindByMove(exec: Executor, due: typeof feeInstallments.$inf
  * "paused", so rejoining or restoring reopens it), not owed. A due left part
  * paid (part of the month given back) has the rest written off as a discount
  * with a non-cash ledger row: it shows paid at what the school kept.
+ *
+ * A service's months after it was stopped are the same ("service_stopped").
  *
  * Returns the dues it settled; what was reopened on them is not owed again
  * anywhere.
@@ -827,7 +929,11 @@ export async function cancelReopenedForTimeAway(
       cancelled.add(due.id);
       continue;
     }
-    if (due.periodKey === "once") continue;
+    const stopped = await serviceStoppedBefore(exec, due);
+    if (due.periodKey === "once") {
+      await priceOfPlanMovedTo(exec, due);
+      continue;
+    }
     const [row] = await exec
       .select({ enrollment: studentEnrollments, pauses: studentFeeAssignments.pauses })
       .from(studentFeeAssignments)
@@ -839,12 +945,18 @@ export async function cancelReopenedForTimeAway(
     const period = { startDate: span.startDate, endDate: span.endDate };
     const leaving = awayRangesOf(row.enrollment.leavingHistory, []);
     if (row.enrollment.leftOn) leaving.push({ from: row.enrollment.leftOn, to: null });
-    const reason: DueCancelReason | null = wholeInsideAway(period, leaving)
-      ? "left"
-      : wholeInsideAway(period, [...leaving, ...row.pauses])
-        ? "paused"
-        : null;
-    if (!reason) continue;
+    // The service first: coming back must not bring a stopped one back.
+    const reason: DueCancelReason | null = stopped
+      ? "service_stopped"
+      : wholeInsideAway(period, leaving)
+        ? "left"
+        : wholeInsideAway(period, [...leaving, ...row.pauses])
+          ? "paused"
+          : null;
+    if (!reason) {
+      await priceOfPlanMovedTo(exec, due);
+      continue;
+    }
     const paidCents = toCents(due.paidAmount);
     if (paidCents === 0n) {
       await exec
@@ -1412,11 +1524,14 @@ export class FeesBillingService {
     }
     if (toStart.size > 0) {
       // A class with a sheet of old payments: its families wait for Finished.
-      await feesOldService.classStarted(input.academicYearId, input.classId, actorId);
-      await db
-        .update(feeStructures)
-        .set({ billingStartedAt: new Date() })
-        .where(and(inArray(feeStructures.id, [...toStart]), isNull(feeStructures.billingStartedAt)));
+      // One transaction, so a payment typed meanwhile is seen here or refused there.
+      await db.transaction(async (tx) => {
+        await feesOldService.classStarted(tx, input.academicYearId, input.classId, actorId);
+        await tx
+          .update(feeStructures)
+          .set({ billingStartedAt: new Date() })
+          .where(and(inArray(feeStructures.id, [...toStart]), isNull(feeStructures.billingStartedAt)));
+      });
     }
 
     let more = false;
@@ -1763,7 +1878,11 @@ export class FeesBillingService {
   private async concessionRulesFor(exec: Executor, assignmentIds: string[]): Promise<Map<string, ConcessionRule[]>> {
     const rows = await exec
       .select({
+        id: feeConcessions.id,
         assignmentId: feeConcessions.studentFeeAssignmentId,
+        feeHeadId: feeConcessions.feeHeadId,
+        validFrom: feeConcessions.validFrom,
+        validTo: feeConcessions.validTo,
         calculationType: feeConcessions.calculationType,
         value: feeConcessions.value,
         coveredPeriods: feeConcessions.coveredPeriods,
@@ -1780,6 +1899,8 @@ export class FeesBillingService {
     const out = new Map<string, ConcessionRule[]>();
     for (const row of rows) {
       const rule: ConcessionRule = {
+        id: row.id,
+        window: { feeHeadId: row.feeHeadId, validFrom: row.validFrom, validTo: row.validTo },
         calculationType: row.calculationType,
         valueCents: toCents(row.value),
         coveredPeriods: row.coveredPeriods,
@@ -1881,6 +2002,13 @@ export class FeesBillingService {
         of.inserted += 1;
         if (toCents(row.concessionAmount) > 0n) conceded.add(row.assignmentId);
       }
+    }
+    // Kept on the concession, so these dues stay covered from now on.
+    for (const [id, keys] of assignments.flatMap((a) => missing.get(a.id)?.covers ?? [])) {
+      await exec
+        .update(feeConcessions)
+        .set({ coveredPeriods: sql`${feeConcessions.coveredPeriods} || ${JSON.stringify(keys)}::jsonb` })
+        .where(eq(feeConcessions.id, id));
     }
     await syncConcessionLedgers(exec, [...conceded]);
     return result;
@@ -2024,19 +2152,19 @@ export class FeesBillingService {
       .orderBy(asc(studentFeeAssignments.id));
   }
 
-  /** The dues each student should have by their cut-off and doesn't. Reads only. */
+  /**
+   * The dues each student should have by their cut-off and doesn't, and which of
+   * them each percentage concession newly covers. Reads only.
+   */
   private async missingDues(
     exec: Executor,
     assignments: AssignmentRow[],
     closed: Set<string>,
     requested: string | "all" | undefined,
-  ): Promise<Map<string, { through: string | null; rows: (typeof feeInstallments.$inferInsert)[] }>> {
+  ): Promise<Map<string, MissingDues>> {
     const throughs = await this.throughOf(exec, assignments, requested);
-    const out = new Map(
-      assignments.map((a) => [
-        a.id,
-        { through: throughs.get(a.id) ?? null, rows: [] as (typeof feeInstallments.$inferInsert)[] },
-      ]),
+    const out = new Map<string, MissingDues>(
+      assignments.map((a) => [a.id, { through: throughs.get(a.id) ?? null, rows: [], covers: [] }]),
     );
     const billable = assignments.filter((a) => a.status === "active" && !closed.has(a.academicYearId));
     if (billable.length === 0) return out;
@@ -2094,16 +2222,24 @@ export class FeesBillingService {
       for (const row of have) {
         amounts.set(concessionKey(row.feeHeadId, row.periodKey), toCents(row.amount));
       }
+      const given = rules.get(assignment.id) ?? [];
+      const reaching = coverNewDues(given, plan, exists);
       const shares = concessionShares(
-        rules.get(assignment.id) ?? [],
+        reaching,
         [...amounts.entries()].map(([key, amountCents]) => ({ key, amountCents })),
       );
-      return [{ assignment, due, shares }];
+      const making = new Set(due.map((d) => concessionKey(d.feeHeadId, d.periodKey)));
+      const covers = reaching.flatMap((rule, i): [string, string[]][] => {
+        const more = rule.coveredPeriods.slice(given[i]?.coveredPeriods.length ?? 0).filter((key) => making.has(key));
+        return rule.id && more.length > 0 ? [[rule.id, more]] : [];
+      });
+      return [{ assignment, due, shares, covers }];
     });
     if (wanted.length === 0) return out;
 
     const floors = await this.notLateBefore(exec, [...new Set(wanted.map((w) => w.assignment.feeStructureId))]);
-    for (const { assignment, due, shares } of wanted) {
+    for (const { assignment, due, shares, covers } of wanted) {
+      out.get(assignment.id)?.covers.push(...covers);
       const floor = floors.get(assignment.feeStructureId);
       const rows = due.map((d) => {
         const share = shares.get(concessionKey(d.feeHeadId, d.periodKey)) ?? 0n;
@@ -2450,7 +2586,8 @@ export class FeesBillingService {
     input: Omit<CreateOneOffChargeInput, "paid">,
     exec: Tx | typeof db = db,
     // `notify: false` when the charge is paid on the spot: the receipt tells the family.
-    opts: { notify?: boolean } = {},
+    // `alreadyPaid`: from a paper receipt, so it goes in even as the session closes.
+    opts: { notify?: boolean; alreadyPaid?: boolean } = {},
   ) {
     const schoolId = requireSchoolId(scope);
     if (toCents(input.amount) <= 0n) {
@@ -2492,7 +2629,7 @@ export class FeesBillingService {
       if (!year) {
         throw refuse("BAD_REQUEST", "Academic year not found in this school.");
       }
-      await assertSessionOpen(tx, year.id, "bill");
+      await assertSessionOpen(tx, year.id, opts.alreadyPaid ? "write" : "bill");
       if (input.dueDate && (input.dueDate < year.startDate || input.dueDate > year.endDate)) {
         throw refuse("BAD_REQUEST", "The charge's date has to be inside the session.");
       }
@@ -2706,7 +2843,9 @@ export class FeesBillingService {
             "CONFLICT",
             now?.reason === "moved"
               ? "This due is from the fee plan the student was on before, so it isn't owed."
-              : "The student was away for all of this period, so it isn't owed.",
+              : now?.reason === "service_stopped"
+                ? "This service was stopped before this month, so it isn't owed. Start the service again instead."
+                : "The student was away for all of this period, so it isn't owed.",
           );
         }
       }
@@ -2828,6 +2967,11 @@ export class FeesBillingService {
           : await tx
               .select({
                 id: feeInstallments.id,
+                feeHeadId: feeInstallments.feeHeadId,
+                periodKey: feeInstallments.periodKey,
+                cancelledAt: feeInstallments.cancelledAt,
+                amount: feeInstallments.amount,
+                priceHistory: feeInstallments.priceHistory,
                 paidAmount: feeInstallments.paidAmount,
                 paymentStatus: feeInstallments.paymentStatus,
                 cancelReason: feeInstallments.cancelReason,
@@ -2842,7 +2986,21 @@ export class FeesBillingService {
               .for("update");
       // A due settled by a discount has no money on it but is settled all the
       // same; if its receipt fell through it would be owed by the wrong student.
-      if (newOnlyDues.some((d) => d.paymentStatus !== "unpaid" && d.paymentStatus !== "cancelled")) {
+      //
+      // A fee can be for new students on one plan and for everybody on another
+      // they moved to: only what their plans stop asking for changes here.
+      const planned = new Map(
+        ((await this.plansFor(tx, [{ ...assignment, isNewStudent }], { ignoreAway: true })).get(assignment.id) ?? []).map((d) => [
+          concessionKey(d.feeHeadId, d.periodKey),
+          d.amountCents,
+        ]),
+      );
+      const askedOf = (d: { feeHeadId: string; periodKey: string }) => planned.get(concessionKey(d.feeHeadId, d.periodKey));
+      if (
+        newOnlyDues.some(
+          (d) => d.paymentStatus !== "unpaid" && d.paymentStatus !== "cancelled" && !d.periodKey.startsWith("one:") && askedOf(d) === undefined,
+        )
+      ) {
         throw refuse(
           "CONFLICT",
           "A fee for new students already has money on it (or was waived), so this can't change. Refund it first.",
@@ -2861,18 +3019,42 @@ export class FeesBillingService {
         .where(eq(studentEnrollments.id, assignment.enrollmentId));
 
       if (isNewStudent) {
-        const back = newOnlyDues.filter((d) => d.cancelReason === "not_new").map((d) => d.id);
+        const returning = newOnlyDues.filter((d) => d.cancelReason === "not_new" && askedOf(d) !== undefined);
+        const back = returning.map((d) => d.id);
         if (back.length > 0) {
           await tx
             .update(feeInstallments)
-            .set({ paymentStatus: "unpaid", cancelReason: null, cancelledAt: null })
+            .set({ paymentStatus: "unpaid", cancelReason: null, dueDate: dueDateOnReturn(assignment.academicYearId), cancelledAt: null })
             .where(inArray(feeInstallments.id, back));
+          // Moved to another plan meanwhile: it comes back at that plan's price.
+          for (const due of returning) {
+            if (!assignment.planMoves.some((m) => due.cancelledAt && new Date(m.at) >= due.cancelledAt)) continue;
+            const amount = fromCents(askedOf(due) ?? 0n);
+            if (toCents(due.amount) === toCents(amount)) continue;
+            await tx
+              .update(feeInstallments)
+              .set({
+                amount,
+                concessionAmount: "0",
+                netAmount: amount,
+                priceHistory: [...due.priceHistory, { from: due.amount, to: amount, at: new Date().toISOString(), by: null }],
+              })
+              .where(and(eq(feeInstallments.id, due.id), eq(feeInstallments.discountAmount, "0")));
+          }
           await cancelIfStillAway(tx, updated, back);
           await this.settleConcessions(tx, updated.id);
         }
         if (updated.status === "active") await this.generateInstallments(scope, updated.id, tx);
       } else {
-        const off = newOnlyDues.filter((d) => d.paymentStatus === "unpaid").map((d) => d.id);
+        // Those already cancelled for time away too, or coming back would bring them back.
+        const off = newOnlyDues
+          .filter(
+            (d) =>
+              !d.periodKey.startsWith("one:") &&
+              askedOf(d) === undefined &&
+              (d.paymentStatus === "unpaid" || ["left", "paused", "record_cancelled"].includes(d.cancelReason ?? "")),
+          )
+          .map((d) => d.id);
         if (off.length > 0) {
           await tx
             .update(feeInstallments)
@@ -3191,6 +3373,8 @@ export class FeesBillingService {
       nextReceiptNumber?: number;
       takenBeforeMskool?: string[];
     },
+    /** Run in the same save: refused, the settings aren't changed either. */
+    also?: (tx: Tx) => Promise<unknown>,
   ) {
     const schoolId = requireSchoolId(scope);
     const [year] = await db
@@ -3290,6 +3474,7 @@ export class FeesBillingService {
             ),
           );
       }
+      await also?.(tx);
     });
 
     return this.getSessionSettings(scope, academicYearId);
@@ -3575,13 +3760,21 @@ export class FeesBillingService {
           classId: null,
           sectionId: null,
         };
-        // A closing session takes no new admissions' fees ("bill" refuses them).
-        if (target.status !== "closing") {
-          await this.billUnbilledAdmissions(scope, target.academicYearId);
+        let result: Awaited<ReturnType<FeesBillingService["generateThrough"]>>;
+        try {
+          // A closing session takes no new admissions' fees ("bill" refuses them).
+          if (target.status !== "closing") {
+            await this.billUnbilledAdmissions(scope, target.academicYearId);
+          }
+          result = await this.generateThrough(scope, {
+            academicYearId: target.academicYearId,
+          });
+        } catch (error) {
+          // One school's trouble must not leave every school after it unbilled.
+          failed += 1;
+          console.error(`[fees-worker] school ${target.schoolId} skipped this time:`, error);
+          continue;
         }
-        const result = await this.generateThrough(scope, {
-          academicYearId: target.academicYearId,
-        });
         inserted += result.inserted;
         failed += result.failed.length;
         for (const failure of result.failed) {

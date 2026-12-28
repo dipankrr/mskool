@@ -7,6 +7,7 @@ import {
   feesIntegrityService,
   feesOldService,
   feesService,
+  feesSessionService,
   organizationService,
   portalFeesService,
   setupService,
@@ -35,7 +36,7 @@ import {
   studentPortalAccess,
   user,
 } from "@repo/db/schema";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -148,6 +149,15 @@ async function makeSchool(opts: { joined?: boolean; from?: boolean | null; start
     },
     duesOf: (studentId: string) => db.select().from(feeInstallments).where(eq(feeInstallments.studentId, studentId)).orderBy(feeInstallments.dueDate),
     paymentsOf: (studentId: string) => db.select().from(feePayments).where(eq(feePayments.studentId, studentId)).orderBy(feePayments.paymentDate),
+    /** The next session current, this one over: then it can be closed. */
+    async closeAfterNext() {
+      await db.update(academicYears).set({ endDate: plusDays(TODAY, -2) }).where(eq(academicYears.id, yearId));
+      await db
+        .insert(academicYears)
+        .values({ organizationId: org.id, schoolId: school.id, name: "Next session", startDate: plusDays(TODAY, -1), endDate: plusDays(TODAY, 300), originalEndDate: plusDays(TODAY, 300), isCurrent: true, status: "active" })
+        .onConflictDoNothing();
+      return feesSessionService.closeSession(scope, yearId, adminId, { leaveUnbilled: true });
+    },
     breaks: () => feesIntegrityService.check({ schoolId: school.id }),
     /** Due now, by the student's own fee page. */
     async dueNow(studentId: string) {
@@ -443,6 +453,93 @@ describe("billing started another way", () => {
     expect(await db.select().from(openingBalances).where(eq(openingBalances.studentId, kid))).toHaveLength(0);
     const [kept] = await db.select().from(feeOldRows).where(eq(feeOldRows.studentId, kid));
     expect(kept!.values).toMatchObject({ oldDue: 5000 });
+  });
+});
+
+describe("broken on purpose", () => {
+  const april = (s: School, extra: Partial<OldFeeRow> = {}) => row({ receipts: [receipt({ items: { [s.tuition(-3)]: 50000 } })], ...extra });
+  const waitingRows = async (ids: string[]) =>
+    (await db.select().from(feeOldRows).where(inArray(feeOldRows.studentId, ids))).filter((r) => (r.values as OldFeeRow).receipts.length > 0);
+
+  it("typing while somebody presses Finished: the row is refused or the class stays open, never lost", async () => {
+    const s = await makeSchool();
+    for (let round = 0; round < 12; round += 1) {
+      const c = await s.klass();
+      const kids = [await s.kid(c.classId, "A"), await s.kid(c.classId, "B")];
+      await s.save(c.classId, { [kids[0]!]: april(s) });
+      await s.start(c.classId);
+      const sheet = await s.sheet(c.classId);
+      const late = new Promise((r) => setTimeout(r, round % 4)).then(() =>
+        feesOldService.save(s.scope, { ...c.at, rows: kids.map((k) => ({ studentId: k, version: sheet.of(k).version, row: april(s, { oldDue: 700 }) })) }, adminId, true));
+      await Promise.allSettled([late, feesOldService.finish(s.scope, c.at, adminId)]);
+      const { state } = await s.sheet(c.classId);
+      if (state === "finished") expect(await waitingRows(kids), `round ${round}`).toEqual([]);
+    }
+  }, 120_000);
+
+  it("typing while somebody presses the plan's Start billing: never left out of a class that is billing", async () => {
+    const s = await makeSchool();
+    for (let round = 0; round < 12; round += 1) {
+      const c = await s.klass();
+      const kids = await Promise.all(["A", "B", "C"].map((x) => s.kid(c.classId, x)));
+      const typing = new Promise((r) => setTimeout(r, round * 3)).then(() =>
+        feesOldService.save(s.scope, { ...c.at, rows: kids.map((k) => ({ studentId: k, version: 0, row: april(s) })) }, adminId, true));
+      await Promise.allSettled([typing, feesBillingService.startBilling(s.scope, c.planId, adminId)]);
+      const { state } = await s.sheet(c.classId);
+      if (state === "billing") expect(await waitingRows(kids), `round ${round}`).toEqual([]);
+    }
+  }, 120_000);
+
+  it("the database connection cut while billing: each student in once, or not at all", async () => {
+    const s = await makeSchool();
+    const c = await s.klass();
+    const kids = await Promise.all(Array.from({ length: 14 }, (_, i) => s.kid(c.classId, `Z${i}`)));
+    await s.save(c.classId, Object.fromEntries(kids.map((k) => [k, april(s, { oldDue: 10000 })])));
+    let cutting = true;
+    let cuts = 0;
+    const cutter = (async () => {
+      while (cutting) {
+        const hit = await db
+          .execute(sql`select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database()
+            and pid <> pg_backend_pid() and xact_start is not null order by random() limit 1`)
+          .catch(() => []);
+        cuts += hit.length;
+        await new Promise((r) => setTimeout(r, 40));
+      }
+    })();
+    let left = 1;
+    for (let i = 0; i < 80 && left > 0; i += 1) {
+      if (i === 40) cutting = false;
+      left = await feesOldService.start(s.scope, { ...c.at, skip: [] }, adminId).then((o) => o.left + o.failed.length, () => 1);
+    }
+    cutting = false;
+    await cutter;
+    for (let i = 0; i < 3; i += 1) await Promise.allSettled(Array.from({ length: 60 }, () => db.execute(sql`select pg_sleep(0.02)`)));
+    expect(cuts).toBeGreaterThan(3);
+    expect(left).toBe(0);
+    for (const k of kids) {
+      expect(await s.paymentsOf(k)).toHaveLength(1);
+      expect(await db.select().from(openingBalances).where(eq(openingBalances.studentId, k))).toHaveLength(1);
+    }
+    expect(await s.breaks()).toEqual([]);
+  }, 120_000);
+
+  it("the next session is made current before the sheet is done: it can still be finished, and closing waits for it", async () => {
+    const s = await makeSchool();
+    const c = await s.klass();
+    const kid = await s.kid(c.classId, "Late");
+    await s.save(c.classId, { [kid]: april(s) });
+    await s.start(c.classId);
+    await s.save(c.classId, { [kid]: row({ receipts: [receipt({ items: { [s.tuition(-2)]: 50000 }, other: { what: "Book", amount: 3000 } })] }) });
+    await db.update(academicYears).set({ status: "closing", isCurrent: false }).where(eq(academicYears.id, s.yearId));
+    expect((await s.start(c.classId)).failed).toEqual([]);
+    expect(await s.paymentsOf(kid)).toHaveLength(2);
+    await expect(s.closeAfterNext()).rejects.toThrow(/still being added for/);
+    await feesOldService.finish(s.scope, c.at, adminId);
+    expect((await s.sheet(c.classId)).state).toBe("finished");
+    expect(await s.breaks()).toEqual([]);
+    await s.closeAfterNext();
+    expect(await s.breaks()).toEqual([]);
   });
 });
 

@@ -50,12 +50,24 @@ type Outcome = { ok: boolean; body: Record<string, unknown> };
 
 async function run(): Promise<Outcome> {
   try {
+    // One job failing must not stop the ones after it: least of all the money
+    // check, which would then be silent exactly when something is wrong.
+    const stopped: string[] = [];
+    const job = async <T>(name: string, work: () => Promise<T>, otherwise: T): Promise<T> => {
+      try {
+        return await work();
+      } catch (error) {
+        console.error(`[fees-cron] ${name} failed:`, error);
+        stopped.push(name);
+        return otherwise;
+      }
+    };
     // A running session whose first day has come becomes active first, so the
     // sweep and the checks see it as it is.
-    const sessions = await academicService.activateStartedSessions();
-    const sweep = await feesBillingService.runMonthlySweep();
+    const sessions = await job("starting sessions", () => academicService.activateStartedSessions(), { activated: 0 });
+    const sweep = await job("monthly dues", () => feesBillingService.runMonthlySweep(), { schools: 0, inserted: 0, failed: 1, summary: "failed" });
     feesCronHealth.lastSweep = sweep.summary;
-    const payroll = await payrollService.runDueSweep();
+    const payroll = await job("salaries", () => payrollService.runDueSweep(), { added: 0, failed: 1, summary: "failed" });
     const check = await feesIntegrityService.checkAllDaily();
     if (check) feesCronHealth.lastBreakCount = check.breaks.length;
     feesCronHealth.lastRunAt = new Date();
@@ -68,7 +80,7 @@ async function run(): Promise<Outcome> {
     const breaks = check?.breaks ?? [];
     // An alert nobody could be mailed fails one call a day, not every hour: a
     // scheduler switches off a job that keeps failing, and the dues with it.
-    const ok = sweep.failed === 0 && payroll.failed === 0 && breaks.length === 0 && !(check && mail.waiting > 0);
+    const ok = stopped.length === 0 && sweep.failed === 0 && payroll.failed === 0 && breaks.length === 0 && !(check && mail.waiting > 0);
     if (!ok) {
       console.error(`[fees-cron] ${sweep.summary}; ${breaks.length} fee rule break(s) across ${check?.schools ?? 0} school(s)`);
       for (const b of breaks.slice(0, 50)) {
@@ -79,10 +91,11 @@ async function run(): Promise<Outcome> {
       ok,
       body: {
         ok,
+        stopped,
         sweep: sweep.summary,
         payroll: payroll.summary,
         sessionsActivated: sessions.activated,
-        moneyCheck: check ? "done" : "already done today",
+        moneyCheck: check ? "done" : "already done or running",
         schoolsChecked: check?.schools ?? 0,
         breakCount: breaks.length,
         alertsMailed: mail.sent,

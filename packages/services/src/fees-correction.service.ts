@@ -30,6 +30,7 @@ import {
   assertSessionOpen,
   billedFromPlan,
   cancelIfStillAway,
+  dueDateOnReturn,
   feesBillingService,
   lockDuesOf,
   lockFeeRecord,
@@ -40,6 +41,7 @@ import {
   concessionKey,
   concessionShares,
   coveredPeriodsFor,
+  coverNewDues,
   fromCents,
   pickStructure,
   toCents,
@@ -620,12 +622,13 @@ export class FeesCorrectionService {
       new Map(staying.map((d) => [keyOf(d), planned.get(keyOf(d))?.amountCents ?? 0n])),
     );
     for (const change of repriced) if (!change.left) await this.savePrice(tx, change, actorId);
-    // Owed again: this record left them behind once, and is back on them.
-    const back = staying.filter((d) => d.cancelReason === "moved").map((d) => d.id);
+    // Owed again: this record left them behind once, or the old plan asked them
+    // only of new students and this one asks everybody.
+    const back = staying.filter((d) => d.cancelReason === "moved" || d.cancelReason === "not_new").map((d) => d.id);
     if (back.length > 0) {
       await tx
         .update(feeInstallments)
-        .set({ paymentStatus: "unpaid", cancelReason: null, cancelledAt: null })
+        .set({ paymentStatus: "unpaid", cancelReason: null, dueDate: dueDateOnReturn(record2.academicYearId), cancelledAt: null })
         .where(inArray(feeInstallments.id, back));
       await cancelIfStillAway(tx, record2, back);
     }
@@ -767,7 +770,7 @@ export class FeesCorrectionService {
     const amounts = new Map(plan.map((d) => [keyOf(d), d.amountCents]));
     for (const d of dues) amounts.set(keyOf(d), toCents(d.amount));
     const shares = concessionShares(
-      await feesBillingService.concessionRulesOf(tx, record.id),
+      coverNewDues(await feesBillingService.concessionRulesOf(tx, record.id), plan, made),
       [...amounts].map(([key, amountCents]) => ({ key, amountCents })),
     );
     return (

@@ -7,15 +7,17 @@ import {
   concessionKey,
   concessionShares,
   coveredPeriodsFor,
+  coverNewDues,
   fromCents,
   monthsBetween,
   periodOptions,
   toCents,
   type LineFrequency,
   type PeriodOption,
+  wholeInsideAway,
 } from "./fees-maths";
 import { moneySave } from "./fees-guard";
-import { assertSessionOpen, billedFromPlan, cancelIfStillAway, feesBillingService, lockDuesOf, lockFeeRecord } from "./fees-billing.service";
+import { assertSessionOpen, awayNow, billedFromPlan, cancelIfStillAway, cancelReopenedForTimeAway, dueDateOnReturn, feesBillingService, lockDuesOf, lockFeeRecord, undoAwayWriteOffs } from "./fees-billing.service";
 import { todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
 import { notificationService } from "./notify/notification.service";
@@ -434,9 +436,9 @@ export class FeesService {
    * charged, and every period's due date follows the due day unless it was set
    * by hand. Dues already created never change.
    */
-  async applySettingsToLines(scope: DataScope, academicYearId: string) {
+  async applySettingsToLines(scope: DataScope, academicYearId: string, outer?: Tx) {
     const schoolId = requireSchoolId(scope);
-    return db.transaction(async (tx) => {
+    return (outer ?? db).transaction(async (tx) => {
       await assertSessionOpen(tx, academicYearId, "bill");
       const session = await this.sessionShape(tx, schoolId, academicYearId);
       const dueDay = await feesBillingService.dueDayOf(tx, schoolId, academicYearId);
@@ -538,6 +540,23 @@ export class FeesService {
       }
       return { linesUpdated, periodsKept };
     });
+  }
+
+  /**
+   * Saves a session's settings and puts them on its fees, both or neither. Saved
+   * first and then refused, a month taken out stopped billing for services while
+   * the plans still charged it.
+   */
+  async saveSettingsOntoLines(
+    scope: DataScope,
+    academicYearId: string,
+    data: Parameters<typeof feesBillingService.setSessionSettings>[2],
+  ) {
+    let applied: Awaited<ReturnType<FeesService["applySettingsToLines"]>> | undefined;
+    const settings = await feesBillingService.setSessionSettings(scope, academicYearId, data, async (tx) => {
+      applied = await this.applySettingsToLines(scope, academicYearId, tx);
+    });
+    return { ...settings, ...(applied ? { applied } : {}) };
   }
 
   /** Every period a line of this frequency could charge this session. */
@@ -1165,6 +1184,7 @@ export class FeesService {
           .set({
             paymentStatus: "unpaid",
             cancelReason: null,
+            dueDate: dueDateOnReturn(assignment.academicYearId),
             cancelledAt: null,
             // One with something already given off it (a receipt's discount, a
             // waiver) keeps its own price: those records add up to it.
@@ -1180,14 +1200,18 @@ export class FeesService {
               // Only what stopping the service cancelled: a month cancelled
               // because the student left, or by staff, stays cancelled.
               eq(feeInstallments.cancelReason, "service_stopped"),
-              gte(feeInstallments.dueDate, subscription.subscribedFrom),
+              // By month, as a service's months are made: started on the 20th, the
+              // month due on the 10th is owed.
+              gte(feeInstallments.periodKey, subscription.subscribedFrom.slice(0, 7)),
               subscription.subscribedTo
-                ? lte(feeInstallments.dueDate, subscription.subscribedTo)
+                ? lte(feeInstallments.periodKey, subscription.subscribedTo.slice(0, 7))
                 : undefined,
             ),
           )
           .returning({ id: feeInstallments.id });
         await cancelIfStillAway(tx, assignment, back.map((d) => d.id));
+        // And the rest of a month written off when the service stopped.
+        await undoAwayWriteOffs(tx, assignment, subscription.subscribedFrom, input.feeHeadId);
         // Its dues now, not at the next sweep: the family may be at the counter.
         await feesBillingService.generateInstallments(scope, assignment.id, tx);
       }
@@ -1265,6 +1289,33 @@ export class FeesService {
               gt(feeInstallments.dueDate, todayInIst()),
             ),
           );
+        // Stopped while the student is away: those months are already cancelled
+        // for that, and coming back must not bring the service back with them.
+        await tx
+          .update(feeInstallments)
+          .set({ cancelReason: "service_stopped" })
+          .where(
+            and(
+              eq(feeInstallments.studentFeeAssignmentId, assignment.id),
+              eq(feeInstallments.feeHeadId, subscription.feeHeadId),
+              eq(feeInstallments.paymentStatus, "cancelled"),
+              inArray(feeInstallments.cancelReason, ["left", "paused", "record_cancelled"]),
+              gt(feeInstallments.dueDate, todayInIst()),
+            ),
+          );
+        // Part of a later month already paid: the rest of it isn't owed.
+        const partPaid = await tx
+          .select({ id: feeInstallments.id })
+          .from(feeInstallments)
+          .where(
+            and(
+              eq(feeInstallments.studentFeeAssignmentId, assignment.id),
+              eq(feeInstallments.feeHeadId, subscription.feeHeadId),
+              eq(feeInstallments.paymentStatus, "partial"),
+              gt(feeInstallments.dueDate, todayInIst()),
+            ),
+          );
+        await cancelReopenedForTimeAway(tx, partPaid.map((d) => d.id));
       }
       return subscription;
     });
@@ -1356,7 +1407,13 @@ export class FeesService {
           .map((row) => concessionKey(row.feeHeadId, row.periodKey)),
       );
 
-      const plan = await feesBillingService.planFor(tx, assignment);
+      // Away right now: months they may never come back for take no part of a flat
+      // amount. A percentage covers them, so it is there if they do come back.
+      const away = await awayNow(tx, assignment.id);
+      const isAway = (due: { periodKey: string; span?: { startDate: string; endDate: string } }) =>
+        due.periodKey !== "once" && due.span !== undefined && wholeInsideAway(due.span, away);
+      const whole = (await feesBillingService.plansFor(tx, [assignment], { ignoreAway: true })).get(assignment.id) ?? [];
+      const plan = whole.filter((due) => !isAway(due));
       if (input.feeHeadId && !plan.some((due) => due.feeHeadId === input.feeHeadId)) {
         throw refuse(
           "BAD_REQUEST",
@@ -1378,6 +1435,17 @@ export class FeesService {
             validFrom: input.validFrom,
             validTo: input.validTo ?? null,
           });
+      const cancelled = new Set(
+        existing.filter((row) => row.paymentStatus === "cancelled").map((row) => concessionKey(row.feeHeadId, row.periodKey)),
+      );
+      const ifOwedAgain =
+        opts.shares || input.calculationType === "flat"
+          ? []
+          : coveredPeriodsFor(whole, new Set([...frozen, ...coveredPeriods].filter((key) => !cancelled.has(key))), {
+              feeHeadId: input.feeHeadId ?? null,
+              validFrom: input.validFrom,
+              validTo: input.validTo ?? null,
+            });
       if (coveredPeriods.length === 0) {
         throw refuse(
           "CONFLICT",
@@ -1394,7 +1462,11 @@ export class FeesService {
       // What earlier concessions and discounts leave on each due. A second
       // concession can only take from that, and what it records is what it took.
       const before = concessionShares(
-        await feesBillingService.concessionRulesOf(tx, assignment.id),
+        coverNewDues(
+          await feesBillingService.concessionRulesOf(tx, assignment.id),
+          plan,
+          new Set(existing.map((row) => concessionKey(row.feeHeadId, row.periodKey))),
+        ),
         [...amounts.entries()].map(([key, amountCents]) => ({ key, amountCents })),
       );
       const discountOf = new Map(
@@ -1448,7 +1520,7 @@ export class FeesService {
           schoolId,
           studentFeeAssignmentId: assignmentId,
           concessionAmount: fromCents(appliedCents),
-          coveredPeriods,
+          coveredPeriods: [...coveredPeriods, ...ifOwedAgain],
           coveredShares,
           approvedBy: actorId,
           approvedAt: new Date(),
@@ -1492,6 +1564,12 @@ export class FeesService {
     actorId: string,
   ) {
     return moneySave("withdraw a concession", requireSchoolId(scope), async (tx, touch) => {
+      // The fee record first, as billing takes them: billing may add to this row.
+      const [found] = await tx
+        .select({ assignmentId: feeConcessions.studentFeeAssignmentId })
+        .from(feeConcessions)
+        .where(and(eq(feeConcessions.id, concessionId), scopeWhere(atSchoolLevel(scope), CONCESSION_SCOPE)));
+      if (found) await lockFeeRecord(tx, found.assignmentId);
       const [concession] = await tx
         .update(feeConcessions)
         .set({
@@ -1519,7 +1597,6 @@ export class FeesService {
         touch(owner.studentId);
         await assertSessionOpen(tx, owner.academicYearId);
       }
-      await lockFeeRecord(tx, concession.studentFeeAssignmentId);
       await feesBillingService.recomputeAssignmentConcessions(
         scope,
         concession.studentFeeAssignmentId,

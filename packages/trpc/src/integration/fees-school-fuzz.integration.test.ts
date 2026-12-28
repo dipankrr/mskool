@@ -954,7 +954,8 @@ describe("a small school at random", () => {
           (b) => c(b.amount) - c(b.paidAmount),
         );
       // Closing bills what the hourly job had not yet, so let it catch up first.
-      await feesBillingService.runMonthlySweep({ schoolIds: [w.schoolId] });
+      // Another test run on this computer may be holding the billing lease.
+      while ((await feesBillingService.runMonthlySweep({ schoolIds: [w.schoolId] })).summary.startsWith("skipped")) await new Promise((r) => setTimeout(r, 200));
       const owed = await Promise.all(w.kids.map((k) => oweNow(k, w.yearId)));
       await feesSessionService.closeSession(w.scope, w.yearId, w.adminId);
       const check = async (what: string, want: number[]) => {

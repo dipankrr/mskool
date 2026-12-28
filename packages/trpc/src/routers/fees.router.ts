@@ -219,14 +219,9 @@ export const feesRouter = router({
       .output(feeSessionSettingsSavedSchema)
       .mutation(async ({ ctx, input }) => {
         const { applyToFees, ...data } = input.data;
-        const settings = await feesBillingService.setSessionSettings(
-          ctx.scope,
-          input.academicYearId,
-          data,
-        );
-        if (!applyToFees) return settings;
-        const applied = await feesService.applySettingsToLines(ctx.scope, input.academicYearId);
-        return { ...settings, applied };
+        return applyToFees
+          ? feesService.saveSettingsOntoLines(ctx.scope, input.academicYearId, data)
+          : feesBillingService.setSessionSettings(ctx.scope, input.academicYearId, data);
       }
       ),
   }),

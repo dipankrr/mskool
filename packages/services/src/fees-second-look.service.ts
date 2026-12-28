@@ -5,15 +5,18 @@ import {
   feeHeads,
   feeInstallments,
   feeLinePeriods,
+  feePayments,
   feeSessionSettings,
   feeStructureLines,
   feeStructures,
+  lateFeeRules,
+  paymentAllocations,
   schools,
   studentEnrollments,
   studentFeeAssignments,
   studentOptionalFeeSubscriptions,
 } from "@repo/db/schema";
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, ne } from "drizzle-orm";
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
 import type { FeeRuleBreak } from "./fees-integrity.service";
 
@@ -32,6 +35,7 @@ import type { FeeRuleBreak } from "./fees-integrity.service";
  *   R4  a due that should be there and isn't, or was cancelled for leaving while they were here
  *   R2  a due at a price the plan didn't have when it was made
  *   R6  a concession that isn't what was granted
+ *   R14 a late fee higher than any of the school's rules could have asked for that day
  */
 export class FeesSecondLookService {
   /**
@@ -112,6 +116,8 @@ export class FeesSecondLookService {
               ),
             )
             .orderBy(asc(studentFeeAssignments.id));
+
+          out.push(...(await this.lateFees(tx, schoolId, year.id, only.studentIds)));
 
           for (let i = 0; i < records.length; i += 300) {
             const group = records.slice(i, i + 300);
@@ -224,7 +230,109 @@ export class FeesSecondLookService {
       { isolationLevel: "repeatable read", accessMode: "read only" },
     );
   }
+
+  /**
+   * R14. What a late fee came to depends on what was owed that day, which is
+   * gone. The most it could have been is not: every rule the school ever had
+   * for that due date, on the whole fee, and nothing inside the days allowed.
+   */
+  private async lateFees(tx: Reader, schoolId: string, yearId: string, studentIds?: string[]): Promise<FeeRuleBreak[]> {
+    const charged = await tx
+      .select({
+        studentId: feePayments.studentId,
+        receipt: feePayments.receiptNumber,
+        on: feePayments.paymentDate,
+        dueId: paymentAllocations.installmentId,
+        fee: paymentAllocations.lateFeeAmount,
+      })
+      .from(paymentAllocations)
+      .innerJoin(feePayments, eq(feePayments.id, paymentAllocations.paymentId))
+      .where(
+        and(
+          eq(feePayments.schoolId, schoolId),
+          eq(feePayments.academicYearId, yearId),
+          inArray(feePayments.paymentStatus, ["cleared", "pending"]),
+          gt(paymentAllocations.lateFeeAmount, "0"),
+          studentIds ? inArray(feePayments.studentId, studentIds) : undefined,
+        ),
+      );
+    if (charged.length === 0) return [];
+    // A due's date moves only when a student comes back, so theirs can't be told.
+    const back = new Set(
+      (
+        await tx
+          .select({ studentId: studentEnrollments.studentId, history: studentEnrollments.leavingHistory })
+          .from(studentEnrollments)
+          .where(and(eq(studentEnrollments.schoolId, schoolId), eq(studentEnrollments.academicYearId, yearId)))
+      )
+        .filter((e) => e.history.length > 0)
+        .map((e) => e.studentId),
+    );
+    const rules = await tx.select().from(lateFeeRules).where(eq(lateFeeRules.schoolId, schoolId));
+    const out: FeeRuleBreak[] = [];
+    const students = [...new Set(charged.map((c) => c.studentId))].filter((id) => !back.has(id));
+    for (let i = 0; i < students.length; i += 300) {
+      const dues = await tx
+        .select({
+          id: feeInstallments.id,
+          studentId: feeInstallments.studentId,
+          dueDate: feeInstallments.dueDate,
+          amount: feeInstallments.amount,
+          prices: feeInstallments.priceHistory,
+          charged: feeInstallments.lateFeeCharged,
+        })
+        .from(feeInstallments)
+        .where(and(eq(feeInstallments.academicYearId, yearId), inArray(feeInstallments.studentId, students.slice(i, i + 300))));
+      const dueOf = new Map(dues.map((d) => [d.id, d]));
+      /** The dearest a due ever was. */
+      const whole = (d: (typeof dues)[number]) => Math.max(paiseOf(d.amount), ...d.prices.flatMap((x) => [paiseOf(x.from), paiseOf(x.to)]));
+      const ask = (rule: (typeof rules)[number], dueDate: string, base: number, on: string) => {
+        if (rule.effectiveFrom > dueDate || (rule.effectiveTo && rule.effectiveTo < dueDate)) return 0;
+        const late = Math.round((Date.parse(on) - Date.parse(dueDate)) / 86_400_000) - rule.gracePeriodDays;
+        if (late <= 0) return 0;
+        const value = paiseOf(rule.value);
+        const fee =
+          rule.calculationType === "flat" ? value : rule.calculationType === "per_day" ? value * late : Math.floor((base * value) / 10_000);
+        return rule.maxLateFee ? Math.min(fee, paiseOf(rule.maxLateFee)) : fee;
+      };
+      const monthOf = (d: (typeof dues)[number]) => `${d.studentId}:${d.dueDate.slice(0, 7)}`;
+      const months = new Map<string, typeof dues>();
+      for (const d of dues) months.set(monthOf(d), [...(months.get(monthOf(d)) ?? []), d]);
+      /** The most the rules ask for all of a month's dues together. */
+      const mostFor = (group: typeof dues, on: string) => {
+        const all = group.reduce((sum, d) => sum + whole(d), 0);
+        const perMonth = rules.filter((r) => r.applyPer === "month").flatMap((r) => group.map((d) => ask(r, d.dueDate, all, on)));
+        const perFee = group.reduce(
+          (sum, d) => sum + Math.max(0, ...rules.filter((r) => r.applyPer === "fee").map((r) => ask(r, d.dueDate, whole(d), on))),
+          0,
+        );
+        return Math.max(0, ...perMonth) + perFee;
+      };
+      const latest = new Map<string, string>();
+      for (const c of charged) {
+        const due = dueOf.get(c.dueId);
+        if (!due) continue;
+        const key = monthOf(due);
+        const most = mostFor(months.get(key) ?? [due], c.on);
+        if (paiseOf(c.fee) > most) {
+          out.push({ rule: "R14", studentId: c.studentId, message: `Receipt ${c.receipt} took a late fee of ₹${c.fee} for ${due.dueDate.slice(0, 7)}; the rules ask for at most ₹${(most / 100).toFixed(2)}.` });
+        }
+        if ((latest.get(key) ?? "") < c.on) latest.set(key, c.on);
+      }
+      for (const [key, on] of latest) {
+        const group = months.get(key) ?? [];
+        const total = group.reduce((sum, d) => sum + paiseOf(d.charged), 0);
+        const most = mostFor(group, on);
+        if (total > most && group[0]) {
+          out.push({ rule: "R14", studentId: group[0].studentId, message: `Late fees for ${key.slice(-7)} come to ₹${(total / 100).toFixed(2)}; the rules ask for at most ₹${(most / 100).toFixed(2)}.` });
+        }
+      }
+    }
+    return out;
+  }
 }
+
+type Reader = Pick<typeof db, "select">;
 
 const paiseOf = (money: string) => Math.round(Number(money) * 100);
 

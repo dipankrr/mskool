@@ -75,6 +75,9 @@ status can change. **Holds** (ADR-103).
 **R6. Concessions give exactly what was granted.** A percentage gives that share
 of each due it covers. A flat concession gives its amount spread over the dues it
 covers, never more in total, and the full amount once all of them exist.
+A percentage also covers what is added after it was given, on its fee and inside its dates: a fee put
+on the plan, a month, the admission fee of a student marked new (owner, 2026-12-27). A due already
+made keeps what was decided for it. Services stay outside, and a flat amount never grows.
 **Broken (#10):** if the schedule's amounts change after some of those dues exist,
 the total given drifts away from the amount granted.
 
@@ -419,8 +422,13 @@ that names the students it touched. Just before it commits, the rules in
 `fees-second-look.service.ts` works out what each student should have been charged from the
 plan, the dates and the concessions, and compares. It shares no code with the biller, so a
 mistake there can't hide itself. It covers R4 (a due missing or wrongly cancelled; only for
-active schools on automatic), R2 (a price the plan never had) and R6 (a concession that isn't
-what was granted). It only reads.
+active schools on automatic), R2 (a price the plan never had), R6 (a concession that isn't
+what was granted) and R14 (a late fee higher than any of the school's rules could ask for that
+day; not checked for a student who left and came back, whose due dates move). It only reads.
+
+The day counts as checked only once the check has finished. If the server is stopped halfway, the
+running mark runs out after 30 minutes and the next hourly call checks again. One job of the hourly
+run failing never stops the others, and one school failing never stops the next school's dues.
 
 ### 12.3 Who is told
 
@@ -456,7 +464,7 @@ save that notices sends it.
 - **The web Ledger** didn't take off fees written off for time away.
 
 Known and left: "Today collected" and the overview are per session, so April's money taken in
-March is not in this session's figures. The day book has it. A concession given while a student is
+March is not in this session's figures. The day book has it. A flat concession given while a student is
 away skips the months cancelled for that. Concessions never cover services; the screen says so.
 
 ## 13. Fees already paid (ADR-113, 2026-12-26)
@@ -477,5 +485,68 @@ away skips the months cancelled for that. Concessions never cover services; the 
 - Paying a coming fee early makes that fee only. April's exam fee isn't due in March because April's
   tuition was paid in March.
 - A student moved to a billing class before their old payments are saved opens that class's sheet again.
+- Typing, Start billing and Finished on one class wait for each other (`lockSheet`), so a row is
+  counted or refused, never saved behind a closed sheet.
+- A session can't be closed while a class in it is started and not Finished. While the session is
+  closing, a started sheet can still be filled and finished; a new one can't be started.
 - Not possible on the sheet: letting off a whole fee when nothing was paid (give a concession after
   billing), and a refund given on paper before mskool.
+
+## 14. Broken on purpose (2026-12-27)
+
+`fees-break.integration.test.ts` attacks the fees code: connections cut mid-save, everybody pressing
+everything on one student, 90 payments against 20 connections, closing a session while its billing
+changes, rows changed behind the app, ids of another school, rubbish input, Redis down with six
+hourly runs at once. What it changed, besides sections 12.2 and 13:
+
+- **A refund above what the receipt took in** (R17) is now also stopped by the check on every save.
+- **An online payment** never puts more in the books than the gateway sent: when a late fee has come on
+  top, it is refused, not added. The same order number for another student or amount is refused too.
+  Open for when a gateway is chosen: a refused online payment is money received with no receipt, so
+  it needs a place to wait for staff. The same goes for one payment covering two sessions.
+- **A concession of ₹0** is refused with a reason.
+
+## 15. Everything mixed with everything (2026-12-27)
+
+`fees-combos.integration.test.ts` mixes 19 parts: session calendar, due day, months charged, when the
+school came to mskool, how often each fee is charged, who pays it, late fee rules, joining day,
+concessions, bus, sections, and three events in a row out of 28 (leave, pause, move plan, refund, price
+change and so on). 844 mixes cover every pair of values and every event followed by every other. Each
+is lived billed monthly, billed upfront, and by a twin whose steps are all preceded by something done
+and undone, then closed, reopened and closed. What is owed is worked out in the test from these rules.
+
+What it found, all needing two things to meet:
+
+- **Service stopped while the student was away**, then they came back: the service's months came back
+  too and were charged. Marked not new while away: the same with new-students-only fees.
+- **A fee for new students on one plan and for everybody on the next.** Moving to the second left it
+  cancelled, and changing new or old after moving cancelled it. Never charged either way.
+- **Marked new after moving plan part-way**: two plans' admission fees, and which one was billed was
+  luck. It is the first plan's.
+- **A percentage given while a student was away** missed the months already made, so they came back to
+  full price. A flat amount is spread only over months they are here for.
+- **Service started again in a month it was stopped in**: that month was never charged.
+- **A due that comes back** (moved, marked new, service restarted) kept its old date and could take a
+  late fee for days it wasn't owed. It is due the day it comes back, unless undone the same day.
+- **Months or due day refused for the plans** (a flat concession sat on that month) were still saved for
+  the session: services stopped billing that month while the screen said it had failed. Both or neither.
+
+Left as they are: a student away while prices are corrected keeps the old price on dues already made; it
+shows in the plan's list of old prices once they are back. Someone who has left gets no new dues.
+
+### Done early, undone late (2026-12-27)
+
+A second round of 1,033 mixes (`COMBO_ROUND=2`): one of two children has something done in the fourth
+month (paid, a cheque, the year paid ahead, a waiver, a cancelled due, a concession, marked new, moved
+plan) and undone in the ninth, with three other events between. Afterwards both must owe the same. It also
+adds back-dated payments and one month's price or date changed by hand. It found:
+
+- **Bus paid ahead, stopped, then refunded**: the refunded months were owed again. They are cancelled as
+  "service stopped", or the rest written off when only part went back.
+- **Service stopped with part of a later month paid**: the rest was still asked for. It is written off,
+  and owed again if the service is started again.
+- **Paid or waived, moved to another plan, then the cheque bounced (or it was refunded, or the waiver
+  undone)**: it came back at the old plan's price. It is the new plan's, as for any unpaid month.
+
+It also showed that a percentage on "All fees" did not reach a fee added to the plan later. The owner
+decided it should (R6).
