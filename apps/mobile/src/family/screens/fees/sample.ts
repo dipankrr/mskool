@@ -20,6 +20,8 @@ type Setup = {
   paid: number;
   part?: string;
   lateFee?: string;
+  /** What the office would add today. */
+  lateFeeNow?: string;
   previous?: string;
   cheque?: "pending" | "bounced";
   /** Months the school has made bills for; the rest is only planned. */
@@ -32,7 +34,7 @@ const SETUP: Record<FeeCase, Setup> = {
   due: { today: "2027-01-07", paid: 9 },
   clear: { today: "2026-12-17", paid: 9 },
   late: { today: "2026-12-17", paid: 8 },
-  many: { today: "2027-01-07", paid: 7 },
+  many: { today: "2027-01-07", paid: 7, lateFeeNow: "100.00" },
   part: { today: "2027-01-07", paid: 9, part: "1000.00" },
   old: { today: "2027-01-07", paid: 9, previous: "2400.00" },
   wait: { today: "2027-01-08", paid: 10, cheque: "pending" },
@@ -181,9 +183,10 @@ export function feeSample(kind: FeeCase): FeeSample {
     feeAssigned: setup.none !== "unset",
     settling: setup.none === "settle",
     totals: empty
-      ? { dueNow: none, thisMonth: none, overdue: none, previousDues: none, later: none, paid: none, concession: none, discount: none }
+      ? { dueNow: none, lateFeeNow: none, thisMonth: none, overdue: none, previousDues: none, later: none, paid: none, concession: none, discount: none }
       : {
           dueNow: toMoneyString(thisMonth + overdue + cents(setup.previous)),
+          lateFeeNow: setup.lateFeeNow ?? none,
           thisMonth: toMoneyString(thisMonth),
           overdue: toMoneyString(overdue),
           previousDues: setup.previous ?? none,

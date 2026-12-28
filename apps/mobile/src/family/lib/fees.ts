@@ -15,7 +15,8 @@ export type FeePaymentDetail = FeePayment;
  *
  * What the server means by its figures (read from the fee services):
  * - `totals.dueNow` is every open due dated up to the end of this month, plus
- *   dues carried from earlier sessions. It is the only amount to show as owed.
+ *   dues carried from earlier sessions. `totals.lateFeeNow` is what the office
+ *   would add today for the late ones. Together they are what is owed.
  * - A due's `lateFeeAmount` was ALREADY taken on a receipt, on top of
  *   `paidAmount`. It is never part of a balance.
  * - A payment waiting for the bank already lowers the dues, and counts in
@@ -190,6 +191,8 @@ export type Bill = {
   groups: BillGroup[];
   /** Set when one month is all there is: its heads are the bill. */
   heads: Line[] | null;
+  /** What the office adds today for paying late; null when nothing. */
+  lateFee: string | null;
   /** Something the server owes an explanation for: shown, not hidden. */
   rest: string | null;
 };
@@ -199,6 +202,8 @@ const settled = (d: FeeDue) => !isOpen(d) && isPositive(d.paidAmount) && d.statu
 export function billOf(data: FeeSummary, today: string): Bill | null {
   const total = paise(data.totals.dueNow);
   if (total <= 0n) return null;
+  const late = paise(data.totals.lateFeeNow);
+  const lateFee = late > 0n ? wire(late) : null;
   const now = duesNow(data, today);
   const months = [...new Set(now.map(feeMonth))].sort();
   const groups = months.map((month): BillGroup => {
@@ -218,10 +223,11 @@ export function billOf(data: FeeSummary, today: string): Bill | null {
     // paid matches the receipt.
     const whole = now.some((d) => isPositive(d.paidAmount));
     const mine = data.dues.filter((d) => now.includes(d) || (whole && settled(d) && feeMonth(d) === month));
-    return { total: wire(total), previous, groups, heads: closed(headLines(mine, { withPaid: true }), total), rest: null };
+    const heads = closed(headLines(mine, { withPaid: true }), total);
+    return { total: wire(total + late), previous, groups, heads: lateFee ? [...heads, line("lateFee", late, { key: "lateFeeNow" })] : heads, lateFee, rest: null };
   }
   const rest = total - sumOf(groups, (g) => g.amount) - sumOf(previous, (p) => p.amount);
-  return { total: wire(total), previous, groups, heads: null, rest: rest === 0n ? null : wire(rest) };
+  return { total: wire(total + late), previous, groups, heads: null, lateFee, rest: rest === 0n ? null : wire(rest) };
 }
 
 // The fee card ----------------------------------------------------------
@@ -366,7 +372,7 @@ export function feesTop(data: FeeSummary, today: string): FeesTop {
             : date
               ? { kind: "by", date }
               : { kind: "none" };
-    return { kind: "pay", amount: data.totals.dueNow, note, date, urgent: !!back || late.length > 0 || bill.previous.length > 0 };
+    return { kind: "pay", amount: bill.total, note, date, urgent: !!back || late.length > 0 || bill.previous.length > 0 };
   }
   const waiting = data.payments.find((p) => p.status === "pending");
   if (waiting) return { kind: "waiting", payment: waiting };

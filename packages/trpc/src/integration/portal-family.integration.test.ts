@@ -755,6 +755,7 @@ describe("family fees", () => {
     parentId: string;
     childId: string;
     siblingId: string;
+    structureId: string;
     paymentId: string;
     receiptNumber: string;
     siblingPaymentId: string;
@@ -835,6 +836,7 @@ describe("family fees", () => {
       { academicYearId: w.yearId, classId: klass.id, name: "Six fees" },
       w.adminId,
     );
+    w.structureId = structure.id;
     await feesService.createFeeStructureLine(w.scope, structure.id, {
       feeHeadId: tuition!.id,
       frequency: "monthly",
@@ -875,6 +877,28 @@ describe("family fees", () => {
     const text = JSON.stringify(summary);
     expect(text).not.toContain("collectedBy");
     expect(text).not.toContain("Staff-only note");
+  }, 60_000);
+
+  it("summary: the late fee is what the counter would ask for today", async () => {
+    const parent = callerFor(w.parentId);
+    expect((await parent.portalFees.summary({ studentId: w.childId })).totals.lateFeeNow).toBe("0.00");
+    await feesService.createLateFeeRule(
+      w.scope,
+      { feeStructureId: w.structureId, calculationType: "flat", value: "50.00", gracePeriodDays: 0, effectiveFrom: "2025-01-01" } as Parameters<typeof feesService.createLateFeeRule>[1],
+      w.adminId,
+    );
+    const { totals, dues } = await parent.portalFees.summary({ studentId: w.childId });
+    // Ten months of 2025-26 are still open, all long past; April and May are paid.
+    const open = dues.filter((d) => d.status === "unpaid");
+    expect(open).toHaveLength(10);
+    const quote = await feesCollectionService.quotePayment(w.scope, {
+      studentId: w.childId,
+      academicYearId: w.yearId,
+      paymentDate: new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10),
+      allocations: open.map((d) => ({ installmentId: d.id, amount: d.balance })),
+    });
+    expect(totals.lateFeeNow).toBe("500.00");
+    expect(totals.lateFeeNow).toBe(quote.lateFeeAmount);
   }, 60_000);
 
   it("payment, receipt and statement: only the child's own", async () => {

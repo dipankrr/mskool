@@ -35,8 +35,9 @@ describe("the lines of a bill add up", () => {
       expect(isPositive(data.totals.dueNow)).toBe(false);
       return;
     }
-    expect(bill.total).toBe(data.totals.dueNow);
-    expect(bill.heads ? amounts(bill.heads) : total([...bill.groups.map((g) => g.amount), ...bill.previous.map((p) => p.amount), bill.rest])).toBe(data.totals.dueNow);
+    const owed = sumMoney([data.totals.dueNow, data.totals.lateFeeNow]);
+    expect(bill.total).toBe(owed);
+    expect(bill.heads ? amounts(bill.heads) : total([...bill.groups.map((g) => g.amount), ...bill.previous.map((p) => p.amount), bill.lateFee, bill.rest])).toBe(owed);
     // The samples are whole, so nothing should need explaining.
     expect(bill.rest).toBeNull();
     expect(bill.heads?.some((l) => l.kind === "other") ?? false).toBe(false);
@@ -79,6 +80,17 @@ describe("the lines of a bill add up", () => {
     expect(old.heads).toBeNull();
     expect(old.groups.map((g) => g.amount)).toEqual(["749.95"]);
     expect(old.rest).toBeNull();
+  });
+
+  it("adds the late fee the office will ask for, in one month or several", () => {
+    const { data, today } = feeSample("late");
+    const one = { ...data, totals: { ...data.totals, lateFeeNow: "50.00" } };
+    const bill = billOf(one, today)!;
+    expect(bill.heads!.at(-1)).toMatchObject({ kind: "lateFee", amount: "50.00" });
+    expect(amounts(bill.heads!)).toBe(bill.total);
+    expect(feesTop(one, today)).toMatchObject({ kind: "pay", amount: bill.total });
+    const many = feeSample("many");
+    expect(billOf(many.data, many.today)).toMatchObject({ heads: null, lateFee: "100.00" });
   });
 
   it("shows what it can't explain instead of a wrong sum", () => {
@@ -129,7 +141,7 @@ describe("the top of the screen", () => {
   it("says one thing for each situation", () => {
     expect(topOf("due")).toMatchObject({ kind: "pay", amount: "1850.00", urgent: false, note: { kind: "by", date: "2027-01-10" } });
     expect(topOf("late")).toMatchObject({ kind: "pay", urgent: true, note: { kind: "late", date: "2026-12-10" } });
-    expect(topOf("many")).toMatchObject({ amount: "5550.00", note: { kind: "lateMonths", count: 2 } });
+    expect(topOf("many")).toMatchObject({ amount: "5650.00", note: { kind: "lateMonths", count: 2 } });
     expect(topOf("part")).toMatchObject({ amount: "850.00", note: { kind: "by" } });
     expect(topOf("old")).toMatchObject({ amount: "4250.00", note: { kind: "previous", all: false } });
     expect(topOf("back")).toMatchObject({ amount: "1850.00", note: { kind: "returned", paper: true } });

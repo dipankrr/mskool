@@ -320,6 +320,8 @@ export const portalFeeSummarySchema = z.object({
   settling: z.boolean(),
   totals: z.object({
     dueNow: money,
+    /** The late fee the office would add if everything late were paid today. Not in `dueNow`. */
+    lateFeeNow: money,
     thisMonth: money,
     overdue: money,
     previousDues: money,

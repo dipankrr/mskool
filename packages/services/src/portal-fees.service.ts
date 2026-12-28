@@ -100,7 +100,7 @@ class PortalFeesService {
         academicYear,
         feeAssigned: summary.feeRecord != null,
         settling,
-        totals: { dueNow: none, thisMonth: none, overdue: none, previousDues: none, later: none, paid: none, concession: none, discount: none },
+        totals: { dueNow: none, lateFeeNow: none, thisMonth: none, overdue: none, previousDues: none, later: none, paid: none, concession: none, discount: none },
         months: [],
         dues: [],
         previousDues: [],
@@ -108,6 +108,17 @@ class PortalFeesService {
         payments,
       };
     }
+    // Priced by the counter's own rule, so the family brings what the office will ask for.
+    const today = todayInIst();
+    const late = summary.dues.filter((d) => (d.paymentStatus === "unpaid" || d.paymentStatus === "partial") && d.dueDate < today);
+    const lateFee = late.length
+      ? await feesCollectionService.quotePayment(scope, {
+          studentId: child.studentId,
+          academicYearId: child.academicYearId,
+          paymentDate: today,
+          allocations: late.map((d) => ({ installmentId: d.id, amount: fromCents(toCents(d.netAmount) - toCents(d.paidAmount)) })),
+        })
+      : null;
     return {
       student,
       academicYear,
@@ -117,7 +128,7 @@ class PortalFeesService {
       // family still owes a year's fee. What is planned counts as still to come,
       // the same as at a school that made every due up front: without it, paying
       // April read as "Session paid, no fee is left".
-      totals: { ...summary.totals, later: fromCents(toCents(summary.totals.later) + toCents(summary.totals.notBilled)) },
+      totals: { ...summary.totals, lateFeeNow: lateFee?.lateFeeAmount ?? "0.00", later: fromCents(toCents(summary.totals.later) + toCents(summary.totals.notBilled)) },
       months: summary.months.map(({ planned, ...month }) => {
         // A month gone by that was never billed isn't "coming": it stays as it is.
         if (toCents(planned) === 0n || month.month < thisMonth) {

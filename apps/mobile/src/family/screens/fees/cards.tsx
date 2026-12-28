@@ -65,6 +65,7 @@ export function BillCard({
               onPress={cells.some((c) => c.month === group.month) ? () => onMonth(group.month) : undefined}
             />
           ))}
+          {bill.lateFee ? <BillRow testID="fees-bill-late" icon={<FeeIcon name="late" />} name={t("line.lateFee")} amount={format.money(bill.lateFee)} /> : null}
           {bill.rest ? <BillRow icon={<FeeIcon name="other" />} name={t("line.other")} amount={format.money(bill.rest)} /> : null}
         </>
       )}
