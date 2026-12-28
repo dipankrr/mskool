@@ -111,8 +111,9 @@ async function loadPapers(child: PortalChild, examIds?: string[]) {
   return childPapers(rows);
 }
 
-async function loadExams(child: PortalChild, examIds: string[]) {
-  if (examIds.length === 0) return [];
+/** The named exams, or every one of the child's session. */
+async function loadExams(child: PortalChild, examIds?: string[]) {
+  if (examIds?.length === 0) return [];
   return db
     .select({
       id: exams.id,
@@ -132,7 +133,14 @@ async function loadExams(child: PortalChild, examIds: string[]) {
         eq(examClassPublication.classId, child.classId),
       ),
     )
-    .where(and(eq(exams.schoolId, child.schoolId), inArray(exams.id, examIds)));
+    .where(
+      and(
+        eq(exams.schoolId, child.schoolId),
+        eq(exams.academicYearId, child.academicYearId),
+        ne(exams.status, "draft"),
+        examIds ? inArray(exams.id, examIds) : undefined,
+      ),
+    );
 }
 
 function datesOf(papers: PaperRow[]) {
@@ -149,14 +157,15 @@ class PortalExamScheduleService {
   ) {
     const child = await resolvePortalChild(ownedStudentIds, input.studentId, input.academicYearId);
     const today = todayInIst();
-    const papers = await loadPapers(child);
+    // Side by side: the exams with no paper for this child are dropped below.
+    const [papers, sessionExams] = await Promise.all([loadPapers(child), loadExams(child)]);
     const papersByExam = new Map<string, PaperRow[]>();
     for (const paper of papers) {
       const list = papersByExam.get(paper.examId) ?? [];
       list.push(paper);
       papersByExam.set(paper.examId, list);
     }
-    const examRows = await loadExams(child, [...papersByExam.keys()]);
+    const examRows = sessionExams.filter((exam) => papersByExam.has(exam.id));
 
     return examRows
       .map((exam) => {

@@ -143,22 +143,21 @@ export async function resolvePortalChild(
  * are left out. Ordered by first name, so the list is stable.
  */
 export async function listPortalChildren(ownedStudentIds: readonly string[]) {
-  // Every owned child's photo link in one read; the ownership list is the filter.
+  // Each query is a round trip to the database, and every family screen waits
+  // for this list, so the children are read side by side.
   const photoLinks = ownedStudentIds.length
-    ? await db
+    ? db
         .select({ studentId: studentPhotos.studentId, objectId: studentPhotos.objectId })
         .from(studentPhotos)
         .where(inArray(studentPhotos.studentId, [...ownedStudentIds]))
-    : [];
-  const photoIds = new Map(photoLinks.map((p) => [p.studentId, p.objectId]));
-  const children = [];
-  for (const studentId of ownedStudentIds) {
-    let child: PortalChild;
-    try {
-      child = await resolvePortalChild(ownedStudentIds, studentId);
-    } catch {
-      continue;
-    }
+        .then((rows) => new Map(rows.map((p) => [p.studentId, p.objectId])))
+    : Promise.resolve(new Map<string, string>());
+  const read = async (studentId: string) => {
+    const [child, photoIds] = await Promise.all([
+      resolvePortalChild(ownedStudentIds, studentId).catch(() => null),
+      photoLinks,
+    ]);
+    if (!child) return [];
     const photoId = photoIds.get(studentId);
     const [[school], logos, photos] = await Promise.all([
       db.select({ name: schools.name }).from(schools).where(eq(schools.id, child.schoolId)),
@@ -166,23 +165,26 @@ export async function listPortalChildren(ownedStudentIds: readonly string[]) {
       // Children can be in different organisations, so links are made per child.
       storageService.imageRefs(child.organizationId, [photoId]),
     ]);
-    children.push({
-      studentId,
-      firstName: child.firstName,
-      name: fullName(child),
-      schoolName: school?.name ?? "",
-      schoolLogo: logos.get(child.schoolId) ?? null,
-      photo: photoId ? (photos.get(photoId) ?? null) : null,
-      className: child.className,
-      sectionName: child.sectionName,
-      rollNumber: child.rollNumber,
-      academicYear: {
-        id: child.academicYearId,
-        name: child.year.name,
-        isCurrent: child.year.isCurrent,
+    return [
+      {
+        studentId,
+        firstName: child.firstName,
+        name: fullName(child),
+        schoolName: school?.name ?? "",
+        schoolLogo: logos.get(child.schoolId) ?? null,
+        photo: photoId ? (photos.get(photoId) ?? null) : null,
+        className: child.className,
+        sectionName: child.sectionName,
+        rollNumber: child.rollNumber,
+        academicYear: {
+          id: child.academicYearId,
+          name: child.year.name,
+          isCurrent: child.year.isCurrent,
+        },
       },
-    });
-  }
+    ];
+  };
+  const children = (await Promise.all(ownedStudentIds.map(read))).flat();
   return children.sort((a, b) => a.firstName.localeCompare(b.firstName));
 }
 
