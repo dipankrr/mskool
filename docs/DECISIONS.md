@@ -4322,7 +4322,7 @@ The owner wants Indian, everyday office Bangla, not "pure" Bangla (2026-12-21).
   name, so screens did not change. A missing Bangla line fails the type check.
 - **The language is fixed for the life of the page.** That keeps copy as plain constants, read at
   module level too. The server always renders English, so a Bangla page renders in the browser
-  only (`ClientOnly` in the root layout); English pages render on the server as before.
+  only (`LanguageGate`, ADR-120); English pages use the server's HTML.
 - **Digits stay Latin** (12,500; 25 ডিসেম্বর): `Intl` runs with `bn-IN-u-nu-latn` (`intlLocale`).
 - **Wording** follows `docs/design/web/bangla-copy.md`: English school and action words in Bangla
   letters (ক্লাস, সেকশন, সেভ, অ্যাড), short buttons mostly without করুন, আপনি.
@@ -4562,13 +4562,12 @@ this adds to it and closes its "image picker", "enquiry form", "multi-page" and 
   site, counted under a lock. Staff with `public_site:read` see them, get one grouped notice a day
   (`site.enquiry`), and move them New, Called, Visited, Admitted, Closed. Never deleted. An enquiry is
   not a student; admission stays its own form.
-- **Address.** `{slug}.mskool.in` is rewritten in `proxy.ts` to `/sites/{slug}`; names we use ourselves are
+- **Address.** `{slug}.mskool.in` is rewritten to `/site-host/{slug}` by rules in `next.config` (ADR-120); names we use ourselves are
   reserved in `@repo/contracts/site-hosts`. The desk does not open on a school host. Each site has its own
   title, description, share picture, structured data, `sitemap.xml` and `robots.txt`.
-- **Pages are cached for a minute** under `public-site:{slug}`; publish and take-offline clear it at once.
+- **Pages are cached for ten minutes** (ADR-120) under `public-site:{slug}`; publish and take-offline clear it at once.
 
-**Known limits.** A missing page on a real site answers 200 with `noindex`, because the root
-`loading.tsx` starts streaming first. A school's own domain name is still deferred. The phone app has
+**Known limits.** A school's own domain name is still deferred. The phone app has
 no website screen. A site slug longer than 63 characters has no subdomain and stays on `web.mskool.in/sites/…`.
 
 ---
@@ -5058,3 +5057,35 @@ and shows it at once on the next open, then replaces it with the server's answer
 alone, never for staff, dropped at the end of the month (Home counts this month's days) and deleted on sign-out.
 Fees and the bell's count travel as their own requests (`ALONE` in `lib/trpc.tsx`), since a batch answers only
 when its slowest read is done; the fees tile holds its place until they land.
+
+---
+
+## ADR-120 - The web app is static files
+
+**Context.** Every web page was built on the server for each visit, though nearly all of them are
+browser screens that load their data from the API. Three small reads forced it: the language cookie
+in the root layout, a session check in the desk, family and login pages, and the host header on
+school websites. On Vercel that is a function run per visit; on any host it is slower and dearer.
+The owner is on Vercel, may move to Cloudflare, later perhaps a VPS (2026-12-28).
+
+**Decision.**
+
+- **Desk, family and sign-in pages are static files** (`dynamic = "force-static"`). A page with an id
+  in its address is built on its first visit and kept. The files hold the shell and skeletons only.
+- **The session is checked in the browser.** The desk already sent a refused `me.get` to /login; the
+  family pages use `PortalGate`, the login page `SignedInRedirect`. This was never the security
+  boundary: the API checks every call.
+- **The language is set by a one-line script** from the cookie. For Bangla, `LanguageGate` drops the
+  English HTML and draws in the browser, as before (ADR-095). It stays out of the root layout, where
+  its Suspense boundary would turn a website's 404 into a 200.
+- **School hosts are rewrites in `next.config`** (`lib/sites/host-rewrites.mjs`), not a `proxy.ts`.
+  Website pages are kept ten minutes and dropped at once on publish.
+- **Links fetch when pointed at** (`components/link.tsx`; lint refuses `next/link`).
+- **Less asking:** open pages refresh every 3 minutes, not 1; answers are fresh for 30 seconds.
+- **Pictures:** few sizes, kept a month, resized only from our own files.
+
+**Rule.** No page or layout reads `cookies()`, `headers()` or `searchParams`. `next build` must show
+no `ƒ` route.
+
+**Accepted.** A signed-out visitor sees the empty shell for a moment before /login. A website of an
+organisation we switch off can stay up ten minutes. Live numbers can be three minutes old.
