@@ -823,6 +823,27 @@ describe("a small school at random", () => {
             kid.busId = null;
           },
         ],
+        // A new price, route or dates, from any month up to the next.
+        editBus: [
+          1.5,
+          async (kid) => {
+            if (!kid.busId) return;
+            const from = pick([START, START, today]) ?? START;
+            const to = pick([null, null, null, addDays(today, 40), addDays(today, 120), today]) ?? null;
+            await feesService.updateSubscription(
+              w.scope,
+              kid.busId,
+              {
+                serviceDetail: pick(["Route 1", "Route 2", null]) ?? null,
+                monthlyAmount: pick(["250.00", "250.00", "300.00", "175.50"]) ?? "250.00",
+                subscribedFrom: from,
+                subscribedTo: to,
+                changeFrom: (pick([START, addDays(today, -60), today, today, addDays(today, 31)]) ?? today).slice(0, 7),
+              },
+              w.adminId,
+            );
+          },
+        ],
         waive: [
           1.5,
           async (kid) => {

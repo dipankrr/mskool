@@ -7,6 +7,10 @@ import {
   createOneOffChargeSchema,
   createOpeningBalanceSchema,
   createSubscriptionSchema,
+  updateSubscriptionSchema,
+  updatedSubscriptionSchema,
+  feeDocumentPaymentsSchema,
+  feeDocumentEntriesSchema,
   feeDashboardInputSchema,
   feeDashboardListInputSchema,
   feeDashboardListOutputSchema,
@@ -641,6 +645,24 @@ export const feesRouter = router({
         return document;
       }),
 
+    payments: staffProcedure("fee_payment:read")
+      .input(z.object({ data: feeDocumentPaymentsSchema, ...schoolParent.shape }))
+      .output(feeDocumentSchema)
+      .query(async ({ ctx, input }) => {
+        const document = await feeDocumentsService.payments(ctx.scope, input.data, ctx.can(READ_HISTORY));
+        if (!document) throw notFound();
+        return document;
+      }),
+
+    entries: staffProcedure("fee_report:read")
+      .input(z.object({ data: feeDocumentEntriesSchema, ...schoolParent.shape }))
+      .output(feeDocumentSchema)
+      .query(async ({ ctx, input }) => {
+        const document = await feeDocumentsService.entries(ctx.scope, input.data, ctx.can(READ_HISTORY));
+        if (!document) throw notFound();
+        return document;
+      }),
+
     monthReport: staffProcedure("fee_report:read")
       .input(z.object({ data: feeDocumentMonthSchema, ...schoolParent.shape }))
       .output(feeDocumentSchema)
@@ -1158,6 +1180,24 @@ export const feesRouter = router({
       .mutation(({ ctx, input }) =>
         feesService.createSubscription(ctx.scope, input.data, ctx.userId),
       ),
+
+    update: staffProcedure("fee_structure:update")
+      .meta({
+        openapi: {
+          method: "PATCH",
+          path: "/fee-subscriptions/{id}",
+          tags: ["fees"],
+          summary: "Change a running service's price, route or dates",
+          protect: true,
+        },
+      })
+      .input(z.object({ id: z.uuid(), data: updateSubscriptionSchema, ...schoolParent.shape }))
+      .output(updatedSubscriptionSchema)
+      .mutation(async ({ ctx, input }) => {
+        const saved = await feesService.updateSubscription(ctx.scope, input.id, input.data, ctx.userId);
+        if (!saved) throw notFound();
+        return saved;
+      }),
 
     cancel: staffProcedure("fee_structure:update")
       .meta({

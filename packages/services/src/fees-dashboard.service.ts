@@ -16,6 +16,7 @@ import {
   parseIso,
   toCents,
 } from "./fees-maths";
+import { storageService } from "./storage.service";
 import { escapeLike, scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
 import type {
   FeeDashboardInput,
@@ -33,6 +34,7 @@ import type {
   FeeStudentSummaryInput,
   FeeYearMonthState,
   HomeFees,
+  ImageRef,
 } from "@repo/contracts";
 import { db } from "@repo/db";
 import {
@@ -58,6 +60,7 @@ import {
   studentFeeAssignments,
   studentGuardians,
   studentOptionalFeeSubscriptions,
+  studentPhotos,
   students,
   user,
 } from "@repo/db/schema";
@@ -593,7 +596,8 @@ export class FeesDashboardService {
     ]);
 
     const ids = rows.map((row) => row.id);
-    const [refundRows, covered, previous, [refundTotal]] = await Promise.all([
+    const [faces, refundRows, covered, previous, [refundTotal]] = await Promise.all([
+      this.facesOf(input.organizationId, rows.map((row) => row.studentId)),
       ids.length
         ? db
             .select({ paymentId: feeRefunds.originalPaymentId, total: sql<string>`coalesce(sum(${feeRefunds.refundAmount}), 0)::text` })
@@ -646,6 +650,7 @@ export class FeesDashboardService {
         createdAt: row.createdAt,
         studentId: row.studentId,
         studentName: [row.firstName, row.middleName, row.lastName].filter(Boolean).join(" "),
+        photo: faces.get(row.studentId) ?? null,
         admissionNumber: row.admissionNumber,
         className: row.className,
         sectionName: row.sectionName,
@@ -680,6 +685,18 @@ export class FeesDashboardService {
         undone: normal(row.undone),
       })),
     };
+  }
+
+  /** Photos of students a read already found inside the caller's scope (ADR-063). */
+  private async facesOf(organizationId: string, studentIds: string[]): Promise<Map<string, ImageRef>> {
+    const ids = [...new Set(studentIds)];
+    if (ids.length === 0) return new Map();
+    const rows = await db
+      .select({ studentId: studentPhotos.studentId, objectId: studentPhotos.objectId })
+      .from(studentPhotos)
+      .where(inArray(studentPhotos.studentId, ids));
+    const images = await storageService.imageRefs(organizationId, rows.map((row) => row.objectId));
+    return new Map(rows.flatMap((row) => (images.has(row.objectId) ? [[row.studentId, images.get(row.objectId)!] as const] : [])));
   }
 
   /** The web Ledger desk: one filtered page of the session's money book. */
@@ -1010,6 +1027,7 @@ export class FeesDashboardService {
           .groupBy(FEE_MONTH),
       ]);
 
+    const faces = await this.facesOf(scope.organizationId, serviceRows.map((row) => row.studentId));
     const serviceCount = new Map<string, number>();
     for (const row of serviceRows) serviceCount.set(row.feeHeadId, (serviceCount.get(row.feeHeadId) ?? 0) + 1);
     const headIds = new Set([...headStructures.map((row) => row.feeHeadId), ...serviceCount.keys()]);
@@ -1043,6 +1061,7 @@ export class FeesDashboardService {
         id: row.id,
         studentId: row.studentId,
         studentName: name(row),
+        photo: faces.get(row.studentId) ?? null,
         className: row.className,
         sectionName: row.sectionName,
         feeHeadId: row.feeHeadId,

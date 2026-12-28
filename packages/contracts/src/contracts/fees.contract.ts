@@ -17,7 +17,7 @@ import {
 } from "@repo/db/schema";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
-import { uploadRequestSchema } from "./storage.contract";
+import { imageRefSchema, uploadRequestSchema } from "./storage.contract";
 
 /**
  * FEES — Phase 4. This file grows with the phase: F3 owns the configuration
@@ -344,7 +344,8 @@ export const createSubscriptionSchema = createInsertSchema(
   {
     serviceDetail: z.string().min(1).max(255).nullish(),
     monthlyAmount: money,
-    annualAmount: money,
+    /** Kept for the record only; nothing is billed from it. Worked out when left out. */
+    annualAmount: money.optional(),
     subscribedFrom: isoDate,
     subscribedTo: isoDate.nullish(),
   },
@@ -369,6 +370,31 @@ export const createSubscriptionSchema = createInsertSchema(
     },
   );
 export type CreateSubscriptionInput = z.infer<typeof createSubscriptionSchema>;
+
+/**
+ * A running service, corrected: its price, route and dates. The new price and
+ * route hold from `changeFrom` (YYYY-MM) on; a month with money on it keeps
+ * what it was billed.
+ */
+export const updateSubscriptionSchema = z
+  .object({
+    serviceDetail: z.string().trim().min(1).max(255).nullable(),
+    monthlyAmount: money.refine((v) => Number(v) > 0, "Enter an amount above zero."),
+    subscribedFrom: isoDate,
+    subscribedTo: isoDate.nullable(),
+    changeFrom: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  })
+  .refine((v) => !v.subscribedTo || v.subscribedTo >= v.subscribedFrom, {
+    message: "The service cannot end before it starts.",
+    path: ["subscribedTo"],
+  });
+export type UpdateSubscriptionInput = z.infer<typeof updateSubscriptionSchema>;
+
+export const updatedSubscriptionSchema = z.object({
+  subscription: studentOptionalFeeSubscriptionSelectSchema,
+  /** Months from `changeFrom` on that stay at the old price: money is already on them. */
+  stayed: z.number().int(),
+});
 
 // ---------------------------------------------------------------------------
 // Fee concessions
@@ -1467,6 +1493,7 @@ export const feeSetupDeskSchema = z.object({
       id: z.uuid(),
       studentId: z.uuid(),
       studentName: z.string(),
+      photo: imageRefSchema.nullable(),
       className: z.string().nullable(),
       sectionName: z.string().nullable(),
       feeHeadId: z.uuid(),
@@ -1528,6 +1555,7 @@ export const feeReceiptSearchSchema = z.object({
       createdAt: z.date(),
       studentId: z.uuid(),
       studentName: z.string(),
+      photo: imageRefSchema.nullable(),
       admissionNumber: z.string(),
       className: z.string().nullable(),
       sectionName: z.string().nullable(),
@@ -1920,6 +1948,13 @@ export type FeeDocumentDayBookInput = z.infer<typeof feeDocumentDayBookSchema>;
 
 export const feeDocumentMonthSchema = z.object({ academicYearId: z.uuid(), month: reportMonth });
 export type FeeDocumentMonthInput = z.infer<typeof feeDocumentMonthSchema>;
+/** The Payments or Ledger list as the screen shows it, on paper: its filters, never a page of it. */
+export const feeDocumentPaymentsSchema = feeReceiptSearchInputSchema
+  .omit({ organizationId: true, page: true, cursor: true, pageSize: true, days: true });
+export type FeeDocumentPaymentsInput = z.infer<typeof feeDocumentPaymentsSchema>;
+export const feeDocumentEntriesSchema = feeLedgerSearchInputSchema
+  .omit({ organizationId: true, page: true, cursor: true, pageSize: true, days: true });
+export type FeeDocumentEntriesInput = z.infer<typeof feeDocumentEntriesSchema>;
 /** An Excel file. */
 export const feeDocumentFileSchema = z.object({ fileName: z.string(), base64: z.string() });
 export type FeeDocumentFile = z.infer<typeof feeDocumentFileSchema>;

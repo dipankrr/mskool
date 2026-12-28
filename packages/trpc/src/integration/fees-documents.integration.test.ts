@@ -13,6 +13,7 @@ import {
 import { db } from "@repo/db";
 import { academicYears, feeHeads, feeInstallments, user } from "@repo/db/schema";
 import { eq } from "drizzle-orm";
+import { rupees } from "../../../services/src/fee-documents/html";
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { TINY_PNG, useMemoryStore } from "./storage-fixtures";
@@ -369,6 +370,26 @@ describe("statement, day book and structure sheet", () => {
     expect(doc?.html).toContain(payment.receiptNumber);
     expect(doc?.html).toContain("Total received");
     expect(doc?.html).toContain("Cash in hand from today");
+  }, 120_000);
+
+  it("the payments and ledger lists print the filtered rows with their totals, and nothing of another school", async () => {
+    const s = await billed("LISTS");
+    const cash = await pay(s.id, s.dues.slice(0, 2));
+    const at = { academicYearId: w.yearId, from: "2025-11-20", to: "2025-11-20", status: "all" as const, search: cash.receiptNumber };
+    const doc = await feeDocumentsService.payments(w.scope, at, true);
+    expect(doc?.html).toContain(cash.receiptNumber);
+    expect(doc?.html).toContain("Total received");
+    // One cash payment: its amount is the row, the way and the total.
+    expect(doc?.html.split(rupees(cash.totalAmount ?? "")).length).toBeGreaterThanOrEqual(4);
+    expect((await feeDocumentsService.payments(w.scope, { ...at, modes: ["upi"] }, true))?.html).toContain("No payments in these days");
+    const other = await feeDocumentsService.payments(w.otherScope, at, true);
+    expect(other?.html ?? "").not.toContain(cash.receiptNumber);
+
+    const book = await feeDocumentsService.entries(w.scope, { academicYearId: w.yearId, kind: "all", studentId: s.id }, true);
+    expect(book?.html).toContain("Fee payment");
+    expect(book?.html).toContain("Money in");
+    expect(book?.html).toContain(rupees(cash.totalAmount ?? ""));
+    expect((await feeDocumentsService.entries(w.otherScope, { academicYearId: w.yearId, kind: "all", studentId: s.id }, true))?.html ?? "").not.toContain("LISTS");
   }, 120_000);
 
   it("the structure sheet totals the session", async () => {

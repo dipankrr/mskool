@@ -67,6 +67,8 @@ const w = {} as {
   sessionEnd: string;
 };
 
+const dayIn = (days: number) => new Date(Date.parse(`${TODAY}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
 let counter = 0;
 async function student(tag: string, yearId = w.yearId, enrollmentDate = w.sessionStart) {
   counter += 1;
@@ -944,6 +946,25 @@ describe("random sequences", () => {
           if (!subscriptionId) return;
           await feesService.cancelSubscription(w.scope, subscriptionId);
           subscriptionId = null;
+        },
+        // A new price, route or dates, from any month up to the next.
+        editService: async () => {
+          if (!subscriptionId) return;
+          const months = [w.sessionStart, TODAY, dayIn(-60), dayIn(-20), dayIn(31)].filter((d) => d >= w.sessionStart);
+          const from = pick([w.sessionStart, w.sessionStart, dayIn(-40)].filter((d) => d >= w.sessionStart)) ?? w.sessionStart;
+          const to = pick([null, null, dayIn(40), dayIn(90), TODAY]);
+          await feesService.updateSubscription(
+            w.scope,
+            subscriptionId,
+            {
+              serviceDetail: pick(["Route 1", "Route 2", null]) ?? null,
+              monthlyAmount: pick(["200.00", "250.00", "175.50"]) ?? "200.00",
+              subscribedFrom: from,
+              subscribedTo: to && to >= from ? to : null,
+              changeFrom: (pick(months) ?? TODAY).slice(0, 7),
+            },
+            w.adminId,
+          );
         },
         waive: async () => {
           const due = pick((await duesOf(s.id)).filter((d) => d.paymentStatus === "unpaid" && Number(d.netAmount) > 0));

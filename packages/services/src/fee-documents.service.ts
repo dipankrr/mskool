@@ -6,6 +6,7 @@ import {
   type ChequeRow,
   type DayBookPayment,
 } from "./fee-documents/counter";
+import { entryName, renderLedgerList, renderPaymentList, type BookList } from "./fee-documents/books";
 import { dueLabel, rupees, type PrintIdentity } from "./fee-documents/html";
 import { monthReportExcel, renderMonthReport } from "./fee-documents/month-report";
 import {
@@ -34,9 +35,11 @@ import type {
   FeeDocument,
   FeeDocumentDayBookInput,
   FeeDocumentDefaultersInput,
+  FeeDocumentEntriesInput,
   FeeDocumentFile,
   FeeDocumentMonthInput,
   FeeDocumentNoticesInput,
+  FeeDocumentPaymentsInput,
   FeePrintSettings,
   FeeReceiptLayout,
   FeePrintImageUploadInput,
@@ -98,6 +101,14 @@ const FREQUENCY_LABEL: Record<string, string> = {
   term_wise: "Each term",
   once: "Once",
 };
+
+/** About 80 pages. More than that is a file to open in Excel, not a paper. */
+const LIST_ROWS = 2_000;
+const fitsOnPaper = (rows: number) => {
+  if (rows > LIST_ROWS) throw refuse("BAD_REQUEST", `This list has ${rows.toLocaleString("en-IN")} rows, too many for one PDF. Pick fewer days, or share the Excel file.`);
+};
+const rangeOf = (input: { from?: string; to?: string }, sessionName: string): Omit<BookList, "only"> => ({ sessionName, from: input.from ?? null, to: input.to ?? null });
+const quoted = (search: string | undefined) => (search ? `"${search}"` : null);
 
 const MODE_LABEL: Record<string, string> = {
   cash: "Cash",
@@ -573,6 +584,46 @@ export class FeeDocumentsService {
         })),
       ],
     });
+  }
+
+  /** Payments as the screen lists them, with their total. */
+  async payments(scope: DataScope, input: FeeDocumentPaymentsInput, includeHistory: boolean): Promise<FeeDocument | null> {
+    const sessionName = await this.sessionName(scope, input.academicYearId);
+    const list = await feesDashboardService.receipts([scope], { ...input, organizationId: scope.organizationId, page: 1, pageSize: LIST_ROWS }, includeHistory);
+    if (!sessionName || !list) return null;
+    fitsOnPaper(list.total);
+    const modeLabel = (mode: string) => MODE_LABEL[mode] ?? mode;
+    const status = { all: null, pending: "waiting to clear", cleared: "cleared", undone: "bounced, reversed or cancelled" }[input.status];
+    return renderPaymentList(
+      await this.identity(scope, await this.getPrintSettings(scope)),
+      { ...rangeOf(input, sessionName), only: [status, ...(input.modes ?? (input.mode ? [input.mode] : [])).map(modeLabel), quoted(input.search)].filter((x) => x !== null) },
+      list.rows,
+      modeLabel,
+    );
+  }
+
+  /** The Ledger, or one student's, as the screen lists it. */
+  async entries(scope: DataScope, input: FeeDocumentEntriesInput, includeHistory: boolean): Promise<FeeDocument | null> {
+    const sessionName = await this.sessionName(scope, input.academicYearId);
+    const list = await feesDashboardService.ledger([scope], { ...input, organizationId: scope.organizationId, page: 1, pageSize: LIST_ROWS }, includeHistory);
+    if (!sessionName || !list) return null;
+    fitsOnPaper(list.total);
+    let student: string | null = null;
+    if (input.studentId) {
+      const [row] = await db
+        .select({ firstName: students.firstName, middleName: students.middleName, lastName: students.lastName })
+        .from(students)
+        .where(and(eq(students.id, input.studentId), eq(students.schoolId, requireSchoolId(scope))));
+      if (!row) return null;
+      student = [row.firstName, row.middleName, row.lastName].filter(Boolean).join(" ");
+    }
+    const kind = { all: null, cash: "money", adjust: "changes to dues" }[input.kind];
+    return renderLedgerList(
+      await this.identity(scope, await this.getPrintSettings(scope)),
+      { ...rangeOf(input, sessionName), only: [kind, ...(input.types ?? []).map(entryName), quoted(input.search)].filter((x) => x !== null) },
+      list.rows,
+      student,
+    );
   }
 
   /** The monthly fee report on one page, for the trust or the file (ADR-117). */

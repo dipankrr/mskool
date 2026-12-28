@@ -19,6 +19,7 @@ import {
 import { moneySave } from "./fees-guard";
 import { assertSessionOpen, awayNow, billedFromPlan, cancelIfStillAway, cancelReopenedForTimeAway, dueDateOnReturn, feesBillingService, lockDuesOf, lockFeeRecord, undoAwayWriteOffs } from "./fees-billing.service";
 import { todayInIst } from "./enrollment-status";
+import { dueDescription, endOfMonthIso, isoOf, nextDay } from "./fees-maths";
 import { refuse } from "./service-error";
 import { notificationService } from "./notify/notification.service";
 import { scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
@@ -29,6 +30,7 @@ import type {
   CreateFeeStructureLineInput,
   CreateLateFeeRuleInput,
   CreateSubscriptionInput,
+  UpdateSubscriptionInput,
   UpdateFeeHeadInput,
   UpdateFeeStructureInput,
   UpdateFeeStructureLineInput,
@@ -1153,6 +1155,7 @@ export class FeesService {
         .insert(studentOptionalFeeSubscriptions)
         .values({
           ...input,
+          annualAmount: input.annualAmount ?? (await yearOf(tx, input)),
           organizationId: scope.organizationId,
           schoolId,
           createdBy: actorId,
@@ -1247,6 +1250,176 @@ export class FeesService {
         ),
       )
       .then((rows) => rows.map((row) => row.student_optional_fee_subscriptions));
+  }
+
+  /**
+   * Corrects a running service: its price, route and dates.
+   *
+   * - The price and route change from `changeFrom` on, for months nobody has paid
+   *   towards. The months before it are made first, so they keep the old price; so
+   *   does a month with money on it, and `stayed` counts those.
+   * - A month the new dates leave out is cancelled as if the service had stopped
+   *   before it, and one they take in is owed (again). Money on a month left out
+   *   has to go back first, or it would sit on a fee nobody asked for.
+   *
+   * While any month still has the old price, that price is kept as a stopped row,
+   * so the daily check can tell where it came from (R2). The running row keeps its
+   * whole window: a month refunded later must not look like the service had stopped.
+   */
+  async updateSubscription(scope: DataScope, subscriptionId: string, input: UpdateSubscriptionInput, actorId: string) {
+    const schoolId = requireSchoolId(scope);
+    return moneySave("change a service", schoolId, async (tx, touch) => {
+      const [was] = await tx
+        .select()
+        .from(studentOptionalFeeSubscriptions)
+        .where(and(eq(studentOptionalFeeSubscriptions.id, subscriptionId), scopeWhere(atSchoolLevel(scope), SUBSCRIPTION_SCOPE)))
+        .for("update");
+      if (!was) return null;
+      touch(was.studentId);
+      await assertSessionOpen(tx, was.academicYearId);
+      if (was.status !== "active") throw refuse("CONFLICT", "This service has stopped. Add it again instead.");
+      const [year] = await tx.select().from(academicYears).where(eq(academicYears.id, was.academicYearId));
+      if (!year) throw refuse("NOT_FOUND", "Session not found.");
+
+      const month = (date: string) => date.slice(0, 7);
+      const window = (row: { subscribedFrom: string; subscribedTo: string | null }) => {
+        const from = month(row.subscribedFrom);
+        const to = row.subscribedTo ? month(row.subscribedTo) : null;
+        return (key: string) => key >= from && (to === null || key <= to);
+      };
+      const wasIn = window(was);
+      const isIn = window(input);
+      const amount = fromCents(toCents(input.monthlyAmount));
+      const repriced = toCents(was.monthlyAmount) !== toCents(amount);
+      const renamed = (was.serviceDetail ?? null) !== input.serviceDetail;
+
+      const [assignment] = await tx
+        .select({ id: studentFeeAssignments.id, academicYearId: studentFeeAssignments.academicYearId })
+        .from(studentFeeAssignments)
+        .where(and(eq(studentFeeAssignments.studentId, was.studentId), eq(studentFeeAssignments.academicYearId, was.academicYearId)));
+      const ofThis = (id: string) => and(eq(feeInstallments.studentFeeAssignmentId, id), eq(feeInstallments.feeHeadId, was.feeHeadId));
+
+      if (assignment) {
+        await lockFeeRecord(tx, assignment.id);
+        await lockDuesOf(tx, assignment.id);
+        // The months before the change, at the price they had.
+        const first = `${input.changeFrom}-01`;
+        if ((repriced || renamed) && first > was.subscribedFrom) {
+          const [y, m] = input.changeFrom.split("-").map(Number) as [number, number];
+          const before = m === 1 ? isoOf(y - 1, 12, 31) : endOfMonthIso(isoOf(y, m - 1, 1));
+          await feesBillingService.generateInstallments(scope, assignment.id, tx, { through: before, only: (due) => due.feeHeadId === was.feeHeadId });
+        }
+      }
+
+      const [subscription] = await tx
+        .update(studentOptionalFeeSubscriptions)
+        .set({
+          serviceDetail: input.serviceDetail,
+          monthlyAmount: amount,
+          annualAmount: await yearOf(tx, { academicYearId: was.academicYearId, ...input }),
+          subscribedFrom: input.subscribedFrom,
+          subscribedTo: input.subscribedTo,
+        })
+        .where(eq(studentOptionalFeeSubscriptions.id, was.id))
+        .returning();
+      if (!subscription) throw new Error("Failed to save the service.");
+      if (!assignment) return { subscription, stayed: 0 };
+
+      const dues = await tx.select().from(feeInstallments).where(ofThis(assignment.id)).orderBy(asc(feeInstallments.periodKey));
+      const untouched = (due: (typeof dues)[number]) => toCents(due.paidAmount) === 0n && toCents(due.discountAmount) === 0n && ["unpaid", "cancelled"].includes(due.paymentStatus);
+
+      const paidOut = dues.filter((due) => wasIn(due.periodKey) && !isIn(due.periodKey) && due.paymentStatus !== "cancelled" && toCents(due.paidAmount) > 0n);
+      if (paidOut.length > 0) {
+        throw refuse("CONFLICT", `${paidOut.map((due) => monthLabel(due.periodKey)).join(", ")} already ${paidOut.length === 1 ? "has" : "have"} money paid. Refund it first, or keep ${paidOut.length === 1 ? "that month" : "those months"} in the dates.`);
+      }
+
+      let stayed = 0;
+      if (repriced || renamed) {
+        const [head] = await tx.select({ name: feeHeads.name }).from(feeHeads).where(eq(feeHeads.id, was.feeHeadId));
+        const name = input.serviceDetail ? `${head?.name ?? ""}, ${input.serviceDetail}` : (head?.name ?? "");
+        for (const due of dues) {
+          if (due.periodKey < input.changeFrom) continue;
+          if (!untouched(due)) {
+            if (repriced && due.paymentStatus !== "cancelled" && toCents(due.amount) !== toCents(amount)) stayed += 1;
+            continue;
+          }
+          const moves = toCents(due.amount) !== toCents(amount) && repriced;
+          await tx
+            .update(feeInstallments)
+            .set({
+              description: dueDescription(name, due.periodKey),
+              ...(moves
+                ? {
+                    amount,
+                    concessionAmount: "0",
+                    netAmount: amount,
+                    priceHistory: [...due.priceHistory, { from: due.amount, to: amount, at: new Date().toISOString(), by: actorId }],
+                  }
+                : {}),
+            })
+            .where(eq(feeInstallments.id, due.id));
+        }
+      }
+      if (repriced) {
+        const old = dues.filter((due) => toCents(due.amount) === toCents(was.monthlyAmount) && (due.periodKey < input.changeFrom || !untouched(due)));
+        const last = old.at(-1);
+        if (last) {
+          const until = endOfMonthIso(`${last.periodKey}-01`);
+          await tx.insert(studentOptionalFeeSubscriptions).values({
+            organizationId: was.organizationId,
+            schoolId: was.schoolId,
+            studentId: was.studentId,
+            academicYearId: was.academicYearId,
+            feeHeadId: was.feeHeadId,
+            serviceDetail: was.serviceDetail,
+            monthlyAmount: was.monthlyAmount,
+            annualAmount: was.annualAmount,
+            subscribedFrom: was.subscribedFrom,
+            subscribedTo: until > was.subscribedFrom ? until : was.subscribedFrom,
+            status: "cancelled",
+            createdBy: was.createdBy,
+          });
+        }
+      }
+
+      // Months the new dates leave out. Those cancelled for time away too, or
+      // coming back would bring the service back with them.
+      const out = dues.filter(
+        (due) =>
+          wasIn(due.periodKey) &&
+          !isIn(due.periodKey) &&
+          (due.paymentStatus === "unpaid" || (due.paymentStatus === "cancelled" && ["left", "paused", "record_cancelled"].includes(due.cancelReason ?? ""))),
+      );
+      if (out.length > 0) {
+        await tx
+          .update(feeInstallments)
+          .set({ paymentStatus: "cancelled", cancelReason: "service_stopped", cancelledAt: new Date() })
+          .where(inArray(feeInstallments.id, out.map((due) => due.id)));
+      }
+      // Months they take in that were cancelled when the service stopped before.
+      const back = dues.filter((due) => isIn(due.periodKey) && !wasIn(due.periodKey) && due.paymentStatus === "cancelled" && due.cancelReason === "service_stopped");
+      if (back.length > 0) {
+        const ids = back.map((due) => due.id);
+        await tx
+          .update(feeInstallments)
+          .set({ paymentStatus: "unpaid", cancelReason: null, dueDate: dueDateOnReturn(assignment.academicYearId), cancelledAt: null })
+          .where(inArray(feeInstallments.id, ids));
+        for (const due of back) {
+          if (toCents(due.discountAmount) > 0n || toCents(due.amount) === toCents(amount)) continue;
+          await tx
+            .update(feeInstallments)
+            .set({ amount, concessionAmount: "0", netAmount: amount, priceHistory: [...due.priceHistory, { from: due.amount, to: amount, at: new Date().toISOString(), by: actorId }] })
+            .where(eq(feeInstallments.id, due.id));
+        }
+        await cancelIfStillAway(tx, assignment, ids);
+      }
+      if (input.subscribedFrom < was.subscribedFrom) await undoAwayWriteOffs(tx, assignment, input.subscribedFrom, was.feeHeadId);
+      else if (was.subscribedTo && (!input.subscribedTo || input.subscribedTo > was.subscribedTo)) {
+        await undoAwayWriteOffs(tx, assignment, nextDay(was.subscribedTo), was.feeHeadId);
+      }
+      await feesBillingService.generateInstallments(scope, assignment.id, tx);
+      return { subscription, stayed };
+    });
   }
 
   /** Stopping a service also stops its future months that were already created. */
@@ -1621,3 +1794,21 @@ export class FeesService {
 }
 
 export const feesService = new FeesService();
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const monthLabel = (key: string) => `${MONTHS[Number(key.slice(5, 7)) - 1] ?? key} ${key.slice(0, 4)}`;
+
+/** What a service comes to over its months in the session. Kept with it; dues are made from the monthly price. */
+async function yearOf(
+  exec: Tx,
+  sub: { academicYearId: string; monthlyAmount: string; subscribedFrom: string; subscribedTo?: string | null },
+): Promise<string> {
+  const [year] = await exec
+    .select({ startDate: academicYears.startDate, endDate: academicYears.endDate })
+    .from(academicYears)
+    .where(eq(academicYears.id, sub.academicYearId));
+  if (!year) return sub.monthlyAmount;
+  const from = sub.subscribedFrom > year.startDate ? sub.subscribedFrom : year.startDate;
+  const to = sub.subscribedTo && sub.subscribedTo < year.endDate ? sub.subscribedTo : year.endDate;
+  return fromCents(toCents(sub.monthlyAmount) * BigInt(Math.max(1, monthsBetween(from, to).length)));
+}

@@ -550,3 +550,17 @@ adds back-dated payments and one month's price or date changed by hand. It found
 
 It also showed that a percentage on "All fees" did not reach a fee added to the plan later. The owner
 decided it should (R6).
+
+### Editing a running service (2026-12-28)
+
+A service (transport, hostel) could only be stopped and added again. Its price, route and dates can now be
+edited (`feesService.updateSubscription`):
+
+- **A new price or route holds from a chosen month**, up to next month. Earlier months are billed first at the
+  old price. A month with money on it keeps the old price, and the screen says how many did.
+- **Dates**: a month left out is cancelled as "service stopped"; one taken in is owed again. If money is on a
+  month being left out, the change is refused until it is refunded.
+- **While any month still has the old price**, that price stays on the student's list as "Earlier price", so
+  the daily check can tell where it came from (R2).
+
+The yearly amount is no longer asked for. Nothing was ever billed from it; it is worked out and kept.

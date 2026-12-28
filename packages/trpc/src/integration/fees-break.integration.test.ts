@@ -851,6 +851,104 @@ describe("wrong money that every total agrees with", () => {
     await rulesHold([kid.id], "started again");
   });
 
+  describe("a running service, edited", () => {
+    const setUp = async (tag: string, from = w.sessionStart) => {
+      const kid = await billed(tag);
+      const [head] = await db.insert(feeHeads).values({ organizationId: w.orgId, schoolId: w.schoolId, name: `Van ${tag} ${RUN}`, category: "optional" }).returning();
+      const sub = await feesService.createSubscription(w.scope, {
+        studentId: kid.id, academicYearId: w.yearId, feeHeadId: head!.id, monthlyAmount: "400.00", subscribedFrom: from, serviceDetail: "Route 1",
+      } as Parameters<typeof feesService.createSubscription>[1], w.adminId);
+      const all = () => feesBillingService.generateInstallments(w.scope, kid.assignmentId, db, { through: "all" });
+      // Cancelled ones too, which `duesOf` leaves out.
+      const months = () => db.select().from(feeInstallments).where(and(eq(feeInstallments.studentId, kid.id), eq(feeInstallments.feeHeadId, head!.id))).orderBy(feeInstallments.periodKey);
+      const edit = async (over: object) =>
+        (await feesService.updateSubscription(w.scope, sub.id, { serviceDetail: "Route 1", monthlyAmount: "400.00", subscribedFrom: from, subscribedTo: null, changeFrom: TODAY.slice(0, 7), ...over }, w.adminId))!;
+      const holds = async (when: string) => {
+        await rulesHold([kid.id], when);
+        expect((await feesSecondLookService.check(w.schoolId, { studentIds: [kid.id] })).map((b) => b.message), when).toEqual([]);
+      };
+      return { kid, sub, all, months, edit, holds };
+    };
+
+    it("the yearly amount is worked out, not asked for", async () => {
+      const { sub, months, all } = await setUp("yearly");
+      await all();
+      expect(Number(sub.annualAmount)).toBe(400 * (await months()).length);
+    });
+
+    it("a new price holds from its month; earlier months and paid ones keep theirs", async () => {
+      const { kid, all, months, edit, holds } = await setUp("price");
+      await all();
+      const before = await months();
+      const at = Math.min(2, before.length - 2);
+      const paid = before[at + 1]!;
+      await pay(kid.id, [{ installmentId: paid.id, amount: "100.00" }]);
+      const { stayed } = await edit({ monthlyAmount: "550.00", serviceDetail: "Route 9", changeFrom: before[at]!.periodKey });
+      expect(stayed).toBe(1);
+      const after = await months();
+      expect(after.map((d) => d.amount)).toEqual(before.map((_, i) => (i < at || i === at + 1 ? "400.00" : "550.00")));
+      expect(after[at]!.description).toContain("Route 9");
+      expect(after[0]!.description).toContain("Route 1");
+      await holds("a price changed");
+      await edit({ monthlyAmount: "600.00", serviceDetail: "Route 9", changeFrom: before[at]!.periodKey });
+      expect((await months()).at(-1)!.amount).toBe("600.00");
+      await holds("changed again");
+    });
+
+    it("a month paid ahead at the old price and refunded is owed, not taken for a stopped service", async () => {
+      const { kid, all, months, edit, holds } = await setUp("refund");
+      await all();
+      const ahead = (await months()).find((d) => d.dueDate > TODAY);
+      if (!ahead) return;
+      const receipt = await pay(kid.id, [{ installmentId: ahead.id, amount: "400.00" }]);
+      await edit({ monthlyAmount: "500.00", changeFrom: ahead.periodKey });
+      const { id } = receipt;
+      await feesCollectionService.recordRefund(w.scope, { originalPaymentId: id, refundAmount: "400.00", refundMode: "cash", refundDate: TODAY, reason: "test", alreadyRefunded: "0.00" } as never, w.adminId);
+      expect((await months()).find((d) => d.id === ahead.id)).toMatchObject({ paymentStatus: "unpaid", amount: "400.00" });
+      await holds("a month refunded after the price changed");
+    });
+
+    it("an earlier end drops the months after it, a later one brings them back, and money on one is refused", async () => {
+      const { kid, all, months, edit, holds } = await setUp("dates");
+      await all();
+      const list = await months();
+      const last = list.at(-3)!;
+      await edit({ subscribedTo: `${last.periodKey}-28` });
+      expect((await months()).slice(-2).map((d) => [d.paymentStatus, d.cancelReason])).toEqual([["cancelled", "service_stopped"], ["cancelled", "service_stopped"]]);
+      await holds("ended early");
+      await edit({ monthlyAmount: "450.00", subscribedTo: null });
+      expect((await months()).slice(-2).map((d) => [d.paymentStatus, d.amount])).toEqual([["unpaid", "450.00"], ["unpaid", "450.00"]]);
+      await holds("running again");
+      await pay(kid.id, [{ installmentId: list.at(-1)!.id, amount: "50.00" }]);
+      await expect(edit({ subscribedTo: `${last.periodKey}-28` })).rejects.toThrow(/Refund it first/);
+      expect((await months()).at(-2)!.paymentStatus).toBe("unpaid");
+      await holds("refused");
+    });
+
+    it("a start moved back bills the months between; moved on, it drops them", async () => {
+      const { all, months, edit, holds } = await setUp("start", TODAY);
+      await all();
+      const first = (await months()).length;
+      await edit({ subscribedFrom: w.sessionStart });
+      await all();
+      const more = await months();
+      expect(more.length).toBeGreaterThanOrEqual(first);
+      expect(more[0]!.periodKey).toBe(w.sessionStart.slice(0, 7));
+      await holds("started earlier");
+      await edit({ subscribedFrom: TODAY });
+      expect((await months()).filter((d) => d.periodKey < TODAY.slice(0, 7)).every((d) => d.paymentStatus === "cancelled")).toBe(true);
+      await holds("started later");
+    });
+
+    it("another branch's staff can't, and a stopped one is refused", async () => {
+      const { sub, edit } = await setUp("gone");
+      const elsewhere = { ...w.scope, schoolId: randomUUID() } as typeof w.scope;
+      expect(await feesService.updateSubscription(elsewhere, sub.id, { serviceDetail: null, monthlyAmount: "1.00", subscribedFrom: w.sessionStart, subscribedTo: null, changeFrom: TODAY.slice(0, 7) }, w.adminId)).toBeNull();
+      await feesService.cancelSubscription(w.scope, sub.id);
+      await expect(edit({ monthlyAmount: "9.00" })).rejects.toThrow(/has stopped/);
+    });
+  });
+
   it("a percentage covers a fee added to the plan later; one on a single fee, or rupees off, doesn't", async () => {
     const off = (kid: { assignmentId: string }, over: object) =>
       feesService.createConcession(w.scope, kid.assignmentId, {
