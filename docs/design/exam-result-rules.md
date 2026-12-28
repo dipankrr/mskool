@@ -255,6 +255,9 @@ Sources a student has no marks for (not enrolled yet, or a subject taken mid-yea
   - The full marks are worked out automatically: if all the subject's papers have the same full marks, use that (Computer → 50); otherwise use the largest (Maths → 100).
   - A display choice on the result: **Out of the subject's full marks** (default) / **As a percentage**. Today's annual "average / sum" display was this choice.
 - The grand total adds the subjects that count, e.g. 520 / 650.
+- **The full marks are the class's, not the child's** (ADR-117). A child exempt from the practical once, or who joined late, is still shown out of the same full marks as everyone else.
+- Marks are never rounded on the way. Only the number shown is.
+- **Parts count by their real marks.** There is no part weight to type: Theory 80 and Internal 20 count 80 and 20.
 
 ### 4.6 Rank
 
@@ -302,7 +305,7 @@ There's no separate promotion rule. **Final passed = Promoted.** In the last cla
 
 ### 5.2 Which pass mark wins
 
-- **An exam's own result:** always the paper's pass marks.
+- **An exam's own result:** always the paper's pass marks: the one the school typed for the whole paper (phone), else its parts' pass marks added up.
 - **A term or final:** the pass rule's **subject pass %** if set (ISC 35). If it's blank, the pass line is built from the papers' pass marks with the same weights as the marks.
 - **Must-pass parts over a result:** the subject's part setting, with lines built from the papers' part pass marks.
 
@@ -341,6 +344,11 @@ Ready-made rules, which the school can edit:
 - Staff with permission can add or remove marks on a subject result, for example for sports or moderation.
 - **A reason is required.** The change is logged and shown to staff on the result.
 - It's separate from grace, which works automatically within the rule's caps.
+- The subject must be the class's, and the result must stay between 0 and the subject's full marks.
+
+### 5.5 Nothing to judge
+
+A child with no marks in a result (joined after it, or exempt from all of it) has no pass, fail or outcome, and gets no card.
 
 ---
 
@@ -352,6 +360,10 @@ Ready-made rules, which the school can edit:
   - The app opens the revision window by itself on the first correction.
   - Parents keep the old card while staff fix things.
   - **Re-issue N cards** sends the changes and closes the window.
+  - A correction obeys the same limits as marks entry: full marks, negative marking, the subject's own grades.
+- **A child added after publishing:** their empty marks can still be typed on the marks sheet, then re-issued. Marks already published change only by a correction.
+- **Attendance alone never marks a card as changed.** It grows every school day. If it changes the outcome, the card differs.
+- **Every result is worked out twice before it is published** (ADR-117). If the two differ, nothing is published.
   - A grade subject's correction changes the grade. Today the sheet sends a number and erases the grade.
 - **Too many versions:**
   - Version numbers stay internal. Parents see "Updated on 4 Dec".
@@ -376,7 +388,9 @@ Ready-made rules, which the school can edit:
 | **Medical retest** | Replaces a Medical mark fully, with no cap. |
 | **Re-exam (Classes 5 and 8)** | Like supplementary, for the Re-exam outcome. Held within two months. |
 
-Each is an exam linked to what it fixes. Only students with that outcome or mark are on its marks sheets. Afterwards the result is re-issued as a new version. Today these exam kinds and their link are saved, but results ignore them.
+A second chance on a paper with other full marks or parts is read on the first paper's full marks. A supplementary never changes a subject the child had passed. A child who changed section keeps the marks of the paper they wrote.
+
+Each is an exam linked to what it fixes. Only students with that outcome or mark are on its marks sheets. Afterwards the result is re-issued as a new version. **Medical retest and Re-exam are not built as exam kinds yet**: use Correct a mark on the first exam.
 
 ---
 

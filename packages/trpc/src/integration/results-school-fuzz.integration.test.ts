@@ -71,18 +71,21 @@ async function run(seed: number) {
   type Paper = Awaited<ReturnType<typeof S.paper>>;
   type Exam = { id: string; term: number; date: string; papers: Paper[]; second?: boolean };
   const exams: Exam[] = [];
-  const cell = (s: Sub, max: number) => {
+  const cell = (s: Sub, max: number, pass: number) => {
     if (s.graded) return chance(0.06) ? { isAbsent: true } : { grade: pick(["A", "B"]) };
     const z = r();
     if (z < 0.05) return { isAbsent: true };
     if (z < 0.09) return { isExempted: true, exemptionType: "other" };
     if (z < 0.11) return { isMedical: true };
+    // Exactly on the line, and a quarter mark under it: where pass and fail are argued about.
+    if (z < 0.2) return { marks: pass.toFixed(2) };
+    if (z < 0.24) return { marks: Math.max(0, pass - 0.25).toFixed(2) };
     return { marks: (Math.round((chance(0.25) ? int(0, max) : max * (0.2 + r() * 0.8)) * 4) / 4).toFixed(2) };
   };
   const type = async (e: Exam, p: Paper, who = kids) => {
     const s = subs.find((x) => x.id === p.subjectId)!;
     for (const sec of p.sectionId ? [p.sectionId] : c.sections) {
-      const cells = who.filter((k) => !k.gone && k.sectionId === sec && taken.get(k.id)!.has(s.id) && k.joined <= e.date).flatMap((k) => p.comps.map((q) => ({ studentId: k.id, componentId: q.id, ...cell(s, q.max) })));
+      const cells = who.filter((k) => !k.gone && k.sectionId === sec && taken.get(k.id)!.has(s.id) && k.joined <= e.date).flatMap((k) => p.comps.map((q) => ({ studentId: k.id, componentId: q.id, ...cell(s, q.max, q.pass) })));
       if (cells.length === 0) continue;
       const out = await S.enter(p, sec, cells as never);
       if (out.failed.length) bug("a good mark was refused", `${at} ${out.failed[0]!.reason}`);
@@ -127,7 +130,7 @@ async function run(seed: number) {
   // ----- pass rule, class defaults, setups
   const grace = chance(0.4) ? { perSubject: String(int(1, 6)), total: String(int(6, 12)) } : null;
   if (grace) saw("grace");
-  const rule = await resultSetupService.savePassRule(S.scope, S.userId, { name: "R", subjectPassPercent: pick([null, "33", "40"]), minSubjects: pick([null, 2, 3]), mustPassSubjectIds: chance(0.3) ? [pick(subs).id] : [], failingGrades: chance(0.4) ? ["B"] : [], overallPercentMin: pick([null, "35", "33.33"]), grace, absentFailsPaper: chance(0.8), exemptLeavesFullMarks: chance(0.8) } as never);
+  const rule = await resultSetupService.savePassRule(S.scope, S.userId, { name: "R", subjectPassPercent: pick([null, "33", "40"]), minSubjects: pick([null, 1, 2, 3]), mustPassSubjectIds: chance(0.3) ? [pick(subs).id] : [], failingGrades: chance(0.4) ? ["B"] : [], overallPercentMin: pick([null, "35", "50", "60"]), grace, absentFailsPaper: chance(0.8), exemptLeavesFullMarks: chance(0.8) } as never);
   // Schools set up before named rules still have the older settings.
   if (chance(0.3)) {
     const old = chance(0.5);

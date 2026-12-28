@@ -154,7 +154,8 @@ describe("weightSum and checkComponents", () => {
       row: 0,
       reason: "emptyName",
     });
-    expect(checkComponents([part(), part({ passMarks: "50", maxMarks: "40" })])).toEqual({
+    expect(checkComponents([part(), part({ name: "theory " })])).toEqual({ ok: false, row: 1, reason: "sameName" });
+    expect(checkComponents([part(), part({ name: "Internal", passMarks: "50", maxMarks: "40" })])).toEqual({
       ok: false,
       row: 1,
       reason: "passOverMax",

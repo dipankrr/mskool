@@ -5058,3 +5058,31 @@ and shows it at once on the next open, then replaces it with the server's answer
 alone, never for staff, dropped at the end of the month (Home counts this month's days) and deleted on sign-out.
 Fees and the bell's count travel as their own requests (`ALONE` in `lib/trpc.tsx`), since a batch answers only
 when its slowest read is done; the fees tile holds its place until they land.
+
+## ADR-117 - Results are worked out twice, and what breaking exams on purpose found
+
+**Context.** Fees and payroll check themselves (ADR-108, ADR-112). Results did not. Building random schools and
+pressing things at the same moment found about twenty faults: wrong numbers, exams nobody could finish, saves
+that crossed, and input the server took without looking.
+
+**Decision.**
+
+- **A second sum before every publish.** `result-second-look.ts` reads the rows itself and follows
+  `docs/design/exam-result-rules.md` in plain numbers. It shares no code with `result-engine.ts`,
+  `result-loader.ts` or `exams-maths.ts`, and must not: a mistake in shared code would be in both. It compares
+  marks, full marks, percent, grade, pass, total, outcome and rank for every student.
+- **`RESULTS_CHECK`** (`results-guard.ts`): `block` (the default) publishes nothing when the two differ,
+  `watch` only logs it, `off` skips it. A difference is logged as `[results-check]`. If the check itself
+  breaks, the publish goes on: a fault in the checker must not stop a school.
+- **Blocking is the default here, unlike fees.** A refused fee save stops the counter. A refused publish costs
+  a day, and a wrong report card can't be taken back.
+- **`exam_subject_schedules.pass_marks_own`** (migration 0101): the school typed this paper's pass mark, so
+  results use it. Otherwise the pass mark follows the parts. Before it, the two could not be told apart and
+  results ignored both. Pass marks typed before 0101 count as following the parts; type them again if needed.
+- **The exam row is the lock.** Publish, stage changes and paper changes take it; saving, checking and correcting
+  marks share it. Closing a class or section locks its row, and placing a child reads it again after writing.
+- **Part weights are no longer asked for.** Results never used them; the stored ones follow full marks.
+
+**Consequences.** `results-school-fuzz` builds random schools with every setting and is run for 100+ schools after
+any change to results (`RESULTS_FUZZ_SEED`, `RESULTS_FUZZ_MS`). `results-break` holds one test per fault.
+Changing a rule means changing it in both sums, on purpose.

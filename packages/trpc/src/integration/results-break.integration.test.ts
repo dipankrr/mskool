@@ -5,7 +5,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { school, type Comp } from "./results-world";
 
-/** Every fault found by breaking exams and results on purpose (ADR-117). Each test failed before its fix. */
+/** Every fault found by breaking exams and results on purpose (ADR-117). All but "publish pressed three times" failed before the fixes. */
 
 const W100: Comp[] = [{ name: "Written", max: 100, pass: 33 }];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

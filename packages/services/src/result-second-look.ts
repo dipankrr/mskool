@@ -37,9 +37,10 @@ import type { ClassResultView } from "./results-v2.service";
  * two to tidy up. A mistake in shared code would be in both, and nobody would
  * see it.
  *
- * Marks here are plain numbers, on purpose: the other one is BigInt. Numbers
- * may differ by a hair of rounding, so a verdict on the very edge of a pass
- * line is not compared.
+ * Marks here are plain numbers, on purpose: the other one is BigInt. Where marks
+ * were averaged the two may differ by a hair of rounding, so there a verdict on
+ * the very edge of a pass line is not compared. Plain marks are exact: 33 out of
+ * 100 with a pass mark of 33 is always compared.
  *
  * Taken as given: the attendance percentage.
  */
@@ -49,7 +50,7 @@ export type Disagreement = { studentId: string; what: string; published: string;
 type Part = { name: string; max: number; pass: number; must: boolean };
 type Mark = { kind: "marks"; value: number } | { kind: "grade"; label: string } | { kind: "absent" | "medical" | "exempt" | "none" };
 type Piece = { got: number; max: number; pass: number };
-type Score = Piece & { parts: Map<string, Piece>; grade: string | null; missing: boolean; absent: boolean; partFailed: boolean };
+type Score = Piece & { parts: Map<string, Piece>; grade: string | null; missing: boolean; absent: boolean; partFailed: boolean; /** Averaged or scaled on the way, so not exact. */ rough: boolean };
 type Rule = {
   subjectPercent: number | null;
   need: number | null;
@@ -273,6 +274,7 @@ function calculator(f: Facts, attendance: Map<string, number | null>) {
       grade,
       missing: numbers.some((p) => kindOf(p) === "none"),
       absent: kept.every((p) => kindOf(p) === "absent"),
+      rough: false,
       partFailed: numbers.some((p) => p.must && (gotOn(p) < p.pass || (kindOf(p) === "absent" && (rule?.absentFails ?? true)))),
     };
   };
@@ -280,6 +282,7 @@ function calculator(f: Facts, attendance: Map<string, number | null>) {
     let sheet = paperOf(child, examId, subjectId);
     if (!sheet) return null;
     let held = false;
+    let rough = false;
     for (const again of classExams.filter((e) => isSecondChance(e) && e.linkedExamId === examId)) {
       const extra = paperOf(child, again.id, subjectId);
       if (!extra || [...extra.marks.values()].every((m) => m.kind === "none")) continue;
@@ -297,14 +300,14 @@ function calculator(f: Facts, attendance: Map<string, number | null>) {
         : { parts: extra.parts.map((p) => ({ ...p, max: p.max * whole, pass: p.pass * whole })), marks: new Map(fresh), bar: extra.bar };
       if (again.examType === "supplementary") {
         const failed = !before || before.got < before.pass || before.partFailed || before.absent || [...sheet.marks.values()].some((m) => m.kind === "medical");
-        if (failed) { sheet = next; held = again.supplementaryCappedAtPass; }
+        if (failed) { sheet = next; held = again.supplementaryCappedAtPass; rough = true; }
       } else {
         const after = tally(next, null, rule);
-        if (after && (!before || share(after) > share(before) + 0.001)) { sheet = next; held = false; }
+        if (after && (!before || share(after) > share(before) + 0.001)) { sheet = next; held = false; rough = true; }
       }
     }
     const score = tally(sheet, only, rule);
-    return score && held && score.got > score.pass ? { ...score, got: score.pass } : score;
+    return score && { ...score, rough, got: held ? Math.min(score.got, score.pass) : score.got };
   };
 
   // ----- what a subject is out of, for the whole class
@@ -335,7 +338,7 @@ function calculator(f: Facts, attendance: Map<string, number | null>) {
   const summed = (xs: Score[]): Score => {
     const parts = new Map<string, Piece>();
     for (const x of xs) for (const [n, p] of x.parts) { const c = parts.get(n) ?? { got: 0, max: 0, pass: 0 }; parts.set(n, { got: c.got + p.got, max: c.max + p.max, pass: c.pass + p.pass }); }
-    return { got: add(xs.map((x) => x.got)), max: add(xs.map((x) => x.max)), pass: add(xs.map((x) => x.pass)), parts, grade: xs.map((x) => x.grade).filter((g) => g !== null).at(-1) ?? null, missing: xs.some((x) => x.missing), absent: xs.every((x) => x.absent), partFailed: xs.some((x) => x.partFailed) };
+    return { got: add(xs.map((x) => x.got)), max: add(xs.map((x) => x.max)), pass: add(xs.map((x) => x.pass)), parts, grade: xs.map((x) => x.grade).filter((g) => g !== null).at(-1) ?? null, missing: xs.some((x) => x.missing), absent: xs.every((x) => x.absent), partFailed: xs.some((x) => x.partFailed), rough: xs.some((x) => x.rough) };
   };
   const blended = (xs: { score: Score; weight: number }[], full: number): Score => {
     const mean = (of: { piece: Piece; weight: number }[], value: (p: Piece) => number) => add(of.map((x) => value(x.piece) * x.weight)) / add(of.map((x) => x.weight));
@@ -347,7 +350,7 @@ function calculator(f: Facts, attendance: Map<string, number | null>) {
     }
     const rest = summed(xs.map((x) => x.score));
     const out = rest.max === 0 ? 0 : full || 100;
-    return { ...rest, parts, got: (mean(wholes, share) * out) / 100, max: out, pass: (mean(wholes, lineOf) * out) / 100 };
+    return { ...rest, rough: true, parts, got: (mean(wholes, share) * out) / 100, max: out, pass: (mean(wholes, lineOf) * out) / 100 };
   };
   const sourceScore = (child: Facts["children"][number], key: string, subjectId: string, only: string[] | null, rule: Rule | null): Score | null => {
     if (!key.startsWith("paper:")) {
@@ -412,10 +415,11 @@ function calculator(f: Facts, attendance: Map<string, number | null>) {
       left -= give;
       x.percent! += give;
       x.score.got += (give * x.score.max) / 100;
+      x.score.rough = true;
     }
     for (const [, x] of subs) {
       if (x.percent === null) continue;
-      x.close = Math.abs(x.percent - x.line!) < HAIR;
+      x.close = x.score.rough && Math.abs(x.percent - x.line!) < HAIR;
       if (rule) x.passed = x.percent >= x.line! - 1e-7 && !x.score.partFailed;
     }
     const counted = [...subs].filter(([id, x]) => counts(id) && x.percent !== null).map(([, x]) => x);
@@ -433,8 +437,10 @@ function calculator(f: Facts, attendance: Map<string, number | null>) {
       const mine = [...subs].filter(([id]) => counts(id)).map(([, x]) => x);
       const enough = mine.filter((x) => x.passed).length >= (rule.need ?? mine.length);
       const musts = rule.mustPass.every((id) => subs.get(id)?.passed !== false);
-      const overall = rule.overall === null || (percent ?? 0) >= rule.overall;
-      if (rule.overall !== null && Math.abs((percent ?? 0) - rule.overall) < HAIR) close = true;
+      const overall = rule.overall === null || (percent ?? 0) >= rule.overall - 1e-9;
+      const off = rule.overall === null ? 1 : Math.abs((percent ?? 0) - rule.overall);
+      const exact = off < 1e-9 && !counted.some((x) => x.score.rough);
+      if (off < HAIR && !exact) close = true;
       const sources = shape.lines.filter((l) => l.mustPass).flatMap((l) => l.from).map((k) => resultOf(child, k.replace("paper:", "exam:")));
       if (sources.some((x) => x.close)) close = true;
       const sourcesOk = sources.every((x) => x.passed !== false);
