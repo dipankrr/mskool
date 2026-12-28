@@ -168,7 +168,7 @@ export function ExamSetupScreen({ embedded }: { embedded?: EmbeddedExam } = {}) 
         startTime: row.startTime.slice(0, 5),
         durationMinutes: row.durationMinutes,
         venue: row.venue ?? "",
-        passMarks: null,
+        passMarks: row.passMarksOwn ? row.passMarks : null,
         isNew: false,
         partsFrom: null,
       }));
@@ -208,7 +208,7 @@ export function ExamSetupScreen({ embedded }: { embedded?: EmbeddedExam } = {}) 
       row.startTime !== server.startTime.slice(0, 5) ||
       row.durationMinutes !== server.durationMinutes ||
       row.venue !== (server.venue ?? "") ||
-      row.passMarks !== null
+      Number(row.passMarks ?? -1) !== (server.passMarksOwn ? Number(server.passMarks) : -1)
     );
   };
 
@@ -664,8 +664,8 @@ export function ExamSetupScreen({ embedded }: { embedded?: EmbeddedExam } = {}) 
         startTime: row.startTime,
         durationMinutes: row.durationMinutes,
         ...(row.venue.trim() ? { venue: row.venue.trim() } : {}),
-        // A value = the school's override; omitted = keep what is stored.
-        ...(row.passMarks ? { passMarks: row.passMarks } : {}),
+        // A value = the school's own pass mark; null = follow the parts' pass marks.
+        passMarks: row.passMarks || null,
       })),
     );
     setSaving(true);
@@ -995,7 +995,6 @@ export function ExamSetupScreen({ embedded }: { embedded?: EmbeddedExam } = {}) 
           classSections={sectionsOf(editing.classId).map((row) => ({ id: row.id, name: sectionLabel(editing.classId, row.id) }))}
           initialTab={editing.tab}
           parts={editingParts}
-          weightsShown={!weightsFollowMax(editingParts)}
           onPatchBase={(patch) => patchBase(editing.classId, editing.subjectId, patch)}
           onPatchSection={(sectionId, patch) => patchSection(editing.classId, editing.subjectId, sectionId, patch)}
           onSits={(sectionId, sits) => setSits(editing.classId, editing.subjectId, sectionId, sits)}

@@ -41,6 +41,12 @@ export const env = createEnv({
    * "block": a save that breaks a rule is undone and refused. "off": neither.
    */
   FEES_CHECK_ON_SAVE: z.enum(["off", "watch", "block"]).default("watch"),
+  /**
+   * Every result is worked out a second way before it is published
+   * (results-guard.ts). "block": a difference publishes nothing. "watch": it is
+   * only logged. "off": the second sum is skipped.
+   */
+  RESULTS_CHECK: z.enum(["off", "watch", "block"]).default("block"),
   // Money alerts go to this address through Resend. Unset: they are only
   // recorded, and the hourly fees job answers 500 so its own email goes out.
   ALERT_EMAIL_TO: unsetIfEmpty(z.email()),

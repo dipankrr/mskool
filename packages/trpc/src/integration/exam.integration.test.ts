@@ -672,7 +672,7 @@ describe("exams integration: results integrity (B1 snapshot, B2 published guard)
     // not recompute the school's word away.
     await db
       .update(examSubjectSchedules)
-      .set({ passMarks: "40.00" })
+      .set({ passMarks: "40.00", passMarksOwn: true })
       .where(eq(examSubjectSchedules.id, paper!.id));
     await examConfigService.saveComponents(scope, {
       id: paper!.id,

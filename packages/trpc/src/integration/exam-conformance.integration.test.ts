@@ -207,6 +207,10 @@ describe("exam router conformance — UI-shaped payloads through the real router
     sectionId = section.id;
     subjectId = subject!.id;
     physicsSubjectId = physicsSubject!.id;
+    // Optional, and nobody takes it: only the permission checks use its paper.
+    await db
+      .insert(classSubjectMappings)
+      .values({ organizationId: org!.id, schoolId: school.id, academicYearId: year.id, classId: klass.id, subjectId: physicsSubjectId, subjectTypeId: type!.id, isElective: true, sequenceNumber: 2 });
     academicYearId = year.id;
     termId = term.id;
     studentId = student!.id;
@@ -272,7 +276,7 @@ describe("exam router conformance — UI-shaped payloads through the real router
           startTime: "09:00",
           durationMinutes: 120,
         },
-        // The crossing paper: scheduled (coverage allows supersets), one
+        // The crossing paper: scheduled (nobody takes it), one
         // component (BUG-10: componentless papers refuse the transition).
         {
           classId,

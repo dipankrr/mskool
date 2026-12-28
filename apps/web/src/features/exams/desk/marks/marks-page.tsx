@@ -246,9 +246,11 @@ export function MarksPage() {
 
   // ----- editing
   const examStatus = data?.examStatus ?? exam?.status ?? "";
+  // Published, but a child was added since: their empty cells can still be typed. Published marks stay locked.
+  const lateMarks = examStatus === "published" && roster.some((s) => components.some((comp) => !locked(cells.get(keyOf(s.studentId, comp.id)))));
   const readOnlyWhy = !data
     ? null
-    : !entryOpen(examStatus)
+    : !entryOpen(examStatus) && !lateMarks
       ? examStatus === "published" || examStatus === "locked"
         ? c.entry.readOnly.published
         : c.entry.readOnly.notOpen
@@ -323,7 +325,7 @@ export function MarksPage() {
   const failedCount = [...cells.values()].filter((s) => s.save === "error").length;
   const invalidCount = [...cells.values()].filter((s) => s.save === "invalid").length;
   const saving = busy || [...cells.values()].some((s) => s.save === "saving" || s.save === "dirty");
-  const checking = exam.checkMarks && has("marks:verify") && entryOpen(examStatus);
+  const checking = exam.checkMarks && has("marks:verify") && (entryOpen(examStatus) || lateMarks);
   const verifiedOf = (id: string) => components.length > 0 && components.every((comp) => cells.get(keyOf(id, comp.id))?.resultStatus === "verified");
   const belowPass = (id: string) =>
     components.some((comp) => {

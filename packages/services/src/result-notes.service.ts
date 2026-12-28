@@ -1,11 +1,13 @@
 import type { DataScope } from "@repo/authz";
 import type { SaveResultRemarksInput, SetAdjustmentInput } from "@repo/contracts";
 import { db } from "@repo/db";
-import { resultAdjustments, resultHolds, resultRemarks, studentEnrollments } from "@repo/db/schema";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { exams, resultAdjustments, resultHolds, resultRemarks, studentEnrollments } from "@repo/db/schema";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { requireSchoolId } from "./academic.service";
 import type { DbLike } from "./exam-shared";
-import type { ResultTarget } from "./result-loader";
+import { mulDivHalfUp } from "./exams-maths";
+import { computeResult } from "./result-engine";
+import { loadClassResults, type ResultTarget } from "./result-loader";
 import { refuse } from "./service-error";
 
 /**
@@ -107,6 +109,11 @@ export class ResultNotesService {
     const schoolId = requireSchoolId(scope);
     return db.transaction(async (tx) => {
       await assertEnrolled(tx, schoolId, input.academicYearId, input.classId, [input.studentId]);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`adjust:${input.studentId}:${input.subjectId}`}, 0))`);
+      if (input.target.kind === "exam") {
+        const [exam] = await tx.select({ status: exams.status }).from(exams).where(and(eq(exams.id, input.target.examId), eq(exams.schoolId, schoolId)));
+        if (exam?.status === "locked") throw refuse("CONFLICT", "This exam is locked. Unlock it to change its results.");
+      }
       await tx
         .update(resultAdjustments)
         .set({ isActive: false })
@@ -132,6 +139,14 @@ export class ResultNotesService {
         reason: input.reason.trim(),
         createdBy: userId,
       });
+      // Read the result back with it: it must land between 0 and the subject's full marks.
+      const facts = await loadClassResults(tx, { schoolId, academicYearId: input.academicYearId, classId: input.classId, target: input.target });
+      facts.input.students = facts.input.students.filter((s) => s.studentId === input.studentId);
+      const subject = computeResult(facts.input, facts.targetId)[0]?.subjects.find((s) => s.subjectId === input.subjectId);
+      if (!subject || subject.percent === null) throw refuse("BAD_REQUEST", "This student has no marks in that subject here, so there is nothing to adjust.");
+      const without = subject.percent - (subject.graceMarks > 0n && subject.fullMarks ? mulDivHalfUp(subject.graceMarks, 10000n, subject.fullMarks) : 0n);
+      if (without > 10000n) throw refuse("BAD_REQUEST", "That is more than the subject's full marks. Add fewer marks.");
+      if (without < 0n) throw refuse("BAD_REQUEST", "That takes the subject below 0. Take away fewer marks.");
       return { active: true };
     });
   }

@@ -1,0 +1,1 @@
+ALTER TABLE "exam_subject_schedules" ADD COLUMN "pass_marks_own" boolean DEFAULT false NOT NULL;

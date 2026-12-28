@@ -606,8 +606,8 @@ function StartCard({ icon, title, body, onClick }: { icon: React.ReactNode; titl
 
 function MarkingDialog({ title, parts: initial, onClose, onApply }: { title: string; parts: PartDraft[]; onClose: () => void; onApply: (parts: PartDraft[]) => void }) {
   const [parts, setParts] = useState<PartDraft[]>(initial.map((p) => ({ ...p })));
-  const [follow, setFollow] = useState(() => sameParts(weightsByMarks(initial), initial));
-  const shown = follow ? weightsByMarks(parts) : parts;
+  // Results add the parts' real marks, so a part always counts by its full marks: there is no weight to type.
+  const shown = weightsByMarks(parts);
   const problem = partsProblem(shown);
   const set = (i: number, change: Partial<PartDraft>) => setParts((list) => list.map((p, j) => (j === i ? { ...p, ...change } : p)));
   return (
@@ -621,7 +621,6 @@ function MarkingDialog({ title, parts: initial, onClose, onApply }: { title: str
             className={cn(btn.secSm, sameParts(p.parts, shown) && "border-primary bg-primary-tint text-primary-strong")}
             onClick={() => {
               setParts(p.parts.map((x) => ({ ...x })));
-              setFollow(true);
             }}
           >
             {c.papers.presets[p.key]}
@@ -635,7 +634,6 @@ function MarkingDialog({ title, parts: initial, onClose, onApply }: { title: str
               <th className="px-2.5 py-2 text-left text-xs font-semibold text-muted-foreground">{c.papers.part}</th>
               <th className="w-[86px] px-2 py-2 text-left text-xs font-semibold text-muted-foreground">{c.papers.full}</th>
               <th className="w-[86px] px-2 py-2 text-left text-xs font-semibold text-muted-foreground">{c.papers.pass}</th>
-              <th className="w-[80px] px-2 py-2 text-left text-xs font-semibold text-muted-foreground">{c.papers.weight}</th>
               <th className="w-[76px] px-2 py-2 text-center text-xs font-semibold text-muted-foreground" title={c.papers.mustPassHelp}>
                 {c.papers.mustPass}
               </th>
@@ -653,15 +651,6 @@ function MarkingDialog({ title, parts: initial, onClose, onApply }: { title: str
                 </td>
                 <td className="px-2 py-1.5">
                   <input className={cn(inputClass, "h-8 tabular-nums")} inputMode="decimal" value={p.passMarks} onChange={(e) => set(i, { passMarks: e.target.value.replace(/[^\d.]/g, "") })} />
-                </td>
-                <td className="px-2 py-1.5">
-                  <input
-                    className={cn(inputClass, "h-8 tabular-nums", follow && "bg-sunk text-muted-foreground")}
-                    inputMode="decimal"
-                    value={p.weightagePercentage}
-                    readOnly={follow}
-                    onChange={(e) => set(i, { weightagePercentage: e.target.value.replace(/[^\d.]/g, "") })}
-                  />
                 </td>
                 <td className="px-2 py-1.5 text-center">
                   <button type="button" onClick={() => set(i, { isMandatoryPass: !p.isMandatoryPass })} aria-label={c.papers.mustPass} className="inline-grid">
@@ -690,10 +679,6 @@ function MarkingDialog({ title, parts: initial, onClose, onApply }: { title: str
           <PlusIcon />
           {c.papers.addPart}
         </button>
-        <label className="ml-auto flex items-center gap-2 text-[13px] font-medium">
-          <Switch on={follow} onChange={setFollow} label={c.papers.weightsFromMarks} />
-          {c.papers.weightsFromMarks}
-        </label>
       </div>
       {problem ? <p className="text-[13px] font-medium text-danger">{problem}</p> : null}
     </DeskDialog>

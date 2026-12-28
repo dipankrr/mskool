@@ -420,30 +420,36 @@ export async function loadClassResults(
   const studentInputs: StudentInput[] = roster.map((r) => {
     const sittings = new Map<string, Map<string, Sitting>>();
     const own = marksByStudent.get(r.studentId);
+    const typed = (scheduleId: string) => (componentsBySchedule.get(scheduleId) ?? []).some((c) => cellOf(own?.get(c.id)).kind !== "missing");
     const paperFor = (examId: string, subjectId: string) => {
       const list = (schedulesByExam.get(examId) ?? []).filter((s) => s.subjectId === subjectId);
-      return list.find((s) => s.sectionId !== null && s.sectionId === r.sectionId) ?? list.find((s) => s.sectionId === null) ?? null;
+      const now = list.find((s) => s.sectionId !== null && s.sectionId === r.sectionId) ?? list.find((s) => s.sectionId === null) ?? null;
+      if (now && typed(now.id)) return now;
+      // Moved to another section after writing: the paper they wrote stays theirs.
+      return list.find((s) => typed(s.id)) ?? now;
     };
     const sittingFor = (examId: string, subjectId: string): Sitting | null => {
       const paper = paperFor(examId, subjectId);
       if (!paper) return null;
       const comps = componentsBySchedule.get(paper.id) ?? [];
       if (comps.length === 0) return null;
-      const hasAny = comps.some((c) => own?.has(c.id));
+      const hasAny = typed(paper.id);
       // Late admission: a paper written before the student joined is not a source, unless marks were entered.
       const written = comps.map((c) => c.partDate ?? paper.examDate).sort()[0] ?? paper.examDate;
       if (!hasAny && r.enrollmentDate > written) return null;
       return {
         parts: comps.map((c) => ({ partId: partKey(c.name), maxMarks: toHundredths(c.maxMarks), passMarks: toHundredths(c.passMarks), mustPass: c.isMandatoryPass })),
+        passPercent: paper.passMarksOwn ? toHundredths(paper.passMarks) : null,
         cells: new Map(comps.map((c) => [partKey(c.name), cellOf(own?.get(c.id))])),
       };
     };
     for (const e of classExams) {
-      if (OVERLAY_TYPES.has(e.examType)) continue;
+      const second = OVERLAY_TYPES.has(e.examType);
       const bySubject = new Map<string, Sitting>();
       for (const subjectId of new Set((schedulesByExam.get(e.id) ?? []).map((s) => s.subjectId))) {
         const s = sittingFor(e.id, subjectId);
-        if (s) bySubject.set(subjectId, s);
+        // A second chance is on its own result only for those who sat it.
+        if (s && !(second && [...s.cells.values()].every((c) => c.kind === "missing"))) bySubject.set(subjectId, s);
       }
       sittings.set(e.id, bySubject);
     }
@@ -454,7 +460,7 @@ export async function loadClassResults(
         const base = sittings.get(e.linkedExamId)?.get(subjectId);
         const extra = sittingFor(e.id, subjectId);
         if (!base || !extra || [...extra.cells.values()].every((c) => c.kind === "missing")) continue;
-        base.overlays = [...(base.overlays ?? []), { kind: e.examType as "supplementary" | "improvement", cells: extra.cells, capAtPass: e.supplementaryCappedAtPass }];
+        base.overlays = [...(base.overlays ?? []), { kind: e.examType as "supplementary" | "improvement", cells: extra.cells, parts: extra.parts, passPercent: extra.passPercent, capAtPass: e.supplementaryCappedAtPass }];
       }
     }
     return {

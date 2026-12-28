@@ -166,7 +166,8 @@ describe("results v2 dry run: one class, one year", () => {
     await expect(publish({ kind: "term", termId: ids.t1! })).rejects.toThrow(/Publish every exam this result uses first/);
 
     // ---- Publish Term 1: its exams, then the term (5 cards each).
-    expect(await publish({ kind: "exam", examId: ids.ut1! })).toEqual({ issued: 5, unchanged: 0 });
+    // E joined after UT1, so there is nothing to put on a UT1 card.
+    expect(await publish({ kind: "exam", examId: ids.ut1! })).toEqual({ issued: 4, unchanged: 0 });
     // Publishing locks the scale the results read: its bands can no longer change.
     await expect(examConfigService.replaceGradingScaleBands(scope, scale!.id, { bands: [{ minMarks: "0", maxMarks: "100", gradeLabel: "Z" }] })).rejects.toThrow(/locked/);
     expect(await publish({ kind: "exam", examId: ids.hy! })).toEqual({ issued: 5, unchanged: 0 });

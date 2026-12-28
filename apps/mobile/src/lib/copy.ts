@@ -5397,6 +5397,7 @@ export const copy = {
       failed: "Couldn't save the parts",
       errors: {
         emptyName: "Name the part",
+        sameName: "Two parts have the same name",
         format: "Enter numbers",
         passOverMax: "Pass marks can't exceed the maximum",
       },

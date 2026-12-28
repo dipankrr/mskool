@@ -267,7 +267,6 @@ const examsCopyEn = {
     mustPass: "Must pass",
     mustPassHelp: "Failing this part fails the subject.",
     addPart: "Add a part",
-    weightsFromMarks: "Weights from full marks",
     presetsLabel: "Start from",
     apply: "Apply",
     addClassTitle: "Add classes to this exam",

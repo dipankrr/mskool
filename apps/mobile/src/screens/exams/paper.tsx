@@ -363,14 +363,18 @@ export function PaperScreen() {
   const status = draft.status(version);
   void version;
 
-  const open = data ? isEntryOpen(data.examStatus) : false;
+  // Published, but a child was added since: their empty marks can still be typed. Published ones stay locked.
+  const lateMarks =
+    data?.examStatus === "published" &&
+    fullRoster.some((row) => components.some((part) => { const cell = draft.get(cellKey(row.studentId, part.id)); return cell !== undefined && !isLockedStatus(cell.base.status); }));
+  const open = data ? isEntryOpen(data.examStatus) || lateMarks : false;
   const sectionNeeded = Boolean(data) && !data?.sectionId && !effectiveSection;
   const noSectionToEnter = sectionNeeded && sectionOptions.length === 0 && !sectionsQuery.isPending;
   const denied = data?.canEnter === false;
   const editable = open && !denied && Boolean(effectiveSection) && Boolean(active);
 
   // -- review (7B) ---------------------------------------------------------------------
-  const reviewAvailable = data ? canReview(data.examStatus, scope.canVerify) : false;
+  const reviewAvailable = data ? canReview(data.examStatus, scope.canVerify) || (lateMarks && scope.canVerify) : false;
   // A paper under verification opens in Review; during entry it opens in Enter
   // and a reviewer switches over.
   const mode: "enter" | "review" = reviewAvailable
@@ -518,9 +522,8 @@ export function PaperScreen() {
   const klass = paper ? (names.className(paper.classId) ?? "") : "";
   const title = [klass, subject].filter(Boolean).join(" · ") || copy.exams.title;
   const totalMax = components.reduce((sum, c) => sum + Number(c.max), 0);
-  // `data.passMarks` is the subject pass mark on the 0-100 weighted scale (7/20
-  // arrives as 35); a teacher reads the paper's own scale, so sum the raw ones.
-  const totalPass = components.reduce((sum, c) => sum + c.pass, 0);
+  // The paper's own pass mark if the school typed one, else the parts' added up.
+  const totalPass = Number(data?.passMarks ?? 0);
   const meta =
     exam && data && paper?.isTermGrade
       ? data.isGradedOnly || components.length === 0

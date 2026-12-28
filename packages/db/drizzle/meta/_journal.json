@@ -708,6 +708,13 @@
       "when": 1798296129159,
       "tag": "0100_old_fees",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1798453734443,
+      "tag": "0101_paper_pass_mark",
+      "breakpoints": true
     }
   ]
 }

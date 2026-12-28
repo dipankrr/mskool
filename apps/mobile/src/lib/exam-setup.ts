@@ -121,7 +121,7 @@ export function weightSum(components: readonly ComponentDraft[]): number {
 
 export type ComponentCheck =
   | { ok: true }
-  | { ok: false; row: number; reason: "format" | "passOverMax" | "emptyName" };
+  | { ok: false; row: number; reason: "format" | "passOverMax" | "emptyName" | "sameName" };
 
 /**
  * Judge the editor's rows the way the save will be judged: names present,
@@ -134,6 +134,10 @@ export function checkComponents(
   for (const [index, component] of components.entries()) {
     if (component.name.trim() === "") {
       return { ok: false, row: index, reason: "emptyName" };
+    }
+    // Marks are read by part name: two alike would lose one part's marks.
+    if (components.slice(0, index).some((other) => other.name.trim().toLowerCase() === component.name.trim().toLowerCase())) {
+      return { ok: false, row: index, reason: "sameName" };
     }
     const max = Number(component.maxMarks);
     const pass = Number(component.passMarks);

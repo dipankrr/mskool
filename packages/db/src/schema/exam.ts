@@ -410,6 +410,9 @@ export const examSubjectSchedules = pgTable(
     // sum of component passes in the canonical CBSE shape — overridable by
     // the school (the "≥50/100 in total" rule, ADR-032).
     passMarks: numeric({ precision: 6, scale: 2 }).notNull().default("0.00"),
+    // The school typed that pass mark itself: results use it. False = it only
+    // sums up the parts, and results add the parts' own pass marks.
+    passMarksOwn: boolean().notNull().default(false),
 
     isLocked: boolean().notNull().default(false),
     // ADR-079: a hidden, date-less entry for a term-grade subject, made when the

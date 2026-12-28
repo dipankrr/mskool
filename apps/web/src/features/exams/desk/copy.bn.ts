@@ -250,7 +250,6 @@ export const examsCopyBn: Translation<ExamsCopyEn> = {
     mustPass: "পাস করতেই হবে",
     mustPassHelp: "এই অংশে ফেল করলে বিষয়েও ফেল।",
     addPart: "অংশ অ্যাড",
-    weightsFromMarks: "পূর্ণমান থেকে ওয়েট",
     presetsLabel: "এখান থেকে শুরু",
     apply: "লাগান",
     addClassTitle: "এই পরীক্ষায় ক্লাস অ্যাড",
