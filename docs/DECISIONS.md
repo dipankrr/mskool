@@ -4914,7 +4914,10 @@ the unused leave days as given. Nobody is alerted: the log has to be read, or th
 
 ## ADR-113 - Fees already paid: a sheet per class first, then billing
 
-**Status:** built 2026-12-26 on `fix/fees-audit`. Migration 0100 is **not** on the shared database.
+**Status:** built 2026-12-26, in local main. Migration 0100 is on the shared database since 2026-12-27.
+**2026-12-28:** in the setup list, old dues and this step sit in **Fees**, after the plans and before
+Start billing. "Fees taken before mskool" is no longer offered beside it: two ways to say "already
+paid" clash. It shows only for a school that had used it.
 
 **Context.** A school joining mid-session has months of money already collected on paper. Billing
 first shows every family a wrong amount until someone types all the old receipts in, and it can

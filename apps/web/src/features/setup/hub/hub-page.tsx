@@ -192,7 +192,7 @@ function Hub({ data, school, canWrite }: { data: SetupStatus; school: string; ca
         </div>
         <aside className="order-first flex flex-col gap-4 lg:sticky lg:top-[76px] lg:order-none">
           <NextUp step={nextStep} />
-          <Works steps={data.steps} />
+          <Works steps={data.steps} collecting={data.collecting} />
         </aside>
       </div>
     </div>
@@ -229,7 +229,9 @@ function useMilestone(data: SetupStatus) {
     const steps = data.steps.filter((s) => s.module === m.key && !s.later);
     return steps.length > 0 && steps.every((s) => s.state === "done" || s.state === "def") && t.milestone[m.key];
   }).map((m) => m.key);
-  const latest = finished.at(-1);
+  const last = finished.at(-1);
+  // "You can bring in your students now" is old news once they are in.
+  const latest = last === "session" && data.steps.some((s) => s.key === "people.students" && s.state === "done") ? undefined : last;
   const storeKey = latest ? `setup-milestone:${data.session?.id ?? ""}:${latest}` : "";
   const [seen, setSeen] = useState(true);
   useEffect(() => {
@@ -246,14 +248,14 @@ function useMilestone(data: SetupStatus) {
 }
 
 function Milestone({ text, onClose }: { text: string; onClose: () => void }) {
-  const [lead, ...rest] = text.split(". ");
+  const [, lead, rest] = /^(.*?[.।])\s*(.*)$/s.exec(text) ?? ["", text, ""];
   return (
     <div className="mb-4 flex items-center gap-3 rounded-[12px] bg-primary-tint px-3.5 py-3 text-[13.5px] text-[#0B4A2A] shadow-[inset_0_0_0_1px_rgb(15_122_68/0.18)]">
       <span className="grid size-[26px] shrink-0 place-items-center rounded-full bg-primary text-white">
         <CheckIcon className="size-3.5" strokeWidth={2.5} aria-hidden />
       </span>
       <span>
-        <b className="font-semibold">{lead}.</b> {rest.join(". ")}
+        <b className="font-semibold">{lead}</b> {rest}
       </span>
       <button type="button" className={cn(btn.iconSm, "ml-auto text-primary-strong")} onClick={onClose} aria-label="Dismiss">
         <XIcon aria-hidden />
@@ -539,6 +541,8 @@ const SKIPPABLE = new Set([
   "before.oldDues",
   "before.feesTaken",
   "before.oldPayments",
+  "before.attendance",
+  "before.termOneMarks",
   "fees.heads",
   "fees.plans",
   "fees.billing",
@@ -547,6 +551,7 @@ const SKIPPABLE = new Set([
   "exams.passRules",
   "exams.reportCard",
   "golive.staffLogins",
+  "golive.families",
   "staffAttendance.start",
   "staffAttendance.leaveTaken",
   "payroll.start",
@@ -677,7 +682,7 @@ function NextUp({ step }: { step: SetupStepRow | null }) {
   );
 }
 
-function Works({ steps }: { steps: SetupStepRow[] }) {
+function Works({ steps, collecting }: { steps: SetupStepRow[]; collecting: boolean }) {
   const state = useMemo(() => new Map(steps.map((s) => [s.key, s.state])), [steps]);
   const ok = (keys: readonly string[]) => keys.every((k) => !state.has(k) || state.get(k) === "done" || state.get(k) === "def");
   return (
@@ -685,7 +690,8 @@ function Works({ steps }: { steps: SetupStepRow[] }) {
       <h3 className="mb-3 text-sm font-semibold">{t.works}</h3>
       <ul className="flex flex-col gap-3">
         {t.worksRows.map((r) => {
-          const on = ok(r.req);
+          // One class billing is enough to take money, though the step waits for them all.
+          const on = r.key === "fees" ? collecting : ok(r.req);
           const skipped = r.req.some((k) => state.get(k) === "skip");
           return (
             <li key={r.key} className="flex gap-2.5 text-[13px]">

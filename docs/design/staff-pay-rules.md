@@ -42,7 +42,7 @@ as the school one, and the office changes the days that differ. Keeping it right
 | A10 | Two people mark at once | The second save shows what the other saved and asks before replacing it. |
 | A11 | No network | The marks stay on the phone with "Not saved yet" until Save works. |
 | A12 | Joined or left mid-month | Days before joining and after leaving are blank, never absent. |
-| A13 | No joining date on file | They count from the school's start date. Payroll asks for the date first. |
+| A13 | No joining date on file | Already here before mskool: they count from the first day, with full pay. The form never fills in today by itself; the office types a date only for someone new. |
 | A14 | Suspended | Not on the marking list. Payroll asks: full, half or no pay for those days. |
 | A14a | Suspended for part of a month | The first day and the day it was lifted are typed (default today). Only those days are cut; the rest is paid in full. It still counts in that month's pay after it is lifted, or after they leave. |
 | A15 | Moved branch mid-month | Each branch marks its own days. The branch they are in on the last day pays the whole month. If that branch has no payroll for the month, the old one still pays it, and any amount already waiting for them. |

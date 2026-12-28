@@ -14,7 +14,7 @@ import { MODULE_NAMES_BN, STEP_TEXT_BN, setupCopyBn } from "./copy.bn";
  * `act` opens the very thing the step asks for (the form, the tab, the class
  * that's missing one). `href` is the page it lives on, for looking again later.
  */
-export type StepCopy = { title: string; cta: string; act: (step: { warn: boolean }) => string; href: string; time?: string; why?: string };
+export type StepCopy = { title: string; cta: string; act: (step: { warn: boolean; attendance?: string }) => string; href: string; time?: string; why?: string };
 
 const STEPS_EN: Record<string, StepCopy> = {
   "school.details": { title: "School details", cta: "Fill them in", act: () => "/branches?create=details", href: "/branches", time: "2 min", why: "Phone and address print on receipts and report cards." },
@@ -34,8 +34,8 @@ const STEPS_EN: Record<string, StepCopy> = {
   "before.oldDues": { title: "Old dues", cta: "Add dues", act: () => "/fees/setup?step=prev&create=1", href: "/fees/setup?step=prev", time: "About 10 min", why: "So money owed from before is collected with the rest." },
   "before.feesTaken": { title: "Fees taken before mskool", cta: "Pick fees", act: () => "/fees/setup?step=taken", href: "/fees/setup?step=taken", time: "2 min", why: "So families aren't billed twice." },
   "before.oldPayments": { title: "Fees already paid", cta: "Open the sheets", act: () => "/fees/old", href: "/fees/old", time: "About 10 min a class", why: "So families are only asked for what is really due." },
-  "before.attendance": { title: "Attendance before your first day", cta: "Open the Register", act: () => "/attendance/register", href: "/setup/start", time: "5 min a section", why: "So attendance percentages include the months before mskool." },
-  "before.termOneMarks": { title: "Term 1 marks", cta: "Open", act: () => "/exams", href: "/exams" },
+  "before.attendance": { title: "Attendance before your first day", cta: "Bring it in", act: (s) => (s.attendance === "import" ? "/attendance/register/import" : s.attendance === "totals" ? "/attendance/register/totals" : "/setup/start"), href: "/setup/start", time: "5 min a section", why: "So attendance percentages include the months before mskool." },
+  "before.termOneMarks": { title: "Term 1 marks", cta: "Open exams", act: () => "/exams", href: "/exams", time: "About 1 min a paper", why: "So final results count both terms." },
   "fees.settings": { title: "Months and due day", cta: "Review", act: () => "/fees/setup?step=months", href: "/fees/setup?step=months" },
   "fees.heads": { title: "Fee types", cta: "Add a fee type", act: () => "/fees/setup?step=types&create=1", href: "/fees/setup?step=types", time: "5 min", why: "Fee plans are made of fee types." },
   "fees.plans": { title: "Fee plans", cta: "Make a plan", act: () => "/fees/setup?step=plans&find=missing&create=1", href: "/fees/setup?step=plans", time: "About 20 min", why: "A class without a plan can't be billed." },
@@ -46,7 +46,7 @@ const STEPS_EN: Record<string, StepCopy> = {
   "exams.passRules": { title: "Pass rules", cta: "Set the rule", act: () => "/exams/setup?tab=rules&create=1", href: "/exams/setup?tab=rules", time: "3 min", why: "Who passes, and how grace marks work." },
   "exams.reportCard": { title: "Report card design", cta: "Pick a design", act: () => "/print/designs?create=report", href: "/print/designs#report", time: "About 10 min", why: "Needed before the first report cards." },
   "golive.staffLogins": { title: "Staff can sign in", cta: "Give codes", act: () => "/staff?tab=notOnApp", href: "/staff?tab=notOnApp", time: "5 min", why: "Teachers mark attendance and marks from their phones." },
-  "golive.families": { title: "Families can sign in", cta: "Open", act: () => "/students", href: "/students" },
+  "golive.families": { title: "Families can sign in", cta: "Print codes", act: () => "/print/family-codes", href: "/print/family-codes", time: "5 min a class", why: "Parents see fees, attendance and results on their phones." },
   "staffAttendance.start": { title: "Start staff attendance", cta: "Start", act: () => "/staff/attendance", href: "/staff/attendance", time: "2 min", why: "Everyone starts as present, so it takes about a minute a day." },
   "staffAttendance.leaveTaken": { title: "Leave already taken this year", cta: "Type the days", act: () => "/staff/leave/taken", href: "/staff/leave/taken", time: "5 min", why: "So the leave each person has left is right." },
   "staffAttendance.calendar": { title: "Staff calendar", cta: "Review", act: () => "/staff/calendar", href: "/staff/calendar" },
@@ -62,10 +62,10 @@ const MODULES_EN: { key: SetupModuleKey; name: string; hue: string }[] = [
   { key: "school", name: "School details", hue: "settings" },
   { key: "session", name: "Session and classes", hue: "classes" },
   { key: "people", name: "People", hue: "students" },
-  { key: "before", name: "Before mskool", hue: "attendance" },
   { key: "fees", name: "Fees", hue: "fees" },
   { key: "exams", name: "Exams and report cards", hue: "exams" },
   { key: "golive", name: "Go live", hue: "staff" },
+  { key: "before", name: "Before mskool", hue: "attendance" },
   { key: "staffAttendance", name: "Staff attendance", hue: "attendance" },
   { key: "payroll", name: "Payroll", hue: "fees" },
 ];
@@ -126,7 +126,7 @@ const setupCopyEn = {
   messageUs: "Message us",
   onWhatsapp: "on WhatsApp",
   allSet: "Setup is done",
-  allSetBody: "Everything your school needs is in. Steps marked next release will show up here when they land.",
+  allSetBody: "Everything your school needs is in.",
   menu: {
     answers: "Change your day-one answers",
     hide: "Hide setup from the sidebar",
@@ -143,7 +143,7 @@ const setupCopyEn = {
   worksRows: [
     { key: "students", label: "Adding students", ok: "Classes and sections are ready", needs: "Needs classes and sections", req: ["session.sections"] },
     { key: "attendance", label: "Marking attendance", ok: "Working days are set", needs: "Needs students and working days", req: ["people.students", "session.calendar"] },
-    { key: "fees", label: "Collecting fees", ok: "Fee plans are billing", needs: "Needs fee plans, students, then billing", req: ["fees.billing"] },
+    { key: "fees", label: "Collecting fees", ok: "Billing has started", needs: "Needs fee plans, students, then billing", req: ["fees.billing"] },
     { key: "marks", label: "Entering marks", ok: "Subjects and teachers are set", needs: "Needs subject teachers", req: ["session.classSubjects", "people.subjectTeachers"] },
     { key: "staffAttendance", label: "Marking staff", ok: "Staff attendance has started", needs: "Needs a first day and working week", req: ["staffAttendance.start"] },
     { key: "payroll", label: "Paying salaries", ok: "Payroll has started", needs: "Needs salaries and a first month", req: ["payroll.start"] },

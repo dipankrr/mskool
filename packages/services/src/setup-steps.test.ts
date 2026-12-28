@@ -25,6 +25,8 @@ const empty: SetupFacts = {
   classesNoFeePlan: 0,
   feePlans: 0,
   feePlansBilling: 0,
+  feePlansInUse: 0,
+  feePlansInUseBilling: 0,
   feeSettingsSaved: false,
   takenBeforeCount: 0,
   billFromStart: false,
@@ -32,11 +34,15 @@ const empty: SetupFacts = {
   classesPaidIn: 0,
   receiptNumberSet: false,
   oldDuesStudents: 0,
+  familiesJoined: 0,
+  oldExams: 0,
+  oldExamsMarked: 0,
   subjectTypeCount: 0,
   gradingScaleCount: 0,
   passRuleCount: 0,
   reportCardDesigns: 0,
   sectionsBefore: 0,
+  sectionsInUse: 0,
   staffAttendance: null,
   payroll: null,
 };
@@ -70,14 +76,12 @@ describe("setup steps", () => {
     expect(isMidYear(mid)).toBe(true);
     const s = byKey(mid);
     expect(s["before.oldDues"]!.midYear).toBe(true);
-    expect(s["before.feesTaken"]).toBeDefined();
-    expect(s["before.attendance"]!.later).toBe(true);
-    expect(s["before.attendance"]!.counted).toBe(false);
+    expect(s["before.attendance"]).toMatchObject({ later: false, counted: true, waitsOn: "Bring in your students" });
   });
 
   it("attendance before mskool tracks sections brought in, and stays open until decided", () => {
     const at = (answer: "import" | "totals" | "leave" | "later" | "mark" | undefined, sectionsBefore: number) =>
-      byKey({ ...empty, session: { ...session, onMskoolFrom: "2026-12-15" }, sectionCount: 4, sectionsBefore, answers: { attendanceBefore: answer } })["before.attendance"]!;
+      byKey({ ...empty, session: { ...session, onMskoolFrom: "2026-12-15" }, studentCount: 80, sectionCount: 9, sectionsInUse: 4, sectionsBefore, answers: { attendanceBefore: answer } })["before.attendance"]!;
     expect(at("import", 0)).toMatchObject({ state: "todo", fact: "Bring in each section from the paper register" });
     expect(at("totals", 1).fact).toBe("1 of 4 sections brought in from monthly totals");
     expect(at("import", 4).state).toBe("done");
@@ -97,9 +101,20 @@ describe("setup steps", () => {
   });
 
   it("billing is done only when every plan bills", () => {
-    const f = { ...empty, session, feePlans: 3, feePlansBilling: 2 };
+    const f = { ...empty, session, feePlans: 3, feePlansBilling: 2, feePlansInUse: 3, feePlansInUseBilling: 2 };
     expect(byKey(f)["fees.billing"]!.state).not.toBe("done");
-    expect(byKey({ ...f, feePlansBilling: 3 })["fees.billing"]!.state).toBe("done");
+    expect(byKey({ ...f, feePlansBilling: 3, feePlansInUseBilling: 3 })["fees.billing"]!.fact).toBe("Every plan is billing");
+  });
+
+  it("a class with no students doesn't hold billing open", () => {
+    const f = { ...empty, session, feePlans: 3, feePlansBilling: 2, feePlansInUse: 2, feePlansInUseBilling: 2 };
+    expect(byKey(f)["fees.billing"]).toMatchObject({ state: "done", fact: "Every class with students is billing" });
+  });
+
+  it("families are done once one has signed in", () => {
+    const f = { ...empty, session, studentCount: 9 };
+    expect(byKey(f)["golive.families"]).toMatchObject({ state: "todo", later: false, counted: true });
+    expect(byKey({ ...f, familiesJoined: 1 })["golive.families"]).toMatchObject({ state: "done", fact: "1 student's family has signed in" });
   });
 });
 
@@ -164,6 +179,13 @@ describe("setup steps: next-release steps settled by an answer", () => {
     expect(s.state).toBe("def");
     expect(s.later).toBe(false);
   });
+
+  it("Term 1 marks are done once every old exam has its marks", () => {
+    const mid = { ...empty, studentCount: 9, session: { ...session, onMskoolFrom: "2026-12-15" }, answers: { examHeld: "yes" as const, termOneMarks: "later" as const } };
+    expect(byKey(mid)["before.termOneMarks"]!.state).not.toBe("done");
+    expect(byKey({ ...mid, oldExams: 2, oldExamsMarked: 1 })["before.termOneMarks"]).toMatchObject({ fact: "1 exam still waiting for marks" });
+    expect(byKey({ ...mid, oldExams: 2, oldExamsMarked: 2 })["before.termOneMarks"]!.state).toBe("done");
+  });
 });
 
 describe("setup steps: fees already paid", () => {
@@ -203,22 +225,29 @@ describe("setup steps: fees already paid", () => {
     expect(byKey({ ...ready, session, answers: { oldDues: "yes" as const } })["before.oldDues"]!.state).not.toBe("def");
   });
 
-  it("nothing to tick as taken when billing from the session's start", () => {
+  it("sits after the fee plans it needs, before billing", () => {
+    const order = buildSetupSteps(ready, new Set()).filter((s) => s.module === "fees").map((s) => s.key);
+    expect(order.indexOf("before.oldPayments")).toBeGreaterThan(order.indexOf("fees.plans"));
+    expect(order.at(-1)).toBe("fees.billing");
+  });
+
+  it("is the one way to say fees were paid: the old list shows only where it was used", () => {
     const yes = { ...ready, answers: { feesCollected: "yes" as const } };
-    expect(byKey(yes)["before.feesTaken"]).toBeDefined();
-    expect(byKey({ ...yes, billFromStart: true })["before.feesTaken"]).toBeUndefined();
+    expect(byKey(yes)["before.feesTaken"]).toBeUndefined();
+    expect(byKey({ ...yes, takenBeforeCount: 2 })["before.feesTaken"]!.state).toBe("done");
+    expect(byKey({ ...yes, takenBeforeCount: 2, billFromStart: true })["before.feesTaken"]).toBeUndefined();
   });
 });
 
 describe("setup steps: money from before, for a school that started with the session", () => {
-  it("old dues and fees taken show when answered yes, without the joined-partway tag", () => {
+  it("old dues and fees already paid show when answered yes, without the joined-partway tag", () => {
     const start = { ...empty, session, answered: true, answers: { oldDues: "yes" as const, feesCollected: "yes" as const } };
     const s = byKey(start);
     expect(s["before.oldDues"]?.midYear).toBe(false);
-    expect(s["before.feesTaken"]).toBeDefined();
+    expect(s["before.oldPayments"]).toBeDefined();
     expect(s["before.attendance"]).toBeUndefined();
     const no = byKey({ ...start, answers: { oldDues: "no" as const, feesCollected: "no" as const } });
     expect(no["before.oldDues"]).toBeUndefined();
-    expect(no["before.feesTaken"]).toBeUndefined();
+    expect(no["before.oldPayments"]).toBeUndefined();
   });
 });

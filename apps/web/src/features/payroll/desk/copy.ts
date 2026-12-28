@@ -773,6 +773,7 @@ const payrollCopyEn = {
     filled: (n: number, all: number, total: string) => `${n} of ${all} salaries · ${total} a month`,
     daily: (n: number) => `, ${n} by the day`,
     kept: "Kept on this computer until you start",
+    joined: (day: string) => `Paid from ${day}, their joining date`,
     start: "Start payroll",
     emptyOk: (n: number) => `${people(n)} without a salary can be typed later. They wait until then.`,
     fix: (n: number) => (n === 1 ? "1 row needs fixing" : `${n} rows need fixing`),

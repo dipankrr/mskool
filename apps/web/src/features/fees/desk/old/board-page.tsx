@@ -53,7 +53,9 @@ function Loaded({ data }: { data: Board }) {
   const router = useRouter();
   const mustAsk = data.session.joinedOn !== null && data.billFromStart === null && data.canChangeFrom;
   const classes = data.classes.filter((c) => c.students > 0 || c.state !== "no_plan");
-  const done = classes.filter((c) => c.state === "finished" || c.state === "billing").length;
+  // An empty class has nothing to fill in, so it isn't left to do.
+  const real = classes.filter((c) => c.students > 0);
+  const done = real.filter((c) => c.state === "finished" || c.state === "billing").length;
   const received = classes.reduce((n, c) => n + c.received, 0);
 
   return (
@@ -69,7 +71,7 @@ function Loaded({ data }: { data: Board }) {
       ) : (
         <>
           <div className="mb-4 flex flex-wrap gap-x-11 gap-y-3">
-            <Figure value={t.board.totalClasses(done, classes.length)} label={t.board.classesDone} />
+            <Figure value={t.board.totalClasses(done, real.length)} label={t.board.classesDone} />
             {received > 0 ? <Figure value={rs(received)} label={t.board.totalReceived} /> : null}
           </div>
           <Card className="overflow-x-auto">
@@ -87,8 +89,9 @@ function Loaded({ data }: { data: Board }) {
               <tbody>
                 {classes.map((c) => {
                   const state = c.state === "filling" && c.looked === 0 ? "empty" : c.state;
+                  const nobody = c.students === 0 && (state === "empty" || state === "filling");
                   const href = c.state === "no_plan" ? `/fees/setup?step=plans&class=${c.classId}` : `/fees/old/${c.classId}`;
-                  const blocked = mustAsk && c.state !== "no_plan";
+                  const blocked = nobody || (mustAsk && c.state !== "no_plan");
                   return (
                     <tr
                       key={c.classId}
@@ -113,7 +116,7 @@ function Loaded({ data }: { data: Board }) {
                       </td>
                       <td className={cn(td, "text-right tabular-nums")}>{c.received > 0 ? rs(c.received) : <span className="text-faint">–</span>}</td>
                       <td className={td}>
-                        <Tag tone={TONE[state] ?? "neu"}>{t.state[state]}</Tag>
+                        {nobody ? null : <Tag tone={TONE[state] ?? "neu"}>{t.state[state]}</Tag>}
                         {c.failed > 0 ? (
                           <span className="ml-2 text-[12.5px] text-danger">{t.board.failed(c.failed)}</span>
                         ) : c.state === "started" && c.waiting > 0 ? (
@@ -124,7 +127,7 @@ function Loaded({ data }: { data: Board }) {
                         {c.lastEdit ? t.board.by(c.lastEdit.by ?? t.someone, shortDate(c.lastEdit.at.slice(0, 10))) : ""}
                       </td>
                       <td className={cn(td, "text-right")}>
-                        {blocked ? (
+                        {nobody ? null : blocked ? (
                           <span className="text-[12.5px] text-muted-foreground">{t.from.pick}</span>
                         ) : (
                           <Link href={href} className={state === "empty" || state === "filling" || state === "started" ? btn.secSm : btn.ghostSm} onClick={(e) => e.stopPropagation()}>

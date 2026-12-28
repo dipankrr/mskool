@@ -187,6 +187,8 @@ export function RegisterTotalsPage() {
         <Card className="grid gap-3 p-6"><Skeleton className="h-6 w-60" /><Skeleton className="h-40 w-full" /></Card>
       ) : !lastDay || months.length === 0 ? (
         <Note tone="info">{t.nothing}</Note>
+      ) : rows.length === 0 ? (
+        <Note tone="info">{t.noStudents}</Note>
       ) : (
         <>
           <Card className="overflow-hidden">

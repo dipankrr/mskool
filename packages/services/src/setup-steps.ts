@@ -34,21 +34,31 @@ export type SetupFacts = {
   classesNoFeePlan: number;
   feePlans: number;
   feePlansBilling: number;
+  /** Plans of classes with students, and how many of those bill: an empty class has nobody to bill. */
+  feePlansInUse: number;
+  feePlansInUseBilling: number;
   feeSettingsSaved: boolean;
   takenBeforeCount: number;
   /** Fees are billed from the session's first day, though the school joined later (ADR-113). */
   billFromStart: boolean;
-  /** Classes with a fee plan, and those billing with nothing left to add from before. */
+  /** Classes with students and a fee plan, and those billing with nothing left to add from before. */
   classesPlanned: number;
   classesPaidIn: number;
   receiptNumberSet: boolean;
   oldDuesStudents: number;
+  /** Students whose family has signed in to the app. */
+  familiesJoined: number;
+  /** Exams held before the first day on mskool, and those with marks in every paper. */
+  oldExams: number;
+  oldExamsMarked: number;
   subjectTypeCount: number;
   gradingScaleCount: number;
   passRuleCount: number;
   reportCardDesigns: number;
   /** Sections with attendance before the first day on mskool. */
   sectionsBefore: number;
+  /** Sections with students: an empty one has no attendance to bring in. */
+  sectionsInUse: number;
   /** Null until the office starts it. */
   staffAttendance: { startsOn: string; leaveTakenPeople: number; calendarChanges: number; leaveTypes: number; checkIn: boolean } | null;
   payroll: { firstMonth: string; full: boolean; noSalary: number; dayBasis: "month" | "fixed_26" | "fixed_30"; dueDay: number } | null;
@@ -205,7 +215,7 @@ export const SETUP_STEPS: StepDef[] = [
     base: (f) =>
       f.studentCount > 0
         ? { state: "done", fact: n(f.studentCount, "student") }
-        : { state: "todo", fact: "One Excel file or type them in: students, guardians, sections" },
+        : { state: "todo", fact: "From Excel, a paper register, or typed in, a class at a time" },
   },
   {
     key: "people.subjectTeachers",
@@ -227,91 +237,6 @@ export const SETUP_STEPS: StepDef[] = [
       f.sectionCount > 0 && f.sectionsNoClassTeacher === 0
         ? { state: "done", fact: "Every section has a class teacher" }
         : { state: "todo", fact: `${n(f.sectionsNoClassTeacher, "section")} without a class teacher` },
-  },
-
-  // Before mskool: what came before the first day. Money steps also show for a
-  // school that started with the session but answered yes (fees taken in March).
-  {
-    key: "before.oldDues",
-    module: "before",
-    title: "Old dues",
-    midYear: true,
-    needs: ["people.students"],
-    show: (f) => (isMidYear(f) ? f.answers.oldDues !== "no" : f.answers.oldDues === "yes" || f.answers.oldDues === "unsure"),
-    base: (f) =>
-      f.oldDuesStudents > 0
-        ? { state: "done", fact: `${n(f.oldDuesStudents, "student")} owe money from before mskool` }
-        : usesOldPayments(f)
-          ? // The sheet has a box for it, so it isn't a second job to do.
-            { state: "def", fact: "Typed in the same sheet as fees already paid" }
-          : { state: "todo", fact: "What families owed before mskool, so it's collected with the rest" },
-  },
-  {
-    key: "before.feesTaken",
-    module: "before",
-    title: "Fees taken before mskool",
-    midYear: true,
-    needs: ["fees.heads"],
-    // Billing from the session's start charges those fees and records what was paid.
-    show: (f) => f.answers.feesCollected === "yes" && !f.billFromStart,
-    base: (f) =>
-      f.takenBeforeCount > 0
-        ? { state: "done", fact: `${n(f.takenBeforeCount, "fee type")} won't be billed again` }
-        : { state: "todo", fact: "Pick the fees you already collected, so they aren't billed again", warn: true },
-  },
-  {
-    key: "before.oldPayments",
-    module: "before",
-    title: "Fees already paid",
-    midYear: true,
-    needs: ["people.students", "fees.plans"],
-    // Done class by class, so one class with a plan is enough to begin.
-    open: (f) => f.classesPlanned > 0 && f.studentCount > 0,
-    show: usesOldPayments,
-    base: (f) =>
-      f.classesPlanned > 0 && f.classesPaidIn === f.classesPlanned
-        ? { state: "done", fact: "Every class is done" }
-        : {
-            state: "todo",
-            fact:
-              f.classesPaidIn > 0
-                ? `${f.classesPaidIn} of ${n(f.classesPlanned, "class", "classes")} done`
-                : "Enter what families have paid, then start billing",
-          },
-  },
-  {
-    key: "before.attendance",
-    module: "before",
-    title: "Attendance before your first day",
-    midYear: true,
-    show: (f) => isMidYear(f),
-    later: true,
-    base: (f) => {
-      const a = f.answers.attendanceBefore;
-      if (a === "leave") return { state: "def", fact: "Left out: those days don't count for anyone" };
-      const brought = f.sectionsBefore;
-      const total = f.sectionCount;
-      if (a === "import" || a === "totals") {
-        const how = a === "import" ? "from the paper register" : "from monthly totals";
-        if (total > 0 && brought >= total) return { state: "done", fact: `Every section brought in ${how}` };
-        return { state: "todo", fact: brought > 0 ? `${brought} of ${n(total, "section")} brought in ${how}` : `Bring in each section ${how}` };
-      }
-      return brought > 0
-        ? { state: "todo", fact: `${n(brought, "section")} brought in; decide for the rest` }
-        : { state: "todo", fact: "Not decided yet: bring in the register, type totals, or leave it out" };
-    },
-  },
-  {
-    key: "before.termOneMarks",
-    module: "before",
-    title: "Term 1 marks",
-    midYear: true,
-    later: true,
-    show: (f) => isMidYear(f) && f.answers.examHeld === "yes",
-    base: (f) =>
-      f.answers.termOneMarks === "never"
-        ? { state: "def", fact: "Final results use Term 2 alone" }
-        : { state: "todo", fact: "Paste a class at a time comes in the next release; enter per paper meanwhile" },
   },
 
   // Fees
@@ -351,6 +276,55 @@ export const SETUP_STEPS: StepDef[] = [
     base: (f) =>
       f.receiptNumberSet ? { state: "done", fact: "Carries on from your receipt book" } : { state: "def", fact: "Starts at 1" },
   },
+  // Money from before the first day (keys keep "before." since skips are stored by key).
+  // It sits here because it needs the fee plans above and comes before billing. Also shows
+  // for a school that started with the session but answered yes (fees taken in March).
+  {
+    key: "before.oldDues",
+    module: "fees",
+    title: "Old dues",
+    midYear: true,
+    needs: ["people.students"],
+    show: (f) => (isMidYear(f) ? f.answers.oldDues !== "no" : f.answers.oldDues === "yes" || f.answers.oldDues === "unsure"),
+    base: (f) =>
+      f.oldDuesStudents > 0
+        ? { state: "done", fact: `${n(f.oldDuesStudents, "student")} owe money from before mskool` }
+        : usesOldPayments(f)
+          ? // The sheet has a box for it, so it isn't a second job to do.
+            { state: "def", fact: "Typed in the same sheet as fees already paid" }
+          : { state: "todo", fact: "What families owed before mskool, so it's collected with the rest" },
+  },
+  {
+    key: "before.feesTaken",
+    module: "fees",
+    title: "Fees taken before mskool",
+    midYear: true,
+    needs: ["fees.heads"],
+    // The class sheet covers it (ADR-113), and two ways to say "already paid" would
+    // clash. Listed only for a school that had picked its fees here before.
+    show: (f) => f.takenBeforeCount > 0 && !f.billFromStart,
+    base: (f) => ({ state: "done", fact: `${n(f.takenBeforeCount, "fee type")} won't be billed again` }),
+  },
+  {
+    key: "before.oldPayments",
+    module: "fees",
+    title: "Fees already paid",
+    midYear: true,
+    needs: ["people.students", "fees.plans"],
+    // Done class by class, so one class with a plan is enough to begin.
+    open: (f) => f.classesPlanned > 0 && f.studentCount > 0,
+    show: usesOldPayments,
+    base: (f) =>
+      f.classesPlanned > 0 && f.classesPaidIn === f.classesPlanned
+        ? { state: "done", fact: "Every class is done" }
+        : {
+            state: "todo",
+            fact:
+              f.classesPaidIn > 0
+                ? `${f.classesPaidIn} of ${n(f.classesPlanned, "class", "classes")} done`
+                : "Enter what families have paid, then start billing",
+          },
+  },
   {
     key: "fees.billing",
     module: "fees",
@@ -358,9 +332,9 @@ export const SETUP_STEPS: StepDef[] = [
     // The sheet of fees already paid starts billing itself, a class at a time.
     needs: ["fees.plans", "people.students", "before.oldPayments"],
     base: (f) =>
-      f.feePlans > 0 && f.feePlansBilling === f.feePlans
-        ? { state: "done", fact: "Every plan is billing" }
-        : { state: "todo", fact: `${f.feePlans - f.feePlansBilling} of ${n(f.feePlans, "plan")} not billing yet` },
+      f.feePlansInUse > 0 && f.feePlansInUseBilling === f.feePlansInUse
+        ? { state: "done", fact: f.feePlansBilling === f.feePlans ? "Every plan is billing" : "Every class with students is billing" }
+        : { state: "todo", fact: f.feePlansInUse === 0 ? "No class with students has a plan yet" : `${f.feePlansInUse - f.feePlansInUseBilling} of ${n(f.feePlansInUse, "plan")} not billing yet` },
   },
 
   // Exams and report cards
@@ -410,8 +384,50 @@ export const SETUP_STEPS: StepDef[] = [
     module: "golive",
     title: "Families can sign in",
     needs: ["people.students"],
-    later: true,
-    base: () => ({ state: "todo", fact: "Families sign in with the guardian's phone · printed letters come next" }),
+    base: (f) =>
+      f.familiesJoined > 0
+        ? { state: "done", fact: `${n(f.familiesJoined, "student's family has", "students' families have")} signed in` }
+        : { state: "todo", fact: "Each family joins with a code: print a class of them, or send them" },
+  },
+
+  // What came before the first day, for the records rather than for opening the doors.
+  {
+    key: "before.attendance",
+    module: "before",
+    title: "Attendance before your first day",
+    midYear: true,
+    show: (f) => isMidYear(f),
+    needs: ["people.students"],
+    base: (f) => {
+      const a = f.answers.attendanceBefore;
+      if (a === "leave") return { state: "def", fact: "Left out: those days don't count for anyone" };
+      const brought = f.sectionsBefore;
+      const total = f.sectionsInUse;
+      if (a === "import" || a === "totals") {
+        const how = a === "import" ? "from the paper register" : "from monthly totals";
+        if (total > 0 && brought >= total) return { state: "done", fact: `Every section brought in ${how}` };
+        return { state: "todo", fact: brought > 0 ? `${brought} of ${n(total, "section")} brought in ${how}` : `Bring in each section ${how}` };
+      }
+      return brought > 0
+        ? { state: "todo", fact: `${n(brought, "section")} brought in; decide for the rest` }
+        : { state: "todo", fact: "Not decided yet: bring in the register, type totals, or leave it out" };
+    },
+  },
+  {
+    key: "before.termOneMarks",
+    module: "before",
+    title: "Term 1 marks",
+    midYear: true,
+    needs: ["people.students"],
+    show: (f) => isMidYear(f) && f.answers.examHeld === "yes",
+    base: (f) =>
+      f.answers.termOneMarks === "never"
+        ? { state: "def", fact: "Final results use Term 2 alone" }
+        : f.oldExams > 0 && f.oldExamsMarked === f.oldExams
+          ? { state: "done", fact: `Marks are in for ${n(f.oldExamsMarked, "exam")} held before your first day` }
+          : f.oldExams > 0
+            ? { state: "todo", fact: `${n(f.oldExams - f.oldExamsMarked, "exam")} still waiting for marks` }
+            : { state: "todo", fact: "Make the exam with its old dates, then enter each paper's marks" },
   },
 
   // Staff attendance and payroll: a school can run without either, so "not now"
@@ -566,6 +582,8 @@ export const SKIPPABLE = new Set([
   "before.oldDues",
   "before.feesTaken",
   "before.oldPayments",
+  "before.attendance",
+  "before.termOneMarks",
   "fees.heads",
   "fees.plans",
   "fees.billing",
@@ -574,6 +592,7 @@ export const SKIPPABLE = new Set([
   "exams.passRules",
   "exams.reportCard",
   "golive.staffLogins",
+  "golive.families",
   "staffAttendance.start",
   "staffAttendance.leaveTaken",
   "payroll.start",

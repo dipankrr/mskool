@@ -5,7 +5,7 @@ import type { SetupCopyEn } from "./copy";
 /** Bangla Fee setup strings. Wording rules: docs/design/web/bangla-copy.md. */
 export const setupCopyBn: Translation<SetupCopyEn> = {
   title: "ফি সেটআপ",
-  billingSince: (date) => `${date} থেকে বিলিং চলছে`,
+  billingSince: (date) => `${date} তারিখে বিলিং শুরু হয়েছে`,
   notBilling: "এখনও বিলিং শুরু হয়নি",
   left: (n, first) => (n === 1 ? `আর 1 টা কাজ বাকি: ${first}` : `আর ${n} টা কাজ বাকি: ${first}, …`),
   allSet: "সব রেডি",
@@ -40,7 +40,7 @@ export const setupCopyBn: Translation<SetupCopyEn> = {
     newPlan: "নতুন প্ল্যান",
     noPlan: "প্ল্যান নেই",
     plansCount: (n) => `${n} টি প্ল্যান`,
-    billingSince: (date) => `${date} থেকে বিলিং চলছে`,
+    billingSince: (date) => `${date} তারিখে বিলিং শুরু হয়েছে`,
     notBilling: "এখনও বিলিং শুরু হয়নি",
     sections: "সেকশন",
     allSections: "সব সেকশন",

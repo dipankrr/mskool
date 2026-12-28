@@ -305,6 +305,13 @@ describe("staff & roles (ADR-035)", () => {
     expect(back?.dateOfLeaving).toBeNull();
   });
 
+  it("a wrong joining date can be taken off again", async () => {
+    const dated = await staffService.updateStaff(scopeA1, loginlessStaffId, { dateOfJoining: "2026-01-05" });
+    expect(dated?.dateOfJoining).toBe("2026-01-05");
+    const cleared = await staffService.updateStaff(scopeA1, loginlessStaffId, { dateOfJoining: null });
+    expect(cleared?.dateOfJoining).toBeNull();
+  });
+
   it("an empty patch is refused with words, not a driver 500", async () => {
     await expect(staffService.updateStaff(scopeA1, loginlessStaffId, {})).rejects.toThrow(
       /Nothing to update/i,

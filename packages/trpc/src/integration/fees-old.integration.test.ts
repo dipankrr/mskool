@@ -9,6 +9,7 @@ import {
   feesService,
   organizationService,
   portalFeesService,
+  setupService,
   studentService,
   todayInIst,
 } from "@repo/services";
@@ -31,6 +32,7 @@ import {
   openingBalances,
   studentEnrollments,
   studentFeeAssignments,
+  studentPortalAccess,
   user,
 } from "@repo/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
@@ -528,4 +530,32 @@ describe("random sheets", () => {
       .where(and(eq(studentEnrollments.classId, c.classId)));
     expect(left.filter((x) => (x.fee_old_rows.values as OldFeeRow).receipts.length > 0)).toEqual([]);
   }, 600_000);
+});
+
+describe("the setup list, as classes are brought in", () => {
+  it("an empty class never holds a step open, and one class billing is enough to collect", async () => {
+    const s = await makeSchool({ from: true });
+    const a = await s.klass();
+    const b = await s.klass();
+    await s.klass(); // has a plan and nobody in it
+    const kid = await s.kid(a.classId, "Asha");
+    await s.kid(b.classId, "Bina");
+    const at = async () => {
+      const status = await setupService.getStatus(s.scope);
+      const step = (key: string) => status.steps.find((x) => x.key === key)!;
+      return { collecting: status.collecting, paid: step("before.oldPayments"), billing: step("fees.billing"), families: step("golive.families"), marks: step("before.termOneMarks") };
+    };
+    expect(await at()).toMatchObject({ collecting: false, paid: { module: "fees", fact: "Enter what families have paid, then start billing" }, families: { state: "todo" } });
+
+    await s.start(a.classId);
+    await feesOldService.finish(s.scope, { ...a.at }, adminId);
+    expect(await at()).toMatchObject({ collecting: true, paid: { fact: "1 of 2 classes done" } });
+
+    await s.start(b.classId);
+    await feesOldService.finish(s.scope, { ...b.at }, adminId);
+    expect(await at()).toMatchObject({ paid: { state: "done" }, billing: { state: "done", fact: "Every class with students is billing" } });
+
+    await db.insert(studentPortalAccess).values({ userId: adminId, studentId: kid });
+    expect((await at()).families).toMatchObject({ state: "done", fact: "1 student's family has signed in" });
+  });
 });

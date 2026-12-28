@@ -320,6 +320,7 @@ export const addManyCopyBn: Translation<AddManyCopyEn> = {
     sectionFailed: "এই সেকশন খোলা গেল না",
     sheetFailed: "এই শিট খোলা গেল না",
     blocked: (n: number) => `বদলানো ${n} টি রো-তে সমস্যা আছে, ঠিক না করা পর্যন্ত সেভ হবে না (লাল সেল)।`,
+    pastedNoSection: (n: number) => `${n} টি রো-তে এমন সেকশন লেখা যা এই ক্লাসে নেই। সেকশন কলামটা দেখে নিন।`,
     matchedHeaders: (list: string) => `হেডার দেখে কলাম মেলানো হয়েছে: ${list}`,
     rowActions: "রো-র অপশন",
     allReady: "সব রেডি",

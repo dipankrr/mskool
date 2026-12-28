@@ -320,12 +320,12 @@ export function findCurrent(
         if (!best || score > best.score) best = { area, page, score };
       }
       for (const action of area.actions ?? []) {
-        const actionPath = action.href.split("?")[0];
+        const actionPath = action.href.split("?")[0]!;
         const actionIsPage = area.pages.some((page) => page.href?.split("?")[0] === actionPath);
-        if (!actionIsPage && pathname === actionPath && (!best || best.score < 10_001)) {
-          // An action route that is its own page (Collect fee, Mark attendance, Add many).
-          best = { area, page: null, score: 10_001 };
-        }
+        // An action route that is its own page (Collect fee, Mark attendance, Add many),
+        // or one step inside it (a class's Add many sheet). A page's own path still wins.
+        const score = actionIsPage ? 0 : pathname === actionPath ? 10_001 : pathname.startsWith(actionPath + "/") ? 5_000 : 0;
+        if (score > 0 && (!best || best.score < score)) best = { area, page: null, score };
       }
     }
   }

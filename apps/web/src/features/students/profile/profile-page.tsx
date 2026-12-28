@@ -1182,7 +1182,7 @@ function Details({ record, enrollment, onEdit }: { record: StudentRecord; enroll
       title: c.details.groups.school,
       facts: [
         [f.admissionNumber, record.admissionNumber],
-        [f.admissionDate, record.admissionDate ? longDate(record.admissionDate) : enrollment ? longDate(enrollment.enrollmentDate) : null],
+        [f.admissionDate, record.admissionDate ? longDate(record.admissionDate) : enrollment && enrollment.isNewAdmission !== false ? longDate(enrollment.enrollmentDate) : null],
         [f.dateOfBirth, longDate(record.dateOfBirth)],
         [f.gender, c.details.genders[record.gender] ?? null],
         [f.aadhaarNumber, maskAadhaar(record.aadhaarNumber)],

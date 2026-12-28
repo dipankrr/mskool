@@ -1172,9 +1172,11 @@ function LineSheet({
 
   const onChooseHead = (id: string) => {
     setFeeHeadId(id);
-    // A one-time fee type starts as a one-time line. It can still be changed.
-    if (!editing && heads.find((head) => head.id === id)?.category === "one_time") {
-      setFrequency("once");
+    // A one-time fee type starts as a one-time line, and changing to a regular one
+    // takes "once" off again, or tuition is billed a single time. Both can be changed.
+    const oneTime = (headId: string | null) => heads.find((head) => head.id === headId)?.category === "one_time";
+    if (!editing && oneTime(id) !== oneTime(feeHeadId)) {
+      setFrequency(oneTime(id) ? "once" : "monthly");
       setPicked(null);
     }
   };

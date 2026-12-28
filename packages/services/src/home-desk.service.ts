@@ -128,8 +128,9 @@ export class HomeDeskService {
     const enrolled = inArray(E.enrollmentStatus, [...ENROLLED_STATUSES]);
     const leftNow = inArray(E.enrollmentStatus, [...LEFT_STATUSES]);
     // An older register is often typed in part-way through the session, so a
-    // student counts from their admission day when that is earlier.
-    const joinedOn = sql<string>`least(${E.enrollmentDate}, coalesce(${students.admissionDate}, ${E.enrollmentDate}))`;
+    // student counts from their admission day when that is earlier, and from
+    // before the session when typed in as already studying here.
+    const joinedOn = sql<string>`least(${E.enrollmentDate}, coalesce(${students.admissionDate}, case when ${E.isNewAdmission} is false then date '2000-01-01' else ${E.enrollmentDate} end))`;
 
     const [[year], people, admitted, staffRows] = await Promise.all([
       db

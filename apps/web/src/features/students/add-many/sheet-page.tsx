@@ -186,6 +186,7 @@ export function DraftSheetPage() {
       const adds: LocalRow[] = [];
       let pos = lastPosition;
       let count = 0;
+      let noSection = 0;
       body.forEach((line, ri) => {
         if (line.every((v) => !v.trim())) return;
         const values: Record<string, string> = {};
@@ -196,6 +197,8 @@ export function DraftSheetPage() {
           if (t === "section") {
             const id = find(v.trim());
             if (id && !sectionParam) sectionId = id;
+            // It stays in the row's own section, so say so: a wrong one looks fine.
+            else if (!id && v.trim() && !sectionParam) noSection += 1;
             return;
           }
           values[t] = v.trim();
@@ -218,6 +221,7 @@ export function DraftSheetPage() {
       });
       if (patches.length === 0 && adds.length === 0) return;
       draft.change(patches, adds);
+      if (noSection > 0) toast.warning(c.ui.pastedNoSection(noSection), { duration: 12_000 });
       toast.success(c.sheet.pasted(count, adds.length), headerMode ? { description: c.ui.matchedHeaders(guesses.filter(Boolean).map((g) => (g === "section" ? c.sheet.section : draftField(g as DraftFieldKey).short)).join(", ")) } : undefined);
     },
     [shown, columns, lastPosition, find, sectionParam, draft, blankRow],

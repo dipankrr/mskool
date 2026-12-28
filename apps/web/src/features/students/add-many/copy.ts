@@ -334,6 +334,7 @@ const addManyCopyEn = {
     sectionFailed: "Couldn't open this section",
     sheetFailed: "Couldn't open this sheet",
     blocked: (n: number) => `${n} changed ${s(n, "row has", "rows have")} a problem and won't save until fixed (red cells).`,
+    pastedNoSection: (n: number) => `${n} ${s(n, "row names", "rows name")} a section this class doesn't have. Check the Section column.`,
     matchedHeaders: (list: string) => `Columns matched by their headers: ${list}`,
     rowActions: "Row actions",
     allReady: "All ready",

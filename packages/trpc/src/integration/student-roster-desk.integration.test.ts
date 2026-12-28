@@ -331,6 +331,23 @@ describe("the Students list's desk columns and filters", () => {
     expect(ids.length).toBeGreaterThan(0);
   });
 
+  it("a student typed in as already studying here has no known admission day", async () => {
+    const before = await studentService.rosterSummary([school], world.currentYearAId, all);
+    const today = todayInIst();
+    const old = await admit();
+    const fresh = await admit();
+    const dated = await admit({ admissionDate: "2019-06-01" });
+    // All three typed in today; this world's session has ended, so the dates are set here.
+    await db.update(studentEnrollments).set({ enrollmentDate: today }).where(inArray(studentEnrollments.studentId, [old.id, fresh.id, dated.id]));
+    await db.update(studentEnrollments).set({ isNewAdmission: false }).where(inArray(studentEnrollments.studentId, [old.id, dated.id]));
+    const rows = new Map((await list(none)).rows.map((row) => [row.id, row.admissionDate]));
+    expect(rows.get(old.id)).toBeNull();
+    expect(rows.get(fresh.id)).toBe(today);
+    expect(rows.get(dated.id)).toBe("2019-06-01");
+    const after = await studentService.rosterSummary([school], world.currentYearAId, all);
+    expect(after.newThisMonth).toBe(before.newThisMonth + 1);
+  });
+
   it("counts current students with dues and those new this month", async () => {
     const before = await studentService.rosterSummary([school], world.currentYearAId, all);
     const fresh = await admit({ admissionDate: `${todayInIst().slice(0, 7)}-01` });

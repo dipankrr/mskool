@@ -222,6 +222,7 @@ function SetupGrid({ today, everyone }: { today: string; everyone: PayPerson[] |
                     <tr key={p.staffId} className="focus-within:[&>td]:bg-sunk [&>td]:border-b [&>td]:px-1.5 [&>td]:py-1.5">
                       <td className="!pl-[18px]">
                         <PersonCell person={p} twin={twins.has(p.staffId)} size={30} />
+                        {p.joinedOn && p.joinedOn > `${firstMonth}-01` ? <span className="block text-xs text-caution">{t.joined(longDate(p.joinedOn))}</span> : null}
                         {wrong ? <span className="block text-xs text-danger">{t.problem[wrong]}</span> : locked ? <span className="block text-xs text-muted-foreground">{t.own}</span> : null}
                       </td>
                       {cols.map((col) => (

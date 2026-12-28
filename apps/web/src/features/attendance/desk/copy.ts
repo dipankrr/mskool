@@ -283,6 +283,7 @@ const attendanceCopyEn = {
     lead: "Days present each month, from the totals column of your paper register. mskool spreads the absences through the month and labels those days “filled from totals”.",
     back: "Register",
     until: (day: string, first: string | null) => (first ? `Months before your first day on mskool, ${first}.` : `School days up to ${day}.`),
+    noStudents: "No students in this section yet. Pick another one above.",
     nothing: "There are no school days before mskool in this session, so there's nothing to fill in.",
     student: "Student",
     of: (n: number) => `of ${n}`,

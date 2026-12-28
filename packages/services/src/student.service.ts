@@ -267,9 +267,11 @@ type RosterSource = Omit<ReturnType<typeof rosterSource>, "academicYearId">;
 /**
  * The roster's admission day. Older records carry none; the profile then shows
  * the enrolment day, so the list (column, sort, filters, counts) uses the
- * first enrolment day the same way.
+ * first enrolment day the same way. Except for someone typed in as already
+ * studying here: that enrolment day is only when the office typed them, so the
+ * day is unknown, not "this month".
  */
-const admissionDay = sql<string | null>`coalesce(${students.admissionDate}, (select min(${studentEnrollments.enrollmentDate}) from ${studentEnrollments} where ${studentEnrollments.studentId} = ${students.id}))`;
+const admissionDay = sql<string | null>`coalesce(${students.admissionDate}, (select case when e.is_new_admission is false then null else e.enrollment_date end from ${studentEnrollments} e where e.student_id = ${students.id} order by e.enrollment_date, e.created_at limit 1))`;
 
 /**
  * A typed full name ("Harsh Kulkarni", "Harsh Vardhan Kulkarni") matches too,

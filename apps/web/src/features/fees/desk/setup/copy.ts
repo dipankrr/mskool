@@ -5,7 +5,7 @@ import { setupCopyBn } from "./copy.bn";
 /** Words for the web Fee setup desk. Mockup: docs/design/web/prototype/fees-desk.html#setup. */
 export const setupCopyEn = {
   title: "Fee setup",
-  billingSince: (date: string) => `billing since ${date}`,
+  billingSince: (date: string) => `billing started ${date}`,
   notBilling: "not billing yet",
   left: (n: number, first: string) => (n === 1 ? `1 thing left: ${first}` : `${n} things left: ${first}, …`),
   allSet: "All set",
@@ -40,7 +40,7 @@ export const setupCopyEn = {
     newPlan: "New plan",
     noPlan: "No plan",
     plansCount: (n: number) => `${n} plans`,
-    billingSince: (date: string) => `Billing since ${date}`,
+    billingSince: (date: string) => `Billing started ${date}`,
     notBilling: "Not billing yet",
     sections: "Sections",
     allSections: "All sections",

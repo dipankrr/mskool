@@ -4,8 +4,8 @@ import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 
 type Status = inferRouterOutputs<AppRouter>["setup"]["status"];
-/** `locked`: this person can see the step but has no right to do it. */
-export type SetupStepRow = Status["steps"][number] & { locked?: boolean };
+/** `locked`: this person can see the step but has no right to do it. `attendance`: how the school said it brings old attendance in. */
+export type SetupStepRow = Status["steps"][number] & { locked?: boolean; attendance?: string };
 export type SetupStatus = Omit<Status, "steps"> & { steps: SetupStepRow[] };
 
 /** Fees are the one area a principal runs the school without: the rest of setup comes with the right to open it. */
