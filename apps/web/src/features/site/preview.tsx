@@ -213,7 +213,7 @@ export function SitePreview() {
         [data-section-index],[data-region]{cursor:pointer}
         [data-cpath]:not([data-typing]):hover{outline:2px solid #2E6BE6;outline-offset:3px}
         [data-typing]{outline:2px solid #2E6BE6;outline-offset:3px;cursor:text}
-        .site-reveal,[data-look="grand"] *{animation:none!important}
+        .site-reveal,[data-look="grand"] *,[data-look="paper"] *{animation:none!important}
       `}</style>
       {site}
       {bar ? (

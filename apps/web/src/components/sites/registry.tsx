@@ -4,6 +4,7 @@ import type { SectionProps, SiteCtx } from "./context";
 import { AboutSectionView, CardGridSectionView, CtaBannerSectionView, HeroSectionView, StatsSectionView } from "./sections/core-sections";
 import { ContactSectionView, EnquirySectionView, NoticesSectionView, StepsSectionView, TableSectionView } from "./sections/info-sections";
 import { GRAND_SECTIONS } from "./sections/grand-sections";
+import { PAPER_SECTIONS } from "./sections/paper-sections";
 import { FacultySectionView, FaqSectionView, GallerySectionView, MessageSectionView, TestimonialsSectionView } from "./sections/people-sections";
 
 /**
@@ -32,7 +33,7 @@ export const SECTION_REGISTRY: Record<SectionKey, SectionComponent> = {
 };
 
 export function renderSection(section: SiteSection, index: number, site: SiteCtx, prev?: SectionKey, key?: string) {
-  const Component = (site.look === "grand" ? GRAND_SECTIONS : SECTION_REGISTRY)[section.key];
+  const Component = (site.look === "grand" ? GRAND_SECTIONS : site.look === "paper" ? PAPER_SECTIONS : SECTION_REGISTRY)[section.key];
   if (!Component) return null;
   return (
     // data-section-index is how the editor's canvas knows what was clicked.

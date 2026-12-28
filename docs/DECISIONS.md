@@ -4544,6 +4544,11 @@ this adds to it and closes its "image picker", "enquiry form", "multi-page" and 
   very large type, colour blocks, cards that stack on scroll, and rendered sample pictures
   (`skyline-1..6.webp`). A first try, Arcade (arches, carved lettering), was rejected as dated. An API
   older than this look refuses to save or publish it, so release the API before the web.
+  A fifth look, `paper` (2026-12-28), carries the template Copybook: a white exercise-book page on a
+  coloured desk, slab lettering, pen drawings and sticky notes. Its opening pins the two newest notices.
+  It draws its own opening and cards (`sections/paper-sections.tsx`) and shares the grand look's markup
+  for the rest, dressed by `paper.css`. Where a photo is missing it shows a drawing, so it ships no
+  sample pictures. The same rule holds: API before web.
 - **Editing happens on the page.** Click words to type, hover a section to move, copy, hide or delete
   it. The draft saves itself, one save at a time, with undo and redo. Each save names the version it
   started from (`baseUpdatedAt`); a stale one gets `CONFLICT` and never overwrites.

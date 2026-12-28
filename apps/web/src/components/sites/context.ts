@@ -1,4 +1,4 @@
-import type { SectionKey, SiteLanguage, SiteLook } from "@repo/contracts";
+import type { NoticesSection, SectionKey, SiteLanguage, SiteLook } from "@repo/contracts";
 
 /**
  * What every section needs to know about the site it sits in. A plain object
@@ -14,6 +14,8 @@ export interface SiteCtx {
   /** Section ids on the page being shown, so `#contact` works from any page. */
   anchors: ReadonlySet<string>;
   isHome: boolean;
+  /** The page's notices, for an opening that pins the newest. `href` is their section. */
+  notices?: { items: NoticesSection["items"]; href: string };
 }
 
 export interface SectionProps<T> {

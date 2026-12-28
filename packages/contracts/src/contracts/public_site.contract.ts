@@ -76,8 +76,8 @@ export { RESERVED_SITE_SLUGS, isReservedSiteSlug } from "../site-hosts";
 
 const hexColor = z.string().regex(/^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/);
 
-/** The four section styles. A template picks one; colours and fonts sit on top. */
-export const siteLookSchema = z.enum(["playful", "classic", "modern", "grand"]);
+/** The five section styles. A template picks one; colours and fonts sit on top. */
+export const siteLookSchema = z.enum(["playful", "classic", "modern", "grand", "paper"]);
 export type SiteLook = z.infer<typeof siteLookSchema>;
 
 export const siteThemeSchema = z.object({

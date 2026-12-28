@@ -14,6 +14,8 @@ export const SITE_FONTS: Record<string, { css: string; bangla?: boolean; kind: "
   "Source Sans 3": { css: "var(--site-font-source-sans)", kind: "sans" },
   Lora: { css: "var(--site-font-lora)", kind: "serif" },
   "Instrument Sans": { css: "var(--site-font-instrument)", kind: "sans" },
+  "Zilla Slab": { css: "var(--site-font-zilla)", kind: "serif" },
+  Montserrat: { css: "var(--site-font-montserrat)", kind: "sans" },
   "Anek Bangla": { css: "var(--site-font-anek-bn)", bangla: true, kind: "sans" },
   "Baloo Da 2": { css: "var(--site-font-baloo-da)", bangla: true, kind: "round" },
   "Hind Siliguri": { css: "var(--site-font-hind)", bangla: true, kind: "sans" },

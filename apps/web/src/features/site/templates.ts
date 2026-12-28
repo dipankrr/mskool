@@ -36,6 +36,7 @@ export const PALETTES = {
   plum: palette("#5A2A63", "#EE8A3C", "#FFFFFF", "#F8F3F8", "#2A1B2D"),
   slate: palette("#27343D", "#2F9C95", "#FFFFFF", "#F2F5F6", "#1A2328"),
   coral: palette("#17181C", "#FF6B42", "#FFFFFF", "#F3F2EF", "#17181C"),
+  mustard: palette("#C8166A", "#F0BE3C", "#FFFFFF", "#FFF7E0", "#1D1B1A"),
 } satisfies Record<string, Palette>;
 export type PaletteName = keyof typeof PALETTES;
 
@@ -46,6 +47,7 @@ export const TEMPLATES: SiteTemplate[] = [
   { id: "heritage", version: 1, language: "en", theme: { look: "classic", ...PALETTES.navy, fontHeading: "Lora", fontBody: "Source Sans 3" }, sections: ["hero", "stats", "message", "about", "cardGrid", "notices", "faculty", "gallery", "testimonials", "steps", "faq", "ctaBanner", "enquiry", "contact"] },
   { id: "horizon", version: 1, language: "en", theme: { look: "modern", ...PALETTES.cobalt, fontHeading: "Bricolage Grotesque", fontBody: "Figtree" }, sections: ["hero", "stats", "cardGrid", "about", "gallery", "steps", "testimonials", "faculty", "message", "notices", "faq", "ctaBanner", "enquiry", "contact"] },
   { id: "skyline", version: 1, language: "en", theme: { look: "grand", ...PALETTES.coral, fontHeading: "Instrument Sans", fontBody: "Instrument Sans" }, sections: ["hero", "stats", "about", "cardGrid", "message", "gallery", "faculty", "steps", "testimonials", "notices", "faq", "ctaBanner", "enquiry", "contact"] },
+  { id: "copybook", version: 1, language: "en", theme: { look: "paper", ...PALETTES.mustard, fontHeading: "Zilla Slab", fontBody: "Montserrat" }, sections: ["hero", "about", "cardGrid", "stats", "message", "steps", "faculty", "gallery", "testimonials", "notices", "faq", "ctaBanner", "enquiry", "contact"] },
   { id: "pathshala", version: 1, language: "bn", theme: { look: "classic", ...PALETTES.brick, fontHeading: "Noto Serif Bengali", fontBody: "Hind Siliguri" }, sections: ["hero", "stats", "about", "message", "cardGrid", "notices", "faculty", "gallery", "steps", "testimonials", "faq", "ctaBanner", "enquiry", "contact"] },
   { id: "junior", version: 1, language: "en", theme: { look: "playful", ...PALETTES.sky, fontHeading: "Baloo 2", fontBody: "Nunito" }, sections: ["hero", "about", "cardGrid", "gallery", "stats", "faculty", "testimonials", "steps", "message", "notices", "faq", "ctaBanner", "enquiry", "contact"] },
   { id: "one-page", version: 1, language: "en", theme: { look: "modern", ...PALETTES.leaf, fontHeading: "Figtree", fontBody: "Figtree" }, sections: ["hero", "about", "notices", "table", "enquiry", "contact"] },
@@ -59,6 +61,7 @@ export const BANGLA_FONTS: Record<NonNullable<SiteTheme["look"]>, Pick<SiteTheme
   classic: { fontHeading: "Noto Serif Bengali", fontBody: "Hind Siliguri" },
   modern: { fontHeading: "Hind Siliguri", fontBody: "Hind Siliguri" },
   grand: { fontHeading: "Anek Bangla", fontBody: "Hind Siliguri" },
+  paper: { fontHeading: "Noto Serif Bengali", fontBody: "Hind Siliguri" },
 };
 
 type PicNo = 1 | 2 | 3 | 4 | 5 | 6;
@@ -166,26 +169,28 @@ export function sectionStarter(key: SectionKey, facts: SiteFacts, lang: SiteLang
   const k = read(facts);
   const w = lang === "bn" ? wordsBn(k) : wordsEn(k);
   const pic = (n: PicNo) => ({ url: PIC(n), alt: "" });
+  // The copybook look draws its own pictures where a photo is missing.
+  const drawn = look === "paper";
   switch (key) {
     case "hero":
       return {
         ...w.hero,
-        images: [pic(1), pic(2)],
+        images: drawn ? [] : [pic(1), pic(2)],
         ctas: [{ label: w.apply, href: "#enquiry", style: "primary" }, k.phones[0] ? { label: w.callUs, href: `tel:${k.phones[0].replace(/[^\d+]/g, "")}`, style: "secondary" } : { label: w.nav.contact, href: "#contact", style: "secondary" }],
       };
     case "stats":
       return { items: w.stats.map(([value, label]) => ({ value, label })) };
     case "about":
-      return { ...w.about, images: [pic(look === "grand" ? 5 : 2)], ctas: [] };
+      return { ...w.about, images: drawn ? [] : [pic(look === "grand" ? 5 : 2)], ctas: [] };
     case "cardGrid": {
       const g = groups(k.classes);
       return {
         title: w.teach.title,
-        cards: g.length > 0 ? g.map((c, i) => ({ ...w.teach.card(c), imageUrl: PIC(([2, 4, 5, 3] as const)[i % 4]!) })) : w.teach.blank.map((title) => ({ title, description: "" })),
+        cards: g.length > 0 ? g.map((c, i) => ({ ...w.teach.card(c), imageUrl: drawn ? "" : PIC(([2, 4, 5, 3] as const)[i % 4]!) })) : w.teach.blank.map((title) => ({ title, description: "" })),
       };
     }
     case "message":
-      return { ...w.message, imageUrl: PIC(6) };
+      return { ...w.message, imageUrl: drawn ? "" : PIC(6) };
     case "faculty":
       return { title: w.faculty.title, members: [0, 1, 2, 3].map(() => ({ name: w.faculty.name, designation: w.faculty.role, qualification: "", imageUrl: "" })) };
     case "steps":
@@ -260,7 +265,9 @@ export function buildSite(template: SiteTemplate, facts: SiteFacts, name = facts
   const named = { ...facts, orgName: name.trim() || facts.orgName };
   const k = read(named);
   const w = template.language === "bn" ? wordsBn(k) : wordsEn(k);
-  const sections: SiteSection[] = template.sections.map((key) => {
+  // Its picture in the picker leaves out the photo wall, which would be sample pictures only.
+  const keys = template.sections.filter((key) => !(showcase && template.theme.look === "paper" && NEEDS_PHOTOS.includes(key)));
+  const sections: SiteSection[] = keys.map((key) => {
     const starter = sectionStarter(key, named, template.language, template.theme.look);
     const content = showcase ? unbracket(starter) : dropPrompts(key, starter);
     const hidden = !showcase && (NEEDS_PHOTOS.includes(key) || (key !== "contact" && hasPrompt(content)));

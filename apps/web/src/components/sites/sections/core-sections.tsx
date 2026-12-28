@@ -9,7 +9,7 @@ import { SiteImage } from "../site-image";
 
 // ── Hero ────────────────────────────────────────────────────────────────────
 
-const HERO_LAYOUT = { playful: "collage", classic: "cover", modern: "split", grand: "cover" } as const;
+const HERO_LAYOUT = { playful: "collage", classic: "cover", modern: "split", grand: "cover", paper: "split" } as const;
 
 export function HeroSectionView(props: SectionProps<HeroSection>) {
   const photos = (props.content.images ?? []).filter((p) => p.url);

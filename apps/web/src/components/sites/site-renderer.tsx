@@ -1,4 +1,4 @@
-import type { HeroSection, PublicSiteContent, SitePage, SiteSection } from "@repo/contracts";
+import type { HeroSection, NoticesSection, PublicSiteContent, SitePage, SiteSection } from "@repo/contracts";
 
 import { siteWords, type SiteCtx } from "./context";
 import { GrandFooter, GrandNav } from "./grand-chrome";
@@ -37,9 +37,12 @@ export function SiteRenderer({
   };
   const first = shown[0]?.section;
   const opensWithHero = first?.key === "hero";
-  const grand = site.look === "grand";
+  // The copybook look wears the grand look's menu, footer and page title in its own clothes.
+  const grand = site.look === "grand" || site.look === "paper";
   const hero = (opensWithHero ? first : content.sections.find((s) => s.key === "hero" && !s.hidden))?.content as HeroSection | undefined;
   const flat = { ...site, anchors: [...site.anchors] };
+  const pinned = site.look === "paper" ? shown.find(({ section }) => section.key === "notices")?.section : undefined;
+  if (pinned) site.notices = { items: (pinned.content as NoticesSection).items, href: `#${pinned.id ?? ""}` };
   return (
     <div style={themeStyle(content.theme)} data-look={site.look} lang={site.lang} className="site-root min-h-[100dvh]">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[70] focus:bg-[var(--site-primary)] focus:px-5 focus:py-2 focus:text-[var(--site-on-primary)]">
@@ -47,7 +50,7 @@ export function SiteRenderer({
       </a>
       <div id="top" />
       {grand ? (
-        <GrandNav chrome={content.chrome} nav={content.nav} cta={hero?.ctas?.[0]} site={flat} overlay={opensWithHero && heroIsPhoto(first.content as HeroSection)} />
+        <GrandNav chrome={content.chrome} nav={content.nav} cta={hero?.ctas?.[0]} site={flat} overlay={site.look === "grand" && opensWithHero && heroIsPhoto(first.content as HeroSection)} />
       ) : (
         <SiteNav chrome={content.chrome} nav={content.nav} site={flat} />
       )}
