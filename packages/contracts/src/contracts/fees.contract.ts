@@ -7,6 +7,7 @@ import {
   feeStructureLines,
   feeStructures,
   financialTransactions,
+  financialTransactionTypeEnum,
   feeLinePeriods,
   lateFeeRules,
   openingBalances,
@@ -1506,9 +1507,15 @@ export const feeReceiptSearchInputSchema = feeDashboardInputSchema.extend({
   /** `undone` is bounced, reversed and cancelled together. */
   status: z.enum(["all", "pending", "cleared", "undone"]).default("all"),
   mode: feePaymentModeSchema.optional(),
+  /** Any of these ways of paying, for a filter that takes several. */
+  modes: z.array(feePaymentModeSchema).max(10).optional(),
   search: z.string().trim().max(100).optional(),
   page: z.number().int().min(1).default(1),
+  /** The page to load, for a list that keeps scrolling. Wins over `page`. */
+  cursor: z.number().int().min(1).nullish(),
   pageSize: z.number().int().min(5).max(100).default(25),
+  /** Adds `byDay`, for a list that heads each day with its own total. */
+  days: z.boolean().optional(),
 });
 export type FeeReceiptSearchInput = z.infer<typeof feeReceiptSearchInputSchema>;
 
@@ -1549,6 +1556,21 @@ export const feeReceiptSearchSchema = z.object({
   pendingAmount: z.string(),
   refunded: z.string(),
   byMode: z.array(z.object({ mode: z.string(), amount: z.string(), receipts: z.number().int() })),
+  /**
+   * Each day's money by way of paying, before the status tab and before
+   * refunds; empty unless `days` was asked for. `lateFees` is the part of
+   * `cleared` that is late fees.
+   */
+  byDay: z.array(
+    z.object({
+      date: z.string(),
+      mode: z.string(),
+      cleared: z.string(),
+      lateFees: z.string(),
+      pending: z.string(),
+      undone: z.string(),
+    }),
+  ),
 });
 export type FeeReceiptSearch = z.infer<typeof feeReceiptSearchSchema>;
 
@@ -1558,8 +1580,16 @@ export const feeLedgerSearchInputSchema = feeDashboardInputSchema.extend({
   to: isoDate.optional(),
   /** `cash` is money that came in or went out; `adjust` is the rest. */
   kind: z.enum(["all", "cash", "adjust"]).default("all"),
+  /** Only these entry types. The totals count the same entries. */
+  types: z.array(z.enum(financialTransactionTypeEnum.enumValues)).max(20).optional(),
+  /** One student's entries. */
+  studentId: z.uuid().optional(),
+  /** Adds `dayTypes`, for a list of days that open one at a time. */
+  days: z.boolean().optional(),
   search: z.string().trim().max(100).optional(),
   page: z.number().int().min(1).default(1),
+  /** The page to load, for a list that keeps scrolling. Wins over `page`. */
+  cursor: z.number().int().min(1).nullish(),
   pageSize: z.number().int().min(5).max(200).default(50),
 });
 export type FeeLedgerSearchInput = z.infer<typeof feeLedgerSearchInputSchema>;
@@ -1575,6 +1605,8 @@ export const feeLedgerSearchSchema = z.object({
       direction: z.enum(["credit", "debit"]),
       amount: z.string(),
       receiptNumber: z.string().nullable(),
+      /** The payment behind `receiptNumber`, so a row can open it. */
+      paymentId: z.uuid().nullable(),
       description: z.string().nullable(),
       feeHeadName: z.string().nullable(),
       studentId: z.uuid().nullable(),
@@ -1590,6 +1622,17 @@ export const feeLedgerSearchSchema = z.object({
   /** Non-cash rows by type: what changed what's owed without money moving. */
   adjustments: z.array(z.object({ type: z.string(), direction: z.enum(["credit", "debit"]), amount: z.string(), rows: z.number().int() })),
   byDay: z.array(z.object({ date: z.string(), moneyIn: z.string(), moneyOut: z.string() })),
+  /** Each day's entries by type, after the kind filter; empty unless `days` was asked for. Newest day first. */
+  dayTypes: z.array(
+    z.object({
+      date: z.string(),
+      type: z.string(),
+      cashEffect: ledgerCashEffectSchema,
+      direction: z.enum(["credit", "debit"]),
+      amount: z.string(),
+      rows: z.number().int(),
+    }),
+  ),
 });
 export type FeeLedgerSearch = z.infer<typeof feeLedgerSearchSchema>;
 

@@ -383,8 +383,8 @@ async function screenBreaks(w: World): Promise<string[]> {
   const [desk, overview, receipts, ledger, list] = await Promise.all([
     feesDashboardService.desk([w.scope], input, true),
     feesDashboardService.overview([w.scope], input, true),
-    feesDashboardService.receipts([w.scope], { ...input, status: "all", page: 1, pageSize: 50 }, true),
-    feesDashboardService.ledger([w.scope], { ...input, kind: "all", page: 1, pageSize: 50 }, true),
+    feesDashboardService.receipts([w.scope], { ...input, status: "all", page: 1, pageSize: 50, days: true }, true),
+    feesDashboardService.ledger([w.scope], { ...input, kind: "all", page: 1, pageSize: 50, days: true }, true),
     feesDashboardService.list([w.scope], { ...input, show: "all", sort: "name", page: 1, pageSize: 50, view: "list" }, true),
   ]);
   if (!desk || !overview || !receipts || !ledger || !list) throw new Error("a screen found no session");
@@ -424,6 +424,28 @@ async function screenBreaks(w: World): Promise<string[]> {
   const standingRefunds = refunds.filter((x) => payments.some((p) => p.id === x.originalPaymentId && standing(p)));
   eqs("Receipts refunded", c(receipts.refunded), sum(standingRefunds, (x) => c(x.refundAmount)));
   eqs("Ledger net cash", c(ledger.moneyIn) - c(ledger.moneyOut), taken - sum(standingRefunds, (x) => c(x.refundAmount)));
+
+  // The phone's Payments and Ledger head each day with its own total.
+  const whole = (p: (typeof payments)[number]) => c(p.amount) + c(p.lateFeeAmount);
+  const cleared = payments.filter((p) => p.paymentStatus === "cleared");
+  eqs("Payment days cleared", total(receipts.byDay, "cleared"), sum(cleared, whole));
+  eqs("Payment days late fees", total(receipts.byDay, "lateFees"), sum(cleared, (p) => c(p.lateFeeAmount)));
+  eqs("Payment days pending", total(receipts.byDay, "pending"), sum(payments.filter((p) => p.paymentStatus === "pending"), whole));
+  eqs("Payment days undone", total(receipts.byDay, "undone"), sum(payments.filter((p) => !standing(p)), whole));
+  const entries = await db.select().from(financialTransactions).where(and(eq(financialTransactions.schoolId, w.schoolId), eq(financialTransactions.academicYearId, w.yearId)));
+  const way = (effect: string) => total(ledger.dayTypes.filter((x) => x.cashEffect === effect), "amount");
+  eqs("Ledger days in", way("in"), c(ledger.moneyIn));
+  eqs("Ledger days out", way("out"), c(ledger.moneyOut));
+  eqs("Ledger days in all", total(ledger.dayTypes, "amount"), sum(entries, (x) => c(x.amount)));
+  eqs("Ledger day entries", sum(ledger.dayTypes, (x) => x.rows), entries.length);
+  const kinds = ["fee_payment", "waiver_applied"] as const;
+  const some = await feesDashboardService.ledger([w.scope], { ...input, kind: "all", page: 1, pageSize: 200, types: [...kinds], studentId: w.kids[0]!.id }, true);
+  const wanted = entries.filter((x) => x.studentId === w.kids[0]!.id && kinds.some((k) => k === x.transactionType));
+  eqs("Ledger one student, two types", some?.total ?? -1, wanted.length);
+  const paymentIds = new Map(payments.map((p) => [p.receiptNumber, p.id]));
+  for (const row of some?.rows ?? []) {
+    if (row.receiptNumber && row.paymentId !== paymentIds.get(row.receiptNumber)) out.push(`Ledger row ${row.receiptNumber} opens the wrong payment`);
+  }
 
   for (const [k, kid] of w.kids.entries()) {
     const mine = live.filter((d) => d.studentId === kid.id);

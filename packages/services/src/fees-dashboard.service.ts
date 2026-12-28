@@ -489,6 +489,7 @@ export class FeesDashboardService {
       input.from ? sql`${feePayments.paymentDate} >= ${input.from}` : undefined,
       input.to ? sql`${feePayments.paymentDate} <= ${input.to}` : undefined,
       input.mode ? eq(feePayments.paymentMode, input.mode) : undefined,
+      input.modes?.length ? inArray(feePayments.paymentMode, input.modes) : undefined,
       like
         ? or(
             ilike(feePayments.receiptNumber, like),
@@ -513,7 +514,7 @@ export class FeesDashboardService {
       eq(studentEnrollments.academicYearId, feePayments.academicYearId),
     );
 
-    const [[counts], modeRows, rows] = await Promise.all([
+    const [[counts], modeRows, dayRows, rows] = await Promise.all([
       db
         .select({
           all: sql<number>`count(*)::int`,
@@ -537,6 +538,22 @@ export class FeesDashboardService {
         .where(and(base, COUNTED))
         .groupBy(feePayments.paymentMode)
         .orderBy(desc(sql`sum(${feePayments.totalAmount})`)),
+      input.days
+        ? db
+            .select({
+              date: feePayments.paymentDate,
+              mode: feePayments.paymentMode,
+              cleared: sql<string>`coalesce(sum(${feePayments.totalAmount}) filter (where ${feePayments.paymentStatus} = 'cleared'), 0)::text`,
+              lateFees: sql<string>`coalesce(sum(${feePayments.lateFeeAmount}) filter (where ${feePayments.paymentStatus} = 'cleared'), 0)::text`,
+              pending: sql<string>`coalesce(sum(${feePayments.totalAmount}) filter (where ${feePayments.paymentStatus} = 'pending'), 0)::text`,
+              undone: sql<string>`coalesce(sum(${feePayments.totalAmount}) filter (where ${UNDONE}), 0)::text`,
+            })
+            .from(feePayments)
+            .innerJoin(students, eq(students.id, feePayments.studentId))
+            .where(base)
+            .groupBy(feePayments.paymentDate, feePayments.paymentMode)
+            .orderBy(desc(feePayments.paymentDate))
+        : [],
       db
         .select({
           id: feePayments.id,
@@ -572,7 +589,7 @@ export class FeesDashboardService {
         .where(and(base, statusWhere))
         .orderBy(desc(feePayments.paymentDate), desc(feePayments.createdAt))
         .limit(input.pageSize)
-        .offset((input.page - 1) * input.pageSize),
+        .offset(((input.cursor ?? input.page) - 1) * input.pageSize),
     ]);
 
     const ids = rows.map((row) => row.id);
@@ -654,6 +671,14 @@ export class FeesDashboardService {
       pendingAmount: normal(tabs.pendingAmount),
       refunded: normal(refundTotal?.total),
       byMode: modeRows.map((row) => ({ mode: row.mode, amount: normal(row.amount), receipts: row.receipts })),
+      byDay: dayRows.map((row) => ({
+        date: String(row.date),
+        mode: row.mode,
+        cleared: normal(row.cleared),
+        lateFees: normal(row.lateFees),
+        pending: normal(row.pending),
+        undone: normal(row.undone),
+      })),
     };
   }
 
@@ -674,6 +699,8 @@ export class FeesDashboardService {
       ledgerScope,
       input.from ? sql`${financialTransactions.transactionDate} >= ${input.from}` : undefined,
       input.to ? sql`${financialTransactions.transactionDate} <= ${input.to}` : undefined,
+      input.studentId ? eq(financialTransactions.studentId, input.studentId) : undefined,
+      input.types?.length ? inArray(financialTransactions.transactionType, input.types) : undefined,
       like
         ? or(
             ilike(financialTransactions.receiptNumber, like),
@@ -691,7 +718,7 @@ export class FeesDashboardService {
     const IN = sql`not ${NON_CASH} and ${financialTransactions.direction} = 'credit'`;
     const OUT = sql`not ${NON_CASH} and ${financialTransactions.direction} = 'debit'`;
 
-    const [[sums], adjustRows, dayRows, [count], rows] = await Promise.all([
+    const [[sums], adjustRows, dayRows, dayTypeRows, [count], rows] = await Promise.all([
       db
         .select({
           moneyIn: sql<string>`coalesce(sum(${financialTransactions.amount}) filter (where ${IN}), 0)::text`,
@@ -722,6 +749,21 @@ export class FeesDashboardService {
         .where(and(base, sql`not ${NON_CASH}`))
         .groupBy(financialTransactions.transactionDate)
         .orderBy(asc(financialTransactions.transactionDate)),
+      input.days
+        ? db
+            .select({
+              date: financialTransactions.transactionDate,
+              type: financialTransactions.transactionType,
+              direction: financialTransactions.direction,
+              amount: sql<string>`coalesce(sum(${financialTransactions.amount}), 0)::text`,
+              rows: sql<number>`count(*)::int`,
+            })
+            .from(financialTransactions)
+            .leftJoin(students, eq(students.id, financialTransactions.studentId))
+            .where(and(base, kindWhere))
+            .groupBy(financialTransactions.transactionDate, financialTransactions.transactionType, financialTransactions.direction)
+            .orderBy(desc(financialTransactions.transactionDate), asc(financialTransactions.transactionType))
+        : [],
       db
         .select({ n: sql<number>`count(*)::int` })
         .from(financialTransactions)
@@ -754,20 +796,38 @@ export class FeesDashboardService {
         .where(and(base, kindWhere))
         .orderBy(desc(financialTransactions.transactionDate), desc(financialTransactions.createdAt))
         .limit(input.pageSize)
-        .offset((input.page - 1) * input.pageSize),
+        .offset(((input.cursor ?? input.page) - 1) * input.pageSize),
     ]);
 
+    const receiptNumbers = [...new Set(rows.flatMap((row) => row.receiptNumber ?? []))];
+    const payments = receiptNumbers.length
+      ? await db
+          .select({ id: feePayments.id, receiptNumber: feePayments.receiptNumber })
+          .from(feePayments)
+          .where(
+            and(
+              eq(feePayments.academicYearId, session.id),
+              scopeWhere(scopes.map(atSchoolLevel), PAYMENT_SCOPE),
+              inArray(feePayments.receiptNumber, receiptNumbers),
+            ),
+          )
+      : [];
+    const paymentOf = new Map(payments.map((row) => [row.receiptNumber, row.id]));
+
     const nonCash = new Set(["opening_balance", "concession_applied", "waiver_applied"]);
+    const effect = (type: string, direction: "credit" | "debit") =>
+      nonCash.has(type) ? ("none" as const) : direction === "credit" ? ("in" as const) : ("out" as const);
     return {
       rows: rows.map((row) => ({
         id: row.id,
         date: String(row.date),
         createdAt: row.createdAt,
         type: row.type,
-        cashEffect: nonCash.has(row.type) ? "none" : row.direction === "credit" ? "in" : "out",
+        cashEffect: effect(row.type, row.direction),
         direction: row.direction,
         amount: normal(row.amount),
         receiptNumber: row.receiptNumber,
+        paymentId: row.receiptNumber ? (paymentOf.get(row.receiptNumber) ?? null) : null,
         description: row.description,
         feeHeadName: row.feeHeadName,
         studentId: row.studentId,
@@ -780,9 +840,16 @@ export class FeesDashboardService {
       moneyOut: normal(sums?.moneyOut),
       adjustments: adjustRows.map((row) => ({ type: row.type, direction: row.direction, amount: normal(row.amount), rows: row.rows })),
       byDay: dayRows.map((row) => ({ date: String(row.date), moneyIn: normal(row.moneyIn), moneyOut: normal(row.moneyOut) })),
+      dayTypes: dayTypeRows.map((row) => ({
+        date: String(row.date),
+        type: row.type,
+        cashEffect: effect(row.type, row.direction),
+        direction: row.direction,
+        amount: normal(row.amount),
+        rows: row.rows,
+      })),
     };
   }
-
 
   /** The web Fee setup desk's extra read (see `feeSetupDeskSchema`). */
   async setupDesk(scope: DataScope, academicYearId: string): Promise<FeeSetupDesk> {
