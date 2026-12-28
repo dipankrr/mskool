@@ -131,6 +131,7 @@ export function StaffHomeScreen() {
               .join(", ") + (gapsSections.length > 3 ? ` +${gapsSections.length - 3}` : ""),
           }
         : null,
+      notices: d.notices.data ? { ...d.notices.data, all: d.can.approveNotices } : null,
       markingRequests: d.markers.data?.requests.map((r) => `${r.staffName}, ${r.className} ${r.sectionName}`) ?? [],
       needSection: d.can.placeStudents ? (d.roster.data?.attention.noSection ?? null) : null,
     }),
@@ -182,6 +183,7 @@ export function StaffHomeScreen() {
     if (d.homework.isFetched) void d.homework.refetch();
     if (d.fees.isFetched) void d.fees.refetch();
     if (d.markers.isFetched) void d.markers.refetch();
+    if (d.notices.isFetched) void d.notices.refetch();
     if (d.timetable.isFetched) void d.timetable.refetch();
     void utils.timetable.coverDay.invalidate();
     void utils.timetable.covers.invalidate();

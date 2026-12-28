@@ -7,6 +7,7 @@ import { AppIcon, type AppIconName } from "../../components/app-icon";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
 import { formatMoney } from "../../lib/money";
+import { noticesCopy } from "../../lib/notices-copy";
 import { colors, type Area } from "../../theme/brand-admin";
 import { fontFamily, fontSize, radius, spacing } from "../../theme/tokens";
 import { percent, sectionShort, shortMoney, showWaitingTags, type Urgency, type WaitingItem } from "./home-logic";
@@ -37,6 +38,8 @@ export function buildWaiting(input: {
   /** "Rahul Das, Class 6 B" for each teacher asking to mark a class (ADR-105). */
   markingRequests?: string[];
   needSection: number | null;
+  /** `all`: looks after everyone's notices, not only their own. */
+  notices?: { toApprove: number; needAnswer: number; all: boolean } | null;
 }): Waiting[] {
   const out: Waiting[] = [];
   const asking = input.markingRequests ?? [];
@@ -50,6 +53,30 @@ export function buildWaiting(input: {
       title: c.markingRequests(asking.length),
       meta: asking.length > 1 ? `${asking[0]} +${asking.length - 1}` : asking[0]!,
       onPress: () => go("/attendance/manage/who-marks"),
+    });
+  }
+  if (input.notices && input.notices.toApprove > 0) {
+    out.push({
+      key: "notices-approve",
+      kind: "admin",
+      urgency: 0 as Urgency,
+      icon: "notice",
+      area: "calendar",
+      title: noticesCopy.home.approve(input.notices.toApprove),
+      meta: noticesCopy.home.approveMeta,
+      onPress: () => go("/notices?view=to_approve"),
+    });
+  }
+  if (input.notices && input.notices.needAnswer > 0) {
+    out.push({
+      key: "notices-answer",
+      kind: "admin",
+      urgency: 1 as Urgency,
+      icon: "comments",
+      area: "calendar",
+      title: noticesCopy.home.answer(input.notices.needAnswer),
+      meta: input.notices.all ? noticesCopy.home.answerMetaAll : noticesCopy.home.answerMeta,
+      onPress: () => go("/notices?view=need_answer"),
     });
   }
   if (input.chequesPending && input.chequesPending.count > 0) {

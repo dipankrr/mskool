@@ -47,7 +47,7 @@ export const SECTIONS: { id: Exclude<SectionId, "me">; title: string; sum: strin
   { id: "print", title: "Print designs", sum: "Report cards, ID cards", icon: "print" },
   { id: "staff", title: "Staff & check-in", sum: "Roles, leave, phone check-in", icon: "shield" },
   { id: "payroll", title: "Payroll", sum: "Salary due day and how it's counted", icon: "wallet" },
-  { id: "notif", title: "Notifications & website", sum: "What goes out, the website", icon: "bell" },
+  { id: "notif", title: "Notifications & website", sum: "What goes out, notices, the website", icon: "bell" },
 ];
 
 export const ME_TITLE = "My account";
@@ -102,6 +102,7 @@ export const INDEX: IndexRow[] = [
   { id: "basis", section: "payroll", label: "Count a month as", words: "days 30 26 basis" },
   { id: "unpaid", section: "payroll", label: "Unpaid days from", words: "unpaid absent deduction" },
   { id: "salaries", section: "payroll", label: "Salaries", words: "salary amount" },
+  { id: "noticeApproval", section: "notif", label: "Check teachers' notices first", group: "Notices", words: "notice approval approve announcement check" },
   { id: "which", section: "notif", label: "What goes out", group: "Notifications", words: "notification push message turn off" },
   { id: "bangla", section: "notif", label: "Bangla dates in messages", group: "Notifications", words: "bangla bengali date" },
   { id: "wording", section: "notif", label: "Message wording", group: "Notifications", words: "template wording text" },

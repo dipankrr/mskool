@@ -1,4 +1,5 @@
 import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useRef } from "react";
 import type { ReactNode } from "react";
 
 import { colors } from "../theme/brand-admin";
@@ -26,6 +27,7 @@ export function FormSheet({
   children,
   scroll,
   footer,
+  openAtEnd = false,
   testIDPrefix,
 }: {
   /**
@@ -44,8 +46,11 @@ export function FormSheet({
   scroll?: ReactNode;
   /** The save action row; rendered pinned at the sheet's bottom. */
   footer: ReactNode;
+  /** A conversation: opens on its newest message, and stays there as more come. */
+  openAtEnd?: boolean;
   testIDPrefix: string;
 }) {
+  const body = useRef<ScrollView>(null);
   return (
     <Modal
       visible={visible}
@@ -81,6 +86,8 @@ export function FormSheet({
             </Pressable>
           </View>
           <ScrollView
+            ref={body}
+            onContentSizeChange={openAtEnd ? () => body.current?.scrollToEnd({ animated: false }) : undefined}
             style={styles.body}
             contentContainerStyle={styles.bodyContent}
             keyboardShouldPersistTaps="handled"

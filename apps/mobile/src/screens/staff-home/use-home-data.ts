@@ -42,6 +42,7 @@ export function useHomeData({ allBranches }: { allBranches: boolean }) {
     readExams: has("exam:read"),
     publishResults: hasAny("report_card:publish", "marks:publish"),
     changeTimetable: has("timetable:update"),
+    approveNotices: has("announcement:publish"),
   };
 
   const mine = trpc.assignment.mine.useQuery(
@@ -99,6 +100,11 @@ export function useHomeData({ allBranches }: { allBranches: boolean }) {
     { enabled: branchReady && has("timetable:read"), staleTime: 5 * 60_000, retry: false },
   );
 
+  const notices = trpc.notice.counts.useQuery(
+    { organizationId: orgId, schoolId: branch },
+    { enabled: branchReady && has("announcement:read"), staleTime: 60_000, retry: false },
+  );
+
   const org = trpc.home.org.useQuery(
     { organizationId: orgId, date: today },
     { enabled: Boolean(organizationId) && allBranches, staleTime: 120_000, retry: false },
@@ -121,6 +127,7 @@ export function useHomeData({ allBranches }: { allBranches: boolean }) {
     staff,
     org,
     markers,
+    notices,
     timetable,
     yearId,
   };

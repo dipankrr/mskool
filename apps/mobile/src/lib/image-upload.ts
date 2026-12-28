@@ -55,7 +55,7 @@ export class UploadFailedError extends Error {
 }
 
 /** Sends the prepared file to its upload link, with exactly the signed headers. */
-export async function putToUploadLink(ticket: UploadTicket, image: PreparedImage): Promise<void> {
+export async function putToUploadLink(ticket: UploadTicket, image: Pick<PreparedImage, "uri">): Promise<void> {
   let response: Response;
   try {
     const { body } = await openLocalFile(image.uri);
