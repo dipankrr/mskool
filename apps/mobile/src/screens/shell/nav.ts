@@ -47,6 +47,9 @@ const CREATE = { create: "1" } as const;
 
 const printDoc = (doc: string): Href => ({ pathname: "/print", params: { doc } });
 
+/** One section of Settings (ADR-098), listed beside the work it changes. */
+const settings = (section: string): Href => `/settings/${section}` as Href;
+
 type SubDraft = NavSub & { can: boolean };
 type ItemDraft = Omit<NavItem, "subs"> & { can: boolean; subs?: SubDraft[] };
 
@@ -94,6 +97,7 @@ export function buildNav(has: Has, mine: Mine = {}): NavGroup[] {
             { key: "students-photos", label: n.bulkPhotos, href: "/students/photos", can: canPhotos },
             { key: "students-photo-day", label: n.photoDay, href: "/students/photo-day", can: canPhotos },
             { key: "students-admission-numbers", label: n.admissionNumbers, href: "/students/admission-numbers", can: has("school_settings:update") },
+            { key: "students-settings", label: n.studentSettings, href: settings("students"), can: has("school_settings:update") && has("school:read") },
             { key: "students-slips", label: n.admissionSlips, href: printDoc("slip"), can: canSlips },
             { key: "students-id-cards", label: n.idCards, href: printDoc("id"), can: canIdCards },
             // Per student: the roster is where one is picked.
@@ -114,6 +118,8 @@ export function buildNav(has: Has, mine: Mine = {}): NavGroup[] {
             // Periods and policy are per section: the hub is where one is picked.
             { key: "attendance-periods", label: n.attendancePeriods, href: "/attendance/manage", can: canAttendanceSetup },
             { key: "attendance-policy", label: n.attendancePolicy, href: "/attendance/manage", can: canAttendanceSetup },
+            { key: "attendance-calendar-setup", label: n.calendarSetup, href: "/attendance/manage/calendar-setup", action: true, can: canAttendanceSetup },
+            { key: "attendance-settings", label: n.attendanceSettings, href: settings("attendance"), can: canAttendanceSetup && has("attendance:read") },
           ],
         },
         {
@@ -147,6 +153,7 @@ export function buildNav(has: Has, mine: Mine = {}): NavGroup[] {
           can: any("fee_report:read", "student_fee_assignment:read"),
           subs: [
             { key: "fees-desk", label: n.feesOverview, href: "/fees", tab: true, can: true },
+            { key: "fees-dues", label: n.whoOwes, href: { pathname: "/fees/collect", params: { mode: "browse" } }, can: has("fee_report:read") },
             { key: "fees-collect", label: n.collect, href: "/fees/collect", action: true, can: has("fee_payment:create") },
             { key: "fees-payments", label: n.payments, href: "/fees/payments", can: has("fee_payment:read") },
             { key: "fees-ledger", label: n.ledger, href: "/fees/ledger", can: has("fee_report:read") },
@@ -158,6 +165,7 @@ export function buildNav(has: Has, mine: Mine = {}): NavGroup[] {
             { key: "fees-structures", label: n.feeStructures, href: "/fees/setup/structures", can: canFeeSetup },
             { key: "fees-services", label: n.feeServices, href: "/fees/setup/services", can: canFeeSetup },
             { key: "fees-previous-dues", label: n.previousDues, href: "/fees/setup/previous-dues", can: canFeeSetup },
+            { key: "fees-settings", label: n.feeSettings, href: settings("fees"), can: canFeeSetup },
             {
               key: "fees-add-head",
               label: n.addFeeHead,
@@ -241,6 +249,7 @@ export function buildNav(has: Has, mine: Mine = {}): NavGroup[] {
             { key: "exams-report-cards", label: n.reportCards, href: printDoc("report"), can: canReportCards },
             { key: "exams-student-subjects", label: "Student subjects", href: "/exams/setup/student-subjects", can: canExamSetup },
             { key: "exams-setup", label: n.examSetup, href: "/exams/setup", can: canExamSetup },
+            { key: "exams-settings", label: n.examSettings, href: settings("exams"), can: canExamSetup },
             { key: "exams-scales", label: n.gradingScales, href: "/exams/setup/grading-scales", can: canExamSetup },
             { key: "exams-pass-criteria", label: n.passCriteria, href: "/exams/setup/pass-criteria", can: canExamSetup },
             { key: "exams-add-criteria", label: n.addPassCriteria, href: "/exams/setup/pass-criteria", action: true, can: has("exam:create") },
@@ -312,6 +321,9 @@ export function buildNav(has: Has, mine: Mine = {}): NavGroup[] {
             { key: "staff-days-leave", label: n.staffLeaveList, href: "/staff-days/leave", can: true },
             { key: "staff-days-calendar", label: n.staffCalendar, href: "/staff-days/calendar", can: true },
             { key: "staff-days-settings", label: n.staffAttendanceSettings, href: "/staff-days/settings", can: has("staff_attendance:manage") },
+            { key: "staff-days-check-in", label: n.staffCheckIn, href: "/staff-days/check-in", can: has("staff_attendance:manage") },
+            { key: "staff-days-leave-type", label: n.addLeaveType, href: "/staff-days/leave-type", action: true, can: has("staff_attendance:manage") },
+            { key: "staff-days-taken", label: n.leaveTaken, href: "/staff-days/taken", can: has("staff_attendance:manage") },
           ],
         },
         {
@@ -321,11 +333,25 @@ export function buildNav(has: Has, mine: Mine = {}): NavGroup[] {
           can: has("payroll:read"),
           subs: [
             { key: "payroll-month", label: n.payrollMonth, href: "/payroll", can: true },
+            { key: "payroll-pay", label: n.payrollPay, href: "/payroll/pay", action: true, can: has("payroll:pay") },
             { key: "payroll-due", label: n.payrollDue, href: "/payroll/due", can: true },
             { key: "payroll-ledger", label: n.payrollLedger, href: "/payroll/ledger", can: true },
+            { key: "payroll-year", label: n.payrollYear, href: "/payroll/year", can: true },
             { key: "payroll-salaries", label: n.payrollSalaries, href: "/payroll/salaries", can: true },
             { key: "payroll-advances", label: n.payrollAdvances, href: "/payroll/advances", can: true },
+            { key: "payroll-give-advance", label: n.giveAdvance, href: "/payroll/advance-form", action: true, can: has("payroll:manage") },
+            { key: "payroll-old-due", label: n.addOldDue, href: "/payroll/old-due", action: true, can: has("payroll:manage") },
             { key: "payroll-settings", label: n.payrollSettings, href: "/payroll/settings", can: has("payroll:manage") },
+          ],
+        },
+        {
+          key: "messages",
+          label: n.messages,
+          icon: "message",
+          can: any("school_settings:update", "public_site:read"),
+          subs: [
+            { key: "messages-out", label: n.whatGoesOut, href: "/settings/notifications" as Href, can: has("school_settings:update") },
+            { key: "messages-settings", label: n.messageSettings, href: settings("notif"), can: true },
           ],
         },
         {
@@ -347,6 +373,7 @@ export function buildNav(has: Has, mine: Mine = {}): NavGroup[] {
           subs: [
             { key: "branches-all", label: n.allBranches, href: "/branches", can: true },
             { key: "branches-add", label: n.addBranch, href: "/branch-form", action: true, can: has("school:create") },
+            { key: "branches-settings", label: n.schoolSettings, href: settings("school"), can: true },
           ],
         },
         {
