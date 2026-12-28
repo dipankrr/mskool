@@ -36,3 +36,6 @@ playwright-report/
 
 # site media lives in the object store (ADR-042); local copies are seed input only
 apps/web/public/sites/
+
+# the test school made by scripts/walk-school.ts
+apps/api/.walk-school.json

@@ -5030,3 +5030,8 @@ can use the same rules later; it is not built.
 
 **Consequences.** The sign-in rules and routes of
 ADR-097 are unchanged.
+
+**Later (2026-12-28).** `portalFees.summary` also sends `totals.lateFeeNow`: today's late fee on the open
+late dues, priced by the counter's own `quotePayment`. Before it, the app asked for less than the office did.
+The account row shows the phone number the login uses: a login is named after the first child, which read
+wrong to a parent.
