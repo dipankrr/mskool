@@ -6,7 +6,7 @@ import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 
 import { env } from "../env";
-import { forgetHome } from "../family/lib/saved-home";
+import { forgetStart } from "./saved-start";
 import { copy } from "./copy";
 import { clearLoginChoice } from "./login-choice";
 import { notifyPushChange, unregisterThisPhone } from "./push";
@@ -101,6 +101,19 @@ export const authClient = createAuthClient({
   },
 });
 
+/**
+ * False only when this phone certainly holds no live sign-in. A browser can't
+ * tell (its cookie is httpOnly), nor can a phone whose storage won't read.
+ */
+export function mayHaveSession(): boolean {
+  if (isWeb) return true;
+  try {
+    return authClient.getCookie() !== "";
+  } catch {
+    return true;
+  }
+}
+
 /** Staff sign-in: email + password (better-auth's emailAndPassword core). */
 export async function login(email: string, password: string) {
   const result = await withTimeout((signal) =>
@@ -163,7 +176,7 @@ export async function logout() {
   }
   await queryClient.cancelQueries();
   queryClient.clear();
-  await forgetHome();
+  await forgetStart();
   // A signed-out phone may be handed to someone else: start at the welcome screen.
   await clearLoginChoice();
   return result;
@@ -194,7 +207,7 @@ export async function discardDeadSession() {
   }
   await queryClient.cancelQueries();
   queryClient.clear();
-  await forgetHome();
+  await forgetStart();
   authClient.$store.notify("$sessionSignal");
 }
 

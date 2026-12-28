@@ -242,7 +242,7 @@ only server.
 
 **Provider tree** (root `_layout.tsx`, outside-in): theme provider →
 `QueryClientProvider` → session/auth provider with the hydration gate
-(splash until session + `me.get` resolve — no route decision on unhydrated
+(splash, then the waiting screen, until session + `me.get` resolve from the phone's own copy or the server, ADR-121 — no route decision on unhydrated
 state, which is what flashes the wrong shell on cold start) →
 active-context provider → route guards → shell layouts. Use Expo Router's
 protected-route mechanism when supported by the pinned SDK to guard the staff

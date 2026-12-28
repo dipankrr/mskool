@@ -19,6 +19,12 @@ const common = {
 
 export const copy = {
   common,
+  /** The waiting screen at launch, before we know who is signed in. */
+  boot: {
+    connecting: "Connecting to your school…",
+    slow: "This is taking longer than usual.",
+    errorTitle: "Can't open mskool right now",
+  },
   /** Only in a browser, where a PDF comes out of the print window. */
   browserPdf: {
     title: "Save it as a PDF",

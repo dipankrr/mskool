@@ -1,7 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import type { AppStateStatus } from "react-native";
-import { Stack } from "expo-router";
+import { Stack, usePathname } from "expo-router";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
@@ -13,6 +13,7 @@ import { useSessionBoundary } from "../hooks/use-session-boundary";
 import { useMe } from "../hooks/use-me";
 import { usePush } from "../hooks/use-push";
 import { colors } from "../theme/brand-admin";
+import { BootScreen } from "../screens/shell/boot-screen";
 import { initCrashReporting, setCrashUser, withCrashReporting } from "../lib/crash";
 import "../theme/web.css";
 
@@ -34,17 +35,31 @@ const FONTS = {
   "Caveat-Bold": require("../../assets/fonts/Caveat-Bold.ttf"),
 } as const;
 
+/** How long the still splash may stay before the waiting screen takes over. */
+const SPLASH_MS = 700;
+
 /**
  * Provider tree, outside-in: tRPC/QueryClient → active-context → session
- * boundary → routes. The hydration gate lives here (splash until session +
- * `me.get` settle) so no route ever decides on unhydrated state — deciding
+ * boundary → routes. The hydration gate lives here (splash, then the
+ * waiting screen, until session + `me.get` settle, from the phone's own copy
+ * or the server) so no route ever decides on unhydrated state — deciding
  * early is what flashes the wrong shell on cold start. Route guards are
  * navigation behavior, not a security boundary: the API authorizes every
  * request server-side.
  */
 function Shell() {
   const { clear } = useActiveContext();
-  const { session, sessionPending, isFetched, mustChangePassword } = useMe();
+  const {
+    session,
+    sessionPending,
+    isFetched,
+    isStaff,
+    isFamily,
+    mustChangePassword,
+    refetch,
+    refetchSession,
+  } = useMe();
+  const pathname = usePathname();
   const utils = trpc.useUtils();
 
   useSessionBoundary(clear);
@@ -82,11 +97,22 @@ function Shell() {
   }, [utils]);
 
   const hydrated = !sessionPending && (!session || isFetched);
+  // The index route draws nothing before it sends you on, and a first Home
+  // takes a moment to draw: Bookie stays until that screen is there. Only a
+  // login the index keeps (no connection, no access) opens on the index.
+  const moving = pathname === "/" && (!session || mustChangePassword || isStaff || isFamily);
+  // Once open, never again: signing in later settles behind its own screens.
+  const [opened, setOpened] = useState(false);
+  if (hydrated && !moving && !opened) setOpened(true);
   useEffect(() => {
-    if (hydrated) {
-      void SplashScreen.hideAsync();
+    if (opened) {
+      const frame = requestAnimationFrame(() => void SplashScreen.hideAsync());
+      return () => cancelAnimationFrame(frame);
     }
-  }, [hydrated]);
+    // A quick open goes straight from the splash to the app.
+    const timer = setTimeout(() => void SplashScreen.hideAsync(), SPLASH_MS);
+    return () => clearTimeout(timer);
+  }, [opened]);
 
   return (
     <>
@@ -99,6 +125,9 @@ function Shell() {
           contentStyle: { backgroundColor: colors.canvas },
         }}
       />
+      {opened ? null : (
+        <BootScreen onRetry={() => void (session ? refetch() : refetchSession())} />
+      )}
     </>
   );
 }
