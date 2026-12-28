@@ -5058,3 +5058,30 @@ and shows it at once on the next open, then replaces it with the server's answer
 alone, never for staff, dropped at the end of the month (Home counts this month's days) and deleted on sign-out.
 Fees and the bell's count travel as their own requests (`ALONE` in `lib/trpc.tsx`), since a batch answers only
 when its slowest read is done; the fees tile holds its place until they land.
+
+## ADR-117 - The monthly fee report
+
+**Context.** The Overview answers "how are fees now". At a month's end the owner and the accountant ask what
+that month brought in and what was still owed, on paper, with figures that don't move afterwards.
+
+**Decision.** One read, `fees.dashboard.monthReport` (`fees-report.service.ts`), gives the web page, the phone
+screen, the A4 page and the Excel file, so they can't disagree. It is worked out from the receipts and dues each time;
+nothing is stored and there is no migration.
+
+- **Received is money in the month it moved.** A refund comes off on the day it was given. A receipt undone later comes
+  off in the month it was undone, not the month it was taken, so a finished month keeps its figure.
+- **A cheque counts once it clears**, in the month on its receipt. One waiting is shown apart; one that bounced before
+  clearing was never counted, and is listed as such.
+- **A month's fees use the fee month** (`FEE_MONTH`), after discounts, without let-off dues, at today's price.
+- **Owed is what was left on the month's last day**: dues up to that month and last session's balance. The page shows the sum:
+  owed at the start, plus the month's fees, less what was paid. A waiting cheque counts as paid here, as it does on the due.
+- **A refund comes off the newest due first**, because a refund isn't tied to a due.
+- **`fee_report:read`** opens it. A day's receipts also need `fee_payment:read`.
+
+**Limits.** A cheque marked cleared that later bounces leaves its month, because the clearing date isn't kept. The
+Overview's "collected this month" takes an undone receipt out of the month it was taken, so the two differ when an earlier
+month's receipt is undone. Payments dated before the session starts are in no month. A price change or a let-off
+made later does change past months' fees.
+
+**Checked.** `fees-report.integration.test.ts` is a story worked out by hand; `fees-school-fuzz` works the report out a
+second way for every month of random schools.

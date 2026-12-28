@@ -692,6 +692,7 @@ shell until those workflows are complete or explicitly deferred by the owner.
 | `/fees`, `/fees/setup`, `/fees/setup/[structureId]` | 5 | Fee setup, installments, concessions, subscription and late-fee workflows |
 | `/fees/dues`, `/fees/outstanding`, `/fees/matrix` | 5 | Mobile search/list/detail summaries; do not reproduce a wide matrix as a squeezed table |
 | `/fees/counter`, `/fees/collect`, `/fees/payments`, `/fees/payments/[paymentId]`, `/fees/ledger` | 5 | Counter collection, allocation review, receipt, reversal/bounce recovery and ledger inspection |
+| `/fees/report` | 5 | **Built 2026-12-28 (ADR-117)** as `/fees/report`: Received and Still owed tabs, a day's receipts, a class's students with a call button, print and share. Walked on the web build at 390 wide; device walk open. Excel stays on the web |
 | `/staff`, `/staff/[staffId]`, `/roles`, `/roles/[roleType]` | 6 | Staff record and login lifecycle, role assignment and permission editing with safeguards |
 | `/students/id-cards`, `/students/id-cards/[templateId]/design` | 6 | **Printing is built (2026-11-09, ADR-065):** a print icon on Students prints the list's cards as an exact PDF to print or share. **Designer stays web-only by owner decision (2026-11-09).** |
 | `/print/family-codes` | 6 | **Web only for now (ADR-100).** The phone sends codes one parent at a time from the Family app screen; printing a class from the phone's Print screen is a later slice. The phone's admission slip sheet does print a code (none / new / replace), with Print pinned under the choices. |
