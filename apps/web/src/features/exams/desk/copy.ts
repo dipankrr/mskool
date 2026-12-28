@@ -259,7 +259,7 @@ const examsCopyEn = {
     everyClass: "Every class",
     markingTitle: (subject: string) => `How ${subject} is marked`,
     markingAllTitle: (cls: string) => `Same marking for every paper of ${cls}`,
-    markingBody: "Each part is typed as its own column in marks entry. Weights decide how parts make the subject's score.",
+    markingBody: "Each part is typed as its own column in marks entry. Their marks add up to the subject's.",
     part: "Part",
     full: "Full marks",
     pass: "Pass marks",

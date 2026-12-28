@@ -307,11 +307,12 @@ export function PaperScreen() {
     () =>
       [...(data?.components ?? [])]
         .sort((a, b) => a.sequenceNumber - b.sequenceNumber)
-        .map((c) => ({
+        .map((c, _, all) => ({
           id: c.id,
           name: c.name,
           max: c.maxMarks,
-          pass: Number(c.passMarks),
+          // A paper of one part passes at the paper's pass mark, which the school may have typed itself.
+          pass: Number(all.length === 1 && data ? data.passMarks : c.passMarks),
         })),
     [data],
   );

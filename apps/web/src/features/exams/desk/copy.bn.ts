@@ -242,7 +242,7 @@ export const examsCopyBn: Translation<ExamsCopyEn> = {
     everyClass: "সব ক্লাস",
     markingTitle: (subject) => `${subject}-এ কীভাবে নম্বর`,
     markingAllTitle: (cls) => `${cls}-এর সব পেপারে একই নম্বর`,
-    markingBody: "নম্বর তোলার সময় প্রতিটা অংশ আলাদা কলাম। ওয়েট দিয়ে ঠিক হয় অংশগুলো মিলে বিষয়ের নম্বর কত।",
+    markingBody: "নম্বর তোলার সময় প্রতিটা অংশ আলাদা কলাম। অংশগুলোর নম্বর যোগ হয়ে বিষয়ের নম্বর হয়।",
     part: "অংশ",
     full: "পূর্ণমান",
     pass: "পাস মার্ক",
