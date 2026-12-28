@@ -2046,7 +2046,10 @@ export class FeesDashboardService {
       );
     if (!enrollment) return null;
 
-    const [record] = await db
+    const month = this.anchorMonth(session);
+    const monthEnd = endOfMonthOf(month);
+    // Each query is a round trip to the database, so what can run side by side does.
+    const recordRead = db
       .select({
         id: studentFeeAssignments.id,
         status: studentFeeAssignments.status,
@@ -2064,22 +2067,7 @@ export class FeesDashboardService {
         ),
       );
 
-    const structureChoices = record
-      ? []
-      : await db
-          .select({ id: feeStructures.id, name: feeStructures.name })
-          .from(feeStructures)
-          .where(
-            and(
-              eq(feeStructures.academicYearId, session.id),
-              eq(feeStructures.classId, enrollment.classId),
-              eq(feeStructures.isActive, true),
-              scopeWhere(scopes.map(atSchoolLevel), STRUCTURE_SCOPE),
-            ),
-          )
-          .orderBy(asc(feeStructures.name));
-
-    const dueRows = await db
+    const dueRead = db
       .select({ due: feeInstallments, feeHeadName: feeHeads.name })
       .from(feeInstallments)
       .innerJoin(feeHeads, eq(feeHeads.id, feeInstallments.feeHeadId))
@@ -2091,14 +2079,7 @@ export class FeesDashboardService {
         ),
       )
       .orderBy(asc(feeInstallments.dueDate), asc(feeHeads.name), asc(feeInstallments.periodKey));
-    const withHead = dueRows.map((row) => ({ ...row.due, feeHeadName: row.feeHeadName }));
-    const dues = withHead.filter((due) => due.paymentStatus !== "cancelled");
-    // Only a hand cancel can be charged again; left/paused cancels follow the student.
-    const cancelledDues = withHead
-      .filter((due) => due.paymentStatus === "cancelled" && due.cancelReason === "staff")
-      .sort((a, b) => (b.cancelledAt?.getTime() ?? 0) - (a.cancelledAt?.getTime() ?? 0));
-
-    const previousDues = await db
+    const previousRead = db
       .select()
       .from(openingBalances)
       .where(
@@ -2111,7 +2092,7 @@ export class FeesDashboardService {
       )
       .orderBy(asc(openingBalances.createdAt));
 
-    const allPayments = await db
+    const paymentRead = db
       .select()
       .from(feePayments)
       .where(
@@ -2122,11 +2103,27 @@ export class FeesDashboardService {
         ),
       )
       .orderBy(desc(feePayments.paymentDate), desc(feePayments.createdAt));
+    const [[record], dueRows, previousDues, allPayments, siblings, held] = await Promise.all([
+      recordRead,
+      dueRead,
+      previousRead,
+      paymentRead,
+      this.siblingsOf(scopes, input.studentId, session.id, monthEnd),
+      isFeeHeld(db, enrollment.studentId, session.id),
+    ]);
+
+    const withHead = dueRows.map((row) => ({ ...row.due, feeHeadName: row.feeHeadName }));
+    const dues = withHead.filter((due) => due.paymentStatus !== "cancelled");
+    // Only a hand cancel can be charged again; left/paused cancels follow the student.
+    const cancelledDues = withHead
+      .filter((due) => due.paymentStatus === "cancelled" && due.cancelReason === "staff")
+      .sort((a, b) => (b.cancelledAt?.getTime() ?? 0) - (a.cancelledAt?.getTime() ?? 0));
+
     const paymentIds = allPayments.map((payment) => payment.id);
     // A receipt keeps its full amount for ever, so the history says what came
     // back. Without it, "paid so far" can't be squared with the receipts.
-    const refunded = paymentIds.length
-      ? await db
+    const refundRead = paymentIds.length
+      ? db
           .select({
             paymentId: feeRefunds.originalPaymentId,
             total: sql<string>`coalesce(sum(${feeRefunds.refundAmount}), 0)::text`,
@@ -2141,26 +2138,18 @@ export class FeesDashboardService {
           )
           .groupBy(feeRefunds.originalPaymentId)
       : [];
-    const refundedOf = new Map(refunded.map((row) => [row.paymentId, row.total]));
-    const moneyBackOf = new Map(refunded.map((row) => [row.paymentId, row.moneyBack]));
 
     // Which fee months each receipt paid for, and whether some went to last session.
-    const covered = paymentIds.length
-      ? await db
+    const coveredRead = paymentIds.length
+      ? db
           .selectDistinct({ paymentId: paymentAllocations.paymentId, month: FEE_MONTH })
           .from(paymentAllocations)
           .innerJoin(feeInstallments, eq(feeInstallments.id, paymentAllocations.installmentId))
           .where(inArray(paymentAllocations.paymentId, paymentIds))
       : [];
-    const monthsOf = new Map<string, string[]>();
-    for (const row of covered) {
-      const list = monthsOf.get(row.paymentId) ?? [];
-      list.push(row.month);
-      monthsOf.set(row.paymentId, list);
-    }
     const receiptNumbers = allPayments.map((payment) => payment.receiptNumber);
-    const previousReceipts = receiptNumbers.length
-      ? await db
+    const previousReceiptRead = receiptNumbers.length
+      ? db
           .selectDistinct({ receiptNumber: financialTransactions.receiptNumber })
           .from(financialTransactions)
           .where(
@@ -2172,11 +2161,8 @@ export class FeesDashboardService {
             ),
           )
       : [];
-    const paidPrevious = new Set(previousReceipts.map((row) => row.receiptNumber));
-    const recentPayments = allPayments.slice(0, 5);
-
-    const concessions = record
-      ? await db
+    const concessionRead = record
+      ? db
           .select({
             id: feeConcessions.id,
             concessionType: feeConcessions.concessionType,
@@ -2202,13 +2188,41 @@ export class FeesDashboardService {
           .orderBy(asc(feeConcessions.createdAt))
       : [];
 
-    const unbilled = record
-      ? await this.unbilledOf(record.id, withHead, enrollment.enrollmentStatus, session.status)
-      : [];
+    const choiceRead = record
+      ? []
+      : db
+          .select({ id: feeStructures.id, name: feeStructures.name })
+          .from(feeStructures)
+          .where(
+            and(
+              eq(feeStructures.academicYearId, session.id),
+              eq(feeStructures.classId, enrollment.classId),
+              eq(feeStructures.isActive, true),
+              scopeWhere(scopes.map(atSchoolLevel), STRUCTURE_SCOPE),
+            ),
+          )
+          .orderBy(asc(feeStructures.name));
 
-    const month = this.anchorMonth(session);
+    const [refunded, covered, previousReceipts, concessions, structureChoices, unbilled] = await Promise.all([
+      refundRead,
+      coveredRead,
+      previousReceiptRead,
+      concessionRead,
+      choiceRead,
+      record ? this.unbilledOf(record.id, withHead, enrollment.enrollmentStatus, session.status) : [],
+    ]);
+    const refundedOf = new Map(refunded.map((row) => [row.paymentId, row.total]));
+    const moneyBackOf = new Map(refunded.map((row) => [row.paymentId, row.moneyBack]));
+    const monthsOf = new Map<string, string[]>();
+    for (const row of covered) {
+      const list = monthsOf.get(row.paymentId) ?? [];
+      list.push(row.month);
+      monthsOf.set(row.paymentId, list);
+    }
+    const paidPrevious = new Set(previousReceipts.map((row) => row.receiptNumber));
+    const recentPayments = allPayments.slice(0, 5);
+
     const monthStart = `${month}-01`;
-    const monthEnd = endOfMonthOf(month);
     let thisMonth = 0n;
     let overdue = 0n;
     let later = 0n;
@@ -2261,7 +2275,7 @@ export class FeesDashboardService {
         enrollmentId: enrollment.enrollmentId,
         enrollmentStatus: enrollment.enrollmentStatus,
       },
-      held: await isFeeHeld(db, enrollment.studentId, session.id),
+      held,
       feeRecord: record ?? null,
       structureChoices,
       totals: {
@@ -2308,7 +2322,7 @@ export class FeesDashboardService {
         ...payment,
         refundedAmount: normal(refundedOf.get(payment.id)),
       })),
-      siblings: await this.siblingsOf(scopes, input.studentId, session.id, monthEnd),
+      siblings,
       payments: allPayments.map((payment) => ({
         ...payment,
         refundedAmount: normal(refundedOf.get(payment.id)),
