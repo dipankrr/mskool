@@ -1,7 +1,7 @@
 "use client";
 
 import { UserPlusIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 

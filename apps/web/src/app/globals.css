@@ -423,3 +423,8 @@
   0%, 100% { transform: translateY(0) rotate(-2deg); }
   50% { transform: translateY(-10px) rotate(1deg); }
 }
+
+/* Pages arrive with English HTML; a Bangla reader waits for their own (components/language-gate.tsx). */
+html[lang="bn"] [data-lang-gate="en"] {
+  visibility: hidden;
+}

@@ -6,9 +6,7 @@ import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/sonner";
 
 import { ThemeProvider } from "@/components/theme-provider";
-import { ClientOnly } from "@/components/client-only";
-import { isLocale, LOCALE_COOKIE } from "@/lib/i18n";
-import { cookies } from "next/headers";
+import { LOCALE_COOKIE } from "@/lib/i18n";
 
 /*
  * Type: Clash Grotesk for headings and General Sans for text (the v1 desk
@@ -42,19 +40,22 @@ export const metadata: Metadata = {
   description: "School management for private schools in India.",
 };
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  // Each person picks English or Bangla (lib/i18n.ts). In Bangla the page renders
-  // only in the browser, where the copy modules can see the language.
-  const saved = (await cookies()).get(LOCALE_COOKIE)?.value;
-  const lang = isLocale(saved) ? saved : "en";
+/**
+ * Puts the person's language on <html> before any of our code runs. It is done
+ * in the browser, not by reading the cookie on the server, because one cookie
+ * read here would make every page a server render on every visit.
+ */
+const setLanguage = `try{var m=document.cookie.match(/(?:^|; )${LOCALE_COOKIE}=(en|bn)(?:;|$)/);if(m)document.documentElement.lang=m[1]}catch(e){}`;
 
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
-      lang={lang}
+      lang="en"
       className={cn("font-sans", bnText.variable, bnHeading.variable, notoDevanagari.variable)}
       suppressHydrationWarning
     >
       <head>
+        <script dangerouslySetInnerHTML={{ __html: setLanguage }} />
         <link rel="preconnect" href="https://api.fontshare.com" />
         <link rel="preconnect" href="https://cdn.fontshare.com" crossOrigin="" />
         {/* One link per family: a combined Fontshare URL dropped General Sans. */}
@@ -70,7 +71,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         {/* The desk is designed light-only for now: a dark sidebar on a light page. */}
         <ThemeProvider attribute="class" forcedTheme="light" disableTransitionOnChange>
-          <TrpcProvider>{lang === "en" ? children : <ClientOnly>{children}</ClientOnly>}</TrpcProvider>
+          <TrpcProvider>{children}</TrpcProvider>
         </ThemeProvider>
         <Toaster />
       </body>

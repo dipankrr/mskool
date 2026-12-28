@@ -13,15 +13,8 @@ type SessionResponse = {
  * components, where `fetch` has no cookie jar of its own, so the request's
  * cookie is forwarded by hand.
  *
- * One function rather than a copy in each caller, because the two callers are
- * inverses — the dashboard redirects when there is NO session, `/login` when
- * there IS one — and two copies of an auth check drift in opposite directions.
- *
- * **Every caller must also export `dynamic = "force-dynamic"`.** Reading
- * `headers()` already opts a route out of static rendering, and Next has not
- * cached `fetch` by default since 15, so this is a declaration of intent rather
- * than a workaround: a cached "still valid" answer would keep a signed-out user
- * inside the dashboard shell, and that must stay impossible by accident.
+ * Only for server actions (`sites/refresh-site.ts`). Pages must not call it:
+ * they are static files. The desk and the family pages check in the browser.
  *
  * This is a UX gate, not the security boundary: it only decides what to render.
  * Every read and write is authorized again server-side by the tRPC procedure
@@ -47,31 +40,4 @@ export async function hasServerSession(): Promise<boolean> {
   const session = (await res.json()) as SessionResponse | null;
 
   return Boolean(session?.session);
-}
-
-/**
- * The family login's session state (ADR-007): whether the credential is
- * still temporary, so the (portal) layout can force the change screen.
- *
- * Returns null when there is no session — the same fail-closed direction
- * as `hasServerSession`, for the same reasons. The `mustChangePassword`
- * flag rides the session's user (better-auth surfaces custom user fields
- * there), so one round-trip answers the layout's question. PORTAL IDENTITY
- * is deliberately NOT answered here: ownership lives behind `me.get`
- * (studentProcedure filters by it per request), and a server-side guess
- * from the session alone would be wrong by construction.
- */
-export async function readMustChangePassword(): Promise<boolean | null> {
-  const cookie = (await headers()).get("cookie") ?? "";
-
-  const res = await fetch(`${env.NEXT_PUBLIC_API_URL}/api/auth/get-session`, {
-    headers: { cookie },
-  });
-  if (!res.ok) return null;
-  const session = (await res.json()) as
-    | (SessionResponse & { user?: { mustChangePassword?: boolean | null } })
-    | null;
-  if (!session?.session) return null;
-
-  return session.user?.mustChangePassword ?? false;
 }
