@@ -5052,9 +5052,9 @@ late dues, priced by the counter's own `quotePayment`. Before it, the app asked 
 The account row shows the phone number the login uses: a login is named after the first child, which read
 wrong to a parent.
 
-**Later (2026-12-28), Home's loading.** The phone keeps a family login's last Home (`family/lib/saved-home.ts`)
+**Later (2026-12-28), Home's loading.** The phone keeps a family login's last Home (`lib/saved-start.ts`)
 and shows it at once on the next open, then replaces it with the server's answer. It is kept for that login
-alone, never for staff, dropped at the end of the month (Home counts this month's days) and deleted on sign-out.
+alone (staff keep less, ADR-121), dropped at the end of the month (Home counts this month's days) and deleted on sign-out.
 Fees and the bell's count travel as their own requests (`ALONE` in `lib/trpc.tsx`), since a batch answers only
 when its slowest read is done; the fees tile holds its place until they land.
 
@@ -5187,3 +5187,23 @@ no `ƒ` route.
 
 **Accepted.** A signed-out visitor sees the empty shell for a moment before /login. A website of an
 organisation we switch off can stay up ten minutes. Live numbers can be three minutes old.
+
+## ADR-121 - The phone app opens without waiting for the server
+
+**Context.** The splash stayed up until `me.get` answered. A sleeping server took 8 to 10 seconds, on a
+still picture, and the app looked stuck. ADR-116 had solved this for families only.
+
+**Decision.**
+
+- **Staff open on what the phone already knows**: `me.get` and the branch's sessions, kept by
+  `apps/mobile/src/lib/saved-start.ts` for that login alone. No student, fee or attendance numbers are
+  kept; they load fresh. The kept permissions only decide what is drawn, and the server checks every request.
+- **The copy is deleted** on sign-out, on another login, when the server says the login has no access left
+  or must set a password, and it is ignored by any other build of the app, which may expect another shape.
+- **A phone with no stored sign-in goes straight to the sign-in screen**, without asking the server.
+- **A wait that still happens shows a waiting screen** (`screens/shell/boot-screen.tsx`): 0.7 s after the app
+  starts, the splash hands over to a blinking Bookie, then a line of text, then Retry at 15 s. The same
+  screen says so when the server can't be reached.
+
+**Accepted.** After a role change, one launch may draw a button the server will refuse, until `me.get`
+lands. The first launch after signing in, installing or updating the app still waits.

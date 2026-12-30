@@ -1,7 +1,7 @@
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "@repo/trpc";
 
-import { authClient } from "../lib/auth";
+import { authClient, mayHaveSession } from "../lib/auth";
 import { trpc } from "../lib/trpc";
 
 export type Me = inferRouterOutputs<AppRouter>["me"]["get"];
@@ -19,9 +19,12 @@ export type Me = inferRouterOutputs<AppRouter>["me"]["get"];
 export function useMe() {
   const {
     data: session,
-    isPending: sessionPending,
+    isPending,
     refetch: refetchSession,
   } = authClient.useSession();
+  // A phone holding no sign-in has nothing to ask the server about, so it goes
+  // to the sign-in screen without waiting for the answer.
+  const sessionPending = isPending && mayHaveSession();
   const query = trpc.me.get.useQuery(undefined, {
     staleTime: 60_000,
     enabled: !!session,

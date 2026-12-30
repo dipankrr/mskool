@@ -174,6 +174,8 @@ export function StaffHomeScreen() {
   };
 
   const loading = !showAll && d.running && (d.mine.isPending || (d.can.readAttendance && d.attendance.isPending));
+  // Nobody is caught up on what did not load.
+  const missing = [d.mine, d.attendance, d.papers, d.homework, d.fees, d.teaching, d.roster, d.staff, d.markers, d.timetable].some((q) => q.isError);
   const refreshing = false;
   const refetchAll = () => {
     void utils.staffAttendance.my.invalidate();
@@ -282,7 +284,7 @@ export function StaffHomeScreen() {
               ) : null;
             })
           )}
-          {d.running && !loading && !(showAll && !d.org.data) ? (
+          {d.running && !loading && (showAll ? d.org.data : !missing) ? (
             <ThemedText variant="meta" style={styles.end}>
               {c.caughtUp}
             </ThemedText>

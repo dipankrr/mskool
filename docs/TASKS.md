@@ -63,6 +63,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ### Not checked on a device
 
+- **Opening the app (ADR-121)**: a real phone, iOS, TalkBack on the waiting screen, a role taken away between two launches, the first launch after an over-the-air update.
 - **Add many (ADR-084)**: Excel (template, Share, Download, our filled template, an old program's CSV with matching) walked on the emulator 2026-12-07, plus a register saved by Excel itself (merged title, Sr No, section column, 30 students saved with "Saving 12 of 30"); not walked: a WPS file, iOS (Download goes through the share sheet there). Sheet and editor rebuilt to mockup C1/C2/C4/D1 and walked on the emulator (board, sheet, field bar with Next and pickers, sideways scroll, row sheet, To fix, column menu, Add a row). Not walked: Save and the popup, photos after save, the paper flow with a real chatbot reply, "Same child?", Set all, the Columns sheet, the saved sheet, a whole-class draft, 1.3x text, a small phone.
 - **The phone app in a browser (2026-12-14)**: pop-ups, date and time pickers, printing, Excel in and out, the staff export and photo uploads have web versions (`*.web.ts` in `src/lib`; `date-time-picker`, `bottom-sheet` and `switch` in `src/components`; lint blocks the originals). Dropdowns and small sheets work inside form sheets. All admin screens were swept at phone width for squeezed or cut-off text; a teacher login, the signed-in family app and wide windows were not. Open: pull to refresh does nothing. Before photos upload on the live site, its address must be in `CORS_ORIGIN` and `pnpm storage:cors` run against the prod buckets. Not checked: the print window in a phone browser (Android Chrome, iPhone Safari), Safari, Firefox, a printed page on paper.
 - **Add many on the web (2026-12-10)**: walked in the browser (see Done log). Not walked: "Same child?" compare, Use the next number, Columns picker, template download opening in Excel, a real .xlsx, a real chatbot reply, a 200-row sheet's speed, Bengali/Hindi input-method typing, a teacher login.
@@ -123,6 +124,10 @@ together does (3,668 pairs), about 80,000 results on the final code with no diff
 or more settings meeting in one exact way, phone screens, iOS, a printer. The checker itself also
 read a setup's exams in no fixed order, which could have refused a good publish; fixed. The West Bengal lower classes' exact marks
 come from one school's page; confirm with a real school.
+
+### 2026-12-29 — The phone app opens without waiting for the server (ADR-121)
+
+Staff open on their kept account and sessions (`lib/saved-start.ts`, families already did), a signed-out phone goes straight to sign-in, and a wait that is left shows a blinking Bookie with a line of text and Retry (`screens/shell/boot-screen.tsx`). Staff Home no longer says "You are all caught up" when something failed to load. Gates: mobile types, lint, 1,165 unit tests. Walked on the emulator with a release build and a server slowed by 8 to 30 s or switched off: staff, teacher, parent, signed out, sign-out, account switch, a session ended on the server, Retry.
 
 ### 2026-12-27 — Attendance on a day off (web)
 

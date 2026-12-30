@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { QueryClient } from "@tanstack/react-query";
 
-import { forgetHome, keepHome, putBack, snapshot } from "./saved-home";
+import { forgetStart, keepStart, putBack, snapshot } from "./saved-start";
 
 const mockStore = new Map<string, string>();
 jest.mock("@react-native-async-storage/async-storage", () => ({
@@ -10,10 +10,14 @@ jest.mock("@react-native-async-storage/async-storage", () => ({
   removeItem: jest.fn(async (k: string) => void mockStore.delete(k)),
 }));
 
+jest.mock("expo-updates", () => ({ updateId: "b1", runtimeVersion: "r1" }));
+
 const ME = [["me", "get"], { type: "query" }];
 const KIDS = [["portal", "children", "list"], { type: "query" }];
 const FEES = [["portalFees", "summary"], { input: { studentId: "s1" }, type: "query" }];
 const OTHER = [["portalHomework", "get"], { input: { studentId: "s1" }, type: "query" }];
+const YEARS = [["academic", "year", "list"], { input: { schoolId: "b1" }, type: "query" }];
+const teacher = { user: { id: "u1" }, memberships: [{ permissions: ["student:read"] }], portal: null };
 const parent = { user: { id: "u1" }, memberships: [], portal: { studentIds: ["s1"] } };
 const DEC = new Date(2026, 11, 28);
 
@@ -39,7 +43,7 @@ beforeEach(() => {
   mockStore.clear();
 });
 afterEach(async () => {
-  await forgetHome();
+  await forgetStart();
   clients.splice(0).forEach((c) => c.clear());
   jest.useRealTimers();
 });
@@ -56,8 +60,21 @@ describe("what is kept", () => {
     expect(to.getQueryData(OTHER)).toBeUndefined();
   });
 
-  it("keeps nothing for staff, or for a login other than the one signed in", () => {
-    expect(snapshot(client({ ...parent, memberships: [{}] }), "u1", DEC)).toBeNull();
+  it("keeps only who and the sessions for staff, even staff with a child here", () => {
+    for (const me of [teacher, { ...teacher, portal: { studentIds: ["s1"] } }]) {
+      const from = client(me);
+      from.setQueryData(YEARS, [{ id: "y1" }]);
+      const to = empty();
+      expect(putBack(to, JSON.stringify(snapshot(from, "u1", DEC)), "u1", new Date(2027, 0, 1))).toBe(true);
+      expect(to.getQueryData(ME)).toEqual(me);
+      expect(to.getQueryData(YEARS)).toEqual([{ id: "y1" }]);
+      expect(to.getQueryCache().getAll()).toHaveLength(2);
+    }
+  });
+
+  it("keeps nothing with no access, a password to set, or another login", () => {
+    expect(snapshot(client({ ...teacher, memberships: [] }), "u1", DEC)).toBeNull();
+    expect(snapshot(client({ ...teacher, user: { id: "u1", mustChangePassword: true } }), "u1", DEC)).toBeNull();
     expect(snapshot(client({ ...parent, portal: null }), "u1", DEC)).toBeNull();
     expect(snapshot(client(), "u2", DEC)).toBeNull();
     expect(snapshot(empty(), "u1", DEC)).toBeNull();
@@ -71,6 +88,8 @@ describe("putting it back", () => {
     const to = empty();
     expect(putBack(to, raw(), "u2", DEC)).toBe(false);
     expect(putBack(to, "{", "u1", DEC)).toBe(false);
+    // Kept by another build of the app.
+    expect(putBack(to, raw().replace('"build":"b1"', '"build":"b0"'), "u1", DEC)).toBe(false);
     expect(putBack(to, "null", "u1", DEC)).toBe(false);
     expect(to.getQueryCache().getAll()).toHaveLength(0);
   });
@@ -93,7 +112,7 @@ describe("putting it back", () => {
 describe("over a visit", () => {
   it("saves what lands, and shows it next time", async () => {
     const first = client();
-    const stop = keepHome(first, "u1");
+    const stop = keepStart(first, "u1");
     await flush();
     first.setQueryData(FEES, { due: "50.00" });
     await flush();
@@ -101,28 +120,40 @@ describe("over a visit", () => {
     stop();
 
     const next = empty();
-    keepHome(next, "u1");
+    keepStart(next, "u1");
     await flush();
     expect(next.getQueryData(FEES)).toEqual({ due: "50.00" });
   });
 
   it("signing out deletes it, and a write still waiting never lands", async () => {
     const c = client();
-    keepHome(c, "u1");
+    keepStart(c, "u1");
     await flush();
     c.setQueryData(FEES, { due: "50.00" });
     await flush();
     c.setQueryData(FEES, { due: "25.00" });
-    await forgetHome();
+    await forgetStart();
     await flush();
     expect(mockStore.size).toBe(0);
     expect(AsyncStorage.removeItem).toHaveBeenCalled();
   });
 
+  it("access taken away deletes it, so the next launch does not open on it", async () => {
+    const c = client(teacher);
+    keepStart(c, "u1");
+    await flush();
+    c.setQueryData(ME, { ...teacher, memberships: [{ permissions: [] }] });
+    await flush();
+    expect(mockStore.size).toBe(1);
+    c.setQueryData(ME, { ...teacher, memberships: [] });
+    await flush();
+    expect(mockStore.size).toBe(0);
+  });
+
   it("another login's copy is deleted, not shown", async () => {
     mockStore.set("family.saved", JSON.stringify(snapshot(client(), "u1", DEC)));
     const c = empty();
-    keepHome(c, "u2");
+    keepStart(c, "u2");
     await flush();
     expect(c.getQueryCache().getAll()).toHaveLength(0);
     expect(mockStore.size).toBe(0);

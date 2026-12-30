@@ -7,6 +7,7 @@ import { discardDeadSession, logout } from "../lib/auth";
 import { copy } from "../lib/copy";
 import { thrownMessage, toFriendlyError } from "../lib/errors";
 import { useMe } from "../hooks/use-me";
+import { BootScreen } from "../screens/shell/boot-screen";
 
 /**
  * Post-login dispatch (Step 0). Staff-kind → staff shell, forced-change →
@@ -24,6 +25,7 @@ export default function Index() {
     mustChangePassword,
     isFetched,
     isError,
+    isFetching,
     error,
     refetch,
   } = useMe();
@@ -48,13 +50,9 @@ export default function Index() {
   if (deadSession) {
     return null;
   }
-  if (isError) {
+  if (isError && !me) {
     return (
-      <View style={styles.container}>
-        <Text style={styles.title}>{copy.auth.appName}</Text>
-        <Text style={styles.body}>{thrownMessage(error)}</Text>
-        <Button title={copy.common.retry} onPress={() => void refetch()} />
-      </View>
+      <BootScreen error={thrownMessage(error)} retrying={isFetching} onRetry={() => void refetch()} />
     );
   }
   if (mustChangePassword) {

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { forgetHome, keepHome } from "../family/lib/saved-home";
+import { forgetStart, keepStart } from "../lib/saved-start";
 import { queryClient } from "../lib/query";
 import { authClient } from "../lib/auth";
 
@@ -18,7 +18,7 @@ export function useSessionBoundary(clearActiveContext: () => void) {
 
   useEffect(() => {
     if (prevUserId.current !== null && prevUserId.current !== userId) {
-      void forgetHome();
+      void forgetStart();
       void queryClient.cancelQueries().then(() => {
         queryClient.clear();
         clearActiveContext();
@@ -28,5 +28,5 @@ export function useSessionBoundary(clearActiveContext: () => void) {
   }, [userId, clearActiveContext]);
 
   // After the clearing above, so a new login never starts from the last one's.
-  useEffect(() => (userId ? keepHome(queryClient, userId) : undefined), [userId]);
+  useEffect(() => (userId ? keepStart(queryClient, userId) : undefined), [userId]);
 }
