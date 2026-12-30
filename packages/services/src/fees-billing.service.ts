@@ -2573,98 +2573,157 @@ export class FeesBillingService {
     }
 
     return moneySave("add previous dues", schoolId, async (tx, touch) => {
-      touch(input.studentId);
-      const [student] = await tx
-        .select({ id: students.id })
-        .from(students)
-        .where(and(eq(students.id, input.studentId), eq(students.schoolId, schoolId)));
-      if (!student) {
-        throw refuse("BAD_REQUEST", "Student not found in this school.");
-      }
-      const yearIds = originId ? [input.academicYearId, originId] : [input.academicYearId];
-      const years = await tx
-        .select({ id: academicYears.id })
-        .from(academicYears)
-        .where(and(inArray(academicYears.id, yearIds), eq(academicYears.schoolId, schoolId)));
-      if (years.length !== yearIds.length) {
-        throw refuse("BAD_REQUEST", "Academic year not found in this school.");
-      }
-      await assertSessionOpen(tx, input.academicYearId);
-
-      const [existing] = await tx
-        .select({ id: openingBalances.id, status: openingBalances.status })
-        .from(openingBalances)
-        .where(
-          and(
-            eq(openingBalances.studentId, input.studentId),
-            eq(openingBalances.academicYearId, input.academicYearId),
-            originId
-              ? eq(openingBalances.originAcademicYearId, originId)
-              : isNull(openingBalances.originAcademicYearId),
-            isNull(openingBalances.sourcePaymentId),
-          ),
-        )
-        // Two people re-entering a cancelled entry at once: the second waits,
-        // finds it live and is refused, so the ledger counts it once.
-        .for("update");
-      if (existing && existing.status !== "cancelled") {
-        throw refuse(
-          "CONFLICT",
-          "This student already has previous dues recorded. Cancel that entry to correct it.",
-        );
-      }
-
-      const values = {
-        amount: input.amount,
-        description: input.description ?? null,
-        paidAmount: "0",
-        status: "unpaid" as const,
-      };
-      const [balance] = existing
-        ? await tx
-            .update(openingBalances)
-            .set(values)
-            .where(eq(openingBalances.id, existing.id))
-            .returning()
-        : await tx
-            .insert(openingBalances)
-            .values({
-              ...values,
-              organizationId: scope.organizationId,
-              schoolId,
-              studentId: input.studentId,
-              academicYearId: input.academicYearId,
-              originAcademicYearId: originId,
-              createdBy: actorId,
-            })
-            // Entered by someone else in the same moment.
-            .onConflictDoNothing()
-            .returning();
-
-      if (!balance) {
-        throw refuse(
-          "CONFLICT",
-          "This student already has previous dues recorded. Cancel that entry to correct it.",
-        );
-      }
-
-      await tx.insert(financialTransactions).values({
-        organizationId: scope.organizationId,
-        schoolId,
-        studentId: input.studentId,
-        academicYearId: input.academicYearId,
-        transactionType: "opening_balance",
-        direction: "credit",
-        amount: input.amount,
-        referenceId: balance.id,
-        referenceTable: "opening_balances",
-        description: input.description ?? "Opening balance carried forward",
-        transactionDate: todayInIst(),
-        createdBy: actorId,
-      });
-
+      const [balance] = await this.openingBalancesIn(tx, touch, scope, { academicYearId: input.academicYearId, originId }, [input], actorId);
+      if (!balance) throw new Error("Failed to record the previous dues.");
       return balance;
     }, outer);
+  }
+
+  /**
+   * Previous dues for many students of one session, 25 in each save (ADR-127). A
+   * student who can't have them is named with the reason; everybody else is saved.
+   */
+  async createOpeningBalances(
+    scope: DataScope,
+    input: { academicYearId: string; rows: { studentId: string; amount: string }[] },
+    actorId: string | null,
+  ): Promise<{ saved: string[]; failed: { studentId: string; message: string }[] }> {
+    const schoolId = requireSchoolId(scope);
+    const saved: string[] = [];
+    const failed: { studentId: string; message: string }[] = [];
+    await inHalves(
+      input.rows,
+      BILL_GROUP,
+      async (group) => {
+        await moneySave("add previous dues", schoolId, (tx, touch) =>
+          this.openingBalancesIn(tx, touch, scope, { academicYearId: input.academicYearId, originId: null }, group, actorId),
+        );
+        saved.push(...group.map((g) => g.studentId));
+      },
+      (row, error) => {
+        const known = error instanceof Error && error.name === "ServiceRefusal";
+        if (!known) console.error("[fees] previous dues not saved:", error);
+        failed.push({ studentId: row.studentId, message: known ? error.message : "Couldn't save this one. Try again." });
+      },
+    );
+    return { saved, failed };
+  }
+
+  /** The dues and their ledger rows, for students of one session. All of them or none. */
+  private async openingBalancesIn(
+    tx: Tx,
+    touch: Touch,
+    scope: DataScope,
+    at: { academicYearId: string; originId: string | null },
+    rows: { studentId: string; amount: string; description?: string | null }[],
+    actorId: string | null,
+  ) {
+    const schoolId = requireSchoolId(scope);
+    const studentIds = rows.map((r) => r.studentId);
+    if (rows.some((r) => toCents(r.amount) <= 0n)) {
+      throw refuse("BAD_REQUEST", "Enter an amount above zero.");
+    }
+    touch(...studentIds);
+    const yearIds = at.originId ? [at.academicYearId, at.originId] : [at.academicYearId];
+    const [here, years] = await Promise.all([
+      tx
+        .select({ id: students.id })
+        .from(students)
+        .where(and(inArray(students.id, studentIds), eq(students.schoolId, schoolId))),
+      tx
+        .select({ id: academicYears.id })
+        .from(academicYears)
+        .where(and(inArray(academicYears.id, yearIds), eq(academicYears.schoolId, schoolId))),
+    ]);
+    // Named twice counts as not found: one student, one entry.
+    if (here.length !== rows.length) {
+      throw refuse("BAD_REQUEST", "Student not found in this school.");
+    }
+    if (years.length !== yearIds.length) {
+      throw refuse("BAD_REQUEST", "Academic year not found in this school.");
+    }
+    await assertSessionOpen(tx, at.academicYearId);
+
+    const existing = await tx
+      .select({ id: openingBalances.id, studentId: openingBalances.studentId, status: openingBalances.status })
+      .from(openingBalances)
+      .where(
+        and(
+          inArray(openingBalances.studentId, studentIds),
+          eq(openingBalances.academicYearId, at.academicYearId),
+          at.originId
+            ? eq(openingBalances.originAcademicYearId, at.originId)
+            : isNull(openingBalances.originAcademicYearId),
+          isNull(openingBalances.sourcePaymentId),
+        ),
+      )
+      .orderBy(asc(openingBalances.id))
+      // Two people re-entering a cancelled entry at once: the second waits,
+      // finds it live and is refused, so the ledger counts it once.
+      .for("update");
+    const taken = () =>
+      refuse("CONFLICT", "This student already has previous dues recorded. Cancel that entry to correct it.");
+    if (existing.some((e) => e.status !== "cancelled")) throw taken();
+
+    const idOf = new Map(existing.map((e) => [e.studentId, e.id]));
+    const values = (r: (typeof rows)[number]) => ({
+      amount: r.amount,
+      description: r.description ?? null,
+      paidAmount: "0",
+      status: "unpaid" as const,
+    });
+    const fresh = rows.filter((r) => !idOf.has(r.studentId));
+    const [again, made] = await Promise.all([
+      Promise.all(
+        rows
+          .filter((r) => idOf.has(r.studentId))
+          .map((r) =>
+            tx
+              .update(openingBalances)
+              .set(values(r))
+              .where(eq(openingBalances.id, idOf.get(r.studentId)!))
+              .returning(),
+          ),
+      ),
+      fresh.length === 0
+        ? []
+        : tx
+            .insert(openingBalances)
+            .values(
+              fresh.map((r) => ({
+                ...values(r),
+                organizationId: scope.organizationId,
+                schoolId,
+                studentId: r.studentId,
+                academicYearId: at.academicYearId,
+                originAcademicYearId: at.originId,
+                createdBy: actorId,
+              })),
+            )
+            // Entered by someone else in the same moment.
+            .onConflictDoNothing()
+            .returning(),
+    ]);
+    const balances = [...again.flat(), ...made];
+    if (balances.length !== rows.length) throw taken();
+
+    await tx.insert(financialTransactions).values(
+      balances.map((balance) => ({
+        organizationId: scope.organizationId,
+        schoolId,
+        studentId: balance.studentId,
+        academicYearId: at.academicYearId,
+        transactionType: "opening_balance" as const,
+        direction: "credit" as const,
+        amount: balance.amount,
+        referenceId: balance.id,
+        referenceTable: "opening_balances",
+        description: balance.description ?? "Opening balance carried forward",
+        transactionDate: todayInIst(),
+        createdBy: actorId,
+      })),
+    );
+    return balances;
   }
 
   /**

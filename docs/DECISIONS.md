@@ -5210,3 +5210,27 @@ that class then dropped off the list of classes to copy to. Due dates changed by
   several trips for each line. The rules are unchanged.
 
 **Consequences.** `updatePeriod` stays for the phone, which changes one row at a time.
+
+---
+
+## ADR-127 - Exam eligibility, publishing many classes, and previous dues in groups
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** Working out who may sit an exam took three trips a student. Previous dues for a class
+were one request a student from the phone. Publishing one class was already in bulk, but the screens
+published ready classes one after another.
+
+**Decision.**
+
+- **Eligibility is one insert-or-update for up to 1,000 students.** The numbers are refreshed; an
+  override keeps the principal's decision, now decided inside that statement, so an override made in
+  the same moment is not lost.
+- **`fees.ledger.recordOpeningBalances` takes a class list**, saved 25 at a time, tried in halves when
+  a group is refused. The answer names who was not saved and why. The single save runs the same code.
+- **The screens publish three classes at once.** Each class stays its own all-or-none publish. Moving
+  the exam to Published is decided last, holding the exam's row, so the last of several classes always
+  sees the others. The lock is `no key update`: publishes running together each hold a key share on
+  that row, and a full lock deadlocks them.
+
+**Consequences.** On the phone, amounts that could not be saved stay typed in; they used to be cleared.

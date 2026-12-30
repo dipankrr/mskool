@@ -14,6 +14,7 @@ import { useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { useSessionOpen } from "../../hooks/use-session-open";
 import { copy } from "../../lib/copy";
+import { toFriendlyError } from "../../lib/errors";
 import { feesCopy } from "../../lib/fees-copy";
 import { formatMoney, parseMoney, sanitizeAmountInput } from "../../lib/money";
 import { trpc } from "../../lib/trpc";
@@ -59,7 +60,7 @@ export function PreviousDuesScreen() {
     { schoolId: schoolId ?? "", organizationId: organizationId ?? "", academicYearId: yearId },
     { enabled },
   );
-  const record = trpc.fees.ledger.recordOpeningBalance.useMutation();
+  const record = trpc.fees.ledger.recordOpeningBalances.useMutation();
   const utils = trpc.useUtils();
 
   const entered = Object.entries(amounts).filter(([, value]) => value.trim().length > 0);
@@ -75,29 +76,32 @@ export function PreviousDuesScreen() {
     if (invalid || !schoolId || !organizationId) return;
     setSaving(true);
     setResult(null);
-    let saved = 0;
-    let failed = 0;
-    for (const [studentId, amount] of entered) {
-      try {
-        await record.mutateAsync({
-          organizationId,
-          schoolId,
-          data: { studentId, academicYearId: yearId, amount },
-        });
-        saved += 1;
-      } catch {
-        failed += 1;
-      }
+    let out: Awaited<ReturnType<typeof record.mutateAsync>>;
+    try {
+      out = await record.mutateAsync({
+        organizationId,
+        schoolId,
+        academicYearId: yearId,
+        rows: entered.map(([studentId, amount]) => ({ studentId, amount })),
+      });
+    } catch (error) {
+      setSaving(false);
+      setResult({ tone: "caution", message: toFriendlyError(error).message });
+      return;
     }
+    const saved = out.saved.length;
+    const failed = out.failed.length;
+    // What couldn't be saved stays typed in.
+    const kept = new Set(out.failed.map((f) => f.studentId));
     await Promise.all([
       utils.fees.ledger.listOpeningBalances.invalidate(),
       utils.fees.dashboard.invalidate(),
     ]);
-    setAmounts({});
+    setAmounts((all) => Object.fromEntries(Object.entries(all).filter(([id]) => kept.has(id))));
     setSaving(false);
     setResult({
       tone: failed > 0 ? "caution" : "positive",
-      message: [words.saved(saved), failed > 0 ? words.failed(failed) : null]
+      message: [words.saved(saved), failed > 0 ? words.failed(failed) : null, ...new Set(out.failed.map((f) => f.message))]
         .filter(Boolean)
         .join(" "),
     });

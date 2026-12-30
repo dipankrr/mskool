@@ -6,6 +6,8 @@ import {
   createLateFeeRuleSchema,
   createOneOffChargeSchema,
   createOpeningBalanceSchema,
+  createOpeningBalancesInput,
+  createOpeningBalancesOutput,
   createSubscriptionSchema,
   feeDashboardInputSchema,
   feeDashboardListInputSchema,
@@ -1735,6 +1737,22 @@ export const feesRouter = router({
       .output(openingBalanceSelectSchema)
       .mutation(({ ctx, input }) =>
         feesBillingService.createOpeningBalance(ctx.scope, input.data, ctx.userId),
+      ),
+
+    recordOpeningBalances: staffProcedure("fee_structure:create")
+      .meta({
+        openapi: {
+          method: "POST",
+          path: "/fee-opening-balances/many",
+          tags: ["fees"],
+          summary: "Record previous dues for many students, each with its ledger row",
+          protect: true,
+        },
+      })
+      .input(createOpeningBalancesInput.extend(schoolParent.shape))
+      .output(createOpeningBalancesOutput)
+      .mutation(({ ctx, input }) =>
+        feesBillingService.createOpeningBalances(ctx.scope, input, ctx.userId),
       ),
 
     cancelOpeningBalance: staffProcedure("fee_structure:update")

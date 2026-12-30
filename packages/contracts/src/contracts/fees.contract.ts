@@ -561,6 +561,16 @@ export const createOpeningBalanceSchema = z.object({
 });
 export type CreateOpeningBalanceInput = z.infer<typeof createOpeningBalanceSchema>;
 
+/** Previous dues for many students at once: the class list. */
+export const createOpeningBalancesInput = z.object({
+  academicYearId: z.uuid(),
+  rows: z.array(z.object({ studentId: z.uuid(), amount: money })).min(1).max(500),
+});
+export const createOpeningBalancesOutput = z.object({
+  saved: z.array(z.uuid()),
+  failed: z.array(z.object({ studentId: z.uuid(), message: z.string() })),
+});
+
 export const voidOpeningBalanceSchema = z.object({
   reason: z.string().min(1).max(255),
 });
