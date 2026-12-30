@@ -265,6 +265,8 @@ const styles = StyleSheet.create({
   chipOn: { backgroundColor: colors.ink },
   card: {
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
     borderRadius: radius.lg,
     padding: spacing.md,
     gap: spacing.sm,

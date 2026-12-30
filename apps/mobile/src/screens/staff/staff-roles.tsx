@@ -345,7 +345,7 @@ function TakeRoleSheet({ role, firstName, onClose }: { role: StaffRole; firstNam
 const styles = StyleSheet.create({
   labelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: spacing.xl, marginBottom: spacing.xs + 2, paddingHorizontal: spacing.xs },
   link: { color: colors.accentDeep },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: radius.lg, overflow: "hidden" },
   pad: { padding: spacing.md },
   empty: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md, minHeight: 60 },

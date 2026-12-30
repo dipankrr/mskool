@@ -253,12 +253,12 @@ export function StaffLeaveScreen({ id }: { id: string }) {
 }
 
 const styles = StyleSheet.create({
-  person: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface },
+  person: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine },
   grow: { flex: 1, minWidth: 0 },
   label: { marginTop: spacing.lg, marginBottom: spacing.xs + 2, marginLeft: spacing.xs },
   lastDay: { marginTop: spacing.lg },
   labelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: spacing.lg, marginBottom: spacing.xs + 2, paddingHorizontal: spacing.xs },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: radius.lg, overflow: "hidden" },
   pad: { padding: spacing.lg },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 60, paddingHorizontal: spacing.md },
   line: { borderTopWidth: 1, borderTopColor: colors.hairline },

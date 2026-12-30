@@ -81,7 +81,7 @@ export function TeachingSettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  card: { flexDirection: "row", alignItems: "flex-start", gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface },
+  card: { flexDirection: "row", alignItems: "flex-start", gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine },
   grow: { flex: 1, minWidth: 0, gap: spacing.xs },
   label: { marginTop: spacing.xl, marginBottom: spacing.xs + 2, marginLeft: spacing.xs },
   info: { flexDirection: "row", gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.tone.neutral.bg },

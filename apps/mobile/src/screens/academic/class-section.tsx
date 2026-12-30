@@ -654,6 +654,8 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
   },
   cardOpen: {
     paddingBottom: spacing.md,

@@ -94,6 +94,8 @@ const styles = StyleSheet.create({
     padding: spacing.xs,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
   },
   cardWrap: { flexWrap: "wrap" },
   cell: {

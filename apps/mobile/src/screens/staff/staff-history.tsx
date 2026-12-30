@@ -134,7 +134,7 @@ export function StaffHistoryScreen({ id }: { id: string }) {
 
 const styles = StyleSheet.create({
   label: { marginTop: spacing.lg, marginBottom: spacing.xs + 2, marginLeft: spacing.xs },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: radius.lg, overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md },
   line: { borderTopWidth: 1, borderTopColor: colors.hairline },
   tile: { width: 32, height: 32, borderRadius: 10, alignItems: "center", justifyContent: "center" },

@@ -454,6 +454,8 @@ const styles = StyleSheet.create({
   },
   surface: {
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
     borderRadius: radius.lg,
     overflow: "hidden",
   },

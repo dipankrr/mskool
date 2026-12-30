@@ -1145,6 +1145,8 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
     borderRadius: radius.lg,
     overflow: "hidden",
   },
@@ -1178,6 +1180,8 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
   },
   fillIcon: {
     width: 40,

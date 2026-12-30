@@ -253,6 +253,8 @@ const styles = StyleSheet.create({
   card: {
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
     overflow: "hidden",
   },
   loading: {

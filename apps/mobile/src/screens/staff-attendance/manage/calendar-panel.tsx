@@ -644,6 +644,8 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
   },
   pressedRow: { opacity: 0.85 },
   byMonth: { marginTop: spacing.lg, marginBottom: spacing.xs, paddingHorizontal: spacing.xs },

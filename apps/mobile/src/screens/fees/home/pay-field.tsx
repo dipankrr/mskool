@@ -104,7 +104,8 @@ const styles = StyleSheet.create({
     paddingRight: 7,
     borderRadius: 18,
     backgroundColor: colors.surface,
-    boxShadow: "0 3px 12px rgba(16, 24, 40, 0.10)",
+    borderWidth: 1,
+    borderColor: colors.cardLine,
   },
   find: {
     flex: 1,
@@ -132,7 +133,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.surface,
-    boxShadow: "0 3px 12px rgba(16, 24, 40, 0.10)",
+    borderWidth: 1,
+    borderColor: colors.cardLine,
   },
   printButton: {
     width: 42,

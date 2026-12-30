@@ -613,7 +613,7 @@ const styles = StyleSheet.create({
   counts: { flexDirection: "row", gap: spacing.xs },
   count: { flex: 1, alignItems: "center", paddingVertical: spacing.xs, borderRadius: radius.sm },
   loading: { gap: spacing.sm, marginTop: spacing.md },
-  list: { marginTop: spacing.md, borderRadius: radius.lg, overflow: "hidden" },
+  list: { marginTop: spacing.md, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.cardLine, overflow: "hidden" },
   sep: { height: StyleSheet.hairlineWidth, backgroundColor: colors.hairline },
   row: {
     flexDirection: "row",
@@ -684,5 +684,5 @@ const styles = StyleSheet.create({
   },
   clear: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
   savedWrap: { gap: spacing.md, marginTop: spacing.lg },
-  followUp: { gap: spacing.xs, padding: spacing.lg, borderRadius: radius.lg, backgroundColor: colors.surface },
+  followUp: { gap: spacing.xs, padding: spacing.lg, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine },
 });

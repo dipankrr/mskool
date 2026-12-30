@@ -861,7 +861,7 @@ const styles = StyleSheet.create({
   blockEnd: { paddingBottom: BLOCK_GAP },
   more: { paddingVertical: spacing.lg },
   empty: { paddingHorizontal: LIST_SIDE, paddingTop: spacing.xs },
-  loading: { borderRadius: radius.md, backgroundColor: colors.surface },
+  loading: { borderRadius: radius.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine },
   loadingRow: {
     flexDirection: "row",
     alignItems: "center",

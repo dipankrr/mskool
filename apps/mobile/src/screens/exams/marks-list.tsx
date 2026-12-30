@@ -684,8 +684,8 @@ const styles = StyleSheet.create({
   ehead: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: spacing.md, marginBottom: 2 },
   eheadText: { fontSize: fontSize.fine, fontFamily: fontFamily.semibold, color: colors.muted, fontVariant: ["tabular-nums"] },
   chips: { marginTop: spacing.md },
-  cardTop: { marginTop: spacing.md, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
-  cardBottom: { borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
+  cardTop: { marginTop: spacing.md, borderTopLeftRadius: 20, borderTopRightRadius: 20, borderTopWidth: 1, borderTopColor: colors.cardLine, borderLeftWidth: 1, borderRightWidth: 1, borderLeftColor: colors.cardLine, borderRightColor: colors.cardLine },
+  cardBottom: { borderBottomLeftRadius: 20, borderBottomRightRadius: 20, borderBottomWidth: 1, borderBottomColor: colors.cardLine },
   cols: {
     flexDirection: "row",
     alignItems: "center",
@@ -706,7 +706,7 @@ const styles = StyleSheet.create({
   cTick: { width: 22, alignItems: "center" },
   rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
 
-  mk: { flexDirection: "row", alignItems: "center", gap: 10, height: ROW, paddingLeft: 14, paddingRight: 12, backgroundColor: colors.surface },
+  mk: { flexDirection: "row", alignItems: "center", gap: 10, height: ROW, paddingLeft: 14, paddingRight: 12, backgroundColor: colors.surface, borderLeftWidth: 1, borderRightWidth: 1, borderLeftColor: colors.cardLine, borderRightColor: colors.cardLine },
   mkCur: { backgroundColor: "#F3FAF6" },
   roll: { width: 22, fontSize: fontSize.fine, fontFamily: fontFamily.semibold, color: colors.chevron, fontVariant: ["tabular-nums"] },
   nameHit: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: "center" },

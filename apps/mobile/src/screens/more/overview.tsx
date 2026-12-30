@@ -581,6 +581,8 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radius.xl - 2,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
     boxShadow: CARD_SHADOW,
   },
   countIcon: {
@@ -601,6 +603,8 @@ const styles = StyleSheet.create({
   printCard: {
     borderRadius: radius.xl - 2,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
     boxShadow: CARD_SHADOW,
     overflow: "hidden",
   },

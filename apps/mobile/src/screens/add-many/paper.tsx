@@ -229,7 +229,7 @@ export function PaperScreen() {
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.md, paddingBottom: spacing.huge * 2 },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.md },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.md },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
   chip: {
     paddingHorizontal: spacing.md,

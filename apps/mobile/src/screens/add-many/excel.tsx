@@ -548,7 +548,7 @@ function MatchStep({
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.md, paddingBottom: spacing.huge * 2 },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.md },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.md },
   flush: { padding: 0, gap: 0, overflow: "hidden" },
   hd: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   fileCard: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md },

@@ -175,7 +175,7 @@ const styles = StyleSheet.create({
   hero: { alignItems: "center", gap: spacing.xs, marginTop: spacing.lg },
   title: { marginTop: spacing.md },
   label: { marginTop: spacing.xxl, marginLeft: spacing.xs, marginBottom: spacing.xs + 2 },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: radius.lg, overflow: "hidden" },
   step: { flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 72, paddingHorizontal: spacing.md },
   line: { borderTopWidth: 1, borderTopColor: colors.hairline },
   pressed: { backgroundColor: colors.canvas },

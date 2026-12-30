@@ -1642,6 +1642,8 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
   },
   modeOn: {
     backgroundColor: colors.accentTint,

@@ -647,7 +647,7 @@ const styles = StyleSheet.create({
 
   section: { marginTop: spacing.xl },
   sectionHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: spacing.sm, paddingHorizontal: spacing.xs },
-  card: { borderRadius: radius.lg + 2, backgroundColor: colors.surface, overflow: "hidden" },
+  card: { borderRadius: radius.lg + 2, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, overflow: "hidden" },
   tile: { width: 38, height: 38, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   line: { flexDirection: "row", alignItems: "center", gap: spacing.md + 2, minHeight: 64, paddingHorizontal: spacing.md, paddingVertical: spacing.md - 1 },
   lineSub: { marginTop: 1 },

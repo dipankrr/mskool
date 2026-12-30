@@ -205,7 +205,7 @@ const styles = StyleSheet.create({
   stripOn: { backgroundColor: colors.accent },
   bar: { height: 7, borderRadius: 4, marginVertical: 6, backgroundColor: colors.chip, overflow: "hidden" },
   barDone: { height: 7, borderRadius: 4, backgroundColor: colors.accent },
-  sums: { borderRadius: radius.lg, backgroundColor: colors.surface, paddingHorizontal: spacing.lg, paddingVertical: spacing.xs },
+  sums: { borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, paddingHorizontal: spacing.lg, paddingVertical: spacing.xs },
   sum: { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 36 },
   sumTap: { minHeight: touch.min },
   end: { alignItems: "flex-end", gap: 1 },

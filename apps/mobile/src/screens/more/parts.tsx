@@ -584,6 +584,8 @@ const styles = StyleSheet.create({
   panel: {
     borderRadius: radius.xl - 2,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
     overflow: "hidden",
     boxShadow: "0 1px 2px rgba(16, 24, 40, 0.04), 0 6px 18px rgba(16, 24, 40, 0.06)",
   },
@@ -636,6 +638,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xs,
     borderRadius: radius.xl - 4,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
     boxShadow: "0 1px 2px rgba(16, 24, 40, 0.04), 0 6px 18px rgba(16, 24, 40, 0.06)",
   },
   shortIcon: {
@@ -670,6 +674,8 @@ const styles = StyleSheet.create({
     padding: spacing.md + 2,
     borderRadius: radius.lg + 2,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
   },
 });
 

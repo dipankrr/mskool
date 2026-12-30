@@ -238,7 +238,7 @@ function Ring({ pct }: { pct: number }) {
 
 const styles = StyleSheet.create({
   gap: { gap: spacing.sm },
-  summary: { flexDirection: "row", alignItems: "center", gap: spacing.lg, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface },
+  summary: { flexDirection: "row", alignItems: "center", gap: spacing.lg, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine },
   summaryText: { flex: 1, gap: spacing.sm },
   ring: { width: 76, height: 76 },
   ringLabel: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
@@ -249,7 +249,7 @@ const styles = StyleSheet.create({
   segment: { marginTop: spacing.lg },
   group: { marginTop: spacing.lg },
   groupLabel: { marginLeft: spacing.xs, marginBottom: spacing.xs + 2 },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: radius.lg, overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 60, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   line: { borderTopWidth: 1, borderTopColor: colors.hairline },
   pressed: { backgroundColor: colors.canvas },

@@ -259,7 +259,7 @@ function ExtendSheet({
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: radius.lg, overflow: "hidden" },
   ending: { padding: spacing.md, gap: spacing.sm, marginBottom: spacing.sm },
   endingHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   endRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingTop: spacing.sm },

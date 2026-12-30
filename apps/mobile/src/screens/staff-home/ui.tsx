@@ -295,7 +295,7 @@ export const homeStyles = StyleSheet.create({
 
 const styles = StyleSheet.create({
   band: { position: "absolute", left: 0, right: 0, top: 0, height: 320 },
-  card: { backgroundColor: colors.surface, borderRadius: radius.xl, padding: spacing.lg, boxShadow: shadow.soft },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: radius.xl, padding: spacing.lg, boxShadow: shadow.soft },
   padless: { padding: 0, overflow: "hidden" },
   pressed: { opacity: 0.85, transform: [{ scale: motion.pressScale }] },
   areaIcon: { alignItems: "center", justifyContent: "center" },

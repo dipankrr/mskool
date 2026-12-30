@@ -724,6 +724,8 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: colors.field },
   card: {
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
     borderRadius: 20,
     overflow: "hidden",
     boxShadow: "0 1px 2px rgba(16, 24, 40, 0.05)",

@@ -208,6 +208,8 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     borderRadius: radius.xl - 2,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
     boxShadow: "0 1px 2px rgba(16, 24, 40, 0.04), 0 6px 18px rgba(16, 24, 40, 0.06)",
   },
   branchHere: {

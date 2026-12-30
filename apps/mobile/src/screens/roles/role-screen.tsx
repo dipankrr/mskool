@@ -362,14 +362,14 @@ function DiffList({ add, remove, sensitive }: { add: string[]; remove: string[];
 }
 
 const styles = StyleSheet.create({
-  people: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface },
+  people: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine },
   tile: { width: 36, height: 36, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   grow: { flex: 1, minWidth: 0, gap: 4 },
   lock: { flexDirection: "row", gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.tone.caution.bg, marginTop: spacing.md },
   lockText: { flex: 1, color: colors.tone.caution.fg },
   readOnly: { marginTop: spacing.md, marginLeft: spacing.xs },
   labelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: spacing.lg, marginBottom: spacing.xs + 2, paddingHorizontal: spacing.xs },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: radius.lg, overflow: "hidden" },
   line: { borderTopWidth: 1, borderTopColor: colors.hairline },
   groupRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md, minHeight: 64 },
   pressed: { opacity: 0.85 },

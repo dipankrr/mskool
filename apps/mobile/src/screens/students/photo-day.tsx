@@ -486,6 +486,8 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
   },
   lastPhoto: { width: 48, height: 64, borderRadius: radius.sm, backgroundColor: colors.field },
   lastState: { flexDirection: "row", alignItems: "center", gap: spacing.xxs },

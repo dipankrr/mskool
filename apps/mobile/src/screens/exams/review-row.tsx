@@ -204,6 +204,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm - spacing.xxs,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
   },
   rowChanged: {
     backgroundColor: colors.tone.caution.bg,

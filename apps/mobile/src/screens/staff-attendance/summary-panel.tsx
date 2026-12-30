@@ -700,6 +700,10 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.lg,
     backgroundColor: colors.surface,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderLeftColor: colors.cardLine,
+    borderRightColor: colors.cardLine,
   },
   rowPressed: {
     backgroundColor: colors.field,
@@ -707,10 +711,14 @@ const styles = StyleSheet.create({
   rowFirst: {
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
+    borderTopWidth: 1,
+    borderTopColor: colors.cardLine,
   },
   rowLast: {
     borderBottomLeftRadius: radius.lg,
     borderBottomRightRadius: radius.lg,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.cardLine,
   },
   rowText: {
     flex: 1,

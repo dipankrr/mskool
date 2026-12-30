@@ -249,7 +249,7 @@ const styles = StyleSheet.create({
   },
   ctLabel: { color: colors.onAccent, opacity: 0.8, letterSpacing: 0.4 },
   onAccent: { color: colors.onAccent },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: radius.lg, overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md },
   rowLine: { borderTopWidth: 1, borderTopColor: colors.hairline },
   grow: { flex: 1, minWidth: 0 },
@@ -260,6 +260,8 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
   },
   nothingIcon: {
     width: 64,
@@ -276,6 +278,8 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
   },
   tourIcon: {
     width: 36,

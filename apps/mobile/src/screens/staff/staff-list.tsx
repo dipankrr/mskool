@@ -363,6 +363,8 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
     marginTop: spacing.md,
   },
   stack: { flexDirection: "row" },
@@ -386,7 +388,7 @@ const styles = StyleSheet.create({
   },
   groupLabel: { marginTop: spacing.lg, marginLeft: spacing.xs, marginBottom: -spacing.sm },
   muted: { color: colors.muted },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: radius.lg, overflow: "hidden" },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -442,6 +444,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
     marginTop: spacing.lg,
   },
 });

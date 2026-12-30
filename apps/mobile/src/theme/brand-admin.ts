@@ -12,7 +12,7 @@
 
 /** Raw approved values. Do not import outside the theme. */
 const palette = {
-  canvas: "#F2F3F7",
+  canvas: "#ECEFF4",
   ink: "#101828",
   muted: "#5D6674",
   hairline: "rgba(16, 24, 40, 0.08)",
@@ -40,8 +40,8 @@ const palette = {
   amberTint: "#FFFAEB",
   slate: "#475467",
   slateTint: "#F2F4F7",
-  field: "#ECEEF3",
-  chip: "#E9EDF3",
+  field: "#E2E6ED",
+  chip: "#E0E5EC",
   chevron: "#98A2B3",
   scrim: "rgba(16, 24, 40, 0.45)",
   grabber: "#D5DAE2",

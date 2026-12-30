@@ -324,7 +324,7 @@ const styles = StyleSheet.create({
   pnBig: { fontSize: 22, lineHeight: 26, fontFamily: fontFamily.bold, color: colors.ink, fontVariant: ["tabular-nums"] },
   fields: { padding: spacing.lg, gap: spacing.sm },
   two: { flexDirection: "row", gap: spacing.sm },
-  fl: { backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, gap: 4 },
+  fl: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, gap: 4 },
   flTop: { flexDirection: "row", alignItems: "center", gap: 6 },
   flLabel: { fontSize: fontSize.micro, fontFamily: fontFamily.semibold, color: colors.muted, letterSpacing: 0.4 },
   flRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },

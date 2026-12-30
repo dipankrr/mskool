@@ -67,7 +67,7 @@ export function TakeBack({ owed, monthly, setMonthly, start, setStart, nextMonth
 }
 
 const styles = StyleSheet.create({
-  box: { marginTop: spacing.md, padding: spacing.lg, gap: spacing.sm, borderRadius: radius.lg, backgroundColor: colors.surface },
+  box: { marginTop: spacing.md, padding: spacing.lg, gap: spacing.sm, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine },
   boxGrey: { backgroundColor: "#F4F5F8" },
   months: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
   month: { paddingHorizontal: spacing.md, paddingVertical: spacing.xs + 2, borderRadius: radius.sm, backgroundColor: hue.bg },

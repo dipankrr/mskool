@@ -48,7 +48,7 @@ export function NotYours({ row, date, onRequest }: { row: MarkerSectionRow; date
 }
 
 const styles = StyleSheet.create({
-  wrap: { marginTop: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface, gap: spacing.md },
+  wrap: { marginTop: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, gap: spacing.md },
   row: { flexDirection: "row", gap: spacing.md, alignItems: "center" },
   icon: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: colors.accentTint },
   text: { flex: 1, gap: 2 },

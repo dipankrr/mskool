@@ -214,7 +214,7 @@ const styles = StyleSheet.create({
     borderColor: colors.hairline,
     backgroundColor: colors.surface,
   },
-  list: { borderRadius: radius.lg, backgroundColor: colors.surface, overflow: "hidden" },
+  list: { borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, overflow: "hidden" },
   question: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.lg },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
   pressed: { opacity: 0.85 },

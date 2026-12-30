@@ -160,6 +160,8 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
   },
   fromStaff: { backgroundColor: colors.accentTint },
   head: { flexDirection: "row", alignItems: "center", gap: spacing.sm },

@@ -462,7 +462,7 @@ const styles = StyleSheet.create({
   bold: { fontFamily: fontFamily.semibold, color: ink },
   pressed: { backgroundColor: colors.field },
   flt: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.sm },
-  fc: { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.surface },
+  fc: { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine },
   fi: { width: 32, height: 32, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: SLIP_HUE.bg },
   fcSmall: { fontFamily: fontFamily.medium, fontSize: fontSize.caption, color: colors.muted },
   fcText: { fontFamily: fontFamily.semibold, fontSize: fontSize.body, color: ink },

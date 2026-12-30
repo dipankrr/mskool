@@ -314,7 +314,7 @@ const styles = StyleSheet.create({
   dateTextOn: { color: colors.ink },
   dateBox: { marginHorizontal: 16, marginTop: 12 },
   page: { padding: 16, gap: 12, flexGrow: 1 },
-  card: { backgroundColor: colors.surface, borderRadius: 20, paddingVertical: 6, overflow: "hidden" },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: 20, paddingVertical: 6, overflow: "hidden" },
   summary: { paddingHorizontal: 18, paddingVertical: 16 },
   big: { fontSize: 22, lineHeight: 28, letterSpacing: -0.4, fontFamily: fontFamily.bold },
   quiet: { fontSize: 14, lineHeight: 19, color: colors.muted },

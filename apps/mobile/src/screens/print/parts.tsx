@@ -557,7 +557,7 @@ export const styles = StyleSheet.create({
   box: { width: 20, height: 20, borderRadius: 7, borderWidth: 2, borderColor: "rgba(16, 24, 40, 0.16)", alignItems: "center", justifyContent: "center" },
   boxOn: { backgroundColor: colors.accent, borderColor: colors.accent },
 
-  list: { marginHorizontal: spacing.lg, backgroundColor: colors.surface, borderRadius: 20, overflow: "hidden", boxShadow: "0 1px 2px rgba(16, 24, 40, 0.05)" },
+  list: { marginHorizontal: spacing.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: 20, overflow: "hidden", boxShadow: "0 1px 2px rgba(16, 24, 40, 0.05)" },
   st: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 50, paddingVertical: 6, paddingLeft: spacing.md, paddingRight: 6 },
   stRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
   stSel: { backgroundColor: "#F3FAF6" },
@@ -574,7 +574,7 @@ export const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     alignItems: "center",
     justifyContent: "center",
-    boxShadow: "0 0 0 1.5px #F2F3F7, 0 1px 2px rgba(16, 24, 40, 0.15)",
+    boxShadow: `0 0 0 1.5px ${colors.canvas}, 0 1px 2px rgba(16, 24, 40, 0.15)`,
   },
   rnText: { fontFamily: fontFamily.bold, fontSize: 9.5, color: ink },
   nm: { fontFamily: fontFamily.semibold, fontSize: fontSize.body, letterSpacing: -0.2, color: ink },

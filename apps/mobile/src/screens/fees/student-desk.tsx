@@ -1159,6 +1159,8 @@ const styles = StyleSheet.create({
     height: 72,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
     alignItems: "center",
     justifyContent: "center",
     gap: spacing.xs,

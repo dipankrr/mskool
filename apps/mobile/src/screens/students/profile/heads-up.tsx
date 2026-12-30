@@ -124,6 +124,8 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
     overflow: "hidden",
   },
   head: {

@@ -195,9 +195,9 @@ export function AdmissionNumberSettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  card: { padding: spacing.md, paddingTop: spacing.xs, borderRadius: radius.lg, backgroundColor: colors.surface, marginBottom: spacing.md },
+  card: { padding: spacing.md, paddingTop: spacing.xs, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, marginBottom: spacing.md },
   sample: { marginTop: spacing.sm, color: colors.ink },
-  next: { gap: spacing.xs, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface, marginBottom: spacing.md },
+  next: { gap: spacing.xs, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, marginBottom: spacing.md },
   info: { flexDirection: "row", gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.tone.neutral.bg },
   infoText: { flex: 1, color: colors.ink },
   error: { color: colors.tone.critical.fg, marginBottom: spacing.md },

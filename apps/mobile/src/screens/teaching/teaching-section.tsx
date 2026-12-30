@@ -306,13 +306,13 @@ export function TeachingSectionScreen({ sectionId }: { sectionId: string }) {
 
 const styles = StyleSheet.create({
   gap: { gap: spacing.sm },
-  ct: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface },
+  ct: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine },
   ctEmpty: { backgroundColor: colors.tone.caution.bg, borderWidth: 1.5, borderColor: "rgba(181,71,8,0.3)" },
   ctLabel: { color: colors.accentDeep, letterSpacing: 0.4 },
   grow: { flex: 1, minWidth: 0 },
   labelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: spacing.lg, marginBottom: spacing.xs + 2, paddingHorizontal: spacing.xs },
   link: { color: colors.accentDeep },
-  card: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardLine, borderRadius: radius.lg, overflow: "hidden" },
   pad: { padding: spacing.lg },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 64, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   line: { borderTopWidth: 1, borderTopColor: colors.hairline },
