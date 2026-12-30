@@ -81,7 +81,7 @@ export function MessageList({ messages, onRemove }: { messages: Message[]; onRem
           <View style={styles.grow}>
             <View style={styles.head}>
               <ThemedText variant="bodyStrong" numberOfLines={1} style={styles.grow}>
-                {c.authorName}
+                {c.childName && !c.authorName.includes(c.childName) ? text.parentOf(c.authorName, c.childName) : c.authorName}
               </ThemedText>
               {c.fromStaff ? (
                 <ThemedText variant="caption" color={colors.accentDeep}>

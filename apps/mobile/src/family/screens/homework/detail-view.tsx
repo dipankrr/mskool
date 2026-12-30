@@ -94,6 +94,9 @@ export function HomeworkDetailView({
   const closed = new Date(data.closeAt).getTime() <= now.getTime();
   const quizDone = data.quiz?.attemptStatus === "submitted" || data.quiz?.attemptStatus === "graded";
 
+  // Handed in, but the teacher keeps the score, now or for good: there is no result to open.
+  const scoreHidden = quizDone && (data.quiz?.showScore === "never" || (data.quiz?.showScore === "after_close" && !closed));
+
   const hue: SkyHue =
     word === "missed"
       ? "red"
@@ -104,6 +107,7 @@ export function HomeworkDetailView({
           : "blue";
 
   const line = (): string => {
+    if (scoreHidden) return t(`quiz.${SCORE_RULE[data.quiz!.showScore]}`);
     if (ready && word === "to_do") return t(data.comesBack === "brought" ? "detail.line.ready" : "detail.line.done");
     switch (word) {
       case "to_do":
@@ -176,6 +180,7 @@ export function HomeworkDetailView({
       return data.canUntick ? <FSkyButton testID="homework-undo" look="soft" label={t("detail.undo")} loading={busy} onPress={onUndo} style={styles.grow} /> : null;
     }
     if (data.comesBack === "questions") {
+      if (scoreHidden) return null;
       if (quizDone) return <FSkyButton testID="homework-quiz-result" label={t("quiz.seeResult")} onPress={onQuiz} style={styles.grow} />;
       if (closed || !open) return null;
       return <FSkyButton testID="homework-quiz-start" label={t(data.quiz?.attemptStatus === "in_progress" ? "quiz.resume" : "quiz.start")} onPress={onQuiz} style={styles.grow} />;
@@ -241,7 +246,7 @@ export function HomeworkDetailView({
         ) : null}
         {data.quiz && open && !quizDone && !closed ? (
           <View style={[styles.quiet, styles.rules, { borderColor: sky.line }]}>
-            {(["ruleOne", "ruleSkip", "ruleScore"] as const).map((rule) => (
+            {(["ruleOne", "ruleSkip", SCORE_RULE[data.quiz.showScore]] as const).map((rule) => (
               <View key={rule} style={styles.rule}>
                 <View style={[styles.bullet, { backgroundColor: sky.button.blue.bg, borderRadius: sky.homework.dotRadius }]} />
                 <FText variant="skyRow" tint={sky.ink} style={styles.grow}>
@@ -286,6 +291,8 @@ export function HomeworkDetailView({
     </FSkyScreen>
   );
 }
+
+const SCORE_RULE = { after_submit: "ruleScore", after_close: "ruleScoreClose", never: "ruleScoreNever" } as const;
 
 /** The mark once there is one, else the subject. */
 function ResultTile({ data, hue }: { data: PortalDetail; hue: SkyHue }) {

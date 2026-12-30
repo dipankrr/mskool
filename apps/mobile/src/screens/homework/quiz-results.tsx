@@ -15,7 +15,7 @@ import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { copy } from "../../lib/copy";
-import { sectionLabel, type RegisterRow } from "../../lib/homework";
+import { formatMarks, sectionLabel, type RegisterRow } from "../../lib/homework";
 import { answerSummary } from "../../lib/homework-questions";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
@@ -269,7 +269,7 @@ function QuizChild({
           position={answer.position}
           body={answer.body}
           max={byId.get(answer.assignmentQuestionId)?.marks ?? "0"}
-          initialMarks={answer.marksAwarded ?? ""}
+          initialMarks={formatMarks(answer.marksAwarded) ?? ""}
           initialFeedback={answer.feedback ?? ""}
           submitting={grade.isPending}
           error={grade.error}

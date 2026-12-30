@@ -7,6 +7,7 @@ import { FormSheet } from "../../components/form-sheet";
 import { Notice } from "../../components/notice";
 import { ThemedText } from "../../components/themed-text";
 import { copy } from "../../lib/copy";
+import { formatMarks } from "../../lib/homework";
 import { errorMessage } from "../../lib/errors";
 import {
   isValidAnswerMarks,
@@ -56,6 +57,7 @@ export function AnswerGradeSheet({
   const [touched, setTouched] = useState(false);
 
   const maxNumber = Number(max);
+  const top = formatMarks(max) ?? max;
   const cappedMax = Number.isFinite(maxNumber) ? maxNumber : null;
   const trimmed = marks.trim();
   const marksError = !trimmed
@@ -107,6 +109,7 @@ export function AnswerGradeSheet({
         onPress={save}
         loading={submitting}
         disabled={submitting}
+        style={styles.save}
         testID="homework-answer-grade-save"
       />
     </>
@@ -122,7 +125,7 @@ export function AnswerGradeSheet({
       <View style={styles.body}>
         <View style={styles.question}>
           <ThemedText variant="caption" color={colors.muted}>
-            {text.answerSheetMeta(position, max)}
+            {text.answerSheetMeta(position, top)}
           </ThemedText>
           <ThemedText variant="bodyStrong" numberOfLines={4}>
             {body}
@@ -135,8 +138,8 @@ export function AnswerGradeSheet({
           onChangeText={setMarks}
           onBlur={() => setTouched(true)}
           keyboardType="decimal-pad"
-          suffix={`/ ${max}`}
-          help={text.answerMarksHelp(max)}
+          suffix={`/ ${top}`}
+          help={text.answerMarksHelp(top)}
           error={touched ? marksError : undefined}
           editable={!submitting}
           maxLength={8}
@@ -163,6 +166,7 @@ export function AnswerGradeSheet({
 }
 
 const styles = StyleSheet.create({
+  save: { alignSelf: "stretch" },
   body: {
     gap: spacing.md,
     paddingBottom: spacing.md,

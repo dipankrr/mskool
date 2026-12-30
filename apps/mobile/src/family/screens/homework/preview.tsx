@@ -122,7 +122,7 @@ const DETAILS: Record<string, DetailCase> = {
   "missed-one": { data: detail(PAST[5]!, { details: "Sums 1 to 8." }) },
   bring: { data: detail(model, { details: "Use clay or paper balls. Label all eight planets." }) },
   brought: { data: detail(model, { details: "Use clay or paper balls. Label all eight planets." }), ready: true },
-  "quiz-start": { data: detail(quizItem, { quiz: { questionCount: 8, attemptId: null, attemptStatus: null } }) },
+  "quiz-start": { data: detail(quizItem, { quiz: { questionCount: 8, attemptId: null, attemptStatus: null, showScore: "after_submit" } }) },
 };
 
 const QUESTIONS = [

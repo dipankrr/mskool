@@ -172,6 +172,8 @@
     "ruleOne": "It can be done only once",
     "ruleSkip": "Skipped questions can be done later",
     "ruleScore": "The score shows at the end",
+    "ruleScoreClose": "The score shows once the quiz closes",
+    "ruleScoreNever": "The teacher keeps the score",
     "start": "Start",
     "resume": "Carry on",
     "seeResult": "See result",
@@ -211,7 +213,7 @@
     "keyLater": "Right answers show after the due time.",
     "checking": "The teacher still has some answers to mark, so the score may go up.",
     "handedIn": "Handed in",
-    "hidden": "The score shows when the teacher shares it.",
+    "hidden": "The teacher has your answers.",
     "unsupported": "Answer this one on paper and show the teacher."
   },
   "comments": {

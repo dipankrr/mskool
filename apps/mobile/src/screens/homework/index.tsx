@@ -536,14 +536,9 @@ export function HomeworkScreen() {
                     </View>
                     <ThemedText variant="caption" numberOfLines={1}>
                       {text.classOut(c.out)}
-                      {c.toCheck ? (
+                      {c.toCheck + c.toMark ? (
                         <ThemedText variant="caption" color={colors.tone.caution.fg}>
-                          {` · ${text.classToCheck(c.toCheck)}`}
-                        </ThemedText>
-                      ) : null}
-                      {c.toMark ? (
-                        <ThemedText variant="caption" color={colors.tone.caution.fg}>
-                          {` · ${text.classToMark(c.toMark)}`}
+                          {` · ${text.classToCheck(c.toCheck + c.toMark)}`}
                         </ThemedText>
                       ) : null}
                     </ThemedText>
@@ -708,6 +703,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardLine,
   },
   now: {
     backgroundColor: colors.ink,

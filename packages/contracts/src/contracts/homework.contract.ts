@@ -561,7 +561,11 @@ export const homeworkCommentSchema = z.object({
 export type HomeworkComment = z.infer<typeof homeworkCommentSchema>;
 
 /** What staff see: also which of the family's messages are new. */
-export const staffHomeworkCommentSchema = homeworkCommentSchema.extend({ isNew: z.boolean() });
+export const staffHomeworkCommentSchema = homeworkCommentSchema.extend({
+  isNew: z.boolean(),
+  /** On the class board, whose family wrote it: a parent's own name rarely says. */
+  childName: z.string().nullable(),
+});
 
 /** The private threads on one homework, one per child who wrote (or was written to). */
 export const homeworkThreadsSchema = z.object({
@@ -644,6 +648,8 @@ export const portalHomeworkDetailSchema = portalHomeworkItemSchema.extend({
       questionCount: z.number().int(),
       attemptId: z.uuid().nullable(),
       attemptStatus: z.enum(["in_progress", "submitted", "graded"]).nullable(),
+      /** When the score may be seen, so the start page can say so. */
+      showScore: z.enum(["never", "after_submit", "after_close"]),
     })
     .nullable(),
 });

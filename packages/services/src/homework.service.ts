@@ -41,6 +41,7 @@ import {
   studentAssignments,
   studentEnrollments,
   studentPhotos,
+  studentPortalAccess,
   students,
   subjects,
   submissionFiles,
@@ -2372,6 +2373,7 @@ export class HomeworkService {
       assignmentId: r.c.assignmentId,
       studentAssignmentId: r.c.studentAssignmentId,
       authorName: r.authorName,
+      authorUserId: r.c.authorUserId,
       fromStaff: r.c.fromStaff,
       isMine: r.c.authorUserId === viewerId,
       isNew: !r.c.fromStaff && r.c.staffSeenAt === null,
@@ -2419,7 +2421,38 @@ export class HomeworkService {
           ),
         );
     }
-    return rows;
+    return this.withChildNames(rows, a.id);
+  }
+
+  /** Staff messages with the child's name beside a family's on the class board. */
+  private async withChildNames(rows: Awaited<ReturnType<HomeworkService["commentRows"]>>, assignmentId: string) {
+    const board = rows.some((r) => !r.fromStaff && r.studentAssignmentId === null);
+    const childOf = board ? await this.childNamesOf(assignmentId) : new Map<string, string>();
+    return rows.map(({ authorUserId, ...r }) => ({ ...r, childName: r.fromStaff ? null : (childOf.get(authorUserId) ?? null) }));
+  }
+
+  /** The families who wrote on a homework's class board, by login: "Asha", or "Asha, Ravi" for two children. */
+  private async childNamesOf(assignmentId: string): Promise<Map<string, string>> {
+    const rows = await db
+      .selectDistinct({ userId: assignmentComments.authorUserId, studentId: students.id, firstName: students.firstName })
+      .from(assignmentComments)
+      .innerJoin(studentPortalAccess, eq(studentPortalAccess.userId, assignmentComments.authorUserId))
+      .innerJoin(students, eq(students.id, studentPortalAccess.studentId))
+      .innerJoin(studentEnrollments, eq(studentEnrollments.studentId, students.id))
+      .innerJoin(
+        studentAssignments,
+        and(eq(studentAssignments.studentEnrollmentId, studentEnrollments.id), eq(studentAssignments.assignmentId, assignmentId)),
+      )
+      .where(
+        and(
+          eq(assignmentComments.assignmentId, assignmentId),
+          eq(assignmentComments.fromStaff, false),
+          isNull(assignmentComments.studentAssignmentId),
+        ),
+      );
+    const out = new Map<string, string>();
+    for (const r of rows) out.set(r.userId, out.has(r.userId) ? `${out.get(r.userId)}, ${r.firstName}` : r.firstName);
+    return out;
   }
 
   /** The private threads on one homework, those with something new first, then the latest. */
@@ -2562,7 +2595,7 @@ export class HomeworkService {
         dedupeKey: `homework.reply:${c.id}`,
       });
     });
-    return this.commentRows(a.id, input.studentAssignmentId ?? null, userId);
+    return this.withChildNames(await this.commentRows(a.id, input.studentAssignmentId ?? null, userId), a.id);
   }
 
   /** Staff remove any message in a class they may write in (moderation). */
@@ -2745,6 +2778,7 @@ export class HomeworkService {
             questionCount: quizCount[0]?.n ?? 0,
             attemptId: attemptRows[0]?.id ?? null,
             attemptStatus: attemptRows[0]?.status ?? null,
+            showScore: meta!.showScore ?? ("after_submit" as const),
           }
         : null;
     const now = new Date();

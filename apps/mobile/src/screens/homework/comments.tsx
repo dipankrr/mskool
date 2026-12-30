@@ -76,7 +76,7 @@ export function HomeworkCommentsScreen() {
           ]}
           onChange={setPicked}
         />
-        <ThemedText variant="meta">{shown === "class" ? text.classNote : text.privateNote}</ThemedText>
+        <ThemedText variant="meta">{shown === "class" ? text.classNote : text.privateListNote}</ThemedText>
       </View>
 
       {shown === "class" ? (

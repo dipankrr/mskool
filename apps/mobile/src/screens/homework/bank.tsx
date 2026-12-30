@@ -294,7 +294,7 @@ function WriteSheet({ item, subjects, start, onClose }: { item: BankItemRow | nu
         <>
           {touched && problem ? <Notice tone="caution" message={problem} testID="bank-write-check" /> : null}
           {save.isError ? <Notice tone="critical" message={errorMessage(save.error)} testID="bank-write-error" /> : null}
-          <CapsuleButton title={text.save} icon="check" onPress={submit} loading={save.isPending} disabled={save.isPending} testID="bank-write-save" />
+          <CapsuleButton title={text.save} icon="check" onPress={submit} loading={save.isPending} disabled={save.isPending} style={styles.save} testID="bank-write-save" />
         </>
       }
     >
@@ -336,6 +336,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.85 },
   grow: { flex: 1, gap: spacing.xxs },
   buttons: { flexDirection: "row", gap: spacing.sm },
+  save: { alignSelf: "stretch" },
   view: { gap: spacing.md },
   key: { gap: spacing.sm },
   keyRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },

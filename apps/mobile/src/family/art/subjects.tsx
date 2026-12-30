@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop, Text as SvgText } from "react-native-svg";
 
 import { subjectColorIndex, subjectLook } from "../lib/subjects";
@@ -233,7 +233,8 @@ export function SubjectIcon({ name, size = 36 }: { name: string; size?: number }
   const { sky, font } = useFamilyTheme();
   const { kind, letter } = subjectLook(name);
   const { draw } = sky.exams;
-  const id = "subject";
+  // One per drawing: in a browser, two icons sharing a name go blank when the first one's screen is hidden.
+  const id = `subject${useId().replace(/\W/g, "")}`;
   return (
     <Svg width={size} height={size} viewBox="6 6 38 38" {...hidden}>
       {kind ? (
