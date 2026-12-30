@@ -111,6 +111,7 @@ checking the hosted one so there is one writer and one set of rate-limit observa
 | `NODE_ENV` | `production` | Excludes Expo dev origins and enables production auth behaviour. |
 | `PORT` | **do not set** | Hostinger injects the port it proxies to. The API defaults to 4000 only when it is absent. |
 | `DATABASE_URL` | Neon **pooled** URL | Host contains `-pooler`; the client already sets `prepare: false`. |
+| `DB_ONE_TRIP` | leave unset | On by default. `false` puts the database driver back to its own way (ADR-122), without a code change. |
 | `DIRECT_DATABASE_URL` | Neon **direct** URL | Not read at runtime; keep it out of the running app. Used by migrations from your machine. |
 | `BETTER_AUTH_SECRET` | 32 random bytes | Reusing the test secret is acceptable for the temporary test; rotate before a real pilot. |
 | `BETTER_AUTH_URL` | `https://api.mskool.in` | Exact public origin, no trailing slash. Secure cookies follow this. |

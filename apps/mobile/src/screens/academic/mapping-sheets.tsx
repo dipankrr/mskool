@@ -69,7 +69,7 @@ export function BulkMapSheet({
     });
   };
 
-  const create = trpc.assignment.subjectMapping.create.useMutation();
+  const create = trpc.assignment.subjectMapping.createMany.useMutation();
   const utils = trpc.useUtils();
 
   const mapSelected = async (targets: Set<string>) => {
@@ -78,29 +78,24 @@ export function BulkMapSheet({
     setError(null);
     try {
       const list = candidates.filter((candidate) => targets.has(candidate.id));
-      let completed = 0;
-      const failures = new Set<string>();
-      for (const candidate of list) {
-        try {
-          await create.mutateAsync({
-            organizationId,
-            schoolId,
+      let failures: Set<string>;
+      try {
+        const out = await create.mutateAsync({
+          organizationId,
+          schoolId,
+          mappings: list.map((candidate) => ({
             academicYearId,
             classId,
             subjectId: candidate.id,
-            data: {
-              academicYearId,
-              classId,
-              subjectId: candidate.id,
-              isElective: false,
-              subjectTypeId: typeId,
-            },
-          });
-          completed += 1;
-        } catch {
-          failures.add(candidate.id);
-        }
+            isElective: false,
+            subjectTypeId: typeId,
+          })),
+        });
+        failures = new Set(out.failed.map((f) => list[f.index]!.id));
+      } catch {
+        failures = new Set(list.map((candidate) => candidate.id));
       }
+      const completed = list.length - failures.size;
       await Promise.all([
         utils.assignment.subjectMapping.list.invalidate(),
         utils.assignment.subjectMapping.coverage.invalidate(),

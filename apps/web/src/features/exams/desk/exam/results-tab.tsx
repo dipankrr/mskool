@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { inLanes } from "@repo/contracts/in-lanes";
+
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
@@ -102,9 +104,9 @@ export function ClassResultsTable({
     const done: string[] = [];
     const failed: string[] = [];
     let cards = 0;
-    for (const classId of ready) {
+    await inLanes(ready, 3, async (classId) => {
       const d = queries[classIds.indexOf(classId)]?.data;
-      if (!d) continue;
+      if (!d) return;
       try {
         const out = await publish.mutateAsync({ ...base, academicYearId, classId, target, digest: d.digest });
         cards += out.issued;
@@ -112,7 +114,7 @@ export function ClassResultsTable({
       } catch (e) {
         failed.push(`${names.className(classId)}: ${errorMessage(e)}`);
       }
-    }
+    });
     await Promise.all([utils.exam.resultsV2.class.invalidate(), utils.exam.exam.list.invalidate(), utils.exam.exam.byId.invalidate()]);
     setBusy(false);
     setAsking(false);

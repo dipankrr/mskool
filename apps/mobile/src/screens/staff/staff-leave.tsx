@@ -51,7 +51,7 @@ export function StaffLeaveScreen({ id }: { id: string }) {
     { enabled: Boolean(organizationId && schoolId && academicYear) },
   );
   const deactivate = trpc.staff.deactivate.useMutation();
-  const assign = trpc.assignment.teacherAssignment.create.useMutation();
+  const assign = trpc.assignment.teacherAssignment.createMany.useMutation();
   const [reason, setReason] = useState<(typeof REASONS)[number]["id"]>("resigned");
   const [lastDay, setLastDay] = useState(todayIso);
   const [handover, setHandover] = useState<Record<string, { staffId: string; name: string; photo?: { id: string; url: string } | null }>>({});
@@ -87,24 +87,24 @@ export function StaffLeaveScreen({ id }: { id: string }) {
     setError(null);
     try {
       await deactivate.mutateAsync({ organizationId, id, data: { status: reason, lastDay } });
-      for (const slot of slots) {
-        const next = handover[slot.key];
-        if (!next) continue;
-        await assign.mutateAsync({
-          organizationId,
-          schoolId,
-          sectionId: slot.sectionId,
-          academicYearId: academicYear.id,
-          staffId: next.staffId,
-          role: slot.role,
-          ...(slot.subjectId ? { subjectId: slot.subjectId } : {}),
-        });
-      }
+      const given = slots.filter((slot) => handover[slot.key]);
+      const out = given.length
+        ? await assign.mutateAsync({
+            organizationId,
+            schoolId,
+            academicYearId: academicYear.id,
+            seats: given.map((slot) => ({ sectionId: slot.sectionId, staffId: handover[slot.key]!.staffId, role: slot.role, subjectId: slot.subjectId })),
+          })
+        : { failed: [] };
       await Promise.all([
         utils.staff.list.invalidate(),
         utils.staff.byId.invalidate(),
         utils.assignment.overview.invalidate(),
       ]);
+      if (out.failed.length) {
+        setError(out.failed.map((f) => `${given[f.index]!.subjectName ?? ""} ${given[f.index]!.label}: ${f.message}`.trim()).join("\n"));
+        return;
+      }
       router.back();
     } catch (cause) {
       setError(thrownMessage(cause));

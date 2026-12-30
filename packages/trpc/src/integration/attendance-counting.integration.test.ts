@@ -192,6 +192,24 @@ describe("attendance counting", () => {
       (await workingBetween(await aprilStart(), "2025-06-09")) +
         (await workingBetween("2025-07-01", "2026-03-31")),
     );
+
+    // The lists work the same figure out in SQL. Early in July the weeks away still show in it.
+    const twins = async () => {
+      const at = { schoolId: world.schoolA1Id, academicYearId: world.currentYearAId, asOf: "2025-07-08" };
+      const context = await loadAttendanceSoFarContext(db, at);
+      const [row] = await db
+        .select({ pct: attendancePercentSql(context!, sql`${student.id}::uuid`) })
+        .from(students)
+        .where(eq(students.id, student.id));
+      const soFar = (await attendanceToDate(db, { ...at, studentIds: [student.id] })).get(student.id)!;
+      expect(row?.pct).toBe(Math.round(Number(soFar.percentage)));
+      return soFar.workingDays;
+    };
+    const back = await twins();
+    expect(back).toBe((await workingBetween(await aprilStart(), "2025-06-09")) + (await workingBetween("2025-07-01", "2025-07-08")));
+    // Left again a few days later.
+    await db.update(studentEnrollments).set({ leftOn: "2025-07-03" }).where(eq(studentEnrollments.id, enrollment.id));
+    expect(await twins()).toBeLessThan(back);
   });
 
   it("the so-far figure stops at the given date", async () => {

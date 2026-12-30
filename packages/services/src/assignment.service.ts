@@ -26,7 +26,9 @@ import {
   subjectTypes,
 } from "@repo/db/schema";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 
+import { togetherOrOne } from "./in-halves";
 import { ServiceRefusal } from "./service-error";
 import { notificationService } from "./notify/notification.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
@@ -235,6 +237,83 @@ export class AssignmentService {
         throw new Error("Failed to create class-subject mapping.");
       }
       return mapping;
+    });
+  }
+
+  /** Many subjects onto classes at once. Says which could not be added. */
+  async createClassSubjectMappings(scope: DataScope, inputs: CreateClassSubjectMappingInput[]) {
+    const { organizationId, schoolId } = atSchoolLevel(scope);
+    if (!schoolId) {
+      throw new Error("A school is required to map a subject onto a class. The caller's scope must resolve to a school node.");
+    }
+    return togetherOrOne(
+      inputs,
+      100,
+      (group) =>
+        db.transaction(async (tx) => {
+          const ids = (key: "academicYearId" | "classId" | "subjectId" | "subjectTypeId") => [...new Set(group.map((g) => g[key]))];
+          const own = <C extends typeof classes | typeof subjects | typeof academicYears | typeof subjectTypes>(t: C) =>
+            and(eq(t.organizationId, organizationId), eq(t.schoolId, schoolId));
+          // The same checks as one mapping, asked of the whole group. Anything
+          // missing or retired is refused here and worded by the single save.
+          const [years, classRows, subjectRows, typeRows] = await Promise.all([
+            tx.select({ id: academicYears.id }).from(academicYears).where(and(own(academicYears), inArray(academicYears.id, ids("academicYearId")))),
+            tx
+              .select({ id: classes.id })
+              .from(classes)
+              .where(and(own(classes), eq(classes.isActive, true), inArray(classes.id, ids("classId"))))
+              .orderBy(asc(classes.id))
+              .for("share"),
+            tx
+              .select({ id: subjects.id })
+              .from(subjects)
+              .where(and(own(subjects), eq(subjects.isActive, true), inArray(subjects.id, ids("subjectId"))))
+              .orderBy(asc(subjects.id))
+              .for("share"),
+            tx
+              .select({ id: subjectTypes.id })
+              .from(subjectTypes)
+              .where(and(own(subjectTypes), eq(subjectTypes.isActive, true), inArray(subjectTypes.id, ids("subjectTypeId")))),
+          ]);
+          const all =
+            years.length === ids("academicYearId").length &&
+            classRows.length === ids("classId").length &&
+            subjectRows.length === ids("subjectId").length &&
+            typeRows.length === ids("subjectTypeId").length;
+          if (!all) throw new Error("Not all of these can be added together.");
+          await tx.insert(classSubjectMappings).values(group.map((g) => ({ ...g, organizationId, schoolId })));
+        }),
+      (input) => this.createClassSubjectMapping(scope, input),
+    );
+  }
+
+  /** Puts a class's subjects in the order given: 1, 2, 3. The list must be the class's whole list. */
+  async orderClassSubjects(scope: DataScope, input: { academicYearId: string; classId: string; mappingIds: string[] }) {
+    return db.transaction(async (tx) => {
+      const rows = await tx
+        .select()
+        .from(classSubjectMappings)
+        .where(
+          and(
+            eq(classSubjectMappings.academicYearId, input.academicYearId),
+            eq(classSubjectMappings.classId, input.classId),
+            scopeWhere(atSchoolLevel(scope), MAPPING_SCOPE_COLUMNS),
+          ),
+        )
+        .orderBy(asc(classSubjectMappings.id))
+        .for("update");
+      const wanted = new Map(input.mappingIds.map((id, i) => [id, i + 1]));
+      if (rows.length !== input.mappingIds.length || rows.some((r) => !wanted.has(r.id))) {
+        throw new ServiceRefusal("CONFLICT", "This class's subjects changed after you opened them. Look again, then move it.");
+      }
+      const moved = await Promise.all(
+        rows
+          .filter((r) => r.sequenceNumber !== wanted.get(r.id))
+          .map((r) =>
+            tx.update(classSubjectMappings).set({ sequenceNumber: wanted.get(r.id)! }).where(eq(classSubjectMappings.id, r.id)).returning(),
+          ),
+      );
+      return moved.flat();
     });
   }
 
@@ -557,6 +636,64 @@ export class AssignmentService {
     // leaves a grant behind.
     await this.syncAccess(scope.organizationId, row.staffId, row.sectionId, actorUserId);
     return row;
+  }
+
+  /**
+   * Hands many seats to teachers at once: when somebody leaves, or a class is
+   * staffed. Subject seats go together, a class teacher's one by one
+   * before them (in one group they would split it every time). Says which
+   * seats could not be given.
+   */
+  async createSectionTeacherAssignments(
+    scope: DataScope,
+    input: {
+      academicYearId: string;
+      seats: { sectionId: string; staffId: string; role: CreateSectionTeacherAssignmentInput["role"]; subjectId?: string | null }[];
+    },
+    actorUserId: string | null,
+  ) {
+    const { organizationId, schoolId } = atSchoolLevel(scope);
+    if (!schoolId) {
+      throw new Error("A school is required to assign a teacher. The caller's scope must resolve to a school node.");
+    }
+    const { academicYearId } = input;
+    type Seat = (typeof input.seats)[number];
+    const one = (seat: Seat) =>
+      this.createSectionTeacherAssignment(scope, { ...seat, academicYearId } as CreateSectionTeacherAssignmentInput, actorUserId);
+    const placed = input.seats.map((seat, index) => ({ ...seat, index }));
+    const subjectSeats = placed.flatMap((x) => (x.role === "subject_teacher" && x.subjectId ? [{ ...x, subjectId: x.subjectId }] : []));
+    const others = placed.filter((x) => x.role !== "subject_teacher" || !x.subjectId);
+    const seatOf = ({ sectionId, staffId, role, subjectId }: Seat): Seat => ({ sectionId, staffId, role, subjectId });
+    const alone = await togetherOrOne(others, 1, async () => undefined, (x) => one(seatOf(x)));
+    const grouped = await togetherOrOne(
+      subjectSeats,
+      100,
+      async (group) => {
+        const seats = group.map(({ sectionId, subjectId, staffId }) => ({ sectionId, subjectId, staffId }));
+        await db.transaction(async (tx) => {
+          const made = await this.insertSubjectTeachers(tx, { organizationId, schoolId }, academicYearId, seats, actorUserId, randomUUID());
+          if (made.length !== seats.length) throw new Error("Somebody already has one of these seats.");
+        });
+        const people = await db
+          .select({ id: staffTable.id, userId: staffTable.userId })
+          .from(staffTable)
+          .where(inArray(staffTable.id, [...new Set(seats.map((x) => x.staffId))]));
+        const userOf = new Map(people.map((p) => [p.id, p.userId]));
+        await assignmentAccessService.syncSections(
+          organizationId,
+          seats.flatMap((x) => {
+            const userId = userOf.get(x.staffId);
+            return userId ? [{ userId, sectionId: x.sectionId }] : [];
+          }),
+          actorUserId,
+        );
+      },
+      (x) => one(seatOf(x)),
+    );
+    return [
+      ...alone.map((f) => ({ ...f, index: others[f.index]!.index })),
+      ...grouped.map((f) => ({ ...f, index: subjectSeats[f.index]!.index })),
+    ].sort((a, b) => a.index - b.index);
   }
 
   /** Brings the staff member's grants on this section in line (ADR-068). */

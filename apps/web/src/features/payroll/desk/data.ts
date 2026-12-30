@@ -63,6 +63,12 @@ export function usePayrollInfo() {
   return trpc.payroll.info.useQuery(scope, { enabled, staleTime: 60_000 });
 }
 
+/** The number beside the month in the sidebar. It works out everybody's pay, so only the sidebar asks. */
+export function usePayrollWaiting(wanted: boolean) {
+  const { scope, enabled } = usePayrollScope();
+  return trpc.payroll.waitingCount.useQuery(scope, { enabled: enabled && wanted, staleTime: 60_000 });
+}
+
 /** Every payroll figure can move with any payroll write, so they refresh together. */
 export function useRefreshPayroll() {
   const utils = trpc.useUtils();

@@ -20,6 +20,8 @@
       "env": [
         "DATABASE_URL",
         "DIRECT_DATABASE_URL",
+        "DB_ONE_TRIP",
+        "DB_POOL_MAX",
         "BETTER_AUTH_SECRET",
         "BETTER_AUTH_URL",
         "CORS_ORIGIN",
@@ -59,6 +61,8 @@
       "env": [
         "DATABASE_URL",
         "DIRECT_DATABASE_URL",
+        "DB_ONE_TRIP",
+        "DB_POOL_MAX",
         "BETTER_AUTH_SECRET",
         "BETTER_AUTH_URL",
         "CORS_ORIGIN",

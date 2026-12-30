@@ -4,6 +4,8 @@ import {
   classSubjectMappingSelectSchema,
   createClassSubjectMappingSchema,
   createSectionTeacherAssignmentSchema,
+  createTeacherAssignmentsInput,
+  notSavedOutput,
   sectionTeacherAssignmentRowSchema,
   sectionTeacherAssignmentSelectSchema,
   updateClassSubjectMappingSchema,
@@ -19,6 +21,7 @@ import {
   staffProcedure,
   type OwnerResolver,
 } from "../trpc";
+import { notSaved } from "../errors";
 
 /**
  * THE TEACHING-ASSIGNMENT LAYER — Phase 2 slice 2.
@@ -172,6 +175,19 @@ const subjectMappingRouter = router({
       });
     }),
 
+  createMany: staffProcedure("subject:create")
+    .meta({ openapi: { method: "POST", path: "/subject-mappings/many", tags: ["subject-mappings"], summary: "Map many subjects onto classes; says which could not be added", protect: true } })
+    .input(z.object({ schoolId: z.uuid(), mappings: z.array(createClassSubjectMappingSchema).min(1).max(300) }))
+    .output(notSavedOutput)
+    .mutation(async ({ ctx, input }) => notSaved(await assignmentService.createClassSubjectMappings(ctx.scope, input.mappings))),
+
+  /** The class's subjects in a new order. */
+  order: staffProcedure("subject:update")
+    .meta({ openapi: { method: "POST", path: "/subject-mappings/order", tags: ["subject-mappings"], summary: "Put a class's subjects in order", protect: true } })
+    .input(z.object({ schoolId: z.uuid(), academicYearId: z.uuid(), classId: z.uuid(), mappingIds: z.array(z.uuid()).min(1).max(100) }))
+    .output(z.array(classSubjectMappingSelectSchema))
+    .mutation(({ ctx, input }) => assignmentService.orderClassSubjects(ctx.scope, input)),
+
   // Only isElective/sequenceNumber are patchable — the update schema omits the
   // (year, class, subject) triple. B6: owner-resolved, cover gate (ADR-017
   // strict — mutations always cover).
@@ -311,6 +327,12 @@ const teacherAssignmentRouter = router({
     .mutation(async ({ ctx, input }) => {
       return assignmentService.createSectionTeacherAssignment(ctx.scope, input, ctx.userId);
     }),
+
+  createMany: staffProcedure("teacher_assignment:create")
+    .meta({ openapi: { method: "POST", path: "/teacher-assignments/many", tags: ["teacher-assignments"], summary: "Give many seats to teachers; says which could not be given", protect: true } })
+    .input(createTeacherAssignmentsInput.extend({ schoolId: z.uuid() }))
+    .output(notSavedOutput)
+    .mutation(async ({ ctx, input }) => notSaved(await assignmentService.createSectionTeacherAssignments(ctx.scope, input, ctx.userId))),
 
   /**
    * The one sanctioned UPDATE — append-on-change. Closes the open row and

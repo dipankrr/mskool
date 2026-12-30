@@ -143,3 +143,19 @@ export const myTeachingSchema = z.array(
   }),
 );
 export type MyTeaching = z.infer<typeof myTeachingSchema>;
+
+/** Many seats at once: a leaving teacher's classes handed over. */
+export const createTeacherAssignmentsInput = z.object({
+  academicYearId: z.uuid(),
+  seats: z
+    .array(
+      z.object({
+        sectionId: z.uuid(),
+        staffId: z.uuid(),
+        role: createSectionTeacherAssignmentSchema.shape.role,
+        subjectId: z.uuid().nullish(),
+      }),
+    )
+    .min(1)
+    .max(200),
+});

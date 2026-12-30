@@ -143,9 +143,9 @@ export class ExamMarksService {
     const classIds = [...new Set(schedules.map((s) => s.classId))];
     if (classIds.length === 0) return [];
 
-    // Drizzle-native cohort read (distinct students across the classes).
+    // The students of the exam's classes; a student has one enrollment a session.
     const cohortRows = await tx
-      .selectDistinct({ studentId: studentEnrollments.studentId })
+      .select({ studentId: studentEnrollments.studentId, classId: studentEnrollments.classId })
       .from(studentEnrollments)
       .where(
         and(
@@ -177,66 +177,41 @@ export class ExamMarksService {
       to: term?.endDate,
     });
 
-    const results: { studentId: string; isEligible: boolean }[] = [];
-    for (const { studentId } of cohortRows) {
+    // The class's own criteria win over the school's.
+    const schoolRow = criteriaRows.find((c) => c.classId === null);
+    const rows = cohortRows.map(({ studentId, classId }) => {
       const pct = attendance.get(studentId)?.percentage ?? "0.00";
-
-      // Resolved criteria: the class override wins over the school default.
-      const [enrollment] = await tx
-        .select({ classId: studentEnrollments.classId })
-        .from(studentEnrollments)
-        .where(
-          and(
-            eq(studentEnrollments.studentId, studentId),
-            eq(studentEnrollments.academicYearId, academicYearId),
-          ),
-        );
-      const classRow = enrollment
-        ? criteriaRows.find((c) => c.classId === enrollment.classId)
-        : undefined;
-      const schoolRow = criteriaRows.find((c) => c.classId === null);
-      const resolved = classRow ?? schoolRow;
+      const resolved = criteriaRows.find((c) => c.classId === classId) ?? schoolRow;
       const minRequired = resolved?.minAttendancePct ?? "75.00";
-      const isEligible = Number(pct) >= Number(minRequired);
-
-      const [existing] = await tx
-        .select({
-          id: examEligibility.id,
-          isOverridden: examEligibility.isOverridden,
-          overrideEligible: examEligibility.overrideEligible,
-        })
-        .from(examEligibility)
-        .where(
-          and(eq(examEligibility.examId, examId), eq(examEligibility.studentId, studentId)),
-        );
-
-      if (existing) {
-        // Overrides are PRESERVED — recompute refreshes the numbers, never
-        // the principal's decision.
-        await tx
-          .update(examEligibility)
-          .set({
-            attendancePercentage: pct,
-            minRequiredPct: minRequired,
-            isEligible: existing.isOverridden ? (existing.overrideEligible ?? isEligible) : isEligible,
-            computedAt: new Date(),
-          })
-          .where(eq(examEligibility.id, existing.id));
-      } else {
-        await tx.insert(examEligibility).values({
-          organizationId,
-          schoolId,
-          examId,
-          studentId,
-          attendancePercentage: pct,
-          minRequiredPct: minRequired,
-          isEligible,
-          computedAt: new Date(),
+      return {
+        organizationId,
+        schoolId,
+        examId,
+        studentId,
+        attendancePercentage: pct,
+        minRequiredPct: minRequired,
+        isEligible: Number(pct) >= Number(minRequired),
+        computedAt: new Date(),
+      };
+    });
+    // One statement for up to 1,000 students. The numbers are refreshed; an
+    // override keeps the principal's decision.
+    for (let i = 0; i < rows.length; i += 1000) {
+      await tx
+        .insert(examEligibility)
+        .values(rows.slice(i, i + 1000))
+        .onConflictDoUpdate({
+          target: [examEligibility.studentId, examEligibility.examId],
+          set: {
+            attendancePercentage: sql`excluded.attendance_percentage`,
+            minRequiredPct: sql`excluded.min_required_pct`,
+            isEligible: sql`case when ${examEligibility.isOverridden} then coalesce(${examEligibility.overrideEligible}, excluded.is_eligible) else excluded.is_eligible end`,
+            computedAt: sql`excluded.computed_at`,
+            updatedAt: sql`now()`,
+          },
         });
-      }
-      results.push({ studentId, isEligible });
     }
-    return results;
+    return rows.map(({ studentId, isEligible }) => ({ studentId, isEligible }));
   }
 
   async overrideEligibility(scope: DataScope, userId: string, input: OverrideEligibilityInput) {

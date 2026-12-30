@@ -112,7 +112,8 @@ function usePlanWrites() {
     removePlan: trpc.fees.structure.deactivate.useMutation(opts),
     addLine: trpc.fees.structure.addLine.useMutation(opts),
     updateLine: trpc.fees.structure.updateLine.useMutation(opts),
-    updatePeriod: trpc.fees.structure.updatePeriod.useMutation(opts),
+    updatePeriods: trpc.fees.structure.updatePeriods.useMutation(opts),
+    copyPlan: trpc.fees.structure.copy.useMutation(opts),
     setSections: trpc.fees.structure.setSections.useMutation(opts),
     startBilling: trpc.fees.structure.startBilling.useMutation(opts),
   };

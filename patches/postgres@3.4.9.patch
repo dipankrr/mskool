@@ -1,0 +1,90 @@
+diff --git a/cjs/src/connection.js b/cjs/src/connection.js
+index 07f6716..daacf20 100644
+--- a/cjs/src/connection.js
++++ b/cjs/src/connection.js
+@@ -173,6 +173,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       return write(toBuffer(q))
+         && !q.describeFirst
+         && !q.cursorFn
++        && (!q.oneTrip || connection.reserved)
+         && sent.length < max_pipeline
+         && (!q.options.onexecute || q.options.onexecute(connection))
+     } catch (error) {
+@@ -235,7 +236,11 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     q.onlyDescribe && (delete statements[q.signature])
+     q.parameters = q.parameters || parameters
+     q.prepared = q.prepare && q.signature in statements
+-    q.describeFirst = q.onlyDescribe || (parameters.length && !q.prepared)
++    // mskool: with `one_trip`, values go out with the query instead of after a wait for
++    // their types. Objects (arrays, dates, bytes) still wait: they need the type to be written.
++    q.oneTrip = options.one_trip && !q.prepare && !q.onlyDescribe && parameters.length > 0
++      && parameters.every(x => x === null || typeof x !== 'object')
++    q.describeFirst = q.onlyDescribe || (parameters.length && !q.prepared && !q.oneTrip)
+     q.statement = q.prepared
+       ? statements[q.signature]
+       : { string, types, name: q.prepare ? statementId + statementCount++ : '' }
+diff --git a/cjs/src/index.js b/cjs/src/index.js
+index f09c61c..dc68db1 100644
+--- a/cjs/src/index.js
++++ b/cjs/src/index.js
+@@ -487,6 +487,7 @@ function parseOptions(a, b) {
+       ...Object.entries(query).reduce((acc, [k, v]) => (k in defaults || (acc[k] = v), acc), {})
+     },
+     types           : o.types || {},
++    one_trip        : o.one_trip === true,
+     target_session_attrs: tsa(o, url, env),
+     onnotice        : o.onnotice,
+     onnotify        : o.onnotify,
+diff --git a/src/connection.js b/src/connection.js
+index 1b1cccd..2450c65 100644
+--- a/src/connection.js
++++ b/src/connection.js
+@@ -173,6 +173,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       return write(toBuffer(q))
+         && !q.describeFirst
+         && !q.cursorFn
++        && (!q.oneTrip || connection.reserved)
+         && sent.length < max_pipeline
+         && (!q.options.onexecute || q.options.onexecute(connection))
+     } catch (error) {
+@@ -235,7 +236,11 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     q.onlyDescribe && (delete statements[q.signature])
+     q.parameters = q.parameters || parameters
+     q.prepared = q.prepare && q.signature in statements
+-    q.describeFirst = q.onlyDescribe || (parameters.length && !q.prepared)
++    // mskool: with `one_trip`, values go out with the query instead of after a wait for
++    // their types. Objects (arrays, dates, bytes) still wait: they need the type to be written.
++    q.oneTrip = options.one_trip && !q.prepare && !q.onlyDescribe && parameters.length > 0
++      && parameters.every(x => x === null || typeof x !== 'object')
++    q.describeFirst = q.onlyDescribe || (parameters.length && !q.prepared && !q.oneTrip)
+     q.statement = q.prepared
+       ? statements[q.signature]
+       : { string, types, name: q.prepare ? statementId + statementCount++ : '' }
+diff --git a/src/index.js b/src/index.js
+index c7fba3d..ce66921 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -487,6 +487,7 @@ function parseOptions(a, b) {
+       ...Object.entries(query).reduce((acc, [k, v]) => (k in defaults || (acc[k] = v), acc), {})
+     },
+     types           : o.types || {},
++    one_trip        : o.one_trip === true,
+     target_session_attrs: tsa(o, url, env),
+     onnotice        : o.onnotice,
+     onnotify        : o.onnotify,
+diff --git a/types/index.d.ts b/types/index.d.ts
+index 13c3432..2297a28 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -67,6 +67,11 @@ interface BaseOptions<T extends Record<string, postgres.PostgresType>> {
+    * @default true
+    */
+   prepare: boolean;
++  /**
++   * mskool: send a query's values with it, not after a round trip for their types.
++   * @default false
++   */
++  one_trip: boolean;
+   /**
+    * Called when a notice is received
+    * @default console.log

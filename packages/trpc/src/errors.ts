@@ -1069,3 +1069,14 @@ export function translateError(thrown: unknown): TRPCError {
     cause,
   });
 }
+
+/** What a save of many could not do, each worded as it would be on its own. */
+export function notSaved(failed: readonly { index: number; error: unknown }[]) {
+  return {
+    failed: failed.map(({ index, error }) => {
+      const said = translateError(error);
+      if (said.code === "INTERNAL_SERVER_ERROR") console.error("[bulk save] one item not saved:", error);
+      return { index, message: said.message };
+    }),
+  };
+}

@@ -6,6 +6,8 @@ import {
   createLateFeeRuleSchema,
   createOneOffChargeSchema,
   createOpeningBalanceSchema,
+  createOpeningBalancesInput,
+  createOpeningBalancesOutput,
   createSubscriptionSchema,
   updateSubscriptionSchema,
   updatedSubscriptionSchema,
@@ -58,6 +60,8 @@ import {
   quotePaymentSchema,
   updateFeeSessionSettingsSchema,
   updateLinePeriodSchema,
+  updateLinePeriodsInput,
+  copyFeeStructureInput,
   feeSessionSettingsSavedSchema,
   voidConcessionSchema,
   voidOpeningBalanceSchema,
@@ -1020,6 +1024,36 @@ export const feesRouter = router({
         return period;
       }),
 
+    updatePeriods: staffProcedure("fee_structure:update")
+      .meta({
+        openapi: {
+          method: "PATCH",
+          path: "/fee-line-periods",
+          tags: ["fees"],
+          summary: "Change several rows of fee schedules in one save",
+          protect: true,
+        },
+      })
+      .input(updateLinePeriodsInput.extend(schoolParent.shape))
+      .output(z.object({ updated: z.number().int() }))
+      .mutation(({ ctx, input }) => feesService.updateLinePeriods(ctx.scope, input.periods)),
+
+    copy: staffProcedure("fee_structure:create")
+      .meta({
+        openapi: {
+          method: "POST",
+          path: "/fee-structures/{id}/copy",
+          tags: ["fees"],
+          summary: "Put a structure's fees on other classes that have none",
+          protect: true,
+        },
+      })
+      .input(copyFeeStructureInput.extend({ id: z.uuid(), ...schoolParent.shape }))
+      .output(z.object({ made: z.number().int() }))
+      .mutation(({ ctx, input }) =>
+        feesService.copyFeeStructure(ctx.scope, input.id, input.classes, ctx.userId),
+      ),
+
     listSections: staffProcedure("fee_structure:read")
       .meta({
         openapi: {
@@ -1803,6 +1837,22 @@ export const feesRouter = router({
       .output(openingBalanceSelectSchema)
       .mutation(({ ctx, input }) =>
         feesBillingService.createOpeningBalance(ctx.scope, input.data, ctx.userId),
+      ),
+
+    recordOpeningBalances: staffProcedure("fee_structure:create")
+      .meta({
+        openapi: {
+          method: "POST",
+          path: "/fee-opening-balances/many",
+          tags: ["fees"],
+          summary: "Record previous dues for many students, each with its ledger row",
+          protect: true,
+        },
+      })
+      .input(createOpeningBalancesInput.extend(schoolParent.shape))
+      .output(createOpeningBalancesOutput)
+      .mutation(({ ctx, input }) =>
+        feesBillingService.createOpeningBalances(ctx.scope, input, ctx.userId),
       ),
 
     cancelOpeningBalance: staffProcedure("fee_structure:update")

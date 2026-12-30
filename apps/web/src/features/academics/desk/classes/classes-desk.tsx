@@ -441,14 +441,14 @@ function RetiredSections({ cls }: { cls: ClassRow }) {
 }
 
 function CurriculumCard({ cls, sections, onDialog }: { cls: ClassRow; sections: readonly SectionRow[]; onDialog: (d: DialogState) => void }) {
-  const { has, scopeArgs } = useActiveContext();
+  const { has, scopeArgs, schoolId } = useActiveContext();
   const mappings = useYearMappings();
   const subjects = useSubjectList();
   const types = useSubjectTypes();
   const overview = useTeachingOverview();
   const refresh = useRefreshAcademics();
   const cache = useMappingCache();
-  const update = trpc.assignment.subjectMapping.update.useMutation();
+  const update = trpc.assignment.subjectMapping.order.useMutation();
   const rows = useMemo(
     () => [...(mappings.byClass.get(cls.id) ?? [])].sort((a, b) => a.sequenceNumber - b.sequenceNumber || (subjects.byId.get(a.subjectId)?.name ?? "").localeCompare(subjects.byId.get(b.subjectId)?.name ?? "")),
     [mappings.byClass, cls.id, subjects.byId],
@@ -465,8 +465,7 @@ function CurriculumCard({ cls, sections, onDialog }: { cls: ClassRow; sections: 
     next.splice(to, 0, it!);
     setMoving(true);
     try {
-      const changed = next.map((m, i) => ({ m, seq: i + 1 })).filter(({ m, seq }) => m.sequenceNumber !== seq);
-      const saved = await Promise.all(changed.map(({ m, seq }) => update.mutateAsync({ ...scopeArgs(), id: m.id, data: { sequenceNumber: seq } })));
+      const saved = await update.mutateAsync({ ...scopeArgs(), schoolId: schoolId ?? "", academicYearId: next[0]!.academicYearId, classId: cls.id, mappingIds: next.map((m) => m.id) });
       saved.forEach((row) => cache.replace(row));
     } catch (e) {
       await refresh();

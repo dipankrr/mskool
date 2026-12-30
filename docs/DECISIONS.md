@@ -376,7 +376,8 @@ short-lived — but it withholds two things we depend on elsewhere:
 **Decision.**
 
 - `DATABASE_URL` is the **pooled** endpoint and is what the app uses. `client.ts` passes
-  `prepare: false`, which is mandatory, not tuning.
+  `prepare: false`, which is mandatory, not tuning. (ADR-122 keeps this, and removes the
+  extra round trip it brought.)
 - `DIRECT_DATABASE_URL` is the **direct** endpoint and is used by drizzle-kit alone.
   It is **optional** in `packages/db/src/env.ts` and falls back to `DATABASE_URL`:
   a running API never migrates, so requiring it would break a production boot that
@@ -387,6 +388,8 @@ short-lived — but it withholds two things we depend on elsewhere:
 **Consequences.**
 
 - Losing prepared statements costs a little per-query planning. Irrelevant at our scale.
+  *(Wrong: with postgres.js it also costs a second round trip on every query with values.
+  See ADR-122.)*
 - Neon's free tier auto-suspends after ~5 minutes idle; the first query afterwards takes
   roughly half a second. In development that reads as a hang in your own code, which is
   worth knowing before you go hunting for one.
@@ -4007,7 +4010,7 @@ Gemini or Claude on their phones. Mockup: `docs/design/mobile/prototype/bulk-add
   school **on the phone** (AsyncStorage), not on the server. Old .xls files are refused with
   "save it as .xlsx". Nothing is stored until the rows go into the draft through `edit`. A
   merged title row counts once, and "Sr No" only gets Admission number when no plain header does.
-- **Saving many** (2026-12-07): one admit is ~70 queries, so `save` runs four families at once
+- **Saving many** (replaced by ADR-124; as built 2026-12-07): one admit is ~70 queries, so `save` runs four families at once
   (one family's children in order, so siblings share one guardian record). Blank admission
   numbers are given out first, in sheet order (`admissionService.nextNumbers`), so the admits
   don't queue on the school's number lock; a number someone takes meanwhile fails that row on the
@@ -4941,7 +4944,8 @@ charge late fees and send reminders for money that was paid.
 - **The sheet comes before the bills.** Each class has a sheet (`/fees/old`) with the amounts from
   its fee plan. What is typed is a draft (`fee_old_rows`): it is not in collections, receipts, the
   ledger or the family app.
-- **Start billing saves one student at a time**: old dues, bills and old payments together, in one
+- **Start billing saves one student at a time** (since ADR-123, groups of 25 for students with
+  nothing waiting in the sheet): old dues, bills and old payments together, in one
   transaction, and the draft is emptied in it. A dropped connection stops between students, and
   pressing again carries on. Every road to a bill goes through `billOne`, so a student billed some
   other way still gets their draft.
@@ -4956,7 +4960,7 @@ charge late fees and send reminders for money that was paid.
 - The rules live in `@repo/contracts/old-fees`, used by both the screen and the server.
 
 **Consequences.** A new fee read that families can see must check `held`. A new road to a bill must
-use `billOne`. "Bulk collect" (many students paying today) is a different feature and is not this.
+use `billOne` or `billTogether`. "Bulk collect" (many students paying today) is a different feature and is not this.
 
 ## ADR-114 - The new family look, starting with Attendance
 
@@ -5207,3 +5211,198 @@ still picture, and the app looked stuck. ADR-116 had solved this for families on
 
 **Accepted.** After a role change, one launch may draw a button the server will refuse, until `me.get`
 lands. The first launch after signing in, installing or updating the app still waits.
+---
+
+## ADR-122 - One round trip per query
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** ADR-018 turned prepared statements off because of the pooler, and said that
+costs only a little planning. With postgres.js it costs much more. For every query that has
+values, the driver first sends the text, waits for the database to say what type each value
+is, and only then sends the values. That is two round trips. It also means queries started
+together inside one transaction still go one by one. The further the API is from the
+database, the more this hurts: 80 ms a trip from a PC in India to Neon in Singapore.
+
+**What we tried first: prepared statements.** Neon's pooler supports them now, and a busy
+test was clean. But the pooler remembers them. After a column's type was changed, every
+query that had used it failed with `cached plan must not change result type`, and **kept
+failing after the app reconnected**. A migration could take part of the app down with no
+simple way back, so we did not take it.
+
+**Decision.** Keep `prepare: false`. Patch the driver (`patches/postgres@3.4.9.patch`,
+option `one_trip`) to send the values with the query. Nothing is remembered on the server.
+
+- Only for plain values: text, numbers, true/false, null. Lists, dates given as `Date` and
+  bytes still take two trips, because the driver needs their type to write them.
+- Inside a transaction, queries started with `Promise.all` now go out together. Outside one,
+  each still waits for its own connection to be free, as before.
+- `DB_ONE_TRIP=false` goes back to the driver's own way.
+
+**Consequences.**
+
+- Upgrading `postgres` means redoing the patch. pnpm fails the install if it no longer fits,
+  and `db-one-trip.integration.test.ts` fails if it is missing.
+- That test also checks that each kind of value gives the same answer both ways, that
+  failures still undo the whole transaction, and that a column change is survived.
+- Saves that make many queries one after another are still slow far from the database, only
+  about half as slow. They need their own fixes.
+- Independent reads in one transaction are now worth starting together.
+
+---
+
+## ADR-123 - A class is billed 25 students at a time
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** Start billing saved one student at a time, about 23 trips to the database each. With
+the API far from the database, a class of 40 took over a minute even after ADR-122, over several
+requests. One at a time had a reason (ADR-113): a dropped connection leaves whole students done
+and whole students waiting, and one student's trouble is only theirs.
+
+**Decision.**
+
+- **`billTogether` does what `billOne` does for up to 25 students in one `moneySave`**: all of
+  them or none, checked together before it commits. It writes through the same generator.
+- **A group that fails is tried in halves**, down to the one student it stops at, who goes through
+  `billOne` and gets its reason. Everybody else is billed. Students somebody else billed meanwhile
+  are dropped from the group first.
+- **Students with old payments waiting in the class sheet still go alone, after the others.** The
+  group checks for them again under a lock, so one typed in that second is never missed.
+- **The time limit is looked at between groups.** What a request finished stays, and pressing again
+  carries on, as before.
+- One student (an admission, the hourly run) still uses `billOne`.
+
+**Consequences.**
+
+- The two must give the same rows. `fees-bill-class.integration.test.ts` makes the same random
+  school twice, bills one each way and compares everything written. Change one, run it
+  (`BILL_CLASS_RUNS=60`).
+- 40 students, about 93 ms a trip: 87 s one by one, 5.2 s together.
+- A class where most students have old payments waiting is not faster: those are still one by one.
+
+---
+
+## ADR-124 - Students added together are admitted 25 at a time
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** Add many (ADR-084) ran the admit form's save once per row, four families at a time.
+Each is about 25 trips to the database, so with the API far from the database 12 students took 30 s.
+Two people pressing Save on one draft at once could also admit the same child twice.
+
+**Decision.**
+
+- **`admissionService.admitMany` admits up to 25 students of one class in one transaction**: number,
+  student, enrollment, guardian, family sign-in and notices, one trip per step. Each service still
+  owns its piece (`createEnrollments`, `addFirstGuardians`, `linkNewStudents`,
+  `billManyIfReady`). Billing follows the save and never undoes it, as for one admission.
+- **A group that fails is tried in halves** down to the one student it stops at. That row stays in the
+  draft with the reason; everybody else is saved.
+- **A row leaves the draft in the transaction that admits it.** A second press finds it gone.
+- **Blank numbers are given inside that transaction**, under the school's number lock, and skip
+  numbers typed on other rows of the request.
+- Rows typed at the bottom of a saved sheet use the same save. The admit form still uses `admit`.
+
+**Consequences.**
+
+- `admit` and `admitMany` must write the same rows. `student-add-many.integration.test.ts` makes
+  the same random school twice, admits one each way and compares every table
+  (`ADD_MANY_RUNS=60`). A new step in `admit` needs its twin in `admitTogether`.
+- 40 students with billing on, about 93 ms a trip: 8.6 s.
+
+---
+
+## ADR-125 - Saved students are corrected in groups, and roll numbers by the result
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** The saved sheet (ADR-084) wrote each changed student through the single-student
+services, up to about 15 trips each. Two faults came with it. Roll numbers were checked one child at a
+time against the numbers as they stood, so two children couldn't swap and a class couldn't move down by
+one. And a change to New admission was reported as saved but never stored.
+
+**Decision.**
+
+- **Student fields, guardian corrections and first guardians are saved in groups of 50**, a group that
+  fails tried in halves (`inHalves`). One student's refusal still stops only them, and what was saved
+  for them before it stays.
+- **Roll numbers are judged by how the section ends up** (`enrollmentService.setRollNumbers`).
+  Whoever still shares a number keeps their old one and gets the reason.
+- **A changed phone still goes through `updateGuardian`**, because it moves the family's sign-in for
+  every child of that parent. All of that parent's edits go that way, in the sheet's order; four
+  families side by side.
+- **New admission is stored on the enrollment while the student isn't billed, and through
+  `setNewStudent` once they are**, so their dues follow it.
+
+**Consequences.** `student-edit-many.integration.test.ts` compares the sheet's save with the single
+services on random schools (`EDIT_MANY_RUNS=60`).
+
+---
+
+## ADR-126 - A fee plan is copied, and a month priced, in one save
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** "Copy to other classes" was the web screen making each plan, fee and changed month with
+its own request, about 100 for ten classes. A failure part-way left a class with half a plan, and
+that class then dropped off the list of classes to copy to. Due dates changed by hand were left behind.
+
+**Decision.**
+
+- **`feesService.copyFeeStructure` puts one plan on many classes in one transaction**: every fee,
+  month, price and due date, with what was changed by hand. All the classes or none. It refuses a
+  class that has a plan already and a plan with a retired fee, and never starts billing.
+- **`feesService.updateLinePeriods` saves one month's prices on every fee**, all or none.
+- **Changing the charged months or due day reads every line at once and writes at once**, instead of
+  several trips for each line. The rules are unchanged.
+
+**Consequences.** `updatePeriod` stays for the phone, which changes one row at a time.
+
+---
+
+## ADR-127 - Exam eligibility, publishing many classes, and previous dues in groups
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** Working out who may sit an exam took three trips a student. Previous dues for a class
+were one request a student from the phone. Publishing one class was already in bulk, but the screens
+published ready classes one after another.
+
+**Decision.**
+
+- **Eligibility is one insert-or-update for up to 1,000 students.** The numbers are refreshed; an
+  override keeps the principal's decision, now decided inside that statement, so an override made in
+  the same moment is not lost.
+- **`fees.ledger.recordOpeningBalances` takes a class list**, saved 25 at a time, tried in halves when
+  a group is refused. The answer names who was not saved and why. The single save runs the same code.
+- **The screens publish three classes at once.** Each class stays its own all-or-none publish. Moving
+  the exam to Published is decided last, holding the exam's row, so the last of several classes always
+  sees the others. The lock is `no key update`: publishes running together each hold a key share on
+  that row, and a full lock deadlocks them.
+
+**Consequences.** On the phone, amounts that could not be saved stay typed in; they used to be cleared.
+
+---
+
+## ADR-128 - Class setup saves a whole list in one request
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** The screens added classes, sections, a class's subjects, a subject's classes and a leaving
+teacher's handover with one request each. Moving a subject sent one request for every row that shifted.
+
+**Decision.**
+
+- **Classes, class subjects and teacher seats have a `createMany`.** A group goes in together. If
+  anything in it is out of the ordinary it is tried in halves, and one left alone goes through the old
+  single save, so the rules and the words are the single save's (`togetherOrOne`). The answer names the
+  places in the list that failed.
+- **`section.createMany` adds the sections of one class, all or none.** The single create uses it.
+- **`subjectMapping.order` takes the class's whole list in its new order**, writes only the rows that
+  moved, and refuses a list that has changed since it was opened.
+- **A handover tells each teacher once**, however many classes they were given, as a published
+  timetable does (ADR-104).
+
+**Consequences.** Giving a new staff member several roles is still one request a role: it is one to
+three, and each is checked where it is given.

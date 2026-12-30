@@ -84,18 +84,23 @@ export function defaultEnrollmentDate(year: { startDate: string; endDate: string
  */
 async function joinedSectionNotices(
   tx: Tx,
-  enrollment: {
+  joined: {
     id: string;
     organizationId: string;
     schoolId: string;
     studentId: string;
     academicYearId: string;
     sectionId: string;
-  },
+  }[],
   moved: boolean,
 ): Promise<void> {
-  const [row] = await tx
+  const [first] = joined;
+  if (!first) return;
+  // Every section beside every student; each enrollment picks its own pair.
+  const rows = await tx
     .select({
+      sectionId: sections.id,
+      studentId: students.id,
       isCurrent: academicYears.isCurrent,
       className: classes.name,
       sectionName: sections.name,
@@ -105,34 +110,46 @@ async function joinedSectionNotices(
     .from(sections)
     .innerJoin(classes, eq(classes.id, sections.classId))
     .innerJoin(academicYears, eq(academicYears.id, sections.academicYearId))
-    .innerJoin(students, eq(students.id, enrollment.studentId))
-    .where(and(eq(sections.id, enrollment.sectionId), eq(sections.schoolId, enrollment.schoolId)));
-  if (!row?.isCurrent) return;
-  const section = `${row.className} ${row.sectionName}`;
-  const student = [row.firstName, row.lastName].filter(Boolean).join(" ");
-  const base = {
-    organizationId: enrollment.organizationId,
-    schoolId: enrollment.schoolId,
-    studentId: enrollment.studentId,
-  };
-  await notificationService.emitMany(tx, [
-    ...(moved
-      ? [
-          {
-            ...base,
-            kind: "student.section_moved" as const,
-            params: { section },
-            dedupeKey: `student.section_moved:${enrollment.id}:${enrollment.sectionId}`,
-          },
-        ]
-      : []),
-    {
-      ...base,
-      kind: "staff.new_student" as const,
-      params: { sectionId: enrollment.sectionId, section, student },
-      dedupeKey: `staff.new_student:${enrollment.studentId}:${enrollment.sectionId}`,
-    },
-  ]);
+    .innerJoin(students, inArray(students.id, joined.map((j) => j.studentId)))
+    .where(
+      and(
+        inArray(sections.id, [...new Set(joined.map((j) => j.sectionId))]),
+        eq(sections.schoolId, first.schoolId),
+      ),
+    );
+  const pair = new Map(rows.map((r) => [`${r.studentId}|${r.sectionId}`, r]));
+  await notificationService.emitMany(
+    tx,
+    joined.flatMap((enrollment) => {
+      const row = pair.get(`${enrollment.studentId}|${enrollment.sectionId}`);
+      if (!row?.isCurrent) return [];
+      const section = `${row.className} ${row.sectionName}`;
+      const student = [row.firstName, row.lastName].filter(Boolean).join(" ");
+      const base = {
+        organizationId: enrollment.organizationId,
+        schoolId: enrollment.schoolId,
+        studentId: enrollment.studentId,
+      };
+      return [
+        ...(moved
+          ? [
+              {
+                ...base,
+                kind: "student.section_moved" as const,
+                params: { section },
+                dedupeKey: `student.section_moved:${enrollment.id}:${enrollment.sectionId}`,
+              },
+            ]
+          : []),
+        {
+          ...base,
+          kind: "staff.new_student" as const,
+          params: { sectionId: enrollment.sectionId, section, student },
+          dedupeKey: `staff.new_student:${enrollment.studentId}:${enrollment.sectionId}`,
+        },
+      ];
+    }),
+  );
 }
 
 /** A date pulled inside a session's start and end. */
@@ -208,6 +225,41 @@ async function assertStillOpen(tx: Tx, placed: { classId: string; sectionId: str
   if (!placed.sectionId) return;
   const [section] = await tx.select({ status: sections.status }).from(sections).where(eq(sections.id, placed.sectionId));
   if (section?.status !== "active") throw refuse("CONFLICT", "That section has just been closed. Choose another section.");
+}
+
+/**
+ * `assertRollNumberFree` for several children joining one section at once.
+ * Two of them wanting the same number are refused too.
+ */
+async function assertRollNumbersFree(tx: Tx, sectionId: string, wanted: (string | null | undefined)[]) {
+  const rolls = wanted.map((r) => r?.trim().toLowerCase()).filter((r): r is string => Boolean(r));
+  if (rolls.length === 0) return;
+  if (new Set(rolls).size < rolls.length) {
+    throw refuse("CONFLICT", "Two of these students have the same roll number.");
+  }
+  await tx.select({ id: sections.id }).from(sections).where(eq(sections.id, sectionId)).for("update");
+  const [holder] = await tx
+    .select({
+      roll: studentEnrollments.rollNumber,
+      firstName: students.firstName,
+      lastName: students.lastName,
+    })
+    .from(studentEnrollments)
+    .innerJoin(students, eq(students.id, studentEnrollments.studentId))
+    .where(
+      and(
+        eq(studentEnrollments.sectionId, sectionId),
+        inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
+        inArray(sql`lower(trim(${studentEnrollments.rollNumber}))`, rolls),
+      ),
+    )
+    .limit(1);
+  if (holder) {
+    throw refuse(
+      "CONFLICT",
+      `Roll number ${holder.roll?.trim()} is already used by ${holder.firstName} ${holder.lastName} in this section. Choose another number.`,
+    );
+  }
 }
 
 /**
@@ -527,10 +579,115 @@ export class EnrollmentService {
       }
       await assertStillOpen(tx, enrollment);
       if (enrollment.sectionId) {
-        await joinedSectionNotices(tx, { ...enrollment, sectionId: enrollment.sectionId }, false);
+        await joinedSectionNotices(tx, [{ ...enrollment, sectionId: enrollment.sectionId }], false);
       }
       return enrollment;
     }
+  }
+
+  /**
+   * `createEnrollment` for students admitted together (ADR-124): one class of one
+   * session, the same checks and the same rows, one trip per step. All or none.
+   * The students were made in this same transaction, so they are not read again.
+   */
+  async createEnrollments(
+    tx: Tx,
+    scope: DataScope,
+    at: { academicYearId: string; classId: string },
+    rows: {
+      studentId: string;
+      sectionId: string | null;
+      rollNumber: string | null;
+      isNewAdmission: boolean | null;
+      admissionDate: string | null;
+    }[],
+  ) {
+    const schoolId = scope.schoolId;
+    if (!schoolId) throw new Error("A school is required to enroll a student.");
+    const sectionIds = [...new Set(rows.map((r) => r.sectionId).filter((s): s is string => s !== null))].sort();
+    const [[year], [cls], found] = await Promise.all([
+      tx
+        .select({ name: academicYears.name, startDate: academicYears.startDate, endDate: academicYears.endDate })
+        .from(academicYears)
+        .where(
+          and(
+            eq(academicYears.id, at.academicYearId),
+            eq(academicYears.schoolId, schoolId),
+            scopeWhere(atSchoolLevel(scope), YEAR_SCOPE_COLUMNS),
+          ),
+        ),
+      tx
+        .select({ isActive: classes.isActive })
+        .from(classes)
+        .where(
+          and(
+            eq(classes.id, at.classId),
+            eq(classes.schoolId, schoolId),
+            scopeWhere(atSchoolLevel(scope), CLASS_SCOPE_COLUMNS),
+          ),
+        ),
+      sectionIds.length === 0
+        ? []
+        : tx
+            .select({ id: sections.id, status: sections.status })
+            .from(sections)
+            .where(
+              and(
+                inArray(sections.id, sectionIds),
+                eq(sections.schoolId, schoolId),
+                eq(sections.academicYearId, at.academicYearId),
+                eq(sections.classId, at.classId),
+                scopeWhere(atSchoolLevel(scope), SECTION_SCOPE_COLUMNS),
+              ),
+            ),
+    ]);
+    if (!year) throw refuse("NOT_FOUND", "That session is not in this school.");
+    if (!cls) throw refuse("NOT_FOUND", "That class is not in this school.");
+    if (!cls.isActive) {
+      throw refuse("CONFLICT", "That class has been retired. Choose a class the school still runs.");
+    }
+    if (found.length < sectionIds.length) throw refuse("NOT_FOUND", "That section is not in this class.");
+    if (found.some((s) => s.status !== "active")) {
+      throw refuse(
+        "CONFLICT",
+        "That section has been closed. Choose another section, or decide the section later.",
+      );
+    }
+    // In one order for everybody, so two saves can't each wait for the other.
+    for (const sectionId of sectionIds) {
+      await assertRollNumbersFree(
+        tx,
+        sectionId,
+        rows.filter((r) => r.sectionId === sectionId).map((r) => r.rollNumber),
+      );
+    }
+
+    const made = await tx
+      .insert(studentEnrollments)
+      .values(
+        rows.map((r) => ({
+          organizationId: scope.organizationId,
+          schoolId,
+          studentId: r.studentId,
+          academicYearId: at.academicYearId,
+          classId: at.classId,
+          sectionId: r.sectionId,
+          rollNumber: r.rollNumber,
+          isNewAdmission: r.isNewAdmission,
+          enrollmentDate: r.admissionDate ? clampToSession(r.admissionDate, year) : defaultEnrollmentDate(year),
+          enrollmentStatus: r.sectionId ? ("studying" as const) : ("admitted" as const),
+        })),
+      )
+      .returning();
+    for (const sectionId of new Set(rows.map((r) => r.sectionId))) {
+      await assertStillOpen(tx, { classId: at.classId, sectionId });
+    }
+    await joinedSectionNotices(
+      tx,
+      made.flatMap((m) => (m.sectionId ? [{ ...m, sectionId: m.sectionId }] : [])),
+      false,
+    );
+    return new Map(made.map((m) => [m.studentId, m]));
   }
 
   /**
@@ -627,6 +784,72 @@ export class EnrollmentService {
 
       return enrollment ?? null;
     });
+  }
+
+  /**
+   * New roll numbers for several children of one section (ADR-125), judged by how
+   * the section ends up: two children can swap, and a whole class can move down by
+   * one. Whoever still shares a number at the end keeps their old one and gets the
+   * reason, by enrollment; everybody else is saved.
+   */
+  async setRollNumbers(
+    scope: DataScope,
+    sectionId: string,
+    rows: { enrollmentId: string; rollNumber: string | null }[],
+  ): Promise<Map<string, string>> {
+    const refused = new Map<string, string>();
+    if (rows.length === 0) return refused;
+    await db.transaction(async (tx) => {
+      await tx.select({ id: sections.id }).from(sections).where(eq(sections.id, sectionId)).for("update");
+      const inSection = await tx
+        .select({
+          id: studentEnrollments.id,
+          roll: studentEnrollments.rollNumber,
+          status: studentEnrollments.enrollmentStatus,
+          firstName: students.firstName,
+          lastName: students.lastName,
+        })
+        .from(studentEnrollments)
+        .innerJoin(students, eq(students.id, studentEnrollments.studentId))
+        .where(and(eq(studentEnrollments.sectionId, sectionId), scopeWhere(scope, ENROLLMENT_SCOPE_COLUMNS)));
+      const key = (roll: string | null) => roll?.trim().toLowerCase() ?? "";
+      const wanted = new Map(rows.map((r) => [r.enrollmentId, r.rollNumber?.trim() || null]));
+      const here = new Set(inSection.map((e) => e.id));
+      for (const id of wanted.keys()) if (!here.has(id)) refused.set(id, "Not in this section any more.");
+
+      const enrolled = inSection.filter((e) => (ENROLLED_STATUSES as readonly string[]).includes(e.status));
+      // Refusing one child gives them their old number back, which can meet
+      // another child's new one: look again until nobody is refused.
+      for (let again = true; again; ) {
+        again = false;
+        const holders = new Map<string, (typeof enrolled)[number]>();
+        const changing = (id: string) => wanted.has(id) && !refused.has(id);
+        // Those who keep their number come first: it is theirs.
+        for (const e of [...enrolled].sort((x, y) => Number(changing(x.id)) - Number(changing(y.id)))) {
+          const roll = changing(e.id) ? wanted.get(e.id)! : e.roll;
+          const k = key(roll);
+          if (!k) continue;
+          const holder = holders.get(k);
+          if (!holder) {
+            holders.set(k, e);
+          } else if (changing(e.id)) {
+            refused.set(
+              e.id,
+              `Roll number ${roll} is already used by ${holder.firstName} ${holder.lastName} in this section. Choose another number.`,
+            );
+            again = true;
+          }
+        }
+      }
+      await Promise.all(
+        [...wanted]
+          .filter(([id]) => !refused.has(id))
+          .map(([id, rollNumber]) =>
+            tx.update(studentEnrollments).set({ rollNumber }).where(eq(studentEnrollments.id, id)),
+          ),
+      );
+    });
+    return refused;
   }
 
   /**
@@ -741,7 +964,7 @@ export class EnrollmentService {
         );
       }
       await assertStillOpen(tx, updated);
-      await joinedSectionNotices(tx, { ...updated, sectionId: input.sectionId }, false);
+      await joinedSectionNotices(tx, [{ ...updated, sectionId: input.sectionId }], false);
       return updated;
     });
   }
@@ -886,7 +1109,7 @@ export class EnrollmentService {
       }
       // A new section is news; a class corrected with no section yet is not.
       if (moved.sectionId && moved.sectionId !== enrollment.sectionId) {
-        await joinedSectionNotices(tx, { ...moved, sectionId: moved.sectionId }, enrollment.sectionId !== null);
+        await joinedSectionNotices(tx, [{ ...moved, sectionId: moved.sectionId }], enrollment.sectionId !== null);
       }
       return moved;
     });

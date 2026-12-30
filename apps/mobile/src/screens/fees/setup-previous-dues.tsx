@@ -14,6 +14,7 @@ import { useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { useSessionOpen } from "../../hooks/use-session-open";
 import { copy } from "../../lib/copy";
+import { toFriendlyError } from "../../lib/errors";
 import { feesCopy } from "../../lib/fees-copy";
 import { formatMoney, parseMoney, sanitizeAmountInput } from "../../lib/money";
 import { trpc } from "../../lib/trpc";
@@ -63,16 +64,17 @@ export function PreviousDuesScreen() {
   );
   const years = trpc.academic.year.list.useQuery({ organizationId: organizationId ?? "", schoolId: schoolId ?? "" }, { enabled, staleTime: 5 * 60_000 });
   const [adding, setAdding] = useState<{ id: string; name: string } | null>(null);
-  const record = trpc.fees.ledger.recordOpeningBalance.useMutation();
+  const record = trpc.fees.ledger.recordOpeningBalances.useMutation();
   const utils = trpc.useUtils();
 
-  const entered = Object.entries(amounts).filter(([, value]) => value.trim().length > 0);
+  const existingByStudent = new Map<string, NonNullable<typeof existing.data>>();
+  for (const row of existing.data ?? []) existingByStudent.set(row.studentId, [...(existingByStudent.get(row.studentId) ?? []), row]);
+  // Somebody else may have entered one meanwhile: its box is gone, so it isn't waiting to be saved.
+  const entered = Object.entries(amounts).filter(([id, value]) => value.trim().length > 0 && !existingByStudent.has(id));
   const invalid = entered.some(([, value]) => {
     const parsed = parseMoney(value);
     return parsed === null || parsed <= 0n;
   });
-  const existingByStudent = new Map<string, NonNullable<typeof existing.data>>();
-  for (const row of existing.data ?? []) existingByStudent.set(row.studentId, [...(existingByStudent.get(row.studentId) ?? []), row]);
   const originOf = (id: string | null) => {
     const from = id ? years.data?.find((year) => year.id === id)?.name : null;
     return from ? copy.fees.setup.services.originOf(from) : feesCopy.setup.beforeApp;
@@ -82,29 +84,34 @@ export function PreviousDuesScreen() {
     if (invalid || !schoolId || !organizationId) return;
     setSaving(true);
     setResult(null);
-    let saved = 0;
-    let failed = 0;
-    for (const [studentId, amount] of entered) {
-      try {
-        await record.mutateAsync({
-          organizationId,
-          schoolId,
-          data: { studentId, academicYearId: yearId, amount },
-        });
-        saved += 1;
-      } catch {
-        failed += 1;
-      }
+    let out: Awaited<ReturnType<typeof record.mutateAsync>>;
+    try {
+      out = await record.mutateAsync({
+        organizationId,
+        schoolId,
+        academicYearId: yearId,
+        rows: entered.map(([studentId, amount]) => ({ studentId, amount })),
+      });
+    } catch (error) {
+      setSaving(false);
+      setResult({ tone: "caution", message: toFriendlyError(error).message });
+      return;
     }
+    const saved = out.saved.length;
+    const failed = out.failed.length;
+    // What couldn't be saved stays typed in.
+    const kept = new Set(out.failed.map((f) => f.studentId));
+    const nameOf = new Map((students.data ?? []).map(({ student }) => [student.id, [student.firstName, student.lastName].filter(Boolean).join(" ")]));
+    const why = out.failed.map((f) => (nameOf.has(f.studentId) ? `${nameOf.get(f.studentId)}: ${f.message}` : f.message));
     await Promise.all([
       utils.fees.ledger.listOpeningBalances.invalidate(),
       utils.fees.dashboard.invalidate(),
     ]);
-    setAmounts({});
+    setAmounts((all) => Object.fromEntries(Object.entries(all).filter(([id]) => kept.has(id))));
     setSaving(false);
     setResult({
       tone: failed > 0 ? "caution" : "positive",
-      message: [words.saved(saved), failed > 0 ? words.failed(failed) : null]
+      message: [words.saved(saved), failed > 0 ? words.failed(failed) : null, ...new Set(why)]
         .filter(Boolean)
         .join(" "),
     });

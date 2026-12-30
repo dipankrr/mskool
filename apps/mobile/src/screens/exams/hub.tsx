@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Pressable, Share, StyleSheet, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { inLanes } from "@repo/contracts/in-lanes";
 
 import { AppIcon } from "../../components/app-icon";
 import { ChoiceSheet } from "../../components/choice-sheet";
@@ -660,7 +661,7 @@ export function ExamHubScreen() {
             const ok: string[] = [];
             const failed: string[] = [];
             let cards = 0;
-            for (const row of readyClasses) {
+            await inLanes(readyClasses, 3, async (row) => {
               try {
                 const view = viewOf(row.classId);
                 if (!view) throw new Error("not loaded");
@@ -670,7 +671,7 @@ export function ExamHubScreen() {
               } catch {
                 failed.push(row.name);
               }
-            }
+            });
             await Promise.all([...tables.map((q) => q.refetch()), utils.exam.exam.byId.invalidate(), utils.exam.exam.list.invalidate()]);
             setPublishing(false);
             setSheet(null);

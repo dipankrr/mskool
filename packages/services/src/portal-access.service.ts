@@ -269,6 +269,65 @@ export class PortalAccessService {
   }
 
   /**
+   * `ensureLink` for students made in this same transaction (ADR-124), so no link
+   * can exist yet and the guardian rows are the ones just written. One login per
+   * phone, named after the first child on it. Returns the logins touched: the
+   * caller clears their cached access once the save is through.
+   */
+  async linkNewStudents(
+    tx: Tx,
+    scope: DataScope,
+    actorUserId: string,
+    rows: { studentId: string; name: string; phone: string; guardianId: string }[],
+  ): Promise<string[]> {
+    if (rows.length === 0) return [];
+    const wanted = rows.map((r) => {
+      const digits = normalizePhone(r.phone);
+      if (!digits) throw new Error("A phone number is 10 digits.");
+      return { ...r, digits };
+    });
+    const phones = [...new Set(wanted.map((w) => w.digits))];
+    const logins = await tx
+      .select({ id: user.id, username: user.username })
+      .from(user)
+      .where(inArray(user.username, phones));
+    const loginOf = new Map(logins.map((l) => [l.username, l.id]));
+    const missing = phones.filter((p) => !loginOf.has(p));
+    if (missing.length > 0) {
+      const made = missing.map((digits) => ({
+        id: crypto.randomUUID(),
+        name: wanted.find((w) => w.digits === digits)!.name,
+        email: null,
+        username: digits,
+        displayUsername: digits,
+        mustChangePassword: false,
+      }));
+      await tx.insert(user).values(made);
+      for (const m of made) loginOf.set(m.username, m.id);
+    }
+    await tx.insert(studentPortalAccess).values(
+      wanted.map((w) => ({
+        userId: loginOf.get(w.digits)!,
+        studentId: w.studentId,
+        guardianId: w.guardianId,
+        isActive: false,
+      })),
+    );
+    await tx.insert(authzAuditLog).values(
+      wanted.map((w) => ({
+        organizationId: scope.organizationId,
+        action: "portal_activated" as const,
+        actorUserId,
+        targetUserId: loginOf.get(w.digits)!,
+        scopeId: w.studentId,
+        permission: "portal_access:activate",
+        details: { studentId: w.studentId, username: w.digits, pending: true },
+      })),
+    );
+    return [...new Set(wanted.map((w) => loginOf.get(w.digits)!))];
+  }
+
+  /**
    * The office sends a joining code (ADR-097) from a parent's row: makes the
    * link if there is none (pending, as `ensureLink`), revokes the login's open
    * code at this organisation, and returns the new code once with what the

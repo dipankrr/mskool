@@ -75,8 +75,8 @@ const inOrder = (rows: DraftRowView[]): LocalRow[] => [...rows].sort((a, b) => a
 export const isBlank = (r: { values: Record<string, string>; missingLine?: boolean }) =>
   !r.missingLine && Object.entries(r.values).every(([k, v]) => k === "isNewAdmission" || !v.trim());
 
-/** Students per save request: the server admits four families at a time. */
-const SAVE_CHUNK = 12;
+/** Students per save request: one group on the server (ADR-124). */
+const SAVE_CHUNK = 25;
 const WAIT_MS = 700;
 
 type UndoStep = { label?: string; rows: { id: string; before: LocalRow | null }[] };

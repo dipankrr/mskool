@@ -25,9 +25,10 @@ import { sectionsByNeed, type SectionCoverage } from "./photo-matching";
  * leads with what is missing, school-wide and per section, instead of a
  * settings form. A section opens a two-way choice — photos already taken
  * (the grid) or take them now (photo day). Photos named with admission
- * numbers skip the section and match across the school.
+ * numbers skip the section and match across the school. With `day` the choice
+ * is already photo day, so a section goes straight to the camera walk.
  */
-export function PhotoStartScreen() {
+export function PhotoStartScreen({ day = false }: { day?: boolean }) {
   const { organizationId, schoolId, academicYear, ready } = useActiveContext();
   const branchName = useBranchMeta();
   const [chosen, setChosen] = useState<SectionCoverage | null>(null);
@@ -61,13 +62,15 @@ export function PhotoStartScreen() {
     ).filter((row) => row.total > 0);
   }, [coverage.data, sections.data, classes.data]);
 
+  const openDay = (sectionId: string) => router.push({ pathname: "/students/photo-day", params: { sectionId } });
+
   const total = rows.reduce((sum, row) => sum + row.total, 0);
   const withPhoto = rows.reduce((sum, row) => sum + row.withPhoto, 0);
   const missing = total - withPhoto;
 
   const frame = (body: React.ReactNode) => (
     <ScreenFrame
-      title={copy.photoFlow.startTitle}
+      title={day ? copy.photoFlow.dayTitle : copy.photoFlow.startTitle}
       meta={[academicYear?.name, branchName].filter(Boolean).join(" · ")}
       backAccessibilityLabel={copy.common.back}
       titleTestID="photos-title"
@@ -130,7 +133,7 @@ export function PhotoStartScreen() {
                 key={row.sectionId}
                 accessibilityRole="button"
                 accessibilityLabel={`${row.label}, ${copy.photoFlow.sectionMissing(gap, row.total)}`}
-                onPress={() => setChosen(row)}
+                onPress={() => (day ? openDay(row.sectionId) : setChosen(row))}
                 style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
                 testID={`photos-section-${row.sectionId}`}
               >
@@ -153,24 +156,26 @@ export function PhotoStartScreen() {
         </Card>
       )}
 
-      <Card padless>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={copy.photoFlow.byNameTitle}
-          onPress={() => router.push({ pathname: "/students/photos", params: { mode: "register" } })}
-          style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
-          testID="photos-by-name"
-        >
-          <View style={styles.icon}>
-            <AppIcon name="edit" size={18} color={colors.ink} />
-          </View>
-          <View style={styles.rowText}>
-            <ThemedText variant="bodyStrong">{copy.photoFlow.byNameTitle}</ThemedText>
-            <ThemedText variant="meta">{copy.photoFlow.byNameBody}</ThemedText>
-          </View>
-          <AppIcon name="chevronRight" size={18} color={colors.chevron} />
-        </Pressable>
-      </Card>
+      {day ? null : (
+        <Card padless>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={copy.photoFlow.byNameTitle}
+            onPress={() => router.push({ pathname: "/students/photos", params: { mode: "register" } })}
+            style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
+            testID="photos-by-name"
+          >
+            <View style={styles.icon}>
+              <AppIcon name="edit" size={18} color={colors.ink} />
+            </View>
+            <View style={styles.rowText}>
+              <ThemedText variant="bodyStrong">{copy.photoFlow.byNameTitle}</ThemedText>
+              <ThemedText variant="meta">{copy.photoFlow.byNameBody}</ThemedText>
+            </View>
+            <AppIcon name="chevronRight" size={18} color={colors.chevron} />
+          </Pressable>
+        </Card>
+      )}
 
       <ChoiceSheet
         visible={chosen !== null}
@@ -184,11 +189,8 @@ export function PhotoStartScreen() {
           const sectionId = chosen?.sectionId;
           setChosen(null);
           if (!sectionId) return;
-          router.push(
-            id === "day"
-              ? { pathname: "/students/photo-day", params: { sectionId } }
-              : { pathname: "/students/photos", params: { sectionId } },
-          );
+          if (id === "day") openDay(sectionId);
+          else router.push({ pathname: "/students/photos", params: { sectionId } });
         }}
         onDismiss={() => setChosen(null)}
         testIDPrefix="photos-way"

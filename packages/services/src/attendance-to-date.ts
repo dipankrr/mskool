@@ -277,6 +277,11 @@ export type AttendanceSoFarContext = {
    * marked anyone this session.
    */
   schoolStart: string | null;
+  /**
+   * The calendar's working days in `from`..`to`. Read once here, so a list of a
+   * thousand students doesn't look the calendar up again for every mark.
+   */
+  workingDates: string[];
 };
 
 /**
@@ -288,6 +293,8 @@ export async function loadAttendanceSoFarContext(
   exec: AttendanceExecutor,
   input: { schoolId: string; academicYearId: string; asOf?: string },
 ): Promise<AttendanceSoFarContext | null> {
+  const asOf = input.asOf ?? todayInIst();
+  const working = [...WORKING_DAY_TYPES].map((t) => sql`${t}`);
   const rows = (await exec.execute(sql`
     SELECT
       y.start_date::text AS start_date,
@@ -299,7 +306,13 @@ export async function loadAttendanceSoFarContext(
       (SELECT min(d.date)::text
          FROM ${dailyAttendanceStatus} d
         WHERE d.school_id = ${input.schoolId}
-          AND d.academic_year_id = ${input.academicYearId}) AS school_first_mark
+          AND d.academic_year_id = ${input.academicYearId}) AS school_first_mark,
+      (SELECT json_agg(c.date ORDER BY c.date)
+         FROM ${academicCalendar} c
+        WHERE c.school_id = ${input.schoolId}
+          AND c.academic_year_id = ${input.academicYearId}
+          AND c.day_type::text IN (${sql.join(working, sql`, `)})
+          AND c.date BETWEEN y.start_date AND least(y.end_date, ${asOf}::date)) AS working
     FROM ${academicYears} y
     WHERE y.id = ${input.academicYearId}
       AND y.school_id = ${input.schoolId}
@@ -309,10 +322,10 @@ export async function loadAttendanceSoFarContext(
     on_mskool_from: string | null;
     late: boolean | null;
     school_first_mark: string | null;
+    working: string[] | null;
   }[];
   const row = rows[0];
   if (!row) return null;
-  const asOf = input.asOf ?? todayInIst();
   return {
     schoolId: input.schoolId,
     academicYearId: input.academicYearId,
@@ -320,6 +333,7 @@ export async function loadAttendanceSoFarContext(
     to: asOf < row.end_date ? asOf : row.end_date,
     lateCountsAsPresent: row.late ?? true,
     schoolStart: schoolCountingStart(row.on_mskool_from, row.school_first_mark),
+    workingDates: row.working ?? [],
   };
 }
 
@@ -348,8 +362,8 @@ export function attendancePercentSql(
   context: AttendanceSoFarContext,
   studentId: SQL | AnyColumn,
 ): SQL<number | null> {
-  const working = [...WORKING_DAY_TYPES].map((t) => sql`${t}`);
-  const workingTypes = sql.join(working, sql`, `);
+  // One value holding every working day: Postgres keeps it as a hash for the marks.
+  const working = sql`${`{${context.workingDates.join(",")}}`}::date[]`;
   const attended = context.lateCountsAsPresent
     ? sql`d.status::text IN ('present', 'late')`
     : sql`d.status::text = 'present'`;
@@ -365,19 +379,8 @@ export function attendancePercentSql(
            END
       FROM (
         SELECT
-          count(*) FILTER (WHERE d.date BETWEEN ${context.from}::date AND ${context.to}::date
-                             AND EXISTS (SELECT 1 FROM ${academicCalendar} c
-                                          WHERE c.school_id = ${context.schoolId}
-                                            AND c.academic_year_id = ${context.academicYearId}
-                                            AND c.date = d.date
-                                            AND c.day_type::text IN (${workingTypes}))) AS marked,
-          count(*) FILTER (WHERE ${attended}
-                             AND d.date BETWEEN ${context.from}::date AND ${context.to}::date
-                             AND EXISTS (SELECT 1 FROM ${academicCalendar} c
-                                          WHERE c.school_id = ${context.schoolId}
-                                            AND c.academic_year_id = ${context.academicYearId}
-                                            AND c.date = d.date
-                                            AND c.day_type::text IN (${workingTypes}))) AS attended,
+          count(*) FILTER (WHERE d.date = ANY(${working})) AS marked,
+          count(*) FILTER (WHERE ${attended} AND d.date = ANY(${working})) AS attended,
           min(d.date) AS first_mark
         FROM ${dailyAttendanceStatus} d
         WHERE d.student_id = ${studentId}
@@ -385,38 +388,31 @@ export function attendancePercentSql(
           AND d.academic_year_id = ${context.academicYearId}
       ) m
       CROSS JOIN LATERAL (
+        SELECT array_agg(least(greatest(e.enrollment_date, ${schoolFirst}), m.first_mark)) AS starts,
+               array_agg(coalesce(e.left_on, 'infinity'::date)) AS ends,
+               jsonb_agg(coalesce(e.leaving_history, '[]'::jsonb)) AS gaps
+          FROM ${studentEnrollments} e
+         WHERE e.student_id = ${studentId}
+           AND e.school_id = ${context.schoolId}
+           AND e.academic_year_id = ${context.academicYearId}
+      ) en
+      CROSS JOIN LATERAL (
         SELECT count(*) AS days
-          FROM ${academicCalendar} c
-         WHERE c.school_id = ${context.schoolId}
-           AND c.academic_year_id = ${context.academicYearId}
-           AND c.day_type::text IN (${workingTypes})
-           AND c.date BETWEEN ${context.from}::date AND ${context.to}::date
-           AND (
-             EXISTS (
-               SELECT 1 FROM ${studentEnrollments} e
-                WHERE e.student_id = ${studentId}
-                  AND e.school_id = ${context.schoolId}
-                  AND e.academic_year_id = ${context.academicYearId}
-                  AND c.date >= least(greatest(e.enrollment_date, ${schoolFirst}), m.first_mark)
-                  AND (e.left_on IS NULL OR c.date < e.left_on)
-                  AND NOT EXISTS (
-                    SELECT 1 FROM jsonb_array_elements(coalesce(e.leaving_history, '[]'::jsonb)) g
-                     WHERE g->>'leftOn' IS NOT NULL
-                       AND c.date >= (g->>'leftOn')::date
-                       AND c.date < (g->>'rejoinedOn')::date
-                  )
-             )
-             OR (
-               m.first_mark IS NOT NULL
-               AND c.date >= m.first_mark
-               AND NOT EXISTS (
-                 SELECT 1 FROM ${studentEnrollments} e
-                  WHERE e.student_id = ${studentId}
-                    AND e.school_id = ${context.schoolId}
-                    AND e.academic_year_id = ${context.academicYearId}
-               )
-             )
+          FROM unnest(${working}) AS c(date)
+         WHERE CASE
+           WHEN en.starts IS NULL THEN c.date >= m.first_mark
+           ELSE EXISTS (
+             SELECT 1 FROM generate_subscripts(en.starts, 1) i
+              WHERE c.date >= en.starts[i]
+                AND c.date < en.ends[i]
+                AND NOT EXISTS (
+                  SELECT 1 FROM jsonb_array_elements(en.gaps -> (i - 1)) g
+                   WHERE g->>'leftOn' IS NOT NULL
+                     AND c.date >= (g->>'leftOn')::date
+                     AND c.date < (g->>'rejoinedOn')::date
+                )
            )
+         END
       ) wd
   )`;
 }

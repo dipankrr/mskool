@@ -7,13 +7,13 @@ import {
   feesService,
   organizationService,
   schoolLogos,
+  rupees,
   storageService,
   studentService,
 } from "@repo/services";
 import { db } from "@repo/db";
 import { academicYears, feeHeads, feeInstallments, user } from "@repo/db/schema";
 import { eq } from "drizzle-orm";
-import { rupees } from "../../../services/src/fee-documents/html";
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { TINY_PNG, useMemoryStore } from "./storage-fixtures";
