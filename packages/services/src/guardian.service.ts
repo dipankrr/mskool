@@ -1,4 +1,4 @@
-import { requireSchoolId } from "./academic.service";
+import { atSchoolLevel, requireSchoolId } from "./academic.service";
 import { portalAccessService } from "./portal-access.service";
 import { refuse } from "./service-error";
 import { scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
@@ -130,15 +130,9 @@ export class GuardianService {
       const live = await this.liveRelations(child.studentId);
       out.push({
         studentId: child.studentId,
-        scope:
-          child.studentId === editedStudentId
-            ? scope
-            : {
-                organizationId: scope.organizationId,
-                schoolId: child.schoolId,
-                classId: null,
-                sectionId: null,
-              },
+        // A sign-in belongs to the school, not a class. A request for one
+        // section (the saved-students sheet) must still switch the old one off.
+        scope: { ...atSchoolLevel(scope), schoolId: child.schoolId },
         canAccessPortal: child.canAccessPortal && !child.endedOn,
         sharedOld: live.some((row) => row.guardianId !== guardianId && row.phone === oldPhone),
       });
@@ -167,7 +161,7 @@ export class GuardianService {
     if (login?.username && keepDigits.includes(login.username)) return;
     const stillRides = live.some((row) => keepDigits.includes(row.phone));
     if (stillRides) return;
-    await portalAccessService.revokeLink(scope, actorUserId, { studentId, userId });
+    await portalAccessService.revokeLink(atSchoolLevel(scope), actorUserId, { studentId, userId });
   }
 
   /**
@@ -730,7 +724,7 @@ export class GuardianService {
           (row) => row.guardianId !== input.guardianId && row.phone === guardian.phone,
         );
         if (!shared) {
-          await portalAccessService.revokeLink(scope, actorUserId, {
+          await portalAccessService.revokeLink(atSchoolLevel(scope), actorUserId, {
             studentId: input.studentId,
             userId: login.id,
             reason: input.reason ?? "Guardian detached.",

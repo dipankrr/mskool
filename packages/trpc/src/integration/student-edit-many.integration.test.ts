@@ -16,6 +16,9 @@ const BASE = Number(process.env.EDIT_MANY_SEED ?? Date.now() % 1_000_000);
 type School = Awaited<ReturnType<typeof build>>;
 type Cells = Record<string, string>;
 
+/** The access a request for one section arrives with: the API narrows it to what was asked for. */
+const forSection = (s: School) => ({ ...s.scope, classId: s.at.classId, sectionId: s.sections[0]! });
+
 const inSection = (s: School, section: number) =>
   db
     .select({ studentId: students.id, enrollmentId: studentEnrollments.id, roll: studentEnrollments.rollNumber })
@@ -123,7 +126,7 @@ describe("saved students corrected together", () => {
     const cells = (s: School) => editsOf(seed, ka.length, s.phone);
     const failedA = await oneByOne(a, ka.map((k, i) => ({ ...k, values: cells(a)[i]! })));
     const changes = kb.map((k, i) => ({ studentId: k.studentId, values: cells(b)[i]! }));
-    const out = await studentDraftService.updateSaved(b.scope, adminId, { academicYearId: b.at.academicYearId, sectionId: b.sections[0]!, changes });
+    const out = await studentDraftService.updateSaved(forSection(b), adminId, { academicYearId: b.at.academicYearId, sectionId: b.sections[0]!, changes });
     const place = new Map(kb.map((k, i) => [k.studentId, i]));
     expect(out.failed.map((f) => `${place.get(f.studentId!)}: ${f.message}`)).toEqual(failedA);
     expect(out.updated).toBe(kb.length - failedA.length);
@@ -137,7 +140,7 @@ describe("saved students corrected together", () => {
 
   const save = async (s: School, rolls: Record<number, string>) => {
     const kids = await inSection(s, 0);
-    const out = await studentDraftService.updateSaved(s.scope, adminId, {
+    const out = await studentDraftService.updateSaved(forSection(s), adminId, {
       academicYearId: s.at.academicYearId,
       sectionId: s.sections[0]!,
       changes: Object.entries(rolls).map(([i, rollNumber]) => ({ studentId: kids[Number(i)]!.studentId, values: { rollNumber } })),
@@ -161,12 +164,29 @@ describe("saved students corrected together", () => {
     expect(out.failed[0]).toMatch(/Roll number 5 is already used by/);
   }, 60_000);
 
+  it("a changed admission number is refused out loud, and the others still save", async () => {
+    const s = await build({ ...clean(3), billing: false });
+    await s.together(s.items);
+    const kids = await inSection(s, 0);
+    const out = await studentDraftService.updateSaved(forSection(s), adminId, {
+      academicYearId: s.at.academicYearId,
+      sectionId: s.sections[0]!,
+      changes: [
+        { studentId: kids[0]!.studentId, values: { admissionNumber: "NEW-1", rollNumber: "71" } },
+        { studentId: kids[1]!.studentId, values: { rollNumber: "72" } },
+      ],
+    });
+    expect(out.updated).toBe(1);
+    expect(out.failed).toEqual([{ studentId: kids[0]!.studentId, key: null, message: "Admission number can't be changed here. Open the student to change it." }]);
+    expect((await inSection(s, 0)).map((k) => k.roll)).toEqual([kids[0]!.roll, "72", kids[2]!.roll]);
+  }, 60_000);
+
   it("New admission is stored, and a billed student's fees follow it", async () => {
     for (const billing of [false, true]) {
       const s = await build({ ...clean(3), billing });
       await s.together(s.items);
       const kids = await inSection(s, 0);
-      const out = await studentDraftService.updateSaved(s.scope, adminId, {
+      const out = await studentDraftService.updateSaved(forSection(s), adminId, {
         academicYearId: s.at.academicYearId,
         sectionId: s.sections[0]!,
         changes: kids.slice(0, 2).map((k) => ({ studentId: k.studentId, values: { isNewAdmission: "No" } })),

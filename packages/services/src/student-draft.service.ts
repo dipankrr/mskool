@@ -123,6 +123,8 @@ function studentPatchOf(v: DraftValues): UpdateStudentInput {
   const bad = (msg: string) => {
     throw refuse("BAD_REQUEST", msg);
   };
+  // It has its own correction on the profile; dropping it here would look saved.
+  if (has("admissionNumber")) bad("Admission number can't be changed here. Open the student to change it.");
   if (has("name")) {
     const n = splitName(text("name"));
     if (!n.firstName || !n.lastName) bad("Write a first and a last name.");
