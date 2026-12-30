@@ -42,7 +42,7 @@ import {
   subjectTypes,
   terms,
 } from "@repo/db/schema";
-import { and, count, countDistinct, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, notExists, sql } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, notExists, sql, type SQLWrapper } from "drizzle-orm";
 import { assertFirstDayFree, requireSchoolId } from "./academic.service";
 import { assignmentIsCurrent } from "./assignment-access.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
@@ -55,6 +55,14 @@ import { buildSetupSteps, isMidYear, SCHOOL_STEPS, SKIPPABLE, type SetupFacts } 
  */
 
 const num = (rows: { total: number }[]) => rows[0]?.total ?? 0;
+
+/** Many one-number queries as one statement: each on its own is a trip to the database, on every page load. */
+async function numbers<K extends string>(queries: Record<K, SQLWrapper>): Promise<Record<K, number>> {
+  const keys = Object.keys(queries) as K[];
+  const parts = keys.map((key) => sql`(${queries[key]}) as ${sql.identifier(key)}`);
+  const [row] = (await db.execute(sql`select ${sql.join(parts, sql`, `)}`)) as unknown as Record<K, string | number | null>[];
+  return Object.fromEntries(keys.map((key) => [key, Number(row?.[key] ?? 0)])) as Record<K, number>;
+}
 
 async function currentSession(schoolId: string) {
   const [row] = await db
@@ -72,39 +80,41 @@ async function currentSession(schoolId: string) {
 
 /** Staff attendance and payroll, which run on their own years, not the session's. */
 async function staffPayFacts(schoolId: string): Promise<Pick<SetupFacts, "staffAttendance" | "payroll">> {
-  const [[att], taken, changes, types, [pay], [way], noSalary] = await Promise.all([
+  const [[att], [pay], [way], totals] = await Promise.all([
     db
       .select({ startsOn: staffAttendanceSettings.startsOn, way: staffAttendanceSettings.checkInWay })
       .from(staffAttendanceSettings)
       .where(eq(staffAttendanceSettings.schoolId, schoolId)),
     db
-      .select({ total: countDistinct(staffLeaveBalances.staffId) })
-      .from(staffLeaveBalances)
-      .where(and(eq(staffLeaveBalances.schoolId, schoolId), gt(staffLeaveBalances.takenBefore, "0"))),
-    db
-      .select({ total: countDistinct(staffCalendarChanges.date) })
-      .from(staffCalendarChanges)
-      .where(and(eq(staffCalendarChanges.schoolId, schoolId), isNull(staffCalendarChanges.removedAt))),
-    db.select({ total: count() }).from(staffLeaveTypes).where(and(eq(staffLeaveTypes.schoolId, schoolId), isNull(staffLeaveTypes.archivedAt))),
-    db
       .select({ firstMonth: payrollSettings.firstMonth, dayBasis: payrollSettings.dayBasis, dueDay: payrollSettings.dueDay })
       .from(payrollSettings)
       .where(eq(payrollSettings.schoolId, schoolId)),
     db.select({ way: payrollWays.way }).from(payrollWays).where(eq(payrollWays.schoolId, schoolId)).orderBy(desc(payrollWays.fromMonth)).limit(1),
-    db
-      .select({ total: count() })
-      .from(staff)
-      .where(
-        and(
-          eq(staff.schoolId, schoolId),
-          inArray(staff.status, ["active", "on_leave"]),
-          notExists(db.select({ one: sql`1` }).from(staffSalaries).where(and(eq(staffSalaries.staffId, staff.id), isNull(staffSalaries.replacedAt)))),
+    numbers({
+      taken: db
+        .select({ total: countDistinct(staffLeaveBalances.staffId) })
+        .from(staffLeaveBalances)
+        .where(and(eq(staffLeaveBalances.schoolId, schoolId), gt(staffLeaveBalances.takenBefore, "0"))),
+      changes: db
+        .select({ total: countDistinct(staffCalendarChanges.date) })
+        .from(staffCalendarChanges)
+        .where(and(eq(staffCalendarChanges.schoolId, schoolId), isNull(staffCalendarChanges.removedAt))),
+      types: db.select({ total: count() }).from(staffLeaveTypes).where(and(eq(staffLeaveTypes.schoolId, schoolId), isNull(staffLeaveTypes.archivedAt))),
+      noSalary: db
+        .select({ total: count() })
+        .from(staff)
+        .where(
+          and(
+            eq(staff.schoolId, schoolId),
+            inArray(staff.status, ["active", "on_leave"]),
+            notExists(db.select({ one: sql`1` }).from(staffSalaries).where(and(eq(staffSalaries.staffId, staff.id), isNull(staffSalaries.replacedAt)))),
+          ),
         ),
-      ),
+    }),
   ]);
   return {
-    staffAttendance: att ? { startsOn: att.startsOn, leaveTakenPeople: num(taken), calendarChanges: num(changes), leaveTypes: num(types), checkIn: att.way !== "off" } : null,
-    payroll: pay ? { ...pay, full: way?.way === "full", noSalary: num(noSalary) } : null,
+    staffAttendance: att ? { startsOn: att.startsOn, leaveTakenPeople: totals.taken, calendarChanges: totals.changes, leaveTypes: totals.types, checkIn: att.way !== "off" } : null,
+    payroll: pay ? { ...pay, full: way?.way === "full", noSalary: totals.noSalary } : null,
   };
 }
 
@@ -126,15 +136,7 @@ async function loadFacts(schoolId: string) {
     [setupRow],
     skips,
     activeClasses,
-    subjectCount,
-    subjectTypeCount,
-    gradingScaleCount,
-    passRuleCount,
-    feeHeadCount,
-    someHeads,
-    staffCount,
-    staffWithLogin,
-    payments,
+    totals,
     staffPay,
   ] = await Promise.all([
     currentSession(schoolId),
@@ -155,25 +157,27 @@ async function loadFacts(schoolId: string) {
       .select({ id: classes.id })
       .from(classes)
       .where(and(eq(classes.schoolId, schoolId), eq(classes.isActive, true))),
-      db.select({ total: count() }).from(subjects).where(and(bySchool(subjects), eq(subjects.isActive, true))),
-      db.select({ total: count() }).from(subjectTypes).where(and(bySchool(subjectTypes), eq(subjectTypes.isActive, true))),
-      db.select({ total: count() }).from(gradingScales).where(and(bySchool(gradingScales), eq(gradingScales.isActive, true))),
-      db.select({ total: count() }).from(passRules).where(and(bySchool(passRules), eq(passRules.isActive, true))),
-      db
+    numbers({
+      subjects: db.select({ total: count() }).from(subjects).where(and(bySchool(subjects), eq(subjects.isActive, true))),
+      subjectTypes: db.select({ total: count() }).from(subjectTypes).where(and(bySchool(subjectTypes), eq(subjectTypes.isActive, true))),
+      gradingScales: db.select({ total: count() }).from(gradingScales).where(and(bySchool(gradingScales), eq(gradingScales.isActive, true))),
+      passRules: db.select({ total: count() }).from(passRules).where(and(bySchool(passRules), eq(passRules.isActive, true))),
+      feeHeads: db
         .select({ total: count() })
         .from(feeHeads)
         .where(and(bySchool(feeHeads), eq(feeHeads.isActive, true), eq(feeHeads.isSystem, false))),
-      db
+      someHeads: db
         .select({ total: count() })
         .from(feeHeads)
         .where(and(bySchool(feeHeads), eq(feeHeads.isActive, true), eq(feeHeads.isSystem, false), eq(feeHeads.category, "optional"))),
-      db.select({ total: count() }).from(staff).where(working),
-      db.select({ total: count() }).from(staff).where(and(working, isNotNull(staff.userId))),
-      db.select({ total: count() }).from(feePayments).where(bySchool(feePayments)),
-      staffPayFacts(schoolId),
-    ]);
+      staff: db.select({ total: count() }).from(staff).where(working),
+      staffWithLogin: db.select({ total: count() }).from(staff).where(and(working, isNotNull(staff.userId))),
+      payments: db.select({ total: count() }).from(feePayments).where(bySchool(feePayments)),
+    }),
+    staffPayFacts(schoolId),
+  ]);
   const classIds = activeClasses.map((c) => c.id);
-  const paymentCount = num(payments);
+  const paymentCount = totals.payments;
   // Answers are about the session they were given for; a new one starts clean.
   const answers = setupRow && (setupRow.academicYearId === null || setupRow.academicYearId === session?.id) ? setupRow.answers : {};
 
@@ -191,17 +195,17 @@ async function loadFacts(schoolId: string) {
     termCount: 0,
     classCount: classIds.length,
     classesNoSection: classIds.length,
-    subjectCount: num(subjectCount),
+    subjectCount: totals.subjects,
     classesNoSubjects: classIds.length,
     hasCalendar: false,
-    staffCount: num(staffCount),
-    staffWithLogin: num(staffWithLogin),
+    staffCount: totals.staff,
+    staffWithLogin: totals.staffWithLogin,
     studentCount: 0,
     sectionCount: 0,
     teachingPairs: 0,
     teachingPairsNoTeacher: 0,
     sectionsNoClassTeacher: 0,
-    feeHeadCount: num(feeHeadCount),
+    feeHeadCount: totals.feeHeads,
     classesNoFeePlan: classIds.length,
     feePlans: 0,
     feePlansBilling: 0,
@@ -213,15 +217,15 @@ async function loadFacts(schoolId: string) {
     classesPlanned: 0,
     classesPaidIn: 0,
     receiptNumberSet: false,
-    someFeeTypes: num(someHeads),
+    someFeeTypes: totals.someHeads,
     serviceStudents: 0,
     oldDuesStudents: 0,
     familiesJoined: 0,
     oldExams: 0,
     oldExamsMarked: 0,
-    subjectTypeCount: num(subjectTypeCount),
-    gradingScaleCount: num(gradingScaleCount),
-    passRuleCount: num(passRuleCount),
+    subjectTypeCount: totals.subjectTypes,
+    gradingScaleCount: totals.gradingScales,
+    passRuleCount: totals.passRules,
     reportCardDesigns: 0,
     sectionsBefore: 0,
     sectionsInUse: 0,
@@ -233,72 +237,17 @@ async function loadFacts(schoolId: string) {
     const inYear = <T extends { schoolId: unknown; academicYearId: unknown }>(t: T) =>
       and(eq(t.schoolId as never, schoolId), eq(t.academicYearId as never, y));
 
-    const [
-      termCount,
-      sectionRows,
-      mapped,
-      calendarRow,
-      enrolled,
-      pairs,
-      pairsTaught,
-      classTeacherSections,
-      plans,
-      feeSettings,
-      receipt,
-      oldDues,
-      designs,
-      billed,
-      marked,
-      before,
-      addingOld,
-      joined,
-      oldExams,
-      onService,
-    ] = await Promise.all([
-      db.select({ total: count() }).from(terms).where(inYear(terms)),
+    const [sectionRows, mapped, enrolled, classTeacherSections, plans, feeSettings, before, addingOld, oldExams, sums] = await Promise.all([
       db
         .select({ id: sections.id, classId: sections.classId })
         .from(sections)
         .where(and(inYear(sections), eq(sections.status, "active"))),
       db.selectDistinct({ classId: classSubjectMappings.classId }).from(classSubjectMappings).where(inYear(classSubjectMappings)),
-      db.select({ id: academicCalendar.id }).from(academicCalendar).where(inYear(academicCalendar)).limit(1),
       db
         .select({ classId: studentEnrollments.classId, sectionId: studentEnrollments.sectionId, students: countDistinct(studentEnrollments.studentId) })
         .from(studentEnrollments)
         .where(and(inYear(studentEnrollments), inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES])))
         .groupBy(studentEnrollments.classId, studentEnrollments.sectionId),
-      // Every (section, subject) the class studies.
-      db
-        .select({ total: count() })
-        .from(sections)
-        .innerJoin(
-          classSubjectMappings,
-          and(eq(classSubjectMappings.classId, sections.classId), eq(classSubjectMappings.academicYearId, y)),
-        )
-        .where(and(inYear(sections), eq(sections.status, "active"))),
-      // …of which have a subject teacher.
-      db
-        .select({
-          total: sql<number>`count(distinct (${sectionTeacherAssignments.sectionId}, ${sectionTeacherAssignments.subjectId}))::int`,
-        })
-        .from(sectionTeacherAssignments)
-        .innerJoin(sections, eq(sections.id, sectionTeacherAssignments.sectionId))
-        .innerJoin(
-          classSubjectMappings,
-          and(
-            eq(classSubjectMappings.classId, sections.classId),
-            eq(classSubjectMappings.academicYearId, y),
-            eq(classSubjectMappings.subjectId, sectionTeacherAssignments.subjectId),
-          ),
-        )
-        .where(
-          and(
-            inYear(sectionTeacherAssignments),
-            eq(sectionTeacherAssignments.role, "subject_teacher"),
-            assignmentIsCurrent(),
-            eq(sections.status, "active"),
-          ),
-        ),
       db
         .selectDistinct({ sectionId: sectionTeacherAssignments.sectionId })
         .from(sectionTeacherAssignments)
@@ -321,17 +270,6 @@ async function loadFacts(schoolId: string) {
           ),
         ),
       db.select({ taken: feeSessionSettings.takenBeforeMskool, months: feeSessionSettings.chargedMonths, fromStart: feeSessionSettings.billFromStart }).from(feeSessionSettings).where(inYear(feeSessionSettings)),
-      db.select({ n: receiptNumberSequences.lastNumber }).from(receiptNumberSequences).where(inYear(receiptNumberSequences)),
-      db
-        .select({ total: countDistinct(openingBalances.studentId) })
-        .from(openingBalances)
-        .where(and(inYear(openingBalances), ne(openingBalances.status, "cancelled" as never))),
-      db
-        .select({ total: count() })
-        .from(reportCardTemplates)
-        .where(and(bySchool(reportCardTemplates), eq(reportCardTemplates.isActive, true))),
-      db.select({ id: studentFeeAssignments.id }).from(studentFeeAssignments).where(inYear(studentFeeAssignments)).limit(1),
-      db.select({ id: dailyAttendanceStatus.id }).from(dailyAttendanceStatus).where(inYear(dailyAttendanceStatus)).limit(1),
       // Sections with any day before the first day: brought in or marked.
       session.onMskoolFrom
         ? db
@@ -344,11 +282,6 @@ async function loadFacts(schoolId: string) {
         .select({ classId: feeOldClasses.classId })
         .from(feeOldClasses)
         .where(and(inYear(feeOldClasses), isNotNull(feeOldClasses.startedAt), isNull(feeOldClasses.finishedAt))),
-      db
-        .select({ total: countDistinct(studentPortalAccess.studentId) })
-        .from(studentPortalAccess)
-        .innerJoin(studentEnrollments, eq(studentEnrollments.studentId, studentPortalAccess.studentId))
-        .where(and(inYear(studentEnrollments), eq(studentPortalAccess.isActive, true))),
       session.onMskoolFrom
         ? db
             .select({
@@ -366,34 +299,87 @@ async function loadFacts(schoolId: string) {
             )
             .groupBy(examSubjectSchedules.examId)
         : Promise.resolve([]),
-      db
-        .select({ total: countDistinct(studentOptionalFeeSubscriptions.studentId) })
-        .from(studentOptionalFeeSubscriptions)
-        .where(and(inYear(studentOptionalFeeSubscriptions), eq(studentOptionalFeeSubscriptions.status, "active"))),
+      numbers({
+        terms: db.select({ total: count() }).from(terms).where(inYear(terms)),
+        // Every (section, subject) the class studies.
+        pairs: db
+          .select({ total: count() })
+          .from(sections)
+          .innerJoin(
+            classSubjectMappings,
+            and(eq(classSubjectMappings.classId, sections.classId), eq(classSubjectMappings.academicYearId, y)),
+          )
+          .where(and(inYear(sections), eq(sections.status, "active"))),
+        // …of which have a subject teacher.
+        pairsTaught: db
+          .select({
+            total: sql<number>`count(distinct (${sectionTeacherAssignments.sectionId}, ${sectionTeacherAssignments.subjectId}))::int`,
+          })
+          .from(sectionTeacherAssignments)
+          .innerJoin(sections, eq(sections.id, sectionTeacherAssignments.sectionId))
+          .innerJoin(
+            classSubjectMappings,
+            and(
+              eq(classSubjectMappings.classId, sections.classId),
+              eq(classSubjectMappings.academicYearId, y),
+              eq(classSubjectMappings.subjectId, sectionTeacherAssignments.subjectId),
+            ),
+          )
+          .where(
+            and(
+              inYear(sectionTeacherAssignments),
+              eq(sectionTeacherAssignments.role, "subject_teacher"),
+              assignmentIsCurrent(),
+              eq(sections.status, "active"),
+            ),
+          ),
+        receipts: db.select({ total: count() }).from(receiptNumberSequences).where(inYear(receiptNumberSequences)),
+        oldDues: db
+          .select({ total: countDistinct(openingBalances.studentId) })
+          .from(openingBalances)
+          .where(and(inYear(openingBalances), ne(openingBalances.status, "cancelled" as never))),
+        designs: db
+          .select({ total: count() })
+          .from(reportCardTemplates)
+          .where(and(bySchool(reportCardTemplates), eq(reportCardTemplates.isActive, true))),
+        joined: db
+          .select({ total: countDistinct(studentPortalAccess.studentId) })
+          .from(studentPortalAccess)
+          .innerJoin(studentEnrollments, eq(studentEnrollments.studentId, studentPortalAccess.studentId))
+          .where(and(inYear(studentEnrollments), eq(studentPortalAccess.isActive, true))),
+        onService: db
+          .select({ total: countDistinct(studentOptionalFeeSubscriptions.studentId) })
+          .from(studentOptionalFeeSubscriptions)
+          .where(and(inYear(studentOptionalFeeSubscriptions), eq(studentOptionalFeeSubscriptions.status, "active"))),
+        // Only whether there is one.
+        calendarDays: db.select({ one: sql`1` }).from(academicCalendar).where(inYear(academicCalendar)).limit(1),
+        billed: db.select({ one: sql`1` }).from(studentFeeAssignments).where(inYear(studentFeeAssignments)).limit(1),
+        marked: db.select({ one: sql`1` }).from(dailyAttendanceStatus).where(inYear(dailyAttendanceStatus)).limit(1),
+      }),
     ]);
-    facts.serviceStudents = num(onService);
+    facts.serviceStudents = sums.onService;
     facts.sectionsBefore = num(before);
     // A school already marking or billing has told us where it is.
-    facts.live = billed.length > 0 || marked.length > 0;
+    facts.live = sums.billed > 0 || sums.marked > 0;
     facts.answered ||= facts.live;
 
     const sectioned = new Set(sectionRows.map((s) => s.classId));
     const mappedSet = new Set(mapped.map((m) => m.classId));
     const planned = new Set(plans.map((p) => p.classId));
     const withClassTeacher = new Set(classTeacherSections.map((s) => s.sectionId));
-    facts.termCount = num(termCount);
+    facts.termCount = sums.terms;
     facts.sectionCount = sectionRows.length;
     facts.classesNoSection = classIds.filter((id) => !sectioned.has(id)).length;
     facts.classesNoSubjects = classIds.filter((id) => !mappedSet.has(id)).length;
-    facts.hasCalendar = calendarRow.length > 0;
+    facts.hasCalendar = sums.calendarDays > 0;
     facts.studentCount = enrolled.reduce((sum, r) => sum + r.students, 0);
     facts.sectionsInUse = new Set(enrolled.flatMap((r) => (r.sectionId ? [r.sectionId] : []))).size;
-    facts.familiesJoined = num(joined);
+    facts.familiesJoined = sums.joined;
     facts.oldExams = oldExams.length;
     facts.oldExamsMarked = oldExams.filter((e) => e.complete).length;
     const peopled = new Set(enrolled.map((r) => r.classId));
-    facts.teachingPairs = num(pairs);
-    facts.teachingPairsNoTeacher = Math.max(0, num(pairs) - num(pairsTaught));
+    facts.teachingPairs = sums.pairs;
+    facts.teachingPairsNoTeacher = Math.max(0, sums.pairs - sums.pairsTaught);
     facts.sectionsNoClassTeacher = sectionRows.filter((s) => !withClassTeacher.has(s.id)).length;
     facts.classesNoFeePlan = classIds.filter((id) => !planned.has(id)).length;
     facts.feePlans = plans.length;
@@ -411,9 +397,9 @@ async function loadFacts(schoolId: string) {
     const plannedClasses = classIds.filter((id) => planned.has(id) && peopled.has(id));
     facts.classesPlanned = plannedClasses.length;
     facts.classesPaidIn = plannedClasses.filter((id) => billing.has(id) && !adding.has(id)).length;
-    facts.receiptNumberSet = receipt.length > 0;
-    facts.oldDuesStudents = num(oldDues);
-    facts.reportCardDesigns = num(designs);
+    facts.receiptNumberSet = sums.receipts > 0;
+    facts.oldDuesStudents = sums.oldDues;
+    facts.reportCardDesigns = sums.designs;
   }
 
   const skipped = new Set(
