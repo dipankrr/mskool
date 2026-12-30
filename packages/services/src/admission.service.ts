@@ -9,7 +9,7 @@ import { feesBillingService } from "./fees-billing.service";
 import { guardianService } from "./guardian.service";
 import { refuse } from "./service-error";
 import { assertStudentDates, studentService } from "./student.service";
-import type { DataScope } from "@repo/authz";
+import { invalidateUserAuthCache, type DataScope } from "@repo/authz";
 import type {
   AdmissionNumberSettings,
   AdmitStudentInput,
@@ -135,6 +135,19 @@ async function nextFreeAdmissionNumber(
   );
 }
 
+/** Students admitted in one save (ADR-124). */
+const ADMIT_GROUP = 25;
+
+/** One student of a batch; `key` is the caller's own name for the row. */
+export type AdmitItem = {
+  key: string;
+  student: AdmitStudentInput["student"];
+  sectionId: string;
+  rollNumber: string | null;
+  isNewAdmission: boolean | null;
+  guardian: NonNullable<AdmitStudentInput["guardians"]>[number] | null;
+};
+
 /**
  * ADMISSION — the admit flow's one save. The student, their place in a
  * session and their family are written in ONE transaction by the services that
@@ -226,54 +239,55 @@ export class AdmissionService {
   }
 
   /**
+   * The next `count` free admission numbers for students saved together, under
+   * the school's number lock, so nobody else is given one before this
+   * transaction ends. `avoid` holds numbers typed for others in the same batch.
+   * Null when the school types its numbers.
+   */
+  private async nextNumbers(
+    tx: Tx,
+    scope: DataScope,
+    schoolId: string,
+    count: number,
+    avoid: Set<string>,
+  ): Promise<string[] | null> {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext('admission-number'), hashtext(${schoolId}))`,
+    );
+    const first = await nextFreeAdmissionNumber(tx, scope, schoolId);
+    if (first === null) return null;
+    const out: string[] = [];
+    let candidate = first;
+    while (out.length < count) {
+      // One read for the next stretch instead of one per number.
+      const stretch = [candidate];
+      for (let i = 1; i < count - out.length + 10; i += 1) stretch.push(incrementAdmissionNumber(stretch[i - 1]!));
+      const taken = await tx
+        .select({ n: students.admissionNumber })
+        .from(students)
+        .where(
+          and(
+            eq(students.organizationId, scope.organizationId),
+            eq(students.schoolId, schoolId),
+            inArray(students.admissionNumber, stretch),
+          ),
+        );
+      const used = new Set(taken.map((t) => t.n));
+      for (const n of stretch) {
+        if (out.length >= count) break;
+        if (!used.has(n) && !avoid.has(n)) out.push(n);
+      }
+      candidate = incrementAdmissionNumber(stretch[stretch.length - 1]!);
+    }
+    return out;
+  }
+
+  /**
    * Admits a student in one save. The admission date is kept as typed (any
    * past date); the enrollment's joining date is the admission date moved
    * inside the session (not before it starts, not after it ends), or the
    * enrollment's own default when no admission date is given.
    */
-  /**
-   * The next `count` free admission numbers, for a batch saved side by side
-   * (Add many). Nothing is held: a number someone else takes meanwhile fails
-   * that one save on the unique index, and the row stays to be saved again.
-   * Null when the school types its numbers.
-   */
-  async nextNumbers(scope: DataScope, count: number): Promise<string[] | null> {
-    const schoolId = requireSchoolId(scope);
-    if (count <= 0) return [];
-    return db.transaction(async (tx) => {
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtext('admission-number'), hashtext(${schoolId}))`,
-      );
-      const first = await nextFreeAdmissionNumber(tx, scope, schoolId);
-      if (first === null) return null;
-      const out = [first];
-      let candidate = first;
-      while (out.length < count) {
-        candidate = incrementAdmissionNumber(candidate);
-        // One read for the next stretch instead of one per number.
-        const stretch = [candidate];
-        for (let i = 1; i < count - out.length + 10; i += 1) stretch.push(incrementAdmissionNumber(stretch[i - 1]!));
-        const taken = await tx
-          .select({ n: students.admissionNumber })
-          .from(students)
-          .where(
-            and(
-              eq(students.organizationId, scope.organizationId),
-              eq(students.schoolId, schoolId),
-              inArray(students.admissionNumber, stretch),
-            ),
-          );
-        const used = new Set(taken.map((t) => t.n));
-        for (const n of stretch) {
-          if (out.length >= count) break;
-          if (!used.has(n)) out.push(n);
-        }
-        candidate = stretch[stretch.length - 1]!;
-      }
-      return out;
-    });
-  }
-
   async admit(
     scope: DataScope,
     actorUserId: string,
@@ -358,6 +372,131 @@ export class AdmissionService {
       await feesBillingService.billIfReady(scope, saved.enrollment.id, actorUserId);
     }
     return saved;
+  }
+
+  /**
+   * `admit` for many students of one class, up to 25 in one save (ADR-124): the
+   * same checks and the same rows, one trip to the database per step instead of
+   * per step per student. A group that fails is tried in halves, down to the one
+   * student it stops at, whose reason is returned; everybody else is saved.
+   * `student-add-many.integration.test.ts` compares the two.
+   *
+   * `claim` runs first inside each save and returns the keys still there to be
+   * saved. The rest were taken by somebody else and are reported in `gone`.
+   */
+  async admitMany(
+    scope: DataScope,
+    actorUserId: string,
+    at: { academicYearId: string; classId: string },
+    items: AdmitItem[],
+    claim?: (tx: Tx, keys: string[]) => Promise<Set<string>>,
+  ): Promise<{
+    saved: { key: string; student: AdmitStudentOutput["student"] }[];
+    failed: { key: string; error: unknown }[];
+    gone: string[];
+  }> {
+    const saved: { key: string; student: AdmitStudentOutput["student"] }[] = [];
+    const failed: { key: string; error: unknown }[] = [];
+    const gone: string[] = [];
+    // A blank number must not take one typed further down the same sheet.
+    const typed = new Set(items.map((i) => i.student.admissionNumber?.trim() ?? "").filter(Boolean));
+    const enrolled: string[] = [];
+
+    const queue: AdmitItem[][] = [];
+    for (let i = 0; i < items.length; i += ADMIT_GROUP) queue.push(items.slice(i, i + ADMIT_GROUP));
+    for (let group = queue.shift(); group; group = queue.shift()) {
+      const now = group;
+      try {
+        const done = await db.transaction((tx) => this.admitTogether(tx, scope, actorUserId, at, now, typed, claim));
+        for (const s of done.saved) saved.push(s);
+        gone.push(...done.gone);
+        enrolled.push(...done.enrollmentIds);
+        await Promise.all(done.logins.map((id) => invalidateUserAuthCache(id)));
+      } catch (error) {
+        if (group.length === 1) {
+          failed.push({ key: group[0]!.key, error });
+          continue;
+        }
+        // In front, so the sheet's order (and a family's) is kept.
+        const half = Math.ceil(group.length / 2);
+        queue.unshift(group.slice(0, half), group.slice(half));
+      }
+    }
+    await feesBillingService.billManyIfReady(scope, at, enrolled, actorUserId);
+    return { saved, failed, gone };
+  }
+
+  /** One group of `admitMany`: all of them or none. */
+  private async admitTogether(
+    tx: Tx,
+    scope: DataScope,
+    actorUserId: string,
+    at: { academicYearId: string; classId: string },
+    group: AdmitItem[],
+    typed: Set<string>,
+    claim?: (tx: Tx, keys: string[]) => Promise<Set<string>>,
+  ) {
+    const schoolId = requireSchoolId(scope);
+    const here = claim ? await claim(tx, group.map((g) => g.key)) : null;
+    const items = here ? group.filter((g) => here.has(g.key)) : group;
+    const gone = here ? group.filter((g) => !here.has(g.key)).map((g) => g.key) : [];
+    if (items.length === 0) return { saved: [], gone, enrollmentIds: [], logins: [] };
+    for (const item of items) assertStudentDates(item.student);
+
+    const blank = items.filter((i) => !i.student.admissionNumber?.trim());
+    const numbers = blank.length > 0 ? await this.nextNumbers(tx, scope, schoolId, blank.length, typed) : [];
+    if (!numbers) {
+      throw refuse(
+        "BAD_REQUEST",
+        "Type the admission number. This school gives admission numbers by hand.",
+      );
+    }
+    const given = new Map(blank.map((b, i) => [b.key, numbers[i]!]));
+    const numberOf = (i: AdmitItem) => given.get(i.key) ?? i.student.admissionNumber!.trim();
+
+    const made = await tx
+      .insert(students)
+      .values(
+        items.map((i) => ({
+          ...i.student,
+          admissionNumber: numberOf(i),
+          organizationId: scope.organizationId,
+          schoolId,
+        })),
+      )
+      .returning();
+    // The admission number is the school's own key, so it finds each row again.
+    const byNumber = new Map(made.map((m) => [m.admissionNumber, m]));
+    const pairs = items.map((item) => {
+      const student = byNumber.get(numberOf(item));
+      if (!student) throw new Error("Failed to create student.");
+      return { item, student };
+    });
+
+    const enrollments = await enrollmentService.createEnrollments(
+      tx,
+      scope,
+      at,
+      pairs.map(({ item, student }) => ({
+        studentId: student.id,
+        sectionId: item.sectionId,
+        rollNumber: item.rollNumber,
+        isNewAdmission: item.isNewAdmission,
+        admissionDate: item.student.admissionDate ?? null,
+      })),
+    );
+    const logins = await guardianService.addFirstGuardians(
+      tx,
+      scope,
+      actorUserId,
+      pairs.flatMap(({ item, student }) => (item.guardian ? [{ student, guardian: item.guardian }] : [])),
+    );
+    return {
+      saved: pairs.map(({ item, student }) => ({ key: item.key, student })),
+      gone,
+      enrollmentIds: [...enrollments.values()].map((e) => e.id),
+      logins,
+    };
   }
 }
 

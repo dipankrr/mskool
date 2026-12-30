@@ -1306,6 +1306,62 @@ export class FeesBillingService {
   }
 
   /**
+   * `billIfReady` for students of one class admitted together (ADR-124). A group
+   * that can't be billed is tried in halves, down to one student. Never throws.
+   */
+  async billManyIfReady(
+    scope: DataScope,
+    at: { academicYearId: string; classId: string },
+    enrollmentIds: string[],
+    actorId: string,
+  ): Promise<void> {
+    if (enrollmentIds.length === 0) return;
+    const schoolId = requireSchoolId(scope);
+    try {
+      const structures = await this.structuresOfClass(db, schoolId, at.academicYearId, at.classId);
+      if (!structures.some((s) => s.billingStartedAt)) return;
+      const rows = await db
+        .select({ enrollmentId: studentEnrollments.id, sectionId: studentEnrollments.sectionId })
+        .from(studentEnrollments)
+        .leftJoin(studentFeeAssignments, eq(studentFeeAssignments.enrollmentId, studentEnrollments.id))
+        .where(
+          and(
+            inArray(studentEnrollments.id, enrollmentIds),
+            eq(studentEnrollments.schoolId, schoolId),
+            isNull(studentFeeAssignments.id),
+          ),
+        );
+      const ready = rows.flatMap((r) => {
+        const structure = pickStructure(structures, r.sectionId);
+        return structure?.billingStartedAt ? [{ enrollmentId: r.enrollmentId, structureId: structure.id }] : [];
+      });
+      const queue: (typeof ready)[] = [];
+      for (let i = 0; i < ready.length; i += BILL_GROUP) queue.push(ready.slice(i, i + BILL_GROUP));
+      for (let group = queue.shift(); group; group = queue.shift()) {
+        try {
+          if (group.length === 1) {
+            await this.billEnrollment(scope, { enrollmentId: group[0]!.enrollmentId }, actorId);
+            continue;
+          }
+          const now = group;
+          await moneySave("bill new students", schoolId, (tx, touch) =>
+            this.billTogether(tx, touch, scope, at, now, actorId),
+          );
+        } catch (error) {
+          if (group.length === 1) {
+            console.error("[fees] automatic billing skipped:", error);
+            continue;
+          }
+          const half = Math.ceil(group.length / 2);
+          queue.unshift(group.slice(0, half), group.slice(half));
+        }
+      }
+    } catch (error) {
+      console.error("[fees] automatic billing skipped:", error);
+    }
+  }
+
+  /**
    * "Start billing" for a structure: switches it on and bills everyone it
    * covers. Safe to press twice. From here on, admissions are billed on their
    * own.

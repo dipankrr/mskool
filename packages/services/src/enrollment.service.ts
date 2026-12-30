@@ -84,18 +84,23 @@ export function defaultEnrollmentDate(year: { startDate: string; endDate: string
  */
 async function joinedSectionNotices(
   tx: Tx,
-  enrollment: {
+  joined: {
     id: string;
     organizationId: string;
     schoolId: string;
     studentId: string;
     academicYearId: string;
     sectionId: string;
-  },
+  }[],
   moved: boolean,
 ): Promise<void> {
-  const [row] = await tx
+  const [first] = joined;
+  if (!first) return;
+  // Every section beside every student; each enrollment picks its own pair.
+  const rows = await tx
     .select({
+      sectionId: sections.id,
+      studentId: students.id,
       isCurrent: academicYears.isCurrent,
       className: classes.name,
       sectionName: sections.name,
@@ -105,34 +110,46 @@ async function joinedSectionNotices(
     .from(sections)
     .innerJoin(classes, eq(classes.id, sections.classId))
     .innerJoin(academicYears, eq(academicYears.id, sections.academicYearId))
-    .innerJoin(students, eq(students.id, enrollment.studentId))
-    .where(and(eq(sections.id, enrollment.sectionId), eq(sections.schoolId, enrollment.schoolId)));
-  if (!row?.isCurrent) return;
-  const section = `${row.className} ${row.sectionName}`;
-  const student = [row.firstName, row.lastName].filter(Boolean).join(" ");
-  const base = {
-    organizationId: enrollment.organizationId,
-    schoolId: enrollment.schoolId,
-    studentId: enrollment.studentId,
-  };
-  await notificationService.emitMany(tx, [
-    ...(moved
-      ? [
-          {
-            ...base,
-            kind: "student.section_moved" as const,
-            params: { section },
-            dedupeKey: `student.section_moved:${enrollment.id}:${enrollment.sectionId}`,
-          },
-        ]
-      : []),
-    {
-      ...base,
-      kind: "staff.new_student" as const,
-      params: { sectionId: enrollment.sectionId, section, student },
-      dedupeKey: `staff.new_student:${enrollment.studentId}:${enrollment.sectionId}`,
-    },
-  ]);
+    .innerJoin(students, inArray(students.id, joined.map((j) => j.studentId)))
+    .where(
+      and(
+        inArray(sections.id, [...new Set(joined.map((j) => j.sectionId))]),
+        eq(sections.schoolId, first.schoolId),
+      ),
+    );
+  const pair = new Map(rows.map((r) => [`${r.studentId}|${r.sectionId}`, r]));
+  await notificationService.emitMany(
+    tx,
+    joined.flatMap((enrollment) => {
+      const row = pair.get(`${enrollment.studentId}|${enrollment.sectionId}`);
+      if (!row?.isCurrent) return [];
+      const section = `${row.className} ${row.sectionName}`;
+      const student = [row.firstName, row.lastName].filter(Boolean).join(" ");
+      const base = {
+        organizationId: enrollment.organizationId,
+        schoolId: enrollment.schoolId,
+        studentId: enrollment.studentId,
+      };
+      return [
+        ...(moved
+          ? [
+              {
+                ...base,
+                kind: "student.section_moved" as const,
+                params: { section },
+                dedupeKey: `student.section_moved:${enrollment.id}:${enrollment.sectionId}`,
+              },
+            ]
+          : []),
+        {
+          ...base,
+          kind: "staff.new_student" as const,
+          params: { sectionId: enrollment.sectionId, section, student },
+          dedupeKey: `staff.new_student:${enrollment.studentId}:${enrollment.sectionId}`,
+        },
+      ];
+    }),
+  );
 }
 
 /** A date pulled inside a session's start and end. */
@@ -194,6 +211,41 @@ export async function assertRollNumberFree(
     throw refuse(
       "CONFLICT",
       `Roll number ${roll} is already used by ${holder.firstName} ${holder.lastName} in this section. Choose another number.`,
+    );
+  }
+}
+
+/**
+ * `assertRollNumberFree` for several children joining one section at once.
+ * Two of them wanting the same number are refused too.
+ */
+async function assertRollNumbersFree(tx: Tx, sectionId: string, wanted: (string | null | undefined)[]) {
+  const rolls = wanted.map((r) => r?.trim().toLowerCase()).filter((r): r is string => Boolean(r));
+  if (rolls.length === 0) return;
+  if (new Set(rolls).size < rolls.length) {
+    throw refuse("CONFLICT", "Two of these students have the same roll number.");
+  }
+  await tx.select({ id: sections.id }).from(sections).where(eq(sections.id, sectionId)).for("update");
+  const [holder] = await tx
+    .select({
+      roll: studentEnrollments.rollNumber,
+      firstName: students.firstName,
+      lastName: students.lastName,
+    })
+    .from(studentEnrollments)
+    .innerJoin(students, eq(students.id, studentEnrollments.studentId))
+    .where(
+      and(
+        eq(studentEnrollments.sectionId, sectionId),
+        inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
+        inArray(sql`lower(trim(${studentEnrollments.rollNumber}))`, rolls),
+      ),
+    )
+    .limit(1);
+  if (holder) {
+    throw refuse(
+      "CONFLICT",
+      `Roll number ${holder.roll?.trim()} is already used by ${holder.firstName} ${holder.lastName} in this section. Choose another number.`,
     );
   }
 }
@@ -514,10 +566,112 @@ export class EnrollmentService {
         throw new Error("Failed to create enrollment.");
       }
       if (enrollment.sectionId) {
-        await joinedSectionNotices(tx, { ...enrollment, sectionId: enrollment.sectionId }, false);
+        await joinedSectionNotices(tx, [{ ...enrollment, sectionId: enrollment.sectionId }], false);
       }
       return enrollment;
     }
+  }
+
+  /**
+   * `createEnrollment` for students admitted together (ADR-124): one class of one
+   * session, the same checks and the same rows, one trip per step. All or none.
+   * The students were made in this same transaction, so they are not read again.
+   */
+  async createEnrollments(
+    tx: Tx,
+    scope: DataScope,
+    at: { academicYearId: string; classId: string },
+    rows: {
+      studentId: string;
+      sectionId: string | null;
+      rollNumber: string | null;
+      isNewAdmission: boolean | null;
+      admissionDate: string | null;
+    }[],
+  ) {
+    const schoolId = scope.schoolId;
+    if (!schoolId) throw new Error("A school is required to enroll a student.");
+    const sectionIds = [...new Set(rows.map((r) => r.sectionId).filter((s): s is string => s !== null))].sort();
+    const [[year], [cls], found] = await Promise.all([
+      tx
+        .select({ name: academicYears.name, startDate: academicYears.startDate, endDate: academicYears.endDate })
+        .from(academicYears)
+        .where(
+          and(
+            eq(academicYears.id, at.academicYearId),
+            eq(academicYears.schoolId, schoolId),
+            scopeWhere(atSchoolLevel(scope), YEAR_SCOPE_COLUMNS),
+          ),
+        ),
+      tx
+        .select({ isActive: classes.isActive })
+        .from(classes)
+        .where(
+          and(
+            eq(classes.id, at.classId),
+            eq(classes.schoolId, schoolId),
+            scopeWhere(atSchoolLevel(scope), CLASS_SCOPE_COLUMNS),
+          ),
+        ),
+      sectionIds.length === 0
+        ? []
+        : tx
+            .select({ id: sections.id, status: sections.status })
+            .from(sections)
+            .where(
+              and(
+                inArray(sections.id, sectionIds),
+                eq(sections.schoolId, schoolId),
+                eq(sections.academicYearId, at.academicYearId),
+                eq(sections.classId, at.classId),
+                scopeWhere(atSchoolLevel(scope), SECTION_SCOPE_COLUMNS),
+              ),
+            ),
+    ]);
+    if (!year) throw refuse("NOT_FOUND", "That session is not in this school.");
+    if (!cls) throw refuse("NOT_FOUND", "That class is not in this school.");
+    if (!cls.isActive) {
+      throw refuse("CONFLICT", "That class has been retired. Choose a class the school still runs.");
+    }
+    if (found.length < sectionIds.length) throw refuse("NOT_FOUND", "That section is not in this class.");
+    if (found.some((s) => s.status !== "active")) {
+      throw refuse(
+        "CONFLICT",
+        "That section has been closed. Choose another section, or decide the section later.",
+      );
+    }
+    // In one order for everybody, so two saves can't each wait for the other.
+    for (const sectionId of sectionIds) {
+      await assertRollNumbersFree(
+        tx,
+        sectionId,
+        rows.filter((r) => r.sectionId === sectionId).map((r) => r.rollNumber),
+      );
+    }
+
+    const made = await tx
+      .insert(studentEnrollments)
+      .values(
+        rows.map((r) => ({
+          organizationId: scope.organizationId,
+          schoolId,
+          studentId: r.studentId,
+          academicYearId: at.academicYearId,
+          classId: at.classId,
+          sectionId: r.sectionId,
+          rollNumber: r.rollNumber,
+          isNewAdmission: r.isNewAdmission,
+          enrollmentDate: r.admissionDate ? clampToSession(r.admissionDate, year) : defaultEnrollmentDate(year),
+          enrollmentStatus: r.sectionId ? ("studying" as const) : ("admitted" as const),
+        })),
+      )
+      .returning();
+    await joinedSectionNotices(
+      tx,
+      made.flatMap((m) => (m.sectionId ? [{ ...m, sectionId: m.sectionId }] : [])),
+      false,
+    );
+    return new Map(made.map((m) => [m.studentId, m]));
   }
 
   /**
@@ -727,7 +881,7 @@ export class EnrollmentService {
           "This enrollment was assigned a section a moment ago. Refresh to see the current state.",
         );
       }
-      await joinedSectionNotices(tx, { ...updated, sectionId: input.sectionId }, false);
+      await joinedSectionNotices(tx, [{ ...updated, sectionId: input.sectionId }], false);
       return updated;
     });
   }
@@ -869,7 +1023,7 @@ export class EnrollmentService {
       }
       // A new section is news; a class corrected with no section yet is not.
       if (moved.sectionId && moved.sectionId !== enrollment.sectionId) {
-        await joinedSectionNotices(tx, { ...moved, sectionId: moved.sectionId }, enrollment.sectionId !== null);
+        await joinedSectionNotices(tx, [{ ...moved, sectionId: moved.sectionId }], enrollment.sectionId !== null);
       }
       return moved;
     });

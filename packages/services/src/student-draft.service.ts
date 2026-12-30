@@ -1,5 +1,5 @@
 import { requireSchoolId } from "./academic.service";
-import { admissionService } from "./admission.service";
+import { admissionService, type AdmitItem } from "./admission.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { enrollmentService } from "./enrollment.service";
 import { guardianService } from "./guardian.service";
@@ -9,7 +9,6 @@ import { storageService } from "./storage.service";
 import { studentService } from "./student.service";
 import type { DataScope } from "@repo/authz";
 import type {
-  AdmitStudentInput,
   DraftApplyInput,
   DraftBoard,
   DraftProblemView,
@@ -57,9 +56,6 @@ import {
 } from "@repo/db/schema";
 import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
 
-/** Families saved side by side; the pool is 10, so leave room for the rest. */
-const SAVE_AT_ONCE = 4;
-
 type DraftRow = typeof studentDraftRows.$inferSelect;
 
 /** Turns any failure of one row's save into a sentence for the clerk. */
@@ -78,11 +74,9 @@ function sayWhy(error: unknown): string {
   return "Couldn't save this row. Try again.";
 }
 
-function admitInputOf(
-  read: ReadRow,
-  place: { academicYearId: string; classId: string; sectionId: string },
-): AdmitStudentInput {
+function admitItemOf(key: string, read: ReadRow, sectionId: string): AdmitItem {
   return {
+    key,
     student: {
       admissionNumber: read.admissionNumber ?? undefined,
       firstName: read.firstName,
@@ -93,27 +87,21 @@ function admitInputOf(
       ...(read.admissionDate ? { admissionDate: read.admissionDate } : {}),
       ...read.extra,
     },
-    enrollment: {
-      academicYearId: place.academicYearId,
-      classId: place.classId,
-      sectionId: place.sectionId,
-      rollNumber: read.rollNumber,
-      isNewAdmission: read.isNewAdmission,
-    },
-    guardians: read.guardian
-      ? [
-          {
-            firstName: read.guardian.firstName,
-            lastName: read.guardian.lastName,
-            relation: read.guardian.relation,
-            phone: read.guardian.phone,
-            whatsappPhone: read.guardian.whatsappPhone,
-            isPrimary: true,
-            isEmergencyContact: true,
-            canAccessPortal: true,
-          },
-        ]
-      : [],
+    sectionId,
+    rollNumber: read.rollNumber,
+    isNewAdmission: read.isNewAdmission,
+    guardian: read.guardian
+      ? {
+          firstName: read.guardian.firstName,
+          lastName: read.guardian.lastName,
+          relation: read.guardian.relation,
+          phone: read.guardian.phone,
+          whatsappPhone: read.guardian.whatsappPhone,
+          isPrimary: true,
+          isEmergencyContact: true,
+          canAccessPortal: true,
+        }
+      : null,
   };
 }
 
@@ -681,60 +669,46 @@ export class StudentDraftService {
     const knownPhones = new Set(known.map((k) => k.phone));
 
     const out: DraftSaveOutput = { saved: [], failed: [], siblings: 0 };
-    // Several families at once (each admit is many round trips to the
-    // database); one family's children in order, so siblings share one
-    // guardian. Admission numbers are already locked per school.
-    const families = new Map<string, typeof ready>();
-    for (const row of ready) {
-      const key = readPhone(row.values.phone ?? "") ?? row.id;
-      families.set(key, [...(families.get(key) ?? []), row]);
+    const readOf = new Map(
+      ready.flatMap((row) => {
+        const { row: read } = readRow(row.values as DraftValues, row.unsure);
+        return read ? [[row.id, { row, read }] as const] : [];
+      }),
+    );
+    const mine = (ids: string[]) =>
+      and(inArray(studentDraftRows.id, ids), eq(studentDraftRows.schoolId, schoolId));
+    const done = await admissionService.admitMany(
+      scope,
+      actorUserId,
+      { academicYearId: input.academicYearId, classId: input.classId },
+      [...readOf.values()].map(({ row, read }) => admitItemOf(row.id, read, row.sectionId)),
+      // A row leaves the draft in the save that admits it, so two people pressing
+      // Save at once can't admit the same child twice.
+      async (tx, ids) => {
+        const rows = await tx.delete(studentDraftRows).where(mine(ids)).returning({ id: studentDraftRows.id });
+        return new Set(rows.map((r) => r.id));
+      },
+    );
+    for (const { key, student } of done.saved) {
+      const { row, read } = readOf.get(key)!;
+      if (read.guardian && knownPhones.has(read.guardian.phone)) out.siblings += 1;
+      if (read.guardian) knownPhones.add(read.guardian.phone);
+      out.saved.push({
+        rowId: key,
+        studentId: student.id,
+        admissionNumber: student.admissionNumber,
+        sectionId: row.sectionId,
+        name: `${student.firstName} ${student.lastName}`,
+      });
     }
-    const queue = [...families.values()];
-    const worker = async () => {
-      for (let family = queue.shift(); family; family = queue.shift()) {
-        for (const row of family) await saveOne(row);
-      }
-    };
-    // Blank numbers are given out first, in sheet order, so the admits don't
-    // queue on the school's number lock.
-    const blank = ready.filter((r) => !(r.values.admissionNumber ?? "").trim());
-    const numbers = blank.length > 1 ? await admissionService.nextNumbers(scope, blank.length) : null;
-    const numberOf = new Map(numbers ? blank.map((r, i) => [r.id, numbers[i]!]) : []);
-
-    const saveOne = async (row: (typeof ready)[number]) => {
-      const { row: read } = readRow(row.values as DraftValues, row.unsure);
-      if (!read) return;
-      try {
-        const admit = admitInputOf(read, {
-          academicYearId: input.academicYearId,
-          classId: input.classId,
-          sectionId: row.sectionId,
-        });
-        const given = numberOf.get(row.id);
-        if (given) admit.student = { ...admit.student, admissionNumber: given };
-        const result = await admissionService.admit(scope, actorUserId, admit);
-        await db
-          .delete(studentDraftRows)
-          .where(and(eq(studentDraftRows.id, row.id), eq(studentDraftRows.schoolId, schoolId)));
-        if (read.guardian && knownPhones.has(read.guardian.phone)) out.siblings += 1;
-        if (read.guardian) knownPhones.add(read.guardian.phone);
-        out.saved.push({
-          rowId: row.id,
-          studentId: result.student.id,
-          admissionNumber: result.student.admissionNumber,
-          sectionId: row.sectionId,
-          name: `${result.student.firstName} ${result.student.lastName}`,
-        });
-      } catch (error) {
-        const message = sayWhy(error);
-        await db
-          .update(studentDraftRows)
-          .set({ saveError: message })
-          .where(and(eq(studentDraftRows.id, row.id), eq(studentDraftRows.schoolId, schoolId)));
-        out.failed.push({ rowId: row.id, message });
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(SAVE_AT_ONCE, queue.length) }, worker));
+    for (const { key, error } of done.failed) {
+      const message = sayWhy(error);
+      await db.update(studentDraftRows).set({ saveError: message }).where(mine([key]));
+      out.failed.push({ rowId: key, message });
+    }
+    for (const key of done.gone) {
+      out.failed.push({ rowId: key, message: "Somebody else saved or removed this row just now." });
+    }
     // Back in sheet order.
     const at = new Map(ready.map((r, i) => [r.id, i]));
     out.saved.sort((a, b) => at.get(a.rowId)! - at.get(b.rowId)!);
@@ -974,31 +948,29 @@ export class StudentDraftService {
       }
     }
 
+    const items: AdmitItem[] = [];
     for (const row of input.added ?? []) {
       const { row: read, problems } = readRow(row.values as DraftValues);
-      if (!read) {
-        out.failed.push({
-          studentId: null,
-          key: row.key,
-          message: problems.find((p) => p.blocks)?.message ?? "Can't save this row.",
-        });
+      if (read) {
+        items.push(admitItemOf(row.key, read, input.sectionId));
         continue;
       }
-      try {
-        const result = await admissionService.admit(
-          scope,
-          actorUserId,
-          admitInputOf(read, {
-            academicYearId: input.academicYearId,
-            classId: section.classId,
-            sectionId: input.sectionId,
-          }),
-        );
-        out.added.push({ key: row.key, studentId: result.student.id, admissionNumber: result.student.admissionNumber });
-      } catch (error) {
-        out.failed.push({ studentId: null, key: row.key, message: sayWhy(error) });
-      }
+      out.failed.push({
+        studentId: null,
+        key: row.key,
+        message: problems.find((p) => p.blocks)?.message ?? "Can't save this row.",
+      });
     }
+    const done = await admissionService.admitMany(
+      scope,
+      actorUserId,
+      { academicYearId: input.academicYearId, classId: section.classId },
+      items,
+    );
+    for (const { key, student } of done.saved) {
+      out.added.push({ key, studentId: student.id, admissionNumber: student.admissionNumber });
+    }
+    for (const { key, error } of done.failed) out.failed.push({ studentId: null, key, message: sayWhy(error) });
     return out;
   }
 

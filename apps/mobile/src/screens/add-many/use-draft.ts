@@ -24,8 +24,8 @@ export type LocalRow = {
   notSameAs: string[];
 };
 
-/** Students per save request: four families at a time on the server, three rounds. */
-const SAVE_CHUNK = 12;
+/** Students per save request: one group on the server (ADR-124). */
+const SAVE_CHUNK = 25;
 
 export type SyncState = "idle" | "pending" | "saving" | "saved" | "failed";
 

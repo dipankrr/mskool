@@ -4010,7 +4010,7 @@ Gemini or Claude on their phones. Mockup: `docs/design/mobile/prototype/bulk-add
   school **on the phone** (AsyncStorage), not on the server. Old .xls files are refused with
   "save it as .xlsx". Nothing is stored until the rows go into the draft through `edit`. A
   merged title row counts once, and "Sr No" only gets Admission number when no plain header does.
-- **Saving many** (2026-12-07): one admit is ~70 queries, so `save` runs four families at once
+- **Saving many** (replaced by ADR-124; as built 2026-12-07): one admit is ~70 queries, so `save` runs four families at once
   (one family's children in order, so siblings share one guardian record). Blank admission
   numbers are given out first, in sheet order (`admissionService.nextNumbers`), so the admits
   don't queue on the school's number lock; a number someone takes meanwhile fails that row on the
@@ -5132,3 +5132,33 @@ and whole students waiting, and one student's trouble is only theirs.
   (`BILL_CLASS_RUNS=60`).
 - 40 students, about 93 ms a trip: 87 s one by one, 5.2 s together.
 - A class where most students have old payments waiting is not faster: those are still one by one.
+
+---
+
+## ADR-124 - Students added together are admitted 25 at a time
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** Add many (ADR-084) ran the admit form's save once per row, four families at a time.
+Each is about 25 trips to the database, so with the API far from the database 12 students took 30 s.
+Two people pressing Save on one draft at once could also admit the same child twice.
+
+**Decision.**
+
+- **`admissionService.admitMany` admits up to 25 students of one class in one transaction**: number,
+  student, enrollment, guardian, family sign-in and notices, one trip per step. Each service still
+  owns its piece (`createEnrollments`, `addFirstGuardians`, `linkNewStudents`,
+  `billManyIfReady`). Billing follows the save and never undoes it, as for one admission.
+- **A group that fails is tried in halves** down to the one student it stops at. That row stays in the
+  draft with the reason; everybody else is saved.
+- **A row leaves the draft in the transaction that admits it.** A second press finds it gone.
+- **Blank numbers are given inside that transaction**, under the school's number lock, and skip
+  numbers typed on other rows of the request.
+- Rows typed at the bottom of a saved sheet use the same save. The admit form still uses `admit`.
+
+**Consequences.**
+
+- `admit` and `admitMany` must write the same rows. `student-add-many.integration.test.ts` makes
+  the same random school twice, admits one each way and compares every table
+  (`ADD_MANY_RUNS=60`). A new step in `admit` needs its twin in `admitTogether`.
+- 40 students with billing on, about 93 ms a trip: 8.6 s.

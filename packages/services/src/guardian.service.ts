@@ -359,6 +359,152 @@ export class GuardianService {
   }
 
   /**
+   * `addGuardian` for students made in this same transaction (ADR-124): one
+   * guardian each, their first. Who is the same person is decided exactly as
+   * `findSamePerson` does, child by child in the order given, so a brother and
+   * sister in one batch share one record. Returns the family logins touched.
+   */
+  async addFirstGuardians(
+    tx: Tx,
+    scope: DataScope,
+    actorUserId: string,
+    rows: {
+      student: { id: string; firstName: string; lastName: string };
+      guardian: Omit<AddGuardianData, "studentId">;
+    }[],
+  ): Promise<string[]> {
+    if (rows.length === 0) return [];
+    type Person = {
+      id: string | null;
+      firstName: string;
+      lastName: string | null;
+      phone: string;
+      email: string | null;
+      whatsappPhone: string | null;
+      relations: Set<string>;
+      changed: boolean;
+    };
+    const onPhone = await tx
+      .select()
+      .from(guardians)
+      .where(
+        and(
+          eq(guardians.organizationId, scope.organizationId),
+          inArray(guardians.phone, [...new Set(rows.map((r) => r.guardian.phone))]),
+        ),
+      )
+      .orderBy(guardians.id);
+    const links =
+      onPhone.length === 0
+        ? []
+        : await tx
+            .select({ guardianId: studentGuardians.guardianId, relation: studentGuardians.relation })
+            .from(studentGuardians)
+            .where(inArray(studentGuardians.guardianId, onPhone.map((g) => g.id)));
+    const people: Person[] = onPhone.map((g) => ({
+      id: g.id,
+      firstName: g.firstName,
+      lastName: g.lastName,
+      phone: g.phone,
+      email: g.email,
+      whatsappPhone: g.whatsappPhone,
+      relations: new Set(links.filter((l) => l.guardianId === g.id).map((l) => l.relation)),
+      changed: false,
+    }));
+    const key = (name: string) => name.trim().toLowerCase();
+
+    const chosen = rows.map(({ guardian: input }) => {
+      const here = people.filter((p) => p.phone === input.phone);
+      let person =
+        here.find((p) => p.relations.has(input.relation)) ??
+        here.find((p) => key(p.firstName) === key(input.firstName));
+      if (person) {
+        if (input.email && input.email !== person.email) {
+          person.email = input.email;
+          person.changed = true;
+        }
+        if (input.whatsappPhone !== undefined) {
+          const whatsappPhone = ownWhatsapp(input.whatsappPhone, person.phone);
+          if (whatsappPhone !== person.whatsappPhone) {
+            person.whatsappPhone = whatsappPhone;
+            person.changed = true;
+          }
+        }
+      } else {
+        person = {
+          id: null,
+          firstName: input.firstName,
+          lastName: input.lastName ?? null,
+          phone: input.phone,
+          email: input.email ?? null,
+          whatsappPhone: ownWhatsapp(input.whatsappPhone, input.phone),
+          relations: new Set(),
+          changed: false,
+        };
+        people.push(person);
+      }
+      person.relations.add(input.relation);
+      return person;
+    });
+
+    const fresh = people.filter((p) => p.id === null);
+    if (fresh.length > 0) {
+      const made = await tx
+        .insert(guardians)
+        .values(
+          fresh.map((p) => ({
+            organizationId: scope.organizationId,
+            firstName: p.firstName,
+            lastName: p.lastName,
+            phone: p.phone,
+            whatsappPhone: p.whatsappPhone,
+            email: p.email,
+          })),
+        )
+        .returning({ id: guardians.id, phone: guardians.phone, firstName: guardians.firstName });
+      // One new record per phone and name: the same name would have been reused.
+      const idOf = new Map(made.map((m) => [`${m.phone}|${key(m.firstName)}`, m.id]));
+      for (const p of fresh) p.id = idOf.get(`${p.phone}|${key(p.firstName)}`) ?? null;
+    }
+    for (const p of people) {
+      if (!p.changed || !p.id || fresh.includes(p)) continue;
+      await tx
+        .update(guardians)
+        .set({ email: p.email, whatsappPhone: p.whatsappPhone })
+        .where(eq(guardians.id, p.id));
+    }
+
+    const linked = rows.map((r, i) => {
+      const guardianId = chosen[i]!.id;
+      if (!guardianId) throw new Error("Failed to save the guardian.");
+      return { ...r, guardianId, phone: chosen[i]!.phone };
+    });
+    await tx.insert(studentGuardians).values(
+      linked.map((l) => ({
+        studentId: l.student.id,
+        guardianId: l.guardianId,
+        relation: l.guardian.relation,
+        isPrimary: l.guardian.isPrimary ?? false,
+        isEmergencyContact: l.guardian.isEmergencyContact ?? false,
+        canAccessPortal: l.guardian.canAccessPortal ?? true,
+      })),
+    );
+    return portalAccessService.linkNewStudents(
+      tx,
+      scope,
+      actorUserId,
+      linked
+        .filter((l) => l.guardian.canAccessPortal ?? true)
+        .map((l) => ({
+          studentId: l.student.id,
+          name: [l.student.firstName, l.student.lastName].filter(Boolean).join(" "),
+          phone: l.phone,
+          guardianId: l.guardianId,
+        })),
+    );
+  }
+
+  /**
    * Corrects contact truth. A phone change moves the login: the old link is
    * revoked (unless the household still rides those digits) and the new
    * digits gain a pending link. Switching portal access off revokes that
