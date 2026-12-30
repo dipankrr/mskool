@@ -376,7 +376,8 @@ short-lived — but it withholds two things we depend on elsewhere:
 **Decision.**
 
 - `DATABASE_URL` is the **pooled** endpoint and is what the app uses. `client.ts` passes
-  `prepare: false`, which is mandatory, not tuning.
+  `prepare: false`, which is mandatory, not tuning. (ADR-122 keeps this, and removes the
+  extra round trip it brought.)
 - `DIRECT_DATABASE_URL` is the **direct** endpoint and is used by drizzle-kit alone.
   It is **optional** in `packages/db/src/env.ts` and falls back to `DATABASE_URL`:
   a running API never migrates, so requiring it would break a production boot that
@@ -387,6 +388,8 @@ short-lived — but it withholds two things we depend on elsewhere:
 **Consequences.**
 
 - Losing prepared statements costs a little per-query planning. Irrelevant at our scale.
+  *(Wrong: with postgres.js it also costs a second round trip on every query with values.
+  See ADR-122.)*
 - Neon's free tier auto-suspends after ~5 minutes idle; the first query afterwards takes
   roughly half a second. In development that reads as a hang in your own code, which is
   worth knowing before you go hunting for one.
@@ -5058,3 +5061,41 @@ and shows it at once on the next open, then replaces it with the server's answer
 alone, never for staff, dropped at the end of the month (Home counts this month's days) and deleted on sign-out.
 Fees and the bell's count travel as their own requests (`ALONE` in `lib/trpc.tsx`), since a batch answers only
 when its slowest read is done; the fees tile holds its place until they land.
+
+---
+
+## ADR-122 - One round trip per query
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** ADR-018 turned prepared statements off because of the pooler, and said that
+costs only a little planning. With postgres.js it costs much more. For every query that has
+values, the driver first sends the text, waits for the database to say what type each value
+is, and only then sends the values. That is two round trips. It also means queries started
+together inside one transaction still go one by one. The further the API is from the
+database, the more this hurts: 80 ms a trip from a PC in India to Neon in Singapore.
+
+**What we tried first: prepared statements.** Neon's pooler supports them now, and a busy
+test was clean. But the pooler remembers them. After a column's type was changed, every
+query that had used it failed with `cached plan must not change result type`, and **kept
+failing after the app reconnected**. A migration could take part of the app down with no
+simple way back, so we did not take it.
+
+**Decision.** Keep `prepare: false`. Patch the driver (`patches/postgres@3.4.9.patch`,
+option `one_trip`) to send the values with the query. Nothing is remembered on the server.
+
+- Only for plain values: text, numbers, true/false, null. Lists, dates given as `Date` and
+  bytes still take two trips, because the driver needs their type to write them.
+- Inside a transaction, queries started with `Promise.all` now go out together. Outside one,
+  each still waits for its own connection to be free, as before.
+- `DB_ONE_TRIP=false` goes back to the driver's own way.
+
+**Consequences.**
+
+- Upgrading `postgres` means redoing the patch. pnpm fails the install if it no longer fits,
+  and `db-one-trip.integration.test.ts` fails if it is missing.
+- That test also checks that each kind of value gives the same answer both ways, that
+  failures still undo the whole transaction, and that a column change is survived.
+- Saves that make many queries one after another are still slow far from the database, only
+  about half as slow. They need their own fixes.
+- Independent reads in one transaction are now worth starting together.

@@ -49,6 +49,9 @@
     "typescript": "^6.0.3"
   },
   "pnpm": {
+    "patchedDependencies": {
+      "postgres@3.4.9": "patches/postgres@3.4.9.patch"
+    },
     "packageExtensions": {
       "@napi-rs/wasm-runtime@1": {
         "dependencies": {

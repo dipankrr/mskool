@@ -30,6 +30,12 @@ export const env = createEnv({
    * once instead.
    */
   DB_POOL_MAX: z.coerce.number().int().min(1).max(100).optional(),
+
+  /**
+   * Send a query's values together with it, one round trip instead of two
+   * (ADR-122, see client.ts). "false" goes back to the driver's own way.
+   */
+  DB_ONE_TRIP: z.enum(["true", "false"]).default("true"),
 });
 
 
