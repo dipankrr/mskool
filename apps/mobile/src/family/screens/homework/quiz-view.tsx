@@ -9,7 +9,7 @@ import { Glyph } from "../../art";
 import { Trophy } from "../../art/homework";
 import { SubjectIcon } from "../../art/subjects";
 import { useFormat } from "../../i18n/format";
-import { answerText, isAnswered, quizScore } from "../../lib/quiz";
+import { answerText, isAnswered, quizScore, typedNumber } from "../../lib/quiz";
 import type { QuizQuestion } from "../../lib/quiz";
 import { Enter, Pop, useCountUp } from "../../motion";
 import { useFamilyTheme } from "../../theme";
@@ -188,8 +188,7 @@ export function QuizTakingView({
                 value={typed[q.id] ?? answerText(q.questionType, value)}
                 onChangeText={(next) => {
                   setTyped((all) => ({ ...all, [q.id]: next }));
-                  const n = Number(next.trim().replace(",", "."));
-                  onAnswer(q, number ? { value: next.trim() === "" || !Number.isFinite(n) ? null : n } : { text: next }, false);
+                  onAnswer(q, number ? { value: typedNumber(next) } : { text: next }, false);
                 }}
                 onBlur={() => onLeave(q)}
                 keyboardType={number ? Platform.select({ ios: "numbers-and-punctuation", default: "numeric" }) : "default"}
@@ -204,6 +203,11 @@ export function QuizTakingView({
                 {t("quiz.unsupported")}
               </FText>
             )}
+            {number && (typed[q.id] ?? "").trim() !== "" && !done(q) ? (
+              <FText variant="skyNote" tint={sky.soft} style={styles.inset}>
+                {t("quiz.numberOnly")}
+              </FText>
+            ) : null}
             {saveFailed ? (
               <FText variant="skyNoteStrong" tint={sky.hue.red.fg} accessibilityLiveRegion="polite" style={styles.inset}>
                 {t("quiz.saveFailed")}
@@ -300,7 +304,9 @@ export function QuizResultView({
             : a?.correctAnswer !== undefined && a.correctAnswer !== null
               ? answerText(q.questionType, a.correctAnswer, q.options, tf)
               : null;
-          return { q, right, mine: plain(answerText(q.questionType, q.savedAnswer, q.options, tf)), key: key ? plain(key) : null };
+          // Marked, but not all or nothing: show the marks instead of a tick.
+          const part = right === null && a?.marksAwarded != null ? a.marksAwarded : null;
+          return { q, right, part, note: a?.feedback ?? null, mine: plain(answerText(q.questionType, q.savedAnswer, q.options, tf)), key: key ? plain(key) : null };
         })
         .sort((a, b) => order(a.right) - order(b.right))
     : [];
@@ -327,9 +333,9 @@ export function QuizResultView({
             }
           >
             {shown ? (
-              <View accessible accessibilityLabel={t("quiz.scored", { score: format.marks(shown.totalScore), max: format.marks(shown.maxScore) })} testID="homework-quiz-score" style={styles.score}>
+              <View accessible accessibilityLabel={t("quiz.scored", { score: format.marks(shown.totalScore ?? "0"), max: format.marks(shown.maxScore) })} testID="homework-quiz-score" style={styles.score}>
                 <FText variant="skyNumber" tint={sky.white} maxFontSizeMultiplier={1.05}>
-                  {whole ? String(count) : format.marks(shown.totalScore)}
+                  {whole ? String(count) : format.marks(shown.totalScore ?? "0")}
                 </FText>
                 <FText variant="skyFigure" tint={sky.onSkySoft} maxFontSizeMultiplier={1.05}>
                   {t("quiz.scoreMax", { max: format.marks(shown.maxScore) })}
@@ -346,7 +352,7 @@ export function QuizResultView({
     >
       {rows.length ? (
         <FBox style={styles.rows}>
-          {rows.map(({ q, right, mine, key }, i) => (
+          {rows.map(({ q, right, part, note, mine, key }, i) => (
             <View key={q.id} accessible style={[styles.row, i > 0 ? { borderTopWidth: 1, borderColor: sky.line } : null]}>
               {q.image ? <Image source={{ uri: q.image.thumbUrl ?? q.image.url }} cachePolicy="disk" contentFit="cover" style={[styles.thumb, { borderRadius: sky.homework.photo.radius }]} /> : null}
               <View style={[styles.grow, styles.lines]}>
@@ -361,8 +367,19 @@ export function QuizResultView({
                     {t("quiz.correct", { answer: key })}
                   </FText>
                 ) : null}
+                {note ? (
+                  <FText variant="skyNote" tint={sky.ink}>
+                    {t("quiz.teacherSays", { note })}
+                  </FText>
+                ) : null}
               </View>
-              <Mark right={right} />
+              {part !== null ? (
+                <FText variant="skyNoteStrong" tint={sky.ink}>
+                  {t("quiz.partMarks", { marks: format.marks(part), max: format.marks(q.marks) })}
+                </FText>
+              ) : (
+                <Mark right={right} />
+              )}
             </View>
           ))}
         </FBox>

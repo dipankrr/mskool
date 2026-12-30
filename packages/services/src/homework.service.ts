@@ -68,7 +68,8 @@ import {
 } from "drizzle-orm";
 
 import { LEFT_STATUSES, todayInIst } from "./enrollment-status";
-import { homeworkTeachers } from "./homework-teachers";
+import { revealed } from "./homework-marking";
+import { homeworkLabel, tellTeachers } from "./homework-teachers";
 import { reaches, visibleTo, wideLevel, wideOf, type HomeworkAccess, type SectionPlace, type TeachingPair } from "./homework-access";
 import { compareRoll, studentWord, validateChoices } from "./homework-rules";
 import { fullName, resolvePortalChild } from "./portal-child";
@@ -429,8 +430,7 @@ export class HomeworkService {
 
   /** "Maths: Chapter 4 sums", as a notification names a homework. */
   private async noticeLabel(ex: Executor, a: Pick<Assignment, "subjectId" | "title">): Promise<string> {
-    const [s] = await ex.select({ name: subjects.name }).from(subjects).where(eq(subjects.id, a.subjectId));
-    return s ? `${s.name}: ${a.title}` : a.title;
+    return homeworkLabel(ex, a);
   }
 
   // ── Give ────────────────────────────────────────────────────────────────
@@ -728,7 +728,7 @@ export class HomeworkService {
         .where(
           and(eq(studentAssignments.assignmentId, a.id), gt(studentAssignments.effectiveCloseAt, now)),
         );
-      if (a.comesBack === "sent") await this.markMissing(tx, a.id);
+      if (a.comesBack === "sent" || a.comesBack === "questions") await this.markMissing(tx, a.id);
     });
     return this.summary(scope, id);
   }
@@ -934,6 +934,11 @@ export class HomeworkService {
       .where(eq(assignmentQuestions.assignmentId, source.id))
       .orderBy(asc(assignmentQuestions.position));
 
+    const [settings] = await db
+      .select()
+      .from(assignmentQuestionSettings)
+      .where(eq(assignmentQuestionSettings.assignmentId, source.id));
+
     const copyFile = async (objectId: string) =>
       (
         await storageService.copyToOrg({
@@ -985,6 +990,20 @@ export class HomeworkService {
       if (!row) throw new Error("Failed to save the homework.");
       await this.setTargets(tx, row, [...new Set(input.toSectionIds)], null);
       await this.setFiles(tx, row, userId, fileCopies);
+      // The same quiz means the same rules: order, and when scores show.
+      if (settings) {
+        await tx.insert(assignmentQuestionSettings).values({
+          organizationId: row.organizationId,
+          schoolId: row.schoolId,
+          assignmentId: row.id,
+          shuffleQuestions: settings.shuffleQuestions,
+          shuffleOptions: settings.shuffleOptions,
+          oneQuestionAtATime: settings.oneQuestionAtATime,
+          showScore: settings.showScore,
+          showAnswers: settings.showAnswers,
+          showExplanations: settings.showExplanations,
+        });
+      }
       if (questions.length) {
         const images = [...imageCopies.values()];
         await storageService.attach(tx, {
@@ -2566,10 +2585,18 @@ export class HomeworkService {
   }
 
   private portalItem(
-    r: { sa: StudentAssignmentRow; a: Assignment; subjectName: string; teacherName: string },
+    r: {
+      sa: StudentAssignmentRow;
+      a: Assignment;
+      subjectName: string;
+      teacherName: string;
+      showScore: "never" | "after_submit" | "after_close" | null;
+    },
     now: Date,
     newReplies = 0,
   ) {
+    // A quiz's score stays hidden here too, for as long as its rule says.
+    const hidden = r.a.kind === "quiz" && !revealed(r.showScore ?? "after_submit", now > r.sa.effectiveCloseAt);
     return {
       studentAssignmentId: r.sa.id,
       kind: r.a.kind,
@@ -2586,8 +2613,8 @@ export class HomeworkService {
       closeAt: r.sa.effectiveCloseAt,
       word: studentWord(r.sa, r.a.comesBack, now),
       checkStatus: r.sa.checkStatus,
-      marks: r.sa.marks,
-      grade: r.sa.grade,
+      marks: hidden ? null : r.sa.marks,
+      grade: hidden ? null : r.sa.grade,
       remark: r.sa.remark,
       hasNote: Boolean(r.sa.note),
       // A result or a send-back the student hasn't opened since it happened.
@@ -2609,11 +2636,18 @@ export class HomeworkService {
   async portalList(ownedStudentIds: readonly string[], studentId: string, filter: "open" | "done" | "all") {
     const child = await resolvePortalChild(ownedStudentIds, studentId);
     const rows = await db
-      .select({ sa: studentAssignments, a: assignments, subjectName: subjects.name, teacherName: user.name })
+      .select({
+        sa: studentAssignments,
+        a: assignments,
+        subjectName: subjects.name,
+        teacherName: user.name,
+        showScore: assignmentQuestionSettings.showScore,
+      })
       .from(studentAssignments)
       .innerJoin(assignments, eq(studentAssignments.assignmentId, assignments.id))
       .innerJoin(subjects, eq(assignments.subjectId, subjects.id))
       .innerJoin(user, eq(assignments.createdBy, user.id))
+      .leftJoin(assignmentQuestionSettings, eq(assignmentQuestionSettings.assignmentId, assignments.id))
       .where(
         and(
           eq(studentAssignments.studentEnrollmentId, child.enrollmentId),
@@ -2637,10 +2671,11 @@ export class HomeworkService {
     // one round trip of waiting instead of seven on a slow phone network.
     const [metaRows, teacherFiles, subRows, quizCount, attemptRows, replies] = await Promise.all([
       db
-        .select({ subjectName: subjects.name, teacherName: user.name })
+        .select({ subjectName: subjects.name, teacherName: user.name, showScore: assignmentQuestionSettings.showScore })
         .from(assignments)
         .innerJoin(subjects, eq(assignments.subjectId, subjects.id))
         .innerJoin(user, eq(assignments.createdBy, user.id))
+        .leftJoin(assignmentQuestionSettings, eq(assignmentQuestionSettings.assignmentId, assignments.id))
         .where(eq(assignments.id, a.id)),
       db
         .select({ objectId: assignmentFiles.objectId })
@@ -2684,7 +2719,7 @@ export class HomeworkService {
         : null;
     const now = new Date();
     return {
-      ...this.portalItem({ sa, a, subjectName: meta!.subjectName, teacherName: meta!.teacherName }, now, replies.get(sa.id) ?? 0),
+      ...this.portalItem({ sa, a, subjectName: meta!.subjectName, teacherName: meta!.teacherName, showScore: meta!.showScore }, now, replies.get(sa.id) ?? 0),
       details: a.kind === "reading" ? null : a.description,
       files: pick(teacherFiles),
       note: sa.note,
@@ -2944,21 +2979,7 @@ export class HomeworkService {
     child: { firstName: string; middleName: string | null; lastName: string },
     toClass = false,
   ) {
-    const to = ((await homeworkTeachers(tx, [a.id])).get(a.id) ?? []).filter((id) => id !== actorId);
-    if (to.length === 0) return;
-    const pair = new URLSearchParams({ id: a.id, sectionId: sa.sectionId, subjectId: a.subjectId });
-    const thread = new URLSearchParams({ id: a.id, studentAssignmentId: sa.id });
-    const question = toClass ? `/homework/comments?id=${a.id}` : `/homework/thread?${thread.toString()}`;
-    const params = {
-      label: await this.noticeLabel(tx, a),
-      childName: fullName(child),
-      saId: sa.id,
-      link: kind === "homework.question" ? question : `/homework/${a.comesBack === "questions" ? "quiz" : "review"}?${pair.toString()}`,
-    };
-    await notificationService.emitMany(
-      tx,
-      to.map((recipientUserId) => ({ kind, organizationId: a.organizationId, schoolId: a.schoolId, recipientUserId, sourceId: a.id, params })),
-    );
+    await tellTeachers(tx, kind, actorId, a, sa, child, toClass);
   }
 
   // ── Worker hooks (ADR-040) ───────────────────────────────────────────────
@@ -2991,7 +3012,7 @@ export class HomeworkService {
       .innerJoin(assignments, eq(studentAssignments.assignmentId, assignments.id))
       .where(
         and(
-          eq(assignments.comesBack, "sent"),
+          inArray(assignments.comesBack, ["sent", "questions"]),
           inArray(assignments.status, ["published", "closed"]),
           inArray(studentAssignments.status, ["assigned", "redo"]),
           lte(studentAssignments.effectiveCloseAt, new Date()),

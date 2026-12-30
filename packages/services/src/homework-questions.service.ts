@@ -20,11 +20,15 @@ import {
   studentAssignments,
   studentEnrollments,
   storageObjects,
+  students,
   subjects,
   assignmentTargets,
 } from "@repo/db/schema";
 import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
+import { OPTION_TYPES, gradeAutoAnswer, revealed, type QuestionType, type SnapshotOption } from "./homework-marking";
+import { homeworkLabel, tellTeachers } from "./homework-teachers";
+import { notificationService } from "./notify/notification.service";
 import { refuse } from "./service-error";
 import { storageService } from "./storage.service";
 
@@ -69,29 +73,6 @@ const STUDENT_ASSIGNMENT_COLS = {
   schoolId: studentAssignments.schoolId,
 } as const;
 
-const QUESTION_TYPES = [
-  "mcq_single",
-  "mcq_multi",
-  "true_false",
-  "fill_blank",
-  "numeric",
-  "match",
-  "short_answer",
-  "long_answer",
-  "file_upload",
-] as const;
-type QuestionType = (typeof QUESTION_TYPES)[number];
-
-const OPTION_TYPES: QuestionType[] = ["mcq_single", "mcq_multi"];
-
-/** Stored JSONB shape for snapshot options. */
-type SnapshotOption = {
-  id: number;
-  text: string;
-  image_object_id: string | null;
-  is_correct: boolean;
-};
-
 function requireSchoolId(scope: DataScope): string {
   const schoolId = SCHOOL_LEVEL(scope).schoolId;
   if (!schoolId) {
@@ -102,103 +83,7 @@ function requireSchoolId(scope: DataScope): string {
   return schoolId;
 }
 
-const num = (v: unknown): number | null =>
-  typeof v === "number" && Number.isFinite(v) ? v : null;
-
 const round2 = (n: number): string => (Math.round(n * 100) / 100).toFixed(2);
-
-/** Order-insensitive canonical form for match pairs. */
-function canonicalPairs(pairs: unknown): string | null {
-  if (!Array.isArray(pairs)) return null;
-  const norm = pairs
-    .map((p) =>
-      Array.isArray(p) && p.length === 2 ? [String(p[0]), String(p[1])] : null,
-    )
-    .filter((p): p is [string, string] => p !== null)
-    .sort((a, b) => (a[0] + "|" + a[1]).localeCompare(b[0] + "|" + b[1]));
-  return JSON.stringify(norm);
-}
-
-/**
- * THE AUTO-GRADER. Returns null marks for manual-review types; isCorrect null
- * means "not auto-decidable", never "wrong".
- */
-export function gradeAutoAnswer(
-  questionType: QuestionType,
-  correctAnswer: unknown,
-  options: SnapshotOption[] | null,
-  answer: unknown,
-): { isCorrect: boolean | null; needsManualReview: boolean } {
-  const noAnswer = answer === null || answer === undefined || answer === "";
-  switch (questionType) {
-    case "mcq_single":
-    case "mcq_multi": {
-      const correctIds = (options ?? [])
-        .filter((o) => o.is_correct)
-        .map((o) => o.id)
-        .sort((a, b) => a - b);
-      const picked = Array.isArray((answer as { option_ids?: unknown })?.option_ids)
-        ? ((answer as { option_ids: unknown[] }).option_ids
-            .map((v) => num(v))
-            .filter((v): v is number => v !== null) as number[]).sort((a, b) => a - b)
-        : null;
-      if (noAnswer || !picked) return { isCorrect: false, needsManualReview: false };
-      if (questionType === "mcq_single") {
-        return { isCorrect: picked.length === 1 && correctIds.includes(picked[0]!), needsManualReview: false };
-      }
-      return {
-        isCorrect:
-          picked.length === correctIds.length &&
-          picked.every((id, i) => id === correctIds[i]),
-        needsManualReview: false,
-      };
-    }
-    case "true_false": {
-      const expected = (correctAnswer as { value?: unknown } | null)?.value;
-      if (typeof expected !== "boolean") return { isCorrect: null, needsManualReview: true };
-      if (noAnswer) return { isCorrect: false, needsManualReview: false };
-      return {
-        isCorrect: (answer as { value?: unknown }).value === expected,
-        needsManualReview: false,
-      };
-    }
-    case "numeric": {
-      const c = correctAnswer as { value?: unknown; tolerance?: unknown } | null;
-      const expected = num(c?.value);
-      if (expected === null) return { isCorrect: null, needsManualReview: true };
-      if (noAnswer) return { isCorrect: false, needsManualReview: false };
-      const given = num((answer as { value?: unknown }).value);
-      if (given === null) return { isCorrect: false, needsManualReview: false };
-      const tolerance = num(c?.tolerance) ?? 0;
-      return { isCorrect: Math.abs(given - expected) <= tolerance, needsManualReview: false };
-    }
-    case "fill_blank": {
-      const c = correctAnswer as { accepted?: unknown; case_sensitive?: unknown } | null;
-      const accepted = Array.isArray(c?.accepted) ? (c!.accepted as unknown[]).map(String) : null;
-      if (!accepted) return { isCorrect: null, needsManualReview: true };
-      if (noAnswer) return { isCorrect: false, needsManualReview: false };
-      const given = String((answer as { text?: unknown }).text ?? "");
-      const norm = (v: string) =>
-        (c?.case_sensitive ? v : v.toLowerCase()).trim();
-      return { isCorrect: accepted.some((a) => norm(a) === norm(given)), needsManualReview: false };
-    }
-    case "match": {
-      const expected = canonicalPairs((correctAnswer as { pairs?: unknown } | null)?.pairs);
-      if (!expected) return { isCorrect: null, needsManualReview: true };
-      if (noAnswer) return { isCorrect: false, needsManualReview: false };
-      return {
-        isCorrect: canonicalPairs((answer as { pairs?: unknown }).pairs) === expected,
-        needsManualReview: false,
-      };
-    }
-    case "short_answer":
-    case "long_answer":
-    case "file_upload":
-      return { isCorrect: null, needsManualReview: true };
-    default:
-      return { isCorrect: null, needsManualReview: true };
-  }
-}
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /** Helpers that read rows written in the current transaction accept either. */
@@ -229,10 +114,10 @@ export class HomeworkQuestionsService {
     if (OPTION_TYPES.includes(input.questionType)) {
       const correctCount = (input.options ?? []).filter((o) => o.isCorrect).length;
       if (correctCount === 0) {
-        throw new Error("Mark at least one option correct.");
+        throw refuse("BAD_REQUEST", "Mark at least one option correct.");
       }
       if (input.questionType === "mcq_single" && correctCount > 1) {
-        throw new Error("A single-choice question has exactly one correct option.");
+        throw refuse("BAD_REQUEST", "A single-choice question has exactly one correct option.");
       }
     }
 
@@ -257,6 +142,23 @@ export class HomeworkQuestionsService {
         })
         .returning();
       if (!item) throw new Error("Failed to create the question.");
+      // An edit: quizzes already given keep their copy, the bank keeps one.
+      if (input.replaces) {
+        const [old] = await tx
+          .update(questionBankItems)
+          .set({ isActive: false })
+          .where(
+            and(
+              eq(questionBankItems.id, input.replaces),
+              eq(questionBankItems.createdBy, userId),
+              eq(questionBankItems.subjectId, input.subjectId),
+              eq(questionBankItems.isActive, true),
+              scopeWhere(SCHOOL_LEVEL(scope), BANK_COLS),
+            ),
+          )
+          .returning({ id: questionBankItems.id });
+        if (!old) throw refuse("NOT_FOUND", "The question you were editing is no longer in the bank.");
+      }
 
       if (input.options?.length) {
         await tx.insert(questionOptions).values(
@@ -291,8 +193,9 @@ export class HomeworkQuestionsService {
     questionType?: QuestionType;
   } = {}) {
     const items = await db
-      .select()
+      .select({ item: questionBankItems, subjectName: subjects.name })
       .from(questionBankItems)
+      .innerJoin(subjects, eq(subjects.id, questionBankItems.subjectId))
       .where(
         and(
           scopeWhere(scopes.map(SCHOOL_LEVEL), BANK_COLS),
@@ -311,15 +214,21 @@ export class HomeworkQuestionsService {
     const options = await db
       .select()
       .from(questionOptions)
-      .where(inArray(questionOptions.questionId, items.map((i) => i.id)))
+      .where(inArray(questionOptions.questionId, items.map((i) => i.item.id)))
       .orderBy(asc(questionOptions.sortOrder));
-    return items.map((i) => ({ ...i, options: options.filter((o) => o.questionId === i.id) }));
+    return items.map(({ item, subjectName }) => ({
+      ...item,
+      subjectName,
+      mine: item.createdBy === viewerId,
+      options: options.filter((o) => o.questionId === item.id),
+    }));
   }
 
   async getBankItem(scope: DataScope, viewerId: string, itemId: string) {
-    const [item] = await db
-      .select()
+    const [row] = await db
+      .select({ item: questionBankItems, subjectName: subjects.name })
       .from(questionBankItems)
+      .innerJoin(subjects, eq(subjects.id, questionBankItems.subjectId))
       .where(
         and(
           eq(questionBankItems.id, itemId),
@@ -327,13 +236,13 @@ export class HomeworkQuestionsService {
           this.visibleTo(viewerId),
         ),
       );
-    if (!item) return null;
+    if (!row) return null;
     const options = await db
       .select()
       .from(questionOptions)
       .where(eq(questionOptions.questionId, itemId))
       .orderBy(asc(questionOptions.sortOrder));
-    return { ...item, options };
+    return { ...row.item, subjectName: row.subjectName, mine: row.item.createdBy === viewerId, options };
   }
 
   /**
@@ -436,51 +345,49 @@ export class HomeworkQuestionsService {
       await tx
         .delete(assignmentQuestions)
         .where(eq(assignmentQuestions.assignmentId, assignment.id));
-      for (const q of input.questions) {
-        await tx.insert(assignmentQuestions).values({
-          organizationId: assignment.organizationId,
-          schoolId: assignment.schoolId,
-          assignmentId: assignment.id,
-          sourceQuestionId: q.sourceQuestionId ?? null,
-          position: q.position,
-          questionType: q.questionType,
-          body: q.body,
-          imageObjectId: q.imageObjectId ?? null,
-          options: toSnapshotOptions(q.options),
-          correctAnswer: q.correctAnswer ?? null,
-          explanation: q.explanation ?? null,
-          marks: q.marks,
-        });
-      }
+      const rows = input.questions.length
+        ? await tx
+            .insert(assignmentQuestions)
+            .values(
+              input.questions.map((q) => ({
+                organizationId: assignment.organizationId,
+                schoolId: assignment.schoolId,
+                assignmentId: assignment.id,
+                sourceQuestionId: q.sourceQuestionId ?? null,
+                position: q.position,
+                questionType: q.questionType,
+                body: q.body,
+                imageObjectId: q.imageObjectId ?? null,
+                options: toSnapshotOptions(q.options),
+                correctAnswer: q.correctAnswer ?? null,
+                explanation: q.explanation ?? null,
+                marks: q.marks,
+              })),
+            )
+            .returning()
+        : [];
 
       // A quiz is marked out of the total of its questions (ADR-064).
       const total = input.questions.reduce((sum, q) => sum + Number(q.marks), 0);
-      await tx
-        .update(assignments)
-        .set({ maxMarks: (Math.round(total * 100) / 100).toFixed(2) })
-        .where(eq(assignments.id, assignment.id));
+      await Promise.all([
+        tx
+          .update(assignments)
+          .set({ maxMarks: round2(total) })
+          .where(eq(assignments.id, assignment.id)),
+        input.settings
+          ? tx
+              .insert(assignmentQuestionSettings)
+              .values({
+                organizationId: assignment.organizationId,
+                schoolId: assignment.schoolId,
+                assignmentId: assignment.id,
+                ...input.settings,
+              })
+              .onConflictDoUpdate({ target: assignmentQuestionSettings.assignmentId, set: input.settings })
+          : null,
+      ]);
 
-      if (input.settings) {
-        const existing = await tx
-          .select({ id: assignmentQuestionSettings.id })
-          .from(assignmentQuestionSettings)
-          .where(eq(assignmentQuestionSettings.assignmentId, assignment.id));
-        if (existing.length) {
-          await tx
-            .update(assignmentQuestionSettings)
-            .set(input.settings)
-            .where(eq(assignmentQuestionSettings.assignmentId, assignment.id));
-        } else {
-          await tx.insert(assignmentQuestionSettings).values({
-            organizationId: assignment.organizationId,
-            schoolId: assignment.schoolId,
-            assignmentId: assignment.id,
-            ...input.settings,
-          });
-        }
-      }
-
-      return this.getStaffQuestionSet(tx, assignment.id);
+      return this.staffQuestions(rows.sort((x, y) => x.position - y.position));
     });
   }
 
@@ -490,6 +397,10 @@ export class HomeworkQuestionsService {
       .from(assignmentQuestions)
       .where(eq(assignmentQuestions.assignmentId, assignmentId))
       .orderBy(asc(assignmentQuestions.position));
+    return this.staffQuestions(rows);
+  }
+
+  private staffQuestions(rows: (typeof assignmentQuestions.$inferSelect)[]) {
     return rows.map((q) => ({
       id: q.id,
       position: q.position,
@@ -524,16 +435,10 @@ export class HomeworkQuestionsService {
   }
 
   /** The stripped student view — the ONLY shape that may reach a family. */
-  private async getStudentQuestionSet(
-    tx: DbLike,
-    assignmentId: string,
-    savedAnswers: Map<number, { answer: unknown; fileObjectIds: string[] }>,
+  private async studentQuestions(
+    rows: (typeof assignmentQuestions.$inferSelect)[],
+    savedAnswers: Map<string, { answer: unknown; fileObjectIds: string[] }>,
   ) {
-    const rows = await tx
-      .select()
-      .from(assignmentQuestions)
-      .where(eq(assignmentQuestions.assignmentId, assignmentId))
-      .orderBy(asc(assignmentQuestions.position));
     // Pictures go out as links (ADR-063); the bare ids alone show nothing.
     const imageIds = rows.flatMap((q) => [
       q.imageObjectId,
@@ -557,8 +462,8 @@ export class HomeworkQuestionsService {
         image: o.image_object_id ? (refs.get(o.image_object_id) ?? null) : null,
       })) ?? null,
       marks: q.marks,
-      savedAnswer: savedAnswers.get(q.position)?.answer ?? null,
-      savedFileObjectIds: savedAnswers.get(q.position)?.fileObjectIds ?? [],
+      savedAnswer: savedAnswers.get(q.id)?.answer ?? null,
+      savedFileObjectIds: savedAnswers.get(q.id)?.fileObjectIds ?? [],
     }));
   }
 
@@ -592,34 +497,22 @@ export class HomeworkQuestionsService {
         throw refuse("CONFLICT", "The time for this quiz is over.");
       }
 
-      const [settings] = await tx
-        .select()
-        .from(assignmentQuestionSettings)
-        .where(eq(assignmentQuestionSettings.assignmentId, assignment.id));
-
-      const questionRows = await tx
-        .select({ id: assignmentQuestions.id })
-        .from(assignmentQuestions)
-        .where(eq(assignmentQuestions.assignmentId, assignment.id));
-      if (questionRows.length === 0) {
-        throw new Error("This assignment has no question set.");
-      }
+      const [settingRows, questionRows, attemptRows] = await Promise.all([
+        tx.select().from(assignmentQuestionSettings).where(eq(assignmentQuestionSettings.assignmentId, assignment.id)),
+        tx
+          .select({ id: assignmentQuestions.id, marks: assignmentQuestions.marks })
+          .from(assignmentQuestions)
+          .where(eq(assignmentQuestions.assignmentId, assignment.id))
+          .orderBy(asc(assignmentQuestions.position)),
+        tx.select().from(questionAttempts).where(eq(questionAttempts.studentAssignmentId, sa.id)),
+      ]);
+      const settings = settingRows[0];
+      if (questionRows.length === 0) throw refuse("CONFLICT", "This quiz has no questions yet.");
 
       // One attempt per student (ADR-064): resume it, or refuse a second.
-      const [existing] = await tx
-        .select()
-        .from(questionAttempts)
-        .where(eq(questionAttempts.studentAssignmentId, sa.id));
+      const existing = attemptRows[0];
       if (existing?.status === "in_progress") return existing;
       if (existing) throw refuse("CONFLICT", "This quiz has already been handed in.");
-
-      // Lock the set forever once a student starts.
-      if (!assignment.isLocked) {
-        await tx
-          .update(assignments)
-          .set({ isLocked: true })
-          .where(eq(assignments.id, assignment.id));
-      }
 
       const order = questionRows.map((q) => q.id);
       if (settings?.shuffleQuestions) {
@@ -629,34 +522,30 @@ export class HomeworkQuestionsService {
         }
       }
 
-      const [attempt] = await tx
-        .insert(questionAttempts)
-        .values({
-          organizationId: sa.organizationId,
-          schoolId: sa.schoolId,
-          studentAssignmentId: sa.id,
-          questionOrder: order,
-          maxScore: round2(
-            (
-              await tx
-                .select({ marks: assignmentQuestions.marks })
-                .from(assignmentQuestions)
-                .where(eq(assignmentQuestions.assignmentId, assignment.id))
-            ).reduce((sum, q) => sum + Number(q.marks), 0),
-          ),
-        })
-        .returning();
-      if (!attempt) throw new Error("Failed to start the attempt.");
-
-      if (sa.status === "assigned") {
-        await tx
-          .update(studentAssignments)
-          .set({
-            status: "in_progress",
-            statusChangedAt: new Date(),
+      const [inserted] = await Promise.all([
+        tx
+          .insert(questionAttempts)
+          .values({
+            organizationId: sa.organizationId,
+            schoolId: sa.schoolId,
+            studentAssignmentId: sa.id,
+            questionOrder: order,
+            maxScore: round2(questionRows.reduce((sum, q) => sum + Number(q.marks), 0)),
           })
-          .where(eq(studentAssignments.id, sa.id));
-      }
+          // Opened on two phones at once: both get the one attempt.
+          .onConflictDoUpdate({ target: questionAttempts.studentAssignmentId, set: { studentAssignmentId: sa.id } })
+          .returning(),
+        // Lock the set forever once a student starts.
+        assignment.isLocked ? null : tx.update(assignments).set({ isLocked: true }).where(eq(assignments.id, assignment.id)),
+        sa.status === "assigned"
+          ? tx
+              .update(studentAssignments)
+              .set({ status: "in_progress", statusChangedAt: new Date() })
+              .where(and(eq(studentAssignments.id, sa.id), eq(studentAssignments.status, "assigned")))
+          : null,
+      ]);
+      const attempt = inserted[0];
+      if (!attempt) throw new Error("Failed to start the attempt.");
       return attempt;
     });
   }
@@ -683,126 +572,84 @@ export class HomeworkQuestionsService {
       );
     if (!row) return null;
 
-    const answerRows = await db
-      .select()
-      .from(questionAttemptAnswers)
-      .where(eq(questionAttemptAnswers.attemptId, attemptId));
-    const fileRows = answerRows.length
-      ? await db
-          .select({
-            answerId: questionAttemptAnswerFiles.answerId,
-            objectId: questionAttemptAnswerFiles.objectId,
-            sortOrder: questionAttemptAnswerFiles.sortOrder,
-          })
-          .from(questionAttemptAnswerFiles)
-          .where(
-            inArray(questionAttemptAnswerFiles.answerId, answerRows.map((a) => a.id)),
-          )
-      : [];
-
-    const questionIdToPos = new Map<string, number>();
-    const questions = await db
-      .select()
-      .from(assignmentQuestions)
-      .where(eq(assignmentQuestions.assignmentId, row.assignmentId))
-      .orderBy(asc(assignmentQuestions.position));
-    for (const q of questions) questionIdToPos.set(q.id, q.position);
-
-    const savedAnswers = new Map<number, { answer: unknown; fileObjectIds: string[] }>();
-    for (const a of answerRows) {
-      const position = questionIdToPos.get(a.assignmentQuestionId);
-      if (position === undefined) continue;
-      savedAnswers.set(position, {
-        answer: a.answer,
-        fileObjectIds: fileRows
-          .filter((f) => f.answerId === a.id)
-          .sort((x, y) => x.sortOrder - y.sortOrder)
-          .map((f) => f.objectId),
-      });
-    }
+    const [answerRows, fileRows, questions] = await Promise.all([
+      db.select().from(questionAttemptAnswers).where(eq(questionAttemptAnswers.attemptId, attemptId)),
+      db
+        .select({
+          answerId: questionAttemptAnswerFiles.answerId,
+          objectId: questionAttemptAnswerFiles.objectId,
+        })
+        .from(questionAttemptAnswerFiles)
+        .innerJoin(questionAttemptAnswers, eq(questionAttemptAnswers.id, questionAttemptAnswerFiles.answerId))
+        .where(eq(questionAttemptAnswers.attemptId, attemptId))
+        .orderBy(asc(questionAttemptAnswerFiles.sortOrder)),
+      db
+        .select()
+        .from(assignmentQuestions)
+        .where(eq(assignmentQuestions.assignmentId, row.assignmentId))
+        .orderBy(asc(assignmentQuestions.position)),
+    ]);
+    const savedAnswers = new Map(
+      answerRows.map((a) => [
+        a.assignmentQuestionId,
+        { answer: a.answer as unknown, fileObjectIds: fileRows.filter((f) => f.answerId === a.id).map((f) => f.objectId) },
+      ]),
+    );
 
     return {
       attemptId: row.attempt.id,
       status: row.attempt.status,
       questionOrder: (row.attempt.questionOrder as string[] | null) ?? null,
       maxScore: row.attempt.maxScore,
-      questions: await this.getStudentQuestionSet(db, row.assignmentId, savedAnswers),
+      questions: await this.studentQuestions(questions, savedAnswers),
     };
   }
 
   async saveAnswer(userId: string, studentIds: string[], input: SaveAnswerInput) {
     void userId;
     return db.transaction(async (tx) => {
-      const [attempt] = await tx
-        .select({
-          attempt: questionAttempts,
-          assignmentId: studentAssignments.assignmentId,
-        })
-        .from(questionAttempts)
-        .innerJoin(
-          studentAssignments,
-          eq(questionAttempts.studentAssignmentId, studentAssignments.id),
-        )
-        .innerJoin(
-          studentEnrollments,
-          eq(studentAssignments.studentEnrollmentId, studentEnrollments.id),
-        )
-        .where(
-          and(
-            eq(questionAttempts.id, input.attemptId),
-            inArray(studentEnrollments.studentId, studentIds),
-          ),
-        );
-      if (!attempt) throw new Error("Attempt not found.");
-      if (attempt.attempt.status !== "in_progress") {
-        throw new Error("This attempt was already submitted.");
+      const [[found], [question]] = await Promise.all([
+        tx
+          .select({
+            attempt: questionAttempts,
+            assignmentId: studentAssignments.assignmentId,
+            closeAt: studentAssignments.effectiveCloseAt,
+          })
+          .from(questionAttempts)
+          .innerJoin(studentAssignments, eq(questionAttempts.studentAssignmentId, studentAssignments.id))
+          .innerJoin(studentEnrollments, eq(studentAssignments.studentEnrollmentId, studentEnrollments.id))
+          .where(and(eq(questionAttempts.id, input.attemptId), inArray(studentEnrollments.studentId, studentIds)))
+          // Handing in waits for this save, and a save after it is refused.
+          .for("update", { of: questionAttempts }),
+        tx
+          .select({ id: assignmentQuestions.id, assignmentId: assignmentQuestions.assignmentId, questionType: assignmentQuestions.questionType })
+          .from(assignmentQuestions)
+          .where(eq(assignmentQuestions.id, input.assignmentQuestionId)),
+      ]);
+      if (!found) throw refuse("NOT_FOUND", "That quiz could not be found.");
+      const a = found.attempt;
+      if (a.status !== "in_progress") throw refuse("CONFLICT", "This quiz has already been handed in.");
+      if (Date.now() > found.closeAt.getTime()) throw refuse("CONFLICT", "The time for this quiz is over.");
+      if (!question || question.assignmentId !== found.assignmentId) {
+        throw refuse("NOT_FOUND", "That question is not part of this quiz.");
       }
-      const { attempt: a, assignmentId } = attempt;
 
-      const [question] = await tx
-        .select()
-        .from(assignmentQuestions)
-        .where(
-          and(
-            eq(assignmentQuestions.id, input.assignmentQuestionId),
-            eq(assignmentQuestions.assignmentId, assignmentId),
-          ),
-        );
-      if (!question) throw new Error("That question is not part of this assignment.");
-
-      const [existing] = await tx
-        .select({ id: questionAttemptAnswers.id })
-        .from(questionAttemptAnswers)
-        .where(
-          and(
-            eq(questionAttemptAnswers.attemptId, a.id),
-            eq(questionAttemptAnswers.assignmentQuestionId, question.id),
-          ),
-        );
-
-      const answerRow = existing
-        ? (
-            await tx
-              .update(questionAttemptAnswers)
-              .set({ answer: input.answer ?? null, answeredAt: new Date() })
-              .where(eq(questionAttemptAnswers.id, existing.id))
-              .returning()
-          )[0]
-        : (
-            await tx
-              .insert(questionAttemptAnswers)
-              .values({
-                organizationId: a.organizationId,
-                schoolId: a.schoolId,
-                attemptId: a.id,
-                assignmentQuestionId: question.id,
-                answer: input.answer ?? null,
-                needsManualReview: ["short_answer", "long_answer", "file_upload"].includes(
-                  question.questionType,
-                ),
-              })
-              .returning()
-          )[0];
+      const answer = input.answer ?? null;
+      const [answerRow] = await tx
+        .insert(questionAttemptAnswers)
+        .values({
+          organizationId: a.organizationId,
+          schoolId: a.schoolId,
+          attemptId: a.id,
+          assignmentQuestionId: question.id,
+          answer,
+          needsManualReview: ["short_answer", "long_answer", "file_upload"].includes(question.questionType),
+        })
+        .onConflictDoUpdate({
+          target: [questionAttemptAnswers.attemptId, questionAttemptAnswers.assignmentQuestionId],
+          set: { answer: sql`excluded.answer`, answeredAt: sql`now()` },
+        })
+        .returning({ id: questionAttemptAnswers.id });
       if (!answerRow) throw new Error("Failed to save the answer.");
 
       if (input.fileObjectIds) {
@@ -839,59 +686,58 @@ export class HomeworkQuestionsService {
   }
 
   /**
-   * SUBMIT — auto-grade everything decidable, flag the rest, and (when
-   * nothing needs a human) write the is_auto evaluation immediately.
-   */
-  /**
-   * Hands in an attempt. `studentIds` null is the worker handing in an
+   * Hands in an attempt: marks everything the app can, flags the rest, and
+   * with nothing left for a person, that is the child's result at once. `studentIds` null is the worker handing in an
    * attempt left open at the close time (ADR-064), which skips the window
    * check the student's own hand-in obeys.
    */
   async submitAttempt(userId: string | null, studentIds: string[] | null, attemptId: string) {
-    void userId;
     return db.transaction(async (tx) => {
       const [row] = await tx
-        .select({ attempt: questionAttempts, sa: studentAssignments })
+        .select({
+          attempt: questionAttempts,
+          sa: studentAssignments,
+          a: assignments,
+          showScore: assignmentQuestionSettings.showScore,
+          child: { studentId: students.id, firstName: students.firstName, middleName: students.middleName, lastName: students.lastName },
+        })
         .from(questionAttempts)
-        .innerJoin(
-          studentAssignments,
-          eq(questionAttempts.studentAssignmentId, studentAssignments.id),
-        )
-        .innerJoin(
-          studentEnrollments,
-          eq(studentAssignments.studentEnrollmentId, studentEnrollments.id),
-        )
+        .innerJoin(studentAssignments, eq(questionAttempts.studentAssignmentId, studentAssignments.id))
+        .innerJoin(assignments, eq(studentAssignments.assignmentId, assignments.id))
+        .innerJoin(studentEnrollments, eq(studentAssignments.studentEnrollmentId, studentEnrollments.id))
+        .innerJoin(students, eq(studentEnrollments.studentId, students.id))
+        .leftJoin(assignmentQuestionSettings, eq(assignmentQuestionSettings.assignmentId, assignments.id))
         .where(
           and(
             eq(questionAttempts.id, attemptId),
             studentIds ? inArray(studentEnrollments.studentId, studentIds) : undefined,
           ),
-        );
-      if (!row) throw new Error("Attempt not found.");
-      const { attempt, sa } = row;
-      if (attempt.status !== "in_progress") {
-        throw new Error("This attempt was already submitted.");
-      }
+        )
+        // Pressed twice, or the clock at the same moment: one of them hands in.
+        .for("update", { of: questionAttempts });
+      if (!row) throw refuse("NOT_FOUND", "That quiz could not be found.");
+      const { attempt, sa, a, child } = row;
+      if (attempt.status !== "in_progress") throw refuse("CONFLICT", "This quiz has already been handed in.");
 
       const now = new Date();
       if (studentIds && now.getTime() > sa.effectiveCloseAt.getTime()) {
         throw refuse("CONFLICT", "The time for this quiz is over.");
       }
-      const isLate = now.getTime() > sa.effectiveDueAt.getTime();
-
-      const questions = await tx
-        .select()
-        .from(assignmentQuestions)
-        .where(eq(assignmentQuestions.assignmentId, sa.assignmentId));
-      const answers = await tx
-        .select()
-        .from(questionAttemptAnswers)
-        .where(eq(questionAttemptAnswers.attemptId, attempt.id));
-      const answerByQuestion = new Map(answers.map((a) => [a.assignmentQuestionId, a]));
+      const [questions, answers] = await Promise.all([
+        tx.select().from(assignmentQuestions).where(eq(assignmentQuestions.assignmentId, sa.assignmentId)),
+        tx.select().from(questionAttemptAnswers).where(eq(questionAttemptAnswers.attemptId, attempt.id)),
+      ]);
+      const answerByQuestion = new Map(answers.map((x) => [x.assignmentQuestionId, x]));
+      // The clock hands in what was answered in time as it was: at the close,
+      // and late only if the last answer came after the due time.
+      const lastAnswer = Math.max(attempt.startedAt.getTime(), ...answers.map((x) => x.answeredAt.getTime()));
+      const submittedAt = studentIds ? now : new Date(Math.min(now.getTime(), sa.effectiveCloseAt.getTime()));
+      const isLate = (studentIds ? now.getTime() : lastAnswer) > sa.effectiveDueAt.getTime();
 
       let scoreAuto = 0;
       let maxScore = 0;
       let needsManual = false;
+      const marked: (typeof questionAttemptAnswers.$inferInsert)[] = [];
       for (const q of questions) {
         maxScore += Number(q.marks);
         const verdict = gradeAutoAnswer(
@@ -900,91 +746,79 @@ export class HomeworkQuestionsService {
           q.options as SnapshotOption[] | null,
           answerByQuestion.get(q.id)?.answer ?? null,
         );
-        const existing = answerByQuestion.get(q.id);
-        const marks = verdict.isCorrect === true ? q.marks : verdict.isCorrect === false ? "0" : null;
         if (verdict.isCorrect === true) scoreAuto += Number(q.marks);
         if (verdict.needsManualReview) needsManual = true;
-        if (existing) {
-          await tx
-            .update(questionAttemptAnswers)
-            .set({
-              isCorrect: verdict.isCorrect,
-              marksAwarded: marks,
-              needsManualReview: verdict.needsManualReview,
-            })
-            .where(eq(questionAttemptAnswers.id, existing.id));
-        } else {
-          await tx.insert(questionAttemptAnswers).values({
-            organizationId: sa.organizationId,
-            schoolId: sa.schoolId,
-            attemptId: attempt.id,
-            assignmentQuestionId: q.id,
-            answer: null,
-            isCorrect: verdict.isCorrect,
-            marksAwarded: marks,
-            needsManualReview: verdict.needsManualReview,
-          });
-        }
+        marked.push({
+          organizationId: sa.organizationId,
+          schoolId: sa.schoolId,
+          attemptId: attempt.id,
+          assignmentQuestionId: q.id,
+          answer: null,
+          isCorrect: verdict.isCorrect,
+          marksAwarded: verdict.isCorrect === true ? q.marks : verdict.isCorrect === false ? "0" : null,
+          needsManualReview: verdict.needsManualReview,
+        });
       }
 
-      const [submitted] = await tx
-        .update(questionAttempts)
-        .set({
-          status: needsManual ? "submitted" : "graded",
-          submittedAt: now,
-          isLate,
-          scoreAuto: round2(scoreAuto),
-          maxScore: round2(maxScore),
-          totalScore: round2(scoreAuto),
-        })
-        .where(eq(questionAttempts.id, attempt.id))
-        .returning();
+      const total = round2(scoreAuto);
+      // Every question is answered or blank in one statement; what the child
+      // wrote is never touched. The three writes do not depend on each other.
+      const [, submittedRows] = await Promise.all([
+        marked.length
+          ? tx
+              .insert(questionAttemptAnswers)
+              .values(marked)
+              .onConflictDoUpdate({
+                target: [questionAttemptAnswers.attemptId, questionAttemptAnswers.assignmentQuestionId],
+                set: {
+                  isCorrect: sql`excluded.is_correct`,
+                  marksAwarded: sql`excluded.marks_awarded`,
+                  needsManualReview: sql`excluded.needs_manual_review`,
+                },
+              })
+          : null,
+        tx
+          .update(questionAttempts)
+          .set({
+            status: needsManual ? "submitted" : "graded",
+            submittedAt,
+            isLate,
+            scoreAuto: total,
+            maxScore: round2(maxScore),
+            totalScore: total,
+          })
+          .where(eq(questionAttempts.id, attempt.id))
+          .returning(),
+        tx
+          .update(studentAssignments)
+          .set({
+            status: needsManual ? "submitted" : "checked",
+            submittedAt,
+            isLate,
+            statusChangedAt: now,
+            ...(needsManual ? {} : { checkStatus: "done" as const, marks: total, checkedBy: null, checkedAt: now }),
+          })
+          .where(eq(studentAssignments.id, sa.id)),
+        tellTeachers(tx, "homework.handed_in", userId, a, sa, child),
+        needsManual ? null : this.tellChecked(tx, a, sa.id, child.studentId),
+      ]);
+      const submitted = submittedRows[0];
       if (!submitted) throw new Error("Failed to submit the attempt.");
 
-      await tx
-        .update(studentAssignments)
-        .set({ status: "submitted", submittedAt: now, isLate, statusChangedAt: now })
-        .where(eq(studentAssignments.id, sa.id));
-
-      if (!needsManual) {
-        await this.writeAttemptEvaluation(tx, sa, attempt.id, null);
-      }
-
-      return { submitted, needsManualReview: needsManual };
+      const scoreVisible = revealed(row.showScore ?? "after_submit", now.getTime() > sa.effectiveCloseAt.getTime());
+      return { submitted, needsManualReview: needsManual, scoreVisible };
     });
   }
 
-  /**
-   * A fully marked attempt becomes the child's result (ADR-064): checked,
-   * Done, with the attempt's total as marks. One attempt per child, so there
-   * is nothing to choose between and no history to keep.
-   */
-  private async writeAttemptEvaluation(
-    tx: Tx,
-    sa: typeof studentAssignments.$inferSelect,
-    attemptId: string | null,
-    evaluatedBy: string | null,
-  ) {
-    const [attempt] = await tx
-      .select()
-      .from(questionAttempts)
-      .where(eq(questionAttempts.studentAssignmentId, sa.id));
-    if (!attempt || attempt.status === "in_progress") return null;
-    void attemptId;
-    const now = new Date();
-    const [updatedSa] = await tx
-      .update(studentAssignments)
-      .set({
-        status: "checked",
-        checkStatus: "done",
-        marks: attempt.totalScore,
-        checkedBy: evaluatedBy,
-        checkedAt: now,
-        statusChangedAt: now,
-      })
-      .where(eq(studentAssignments.id, sa.id))
-      .returning();
-    return { studentAssignment: updatedSa ?? sa };
+  /** The day's results message (ADR-129). It never carries marks. */
+  private async tellChecked(ex: DbLike, a: typeof assignments.$inferSelect, saId: string, studentId: string) {
+    await notificationService.emit(ex, {
+      kind: "homework.checked",
+      organizationId: a.organizationId,
+      schoolId: a.schoolId,
+      sourceId: a.id,
+      params: { label: await homeworkLabel(ex, a), entries: [{ studentId, saId }] },
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -1015,33 +849,23 @@ export class HomeworkQuestionsService {
       throw new Error("Submit the attempt first.");
     }
 
-    const [settings] = await db
-      .select()
-      .from(assignmentQuestionSettings)
-      .where(eq(assignmentQuestionSettings.assignmentId, sa.assignmentId));
-
-    const closed = new Date().getTime() > sa.effectiveCloseAt.getTime();
-    const gate = (policy: string): boolean =>
-      policy === "after_submit"
-        ? attempt.status !== "in_progress"
-        : policy === "after_close"
-          ? closed
-          : false;
+    const [settingRows, questions, answers] = await Promise.all([
+      db.select().from(assignmentQuestionSettings).where(eq(assignmentQuestionSettings.assignmentId, sa.assignmentId)),
+      db
+        .select()
+        .from(assignmentQuestions)
+        .where(eq(assignmentQuestions.assignmentId, sa.assignmentId))
+        .orderBy(asc(assignmentQuestions.position)),
+      db.select().from(questionAttemptAnswers).where(eq(questionAttemptAnswers.attemptId, attempt.id)),
+    ]);
+    const settings = settingRows[0];
+    const closed = Date.now() > sa.effectiveCloseAt.getTime();
     // Column defaults are the policy when the school never saved a row.
-    const scoreVisible = gate(settings?.showScore ?? "after_submit");
-    const answersVisible = gate(settings?.showAnswers ?? "after_close");
+    const scoreVisible = revealed(settings?.showScore ?? "after_submit", closed);
+    // The answers would give the score away, so they wait for it.
+    const answersVisible = scoreVisible && revealed(settings?.showAnswers ?? "after_close", closed);
     const explanationsVisible = answersVisible && (settings?.showExplanations ?? true);
-
-    const questions = await db
-      .select()
-      .from(assignmentQuestions)
-      .where(eq(assignmentQuestions.assignmentId, sa.assignmentId))
-      .orderBy(asc(assignmentQuestions.position));
     const questionById = new Map(questions.map((q) => [q.id, q]));
-    const answers = await db
-      .select()
-      .from(questionAttemptAnswers)
-      .where(eq(questionAttemptAnswers.attemptId, attempt.id));
     // Deterministic order: the question's position, never table order.
     const positionOf = new Map(
       questions.map((q) => [q.id, q.position] as const),
@@ -1055,9 +879,10 @@ export class HomeworkQuestionsService {
       status: attempt.status,
       submittedAt: attempt.submittedAt,
       isLate: attempt.isLate,
-      scoreAuto: attempt.scoreAuto,
-      scoreManual: attempt.scoreManual,
-      totalScore: attempt.totalScore,
+      // Never sent while hidden: a hidden number is still a number on the wire.
+      scoreAuto: scoreVisible ? attempt.scoreAuto : null,
+      scoreManual: scoreVisible ? attempt.scoreManual : null,
+      totalScore: scoreVisible ? attempt.totalScore : null,
       maxScore: attempt.maxScore,
       scoreVisible,
       answersVisible,
@@ -1069,7 +894,7 @@ export class HomeworkQuestionsService {
           assignmentQuestionId: a.assignmentQuestionId,
           isCorrect: scoreVisible ? a.isCorrect : null,
           marksAwarded: scoreVisible ? a.marksAwarded : null,
-          feedback: a.feedback,
+          feedback: scoreVisible ? a.feedback : null,
           correctAnswer: answersVisible ? (q?.correctAnswer ?? null) : undefined,
           correctOptionIds: answersVisible
             ? (options ?? []).filter((o) => o.is_correct).map((o) => o.id)
@@ -1173,87 +998,70 @@ export class HomeworkQuestionsService {
   }
 
   /**
-   * Grade one manual answer. Recomputes the attempt's manual score; when the
-   * last manual answer is settled the attempt becomes `graded` and the
-   * evaluation row is written through the policy selection.
+   * Marks one answer: a written one, or one the app marked wrongly. The
+   * attempt's scores are worked out again; once every answer is settled the
+   * total is the child's result (ADR-064).
    */
   async gradeAttemptAnswer(scope: DataScope, userId: string, input: GradeAttemptAnswerInput) {
     const schoolId = requireSchoolId(scope);
 
     return db.transaction(async (tx) => {
       const [row] = await tx
-        .select({ attempt: questionAttempts, sa: studentAssignments, subjectId: assignments.subjectId })
+        .select({ attempt: questionAttempts, sa: studentAssignments, a: assignments, studentId: studentEnrollments.studentId })
         .from(questionAttempts)
         .innerJoin(
           studentAssignments,
           eq(questionAttempts.studentAssignmentId, studentAssignments.id),
         )
         .innerJoin(assignments, eq(studentAssignments.assignmentId, assignments.id))
+        .innerJoin(studentEnrollments, eq(studentAssignments.studentEnrollmentId, studentEnrollments.id))
         .where(
           and(
             eq(questionAttempts.id, input.id),
             eq(studentAssignments.schoolId, schoolId),
             scopeWhere(SCHOOL_LEVEL(scope), STUDENT_ASSIGNMENT_COLS),
           ),
-        );
-      if (!row) throw new Error("Attempt not found in this school.");
+        )
+        .for("update", { of: questionAttempts });
+      if (!row) throw refuse("NOT_FOUND", "That quiz could not be found.");
       const { attempt, sa } = row;
       if (attempt.status === "in_progress") {
-        throw new Error("The student has not submitted this attempt yet.");
+        throw refuse("CONFLICT", "The student hasn't handed this in yet.");
       }
-      if (sa.sectionId !== input.sectionId || row.subjectId !== input.subjectId) {
+      if (sa.sectionId !== input.sectionId || row.a.subjectId !== input.subjectId) {
         throw refuse("NOT_FOUND", "That quiz could not be found.");
       }
 
-      const [answer] = await tx
-        .select()
-        .from(questionAttemptAnswers)
-        .where(
-          and(
-            eq(questionAttemptAnswers.id, input.answerId),
-            eq(questionAttemptAnswers.attemptId, attempt.id),
-          ),
-        );
-      if (!answer) throw new Error("That answer is not part of this attempt.");
-      const [question] = await tx
-        .select()
-        .from(assignmentQuestions)
-        .where(eq(assignmentQuestions.id, answer.assignmentQuestionId));
-      if (question && Number(input.marksAwarded) > Number(question.marks)) {
-        throw new Error(`The score cannot exceed the question's maximum (${question.marks}).`);
-      }
-
-      await tx
-        .update(questionAttemptAnswers)
-        .set({
-          marksAwarded: input.marksAwarded,
-          isCorrect: input.isCorrect ?? null,
-          feedback: input.feedback ?? null,
-          needsManualReview: false,
-          gradedBy: userId,
-          gradedAt: new Date(),
-        })
-        .where(eq(questionAttemptAnswers.id, answer.id));
-
-      // Recompute the manual score from the settled answers.
-      const allAnswers = await tx
-        .select()
-        .from(questionAttemptAnswers)
-        .where(eq(questionAttemptAnswers.attemptId, attempt.id));
-      const marksByQuestion = new Map(
-        (await tx
+      const [answers, questions] = await Promise.all([
+        tx.select().from(questionAttemptAnswers).where(eq(questionAttemptAnswers.attemptId, attempt.id)),
+        tx
           .select({ id: assignmentQuestions.id, marks: assignmentQuestions.marks })
           .from(assignmentQuestions)
-          .where(eq(assignmentQuestions.assignmentId, sa.assignmentId))
-        ).map((q) => [q.id, q.marks]),
-      );
+          .where(eq(assignmentQuestions.assignmentId, sa.assignmentId)),
+      ]);
+      const answer = answers.find((x) => x.id === input.answerId);
+      if (!answer) throw refuse("NOT_FOUND", "That answer is not part of this quiz.");
+      const marksByQuestion = new Map(questions.map((q) => [q.id, q.marks]));
+      const max = Number(marksByQuestion.get(answer.assignmentQuestionId) ?? 0);
+      const given = Number(input.marksAwarded);
+      if (given > max) throw refuse("BAD_REQUEST", `The score cannot exceed the question's maximum (${max}).`);
+
+      // Full marks is right and none is wrong; part marks is neither.
+      const settled = {
+        marksAwarded: input.marksAwarded,
+        isCorrect: input.isCorrect ?? (given >= max ? true : given === 0 ? false : null),
+        feedback: input.feedback ?? null,
+        needsManualReview: false,
+        gradedBy: userId,
+        gradedAt: new Date(),
+      };
+      const allAnswers = answers.map((x) => (x.id === answer.id ? { ...x, ...settled } : x));
       let scoreAuto = 0;
       let scoreManual = 0;
       let maxScore = 0;
       let remaining = 0;
       for (const a of allAnswers) {
-        const max = Number(marksByQuestion.get(a.assignmentQuestionId) ?? 0);
-        maxScore += max;
+        maxScore += Number(marksByQuestion.get(a.assignmentQuestionId) ?? 0);
         if (a.needsManualReview) {
           remaining++;
         } else if (a.gradedBy === null || a.gradedBy === undefined) {
@@ -1264,21 +1072,31 @@ export class HomeworkQuestionsService {
       }
 
       const done = remaining === 0;
-      const [updated] = await tx
-        .update(questionAttempts)
-        .set({
-          scoreAuto: round2(scoreAuto),
-          scoreManual: round2(scoreManual),
-          totalScore: round2(scoreAuto + scoreManual),
-          maxScore: round2(maxScore),
-          ...(done ? { status: "graded" as const } : {}),
-        })
-        .where(eq(questionAttempts.id, attempt.id))
-        .returning();
-
-      if (done) {
-        await this.writeAttemptEvaluation(tx, sa, attempt.id, userId);
-      }
+      const total = round2(scoreAuto + scoreManual);
+      const now = new Date();
+      const [updatedRows] = await Promise.all([
+        tx
+          .update(questionAttempts)
+          .set({
+            scoreAuto: round2(scoreAuto),
+            scoreManual: round2(scoreManual),
+            totalScore: total,
+            maxScore: round2(maxScore),
+            ...(done ? { status: "graded" as const } : {}),
+          })
+          .where(eq(questionAttempts.id, attempt.id))
+          .returning(),
+        tx.update(questionAttemptAnswers).set(settled).where(eq(questionAttemptAnswers.id, answer.id)),
+        done
+          ? tx
+              .update(studentAssignments)
+              .set({ status: "checked", checkStatus: "done", marks: total, checkedBy: userId, checkedAt: now, statusChangedAt: now })
+              .where(eq(studentAssignments.id, sa.id))
+          : null,
+        // Told once: a mark changed afterwards is not a new result.
+        done && sa.status !== "checked" ? this.tellChecked(tx, row.a, sa.id, row.studentId) : null,
+      ]);
+      const updated = updatedRows[0];
       return { attempt: updated ?? attempt, fullyGraded: done };
     });
   }
@@ -1289,9 +1107,9 @@ export class HomeworkQuestionsService {
 
   /**
    * The worker: attempts still open after their close time are handed in as
-   * they stand, and children who never started a closed quiz become missing.
+   * they stand. Children who never started are homeworkService.sweepMissing's.
    */
-  async sweepQuizzes(limit: number): Promise<{ handedIn: number; missing: number }> {
+  async sweepQuizzes(limit: number): Promise<{ handedIn: number }> {
     const open = await db
       .select({ id: questionAttempts.id })
       .from(questionAttempts)
@@ -1308,22 +1126,12 @@ export class HomeworkQuestionsService {
       try {
         await this.submitAttempt(null, null, a.id);
         handedIn++;
-      } catch {
-        // Already handed in by the student in the same moment.
+      } catch (err) {
+        // Handed in by the student in the same moment, or worth a look.
+        console.warn(`[homework] quiz attempt ${a.id} not handed in:`, err instanceof Error ? err.message : err);
       }
     }
-    const missing = await db
-      .update(studentAssignments)
-      .set({ status: "missing", statusChangedAt: sql`now()` })
-      .where(
-        sql`${studentAssignments.status} = 'assigned'
-            AND ${studentAssignments.effectiveCloseAt} <= now()
-            AND ${studentAssignments.assignmentId} IN (
-              SELECT id FROM assignments WHERE kind = 'quiz' AND status IN ('published','closed')
-            )`,
-      )
-      .returning({ id: studentAssignments.id });
-    return { handedIn, missing: missing.length };
+    return { handedIn };
   }
 
   async getAttemptOwnerId(organizationId: string, attemptId: string): Promise<string | null> {

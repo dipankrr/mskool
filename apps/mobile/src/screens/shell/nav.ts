@@ -152,8 +152,9 @@ export function buildNav(has: Has, mine: Mine = {}): NavGroup[] {
           subs: [
             { key: "homework-tab", label: n.homeworkToday, href: "/homework", tab: true, can: true },
             { key: "homework-give", label: n.giveHomework, href: "/homework/give", action: true, can: has("homework:create") },
-            { key: "homework-check", label: n.checkHomework, href: "/homework", tab: true, action: true, can: has("homework:update") },
+            { key: "homework-check", label: n.checkHomework, href: "/homework", tab: true, action: true, can: has("homework:grade") },
             { key: "homework-all", label: n.allHomework, href: "/homework/all", can: true },
+            { key: "homework-bank", label: n.questionBank, href: "/homework/bank", can: true },
           ],
         },
         {

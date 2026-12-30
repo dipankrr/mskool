@@ -578,6 +578,20 @@ export function HomeworkScreen() {
                 ) : null}
               </>
             ) : null}
+            {viewingPast ? null : (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => open("/homework/bank", {})}
+                style={({ pressed }) => [styles.bankLine, pressed ? styles.pressed : null]}
+                testID="homework-bank"
+              >
+                <AppIcon name="bank" size={20} color={colors.accentDeep} />
+                <ThemedText variant="bodyStrong" style={styles.grow}>
+                  {copy.homework.bank.title}
+                </ThemedText>
+                <AppIcon name="chevronRight" size={18} color={colors.chevron} />
+              </Pressable>
+            )}
           </>
         ) : null}
       </ScrollView>
@@ -684,6 +698,16 @@ const styles = StyleSheet.create({
     paddingRight: spacing.lg,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.hairline,
+  },
+  bankLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    minHeight: 56,
+    marginTop: spacing.xl,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
   },
   now: {
     backgroundColor: colors.ink,

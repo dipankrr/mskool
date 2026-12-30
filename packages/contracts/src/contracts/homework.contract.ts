@@ -711,6 +711,8 @@ export const createBankItemInput = z
     difficulty: z.enum(["easy", "medium", "hard"]).default("medium"),
     defaultMarks: marksSchema.default("1"),
     visibility: z.enum(["private", "school"]).default("private"),
+    /** The caller's own question this one takes the place of (an edit). */
+    replaces: z.uuid().optional(),
     options: z.array(bankOptionInput).max(10).optional(),
   })
   .refine((i) => !["mcq_single", "mcq_multi"].includes(i.questionType) || (i.options?.length ?? 0) >= 2, {
@@ -721,6 +723,9 @@ export type CreateBankItemInput = z.infer<typeof createBankItemInput>;
 
 export const bankItemDetailSchema = bankItemSelectSchema.extend({
   options: z.array(bankOptionSelectSchema),
+  subjectName: z.string(),
+  /** Written by the caller, who may change or remove it. */
+  mine: z.boolean(),
 });
 export type BankItemDetail = z.infer<typeof bankItemDetailSchema>;
 
@@ -846,9 +851,10 @@ export const attemptResultSchema = z.object({
   status: z.string(),
   submittedAt: z.date().nullable(),
   isLate: z.boolean(),
-  scoreAuto: z.string(),
-  scoreManual: z.string(),
-  totalScore: z.string(),
+  // Null while the quiz's rule hides the score.
+  scoreAuto: z.string().nullable(),
+  scoreManual: z.string().nullable(),
+  totalScore: z.string().nullable(),
   maxScore: z.string(),
   scoreVisible: z.boolean(),
   answersVisible: z.boolean(),

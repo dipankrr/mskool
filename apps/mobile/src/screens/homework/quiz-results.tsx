@@ -247,7 +247,8 @@ function QuizChild({
                     <ThemedText variant="meta" style={styles.grow}>
                       {a.marksAwarded !== null ? `${Number(a.marksAwarded)} / ${Number(q?.marks ?? 0)}` : ""}
                     </ThemedText>
-                    {a.needsManualReview ? (
+                    {/* The app's own marks can be changed too: a right answer in other words. */}
+                    {attempt.status !== "in_progress" ? (
                       <CapsuleButton
                         title={waiting ? text.mark : text.changeMark}
                         size="compact"

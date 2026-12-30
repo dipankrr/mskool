@@ -1,4 +1,4 @@
-import { answerText, isAnswered, quizScore } from "./quiz";
+import { answerText, isAnswered, quizScore, typedNumber } from "./quiz";
 
 const OPTIONS = [
   { id: 1, text: "Reflected" },
@@ -24,5 +24,21 @@ describe("quiz answers", () => {
 
   it("counts right answers and those waiting for the teacher", () => {
     expect(quizScore({ answers: [{ isCorrect: true }, { isCorrect: false }, { isCorrect: null }] })).toEqual({ right: 1, pending: 1 });
+  });
+});
+
+describe("typed numbers", () => {
+  it("reads Bangla and English digits, commas and points", () => {
+    expect(["12", "১২", "1.5", "1,5", "-3", " 7 ", "1,000", "1,00,000", ".5", "0"].map(typedNumber)).toEqual([12, 12, 1.5, 1.5, -3, 7, 1000, 100000, 0.5, 0]);
+  });
+  it("anything else is no answer, never a wrong one", () => {
+    expect(["", " ", "-", "abc", "1/2", "12kg", "1.2.3"].map(typedNumber)).toEqual([null, null, null, null, null, null, null]);
+  });
+});
+
+describe("part marks", () => {
+  it("are marked, so nothing waits", () => {
+    expect(quizScore({ answers: [{ isCorrect: null, marksAwarded: "2" }, { isCorrect: true, marksAwarded: "1" }] })).toEqual({ right: 1, pending: 0 });
+    expect(quizScore({ answers: [{ isCorrect: null, marksAwarded: null }] })).toEqual({ right: 0, pending: 1 });
   });
 });

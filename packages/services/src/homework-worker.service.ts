@@ -101,11 +101,11 @@ export class HomeworkWorkerService {
         }
       }
 
-      // 2. Quizzes: open attempts are handed in at the close time; children
-      // who never started become missing.
+      // 2. Quizzes: open attempts are handed in at the close time.
       const quiz = await homeworkQuestionsService.sweepQuizzes(publishBatch);
 
-      // 3. Work sent in the app: nothing sent by the close time is missing.
+      // 3. Work sent in the app, and quizzes never started: nothing by the
+      // close time is missing, and the family hears of it.
       // Work brought to class is never marked missing; only the teacher
       // records it.
       const missing = await homeworkService.sweepMissing(publishBatch);
@@ -114,8 +114,8 @@ export class HomeworkWorkerService {
         published,
         publishRefusals,
         handedIn: quiz.handedIn,
-        markedMissing: missing + quiz.missing,
-        summary: `${published.length} published, ${quiz.handedIn} quiz attempts handed in, ${missing + quiz.missing} missing, ${publishRefusals.length} publish refusal(s)`,
+        markedMissing: missing,
+        summary: `${published.length} published, ${quiz.handedIn} quiz attempts handed in, ${missing} missing, ${publishRefusals.length} publish refusal(s)`,
       };
     } finally {
       if (leaseHeld) {

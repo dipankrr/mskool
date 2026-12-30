@@ -1,8 +1,47 @@
 import { db } from "@repo/db";
-import { sql } from "drizzle-orm";
+import { subjects, type assignments, type studentAssignments } from "@repo/db/schema";
+import { eq, sql } from "drizzle-orm";
 import { todayInIst } from "./enrollment-status";
+import { notificationService } from "./notify/notification.service";
+import { fullName } from "./portal-child";
 
 type Executor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+type Assignment = typeof assignments.$inferSelect;
+
+/** "Maths: Chapter 4 sums", as a notification names a homework. */
+export async function homeworkLabel(ex: Executor, a: Pick<Assignment, "subjectId" | "title">): Promise<string> {
+  const [s] = await ex.select({ name: subjects.name }).from(subjects).where(eq(subjects.id, a.subjectId));
+  return s ? `${s.name}: ${a.title}` : a.title;
+}
+
+/** A family's question or handed-in work, for the homework's teachers. */
+export async function tellTeachers(
+  ex: Executor,
+  kind: "homework.question" | "homework.handed_in",
+  actorId: string | null,
+  a: Assignment,
+  sa: Pick<typeof studentAssignments.$inferSelect, "id" | "sectionId">,
+  child: { firstName: string; middleName: string | null; lastName: string },
+  toClass = false,
+): Promise<void> {
+  const [teachers, label] = await Promise.all([homeworkTeachers(ex, [a.id]), homeworkLabel(ex, a)]);
+  const to = (teachers.get(a.id) ?? []).filter((id) => id !== actorId);
+  if (to.length === 0) return;
+  const pair = new URLSearchParams({ id: a.id, sectionId: sa.sectionId, subjectId: a.subjectId });
+  const thread = new URLSearchParams({ id: a.id, studentAssignmentId: sa.id });
+  const question = toClass ? `/homework/comments?id=${a.id}` : `/homework/thread?${thread.toString()}`;
+  const params = {
+    label,
+    childName: fullName(child),
+    saId: sa.id,
+    link: kind === "homework.question" ? question : `/homework/${a.comesBack === "questions" ? "quiz" : "review"}?${pair.toString()}`,
+  };
+  await notificationService.emitMany(
+    ex,
+    to.map((recipientUserId) => ({ kind, organizationId: a.organizationId, schoolId: a.schoolId, recipientUserId, sourceId: a.id, params })),
+  );
+}
 
 /**
  * Who hears about a homework: whoever gave it, or, once they have left the

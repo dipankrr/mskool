@@ -662,12 +662,13 @@ export const portalHomeworkRouter = router({
         z.object({
           attemptId: z.uuid(),
           status: z.string(),
-          totalScore: z.string(),
+          /** Null while the quiz's rule hides the score. */
+          totalScore: z.string().nullable(),
           needsManualReview: z.boolean(),
         }),
       )
       .mutation(async ({ ctx, input }) => {
-        const { submitted, needsManualReview } = await homeworkQuestionsService.submitAttempt(
+        const { submitted, needsManualReview, scoreVisible } = await homeworkQuestionsService.submitAttempt(
           ctx.userId,
           ctx.studentIds,
           input.attemptId,
@@ -675,7 +676,7 @@ export const portalHomeworkRouter = router({
         return {
           attemptId: submitted.id,
           status: submitted.status,
-          totalScore: submitted.totalScore,
+          totalScore: scoreVisible ? submitted.totalScore : null,
           needsManualReview,
         };
       }),
