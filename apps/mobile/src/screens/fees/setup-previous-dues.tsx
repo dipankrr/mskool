@@ -63,14 +63,15 @@ export function PreviousDuesScreen() {
   const record = trpc.fees.ledger.recordOpeningBalances.useMutation();
   const utils = trpc.useUtils();
 
-  const entered = Object.entries(amounts).filter(([, value]) => value.trim().length > 0);
+  const existingByStudent = new Map(
+    (existing.data ?? []).map((row) => [row.studentId, row.amount]),
+  );
+  // Somebody else may have entered one meanwhile: its box is gone, so it isn't waiting to be saved.
+  const entered = Object.entries(amounts).filter(([id, value]) => value.trim().length > 0 && !existingByStudent.has(id));
   const invalid = entered.some(([, value]) => {
     const parsed = parseMoney(value);
     return parsed === null || parsed <= 0n;
   });
-  const existingByStudent = new Map(
-    (existing.data ?? []).map((row) => [row.studentId, row.amount]),
-  );
 
   const saveAll = async () => {
     if (invalid || !schoolId || !organizationId) return;
@@ -93,6 +94,8 @@ export function PreviousDuesScreen() {
     const failed = out.failed.length;
     // What couldn't be saved stays typed in.
     const kept = new Set(out.failed.map((f) => f.studentId));
+    const nameOf = new Map((students.data ?? []).map(({ student }) => [student.id, [student.firstName, student.lastName].filter(Boolean).join(" ")]));
+    const why = out.failed.map((f) => (nameOf.has(f.studentId) ? `${nameOf.get(f.studentId)}: ${f.message}` : f.message));
     await Promise.all([
       utils.fees.ledger.listOpeningBalances.invalidate(),
       utils.fees.dashboard.invalidate(),
@@ -101,7 +104,7 @@ export function PreviousDuesScreen() {
     setSaving(false);
     setResult({
       tone: failed > 0 ? "caution" : "positive",
-      message: [words.saved(saved), failed > 0 ? words.failed(failed) : null, ...new Set(out.failed.map((f) => f.message))]
+      message: [words.saved(saved), failed > 0 ? words.failed(failed) : null, ...new Set(why)]
         .filter(Boolean)
         .join(" "),
     });
