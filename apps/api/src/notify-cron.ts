@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import express, { type Request, type Response } from "express";
-import { homeworkWorkerService, notificationService, runReminders } from "@repo/services";
+import { homeworkWorkerService, notificationService, runHomeworkClock, runReminders } from "@repo/services";
 import { env } from "./env";
 
 /**
@@ -53,7 +53,7 @@ notifyCronRouter.post("/api/cron/tick", async (req: Request, res: Response) => {
   }
   let reminders: string | null = null;
   try {
-    reminders = (await runReminders()) || null;
+    reminders = [await runReminders(), await runHomeworkClock()].filter(Boolean).join(", ") || null;
   } catch (err) {
     console.error("[tick] reminders failed:", err);
     failures.push("reminders");

@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { attendanceMarkersService } from "../attendance-markers.service";
 import { feeHeldSql } from "../fees-hold";
 import { loadTakers, sitsPaper } from "../subject-lookup";
+import { uncheckedHomework } from "./homework-reminders";
 import { notificationService, type EmitInput } from "./notification.service";
 
 /**
@@ -18,10 +19,13 @@ import { notificationService, type EmitInput } from "./notification.service";
  *   student.birthday       08:00  the family of each child born on this day
  *   fees.due_soon          09:00  fees due in 3 days, not paid
  *   fees.overdue           09:00  fees due 7 days ago, still not paid (once)
- *   homework.due_tomorrow  18:00  app homework due tomorrow, not handed in
+ *   homework.unchecked     16:00  the teacher, for work due two days ago and still not checked
  *   exams.tomorrow         18:00  the family of each child with a paper tomorrow
  *   attendance.absent_run  12:00  class teacher, for a child absent three marked days in a row
  *   staff.role_ending      09:00  the person, three days before a time-limited role ends
+ *
+ * Homework due reminders follow each due time, so they have their own clock:
+ * homework-reminders.ts.
  */
 
 type Reminder = {
@@ -127,37 +131,6 @@ async function feesDue(kind: "fees.due_soon" | "fees.overdue", from: string, to 
     params: { dueDate: x.due_date },
     dedupeKey: `${kind}:${x.student_id}:${x.due_date}`,
   }));
-}
-
-async function homeworkDueTomorrow(today: string): Promise<EmitInput[]> {
-  const tomorrow = addDays(today, 1);
-  // India day bounds as instants.
-  const from = new Date(new Date(`${tomorrow}T00:00:00Z`).getTime() - IST_OFFSET_MS).toISOString();
-  const to = new Date(new Date(`${addDays(tomorrow, 1)}T00:00:00Z`).getTime() - IST_OFFSET_MS).toISOString();
-  const r = await db.execute(sql`
-    SELECT sa.id AS sa_id, e.student_id, a.organization_id, a.school_id, a.title
-    FROM student_assignments sa
-    JOIN assignments a ON a.id = sa.assignment_id AND a.status = 'published' AND a.comes_back IN ('sent', 'questions')
-    JOIN student_enrollments e ON e.id = sa.student_enrollment_id AND e.enrollment_status IN ('admitted', 'studying')
-    WHERE sa.status IN ('assigned', 'in_progress', 'redo')
-      AND sa.effective_due_at >= ${from}::timestamptz AND sa.effective_due_at < ${to}::timestamptz
-    ORDER BY a.title`);
-  const byChild = new Map<string, EmitInput & { params: { entries: { studentId: string; saId: string; label: string }[] } }>();
-  for (const x of rows<{ sa_id: string; student_id: string; organization_id: string; school_id: string; title: string }>(r)) {
-    const ev =
-      byChild.get(x.student_id) ??
-      ({
-        kind: "homework.due_tomorrow",
-        organizationId: x.organization_id,
-        schoolId: x.school_id,
-        studentId: x.student_id,
-        params: { entries: [] },
-        dedupeKey: `homework.due_tomorrow:${x.student_id}:${today}`,
-      } as EmitInput & { params: { entries: { studentId: string; saId: string; label: string }[] } });
-    ev.params.entries.push({ studentId: x.student_id, saId: x.sa_id, label: x.title });
-    byChild.set(x.student_id, ev);
-  }
-  return [...byChild.values()];
 }
 
 /** One event per child with papers tomorrow, naming the subjects (optional subjects respected). */
@@ -267,7 +240,7 @@ export const REMINDERS: Reminder[] = [
   { name: "fees.due_soon", from: 9 * 60, to: 13 * 60, run: (today) => feesDue("fees.due_soon", today, addDays(today, 3)) },
   { name: "fees.overdue", from: 9 * 60, to: 13 * 60, run: (today) => feesDue("fees.overdue", addDays(today, -7)) },
   { name: "attendance.not_marked", from: 10 * 60 + 30, to: 13 * 60, run: notMarked },
-  { name: "homework.due_tomorrow", from: 18 * 60, to: 21 * 60, run: homeworkDueTomorrow },
+  { name: "homework.unchecked", from: 16 * 60, to: 19 * 60, run: uncheckedHomework },
   { name: "exams.tomorrow", from: 18 * 60, to: 21 * 60, run: examsTomorrow },
   { name: "attendance.absent_run", from: 12 * 60, to: 15 * 60, run: absentRun },
   { name: "staff.role_ending", from: 9 * 60, to: 13 * 60, run: roleEnding },

@@ -7,12 +7,14 @@ import {
   orgRolePermissions,
   roleAssignments,
   staff,
+  studentAssignments,
   studentEnrollments,
   timetableCovers,
 } from "@repo/db/schema";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { EventRow, KindDef, Target } from "./kinds";
 import type { RenderInput } from "./text";
+import { HOMEWORK_GAP } from "./gaps";
 import { istDate } from "./time";
 
 /**
@@ -37,6 +39,24 @@ const sampleMany: RenderInput = { name: "Aditi", count: 4, labels: ["Maths works
 const staffSample = (params: Record<string, unknown> = {}): RenderInput => ({ name: "", count: 1, labels: [], params });
 
 type Entry = { studentId: string; saId?: string; label?: string };
+
+/** From a reminder's moment to the due time, in minutes. */
+function minutesLeft(params: Record<string, unknown>): number {
+  const ms = new Date(str(params.dueAt)).getTime() - new Date(str(params.moment)).getTime();
+  return Number.isFinite(ms) ? ms / MIN : 24 * 60;
+}
+
+type Line = { sourceId: string; label: string; link: string; waiting?: number };
+/** `params.lines` as one staff member's items: a teacher's homework. */
+const lineTargets = (ev: EventRow): Target[] =>
+  ev.recipientUserId
+    ? ((ev.params.lines as Line[] | undefined) ?? []).map((l) => ({
+        userId: ev.recipientUserId!,
+        item: { sourceId: l.sourceId, label: l.label },
+        link: l.link,
+      }))
+    : [];
+const num = (v: unknown) => (typeof v === "number" ? v : 0);
 
 /** `params.entries` as family targets, each adding its own item to a grouped row. */
 function entryTargets(ev: EventRow, linkOf: (e: Entry) => string | null, fallbackLabel: string): Target[] {
@@ -233,6 +253,7 @@ export const MORE_KINDS = {
     delayMs: 0,
     targets: async (_ex, ev) => entryTargets(ev, (e) => (e.saId ? `/family/homework/questions?id=${e.saId}` : null), "Homework"),
     groupKey: (ev) => `homework.reply:${ev.sourceId}:${istDate(ev.createdAt)}`,
+    gap: HOMEWORK_GAP,
     text: {
       name: "Teacher replied",
       about: "To the family, when the teacher answers their question on a homework.",
@@ -242,27 +263,6 @@ export const MORE_KINDS = {
       sample: sampleOne(),
     },
     link: (_ev, t) => t.link ?? "/family/homework",
-  },
-
-  "homework.missing": {
-    category: "homework",
-    audience: "family",
-    delayMs: 2 * MIN,
-    targets: async (_ex, ev) => entryTargets(ev, (e) => (e.saId ? `/family/homework/${e.saId}` : null), "Homework"),
-    groupKey: (ev) => `homework.missing:${istDate(ev.createdAt)}`,
-    text: {
-      name: "Homework not done",
-      about: "To the family, when the teacher marks homework not done. Several in a day join one notification.",
-      fills: { ...CHILD, ...HOMEWORK_MANY },
-      cases: {
-        one: { when: "One homework", title: "{child}'s homework was not done", body: "{homework}" },
-        many: { when: "Several in a day", title: "{count} homework not done by {child}", body: "{list}" },
-      },
-      values: ({ name, count, labels }, f) => ({ child: name, count: f.num(count), homework: labels[0] ?? "Homework", list: f.list(labels) }),
-      sample: sampleMany,
-    },
-    link: (_ev, t) => t.link ?? "/family/homework",
-    groupLink: "/family/homework",
   },
 
   "fees.bounced": {
@@ -351,6 +351,67 @@ export const MORE_KINDS = {
     link: (ev) => (ev.sourceId ? `/family/exam/${ev.sourceId}` : "/family/exams"),
   },
 
+  // ---- Teachers: homework's own clock ------------------------------------
+
+  "homework.due_count": {
+    category: "staff",
+    audience: "staff",
+    delayMs: 0,
+    targets: async (_ex, ev) => lineTargets(ev),
+    text: {
+      name: "Homework came due",
+      about: "To the teacher at the due time: how many students sent their work or finished the quiz. Instead of a message for each student.",
+      fills: {
+        place: "The subject and classes, like Maths 6A",
+        homework: "The homework's title",
+        sent: "How many sent it",
+        total: "How many were given it",
+        count: "How many homework",
+        list: "Each one with its count, up to three and “and N more”",
+      },
+      cases: {
+        one: { when: "One homework", title: "{place}: {sent} of {total} sent", body: "{homework}" },
+        many: { when: "Several at the same time", title: "{count} homework came due", body: "{list}" },
+      },
+      values: ({ count, labels, params }, f) => ({
+        place: str(params.where, "Homework"),
+        homework: str(params.homework, "Homework"),
+        sent: f.num(num(params.sent)),
+        total: f.num(num(params.total)),
+        count: f.num(count),
+        list: f.list(labels),
+      }),
+      sample: { name: "", count: 2, labels: ["Maths 6A: 34/40", "Maths 6B: 29/38"], params: { where: "Maths 6A", homework: "Ex 4.3", sent: 34, total: 40 } },
+    },
+    link: (_ev, t) => t.link ?? "/homework",
+    groupLink: "/homework",
+  },
+
+  "homework.unchecked": {
+    category: "staff",
+    audience: "staff",
+    delayMs: 0,
+    targets: async (_ex, ev) => lineTargets(ev),
+    text: {
+      name: "Homework still to check",
+      about: "To the teacher at 4 pm, once, two days after homework was due with work still not checked.",
+      fills: { homework: "The homework's title", left: "How many students are left", count: "How many homework", list: "The titles, up to three and “and N more”" },
+      cases: {
+        one: { when: "One homework", title: "{homework} still needs checking", body: "Students not checked yet: {left}" },
+        many: { when: "Several", title: "{count} homework still need checking", body: "{list}" },
+      },
+      values: ({ count, labels, params }, f) => ({
+        homework: labels[0] ?? "Homework",
+        left: f.num(num((params.lines as Line[] | undefined)?.[0]?.waiting)),
+        count: f.num(count),
+        list: f.list(labels),
+      }),
+      sample: { name: "", count: 2, labels: ["Maths: Ex 4.3", "Maths: Ex 4.4"], params: { lines: [{ waiting: 6 }] } },
+    },
+    link: (_ev, t) => t.link ?? "/homework",
+    groupLink: "/homework",
+  },
+
   // ---- Family: reminders from the tick -----------------------------------
 
   "homework.due_tomorrow": {
@@ -358,17 +419,46 @@ export const MORE_KINDS = {
     audience: "family",
     delayMs: 0,
     targets: async (_ex, ev) => entryTargets(ev, (e) => (e.saId ? `/family/homework/${e.saId}` : null), "Homework"),
-    groupKey: (ev) => `homework.due_tomorrow:${istDate(ev.createdAt)}`,
+    // Sent in the last minute, or the date moved: no longer worth a reminder.
+    stillValid: async (ex, ev, targets) => {
+      const ids = targets.map((t) => t.item?.sourceId).filter((x): x is string => Boolean(x));
+      if (ids.length === 0) return [];
+      const open = new Set(
+        (
+          await ex
+            .select({ id: studentAssignments.id })
+            .from(studentAssignments)
+            .where(and(inArray(studentAssignments.id, ids), inArray(studentAssignments.status, ["assigned", "in_progress", "redo"])))
+        ).map((r) => r.id),
+      );
+      return targets.filter((t) => open.has(t.item?.sourceId ?? ""));
+    },
+    // The three reminders of one due day are one row, showing what is still left.
+    groupKey: (ev) => `homework.due_tomorrow:${istDate(str(ev.params.dueAt) ? new Date(str(ev.params.dueAt)) : ev.createdAt)}`,
+    fresh: true,
+    gap: HOMEWORK_GAP,
     text: {
-      name: "Homework due tomorrow",
-      about: "Reminder at 6 pm to the family, for homework due tomorrow and not handed in yet.",
-      fills: { ...CHILD, ...HOMEWORK_MANY },
+      name: "Homework reminder",
+      about: "To the family, for work sent in the app and quizzes not handed in yet: 6 pm the evening before, 3 hours before and 30 minutes before. One that falls in night hours comes an hour before they start.",
+      fills: { ...CHILD, ...HOMEWORK_MANY, left: "How long is left, like 3 hours" },
       cases: {
-        one: { when: "One homework", title: "{child}'s homework is due tomorrow", body: "{homework}: not handed in yet." },
-        many: { when: "Several", title: "{count} homework due tomorrow for {child}", body: "{list}" },
+        one: { when: "One, due tomorrow", title: "{child}'s homework is due tomorrow", body: "{homework}: not handed in yet." },
+        many: { when: "Several, due tomorrow", title: "{count} homework due tomorrow for {child}", body: "{list}" },
+        soon: { when: "One, due soon", title: "{child}'s homework is due in {left}", body: "{homework}: not handed in yet." },
+        soon_many: { when: "Several, due soon", title: "{count} homework due in {left} for {child}", body: "{list}" },
       },
-      values: ({ name, count, labels }, f) => ({ child: name, count: f.num(count), homework: labels[0] ?? "Homework", list: f.list(labels) }),
-      sample: sampleMany,
+      pick: ({ count, params }) => {
+        const soon = minutesLeft(params) <= 4 * 60;
+        return count > 1 ? (soon ? "soon_many" : "many") : soon ? "soon" : "one";
+      },
+      values: ({ name, count, labels, params }, f) => ({
+        child: name,
+        count: f.num(count),
+        homework: labels[0] ?? "Homework",
+        list: f.list(labels),
+        left: f.left(minutesLeft(params)),
+      }),
+      sample: { ...sampleMany, params: { moment: "2026-12-22T12:00:00.000Z", dueAt: "2026-12-22T15:00:00.000Z" } },
     },
     link: (_ev, t) => t.link ?? "/family/homework",
     groupLink: "/family/homework",

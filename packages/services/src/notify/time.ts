@@ -4,25 +4,65 @@
  */
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const MIN_MS = 60_000;
+const DAY_MIN = 24 * 60;
 
-/** Quiet hours: no push from 22:00 to 07:00. The inbox row still appears at once. */
-export const QUIET_START_HOUR = 22;
-export const QUIET_END_HOUR = 7;
+/**
+ * Night hours, as minutes after India midnight: no push from `from` to `to`.
+ * The inbox row still appears at once. Each school sets its own (Settings →
+ * Notifications, ADR-129); the same time twice means no night hours.
+ */
+export type NightHours = { from: number; to: number };
+export const DEFAULT_NIGHT: NightHours = { from: 22 * 60, to: 7 * 60 };
 
 /** "2026-12-20" for the India day this instant falls in. */
 export function istDate(at: Date): string {
   return new Date(at.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-/** When a push made at `at` may go out: `at` itself, or 07:00 India time if `at` is in quiet hours. */
-export function pushTimeFor(at: Date): Date {
+/** Minutes after India midnight. */
+export function istMinute(at: Date): number {
   const local = new Date(at.getTime() + IST_OFFSET_MS);
-  const hour = local.getUTCHours();
-  if (hour >= QUIET_END_HOUR && hour < QUIET_START_HOUR) return at;
-  const morning = new Date(local);
-  morning.setUTCHours(QUIET_END_HOUR, 0, 0, 0);
-  if (hour >= QUIET_START_HOUR) morning.setUTCDate(morning.getUTCDate() + 1);
-  return new Date(morning.getTime() - IST_OFFSET_MS);
+  return local.getUTCHours() * 60 + local.getUTCMinutes();
+}
+
+/** The instant of an India day and minute. Minutes past the day's end run into the next day. */
+export function istInstant(date: string, minute: number): Date {
+  return new Date(new Date(`${date}T00:00:00Z`).getTime() - IST_OFFSET_MS + minute * MIN_MS);
+}
+
+export function inNight(at: Date, night: NightHours): boolean {
+  const m = istMinute(at);
+  if (night.from === night.to) return false;
+  return night.from < night.to ? m >= night.from && m < night.to : m >= night.from || m < night.to;
+}
+
+/** When a push made at `at` may go out: `at` itself, or the end of the night it falls in. */
+export function pushTimeFor(at: Date, night: NightHours = DEFAULT_NIGHT): Date {
+  if (!inNight(at, night)) return at;
+  const morning = istInstant(istDate(at), night.to);
+  return morning > at ? morning : new Date(morning.getTime() + DAY_MIN * MIN_MS);
+}
+
+/** One hour before the night that `at` falls in began: the last call before it. */
+export function beforeNight(at: Date, night: NightHours): Date {
+  const start = istInstant(istDate(at), night.from);
+  const began = start <= at ? start : new Date(start.getTime() - DAY_MIN * MIN_MS);
+  return new Date(began.getTime() - 60 * MIN_MS);
+}
+
+/** Homework results wait for one message in the evening (ADR-129). */
+export const EVENING_MIN = 20 * 60;
+
+/** The evening something that happened at `at` is told on: today's, or tomorrow's once 8 pm has gone. */
+export function eveningDate(at: Date): string {
+  return istDate(new Date(at.getTime() + (DAY_MIN - EVENING_MIN) * MIN_MS));
+}
+
+/** 8 pm on that evening, or an hour before night hours when they start earlier. */
+export function eveningFor(at: Date, night: NightHours): Date {
+  const evening = istInstant(eveningDate(at), EVENING_MIN);
+  return inNight(evening, night) ? beforeNight(evening, night) : evening;
 }
 
 /** "Mon 21 Dec" for an ISO date, as parents read it. */

@@ -237,7 +237,7 @@ describe("homework.reply", () => {
   });
 });
 
-describe("homework.missing", () => {
+describe("homework not done", () => {
   it("closing a sent-in-app homework tells only the child who sent nothing", async () => {
     const hw = await give("Close me", { comesBack: "sent" });
     const sa = await saIds(hw.id);
@@ -249,28 +249,27 @@ describe("homework.missing", () => {
     });
 
     await homeworkService.close(w.scope, pair(), hw.id);
-    const rows = await eventsOf("homework.missing", { sourceId: hw.id });
+    const rows = await eventsOf("homework.checked", { sourceId: hw.id });
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.dedupeKey).toMatch(new RegExp(`^homework\\.missing:${hw.id}:auto:\\d+$`));
     expect(rows[0]!.params).toEqual({
       label: `Maths ${RUN}: ${RUN} Close me`,
-      entries: [{ studentId: w.ravi, saId: sa[w.ravi] }],
+      entries: [{ studentId: w.ravi, saId: sa[w.ravi], notDone: true }],
     });
 
     // A sweep afterwards finds nobody new and says nothing.
     await homeworkService.markMissing(db, hw.id);
-    expect(await eventsOf("homework.missing", { sourceId: hw.id })).toHaveLength(1);
+    expect(await eventsOf("homework.checked", { sourceId: hw.id })).toHaveLength(1);
 
     expect(await fanOut(rows[0]!.id)).toBe(1);
     const [row] = await db
       .select()
       .from(notifications)
-      .where(and(eq(notifications.studentId, w.ravi), eq(notifications.kind, "homework.missing")));
+      .where(and(eq(notifications.studentId, w.ravi), eq(notifications.kind, "homework.checked")));
     expect(row?.link).toBe(`/family/homework/${sa[w.ravi]}`);
     expect(row?.title).toBe("Ravi's homework was not done");
   });
 
-  it("'not done' in the checking list is missing, not checked; a re-save says nothing", async () => {
+  it("'not done' in the checking list is told as not done; a re-save says nothing", async () => {
     const hw = await give("Not done");
     const sa = await saIds(hw.id);
     const save = () =>
@@ -284,19 +283,17 @@ describe("homework.missing", () => {
       });
 
     await save();
-    const missing = await eventsOf("homework.missing", { sourceId: hw.id });
-    expect(missing).toHaveLength(1);
-    expect(missing[0]!.dedupeKey).toBe(`homework.missing:${hw.id}:${sa[w.asha]}:not_done`);
-    expect(missing[0]!.params).toEqual({
+    const told = await eventsOf("homework.checked", { sourceId: hw.id });
+    expect(told).toHaveLength(1);
+    expect(told[0]!.params).toEqual({
       label: `Maths ${RUN}: ${RUN} Not done`,
-      entries: [{ studentId: w.asha, saId: sa[w.asha] }],
+      entries: [
+        { studentId: w.ravi, saId: sa[w.ravi] },
+        { studentId: w.asha, saId: sa[w.asha], notDone: true },
+      ],
     });
-    const checked = await eventsOf("homework.checked", { sourceId: hw.id });
-    expect(checked).toHaveLength(1);
-    expect(checked[0]!.params.entries).toEqual([{ studentId: w.ravi, saId: sa[w.ravi] }]);
 
     await save();
-    expect(await eventsOf("homework.missing", { sourceId: hw.id })).toHaveLength(1);
     expect(await eventsOf("homework.checked", { sourceId: hw.id })).toHaveLength(1);
 
     // Asha did it after all: now she is told it is checked.
@@ -308,7 +305,6 @@ describe("homework.missing", () => {
     const after = await eventsOf("homework.checked", { sourceId: hw.id });
     expect(after).toHaveLength(2);
     expect(after.some((e) => (e.params.entries as { studentId: string }[])[0]!.studentId === w.asha)).toBe(true);
-    expect(await eventsOf("homework.missing", { sourceId: hw.id })).toHaveLength(1);
   });
 });
 

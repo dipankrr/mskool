@@ -35,7 +35,12 @@ export const notificationTextService = {
   async get(scope: DataScope): Promise<NotificationTextSettings> {
     const schoolId = requireSchoolId(scope);
     const [school] = await db
-      .select({ bangla: schools.notificationBanglaDates, off: schools.notificationsOff })
+      .select({
+        bangla: schools.notificationBanglaDates,
+        off: schools.notificationsOff,
+        nightFrom: schools.notificationNightFrom,
+        nightTo: schools.notificationNightTo,
+      })
       .from(schools)
       .where(and(eq(schools.id, schoolId), eq(schools.organizationId, scope.organizationId)));
     if (!school) throw refuse("NOT_FOUND", "That school is not in this organisation.");
@@ -48,6 +53,7 @@ export const notificationTextService = {
 
     return {
       banglaDates: school.bangla,
+      night: { from: school.nightFrom, to: school.nightTo },
       kinds: kindList().map(([kind, def]) => ({
         kind,
         name: def.text.name,
@@ -139,6 +145,17 @@ export const notificationTextService = {
     return OK;
   },
 
+  /** When this branch's phones stay quiet. The same time twice: never. */
+  async setNight(scope: DataScope, input: { from: number; to: number }) {
+    const schoolId = requireSchoolId(scope);
+    await db
+      .update(schools)
+      .set({ notificationNightFrom: input.from, notificationNightTo: input.to })
+      .where(and(eq(schools.id, schoolId), eq(schools.organizationId, scope.organizationId)));
+    forgetSchoolText(schoolId);
+    return OK;
+  },
+
   /** Of these branches, the active ones, by name (the router has checked the caller's right in each). */
   async branches(organizationId: string, schoolIds: readonly string[]) {
     if (!schoolIds.length) return [];
@@ -150,8 +167,8 @@ export const notificationTextService = {
   },
 
   /**
-   * This branch takes another branch's notification text, Bangla dates and
-   * on/off list, replacing its own. The router has checked the caller's right
+   * This branch takes another branch's notification text, Bangla dates, night
+   * hours and on/off list, replacing its own. The router has checked the caller's right
    * in both branches.
    */
   async copyFrom(scope: DataScope, userId: string, fromSchoolId: string) {
@@ -159,7 +176,12 @@ export const notificationTextService = {
     if (fromSchoolId === schoolId) throw refuse("BAD_REQUEST", "Pick another branch.");
     await db.transaction(async (tx) => {
       const [from] = await tx
-        .select({ bangla: schools.notificationBanglaDates, off: schools.notificationsOff })
+        .select({
+          bangla: schools.notificationBanglaDates,
+          off: schools.notificationsOff,
+          nightFrom: schools.notificationNightFrom,
+          nightTo: schools.notificationNightTo,
+        })
         .from(schools)
         .where(and(eq(schools.id, fromSchoolId), eq(schools.organizationId, scope.organizationId)));
       if (!from) throw refuse("NOT_FOUND", "That branch is not in this organisation.");
@@ -185,7 +207,12 @@ export const notificationTextService = {
       }
       await tx
         .update(schools)
-        .set({ notificationBanglaDates: from.bangla, notificationsOff: from.off })
+        .set({
+          notificationBanglaDates: from.bangla,
+          notificationsOff: from.off,
+          notificationNightFrom: from.nightFrom,
+          notificationNightTo: from.nightTo,
+        })
         .where(and(eq(schools.id, schoolId), eq(schools.organizationId, scope.organizationId)));
     });
     forgetSchoolText(schoolId);

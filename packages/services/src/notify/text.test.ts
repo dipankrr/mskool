@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { KINDS, renderKind, type KindDef } from "./kinds";
 import { FMT, fillTemplate, templateProblems, type SchoolText } from "./text";
+import { DEFAULT_NIGHT } from "./time";
 
 /**
  * Notification text as templates (ADR-094): the built-in text, a school's own
@@ -13,7 +14,7 @@ const kinds = Object.entries(KINDS as Record<string, KindDef>);
 const school = (custom: Record<string, { title: string; body: string }>, lang: "en" | "bn" = "en"): SchoolText => ({
   lang,
   custom: new Map(Object.entries(custom)),
-  off: new Set(),
+  off: new Set(), night: DEFAULT_NIGHT,
 });
 
 describe("built-in text", () => {

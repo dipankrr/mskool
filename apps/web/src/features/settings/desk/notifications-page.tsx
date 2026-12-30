@@ -129,6 +129,8 @@ export function NotificationsPage() {
           </div>
         </Card>
 
+        <NightHours key={`${data.night.from}-${data.night.to}`} night={data.night} onSaved={refresh} />
+
         {data.kinds.length === 0 ? <Card className="px-6 py-10 text-center text-muted-foreground">{c.empty}</Card> : null}
 
         {GROUPS.map((g) => {
@@ -155,6 +157,77 @@ export function NotificationsPage() {
 
       {copying && sources.data ? <CopyDialog sources={sources.data} onClose={() => setCopying(false)} onDone={refresh} /> : null}
     </div>
+  );
+}
+
+const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const minutes = (t: string) => {
+  const [h, m] = t.split(":").map(Number);
+  return Number.isInteger(h) && Number.isInteger(m) ? h! * 60 + m! : null;
+};
+
+/** When this branch's phones stay quiet (ADR-129). The same time twice means off. */
+function NightHours({ night, onSaved }: { night: { from: number; to: number }; onSaved: () => Promise<void> }) {
+  const { organizationId, schoolId } = useActiveContext();
+  const save = trpc.notificationText.setNight.useMutation();
+  const on = night.from !== night.to;
+  const [from, setFrom] = useState(clock(night.from));
+  const [to, setTo] = useState(clock(night.to));
+
+  const put = async (next: { from: number; to: number }, said: string) => {
+    if (!schoolId) return;
+    try {
+      await save.mutateAsync({ organizationId, schoolId, ...next });
+      toast.success(said);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      await onSaved();
+    }
+  };
+  // Saved on leaving a field: a time input changes with every key.
+  const leave = () => {
+    const next = { from: minutes(from), to: minutes(to) };
+    if (next.from === null || next.to === null) {
+      setFrom(clock(night.from));
+      setTo(clock(night.to));
+      return;
+    }
+    if (next.from === night.from && next.to === night.to) return;
+    if (next.from === next.to) {
+      toast.error(c.nightSame);
+      setFrom(clock(night.from));
+      setTo(clock(night.to));
+      return;
+    }
+    void put({ from: next.from, to: next.to }, c.nightSaved);
+  };
+
+  return (
+    <Card className="flex flex-wrap items-start gap-3 px-6 py-5">
+      <Switch
+        on={on}
+        label={c.night}
+        onChange={(v) => void put(v ? { from: 22 * 60, to: 7 * 60 } : { from: 0, to: 0 }, v ? c.nightOn : c.nightOff)}
+        disabled={save.isPending}
+      />
+      <div className="-mt-0.5 min-w-[240px] flex-1">
+        <b className="block text-[14px] font-semibold">{c.night}</b>
+        <span className="text-[13px] text-muted-foreground">{on ? c.nightHint : c.nightOffHint}</span>
+      </div>
+      {on ? (
+        <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+          <label className="flex items-center gap-2">
+            {c.nightFrom}
+            <input type="time" className={cn(inputClass, "w-[130px]")} value={from} disabled={save.isPending} onChange={(e) => setFrom(e.target.value)} onBlur={leave} />
+          </label>
+          <label className="flex items-center gap-2">
+            {c.nightTo}
+            <input type="time" className={cn(inputClass, "w-[130px]")} value={to} disabled={save.isPending} onChange={(e) => setTo(e.target.value)} onBlur={leave} />
+          </label>
+        </div>
+      ) : null}
+    </Card>
   );
 }
 

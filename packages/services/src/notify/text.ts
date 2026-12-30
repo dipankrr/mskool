@@ -14,6 +14,8 @@
  * counts and lists. The built-in English text always stays all English.
  */
 
+import type { NightHours } from "./time";
+
 export type TextLang = "en" | "bn";
 
 export type RenderInput = {
@@ -23,6 +25,8 @@ export type RenderInput = {
   count: number;
   /** Every item's label, oldest first. */
   labels: string[];
+  /** The labels of those marked not done (homework results only). */
+  notDone?: string[];
   params: Record<string, unknown>;
 };
 
@@ -31,6 +35,8 @@ export type Fmt = {
   day: (iso: string) => string;
   num: (n: number) => string;
   list: (labels: string[]) => string;
+  /** "3 hours", "30 minutes": how long is left. */
+  left: (minutes: number) => string;
 };
 
 export type TextCase = {
@@ -63,6 +69,8 @@ export type SchoolText = {
   /** `${kind}:${case}` → the school's title and body. */
   custom: Map<string, { title: string; body: string }>;
   off: Set<string>;
+  /** When this school's phones stay quiet. */
+  night: NightHours;
 };
 
 export const TITLE_MAX = 120;
@@ -89,12 +97,20 @@ export const FMT: Record<TextLang, Fmt> = {
     day: dayIn("en"),
     num: (n) => String(n),
     list: (labels) => (labels.length <= 3 ? labels.join(", ") : `${labels.slice(0, 3).join(", ")} and ${labels.length - 3} more`),
+    left: (m) => {
+      const h = Math.round(m / 60);
+      return m >= 90 ? `${h} hours` : m >= 55 ? "1 hour" : `${Math.max(1, Math.round(m))} minutes`;
+    },
   },
   bn: {
     day: dayIn("bn"),
     num: (n) => bnNum.format(n),
     list: (labels) =>
       labels.length <= 3 ? labels.join(", ") : `${labels.slice(0, 3).join(", ")} ও আরও ${bnNum.format(labels.length - 3)}টি`,
+    left: (m) => {
+      const h = Math.round(m / 60);
+      return m >= 90 ? `${bnNum.format(h)} ঘণ্টা` : m >= 55 ? "১ ঘণ্টা" : `${bnNum.format(Math.max(1, Math.round(m)))} মিনিট`;
+    },
   },
 };
 

@@ -4,6 +4,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { EventRow, KindDef, Target } from "./kinds";
 import { permissionHolders } from "./kinds-more";
 import type { RenderInput } from "./text";
+import { HOMEWORK_GAP } from "./gaps";
 import { istDate } from "./time";
 
 /**
@@ -57,6 +58,7 @@ export const THIRD_KINDS = {
     audience: "family",
     // The teacher may move it again straight away; the last date is what they hear.
     delayMs: 2 * MIN,
+    gap: HOMEWORK_GAP,
     targets: async (_ex, ev) =>
       ((ev.params.entries as Entry[] | undefined) ?? []).map((e) => ({
         studentId: e.studentId,

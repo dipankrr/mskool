@@ -3,6 +3,7 @@ import {
   resetNotificationTextInput,
   saveNotificationTextInput,
   setNotificationBanglaDatesInput,
+  setNotificationNightInput,
   setNotificationOnInput,
 } from "@repo/contracts";
 import { deskRemindersService, notificationService, notificationTextService } from "@repo/services";
@@ -102,6 +103,11 @@ export const notificationTextRouter = router({
     .input(setNotificationBanglaDatesInput)
     .output(ok)
     .mutation(({ ctx, input }) => notificationTextService.setBanglaDates(ctx.scope, input.on)),
+
+  setNight: settings()
+    .input(setNotificationNightInput)
+    .output(ok)
+    .mutation(({ ctx, input }) => notificationTextService.setNight(ctx.scope, { from: input.from, to: input.to })),
 
   /** Other branches this person may change settings in, to copy from. */
   copySources: settings()

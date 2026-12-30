@@ -82,7 +82,7 @@ export function ErrorLine({ error }: { error: unknown }) {
 }
 
 /** Saves, then closes; a failure stays in the sheet. */
-function useSave(onClose: () => void) {
+export function useSave(onClose: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const run = async (work: () => Promise<unknown>) => {

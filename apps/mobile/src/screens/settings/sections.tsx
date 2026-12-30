@@ -15,6 +15,7 @@ import { MonthsSheet, ReceiptsSheet } from "../fees/setup";
 import { PrintingSheet } from "../fees/printing-sheet";
 import { LogoSheet } from "./logo-sheet";
 import { HUE, ordinal, type SectionId } from "./look";
+import { NightSheet, nightLabel } from "./night-sheet";
 import { Group, Row, useRun, useSay } from "./parts";
 import { B, ChoiceSheet, DaySheet, Field, Opt, SaveButton, Say, Sheet, StepperSheet, sheetStyles } from "./sheets";
 import { View } from "react-native";
@@ -803,6 +804,7 @@ function NotifSection() {
   const admin = has("school_settings:update");
   const q = trpc.notificationText.get.useQuery(scope, { enabled: ready && admin });
   const setBangla = trpc.notificationText.setBanglaDates.useMutation();
+  const setNight = trpc.notificationText.setNight.useMutation();
   const wa = trpc.parentMessage.get.useQuery(scope, { enabled: ready && admin });
   const setLanguage = trpc.parentMessage.setLanguage.useMutation();
   const notices = trpc.notice.settings.useQuery(scope, { enabled: ready && has("school_settings:read") });
@@ -836,6 +838,27 @@ function NotifSection() {
               onToggle={(on) => run(setBangla.mutateAsync({ ...scope, on }), branch).then(() => utils.notificationText.get.invalidate())}
             />
           ) : null}
+          <Row
+            id="night"
+            kind="sheet"
+            icon="shiftEvening"
+            label="Night hours"
+            sub="Phones don't buzz then"
+            value={q.data ? nightLabel(q.data.night) : null}
+            onPress={
+              q.data
+                ? () =>
+                    d.show(
+                      <NightSheet
+                        night={q.data.night}
+                        line={branch ? `Only for ${branch}` : null}
+                        onSave={(night) => run(setNight.mutateAsync({ ...scope, ...night }), branch).then(() => utils.notificationText.get.invalidate())}
+                        onClose={d.close}
+                      />,
+                    )
+                : undefined
+            }
+          />
           <Row id="wording" kind="web" icon="message" label="Message wording" value="School settings → Notifications" />
         </Group>
       ) : null}

@@ -14,10 +14,10 @@ import { randomUUID } from "node:crypto";
 import { env } from "../env";
 import { refuse } from "../service-error";
 import { expoReceipts, isExpoToken, sendToExpo, type ExpoMessage } from "./expo";
-import { kindDef, renderKind, type EventRow, type KindDef, type NotificationCategory, type NotificationKind, type Target } from "./kinds";
+import { kindDef, renderKind, type EventRow, type KindDef, type NotificationKind, type Target } from "./kinds";
 import { schoolText } from "./school-text";
 import type { SchoolText } from "./text";
-import { pushTimeFor } from "./time";
+import { DEFAULT_NIGHT, pushTimeFor, type NightHours } from "./time";
 
 /**
  * NOTIFICATIONS (plan of record: .kilo/plans/2026-11-09-notifications.md).
@@ -46,6 +46,8 @@ const MAX_ATTEMPTS = 5;
 // Leaves most of the 10-connection pool for the requests the API is serving.
 const EVENT_WORKERS = 4;
 const INSERT_CHUNK = 1000;
+/** How far back a gap between buzzes can reach. */
+const LONGEST_GAP_MS = 30 * 60_000;
 const TICK_LEASE_KEY = "lock:notify-tick";
 const TICK_LEASE_TTL_MS = 90_000;
 
@@ -78,6 +80,29 @@ export type TickSummary = {
 function* chunks<T>(list: T[], size: number): Generator<T[]> {
   for (let i = 0; i < list.length; i += size) yield list.slice(i, i + size);
 }
+
+type Item = { sourceId: string; label: string; link?: string | null; notDone?: boolean };
+
+/** What earlier events put in a grouped row, plus this one's. The same thing again takes its new state. */
+function joinItems(before: Item[], targets: Target[]): Item[] {
+  const items = [...before];
+  for (const t of targets) {
+    if (!t.item) continue;
+    const next: Item = { ...t.item, link: t.link ?? null };
+    const i = items.findIndex((x) => x.sourceId === next.sourceId);
+    if (i < 0) items.push(next);
+    else if (Boolean(items[i]!.notDone) !== Boolean(next.notDone)) items[i] = next;
+  }
+  return items;
+}
+
+const wordsOf = (items: Item[]) => ({
+  labels: items.map((i) => i.label),
+  notDone: items.filter((i) => i.notDone).map((i) => i.label),
+});
+
+const groupLinkOf = (def: KindDef, ev: EventRow, items: Item[]) =>
+  typeof def.groupLink === "function" ? def.groupLink(ev, items) : def.groupLink;
 
 function isUniqueViolation(err: unknown): boolean {
   for (let e: unknown = err, i = 0; e && i < 4; e = (e as { cause?: unknown }).cause, i++) {
@@ -161,12 +186,22 @@ export class NotificationService {
    * recalled; its tap opens a "withdrawn" screen. Never throws.
    */
   async retract(ex: Executor, kind: NotificationKind, sourceId: string): Promise<void> {
+    await this.takeBack(ex, kind, [sourceId]);
+  }
+
+  /** The same for several items of these children (their results, reopened). */
+  async retractFor(ex: Executor, kind: NotificationKind, sourceIds: string[], studentIds: string[]): Promise<void> {
+    if (sourceIds.length && studentIds.length) await this.takeBack(ex, kind, sourceIds, studentIds);
+  }
+
+  private async takeBack(ex: Executor, kind: NotificationKind, sourceIds: string[], studentIds?: string[]): Promise<void> {
     await guarded(ex, `retract ${kind}`, async (sp) => {
       await sp
         .update(notificationEvents)
         .set({ status: "cancelled", processedAt: new Date() })
-        .where(and(eq(notificationEvents.kind, kind), eq(notificationEvents.sourceId, sourceId), eq(notificationEvents.status, "pending")));
+        .where(and(eq(notificationEvents.kind, kind), inArray(notificationEvents.sourceId, sourceIds), eq(notificationEvents.status, "pending")));
 
+      const gone = new Set(sourceIds);
       const def = kindDef(kind)!;
       const rows = await sp
         .select({ n: notifications, firstName: students.firstName })
@@ -175,19 +210,24 @@ export class NotificationService {
         .where(
           and(
             eq(notifications.kind, kind),
-            sql`${notifications.items} @> ${JSON.stringify([{ sourceId }])}::jsonb`,
+            studentIds
+              ? and(
+                  inArray(notifications.studentId, studentIds),
+                  sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${notifications.items}) AS i(x) WHERE i.x->>'sourceId' IN (${sql.join(sourceIds.map((id) => sql`${id}`), sql`, `)}))`,
+                )
+              : sql`${notifications.items} @> ${JSON.stringify([{ sourceId: sourceIds[0] }])}::jsonb`,
           ),
         );
       for (const { n, firstName } of rows) {
-        const items = n.items.filter((i) => i.sourceId !== sourceId);
+        const items = n.items.filter((i) => !gone.has(i.sourceId));
         if (items.length === 0) {
           await sp.delete(notifications).where(eq(notifications.id, n.id));
           continue;
         }
         const own = n.schoolId ? await schoolText(sp, n.schoolId) : null;
-        const text = renderKind(kind, def, { name: firstName ?? "", count: items.length, labels: items.map((i) => i.label), params: {} }, own);
+        const text = renderKind(kind, def, { name: firstName ?? "", count: items.length, ...wordsOf(items), params: {} }, own);
         // Back to one item: the row opens that item again, not the group's list.
-        const link = items.length > 1 && def.groupLink ? def.groupLink : (items[0]?.link ?? n.link);
+        const link = items.length > 1 && typeof def.groupLink === "string" ? def.groupLink : (items[0]?.link ?? n.link);
         await sp
           .update(notifications)
           .set({ items, count: items.length, title: text.title, body: text.body, link })
@@ -364,8 +404,8 @@ export class NotificationService {
   }
 
   private async fanOutFamily(tx: Tx, def: KindDef, ev: EventRow, targets: Target[], own: SchoolText | null): Promise<number> {
-    const byStudent = new Map<string, Target>();
-    for (const t of targets) if (t.studentId && !byStudent.has(t.studentId)) byStudent.set(t.studentId, t);
+    const byStudent = new Map<string, Target[]>();
+    for (const t of targets) if (t.studentId) byStudent.set(t.studentId, [...(byStudent.get(t.studentId) ?? []), t]);
     const studentIds = [...byStudent.keys()];
     if (studentIds.length === 0) return 0;
 
@@ -400,13 +440,13 @@ export class NotificationService {
     const made: Made[] = [];
 
     for (const studentId of reachable) {
-      const t = byStudent.get(studentId)!;
+      const theirs = byStudent.get(studentId)!;
+      const t = theirs[0]!;
       const prev = existingByStudent.get(studentId);
-      const items = [...(prev?.items ?? [])];
-      if (t.item && !items.some((i) => i.sourceId === t.item!.sourceId)) items.push({ ...t.item, link: t.link ?? null });
+      const items = joinItems(def.fresh ? [] : (prev?.items ?? []), theirs);
       const count = t.item ? items.length : (prev?.count ?? 0) + 1;
-      const text = renderKind(ev.kind, def, { name: names.get(studentId) ?? "", count, labels: items.map((i) => i.label), params: ev.params }, own);
-      const link = count > 1 && def.groupLink ? def.groupLink : def.link(ev, t);
+      const text = renderKind(ev.kind, def, { name: names.get(studentId) ?? "", count, ...wordsOf(items), params: ev.params }, own);
+      const link = (count > 1 ? groupLinkOf(def, ev, items) : null) ?? def.link(ev, t);
       if (prev) {
         toUpdate.push({ id: prev.id, count, items, title: text.title, body: text.body, link });
         made.push({ id: prev.id, studentId, title: text.title, body: text.body, link });
@@ -456,7 +496,9 @@ export class NotificationService {
     const buzzed = new Set<string>();
     await this.queuePushes(
       tx,
-      def.category,
+      def,
+      def.pushAt?.(ev, own?.night ?? DEFAULT_NIGHT) ?? null,
+      own?.night ?? DEFAULT_NIGHT,
       def.onePushPerLogin ? pushes.filter((p) => !buzzed.has(p.userId) && buzzed.add(p.userId)) : pushes,
     );
     return made.length;
@@ -478,13 +520,13 @@ export class NotificationService {
     const toInsert: (typeof notifications.$inferInsert)[] = [];
     const toUpdate: { id: string; count: number; items: unknown; title: string; body: string; link: string | null }[] = [];
     for (const userId of userIds) {
-      const t = targets.find((x) => x.userId === userId)!;
+      const theirs = targets.filter((x) => x.userId === userId);
+      const t = theirs[0]!;
       const prev = existingByUser.get(userId);
-      const items = [...(prev?.items ?? [])];
-      if (t.item && !items.some((i) => i.sourceId === t.item!.sourceId)) items.push({ ...t.item, link: t.link ?? null });
+      const items = joinItems(def.fresh ? [] : (prev?.items ?? []), theirs);
       const count = t.item ? items.length : (prev?.count ?? 0) + 1;
-      const text = renderKind(ev.kind, def, { name: "", count, labels: items.map((i) => i.label), params: ev.params }, own);
-      const link = count > 1 && def.groupLink ? def.groupLink : def.link(ev, t);
+      const text = renderKind(ev.kind, def, { name: "", count, ...wordsOf(items), params: ev.params }, own);
+      const link = (count > 1 ? groupLinkOf(def, ev, items) : null) ?? def.link(ev, t);
       if (prev) {
         toUpdate.push({ id: prev.id, count, items, title: text.title, body: text.body, link });
         made.push({ id: prev.id, userId, title: text.title, body: text.body, link });
@@ -514,7 +556,9 @@ export class NotificationService {
     }
     await this.queuePushes(
       tx,
-      def.category,
+      def,
+      def.pushAt?.(ev, own?.night ?? DEFAULT_NIGHT) ?? null,
+      own?.night ?? DEFAULT_NIGHT,
       made.map((m) => ({ notificationId: m.id!, userId: m.userId, studentId: null, title: m.title, body: m.body, link: m.link })),
     );
     return made.length;
@@ -522,14 +566,17 @@ export class NotificationService {
 
   /**
    * One push row per phone. A row still waiting (the grouping delay, quiet
-   * hours) is updated instead, so three homework make one push.
+   * hours, its turn after the last buzz) is updated instead, so three homework
+   * make one push. `notBefore` is a kind that waits (the evening's results).
    */
   private async queuePushes(
     tx: Tx,
-    category: NotificationCategory,
+    { category, push }: KindDef,
+    notBefore: Date | null,
+    night: NightHours,
     rows: { notificationId: string; userId: string; studentId: string | null; title: string; body: string; link: string | null }[],
   ) {
-    if (rows.length === 0) return;
+    if (rows.length === 0 || push === false) return;
     const userIds = [...new Set(rows.map((r) => r.userId))];
     const devices = await tx
       .select({ id: pushDevices.id, userId: pushDevices.userId })
@@ -546,7 +593,8 @@ export class NotificationService {
       .where(and(inArray(pushDeliveries.notificationId, notificationIds), eq(pushDeliveries.status, "pending")));
     const waitingKey = new Map(waiting.map((w) => [`${w.notificationId}:${w.deviceId}`, w.id]));
 
-    const sendAfter = pushTimeFor(new Date());
+    const now = new Date();
+    const sendAfter = pushTimeFor(notBefore && notBefore > now ? notBefore : now, night);
     const inserts: (typeof pushDeliveries.$inferInsert)[] = [];
     for (const r of rows) {
       const data: Record<string, string> = { notificationId: r.notificationId, category };
@@ -574,15 +622,81 @@ export class NotificationService {
     for (const part of chunks(inserts, INSERT_CHUNK)) await tx.insert(pushDeliveries).values(part);
   }
 
+  /**
+   * Pushes that must wait because the same phone buzzed for the same child a
+   * moment ago (ADR-129): the ids to hold and until when. They stay pending, so
+   * whatever comes meanwhile joins them instead of making another buzz. Decided
+   * here, at sending, because ticks never overlap; two events fanned out at the
+   * same moment could not see each other's push.
+   */
+  private async tooSoon(
+    tx: Tx,
+    rows: { id: string; deviceId: string; studentId: string | null; kind: string; category: string; schoolId: string | null }[],
+  ): Promise<Map<string, Date>> {
+    const held = new Map<string, Date>();
+    const gapOf = (r: { kind: string; category: string; deviceId: string; studentId: string | null }) => {
+      const gap = kindDef(r.kind)?.gap;
+      if (!gap) return null;
+      return { ms: gap.minutes * 60_000, key: `${r.deviceId}:${r.studentId ?? ""}:${gap.across === "kind" ? r.kind : r.category}` };
+    };
+    const limited = rows.filter((r) => gapOf(r));
+    if (limited.length === 0) return held;
+    const now = Date.now();
+    const last = new Map<string, number>();
+    const recent = await tx
+      .select({
+        deviceId: pushDeliveries.deviceId,
+        studentId: pushDeliveries.studentId,
+        category: pushDeliveries.category,
+        kind: notifications.kind,
+        sentAt: pushDeliveries.sentAt,
+      })
+      .from(pushDeliveries)
+      .innerJoin(notifications, eq(notifications.id, pushDeliveries.notificationId))
+      .where(
+        and(
+          eq(pushDeliveries.status, "sent"),
+          gt(pushDeliveries.sentAt, new Date(now - LONGEST_GAP_MS)),
+          inArray(pushDeliveries.deviceId, [...new Set(limited.map((r) => r.deviceId))]),
+        ),
+      );
+    for (const r of recent) {
+      const g = gapOf(r);
+      if (g && r.sentAt) last.set(g.key, Math.max(last.get(g.key) ?? 0, r.sentAt.getTime()));
+    }
+    for (const r of limited) {
+      const g = gapOf(r)!;
+      const before = last.get(g.key);
+      if (before !== undefined && now - before < g.ms) {
+        const night = r.schoolId ? (await schoolText(tx, r.schoolId)).night : DEFAULT_NIGHT;
+        const turn = new Date(before + g.ms);
+        held.set(r.id, pushTimeFor(turn, night));
+        // The next one waits behind this one, not beside it.
+        last.set(g.key, turn.getTime());
+      } else {
+        last.set(g.key, now);
+      }
+    }
+    return held;
+  }
+
   /** Sends waiting pushes in batches of 100. Access is checked again here. */
   async sendDuePushes(budgetEnd: number): Promise<{ pushed: number; skipped: number }> {
     const out = { pushed: 0, skipped: 0 };
     while (Date.now() < budgetEnd) {
       const claimed = await db.transaction(async (tx) => {
         const rows = await tx
-          .select({ d: pushDeliveries, token: pushDevices.token, deviceOff: pushDevices.disabledAt, deviceUser: pushDevices.userId })
+          .select({
+            d: pushDeliveries,
+            token: pushDevices.token,
+            deviceOff: pushDevices.disabledAt,
+            deviceUser: pushDevices.userId,
+            kind: notifications.kind,
+            schoolId: notifications.schoolId,
+          })
           .from(pushDeliveries)
           .innerJoin(pushDevices, eq(pushDevices.id, pushDeliveries.deviceId))
+          .innerJoin(notifications, eq(notifications.id, pushDeliveries.notificationId))
           .where(and(eq(pushDeliveries.status, "pending"), lte(pushDeliveries.sendAfter, new Date())))
           .orderBy(pushDeliveries.sendAfter)
           .limit(100)
@@ -607,15 +721,24 @@ export class NotificationService {
         }
         // A phone that moved to another login since the fan-out (registerDevice
         // hands the token over) must not get the old login's push.
-        const go = rows.filter(
+        const able = rows.filter(
           (r) =>
             env.PUSH_ENABLED === "true" &&
             !r.deviceOff &&
             r.deviceUser === r.d.userId &&
             (!r.d.studentId || live.has(`${r.d.userId}:${r.d.studentId}`)),
         );
+        const ableIds = new Set(able.map((r) => r.d.id));
+        const skipIds = rows.filter((r) => !ableIds.has(r.d.id)).map((r) => r.d.id);
+        const held = await this.tooSoon(
+          tx,
+          able.map((r) => ({ id: r.d.id, deviceId: r.d.deviceId, studentId: r.d.studentId, kind: r.kind, category: r.d.category, schoolId: r.schoolId })),
+        );
+        for (const [id, until] of held) {
+          await tx.update(pushDeliveries).set({ sendAfter: until }).where(eq(pushDeliveries.id, id));
+        }
+        const go = able.filter((r) => !held.has(r.d.id));
         const goIds = new Set(go.map((r) => r.d.id));
-        const skipIds = rows.filter((r) => !goIds.has(r.d.id)).map((r) => r.d.id);
         if (skipIds.length) {
           await tx
             .update(pushDeliveries)

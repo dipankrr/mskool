@@ -68,6 +68,7 @@ import {
 } from "drizzle-orm";
 
 import { LEFT_STATUSES, todayInIst } from "./enrollment-status";
+import { homeworkTeachers } from "./homework-teachers";
 import { reaches, visibleTo, wideLevel, wideOf, type HomeworkAccess, type SectionPlace, type TeachingPair } from "./homework-access";
 import { compareRoll, studentWord, validateChoices } from "./homework-rules";
 import { fullName, resolvePortalChild } from "./portal-child";
@@ -770,16 +771,13 @@ export class HomeworkService {
         .filter((r) => studentOf.has(r.studentEnrollmentId))
         .map((r) => ({ studentId: studentOf.get(r.studentEnrollmentId)!, saId: r.id }));
       if (entries.length === 0) return rows.length;
-      // The time is in the key: children with a later close of their own, or
-      // reopened by a moved due date, go missing in a later batch of the same
-      // homework. A rerun is already a no-op because the UPDATE returns nothing.
+      // Told with the day's other results, in the evening (ADR-129).
       await notificationService.emit(ex, {
-        kind: "homework.missing",
+        kind: "homework.checked",
         organizationId: a.organizationId,
         schoolId: a.schoolId,
         sourceId: assignmentId,
-        params: { label: await this.noticeLabel(ex, a), entries },
-        dedupeKey: `homework.missing:${assignmentId}:auto:${now.getTime()}`,
+        params: { label: await this.noticeLabel(ex, a), entries: entries.map((e) => ({ ...e, notDone: true })) },
       });
     }
     return rows.length;
@@ -893,6 +891,8 @@ export class HomeworkService {
           .from(studentEnrollments)
           .where(and(inArray(studentEnrollments.id, open.map((m) => m.enrollmentId)), stillHere()));
         const studentOf = new Map(kids.map((k) => [k.id, k.studentId]));
+        // Reopened work is no longer "not done": it leaves tonight's message.
+        await notificationService.retractFor(tx, "homework.checked", open.map((m) => m.id), kids.map((k) => k.studentId));
         await notificationService.emit(tx, {
           kind: "homework.due_moved",
           organizationId: a.organizationId,
@@ -2126,43 +2126,34 @@ export class HomeworkService {
       const newlyNotDone = rows.filter(
         (r) => r.checkStatus === "not_done" && before.get(r.id)!.checkStatus !== "not_done",
       );
-      if (newlyChecked.length || newlyNotDone.length) {
+      // A result taken back (unticked, or "absent") leaves tonight's message.
+      const takenBack = rows.filter((r) => {
+        const was = before.get(r.id)!;
+        const told = was.status === "checked" && was.checkStatus !== "absent";
+        return told && (r.status !== "checked" || r.checkStatus === "absent");
+      });
+      const changed = [...newlyChecked, ...newlyNotDone, ...takenBack];
+      if (changed.length) {
         const kids = await tx
           .select({ id: studentEnrollments.id, studentId: studentEnrollments.studentId })
           .from(studentEnrollments)
-          .where(
-            inArray(studentEnrollments.id, [
-              ...new Set([...newlyChecked, ...newlyNotDone].map((r) => before.get(r.id)!.studentEnrollmentId)),
-            ]),
-          );
+          .where(inArray(studentEnrollments.id, [...new Set(changed.map((r) => before.get(r.id)!.studentEnrollmentId))]));
         const studentOf = new Map(kids.map((k) => [k.id, k.studentId]));
-        const entry = (r: { id: string }) => ({
-          studentId: studentOf.get(before.get(r.id)!.studentEnrollmentId)!,
-          saId: r.id,
-        });
-        const label = await this.noticeLabel(tx, a);
-        if (newlyChecked.length) {
+        const childOf = (r: { id: string }) => studentOf.get(before.get(r.id)!.studentEnrollmentId)!;
+        const entries = [
+          ...newlyChecked.map((r) => ({ studentId: childOf(r), saId: r.id })),
+          ...newlyNotDone.map((r) => ({ studentId: childOf(r), saId: r.id, notDone: true })),
+        ];
+        if (entries.length) {
           await notificationService.emit(tx, {
             kind: "homework.checked",
             organizationId: a.organizationId,
             schoolId: a.schoolId,
             sourceId: a.id,
-            params: { label, entries: newlyChecked.map(entry) },
+            params: { label: await this.noticeLabel(tx, a), entries },
           });
         }
-        // One event per child: the key keeps a child flipped back and forth
-        // from being told twice about the same homework.
-        await notificationService.emitMany(
-          tx,
-          newlyNotDone.map((r) => ({
-            kind: "homework.missing" as const,
-            organizationId: a.organizationId,
-            schoolId: a.schoolId,
-            sourceId: a.id,
-            params: { label, entries: [entry(r)] },
-            dedupeKey: `homework.missing:${a.id}:${r.id}:not_done`,
-          })),
-        );
+        await notificationService.retractFor(tx, "homework.checked", takenBack.map((r) => r.id), takenBack.map(childOf));
       }
 
       const all = await tx
@@ -2276,6 +2267,7 @@ export class HomeworkService {
         .from(studentEnrollments)
         .where(eq(studentEnrollments.id, row.sa.studentEnrollmentId));
       if (kid) {
+        await notificationService.retractFor(tx, "homework.checked", [saId], [kid.studentId]);
         await notificationService.emit(tx, {
           kind: "homework.redo",
           organizationId: row.a.organizationId,
@@ -2952,23 +2944,21 @@ export class HomeworkService {
     child: { firstName: string; middleName: string | null; lastName: string },
     toClass = false,
   ) {
-    if (!a.createdBy || a.createdBy === actorId) return;
+    const to = ((await homeworkTeachers(tx, [a.id])).get(a.id) ?? []).filter((id) => id !== actorId);
+    if (to.length === 0) return;
     const pair = new URLSearchParams({ id: a.id, sectionId: sa.sectionId, subjectId: a.subjectId });
     const thread = new URLSearchParams({ id: a.id, studentAssignmentId: sa.id });
     const question = toClass ? `/homework/comments?id=${a.id}` : `/homework/thread?${thread.toString()}`;
-    await notificationService.emit(tx, {
-      kind,
-      organizationId: a.organizationId,
-      schoolId: a.schoolId,
-      recipientUserId: a.createdBy,
-      sourceId: a.id,
-      params: {
-        label: await this.noticeLabel(tx, a),
-        childName: fullName(child),
-        saId: sa.id,
-        link: kind === "homework.question" ? question : `/homework/review?${pair.toString()}`,
-      },
-    });
+    const params = {
+      label: await this.noticeLabel(tx, a),
+      childName: fullName(child),
+      saId: sa.id,
+      link: kind === "homework.question" ? question : `/homework/${a.comesBack === "questions" ? "quiz" : "review"}?${pair.toString()}`,
+    };
+    await notificationService.emitMany(
+      tx,
+      to.map((recipientUserId) => ({ kind, organizationId: a.organizationId, schoolId: a.schoolId, recipientUserId, sourceId: a.id, params })),
+    );
   }
 
   // ── Worker hooks (ADR-040) ───────────────────────────────────────────────

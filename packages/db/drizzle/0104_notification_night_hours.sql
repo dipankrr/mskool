@@ -1,0 +1,2 @@
+ALTER TABLE "schools" ADD COLUMN "notification_night_from" smallint DEFAULT 1320 NOT NULL;--> statement-breakpoint
+ALTER TABLE "schools" ADD COLUMN "notification_night_to" smallint DEFAULT 420 NOT NULL;

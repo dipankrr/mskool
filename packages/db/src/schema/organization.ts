@@ -140,6 +140,10 @@ export const schools = pgTable(
     // `notificationsOff` are never sent to this branch.
     notificationBanglaDates: boolean().notNull().default(false),
     notificationsOff: text().array().notNull().default(sql`'{}'::text[]`),
+    // Night hours: no push between these times, as minutes after midnight in
+    // India (ADR-129). The same value twice turns them off.
+    notificationNightFrom: smallint().notNull().default(1320),
+    notificationNightTo: smallint().notNull().default(420),
     // The language staff WhatsApp parents in, "en" or "bn" (ADR-102).
     parentMessageLanguage: varchar({ length: 2 }).notNull().default("en"),
 

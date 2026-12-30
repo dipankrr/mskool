@@ -1,7 +1,8 @@
 import { db } from "@repo/db";
 import { assignments, dailyAttendanceStatus, studentAssignments, studentEnrollments } from "@repo/db/schema";
-import { and, eq } from "drizzle-orm";
-import { istDate } from "./time";
+import { and, eq, inArray } from "drizzle-orm";
+import { HOMEWORK_GAP, type PushGap } from "./gaps";
+import { eveningDate, eveningFor, istDate, type NightHours } from "./time";
 import { MORE_KINDS } from "./kinds-more";
 import { NOTICE_KINDS } from "./kinds-notice";
 import { THIRD_KINDS } from "./kinds-third";
@@ -37,7 +38,7 @@ export type Target = {
   studentId?: string;
   userId?: string;
   /** The item this target's row adds to a grouped row (e.g. a homework). */
-  item?: { sourceId: string; label: string };
+  item?: { sourceId: string; label: string; notDone?: boolean };
   link?: string | null;
 };
 
@@ -58,7 +59,15 @@ export type KindDef = {
   text: KindText;
   /** Where a tap opens. A grouped row with several items opens `groupLink` instead. */
   link: (ev: EventRow, target: Target) => string | null;
-  groupLink?: string;
+  groupLink?: string | ((ev: EventRow, items: { sourceId: string; label: string }[]) => string);
+  /** False: only the list in the app, never a buzz. */
+  push?: false;
+  /** When the push goes out, if not straight away. The inbox row never waits. */
+  pushAt?: (ev: EventRow, night: NightHours) => Date;
+  /** A push too soon after the last one waits its turn; what comes meanwhile joins it. */
+  gap?: PushGap;
+  /** The row holds only what this event names, not what earlier ones added (a reminder). */
+  fresh?: true;
 };
 
 const MIN = 60_000;
@@ -142,6 +151,7 @@ const BASE_KINDS = {
     audience: "family",
     // The teacher's Give toast offers Undo; most undos happen in seconds.
     delayMs: 2 * MIN,
+    gap: HOMEWORK_GAP,
     targets: async (ex, ev) => {
       if (!ev.sourceId) return [];
       const label = str(ev.params.label, "Homework");
@@ -179,25 +189,63 @@ const BASE_KINDS = {
     audience: "family",
     delayMs: 2 * MIN,
     targets: async (_ex, ev) => {
-      const entries = (ev.params.entries as { studentId: string; saId: string }[] | undefined) ?? [];
+      const entries = (ev.params.entries as { studentId: string; saId: string; notDone?: boolean }[] | undefined) ?? [];
       const label = str(ev.params.label, "Homework");
       return entries.map((e) => ({
         studentId: e.studentId,
-        item: { sourceId: e.saId, label },
+        item: { sourceId: e.saId, label, ...(e.notDone ? { notDone: true } : {}) },
         link: `/family/homework/${e.saId}`,
       }));
     },
-    groupKey: (ev) => `homework.checked:${istDate(ev.createdAt)}`,
+    // A result changed or taken back within the two minutes is told as it is now.
+    stillValid: async (ex, _ev, targets) => {
+      const ids = targets.map((t) => t.item?.sourceId).filter((x): x is string => Boolean(x));
+      if (ids.length === 0) return targets;
+      const now = new Map(
+        (
+          await ex
+            .select({ id: studentAssignments.id, status: studentAssignments.status, check: studentAssignments.checkStatus })
+            .from(studentAssignments)
+            .where(inArray(studentAssignments.id, ids))
+        ).map((r) => [r.id, r]),
+      );
+      return targets.filter((t) => {
+        const r = now.get(t.item?.sourceId ?? "");
+        if (!r) return true;
+        const missed = r.status === "missing" || (r.status === "checked" && r.check === "not_done");
+        return t.item?.notDone ? missed : r.status === "checked" && !missed && r.check !== "absent";
+      });
+    },
+    // Nobody has to act on a result, so a day's results are one message in the evening.
+    groupKey: (ev) => `homework.checked:${eveningDate(ev.createdAt)}`,
+    pushAt: (ev, night) => eveningFor(ev.createdAt, night),
+    gap: HOMEWORK_GAP,
     text: {
-      name: "Homework checked",
-      about: "To the family, when the teacher checks a child's homework. Several in a day join one notification.",
-      fills: { ...CHILD, ...HOMEWORK_MANY },
+      name: "Homework results",
+      about: "To the family at 8 pm: the day's homework that was checked, and any that was not done. The app's list shows each one straight away.",
+      fills: { ...CHILD, ...HOMEWORK_MANY, checked: "The titles that were checked", not_done: "The titles that were not done" },
       cases: {
-        one: { when: "One homework", title: "{child}'s homework is checked", body: "{homework}" },
-        many: { when: "Several in a day", title: "{count} homework checked for {child}", body: "{list}" },
+        one: { when: "One, checked", title: "{child}'s homework is checked", body: "{homework}" },
+        many: { when: "Several, all checked", title: "{count} homework checked for {child}", body: "{list}" },
+        not_done: { when: "One, not done", title: "{child}'s homework was not done", body: "{homework}" },
+        mixed: { when: "Several, some not done", title: "{count} homework results for {child}", body: "Checked: {checked}. Not done: {not_done}." },
+        many_not_done: { when: "Several, none done", title: "{count} homework not done by {child}", body: "{list}" },
       },
-      values: ({ name, count, labels }, f) => ({ child: name, count: f.num(count), homework: labels[0] ?? "Homework", list: f.list(labels) }),
-      sample: sampleMany,
+      pick: ({ count, notDone }) => {
+        const missed = notDone?.length ?? 0;
+        if (missed === 0) return count > 1 ? "many" : "one";
+        if (count === 1) return "not_done";
+        return missed >= count ? "many_not_done" : "mixed";
+      },
+      values: ({ name, count, labels, notDone = [] }, f) => ({
+        child: name,
+        count: f.num(count),
+        homework: labels[0] ?? "Homework",
+        list: f.list(labels),
+        checked: f.list(labels.filter((l) => !notDone.includes(l))),
+        not_done: f.list(notDone),
+      }),
+      sample: { ...sampleMany, notDone: ["Map work"] },
     },
     link: (_ev, t) => t.link ?? "/family/homework",
     groupLink: "/family/homework",
@@ -207,6 +255,7 @@ const BASE_KINDS = {
     category: "homework",
     audience: "family",
     delayMs: 2 * MIN,
+    gap: HOMEWORK_GAP,
     text: {
       name: "Homework sent back",
       about: "To the family, when the teacher asks for a homework again.",
@@ -260,16 +309,30 @@ const BASE_KINDS = {
     category: "staff",
     audience: "staff",
     delayMs: 0,
-    groupKey: (ev) => `homework.question:${ev.sourceId}:${istDate(ev.createdAt)}`,
+    // Questions on any of their homework join: a busy evening is one row, and
+    // the phone buzzes for it at most every half hour.
+    targets: async (_ex, ev) =>
+      ev.recipientUserId
+        ? [{ userId: ev.recipientUserId, item: { sourceId: `${ev.sourceId}#${ev.id}`, label: str(ev.params.label, "homework") }, link: str(ev.params.link) || null }]
+        : [],
+    groupKey: (ev) => `homework.question:${istDate(ev.createdAt)}`,
+    gap: { minutes: 30, across: "kind" },
+    groupLink: (_ev, items) => {
+      const ids = new Set(items.map((i) => i.sourceId.split("#")[0]!));
+      return ids.size === 1 ? `/homework/comments?id=${[...ids][0]}` : "/homework";
+    },
     text: {
       name: "Question on homework",
-      about: "To the teacher, when a family asks about a homework. Several in a day join one notification.",
-      fills: { homework: "The homework's title", student: "The student's name", count: "How many" },
+      about: "To the teacher, when a family asks about a homework. Several in a day join one notification, and the phone buzzes at most every 30 minutes.",
+      fills: { homework: "The homework's title", student: "The student's name", count: "How many", list: "The homework titles, up to three and “and N more”" },
       cases: {
         one: { when: "One question", title: "New question on {homework}", body: "{student}'s family wrote to you." },
-        many: { when: "Several in a day", title: "{count} new questions on {homework}", body: "Families wrote to you." },
+        many: { when: "Several on one homework", title: "{count} new questions on {homework}", body: "Families wrote to you." },
+        many_homework: { when: "Several on different homework", title: "{count} new questions on homework", body: "{list}" },
       },
-      values: ({ count, params }, f) => ({
+      pick: ({ count, labels }) => (count <= 1 ? "one" : new Set(labels).size > 1 ? "many_homework" : "many"),
+      values: ({ count, labels, params }, f) => ({
+        list: f.list([...new Set(labels)]),
         homework: str(params.label, "homework"),
         student: str(params.childName, "A student"),
         count: f.num(count),
@@ -282,7 +345,10 @@ const BASE_KINDS = {
   "homework.handed_in": {
     category: "staff",
     audience: "staff",
-    delayMs: 10 * MIN,
+    delayMs: 2 * MIN,
+    // A class of 40 would buzz 40 times: the count at the due time
+    // (homework.due_count) is the buzz, this is only the list in the app.
+    push: false,
     // One item per child, so a child sending again does not count twice.
     targets: async (_ex, ev) =>
       ev.recipientUserId
@@ -296,7 +362,7 @@ const BASE_KINDS = {
     groupKey: (ev) => `homework.handed_in:${ev.sourceId}:${istDate(ev.createdAt)}`,
     text: {
       name: "Homework handed in",
-      about: "To the teacher, 10 minutes after students send work. Several in a day join one notification.",
+      about: "In the teacher's list in the app as students send work or finish a quiz. The phone does not buzz for these.",
       fills: { homework: "The homework's title", student: "The student's name", count: "How many" },
       cases: {
         one: { when: "One student", title: "{count} handed in {homework}", body: "{student} sent their work." },
