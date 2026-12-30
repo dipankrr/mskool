@@ -31,6 +31,7 @@ import {
   wasHereBefore,
   type JoinFacts,
 } from "./fees-maths";
+import { inHalves } from "./in-halves";
 import { refuse } from "./service-error";
 import { notificationService } from "./notify/notification.service";
 import { scopeWhere, type DataScope, type ScopeColumns } from "@repo/authz";
@@ -1335,27 +1336,21 @@ export class FeesBillingService {
         const structure = pickStructure(structures, r.sectionId);
         return structure?.billingStartedAt ? [{ enrollmentId: r.enrollmentId, structureId: structure.id }] : [];
       });
-      const queue: (typeof ready)[] = [];
-      for (let i = 0; i < ready.length; i += BILL_GROUP) queue.push(ready.slice(i, i + BILL_GROUP));
-      for (let group = queue.shift(); group; group = queue.shift()) {
-        try {
-          if (group.length === 1) {
-            await this.billEnrollment(scope, { enrollmentId: group[0]!.enrollmentId }, actorId);
-            continue;
+      await inHalves(
+        ready,
+        BILL_GROUP,
+        async (group) => {
+          const [first] = group;
+          if (group.length === 1 && first) {
+            await this.billEnrollment(scope, { enrollmentId: first.enrollmentId }, actorId);
+            return;
           }
-          const now = group;
           await moneySave("bill new students", schoolId, (tx, touch) =>
-            this.billTogether(tx, touch, scope, at, now, actorId),
+            this.billTogether(tx, touch, scope, at, group, actorId),
           );
-        } catch (error) {
-          if (group.length === 1) {
-            console.error("[fees] automatic billing skipped:", error);
-            continue;
-          }
-          const half = Math.ceil(group.length / 2);
-          queue.unshift(group.slice(0, half), group.slice(half));
-        }
-      }
+        },
+        (_, error) => console.error("[fees] automatic billing skipped:", error),
+      );
     } catch (error) {
       console.error("[fees] automatic billing skipped:", error);
     }

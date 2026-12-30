@@ -771,6 +771,72 @@ export class EnrollmentService {
   }
 
   /**
+   * New roll numbers for several children of one section (ADR-125), judged by how
+   * the section ends up: two children can swap, and a whole class can move down by
+   * one. Whoever still shares a number at the end keeps their old one and gets the
+   * reason, by enrollment; everybody else is saved.
+   */
+  async setRollNumbers(
+    scope: DataScope,
+    sectionId: string,
+    rows: { enrollmentId: string; rollNumber: string | null }[],
+  ): Promise<Map<string, string>> {
+    const refused = new Map<string, string>();
+    if (rows.length === 0) return refused;
+    await db.transaction(async (tx) => {
+      await tx.select({ id: sections.id }).from(sections).where(eq(sections.id, sectionId)).for("update");
+      const inSection = await tx
+        .select({
+          id: studentEnrollments.id,
+          roll: studentEnrollments.rollNumber,
+          status: studentEnrollments.enrollmentStatus,
+          firstName: students.firstName,
+          lastName: students.lastName,
+        })
+        .from(studentEnrollments)
+        .innerJoin(students, eq(students.id, studentEnrollments.studentId))
+        .where(and(eq(studentEnrollments.sectionId, sectionId), scopeWhere(scope, ENROLLMENT_SCOPE_COLUMNS)));
+      const key = (roll: string | null) => roll?.trim().toLowerCase() ?? "";
+      const wanted = new Map(rows.map((r) => [r.enrollmentId, r.rollNumber?.trim() || null]));
+      const here = new Set(inSection.map((e) => e.id));
+      for (const id of wanted.keys()) if (!here.has(id)) refused.set(id, "Not in this section any more.");
+
+      const enrolled = inSection.filter((e) => (ENROLLED_STATUSES as readonly string[]).includes(e.status));
+      // Refusing one child gives them their old number back, which can meet
+      // another child's new one: look again until nobody is refused.
+      for (let again = true; again; ) {
+        again = false;
+        const holders = new Map<string, (typeof enrolled)[number]>();
+        const changing = (id: string) => wanted.has(id) && !refused.has(id);
+        // Those who keep their number come first: it is theirs.
+        for (const e of [...enrolled].sort((x, y) => Number(changing(x.id)) - Number(changing(y.id)))) {
+          const roll = changing(e.id) ? wanted.get(e.id)! : e.roll;
+          const k = key(roll);
+          if (!k) continue;
+          const holder = holders.get(k);
+          if (!holder) {
+            holders.set(k, e);
+          } else if (changing(e.id)) {
+            refused.set(
+              e.id,
+              `Roll number ${roll} is already used by ${holder.firstName} ${holder.lastName} in this section. Choose another number.`,
+            );
+            again = true;
+          }
+        }
+      }
+      await Promise.all(
+        [...wanted]
+          .filter(([id]) => !refused.has(id))
+          .map(([id, rollNumber]) =>
+            tx.update(studentEnrollments).set({ rollNumber }).where(eq(studentEnrollments.id, id)),
+          ),
+      );
+    });
+    return refused;
+  }
+
+  /**
    * FIRST section assignment — allowed only while `sectionId` is still NULL.
    * Sets the section and moves the status to `studying` in one
    * transaction, verifying the section through the caller's scope and against

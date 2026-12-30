@@ -2,12 +2,14 @@ import { requireSchoolId } from "./academic.service";
 import { admissionService, type AdmitItem } from "./admission.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { enrollmentService } from "./enrollment.service";
+import { feesBillingService } from "./fees-billing.service";
 import { guardianService } from "./guardian.service";
+import { inHalves } from "./in-halves";
 import { refuse, ServiceRefusal } from "./service-error";
 import { buildTemplate, readFile } from "./student-draft-excel";
 import { storageService } from "./storage.service";
 import { studentService } from "./student.service";
-import type { DataScope } from "@repo/authz";
+import { invalidateUserAuthCache, type DataScope } from "@repo/authz";
 import type {
   DraftApplyInput,
   DraftBoard,
@@ -33,6 +35,7 @@ import {
   readPhone,
   readRelation,
   readRow,
+  readYesNo,
   sameChildKey,
   showDate,
   splitName,
@@ -49,6 +52,7 @@ import {
   sections,
   studentDraftRows,
   studentEnrollments,
+  studentFeeAssignments,
   studentGuardians,
   studentPhotos,
   students,
@@ -102,6 +106,117 @@ function admitItemOf(key: string, read: ReadRow, sectionId: string): AdmitItem {
           canAccessPortal: true,
         }
       : null,
+  };
+}
+
+/** Saved students corrected in one save. */
+const EDIT_GROUP = 50;
+/** Families whose phone changes, side by side; the pool is 10, so leave room for the rest. */
+const FAMILIES_AT_ONCE = 4;
+const GUARDIAN_CELLS = ["guardianName", "phone", "whatsappPhone", "relation"] as const;
+
+/** A saved sheet's changed cells as a student correction. Refuses what can't be read. */
+function studentPatchOf(v: DraftValues): UpdateStudentInput {
+  const patch: UpdateStudentInput = {};
+  const has = (k: DraftFieldKey) => Object.prototype.hasOwnProperty.call(v, k);
+  const text = (k: DraftFieldKey) => (v[k] ?? "").trim();
+  const bad = (msg: string) => {
+    throw refuse("BAD_REQUEST", msg);
+  };
+  if (has("name")) {
+    const n = splitName(text("name"));
+    if (!n.firstName || !n.lastName) bad("Write a first and a last name.");
+    patch.firstName = n.firstName;
+    patch.middleName = n.middleName;
+    patch.lastName = n.lastName!;
+  }
+  if (has("dateOfBirth")) {
+    const d = readDate(text("dateOfBirth"));
+    if (!d) bad(`Birth date "${text("dateOfBirth")}" isn't a date.`);
+    patch.dateOfBirth = d!;
+  }
+  if (has("gender")) {
+    const g = readGender(text("gender"));
+    if (!g) bad("Gender: use Boy or Girl.");
+    patch.gender = g!;
+  }
+  if (has("admissionDate")) {
+    const raw = text("admissionDate");
+    const d = raw ? readDate(raw) : null;
+    if (raw && !d) bad(`Admission date "${raw}" isn't a date.`);
+    patch.admissionDate = d ?? undefined;
+  }
+  if (has("bloodGroup")) {
+    const raw = text("bloodGroup");
+    const b = raw ? readBloodGroup(raw) : null;
+    if (raw && !b) bad(`Blood group "${raw}" isn't one we know.`);
+    patch.bloodGroup = b;
+  }
+  if (has("emergencyContactPhone")) {
+    const raw = text("emergencyContactPhone");
+    const p = raw ? readPhone(raw) : null;
+    if (raw && !p) bad("Emergency phone isn't 10 digits.");
+    patch.emergencyContactPhone = p;
+  }
+  const plain: [DraftFieldKey, keyof UpdateStudentInput][] = [
+    ["address", "addressLine1"],
+    ["religion", "religion"],
+    ["category", "category"],
+    ["motherTongue", "motherTongue"],
+    ["aadhaarNumber", "aadhaarNumber"],
+    ["email", "email"],
+    ["city", "city"],
+    ["state", "state"],
+    ["pincode", "pincode"],
+    ["medicalConditions", "medicalConditions"],
+    ["emergencyContactName", "emergencyContactName"],
+  ];
+  for (const [k, col] of plain) {
+    if (has(k)) (patch as Record<string, string | null>)[col] = text(k) || null;
+  }
+  return patch;
+}
+
+/** The sheet's guardian cells, read. A cell left alone is undefined. */
+function guardianCellsOf(v: DraftValues) {
+  const phoneRaw = v.phone?.trim();
+  const phone = phoneRaw ? readPhone(phoneRaw) : null;
+  if (phoneRaw && !phone) throw refuse("BAD_REQUEST", "Phone isn't 10 digits.");
+  // A cleared WhatsApp cell means WhatsApp is back on the phone (null).
+  const whatsappRaw = v.whatsappPhone?.trim();
+  const whatsapp = whatsappRaw ? readPhone(whatsappRaw) : null;
+  if (whatsappRaw && !whatsapp) throw refuse("BAD_REQUEST", "WhatsApp isn't 10 digits.");
+  const relationRaw = v.relation?.trim();
+  const relation = relationRaw ? readRelation(relationRaw) : null;
+  if (relationRaw && !relation) throw refuse("BAD_REQUEST", "Relation isn't one we know.");
+  const nameRaw = v.guardianName?.trim();
+  const name = nameRaw ? splitName(nameRaw) : null;
+  return {
+    name: name
+      ? {
+          firstName: name.middleName ? `${name.firstName} ${name.middleName}` : name.firstName,
+          lastName: name.lastName,
+        }
+      : null,
+    phone,
+    whatsapp: whatsappRaw === undefined ? undefined : whatsapp,
+    relation,
+  };
+}
+
+/** A guardian for a child who has none, from the sheet's cells. */
+function newGuardianOf(cells: ReturnType<typeof guardianCellsOf>) {
+  if (!cells.name || !cells.phone) {
+    throw refuse("BAD_REQUEST", "A new guardian needs a name and a phone.");
+  }
+  return {
+    ...cells.name,
+    relation: cells.relation ?? ("father" as const),
+    phone: cells.phone,
+    whatsappPhone: cells.whatsapp ?? null,
+    isPrimary: true,
+    isEmergencyContact: true,
+    canAccessPortal: true,
   };
 }
 
@@ -865,88 +980,80 @@ export class StudentDraftService {
       : [];
     const enrollmentOf = new Map(enrolled.map((e) => [e.studentId, e.enrollmentId]));
 
+    // A student stops at the first thing that can't be saved, as before; what was
+    // saved for them earlier stays, and everybody else goes on (ADR-125).
+    const stopped = new Set<string>();
+    const stop = (studentId: string, message: string) => {
+      stopped.add(studentId);
+      out.failed.push({ studentId, key: null, message });
+    };
+    const has = (v: DraftValues, k: DraftFieldKey) => Object.prototype.hasOwnProperty.call(v, k);
+    const going = () => changes.filter((c) => !stopped.has(c.studentId));
+
+    const patches: { studentId: string; patch: UpdateStudentInput }[] = [];
     for (const change of changes) {
-      const enrollmentId = enrollmentOf.get(change.studentId);
-      if (!enrollmentId) {
-        out.failed.push({ studentId: change.studentId, key: null, message: "Not in this section any more." });
+      if (!enrollmentOf.has(change.studentId)) {
+        stop(change.studentId, "Not in this section any more.");
         continue;
       }
       try {
-        const v = change.values as DraftValues;
-        const patch: UpdateStudentInput = {};
-        const has = (k: DraftFieldKey) => Object.prototype.hasOwnProperty.call(v, k);
-        const text = (k: DraftFieldKey) => (v[k] ?? "").trim();
-        const bad = (msg: string) => {
-          throw refuse("BAD_REQUEST", msg);
-        };
-        if (has("name")) {
-          const n = splitName(text("name"));
-          if (!n.firstName || !n.lastName) bad("Write a first and a last name.");
-          patch.firstName = n.firstName;
-          patch.middleName = n.middleName;
-          patch.lastName = n.lastName!;
-        }
-        if (has("dateOfBirth")) {
-          const d = readDate(text("dateOfBirth"));
-          if (!d) bad(`Birth date "${text("dateOfBirth")}" isn't a date.`);
-          patch.dateOfBirth = d!;
-        }
-        if (has("gender")) {
-          const g = readGender(text("gender"));
-          if (!g) bad("Gender: use Boy or Girl.");
-          patch.gender = g!;
-        }
-        if (has("admissionDate")) {
-          const raw = text("admissionDate");
-          const d = raw ? readDate(raw) : null;
-          if (raw && !d) bad(`Admission date "${raw}" isn't a date.`);
-          patch.admissionDate = d ?? undefined;
-        }
-        if (has("bloodGroup")) {
-          const raw = text("bloodGroup");
-          const b = raw ? readBloodGroup(raw) : null;
-          if (raw && !b) bad(`Blood group "${raw}" isn't one we know.`);
-          patch.bloodGroup = b;
-        }
-        if (has("emergencyContactPhone")) {
-          const raw = text("emergencyContactPhone");
-          const p = raw ? readPhone(raw) : null;
-          if (raw && !p) bad("Emergency phone isn't 10 digits.");
-          patch.emergencyContactPhone = p;
-        }
-        const plain: [DraftFieldKey, keyof UpdateStudentInput][] = [
-          ["address", "addressLine1"],
-          ["religion", "religion"],
-          ["category", "category"],
-          ["motherTongue", "motherTongue"],
-          ["aadhaarNumber", "aadhaarNumber"],
-          ["email", "email"],
-          ["city", "city"],
-          ["state", "state"],
-          ["pincode", "pincode"],
-          ["medicalConditions", "medicalConditions"],
-          ["emergencyContactName", "emergencyContactName"],
-        ];
-        for (const [k, col] of plain) {
-          if (has(k)) (patch as Record<string, string | null>)[col] = text(k) || null;
-        }
-        if (Object.keys(patch).length > 0) {
-          const updated = await studentService.updateStudent(scope, change.studentId, patch);
-          if (!updated) bad("Student not found.");
-        }
-        if (has("rollNumber")) {
-          await enrollmentService.updateEnrollment(scope, enrollmentId, {
-            rollNumber: text("rollNumber") || null,
-          });
-        }
-        if (has("guardianName") || has("phone") || has("whatsappPhone") || has("relation")) {
-          await this.writeGuardian(scope, actorUserId, change.studentId, v);
-        }
-        out.updated += 1;
+        const patch = studentPatchOf(change.values as DraftValues);
+        if (Object.keys(patch).length > 0) patches.push({ studentId: change.studentId, patch });
       } catch (error) {
-        out.failed.push({ studentId: change.studentId, key: null, message: sayWhy(error) });
+        stop(change.studentId, sayWhy(error));
       }
     }
+    await inHalves(
+      patches,
+      EDIT_GROUP,
+      (group) => studentService.updateStudents(scope, group),
+      (p, error) => stop(p.studentId, sayWhy(error)),
+    );
+
+    const rolls = going().filter((c) => has(c.values as DraftValues, "rollNumber"));
+    if (rolls.length > 0) {
+      try {
+        const refused = await enrollmentService.setRollNumbers(
+          scope,
+          input.sectionId,
+          rolls.map((c) => ({
+            enrollmentId: enrollmentOf.get(c.studentId)!,
+            rollNumber: ((c.values as DraftValues).rollNumber ?? "").trim() || null,
+          })),
+        );
+        for (const c of rolls) {
+          const message = refused.get(enrollmentOf.get(c.studentId)!);
+          if (message) stop(c.studentId, message);
+        }
+      } catch (error) {
+        for (const c of rolls) stop(c.studentId, sayWhy(error));
+      }
+    }
+
+    await this.writeNewAdmissions(
+      scope,
+      input.academicYearId,
+      going()
+        .filter((c) => has(c.values as DraftValues, "isNewAdmission"))
+        .map((c) => ({
+          studentId: c.studentId,
+          enrollmentId: enrollmentOf.get(c.studentId)!,
+          raw: ((c.values as DraftValues).isNewAdmission ?? "").trim(),
+        })),
+      stop,
+    );
+
+    await this.writeGuardians(
+      scope,
+      actorUserId,
+      going()
+        .filter((c) => GUARDIAN_CELLS.some((k) => has(c.values as DraftValues, k)))
+        .map((c) => ({ studentId: c.studentId, values: c.values as DraftValues })),
+      stop,
+    );
+    out.updated = changes.length - stopped.size;
+    const place = new Map(changes.map((c, i) => [c.studentId, i]));
+    out.failed.sort((a, b) => place.get(a.studentId!)! - place.get(b.studentId!)!);
 
     const items: AdmitItem[] = [];
     for (const row of input.added ?? []) {
@@ -974,66 +1081,187 @@ export class StudentDraftService {
     return out;
   }
 
-  /** The sheet's guardian cells: corrects the primary guardian, or adds one. */
-  private async writeGuardian(scope: DataScope, actorUserId: string, studentId: string, v: DraftValues) {
-    const [current] = await db
-      .select({
-        guardianId: guardians.id,
-        firstName: guardians.firstName,
-        lastName: guardians.lastName,
-        phone: guardians.phone,
-        relation: studentGuardians.relation,
-      })
-      .from(studentGuardians)
-      .innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
-      .where(and(eq(studentGuardians.studentId, studentId), isNull(studentGuardians.endedOn)))
-      .orderBy(sql`${studentGuardians.isPrimary} desc`)
-      .limit(1);
-
-    const nameRaw = v.guardianName !== undefined ? v.guardianName.trim() : null;
-    const phoneRaw = v.phone !== undefined ? v.phone.trim() : null;
-    const phone = phoneRaw ? readPhone(phoneRaw) : null;
-    if (phoneRaw && !phone) throw refuse("BAD_REQUEST", "Phone isn't 10 digits.");
-    // A cleared WhatsApp cell means WhatsApp is back on the phone (null).
-    const whatsappRaw = v.whatsappPhone !== undefined ? v.whatsappPhone.trim() : undefined;
-    const whatsapp = whatsappRaw ? readPhone(whatsappRaw) : null;
-    if (whatsappRaw && !whatsapp) throw refuse("BAD_REQUEST", "WhatsApp isn't 10 digits.");
-    const relation = v.relation !== undefined && v.relation.trim() ? readRelation(v.relation) : null;
-    if (v.relation !== undefined && v.relation.trim() && !relation) {
-      throw refuse("BAD_REQUEST", "Relation isn't one we know.");
+  /**
+   * The sheet's New admission cells. Not billed yet: the answer is stored for when
+   * they are. Billed already: it decides their fees, so it goes through the fee
+   * page's own change, student by student.
+   */
+  private async writeNewAdmissions(
+    scope: DataScope,
+    academicYearId: string,
+    rows: { studentId: string; enrollmentId: string; raw: string }[],
+    stop: (studentId: string, message: string) => void,
+  ) {
+    if (rows.length === 0) return;
+    const billed = await db
+      .select({ id: studentFeeAssignments.id, studentId: studentFeeAssignments.studentId })
+      .from(studentFeeAssignments)
+      .where(
+        and(
+          eq(studentFeeAssignments.academicYearId, academicYearId),
+          inArray(studentFeeAssignments.studentId, rows.map((r) => r.studentId)),
+        ),
+      );
+    const billedOf = new Map(billed.map((b) => [b.studentId, b.id]));
+    const plain = new Map<boolean | null, string[]>();
+    for (const row of rows) {
+      const isNew = row.raw ? readYesNo(row.raw) : null;
+      if (row.raw && isNew === null) {
+        stop(row.studentId, `New admission "${row.raw}": use Yes or No.`);
+        continue;
+      }
+      const assignmentId = billedOf.get(row.studentId);
+      if (!assignmentId) {
+        plain.set(isNew, [...(plain.get(isNew) ?? []), row.enrollmentId]);
+        continue;
+      }
+      if (isNew === null) {
+        stop(row.studentId, "New admission: this student is billed already, so choose Yes or No.");
+        continue;
+      }
+      try {
+        await feesBillingService.setNewStudent(scope, assignmentId, isNew);
+      } catch (error) {
+        stop(row.studentId, sayWhy(error));
+      }
     }
-    const name = nameRaw ? splitName(nameRaw) : null;
+    for (const [isNewAdmission, ids] of plain) {
+      await db.update(studentEnrollments).set({ isNewAdmission }).where(inArray(studentEnrollments.id, ids));
+    }
+  }
 
-    if (current) {
-      await guardianService.updateGuardian(scope, actorUserId, {
-        studentId,
-        guardianId: current.guardianId,
-        ...(name
-          ? {
-              firstName: name.middleName ? `${name.firstName} ${name.middleName}` : name.firstName,
-              lastName: name.lastName,
+  /**
+   * The sheet's guardian cells: corrects the primary guardian, or adds one.
+   * Corrections that keep the phone, and guardians for children who never had
+   * one, are saved in groups. A changed phone moves the family's sign-in, so it
+   * goes through `updateGuardian`, a few families at a time.
+   */
+  private async writeGuardians(
+    scope: DataScope,
+    actorUserId: string,
+    rows: { studentId: string; values: DraftValues }[],
+    stop: (studentId: string, message: string) => void,
+  ) {
+    if (rows.length === 0) return;
+    const ids = rows.map((r) => r.studentId);
+    const [links, kids] = await Promise.all([
+      db
+        .select({
+          relationId: studentGuardians.id,
+          studentId: studentGuardians.studentId,
+          guardianId: guardians.id,
+          phone: guardians.phone,
+          isPrimary: studentGuardians.isPrimary,
+          endedOn: studentGuardians.endedOn,
+        })
+        .from(studentGuardians)
+        .innerJoin(guardians, eq(guardians.id, studentGuardians.guardianId))
+        .where(inArray(studentGuardians.studentId, ids)),
+      db
+        .select({ id: students.id, firstName: students.firstName, lastName: students.lastName, status: students.status })
+        .from(students)
+        .where(inArray(students.id, ids)),
+    ]);
+    const currentOf = new Map<string, (typeof links)[number]>();
+    for (const l of links) {
+      if (l.endedOn) continue;
+      const had = currentOf.get(l.studentId);
+      if (!had || (l.isPrimary && !had.isPrimary)) currentOf.set(l.studentId, l);
+    }
+    const everHad = new Set(links.map((l) => l.studentId));
+    const kidOf = new Map(kids.map((k) => [k.id, k]));
+
+    type Cells = ReturnType<typeof guardianCellsOf>;
+    const same: { studentId: string; current: (typeof links)[number]; cells: Cells }[] = [];
+    const first: { studentId: string; cells: Cells }[] = [];
+    // A guardian whose phone changes for one child: all their children's edits go
+    // the one-child way, in the sheet's order; different families side by side.
+    const moving = new Set(
+      rows.flatMap(({ studentId, values }) => {
+        const current = currentOf.get(studentId);
+        const phone = readPhone(values.phone ?? "");
+        return current && phone && phone !== current.phone ? [current.guardianId] : [];
+      }),
+    );
+    const alone = new Map<string, { studentId: string; cells: Cells }[]>();
+    for (const row of rows) {
+      try {
+        const cells = guardianCellsOf(row.values);
+        const current = currentOf.get(row.studentId);
+        const one = { studentId: row.studentId, cells };
+        if (current && !moving.has(current.guardianId)) {
+          same.push({ ...one, current });
+        } else if (!current && !everHad.has(row.studentId) && kidOf.get(row.studentId)?.status === "active") {
+          newGuardianOf(cells);
+          first.push(one);
+        } else {
+          const key = current?.guardianId ?? cells.phone ?? row.studentId;
+          alone.set(key, [...(alone.get(key) ?? []), one]);
+        }
+      } catch (error) {
+        stop(row.studentId, sayWhy(error));
+      }
+    }
+
+    await inHalves(
+      same,
+      EDIT_GROUP,
+      (group) =>
+        guardianService.correctMany(
+          group.map(({ current, cells }) => ({
+            relationId: current.relationId,
+            guardianId: current.guardianId,
+            phone: current.phone,
+            ...(cells.name ?? {}),
+            ...(cells.whatsapp !== undefined ? { whatsappPhone: cells.whatsapp } : {}),
+            ...(cells.relation ? { relation: cells.relation } : {}),
+          })),
+        ),
+      (r, error) => stop(r.studentId, sayWhy(error)),
+    );
+    await inHalves(
+      first,
+      EDIT_GROUP,
+      async (group) => {
+        const logins = await db.transaction((tx) =>
+          guardianService.addFirstGuardians(
+            tx,
+            scope,
+            actorUserId,
+            group.map((g) => ({ student: kidOf.get(g.studentId)!, guardian: newGuardianOf(g.cells) })),
+          ),
+        );
+        await Promise.all(logins.map((id) => invalidateUserAuthCache(id)));
+      },
+      // Something is there already (an old sign-in link): the one-child way copes.
+      (r) => alone.set(r.studentId, [r]),
+    );
+
+    const families = [...alone.values()];
+    const worker = async () => {
+      for (let family = families.shift(); family; family = families.shift()) {
+        for (const { studentId, cells } of family) {
+          try {
+            const current = currentOf.get(studentId);
+            if (current) {
+              await guardianService.updateGuardian(scope, actorUserId, {
+                studentId,
+                guardianId: current.guardianId,
+                ...(cells.name ?? {}),
+                ...(cells.phone ? { phone: cells.phone } : {}),
+                ...(cells.whatsapp !== undefined ? { whatsappPhone: cells.whatsapp } : {}),
+                ...(cells.relation ? { relation: cells.relation } : {}),
+              });
+            } else {
+              await guardianService.addGuardian(scope, actorUserId, { studentId, ...newGuardianOf(cells) });
             }
-          : {}),
-        ...(phone ? { phone } : {}),
-        ...(whatsappRaw !== undefined ? { whatsappPhone: whatsapp } : {}),
-        ...(relation ? { relation } : {}),
-      });
-      return;
-    }
-    if (!name || !phone) {
-      throw refuse("BAD_REQUEST", "A new guardian needs a name and a phone.");
-    }
-    await guardianService.addGuardian(scope, actorUserId, {
-      studentId,
-      firstName: name.middleName ? `${name.firstName} ${name.middleName}` : name.firstName,
-      lastName: name.lastName,
-      relation: relation ?? "father",
-      phone,
-      whatsappPhone: whatsapp,
-      isPrimary: true,
-      isEmergencyContact: true,
-      canAccessPortal: true,
-    });
+          } catch (error) {
+            stop(studentId, sayWhy(error));
+          }
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(FAMILIES_AT_ONCE, families.length) }, worker));
   }
 }
 

@@ -557,6 +557,23 @@ export class StudentService {
     return student ?? null;
   }
 
+  /** `updateStudent` for several students in one save (ADR-125): all of them or none. */
+  async updateStudents(scope: DataScope, rows: { studentId: string; patch: UpdateStudentInput }[]) {
+    for (const row of rows) assertStudentDates(row.patch);
+    await db.transaction(async (tx) => {
+      const done = await Promise.all(
+        rows.map((row) =>
+          tx
+            .update(students)
+            .set(row.patch)
+            .where(and(eq(students.id, row.studentId), scopeWhere(atSchoolLevel(scope), STUDENT_SCOPE_COLUMNS)))
+            .returning({ id: students.id }),
+        ),
+      );
+      if (done.some((d) => d.length === 0)) throw refuse("NOT_FOUND", "Student not found.");
+    });
+  }
+
   /**
    * The registry's soft delete (hard rule 2): the student becomes `inactive`,
    * and every enrollment, fee row, and result keeps pointing at her. An open

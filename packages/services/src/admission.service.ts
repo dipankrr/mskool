@@ -7,6 +7,7 @@ import {
 import { clampToSession, enrollmentService } from "./enrollment.service";
 import { feesBillingService } from "./fees-billing.service";
 import { guardianService } from "./guardian.service";
+import { inHalves } from "./in-halves";
 import { refuse } from "./service-error";
 import { assertStudentDates, studentService } from "./student.service";
 import { invalidateUserAuthCache, type DataScope } from "@repo/authz";
@@ -402,26 +403,18 @@ export class AdmissionService {
     const typed = new Set(items.map((i) => i.student.admissionNumber?.trim() ?? "").filter(Boolean));
     const enrolled: string[] = [];
 
-    const queue: AdmitItem[][] = [];
-    for (let i = 0; i < items.length; i += ADMIT_GROUP) queue.push(items.slice(i, i + ADMIT_GROUP));
-    for (let group = queue.shift(); group; group = queue.shift()) {
-      const now = group;
-      try {
-        const done = await db.transaction((tx) => this.admitTogether(tx, scope, actorUserId, at, now, typed, claim));
-        for (const s of done.saved) saved.push(s);
+    await inHalves(
+      items,
+      ADMIT_GROUP,
+      async (group) => {
+        const done = await db.transaction((tx) => this.admitTogether(tx, scope, actorUserId, at, group, typed, claim));
+        saved.push(...done.saved);
         gone.push(...done.gone);
         enrolled.push(...done.enrollmentIds);
         await Promise.all(done.logins.map((id) => invalidateUserAuthCache(id)));
-      } catch (error) {
-        if (group.length === 1) {
-          failed.push({ key: group[0]!.key, error });
-          continue;
-        }
-        // In front, so the sheet's order (and a family's) is kept.
-        const half = Math.ceil(group.length / 2);
-        queue.unshift(group.slice(0, half), group.slice(half));
-      }
-    }
+      },
+      (item, error) => failed.push({ key: item.key, error }),
+    );
     await feesBillingService.billManyIfReady(scope, at, enrolled, actorUserId);
     return { saved, failed, gone };
   }

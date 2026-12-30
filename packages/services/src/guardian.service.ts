@@ -505,6 +505,43 @@ export class GuardianService {
   }
 
   /**
+   * `updateGuardian` for several children in one save (ADR-125), for corrections
+   * that leave the phone alone: name, WhatsApp, relation. A new phone moves logins
+   * and goes through `updateGuardian`. In the order given: the last word on a
+   * parent two children share is the one kept.
+   */
+  async correctMany(
+    rows: {
+      relationId: string;
+      guardianId: string;
+      phone: string;
+      firstName?: string;
+      lastName?: string | null;
+      whatsappPhone?: string | null;
+      relation?: UpdateGuardianData["relation"];
+    }[],
+  ) {
+    await db.transaction(async (tx) => {
+      const writes: PromiseLike<unknown>[] = [];
+      for (const r of rows) {
+        const patch: Partial<typeof guardians.$inferInsert> = {};
+        if (r.firstName !== undefined) patch.firstName = r.firstName;
+        if (r.lastName !== undefined) patch.lastName = r.lastName;
+        if (r.whatsappPhone !== undefined) patch.whatsappPhone = ownWhatsapp(r.whatsappPhone, r.phone);
+        if (Object.keys(patch).length > 0) {
+          writes.push(tx.update(guardians).set(patch).where(eq(guardians.id, r.guardianId)));
+        }
+        if (r.relation !== undefined) {
+          writes.push(
+            tx.update(studentGuardians).set({ relation: r.relation }).where(eq(studentGuardians.id, r.relationId)),
+          );
+        }
+      }
+      await Promise.all(writes);
+    });
+  }
+
+  /**
    * Corrects contact truth. A phone change moves the login: the old link is
    * revoked (unless the household still rides those digits) and the new
    * digits gain a pending link. Switching portal access off revokes that

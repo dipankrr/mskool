@@ -5162,3 +5162,30 @@ Two people pressing Save on one draft at once could also admit the same child tw
   the same random school twice, admits one each way and compares every table
   (`ADD_MANY_RUNS=60`). A new step in `admit` needs its twin in `admitTogether`.
 - 40 students with billing on, about 93 ms a trip: 8.6 s.
+
+---
+
+## ADR-125 - Saved students are corrected in groups, and roll numbers by the result
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** The saved sheet (ADR-084) wrote each changed student through the single-student
+services, up to about 15 trips each. Two faults came with it. Roll numbers were checked one child at a
+time against the numbers as they stood, so two children couldn't swap and a class couldn't move down by
+one. And a change to New admission was reported as saved but never stored.
+
+**Decision.**
+
+- **Student fields, guardian corrections and first guardians are saved in groups of 50**, a group that
+  fails tried in halves (`inHalves`). One student's refusal still stops only them, and what was saved
+  for them before it stays.
+- **Roll numbers are judged by how the section ends up** (`enrollmentService.setRollNumbers`).
+  Whoever still shares a number keeps their old one and gets the reason.
+- **A changed phone still goes through `updateGuardian`**, because it moves the family's sign-in for
+  every child of that parent. All of that parent's edits go that way, in the sheet's order; four
+  families side by side.
+- **New admission is stored on the enrollment while the student isn't billed, and through
+  `setNewStudent` once they are**, so their dues follow it.
+
+**Consequences.** `student-edit-many.integration.test.ts` compares the sheet's save with the single
+services on random schools (`EDIT_MANY_RUNS=60`).
