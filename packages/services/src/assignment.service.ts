@@ -640,7 +640,8 @@ export class AssignmentService {
 
   /**
    * Hands many seats to teachers at once: when somebody leaves, or a class is
-   * staffed. Subject seats go together, a class teacher's one by one. Says which
+   * staffed. Subject seats go together, a class teacher's one by one
+   * before them (in one group they would split it every time). Says which
    * seats could not be given.
    */
   async createSectionTeacherAssignments(
@@ -656,12 +657,19 @@ export class AssignmentService {
       throw new Error("A school is required to assign a teacher. The caller's scope must resolve to a school node.");
     }
     const { academicYearId } = input;
-    return togetherOrOne(
-      input.seats,
+    type Seat = (typeof input.seats)[number];
+    const one = (seat: Seat) =>
+      this.createSectionTeacherAssignment(scope, { ...seat, academicYearId } as CreateSectionTeacherAssignmentInput, actorUserId);
+    const placed = input.seats.map((seat, index) => ({ ...seat, index }));
+    const subjectSeats = placed.flatMap((x) => (x.role === "subject_teacher" && x.subjectId ? [{ ...x, subjectId: x.subjectId }] : []));
+    const others = placed.filter((x) => x.role !== "subject_teacher" || !x.subjectId);
+    const seatOf = ({ sectionId, staffId, role, subjectId }: Seat): Seat => ({ sectionId, staffId, role, subjectId });
+    const alone = await togetherOrOne(others, 1, async () => undefined, (x) => one(seatOf(x)));
+    const grouped = await togetherOrOne(
+      subjectSeats,
       100,
       async (group) => {
-        const seats = group.flatMap((g) => (g.role === "subject_teacher" && g.subjectId ? [{ sectionId: g.sectionId, subjectId: g.subjectId, staffId: g.staffId }] : []));
-        if (seats.length !== group.length) throw new Error("A class teacher is given on their own.");
+        const seats = group.map(({ sectionId, subjectId, staffId }) => ({ sectionId, subjectId, staffId }));
         await db.transaction(async (tx) => {
           const made = await this.insertSubjectTeachers(tx, { organizationId, schoolId }, academicYearId, seats, actorUserId, randomUUID());
           if (made.length !== seats.length) throw new Error("Somebody already has one of these seats.");
@@ -680,8 +688,12 @@ export class AssignmentService {
           actorUserId,
         );
       },
-      (seat) => this.createSectionTeacherAssignment(scope, { ...seat, academicYearId } as CreateSectionTeacherAssignmentInput, actorUserId),
+      (x) => one(seatOf(x)),
     );
+    return [
+      ...alone.map((f) => ({ ...f, index: others[f.index]!.index })),
+      ...grouped.map((f) => ({ ...f, index: subjectSeats[f.index]!.index })),
+    ].sort((a, b) => a.index - b.index);
   }
 
   /** Brings the staff member's grants on this section in line (ADR-068). */
