@@ -267,20 +267,6 @@ export class ResultsPublishService {
           .insert(examClassPublication)
           .values({ organizationId: scope.organizationId, schoolId, examId: exam.id, classId: input.classId, state: "published", publishedBy: userId })
           .onConflictDoUpdate({ target: [examClassPublication.examId, examClassPublication.classId], set: { state: "published", reIssuedBy: userId, reIssuedAt: new Date() } });
-        // The last class published moves the exam to Published (then it can be locked).
-        if (exam.status !== "published") {
-          const [left] = await tx
-            .select({ n: sql<number>`count(distinct ${examSubjectSchedules.classId})::int` })
-            .from(examSubjectSchedules)
-            .where(
-              and(
-                eq(examSubjectSchedules.examId, exam.id),
-                eq(examSubjectSchedules.isTermGrade, false),
-                sql`${examSubjectSchedules.classId} NOT IN (SELECT ${examClassPublication.classId} FROM ${examClassPublication} WHERE ${examClassPublication.examId} = ${exam.id})`,
-              ),
-            );
-          if (left && left.n === 0) await tx.update(exams).set({ status: "published" }).where(eq(exams.id, exam.id));
-        }
       } else {
         if (sourceExams.length) {
           const done = await tx
@@ -351,8 +337,32 @@ export class ResultsPublishService {
           dedupeKey: `results.published:${t.kind}:${targetId}:${input.classId}`,
         });
       }
+      if (input.target.kind === "exam") await this.publishWhenLast(tx, input.target.examId);
       return { issued: written.issued, unchanged: written.unchanged };
     });
+  }
+
+  /**
+   * The last class published moves the exam to Published (then it can be locked).
+   * Asked last, holding the exam's row: of two classes published side by side, the
+   * second waits for the first and sees it, and nobody waits longer than this.
+   */
+  private async publishWhenLast(tx: Tx, examId: string) {
+    // Not a full lock: publishes running together each hold a key share on this row, and would deadlock on one.
+    const [exam] = await tx.select({ status: exams.status }).from(exams).where(eq(exams.id, examId)).for("no key update");
+    if (exam?.status === "locked") throw refuse("CONFLICT", "This exam is locked. Unlock it to change its results.");
+    if (!exam || exam.status === "published") return;
+    const [left] = await tx
+      .select({ n: sql<number>`count(distinct ${examSubjectSchedules.classId})::int` })
+      .from(examSubjectSchedules)
+      .where(
+        and(
+          eq(examSubjectSchedules.examId, examId),
+          eq(examSubjectSchedules.isTermGrade, false),
+          sql`${examSubjectSchedules.classId} NOT IN (SELECT ${examClassPublication.classId} FROM ${examClassPublication} WHERE ${examClassPublication.examId} = ${examId})`,
+        ),
+      );
+    if (left && left.n === 0) await tx.update(exams).set({ status: "published" }).where(eq(exams.id, examId));
   }
 
   /** Saves the default the publisher just confirmed as the result's own setup. */
