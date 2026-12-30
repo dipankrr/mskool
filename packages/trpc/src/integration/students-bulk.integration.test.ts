@@ -1,6 +1,9 @@
+import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { DataScope } from "@repo/authz";
+import { db } from "@repo/db";
+import { studentEnrollments } from "@repo/db/schema";
 import { studentService } from "@repo/services";
 
 import { buildWorld } from "./world";
@@ -24,6 +27,11 @@ describe("students — bulk photo matcher (byAdmissions)", () => {
 
   beforeAll(async () => {
     world = await buildWorld();
+    // The shared world gives nobody a roll number.
+    await db
+      .update(studentEnrollments)
+      .set({ rollNumber: "901" })
+      .where(and(eq(studentEnrollments.studentId, world.ownedStudentId), eq(studentEnrollments.academicYearId, world.currentYearAId)));
   });
 
   it("matches by admission number with the year's enrollment facts", async () => {
@@ -37,7 +45,7 @@ describe("students — bulk photo matcher (byAdmissions)", () => {
     expect(row?.student.admissionNumber).toBe("ITG-0001");
     expect(row?.className).toBe("ITG Class 6");
     expect(row?.sectionName).toBe("A");
-    expect(row?.rollNumber).not.toBeNull();
+    expect(row?.rollNumber).toBe("901");
   });
 
   it("a foreign org's admission number is the same as none (tenancy)", async () => {

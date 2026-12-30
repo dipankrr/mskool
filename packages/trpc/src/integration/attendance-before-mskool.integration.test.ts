@@ -9,6 +9,8 @@ import {
   attendanceRecords,
   attendanceSummary,
   dailyAttendanceStatus,
+  notificationEvents,
+  notifications,
   studentAssignments,
   studentEnrollments,
   students,
@@ -57,6 +59,8 @@ describe("attendance before mskool", () => {
     await db.delete(attendanceRecords).where(inArray(attendanceRecords.studentId, mine));
     await db.delete(dailyAttendanceStatus).where(inArray(dailyAttendanceStatus.studentId, mine));
     await db.delete(attendanceSummary).where(inArray(attendanceSummary.studentId, mine));
+    await db.delete(notifications).where(inArray(notifications.studentId, mine));
+    await db.delete(notificationEvents).where(inArray(notificationEvents.studentId, mine));
     await db.delete(studentEnrollments).where(inArray(studentEnrollments.studentId, mine));
     await db.delete(students).where(and(eq(students.schoolId, world.schoolA1Id), like(students.admissionNumber, "ATTB-%")));
   };

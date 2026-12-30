@@ -2458,7 +2458,8 @@ describe("attendance — the marking flow", () => {
         ),
       );
     expect(withReason!.correctionReason).toBe("Left school early");
-    expect(withReason!.updatedBy).toBe(U().teacherC6);
+    // Who first marked it; `updatedBy` is for an edit, checked below.
+    expect(withReason!.markedBy).toBe(U().teacherC6);
 
     // A reason-less re-mark must NOT wipe the stored note — the don't-wipe
     // micro-rule the marking service owns.
@@ -2478,6 +2479,7 @@ describe("attendance — the marking flow", () => {
       );
     expect(preserved!.status).toBe("present");
     expect(preserved!.correctionReason).toBe("Left school early");
+    expect(preserved!.updatedBy).toBe(U().teacherC6);
   });
 
   it("the snapshot pin: a transfer re-homes NEW marks, never the old rows", async () => {
@@ -2757,9 +2759,8 @@ describe("attendance — the marking flow", () => {
   });
 
   it("the summary counts the calendar, not the marks", async () => {
-    // Working days are CALENDAR TRUTH: every weekday of July 2025 minus the
-    // fixture holiday — regardless of how few days anyone was marked on.
-    const expectedJulyWorking = weekdaysIn("2025-07-01", "2025-07-31") - 1;
+    // Working days are CALENDAR TRUTH: weekdays minus the fixture holiday —
+    // regardless of how few days anyone was marked on.
     // ADR-081: the year counts from the first day the school marked anyone.
     const [firstMark] = await db
       .select({ date: min(dailyAttendanceStatus.date) })
@@ -2773,6 +2774,9 @@ describe("attendance — the marking flow", () => {
     const yearStart = countingStart("2025-04-01", firstMark?.date ?? null);
     const expectedYearWorking =
       weekdaysIn(yearStart, "2026-03-31") - (yearStart <= "2025-07-03" ? 1 : 0);
+    const julyStart = yearStart > "2025-07-01" ? yearStart : "2025-07-01";
+    const expectedJulyWorking =
+      weekdaysIn(julyStart, "2025-07-31") - (julyStart <= "2025-07-03" ? 1 : 0);
 
     // The section teacher's summary read is scoped through the ENROLLMENT
     // join: her section's students only, even though the summary table has
