@@ -9,6 +9,7 @@ import { errorMessage } from "../../lib/errors";
 import { feesWarningCopy } from "../../lib/fees-warning-copy";
 import { todayIso } from "../../lib/format";
 import { parseMoney } from "../../lib/money";
+import { noticesCopy } from "../../lib/notices-copy";
 import { trpc } from "../../lib/trpc";
 import { MonthsSheet, ReceiptsSheet } from "../fees/setup";
 import { PrintingSheet } from "../fees/printing-sheet";
@@ -804,8 +805,23 @@ function NotifSection() {
   const setBangla = trpc.notificationText.setBanglaDates.useMutation();
   const wa = trpc.parentMessage.get.useQuery(scope, { enabled: ready && admin });
   const setLanguage = trpc.parentMessage.setLanguage.useMutation();
+  const notices = trpc.notice.settings.useQuery(scope, { enabled: ready && has("school_settings:read") });
+  const setApproval = trpc.notice.setApproval.useMutation();
   return (
     <>
+      {notices.data ? (
+        <Group title="Notices" branch={branch}>
+          <Row
+            id="noticeApproval"
+            kind="toggle"
+            icon="notice"
+            label={noticesCopy.setting.label}
+            sub={noticesCopy.setting.sub}
+            on={notices.data.approval}
+            onToggle={admin ? (on) => run(setApproval.mutateAsync({ ...scope, on }), branch).then(() => utils.notice.invalidate()) : undefined}
+          />
+        </Group>
+      ) : null}
       {admin ? (
         <Group title="Notifications" branch={branch}>
           <Row id="which" kind="page" icon="bell" label="What goes out" onPress={go("/settings/notifications")} value={q.data ? `${q.data.kinds.filter((k) => k.on).length} of ${q.data.kinds.length} on` : null} />

@@ -21,6 +21,15 @@ describe("deskHref", () => {
     expect(deskHref(`/exams/${ID}`)).toBe(`/exams/${ID}`);
   });
 
+  it("opens a notice, on its replies when the link says so", () => {
+    expect(deskHref(`/notices/${ID}`)).toBe(`/notices/${ID}`);
+    expect(deskHref(`/notices/${ID}?tab=replies`)).toBe(`/notices/${ID}?tab=replies`);
+    expect(deskHref(`/(staff)/notices/${ID}?tab=other`)).toBe(`/notices/${ID}`);
+    expect(deskHref("/notices")).toBe("/notices");
+    expect(deskHref(`/students/${ID}?tab=replies`)).toBe(`/students/${ID}`);
+    expect(deskHref(`/family/notice/${ID}`)).toBeNull();
+  });
+
   it("falls back to the area's desk home", () => {
     expect(deskHref("/fees/receipt/" + ID)).toBe("/fees");
     expect(deskHref("/(staff)/(tabs)/attendance")).toBe("/attendance");

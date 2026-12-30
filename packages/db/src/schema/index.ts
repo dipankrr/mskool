@@ -63,3 +63,6 @@ export * from "./notification";
 
 // Timetable (ADR-104): one draft and dated published versions per branch session.
 export * from "./timetable";
+
+// Notices (ADR-119): what the school writes to families and staff, and the replies.
+export * from "./notice";

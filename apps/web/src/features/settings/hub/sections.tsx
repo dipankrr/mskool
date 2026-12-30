@@ -22,6 +22,7 @@ import {
   LayersIcon,
   ListChecksIcon,
   MapPinIcon,
+  MegaphoneIcon,
   MessageSquareTextIcon,
   PaletteIcon,
   ReceiptIcon,
@@ -119,6 +120,7 @@ export const INDEX: readonly { id: string; section: SectionId; label: string; kw
   { id: "which", section: "notif", label: r.which, kw: "notification push message turn off" },
   { id: "bangla", section: "notif", label: r.bangla, kw: "bangla bengali date" },
   { id: "wording", section: "notif", label: r.wording, kw: "template wording text message" },
+  { id: "noticeApproval", section: "notif", label: r.noticeApproval, kw: "notice approve approval check teacher circular announcement" },
   { id: "whatsapp", section: "notif", label: r.whatsapp, kw: "whatsapp message parents language bangla template wording reminder" },
   { id: "website", section: "notif", label: r.website, kw: "website site public" },
   { id: "profile", section: "me", label: r.profile, kw: "profile role" },
@@ -621,6 +623,8 @@ function NotifSection() {
   const q = trpc.notificationText.get.useQuery(scopeArgs(), { enabled: Boolean(schoolId) && admin });
   const wa = trpc.parentMessage.get.useQuery({ organizationId, schoolId: schoolId ?? "" }, { enabled: Boolean(schoolId) && admin });
   const setBangla = trpc.notificationText.setBanglaDates.useMutation();
+  const notices = trpc.notice.settings.useQuery({ organizationId, schoolId: schoolId ?? "" }, { enabled: Boolean(schoolId) && has("school_settings:read") });
+  const setApproval = trpc.notice.setApproval.useMutation();
   return (
     <>
       {admin ? (
@@ -638,6 +642,26 @@ function NotifSection() {
             />
           ) : null}
           <Row id="wording" kind="page" icon={MessageSquareTextIcon} label={r.wording} href="/notification-settings" />
+        </Group>
+      ) : null}
+      {notices.data ? (
+        <Group title={t.groups.notices} branch={branch}>
+          <Row
+            id="noticeApproval"
+            kind="toggle"
+            icon={MegaphoneIcon}
+            label={r.noticeApproval}
+            sub={r.noticeApprovalSub}
+            on={notices.data.approval}
+            onToggle={
+              admin
+                ? (on) =>
+                    run(setApproval.mutateAsync({ organizationId, schoolId: schoolId ?? "", on }), true).then(() =>
+                      Promise.all([utils.notice.settings.invalidate(), utils.notice.options.invalidate()]),
+                    )
+                : undefined
+            }
+          />
         </Group>
       ) : null}
       {admin ? (

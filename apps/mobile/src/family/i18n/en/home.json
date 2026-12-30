@@ -103,6 +103,7 @@
   },
   "news": {
     "title": "From school",
+    "notice": "Notice, {{tag}}",
     "replied": "{{teacher}} replied",
     "checked": "{{teacher}} checked {{title}}",
     "sentBack": "{{teacher}} sent back {{title}}",

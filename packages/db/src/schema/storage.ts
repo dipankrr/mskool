@@ -44,6 +44,8 @@ export const storagePurposeEnum = pgEnum("storage_purpose", [
   "homework_student_file",
   // ADR-080: report card design images (logos, signatures, backgrounds, a pre-printed sheet's scan).
   "report_card_asset",
+  // ADR-119: a photo or PDF on a notice.
+  "notice_file",
 ]);
 
 export const storageObjectStatusEnum = pgEnum("storage_object_status", [

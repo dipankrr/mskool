@@ -4,7 +4,7 @@ import {
   type CompletedUpload,
   type ImageRef,
   type StoragePurpose,
-  type UploadRequest,
+  type FileUploadRequest,
   type UploadTicket,
 } from "@repo/contracts";
 import { db } from "@repo/db";
@@ -56,6 +56,9 @@ const MAX_PENDING_PER_ORG = 300;
 const PRIVATE_CACHE = "private, max-age=31536000, immutable";
 const PUBLIC_CACHE = "public, max-age=31536000, immutable";
 
+/** By its first bytes, never by what the client says it is. */
+const isPdf = (bytes: Buffer) => bytes.subarray(0, 5).toString("latin1") === "%PDF-";
+
 export interface StoredFileMeta {
   id: string;
   organizationId: string;
@@ -104,12 +107,15 @@ export class StorageService {
     purpose: StoragePurpose;
     parentId: string | null;
     uploadedBy: string;
-    files: UploadRequest[];
+    files: FileUploadRequest[];
   }): Promise<UploadTicket[]> {
     // Fails here, before any row is written, when the buckets are not configured.
     const store = getObjectStore();
     const rules = PURPOSES[input.purpose];
     for (const file of input.files) {
+      if (file.contentType === "application/pdf" && !rules.pdf) {
+        throw refuse("BAD_REQUEST", "Only photos can be added here.");
+      }
       if (file.sizeBytes > rules.maxUploadBytes) {
         throw refuse(
           "BAD_REQUEST",
@@ -333,6 +339,7 @@ export class StorageService {
     bytes: Buffer,
   ): Promise<StorageVariant[]> {
     const rules = PURPOSES[row.purpose];
+    if (rules.pdf && isPdf(bytes)) return [await this.writePdf(row, bytes)];
     const processed = await processImage(bytes, rules.variants);
     const prefix = objectPrefix(row.organizationId, row.purpose, row.id);
     const store = getObjectStore();
@@ -354,6 +361,17 @@ export class StorageService {
       });
     }
     return written;
+  }
+
+  /** A PDF is kept as it came: nothing here opens it, and it is only ever served as a PDF. */
+  private async writePdf(
+    row: { id: string; organizationId: string; purpose: StoragePurpose },
+    bytes: Buffer,
+  ): Promise<StorageVariant> {
+    const contentType = "application/pdf";
+    const path = `${objectPrefix(row.organizationId, row.purpose, row.id)}display.pdf`;
+    await getObjectStore().put(PURPOSES[row.purpose].bucket, path, bytes, { contentType, cacheControl: PRIVATE_CACHE });
+    return { name: "display", path, contentType, sizeBytes: bytes.length, width: 0, height: 0 };
   }
 
   /**

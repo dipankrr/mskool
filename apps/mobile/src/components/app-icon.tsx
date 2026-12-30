@@ -158,6 +158,11 @@ const iconMap = {
   phone: { ios: "iphone", android: "smartphone" },
   send: { ios: "paperplane.fill", android: "send" },
   offline: { ios: "wifi.slash", android: "wifi-off" },
+  // Notices (ADR-119).
+  notice: { ios: "megaphone.fill", android: "campaign" },
+  event: { ios: "party.popper.fill", android: "celebration" },
+  bus: { ios: "bus.fill", android: "directions-bus" },
+  photos: { ios: "photo.on.rectangle", android: "photo-library" },
   bell: { ios: "bell", android: "notifications-none" },
   bellOff: { ios: "bell.slash", android: "notifications-off" },
 } as const satisfies Record<

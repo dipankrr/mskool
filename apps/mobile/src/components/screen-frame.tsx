@@ -251,7 +251,7 @@ export function ScreenFrame({
 const FADE_STEPS = [0.1, 0.25, 0.45, 0.65, 0.85] as const;
 const FADE_STEP_HEIGHT = 5;
 
-function FooterFade() {
+export function FooterFade() {
   return (
     <View pointerEvents="none" style={styles.fade}>
       {FADE_STEPS.map((opacity) => (

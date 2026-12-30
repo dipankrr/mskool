@@ -49,6 +49,12 @@ describe("buildNav", () => {
     expect(keys(buildNav(withGrants(), { attendance: true, salary: true }))).toEqual(["home", "notifications", "my-attendance", "my-salary", "profile"]);
   });
 
+  it("offers Write a notice only to those who may write", () => {
+    const notices = (...grants: string[]) => buildNav(withGrants(...grants))[1]!.items.find((item) => item.key === "notices")!;
+    expect(notices("announcement:read", "announcement:create").subs.map((sub) => sub.key)).toEqual(["notices-all", "notices-write"]);
+    expect(notices("announcement:read").href).toBe("/notices");
+  });
+
   it("opens Timetable for whoever may read it", () => {
     const groups = buildNav(withGrants("timetable:read"));
     const lines = (g: typeof groups) => g.find((group) => group.key === "daily")!.items.find((item) => item.key === "timetable")!.subs.map((sub) => sub.key);

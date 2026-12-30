@@ -10,12 +10,12 @@ import {
 import type { ListRenderItem } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import type { ReactNode, RefObject } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { colors } from "../theme/brand-admin";
 import { gutter, radius, spacing } from "../theme/tokens";
 import { AppIcon } from "./app-icon";
-import { HeaderActionButton } from "./screen-frame";
+import { FooterFade, HeaderActionButton } from "./screen-frame";
 import type { HeaderAction } from "./screen-frame";
 import { ThemedText } from "./themed-text";
 
@@ -52,6 +52,9 @@ export function ListScreenFrame<T>({
   onScrollToIndexFailed,
   onRefresh,
   refreshing = false,
+  onEndReached,
+  listFooter,
+  footerVariant = "bar",
   windowSize = 11,
   testID,
 }: {
@@ -79,6 +82,12 @@ export function ListScreenFrame<T>({
   }) => void;
   onRefresh?: () => void;
   refreshing?: boolean;
+  /** Near the last row: ask for the next page. */
+  onEndReached?: () => void;
+  /** Under the last row, scrolling with the list: the next page on its way. */
+  listFooter?: ReactElement | null;
+  /** As `ScreenFrame`: `floating` is for one lone button. */
+  footerVariant?: "bar" | "floating";
   windowSize?: number;
   testID?: string;
 }) {
@@ -130,6 +139,7 @@ export function ListScreenFrame<T>({
           keyExtractor={keyExtractor}
           extraData={extraData}
           ListHeaderComponent={head}
+          ListFooterComponent={listFooter}
           ListEmptyComponent={empty ? <View>{empty}</View> : null}
           contentContainerStyle={[
             styles.content,
@@ -144,6 +154,8 @@ export function ListScreenFrame<T>({
           maxToRenderPerBatch={12}
           removeClippedSubviews={false}
           onScrollToIndexFailed={onScrollToIndexFailed}
+          onEndReached={onEndReached}
+          onEndReachedThreshold={0.6}
           refreshControl={
             onRefresh ? (
               <RefreshControl
@@ -159,9 +171,11 @@ export function ListScreenFrame<T>({
           <View
             style={[
               styles.footer,
+              footerVariant === "floating" ? styles.footerFloating : null,
               { paddingBottom: Math.max(insets.bottom, spacing.md) },
             ]}
           >
+            {footerVariant === "floating" ? <FooterFade /> : null}
             {footer}
           </View>
         ) : null}
@@ -215,5 +229,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: gutter,
     paddingTop: spacing.md,
     gap: spacing.sm,
+  },
+  footerFloating: {
+    borderTopWidth: 0,
+    backgroundColor: colors.canvas,
+    paddingTop: spacing.xs,
   },
 });

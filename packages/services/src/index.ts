@@ -206,3 +206,6 @@ export { timetableService } from "./timetable.service";
 // One-day cover for a teacher who is away (ADR-109).
 export { clearCoverDays, timetableCoverService } from "./timetable-cover.service";
 export { secondLook, type Disagreement } from "./result-second-look";
+
+// Notices (ADR-119): written, approved, sent, answered.
+export { noticeService } from "./notice.service";

@@ -715,6 +715,13 @@
       "when": 1798453734443,
       "tag": "0101_paper_pass_mark",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1798463750658,
+      "tag": "0102_notices",
+      "breakpoints": true
     }
   ]
 }

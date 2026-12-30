@@ -9,13 +9,13 @@ import { notificationsCopy } from "./copy";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Areas that exist on both the phone app and the desk, by their first path segment. */
-const SHARED_AREAS = new Set(["attendance", "fees", "students", "exams", "results", "staff", "payroll", "teaching"]);
+const SHARED_AREAS = new Set(["attendance", "fees", "students", "exams", "results", "staff", "payroll", "teaching", "notices"]);
 
 /** Phone areas whose desk page lives under another path. */
 const RENAMED_AREAS: Record<string, string> = { "staff-days": "/staff/attendance" };
 
 /** Areas whose `/<area>/<uuid>` page has the same shape on the desk as on the phone. */
-const SAME_DETAIL = new Set(["students", "exams"]);
+const SAME_DETAIL = new Set(["students", "exams", "notices"]);
 
 /**
  * A stored link is a PHONE app path (expo-router: `/family/...`, `/(staff)/homework/...`).
@@ -25,6 +25,7 @@ const SAME_DETAIL = new Set(["students", "exams"]);
  *   /family/...                  → null (parents' screens; staff never get these)
  *   /homework/...                → null (homework is phone-only for now)
  *   /students/<uuid>, /exams/<uuid> → same path (the desk's detail pages)
+ *   /notices/<uuid>?tab=replies  → same path, on its replies
  *   /staff-days?...               → /staff/attendance (check-ins waiting)
  *   /more?open=enquiries         → /site/enquiries (website enquiries)
  *   /attendance/manage/who-marks → /attendance/who-marks (a teacher asks to mark)
@@ -42,7 +43,10 @@ export function deskHref(link: string | null | undefined): string | null {
   if (area === "more" && link.includes("open=enquiries")) return "/site/enquiries";
   if (area && RENAMED_AREAS[area]) return RENAMED_AREAS[area];
   if (!area || !SHARED_AREAS.has(area)) return null;
-  if (second && SAME_DETAIL.has(area) && UUID.test(second) && parts.length === 2) return `/${area}/${second}`;
+  if (second && SAME_DETAIL.has(area) && UUID.test(second) && parts.length === 2) {
+    const replies = area === "notices" && /[?&]tab=replies\b/.test(link);
+    return `/${area}/${second}${replies ? "?tab=replies" : ""}`;
+  }
   return `/${area}`;
 }
 

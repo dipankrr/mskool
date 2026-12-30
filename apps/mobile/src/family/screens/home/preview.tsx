@@ -230,6 +230,7 @@ function Preview({ name, page }: { name: string; page?: "today" | "ahead" }) {
         onProfile={noop}
         onHomework={noop}
         onExam={noop}
+        onNotice={() => undefined}
         onGo={noop}
         onTick={(id) => setTicks((had) => new Set(had.has(id) ? [...had].filter((x) => x !== id) : [...had, id]))}
         onRefresh={noop}

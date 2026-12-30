@@ -30,6 +30,11 @@ export const whatsappCopy = {
   done: "Done",
 };
 
+/** Their own WhatsApp with the text ready: they pick the group and press Send. */
+export function shareOnWhatsapp(text: string): void {
+  Linking.openURL(`https://wa.me/?text=${encodeURIComponent(text)}`).catch(() => Alert.alert(whatsappCopy.failed));
+}
+
 export function openWhatsapp(digits: string, text?: string): void {
   Linking.openURL(whatsappLink(digits, text)).catch(() => Alert.alert(whatsappCopy.failed));
 }

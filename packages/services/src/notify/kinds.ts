@@ -3,6 +3,7 @@ import { assignments, dailyAttendanceStatus, studentAssignments, studentEnrollme
 import { and, eq } from "drizzle-orm";
 import { istDate } from "./time";
 import { MORE_KINDS } from "./kinds-more";
+import { NOTICE_KINDS } from "./kinds-notice";
 import { THIRD_KINDS } from "./kinds-third";
 import { renderText, type KindText, type RenderInput, type SchoolText } from "./text";
 
@@ -51,6 +52,8 @@ export type KindDef = {
   stillValid?: (ex: Executor, ev: EventRow, targets: Target[]) => Promise<Target[]>;
   /** Rows with the same key for the same child or user are merged. Null: never grouped. */
   groupKey?: (ev: EventRow) => string | null;
+  /** A parent of three gets the row under each child but one buzz, not three. */
+  onePushPerLogin?: true;
   /** The default text, its fill-ins, and the cases a school can reword. */
   text: KindText;
   /** Where a tap opens. A grouped row with several items opens `groupLink` instead. */
@@ -310,7 +313,7 @@ const BASE_KINDS = {
   },
 } satisfies Record<string, KindDef>;
 
-export const KINDS = { ...BASE_KINDS, ...MORE_KINDS, ...THIRD_KINDS };
+export const KINDS = { ...BASE_KINDS, ...MORE_KINDS, ...THIRD_KINDS, ...NOTICE_KINDS };
 
 export type NotificationKind = keyof typeof KINDS;
 

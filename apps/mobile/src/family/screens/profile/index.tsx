@@ -55,6 +55,7 @@ export function FamilyProfile() {
       onAlerts={() => (push.blocked ? push.openSettings() : void push.turnOn())}
       onSwitch={select}
       onAdd={() => router.push("/family/add-child" as Href)}
+      onNotices={() => router.push("/family/notices" as Href)}
       onBack={back}
       onRefresh={() => void Promise.all([query.refetch(), details.refetch()])}
       refreshing={query.isRefetching || details.isRefetching}

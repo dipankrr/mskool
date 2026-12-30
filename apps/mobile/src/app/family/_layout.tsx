@@ -58,7 +58,12 @@ function FamilyStack() {
       }),
     [sky, font],
   );
-  return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.canvas } }} />;
+  return (
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.canvas } }}>
+      {/* From the board its paper has already grown into the page; from anywhere else it slides in as usual. */}
+      <Stack.Screen name="notice/[id]" options={({ route }) => ({ animation: (route.params as { lift?: string } | undefined)?.lift ? "none" : "default" })} />
+    </Stack>
+  );
 }
 
 const styles = StyleSheet.create({

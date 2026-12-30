@@ -123,6 +123,16 @@ export function buildNav(has: Has, mine: Mine = {}): NavGroup[] {
           ],
         },
         {
+          key: "notices",
+          label: n.notices,
+          icon: "notice",
+          can: has("announcement:read"),
+          subs: [
+            { key: "notices-all", label: n.allNotices, href: "/notices", can: true },
+            { key: "notices-write", label: n.writeNotice, href: "/notices/write", action: true, can: has("announcement:create") },
+          ],
+        },
+        {
           key: "timetable",
           label: n.timetable,
           icon: "clock",

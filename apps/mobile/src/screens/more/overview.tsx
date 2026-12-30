@@ -8,6 +8,7 @@ import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { isEntryOpen, sortExams } from "../../lib/exams";
+import { noticesCopy } from "../../lib/notices-copy";
 import { printCopy } from "../../lib/print-copy";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
@@ -151,6 +152,29 @@ export function OverviewArea({
           go: () => router.push({ pathname: "/exams/[examId]", params: { examId: exam.id } }),
         });
       }
+    }
+    const waiting = home.notices.data;
+    if (waiting && waiting.toApprove > 0) {
+      list.push({
+        key: "notices-approve",
+        area: null,
+        icon: "notice",
+        title: noticesCopy.home.approve(waiting.toApprove),
+        meta: noticesCopy.home.approveMeta,
+        action: "Read",
+        go: () => router.push("/notices?view=to_approve" as Href),
+      });
+    }
+    if (waiting && waiting.needAnswer > 0) {
+      list.push({
+        key: "notices-answer",
+        area: null,
+        icon: "comments",
+        title: noticesCopy.home.answer(waiting.needAnswer),
+        meta: home.can.approveNotices ? noticesCopy.home.answerMetaAll : noticesCopy.home.answerMeta,
+        action: "Answer",
+        go: () => router.push("/notices?view=need_answer" as Href),
+      });
     }
     const gaps = home.teaching.data
       ? home.teaching.data.totals.noClassTeacher + home.teaching.data.totals.noTeacher
@@ -363,6 +387,23 @@ export function OverviewArea({
                 />
               );
             })}
+          </Panel>
+        </>
+      ) : null}
+
+      {has("announcement:read") ? (
+        <>
+          <Head title={noticesCopy.title} />
+          <Panel>
+            <Row
+              first
+              icon="notice"
+              hue={neutral}
+              title={noticesCopy.home.open}
+              meta={has("announcement:create") ? noticesCopy.home.more : noticesCopy.home.moreRead}
+              onPress={() => router.push("/notices" as Href)}
+              testID="more-notices"
+            />
           </Panel>
         </>
       ) : null}

@@ -20,6 +20,7 @@ const shellCopyEn = {
     students: "Students",
     attendance: "Attendance",
     fees: "Fees",
+    notices: "Notices",
     exams: "Exams & results",
     classes: "Classes & subjects",
     print: "Print & documents",
@@ -47,6 +48,7 @@ const shellCopyEn = {
     feesCheck: "Fees check",
     oldFees: "Fees already paid",
     feeSetup: "Fee setup",
+    allNotices: "All notices",
     exams: "Exams",
     results: "Results",
     examSetup: "Exam setup",
@@ -89,6 +91,7 @@ const shellCopyEn = {
     addStudent: "Admit student",
     markAttendance: "Mark attendance",
     collectFee: "Collect fee",
+    writeNotice: "Write a notice",
     newExam: "New exam",
     addClass: "Add class",
     addStaff: "Add staff",
@@ -98,6 +101,8 @@ const shellCopyEn = {
   payWaitingHint: (n: number) => (n === 1 ? "1 person not added yet" : `${n} people not added yet`),
   staffUnmarkedHint: (days: number, toCheck: number) =>
     [toCheck ? `${toCheck} phone ${toCheck === 1 ? "check-in" : "check-ins"} to check` : null, days ? `${days} past ${days === 1 ? "day" : "days"} with someone not marked` : null].filter(Boolean).join(", "),
+  noticesHint: (toApprove: number, needAnswer: number) =>
+    [toApprove ? `${toApprove} to approve` : null, needAnswer ? `${needAnswer} ${needAnswer === 1 ? "reply" : "replies"} waiting` : null].filter(Boolean).join(", "),
   salaryDueHint: (n: number) => (n === 1 ? "1 person is owed salary" : `${n} people are owed salary`),
   pinned: "Pinned",
   pin: (page: string) => `Pin ${page} to the top`,

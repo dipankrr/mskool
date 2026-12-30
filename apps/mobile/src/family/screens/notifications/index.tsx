@@ -74,6 +74,7 @@ export function FamilyNotifications() {
       now={now}
       faces={faces}
       notice={<FamilyPushOff />}
+      onNotices={() => router.push("/family/notices" as Href)}
       failed={query.isError && !query.data ? { cause: query.error } : null}
       more={query.isFetchNextPageError ? "failed" : query.isFetchingNextPage ? "loading" : null}
       onMore={() => {

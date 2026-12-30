@@ -286,6 +286,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleType, Permission[]> = {
     "timetable:read",
     "syllabus:read",
     "exam:read",
+    // ADR-119: writes to the families of their own sections.
+    "announcement:create",
     "announcement:read",
     "class:read",
     "section:read",

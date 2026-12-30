@@ -58,6 +58,7 @@ export const TILE_HUE: Record<NavArea["hue"] | "home", string> = {
   students: "#5CCBE0",
   attendance: "#5FD39A",
   fees: "#79ABFF",
+  notices: "#FF9C93",
   exams: "#FFA066",
   classes: "#A29BFF",
   print: "#CDA0F5",
