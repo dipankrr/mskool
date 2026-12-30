@@ -53,6 +53,8 @@ const setupCopyEn = {
     final: "Final result",
     term: (name: string) => name,
     notSet: "Not set yet: the default is used",
+    sameAsSchool: "Same as every class",
+    sameBody: "This class follows the setup for every class. Change it and save to give this class its own.",
     notSetBody: (kind: "term" | "final") =>
       `Until you save, this ${kind === "term" ? "term is its last exam" : "final is the last term"} alone, and the first publish asks once to confirm it.`,
     setFor: (who: string) => `Saved for ${who}`,
@@ -112,6 +114,8 @@ const setupCopyEn = {
     presets: "Add a ready-made rule",
     presetNames: { simple_33: "Simple 33%", icse_9: "ICSE Class 9", isc_11: "ISC Class 11", cbse_9_11: "CBSE Class 9 / 11" },
     none: "No pass rules yet. Start from a ready-made one.",
+    older: (min: number | null, grace: { per: string; total: string } | null) =>
+      `Results use your older rule: pass in ${min ? `${min} subjects` : "every subject"}${grace ? `, grace up to ${grace.per} a subject and ${grace.total} in all` : ""}. To replace it, add a rule and pick it for the school.`,
     cols: { name: "Rule", pass: "Subject pass", min: "Subjects to pass", must: "Must pass", overall: "Overall", grace: "Grace" },
     fromPapers: "From papers",
     allCount: "All that count",

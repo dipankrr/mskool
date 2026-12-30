@@ -52,6 +52,9 @@ export interface PaperPart {
 export interface Overlay {
   kind: "supplementary" | "improvement" | "medical";
   cells: Map<string, MarkCell>;
+  /** The second paper's own parts. Missing = the same parts, out of the same marks, as the first. */
+  parts?: PaperPart[];
+  passPercent?: bigint | null;
   /** Supplementary: the score can't go past the pass line. */
   capAtPass?: boolean;
 }
@@ -60,6 +63,8 @@ export interface Overlay {
 export interface Sitting {
   parts: PaperPart[];
   cells: Map<string, MarkCell>;
+  /** The school's own pass mark for the whole paper, in % hundredths. Null = the parts' pass marks added up. */
+  passPercent?: bigint | null;
   overlays?: Overlay[];
 }
 
@@ -240,22 +245,40 @@ export interface StudentOutcome {
 
 const HUNDRED = 10000n; // 100% in hundredths
 
-/** A subject's performance in one source, in that source's own units. */
+/**
+ * Inside the engine marks are kept 10,000 times finer than a hundredth of a
+ * mark, so a percentage of a paper's full marks is always a whole number and
+ * nothing is rounded on the way: 1 out of 150 stays 1, not 0.67% of 150.
+ */
+const FINE = 10000n;
+
+/** A subject's performance in one source. `got`, `max` and `pass` are FINE marks. */
 interface Perf {
   got: bigint;
   max: bigint;
   pass: bigint;
-  /** partId → performance. */
+  /** partId → performance, FINE too. */
   parts: Map<string, { got: bigint; max: bigint; pass: bigint }>;
   grade: string | null;
   incomplete: boolean;
   /** Exam-level: a must-pass part of the paper failed. */
   paperPartFailed: string[];
-  fullMarks: bigint;
   absent: boolean;
+  /** Averaged somewhere on the way, so not plain marks that were typed or added. */
+  averaged?: boolean;
 }
 
+/** FINE marks → hundredths of a mark, for showing. */
+const shown = (fine: bigint) => mulDivHalfUp(fine, 1n, FINE);
+const fullOf = (p: Perf) => shown(p.max);
 const pctOf = (got: bigint, max: bigint) => (max === 0n ? 0n : mulDivHalfUp(got, HUNDRED, max));
+/** The same percentage, FINE too: what averaging works in, so its steps don't round one after another. */
+const fineOf = (got: bigint, max: bigint) => (max === 0n ? 0n : mulDivHalfUp(got, HUNDRED * FINE, max));
+/**
+ * On or above the line? Typed and added marks are exact. An average is judged by
+ * the percentage printed on the card, so a card never says 33.00 and Fail.
+ */
+const reaches = (p: { got: bigint; max: bigint; pass: bigint }, averaged: boolean | undefined) => (averaged ? pctOf(p.got, p.max) >= pctOf(p.pass, p.max) : p.got >= p.pass);
 const minB = (a: bigint, b: bigint) => (a < b ? a : b);
 
 function cellScore(cell: MarkCell | undefined): { got: bigint; incomplete: boolean; exempt: boolean; absent: boolean } {
@@ -266,9 +289,25 @@ function cellScore(cell: MarkCell | undefined): { got: bigint; incomplete: boole
   return { got: 0n, incomplete: false, exempt: false, absent: false }; // medical, grade
 }
 
+/** A paper being worked on. Its part marks and cells are FINE, so a second paper on another scale isn't rounded part by part. */
+interface Paper {
+  parts: PaperPart[];
+  cells: Map<string, MarkCell>;
+  passPercent: bigint | null;
+  cap: boolean;
+  /** Its marks were changed to the first paper's scale. */
+  scaled: boolean;
+}
+
+const fineParts = (parts: PaperPart[]): PaperPart[] => parts.map((p) => ({ ...p, maxMarks: p.maxMarks * FINE, passMarks: p.passMarks === null ? null : p.passMarks * FINE }));
+const fineCells = (cells: Map<string, MarkCell>) => new Map([...cells].map(([id, c]): [string, MarkCell] => [id, c.kind === "marks" ? { kind: "marks", value: c.value * FINE } : c]));
+
 function sittingPerf(sitting: Sitting, partFilter: string[] | null, rule: PassRule | null): Perf | null {
+  return paperPerf(applySecondChances(sitting, rule), partFilter, rule);
+}
+
+function paperPerf(paper: Paper, partFilter: string[] | null, rule: PassRule | null): Perf | null {
   const exemptLeaves = rule?.exemptLeavesFullMarks ?? true;
-  const cells = applyOverlays(sitting);
   const parts = new Map<string, { got: bigint; max: bigint; pass: bigint }>();
   let got = 0n;
   let max = 0n;
@@ -278,9 +317,9 @@ function sittingPerf(sitting: Sitting, partFilter: string[] | null, rule: PassRu
   const paperPartFailed: string[] = [];
   let any = false;
   let absentAll = true;
-  for (const part of sitting.parts) {
+  for (const part of paper.parts) {
     if (partFilter && !partFilter.includes(part.partId)) continue;
-    const cell = cells.get(part.partId);
+    const cell = paper.cells.get(part.partId);
     if (cell?.kind === "grade") {
       grade = cell.grade;
       any = true;
@@ -302,34 +341,67 @@ function sittingPerf(sitting: Sitting, partFilter: string[] | null, rule: PassRu
     }
   }
   if (!any) return null;
+  // The school's own pass mark for the paper wins over its parts added up (not for "Theory only").
+  if (paper.passPercent !== null && !partFilter) pass = (max * paper.passPercent) / HUNDRED;
   // Supplementary capped at pass: the subject total can't go past its pass line.
-  const capped = sitting.overlays?.some((o) => o.kind === "supplementary" && o.capAtPass);
-  if (capped && got > pass) got = pass;
-  return { got, max, pass, parts, grade, incomplete, paperPartFailed, fullMarks: max, absent: absentAll };
+  if (paper.cap && got > pass) got = pass;
+  return { got, max, pass, parts, grade, incomplete, paperPartFailed, absent: absentAll, averaged: paper.scaled };
 }
 
-/** Medical replaces medical cells; supplementary replaces; improvement keeps the better total. */
-function applyOverlays(sitting: Sitting): Map<string, MarkCell> {
-  let cells = new Map(sitting.cells);
+/**
+ * Medical fills medical cells. A supplementary replaces the marks of a subject
+ * that was failed. An improvement counts only when it is better.
+ */
+function applySecondChances(sitting: Sitting, rule: PassRule | null): Paper {
+  let paper: Paper = { parts: fineParts(sitting.parts), cells: fineCells(sitting.cells), passPercent: sitting.passPercent ?? null, cap: false, scaled: false };
   for (const o of sitting.overlays ?? []) {
     if (o.kind === "medical") {
-      for (const [partId, cell] of o.cells) if (cells.get(partId)?.kind === "medical") cells.set(partId, cell);
-    } else if (o.kind === "supplementary") {
-      for (const [partId, cell] of o.cells) cells.set(partId, cell);
+      for (const [partId, cell] of fineCells(o.cells)) if (paper.cells.get(partId)?.kind === "medical") paper.cells.set(partId, cell);
+      continue;
+    }
+    const before = paperPerf(paper, null, rule);
+    const next = secondPaper(paper, o);
+    if (o.kind === "supplementary") {
+      const failed = !before || !reaches(before, before.averaged) || before.paperPartFailed.length > 0 || before.absent || [...paper.cells.values()].some((c) => c.kind === "medical");
+      if (failed) paper = { ...next, cap: !!o.capAtPass };
     } else {
-      const next = new Map(cells);
-      for (const [partId, cell] of o.cells) next.set(partId, cell);
-      const sum = (m: Map<string, MarkCell>) => [...m.values()].reduce((a, c) => a + cellScore(c).got, 0n);
-      if (sum(next) > sum(cells)) cells = next;
+      const after = paperPerf(next, null, rule);
+      if (after && (!before || fineOf(after.got, after.max) > fineOf(before.got, before.max))) paper = next;
     }
   }
-  return cells;
+  return paper;
 }
 
-/** Full marks shown on a result: the sources' own if all equal, otherwise the largest. */
-function autoFullMarks(values: bigint[]): bigint {
-  if (values.length === 0) return HUNDRED;
-  return values.reduce((a, b) => (b > a ? b : a), values[0]!);
+/**
+ * The first paper with the second one laid over it, on the first one's full
+ * marks: 20 out of 50 in a second Written counts as 40 out of 100. A second
+ * paper with other parts (one Written for Theory + Practical) replaces the lot.
+ */
+function secondPaper(first: Paper, o: Overlay): Paper {
+  const parts = o.parts ? fineParts(o.parts) : first.parts;
+  const again = fineCells(o.cells);
+  const own = new Map(first.parts.map((p) => [p.partId, p]));
+  const scaled = (cell: MarkCell, to: bigint, from: bigint): MarkCell =>
+    cell.kind === "marks" && to !== from && from > 0n ? { kind: "marks", value: mulDivHalfUp(cell.value, to, from) } : cell;
+  if (parts.every((p) => own.has(p.partId))) {
+    const cells = new Map(first.cells);
+    for (const p of parts) {
+      const cell = again.get(p.partId);
+      if (cell && cell.kind !== "missing") cells.set(p.partId, scaled(cell, own.get(p.partId)!.maxMarks, p.maxMarks));
+    }
+    return { ...first, cells, scaled: first.scaled || parts.some((p) => p.maxMarks !== own.get(p.partId)!.maxMarks) };
+  }
+  const sum = (list: PaperPart[]) => list.reduce((a, p) => a + p.maxMarks, 0n);
+  const to = sum(first.parts);
+  const from = sum(parts);
+  if (from === 0n) return first;
+  return {
+    parts: parts.map((p) => ({ ...p, maxMarks: mulDivHalfUp(p.maxMarks, to, from), passMarks: p.passMarks === null ? null : mulDivHalfUp(p.passMarks, to, from) })),
+    cells: new Map([...again].map(([id, cell]) => [id, scaled(cell, to, from)])),
+    passPercent: o.passPercent ?? null,
+    cap: false,
+    scaled: to !== from,
+  };
 }
 
 interface ChildStudent {
@@ -342,9 +414,20 @@ interface ChildStudent {
 class Engine {
   private subjects: Map<string, SubjectDef>;
   private memo = new Map<string, ChildStudent>();
+  /** "exam|subject" → the paper's full marks, whatever one child was let off. */
+  private paperFull = new Map<string, bigint>();
 
   constructor(private input: EngineInput) {
     this.subjects = new Map(input.subjects.map((s) => [s.subjectId, s]));
+    for (const st of input.students) {
+      for (const [examId, bySubject] of st.sittings) {
+        for (const [subjectId, sitting] of bySubject) {
+          const key = `${examId}|${subjectId}`;
+          const full = sitting.parts.reduce((a, p) => a + p.maxMarks, 0n);
+          if (full > (this.paperFull.get(key) ?? 0n)) this.paperFull.set(key, full);
+        }
+      }
+    }
   }
 
   private result(id: string): ResultDef {
@@ -361,6 +444,30 @@ class Engine {
       }
     }
     return null;
+  }
+
+  /**
+   * What a subject is out of in a source, the same for the whole class: a child
+   * let off one part, or who missed one exam, must not have the subject weigh
+   * more or less in their total than it does for the others (rules page 4.5).
+   */
+  private sourceFull(source: SourceRef, subjectId: string): bigint {
+    if ("result" in source) return this.resultFull(this.result(source.result), subjectId);
+    const combine = this.subjects.get(subjectId)?.combine;
+    if (!combine) return this.paperFull.get(`${source.exam}|${subjectId}`) ?? 0n;
+    const members = combine.members.map((m) => this.paperFull.get(`${source.exam}|${m}`) ?? 0n);
+    return combine.method === "add_up" ? members.reduce((a, b) => a + b, 0n) : largest(members);
+  }
+
+  private resultFull(def: ResultDef, subjectId: string): bigint {
+    const lines = def.lines.filter((l) => !l.subjects || l.subjects.includes(subjectId));
+    // Slices of a subject (Class 11: PT Theory 14 … Annual Practical 30) are out of 100, not the biggest slice.
+    if (def.method === "weighted" && lines.some((l) => l.parts !== null)) return HUNDRED;
+    const perLine = lines.map((l) => {
+      const fulls = l.sources.map((s) => this.sourceFull(s, subjectId)).sort((a, b) => (a > b ? -1 : a < b ? 1 : 0));
+      return def.method === "add_up" ? fulls.slice(0, l.best ?? fulls.length).reduce((a, b) => a + b, 0n) : largest(fulls);
+    });
+    return def.method === "add_up" ? perLine.reduce((a, b) => a + b, 0n) : largest(perLine);
   }
 
   private sourcePerf(student: StudentInput, source: SourceRef, subjectId: string, parts: string[] | null, rule: PassRule | null, stack: string[]): Perf | null {
@@ -392,7 +499,7 @@ class Engine {
         incomplete ||= p.incomplete;
       }
     }
-    return combine(members, subject.combine!.method, incomplete);
+    return combine(members, subject.combine!.method, incomplete, this.sourceFull({ exam: examId }, subject.subjectId));
   }
 
   /** One student's result: every subject's performance and whether they passed. */
@@ -412,6 +519,7 @@ class Engine {
     type LineValue = { perf: Perf; weight: bigint };
     const lines: LineValue[] = [];
     const cells: SourceCell[] = [];
+    const full = def.method === "weighted" ? this.resultFull(def, subjectId) : 0n;
     for (const [index, line] of def.lines.entries()) {
       if (line.subjects && !line.subjects.includes(subjectId)) continue;
       const avail = line.sources
@@ -419,18 +527,18 @@ class Engine {
         .filter((x): x is { source: SourceRef; perf: Perf } => x.perf !== null);
       if (avail.length === 0) continue;
       const chosen = line.best && line.best < avail.length
-        ? [...avail].sort((a, b) => (pctOf(b.perf.got, b.perf.max) > pctOf(a.perf.got, a.perf.max) ? 1 : pctOf(b.perf.got, b.perf.max) < pctOf(a.perf.got, a.perf.max) ? -1 : 0)).slice(0, line.best)
+        ? [...avail].sort((a, b) => (fineOf(b.perf.got, b.perf.max) > fineOf(a.perf.got, a.perf.max) ? 1 : fineOf(b.perf.got, b.perf.max) < fineOf(a.perf.got, a.perf.max) ? -1 : 0)).slice(0, line.best)
         : avail;
       for (const x of avail) {
         const children = "result" in x.source ? this.studentIn(x.source.result, student, stack).cells.get(subjectId) : undefined;
         cells.push(cellOf(columnKey(index, x.source), x.source, x.perf, line.parts !== null, chosen.includes(x), children));
       }
       const used = chosen.map((x) => x.perf);
-      const joined = def.method === "add_up" ? addUp(used) : averagePerf(used);
+      const joined = def.method === "add_up" ? addUp(used) : averagePerf(used, full);
       lines.push({ perf: joined, weight: line.weight ?? 100n });
     }
     if (lines.length === 0) return null;
-    const perf = def.method === "add_up" ? addUp(lines.map((l) => l.perf)) : weighted(lines);
+    const perf = def.method === "add_up" ? addUp(lines.map((l) => l.perf)) : weighted(lines, full);
     return { perf, cells };
   }
 
@@ -452,26 +560,30 @@ class Engine {
 
     // Subject pass, before grace.
     const isExam = def.kind === "exam";
-    const draft = new Map<string, { percent: bigint | null; passPercent: bigint | null; failedParts: string[]; perf: Perf }>();
+    const draft = new Map<string, { percent: bigint | null; passPercent: bigint | null; failedParts: string[]; perf: Perf; got: bigint; pass: bigint }>();
     for (const [subjectId, p] of perf) {
       const subject = this.subjects.get(subjectId)!;
+      // A grade typed where marks belong is a mark still to be typed, never 0 out of 0.
+      if (subject.marks === "number" && p.grade !== null) p.incomplete = true;
       incomplete ||= p.incomplete;
-      if (subject.marks === "grade") {
-        draft.set(subjectId, { percent: null, passPercent: null, failedParts: [], perf: p });
+      if (subject.marks === "grade" || p.max === 0n) {
+        draft.set(subjectId, { percent: null, passPercent: null, failedParts: [], perf: p, got: p.got, pass: p.pass });
         continue;
       }
       const percent = pctOf(p.got, p.max);
-      const passPercent = !isExam && rule?.subjectPassPercent != null ? rule.subjectPassPercent : pctOf(p.pass, p.max);
+      const ruled = !isExam && rule?.subjectPassPercent != null ? rule.subjectPassPercent : null;
+      const passPercent = ruled ?? pctOf(p.pass, p.max);
+      const pass = ruled === null ? p.pass : (p.max * ruled) / HUNDRED;
       const failedParts = isExam
         ? p.paperPartFailed
         : subject.parts
             .filter((part) => part.mustPassOnOwn)
             .filter((part) => {
               const pp = p.parts.get(part.partId);
-              return pp ? pctOf(pp.got, pp.max) < pctOf(pp.pass, pp.max) : false;
+              return pp ? !reaches(pp, p.averaged) : false;
             })
             .map((part) => part.partId);
-      draft.set(subjectId, { percent, passPercent, failedParts, perf: p });
+      draft.set(subjectId, { percent, passPercent, failedParts, perf: p, got: p.got, pass });
     }
 
     // Manual adjustment (marks on the subject's full marks → percent).
@@ -480,7 +592,8 @@ class Engine {
     for (const [subjectId, d] of draft) {
       const delta = adjustments?.get(subjectId);
       if (delta && d.percent !== null) {
-        d.percent += pctOf(delta, d.perf.fullMarks);
+        d.got += delta * FINE;
+        d.percent = pctOf(d.got, d.perf.max);
         adjusted.set(subjectId, delta);
       }
     }
@@ -501,7 +614,11 @@ class Engine {
       let passed: boolean | null = null;
       let percent = d.percent;
       const g = grace.get(subjectId) ?? 0n;
-      if (percent !== null) percent += g;
+      if (percent !== null && g > 0n) {
+        percent += g;
+        // Grace that reaches the line lands exactly on it.
+        d.got = percent >= d.passPercent! ? d.pass : d.got + (d.perf.max * g) / HUNDRED;
+      }
       // A grade subject typed in marks (older entries) takes its grade from the scale.
       // With no scale to read them by, those marks give no verdict rather than a fail.
       const typedMarks = d.perf.max > 0n && !d.perf.incomplete && !d.perf.absent && d.perf.grade === null;
@@ -512,27 +629,27 @@ class Engine {
       if (rule) {
         // A grade not typed yet is not a fail; an absent one fails like any absent paper.
         if (subject.marks === "grade") passed = gradeOnly === null ? (d.perf.incomplete || typedMarks ? null : false) : !rule.failingGrades.includes(gradeOnly);
-        else passed = percent! >= d.passPercent! && d.failedParts.length === 0;
+        else if (percent !== null) passed = reaches({ got: d.got, max: d.perf.max, pass: d.pass }, d.perf.averaged) && d.failedParts.length === 0;
       }
-      const fullMarks = def.display === "percent" ? HUNDRED : d.perf.fullMarks;
-      const graded = percent !== null ? gradeFor(percent, scaleOf(subjectId) ?? []) : null;
+      const asPercent = def.display === "percent";
+      const graded = percent !== null ? gradeFor(within100(percent), scaleOf(subjectId) ?? []) : null;
       outcomes.push({
         subjectId,
         percent,
-        marks: percent === null ? null : mulDivHalfUp(percent, fullMarks, HUNDRED),
-        fullMarks: percent === null ? null : fullMarks,
+        marks: percent === null ? null : asPercent ? percent : shown(d.got),
+        fullMarks: percent === null ? null : asPercent ? HUNDRED : fullOf(d.perf),
         passPercent: d.passPercent,
-        grade: subject.marks === "grade" ? gradeOnly : graded?.gradeLabel ?? null,
+        grade: subject.marks === "grade" ? gradeOnly : graded?.gradeLabel ?? d.perf.grade,
         gradePoint: graded?.gradePoint ?? null,
         passed,
-        graceMarks: g === 0n ? 0n : mulDivHalfUp(g, d.perf.fullMarks, HUNDRED),
+        graceMarks: g === 0n ? 0n : mulDivHalfUp(g, fullOf(d.perf), HUNDRED),
         adjustmentMarks: adjusted.get(subjectId) ?? 0n,
         failedParts: d.failedParts,
         counts,
         incomplete: d.perf.incomplete,
         absent: d.perf.absent,
         cells: cellsOf.get(subjectId) ?? [],
-        parts: [...d.perf.parts].map(([partId, pp]) => ({ partId, marks: pp.got, fullMarks: pp.max })),
+        parts: [...d.perf.parts].map(([partId, pp]) => ({ partId, marks: shown(pp.got), fullMarks: shown(pp.max) })),
       });
     }
 
@@ -542,20 +659,24 @@ class Engine {
     let full: bigint | null = null;
     let percent: bigint | null = null;
     if (counted.length > 0) {
-      const realFull = (o: SubjectOutcome) => draft.get(o.subjectId)!.perf.fullMarks;
-      total = counted.reduce((a, o) => a + mulDivHalfUp(o.percent!, realFull(o), HUNDRED), 0n);
-      full = counted.reduce((a, o) => a + realFull(o), 0n);
+      // The marks as printed, so the column adds up to the total under it.
+      total = counted.reduce((a, o) => a + shown(draft.get(o.subjectId)!.got), 0n);
+      full = counted.reduce((a, o) => a + fullOf(draft.get(o.subjectId)!.perf), 0n);
       percent = pctOf(total, full);
     }
-    const overall = percent !== null ? gradeFor(percent, this.input.defaultScale ?? []) : null;
+    const overall = percent !== null ? gradeFor(within100(percent), this.input.defaultScale ?? []) : null;
     const points = counted.map((o) => o.gradePoint).filter((p): p is bigint => p !== null);
-    const gradePoint = points.length ? points.reduce((a, b) => a + b, 0n) / BigInt(points.length) : null;
+    const gradePoint = points.length ? mulDivHalfUp(points.reduce((a, b) => a + b, 0n), 1n, BigInt(points.length)) : null;
 
     // Student pass.
     let passed: boolean | null = null;
     const failedSubjects = outcomes.filter((o) => o.passed === false && (o.counts || rule?.mustPassSubjectIds.includes(o.subjectId))).map((o) => o.subjectId);
     const reasons: FailReason[] = [];
-    if (rule) {
+    // Nothing to judge: a late joiner, a child let off every paper, one who takes no subject here.
+    // Neither a pass nor a fail, and no promotion either.
+    const takesCounted = this.input.subjects.some((x) => this.countsFor(x.subjectId, student) && (!x.combine || x.combine.members.some((m) => student.subjects.has(m))));
+    const nothing = takesCounted ? counted.length === 0 : !outcomes.some((o) => o.percent !== null || o.grade !== null || o.absent);
+    if (rule && !nothing) {
       const countedOutcomes = outcomes.filter((o) => o.counts);
       const passedCount = countedOutcomes.filter((o) => o.passed).length;
       const need = rule.minSubjects ?? countedOutcomes.length;
@@ -584,7 +705,8 @@ class Engine {
       if (shortAttendance) {
         outcome = "not_promoted_attendance";
         reasons.push({ kind: "attendance", min: f.minAttendance! });
-      } else if (passed !== false) outcome = f.lastClass ? "passed" : "promoted";
+      } else if (nothing) outcome = null;
+      else if (passed !== false) outcome = f.lastClass ? "passed" : "promoted";
       else if (f.whenFailed.kind === "promote_anyway") outcome = "promoted_needs_support";
       else if (f.whenFailed.kind === "re_exam") outcome = "re_exam";
       else if (f.whenFailed.kind === "compartment") {
@@ -595,7 +717,7 @@ class Engine {
     }
 
     return {
-      perf: exportPerf(perf, outcomes),
+      perf: exportPerf(draft),
       student: {
         studentId: student.studentId,
         subjects: outcomes,
@@ -631,27 +753,14 @@ class Engine {
   }
 }
 
-/** A child result's performance as a source for its parent: on the 100 scale, with real full marks. */
-function exportPerf(perf: Map<string, Perf>, outcomes: SubjectOutcome[]): Map<string, Perf> {
-  const out = new Map<string, Perf>();
-  for (const [id, p] of perf) {
-    const o = outcomes.find((x) => x.subjectId === id);
-    const percent = o?.percent ?? pctOf(p.got, p.max);
-    const parts = new Map<string, { got: bigint; max: bigint; pass: bigint }>();
-    for (const [partId, pp] of p.parts) parts.set(partId, { got: pctOf(pp.got, pp.max), max: HUNDRED, pass: pctOf(pp.pass, pp.max) });
-    out.set(id, {
-      got: percent,
-      max: HUNDRED,
-      pass: o?.passPercent ?? pctOf(p.pass, p.max),
-      parts,
-      grade: p.grade,
-      incomplete: p.incomplete,
-      paperPartFailed: [],
-      fullMarks: p.fullMarks,
-      absent: p.absent,
-    });
-  }
-  return out;
+/** Grades are read inside 0 to 100, also for a mark pushed outside it (negative marking). */
+const within100 = (percent: bigint) => (percent < 0n ? 0n : percent > HUNDRED ? HUNDRED : percent);
+
+const largest = (values: bigint[]) => values.reduce((a, b) => (b > a ? b : a), 0n);
+
+/** A child result's performance as a source for its parent: its real marks, after adjustment and grace. */
+function exportPerf(draft: Map<string, { perf: Perf; got: bigint; pass: bigint }>): Map<string, Perf> {
+  return new Map([...draft].map(([id, d]) => [id, { ...d.perf, got: d.got, pass: d.pass, paperPartFailed: [] }]));
 }
 
 /** A subject's number in one source, as a card shows it: an exam's own marks, a result's on its full marks. */
@@ -659,10 +768,10 @@ function cellOf(column: string, source: SourceRef, p: Perf, restricted: boolean,
   const base = { column, grade: p.grade, absent: p.absent, used, ...(children?.length ? { cells: children } : {}) };
   if (p.max === 0n) return { ...base, marks: null, fullMarks: null, percent: null };
   const percent = pctOf(p.got, p.max);
-  if ("exam" in source) return { ...base, marks: p.got, fullMarks: p.max, percent };
-  // A result used as a source is on the 100 scale; show it on its own full marks (a part slice on 100).
-  const full = restricted ? HUNDRED : p.fullMarks;
-  return { ...base, marks: mulDivHalfUp(percent, full, HUNDRED), fullMarks: full, percent };
+  if ("exam" in source) return { ...base, marks: shown(p.got), fullMarks: fullOf(p), percent };
+  // Some parts of a result are shown out of 100.
+  if (restricted) return { ...base, marks: percent, fullMarks: HUNDRED, percent };
+  return { ...base, marks: shown(p.got), fullMarks: fullOf(p), percent };
 }
 
 function restrictParts(perf: Perf, partIds: string[]): Perf | null {
@@ -690,48 +799,49 @@ function addUp(list: Perf[]): Perf {
     grade: lastGrade(list),
     incomplete: list.some((p) => p.incomplete),
     absent: list.length > 0 && list.every((p) => p.absent),
+    averaged: list.some((p) => p.averaged),
     paperPartFailed: list.flatMap((p) => p.paperPartFailed),
-    fullMarks: list.reduce((a, p) => a + p.fullMarks, 0n),
   };
 }
 
 /** Equal-weight join of sources inside one line (best N, Average). */
-function averagePerf(list: Perf[]): Perf {
-  return weighted(list.map((perf) => ({ perf, weight: 100n })));
+function averagePerf(list: Perf[], full: bigint): Perf {
+  return weighted(list.map((perf) => ({ perf, weight: 100n })), full);
 }
 
-/** Weighted join on the 100 scale: each line's percentage × its weight. Lines without a part skip that part. */
-function weighted(lines: { perf: Perf; weight: bigint }[]): Perf {
+/** Weighted join: each line's percentage × its weight, out of `full`. Lines without a part skip that part. */
+function weighted(lines: { perf: Perf; weight: bigint }[], full: bigint): Perf {
   const wsum = lines.reduce((a, l) => a + l.weight, 0n);
   const sumW = (f: (l: { perf: Perf; weight: bigint }) => bigint) => lines.reduce((a, l) => a + f(l) * l.weight, 0n);
-  const got = mulDivHalfUp(sumW((l) => pctOf(l.perf.got, l.perf.max)), 1n, wsum);
-  const pass = mulDivHalfUp(sumW((l) => pctOf(l.perf.pass, l.perf.max)), 1n, wsum);
+  const got = mulDivHalfUp(sumW((l) => fineOf(l.perf.got, l.perf.max)), 1n, wsum);
+  const pass = mulDivHalfUp(sumW((l) => fineOf(l.perf.pass, l.perf.max)), 1n, wsum);
   const partIds = new Set(lines.flatMap((l) => [...l.perf.parts.keys()]));
   const parts = new Map<string, { got: bigint; max: bigint; pass: bigint }>();
   for (const id of partIds) {
     const having = lines.filter((l) => l.perf.parts.has(id));
     const w = having.reduce((a, l) => a + l.weight, 0n);
-    const g = having.reduce((a, l) => { const pp = l.perf.parts.get(id)!; return a + pctOf(pp.got, pp.max) * l.weight; }, 0n);
-    const p = having.reduce((a, l) => { const pp = l.perf.parts.get(id)!; return a + pctOf(pp.pass, pp.max) * l.weight; }, 0n);
-    parts.set(id, { got: mulDivHalfUp(g, 1n, w), max: HUNDRED, pass: mulDivHalfUp(p, 1n, w) });
+    const g = having.reduce((a, l) => { const pp = l.perf.parts.get(id)!; return a + fineOf(pp.got, pp.max) * l.weight; }, 0n);
+    const p = having.reduce((a, l) => { const pp = l.perf.parts.get(id)!; return a + fineOf(pp.pass, pp.max) * l.weight; }, 0n);
+    parts.set(id, { got: mulDivHalfUp(g, HUNDRED, w * FINE), max: HUNDRED * HUNDRED, pass: mulDivHalfUp(p, HUNDRED, w * FINE) });
   }
+  // A line of grades only has no full marks: it stays out of nothing.
+  const out = lines.every((l) => l.perf.max === 0n) ? 0n : full > 0n ? full : HUNDRED;
   return {
-    got,
-    max: HUNDRED,
-    pass,
+    got: mulDivHalfUp(got, out, FINE),
+    max: HUNDRED * out,
+    pass: mulDivHalfUp(pass, out, FINE),
+    averaged: true,
     parts,
     grade: lastGrade(lines.map((l) => l.perf)),
     incomplete: lines.some((l) => l.perf.incomplete),
     absent: lines.length > 0 && lines.every((l) => l.perf.absent),
     paperPartFailed: lines.flatMap((l) => l.perf.paperPartFailed),
-    // Lines that are slices of a subject (Class 11: PT Theory 14 … Annual Practical 30) are out of 100, not the biggest slice.
-    fullMarks: lines.some((l) => [...partIds].some((id) => !l.perf.parts.has(id))) ? HUNDRED : autoFullMarks(lines.map((l) => l.perf.fullMarks)),
   };
 }
 
-function combine(members: Perf[], method: "average" | "add_up", incomplete: boolean): Perf | null {
+function combine(members: Perf[], method: "average" | "add_up", incomplete: boolean, full: bigint): Perf | null {
   if (members.length === 0) return null;
-  const joined = method === "add_up" ? addUp(members) : averagePerf(members);
+  const joined = method === "add_up" ? addUp(members) : averagePerf(members, full);
   // Members' own parts never fail the combined subject.
   return { ...joined, parts: new Map(), paperPartFailed: [], incomplete: incomplete || joined.incomplete };
 }
@@ -743,8 +853,10 @@ function lastGrade(list: Perf[]): string | null {
 
 function rank(rows: StudentOutcome[], students: StudentInput[], def: ResultDef) {
   const info = new Map(students.map((s) => [s.studentId, s]));
+  // A scale without points can't rank anybody by them: the percentage does.
+  const byPoints = def.rank.by === "grade_point" && rows.some((r) => r.gradePoint !== null);
   const score = (r: StudentOutcome): bigint | null =>
-    def.rank.by === "grade_point" ? r.gradePoint : def.rank.by === "total" ? r.total : r.percent;
+    byPoints ? r.gradePoint : def.rank.by === "total" ? r.total : r.percent;
   const ranked = rows.filter((r) => score(r) !== null);
   const assign = (group: StudentOutcome[], key: "class" | "section" | "stream") => {
     const entries = group.map((r) => ({ id: r.studentId, score: score(r)! }));

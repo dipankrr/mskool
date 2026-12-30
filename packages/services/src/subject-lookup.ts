@@ -85,6 +85,7 @@ export interface Taker {
   studentId: string;
   classId: string;
   sectionId: string | null;
+  enrollmentDate: string;
   /** The subjects they take this year. */
   takes: Set<string>;
 }
@@ -93,7 +94,7 @@ export interface Taker {
 export async function loadTakers(exec: DbLike, input: { schoolId: string; academicYearId: string; classIds: readonly string[] }): Promise<Taker[]> {
   if (input.classIds.length === 0) return [];
   const enrolled = await exec
-    .select({ studentId: studentEnrollments.studentId, classId: studentEnrollments.classId, sectionId: studentEnrollments.sectionId })
+    .select({ studentId: studentEnrollments.studentId, classId: studentEnrollments.classId, sectionId: studentEnrollments.sectionId, enrollmentDate: studentEnrollments.enrollmentDate })
     .from(studentEnrollments)
     .where(
       and(

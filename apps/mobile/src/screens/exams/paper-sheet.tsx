@@ -46,7 +46,6 @@ export function PaperSheet({
   classSections,
   initialTab,
   parts,
-  weightsShown,
   onPatchBase,
   onPatchSection,
   onSits,
@@ -61,8 +60,6 @@ export function PaperSheet({
   initialTab: SheetTab;
   /** The parts the paper has now (or will get). */
   parts: readonly PartCopy[];
-  /** Show the weight column: the stored weights don't follow max marks. */
-  weightsShown: boolean;
   onPatchBase: (patch: Partial<PaperDraft>) => void;
   onPatchSection: (sectionId: string, patch: Partial<PaperDraft>) => void;
   onSits: (sectionId: string, sits: boolean) => void;
@@ -72,7 +69,6 @@ export function PaperSheet({
 }) {
   const [tab, setTab] = useState<SheetTab>(initialTab);
   const [draft, setDraft] = useState<PartCopy[]>(() => parts.map((part, index) => ({ ...part, sequenceNumber: index + 1 })));
-  const [showWeights] = useState(weightsShown);
   const [otherTime, setOtherTime] = useState(false);
   const [changing, setChanging] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -86,7 +82,6 @@ export function PaperSheet({
   // ---- what is wrong where ---------------------------------------------------
   const scheduleProblem = rows.some((row) => !row.examDate) ? c.needsDay : null;
   const partsCheck = checkComponents(draft);
-  const weightSum = draft.reduce((sum, part) => sum + (Number(part.weightagePercentage) || 0), 0);
   const markingProblem =
     draft.length === 0
       ? c.needsPart
@@ -95,13 +90,14 @@ export function PaperSheet({
           ? c.passOverMax(draft[partsCheck.row]?.name || c.partWord)
           : partsCheck.reason === "emptyName"
             ? c.emptyName
-            : c.badNumber
-        : showWeights && Math.abs(weightSum - 100) > 0.01
-          ? c.weightsOff(plainNumber(weightSum))
-          : null;
+            : partsCheck.reason === "sameName"
+              ? c.sameName
+              : c.badNumber
+        : null;
 
   const finalParts = (): PartCopy[] => {
-    const weights = showWeights ? draft.map((part) => part.weightagePercentage) : weightsFromMax(draft.map((part) => part.maxMarks));
+    // Results add the parts' real marks: a part counts by its full marks, so there is no weight to type.
+    const weights = weightsFromMax(draft.map((part) => part.maxMarks));
     return draft.map((part, index) => ({ ...part, name: part.name.trim(), weightagePercentage: weights[index]!, sequenceNumber: index + 1 }));
   };
 
@@ -353,11 +349,6 @@ export function PaperSheet({
               <ThemedText variant="caption" color={colors.muted} style={styles.colNum}>
                 {c.pass}
               </ThemedText>
-              {showWeights ? (
-                <ThemedText variant="caption" color={colors.muted} style={styles.colNum}>
-                  {c.weight}
-                </ThemedText>
-              ) : null}
               <View style={styles.colX} />
             </View>
             {draft.map((part, index) => (
@@ -385,16 +376,6 @@ export function PaperSheet({
                   style={styles.colNum}
                   testID={`paper-sheet-part-pass-${index}`}
                 />
-                {showWeights ? (
-                  <Cell
-                    value={plainNumber(part.weightagePercentage)}
-                    onChange={(next) => setPart(index, { weightagePercentage: next.replace(/[^0-9.]/g, "") })}
-                    label={c.partWeight(part.name)}
-                    numeric
-                    style={styles.colNum}
-                    testID={`paper-sheet-part-weight-${index}`}
-                  />
-                ) : null}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={c.removePart(part.name || c.partWord)}

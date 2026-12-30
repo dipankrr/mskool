@@ -242,7 +242,7 @@ export const examsCopyBn: Translation<ExamsCopyEn> = {
     everyClass: "সব ক্লাস",
     markingTitle: (subject) => `${subject}-এ কীভাবে নম্বর`,
     markingAllTitle: (cls) => `${cls}-এর সব পেপারে একই নম্বর`,
-    markingBody: "নম্বর তোলার সময় প্রতিটা অংশ আলাদা কলাম। ওয়েট দিয়ে ঠিক হয় অংশগুলো মিলে বিষয়ের নম্বর কত।",
+    markingBody: "নম্বর তোলার সময় প্রতিটা অংশ আলাদা কলাম। অংশগুলোর নম্বর যোগ হয়ে বিষয়ের নম্বর হয়।",
     part: "অংশ",
     full: "পূর্ণমান",
     pass: "পাস মার্ক",
@@ -250,7 +250,6 @@ export const examsCopyBn: Translation<ExamsCopyEn> = {
     mustPass: "পাস করতেই হবে",
     mustPassHelp: "এই অংশে ফেল করলে বিষয়েও ফেল।",
     addPart: "অংশ অ্যাড",
-    weightsFromMarks: "পূর্ণমান থেকে ওয়েট",
     presetsLabel: "এখান থেকে শুরু",
     apply: "লাগান",
     addClassTitle: "এই পরীক্ষায় ক্লাস অ্যাড",
@@ -517,6 +516,9 @@ export const examsCopyBn: Translation<ExamsCopyEn> = {
     openMarks: "নম্বর তোলা খুলুন",
     openExam: "পরীক্ষা খুলুন",
     emptyClass: "এই ক্লাসে এখনও কোনো স্টুডেন্ট নেই।",
+    nothingInTitle: "এখানে এখনও কোনো রেজাল্ট নেই",
+    nothingIn: "এই ক্লাসের কোনো পরীক্ষা এখনও এই রেজাল্টে ধরা হয় না। যেসব পরীক্ষা না-ধরার জন্য সেট করা, সেগুলো বাদ থাকে।",
+    nothingInExam: "এই পরীক্ষায় এই ক্লাসের কোনো পেপার নেই।",
   },
 
   elig: {

@@ -246,9 +246,11 @@ export function MarksPage() {
 
   // ----- editing
   const examStatus = data?.examStatus ?? exam?.status ?? "";
+  // Published, but a child was added since: their empty cells can still be typed. Published marks stay locked.
+  const lateMarks = examStatus === "published" && roster.some((s) => components.some((comp) => !locked(cells.get(keyOf(s.studentId, comp.id)))));
   const readOnlyWhy = !data
     ? null
-    : !entryOpen(examStatus)
+    : !entryOpen(examStatus) && !lateMarks
       ? examStatus === "published" || examStatus === "locked"
         ? c.entry.readOnly.published
         : c.entry.readOnly.notOpen
@@ -323,12 +325,14 @@ export function MarksPage() {
   const failedCount = [...cells.values()].filter((s) => s.save === "error").length;
   const invalidCount = [...cells.values()].filter((s) => s.save === "invalid").length;
   const saving = busy || [...cells.values()].some((s) => s.save === "saving" || s.save === "dirty");
-  const checking = exam.checkMarks && has("marks:verify") && entryOpen(examStatus);
+  const checking = exam.checkMarks && has("marks:verify") && (entryOpen(examStatus) || lateMarks);
   const verifiedOf = (id: string) => components.length > 0 && components.every((comp) => cells.get(keyOf(id, comp.id))?.resultStatus === "verified");
+  // A paper of one part passes at the paper's pass mark, which the school may have typed itself.
+  const passOf = (comp: { passMarks: string }) => Number(components.length === 1 && data ? data.passMarks : comp.passMarks);
   const belowPass = (id: string) =>
     components.some((comp) => {
       const s = cells.get(keyOf(id, comp.id));
-      return s && !s.flag && s.value !== "" && !graded && Number(s.value) < Number(comp.passMarks);
+      return s && !s.flag && s.value !== "" && !graded && Number(s.value) < passOf(comp);
     });
   const q = query.trim().toLowerCase();
   const shown = roster.filter((s) => {
@@ -466,7 +470,7 @@ export function MarksPage() {
                   <th className="border-b bg-card px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground">{c.entry.student}</th>
                   {components.map((comp) => (
                     <th key={comp.id} className="w-[120px] border-b bg-card px-2 py-2 text-left">
-                      <div className="text-[12.5px] font-semibold">{components.length > 1 || comp.name !== "Written" ? comp.name : c.entry.grade}</div>
+                      <div className="text-[12.5px] font-semibold">{graded ? c.entry.grade : comp.name}</div>
                       <div className="text-[11.5px] font-medium text-muted-foreground">
                         {graded ? c.entry.grade : c.entry.outOf(plain(comp.maxMarks))}
                         {comp.isMandatoryPass && components.length > 1 ? ` · ${c.entry.mustPass}` : ""}
@@ -508,7 +512,7 @@ export function MarksPage() {
                         const k = keyOf(s.studentId, comp.id);
                         const cell = cells.get(k);
                         const isLocked = locked(cell);
-                        const fail = cell && !cell.flag && cell.value !== "" && !graded && Number(cell.value) < Number(comp.passMarks);
+                        const fail = cell && !cell.flag && cell.value !== "" && !graded && Number(cell.value) < passOf(comp);
                         return (
                           <td key={comp.id} className="border-b px-2 py-1">
                             <div className="relative">
@@ -567,9 +571,9 @@ export function MarksPage() {
                                   graded && "text-center uppercase",
                                   cell?.flag && "bg-neutral-tint text-center text-[12px] tracking-wide text-neutral",
                                   cell?.flag === "absent" && "bg-[#FEF0EE] text-danger",
-                                  fail && "text-danger",
                                   (cell?.save === "error" || cell?.save === "invalid") && "border-danger bg-danger-tint/60",
                                   isLocked && "bg-primary-tint/40 text-primary-strong",
+                                  fail && "text-danger",
                                   (!canType || isLocked) && "cursor-default hover:border-transparent",
                                 )}
                               />

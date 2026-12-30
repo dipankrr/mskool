@@ -315,7 +315,8 @@ function columnsFor(block: Extract<ReportCardLeafBlock, { type: "marks" }>, resu
           label: t?.sheet.result.label ?? `Term ${i + 1}`,
           widthPct: null,
           value: (r) => shown(t?.card.subjects.find((x) => x.subjectId === r.subjectId)),
-          foot: (k) => (k === "total" && t ? (t.card.total != null ? `${num(t.card.total)}/${num(t.card.fullMarks)}` : "") : k === "percent" && t?.card.percent ? `${num(t.card.percent)}%` : k === "grade" ? (t?.card.grade ?? "") : null),
+          // Always the term's own figure, or blank: never this result's under a term's heading.
+          foot: (k) => (t ? footValue(k, t.card) : ""),
         }));
       case "parts": {
         const ids = [...new Map(result.sheet.subjects.flatMap((s) => s.parts.map((p) => [p.partId, p.name] as const))).entries()];
@@ -393,8 +394,8 @@ function marksTable(block: Extract<ReportCardLeafBlock, { type: "marks" }>, inpu
   const foot = block.footerRows
     .map((k) => {
       const cells: (string | null)[] = cols.map((c) => c.foot?.(k) ?? null);
-      // A footer value with no column of its own sits in the last column.
-      if (!cells.some((x) => x !== null)) cells[cells.length - 1] = footValue(k, result.card);
+      // A footer value with no column of its own runs the row's width: under one column it would read as that column's.
+      if (!cells.some((x) => x !== null)) return `<tr class="foot"><td class="sub">${esc(FOOT_LABEL[k])}</td><td colspan="${cols.length}">${esc(d(footValue(k, result.card)))}</td></tr>`;
       return `<tr class="foot"><td class="sub">${esc(FOOT_LABEL[k])}</td>${cells.map((x) => `<td>${esc(d(x ?? ""))}</td>`).join("")}</tr>`;
     })
     .join("");

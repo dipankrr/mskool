@@ -114,6 +114,9 @@ const t = {
   medical: "Medical",
   save: "Save correction",
   saved: "Correction saved · re-issue to send it",
+  nothingInTitle: "No results here yet",
+  nothingIn: (kind: "exam" | "term" | "final") =>
+    kind === "exam" ? "This class has no papers in this exam." : `None of this class's exams count toward ${kind === "final" ? "the final" : "this term"} yet. Exams set not to count are left out.`,
   range: (max: string) => `Enter a mark from 0 to ${plainNumber(max)}.`,
 };
 
@@ -191,6 +194,8 @@ export function ResultsV2Screen({
     differ: inSection.filter((s) => s.cardDiffers).length,
   };
   const published = data?.publication.published ?? false;
+  /** Nothing feeds this result for anyone in the class, so there is nothing to publish. */
+  const nothingIn = students.length > 0 && students.every((s) => s.subjects.length === 0);
   const differ = data?.publication.cardsDiffer ?? 0;
 
   const { m, school } = useParentMessages();
@@ -277,7 +282,7 @@ export function ResultsV2Screen({
     }
   };
 
-  const footer = !scope.canPublish || !data ? undefined : locked ? (
+  const footer = !scope.canPublish || !data || (nothingIn && !published) ? undefined : locked ? (
     <FootBar hint="Locked: marks and cards are frozen">
       <Cta title="Print cards" tone="dark" busy={printing} onPress={() => void printCards()} testID="rv2-print" />
       <Cta title="Unlock" tone="ghost" icon="lock" onPress={() => setUnlockOpen(true)} testID="rv2-unlock" />
@@ -334,6 +339,7 @@ export function ResultsV2Screen({
   }
   if (query.isError) return frame(<ErrorCard cause={query.error} onRetry={() => void query.refetch()} />);
   if (!data || students.length === 0) return frame(<EmptyState icon="exams" title="No students in this class" message="Add students to the class, then their results show here." />);
+  if (nothingIn && !published) return frame(<EmptyState icon="exams" title={t.nothingInTitle} message={t.nothingIn(target.kind)} testID="rv2-nothing-in" />);
 
   const sheet = sheetFor ? students.find((s) => s.studentId === sheetFor) ?? null : null;
   const correcting = correctFor ? students.find((s) => s.studentId === correctFor) ?? null : null;

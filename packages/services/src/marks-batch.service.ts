@@ -13,6 +13,7 @@ import {
   sections,
   studentComponentResults,
   studentEnrollments,
+  subjectTypes,
 } from "@repo/db/schema";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Tx } from "./exam-shared";
@@ -20,6 +21,12 @@ import { requireSchoolId } from "./academic.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { toHundredths } from "./exams-maths";
 import { refuse } from "./service-error";
+
+/**
+ * When marks can be typed. A published exam stays open for marks nobody typed
+ * (a child added late); a mark already published only changes by a correction.
+ */
+export const MARKS_OPEN: readonly string[] = ["marks_entry", "under_verification", "published"];
 
 /**
  * BATCH MARKS SAVE (ADR-079, rules page §13): the cells a teacher typed in
@@ -45,13 +52,18 @@ export class MarksBatchService {
           examStatus: exams.status,
           allowsNegativeMarking: exams.allowsNegativeMarking,
           academicYearId: exams.academicYearId,
+          isGradedOnly: subjectTypes.isGradedOnly,
         })
         .from(examSubjectSchedules)
         .innerJoin(exams, eq(exams.id, examSubjectSchedules.examId))
-        .where(and(eq(examSubjectSchedules.id, input.scheduleId), eq(examSubjectSchedules.schoolId, schoolId)));
+        .leftJoin(classSubjectMappings, and(eq(classSubjectMappings.classId, examSubjectSchedules.classId), eq(classSubjectMappings.subjectId, examSubjectSchedules.subjectId), eq(classSubjectMappings.academicYearId, exams.academicYearId)))
+        .leftJoin(subjectTypes, eq(subjectTypes.id, classSubjectMappings.subjectTypeId))
+        .where(and(eq(examSubjectSchedules.id, input.scheduleId), eq(examSubjectSchedules.schoolId, schoolId)))
+        // The exam can't be published or moved on while these marks are being saved.
+        .for("share", { of: exams });
       if (!paper || paper.examId !== input.examId || paper.subjectId !== input.subjectId) throw refuse("NOT_FOUND", "That paper was not found.");
       if (paper.sectionId && paper.sectionId !== input.sectionId) throw refuse("NOT_FOUND", "That paper is not written by this section.");
-      if (!["marks_entry", "under_verification"].includes(paper.examStatus)) throw refuse("CONFLICT", "Marks entry is not open for this exam.");
+      if (!MARKS_OPEN.includes(paper.examStatus)) throw refuse("CONFLICT", "Marks entry is not open for this exam.");
 
       const studentIds = [...new Set(input.cells.map((c) => c.studentId))];
       const componentIds = [...new Set(input.cells.map((c) => c.componentId))];
@@ -70,7 +82,9 @@ export class MarksBatchService {
               inArray(studentEnrollments.studentId, studentIds),
               inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
             ),
-          ),
+          )
+          // Nor can a child change class under their mark.
+          .for("share"),
         tx
           .select()
           .from(studentComponentResults)
@@ -116,6 +130,7 @@ export class MarksBatchService {
           if (v > maxOf.get(c.componentId)!) { fail("More than the full marks."); continue; }
         }
         let grade = absent || c.isExempted ? null : c.grade?.trim() || null;
+        if (grade !== null && paper.isGradedOnly === false) { fail("This subject takes marks, not a grade."); continue; }
         if (grade !== null && allowedGrades) {
           const match = allowedGrades.find((g) => g.toUpperCase() === grade!.toUpperCase());
           if (!match) { fail(`That grade isn't on this subject's scale. Use one of: ${allowedGrades.join(", ")}.`); continue; }
@@ -200,7 +215,7 @@ export const marksBatchService = new MarksBatchService();
  * the class's result default, else the school's, else the school's default
  * scale. Three queries in one wave. Null when there is no scale at all.
  */
-async function gradeLabelsFor(tx: Tx, schoolId: string, academicYearId: string, classId: string, subjectId: string): Promise<string[] | null> {
+export async function gradeLabelsFor(tx: Tx, schoolId: string, academicYearId: string, classId: string, subjectId: string): Promise<string[] | null> {
   const [own, defaults, scales] = await Promise.all([
     tx
       .select({ scaleId: classSubjectResultSettings.gradingScaleId })

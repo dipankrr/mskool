@@ -65,9 +65,10 @@ function world(students: number) {
       { id: "k-ut", scheduleId: "p-ut", name: "Written", maxMarks: "40.00", passMarks: "13.20", isMandatoryPass: false, partDate: null, sequenceNumber: 0 },
       { id: "k-hy", scheduleId: "p-hy", name: "Written", maxMarks: "100.00", passMarks: "33.00", isMandatoryPass: false, partDate: null, sequenceNumber: 0 },
     ],
-    student_component_results: st.flatMap((id) => [
+    // Section B (the odd ones) never sat the half-yearly.
+    student_component_results: st.flatMap((id, i) => [
       ...(id === "st0" ? [] : [{ studentId: id, componentId: "k-ut", marksObtained: "20.00", gradeObtained: null, isAbsent: false, isExempted: false, isMedical: false }]),
-      { studentId: id, componentId: "k-hy", marksObtained: "70.00", gradeObtained: null, isAbsent: false, isExempted: false, isMedical: false },
+      ...(i % 2 ? [] : [{ studentId: id, componentId: "k-hy", marksObtained: "70.00", gradeObtained: null, isAbsent: false, isExempted: false, isMedical: false }]),
     ]),
     result_adjustments: [],
   };
@@ -129,6 +130,13 @@ describe("result loader", () => {
     // st1 is in section B: the half-yearly paper is section A only.
     expect(st1!.sittings.get("hy")!.has("maths")).toBe(false);
     expect(st2!.sittings.get("hy")!.has("maths")).toBe(true);
+  });
+
+  it("a child who sat section A's paper and then moved to section B keeps those marks", async () => {
+    const w = world(4);
+    w.student_component_results.push({ studentId: "st1", componentId: "k-hy", marksObtained: "55.00", gradeObtained: null, isAbsent: false, isExempted: false, isMedical: false });
+    const r = await loadClassResults(fakeDb(w).exec, { schoolId: "s", academicYearId: "y", classId: "c6", target: { kind: "term", termId: "t1" } });
+    expect(computeResult(r.input, r.targetId).find((o) => o.studentId === "st1")!.subjects[0]!.percent).toBe(5500n);
   });
 
   it("runs end to end: section A students get the half-yearly, section B has no term score", async () => {

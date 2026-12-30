@@ -46,8 +46,8 @@ function runningStatus(startDate: string): "active" | "upcoming" {
 }
 
 /** How many children still study in a class or section, in any session. */
-async function enrolledCount(where: { classId?: string; sectionId?: string }): Promise<number> {
-  const [row] = await db
+async function enrolledCount(where: { classId?: string; sectionId?: string }, exec: Pick<typeof db, "select"> = db): Promise<number> {
+  const [row] = await exec
     .select({ total: count() })
     .from(studentEnrollments)
     .where(
@@ -772,49 +772,53 @@ export class AcademicService {
    * fee structures, and results all point at it.
    */
   async deactivateClass(scope: DataScope, classId: string) {
-    // Retiring a class with children (or sections) still in it would hide
-    // them from every list. Move them first; a retired class can come back.
-    const [own] = await db
-      .select({ id: classes.id })
-      .from(classes)
-      .where(and(eq(classes.id, classId), scopeWhere(atClassLevel(scope), CLASS_SCOPE_COLUMNS)));
-    if (!own) return null;
-    const studying = await enrolledCount({ classId });
-    if (studying > 0) {
-      throw refuse(
-        "CONFLICT",
-        `${children(studying)} still study in this class. Move them to another class first.`,
-      );
-    }
-    // Sections of the running session only: past sessions keep theirs as history.
-    const [openSection] = await db
-      .select({ id: sections.id })
-      .from(sections)
-      .innerJoin(academicYears, eq(sections.academicYearId, academicYears.id))
-      .where(
-        and(
-          eq(sections.classId, classId),
-          eq(sections.status, "active"),
-          eq(academicYears.isCurrent, true),
-        ),
-      )
-      .limit(1);
-    if (openSection) {
-      throw refuse("CONFLICT", "This class still has sections this session. Retire its sections first.");
-    }
+    return db.transaction(async (tx) => {
+      // Retiring a class with children (or sections) still in it would hide
+      // them from every list. Move them first; a retired class can come back.
+      const [own] = await tx
+        .select({ id: classes.id })
+        .from(classes)
+        .where(and(eq(classes.id, classId), scopeWhere(atClassLevel(scope), CLASS_SCOPE_COLUMNS)))
+        // Waits for a child being placed here right now, then counts them.
+        .for("update");
+      if (!own) return null;
+      const studying = await enrolledCount({ classId }, tx);
+      if (studying > 0) {
+        throw refuse(
+          "CONFLICT",
+          `${children(studying)} still study in this class. Move them to another class first.`,
+        );
+      }
+      // Sections of the running session only: past sessions keep theirs as history.
+      const [openSection] = await tx
+        .select({ id: sections.id })
+        .from(sections)
+        .innerJoin(academicYears, eq(sections.academicYearId, academicYears.id))
+        .where(
+          and(
+            eq(sections.classId, classId),
+            eq(sections.status, "active"),
+            eq(academicYears.isCurrent, true),
+          ),
+        )
+        .limit(1);
+      if (openSection) {
+        throw refuse("CONFLICT", "This class still has sections this session. Retire its sections first.");
+      }
 
-    const [cls] = await db
-      .update(classes)
-      .set({ isActive: false })
-      .where(
-        and(
-          eq(classes.id, classId),
-          scopeWhere(atClassLevel(scope), CLASS_SCOPE_COLUMNS),
-        ),
-      )
-      .returning();
+      const [cls] = await tx
+        .update(classes)
+        .set({ isActive: false })
+        .where(
+          and(
+            eq(classes.id, classId),
+            scopeWhere(atClassLevel(scope), CLASS_SCOPE_COLUMNS),
+          ),
+        )
+        .returning();
 
-    return cls ?? null;
+      return cls ?? null;
+    });
   }
 
   /** The school's retired classes, newest change first, for "bring back". */
@@ -1054,33 +1058,37 @@ export class AcademicService {
 
   /** Never a DELETE (hard rule 2) — a year's attendance and results hang off it. */
   async deactivateSection(scope: DataScope, sectionId: string) {
-    const [own] = await db
-      .select({ id: sections.id })
-      .from(sections)
-      .where(and(eq(sections.id, sectionId), scopeWhere(scope, SECTION_SCOPE_COLUMNS)));
-    if (!own) return null;
-    // A retired section drops out of attendance and every roster, so the
-    // children in it would vanish. Move them first.
-    const studying = await enrolledCount({ sectionId });
-    if (studying > 0) {
-      throw refuse(
-        "CONFLICT",
-        `${children(studying)} still study in this section. Move them to another section first.`,
-      );
-    }
+    return db.transaction(async (tx) => {
+      const [own] = await tx
+        .select({ id: sections.id })
+        .from(sections)
+        .where(and(eq(sections.id, sectionId), scopeWhere(scope, SECTION_SCOPE_COLUMNS)))
+        // Waits for a child being placed here right now, then counts them.
+        .for("update");
+      if (!own) return null;
+      // A retired section drops out of attendance and every roster, so the
+      // children in it would vanish. Move them first.
+      const studying = await enrolledCount({ sectionId }, tx);
+      if (studying > 0) {
+        throw refuse(
+          "CONFLICT",
+          `${children(studying)} still study in this section. Move them to another section first.`,
+        );
+      }
 
-    const [section] = await db
-      .update(sections)
-      .set({ status: "inactive" })
-      .where(
-        and(
-          eq(sections.id, sectionId),
-          scopeWhere(scope, SECTION_SCOPE_COLUMNS),
-        ),
-      )
-      .returning();
+      const [section] = await tx
+        .update(sections)
+        .set({ status: "inactive" })
+        .where(
+          and(
+            eq(sections.id, sectionId),
+            scopeWhere(scope, SECTION_SCOPE_COLUMNS),
+          ),
+        )
+        .returning();
 
-    return section ?? null;
+      return section ?? null;
+    });
   }
 
   /**

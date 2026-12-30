@@ -35,11 +35,7 @@ export function transitionConsequence(key: TransitionKey): string {
   return copy.exams.hub.consequences[key];
 }
 
-/** The confirm sheet's title: forward, back, or the lock. */
+/** The confirm sheet's title: short, so it is never cut off. */
 export function transitionTitle(key: TransitionKey): string {
-  if (key === "locked") return copy.exams.hub.confirmLock;
-  if (key === "back_to_entry" || key === "back_to_draft") {
-    return copy.exams.hub.confirmBack;
-  }
-  return copy.exams.hub.confirmForward;
+  return copy.exams.hub.confirm[key];
 }

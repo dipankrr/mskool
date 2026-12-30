@@ -45,6 +45,8 @@ export const setupCopyBn: Translation<SetupCopyEn> = {
     final: "ফাইনাল রেজাল্ট",
     term: (name) => name,
     notSet: "এখনও সেট হয়নি: ডিফল্ট চলছে",
+    sameAsSchool: "সব ক্লাসের মতোই",
+    sameBody: "এই ক্লাসে সব ক্লাসের সেটআপটাই চলছে। এই ক্লাসের জন্য আলাদা চাইলে বদলে সেভ করুন।",
     notSetBody: (kind) =>
       `সেভ না করা পর্যন্ত ${kind === "term" ? "এই টার্ম মানে শুধু তার শেষ পরীক্ষা" : "ফাইনাল মানে শুধু শেষ টার্ম"}, আর প্রথমবার পাবলিশের সময় একবার কনফার্ম চাওয়া হবে।`,
     setFor: (who) => `${who}-এর জন্য সেভ করা`,
@@ -105,6 +107,8 @@ export const setupCopyBn: Translation<SetupCopyEn> = {
     // Names of the rules they create: school data, kept English.
     presetNames: { simple_33: "Simple 33%", icse_9: "ICSE Class 9", isc_11: "ISC Class 11", cbse_9_11: "CBSE Class 9 / 11" },
     none: "এখনও কোনো পাসের নিয়ম নেই। একটা তৈরি নিয়ম দিয়ে শুরু করুন।",
+    older: (min, grace) =>
+      `রেজাল্টে আপনাদের পুরনো নিয়মটাই চলছে: ${min ? `${min}টা বিষয়ে` : "সব বিষয়ে"} পাস${grace ? `, গ্রেস এক বিষয়ে ${grace.per} আর মোট ${grace.total} পর্যন্ত` : ""}। বদলাতে হলে একটা নিয়ম অ্যাড করে স্কুলের জন্য বেছে নিন।`,
     cols: { name: "নিয়ম", pass: "বিষয়ে পাস", min: "কটা বিষয়ে পাস", must: "পাস করতেই হবে", overall: "মোট", grace: "গ্রেস" },
     fromPapers: "পেপার অনুযায়ী",
     allCount: "যেগুলো ধরা হয়, সবকটা",

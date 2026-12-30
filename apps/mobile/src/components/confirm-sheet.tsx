@@ -54,15 +54,15 @@ export function ConfirmSheet({
             loading={submitting}
             disabled={submitting}
             testID={`${testIDPrefix}-confirm`}
+            style={styles.wide}
           />
           <CapsuleButton
             title={keepLabel}
             variant="secondary"
-            size="compact"
             onPress={onClose}
             disabled={submitting}
             testID={`${testIDPrefix}-keep`}
-            style={styles.keep}
+            style={[styles.wide, styles.keep]}
           />
         </>
       }
@@ -87,6 +87,9 @@ export function ConfirmSheet({
 }
 
 const styles = StyleSheet.create({
+  wide: {
+    alignSelf: "stretch",
+  },
   keep: {
     marginTop: spacing.sm,
   },

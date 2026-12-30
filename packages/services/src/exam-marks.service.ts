@@ -4,6 +4,9 @@ import { assignmentIsCurrent } from "./assignment-access.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
 import { attendanceToDate } from "./attendance-to-date";
 import { syncTermEntry } from "./term-grade-entries";
+import { fromHundredths, mulDivHalfUp, toHundredths } from "./exams-maths";
+import { MARKS_OPEN } from "./marks-batch.service";
+import { secondChanceOf } from "./second-chance";
 import {
   atSchoolLevel,
   requireSchoolId,
@@ -335,7 +338,8 @@ export class ExamMarksService {
             eq(examSubjectSchedules.id, input.scheduleId),
             eq(examSubjectSchedules.schoolId, schoolId),
           ),
-        );
+        )
+        .for("share", { of: exams });
       if (!schedule) return null;
       // Same exam: a scheduleId from another exam paired with this examId
       // is a cross-exam write, not a typo.
@@ -372,14 +376,15 @@ export class ExamMarksService {
             eq(studentEnrollments.schoolId, schoolId),
             inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
           ),
-        );
+        )
+        .for("share");
       if (!enrollment) return null;
       if (enrollment.sectionId !== input.sectionId) {
         if (enrollment.sectionId !== null || schedule.sectionId !== null) {
           return null;
         }
       }
-      if (!["marks_entry", "under_verification"].includes(schedule.examStatus)) {
+      if (!MARKS_OPEN.includes(schedule.examStatus)) {
         throw new Error("Marks entry is not open for this exam.");
       }
       // The floor the DB trigger doesn't check (it caps at max only):
@@ -527,10 +532,14 @@ export class ExamMarksService {
     input: VerifyComponentResultsInput,
   ) {
     const schoolId = requireSchoolId(scope);
+    // Locked, in one order: publishing at the same moment freezes these rows
+    // first or waits, so a published mark is never checked or unchecked.
     const rows = await tx
       .select()
       .from(studentComponentResults)
-      .where(inArray(studentComponentResults.id, input.componentResultIds));
+      .where(inArray(studentComponentResults.id, input.componentResultIds))
+      .orderBy(asc(studentComponentResults.id))
+      .for("update");
     const inScope = rows.filter((r) => r.schoolId === schoolId);
     if (inScope.length !== input.componentResultIds.length) {
       throw new Error("Some entries do not exist in this school.");
@@ -849,7 +858,13 @@ export class ExamMarksService {
       .orderBy(...byRoll(studentEnrollments.rollNumber), asc(students.lastName), asc(students.firstName));
     // ADR-079: only the students who take this subject (class list ± their exceptions).
     const taken = await loadSubjectsTaken(db, { schoolId, classId: schedule.classId, academicYearId: exam.academicYearId, studentIds: enrolled.map((r) => r.studentId) });
-    const roster = enrolled.filter((r) => taken.get(r.studentId)?.has(schedule.subjectId));
+    const takers = enrolled.filter((r) => taken.get(r.studentId)?.has(schedule.subjectId));
+    // A supplementary is for those who failed the subject (and whoever already has a mark on it).
+    const chance = await secondChanceOf(db, { schoolId, academicYearId: exam.academicYearId, examId, classIds: [schedule.classId] });
+    const already = chance?.kind === "supplementary"
+      ? new Set((await db.selectDistinct({ id: studentComponentResults.studentId }).from(studentComponentResults).where(eq(studentComponentResults.scheduleId, scheduleId))).map((r) => r.id))
+      : null;
+    const roster = already ? takers.filter((r) => chance!.failed.has(`${schedule.subjectId}|${r.studentId}`) || already.has(r.studentId)) : takers;
 
     const entries = roster.length
       ? await db
@@ -883,7 +898,12 @@ export class ExamMarksService {
       classId: schedule.classId,
       sectionId: schedule.sectionId,
       subjectId: schedule.subjectId,
-      passMarks: schedule.passMarks,
+      // On the paper's own marks (13 of 40), which is what the teacher types: the row keeps a percentage.
+      passMarks: fromHundredths(
+        schedule.passMarksOwn
+          ? mulDivHalfUp(components.reduce((sum, c) => sum + toHundredths(c.maxMarks), 0n), toHundredths(schedule.passMarks), 10000n)
+          : components.reduce((sum, c) => sum + toHundredths(c.passMarks), 0n),
+      ),
       isLocked: schedule.isLocked,
       isGradedOnly,
       allowsNegativeMarking: exam.allowsNegativeMarking,

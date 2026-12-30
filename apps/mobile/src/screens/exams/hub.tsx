@@ -35,7 +35,7 @@ import { authClient } from "../../lib/auth";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, spacing } from "../../theme/tokens";
-import { transitionConsequence, transitionLabel, transitionTitle } from "./meta";
+import { stageLabel, transitionConsequence, transitionLabel, transitionTitle } from "./meta";
 import { ExamSetupScreen } from "./exam-setup";
 import {
   Beads,
@@ -467,7 +467,7 @@ export function ExamHubScreen() {
                 onSuccess: async () => {
                   await invalidateExam();
                   setPendingMove(null);
-                  toast.show(transitionLabel(pendingMove.key));
+                  toast.show(copy.exams.hub.moved(stageLabel(pendingMove.target)));
                 },
               },
             )

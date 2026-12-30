@@ -199,6 +199,18 @@ export async function assertRollNumberFree(
 }
 
 /**
+ * Read again after the row is written. Writing it makes a retirement of the
+ * class or section wait; if one got in first, this sees it and undoes the save.
+ */
+async function assertStillOpen(tx: Tx, placed: { classId: string; sectionId: string | null }) {
+  const [cls] = await tx.select({ isActive: classes.isActive }).from(classes).where(eq(classes.id, placed.classId));
+  if (!cls?.isActive) throw refuse("CONFLICT", "That class has just been retired. Choose another class.");
+  if (!placed.sectionId) return;
+  const [section] = await tx.select({ status: sections.status }).from(sections).where(eq(sections.id, placed.sectionId));
+  if (section?.status !== "active") throw refuse("CONFLICT", "That section has just been closed. Choose another section.");
+}
+
+/**
  * Why this enrollment's class can no longer be corrected, or null when it can:
  * the class has been priced (a live fee record), marked (any component result
  * in this session's exams) or carded. Subject choices don't block: the move
@@ -513,6 +525,7 @@ export class EnrollmentService {
       if (!enrollment) {
         throw new Error("Failed to create enrollment.");
       }
+      await assertStillOpen(tx, enrollment);
       if (enrollment.sectionId) {
         await joinedSectionNotices(tx, { ...enrollment, sectionId: enrollment.sectionId }, false);
       }
@@ -727,6 +740,7 @@ export class EnrollmentService {
           "This enrollment was assigned a section a moment ago. Refresh to see the current state.",
         );
       }
+      await assertStillOpen(tx, updated);
       await joinedSectionNotices(tx, { ...updated, sectionId: input.sectionId }, false);
       return updated;
     });
@@ -777,7 +791,9 @@ export class EnrollmentService {
             eq(studentEnrollments.schoolId, schoolId),
             scopeWhere(scope, ENROLLMENT_SCOPE_COLUMNS),
           ),
-        );
+        )
+        // A mark being typed for them holds this row; wait, then see the mark.
+        .for("update");
       if (!enrollment) {
         throw new ServiceRefusal("NOT_FOUND", "Enrollment not found in this school.");
       }
@@ -858,6 +874,7 @@ export class EnrollmentService {
       if (!moved) {
         throw new ServiceRefusal("CONFLICT", "This student changed a moment ago. Refresh and try again.");
       }
+      await assertStillOpen(tx, moved);
       if (input.feePlan) {
         touch(moved.studentId);
         await feesCorrectionService.moveWithin(tx, scope, moved.id, input.feePlan, actorUserId, {

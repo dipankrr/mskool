@@ -1,4 +1,4 @@
-import { emptyRuleForm, formOf, parseRuleForm, ruleLines } from "./pass-rules";
+import { emptyRuleForm, formOf, olderRuleLine, parseRuleForm, ruleLines } from "./pass-rules";
 import type { PassRule } from "./pass-rules";
 
 const icse: PassRule = {
@@ -23,6 +23,11 @@ describe("pass rules", () => {
       "Must pass English",
       "Grace up to 5 a subject, 10 in all",
     ]);
+  });
+
+  it("says a school's older rule in words", () => {
+    expect(olderRuleLine({ minSubjectsToPass: null, graceMarksAllowed: true, maxGracePerSubject: "5.00", maxGraceTotal: "15.00" })).toBe("pass every subject; grace up to 5 a subject, 15 in all");
+    expect(olderRuleLine({ minSubjectsToPass: 5, graceMarksAllowed: false, maxGracePerSubject: null, maxGraceTotal: null })).toBe("pass in 5 subjects");
   });
 
   it("round-trips a saved rule through the form", () => {

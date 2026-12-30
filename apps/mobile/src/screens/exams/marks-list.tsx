@@ -2,7 +2,6 @@ import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { FlatList, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { router } from "expo-router";
 
 import { AppIcon } from "../../components/app-icon";
 import { ThemedText } from "../../components/themed-text";
@@ -85,6 +84,7 @@ type Focus = { studentId: string; componentId: string } | null;
 
 export function MarksList({
   title,
+  onBack,
   meta,
   notes,
   draft,
@@ -111,6 +111,7 @@ export function MarksList({
   onOpenStudent,
 }: {
   title: string;
+  onBack: () => void;
   meta: string | null;
   notes?: ReactNode;
   draft: PaperDraft;
@@ -232,6 +233,12 @@ export function MarksList({
     const base = typed.current ? cell.text : "";
     if (key === "NEXT") {
       commitFocus();
+      // 150 out of 100 isn't saved: stay on it, so the reason above the keys is read.
+      const problem = draft.get(cellKey(focus.studentId, focus.componentId))?.problem;
+      if (problem && problem.kind !== "server" && problem.kind !== "conflict") {
+        typed.current = false;
+        return;
+      }
       moveNext(focus);
       return;
     }
@@ -265,7 +272,7 @@ export function MarksList({
   const header = (
     <View>
       <View style={styles.top}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={8} onPress={() => router.back()} style={styles.back} testID="paper-back">
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={8} onPress={onBack} style={styles.back} testID="paper-back">
           <AppIcon name="chevronLeft" size={22} color={colors.ink} />
         </Pressable>
         <View style={styles.grow}>

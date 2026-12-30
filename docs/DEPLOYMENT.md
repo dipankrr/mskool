@@ -123,6 +123,7 @@ checking the hosted one so there is one writer and one set of rate-limit observa
 | `FEES_WORKER_DISABLED` | `true` on Hostinger | Same limitation. Monthly dues come from the cron route below instead. Missing or false means **run**. |
 | `CRON_SECRET` | a long random string (24+ characters) | Unlocks `POST /api/cron/fees` (ADR-082). Unset, the route answers 404, so monthly automatic dues never get made on Hostinger. |
 | `FEES_CHECK_ON_SAVE` | omit (default `watch`) | The money check inside every fee save. `watch`: the save goes through and we are told. `block`: a save that breaks the books is refused. `off`: no check. |
+| `RESULTS_CHECK` | omit (default `block`) | Every result is worked out twice before publishing (ADR-118). `block`: if the two differ, nothing is published. `watch`: it publishes and the difference is logged. `off`: no check. |
 | `ALERT_EMAIL_TO`, `RESEND_API_KEY` | your address, a Resend key | Where money alerts go. The free plan is enough. Without a domain verified there, Resend only mails the address the account was opened with. Unset: alerts are kept in `fee_alerts` and the daily call answers 500. |
 | `ALERT_EMAIL_FROM` | omit until a domain is verified in Resend | Default `mskool alerts <onboarding@resend.dev>`. |
 | `FEES_WORKER_TICK_SECONDS` | omit (default `3600`) | Only applies when the worker is enabled. |

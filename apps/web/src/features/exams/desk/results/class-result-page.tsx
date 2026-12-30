@@ -95,6 +95,8 @@ function ClassResult({ classId, target }: { classId: string; target: ResultTarge
   const avg = pcts.length ? pcts.reduce((a, b) => a + b, 0) / pcts.length : null;
   const top = pcts.length ? Math.max(...pcts) : null;
   const published = data?.publication.published ?? false;
+  /** Nothing feeds this result for anyone in the class, so there is nothing to publish. */
+  const nothingIn = students.length > 0 && students.every((s) => s.subjects.length === 0);
   const differ = data?.publication.cardsDiffer ?? 0;
   const examStatus = target.kind === "exam" ? (exam.exam?.status ?? null) : null;
   const locked = examStatus === "locked";
@@ -204,7 +206,7 @@ function ClassResult({ classId, target }: { classId: string; target: ResultTarge
           ) : null}
           {data && canPublish && !locked ? (
             !published ? (
-              <button type="button" className={btn.ink} disabled={counts.missing > 0 || students.length === 0} title={counts.missing ? c.result.publishMissing(counts.missing) : undefined} onClick={() => setAsk({ kind: "publish" })}>
+              <button type="button" className={btn.ink} disabled={counts.missing > 0 || students.length === 0 || nothingIn} title={counts.missing ? c.result.publishMissing(counts.missing) : undefined} onClick={() => setAsk({ kind: "publish" })}>
                 {c.result.publish}
               </button>
             ) : differ > 0 ? (
@@ -229,6 +231,7 @@ function ClassResult({ classId, target }: { classId: string; target: ResultTarge
   }
   if (query.isError) return <div className="pb-16">{header}<Empty title={errorMessage(query.error)} action={<button className={btn.sec} onClick={() => void query.refetch()}>{c.retry}</button>} /></div>;
   if (!data || students.length === 0) return <div className="pb-16">{header}<Empty title={c.result.emptyClass} /></div>;
+  if (nothingIn && !published) return <div className="pb-16">{header}<Empty title={c.result.nothingInTitle} body={target.kind === "exam" ? c.result.nothingInExam : c.result.nothingIn} /></div>;
 
   const sheet = open ? students.find((s) => s.studentId === open) ?? null : null;
   const reasonWords = (s: ResultStudent, r: ResultStudent["reasons"][number]): string => {

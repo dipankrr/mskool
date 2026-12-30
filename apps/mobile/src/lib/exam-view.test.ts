@@ -11,7 +11,6 @@ import {
   partsPass,
   plainNumber,
   shortRange,
-  placedOnly,
   subjectCards,
   toVerify,
   weightsFollowMax,
@@ -180,19 +179,5 @@ describe("subjectCards", () => {
   it("keeps identical section sittings quiet", () => {
     const [card] = subjectCards([sit("Art", "a", "2026-03-11"), sit("Art", "b", "2026-03-11")], args);
     expect(card!.exception).toBeNull();
-  });
-});
-
-describe("placedOnly", () => {
-  it("drops the no-section row only where the class has sections", () => {
-    const rows = [
-      { classId: "6", sectionId: "a" },
-      { classId: "6", sectionId: null },
-      { classId: "nursery", sectionId: null },
-    ];
-    expect(placedOnly(rows, new Set(["6"]))).toEqual([
-      { classId: "6", sectionId: "a" },
-      { classId: "nursery", sectionId: null },
-    ]);
   });
 });

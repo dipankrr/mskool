@@ -5,7 +5,8 @@ import {
   yearVisibilityWhere,
 } from "./academic.service";
 import { refuse } from "./service-error";
-import { inPaperClass, loadTakers, sitsPaper } from "./subject-lookup";
+import { inPaperClass, loadTakers, sitsPaper, type Taker } from "./subject-lookup";
+import { secondChanceOf } from "./second-chance";
 import { examMarksService } from "./exam-marks.service";
 import { notificationService } from "./notify/notification.service";
 import { scopeWhere, type DataScope } from "@repo/authz";
@@ -37,12 +38,16 @@ import {
   passCriteria,
   studentComponentResults,
   studentEnrollments,
+  sections,
   subjectTypes,
   subjects,
   terms,
 } from "@repo/db/schema";
 import { and, asc, eq, inArray, sql, type AnyColumn } from "drizzle-orm";
 import { ensureTermGradeEntries } from "./term-grade-entries";
+
+/** "2025-04-01" as "1 Apr 2025". */
+const dayInWords = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 /**
  * EXAM CONFIG + BLUEPRINT + LIFECYCLE — B4a of Phase 5 (ADR-032).
@@ -827,7 +832,9 @@ export class ExamConfigService {
       const [exam] = await tx
         .select()
         .from(exams)
-        .where(and(eq(exams.id, examId), eq(exams.schoolId, schoolId)));
+        .where(and(eq(exams.id, examId), eq(exams.schoolId, schoolId)))
+        // Held until this save ends: publishing, marks and other changes to the exam wait their turn.
+        .for("no key update");
       if (!exam) return null;
 
       // Weight/count changes move every future result's denominator — once
@@ -920,7 +927,9 @@ export class ExamConfigService {
       const [exam] = await tx
         .select()
         .from(exams)
-        .where(and(eq(exams.id, input.id), eq(exams.schoolId, schoolId)));
+        .where(and(eq(exams.id, input.id), eq(exams.schoolId, schoolId)))
+        // Held until this save ends: publishing, marks and other changes to the exam wait their turn.
+        .for("no key update");
       if (!exam) return null;
 
       const allowed = ExamConfigService.TRANSITIONS[exam.status] ?? [];
@@ -1161,6 +1170,7 @@ export class ExamConfigService {
         classId: examSubjectSchedules.classId,
         sectionId: examSubjectSchedules.sectionId,
         subjectId: examSubjectSchedules.subjectId,
+        examDate: examSubjectSchedules.examDate,
         className: classes.name,
         subjectName: subjects.name,
       })
@@ -1173,7 +1183,7 @@ export class ExamConfigService {
     const paperIds = papers.map((p) => p.id);
     const takers = await loadTakers(tx, { schoolId, academicYearId, classIds: [...new Set(papers.map((p) => p.classId))] });
     const parts = await tx
-      .select({ scheduleId: examComponents.scheduleId, count: sql<number>`count(*)::int` })
+      .select({ scheduleId: examComponents.scheduleId, count: sql<number>`count(*)::int`, firstDate: sql<string | null>`min(${examComponents.partDate})::text`, undated: sql<number>`count(*) filter (where ${examComponents.partDate} is null)::int` })
       .from(examComponents)
       .where(inArray(examComponents.scheduleId, paperIds))
       .groupBy(examComponents.scheduleId);
@@ -1190,7 +1200,30 @@ export class ExamConfigService {
       )
       .groupBy(studentComponentResults.scheduleId, studentComponentResults.studentId);
 
+    // Anything typed at all, checked or not: it says who sat which paper.
+    const typed = checkedOnly
+      ? await tx
+          .selectDistinct({ scheduleId: studentComponentResults.scheduleId, studentId: studentComponentResults.studentId })
+          .from(studentComponentResults)
+          .where(and(inArray(studentComponentResults.scheduleId, paperIds), sql`${studentComponentResults.resultStatus} <> 'draft'`))
+      : entered;
+    const sat = new Set(typed.map((e) => `${e.scheduleId}|${e.studentId}`));
+    const chance = await secondChanceOf(tx, { schoolId, academicYearId, examId, classIds: papers.map((p) => p.classId) });
+
     const partsOf = new Map(parts.map((p) => [p.scheduleId, p.count]));
+    const writtenOn = new Map(papers.map((p) => {
+      const c = parts.find((x) => x.scheduleId === p.id);
+      return [p.id, [c?.firstDate, !c || c.undated > 0 ? p.examDate : null].filter((d): d is string => !!d).sort()[0] ?? p.examDate];
+    }));
+    /** Who owes a mark on this paper: not a child who joined after it, wrote another section's, or has no second chance to take. */
+    const owes = (t: Taker, p: (typeof papers)[number]) => {
+      if (!sitsPaper(t, p)) return false;
+      if (sat.has(`${p.id}|${t.studentId}`)) return true;
+      if (t.enrollmentDate > writtenOn.get(p.id)!) return false;
+      if (chance?.kind === "improvement") return false;
+      if (chance && !chance.failed.has(`${p.subjectId}|${t.studentId}`)) return false;
+      return !papers.some((o) => o.id !== p.id && o.classId === p.classId && o.subjectId === p.subjectId && sat.has(`${o.id}|${t.studentId}`));
+    };
     const done = new Map(entered.map((e) => [`${e.scheduleId}|${e.studentId}`, e.count]));
     let gaps = 0;
     const nobody = new Set<string>();
@@ -1198,9 +1231,9 @@ export class ExamConfigService {
     // grid, and a partly entered class must not move on.
     for (const p of papers) {
       const there = takers.filter((t) => inPaperClass(t, p));
-      if (there.length > 0 && !there.some((t) => sitsPaper(t, p))) nobody.add(`${p.subjectName} (${p.className})`);
+      if (!chance && there.length > 0 && !there.some((t) => sitsPaper(t, p))) nobody.add(`${p.subjectName} (${p.className})`);
       for (const t of there) {
-        if (sitsPaper(t, p)) gaps += Math.max(0, (partsOf.get(p.id) ?? 0) - (done.get(`${p.id}|${t.studentId}`) ?? 0));
+        if (owes(t, p)) gaps += Math.max(0, (partsOf.get(p.id) ?? 0) - (done.get(`${p.id}|${t.studentId}`) ?? 0));
       }
     }
     return { gaps, nobody: [...nobody] };
@@ -1235,7 +1268,9 @@ export class ExamConfigService {
       const [exam] = await tx
         .select()
         .from(exams)
-        .where(and(eq(exams.id, input.id), eq(exams.schoolId, schoolId)));
+        .where(and(eq(exams.id, input.id), eq(exams.schoolId, schoolId)))
+        // Held until this save ends: publishing, marks and other changes to the exam wait their turn.
+        .for("no key update");
       if (!exam) return null;
       if ((ENTRY_OPEN_STATES as readonly string[]).includes(exam.status)) {
         throw new Error("Marks entry has opened — the exam blueprint is frozen.");
@@ -1310,6 +1345,7 @@ export class ExamConfigService {
       // (their components first — no cascade on the FK).
       const keyOf = (classId: string, subjectId: string, sectionId: string | null | undefined) =>
         `${classId}|${subjectId}|${sectionId ?? "*"}`;
+      await this.assertPapersFit(tx, schoolId, exam.academicYearId, input.schedules.filter((s) => !existing.some((r) => r.classId === s.classId && r.subjectId === s.subjectId && (r.sectionId ?? null) === (s.sectionId ?? null) && r.examDate === s.examDate)));
       const existingByKey = new Map(
         existing.map((r) => [keyOf(r.classId, r.subjectId, r.sectionId), r] as const),
       );
@@ -1347,7 +1383,7 @@ export class ExamConfigService {
               startTime: s.startTime,
               durationMinutes: s.durationMinutes,
               venue: s.venue ?? null,
-              ...(nextPassMarks !== undefined ? { passMarks: nextPassMarks } : {}),
+              ...(nextPassMarks !== undefined ? { passMarks: nextPassMarks, passMarksOwn: passMarks != null } : {}),
             })
             .where(eq(examSubjectSchedules.id, match.id));
         } else {
@@ -1355,7 +1391,7 @@ export class ExamConfigService {
           // snapshotted 0.00 the first component save derives from.
           await tx.insert(examSubjectSchedules).values({
             ...rest,
-            ...(passMarks != null ? { passMarks } : {}),
+            ...(passMarks != null ? { passMarks, passMarksOwn: true } : {}),
             organizationId: scope.organizationId,
             schoolId,
             examId: input.id,
@@ -1434,6 +1470,7 @@ export class ExamConfigService {
           and(eq(examSubjectSchedules.id, input.id), eq(examSubjectSchedules.schoolId, schoolId)),
         );
       if (!schedule) return null;
+      await tx.select({ id: exams.id }).from(exams).where(eq(exams.id, schedule.examId)).for("no key update");
       // The paper-level lock — set for every paper that went through
       // marks_entry (the transition now writes it) — is the freeze. A
       // schedule created after entry opened cannot exist through the API
@@ -1513,11 +1550,10 @@ export class ExamConfigService {
         .from(examComponents)
         .where(eq(examComponents.scheduleId, input.id))
         .orderBy(asc(examComponents.sequenceNumber));
-      // Snapshot the subject-level default pass mark (the schema's contract:
-      // default = Σ(passᵢ/maxᵢ × weightᵢ)) — but ONLY while the schedule still
-      // carries the not-yet-snapshotted default. An explicit school override
+      // The paper's pass mark follows its parts (Σ(passᵢ/maxᵢ × weightᵢ))
+      // until the school types its own. An explicit school override
       // is the school's word and is never recomputed behind its back.
-      if (schedule.passMarks === "0.00") {
+      if (!schedule.passMarksOwn) {
         await tx
           .update(examSubjectSchedules)
           .set({ passMarks: await this.derivedPassMark(tx, input.id) })
@@ -1525,6 +1561,38 @@ export class ExamConfigService {
       }
       return rows;
     });
+  }
+
+  /** New or moved papers: this school's class, a subject that class has this session, its own section, a date in the session. */
+  private async assertPapersFit(
+    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+    schoolId: string,
+    academicYearId: string,
+    papers: SaveExamSchedulesInput["schedules"],
+  ) {
+    if (papers.length === 0) return;
+    const [[year], taught, ownSections] = await Promise.all([
+      tx.select({ name: academicYears.name, startDate: academicYears.startDate, endDate: academicYears.endDate }).from(academicYears).where(eq(academicYears.id, academicYearId)),
+      tx
+        .select({ classId: classSubjectMappings.classId, subjectId: classSubjectMappings.subjectId })
+        .from(classSubjectMappings)
+        .where(and(eq(classSubjectMappings.schoolId, schoolId), eq(classSubjectMappings.academicYearId, academicYearId), inArray(classSubjectMappings.classId, papers.map((p) => p.classId)))),
+      tx
+        .select({ id: sections.id, classId: sections.classId })
+        .from(sections)
+        .where(and(eq(sections.schoolId, schoolId), eq(sections.academicYearId, academicYearId), inArray(sections.classId, papers.map((p) => p.classId)))),
+    ]);
+    for (const p of papers) {
+      if (!taught.some((m) => m.classId === p.classId && m.subjectId === p.subjectId)) {
+        throw refuse("BAD_REQUEST", "One of these papers is for a subject its class doesn't have this session. Add the subject to the class first.");
+      }
+      if (p.sectionId && !ownSections.some((s) => s.id === p.sectionId && s.classId === p.classId)) {
+        throw refuse("BAD_REQUEST", "One of these papers names a section of another class.");
+      }
+      if (year && (p.examDate < year.startDate || p.examDate > year.endDate)) {
+        throw refuse("BAD_REQUEST", `An exam date is outside session ${year.name} (${dayInWords(year.startDate)} to ${dayInWords(year.endDate)}). Check the dates.`);
+      }
+    }
   }
 
   /**

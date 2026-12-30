@@ -3,6 +3,9 @@ import { db } from "@repo/db";
 import {
   authzAuditLog,
   classes,
+  classSubjectMappings,
+  examComponents,
+  subjectTypes,
   examClassPublication,
   examLockEvents,
   examSubjectSchedules,
@@ -23,10 +26,14 @@ import {
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { requireSchoolId } from "./academic.service";
 import type { Tx } from "./exam-shared";
+import type { WhenFailed } from "./result-engine";
 import type { ResultTarget } from "./result-loader";
 import { resultsV2Service, sheetKeyWhere, type CardData, type ClassResultView, type SheetData } from "./results-v2.service";
 import { byRoll } from "./roll-order";
+import { agreeOrRefuse } from "./results-guard";
 import { refuse } from "./service-error";
+import { toHundredths } from "./exams-maths";
+import { gradeLabelsFor } from "./marks-batch.service";
 import { notificationService } from "./notify/notification.service";
 import { checkTermEntriesForPublish } from "./term-grade-entries";
 
@@ -222,6 +229,7 @@ export class ResultsPublishService {
 
   async publish(scope: DataScope, userId: string, input: PublishInput) {
     const schoolId = requireSchoolId(scope);
+    const key = `publish:${input.classId}:${input.academicYearId}:${input.target.kind}`;
     const first = await resultsV2Service.build(scope, input);
     if (first.view.digest !== input.digest) {
       throw refuse("CONFLICT", "Marks or the rules changed after you opened this. Look again, then publish.");
@@ -242,8 +250,10 @@ export class ResultsPublishService {
     const sourceTerms = def.lines.flatMap((l) => l.sources.flatMap((s) => ("result" in s ? [s.result.replace(/^term:/, "")] : [])));
 
     return db.transaction(async (tx) => {
+      // Two presses of Publish queue up; the second finds nothing left to issue.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
       if (input.target.kind === "exam") {
-        const [exam] = await tx.select().from(exams).where(and(eq(exams.id, input.target.examId), eq(exams.schoolId, schoolId)));
+        const [exam] = await tx.select().from(exams).where(and(eq(exams.id, input.target.examId), eq(exams.schoolId, schoolId))).for("no key update");
         if (!exam) throw refuse("NOT_FOUND", "That exam was not found.");
         if (exam.status === "locked") throw refuse("CONFLICT", "This exam is locked. Unlock it to change its results.");
         await checkTermEntriesForPublish(tx, { organizationId: scope.organizationId, schoolId, examId: exam.id, classId: input.classId, academicYearId: exam.academicYearId });
@@ -297,15 +307,23 @@ export class ResultsPublishService {
                 .from(publishedReportCards)
                 .where(and(eq(publishedReportCards.schoolId, schoolId), eq(publishedReportCards.isCurrent, true), inArray(publishedReportCards.termId, sourceTerms), inArray(publishedReportCards.studentId, ids)))
             : [];
-          if (new Set(done.map((d) => d.termId)).size !== new Set(sourceTerms).size) throw refuse("BAD_REQUEST", "Publish every term this result uses first.");
+          const published = new Set(done.map((d) => d.termId));
+          for (const termId of new Set(sourceTerms)) {
+            if (published.has(termId)) continue;
+            // A term with nothing in it for anyone (only a mock, say) has no cards to publish: don't wait for it.
+            const term = await resultsV2Service.build(scope, { ...input, target: { kind: "term", termId } }, tx);
+            if (term.view.students.some((s) => s.subjects.length > 0)) throw refuse("BAD_REQUEST", "Publish every term this result uses first.");
+          }
         }
       }
 
-      if (needsConfirm) await this.confirmDefault(tx, scope, schoolId, userId, input, def.lines.map((l) => l.sources), def.method);
+      // A default is one line. Lines after it are for once-a-term subjects, added every time a term is read: never saved.
+      if (needsConfirm) await this.confirmDefault(tx, scope, schoolId, userId, input, def.lines.slice(0, 1).map((l) => l.sources), def.method, def.final?.whenFailed ?? null);
 
       // Marks are frozen now; work it out again inside the transaction.
       const again = await resultsV2Service.build(scope, input, tx);
       if (again.view.digest !== input.digest) throw refuse("CONFLICT", "Marks changed while publishing. Look again, then publish.");
+      await agreeOrRefuse(tx, { schoolId, ...input }, again.view);
       const written = await this.writeCards(tx, scope, schoolId, userId, input, again.view, again.cards, input.reason ?? null, again.sheet);
       // A scale that published results read keeps its bands (a new scale is made instead).
       const scaleIds = again.loaded.meta.scaleIds;
@@ -322,6 +340,7 @@ export class ResultsPublishService {
         if (isTheTerm) {
           const termTarget: ResultTarget = { kind: "term", termId };
           const t = await resultsV2Service.build(scope, { ...input, target: termTarget }, tx);
+          await agreeOrRefuse(tx, { schoolId, ...input, target: termTarget }, t.view);
           await this.writeCards(tx, scope, schoolId, userId, { ...input, target: termTarget }, t.view, t.cards, input.reason ?? null, t.sheet);
         }
       }
@@ -356,7 +375,7 @@ export class ResultsPublishService {
   }
 
   /** Saves the default the publisher just confirmed as the result's own setup. */
-  private async confirmDefault(tx: Tx, scope: DataScope, schoolId: string, userId: string, input: PublishInput, sources: ({ exam: string } | { result: string })[][], method: "weighted" | "add_up") {
+  private async confirmDefault(tx: Tx, scope: DataScope, schoolId: string, userId: string, input: PublishInput, sources: ({ exam: string } | { result: string })[][], method: "weighted" | "add_up", whenFailed: WhenFailed | null) {
     const [setup] = await tx
       .insert(resultSetups)
       .values({
@@ -371,7 +390,8 @@ export class ResultsPublishService {
         confirmedAt: new Date(),
         confirmedBy: userId,
         createdBy: userId,
-        ...(input.target.kind === "final" ? { whenFailed: "not_promoted" as const } : {}),
+        // What the default was already doing, so confirming it changes nobody's result.
+        ...(whenFailed ? { whenFailed: whenFailed.kind, compartmentMaxSubjects: whenFailed.kind === "compartment" ? whenFailed.maxSubjects : null } : {}),
       })
       .returning({ id: resultSetups.id });
     const tenant = { organizationId: scope.organizationId, schoolId };
@@ -401,8 +421,10 @@ export class ResultsPublishService {
   ) {
     await this.writeSheet(tx, scope, schoolId, userId, input, view, sheet, reason);
     const cardOf = new Map(cards.map((c) => [c.studentId, c]));
-    const changed = view.students.filter((s) => s.cardDiffers || !cardOf.has(s.studentId));
-    if (changed.length === 0) return { issued: 0, unchanged: view.students.length, studentIds: [] as string[] };
+    // A child with nothing in this result (joined after it) gets no empty card.
+    const changed = view.students.filter((s) => s.cardDiffers || (!cardOf.has(s.studentId) && s.subjects.length > 0));
+    const unchanged = view.students.filter((s) => cardOf.has(s.studentId) && !s.cardDiffers).length;
+    if (changed.length === 0) return { issued: 0, unchanged, studentIds: [] as string[] };
     const replaced = changed.filter((s) => cardOf.has(s.studentId)).map((s) => s.studentId);
     if (replaced.length) {
       await tx
@@ -443,7 +465,7 @@ export class ResultsPublishService {
         };
       }),
     );
-    return { issued: changed.length, unchanged: view.students.length - changed.length, studentIds: changed.map((s) => s.studentId) };
+    return { issued: changed.length, unchanged, studentIds: changed.map((s) => s.studentId) };
   }
 
   /** A new version of the class sheet when it moved (ranks, figures, names); the old one stays. Two statements at most. */
@@ -482,19 +504,45 @@ export class ResultsPublishService {
     if (input.reason.trim().length < 3) throw refuse("BAD_REQUEST", "Say why the mark changed.");
     return db.transaction(async (tx) => {
       const [row] = await tx
-        .select({ result: studentComponentResults, examStatus: exams.status })
+        .select({
+          result: studentComponentResults,
+          examStatus: exams.status,
+          allowsNegativeMarking: exams.allowsNegativeMarking,
+          academicYearId: exams.academicYearId,
+          maxMarks: examComponents.maxMarks,
+          classId: examSubjectSchedules.classId,
+          subjectId: examSubjectSchedules.subjectId,
+          isGradedOnly: subjectTypes.isGradedOnly,
+        })
         .from(studentComponentResults)
         .innerJoin(exams, eq(exams.id, studentComponentResults.examId))
+        .innerJoin(examComponents, eq(examComponents.id, studentComponentResults.componentId))
+        .innerJoin(examSubjectSchedules, eq(examSubjectSchedules.id, studentComponentResults.scheduleId))
+        .leftJoin(classSubjectMappings, and(eq(classSubjectMappings.classId, examSubjectSchedules.classId), eq(classSubjectMappings.subjectId, examSubjectSchedules.subjectId), eq(classSubjectMappings.academicYearId, exams.academicYearId)))
+        .leftJoin(subjectTypes, eq(subjectTypes.id, classSubjectMappings.subjectTypeId))
         .where(and(eq(studentComponentResults.id, input.componentResultId), eq(studentComponentResults.schoolId, schoolId)))
-        .for("update");
+        .for("update", { of: studentComponentResults });
       if (!row) throw refuse("NOT_FOUND", "That mark was not found.");
       const r = row.result;
       if (row.examStatus === "locked") throw refuse("CONFLICT", "This exam is locked. Unlock it to correct a mark.");
       if (r.resultStatus !== "published") throw refuse("BAD_REQUEST", "This mark isn't published yet. Change it in marks entry.");
       const absent = input.isAbsent || input.isMedical;
       const marks = absent || input.isExempted ? null : input.marks;
-      const grade = absent || input.isExempted ? null : input.grade?.trim() || null;
+      let grade = absent || input.isExempted ? null : input.grade?.trim() || null;
       if (marks === null && grade === null && !absent && !input.isExempted) throw refuse("BAD_REQUEST", "Give a mark, a grade, Absent or Exempt.");
+      if (marks !== null && grade !== null) throw refuse("BAD_REQUEST", "Give a mark or a grade, not both.");
+      if (marks !== null) {
+        const v = toHundredths(marks);
+        if (v < 0n && !row.allowsNegativeMarking) throw refuse("BAD_REQUEST", "This exam doesn't allow negative marks.");
+        if (v > toHundredths(row.maxMarks)) throw refuse("BAD_REQUEST", `More than the full marks (${row.maxMarks}).`);
+      }
+      if (grade !== null) {
+        if (row.isGradedOnly === false) throw refuse("BAD_REQUEST", "This subject takes marks, not a grade.");
+        const labels = await gradeLabelsFor(tx, schoolId, row.academicYearId, row.classId, row.subjectId);
+        const match = labels?.find((g) => g.toUpperCase() === grade!.toUpperCase());
+        if (labels && !match) throw refuse("BAD_REQUEST", `That grade isn't on this subject's scale. Use one of: ${labels.join(", ")}.`);
+        grade = match ?? grade;
+      }
 
       await tx.insert(studentComponentResultRevisions).values({
         organizationId: r.organizationId,

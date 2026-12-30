@@ -280,9 +280,16 @@ describe("batch marks save", () => {
       ]);
     }
     const [band] = await db.select().from(gradingScaleBands).where(eq(gradingScaleBands.gradingScaleId, scale!.id)).limit(1);
+    // English takes marks, so a grade is refused; as a grade-only subject it is read.
+    const refused = await call([cell(ids.Arun!, { grade: band!.gradeLabel })]);
+    expect(refused.failed[0]!.reason).toBe("This subject takes marks, not a grade.");
+    const [mapping] = await db.select().from(classSubjectMappings).where(and(eq(classSubjectMappings.classId, ids.klass!), eq(classSubjectMappings.subjectId, ids.English!)));
+    const [gradeType] = await db.insert(subjectTypes).values({ organizationId: scope.organizationId, schoolId: scope.schoolId!, name: `Grade only ${Date.now()}`, isGradedOnly: true, countsTowardResult: false }).returning();
+    await db.update(classSubjectMappings).set({ subjectTypeId: gradeType!.id }).where(eq(classSubjectMappings.id, mapping!.id));
     const graded = await call([cell(ids.Arun!, { grade: band!.gradeLabel.toLowerCase() }), cell(ids.Riya!, { grade: "A1B2" })]);
     expect(graded.saved.map((r) => [r.studentId, r.gradeObtained])).toEqual([[ids.Arun, band!.gradeLabel]]);
     expect(graded.failed[0]!.reason).toMatch(/^That grade isn't on this subject's scale. Use one of: /);
+    await db.update(classSubjectMappings).set({ subjectTypeId: mapping!.subjectTypeId }).where(eq(classSubjectMappings.id, mapping!.id));
 
     // A checked mark can't be changed by the batch.
     await db.update(studentComponentResults).set({ resultStatus: "verified" }).where(eq(studentComponentResults.componentId, part!.id));

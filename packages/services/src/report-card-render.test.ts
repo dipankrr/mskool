@@ -107,6 +107,15 @@ describe("report card renderer", () => {
     expect(out.html).toContain('<td class="sub">Art</td><td>A</td><td></td>');
   });
 
+  it("never puts this result's total under another column's heading", () => {
+    const foot = (columns: { kind: "terms" | "highest" | "grade" }[]) =>
+      renderReportCards(design({ pages: [{ body: [{ id: "m", type: "marks", columns, footerRows: ["total", "result"] }] }] }), [input()]).html.match(/<tr class="foot">.*?<\/tr>/g);
+    // Term 2 isn't published: blank, not this result's figures.
+    expect(foot([{ kind: "terms" }])).toEqual(['<tr class="foot"><td class="sub">Total</td><td>150/200</td><td></td></tr>', '<tr class="foot"><td class="sub">Result</td><td>Pass</td><td></td></tr>']);
+    // No column for a total: it runs the row's width.
+    expect(foot([{ kind: "grade" }, { kind: "highest" }])![0]).toBe('<tr class="foot"><td class="sub">Total</td><td colspan="2">150/200</td></tr>');
+  });
+
   it("fills a pre-printed sheet's fixed rows, and warns when the class has more subjects than rows", () => {
     const fixed = (count: number) =>
       design({ pages: [{ body: [{ id: "m", type: "marks", showHeader: false, showSubjectNames: false, borders: "none", rows: { mode: "fixed", rowHeightMm: 9, count }, columns: [{ kind: "marks" }] }] }] });

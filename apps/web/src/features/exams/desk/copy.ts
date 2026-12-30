@@ -259,7 +259,7 @@ const examsCopyEn = {
     everyClass: "Every class",
     markingTitle: (subject: string) => `How ${subject} is marked`,
     markingAllTitle: (cls: string) => `Same marking for every paper of ${cls}`,
-    markingBody: "Each part is typed as its own column in marks entry. Weights decide how parts make the subject's score.",
+    markingBody: "Each part is typed as its own column in marks entry. Their marks add up to the subject's.",
     part: "Part",
     full: "Full marks",
     pass: "Pass marks",
@@ -267,7 +267,6 @@ const examsCopyEn = {
     mustPass: "Must pass",
     mustPassHelp: "Failing this part fails the subject.",
     addPart: "Add a part",
-    weightsFromMarks: "Weights from full marks",
     presetsLabel: "Start from",
     apply: "Apply",
     addClassTitle: "Add classes to this exam",
@@ -538,6 +537,9 @@ const examsCopyEn = {
     openMarks: "Open marks entry",
     openExam: "Open the exam",
     emptyClass: "No students in this class yet.",
+    nothingInTitle: "No results here yet",
+    nothingIn: "None of this class's exams count toward this result yet. Exams set not to count are left out.",
+    nothingInExam: "This class has no papers in this exam.",
   },
 
   // ---------------------------------------------------------------- eligibility

@@ -4733,9 +4733,15 @@ export const copy = {
       optionEligibility: "Attendance eligibility",
       optionEligibilityDetail: "Recheck the advisory bar and record exceptions",
       moved: (stage: string) => `Exam moved to ${stage}.`,
-      confirmForward: "Move this exam forward?",
-      confirmBack: "Move this exam back?",
-      confirmLock: "Lock this exam?",
+      confirm: {
+        scheduled: "Schedule this exam?",
+        ongoing: "Has it started?",
+        marks_entry: "Open marks entry?",
+        under_verification: "Go to results?",
+        back_to_entry: "Back to marks?",
+        back_to_draft: "Back to draft?",
+        locked: "Lock this exam?",
+      },
       keep: "Not now",
       couldntMove: "Couldn't move this exam",
       transitions: {
@@ -4749,19 +4755,19 @@ export const copy = {
       },
       consequences: {
         scheduled:
-          "The blueprint is checked for coverage. Once marks entry opens, the schedule freezes.",
+          "You can still change papers and dates until marks entry opens.",
         ongoing: "The exam is marked as in progress.",
         marks_entry:
-          "Subject teachers can begin entering marks. The schedule freezes.",
+          "Teachers can start typing marks. Papers and dates can't be changed after this.",
         // The web says "entry closes for editing", but the service keeps
         // saving open in this stage (only VERIFIED rows lock), so say what is true.
         under_verification:
-          "Verification of the entered marks begins. Marks stay editable until they are verified.",
+          "Results are worked out from the marks typed so far. Marks can still be changed until they are checked or published.",
         back_to_entry:
-          "Verification found corrections — the exam returns to marks entry.",
+          "Teachers can type and change marks again.",
         back_to_draft:
-          "The exam returns to draft; its schedule can be restructured.",
-        locked: "The exam locks permanently. This cannot be undone.",
+          "Papers and dates can be set up again.",
+        locked: "Marks and report cards are frozen. Unlock it from a class's results if something needs fixing.",
       },
     },
     paper: {
@@ -5322,7 +5328,7 @@ export const copy = {
       row: "Papers & components",
       rowBody: "Add classes, edit dates and parts",
       title: "Papers & components",
-      frozen: "Marks entry has opened — the exam blueprint is frozen.",
+      frozen: "Marks entry has opened, so papers and dates can't be changed.",
       addClass: "Add class",
       classSheetTitle: "Choose a class",
       noMappingsTitle: "No mapped subjects",
@@ -5415,6 +5421,7 @@ export const copy = {
       failed: "Couldn't save the parts",
       errors: {
         emptyName: "Name the part",
+        sameName: "Two parts have the same name",
         format: "Enter numbers",
         passOverMax: "Pass marks can't exceed the maximum",
       },

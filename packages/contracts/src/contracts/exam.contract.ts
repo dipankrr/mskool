@@ -277,6 +277,7 @@ export const examScheduleInput = createInsertSchema(examSubjectSchedules, {
     // Found by the conformance suite, Phase 6a.
     examId: true,
     isLocked: true,
+    passMarksOwn: true,
     createdAt: true,
     updatedAt: true,
   })
@@ -332,7 +333,13 @@ export type ExamComponentInput = z.infer<typeof examComponentInput>;
 export const saveExamComponentsInput = z.object({
   // `id` = the schedule (owner-resolved; see examTransitionInput).
   id: z.uuid(),
-  components: z.array(examComponentInput).min(1),
+  components: z
+    .array(examComponentInput)
+    .min(1)
+    // Marks are read by part name, so "Theory" and "theory" would be one part.
+    .refine((list) => new Set(list.map((c) => c.name.trim().toLowerCase())).size === list.length, {
+      message: "Two parts have the same name. Give each part its own name.",
+    }),
 });
 export type SaveExamComponentsInput = z.infer<typeof saveExamComponentsInput>;
 

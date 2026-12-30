@@ -185,6 +185,20 @@ const reasonView = (r: FailReason): ReasonView =>
 
 const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 32);
 
+/** Key order aside: a card read back from the database has its keys in another order. */
+const canonical = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(canonical) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, canonical(x)])) : v;
+
+/**
+ * What makes a card a different card. Attendance is left out: it grows every
+ * school day, and must not mark every published card as changed. When it
+ * decides the outcome, the outcome itself is here.
+ */
+const sameCard = (card: CardData) => {
+  const { attendance: _days, attendanceCoverage: _since, ...rest } = card;
+  return hash(canonical(rest));
+};
+
 const cellView = (c: SourceCell): CellView => ({
   column: c.column,
   marks: s(c.marks),
@@ -343,8 +357,8 @@ export class ResultsV2Service {
           cells: x.cells.map(cellView),
         })),
       };
-      const cardDigest = hash(card);
-      const snap = cardOf.get(r.studentId)?.snapshotData as { digest?: string } | undefined;
+      const cardDigest = sameCard(card);
+      const snap = cardOf.get(r.studentId)?.snapshotData as { card?: CardData } | undefined;
       return {
         ...r,
         total: card.total,
@@ -365,7 +379,7 @@ export class ResultsV2Service {
         card,
         cardDigest,
         hasCard: !!snap,
-        cardDiffers: !!snap && snap.digest !== cardDigest,
+        cardDiffers: !!snap && (!snap.card || sameCard(snap.card) !== cardDigest),
         subjects: o.subjects.map((x, i) => ({
           subjectId: x.subjectId,
           marks: card.subjects[i]!.marks,
@@ -394,7 +408,7 @@ export class ResultsV2Service {
       digest: hash({ students: students.map((x) => x.digest), sheetDigest }),
       publication: {
         published: cards.length > 0,
-        cardsDiffer: students.filter((x) => x.cardDiffers || (cards.length > 0 && !cardOf.has(x.studentId))).length,
+        cardsDiffer: students.filter((x) => x.cardDiffers || (cards.length > 0 && !cardOf.has(x.studentId) && x.subjects.length > 0)).length,
         sheetDiffers: !!current && current.digest !== sheetDigest,
         lastPublishedAt: cards.reduce<Date | null>((a, c) => (!a || c.publishedAt > a ? c.publishedAt : a), null),
       },

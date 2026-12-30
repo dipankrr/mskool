@@ -17,11 +17,12 @@ import { ThemedText } from "../../../components/themed-text";
 import { useBranchMeta } from "../../../hooks/use-active-context";
 import { copy } from "../../../lib/copy";
 import { errorMessage } from "../../../lib/errors";
-import { emptyRuleForm, formOf, parseRuleForm, ruleLines } from "../../../lib/pass-rules";
+import { emptyRuleForm, formOf, olderRuleLine, parseRuleForm, ruleLines } from "../../../lib/pass-rules";
 import type { PassRule, RuleForm, RuleFormErrors } from "../../../lib/pass-rules";
 import { colors } from "../../../theme/brand-admin";
 import { spacing, touch } from "../../../theme/tokens";
 import { QuietChip, SectionHead } from "../grading/ui";
+import { usePassCriteriaAdmin } from "../grading/use-grading";
 import { usePassRules, useSetupActions, useSetupArgs, useSetupClasses, useSetupSubjects, useYearDefaults } from "./use-results-setup";
 
 const t = {
@@ -31,6 +32,8 @@ const t = {
   count: (n: number) => (n === 1 ? "1 rule" : `${n} rules`),
   emptyTitle: "No pass rules yet",
   emptyBody: "Start from a ready-made rule and edit it, or add your own.",
+  olderTitle: "Results use your older rule",
+  olderBody: (line: string) => `${line[0]!.toUpperCase()}${line.slice(1)}. To replace it, add a rule and pick it for the school.`,
   presetsHead: "Ready-made",
   // The names and rules the server's presets make (result-setup-rules.ts).
   presets: [
@@ -42,7 +45,8 @@ const t = {
   defaultsHead: "Which rule each class uses",
   defaultsHint: "A class without its own uses the school's",
   school: "Whole school",
-  noRule: "No pass or fail",
+  noRule: "Papers' pass marks",
+  olderRule: "Your older rule",
   pickRule: (who: string) => `Pass rule for ${who}`,
   sameAsSchool: "Same as the school",
   inUse: "In use",
@@ -83,6 +87,9 @@ export function PassRulesScreen() {
   const branch = useBranchMeta();
   const rules = usePassRules();
   const defaults = useYearDefaults();
+  const older = (usePassCriteriaAdmin().data ?? []).find((r) => r.classId === null);
+  /** With no named rule picked, results still pass or fail: by the older rule, or by each paper's pass mark. */
+  const noRule = older ? t.olderRule : t.noRule;
   const classes = useSetupClasses();
   const subjects = useSetupSubjects();
   const actions = useSetupActions();
@@ -137,7 +144,7 @@ export function PassRulesScreen() {
   };
 
   const pickOptions = [
-    ...(picking?.classId ? [{ id: "__school", label: t.sameAsSchool, detail: ruleName(schoolRuleId) }] : [{ id: "__none", label: t.noRule }]),
+    ...(picking?.classId ? [{ id: "__school", label: t.sameAsSchool, detail: ruleName(schoolRuleId) }] : [{ id: "__none", label: noRule }]),
     ...active.map((r) => ({ id: r.id, label: r.name })),
   ];
 
@@ -145,6 +152,8 @@ export function PassRulesScreen() {
     <View style={styles.body}>
       {!scope.canUpdate ? <Notice tone="neutral" icon="info" message={t.denied} testID="pass-rules-readonly" /> : null}
       {actionError ? <Notice tone="critical" title="Not saved" message={errorMessage(actionError)} testID="pass-rules-action-error" /> : null}
+
+      {older && !schoolRuleId ? <Notice tone="neutral" icon="info" title={t.olderTitle} message={t.olderBody(olderRuleLine(older))} testID="pass-rules-older" /> : null}
 
       {active.length === 0 ? (
         <EmptyState icon="checkCircle" title={t.emptyTitle} message={t.emptyBody} testID="pass-rules-empty">
@@ -207,7 +216,7 @@ export function PassRulesScreen() {
           <Card padless testID="pass-rules-defaults">
             {[{ id: null as string | null, name: t.school }, ...classRows.map((c) => ({ id: c.id as string | null, name: c.name }))].map((row, index) => {
               const own = row.id ? classRuleId(row.id) : schoolRuleId;
-              const value = own ? ruleName(own) : row.id ? (ruleName(schoolRuleId) ?? t.noRule) : t.noRule;
+              const value = own ? ruleName(own) : row.id ? (ruleName(schoolRuleId) ?? noRule) : noRule;
               return (
                 <Pressable
                   key={row.id ?? "school"}
