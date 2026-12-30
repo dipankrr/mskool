@@ -2,7 +2,7 @@
 
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterInputs } from "@trpc/server";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState, type ReactNode } from "react";
 
 import { CopyBranch } from "@/components/copy-branch";

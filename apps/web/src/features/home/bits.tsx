@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import { useCallback, useEffect, useState, type ComponentType, type ReactNode } from "react";
 
 import { btn } from "@/features/fees/desk/ui";

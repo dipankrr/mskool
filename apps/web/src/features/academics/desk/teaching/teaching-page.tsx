@@ -2,7 +2,7 @@
 
 import { Popover } from "@base-ui/react/popover";
 import { CheckIcon, ClockIcon, PlusIcon, SearchIcon, UserMinusIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";

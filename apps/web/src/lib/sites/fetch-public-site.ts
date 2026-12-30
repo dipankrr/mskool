@@ -8,9 +8,9 @@ import { env } from "@/env";
  * the same contract the API promises, so a drifted server fails here —
  * loudly — instead of rendering `undefined` into a school's homepage.
  *
- * Cached briefly: the snapshot only changes on publish, and the public
- * audience is anonymous (no per-request cookies to key a cache on). Publishing
- * drops the cached copy at once (`refresh-site.ts`).
+ * Cached, and the pages made from it with it: the snapshot only changes on
+ * publish, which drops the kept copy at once (`refresh-site.ts`). The ten
+ * minutes are for changes made elsewhere, such as an organisation switched off.
  *
  * Null means "no such site". A server that didn't answer throws instead: a
  * visitor sees "try again", and Google doesn't drop a school's page over a
@@ -22,7 +22,7 @@ export async function fetchPublicSite(slug: string): Promise<PublicSitePayload |
   const input = encodeURIComponent(JSON.stringify({ slug }));
   const res = await fetch(
     `${env.NEXT_PUBLIC_API_URL}/trpc/publicSite.bySlug?input=${input}`,
-    { next: { revalidate: 60, tags: [siteTag(slug)] } },
+    { next: { revalidate: 600, tags: [siteTag(slug)] } },
   );
 
   // Too many requests is "didn't answer" too, not "no such school".

@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUpRightIcon, CheckIcon, ChevronRightIcon, LockIcon, MapPinIcon, MinusIcon, PlusIcon, type LucideIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState, type ReactNode } from "react";
 
 import { Switch, btn } from "@/features/academics/desk/ui";

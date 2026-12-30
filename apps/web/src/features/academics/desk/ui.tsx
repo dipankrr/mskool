@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangleIcon, CheckIcon, MoreHorizontalIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import type { FormEvent, ReactNode } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";

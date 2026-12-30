@@ -12,7 +12,7 @@ import {
   ReceiptIcon,
   XIcon,
 } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState, type ReactNode } from "react";
 
 import { buttonVariants } from "@/components/ui/button";

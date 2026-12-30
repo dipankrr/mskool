@@ -1,7 +1,7 @@
 "use client";
 
 import { ChartLineIcon, ClockIcon, TableIcon, UserPlusIcon, WalletIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRef, useState } from "react";
 
 import { dayShort } from "@/features/attendance/desk/shared";

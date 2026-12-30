@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleCheckIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { toast } from "sonner";

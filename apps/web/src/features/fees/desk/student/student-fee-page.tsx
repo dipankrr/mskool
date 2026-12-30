@@ -14,7 +14,7 @@ import {
   PrinterIcon,
   ReceiptIcon,
 } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";

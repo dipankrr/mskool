@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDownIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useMemo, useState, type ReactNode } from "react";
 
 import type { Tone } from "@/features/fees/desk/ui";

@@ -3,7 +3,7 @@
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import { DownloadIcon, SearchIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 

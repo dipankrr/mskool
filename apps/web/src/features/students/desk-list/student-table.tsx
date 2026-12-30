@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 
 import { TickBox } from "./tick-box";
 import { todayIso } from "@/lib/format";

@@ -1,12 +1,11 @@
 import Image from "next/image";
 
-/** Our own files and YouTube stills go through the optimiser; next.config lists the same hosts. */
+/** Only our own files go through the optimiser; next.config lists the same places. YouTube stills are small already. */
 const FILES = process.env.NEXT_PUBLIC_FILES_BASE_URL;
 
 function canOptimise(src: string): boolean {
   return (
     src.startsWith("/") ||
-    src.startsWith("https://img.youtube.com/") ||
     Boolean(FILES && src.startsWith(`${FILES}/`))
   );
 }

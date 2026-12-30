@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeftIcon, ClipboardPasteIcon, PlusIcon, PrinterIcon, SearchIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";

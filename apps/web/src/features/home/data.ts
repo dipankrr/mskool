@@ -70,7 +70,7 @@ export function useTrend() {
 export function useAttendance() {
   const { args, today, has, ready, schoolId } = useBase();
   const enabled = ready && has("attendance:read");
-  const first = trpc.home.attendanceToday.useQuery({ ...args, date: today }, { enabled, staleTime: 30_000, refetchInterval: MIN });
+  const first = trpc.home.attendanceToday.useQuery({ ...args, date: today }, { enabled, staleTime: 30_000, refetchInterval: 3 * MIN });
   const trend = useTrend();
   const kind = first.data?.day?.kind;
   const off = kind === "holiday" || kind === "weekend";

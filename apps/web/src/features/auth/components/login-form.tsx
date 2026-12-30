@@ -20,7 +20,7 @@ import { FamilySignIn, StaffSignIn } from "./staff-sign-in";
  * smaller second door under it, which swaps the card to the family steps.
  *
  * No "already signed in?" check here. That belongs to the route, not the
- * form: `(auth)/login/page.tsx` redirects on the server before this renders.
+ * form: `(auth)/login/page.tsx` mounts `SignedInRedirect` beside it.
  * No sign-up link either: accounts are made by the school (ADR-021).
  */
 export function LoginForm() {

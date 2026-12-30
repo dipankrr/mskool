@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeftIcon, ChevronRightIcon, LockIcon, SearchIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRef, type ReactNode } from "react";
 
 import { Card, Face, Skeleton, btn, inputClass } from "@/features/academics/desk/ui";

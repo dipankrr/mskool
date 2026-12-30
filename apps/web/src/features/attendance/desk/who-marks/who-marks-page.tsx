@@ -50,7 +50,7 @@ export function WhoMarksPage() {
 
   const query = trpc.attendance.markers.overview.useQuery(
     { ...branch, academicYearId: yearId, date, ...(preview ? { preview } : {}) },
-    { enabled: canWrite && Boolean(schoolId && yearId), staleTime: 15_000, refetchInterval: 60_000, placeholderData: (old) => old },
+    { enabled: canWrite && Boolean(schoolId && yearId), staleTime: 15_000, refetchInterval: 180_000, placeholderData: (old) => old },
   );
   const policy = usePolicy(schoolId ?? "");
   const data = query.data;

@@ -4,6 +4,8 @@ import { fetchPublicSite } from "@/lib/sites/fetch-public-site";
 import { siteOrigin } from "@/lib/sites/hosts";
 
 /** `{slug}.mskool.in/sitemap.xml`: the site's pages, for search engines. */
+export const dynamic = "force-static";
+
 export async function GET(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const site = /^[a-z0-9-]{2,100}$/.test(slug) ? await fetchPublicSite(slug) : null;

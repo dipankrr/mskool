@@ -2,7 +2,7 @@
 
 import { draftField, guessColumns, otherClassRows, readYesNo, type DraftFieldKey } from "@repo/contracts/student-draft";
 import { CameraIcon, CheckCircle2Icon, ChevronRightIcon, DownloadIcon, FileSpreadsheetIcon, MoreHorizontalIcon, ScrollTextIcon, Trash2Icon, UploadIcon, UsersIcon, XIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";

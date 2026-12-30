@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangleIcon, CalendarIcon, CheckIcon, InfoIcon, PencilIcon, SmartphoneIcon, Undo2Icon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { keepPreviousData } from "@tanstack/react-query";

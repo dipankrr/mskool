@@ -32,6 +32,9 @@ export function TrpcProvider({ children }: { children: React.ReactNode }) {
         defaultOptions: {
           queries: {
             retry: queryRetry,
+            // Going back to a page within half a minute shows what it had. A save still
+            // refetches at once, because it invalidates.
+            staleTime: 30_000,
           },
           // By default a save pressed with no internet waits, and sends itself
           // when the internet is back: a charge landed after staff had given up

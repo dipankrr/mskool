@@ -1,7 +1,7 @@
 "use client";
 
 import { BookTextIcon, ChevronLeftIcon, ChevronRightIcon, CoinsIcon, LockIcon, PauseIcon, PlusIcon, ReceiptIcon, UsersIcon, XIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { trpc } from "@/lib/trpc/client";

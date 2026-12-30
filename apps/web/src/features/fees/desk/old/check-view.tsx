@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeftIcon, CheckIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRef, useState } from "react";
 import { hasOldFees } from "@repo/contracts/old-fees";
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarCheckIcon, CameraIcon, CheckCircle2Icon, ClipboardCheckIcon, ClockIcon, ReceiptIcon, UserPlusIcon, WalletIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState } from "react";
 import { toast } from "sonner";
 

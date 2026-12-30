@@ -3,7 +3,7 @@
 import type { EnquiryStatus } from "@repo/contracts";
 import { mobileDigits } from "@repo/contracts/whatsapp";
 import { PhoneIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState } from "react";
 import { toast } from "sonner";
 

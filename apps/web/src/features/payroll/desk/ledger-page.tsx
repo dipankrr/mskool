@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckCircle2Icon, DownloadIcon, LockOpenIcon, PrinterIcon, UserMinusIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";

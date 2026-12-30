@@ -1,7 +1,7 @@
 "use client";
 
 import { BellIcon, ArrowRightIcon, ArrowUpDownIcon, CheckIcon, DownloadIcon, PhoneIcon, PrinterIcon, SearchIcon, SendIcon, XIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";

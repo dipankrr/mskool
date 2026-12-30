@@ -2,7 +2,7 @@
 
 import { WhatsAppButton, WhatsAppIcon, WhatsAppQueue, useParentMessages } from "@/components/whatsapp";
 import { BellIcon, CalendarOffIcon, CheckIcon, ChevronDownIcon, ClockIcon, LayersIcon, PencilIcon, PrinterIcon, UserPlusIcon, XIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { createContext, useContext, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -98,7 +98,7 @@ export function TodayPage() {
   const enabled = Boolean(yearId) && has("attendance:read");
   const args = { ...scopeArgs(), academicYearId: yearId };
 
-  const day = trpc.home.attendanceToday.useQuery({ ...args, date }, { enabled, staleTime: 30_000, refetchInterval: date === today ? 60_000 : false });
+  const day = trpc.home.attendanceToday.useQuery({ ...args, date }, { enabled, staleTime: 30_000, refetchInterval: date === today ? 180_000 : false });
   const away = trpc.attendance.dayList.useQuery({ ...args, from: date, to: date, awayOnly: true }, { enabled, staleTime: 30_000 });
   const trend = trpc.attendance.trend.useQuery({ ...args, to: date, days: 14 }, { enabled, staleTime: 60_000 });
   const policy = usePolicy(schoolId ?? "");
@@ -118,7 +118,7 @@ export function TodayPage() {
   const toldIds = useMemo(() => people.filter((p) => p.status === "absent" || p.status === "late").map((p) => p.studentId), [people]);
   const notices = trpc.deskReminders.familyNotices.useQuery(
     { organizationId: scopeArgs().organizationId, schoolId: schoolId ?? "", date, studentIds: toldIds },
-    { enabled: enabled && Boolean(schoolId) && toldIds.length > 0, staleTime: 30_000, refetchInterval: date === today ? 60_000 : false, retry: false },
+    { enabled: enabled && Boolean(schoolId) && toldIds.length > 0, staleTime: 30_000, refetchInterval: date === today ? 180_000 : false, retry: false },
   );
   const noticeMap = useMemo(() => new Map((notices.data ?? []).map((n) => [n.studentId, n])), [notices.data]);
   const remind = useRemindSections();

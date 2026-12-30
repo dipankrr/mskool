@@ -2,7 +2,7 @@
 
 import { InfoIcon, PlusIcon } from "lucide-react";
 import { keepPreviousData } from "@tanstack/react-query";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState } from "react";
 
 import { trpc } from "@/lib/trpc/client";

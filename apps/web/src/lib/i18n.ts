@@ -12,13 +12,13 @@
  *   again in the new language. That is what lets copy stay plain constants
  *   (including the ones read at module level for column lists and schemas)
  *   instead of a hook in every component.
- * - The root layout reads the cookie on the server and writes it to
- *   `<html lang>`. This module reads `<html lang>` when it is first evaluated
- *   in the browser, which is before any copy module, because they import it.
+ * - Pages are static files, the same for everyone. A one-line script in the
+ *   root layout copies the cookie to `<html lang>` before anything else runs.
+ *   This module reads `<html lang>` when it is first evaluated in the browser,
+ *   which is before any copy module, because they import it.
  * - On the server this module always says English. So when the person reads
- *   Bangla, the root layout renders the page only in the browser
- *   (`ClientOnly`); the server's English would not match what hydrates. In
- *   English nothing changes: the server renders as it always did.
+ *   Bangla, `LanguageGate` hides that English HTML and draws the page in the
+ *   browser instead. In English the HTML is used as it is.
  *
  * Numbers stay in Latin digits in Bangla (12,500, not ১২,৫০০): schools write
  * money, roll numbers and marks that way on paper, and staff type them that

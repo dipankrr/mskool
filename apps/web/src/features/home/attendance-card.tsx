@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangleIcon, CalendarCheckIcon, ClockIcon, PhoneIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 
 import { STATUSES, attendedPct, Avatar, countsList, dayLong, dayShort, dayWeekShort, sectionLabel, statusLabel, timeOf } from "@/features/attendance/desk/shared";
 import { Card, Skeleton, btn } from "@/features/fees/desk/ui";
