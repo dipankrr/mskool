@@ -1,7 +1,7 @@
 "use client";
 
 import { PenLineIcon, PaperclipIcon, SearchIcon } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
