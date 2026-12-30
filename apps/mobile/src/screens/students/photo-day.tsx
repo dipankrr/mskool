@@ -21,6 +21,7 @@ import { colors } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
 import { FaceCard } from "./face-card";
 import { photoDayQueue, type RosterEntry } from "./photo-matching";
+import { StudentPhotosScreen } from "./photos";
 import { useSectionRoster, useUploadQueue, type UploadStatus } from "./use-photo-workbench";
 
 type Shot = { uri: string; width: number; height: number };
@@ -34,10 +35,16 @@ type Shot = { uri: string; width: number; height: number };
  * each uploads in the background while the next is taken.
  *
  * Uses the system camera through expo-image-picker (no new native module).
- * `?studentId=` retakes one student and comes back.
+ * `?studentId=` retakes one student and comes back. Opened with no section
+ * (the side menu), it asks which one first.
  */
 export function PhotoDayScreen() {
-  const { sectionId, studentId } = useLocalSearchParams<{ sectionId?: string; studentId?: string }>();
+  const { sectionId } = useLocalSearchParams<{ sectionId?: string }>();
+  return sectionId ? <PhotoDayWalk sectionId={sectionId} /> : <StudentPhotosScreen day />;
+}
+
+function PhotoDayWalk({ sectionId }: { sectionId: string }) {
+  const { studentId } = useLocalSearchParams<{ studentId?: string }>();
   const { has } = usePermissions();
   const canWrite = has("student:update") && has("student:read");
   const utils = trpc.useUtils();

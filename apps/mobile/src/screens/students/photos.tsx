@@ -13,16 +13,17 @@ import { PhotoWorkbenchScreen } from "./photo-workbench";
  * Student photos (revamp 2026-11-09). One route, three faces: the start
  * screen (what's missing, per section), one section's photo grid
  * (`?sectionId=`), and photos named with admission numbers (`?mode=register`).
- * Photo day, the camera walk, is its own route. Every gate is a permission
+ * Photo day, the camera walk, is its own route, and shows the start screen
+ * with `day` to have a section picked. Every gate is a permission
  * string; the server re-checks each upload.
  */
-export function StudentPhotosScreen() {
+export function StudentPhotosScreen({ day = false }: { day?: boolean }) {
   const { sectionId, mode } = useLocalSearchParams<{ sectionId?: string; mode?: string }>();
   const { ready, organizationId, academicYear } = useActiveContext();
   const { has } = usePermissions();
 
   const gate = (body: React.ReactNode) => (
-    <ScreenFrame title={copy.photos.title} backAccessibilityLabel={copy.common.back} titleTestID="photos-title">
+    <ScreenFrame title={day ? copy.photoFlow.dayTitle : copy.photos.title} backAccessibilityLabel={copy.common.back} titleTestID="photos-title">
       {body}
     </ScreenFrame>
   );
@@ -45,5 +46,5 @@ export function StudentPhotosScreen() {
   }
   if (mode === "register") return <PhotoWorkbenchScreen register />;
   if (sectionId) return <PhotoWorkbenchScreen key={sectionId} sectionId={sectionId} register={false} />;
-  return <PhotoStartScreen />;
+  return <PhotoStartScreen day={day} />;
 }
