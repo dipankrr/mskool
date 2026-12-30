@@ -237,14 +237,18 @@ export const payrollSetupInfoSchema = z.object({
   overdueMonths: z.array(z.string()),
   /** Salary owed from earlier months: how many people. For the menu. */
   duePeople: z.number().int(),
-  /** People the newest month is still waiting on, or things to fix in a draft that can be finalised. For the menu. */
-  waiting: z.number().int(),
   /** Staff attendance has started here, so it can be asked for unpaid days. */
   attendanceOn: z.boolean(),
   /** Leave that can be paid out when someone leaves. */
   payOutTypes: z.array(z.object({ id: z.uuid(), name: z.string() })),
 });
 export type PayrollInfo = z.infer<typeof payrollSetupInfoSchema>;
+
+/**
+ * People the newest month is still waiting on, or things to fix in a draft that
+ * can be finalised. For the menu, and read on its own: it works out the month.
+ */
+export const payrollWaitingCountSchema = z.number().int();
 
 export const payrollYearInput = z.object({
   /** The year April starts in: 2026 is April 2026 to March 2027. */

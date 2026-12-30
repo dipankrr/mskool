@@ -122,15 +122,11 @@ export class PayrollBooksService {
     const today = todayInIst();
     const [settings, attendance, payOut] = await Promise.all([settingsOf(db, b), attendanceSettings(db, b), payOutTypes(db, b)]);
     const here = { today, attendanceOn: attendance !== null, payOutTypes: payOut };
-    if (!settings) return { ...here, settings: null, latestMonth: null, nextMonth: null, overdueMonths: [], duePeople: 0, waiting: 0 };
+    if (!settings) return { ...here, settings: null, latestMonth: null, nextMonth: null, overdueMonths: [], duePeople: 0 };
     const at = await standing(db, b, settings);
     const from = wayChangesFrom(settings, at);
     const later = wayOn(at.ways, from);
-    const [dues, waiting] = await Promise.all([
-      duesOf(db, b, at.current),
-      // A draft is only worth a number in the menu once somebody can act on it.
-      at.canFinalise ? openDraft(db, b, settings, at, "").then((d) => Math.max(1, d.view.toFix)) : at.latest ? this.leftOut(b, settings, at.latest, "").then((w) => w.count) : 0,
-    ]);
+    const dues = await duesOf(db, b, at.current);
     return {
       ...here,
       settings: {
@@ -147,8 +143,18 @@ export class PayrollBooksService {
       nextMonth: { month: at.open, dueOn: at.way === "full" ? monthEnd(at.open) : dueDateOf(at.open, settings.dueDay), way: at.way },
       overdueMonths: at.way === "track" ? monthsDue(at.open, settings.dueDay, today).filter((m) => wayOn(at.ways, m) === "track") : [],
       duePeople: distinct(dues.map((d) => d.staffId)),
-      waiting,
     };
+  }
+
+  /** The number beside the month in the menu. Its own read, because it works out everybody's pay and no page needs it. */
+  async waitingCount(scope: DataScope): Promise<number> {
+    const b = branchOf(scope);
+    const settings = await settingsOf(db, b);
+    if (!settings) return 0;
+    const at = await standing(db, b, settings);
+    // A draft is only worth a number once somebody can act on it.
+    if (at.canFinalise) return openDraft(db, b, settings, at, "").then((d) => Math.max(1, d.view.toFix));
+    return at.latest ? this.leftOut(b, settings, at.latest, "").then((w) => w.count) : 0;
   }
 
   /** Who has no slip in an added month: waiting to be added when the school tracks, to be finalised when it doesn't. */

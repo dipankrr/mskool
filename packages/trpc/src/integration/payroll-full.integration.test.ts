@@ -176,7 +176,7 @@ describe("the draft", () => {
     await expect(finalise(NOV)).rejects.toThrow(/from 30 November/);
     clock("2026-12-03");
     await expect(finalise(NOV)).rejects.toThrow(/need fixing/);
-    expect((await payrollBooksService.info(scope)).waiting).toBeGreaterThan(2);
+    expect(await payrollBooksService.waitingCount(scope)).toBeGreaterThan(2);
   });
 
   it("takes what the office types: hold, suspended pay, one-time lines, advance", async () => {

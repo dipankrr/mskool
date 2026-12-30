@@ -1,8 +1,11 @@
 "use client";
 
+import { useIsFetching } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useSetupHealth } from "@/features/academics/desk/data";
-import { usePayrollInfo } from "@/features/payroll/desk/data";
+import { usePayrollInfo, usePayrollWaiting } from "@/features/payroll/desk/data";
 import { useActiveContextState } from "@/features/session/active-context";
 import { useAttInfo } from "@/features/staff-attendance/desk/data";
 
@@ -70,11 +73,25 @@ function SetupCounts({ ids, render }: SourceProps) {
   );
 }
 
+/** True once the page has what it asked for, for a count that takes real work and can come last. */
+function useAfterPage(): boolean {
+  const busy = useIsFetching() > 0;
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (settled || busy) return;
+    const timer = setTimeout(() => setSettled(true), 300);
+    return () => clearTimeout(timer);
+  }, [busy, settled]);
+  return settled;
+}
+
 function PayCounts({ ids, render }: SourceProps) {
   const info = usePayrollInfo().data;
+  const afterPage = useAfterPage();
+  const waiting = usePayrollWaiting(afterPage && Boolean(info?.settings) && ids.includes("payWaiting")).data;
   return render(
     ids.map((id) => {
-      const n = (id === "payWaiting" ? info?.waiting : info?.duePeople) ?? 0;
+      const n = (id === "payWaiting" ? waiting : info?.duePeople) ?? 0;
       const hint =
         id === "payWaiting" ? (info?.settings?.way === "full" ? t.payFixHint(n) : t.payWaitingHint(n)) : t.salaryDueHint(n);
       return { n, hint };

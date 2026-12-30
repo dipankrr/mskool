@@ -476,7 +476,7 @@ type SlipColumns = Omit<typeof salarySlips.$inferSelect, "organizationId" | "sch
 
 /** Everything unpaid from months before `latest`, and from before mskool. Oldest first. */
 export async function duesOf(tx: Reader, b: Branch, latest: string | null, staffId?: string): Promise<SalaryDue[]> {
-  const opening = await tx
+  const openingRows = tx
     .select()
     .from(salaryOpeningDues)
     .where(
@@ -488,8 +488,8 @@ export async function duesOf(tx: Reader, b: Branch, latest: string | null, staff
       ),
     )
     .orderBy(asc(salaryOpeningDues.id));
-  const slips = latest
-    ? await tx
+  const slipRows = latest
+    ? tx
         .select()
         .from(salarySlips)
         .where(
@@ -503,6 +503,7 @@ export async function duesOf(tx: Reader, b: Branch, latest: string | null, staff
         )
         .orderBy(asc(salarySlips.month), asc(salarySlips.id))
     : [];
+  const [opening, slips] = await Promise.all([openingRows, slipRows]);
   return [
     ...opening.map((o) => ({
       kind: "opening" as const,

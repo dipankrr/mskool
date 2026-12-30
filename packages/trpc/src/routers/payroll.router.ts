@@ -31,6 +31,7 @@ import {
   payrollSettlementInput,
   payrollSettlementSchema,
   payrollSetupInfoSchema,
+  payrollWaitingCountSchema,
   payrollYearInput,
   printPayrollLedgerInput,
   printSlipsInput,
@@ -96,6 +97,7 @@ export const payrollRouter = router({
 
   // ── Reads ────────────────────────────────────────────────────────────────
   info: read().output(payrollSetupInfoSchema).query(({ ctx }) => payrollBooksService.info(ctx.scope)),
+  waitingCount: read().output(payrollWaitingCountSchema).query(({ ctx }) => payrollBooksService.waitingCount(ctx.scope)),
   home: read()
     .input(payrollYearInput)
     .output(payrollHomeSchema)
