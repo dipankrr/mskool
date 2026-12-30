@@ -5,6 +5,7 @@ import { classSubjectSetupService, enrollmentService, examConfigService, resultN
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { allPairs, mixes, pairsOf, type Mix } from "./results-mixes";
+import { printedFaults } from "./results-printed";
 import { school, type Band, type Comp } from "./results-world";
 
 /**
@@ -18,6 +19,7 @@ import { school, type Band, type Comp } from "./results-world";
  *
  * - the second sum (result-second-look.ts) agrees with every number shown;
  * - the frozen card is the one that was on screen, and none differs right after;
+ * - the marksheet printed from it, in a random design, shows the same numbers;
  * - correcting one child's mark changes no other child's card.
  *
  * The settings come from results-mixes.ts, where every choice meets every other
@@ -29,7 +31,7 @@ import { school, type Band, type Comp } from "./results-world";
 const rng = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const found = new Map<string, string[]>();
 const bug = (kind: string, detail: string) => found.set(kind, [...(found.get(kind) ?? []), detail]);
-const count = { schools: 0, results: 0, publishes: 0 };
+const count = { schools: 0, results: 0, publishes: 0, printed: 0 };
 const refusals = new Map<string, number>();
 const covered = new Map<string, number>();
 const saw = (what: string) => covered.set(what, (covered.get(what) ?? 0) + 1);
@@ -254,6 +256,16 @@ async function run(seed: number) {
     if (target.kind === "final" && when === "first") for (const x of v.students) { const n = present.get(x.studentId); if (n !== undefined && Number(x.attendancePercent) !== n * 5) bug("attendance is another number", `${at} ${x.attendancePercent} not ${n * 5}`); }
     return v;
   };
+  // The marksheet, printed from the frozen cards. Its own dice: the schools stay the ones each seed always made.
+  const dice = rng(seed * 104729);
+  let designId: string | undefined;
+  const print = async (target: Target, view: Awaited<ReturnType<typeof S.view>>) => {
+    if (dice() < 0.5) return; // half of them: printing is the slow part
+    const out = await printedFaults({ scope: S.scope, userId: S.userId, academicYearId: S.year.id, classId: c.id, target, view, termIds: S.terms.map((t) => t.id), r: dice, designId });
+    designId = out.id;
+    count.printed += out.cards;
+    for (const f of out.faults) bug(`the marksheet is wrong: ${f.replace(/"[^"]*"/g, "…").replace(/ my9\w+/g, "")}`, `${at} ${f}`);
+  };
   const publish = async (target: Target, when: string) => {
     const v = await open(target, when);
     try { await S.publish(c.id, target, v.digest, { confirmDefault: true, reason: "again" }); } catch (e) { const m = (e as Error).message.replace(/\d+/g, "#").slice(0, 90); refusals.set(m, (refusals.get(m) ?? 0) + 1); if (/two didn't match|changed while publishing|every term this result uses/.test(m)) bug("publishing refused for no reason", `${at} ${target.kind} ${when} ${m}`); return; }
@@ -262,6 +274,7 @@ async function run(seed: number) {
     if (w.publication.cardsDiffer) bug("a card differs right after publishing", `${at} ${target.kind}`);
     const cards = await resultsPublishService.currentCards(S.scope, { academicYearId: S.year.id, classId: c.id, target });
     for (const x of w.students.filter((q) => q.subjects.length)) if ((cards.cards.find((q) => q.studentId === x.studentId)?.snapshot as { card: { percent: string | null } } | undefined)?.card.percent !== x.percent) bug("the frozen card has another number", `${at} ${target.kind}`);
+    await print(target, w);
   };
   for (const t of targets) await publish(t, "first");
   for (const p of pairsOf(real)) met.add(p);
@@ -328,11 +341,12 @@ it("random schools: both sums agree and cards hold", async () => {
   const lane = async () => {
     while (Date.now() - start < BUDGET) {
       const seed = next++;
-      try { await run(seed); } catch (e) { bug("crash", `seed ${seed} ${(e as Error).message.slice(0, 200)} ${((e as Error).cause as Error | undefined)?.message ?? ""} ${String((e as Error).stack).split("\n").find((l) => l.includes("results-school-fuzz")) ?? ""}`); }
+      const from = Date.now();
+      try { await run(seed); if (process.env.RESULTS_FUZZ_TIMES) console.log(`seed ${seed}: ${Date.now() - from} ms`); } catch (e) { bug("crash", `seed ${seed} ${(e as Error).message.slice(0, 200)} ${((e as Error).cause as Error | undefined)?.message ?? ""} ${String((e as Error).stack).split("\n").find((l) => l.includes("results-school-fuzz")) ?? ""}`); }
     }
   };
   await Promise.all([lane(), lane(), lane()]);
-  console.log(`results: ${count.schools} schools, ${count.results} child results, ${count.publishes} publishes; refused ${JSON.stringify([...refusals])}; covered ${JSON.stringify([...covered])}`);
+  console.log(`results: ${count.schools} schools, ${count.results} child results, ${count.publishes} publishes, ${count.printed} marksheets read back; refused ${JSON.stringify([...refusals])}; covered ${JSON.stringify([...covered])}`);
   const every = allPairs();
   const missed = every.filter((p) => !met.has(p));
   console.log(`pairs of settings: ${every.length - missed.length} of ${every.length} met, ${LIST.length} schools in the list`);

@@ -83,6 +83,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ## Done log (newest first)
 
+- **2026-12-30, printed marksheets read back** (`fix/exams-audit`): the random-school results test now saves a random editor design, prints it from the frozen cards and compares every number on the page (`results-printed.ts`). Found and fixed: a total, percentage or result with no column of its own printed under the last column, so an exam's total could sit under "Term 2". Open question: an absent child given grace prints AB while the total includes the grace.
 - **2026-12-29, exam screens walked at phone size** (`fix/exams-audit`): a result with nothing in it no longer offers Publish; Pass rules shows the older rule still in use; a class that follows the every-class setup says so and starts from it (phone and web); an impossible mark stays on screen; Back works on a marks sheet opened directly; stage messages in plain words (locking can be undone); paper counts agree between list and exam. Mobile tests, lint, and mobile, web and services types pass.
 
 ### 2026-12-28 — Exams and results, broken on purpose (ADR-118)
