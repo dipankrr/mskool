@@ -1084,14 +1084,18 @@ export class HomeworkQuestionsService {
   // Teacher side — the manual-grading pass
   // -------------------------------------------------------------------------
 
-  async listAttempts(scopes: DataScope[], studentAssignmentId: string) {
+  /** The pair is the gate's: it must be the child's section and the quiz's subject. */
+  async listAttempts(scope: DataScope, pair: { sectionId: string; subjectId: string }, studentAssignmentId: string) {
     const [owned] = await db
       .select({ id: studentAssignments.id })
       .from(studentAssignments)
+      .innerJoin(assignments, eq(studentAssignments.assignmentId, assignments.id))
       .where(
         and(
           eq(studentAssignments.id, studentAssignmentId),
-          scopeWhere(scopes.map(SCHOOL_LEVEL), STUDENT_ASSIGNMENT_COLS),
+          eq(studentAssignments.sectionId, pair.sectionId),
+          eq(assignments.subjectId, pair.subjectId),
+          scopeWhere(SCHOOL_LEVEL(scope), STUDENT_ASSIGNMENT_COLS),
         ),
       );
     if (!owned) return null;
@@ -1178,12 +1182,13 @@ export class HomeworkQuestionsService {
 
     return db.transaction(async (tx) => {
       const [row] = await tx
-        .select({ attempt: questionAttempts, sa: studentAssignments })
+        .select({ attempt: questionAttempts, sa: studentAssignments, subjectId: assignments.subjectId })
         .from(questionAttempts)
         .innerJoin(
           studentAssignments,
           eq(questionAttempts.studentAssignmentId, studentAssignments.id),
         )
+        .innerJoin(assignments, eq(studentAssignments.assignmentId, assignments.id))
         .where(
           and(
             eq(questionAttempts.id, input.id),
@@ -1196,8 +1201,8 @@ export class HomeworkQuestionsService {
       if (attempt.status === "in_progress") {
         throw new Error("The student has not submitted this attempt yet.");
       }
-      if (sa.sectionId !== input.sectionId) {
-        throw new Error("The named section/subject do not match this student's assignment.");
+      if (sa.sectionId !== input.sectionId || row.subjectId !== input.subjectId) {
+        throw refuse("NOT_FOUND", "That quiz could not be found.");
       }
 
       const [answer] = await tx

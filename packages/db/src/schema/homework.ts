@@ -467,11 +467,21 @@ export const assignmentComments = pgTable(
       .notNull()
       .references(() => user.id),
     body: text().notNull(),
+    /**
+     * Written from the staff side. Recorded, not worked out from the author:
+     * a teacher whose own child is in the school has a family login too.
+     */
+    fromStaff: boolean().notNull(),
+    /** When a teacher of the class first opened a family's message; null = new. */
+    staffSeenAt: timestamp({ withTimezone: true }),
     isDeleted: boolean().notNull().default(false),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("assignment_comments_assignment_idx").on(t.assignmentId, t.createdAt),
+    index("assignment_comments_new_idx")
+      .on(t.schoolId, t.assignmentId)
+      .where(sql`staff_seen_at IS NULL AND NOT from_staff AND NOT is_deleted`),
     index("assignment_comments_sa_idx")
       .on(t.studentAssignmentId)
       .where(sql`student_assignment_id IS NOT NULL`),

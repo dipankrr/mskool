@@ -11,6 +11,7 @@ import {
 import { ENROLLED_STATUSES, LEFT_STATUSES, todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
 import { enrollmentService } from "./enrollment.service";
+import { giveOpenHomework } from "./homework-joiners";
 import { portalAccessService } from "./portal-access.service";
 import {
   escapeLike,
@@ -799,6 +800,7 @@ export class StudentService {
             ],
           })
           .where(eq(studentEnrollments.id, row.id));
+        if (sectionId) await giveOpenHomework(tx, [{ id: row.id, sectionId }]);
         reopenedId = row.id;
       }
 

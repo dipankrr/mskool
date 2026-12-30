@@ -17,6 +17,8 @@ import {
   homeworkHomeSchema,
   homeworkKindSchema,
   homeworkSummarySchema,
+  homeworkThreadsSchema,
+  homeworkViewSchema,
   homeworkUploadInput,
   listBankItemsInput,
   listHomeworkInput,
@@ -41,18 +43,20 @@ import {
   sendBackInput,
   setAssignmentQuestionsInput,
   startAttemptInput,
+  staffHomeworkCommentSchema,
   studentHomeworkSchema,
   submitAttemptInput,
   updateHomeworkInput,
   uploadTicketSchema,
 } from "@repo/contracts";
-import { homeworkQuestionsService, homeworkService, type HomeworkAccess } from "@repo/services";
+import type { DataScope, Permission } from "@repo/authz";
+import { homeworkQuestionsService, homeworkService, type HomeworkAccess, type HomeworkActs, type HomeworkView } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
   assertSubjectPairs,
-  onlySubjectTeacher,
   router,
+  splitReach,
   staffListProcedure,
   staffProcedure,
   studentProcedure,
@@ -68,10 +72,12 @@ import {
  *    subject-gated (ADR-029): the call names a (section, subject) pair, the
  *    builder checks it, and the service proves the pair describes the row.
  *    Giving to several sections checks EVERY section (`assertSubjectPairs`).
- *  - `homework:read` reads. A caller whose only grant is subject_teacher sees
- *    only their own pairs (and what they gave); a class teacher or principal
- *    sees their scope.
- *  - `homework:comment` runs the question board and private threads.
+ *    A change to the whole homework also needs every class it went to, unless
+ *    the caller gave it (`assertWhole`, ADR-129).
+ *  - `homework:read` reads: what the caller gave, the pairs they teach, and
+ *    everything their other roles reach (homework-access.ts, ADR-129).
+ *  - `homework:comment` runs the question board and private threads, named by
+ *    a pair like the rest.
  *
  * The family door is studentProcedure: one child per call (ADR-062). A
  * student and a parent login are treated the same. Outputs never carry a quiz
@@ -81,12 +87,6 @@ import {
 const resolveAssignmentOwner: OwnerResolver = async (organizationId, id) => {
   const schoolId = await homeworkService.getAssignmentOwnerId(organizationId, id);
   if (!schoolId) throw new TRPCError({ code: "NOT_FOUND", message: "That homework could not be found." });
-  return { type: "school", id: schoolId };
-};
-
-const resolveCommentOwner: OwnerResolver = async (organizationId, id) => {
-  const schoolId = await homeworkService.getCommentOwnerId(organizationId, id);
-  if (!schoolId) throw new TRPCError({ code: "NOT_FOUND", message: "That comment could not be found." });
   return { type: "school", id: schoolId };
 };
 
@@ -101,28 +101,50 @@ const pairOf = (input: { sectionId: string; subjectId: string }) => ({
   subjectId: input.subjectId,
 });
 
-/** Read access for list procedures: scopes, narrowed to own pairs for a subject teacher. */
-async function accessFor(ctx: {
+type Caller = {
   userId: string;
   organizationId: string;
-  schoolId: string;
-  scopes: HomeworkAccess["scopes"];
-  authCache: Parameters<typeof onlySubjectTeacher>[0];
-}): Promise<HomeworkAccess> {
-  const pairs = onlySubjectTeacher(ctx.authCache, ctx.organizationId, "homework:read")
-    ? await homeworkService.teachingPairs(ctx.organizationId, ctx.schoolId, ctx.userId)
-    : null;
-  return { userId: ctx.userId, scopes: ctx.scopes, pairs };
+  authCache: Parameters<typeof splitReach>[0];
+  /** A list names the branch; a by-id call has the owning node's scope. */
+  schoolId?: string;
+  scope?: DataScope;
+};
+
+/** The branch a call is about. */
+function branchOf(ctx: Caller): DataScope & { schoolId: string } {
+  const schoolId = ctx.schoolId ?? ctx.scope?.schoolId;
+  if (!schoolId) throw new TRPCError({ code: "BAD_REQUEST", message: "Choose a school first." });
+  return { organizationId: ctx.organizationId, schoolId, classId: null, sectionId: null };
 }
+
+/** The caller's reach for several permissions, their teaching read once. */
+async function reachFor<P extends Permission>(ctx: Caller, permissions: readonly P[]): Promise<Record<P, HomeworkAccess>> {
+  const school = branchOf(ctx);
+  const splits = permissions.map((p) => [p, splitReach(ctx.authCache, p, school)] as const);
+  const pairs = splits.some(([, s]) => s.teaches)
+    ? await homeworkService.teachingPairs(ctx.organizationId, school.schoolId, ctx.userId)
+    : [];
+  return Object.fromEntries(
+    splits.map(([p, s]) => [p, { userId: ctx.userId, school, wide: s.wide, pairs: s.teaches ? pairs : [] }]),
+  ) as Record<P, HomeworkAccess>;
+}
+
+/** The caller's reach for one permission (reading, unless said), in the view asked for. */
+async function accessFor(ctx: Caller, permission: Permission = "homework:read", view?: HomeworkView): Promise<HomeworkAccess> {
+  return { ...(await reachFor(ctx, [permission]))[permission]!, view };
+}
+
+const viewInput = z.object({ view: homeworkViewSchema.optional() });
 
 export const homeworkRouter = router({
   // ── Reads ───────────────────────────────────────────────────────────────
 
-  /** Home: to check, quizzes, out now, given today, drafts. */
+  /** Home: to check, quizzes, out now, given today, drafts. Anyone who teaches opens to their own. */
   home: staffListProcedure("homework:read")
     .meta({ openapi: { method: "GET", path: "/homework/home", tags: ["homework"], summary: "The teacher's homework home", protect: true } })
+    .input(viewInput)
     .output(homeworkHomeSchema)
-    .query(async ({ ctx }) => homeworkService.home(await accessFor(ctx))),
+    .query(async ({ ctx, input }) => homeworkService.home(await accessFor(ctx, "homework:read", input.view))),
 
   /** One student's last 10, for the staff profile (same visibility as the list). */
   studentRecent: staffListProcedure("homework:read")
@@ -136,22 +158,19 @@ export const homeworkRouter = router({
     .meta({ openapi: { method: "GET", path: "/homework", tags: ["homework"], summary: "All homework the caller may see", protect: true } })
     .input(listHomeworkInput)
     .output(z.array(homeworkSummarySchema))
-    .query(async ({ ctx, input }) => homeworkService.list(await accessFor(ctx), input)),
+    .query(async ({ ctx, input }) => homeworkService.list(await accessFor(ctx, "homework:read", input.view), input)),
 
-  /** Give step 2: the caller's classes, grouped by subject. */
+  /** The caller's classes, grouped by subject: the ones they can give to, or (`for: read`) can open. */
   pairs: staffListProcedure("homework:read")
     .meta({ openapi: { method: "GET", path: "/homework/pairs", tags: ["homework"], summary: "Classes the caller can give homework to", protect: true } })
-    .input(z.object({ academicYearId: z.uuid().optional() }))
+    .input(viewInput.extend({ academicYearId: z.uuid().optional(), for: z.enum(["give", "read"]).default("give") }))
     .output(givePairsSchema)
-    .query(async ({ ctx, input }) => {
-      const pairs = onlySubjectTeacher(ctx.authCache, ctx.organizationId, "homework:create")
-        ? await homeworkService.teachingPairs(ctx.organizationId, ctx.schoolId, ctx.userId)
-        : null;
-      return homeworkService.givePairs(
-        { userId: ctx.userId, scopes: ctx.scopes, pairs },
+    .query(async ({ ctx, input }) =>
+      homeworkService.givePairs(
+        await accessFor(ctx, input.for === "give" ? "homework:create" : "homework:read", input.view),
         input.academicYearId,
-      );
-    }),
+      ),
+    ),
 
   /** Give step 4's starting point: the caller's last choices for this subject and type. */
   defaults: staffListProcedure("homework:read")
@@ -165,9 +184,9 @@ export const homeworkRouter = router({
   /** Home's day strip for another week (Monday, YYYY-MM-DD). */
   week: staffListProcedure("homework:read")
     .meta({ openapi: { method: "GET", path: "/homework/week", tags: ["homework"], summary: "Homework due in one school week", protect: true } })
-    .input(z.object({ from: z.iso.date(), day: z.iso.date().optional() }))
+    .input(viewInput.extend({ from: z.iso.date(), day: z.iso.date().optional() }))
     .output(weekStripSchema)
-    .query(async ({ ctx, input }) => homeworkService.week(await accessFor(ctx), input.from, input.day)),
+    .query(async ({ ctx, input }) => homeworkService.week(await accessFor(ctx, "homework:read", input.view), input.from, input.day)),
 
   /** One class and subject (Home v3's class page). */
   classView: staffListProcedure("homework:read")
@@ -182,7 +201,24 @@ export const homeworkRouter = router({
     .meta({ openapi: { method: "GET", path: "/homework/{id}", tags: ["homework"], summary: "One homework with photos and progress", protect: true } })
     .input(idInput)
     .output(homeworkDetailSchema)
-    .query(({ ctx, input }) => homeworkService.detail(ctx.scope, input.id)),
+    .query(async ({ ctx, input }) => {
+      const reach = await reachFor(ctx, [
+        "homework:read",
+        "homework:create",
+        "homework:update",
+        "homework:delete",
+        "homework:grade",
+        "homework:comment",
+      ]);
+      const acts: HomeworkActs = {
+        create: reach["homework:create"],
+        update: reach["homework:update"],
+        delete: reach["homework:delete"],
+        grade: reach["homework:grade"],
+        comment: reach["homework:comment"],
+      };
+      return homeworkService.detail(reach["homework:read"], acts, input.id);
+    }),
 
   // ── Give ────────────────────────────────────────────────────────────────
 
@@ -223,6 +259,7 @@ export const homeworkRouter = router({
     .input(updateHomeworkInput.extend(pairInput.shape))
     .output(homeworkSummarySchema)
     .mutation(async ({ ctx, input }) => {
+      await homeworkService.assertWhole(await accessFor(ctx, "homework:update"), input.id);
       if (input.sectionIds) {
         await assertSubjectPairs({
           authCache: ctx.authCache,
@@ -240,20 +277,27 @@ export const homeworkRouter = router({
     .meta({ openapi: { method: "POST", path: "/homework/{id}/give", tags: ["homework"], summary: "Give a draft now", protect: true } })
     .input(rowPairInput)
     .output(homeworkSummarySchema)
-    .mutation(({ ctx, input }) => homeworkService.give(ctx.scope, pairOf(input), input.id)),
+    .mutation(async ({ ctx, input }) => {
+      await homeworkService.assertWhole(await accessFor(ctx, "homework:update"), input.id);
+      return homeworkService.give(ctx.scope, pairOf(input), input.id);
+    }),
 
   /** The Undo on the toast after Give. */
   undoGive: staffProcedure("homework:update", { subjectGate: true })
     .meta({ openapi: { method: "POST", path: "/homework/{id}/undo", tags: ["homework"], summary: "Undo a just-given homework (back to a draft)", protect: true } })
     .input(rowPairInput)
     .output(homeworkSummarySchema)
-    .mutation(({ ctx, input }) => homeworkService.undoGive(ctx.scope, pairOf(input), input.id)),
+    .mutation(async ({ ctx, input }) => {
+      await homeworkService.assertWhole(await accessFor(ctx, "homework:update"), input.id);
+      return homeworkService.undoGive(ctx.scope, pairOf(input), input.id);
+    }),
 
   deleteDraft: staffProcedure("homework:delete", { subjectGate: true })
     .meta({ openapi: { method: "DELETE", path: "/homework/{id}", tags: ["homework"], summary: "Delete a draft that was never given", protect: true } })
     .input(rowPairInput)
     .output(z.object({ ok: z.literal(true) }))
     .mutation(async ({ ctx, input }) => {
+      await homeworkService.assertWhole(await accessFor(ctx, "homework:delete"), input.id);
       await homeworkService.deleteDraft(ctx.scope, pairOf(input), input.id);
       return { ok: true as const };
     }),
@@ -262,20 +306,29 @@ export const homeworkRouter = router({
     .meta({ openapi: { method: "POST", path: "/homework/{id}/cancel", tags: ["homework"], summary: "Cancel a given homework", protect: true } })
     .input(rowPairInput)
     .output(homeworkSummarySchema)
-    .mutation(({ ctx, input }) => homeworkService.cancel(ctx.scope, pairOf(input), input.id)),
+    .mutation(async ({ ctx, input }) => {
+      await homeworkService.assertWhole(await accessFor(ctx, "homework:update"), input.id);
+      return homeworkService.cancel(ctx.scope, pairOf(input), input.id);
+    }),
 
   /** Stop accepting work now. */
   close: staffProcedure("homework:update", { subjectGate: true })
     .meta({ openapi: { method: "POST", path: "/homework/{id}/close", tags: ["homework"], summary: "Stop accepting work", protect: true } })
     .input(rowPairInput)
     .output(homeworkSummarySchema)
-    .mutation(({ ctx, input }) => homeworkService.close(ctx.scope, pairOf(input), input.id)),
+    .mutation(async ({ ctx, input }) => {
+      await homeworkService.assertWhole(await accessFor(ctx, "homework:update"), input.id);
+      return homeworkService.close(ctx.scope, pairOf(input), input.id);
+    }),
 
   moveDue: staffProcedure("homework:update", { subjectGate: true })
     .meta({ openapi: { method: "POST", path: "/homework/{id}/due", tags: ["homework"], summary: "Move the due date (everyone, a class, or one child)", protect: true } })
     .input(moveDueInput.extend(pairInput.shape))
     .output(homeworkSummarySchema)
-    .mutation(({ ctx, input }) => homeworkService.moveDue(ctx.scope, pairOf(input), input)),
+    .mutation(async ({ ctx, input }) => {
+      await homeworkService.assertMove(await accessFor(ctx, "homework:update"), input);
+      return homeworkService.moveDue(ctx.scope, pairOf(input), input);
+    }),
 
   /** Give the same homework to other classes, as a new homework. */
   giveAgain: staffProcedure("homework:create", { subjectGate: true })
@@ -343,7 +396,7 @@ export const homeworkRouter = router({
         .meta({ openapi: { method: "GET", path: "/homework/students/{id}/attempts", tags: ["homework"], summary: "A child's quiz attempt with answers", protect: true } })
         .input(rowPairInput)
         .output(z.array(attemptStaffSchema).nullable())
-        .query(({ ctx, input }) => homeworkQuestionsService.listAttempts([ctx.scope], input.id)),
+        .query(({ ctx, input }) => homeworkQuestionsService.listAttempts(ctx.scope, pairOf(input), input.id)),
 
       gradeAnswer: staffProcedure("homework:grade", { subjectGate: true })
         .meta({ openapi: { method: "POST", path: "/homework/students/attempts/{id}/grade-answer", tags: ["homework"], summary: "Mark one written answer; finalises when all are marked", protect: true } })
@@ -379,15 +432,19 @@ export const homeworkRouter = router({
       .meta({ openapi: { method: "PUT", path: "/homework/{id}/questions", tags: ["homework"], summary: "Set a quiz's questions (a frozen copy)", protect: true } })
       .input(setAssignmentQuestionsInput)
       .output(z.array(assignmentQuestionStaffSchema))
-      .mutation(({ ctx, input }) =>
-        homeworkQuestionsService.setAssignmentQuestions(ctx.scope, ctx.userId, input),
-      ),
+      .mutation(async ({ ctx, input }) => {
+        await homeworkService.assertWhole(await accessFor(ctx, "homework:update"), input.id);
+        return homeworkQuestionsService.setAssignmentQuestions(ctx.scope, ctx.userId, input);
+      }),
 
     get: staffProcedure("homework:read", { resolveOwner: resolveAssignmentOwner, gate: "overlap" })
       .meta({ openapi: { method: "GET", path: "/homework/{id}/questions", tags: ["homework"], summary: "A quiz's questions with answer keys", protect: true } })
       .input(idInput)
       .output(z.array(assignmentQuestionStaffSchema).nullable())
-      .query(({ ctx, input }) => homeworkQuestionsService.getAssignmentQuestions(ctx.scope, input.id)),
+      .query(async ({ ctx, input }) => {
+        await homeworkService.loadVisible(await accessFor(ctx), input.id);
+        return homeworkQuestionsService.getAssignmentQuestions(ctx.scope, input.id);
+      }),
   }),
 
   bank: router({
@@ -448,29 +505,37 @@ export const homeworkRouter = router({
     list: staffProcedure("homework:read", { resolveOwner: resolveAssignmentOwner, gate: "overlap" })
       .meta({ openapi: { method: "GET", path: "/homework/{id}/comments", tags: ["homework"], summary: "The question board or one child's thread", protect: true } })
       .input(idInput.extend({ studentAssignmentId: z.uuid().optional() }))
-      .output(z.array(homeworkCommentSchema))
-      .query(({ ctx, input }) =>
-        homeworkService.listComments(ctx.scope, ctx.userId, input.id, input.studentAssignmentId),
+      .output(z.array(staffHomeworkCommentSchema))
+      .query(async ({ ctx, input }) =>
+        homeworkService.listComments(await accessFor(ctx), input.id, input.studentAssignmentId),
       ),
 
-    post: staffProcedure("homework:comment", { resolveOwner: resolveAssignmentOwner })
+    /** Which children have a private thread, and which have something new. */
+    threads: staffProcedure("homework:read", { resolveOwner: resolveAssignmentOwner, gate: "overlap" })
+      .meta({ openapi: { method: "GET", path: "/homework/{id}/threads", tags: ["homework"], summary: "Private questions, one line per child", protect: true } })
+      .input(idInput)
+      .output(homeworkThreadsSchema)
+      .query(async ({ ctx, input }) => homeworkService.commentThreads(await accessFor(ctx), input.id)),
+
+    /** The pair names a class of the homework; for a private thread, the child's own. */
+    post: staffProcedure("homework:comment", { subjectGate: true })
       .meta({ openapi: { method: "POST", path: "/homework/{id}/comments", tags: ["homework"], summary: "Answer on the board or in a child's thread", protect: true } })
-      .input(postHomeworkCommentInput.omit({ assignmentId: true }).extend(idInput.shape))
-      .output(z.array(homeworkCommentSchema))
+      .input(postHomeworkCommentInput.extend(pairInput.shape))
+      .output(z.array(staffHomeworkCommentSchema))
       .mutation(({ ctx, input }) =>
-        homeworkService.postComment(ctx.scope, ctx.userId, {
+        homeworkService.postComment(ctx.scope, ctx.userId, pairOf(input), {
           assignmentId: input.id,
           studentAssignmentId: input.studentAssignmentId,
           body: input.body,
         }),
       ),
 
-    delete: staffProcedure("homework:comment", { resolveOwner: resolveCommentOwner })
+    delete: staffProcedure("homework:comment", { subjectGate: true })
       .meta({ openapi: { method: "DELETE", path: "/homework/comments/{id}", tags: ["homework"], summary: "Remove a comment", protect: true } })
-      .input(idInput)
+      .input(rowPairInput)
       .output(z.object({ ok: z.literal(true) }))
       .mutation(async ({ ctx, input }) => {
-        await homeworkService.deleteComment(ctx.scope, input.id);
+        await homeworkService.deleteComment(ctx.scope, pairOf(input), input.id);
         return { ok: true as const };
       }),
   }),

@@ -40,7 +40,6 @@ import {
   studentAssignments,
   studentEnrollments,
   studentPhotos,
-  studentPortalAccess,
   students,
   subjects,
   submissionFiles,
@@ -61,12 +60,14 @@ import {
   lt,
   lte,
   ne,
+  notInArray,
   or,
   sql,
   type SQL,
 } from "drizzle-orm";
 
-import { todayInIst } from "./enrollment-status";
+import { LEFT_STATUSES, todayInIst } from "./enrollment-status";
+import { reaches, visibleTo, wideLevel, wideOf, type HomeworkAccess, type SectionPlace, type TeachingPair } from "./homework-access";
 import { compareRoll, studentWord, validateChoices } from "./homework-rules";
 import { fullName, resolvePortalChild } from "./portal-child";
 import { refuse } from "./service-error";
@@ -83,10 +84,9 @@ import { notificationService } from "./notify/notification.service";
  * homework, tick it, or send photos and text. Nothing keeps history: a check
  * result, a submission and a per-child deadline are overwritten in place.
  *
- * Knows nothing about HTTP. Every staff read takes a DataScope (or a list)
- * as a REQUIRED argument and filters by it (hard rule 1); a teacher who only
- * holds the subject_teacher role is further limited to their own (section,
- * subject) pairs, passed in as `pairs`. Every write re-reads its rows through
+ * Knows nothing about HTTP. Every staff read takes a HomeworkAccess (or a
+ * DataScope) as a REQUIRED argument and filters by it (hard rule 1): see
+ * homework-access.ts for who sees what. Every write re-reads its rows through
  * the caller's scope INSIDE the transaction. The family side starts from
  * `resolvePortalChild` (ADR-062).
  */
@@ -99,20 +99,6 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Tx;
 type Assignment = typeof assignments.$inferSelect;
 type StudentAssignmentRow = typeof studentAssignments.$inferSelect;
-
-/** A teacher's (section, subject) pair. */
-export type TeachingPair = { sectionId: string; subjectId: string };
-
-/**
- * Who is reading: the caller's scopes for the permission, and — for a caller
- * whose only grant is the subject_teacher role — their own pairs. `pairs`
- * null means the scopes alone decide.
- */
-export type HomeworkAccess = {
-  userId: string;
-  scopes: DataScope[];
-  pairs: TeachingPair[] | null;
-};
 
 const ASSIGNMENT_COLS = {
   organizationId: assignments.organizationId,
@@ -150,6 +136,8 @@ function toDate(iso: string): Date {
 }
 
 const ACTIVE_ENROLLMENT = ["studying"] as const;
+/** A child who left keeps their rows but is no longer counted or listed. */
+const stillHere = () => notInArray(studentEnrollments.enrollmentStatus, [...LEFT_STATUSES]);
 /** Undo after Give works for this long, while no student has done anything. */
 const UNDO_WINDOW_MS = 15 * 60 * 1000;
 const TEACHER_FILE = "homework_teacher_file" as const;
@@ -174,7 +162,12 @@ type VisibleFilters = {
   dueTo?: Date;
   publishedFrom?: Date;
   needsCheck?: boolean;
+  /** A colleague's draft is theirs alone until it is given. */
+  hideOthersDrafts?: boolean;
 };
+
+/** The caller's reach for each thing they might do, for one screen's buttons. */
+export type HomeworkActs = Record<"create" | "update" | "delete" | "grade" | "comment", HomeworkAccess>;
 
 export class HomeworkService {
   // ── Shared row loading ───────────────────────────────────────────────────
@@ -577,6 +570,10 @@ export class HomeworkService {
         status = publishAt && publishAt > new Date() ? "scheduled" : "draft";
       }
 
+      if (!given && publishAt && publishAt > dueAt) {
+        throw refuse("BAD_REQUEST", "It can't be given after it is due.");
+      }
+
       if (input.sectionIds) {
         const secs = await this.loadSections(tx, schoolId, input.sectionIds);
         if (secs[0]!.academicYearId !== a.academicYearId) {
@@ -766,11 +763,12 @@ export class HomeworkService {
       const kids = await ex
         .select({ id: studentEnrollments.id, studentId: studentEnrollments.studentId })
         .from(studentEnrollments)
-        .where(inArray(studentEnrollments.id, [...new Set(rows.map((r) => r.studentEnrollmentId))]));
+        .where(and(inArray(studentEnrollments.id, [...new Set(rows.map((r) => r.studentEnrollmentId))]), stillHere()));
       const studentOf = new Map(kids.map((k) => [k.id, k.studentId]));
       const entries = rows
         .filter((r) => studentOf.has(r.studentEnrollmentId))
         .map((r) => ({ studentId: studentOf.get(r.studentEnrollmentId)!, saId: r.id }));
+      if (entries.length === 0) return rows.length;
       // The time is in the key: children with a later close of their own, or
       // reopened by a moved due date, go missing in a later batch of the same
       // homework. A rerun is already a no-op because the UPDATE returns nothing.
@@ -789,6 +787,12 @@ export class HomeworkService {
   /**
    * Rewrites children's deadlines. `onlyOnOldDates` keeps a child whose
    * deadline was moved on its own and is later than the new one.
+   *
+   * One statement decides everything from the row as it was: a child marked
+   * missing gets another chance when the new close is ahead, work that is now
+   * in time stops being late, and a child sent back to redo keeps the longer
+   * of their extra day and the new close. An earlier date never makes work
+   * that was on time late.
    */
   private async moveRows(
     tx: Tx,
@@ -807,17 +811,33 @@ export class HomeworkService {
         )!,
       );
     }
+    const due = sql`${next.dueAt.toISOString()}::timestamptz`;
+    const close = sql`${next.closeAt.toISOString()}::timestamptz`;
+    const reopened = sql`(${studentAssignments.status} = 'missing' and ${close} > now())`;
     const moved = await tx
       .update(studentAssignments)
-      .set({ effectiveDueAt: next.dueAt, effectiveCloseAt: next.closeAt })
+      .set({
+        effectiveDueAt: next.dueAt,
+        effectiveCloseAt: sql`case when ${studentAssignments.status} = 'redo' then greatest(${studentAssignments.effectiveCloseAt}, ${close}) else ${close} end`,
+        status: sql`case when ${reopened} then 'assigned'::student_assignment_status else ${studentAssignments.status} end`,
+        statusChangedAt: sql`case when ${reopened} then now() else ${studentAssignments.statusChangedAt} end`,
+        isLate: sql`${studentAssignments.isLate} and coalesce(${studentAssignments.submittedAt} > ${due}, false)`,
+      })
       .where(and(...conds))
       .returning({ id: studentAssignments.id, enrollmentId: studentAssignments.studentEnrollmentId, status: studentAssignments.status });
-    // A child marked missing gets another chance when the new close is ahead.
-    if (next.closeAt > new Date()) {
+    // The same "late" is written on what they sent.
+    if (moved.length && (a.comesBack === "sent" || a.comesBack === "questions")) {
+      const table = a.comesBack === "sent" ? submissions : questionAttempts;
       await tx
-        .update(studentAssignments)
-        .set({ status: "assigned", statusChangedAt: new Date() })
-        .where(and(...conds, eq(studentAssignments.status, "missing")));
+        .update(table)
+        .set({ isLate: false })
+        .where(
+          and(
+            inArray(table.studentAssignmentId, moved.map((m) => m.id)),
+            eq(table.isLate, true),
+            sql`${table.submittedAt} <= ${due}`,
+          ),
+        );
     }
     return moved;
   }
@@ -870,7 +890,7 @@ export class HomeworkService {
         const kids = await tx
           .select({ id: studentEnrollments.id, studentId: studentEnrollments.studentId })
           .from(studentEnrollments)
-          .where(inArray(studentEnrollments.id, open.map((m) => m.enrollmentId)));
+          .where(and(inArray(studentEnrollments.id, open.map((m) => m.enrollmentId)), stillHere()));
         const studentOf = new Map(kids.map((k) => [k.id, k.studentId]));
         await notificationService.emit(tx, {
           kind: "homework.due_moved",
@@ -1035,6 +1055,7 @@ export class HomeworkService {
         assignmentId: assignmentTargets.assignmentId,
         sectionId: sections.id,
         sectionName: sections.name,
+        classId: sections.classId,
         className: classes.name,
         classOrder: classes.numericOrder,
       })
@@ -1051,7 +1072,8 @@ export class HomeworkService {
         n: count(),
       })
       .from(studentAssignments)
-      .where(inArray(studentAssignments.assignmentId, ids))
+      .innerJoin(studentEnrollments, eq(studentAssignments.studentEnrollmentId, studentEnrollments.id))
+      .where(and(inArray(studentAssignments.assignmentId, ids), stillHere()))
       .groupBy(studentAssignments.assignmentId, studentAssignments.sectionId, studentAssignments.status);
     const fileCountsP = db
       .select({ assignmentId: assignmentFiles.assignmentId, n: count() })
@@ -1080,6 +1102,7 @@ export class HomeworkService {
           return {
             sectionId: t.sectionId,
             sectionName: t.sectionName,
+            classId: t.classId,
             className: t.className,
             total,
             toCheck,
@@ -1121,11 +1144,7 @@ export class HomeworkService {
     return s;
   }
 
-  /**
-   * The homework ids the caller may see, newest given first (or earliest due
-   * first): by scope, and for a subject teacher only their own pairs (or what
-   * they gave themselves).
-   */
+  /** The homework ids the caller may see, newest given first (or earliest due first). */
   private async visibleIds(
     access: HomeworkAccess,
     filters: VisibleFilters & { limit: number; earliestDueFirst?: boolean },
@@ -1151,9 +1170,10 @@ export class HomeworkService {
   }
 
   private visibleWhere(access: HomeworkAccess, filters: VisibleFilters) {
-    const conds = [
-      or(...access.scopes.map((s) => scopeWhere(atSchoolLevel(s), ASSIGNMENT_COLS)))!,
-    ];
+    const conds = [scopeWhere(atSchoolLevel(access.school), ASSIGNMENT_COLS), visibleTo(access)];
+    if (filters.hideOthersDrafts) {
+      conds.push(or(ne(assignments.status, "draft"), eq(assignments.createdBy, access.userId))!);
+    }
     if (filters.statuses) conds.push(inArray(assignments.status, filters.statuses));
     if (filters.kind) conds.push(eq(assignments.kind, filters.kind));
     if (filters.notKind) conds.push(ne(assignments.kind, filters.notKind));
@@ -1168,7 +1188,7 @@ export class HomeworkService {
     if (filters.needsCheck) {
       // Something still waits on the teacher: brought work not checked, or sent work not reviewed.
       conds.push(
-        sql`exists (select 1 from ${studentAssignments} where ${studentAssignments.assignmentId} = ${assignments.id} and ((${assignments.comesBack} = 'brought' and ${studentAssignments.status} <> 'checked') or (${assignments.comesBack} = 'sent' and ${studentAssignments.status} = 'submitted')))`,
+        sql`exists (select 1 from ${studentAssignments} inner join ${studentEnrollments} on ${studentEnrollments.id} = ${studentAssignments.studentEnrollmentId} and ${stillHere()} where ${studentAssignments.assignmentId} = ${assignments.id} and ((${assignments.comesBack} = 'brought' and ${studentAssignments.status} <> 'checked') or (${assignments.comesBack} = 'sent' and ${studentAssignments.status} = 'submitted')))`,
       );
     }
     if (filters.search) {
@@ -1179,13 +1199,6 @@ export class HomeworkService {
       conds.push(
         sql`exists (select 1 from ${assignmentTargets} where ${assignmentTargets.assignmentId} = ${assignments.id} and ${assignmentTargets.sectionId} = ${filters.forSectionId})`,
       );
-    }
-    if (access.pairs) {
-      const pairConds = access.pairs.map(
-        (p) =>
-          sql`(${assignments.subjectId} = ${p.subjectId} and exists (select 1 from ${assignmentTargets} where ${assignmentTargets.assignmentId} = ${assignments.id} and ${assignmentTargets.sectionId} = ${p.sectionId}))`,
-      );
-      conds.push(or(eq(assignments.createdBy, access.userId), ...pairConds)!);
     }
     return conds;
   }
@@ -1200,15 +1213,14 @@ export class HomeworkService {
       search: input.search,
       mine: input.mine,
       before: input.before ? toDate(input.before) : undefined,
+      hideOthersDrafts: true,
       limit: input.limit,
     });
-    const all = await this.summaries(ids);
-    return all.filter((s) => s.status !== "draft" || s.createdBy === access.userId);
+    return this.summaries(ids);
   }
 
   /**
-   * One student's last 10 homework the caller may see (scope, and a subject teacher's
-   * own pairs), newest due first, each in the student's own word. Work due more than a
+   * One student's last 10 homework the caller may see, newest due first, each in the student's own word. Work due more than a
    * week ahead is left out: the tile is about how they've been doing, not the queue.
    */
   async studentRecent(access: HomeworkAccess, input: StudentRecentHomeworkInput): Promise<StudentRecentHomework> {
@@ -1264,8 +1276,13 @@ export class HomeworkService {
     return { items, handedIn, missed, counted: handedIn + missed };
   }
 
-  /** Home: to check, quizzes, out now, given today, drafts. */
-  async home(access: HomeworkAccess) {
+  /**
+   * Home: to check, quizzes, out now, given today, drafts. Someone who teaches
+   * opens to their own classes and their own work; the rest of their reach
+   * (My class, Whole school) is one switch away.
+   */
+  async home(asked: HomeworkAccess) {
+    const access: HomeworkAccess = { ...asked, view: asked.view ?? (asked.pairs.length ? "mine" : "all") };
     const now = new Date();
     const today = todayInIst();
     const DAY = 24 * 3600 * 1000;
@@ -1326,11 +1343,7 @@ export class HomeworkService {
       .flatMap((s) =>
         s.sections
           .filter((sec) => sec.toCheck > 0)
-          .filter((sec) =>
-            !access.pairs ||
-            s.createdBy === access.userId ||
-            access.pairs.some((p) => p.sectionId === sec.sectionId && p.subjectId === s.subjectId),
-          )
+          .filter((sec) => s.createdBy === access.userId || reaches(access, sec, s.subjectId))
           .map((sec) => ({
             homework: s,
             sectionId: sec.sectionId,
@@ -1342,6 +1355,9 @@ export class HomeworkService {
       .sort((x, y) => x.homework.dueAt.getTime() - y.homework.dueAt.getTime());
 
     return {
+      view: access.view!,
+      teaches: access.pairs.length > 0,
+      wide: wideLevel(access),
       toCheck,
       quizzes: given
         .filter((s) => s.kind === "quiz")
@@ -1403,20 +1419,17 @@ export class HomeworkService {
    * homework given to it, and the children who owe work this week.
    */
   async classView(access: HomeworkAccess, pair: TeachingPair) {
-    if (access.pairs && !access.pairs.some((p) => p.sectionId === pair.sectionId && p.subjectId === pair.subjectId)) {
-      throw refuse("NOT_FOUND", "That class could not be found.");
-    }
     const [sec] = await db
       .select({
+        sectionId: sections.id,
+        classId: sections.classId,
         sectionName: sections.name,
         className: classes.name,
-        organizationId: sections.organizationId,
-        schoolId: sections.schoolId,
       })
       .from(sections)
       .innerJoin(classes, eq(sections.classId, classes.id))
-      .where(and(eq(sections.id, pair.sectionId), or(...access.scopes.map((s) => scopeWhere(s, SECTION_COLS)))!));
-    if (!sec) throw refuse("NOT_FOUND", "That class could not be found.");
+      .where(and(eq(sections.id, pair.sectionId), scopeWhere(atSchoolLevel(access.school), SECTION_COLS)));
+    if (!sec || !reaches(access, sec, pair.subjectId)) throw refuse("NOT_FOUND", "That class could not be found.");
 
     const now = new Date();
     const monthAgo = new Date(now.getTime() - 30 * 24 * 3600 * 1000);
@@ -1475,6 +1488,7 @@ export class HomeworkService {
               and(
                 inArray(studentAssignments.assignmentId, ids),
                 eq(studentAssignments.sectionId, pair.sectionId),
+                stillHere(),
                 gte(studentAssignments.effectiveDueAt, monthAgo),
                 lte(studentAssignments.effectiveDueAt, now),
               ),
@@ -1532,20 +1546,21 @@ export class HomeworkService {
   }
 
   /**
-   * Give step 2: the caller's classes grouped by subject. A subject teacher
-   * sees their own pairs; anyone else, every subject mapped to the classes in
-   * their scope for the current year.
+   * The caller's classes grouped by subject: the pairs they teach, plus every
+   * subject of the classes their other roles reach. The access says for what
+   * (giving or reading), so a class teacher who teaches Maths next door is
+   * offered only Maths there.
    */
   async givePairs(access: HomeworkAccess, academicYearId?: string) {
     const yearCond = academicYearId
       ? eq(sections.academicYearId, academicYearId)
       : sql`${sections.academicYearId} in (select ${academicYears.id} from ${academicYears} where ${academicYears.isCurrent})`;
-    const scopeCond = or(...access.scopes.map((s) => scopeWhere(s, SECTION_COLS)))!;
+    const wide = wideOf(access);
+    const isMine = (sectionId: string, subjectId: string) =>
+      access.pairs.some((p) => p.sectionId === sectionId && p.subjectId === subjectId);
 
-    let pairs: { sectionId: string; subjectId: string }[];
-    if (access.pairs) {
-      pairs = access.pairs;
-    } else {
+    const pairs: TeachingPair[] = [...access.pairs];
+    if (wide.length) {
       const rows = await db
         .select({ sectionId: sections.id, subjectId: classSubjectMappings.subjectId })
         .from(sections)
@@ -1556,13 +1571,18 @@ export class HomeworkService {
             eq(classSubjectMappings.academicYearId, sections.academicYearId),
           ),
         )
-        .where(and(scopeCond, yearCond));
-      pairs = rows;
+        .where(and(scopeWhere(wide, SECTION_COLS), yearCond));
+      pairs.push(...rows.filter((r) => !isMine(r.sectionId, r.subjectId)));
     }
     if (pairs.length === 0) return [];
 
     const sectionIds = [...new Set(pairs.map((p) => p.sectionId))];
-    const secRows = await db
+    const subjectIds = [...new Set(pairs.map((p) => p.subjectId))];
+    // Homework due on the next day (any subject), by section.
+    const tomorrow = new Date(`${todayInIst()}T00:00:00+05:30`);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    const dayAfter = new Date(tomorrow.getTime() + 24 * 3600 * 1000);
+    const secRowsP = db
       .select({
         sectionId: sections.id,
         sectionName: sections.name,
@@ -1572,8 +1592,8 @@ export class HomeworkService {
       })
       .from(sections)
       .innerJoin(classes, eq(sections.classId, classes.id))
-      .where(and(inArray(sections.id, sectionIds), scopeCond, yearCond));
-    const sizes = await db
+      .where(and(inArray(sections.id, sectionIds), scopeWhere(atSchoolLevel(access.school), SECTION_COLS), yearCond));
+    const sizesP = db
       .select({ sectionId: studentEnrollments.sectionId, n: count() })
       .from(studentEnrollments)
       .where(
@@ -1584,11 +1604,7 @@ export class HomeworkService {
       )
       .groupBy(studentEnrollments.sectionId);
 
-    // Homework due on the next day (any subject), by section.
-    const tomorrow = new Date(`${todayInIst()}T00:00:00+05:30`);
-    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-    const dayAfter = new Date(tomorrow.getTime() + 24 * 3600 * 1000);
-    const due = await db
+    const dueP = db
       .select({ sectionId: assignmentTargets.sectionId, n: count() })
       .from(assignmentTargets)
       .innerJoin(assignments, eq(assignmentTargets.assignmentId, assignments.id))
@@ -1602,19 +1618,20 @@ export class HomeworkService {
       )
       .groupBy(assignmentTargets.sectionId);
 
-    const subjectIds = [...new Set(pairs.map((p) => p.subjectId))];
-    const subjectRows = await db
+    const subjectRowsP = db
       .select({ id: subjects.id, name: subjects.name })
       .from(subjects)
       .where(inArray(subjects.id, subjectIds))
       .orderBy(asc(subjects.name));
+    const [secRows, sizes, due, subjectRows] = await Promise.all([secRowsP, sizesP, dueP, subjectRowsP]);
+    const wanted = new Set(pairs.map((p) => `${p.subjectId}|${p.sectionId}`));
 
     return subjectRows
       .map((subject) => ({
         subjectId: subject.id,
         subjectName: subject.name,
         sections: secRows
-          .filter((s) => pairs.some((p) => p.subjectId === subject.id && p.sectionId === s.sectionId))
+          .filter((s) => wanted.has(`${subject.id}|${s.sectionId}`))
           .sort((x, y) => x.classOrder - y.classOrder || x.sectionName.localeCompare(y.sectionName))
           .map((s) => ({
             sectionId: s.sectionId,
@@ -1623,6 +1640,7 @@ export class HomeworkService {
             className: s.className,
             studentCount: sizes.find((z) => z.sectionId === s.sectionId)?.n ?? 0,
             dueTomorrow: due.find((d) => d.sectionId === s.sectionId)?.n ?? 0,
+            mine: isMine(s.sectionId, subject.id),
           })),
       }))
       .filter((s) => s.sections.length > 0);
@@ -1635,7 +1653,7 @@ export class HomeworkService {
       .from(assignments)
       .where(
         and(
-          or(...access.scopes.map((s) => scopeWhere(atSchoolLevel(s), ASSIGNMENT_COLS)))!,
+          scopeWhere(atSchoolLevel(access.school), ASSIGNMENT_COLS),
           eq(assignments.createdBy, access.userId),
           eq(assignments.subjectId, subjectId),
           eq(assignments.kind, kind),
@@ -1662,34 +1680,146 @@ export class HomeworkService {
     };
   }
 
-  /** One homework with its photos, sections and counts. */
-  async detail(scope: DataScope, id: string) {
-    const a = await this.load(db, scope, id);
-    const [s] = await this.summaries([id]);
-    const files = await db
-      .select({ objectId: assignmentFiles.objectId })
-      .from(assignmentFiles)
-      .where(eq(assignmentFiles.assignmentId, id))
-      .orderBy(asc(assignmentFiles.sortOrder));
-    const refs = await storageService.imageRefs(a.organizationId, files.map((f) => f.objectId));
-    const [q] = await db
-      .select({ n: count() })
-      .from(assignmentQuestions)
-      .where(eq(assignmentQuestions.assignmentId, id));
-    const [c] = await db
-      .select({ n: count() })
-      .from(assignmentComments)
-      .where(and(eq(assignmentComments.assignmentId, id), eq(assignmentComments.isDeleted, false)));
-    const [author] = await db.select({ name: user.name }).from(user).where(eq(user.id, a.createdBy));
+  /** One homework the caller may open, or NOT_FOUND. */
+  async loadVisible(access: HomeworkAccess, id: string): Promise<Assignment> {
+    const [a] = await db
+      .select()
+      .from(assignments)
+      .where(and(eq(assignments.id, id), scopeWhere(atSchoolLevel(access.school), ASSIGNMENT_COLS), visibleTo(access)));
+    if (!a) throw refuse("NOT_FOUND", "That homework could not be found.");
+    return a;
+  }
+
+  private async placesOf(assignmentId: string): Promise<SectionPlace[]> {
+    return db
+      .select({ sectionId: sections.id, classId: sections.classId })
+      .from(assignmentTargets)
+      .innerJoin(sections, eq(assignmentTargets.sectionId, sections.id))
+      .where(eq(assignmentTargets.assignmentId, assignmentId));
+  }
+
+  /**
+   * A change that touches every class on the homework (its text, giving it,
+   * closing it, everyone's due date) is for whoever gave it, or someone who
+   * may act in every class it went to. One shared homework is not changed for
+   * another teacher's class.
+   */
+  async assertWhole(access: HomeworkAccess, id: string): Promise<void> {
+    const [[a], places] = await Promise.all([
+      db
+        .select({ createdBy: assignments.createdBy, subjectId: assignments.subjectId })
+        .from(assignments)
+        .where(and(eq(assignments.id, id), scopeWhere(atSchoolLevel(access.school), ASSIGNMENT_COLS))),
+      this.placesOf(id),
+    ]);
+    if (!a) throw refuse("NOT_FOUND", "That homework could not be found.");
+    if (a.createdBy === access.userId || places.every((p) => reaches(access, p, a.subjectId))) return;
+    throw refuse("CONFLICT", "This homework also went to classes you don't teach. Ask whoever gave it to change it.");
+  }
+
+  /** Moving the date: everyone's needs the whole homework, one class or child only that class. */
+  async assertMove(access: HomeworkAccess, input: MoveDueInput): Promise<void> {
+    if (!input.onlySectionId && !input.onlyStudentAssignmentId) return this.assertWhole(access, input.id);
+    const [[a], places, child] = await Promise.all([
+      db
+        .select({ subjectId: assignments.subjectId })
+        .from(assignments)
+        .where(and(eq(assignments.id, input.id), scopeWhere(atSchoolLevel(access.school), ASSIGNMENT_COLS))),
+      this.placesOf(input.id),
+      input.onlyStudentAssignmentId
+        ? db
+            .select({ sectionId: studentAssignments.sectionId })
+            .from(studentAssignments)
+            .where(and(eq(studentAssignments.id, input.onlyStudentAssignmentId), eq(studentAssignments.assignmentId, input.id)))
+        : Promise.resolve([]),
+    ]);
+    const sectionId = input.onlyStudentAssignmentId ? child[0]?.sectionId : input.onlySectionId;
+    const place = places.find((p) => p.sectionId === sectionId);
+    if (!a || !place || !reaches(access, place, a.subjectId)) {
+      throw refuse("NOT_FOUND", "That class was not given this homework.");
+    }
+  }
+
+  /**
+   * One homework with its photos, sections and counts, and what THIS person
+   * may do with it, worked out by the same rules the saves use, so the screen
+   * never offers a button the server would refuse.
+   */
+  async detail(access: HomeworkAccess, acts: HomeworkActs, id: string) {
+    const a = await this.loadVisible(access, id);
+    // Everything else depends only on the row above, so it is read together.
+    const [[s], refs, [q], comments, [author], only] = await Promise.all([
+      this.summaries([id]),
+      db
+        .select({ objectId: assignmentFiles.objectId })
+        .from(assignmentFiles)
+        .where(eq(assignmentFiles.assignmentId, id))
+        .orderBy(asc(assignmentFiles.sortOrder))
+        .then(async (files) => {
+          const byId = await storageService.imageRefs(a.organizationId, files.map((f) => f.objectId));
+          return files.map((f) => byId.get(f.objectId)).filter((r): r is ImageRef => Boolean(r));
+        }),
+      db.select({ n: count() }).from(assignmentQuestions).where(eq(assignmentQuestions.assignmentId, id)),
+      db
+        .select({
+          sectionId: studentAssignments.sectionId,
+          total: count(),
+          fresh: sql<number>`count(*) filter (where not ${assignmentComments.fromStaff} and ${assignmentComments.staffSeenAt} is null)::int`,
+        })
+        .from(assignmentComments)
+        .leftJoin(studentAssignments, eq(assignmentComments.studentAssignmentId, studentAssignments.id))
+        .where(and(eq(assignmentComments.assignmentId, id), eq(assignmentComments.isDeleted, false)))
+        .groupBy(studentAssignments.sectionId),
+      db.select({ name: user.name }).from(user).where(eq(user.id, a.createdBy)),
+      this.studentTargetsOf(db, id),
+    ]);
+    const mine = a.createdBy === access.userId;
+    const may = (act: HomeworkAccess, sec: SectionPlace) => reaches(act, sec, a.subjectId);
+    const firstFor = (act: HomeworkAccess) => s!.sections.find((sec) => may(act, sec))?.sectionId ?? null;
+    /** Whole-homework actions name one class they may act in, and need all of them unless they gave it. */
+    const whole = (act: HomeworkAccess) =>
+      firstFor(act) !== null && (mine || s!.sections.every((sec) => may(act, sec)));
+    const draft = a.status === "draft" || a.status === "scheduled";
+    const live = a.status === "published";
+    const closed = a.status === "closed";
+    const mayUpdate = whole(acts.update);
+    // Private messages from a class they don't reach are neither shown nor counted.
+    const readable = comments.filter(
+      (c) =>
+        c.sectionId === null ||
+        mine ||
+        s!.sections.some((sec) => sec.sectionId === c.sectionId && reaches({ ...access, view: "all" }, sec, a.subjectId)),
+    );
     return {
       ...s!,
+      sections: s!.sections.map((sec) => ({
+        ...sec,
+        canCheck: may(acts.grade, sec),
+        canMove: may(acts.update, sec),
+      })),
+      can: {
+        /** The class to name in a whole-homework action. */
+        updateSectionId: firstFor(acts.update),
+        createSectionId: firstFor(acts.create),
+        commentSectionId: firstFor(acts.comment),
+        edit: mayUpdate && (draft || live),
+        give: mayUpdate && draft,
+        moveDue: live && (mayUpdate || firstFor(acts.update) !== null),
+        moveDueForAll: mayUpdate,
+        close: mayUpdate && live && a.comesBack !== "none",
+        reopen: mayUpdate && closed,
+        cancel: mayUpdate && (live || closed),
+        giveAgain: firstFor(acts.create) !== null && (live || closed),
+        deleteDraft: whole(acts.delete) && draft,
+      },
       details: a.kind === "reading" ? null : a.description,
       isLocked: a.isLocked,
       sourceAssignmentId: a.sourceAssignmentId,
-      files: files.map((f) => refs.get(f.objectId)).filter((r): r is ImageRef => Boolean(r)),
-      studentEnrollmentIds: (await this.studentTargetsOf(db, id)) ?? [],
+      files: refs,
+      studentEnrollmentIds: only ?? [],
       questionCount: q?.n ?? 0,
-      commentCount: c?.n ?? 0,
+      commentCount: readable.reduce((n, c) => n + c.total, 0),
+      newCommentCount: readable.reduce((n, c) => n + c.fresh, 0),
       createdByName: author?.name ?? "",
     };
   }
@@ -1699,7 +1829,9 @@ export class HomeworkService {
   private async rowsFor(ex: Executor, assignmentId: string, sectionId: string | null, saId?: string) {
     const conds = [eq(studentAssignments.assignmentId, assignmentId)];
     if (sectionId) conds.push(eq(studentAssignments.sectionId, sectionId));
+    // The list is the class as it is now; one child opened by id still opens.
     if (saId) conds.push(eq(studentAssignments.id, saId));
+    else conds.push(stillHere());
     return ex
       .select({
         sa: studentAssignments,
@@ -1930,7 +2062,10 @@ export class HomeworkService {
         return (
           r.status === "checked" &&
           r.checkStatus !== "not_done" &&
-          (was.status !== "checked" || was.checkStatus === "not_done")
+          // "Absent" is a note for the teacher: nothing was looked at, so
+          // there is no result to tell the family about.
+          r.checkStatus !== "absent" &&
+          (was.status !== "checked" || was.checkStatus === "not_done" || was.checkStatus === "absent")
         );
       });
       const newlyNotDone = rows.filter(
@@ -1978,8 +2113,9 @@ export class HomeworkService {
       const all = await tx
         .select({ status: studentAssignments.status, checkStatus: studentAssignments.checkStatus })
         .from(studentAssignments)
+        .innerJoin(studentEnrollments, eq(studentAssignments.studentEnrollmentId, studentEnrollments.id))
         .where(
-          and(eq(studentAssignments.assignmentId, a.id), eq(studentAssignments.sectionId, input.sectionId)),
+          and(eq(studentAssignments.assignmentId, a.id), eq(studentAssignments.sectionId, input.sectionId), stillHere()),
         );
       const c = (s: CheckResultInput["checkStatus"]) => all.filter((x) => x.checkStatus === s).length;
       return {
@@ -2140,53 +2276,145 @@ export class HomeworkService {
         ),
       )
       .orderBy(asc(assignmentComments.createdAt));
-    const staffIds = await this.staffAuthors(rows.map((r) => r.c.authorUserId));
     return rows.map((r) => ({
       id: r.c.id,
       assignmentId: r.c.assignmentId,
       studentAssignmentId: r.c.studentAssignmentId,
       authorName: r.authorName,
-      fromStaff: staffIds.has(r.c.authorUserId),
+      fromStaff: r.c.fromStaff,
       isMine: r.c.authorUserId === viewerId,
+      isNew: !r.c.fromStaff && r.c.staffSeenAt === null,
       body: r.c.body,
       createdAt: r.c.createdAt,
     }));
   }
 
-  /** Authors who are staff: anyone who is not a family login. */
-  private async staffAuthors(userIds: string[]): Promise<Set<string>> {
-    const ids = [...new Set(userIds)];
-    if (ids.length === 0) return new Set();
-    const family = await db
-      .selectDistinct({ userId: studentPortalAccess.userId })
-      .from(studentPortalAccess)
-      .where(inArray(studentPortalAccess.userId, ids));
-    const familyIds = new Set(family.map((r) => r.userId));
-    return new Set(ids.filter((id) => !familyIds.has(id)));
+  /** Private messages are for whoever gave the homework and whoever reaches that child's class. */
+  private mayReadThread(access: HomeworkAccess, a: Assignment, at: SectionPlace): boolean {
+    return a.createdBy === access.userId || reaches({ ...access, view: "all" }, at, a.subjectId);
   }
 
   /**
    * Staff read: the class question board, or ONE child's private thread.
-   * Never every private thread at once (the old leak).
+   * Never every private thread at once (the old leak). Opening it marks the
+   * family's messages seen, when the reader is the one they are for: a
+   * principal looking in does not clear a teacher's "new".
    */
-  async listComments(scope: DataScope, viewerId: string, assignmentId: string, studentAssignmentId?: string) {
-    const a = await this.load(db, scope, assignmentId);
+  async listComments(access: HomeworkAccess, assignmentId: string, studentAssignmentId?: string) {
+    const a = await this.loadVisible(access, assignmentId);
+    let teaches = a.createdBy === access.userId;
     if (studentAssignmentId) {
-      const row = await this.loadStudentAssignment(db, scope, studentAssignmentId);
-      if (row.a.id !== a.id) throw refuse("NOT_FOUND", "That student's homework could not be found.");
+      const [child] = await db
+        .select({ sectionId: studentAssignments.sectionId, classId: sections.classId })
+        .from(studentAssignments)
+        .innerJoin(sections, eq(studentAssignments.sectionId, sections.id))
+        .where(and(eq(studentAssignments.id, studentAssignmentId), eq(studentAssignments.assignmentId, a.id)));
+      if (!child || !this.mayReadThread(access, a, child)) {
+        throw refuse("NOT_FOUND", "That student's homework could not be found.");
+      }
+      teaches ||= reaches({ ...access, view: "mine" }, child, a.subjectId);
+    } else if (!teaches) {
+      teaches = (await this.placesOf(a.id)).some((p) => reaches({ ...access, view: "mine" }, p, a.subjectId));
     }
-    return this.commentRows(a.id, studentAssignmentId ?? null, viewerId);
+    const rows = await this.commentRows(a.id, studentAssignmentId ?? null, access.userId);
+    if (teaches && rows.some((r) => r.isNew)) {
+      await db
+        .update(assignmentComments)
+        .set({ staffSeenAt: new Date() })
+        .where(
+          and(
+            inArray(assignmentComments.id, rows.filter((r) => r.isNew).map((r) => r.id)),
+            isNull(assignmentComments.staffSeenAt),
+          ),
+        );
+    }
+    return rows;
   }
 
+  /** The private threads on one homework, those with something new first, then the latest. */
+  async commentThreads(access: HomeworkAccess, assignmentId: string) {
+    const a = await this.loadVisible(access, assignmentId);
+    const [rows, [board]] = await Promise.all([
+      db
+        .select({
+          studentAssignmentId: studentAssignments.id,
+          sectionId: studentAssignments.sectionId,
+          classId: sections.classId,
+          sectionName: sections.name,
+          className: classes.name,
+          firstName: students.firstName,
+          middleName: students.middleName,
+          lastName: students.lastName,
+          rollNumber: studentEnrollments.rollNumber,
+          photoObjectId: studentPhotos.objectId,
+          count: count(assignmentComments.id),
+          newCount: sql<number>`count(*) filter (where not ${assignmentComments.fromStaff} and ${assignmentComments.staffSeenAt} is null)::int`,
+          lastAt: sql<string>`max(${assignmentComments.createdAt})`,
+          lastBody: sql<string>`(array_agg(${assignmentComments.body} order by ${assignmentComments.createdAt} desc))[1]`,
+          lastFromStaff: sql<boolean>`(array_agg(${assignmentComments.fromStaff} order by ${assignmentComments.createdAt} desc))[1]`,
+        })
+        .from(assignmentComments)
+        .innerJoin(studentAssignments, eq(assignmentComments.studentAssignmentId, studentAssignments.id))
+        .innerJoin(sections, eq(studentAssignments.sectionId, sections.id))
+        .innerJoin(classes, eq(sections.classId, classes.id))
+        .innerJoin(studentEnrollments, eq(studentAssignments.studentEnrollmentId, studentEnrollments.id))
+        .innerJoin(students, eq(studentEnrollments.studentId, students.id))
+        .leftJoin(studentPhotos, eq(studentPhotos.studentId, students.id))
+        .where(and(eq(assignmentComments.assignmentId, a.id), eq(assignmentComments.isDeleted, false)))
+        .groupBy(studentAssignments.id, sections.id, classes.id, studentEnrollments.id, students.id, studentPhotos.objectId),
+      db
+        .select({
+          newCount: sql<number>`count(*) filter (where not ${assignmentComments.fromStaff} and ${assignmentComments.staffSeenAt} is null)::int`,
+        })
+        .from(assignmentComments)
+        .where(
+          and(
+            eq(assignmentComments.assignmentId, a.id),
+            eq(assignmentComments.isDeleted, false),
+            isNull(assignmentComments.studentAssignmentId),
+          ),
+        ),
+    ]);
+    const mine = rows.filter((r) => this.mayReadThread(access, a, r));
+    const photos = await storageService.imageRefs(a.organizationId, mine.map((r) => r.photoObjectId));
+    return {
+      boardNewCount: board?.newCount ?? 0,
+      threads: mine
+        .map((r) => ({
+          studentAssignmentId: r.studentAssignmentId,
+          sectionId: r.sectionId,
+          sectionName: r.sectionName,
+          className: r.className,
+          name: fullName(r),
+          rollNumber: r.rollNumber,
+          photo: r.photoObjectId ? (photos.get(r.photoObjectId) ?? null) : null,
+          count: r.count,
+          newCount: r.newCount,
+          lastAt: new Date(r.lastAt),
+          lastBody: r.lastBody,
+          lastFromStaff: r.lastFromStaff,
+        }))
+        .sort((x, y) => Number(y.newCount > 0) - Number(x.newCount > 0) || y.lastAt.getTime() - x.lastAt.getTime()),
+    };
+  }
+
+  /**
+   * A teacher's answer. The named class proves they may write here: for a
+   * private thread it must be that child's own class.
+   */
   async postComment(
     scope: DataScope,
     userId: string,
+    pair: TeachingPair,
     input: { assignmentId: string; studentAssignmentId?: string; body: string },
   ) {
     const a = await this.load(db, scope, input.assignmentId);
     if (input.studentAssignmentId) {
       const row = await this.loadStudentAssignment(db, scope, input.studentAssignmentId);
       if (row.a.id !== a.id) throw refuse("NOT_FOUND", "That student's homework could not be found.");
+      this.assertChildPair(row, pair);
+    } else {
+      await this.assertPair(db, a, pair);
     }
     // This is the staff route (families post through portalPostComment), so
     // every post here is the teacher's: the child's family, or every family on
@@ -2200,17 +2428,34 @@ export class HomeworkService {
           assignmentId: a.id,
           studentAssignmentId: input.studentAssignmentId ?? null,
           authorUserId: userId,
+          fromStaff: true,
           body: input.body,
         })
         .returning({ id: assignmentComments.id });
+      // Answering is having read what was asked.
+      await tx
+        .update(assignmentComments)
+        .set({ staffSeenAt: new Date() })
+        .where(
+          and(
+            eq(assignmentComments.assignmentId, a.id),
+            input.studentAssignmentId
+              ? eq(assignmentComments.studentAssignmentId, input.studentAssignmentId)
+              : isNull(assignmentComments.studentAssignmentId),
+            eq(assignmentComments.fromStaff, false),
+            isNull(assignmentComments.staffSeenAt),
+          ),
+        );
       const kids = await tx
         .select({ saId: studentAssignments.id, studentId: studentEnrollments.studentId })
         .from(studentAssignments)
         .innerJoin(studentEnrollments, eq(studentAssignments.studentEnrollmentId, studentEnrollments.id))
         .where(
-          input.studentAssignmentId
-            ? and(eq(studentAssignments.assignmentId, a.id), eq(studentAssignments.id, input.studentAssignmentId))
-            : eq(studentAssignments.assignmentId, a.id),
+          and(
+            eq(studentAssignments.assignmentId, a.id),
+            input.studentAssignmentId ? eq(studentAssignments.id, input.studentAssignmentId) : undefined,
+            stillHere(),
+          ),
         );
       // A cancelled homework is hidden from families; nothing to open.
       if (!c || kids.length === 0 || (a.status !== "published" && a.status !== "closed")) return;
@@ -2229,11 +2474,13 @@ export class HomeworkService {
     return this.commentRows(a.id, input.studentAssignmentId ?? null, userId);
   }
 
-  /** Staff remove any comment on a homework in their scope (moderation). */
-  async deleteComment(scope: DataScope, commentId: string): Promise<void> {
+  /** Staff remove any message in a class they may write in (moderation). */
+  async deleteComment(scope: DataScope, pair: TeachingPair, commentId: string): Promise<void> {
     const [row] = await db
-      .select({ id: assignmentComments.id })
+      .select({ id: assignmentComments.id, a: assignments, childSectionId: studentAssignments.sectionId })
       .from(assignmentComments)
+      .innerJoin(assignments, eq(assignmentComments.assignmentId, assignments.id))
+      .leftJoin(studentAssignments, eq(assignmentComments.studentAssignmentId, studentAssignments.id))
       .where(
         and(
           eq(assignmentComments.id, commentId),
@@ -2243,7 +2490,10 @@ export class HomeworkService {
           }),
         ),
       );
-    if (!row) throw refuse("NOT_FOUND", "That comment could not be found.");
+    if (!row || (row.childSectionId !== null && row.childSectionId !== pair.sectionId)) {
+      throw refuse("NOT_FOUND", "That comment could not be found.");
+    }
+    await this.assertPair(db, row.a, pair);
     await db.update(assignmentComments).set({ isDeleted: true }).where(eq(assignmentComments.id, commentId));
   }
 
@@ -2410,7 +2660,6 @@ export class HomeworkService {
       .select({
         assignmentId: assignmentComments.assignmentId,
         studentAssignmentId: assignmentComments.studentAssignmentId,
-        authorUserId: assignmentComments.authorUserId,
         createdAt: assignmentComments.createdAt,
       })
       .from(assignmentComments)
@@ -2418,6 +2667,7 @@ export class HomeworkService {
         and(
           inArray(assignmentComments.assignmentId, [...new Set(rows.map((r) => r.assignmentId))]),
           eq(assignmentComments.isDeleted, false),
+          eq(assignmentComments.fromStaff, true),
           or(
             isNull(assignmentComments.studentAssignmentId),
             inArray(assignmentComments.studentAssignmentId, rows.map((r) => r.sa.id)),
@@ -2425,14 +2675,12 @@ export class HomeworkService {
         ),
       );
     if (comments.length === 0) return out;
-    const staff = await this.staffAuthors(comments.map((c) => c.authorUserId));
     for (const { sa, assignmentId } of rows) {
       const seen = sa.commentsSeenAt;
       const n = comments.filter(
         (c) =>
           c.assignmentId === assignmentId &&
           (c.studentAssignmentId === null || c.studentAssignmentId === sa.id) &&
-          staff.has(c.authorUserId) &&
           (seen === null || c.createdAt > seen),
       ).length;
       if (n > 0) out.set(sa.id, n);
@@ -2627,17 +2875,18 @@ export class HomeworkService {
         assignmentId: a.id,
         studentAssignmentId: input.toClass ? null : sa.id,
         authorUserId: userId,
+        fromStaff: false,
         body: input.body,
       });
-      await this.tellTeacher(tx, "homework.question", userId, a, sa, child);
+      await this.tellTeacher(tx, "homework.question", userId, a, sa, child, input.toClass);
     });
     return this.portalComments(userId, ownedStudentIds, input.studentId, input.studentAssignmentId);
   }
 
   /**
    * A family's question or sent work, for the teacher who gave the homework.
-   * The link opens the staff screen for that section: the question board,
-   * or the review list for sent work. Phones have no per-child thread screen.
+   * The link opens where it can be answered: the question board, the child's
+   * own thread, or the review list for sent work.
    */
   private async tellTeacher(
     tx: Tx,
@@ -2646,9 +2895,12 @@ export class HomeworkService {
     a: Assignment,
     sa: StudentAssignmentRow,
     child: { firstName: string; middleName: string | null; lastName: string },
+    toClass = false,
   ) {
     if (!a.createdBy || a.createdBy === actorId) return;
     const pair = new URLSearchParams({ id: a.id, sectionId: sa.sectionId, subjectId: a.subjectId });
+    const thread = new URLSearchParams({ id: a.id, studentAssignmentId: sa.id });
+    const question = toClass ? `/homework/comments?id=${a.id}` : `/homework/thread?${thread.toString()}`;
     await notificationService.emit(tx, {
       kind,
       organizationId: a.organizationId,
@@ -2659,7 +2911,7 @@ export class HomeworkService {
         label: await this.noticeLabel(tx, a),
         childName: fullName(child),
         saId: sa.id,
-        link: kind === "homework.question" ? `/homework/comments?id=${a.id}` : `/homework/review?${pair.toString()}`,
+        link: kind === "homework.question" ? question : `/homework/review?${pair.toString()}`,
       },
     });
   }
@@ -2724,15 +2976,6 @@ export class HomeworkService {
     return row?.schoolId ?? null;
   }
 
-  async getCommentOwnerId(organizationId: string, id: string): Promise<string | null> {
-    const [row] = await db
-      .select({ schoolId: assignmentComments.schoolId })
-      .from(assignmentComments)
-      .where(and(eq(assignmentComments.id, id), eq(assignmentComments.organizationId, organizationId)));
-    return row?.schoolId ?? null;
-  }
-
-  /** A caller's open subject_teacher pairs in an organisation. */
   /**
    * A subject teacher's own (section, subject) pairs in ONE branch (ADR-067):
    * someone teaching in two branches sees the branch they are working in.

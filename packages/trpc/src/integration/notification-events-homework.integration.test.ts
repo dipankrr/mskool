@@ -177,7 +177,7 @@ describe("homework.reply", () => {
     const hw = await give("Reply private");
     const sa = await saIds(hw.id);
 
-    await homeworkService.postComment(w.scope, w.teacherId, {
+    await homeworkService.postComment(w.scope, w.teacherId, pair(), {
       assignmentId: hw.id,
       studentAssignmentId: sa[w.asha],
       body: "Page 12.",
@@ -224,7 +224,7 @@ describe("homework.reply", () => {
   it("a class-board post by the teacher tells every child's family", async () => {
     const hw = await give("Reply board");
     const sa = await saIds(hw.id);
-    await homeworkService.postComment(w.scope, w.teacherId, { assignmentId: hw.id, body: "Everyone: use pencil." });
+    await homeworkService.postComment(w.scope, w.teacherId, pair(), { assignmentId: hw.id, body: "Everyone: use pencil." });
     const rows = await eventsOf("homework.reply", { sourceId: hw.id });
     expect(rows).toHaveLength(1);
     expect(byStudent(rows[0]!.params.entries)).toEqual(

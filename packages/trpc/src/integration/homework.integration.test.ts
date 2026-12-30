@@ -219,7 +219,7 @@ describe("homework (ADR-064)", () => {
     await expect(
       homeworkService.cancel(scopeA1, { sectionId: w.section6aId, subjectId: w.subjectA1PhysicsId }, hw.id),
     ).rejects.toThrow(/could not be found/);
-    await expect(homeworkService.detail(scopeB1, hw.id)).rejects.toThrow(/could not be found/);
+    await expect(homeworkService.loadVisible({ userId: w.users.adminB, school: scopeB1, wide: [scopeB1], pairs: [] }, hw.id)).rejects.toThrow(/could not be found/);
   });
 
   // ── The gates (through the real router) ─────────────────────────────────
@@ -493,20 +493,21 @@ describe("homework (ADR-064)", () => {
       toClass: true,
       body: "Is Q3 needed?",
     });
-    const board = await homeworkService.listComments(scopeA1, w.users.adminA, hw.id);
+    const asAdmin = { userId: w.users.adminA, school: scopeA1, wide: [scopeA1], pairs: [] };
+    const board = await homeworkService.listComments(asAdmin, hw.id);
     expect(board.map((c) => c.body)).toEqual(["Is Q3 needed?"]);
     expect(board[0]!.fromStaff).toBe(false);
-    const thread = await homeworkService.listComments(scopeA1, w.users.adminA, hw.id, sa.id);
+    const thread = await homeworkService.listComments(asAdmin, hw.id, sa.id);
     expect(thread.map((c) => c.body)).toEqual(["Private: I was absent"]);
-    await homeworkService.deleteComment(scopeA1, thread[0]!.id);
-    expect(await homeworkService.listComments(scopeA1, w.users.adminA, hw.id, sa.id)).toHaveLength(0);
+    await homeworkService.deleteComment(scopeA1, pair6a, thread[0]!.id);
+    expect(await homeworkService.listComments(asAdmin, hw.id, sa.id)).toHaveLength(0);
   });
 
   // ── Home v3 ─────────────────────────────────────────────────────────────
 
   it("Home's week holds homework due this week; the class view counts who owes work", async () => {
     const hw = await giveHomework({ title: title("class view") });
-    const access = { userId: w.users.adminA, scopes: [scopeA1], pairs: null };
+    const access = { userId: w.users.adminA, school: scopeA1, wide: [scopeA1], pairs: [] };
     const home = await homeworkService.home(access);
     expect(home.weekStart).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(home.weekDays).toHaveLength(6);
@@ -546,7 +547,7 @@ describe("homework (ADR-064)", () => {
     // A subject teacher can't open a pair that isn't theirs.
     await expect(
       homeworkService.classView(
-        { userId: w.users.subjectS6A, scopes: [scopeA1], pairs: [pair6a] },
+        { userId: w.users.subjectS6A, school: scopeA1, wide: [], pairs: [pair6a] },
         { sectionId: w.section6bId, subjectId: w.subjectA1MathId },
       ),
     ).rejects.toThrow(/could not be found/);
@@ -595,7 +596,7 @@ describe("homework (ADR-064)", () => {
       .where(eq(assignments.id, done.id))) as [{ academicYearId: string }];
     const input = { academicYearId, studentId: w.ownedStudentId };
 
-    const recent = await homeworkService.studentRecent({ userId: w.users.adminA, scopes: [scopeA1], pairs: null }, input);
+    const recent = await homeworkService.studentRecent({ userId: w.users.adminA, school: scopeA1, wide: [scopeA1], pairs: [] }, input);
     expect(recent.items.length).toBeLessThanOrEqual(10);
     // Only this run's items: a run within the hour before made the same two, due
     // minutes apart from these, and they interleave in the newest-due order.
@@ -609,13 +610,13 @@ describe("homework (ADR-064)", () => {
 
     // A subject teacher whose only pair is another subject sees none of these.
     const other = await homeworkService.studentRecent(
-      { userId: `nobody-${RUN}`, scopes: [scopeA1], pairs: [{ sectionId: w.section6aId, subjectId: randomUUID() }] },
+      { userId: `nobody-${RUN}`, school: scopeA1, wide: [], pairs: [{ sectionId: w.section6aId, subjectId: randomUUID() }] },
       input,
     );
     expect(other.items.some((i) => i.assignmentId === done.id)).toBe(false);
 
     // Another organisation's scope sees nothing at all.
-    const foreign = await homeworkService.studentRecent({ userId: w.users.adminA, scopes: [scopeB1], pairs: null }, input);
+    const foreign = await homeworkService.studentRecent({ userId: w.users.adminA, school: scopeB1, wide: [scopeB1], pairs: [] }, input);
     expect(foreign.items).toEqual([]);
   });
 });

@@ -146,6 +146,7 @@ export * from "./admission-slip.service";
 export * from "./family-code-print.service";
 
 // Homework: give, check, the student side. ADR-039, rebuilt by ADR-064.
+export * from "./homework-access";
 export * from "./homework.service";
 export * from "./homework-rules";
 

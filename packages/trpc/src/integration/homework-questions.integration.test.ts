@@ -412,7 +412,7 @@ describe("homework questions (slice B)", () => {
     expect((await db.select().from(studentAssignments).where(eq(studentAssignments.id, mixedSaId)))[0]!.status).toBe("submitted");
 
     // The teacher sees the answer in the grading view; over-max refuses.
-    const attemptsForStaff = await homeworkQuestionsService.listAttempts([scopeA1], mixedSaId);
+    const attemptsForStaff = await homeworkQuestionsService.listAttempts(scopeA1, { sectionId: section6aId, subjectId: subjectMathId }, mixedSaId);
     const answer = attemptsForStaff![0]!.answers[0]!;
     expect(answer.needsManualReview).toBe(true);
     expect(answer.answer).toEqual({ text: "Objects resist changes to their motion." });

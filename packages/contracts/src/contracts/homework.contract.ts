@@ -184,6 +184,9 @@ export const giveAgainInput = z.object({
 });
 export type GiveAgainInput = z.infer<typeof giveAgainInput>;
 
+/** `mine`: what the caller teaches and gave. `all`: everything they may see. */
+export const homeworkViewSchema = z.enum(["mine", "all"]);
+
 export const listHomeworkInput = z.object({
   academicYearId: z.uuid().optional(),
   kind: homeworkKindSchema.optional(),
@@ -192,6 +195,7 @@ export const listHomeworkInput = z.object({
   search: z.string().trim().max(100).optional(),
   /** Only what the caller gave (a teacher's own list). */
   mine: z.boolean().default(false),
+  view: homeworkViewSchema.default("all"),
   /** Given before this moment (paging back by date). */
   before: isoDate.optional(),
   limit: z.number().int().min(1).max(100).default(30),
@@ -206,6 +210,7 @@ export type ListHomeworkInput = z.infer<typeof listHomeworkInput>;
 export const sectionProgressSchema = z.object({
   sectionId: z.uuid(),
   sectionName: z.string(),
+  classId: z.uuid(),
   className: z.string(),
   total: z.number().int(),
   /** Sent, ticked or handed in, not yet checked. */
@@ -276,6 +281,33 @@ export const homeworkSummarySchema = z.object({
 export type HomeworkSummary = z.infer<typeof homeworkSummarySchema>;
 
 export const homeworkDetailSchema = homeworkSummarySchema.extend({
+  sections: z.array(
+    sectionProgressSchema.extend({
+      /** The caller may open this class's checking list. */
+      canCheck: z.boolean(),
+      /** The caller may move this class's due date. */
+      canMove: z.boolean(),
+    }),
+  ),
+  /**
+   * What the caller may do, by the rules the saves use. Whole-homework actions
+   * name a class to act through: `updateSectionId` and the like.
+   */
+  can: z.object({
+    updateSectionId: z.uuid().nullable(),
+    createSectionId: z.uuid().nullable(),
+    commentSectionId: z.uuid().nullable(),
+    edit: z.boolean(),
+    give: z.boolean(),
+    moveDue: z.boolean(),
+    /** False = only their own classes' dates. */
+    moveDueForAll: z.boolean(),
+    close: z.boolean(),
+    reopen: z.boolean(),
+    cancel: z.boolean(),
+    giveAgain: z.boolean(),
+    deleteDraft: z.boolean(),
+  }),
   details: z.string().nullable(),
   isLocked: z.boolean(),
   sourceAssignmentId: z.uuid().nullable(),
@@ -283,6 +315,8 @@ export const homeworkDetailSchema = homeworkSummarySchema.extend({
   studentEnrollmentIds: z.array(z.uuid()),
   questionCount: z.number().int(),
   commentCount: z.number().int(),
+  /** Family messages no teacher of the class has opened yet. */
+  newCommentCount: z.number().int(),
   createdByName: z.string(),
 });
 export type HomeworkDetail = z.infer<typeof homeworkDetailSchema>;
@@ -303,6 +337,12 @@ const weekStripShape = {
 export const weekStripSchema = z.object(weekStripShape);
 
 export const homeworkHomeSchema = z.object({
+  /** The view shown: asked for, or `mine` for anyone who teaches. */
+  view: homeworkViewSchema,
+  /** The caller teaches here, so `mine` has something to show. */
+  teaches: z.boolean(),
+  /** How far their other roles reach: their class, or the whole school. */
+  wide: z.enum(["none", "class", "school"]),
   /** Brought or sent work past due with children still to check, per section. */
   toCheck: z.array(
     z.object({
@@ -362,6 +402,8 @@ export const givePairsSchema = z.array(
         studentCount: z.number().int(),
         /** Homework (any subject) already due on the next school day. */
         dueTomorrow: z.number().int(),
+        /** The caller teaches this subject here themselves. */
+        mine: z.boolean(),
       }),
     ),
   }),
@@ -488,7 +530,8 @@ export const homeworkUploadInput = z.object({
 // ---------------------------------------------------------------------------
 
 export const postHomeworkCommentInput = z.object({
-  assignmentId: z.uuid(),
+  /** The homework. */
+  id: z.uuid(),
   /** Set = a private thread with one child; omitted = the class question board. */
   studentAssignmentId: z.uuid().optional(),
   body: z.string().trim().min(1).max(2000),
@@ -507,6 +550,32 @@ export const homeworkCommentSchema = z.object({
   createdAt: z.date(),
 });
 export type HomeworkComment = z.infer<typeof homeworkCommentSchema>;
+
+/** What staff see: also which of the family's messages are new. */
+export const staffHomeworkCommentSchema = homeworkCommentSchema.extend({ isNew: z.boolean() });
+
+/** The private threads on one homework, one per child who wrote (or was written to). */
+export const homeworkThreadsSchema = z.object({
+  /** New messages on the class board. */
+  boardNewCount: z.number().int(),
+  threads: z.array(
+    z.object({
+      studentAssignmentId: z.uuid(),
+      sectionId: z.uuid(),
+      sectionName: z.string(),
+      className: z.string(),
+      name: z.string(),
+      rollNumber: z.string().nullable(),
+      photo: imageRefSchema.nullable(),
+      count: z.number().int(),
+      newCount: z.number().int(),
+      lastAt: z.date(),
+      lastBody: z.string(),
+      lastFromStaff: z.boolean(),
+    }),
+  ),
+});
+export type HomeworkThreads = z.infer<typeof homeworkThreadsSchema>;
 
 // ---------------------------------------------------------------------------
 // The student side (family app). Same shapes for a student and a parent login.

@@ -345,26 +345,29 @@ export async function assertSubjectPairs(args: {
 }
 
 /**
- * True when every live grant of `permission` in the organisation is the
- * subject_teacher role, so the caller's reads narrow to their own (section,
- * subject) pairs (ADR-029 amended, ADR-064). A class teacher or principal
- * grant answers false: their scope alone decides.
+ * A caller's reach for one permission inside `within`, in its two parts
+ * (ADR-129). `wide`: where a role OTHER than subject teacher reaches, at its
+ * true level, every subject there. `teaches`: whether the subject_teacher role
+ * gives it to them too, which counts only for their own (section, subject)
+ * pairs (ADR-029 amended). Kept apart because one person often holds both: a
+ * class teacher of 6A who teaches Maths in 7B reaches all of 6A, and only
+ * Maths in 7B.
  */
-export function onlySubjectTeacher(
+export function splitReach(
   authCache: UserAuthCache,
-  organizationId: string,
   permission: Permission,
-): boolean {
-  const orgPerms = authCache.orgPermissions[organizationId];
-  if (!orgPerms) return false;
-  const now = new Date();
-  const granting = authCache.assignments.filter(
-    (a) =>
-      a.organizationId === organizationId &&
-      !isAssignmentExpired(a, now) &&
-      (orgPerms[a.roleType] ?? []).includes(permission),
-  );
-  return granting.length > 0 && granting.every((a) => a.roleType === "subject_teacher");
+  within: DataScope,
+): { wide: DataScope[]; teaches: boolean } {
+  const only = (keep: (roleType: string) => boolean) =>
+    getDataScopes(
+      { ...authCache, assignments: authCache.assignments.filter((a) => keep(a.roleType)) },
+      permission,
+      within,
+    );
+  return {
+    wide: only((r) => r !== "subject_teacher"),
+    teaches: only((r) => r === "subject_teacher").length > 0,
+  };
 }
 
 /**

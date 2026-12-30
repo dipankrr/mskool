@@ -28,6 +28,7 @@ import {
   students,
 } from "@repo/db/schema";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { giveOpenHomework } from "./homework-joiners";
 import { notificationService } from "./notify/notification.service";
 import { portalAccessService } from "./portal-access.service";
 import { refuse, ServiceRefusal } from "./service-error";
@@ -580,6 +581,7 @@ export class EnrollmentService {
       await assertStillOpen(tx, enrollment);
       if (enrollment.sectionId) {
         await joinedSectionNotices(tx, [{ ...enrollment, sectionId: enrollment.sectionId }], false);
+        await giveOpenHomework(tx, [{ id: enrollment.id, sectionId: enrollment.sectionId }]);
       }
       return enrollment;
     }
@@ -682,11 +684,9 @@ export class EnrollmentService {
     for (const sectionId of new Set(rows.map((r) => r.sectionId))) {
       await assertStillOpen(tx, { classId: at.classId, sectionId });
     }
-    await joinedSectionNotices(
-      tx,
-      made.flatMap((m) => (m.sectionId ? [{ ...m, sectionId: m.sectionId }] : [])),
-      false,
-    );
+    const seated = made.flatMap((m) => (m.sectionId ? [{ ...m, sectionId: m.sectionId }] : []));
+    await joinedSectionNotices(tx, seated, false);
+    await giveOpenHomework(tx, seated);
     return new Map(made.map((m) => [m.studentId, m]));
   }
 
@@ -965,6 +965,7 @@ export class EnrollmentService {
       }
       await assertStillOpen(tx, updated);
       await joinedSectionNotices(tx, [{ ...updated, sectionId: input.sectionId }], false);
+      await giveOpenHomework(tx, [{ id: updated.id, sectionId: input.sectionId }]);
       return updated;
     });
   }
@@ -1110,6 +1111,7 @@ export class EnrollmentService {
       // A new section is news; a class corrected with no section yet is not.
       if (moved.sectionId && moved.sectionId !== enrollment.sectionId) {
         await joinedSectionNotices(tx, [{ ...moved, sectionId: moved.sectionId }], enrollment.sectionId !== null);
+        await giveOpenHomework(tx, [{ id: moved.id, sectionId: moved.sectionId }]);
       }
       return moved;
     });
