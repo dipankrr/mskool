@@ -3,6 +3,7 @@ import {
   classSelectSchema,
   createAcademicYearSchema,
   createClassSchema,
+  notSavedOutput,
   createSectionSchema,
   sectionSelectSchema,
   setupStatusSchema,
@@ -14,6 +15,7 @@ import { academicService, attendanceService, feesBillingService } from "@repo/se
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { router, staffListProcedure, staffProcedure, type OwnerResolver } from "../trpc";
+import { notSaved } from "../errors";
 import { termRouter } from "./term.router";
 
 /**
@@ -374,6 +376,12 @@ const classRouter = router({
       return academicService.createClass(ctx.scope, input.data);
     }),
 
+  createMany: staffProcedure("class:create")
+    .meta({ openapi: { method: "POST", path: "/classes/many", tags: ["classes"], summary: "Create many classes; says which could not be made", protect: true } })
+    .input(z.object({ schoolId: z.uuid(), classes: z.array(createClassSchema).min(1).max(50) }))
+    .output(notSavedOutput)
+    .mutation(async ({ ctx, input }) => notSaved(await academicService.createClasses(ctx.scope, input.classes))),
+
   update: staffProcedure("class:update", { addressedBy: "id" })
     .meta({
       openapi: {
@@ -579,6 +587,13 @@ const sectionRouter = router({
       // (hard rule 12).
       return academicService.createSection(ctx.scope, input.data);
     }),
+
+  /** Several sections of one class, all of them or none. */
+  createMany: staffProcedure("section:create")
+    .meta({ openapi: { method: "POST", path: "/sections/many", tags: ["sections"], summary: "Create several sections of one class", protect: true } })
+    .input(z.object({ sections: z.array(createSectionSchema).min(1).max(30) }))
+    .output(z.array(sectionSelectSchema))
+    .mutation(({ ctx, input }) => academicService.createSections(ctx.scope, input.sections)),
 
   update: staffProcedure("section:update", { addressedBy: "id" })
     .meta({

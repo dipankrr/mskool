@@ -5234,3 +5234,27 @@ published ready classes one after another.
   that row, and a full lock deadlocks them.
 
 **Consequences.** On the phone, amounts that could not be saved stay typed in; they used to be cleared.
+
+---
+
+## ADR-128 - Class setup saves a whole list in one request
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** The screens added classes, sections, a class's subjects, a subject's classes and a leaving
+teacher's handover with one request each. Moving a subject sent one request for every row that shifted.
+
+**Decision.**
+
+- **Classes, class subjects and teacher seats have a `createMany`.** A group goes in together. If
+  anything in it is out of the ordinary it is tried in halves, and one left alone goes through the old
+  single save, so the rules and the words are the single save's (`togetherOrOne`). The answer names the
+  places in the list that failed.
+- **`section.createMany` adds the sections of one class, all or none.** The single create uses it.
+- **`subjectMapping.order` takes the class's whole list in its new order**, writes only the rows that
+  moved, and refuses a list that has changed since it was opened.
+- **A handover tells each teacher once**, however many classes they were given, as a published
+  timetable does (ADR-104).
+
+**Consequences.** Giving a new staff member several roles is still one request a role: it is one to
+three, and each is checked where it is given.

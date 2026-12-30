@@ -165,6 +165,9 @@ export const createClassSchema = createInsertSchema(classes, {
 });
 export type CreateClassInput = z.infer<typeof createClassSchema>;
 
+/** What a save of many answers: the places in the list that were not saved, and why. */
+export const notSavedOutput = z.object({ failed: z.array(z.object({ index: z.number().int(), message: z.string() })) });
+
 // isActive is absent: closing a class is `academic.deactivateClass`, not a
 // patch, so that hard rule 2 is not bypassed by a generic update.
 export const updateClassSchema = createClassSchema.partial();

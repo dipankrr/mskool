@@ -20,6 +20,7 @@ import {
   academicYears,
   classSubjectMappings,
   classes,
+  scopeNodes,
   sections,
   studentEnrollments,
   studentFeeAssignments,
@@ -34,6 +35,7 @@ import {
 } from "@repo/db/schema";
 import { and, asc, count, eq, gt, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
+import { togetherOrOne } from "./in-halves";
 import { refuse } from "./service-error";
 
 /**
@@ -713,6 +715,25 @@ export class AcademicService {
     });
   }
 
+  /** Many classes at once, each with its scope node. Says which could not be made. */
+  async createClasses(scope: DataScope, inputs: CreateClassInput[]) {
+    const own = { organizationId: scope.organizationId, schoolId: requireSchoolId(scope) };
+    return togetherOrOne(
+      inputs,
+      50,
+      (group) =>
+        db.transaction(async (tx) => {
+          const made = await tx
+            .insert(classes)
+            .values(group.map((input) => ({ ...input, ...own })))
+            .returning({ id: classes.id });
+          // Same transaction (hard rule 12).
+          await tx.insert(scopeNodes).values(made.map((c) => ({ id: c.id, type: "class" as const, ...own })));
+        }),
+      (input) => this.createClass(scope, input),
+    );
+  }
+
   /**
    * Lists classes. No year visibility — classes are deliberately not year-scoped
    * (Class 6 is the same rung of the ladder every year), so there is no history
@@ -875,7 +896,21 @@ export class AcademicService {
    * remaining Phase 2 tables repeat the same shape a third time.)
    */
   async createSection(scope: DataScope, input: CreateSectionInput) {
+    const [section] = await this.createSections(scope, [input]);
+    if (!section) {
+      throw new Error("Failed to create section.");
+    }
+    return section;
+  }
+
+  /** Several sections of one class and session, all of them or none. */
+  async createSections(scope: DataScope, inputs: CreateSectionInput[]) {
     const schoolId = requireSchoolId(scope);
+    const [input] = inputs;
+    if (!input) return [];
+    if (inputs.some((i) => i.classId !== input.classId || i.academicYearId !== input.academicYearId)) {
+      throw refuse("BAD_REQUEST", "Add the sections of one class at a time.");
+    }
 
     return db.transaction(async (tx) => {
       const [parentClass] = await tx
@@ -922,27 +957,25 @@ export class AcademicService {
         );
       }
 
-      const [section] = await tx
+      const made = await tx
         .insert(sections)
-        .values({ ...input, organizationId: scope.organizationId, schoolId })
+        .values(inputs.map((i) => ({ ...i, organizationId: scope.organizationId, schoolId })))
         .returning();
-
-      if (!section) {
-        throw new Error("Failed to create section.");
-      }
 
       // Same transaction. A section node needs BOTH schoolId and classId as
       // ancestry — ADR-019's constraint rejects it without them, which is what
       // stops a section node resolving to a DataScope that spans the org.
-      await insertScopeNode(tx, {
-        id: section.id,
-        type: "section",
-        organizationId: scope.organizationId,
-        schoolId,
-        classId: input.classId,
-      });
+      await tx.insert(scopeNodes).values(
+        made.map((section) => ({
+          id: section.id,
+          type: "section" as const,
+          organizationId: scope.organizationId,
+          schoolId,
+          classId: section.classId,
+        })),
+      );
 
-      return section;
+      return made;
     });
   }
 

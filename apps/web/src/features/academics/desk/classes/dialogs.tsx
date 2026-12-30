@@ -101,11 +101,11 @@ const LADDER: readonly { name: string; order: number }[] = [
   ...Array.from({ length: 12 }, (_, i) => ({ name: `Class ${i + 1}`, order: i + 1 })),
 ];
 
-/** Ticks the usual Indian ladder; one create per class, so a dropped line leaves a clear retry. */
+/** Ticks the usual Indian ladder; a class that could not be made stays ticked for a retry. */
 export function LadderDialog({ classes, onClose }: { classes: readonly ClassRow[]; onClose: () => void }) {
   const { writeScopeArgs } = useActiveContext();
   const refresh = useRefreshAcademics();
-  const create = trpc.academic.class.create.useMutation();
+  const create = trpc.academic.class.createMany.useMutation();
   const have = useMemo(() => new Set(classes.map((x) => x.name.trim().toLowerCase())), [classes]);
   const haveOrder = useMemo(() => new Set(classes.map((x) => x.numericOrder)), [classes]);
   const isHad = (r: { name: string; order: number }) => have.has(r.name.toLowerCase()) || haveOrder.has(r.order);
@@ -119,16 +119,17 @@ export function LadderDialog({ classes, onClose }: { classes: readonly ClassRow[
     const scope = writeScopeArgs();
     if (!scope) return;
     setBusy(true);
-    let made = 0;
-    const failed: string[] = [];
-    for (const r of fresh) {
-      try {
-        await create.mutateAsync({ ...scope, data: { name: r.name, numericOrder: r.order } });
-        made += 1;
-      } catch {
-        failed.push(r.name);
-      }
+    let failed: string[];
+    try {
+      const out = await create.mutateAsync({ ...scope, classes: fresh.map((r) => ({ name: r.name, numericOrder: r.order })) });
+      failed = out.failed.map((f) => fresh[f.index]!.name);
+    } catch (e) {
+      setBusy(false);
+      toast.error(errorMessage(e));
+      await refresh();
+      return;
     }
+    const made = fresh.length - failed.length;
     await refresh();
     setBusy(false);
     if (made) toast.success(c.classes.createdMany(made));
@@ -206,7 +207,7 @@ export function SectionDialog({
 }) {
   const { organizationId, writeScopeArgs, activeSession } = useActiveContext();
   const refresh = useRefreshAcademics();
-  const create = trpc.academic.section.create.useMutation();
+  const create = trpc.academic.section.createMany.useMutation();
   const update = trpc.academic.section.update.useMutation();
   const [names, setNames] = useState(row ? row.name : existing.length === 0 ? "A" : nextLetter(existing));
   const [seats, setSeats] = useState(row?.maxStudents ? String(row.maxStudents) : "");
@@ -245,12 +246,8 @@ export function SectionDialog({
       } else {
         const scope = writeScopeArgs();
         if (!scope || !activeSession) return;
-        let made = 0;
-        for (const name of list) {
-          await create.mutateAsync({ ...scope, data: { name, classId: cls.id, academicYearId: activeSession.id, ...extra } });
-          made += 1;
-        }
-        toast.success(c.sectionForm.created(made));
+        const made = await create.mutateAsync({ ...scope, sections: list.map((name) => ({ name, classId: cls.id, academicYearId: activeSession.id, ...extra })) });
+        toast.success(c.sectionForm.created(made.length));
       }
       await refresh();
       onClose();
@@ -335,9 +332,9 @@ export function AddSubjectsDialog({
   types: readonly SubjectType[];
   onClose: () => void;
 }) {
-  const { scopeArgs, activeSession } = useActiveContext();
+  const { scopeArgs, activeSession, schoolId } = useActiveContext();
   const refresh = useRefreshAcademics();
-  const create = trpc.assignment.subjectMapping.create.useMutation();
+  const create = trpc.assignment.subjectMapping.createMany.useMutation();
   const left = subjects.filter((s) => !mapped.some((m) => m.subjectId === s.id));
   const [find, setFind] = useState("");
   const shown = find.trim() ? left.filter((s) => [s.name, s.shortName, s.code].some((v) => v?.toLowerCase().includes(find.trim().toLowerCase()))) : left;
@@ -348,24 +345,23 @@ export function AddSubjectsDialog({
 
   const submit = async () => {
     setBusy(true);
-    let seq = Math.max(0, ...mapped.map((m) => m.sequenceNumber));
-    let made = 0;
-    const failed: string[] = [];
-    for (const s of left.filter((x) => picked.has(x.id))) {
-      seq += 1;
-      try {
-        await create.mutateAsync({
-          ...scopeArgs(),
-          academicYearId: yearId,
-          classId: cls.id,
-          subjectId: s.id,
-          data: { academicYearId: yearId, classId: cls.id, subjectId: s.id, subjectTypeId: typeId, isElective: false, sequenceNumber: seq },
-        });
-        made += 1;
-      } catch {
-        failed.push(s.id);
-      }
+    const first = Math.max(0, ...mapped.map((m) => m.sequenceNumber)) + 1;
+    const list = left.filter((x) => picked.has(x.id));
+    let failed: string[];
+    try {
+      const out = await create.mutateAsync({
+        ...scopeArgs(),
+        schoolId: schoolId ?? "",
+        mappings: list.map((s, i) => ({ academicYearId: yearId, classId: cls.id, subjectId: s.id, subjectTypeId: typeId, isElective: false, sequenceNumber: first + i })),
+      });
+      failed = out.failed.map((f) => list[f.index]!.id);
+    } catch (e) {
+      setBusy(false);
+      toast.error(errorMessage(e));
+      await refresh();
+      return;
     }
+    const made = list.length - failed.length;
     await refresh();
     setBusy(false);
     if (made) toast.success(c.addSubjects.added(made));

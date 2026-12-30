@@ -68,7 +68,7 @@ export function MapToClassesSheet({
   const every = leftOut.size === 0;
 
   const utils = trpc.useUtils();
-  const create = trpc.assignment.subjectMapping.create.useMutation();
+  const create = trpc.assignment.subjectMapping.createMany.useMutation();
 
   const toggle = (id: string) => {
     void Haptics.selectionAsync();
@@ -84,30 +84,25 @@ export function MapToClassesSheet({
     if (!schoolId || !academicYearId || !typeId) return;
     setWorking(true);
     setDone(0);
-    const failures = new Set<string>();
-    let completed = 0;
-    for (const row of list) {
-      try {
-        await create.mutateAsync({
-          organizationId,
-          schoolId,
+    let failures: Set<string>;
+    try {
+      const out = await create.mutateAsync({
+        organizationId,
+        schoolId,
+        mappings: list.map((row) => ({
           academicYearId,
           classId: row.id,
           subjectId: subject.id,
-          data: {
-            academicYearId,
-            classId: row.id,
-            subjectId: subject.id,
-            isElective: false,
-            subjectTypeId: typeId,
-          },
-        });
-        completed += 1;
-        setDone(completed);
-      } catch {
-        failures.add(row.id);
-      }
+          isElective: false,
+          subjectTypeId: typeId,
+        })),
+      });
+      failures = new Set(out.failed.map((f) => list[f.index]!.id));
+    } catch {
+      failures = new Set(list.map((row) => row.id));
     }
+    const completed = list.length - failures.size;
+    setDone(completed);
     await Promise.all([
       utils.assignment.subjectMapping.list.invalidate(),
       utils.assignment.subjectMapping.coverage.invalidate(),

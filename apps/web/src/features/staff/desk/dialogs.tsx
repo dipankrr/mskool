@@ -613,7 +613,7 @@ export function LeaveDialog({ person, onClose, onDone }: { person: Person; onClo
   );
   const dir = trpc.assignment.teacherDirectory.useQuery({ organizationId, schoolId: schoolId ?? "" }, { enabled: Boolean(schoolId), staleTime: 60_000 });
   const deactivate = trpc.staff.deactivate.useMutation();
-  const assign = trpc.assignment.teacherAssignment.create.useMutation();
+  const assign = trpc.assignment.teacherAssignment.createMany.useMutation();
   const [reason, setReason] = useState<"resigned" | "retired" | "terminated">("resigned");
   const [lastDay, setLastDay] = useState(todayIst());
   const [handover, setHandover] = useState<Record<string, string>>({});
@@ -642,21 +642,21 @@ export function LeaveDialog({ person, onClose, onDone }: { person: Person; onClo
     setBusy(true);
     try {
       await deactivate.mutateAsync({ organizationId, schoolId: schoolId ?? undefined, id: person.id, data: { status: reason, lastDay } });
-      for (const slot of slots) {
-        const next = handover[slot.key];
-        if (!next || !schoolId) continue;
+      const given = slots.filter((slot) => handover[slot.key]);
+      if (given.length && schoolId) {
         try {
-          await assign.mutateAsync({
+          const out = await assign.mutateAsync({
             organizationId,
             schoolId,
-            sectionId: slot.sectionId,
             academicYearId: yearId,
-            staffId: next,
-            role: slot.role,
-            ...(slot.subjectId ? { subjectId: slot.subjectId } : {}),
+            seats: given.map((slot) => ({ sectionId: slot.sectionId, staffId: handover[slot.key]!, role: slot.role, subjectId: slot.subjectId })),
           });
+          for (const f of out.failed) {
+            const slot = given[f.index]!;
+            toast.error(`${slot.subjectName ?? c.leave.classTeacher} ${slot.label}: ${f.message}`);
+          }
         } catch (e) {
-          toast.error(`${slot.subjectName ?? c.leave.classTeacher} ${slot.label}: ${errorMessage(e)}`);
+          toast.error(errorMessage(e));
         }
       }
       void refresh();

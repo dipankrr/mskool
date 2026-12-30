@@ -515,12 +515,12 @@ export function SubjectDialog({ row, onClose, onSaved }: { row: SubjectRow | nul
 
 /** Puts one subject in many classes; classes already taking it stay ticked and untouched. */
 function MapClassesDialog({ subject, classes, onClose }: { subject: SubjectRow; classes: readonly ClassRow[]; onClose: () => void }) {
-  const { scopeArgs } = useActiveContext();
+  const { scopeArgs, schoolId } = useActiveContext();
   const { yearId } = useAcademicsBase();
   const mappings = useYearMappings();
   const types = useSubjectTypes();
   const refresh = useRefreshAcademics();
-  const create = trpc.assignment.subjectMapping.create.useMutation();
+  const create = trpc.assignment.subjectMapping.createMany.useMutation();
   const has = (cls: ClassRow) => mappings.byPair.has(`${subject.id}:${cls.id}`);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   // The types may land after the dialog opens, so the starting one is derived.
@@ -531,23 +531,22 @@ function MapClassesDialog({ subject, classes, onClose }: { subject: SubjectRow; 
 
   const submit = async () => {
     setBusy(true);
-    let made = 0;
-    const failed: string[] = [];
-    for (const cls of fresh) {
-      const seq = Math.max(0, ...(mappings.byClass.get(cls.id) ?? []).map((m) => m.sequenceNumber)) + 1;
-      try {
-        await create.mutateAsync({
-          ...scopeArgs(),
-          academicYearId: yearId,
-          classId: cls.id,
-          subjectId: subject.id,
-          data: { academicYearId: yearId, classId: cls.id, subjectId: subject.id, subjectTypeId: typeId, isElective: false, sequenceNumber: seq },
-        });
-        made += 1;
-      } catch {
-        failed.push(cls.id);
-      }
+    const nextIn = (id: string) => Math.max(0, ...(mappings.byClass.get(id) ?? []).map((m) => m.sequenceNumber)) + 1;
+    let failed: string[];
+    try {
+      const out = await create.mutateAsync({
+        ...scopeArgs(),
+        schoolId: schoolId ?? "",
+        mappings: fresh.map((cls) => ({ academicYearId: yearId, classId: cls.id, subjectId: subject.id, subjectTypeId: typeId, isElective: false, sequenceNumber: nextIn(cls.id) })),
+      });
+      failed = out.failed.map((f) => fresh[f.index]!.id);
+    } catch (e) {
+      setBusy(false);
+      toast.error(errorMessage(e));
+      await refresh();
+      return;
     }
+    const made = fresh.length - failed.length;
     await refresh();
     setBusy(false);
     if (made) toast.success(c.subjects.mapRowDone(subject.name, made));
