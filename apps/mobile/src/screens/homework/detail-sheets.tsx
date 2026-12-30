@@ -18,7 +18,6 @@ import { spacing } from "../../theme/tokens";
 
 type Detail = inferRouterOutputs<AppRouter>["homework"]["byId"];
 const text = copy.homework.detail;
-const give = copy.homework.give;
 
 /** The day a sheet opens on: the homework's own, or the next school day once that has gone. */
 function firstDay(hw: Detail): string {

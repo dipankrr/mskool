@@ -5406,3 +5406,52 @@ teacher's handover with one request each. Moving a subject sent one request for 
 
 **Consequences.** Giving a new staff member several roles is still one request a role: it is one to
 three, and each is checked where it is given.
+
+---
+
+## ADR-129 - Homework by role, and when it buzzes
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** One person often holds two roles: a class teacher of 6A who teaches Maths in 7B, a principal
+who teaches one section. Homework read their reach as one lump, so some saw too much and some too little.
+Messages were sent one per homework at any hour, and a homework due at 8 am told families nothing.
+
+**Decision: who sees and does what.**
+
+- **Reach is kept in two parts**: where a role other than subject teacher reaches (every subject there),
+  and the person's own (section, subject) pairs (`splitReach`, `homework-access.ts`). Anyone who teaches
+  opens to their own work and can switch to their class or the whole school.
+- **A change to the whole homework** (its text, everyone's date, closing it) is for whoever gave it, or
+  someone who may act in every class it went to. One class's date can be moved by that class's teacher.
+- **`homework.detail.can` and `canCheck`** come from the same rules as the saves, so no button is shown
+  that the server would refuse.
+- **Questions are either for the class or private.** A private one is read by the child's family and the
+  teachers of that child's class. A child who joins a class gets its open homework.
+- **When the giver leaves**, messages go to the section's current class teacher and subject teacher.
+
+**Decision: messages.**
+
+- **Night hours are a school setting** (`schools.notification_night_from/to`, 10 pm to 7 am at first; the
+  same time twice turns them off). The app's list is updated at once; only the buzz waits.
+- **Work not sent is reminded three times**: 6 pm the evening before, 3 hours before, 30 minutes before.
+  One that falls at night moves to an hour before the night starts. Work brought to class has none. They
+  come from the server, because the phone can't know the work was sent from another phone.
+- **Two homework buzzes for one child are at least 10 minutes apart**; what comes sooner joins the next.
+- **Results go out once, at 8 pm**, with anything not done. They never carry marks.
+- **Teachers**: questions buzz (30 minutes apart), handed-in work is listed without a buzz, one count at
+  the due time, and one reminder two days later for work still unchecked.
+
+**Decision: quizzes.**
+
+- **A hidden score never leaves the server**: null in the result, the list and the detail until its rule
+  opens. The quiz page says beforehand which rule it is.
+- **Marking** (`homework-marking.ts`): both spellings of a Bangla letter, Bangla and English digits and
+  extra spaces are the same; a number at the edge of the allowed difference counts. A teacher can change
+  any mark, also one the app gave.
+- **The clock hands in at the close time**, and it is late only if the last answer was.
+- **A bank question is edited by replacing it** (`replaces`). Quizzes already given keep their own copy.
+  Its author, or someone who may change school settings, can remove it.
+
+**Consequences.** Migrations 0103 and 0104. A message is always a save's last step, alone: a failed send
+rolls back to its savepoint, and would undo anything sent beside it.
