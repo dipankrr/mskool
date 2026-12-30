@@ -4945,7 +4945,8 @@ charge late fees and send reminders for money that was paid.
 - **The sheet comes before the bills.** Each class has a sheet (`/fees/old`) with the amounts from
   its fee plan. What is typed is a draft (`fee_old_rows`): it is not in collections, receipts, the
   ledger or the family app.
-- **Start billing saves one student at a time**: old dues, bills and old payments together, in one
+- **Start billing saves one student at a time** (since ADR-123, groups of 25 for students with
+  nothing waiting in the sheet): old dues, bills and old payments together, in one
   transaction, and the draft is emptied in it. A dropped connection stops between students, and
   pressing again carries on. Every road to a bill goes through `billOne`, so a student billed some
   other way still gets their draft.
@@ -4960,7 +4961,7 @@ charge late fees and send reminders for money that was paid.
 - The rules live in `@repo/contracts/old-fees`, used by both the screen and the server.
 
 **Consequences.** A new fee read that families can see must check `held`. A new road to a bill must
-use `billOne`. "Bulk collect" (many students paying today) is a different feature and is not this.
+use `billOne` or `billTogether`. "Bulk collect" (many students paying today) is a different feature and is not this.
 
 ## ADR-114 - The new family look, starting with Attendance
 
@@ -5099,3 +5100,35 @@ option `one_trip`) to send the values with the query. Nothing is remembered on t
 - Saves that make many queries one after another are still slow far from the database, only
   about half as slow. They need their own fixes.
 - Independent reads in one transaction are now worth starting together.
+
+---
+
+## ADR-123 - A class is billed 25 students at a time
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** Start billing saved one student at a time, about 23 trips to the database each. With
+the API far from the database, a class of 40 took over a minute even after ADR-122, over several
+requests. One at a time had a reason (ADR-113): a dropped connection leaves whole students done
+and whole students waiting, and one student's trouble is only theirs.
+
+**Decision.**
+
+- **`billTogether` does what `billOne` does for up to 25 students in one `moneySave`**: all of
+  them or none, checked together before it commits. It writes through the same generator.
+- **A group that fails is tried in halves**, down to the one student it stops at, who goes through
+  `billOne` and gets its reason. Everybody else is billed. Students somebody else billed meanwhile
+  are dropped from the group first.
+- **Students with old payments waiting in the class sheet still go alone, after the others.** The
+  group checks for them again under a lock, so one typed in that second is never missed.
+- **The time limit is looked at between groups.** What a request finished stays, and pressing again
+  carries on, as before.
+- One student (an admission, the hourly run) still uses `billOne`.
+
+**Consequences.**
+
+- The two must give the same rows. `fees-bill-class.integration.test.ts` makes the same random
+  school twice, bills one each way and compares everything written. Change one, run it
+  (`BILL_CLASS_RUNS=60`).
+- 40 students, about 93 ms a trip: 87 s one by one, 5.2 s together.
+- A class where most students have old payments waiting is not faster: those are still one by one.

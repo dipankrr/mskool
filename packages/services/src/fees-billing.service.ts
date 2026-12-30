@@ -130,6 +130,8 @@ const FEES_SWEEP_LEASE_TTL_MS = 10 * 60_000;
 /** Students a whole-school run looks at in one go, and bills in one go. */
 const DUES_READ_GROUP = 500;
 const DUES_GROUP = 100;
+/** Students of a class billed in one save. Small enough that a dropped connection loses little. */
+const BILL_GROUP = 25;
 /** A run still "running" after this was cut off by a restart. */
 const DUES_RUN_STALE_MS = 30 * 60_000;
 
@@ -1045,27 +1047,7 @@ export class FeesBillingService {
   ) {
     const schoolId = requireSchoolId(scope);
 
-    const [enrollment] = await exec
-      .select({
-        id: studentEnrollments.id,
-        studentId: studentEnrollments.studentId,
-        academicYearId: studentEnrollments.academicYearId,
-        classId: studentEnrollments.classId,
-        sectionId: studentEnrollments.sectionId,
-        enrollmentDate: studentEnrollments.enrollmentDate,
-        enrollmentStatus: studentEnrollments.enrollmentStatus,
-        createdAt: studentEnrollments.createdAt,
-        isNewAdmission: studentEnrollments.isNewAdmission,
-        admissionDate: students.admissionDate,
-      })
-      .from(studentEnrollments)
-      .innerJoin(students, eq(students.id, studentEnrollments.studentId))
-      .where(
-        and(
-          eq(studentEnrollments.id, input.enrollmentId),
-          eq(studentEnrollments.schoolId, schoolId),
-        ),
-      );
+    const [enrollment] = await this.toBill(exec, schoolId, [input.enrollmentId]);
     if (!enrollment) {
       throw refuse("NOT_FOUND", "Enrollment not found in this school.");
     }
@@ -1099,11 +1081,7 @@ export class FeesBillingService {
       );
     }
 
-    const [year] = await exec
-      .select({ startDate: academicYears.startDate, onMskoolFrom: academicYears.onMskoolFrom, billFromStart: feeSessionSettings.billFromStart })
-      .from(academicYears)
-      .leftJoin(feeSessionSettings, and(eq(feeSessionSettings.academicYearId, academicYears.id), eq(feeSessionSettings.schoolId, academicYears.schoolId)))
-      .where(eq(academicYears.id, enrollment.academicYearId));
+    const year = await this.firstDayOf(exec, enrollment.academicYearId);
     const past = await this.pastOf(exec, schoolId, [enrollment.studentId], enrollment.academicYearId);
     const decided = decideBilling(enrollment, structure.billingStartedAt, year, {
       earlier: past.earlier.has(enrollment.studentId),
@@ -1133,6 +1111,36 @@ export class FeesBillingService {
       throw new Error("Failed to create fee assignment.");
     }
     return assignment;
+  }
+
+  /** Enrollments with what billing needs to know of each. One of another school is left out. */
+  private async toBill(exec: Executor, schoolId: string, enrollmentIds: string[]) {
+    return exec
+      .select({
+        id: studentEnrollments.id,
+        studentId: studentEnrollments.studentId,
+        academicYearId: studentEnrollments.academicYearId,
+        classId: studentEnrollments.classId,
+        sectionId: studentEnrollments.sectionId,
+        enrollmentDate: studentEnrollments.enrollmentDate,
+        enrollmentStatus: studentEnrollments.enrollmentStatus,
+        createdAt: studentEnrollments.createdAt,
+        isNewAdmission: studentEnrollments.isNewAdmission,
+        admissionDate: students.admissionDate,
+      })
+      .from(studentEnrollments)
+      .innerJoin(students, eq(students.id, studentEnrollments.studentId))
+      .where(and(inArray(studentEnrollments.id, enrollmentIds), eq(studentEnrollments.schoolId, schoolId)));
+  }
+
+  /** The session's dates that decide from when a student is billed. */
+  private async firstDayOf(exec: Executor, academicYearId: string): Promise<FirstDay> {
+    const [year] = await exec
+      .select({ startDate: academicYears.startDate, onMskoolFrom: academicYears.onMskoolFrom, billFromStart: feeSessionSettings.billFromStart })
+      .from(academicYears)
+      .leftJoin(feeSessionSettings, and(eq(feeSessionSettings.academicYearId, academicYears.id), eq(feeSessionSettings.schoolId, academicYears.schoolId)))
+      .where(eq(academicYears.id, academicYearId));
+    return year;
   }
 
   /** Who was at this school in another session, and whether it ever billed one. */
@@ -1168,7 +1176,8 @@ export class FeesBillingService {
    * One student's fee record and dues, and with them whatever the school already
    * took on paper (ADR-113). EVERY way of billing a student comes through here, so
    * no button and no nightly job can bill somebody as unpaid while their old
-   * payments sit in the class sheet.
+   * payments sit in the class sheet. `billTogether` is the same for students with
+   * nothing waiting there.
    */
   private async billOne(tx: Tx, touch: Touch, scope: DataScope, input: AssignFeeStructureInput, actorId: string | null) {
     const sheet = await feesOldService.beforeBilling(tx, scope, input.enrollmentId);
@@ -1177,6 +1186,81 @@ export class FeesBillingService {
     const { inserted } = await this.generateInstallments(scope, assignment.id, tx);
     if (sheet) await feesOldService.saveRow(tx, touch, scope, sheet, actorId);
     return { assignment, inserted };
+  }
+
+  /**
+   * `billOne` for several students of one class in one save (ADR-123): a trip to the
+   * database per step, not per step per student. All of them or none. Anything out
+   * of the ordinary (somebody left, moved class, has old payments waiting) stops
+   * it, and the caller tries fewer; one student alone goes through `billOne`, which
+   * says what is wrong. Fees must come out exactly as `billOne` makes them:
+   * `fees-bill-class.integration.test.ts` compares the two.
+   */
+  private async billTogether(
+    tx: Tx,
+    touch: Touch,
+    scope: DataScope,
+    at: { academicYearId: string; classId: string },
+    group: { enrollmentId: string; structureId: string }[],
+    actorId: string,
+  ): Promise<Map<string, { assignmentId: string; installmentsCreated: number }>> {
+    const schoolId = requireSchoolId(scope);
+    const found = await this.toBill(tx, schoolId, group.map((g) => g.enrollmentId));
+    const enrollmentOf = new Map(found.map((e) => [e.id, e]));
+    const studentIds = found.map((e) => e.studentId);
+    // The session row stays locked, so closing it waits for this.
+    await assertSessionOpen(tx, at.academicYearId, "bill");
+    const [structures, year, past, waiting] = await Promise.all([
+      this.structuresOfClass(tx, schoolId, at.academicYearId, at.classId),
+      this.firstDayOf(tx, at.academicYearId),
+      this.pastOf(tx, schoolId, studentIds, at.academicYearId),
+      feesOldService.needOwnSave(tx, at.academicYearId, found, { lock: true }),
+    ]);
+    const structureOf = new Map(structures.map((x) => [x.id, x]));
+
+    const values = group.map(({ enrollmentId, structureId }) => {
+      const e = enrollmentOf.get(enrollmentId);
+      const structure = structureOf.get(structureId);
+      if (
+        !e ||
+        !structure ||
+        e.classId !== at.classId ||
+        e.academicYearId !== at.academicYearId ||
+        NOT_ENROLLED_REASONS[e.enrollmentStatus] ||
+        waiting.has(e.studentId)
+      ) {
+        throw refuse("CONFLICT", "These students can't be billed together.");
+      }
+      const decided = decideBilling(e, structure.billingStartedAt, year, {
+        earlier: past.earlier.has(e.studentId),
+        billedBefore: past.billedBefore,
+      });
+      return {
+        organizationId: scope.organizationId,
+        schoolId,
+        studentId: e.studentId,
+        enrollmentId: e.id,
+        academicYearId: at.academicYearId,
+        feeStructureId: structure.id,
+        feeEffectiveFrom: decided.effectiveFrom,
+        joiningMonthFullCharge: true,
+        isNewStudent: decided.isNewStudent,
+        createdBy: actorId,
+      };
+    });
+    const made = await tx
+      .insert(studentFeeAssignments)
+      .values(values)
+      .returning({ id: studentFeeAssignments.id, studentId: studentFeeAssignments.studentId });
+    touch(...made.map((m) => m.studentId));
+    const dues = await this.generateMany(scope, made.map((m) => m.id), tx, {});
+    return new Map(
+      made.map((m) => {
+        const mine = dues.get(m.id);
+        if (!mine) throw new Error("A fee record was made without its dues.");
+        return [m.studentId, { assignmentId: m.id, installmentsCreated: mine.inserted }];
+      }),
+    );
   }
 
   /**
@@ -1268,7 +1352,9 @@ export class FeesBillingService {
    *             twice
    *   refused   has left, is suspended or cancelled, or the class has several
    *             structures and nothing says which is theirs
-   *   billed    fee record and dues in ONE transaction
+   *   billed    fee record and dues in ONE transaction, up to 25 students in
+   *             each; a group that fails is tried in halves, so one student's
+   *             trouble is only theirs
    *
    * A class with no active structure refuses as a whole.
    */
@@ -1471,6 +1557,7 @@ export class FeesBillingService {
         studentId: studentEnrollments.studentId,
         sectionId: studentEnrollments.sectionId,
         enrollmentStatus: studentEnrollments.enrollmentStatus,
+        isNewAdmission: studentEnrollments.isNewAdmission,
         firstName: students.firstName,
         middleName: students.middleName,
         lastName: students.lastName,
@@ -1534,7 +1621,8 @@ export class FeesBillingService {
       });
     }
 
-    let more = false;
+    type Who = Omit<BillClassOutput["skipped"][number], "assignmentId">;
+    const toBill: { who: Who; enrollmentId: string; studentId: string; isNewAdmission: boolean | null; structureId: string }[] = [];
     for (const e of enrollments) {
       if (opts.skip?.includes(e.studentId)) continue;
       const who = {
@@ -1578,7 +1666,20 @@ export class FeesBillingService {
         }
         continue;
       }
+      toBill.push({ who, enrollmentId: e.enrollmentId, studentId: e.studentId, isNewAdmission: e.isNewAdmission, structureId });
+    }
 
+    // Somebody with old payments waiting is several saves in one: they go alone, last.
+    const alone = await feesOldService.needOwnSave(db, input.academicYearId, toBill);
+    const together = toBill.filter((b) => !alone.has(b.studentId));
+    const queue: (typeof toBill)[] = [];
+    for (let i = 0; i < together.length; i += BILL_GROUP) queue.push(together.slice(i, i + BILL_GROUP));
+    for (const b of toBill) if (alone.has(b.studentId)) queue.push([b]);
+
+    let more = false;
+    for (let group = queue.shift(); group; group = queue.shift()) {
+      const [first] = group;
+      if (!first) continue;
       // A long class outlasts one request; the caller asks again for the rest.
       if (opts.until && Date.now() > opts.until) {
         more = true;
@@ -1586,39 +1687,60 @@ export class FeesBillingService {
       }
       try {
         const billed = await moneySave("bill a class", schoolId, async (tx, touch) => {
+          if (group.length > 1) return this.billTogether(tx, touch, scope, input, group, actorId);
           const { assignment, inserted } = await this.billOne(
             tx,
             touch,
             scope,
-            { enrollmentId: e.enrollmentId, feeStructureId: structureId },
+            { enrollmentId: first.enrollmentId, feeStructureId: first.structureId },
             actorId,
           );
-          return { assignmentId: assignment.id, installmentsCreated: inserted };
+          return new Map([[first.studentId, { assignmentId: assignment.id, installmentsCreated: inserted }]]);
         });
-        result.billed.push({ ...who, ...billed });
+        for (const b of group) {
+          const one = billed.get(b.studentId);
+          if (one) result.billed.push({ ...b.who, ...one });
+        }
       } catch (error) {
+        // Billed by somebody else meanwhile: a second press, or the hourly run.
+        const theirs = new Map<string, string>();
         if (isUniqueViolation(error)) {
-          const [concurrent] = await db
-            .select({ id: studentFeeAssignments.id })
+          const rows = await db
+            .select({ id: studentFeeAssignments.id, studentId: studentFeeAssignments.studentId })
             .from(studentFeeAssignments)
             .where(
               and(
                 eq(studentFeeAssignments.schoolId, schoolId),
-                eq(studentFeeAssignments.studentId, e.studentId),
+                inArray(studentFeeAssignments.studentId, group.map((b) => b.studentId)),
                 eq(studentFeeAssignments.academicYearId, input.academicYearId),
               ),
             );
-          if (concurrent) {
-            result.skipped.push({ ...who, assignmentId: concurrent.id });
-            continue;
-          }
+          for (const row of rows) theirs.set(row.studentId, row.id);
+        }
+        for (const b of group) {
+          const assignmentId = theirs.get(b.studentId);
+          if (assignmentId) result.skipped.push({ ...b.who, assignmentId });
+        }
+        const left = group.filter((b) => !theirs.has(b.studentId));
+        if (left.length === 0) continue;
+        if (group.length > 1) {
+          // Nobody in it was billed. Without the ones already done it may go
+          // through whole; otherwise halves, down to the student it stops at.
+          const half = Math.ceil(left.length / 2);
+          queue.unshift(...(theirs.size > 0 || left.length === 1 ? [left] : [left.slice(0, half), left.slice(half)]));
+          continue;
         }
         const reason =
           error instanceof Error && error.name === "ServiceRefusal"
             ? error.message
             : "Could not be billed. Try again.";
-        result.refused.push({ ...who, reason });
+        result.refused.push({ ...first.who, reason });
       }
+    }
+    // Back in the class's own order, whichever group each was in.
+    const place = new Map(enrollments.map((e, i) => [e.studentId, i]));
+    for (const list of [result.billed, result.skipped, result.refused]) {
+      list.sort((x, y) => (place.get(x.studentId) ?? 0) - (place.get(y.studentId) ?? 0));
     }
 
     result.billedCount = result.billed.length;

@@ -807,6 +807,35 @@ class FeesOldService {
   }
 
   /**
+   * Of these students, the ones the sheet has something to say about before they are
+   * billed (`beforeBilling`). They can't be billed along with others. `lock` keeps
+   * their rows as read until the transaction ends.
+   */
+  async needOwnSave(
+    exec: Executor,
+    academicYearId: string,
+    kids: { studentId: string; isNewAdmission: boolean | null }[],
+    opts: { lock?: boolean } = {},
+  ): Promise<Set<string>> {
+    if (kids.length === 0) return new Set();
+    const read = exec
+      .select()
+      .from(feeOldRows)
+      .where(and(eq(feeOldRows.academicYearId, academicYearId), inArray(feeOldRows.studentId, kids.map((k) => k.studentId))))
+      .orderBy(asc(feeOldRows.studentId));
+    const records = await (opts.lock ? read.for("update") : read);
+    const newOf = new Map(kids.map((k) => [k.studentId, k.isNewAdmission]));
+    return new Set(
+      records
+        .filter((record) => {
+          const row = asRow(record.values);
+          return hasOldFees(row) || (row.isNew !== null && row.isNew !== newOf.get(record.studentId));
+        })
+        .map((record) => record.studentId),
+    );
+  }
+
+  /**
    * Before a student is billed: what the sheet says about "new?" decides whether
    * they pay admission, so it goes on their record first. Returns the row to save
    * once the dues exist, or null when there is nothing on it.
