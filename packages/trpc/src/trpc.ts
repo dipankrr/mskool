@@ -311,7 +311,7 @@ export async function assertSubjectPairs(args: {
   sectionIds: readonly string[];
   subjectId: string;
 }): Promise<void> {
-  for (const sectionId of new Set(args.sectionIds)) {
+  await Promise.all([...new Set(args.sectionIds)].map(async (sectionId) => {
     const node = await resolveNode(args.organizationId, sectionId);
     if (node.type !== "section") {
       throw new TRPCError({ code: "BAD_REQUEST", message: "Pick classes, not a whole school." });
@@ -341,7 +341,7 @@ export async function assertSubjectPairs(args: {
             : "You are not the assigned teacher for this paper.",
       });
     }
-  }
+  }));
 }
 
 /**

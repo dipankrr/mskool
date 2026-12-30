@@ -27,8 +27,8 @@ import {
 import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { OPTION_TYPES, gradeAutoAnswer, revealed, type QuestionType, type SnapshotOption } from "./homework-marking";
-import { homeworkLabel, tellTeachers } from "./homework-teachers";
-import { notificationService } from "./notify/notification.service";
+import { homeworkLabel, teacherNotices } from "./homework-teachers";
+import { notificationService, type EmitInput } from "./notify/notification.service";
 import { refuse } from "./service-error";
 import { storageService } from "./storage.service";
 
@@ -763,7 +763,7 @@ export class HomeworkQuestionsService {
       const total = round2(scoreAuto);
       // Every question is answered or blank in one statement; what the child
       // wrote is never touched. The three writes do not depend on each other.
-      const [, submittedRows] = await Promise.all([
+      const [, submittedRows, , teacherNews, familyNews] = await Promise.all([
         marked.length
           ? tx
               .insert(questionAttemptAnswers)
@@ -799,11 +799,12 @@ export class HomeworkQuestionsService {
             ...(needsManual ? {} : { checkStatus: "done" as const, marks: total, checkedBy: null, checkedAt: now }),
           })
           .where(eq(studentAssignments.id, sa.id)),
-        tellTeachers(tx, "homework.handed_in", userId, a, sa, child),
-        needsManual ? null : this.tellChecked(tx, a, sa.id, child.studentId),
+        teacherNotices(tx, "homework.handed_in", userId, a, sa, child),
+        needsManual ? null : this.checkedNotice(tx, a, sa.id, child.studentId),
       ]);
       const submitted = submittedRows[0];
       if (!submitted) throw new Error("Failed to submit the attempt.");
+      await notificationService.emitMany(tx, [...teacherNews, ...(familyNews ? [familyNews] : [])]);
 
       const scoreVisible = revealed(row.showScore ?? "after_submit", now.getTime() > sa.effectiveCloseAt.getTime());
       return { submitted, needsManualReview: needsManual, scoreVisible };
@@ -811,14 +812,14 @@ export class HomeworkQuestionsService {
   }
 
   /** The day's results message (ADR-129). It never carries marks. */
-  private async tellChecked(ex: DbLike, a: typeof assignments.$inferSelect, saId: string, studentId: string) {
-    await notificationService.emit(ex, {
+  private async checkedNotice(ex: DbLike, a: typeof assignments.$inferSelect, saId: string, studentId: string): Promise<EmitInput> {
+    return {
       kind: "homework.checked",
       organizationId: a.organizationId,
       schoolId: a.schoolId,
       sourceId: a.id,
       params: { label: await homeworkLabel(ex, a), entries: [{ studentId, saId }] },
-    });
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -1074,7 +1075,7 @@ export class HomeworkQuestionsService {
       const done = remaining === 0;
       const total = round2(scoreAuto + scoreManual);
       const now = new Date();
-      const [updatedRows] = await Promise.all([
+      const [updatedRows, , , news] = await Promise.all([
         tx
           .update(questionAttempts)
           .set({
@@ -1094,8 +1095,9 @@ export class HomeworkQuestionsService {
               .where(eq(studentAssignments.id, sa.id))
           : null,
         // Told once: a mark changed afterwards is not a new result.
-        done && sa.status !== "checked" ? this.tellChecked(tx, row.a, sa.id, row.studentId) : null,
+        done && sa.status !== "checked" ? this.checkedNotice(tx, row.a, sa.id, row.studentId) : null,
       ]);
+      if (news) await notificationService.emit(tx, news);
       const updated = updatedRows[0];
       return { attempt: updated ?? attempt, fullyGraded: done };
     });

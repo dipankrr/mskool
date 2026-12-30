@@ -69,7 +69,7 @@ import {
 
 import { LEFT_STATUSES, todayInIst } from "./enrollment-status";
 import { revealed } from "./homework-marking";
-import { homeworkLabel, tellTeachers } from "./homework-teachers";
+import { homeworkLabel, teacherNotices, tellTeachers } from "./homework-teachers";
 import { reaches, visibleTo, wideLevel, wideOf, type HomeworkAccess, type SectionPlace, type TeachingPair } from "./homework-access";
 import { compareRoll, studentWord, validateChoices } from "./homework-rules";
 import { fullName, resolvePortalChild } from "./portal-child";
@@ -208,7 +208,10 @@ export class HomeworkService {
     assignment: Assignment,
     pair: TeachingPair,
   ): Promise<void> {
-    const sectionIds = await this.sectionIdsOf(ex, assignment.id);
+    this.pairFits(assignment, await this.sectionIdsOf(ex, assignment.id), pair);
+  }
+
+  private pairFits(assignment: Assignment, sectionIds: string[], pair: TeachingPair): void {
     if (assignment.subjectId !== pair.subjectId || !sectionIds.includes(pair.sectionId)) {
       throw refuse("NOT_FOUND", "That homework could not be found.");
     }
@@ -263,7 +266,7 @@ export class HomeworkService {
   private async resolveStudents(
     ex: Executor,
     schoolId: string,
-    academicYearId: string,
+    academicYearId: string | null,
     sectionIds: string[],
     onlyEnrollmentIds: string[] | null,
   ) {
@@ -273,7 +276,7 @@ export class HomeworkService {
       .where(
         and(
           eq(studentEnrollments.schoolId, schoolId),
-          eq(studentEnrollments.academicYearId, academicYearId),
+          academicYearId ? eq(studentEnrollments.academicYearId, academicYearId) : undefined,
           inArray(studentEnrollments.sectionId, sectionIds),
           inArray(studentEnrollments.enrollmentStatus, [...ACTIVE_ENROLLMENT]),
         ),
@@ -299,12 +302,16 @@ export class HomeworkService {
     assignment: Pick<Assignment, "id" | "organizationId" | "schoolId">,
     userId: string | null,
     objectIds: string[],
+    /** Just created: there is nothing to replace. */
+    fresh = false,
   ): Promise<void> {
     const ids = [...new Set(objectIds)];
-    const existing = await tx
-      .select({ objectId: assignmentFiles.objectId })
-      .from(assignmentFiles)
-      .where(eq(assignmentFiles.assignmentId, assignment.id));
+    const existing = fresh
+      ? []
+      : await tx
+          .select({ objectId: assignmentFiles.objectId })
+          .from(assignmentFiles)
+          .where(eq(assignmentFiles.assignmentId, assignment.id));
     const before = existing.map((r) => r.objectId);
     await storageService.attach(tx, {
       organizationId: assignment.organizationId,
@@ -313,7 +320,7 @@ export class HomeworkService {
       userId,
       objectIds: ids,
     });
-    await tx.delete(assignmentFiles).where(eq(assignmentFiles.assignmentId, assignment.id));
+    if (!fresh) await tx.delete(assignmentFiles).where(eq(assignmentFiles.assignmentId, assignment.id));
     if (ids.length) {
       await tx.insert(assignmentFiles).values(
         ids.map((objectId, i) => ({
@@ -335,8 +342,10 @@ export class HomeworkService {
     assignment: Pick<Assignment, "id" | "organizationId" | "schoolId">,
     sectionIds: string[],
     studentEnrollmentIds: string[] | null,
+    /** Just created: there is nothing to replace. */
+    fresh = false,
   ): Promise<void> {
-    await tx.delete(assignmentTargets).where(eq(assignmentTargets.assignmentId, assignment.id));
+    if (!fresh) await tx.delete(assignmentTargets).where(eq(assignmentTargets.assignmentId, assignment.id));
     await tx.insert(assignmentTargets).values([
       ...sectionIds.map((sectionId) => ({
         organizationId: assignment.organizationId,
@@ -373,56 +382,58 @@ export class HomeworkService {
    * `published`. A class with no students is refused rather than giving
    * homework nobody receives.
    */
-  private async giveNow(tx: Tx, assignment: Assignment): Promise<Assignment> {
-    if (assignment.kind === "quiz") {
-      const [q] = await tx
-        .select({ n: count() })
-        .from(assignmentQuestions)
-        .where(eq(assignmentQuestions.assignmentId, assignment.id));
-      if (!q || q.n === 0) throw refuse("CONFLICT", "Add questions before giving the quiz.");
-    }
+  private async giveNow(
+    tx: Tx,
+    assignment: Assignment,
+    known?: { students: { id: string; sectionId: string }[]; label: string },
+  ): Promise<Assignment> {
     const now = new Date();
     if (assignment.closeAt.getTime() <= now.getTime()) {
       throw refuse("BAD_REQUEST", "The due time has already passed. Pick a later one.");
     }
-    const sectionIds = await this.sectionIdsOf(tx, assignment.id);
-    const only = await this.studentTargetsOf(tx, assignment.id);
-    const rows = await this.resolveStudents(
-      tx,
-      assignment.schoolId,
-      assignment.academicYearId,
-      sectionIds,
-      only,
-    );
+    // Everything it needs in one trip, then every write in one more.
+    const [questions, targets, label] = await Promise.all([
+      assignment.kind === "quiz"
+        ? tx.select({ n: count() }).from(assignmentQuestions).where(eq(assignmentQuestions.assignmentId, assignment.id))
+        : null,
+      known ?? Promise.all([this.sectionIdsOf(tx, assignment.id), this.studentTargetsOf(tx, assignment.id)]),
+      known?.label ?? this.noticeLabel(tx, assignment),
+    ]);
+    if (questions && !questions[0]?.n) throw refuse("CONFLICT", "Add questions before giving the quiz.");
+    const rows = Array.isArray(targets)
+      ? await this.resolveStudents(tx, assignment.schoolId, assignment.academicYearId, targets[0], targets[1])
+      : targets.students;
     if (rows.length === 0) {
       throw refuse("CONFLICT", "These classes have no students yet, so there is nobody to give it to.");
     }
-    await tx
-      .insert(studentAssignments)
-      .values(
-        rows.map((e) => ({
-          organizationId: assignment.organizationId,
-          schoolId: assignment.schoolId,
-          assignmentId: assignment.id,
-          studentEnrollmentId: e.id,
-          sectionId: e.sectionId,
-          effectiveDueAt: assignment.dueAt,
-          effectiveCloseAt: assignment.closeAt,
-        })),
-      )
-      .onConflictDoNothing();
-    const [given] = await tx
-      .update(assignments)
-      .set({ status: "published", publishedAt: now, publishAt: null })
-      .where(eq(assignments.id, assignment.id))
-      .returning();
+    const [, [given]] = await Promise.all([
+      tx
+        .insert(studentAssignments)
+        .values(
+          rows.map((e) => ({
+            organizationId: assignment.organizationId,
+            schoolId: assignment.schoolId,
+            assignmentId: assignment.id,
+            studentEnrollmentId: e.id,
+            sectionId: e.sectionId,
+            effectiveDueAt: assignment.dueAt,
+            effectiveCloseAt: assignment.closeAt,
+          })),
+        )
+        .onConflictDoNothing(),
+      tx
+        .update(assignments)
+        .set({ status: "published", publishedAt: now, publishAt: null })
+        .where(eq(assignments.id, assignment.id))
+        .returning(),
+    ]);
     // The give time is in the key, so giving again after an Undo notifies again.
     await notificationService.emit(tx, {
       kind: "homework.given",
       organizationId: assignment.organizationId,
       schoolId: assignment.schoolId,
       sourceId: assignment.id,
-      params: { label: await this.noticeLabel(tx, assignment) },
+      params: { label },
       dedupeKey: `homework.given:${assignment.id}:${now.getTime()}`,
     });
     return given ?? assignment;
@@ -461,14 +472,20 @@ export class HomeworkService {
     }
 
     const id = await db.transaction(async (tx) => {
-      const secs = await this.loadSections(tx, schoolId, input.sectionIds);
-      const academicYearId = secs[0]!.academicYearId;
-      const [subject] = await tx
-        .select({ id: subjects.id })
-        .from(subjects)
-        .where(and(eq(subjects.id, input.subjectId), eq(subjects.schoolId, schoolId)));
+      const sectionIds = [...new Set(input.sectionIds)];
+      const only = input.studentEnrollmentIds?.length ? input.studentEnrollmentIds : null;
+      const [secs, [subject], gradingScaleId, pupils] = await Promise.all([
+        this.loadSections(tx, schoolId, sectionIds),
+        tx
+          .select({ id: subjects.id, name: subjects.name })
+          .from(subjects)
+          .where(and(eq(subjects.id, input.subjectId), eq(subjects.schoolId, schoolId))),
+        gradingMode === "grade" ? this.defaultScaleId(tx, schoolId) : null,
+        // A section belongs to one year, so its students need no year filter.
+        this.resolveStudents(tx, schoolId, null, sectionIds, only),
+      ]);
       if (!subject) throw refuse("BAD_REQUEST", "That subject could not be found.");
-      const gradingScaleId = gradingMode === "grade" ? await this.defaultScaleId(tx, schoolId) : null;
+      const academicYearId = secs[0]!.academicYearId;
 
       const [row] = await tx
         .insert(assignments)
@@ -495,14 +512,13 @@ export class HomeworkService {
         .returning();
       if (!row) throw new Error("Failed to save the homework.");
 
-      const only = input.studentEnrollmentIds?.length ? input.studentEnrollmentIds : null;
-      if (only) {
-        await this.resolveStudents(tx, schoolId, academicYearId, input.sectionIds, only);
+      await Promise.all([
+        this.setTargets(tx, row, sectionIds, only, true),
+        fileIds.length ? this.setFiles(tx, row, userId, fileIds, true) : null,
+      ]);
+      if (input.give && row.status === "draft") {
+        await this.giveNow(tx, row, { students: pupils, label: `${subject.name}: ${row.title}` });
       }
-      await this.setTargets(tx, row, [...new Set(input.sectionIds)], only);
-      await this.setFiles(tx, row, userId, fileIds);
-
-      if (input.give && row.status === "draft") await this.giveNow(tx, row);
       return row.id;
     });
     return this.summary(scope, id);
@@ -1158,8 +1174,7 @@ export class HomeworkService {
   }
 
   async summary(scope: DataScope, id: string): Promise<HomeworkSummary> {
-    await this.load(db, scope, id);
-    const [s] = await this.summaries([id]);
+    const [, [s]] = await Promise.all([this.load(db, scope, id), this.summaries([id])]);
     if (!s) throw refuse("NOT_FOUND", "That homework could not be found.");
     return s;
   }
@@ -1815,9 +1830,9 @@ export class HomeworkService {
    * never offers a button the server would refuse.
    */
   async detail(access: HomeworkAccess, acts: HomeworkActs, id: string) {
-    const a = await this.loadVisible(access, id);
-    // Everything else depends only on the row above, so it is read together.
-    const [[s], refs, [q], comments, [author], only, [settings]] = await Promise.all([
+    // Read together; nothing is returned unless the caller may see the first.
+    const [a, [s], refs, [q], comments, [author], only, [settings]] = await Promise.all([
+      this.loadVisible(access, id),
       this.summaries([id]),
       db
         .select({ objectId: assignmentFiles.objectId })
@@ -1825,7 +1840,7 @@ export class HomeworkService {
         .where(eq(assignmentFiles.assignmentId, id))
         .orderBy(asc(assignmentFiles.sortOrder))
         .then(async (files) => {
-          const byId = await storageService.imageRefs(a.organizationId, files.map((f) => f.objectId));
+          const byId = await storageService.imageRefs(access.school.organizationId, files.map((f) => f.objectId));
           return files.map((f) => byId.get(f.objectId)).filter((r): r is ImageRef => Boolean(r));
         }),
       db.select({ n: count() }).from(assignmentQuestions).where(eq(assignmentQuestions.assignmentId, id)),
@@ -1839,7 +1854,11 @@ export class HomeworkService {
         .leftJoin(studentAssignments, eq(assignmentComments.studentAssignmentId, studentAssignments.id))
         .where(and(eq(assignmentComments.assignmentId, id), eq(assignmentComments.isDeleted, false)))
         .groupBy(studentAssignments.sectionId),
-      db.select({ name: user.name }).from(user).where(eq(user.id, a.createdBy)),
+      db
+        .select({ name: user.name })
+        .from(assignments)
+        .innerJoin(user, eq(user.id, assignments.createdBy))
+        .where(eq(assignments.id, id)),
       this.studentTargetsOf(db, id),
       db
         .select({ showScore: assignmentQuestionSettings.showScore, showAnswers: assignmentQuestionSettings.showAnswers })
@@ -2042,29 +2061,34 @@ export class HomeworkService {
    */
   async saveRegister(scope: DataScope, userId: string, input: SaveRegisterInput) {
     return db.transaction(async (tx) => {
-      const a = await this.load(tx, scope, input.id);
-      await this.assertPair(tx, a, { sectionId: input.sectionId, subjectId: input.subjectId });
+      const ids = input.results.map((r) => r.studentAssignmentId);
+      const [a, sectionIds, list] = await Promise.all([
+        this.load(tx, scope, input.id),
+        this.sectionIdsOf(tx, input.id),
+        tx
+          .select({ sa: studentAssignments, studentId: studentEnrollments.studentId })
+          .from(studentAssignments)
+          .innerJoin(studentEnrollments, eq(studentAssignments.studentEnrollmentId, studentEnrollments.id))
+          .where(
+            and(
+              inArray(studentAssignments.id, ids),
+              eq(studentAssignments.assignmentId, input.id),
+              eq(studentAssignments.sectionId, input.sectionId),
+            ),
+          ),
+      ]);
+      this.pairFits(a, sectionIds, input);
       if (a.status !== "published" && a.status !== "closed") {
         throw refuse("CONFLICT", "Only a given homework can be checked.");
       }
       if (a.comesBack !== "brought" && a.comesBack !== "sent") {
         throw refuse("CONFLICT", "Nothing comes back for this homework, so there is nothing to check.");
       }
-      const letters = a.gradingMode === "grade" ? await this.gradeLetters(tx, a.gradingScaleId) : [];
-      const ids = input.results.map((r) => r.studentAssignmentId);
-      const existing = await tx
-        .select()
-        .from(studentAssignments)
-        .where(
-          and(
-            inArray(studentAssignments.id, ids),
-            eq(studentAssignments.assignmentId, a.id),
-            eq(studentAssignments.sectionId, input.sectionId),
-          ),
-        );
+      const existing = list.map((r) => r.sa);
       if (existing.length !== new Set(ids).size) {
         throw refuse("NOT_FOUND", "One of the students is not on this list.");
       }
+      const letters = a.gradingMode === "grade" ? await this.gradeLetters(tx, a.gradingScaleId) : [];
       const now = new Date();
       // One UPDATE for the whole list: a round trip per child made a class of
       // 40 take many seconds against a remote database (2026-11-08 walk).
@@ -2104,7 +2128,7 @@ export class HomeworkService {
           changedAt: (sa.status === "checked" ? sa.statusChangedAt : now).toISOString(),
         };
       });
-      await tx.execute(sql`
+      const saving = tx.execute(sql`
         UPDATE student_assignments AS sa SET
           status = v.status::student_assignment_status,
           check_status = v.check_status::homework_check_status,
@@ -2125,7 +2149,19 @@ export class HomeworkService {
         )}) AS v(id, status, check_status, marks, grade, remark, note, checked_by, checked_at, changed_at)
         WHERE sa.id = v.id AND sa.assignment_id = ${a.id}
       `);
-      if (!a.isLocked) await tx.update(assignments).set({ isLocked: true }).where(eq(assignments.id, a.id));
+      // Sent in this order on one connection, so the counts see the saved rows.
+      const [label, , , all] = await Promise.all([
+        this.noticeLabel(tx, a),
+        saving,
+        a.isLocked ? null : tx.update(assignments).set({ isLocked: true }).where(eq(assignments.id, a.id)),
+        tx
+          .select({ checkStatus: studentAssignments.checkStatus })
+          .from(studentAssignments)
+          .innerJoin(studentEnrollments, eq(studentAssignments.studentEnrollmentId, studentEnrollments.id))
+          .where(
+            and(eq(studentAssignments.assignmentId, a.id), eq(studentAssignments.sectionId, input.sectionId), stillHere()),
+          ),
+      ]);
 
       // Families hear only about children checked in this save, not a re-save.
       // "Not done" is told as missing work, not as a check; a child moved off
@@ -2153,12 +2189,8 @@ export class HomeworkService {
       });
       const changed = [...newlyChecked, ...newlyNotDone, ...takenBack];
       if (changed.length) {
-        const kids = await tx
-          .select({ id: studentEnrollments.id, studentId: studentEnrollments.studentId })
-          .from(studentEnrollments)
-          .where(inArray(studentEnrollments.id, [...new Set(changed.map((r) => before.get(r.id)!.studentEnrollmentId))]));
-        const studentOf = new Map(kids.map((k) => [k.id, k.studentId]));
-        const childOf = (r: { id: string }) => studentOf.get(before.get(r.id)!.studentEnrollmentId)!;
+        const studentOf = new Map(list.map((r) => [r.sa.id, r.studentId]));
+        const childOf = (r: { id: string }) => studentOf.get(r.id)!;
         const entries = [
           ...newlyChecked.map((r) => ({ studentId: childOf(r), saId: r.id })),
           ...newlyNotDone.map((r) => ({ studentId: childOf(r), saId: r.id, notDone: true })),
@@ -2169,19 +2201,12 @@ export class HomeworkService {
             organizationId: a.organizationId,
             schoolId: a.schoolId,
             sourceId: a.id,
-            params: { label: await this.noticeLabel(tx, a), entries },
+            params: { label, entries },
           });
         }
         await notificationService.retractFor(tx, "homework.checked", takenBack.map((r) => r.id), takenBack.map(childOf));
       }
 
-      const all = await tx
-        .select({ status: studentAssignments.status, checkStatus: studentAssignments.checkStatus })
-        .from(studentAssignments)
-        .innerJoin(studentEnrollments, eq(studentAssignments.studentEnrollmentId, studentEnrollments.id))
-        .where(
-          and(eq(studentAssignments.assignmentId, a.id), eq(studentAssignments.sectionId, input.sectionId), stillHere()),
-        );
       const c = (s: CheckResultInput["checkStatus"]) => all.filter((x) => x.checkStatus === s).length;
       return {
         saved: input.results.length,
@@ -2566,21 +2591,23 @@ export class HomeworkService {
   // ── The student side (ADR-062: one child per call) ───────────────────────
 
   private async portalRow(ownedStudentIds: readonly string[], studentId: string, saId: string) {
-    const child = await resolvePortalChild(ownedStudentIds, studentId);
-    const [row] = await db
-      .select({ sa: studentAssignments, a: assignments, enrollmentStudentId: studentEnrollments.studentId })
-      .from(studentAssignments)
-      .innerJoin(assignments, eq(studentAssignments.assignmentId, assignments.id))
-      .innerJoin(studentEnrollments, eq(studentAssignments.studentEnrollmentId, studentEnrollments.id))
-      .where(
-        and(
-          eq(studentAssignments.id, saId),
-          eq(studentEnrollments.studentId, child.studentId),
-          eq(studentAssignments.organizationId, child.organizationId),
-          inArray(assignments.status, ["published", "closed"]),
+    const [child, [row]] = await Promise.all([
+      // Refuses a child who isn't this login's.
+      resolvePortalChild(ownedStudentIds, studentId),
+      db
+        .select({ sa: studentAssignments, a: assignments, enrollmentStudentId: studentEnrollments.studentId })
+        .from(studentAssignments)
+        .innerJoin(assignments, eq(studentAssignments.assignmentId, assignments.id))
+        .innerJoin(studentEnrollments, eq(studentAssignments.studentEnrollmentId, studentEnrollments.id))
+        .where(
+          and(
+            eq(studentAssignments.id, saId),
+            eq(studentEnrollments.studentId, studentId),
+            inArray(assignments.status, ["published", "closed"]),
+          ),
         ),
-      );
-    if (!row) throw refuse("NOT_FOUND", "That homework could not be found.");
+    ]);
+    if (!row || row.sa.organizationId !== child.organizationId) throw refuse("NOT_FOUND", "That homework could not be found.");
     return { child, ...row };
   }
 
@@ -2667,9 +2694,13 @@ export class HomeworkService {
 
   async portalGet(ownedStudentIds: readonly string[], studentId: string, saId: string) {
     const { sa, a } = await this.portalRow(ownedStudentIds, studentId, saId);
+    return this.portalDetail(sa, a);
+  }
+
+  private async portalDetail(sa: StudentAssignmentRow, a: Assignment) {
     // Every read below depends only on the row above, so they run together:
     // one round trip of waiting instead of seven on a slow phone network.
-    const [metaRows, teacherFiles, subRows, quizCount, attemptRows, replies] = await Promise.all([
+    const [metaRows, teacherFiles, subRows, subFiles, quizCount, attemptRows, replies] = await Promise.all([
       db
         .select({ subjectName: subjects.name, teacherName: user.name, showScore: assignmentQuestionSettings.showScore })
         .from(assignments)
@@ -2683,6 +2714,12 @@ export class HomeworkService {
         .where(eq(assignmentFiles.assignmentId, a.id))
         .orderBy(asc(assignmentFiles.sortOrder)),
       db.select().from(submissions).where(eq(submissions.studentAssignmentId, sa.id)),
+      db
+        .select({ objectId: submissionFiles.objectId })
+        .from(submissionFiles)
+        .innerJoin(submissions, eq(submissionFiles.submissionId, submissions.id))
+        .where(eq(submissions.studentAssignmentId, sa.id))
+        .orderBy(asc(submissionFiles.sortOrder)),
       a.kind === "quiz"
         ? db.select({ n: count() }).from(assignmentQuestions).where(eq(assignmentQuestions.assignmentId, a.id))
         : Promise.resolve([]),
@@ -2696,13 +2733,6 @@ export class HomeworkService {
     ]);
     const meta = metaRows[0];
     const sub = subRows[0];
-    const subFiles = sub
-      ? await db
-          .select({ objectId: submissionFiles.objectId })
-          .from(submissionFiles)
-          .where(eq(submissionFiles.submissionId, sub.id))
-          .orderBy(asc(submissionFiles.sortOrder))
-      : [];
     const refs = await storageService.imageRefs(a.organizationId, [
       ...teacherFiles.map((f) => f.objectId),
       ...subFiles.map((f) => f.objectId),
@@ -2859,78 +2889,64 @@ export class HomeworkService {
     }
     await storageService.ensureReady(userId, input.fileObjectIds);
     const isLate = now > sa.effectiveDueAt;
-    await db.transaction(async (tx) => {
-      const [locked] = await tx
-        .select()
-        .from(studentAssignments)
-        .where(eq(studentAssignments.id, sa.id))
-        .for("update");
+    const sent = await db.transaction(async (tx) => {
+      // The lock is first in line, so what follows it is read after it.
+      const [[locked], [prev], old, news] = await Promise.all([
+        tx.select().from(studentAssignments).where(eq(studentAssignments.id, sa.id)).for("update"),
+        tx.select({ id: submissions.id }).from(submissions).where(eq(submissions.studentAssignmentId, sa.id)),
+        tx
+          .select({ objectId: submissionFiles.objectId })
+          .from(submissionFiles)
+          .innerJoin(submissions, eq(submissionFiles.submissionId, submissions.id))
+          .where(eq(submissions.studentAssignmentId, sa.id)),
+        teacherNotices(tx, "homework.handed_in", userId, a, sa, child),
+      ]);
       if (!locked || locked.status === "checked" || locked.status === "missing") {
         throw refuse("CONFLICT", "This homework isn't taking work now.");
       }
-      const [prev] = await tx.select().from(submissions).where(eq(submissions.studentAssignmentId, sa.id));
-      const before = prev
-        ? (
-            await tx
-              .select({ objectId: submissionFiles.objectId })
-              .from(submissionFiles)
-              .where(eq(submissionFiles.submissionId, prev.id))
-          ).map((r) => r.objectId)
-        : [];
-      await storageService.attach(tx, {
-        organizationId: a.organizationId,
-        purpose: STUDENT_FILE,
-        parentId: sa.id,
-        userId,
-        objectIds: input.fileObjectIds,
-      });
-      let submissionId: string;
-      if (prev) {
-        await tx
-          .update(submissions)
-          .set({ bodyText: input.bodyText ?? null, submittedByUserId: userId, submittedAt: now, isLate })
-          .where(eq(submissions.id, prev.id));
-        await tx.delete(submissionFiles).where(eq(submissionFiles.submissionId, prev.id));
-        submissionId = prev.id;
-      } else {
-        const [created] = await tx
-          .insert(submissions)
-          .values({
-            organizationId: a.organizationId,
-            schoolId: a.schoolId,
-            studentAssignmentId: sa.id,
-            bodyText: input.bodyText ?? null,
-            submittedByUserId: userId,
-            submittedAt: now,
-            isLate,
-          })
-          .returning({ id: submissions.id });
-        submissionId = created!.id;
-      }
+      const work = { bodyText: input.bodyText ?? null, submittedByUserId: userId, submittedAt: now, isLate };
+      const [[submission], [updated]] = await Promise.all([
+        prev
+          ? tx.update(submissions).set(work).where(eq(submissions.id, prev.id)).returning({ id: submissions.id })
+          : tx
+              .insert(submissions)
+              .values({ organizationId: a.organizationId, schoolId: a.schoolId, studentAssignmentId: sa.id, ...work })
+              .returning({ id: submissions.id }),
+        tx
+          .update(studentAssignments)
+          .set({ status: "submitted", submittedAt: now, isLate, statusChangedAt: now })
+          .where(eq(studentAssignments.id, sa.id))
+          .returning(),
+        old.length ? tx.delete(submissionFiles).where(eq(submissionFiles.submissionId, prev!.id)) : null,
+        a.isLocked ? null : tx.update(assignments).set({ isLocked: true }).where(eq(assignments.id, a.id)),
+        storageService.markDeleted(
+          tx,
+          a.organizationId,
+          old.map((r) => r.objectId).filter((id) => !input.fileObjectIds.includes(id)),
+        ),
+        storageService.attach(tx, {
+          organizationId: a.organizationId,
+          purpose: STUDENT_FILE,
+          parentId: sa.id,
+          userId,
+          objectIds: input.fileObjectIds,
+        }),
+      ]);
       if (input.fileObjectIds.length) {
         await tx.insert(submissionFiles).values(
           input.fileObjectIds.map((objectId, i) => ({
             organizationId: a.organizationId,
             schoolId: a.schoolId,
-            submissionId,
+            submissionId: submission!.id,
             objectId,
             sortOrder: i,
           })),
         );
       }
-      await storageService.markDeleted(
-        tx,
-        a.organizationId,
-        before.filter((id) => !input.fileObjectIds.includes(id)),
-      );
-      await tx
-        .update(studentAssignments)
-        .set({ status: "submitted", submittedAt: now, isLate, statusChangedAt: now })
-        .where(eq(studentAssignments.id, sa.id));
-      if (!a.isLocked) await tx.update(assignments).set({ isLocked: true }).where(eq(assignments.id, a.id));
-      await this.tellTeacher(tx, "homework.handed_in", userId, a, sa, child);
+      await notificationService.emitMany(tx, news);
+      return updated!;
     });
-    return this.portalGet(ownedStudentIds, input.studentId, input.studentAssignmentId);
+    return this.portalDetail(sent, a);
   }
 
   /** The class question board plus the child's own private thread. */
@@ -2960,26 +2976,9 @@ export class HomeworkService {
         fromStaff: false,
         body: input.body,
       });
-      await this.tellTeacher(tx, "homework.question", userId, a, sa, child, input.toClass);
+      await tellTeachers(tx, "homework.question", userId, a, sa, child, input.toClass);
     });
     return this.portalComments(userId, ownedStudentIds, input.studentId, input.studentAssignmentId);
-  }
-
-  /**
-   * A family's question or sent work, for the teacher who gave the homework.
-   * The link opens where it can be answered: the question board, the child's
-   * own thread, or the review list for sent work.
-   */
-  private async tellTeacher(
-    tx: Tx,
-    kind: "homework.question" | "homework.handed_in",
-    actorId: string,
-    a: Assignment,
-    sa: StudentAssignmentRow,
-    child: { firstName: string; middleName: string | null; lastName: string },
-    toClass = false,
-  ) {
-    await tellTeachers(tx, kind, actorId, a, sa, child, toClass);
   }
 
   // ── Worker hooks (ADR-040) ───────────────────────────────────────────────

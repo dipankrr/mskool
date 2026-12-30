@@ -2,11 +2,12 @@ import { db } from "@repo/db";
 import { subjects, type assignments, type studentAssignments } from "@repo/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { todayInIst } from "./enrollment-status";
-import { notificationService } from "./notify/notification.service";
+import { notificationService, type EmitInput } from "./notify/notification.service";
 import { fullName } from "./portal-child";
 
 type Executor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+type DropFirst<T extends unknown[]> = T extends [unknown, ...infer R] ? R : never;
 type Assignment = typeof assignments.$inferSelect;
 
 /** "Maths: Chapter 4 sums", as a notification names a homework. */
@@ -15,8 +16,12 @@ export async function homeworkLabel(ex: Executor, a: Pick<Assignment, "subjectId
   return s ? `${s.name}: ${a.title}` : a.title;
 }
 
-/** A family's question or handed-in work, for the homework's teachers. */
-export async function tellTeachers(
+/**
+ * A family's question or handed-in work, as messages for the homework's
+ * teachers. Only reads, so it can run beside other queries; sending is the
+ * caller's last step (a failed send undoes whatever went out after it).
+ */
+export async function teacherNotices(
   ex: Executor,
   kind: "homework.question" | "homework.handed_in",
   actorId: string | null,
@@ -24,10 +29,9 @@ export async function tellTeachers(
   sa: Pick<typeof studentAssignments.$inferSelect, "id" | "sectionId">,
   child: { firstName: string; middleName: string | null; lastName: string },
   toClass = false,
-): Promise<void> {
+): Promise<EmitInput[]> {
   const [teachers, label] = await Promise.all([homeworkTeachers(ex, [a.id]), homeworkLabel(ex, a)]);
   const to = (teachers.get(a.id) ?? []).filter((id) => id !== actorId);
-  if (to.length === 0) return;
   const pair = new URLSearchParams({ id: a.id, sectionId: sa.sectionId, subjectId: a.subjectId });
   const thread = new URLSearchParams({ id: a.id, studentAssignmentId: sa.id });
   const question = toClass ? `/homework/comments?id=${a.id}` : `/homework/thread?${thread.toString()}`;
@@ -37,10 +41,11 @@ export async function tellTeachers(
     saId: sa.id,
     link: kind === "homework.question" ? question : `/homework/${a.comesBack === "questions" ? "quiz" : "review"}?${pair.toString()}`,
   };
-  await notificationService.emitMany(
-    ex,
-    to.map((recipientUserId) => ({ kind, organizationId: a.organizationId, schoolId: a.schoolId, recipientUserId, sourceId: a.id, params })),
-  );
+  return to.map((recipientUserId) => ({ kind, organizationId: a.organizationId, schoolId: a.schoolId, recipientUserId, sourceId: a.id, params }));
+}
+
+export async function tellTeachers(ex: Executor, ...what: DropFirst<Parameters<typeof teacherNotices>>): Promise<void> {
+  await notificationService.emitMany(ex, await teacherNotices(ex, ...what));
 }
 
 /**
