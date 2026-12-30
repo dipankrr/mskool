@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mskool web: fees already paid (mockup)</title>
+<link rel="preconnect" href="https://api.fontshare.com">
+<link href="https://api.fontshare.com/v2/css?f[]=clash-grotesk@500,600&f[]=general-sans@400,500,600&display=swap" rel="stylesheet">
+<style>
+:root{--canvas:#F2F3F7;--ink:#101828;--ink2:#344054;--muted:#5D6674;--faint:#98A2B3;--sunk:#F7F8FA;--line:rgba(16,24,40,.09);--line2:rgba(16,24,40,.16);
+--em:#0F7A44;--emd:#0B6B3A;--emt:#E8F5EE;--red:#B42318;--redt:#FEF3F2;--amb:#B54708;--ambt:#FFFAEB;--blue:#1D63C7;--bluet:#E8F1FD;--slt:#F2F4F7;
+--d:"Clash Grotesk","General Sans",system-ui,sans-serif;--b:"General Sans",system-ui,"Segoe UI",sans-serif}
+*{box-sizing:border-box}html,body{margin:0}body{font:14px/1.45 var(--b);color:var(--ink);background:var(--canvas);-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0;text-align:inherit}p,h1,h2,h3{margin:0}
+:focus-visible{outline:2px solid var(--em);outline-offset:2px}
+svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.app{display:grid;grid-template-columns:224px minmax(0,1fr);min-height:100vh}
+.side{background:#14202B;color:rgba(255,255,255,.74);padding:14px 10px;position:sticky;top:0;height:100vh;font-weight:500}
+.sch{display:flex;gap:10px;align-items:center;color:#fff;font-weight:600;padding:4px 8px 16px}.sch i{width:32px;height:32px;border-radius:9px;background:var(--em);display:grid;place-items:center;font-style:normal;font-size:13px}
+.side a{display:block;padding:8px 12px;border-radius:9px}.side a.on{background:rgba(255,255,255,.1);color:#fff}.side p{font-size:12px;color:rgba(255,255,255,.42);padding:14px 12px 4px}
+.side .set{display:flex;align-items:center;gap:10px;background:rgba(95,211,154,.1);color:#fff;font-weight:600;margin-bottom:8px}.side .set small{display:block;color:rgba(255,255,255,.6);font-weight:500;font-size:12px}
+.page{padding:20px 28px 76px;max-width:1500px;min-width:0}
+.back{color:var(--muted);font-weight:500;display:inline-flex;align-items:center;gap:4px;margin-bottom:8px}.back:hover{color:var(--ink)}
+h1{font:600 28px/1.15 var(--d);letter-spacing:-.01em}h2{font:600 19px/1.25 var(--d)}h3{font-size:14px;font-weight:600}
+.hd{display:flex;align-items:flex-end;gap:12px;margin-bottom:18px;flex-wrap:wrap}.hd .r{margin-left:auto;display:flex;gap:8px;align-items:center}.lead{color:var(--muted);margin-top:4px;max-width:90ch}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;padding:0 14px;border-radius:10px;font-weight:600;font-size:13.5px;white-space:nowrap}
+.pri{background:var(--em);color:#fff}.pri:hover{background:var(--emd)}.sec{background:#fff;box-shadow:inset 0 0 0 1px var(--line2)}.sec:hover{background:var(--sunk)}.gho{color:var(--ink2)}.gho:hover{background:rgba(16,24,40,.05)}.sm{height:30px;padding:0 10px;font-size:12.5px;border-radius:8px}
+.lk{color:var(--emd);font-weight:600}.lk:hover{text-decoration:underline}
+.card{background:#fff;border-radius:14px;box-shadow:0 0 0 1px var(--line)}.pad{padding:20px 22px}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;border-radius:99px;padding:0 9px;line-height:22px;white-space:nowrap}.g{background:var(--emt);color:var(--emd)}.a{background:var(--ambt);color:var(--amb)}.n{background:var(--slt);color:#475467}.bl{background:var(--bluet);color:var(--blue)}
+.mut{color:var(--muted)}.s{font-size:12.5px}.num{font-variant-numeric:tabular-nums}
+/* board */
+table{border-collapse:separate;border-spacing:0;width:100%}th{font-size:12.5px;font-weight:600;color:var(--muted);text-align:left;white-space:nowrap}
+.bt th,.bt td{padding:0 16px;height:56px;border-bottom:1px solid var(--line)}.bt th{height:42px}.bt tr:last-child td{border:0}.bt .r{text-align:right}.bt tbody tr{cursor:pointer}.bt tbody tr:hover td{background:var(--sunk)}
+.bar{height:6px;border-radius:9px;background:var(--slt);overflow:hidden;width:120px}.bar i{display:block;height:100%;background:var(--em)}
+.sumr{display:flex;gap:44px;margin:0 0 20px;flex-wrap:wrap}.sumr b{display:block;font:600 26px/1.15 var(--d)}.sumr span{color:var(--muted);font-size:13px}
+/* sheet */
+.stamp{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 14px;border-bottom:1px solid var(--line)}
+.stamp b{font-weight:600}.in{height:34px;border-radius:9px;border:1px solid var(--line2);padding:0 10px;background:#fff;font-weight:500}.in:focus{outline:2px solid var(--em);outline-offset:-1px}
+.seg{display:inline-flex;background:#ECEEF3;border-radius:9px;padding:3px;gap:2px}.seg button{height:28px;padding:0 10px;border-radius:7px;font-weight:600;font-size:12.5px;color:var(--muted)}.seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(16,24,40,.1)}
+.fil{display:flex;gap:6px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}.fil .f{height:30px;padding:0 11px;border-radius:99px;font-weight:600;font-size:12.5px;color:var(--ink2);box-shadow:inset 0 0 0 1px var(--line2)}.fil .f.on{background:var(--ink);color:#fff;box-shadow:none}.fil .f em{font-style:normal;opacity:.65;margin-left:4px}
+.wrap{overflow:auto;max-height:calc(100vh - 400px);min-height:290px}
+.sh{table-layout:fixed}.sh th{position:sticky;top:0;background:var(--sunk);z-index:3;height:56px;padding:0 10px;border-bottom:1px solid var(--line);border-right:1px solid var(--line);vertical-align:middle}.sh th b{display:block;color:var(--ink)}.sh th small{font-weight:500;font-size:12px}
+.sh th:first-child,.sh td:first-child{position:sticky;left:0;z-index:2;background:#fff}.sh th:first-child{z-index:4;background:var(--sunk)}
+.sh th .all{float:right;margin-top:3px;font-size:12px}
+.sh td{height:46px;border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:0;background:#fff}
+.who{display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;height:45px}.who .t{min-width:0;flex:1}.who b{display:block;font-weight:600;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.who small{color:var(--muted);font-size:12px}
+.dots{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:var(--faint)}.dots:hover{background:var(--slt);color:var(--ink)}
+.c{display:flex;align-items:center;gap:9px;width:100%;height:45px;padding:0 10px;position:relative;font-variant-numeric:tabular-nums}
+.c:hover{background:var(--sunk)}.c.sel{box-shadow:inset 0 0 0 2px var(--em);z-index:1}
+.bx{width:20px;height:20px;border-radius:6px;box-shadow:inset 0 0 0 1.6px #B8C0CC;display:grid;place-items:center;color:#fff;flex:none;background:#fff}.bx:hover{box-shadow:inset 0 0 0 2px var(--em)}.bx svg{width:13px;height:13px;stroke-width:3;opacity:0}
+.c .x{min-width:0;line-height:1.2}.c .x small{display:block;font-size:11.5px;color:var(--muted);white-space:nowrap}
+.c.u .x{color:var(--muted)}.c.p{background:#F3FAF6}.c.p .bx{background:var(--em);box-shadow:none}.c.p .bx svg{opacity:1}.c.p .x{font-weight:600}.c.p .x small{font-weight:500}
+.c.h{background:#FFFCF3}.c.h .bx{box-shadow:inset 0 0 0 1.6px var(--amb);background:linear-gradient(0deg,#E9A13B 50%,#fff 50%)}.c.h .x{font-weight:600}.c.h .x small{color:var(--amb);font-weight:500}
+.c.k{background:#F4F8FE;cursor:default}.c.k .x{font-weight:600}.c.k svg{color:var(--blue)}
+.c.na{color:var(--faint);cursor:default;padding-left:39px}.c .warn{margin-left:auto;width:7px;height:7px;border-radius:9px;background:#E08A1E}
+.sh td.old .c{justify-content:flex-end}.sh td.old input{width:100%;height:45px;border:0;background:none;text-align:right;padding:0 12px;font-variant-numeric:tabular-nums}.sh td.old input:focus{outline:2px solid var(--em);outline-offset:-2px}.sh td.old input::placeholder{color:var(--faint)}
+.sh .ow{text-align:right;padding:0 14px;font-weight:600;font-variant-numeric:tabular-nums}.sh .ow,.sh th.owh{position:sticky;right:0;z-index:2;box-shadow:-1px 0 0 var(--line2)}.sh th.owh{z-index:4}.sh .ow.z{color:var(--emd)}
+.note td{height:auto!important;background:var(--ambt)!important}.note div{display:flex;gap:10px;align-items:center;padding:7px 14px;font-size:13px;color:#7A2E0E;position:sticky;left:0;width:max-content;max-width:100%}.note button{font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.foot{display:flex;align-items:center;gap:28px;padding:12px 16px;border-top:1px solid var(--line2);flex-wrap:wrap}.foot div span{display:block;font-size:12.5px;color:var(--muted)}.foot div b{font:600 19px/1.2 var(--d)}.foot .r{margin-left:auto;display:flex;gap:8px}
+.reg{display:flex;align-items:center;gap:8px}.reg .in{width:104px;text-align:right}
+.ban{display:flex;gap:12px;align-items:center;padding:12px 16px;border-radius:12px;background:var(--ambt);color:#7A2E0E;margin-bottom:14px}.ban .btn{margin-left:auto}
+/* popover */
+.pop{position:fixed;z-index:50;width:340px;background:#fff;border-radius:14px;box-shadow:0 0 0 1px var(--line2),0 14px 36px rgba(16,24,40,.16);padding:16px}
+.pop label{display:block;font-size:12.5px;font-weight:600;color:var(--ink2);margin:12px 0 5px}.pop .in{width:100%}.pop .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.opt{display:flex;gap:9px;align-items:flex-start;width:100%;padding:8px 10px;border-radius:9px;box-shadow:inset 0 0 0 1px var(--line2);margin-top:6px;font-weight:500}.opt i{width:16px;height:16px;border-radius:9px;box-shadow:inset 0 0 0 1.6px #B8C0CC;margin-top:2px;flex:none}.opt.on{box-shadow:inset 0 0 0 1.6px var(--em)}.opt.on i{box-shadow:inset 0 0 0 5px var(--em)}.opt small{display:block;color:var(--muted);font-size:12px}
+.pf{display:flex;margin-top:14px;align-items:center}.pf .pri{margin-left:auto}
+.menu{position:fixed;z-index:50;background:#fff;border-radius:12px;box-shadow:0 0 0 1px var(--line2),0 14px 36px rgba(16,24,40,.16);padding:5px;width:270px}.menu button{display:block;width:100%;padding:8px 11px;border-radius:8px;font-weight:500}.menu button:hover{background:var(--sunk)}.menu small{display:block;color:var(--muted);font-size:12px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:66px;background:var(--ink);color:#fff;padding:10px 16px;border-radius:11px;font-weight:500;z-index:60;display:flex;gap:16px}.toast button{color:#7FE0B0;font-weight:600}
+/* check */
+.chk{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:18px;align-items:start}.ct td,.ct th{padding:10px 0;border-bottom:1px solid var(--line);text-align:right}.ct td:first-child,.ct th:first-child{text-align:left}.ct tr:last-child td{border:0;font-weight:600}
+.ppl{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.ppl:last-of-type{border:0}
+/* choices */
+.ch{display:block;width:100%;padding:18px 20px;border-radius:14px;background:#fff;box-shadow:0 0 0 1px var(--line2);margin-bottom:12px}.ch.on{box-shadow:0 0 0 2px var(--em)}.ch b{font-size:15.5px}
+.ml{display:grid;grid-template-columns:repeat(12,1fr);gap:3px;margin-top:14px;max-width:640px}.ml span{height:30px;border-radius:6px;display:grid;place-items:center;font-size:12px;font-weight:600;background:var(--emt);color:var(--emd)}.ml span.o{background:var(--ambt);color:var(--amb)}
+.key{display:flex;gap:16px;margin-top:9px;font-size:12.5px;color:var(--muted)}.key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+/* phones */
+.phs{display:flex;gap:36px;flex-wrap:wrap}.ph{width:310px;border-radius:34px;background:#fff;box-shadow:0 0 0 8px #1B2430,0 0 0 9px #3a4552;padding:26px 18px 30px;min-height:530px}.ph .li{display:flex;justify-content:space-between;padding:13px 0;border-bottom:1px solid var(--line)}.ph .li small{display:block;color:var(--muted);font-size:12px}
+.sw{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;background:#fff;border-radius:12px;box-shadow:0 0 0 1px var(--line2),0 8px 24px rgba(16,24,40,.14);padding:4px;display:flex;gap:2px;z-index:40;max-width:calc(100vw - 20px);overflow:auto}.sw button{height:32px;padding:0 11px;border-radius:8px;font-size:12.5px;font-weight:600;color:var(--muted);white-space:nowrap}.sw button.on{background:var(--ink);color:#fff}
+@media(max-width:1000px){.sh .ow,.sh th.owh{position:static;box-shadow:none}.sh th.owh{position:sticky;right:auto}.sh col:first-child{width:148px!important}.fil #fq{margin-left:0!important;width:100%!important}.app{display:block}.side{display:none}.page{padding:18px 14px 90px}.chk{grid-template-columns:1fr}.wrap{max-height:none}.foot{gap:16px}.foot .r{margin-left:0;width:100%}.foot .r .btn{flex:1}.pop{left:10px!important;width:calc(100vw - 20px)}}
+</style>
+</head>
+<body><div id="root"></div><div id="over"></div><nav class="sw" id="sw" aria-label="Mockup screens"></nav>
+<script>
+const $=s=>document.querySelector(s),inr=n=>'₹'+Math.round(n).toLocaleString('en-IN'),P={ok:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',left:'<path d="M15 5l-7 7 7 7"/>',dots:'<path d="M12 5v.01M12 12v.01M12 19v.01" stroke-width="3"/>',lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',print:'<path d="M7 9V4h10v5M7 17H5v-6h14v6h-2M7 14h10v6H7z"/>',paste:'<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v2M9 11h6M9 15h4"/>'};
+const ic=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`,esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const dm=d=>{const[y,m,x]=d.split('-');return +x+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1]};
+const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+/* fees of Class 6: key, name, price, who */
+let COLS=[{k:'adm',n:'Admission',v:2000,who:'new'},{k:'ses',n:'Session fee',v:1200},{k:'m1',n:'Tuition, Jan',v:500,m:1},{k:'bus',n:'Bus, Jan',v:300,who:'bus'},{k:'m2',n:'Tuition, Feb',v:500,m:2,ahead:1}];
+const pay=(a,d,r,h='Cash',x={})=>({a,d,r,h,...x});
+const mk=()=>[
+ ['Aarav Ghosh',1,0,{adm:pay(2000,'2026-12-28','112'),ses:pay(1200,'2026-12-28','112'),m1:pay(500,'2027-01-05','131'),m2:pay(500,'2027-01-05','131')}],
+ ['Ananya Roy',0,1,{ses:pay(1200,'2027-01-02','118'),m1:pay(500,'2027-01-02','118')},1200],
+ ['Arjun Mondal',1,0,{adm:pay(1000,'2027-01-05','133','UPI',{rest:'owed'})}],
+ ['Diya Sarkar',0,0,{}],
+ ['Ishaan Khan',0,1,{ses:pay(1200,'2027-01-02','121'),m1:pay(400,'2027-01-02','121','Cash',{rest:'every'}),bus:pay(300,'2027-01-02','121')}],
+ ['Kabir Das',0,0,{ses:pay(1200,'2026-12-30','115'),m2:pay(500,'2027-01-04','129')}],
+ ['Meera Paul',1,1,{adm:pay(2000,'2027-01-06','136','Cheque',{pend:1}),ses:pay(1200,'2027-01-06','136','Cheque',{pend:1})}],
+ ['Neha Bose',0,0,{},850],
+ ['Priya Nath',0,0,{ses:pay(1200,'2027-01-02','118')}],
+ ['Rahul Saha',0,0,{ses:pay(1200,'2027-01-04','127'),m1:pay(500,'2027-01-04','127')}],
+ ['Riya Dutta',0,0,{},0,'free'],
+ ['Sohini Sen',0,1,{}],
+ ['Tanvir Ali',0,0,{ses:pay(1200,'2027-01-07','139'),m1:pay(500,'2027-01-07','139')}],
+ ['Zoya Begum',1,0,{}]].map((r,i)=>({id:i,name:r[0],nw:r[1],bus:r[2],c:r[3],old:r[4]||0,free:r[5]==='free'}));
+let S=mk(),view='sheet',fil='all',q='',st={d:'2027-01-05',h:'Cash'},pop=null,undo=null,started=false,done=false,from='start',reg='',okd=new Set(),toastT,more=3,fin=null;
+const applies=(s,c)=>!s.free&&(c.who==='new'?s.nw:c.who==='bus'?s.bus:true);
+const got=(s,c)=>applies(s,c)&&s.c[c.k]?Math.min(s.c[c.k].a,c.v):0;
+/* what is let off: this once, or the same amount every month */
+const every=s=>{for(const c of COLS)if(c.m&&s.c[c.k]?.rest==='every')return c.v-s.c[c.k].a;return 0};
+const off=(s,c)=>{if(!applies(s,c))return 0;const p=s.c[c.k];if(p&&(p.rest==='once'||p.rest==='every'))return Math.max(0,c.v-p.a);return c.m&&(!p||p.a<c.v)?every(s):0};
+const left=(s,c)=>applies(s,c)?Math.max(0,c.v-got(s,c)-off(s,c)):0;
+const owes=s=>s.free?0:s.old+COLS.filter(c=>!c.ahead).reduce((t,c)=>t+left(s,c),0);
+const recd=s=>COLS.reduce((t,c)=>t+(applies(s,c)&&s.c[c.k]&&!s.c[c.k].ctr?s.c[c.k].a:0),0),letoff=s=>COLS.reduce((t,c)=>t+(c.ahead&&!s.c[c.k]?0:off(s,c)),0);
+const none=s=>!s.free&&!s.none&&!Object.values(s.c).some(p=>!p.ctr);
+const sum=(a,f)=>a.reduce((t,x)=>t+f(x),0);
+function issues(s){const o=[];if(s.free)return o;
+ const m=COLS.filter(c=>c.m);m.forEach((c,i)=>{if(s.c[c.k]&&m.slice(0,i).some(b=>left(s,b)>0)&&!okd.has(s.id+'gap'))o.push({k:'gap',t:`${c.n.split(', ')[1]} is paid but ${m.slice(0,i).filter(b=>left(s,b)>0).map(b=>b.n.split(', ')[1]).join(' and ')} isn't.`,fix:['It was '+m[0].n.split(', ')[1]+"'s money",()=>{s.c[m[0].k]=s.c[c.k];delete s.c[c.k]}],ok:'That’s right'})});
+ const rs=[...new Set(Object.values(s.c).map(p=>p.r).filter(Boolean))];for(const r of rs){const t=S.find(x=>x.id!==s.id&&Object.values(x.c).some(p=>p.r===r));if(t&&s.id>t.id&&!okd.has('r'+r))o.push({k:'r'+r,all:1,t:`Receipt ${r} is also on ${t.name}.`,ok:'Same family, one receipt'})}
+ for(const c of COLS)if(s.c[c.k]?.a>c.v&&!s.c[c.k].extra)o.push({k:'more',cell:c.k,t:`${c.n}: ${inr(s.c[c.k].a)} is more than the fee, ${inr(c.v)}.`,open:c.k});
+ return o}
+function cell(s,c){if(!applies(s,c))return `<div class="c na" title="${s.free?'Doesn’t pay fees':c.who==='new'?'Only new students pay this':'Doesn’t use the bus'}">–</div>`;
+ const p=s.c[c.k],on=pop?.s===s.id&&pop.c===c.k?' sel':'';
+ if(p?.ctr)return `<div class="c k" title="Taken at the counter in mskool, so it can’t be entered again">${ic('lock')}<div class="x">500<small>Counter, 13 Jan</small></div></div>`;
+ const bx=`<span class="bx" data-tick="${s.id},${c.k}" role="checkbox" aria-checked="${!!p}" aria-label="${esc(s.name)}, ${c.n}, paid in full">${ic('ok')}</span>`,w=issues(s).some(i=>i.cell===c.k)?'<span class="warn"></span>':'';
+ if(!p){const o=off(s,c);return `<button class="c u${on}" data-cell="${s.id},${c.k}">${bx}<span class="x">${(c.v-o).toLocaleString('en-IN')}${o?`<small>${inr(o)} let off</small>`:''}</span></button>`}
+ const L=left(s,c),sub=L?`${inr(L)} left`:p.pend?`Cheque, waiting`:off(s,c)?`${inr(off(s,c))} let off`:p.nod?'Date not known':dm(p.d)+(p.r?` · ${esc(p.r)}`:'');
+ return `<button class="c ${L?'h':'p'}${on}" data-cell="${s.id},${c.k}">${bx}<span class="x">${p.a.toLocaleString('en-IN')}<small>${sub}</small></span>${w}</button>`}
+const side=()=>`<nav class="side"><div class="sch"><i>SP</i>Sunrise Public School</div><a class="set"><span>School setup<small>14 of 19 done</small></span></a><a>Today</a><p>Daily</p><a>Students</a><a>Attendance</a><a class="on">Fees</a><p>Office</p><a>Staff</a><a>School settings</a></nav>`;
+const shell=h=>`<div class="app">${side()}<main class="page">${h}</main></div>`;
+function ask(){const c=[['start','From the start of the session, 1 Jan','Every month is in mskool, so it knows exactly who has paid what. You enter what families already paid.','Best if you’re joining in the first month or two.',0],['join','From the day you join','Months before that stay in your paper register. If someone still owes for them, you type it as one old due.','Best if you’re joining late in the session.',7]];
+ return shell(`<button class="back" data-go="board">${ic('left')}School setup</button><div class="hd"><div><h1>Bring in fees from when?</h1><p class="lead">Your session started on 1 January. You can change this until the first class starts billing.</p></div></div><div style="max-width:760px">${c.map(x=>`<button class="ch ${from===x[0]?'on':''}" data-from="${x[0]}"><b>${x[1]}</b><p class="mut" style="margin-top:3px">${x[2]}</p><div class="ml" aria-hidden="true">${MN.map((m,i)=>`<span class="${i<x[4]?'o':''}">${m}</span>`).join('')}</div><div class="key"><span><i style="background:#BFE3CE"></i>Billed in mskool</span>${x[4]?'<span><i style="background:#F6DFA8"></i>Paper register, plus one old due if needed</span><span>Shown for a school joining in August</span>':''}</div><p class="s" style="margin-top:12px;font-weight:600">${x[3]}</p></button>`).join('')}<button class="btn pri" data-go="board">Continue</button></div>`)}
+function board(){const r=sum(S,recd),o=sum(S,owes),m=S.filter(s=>!none(s)).length;
+ const R=[['Nursery A',28,28,61600,3200,'Billing','g','Everything is in'],['Class 5 A',36,36,97200,14800,'Ready to start','bl','Matches the register'],['Class 6 A',14,m,r,o,started?(done?'Billing':'Billing, old payments not finished'):'Being filled','a',started&&done?'Everything is in':'Priya, 2 min ago',1],['Class 6 B',31,0,0,0,'Not begun','n','']];if(started&&done)R[2][6]='g';
+ return shell(`<button class="back">${ic('left')}School setup</button><div class="hd"><div><h1>Fees already paid</h1><p class="lead">Enter what families paid before mskool, one class at a time. Then start billing for that class.</p></div><div class="r"><button class="btn sec" data-toast="A sheet for each class, with names and empty boxes, to fill in by hand">${ic('print')}Print blank sheets</button><button class="btn sec" data-go="paste">${ic('paste')}Paste from Excel</button></div></div>
+ <div class="sumr"><div><b class="num">${inr(158800+r)}</b><span>already received</span></div><div><b class="num">${inr(18000+o)}</b><span>still owed today</span></div><div><b class="num">2 of 4</b><span>classes filled in</span></div></div>
+ <section class="card" style="overflow:auto"><table class="bt" style="min-width:820px"><thead><tr><th>Class</th><th>Students marked</th><th class="r">Received</th><th class="r">Still owed</th><th>Where it stands</th><th></th></tr></thead><tbody>${R.map(x=>`<tr ${x[8]?'data-go="sheet"':'data-toast="In this mockup, open Class 6 A"'}><td style="font-weight:600">${x[0]}</td><td><div style="display:flex;gap:10px;align-items:center"><div class="bar"><i style="width:${x[2]/x[1]*100}%"></i></div><span class="mut num">${x[2]} of ${x[1]}</span></div></td><td class="r num">${x[2]?inr(x[3]):'–'}</td><td class="r num">${x[2]?inr(x[4]):'–'}</td><td><span class="tag ${x[6]}">${x[5]}</span><span class="mut s" style="margin-left:8px">${x[7]}</span></td><td class="r"><span class="lk">${x[2]?'Open':'Begin'}</span></td></tr>`).join('')}</tbody></table></section>
+ <p class="mut s" style="margin-top:14px">Fees are brought in from 1 January, the start of the session. <button class="lk" data-go="ask">Change</button></p>`)}
+function sheet(){const iss=S.filter(s=>issues(s).length),non=S.filter(none);let L=S;if(fil==='chk')L=iss;if(fil==='non')L=non;if(q)L=L.filter(s=>s.name.toLowerCase().includes(q.toLowerCase()));
+ const r=sum(S,recd),o=sum(S,owes),lf=sum(S,letoff),rg=+reg.replace(/\D/g,''),wt=sum(S,s=>sum(COLS,c=>s.c[c.k]?.pend?s.c[c.k].a:0));
+ const w=[196,104,...COLS.map(()=>130)];
+ return shell(`<button class="back" data-go="board">${ic('left')}Fees already paid</button><div class="hd"><div><h1>Class 6 A</h1></div><span class="tag ${done?'g':'a'}" style="margin-bottom:5px">${started?done?'Billing':'Billing, old payments not finished':'Draft, nobody is billed yet'}</span><div class="r"><span class="mut s">Saved just now</span><button class="btn sec" data-go="paste">${ic('paste')}Paste from Excel</button></div></div>
+ ${started&&!done?`<div class="ban"><div><b>Class 6 A is billing. ${non.length} students still have nothing marked.</b><br>Until you press Finished, families here don’t see an amount, and no reminder or late fee goes out.</div></div>`:''}
+ <section class="card" style="overflow:hidden"><div class="stamp"><b>What you tick is saved as paid on</b><input class="in" type="date" id="sd" max="2027-01-12" value="${st.d}" aria-label="Paid on"><span class="seg" role="group" aria-label="How it was paid">${['Cash','UPI','Bank'].map(h=>`<button data-h="${h}" class="${st.h===h?'on':''}">${h}</button>`).join('')}</span><span class="mut s">Going through your receipt book? Set its date, then tick. Click an amount for part payments, cheques or a receipt number.</span></div>
+ <div class="fil"><button class="f ${fil==='all'?'on':''}" data-f="all">Everyone<em>${S.length}</em></button><button class="f ${fil==='non'?'on':''}" data-f="non">Nothing marked<em>${non.length}</em></button><button class="f ${fil==='chk'?'on':''}" data-f="chk">To check<em>${iss.length}</em></button><input class="in" id="fq" placeholder="Find a student" value="${esc(q)}" style="height:30px;margin-left:auto;width:180px" aria-label="Find a student"></div>
+ <div class="wrap" ${started&&!done?'style="max-height:calc(100vh - 470px)"':''}><table class="sh" style="width:${w.reduce((a,b)=>a+b)+150}px;min-width:100%"><colgroup>${w.map(x=>`<col style="width:${x}px">`).join('')}<col><col style="width:104px"></colgroup><thead><tr><th>Student</th><th><b>Old due</b><small>still unpaid</small></th>${COLS.map(c=>`<th><button class="lk all" data-all="${c.k}" title="Tick everyone who pays ${c.n}">All</button><b>${c.n}</b><small class="num">${inr(c.v)}${c.ahead?', paid ahead':''}</small></th>`).join('')}<th style="padding:0">${more<=12?`<button class="lk s" data-more style="padding:0 6px" title="Show ${MN[more-1]}">+${MN[more-1]}</button>`:''}</th><th class="owh" style="text-align:right"><b>Owes now</b></th></tr></thead><tbody>
+ ${L.map(s=>`<tr><td><div class="who"><div class="t"><b>${esc(s.name)}</b><small>${s.free?'Doesn’t pay fees':'Roll '+(s.id+1)+(s.nw?' · New':'')}</small></div><button class="dots" data-menu="${s.id}" aria-label="More for ${esc(s.name)}">${ic('dots')}</button></div></td><td class="old">${s.free?'<div class="c na" style="padding-right:12px">–</div>':`<input data-old="${s.id}" inputmode="numeric" placeholder="–" value="${s.old?s.old.toLocaleString('en-IN'):''}" aria-label="Old due of ${esc(s.name)}">`}</td>${COLS.map(c=>`<td>${cell(s,c)}</td>`).join('')}<td></td><td class="ow ${owes(s)?'':'z'}">${owes(s)?inr(owes(s)):s.free?'–':'Nothing'}</td></tr>${issues(s).map((i,n)=>`<tr class="note"><td colspan="${COLS.length+4}"><div>${i.t}${i.fix?`<button data-fix="${s.id},${n}">${i.fix[0]}</button>`:''}${i.open?`<button data-cell="${s.id},${i.open}">Say what the extra was</button>`:''}${i.ok?`<button data-ok="${i.all?i.k:s.id+i.k}">${i.ok}</button>`:''}</div></td></tr>`).join('')}`).join('')||`<tr><td colspan="${COLS.length+4}" style="padding:40px;text-align:center" class="mut">${fil==='chk'?'Nothing to check.':fil==='non'?'Every student has something marked.':'No student by that name in Class 6 A.'}</td></tr>`}</tbody></table></div>
+ <div class="foot"><div><span>Received${wt?`, ${inr(wt)} by cheque not cleared`:''}</span><b class="num">${inr(r)}</b></div><div><span>Let off</span><b class="num">${inr(lf)}</b></div><div><span>Owed today</span><b class="num">${inr(o)}</b></div><div class="reg"><label class="mut s" for="rg">Your register’s total<br>for this class</label><input class="in num" id="rg" inputmode="numeric" placeholder="Optional" value="${esc(reg)}">${rg?rg===r?'<span class="tag g">Matches</span>':`<span class="tag a">${inr(Math.abs(rg-r))} ${rg>r?'missing here':'extra here'}</span>`:''}</div><div class="r">${started?done?'':'<button class="btn pri" data-fin>Finished</button>':'<button class="btn pri" data-go="check">Check and start billing</button>'}</div></div></section>`)}
+function check(){const non=S.filter(none),iss=S.filter(s=>issues(s).length),row=(n,b,p,l,o)=>`<tr class="num"><td>${n}</td><td>${b}</td><td>${p}</td><td>${l}</td><td>${o}</td></tr>`,C=COLS.filter(c=>!c.ahead||S.some(s=>s.c[c.k])),A=c=>S.filter(s=>applies(s,c)&&(!c.ahead||s.c[c.k]));
+ const T=C.map(c=>[c.n,sum(A(c),()=>c.v),sum(A(c),s=>s.c[c.k]?.a||0),sum(A(c),s=>off(s,c)),sum(A(c),s=>left(s,c))]),od=sum(S,s=>s.free?0:s.old),tot=i=>sum(T,t=>t[i]);
+ const big=S.filter(s=>owes(s)>0).sort((a,b)=>owes(b)-owes(a));
+ return shell(`<button class="back" data-go="sheet">${ic('left')}Class 6 A</button><div class="hd"><div><h1>Start billing for Class 6 A</h1><p class="lead">Compare this with your register. Nothing is saved as real money until you press Start.</p></div></div><div class="chk"><section class="card pad"><h2>${inr(tot(2))} received, ${inr(tot(4)+od)} still owed</h2><table class="ct" style="margin-top:10px"><thead><tr><th>Fee</th><th>To pay</th><th>Received</th><th>Let off</th><th>Still owed</th></tr></thead><tbody>${row('Old dues',inr(od),'–','–',inr(od))}${T.map(t=>row(t[0],inr(t[1]),inr(t[2]),t[3]?inr(t[3]):'–',inr(t[4]))).join('')}${row('In all',inr(tot(1)+od),inr(tot(2)),inr(tot(3)),inr(tot(4)+od))}</tbody></table>
+ <h3 style="margin:22px 0 4px">Who will owe money</h3>${big.map(s=>`<div class="ppl"><span>${esc(s.name)}</span><b class="num">${inr(owes(s))}</b></div>`).join('')}</section>
+ <aside style="display:grid;gap:14px">${iss.length?`<section class="card pad"><h3>${iss.length} to check first</h3><p class="mut" style="margin:4px 0 12px">${iss.map(s=>s.name).join(', ')}</p><button class="btn sec sm" data-f="chk" data-go="sheet">Look at them</button></section>`:''}
+ <section class="card pad"><h3>${non.length?`${non.length} students have nothing marked`:'Every student is marked'}</h3>${non.length?`<p class="mut" style="margin:4px 0 8px">They will be billed as not paid. Is that right?</p>${non.map(s=>`<div class="ppl"><span>${esc(s.name)}</span><span class="num">${inr(owes(s))}</span></div>`).join('')}`:''}
+ <div style="margin-top:14px"><button class="opt ${fin==='yes'?'on':''}" data-done="yes"><i></i><span>Yes, everything is in<small>Families see what they owe from today</small></span></button><button class="opt ${fin==='no'?'on':''}" data-done="no"><i></i><span>No, I’ll add the rest later<small>Families don’t see an amount, and no reminder goes out, until you finish</small></span></button></div>
+ <button class="btn pri" data-start style="width:100%;margin-top:14px;${fin?'':'opacity:.45'}" ${fin?'':'disabled'}>Start billing</button><p class="mut s" style="margin-top:10px">Old payments keep their own dates and paper receipt numbers. Parents get no alert for them.</p></section></aside></div>`)}
+function paste(){const M=[['Aarav Ghosh','SP-601','2000','500','28/12/26','Aarav Ghosh','g','Matched'],['Ananya R.','SP-602','–','500','2/1/27','Ananya Roy','g','Matched by admission no.'],['Riya','','–','500','4/1/27','','a','2 students are called Riya'],['Sohini Sen','SP-612','–','5000','7/1/27','Sohini Sen','a','₹5,000 is ten times the fee'],['Mohit Jain','SP-655','2000','500','8/1/27','','a','Not in Class 6 A']];
+ const act=['','',`<select class="in" style="height:30px"><option>Choose…</option><option>Riya Dutta, roll 11</option><option>Riya Sen, Class 6 B</option></select>`,`<button class="btn sec sm" data-toast="Changed to ₹500">Make it ₹500</button>`,`<button class="btn sec sm" data-toast="Left out">Leave out</button> <button class="btn gho sm" data-toast="Opens Add student">Add student</button>`];
+ return shell(`<button class="back" data-go="sheet">${ic('left')}Class 6 A</button><div class="hd"><div><h1>From Excel</h1><p class="lead">12 rows read from fees-class6.xlsx. Check what mskool understood before it goes on the sheet.</p></div><div class="r"><button class="btn sec" data-toast="Your class list with a column for each fee">Get our template</button></div></div><section class="card" style="overflow:auto"><table class="bt" style="min-width:980px"><thead><tr><th>Name in your file</th><th>Adm. no.</th><th class="r">Admission</th><th class="r">Tuition, Jan</th><th>Paid on</th><th>Student</th><th>What we found</th><th></th></tr></thead><tbody>${[2,3,4,0,1].map(i=>[M[i],i]).map(([m,i])=>`<tr style="cursor:default"><td>${m[0]}</td><td class="mut">${m[1]||'–'}</td><td class="r num">${m[2]}</td><td class="r num">${m[3]}</td><td>${m[4]}</td><td style="font-weight:600">${m[5]||'–'}</td><td><span class="tag ${m[6]}">${m[7]}</span></td><td>${act[i]}</td></tr>`).join('')}<tr style="cursor:default"><td colspan="8" class="mut">7 more rows, all matched</td></tr></tbody></table></section><div style="display:flex;gap:12px;align-items:center;margin-top:16px;flex-wrap:wrap"><button class="btn pri" data-go="sheet" data-toast="9 rows added to the sheet. 3 are waiting.">Add the 9 that match</button><span class="mut">3 stay here until you sort them. Rows you already ticked by hand are not overwritten.</span></div>`)}
+const phone=(t,h)=>`<div><h3 style="margin-bottom:16px">${t}</h3><div class="ph"><h2>Fees</h2><p class="mut" style="margin-bottom:22px">Arjun Mondal, Class 6 A</p>${h}</div></div>`;
+const parents=()=>shell(`<div class="hd"><div><h1>What Arjun’s parents see</h1><p class="lead">He paid ₹1,000 of the ₹2,000 admission fee on paper, before mskool.</p></div></div><div class="phs">${phone('Until you press Finished',`<div style="padding:18px;border-radius:14px;background:var(--sunk)"><b>Your school is adding earlier payments</b><p class="mut" style="margin-top:4px">What you owe will show here once they finish. You don’t need to do anything.</p></div><h3 style="margin:26px 0 4px">Paid</h3><div class="li"><span>Admission<small>5 Jan · receipt 133</small></span><b>₹1,000</b></div>`)}${phone('After Finished',`<p class="mut">To pay</p><div style="font:600 38px/1.1 var(--d);margin:2px 0 12px">₹2,700</div><div class="li"><span>Admission<small>₹1,000 of ₹2,000 paid</small></span><b>₹1,000</b></div><div class="li"><span>Session fee</span><b>₹1,200</b></div><div class="li"><span>Tuition, January</span><b>₹500</b></div><h3 style="margin:26px 0 4px">Paid</h3><div class="li"><span>Admission<small>5 Jan · receipt 133</small></span><b>₹1,000</b></div>`)}</div>`);
+const V={ask:['1. From when',ask],board:['2. Classes',board],sheet:['3. The sheet',sheet],check:['4. Check and start',check],paste:['Excel',paste],parents:['Parents',parents]};
+function draw(keep){const w=$('.wrap'),t=w?[w.scrollTop,w.scrollLeft]:0,f=document.activeElement?.id,pos=document.activeElement?.selectionStart;$('#root').innerHTML=V[view][1]();if(t&&$('.wrap')){$('.wrap').scrollTop=t[0];$('.wrap').scrollLeft=t[1]}
+ if(f&&$('#'+f)&&f!=='sd'){$('#'+f).focus();try{$('#'+f).setSelectionRange(pos,pos)}catch{}}
+ $('#sw').innerHTML=Object.entries(V).map(([k,v])=>`<button data-go="${k}" class="${k===view?'on':''}">${v[0]}</button>`).join('')+(started?'<button data-reset>Reset</button>':'')}
+const snap=()=>undo=JSON.stringify(S);
+function toast(t,u){clearTimeout(toastT);$('.toast')?.remove();document.body.insertAdjacentHTML('beforeend',`<div class="toast" role="status">${t}${u?'<button data-undo>Undo</button>':''}</div>`);toastT=setTimeout(()=>$('.toast')?.remove(),4500)}
+function popper(){const s=S[pop.s],c=COLS.find(c=>c.k===pop.c),p=pop.p,more=p.a>c.v,less=p.a<c.v&&p.a>0,o=$(`[data-cell="${s.id},${c.k}"]`)?.getBoundingClientRect();
+ const opt=(k,t,sm)=>`<button class="opt ${p[more?'extra':'rest']===k?'on':''}" data-rest="${k}"><i></i><span>${t}${sm?`<small>${sm}</small>`:''}</span></button>`;
+ $('#over').innerHTML=`<div class="pop" role="dialog" aria-label="${esc(s.name)}, ${c.n}"><b>${esc(s.name)}</b><p class="mut s">${c.n}, ${inr(c.v)}</p><div class="two"><div><label for="pa">Got</label><input class="in num" id="pa" inputmode="numeric" value="${p.a||''}"></div><div><label for="pd">Paid on</label><input class="in" type="date" id="pd" max="2027-01-12" value="${p.nod?'':p.d}" ${p.nod?'disabled':''}></div></div><button class="lk s" data-nod style="margin-top:6px">${p.nod?'I know the date':'Don’t know the date'}</button>${p.nod?'<p class="mut s">Saved under 11 Jan, the day before you joined, and marked “date not known”. Today’s cash stays correct.</p>':''}
+ ${less?`<label>${inr(c.v-p.a)} less than the fee. The rest is</label>${opt('owed','Still owed')}${opt('once','Let off this time')}${c.m?opt('every','Let off every month',`${esc(s.name.split(' ')[0])} always pays ${inr(p.a)}`):''}`:''}
+ ${more?`<label>${inr(p.a-c.v)} more than the fee. The extra is</label>${opt('next','For the next month')}${opt('late','A late fee')}${opt('old','For an old due')}`:''}
+ <label>How</label><span class="seg">${['Cash','UPI','Bank','Cheque'].map(h=>`<button data-ph="${h}" class="${p.h===h?'on':''}">${h}</button>`).join('')}</span>${p.h==='Cheque'?`<div style="margin-top:8px"><button class="opt ${p.pend?'on':''}" data-pend="1"><i></i><span>Not cleared yet<small>You can mark it cleared or bounced later</small></span></button><button class="opt ${p.pend?'':'on'}" data-pend=""><i></i><span>Cleared</span></button></div>`:''}
+ <label for="pr">Paper receipt number</label><input class="in" id="pr" placeholder="Optional" value="${esc(p.r||'')}"><button class="lk s" style="margin-top:8px" data-toast="Adds a second line, for a fee paid in two parts on two dates">Paid in two parts? Add the other one</button><div class="pf"><button class="btn gho sm" data-clr>Not paid</button><button class="btn pri sm" data-save>Save</button></div></div>`;
+ const e=$('.pop'),h=e.offsetHeight;if(o){e.style.left=Math.max(10,Math.min(innerWidth-352,o.left))+'px';e.style.top=Math.max(10,o.bottom+6+h>innerHeight?Math.min(o.top-h-6>0?o.top-h-6:innerHeight-h-10,innerHeight-h-10):o.bottom+6)+'px'}}
+const readPop=()=>{if(!$('#pa'))return;pop.p.a=+$('#pa').value.replace(/\D/g,'')||0;pop.p.r=$('#pr').value.trim();if($('#pd').value)pop.p.d=$('#pd').value};
+function close(){pop=null;$('#over').innerHTML='';draw()}
+function save(){readPop();const c=COLS.find(c=>c.k===pop.c),p=pop.p,s=S[pop.s];if(p.a<c.v&&p.a>0&&!p.rest)p.rest='owed';if(p.a>=c.v)delete p.rest;if(p.a<=c.v)delete p.extra;snap();if(!p.a)delete s.c[c.k];else{s.c[c.k]=p;
+ if(p.extra==='next'){const i=COLS.findIndex(x=>x.k===c.k),nx=COLS.slice(i+1).find(x=>x.m);if(nx){s.c[nx.k]={...p,a:Math.min(p.a-c.v,nx.v),rest:p.a-c.v<nx.v?'owed':undefined,extra:undefined};p.a=c.v;delete p.extra}}}close();toast('Saved',1)}
+function open(s,k){const p=S[s].c[k],c=COLS.find(c=>c.k===k);pop={s,c:k,p:p?{...p}:{a:c.v-off(S[s],c),d:st.d,h:st.h,r:''}};draw();popper();$('#pa').focus();$('#pa').select()}
+function tick(s,k){const c=COLS.find(c=>c.k===k);snap();if(S[s].c[k])delete S[s].c[k];else{const o=off(S[s],c);S[s].c[k]={...pay(c.v-o,st.d,'',st.h),...(o?{rest:'every'}:{})}}draw()}
+document.addEventListener('click',e=>{const inPop=e.target.closest('.pop,.menu');if(!inPop&&(pop||$('.menu'))){if(pop&&!e.target.closest('[data-tick]')){readPop()}pop=null;$('#over').innerHTML='';if(!e.target.closest('button,[data-tick],input,tr[data-go]')){draw();return}}
+ const b=e.target.closest('[data-tick],button,tr[data-go],tr[data-toast]');if(!b)return;const d=b.dataset;
+ if(d.toast)toast(d.toast);
+ if(d.tick){const[s,k]=d.tick.split(',');return tick(+s,k)}
+ if('f'in d){fil=d.f;q=''}
+ if(d.go){view=d.go;if(d.go!=='sheet'||!('f'in d))fil='f'in d?fil:'all';scrollTo(0,0);return draw()}
+ if('f'in d)return draw();
+ if(d.cell){const[s,k]=d.cell.split(',');return open(+s,k)}
+ if(d.all){const c=COLS.find(c=>c.k===d.all),L=S.filter(s=>applies(s,c)&&!s.c[c.k]);if(!L.length)return toast('Everyone is already ticked');snap();L.forEach(s=>{const o=off(s,c);s.c[c.k]={...pay(c.v-o,st.d,'',st.h),...(o?{rest:'every'}:{})}});draw();return toast(`${L.length} ticked as paid on ${dm(st.d)}. Now untick those who haven’t.`,1)}
+ if('undo'in d){S=JSON.parse(undo);$('.toast').remove();return draw()}
+ if(d.h){st.h=d.h;return draw()}if(d.from){from=d.from;return draw()}
+ if(d.ok){okd.add(d.ok);return draw()}if(d.fix){const[s,n]=d.fix.split(',').map(Number);snap();issues(S[s])[n].fix[1]();draw();return toast('Moved',1)}
+ if('more'in d){if(more>12)return;COLS.push({k:'m'+more,n:'Tuition, '+MN[more-1],v:500,m:more,ahead:1});more++;draw();$('.wrap').scrollLeft=9999;return}
+ if(d.rest){readPop();const c=COLS.find(c=>c.k===pop.c);pop.p[pop.p.a>c.v?'extra':'rest']=d.rest;return popper()}
+ if(d.ph){readPop();pop.p.h=d.ph;if(d.ph==='Cheque')pop.p.pend=1;else delete pop.p.pend;return popper()}
+ if('pend'in d){readPop();pop.p.pend=+d.pend;return popper()}if('nod'in d){readPop();pop.p.nod=!pop.p.nod;return popper()}
+ if('clr'in d){snap();delete S[pop.s].c[pop.c];return close()}if('save'in d)return save();
+ if(d.menu){const s=S[+d.menu],r=b.getBoundingClientRect();draw();$('#over').innerHTML=`<div class="menu" style="left:${r.right+4}px;top:${Math.min(r.top,innerHeight-270)}px"><button data-m="none,${s.id}">Hasn’t paid anything<small>Takes them off “Nothing marked”</small></button><button data-m="free,${s.id}">${s.free?'Pays fees':'Doesn’t pay fees'}<small>${s.free?'Bill them like the others':'Government (RTE) seat, staff child, full scholarship'}</small></button><button data-m="nw,${s.id}">${s.nw?'Not a new student':'New student'}<small>${s.nw?'Won’t pay the admission fee':'Pays the admission fee'}</small></button><button data-m="left,${s.id}">Has left the school<small>Keeps what they paid, stops the rest</small></button></div>`;return}
+ if(d.m){const[k,i]=d.m.split(',');const s=S[+i];snap();$('#over').innerHTML='';if(k==='none')s.none=1;if(k==='free')s.free=!s.free;if(k==='nw')s.nw=s.nw?0:1;draw();return toast(k==='left'?'Opens Mark as left, with the leaving date':'Saved',k!=='left')}
+ if(d.done){fin=d.done;return draw()}
+ if('start'in d){started=true;if(!S[3].c.m1)S[3].c.m1=pay(500,'2027-01-13','','Cash',{ctr:1});done=fin==='yes';view='sheet';scrollTo(0,0);draw();return toast(done?'Class 6 A is billing. Everything is in.':'Class 6 A is billing. Add the rest when you can.')}
+ if('fin'in d){done=true;draw();return toast('Finished. Families can now see what they owe.')}
+ if('reset'in d){S=mk();COLS=COLS.filter(c=>!c.m||c.m<3);more=3;reg='';started=done=false;fin=null;okd.clear();return draw()}
+});
+document.addEventListener('input',e=>{const t=e.target;if(t.id==='fq'){q=t.value;draw()}if(t.id==='rg'){reg=t.value;draw()}if(t.id==='pa'){const p=t.selectionStart;readPop();popper();$('#pa').focus();$('#pa').setSelectionRange(p,p)}});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='sd'&&t.value)st.d=t.value;if(t.dataset.old){snap();S[+t.dataset.old].old=+t.value.replace(/\D/g,'')||0;setTimeout(draw)}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(pop||$('.menu'))close()}if(e.key==='Enter'&&pop&&e.target.tagName==='INPUT'){e.preventDefault();save()}
+ const a=document.activeElement;if(!pop&&a?.dataset?.cell){const[s,k]=a.dataset.cell.split(','),go=(sel)=>{e.preventDefault();$(sel)?.focus()},i=COLS.findIndex(c=>c.k===k),foc=()=>$(`[data-cell="${s},${k}"]`)?.focus();
+ if(e.key===' '){e.preventDefault();tick(+s,k);foc()}else if(/^\d$/.test(e.key)){e.preventDefault();open(+s,k);$('#pa').value=e.key;readPop();popper();$('#pa').focus();$('#pa').setSelectionRange(1,1)}else if(e.key==='Delete'){snap();delete S[+s].c[k];draw();foc()}
+ else if(e.key==='ArrowDown'||e.key==='ArrowUp'){for(let n=+s+(e.key==='ArrowDown'?1:-1);n>=0&&n<S.length;n+=e.key==='ArrowDown'?1:-1)if($(`[data-cell="${n},${k}"]`))return go(`[data-cell="${n},${k}"]`)}
+ else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){for(let n=i+(e.key==='ArrowRight'?1:-1);n>=0&&n<COLS.length;n+=e.key==='ArrowRight'?1:-1)if($(`[data-cell="${s},${COLS[n].k}"]`))return go(`[data-cell="${s},${COLS[n].k}"]`)}}});
+view=location.hash.slice(1)||'sheet';if(!V[view])view='sheet';draw();
+</script></body></html>
