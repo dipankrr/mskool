@@ -682,7 +682,7 @@ function PlanDialogs({
     );
   }
 
-  return <CopyDialog data={data} writes={writes} lines={lines.data ?? []} onDone={done} onClose={onClose} />;
+  return <CopyDialog data={data} writes={writes} planId={planId} onDone={done} onClose={onClose} />;
 }
 
 function RenameDialog({ writes, planId, name, onDone, onClose }: { writes: SetupWrites; planId: string; name: string; onDone: (m: string) => Promise<void>; onClose: () => void }) {
@@ -897,18 +897,18 @@ function MonthDialog({ data, writes, month, lines, onClose }: { data: SetupData;
   const billed = (data.desk?.months ?? []).some((m) => m.month === month && m.students > 0);
 
   const submit = async () => {
-    for (const { p } of changed) {
-      const v = values[p.id]!;
-      const amount = v.amount.trim() || "0";
-      await writes.updatePeriod.mutateAsync({
-        ...writes.scope(),
-        id: p.id,
-        data: {
+    await writes.updatePeriods.mutateAsync({
+      ...writes.scope(),
+      periods: changed.map(({ p }) => {
+        const v = values[p.id]!;
+        const amount = v.amount.trim() || "0";
+        return {
+          id: p.id,
           ...(paise(amount) !== paise(p.amount) ? { amount } : {}),
           ...(v.due !== String(p.dueDate).slice(0, 10) ? { dueDate: v.due } : {}),
-        },
-      });
-    }
+        };
+      }),
+    });
     await writes.refresh();
     toast.success(w.saved);
     onClose();
@@ -919,7 +919,7 @@ function MonthDialog({ data, writes, month, lines, onClose }: { data: SetupData;
       title={w.title(monthShort(month))}
       body={billed ? w.billed : w.body}
       confirm={setupCopy.months.save}
-      pending={writes.updatePeriod.isPending}
+      pending={writes.updatePeriods.isPending}
       disabled={!changed.length || !valid}
       onClose={onClose}
       onSubmit={() => void submit().catch(() => undefined)}
@@ -945,36 +945,20 @@ function MonthDialog({ data, writes, month, lines, onClose }: { data: SetupData;
   );
 }
 
-function CopyDialog({ data, writes, lines, onDone, onClose }: { data: SetupData; writes: SetupWrites; lines: Line[]; onDone: (m: string) => Promise<void>; onClose: () => void }) {
+function CopyDialog({ data, writes, planId, onDone, onClose }: { data: SetupData; writes: SetupWrites; planId: string; onDone: (m: string) => Promise<void>; onClose: () => void }) {
   const w = setupCopy.copyPlan;
   const open = (data.status?.classes ?? []).filter((c) => !c.hasStructure);
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const utils = trpc.useUtils();
 
   const submit = async () => {
     setBusy(true);
     try {
-      for (const cls of picked) {
-        const name = setupCopy.newPlan.nameFor(open.find((c) => c.id === cls)?.name ?? "");
-        const plan = await writes.createPlan.mutateAsync({ ...writes.scope(), data: { academicYearId: data.yearId, classId: cls, name } });
-        for (const line of lines) {
-          await writes.addLine.mutateAsync({
-            ...writes.scope(),
-            id: plan.id,
-            data: { feeHeadId: line.feeHeadId, frequency: line.frequency, amount: line.amount, whoPays: line.whoPays, periodKeys: line.periods.map((p) => p.periodKey) },
-          });
-        }
-        // Amounts changed by hand for one month go across too.
-        const edited = lines.flatMap((line) => line.periods.filter((p) => p.amountEdited).map((p) => ({ head: line.feeHeadId, key: p.periodKey, amount: p.amount })));
-        if (edited.length) {
-          const made = await utils.fees.structure.listLines.fetch({ ...writes.scope(), id: plan.id });
-          for (const e of edited) {
-            const target = made.find((l) => l.feeHeadId === e.head)?.periods.find((p) => p.periodKey === e.key);
-            if (target) await writes.updatePeriod.mutateAsync({ ...writes.scope(), id: target.id, data: { amount: e.amount } });
-          }
-        }
-      }
+      await writes.copyPlan.mutateAsync({
+        ...writes.scope(),
+        id: planId,
+        classes: picked.map((classId) => ({ classId, name: setupCopy.newPlan.nameFor(open.find((c) => c.id === classId)?.name ?? "") })),
+      });
       await onDone(w.done(picked.length));
     } catch {
       // toast shown by the mutation

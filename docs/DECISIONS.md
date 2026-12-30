@@ -5189,3 +5189,24 @@ one. And a change to New admission was reported as saved but never stored.
 
 **Consequences.** `student-edit-many.integration.test.ts` compares the sheet's save with the single
 services on random schools (`EDIT_MANY_RUNS=60`).
+
+---
+
+## ADR-126 - A fee plan is copied, and a month priced, in one save
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** "Copy to other classes" was the web screen making each plan, fee and changed month with
+its own request, about 100 for ten classes. A failure part-way left a class with half a plan, and
+that class then dropped off the list of classes to copy to. Due dates changed by hand were left behind.
+
+**Decision.**
+
+- **`feesService.copyFeeStructure` puts one plan on many classes in one transaction**: every fee,
+  month, price and due date, with what was changed by hand. All the classes or none. It refuses a
+  class that has a plan already and a plan with a retired fee, and never starts billing.
+- **`feesService.updateLinePeriods` saves one month's prices on every fee**, all or none.
+- **Changing the charged months or due day reads every line at once and writes at once**, instead of
+  several trips for each line. The rules are unchanged.
+
+**Consequences.** `updatePeriod` stays for the phone, which changes one row at a time.

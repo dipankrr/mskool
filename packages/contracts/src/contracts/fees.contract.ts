@@ -240,6 +240,28 @@ export const updateLinePeriodSchema = z
   });
 export type UpdateLinePeriodInput = z.infer<typeof updateLinePeriodSchema>;
 
+/** Several schedule rows changed in one save. */
+export const updateLinePeriodsInput = z.object({
+  periods: z
+    .array(
+      z
+        .object({ id: z.uuid(), amount: money.optional(), dueDate: isoDate.optional() })
+        .refine((v) => v.amount !== undefined || v.dueDate !== undefined, {
+          message: "Change the amount or the due date.",
+        }),
+    )
+    .min(1)
+    .max(100),
+});
+
+/** One plan put on other classes that have none. */
+export const copyFeeStructureInput = z.object({
+  classes: z
+    .array(z.object({ classId: z.uuid(), name: z.string().trim().min(1).max(150) }))
+    .min(1)
+    .max(60),
+});
+
 export const periodOptionSchema = z.object({
   key: z.string(),
   label: z.string(),

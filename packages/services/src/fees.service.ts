@@ -472,27 +472,40 @@ export class FeesService {
 
       let linesUpdated = 0;
       let periodsKept = 0;
-      for (const line of lines) {
-        const billedRows = await tx
-          .selectDistinct({ periodKey: feeInstallments.periodKey })
-          .from(feeInstallments)
-          .innerJoin(
-            studentFeeAssignments,
-            eq(studentFeeAssignments.id, feeInstallments.studentFeeAssignmentId),
-          )
-          .where(
-            and(
-              billedFromPlan(line.feeStructureId),
-              eq(feeInstallments.feeHeadId, line.feeHeadId),
-            ),
-          );
-        const billed = new Set(billedRows.map((r) => r.periodKey));
+      // Read for every line at once, decided in memory, written at once: a school has
+      // some 40 lines, and a trip for each step of each took a minute.
+      const [billedOf, everyRow] = await Promise.all([
+        Promise.all(
+          lines.map((line) =>
+            tx
+              .selectDistinct({ periodKey: feeInstallments.periodKey })
+              .from(feeInstallments)
+              .innerJoin(
+                studentFeeAssignments,
+                eq(studentFeeAssignments.id, feeInstallments.studentFeeAssignmentId),
+              )
+              .where(
+                and(billedFromPlan(line.feeStructureId), eq(feeInstallments.feeHeadId, line.feeHeadId)),
+              ),
+          ),
+        ),
+        lines.length === 0
+          ? []
+          : tx
+              .select()
+              .from(feeLinePeriods)
+              .where(inArray(feeLinePeriods.feeStructureLineId, lines.map((l) => l.id))),
+      ]);
+      const gone: { feeStructureId: string; feeHeadId: string; keys: string[] }[] = [];
+      const goneIds: string[] = [];
+      const moved = new Map<string, string[]>();
+      const added: (typeof feeLinePeriods.$inferInsert)[] = [];
+      for (const [i, line] of lines.entries()) {
+        const billed = new Set(billedOf[i]!.map((r) => r.periodKey));
         const options = periodOptions(line.frequency, session, dueDay);
         const byKey = new Map(options.map((o) => [o.key, o]));
-        const rows = await tx
-          .select()
-          .from(feeLinePeriods)
-          .where(eq(feeLinePeriods.feeStructureLineId, line.id));
+        const rows = everyRow.filter((row) => row.feeStructureLineId === line.id);
+        const dropped: string[] = [];
         let changed = false;
 
         for (const row of rows) {
@@ -501,26 +514,26 @@ export class FeesService {
             continue;
           }
           if (line.frequency === "monthly" && charged.size > 0 && !charged.has(row.periodKey)) {
-            await this.assertNoFlatConcessionOn(tx, line.id, [row.periodKey]);
-            await tx.delete(feeLinePeriods).where(eq(feeLinePeriods.id, row.id));
+            dropped.push(row.periodKey);
+            goneIds.push(row.id);
             changed = true;
             continue;
           }
           const option = byKey.get(row.periodKey);
           if (option && !row.dueDateEdited && option.dueDate !== row.dueDate) {
-            await tx
-              .update(feeLinePeriods)
-              .set({ dueDate: option.dueDate })
-              .where(eq(feeLinePeriods.id, row.id));
+            moved.set(option.dueDate, [...(moved.get(option.dueDate) ?? []), row.id]);
             changed = true;
           }
+        }
+        if (dropped.length > 0) {
+          gone.push({ feeStructureId: line.feeStructureId, feeHeadId: line.feeHeadId, keys: dropped });
         }
         if (line.frequency === "monthly" && charged.size > 0) {
           const have = new Set(rows.map((r) => r.periodKey));
           const add = options.filter((o) => charged.has(o.key) && !have.has(o.key));
           if (add.length > 0) {
-            await tx.insert(feeLinePeriods).values(
-              add.map((o) => ({
+            added.push(
+              ...add.map((o) => ({
                 organizationId: scope.organizationId,
                 schoolId,
                 feeStructureLineId: line.id,
@@ -538,6 +551,14 @@ export class FeesService {
         }
         if (changed) linesUpdated += 1;
       }
+      await this.assertNoFlatConcessions(tx, gone);
+      if (goneIds.length > 0) await tx.delete(feeLinePeriods).where(inArray(feeLinePeriods.id, goneIds));
+      await Promise.all(
+        [...moved].map(([dueDate, ids]) =>
+          tx.update(feeLinePeriods).set({ dueDate }).where(inArray(feeLinePeriods.id, ids)),
+        ),
+      );
+      if (added.length > 0) await tx.insert(feeLinePeriods).values(added);
       return { linesUpdated, periodsKept };
     });
   }
@@ -591,19 +612,36 @@ export class FeesService {
       .from(feeStructureLines)
       .where(eq(feeStructureLines.id, lineId));
     if (!line) return;
-    const covering = await tx
-      .select({ coveredPeriods: feeConcessions.coveredPeriods })
-      .from(feeConcessions)
-      .innerJoin(studentFeeAssignments, eq(studentFeeAssignments.id, feeConcessions.studentFeeAssignmentId))
-      .where(
-        and(
-          billedFromPlan(line.feeStructureId),
-          eq(feeConcessions.status, "active"),
-          eq(feeConcessions.calculationType, "flat"),
-        ),
+    await this.assertNoFlatConcessions(tx, [{ ...line, keys: removedKeys }]);
+  }
+
+  /** The same for several fees at once. */
+  private async assertNoFlatConcessions(
+    tx: Tx,
+    removed: { feeStructureId: string; feeHeadId: string; keys: string[] }[],
+  ) {
+    const plans = [...new Set(removed.map((r) => r.feeStructureId))];
+    const covering = await Promise.all(
+      plans.map((plan) =>
+        tx
+          .select({ coveredPeriods: feeConcessions.coveredPeriods })
+          .from(feeConcessions)
+          .innerJoin(studentFeeAssignments, eq(studentFeeAssignments.id, feeConcessions.studentFeeAssignmentId))
+          .where(
+            and(
+              billedFromPlan(plan),
+              eq(feeConcessions.status, "active"),
+              eq(feeConcessions.calculationType, "flat"),
+            ),
+          ),
+      ),
+    );
+    const hit = plans.flatMap((plan, i) => {
+      const keys = new Set(
+        removed.filter((r) => r.feeStructureId === plan).flatMap((r) => r.keys.map((key) => `${r.feeHeadId}:${key}`)),
       );
-    const removed = new Set(removedKeys.map((key) => `${line.feeHeadId}:${key}`));
-    const hit = covering.flatMap((c) => c.coveredPeriods).find((key) => removed.has(key));
+      return covering[i]!.flatMap((c) => c.coveredPeriods).filter((key) => keys.has(key));
+    })[0];
     if (hit) {
       throw refuse(
         "CONFLICT",
@@ -702,15 +740,11 @@ export class FeesService {
       args.lineId,
       existing.filter((row) => !wanted.has(row.periodKey)).map((row) => row.periodKey),
     );
-    for (const row of existing) {
-      if (!wanted.has(row.periodKey)) {
-        await tx.delete(feeLinePeriods).where(eq(feeLinePeriods.id, row.id));
-      } else if (!row.amountEdited) {
-        await tx
-          .update(feeLinePeriods)
-          .set({ amount: args.amount })
-          .where(eq(feeLinePeriods.id, row.id));
-      }
+    const off = existing.filter((row) => !wanted.has(row.periodKey)).map((row) => row.id);
+    const priced = existing.filter((row) => wanted.has(row.periodKey) && !row.amountEdited).map((row) => row.id);
+    if (off.length > 0) await tx.delete(feeLinePeriods).where(inArray(feeLinePeriods.id, off));
+    if (priced.length > 0) {
+      await tx.update(feeLinePeriods).set({ amount: args.amount }).where(inArray(feeLinePeriods.id, priced));
     }
     const have = new Set(existing.map((row) => row.periodKey));
     const toAdd = keys.filter((key) => !have.has(key));
@@ -949,6 +983,156 @@ export class FeesService {
       )
       .returning();
     return period ?? null;
+  }
+
+  /** `updateLinePeriod` for several rows, all or none: one month's price on every fee. */
+  async updateLinePeriods(
+    scope: DataScope,
+    rows: { id: string; amount?: string; dueDate?: string }[],
+  ): Promise<{ updated: number }> {
+    return db.transaction(async (tx) => {
+      const ids = rows.map((row) => row.id);
+      const found = await tx
+        .select({ id: feeLinePeriods.id, academicYearId: feeStructures.academicYearId })
+        .from(feeLinePeriods)
+        .innerJoin(feeStructureLines, eq(feeStructureLines.id, feeLinePeriods.feeStructureLineId))
+        .innerJoin(feeStructures, eq(feeStructures.id, feeStructureLines.feeStructureId))
+        .where(and(inArray(feeLinePeriods.id, ids), scopeWhere(atSchoolLevel(scope), PERIOD_SCOPE)));
+      if (found.length !== new Set(ids).size) {
+        throw refuse("NOT_FOUND", "One of these months is no longer on the plan. Open it again.");
+      }
+      for (const yearId of new Set(found.map((f) => f.academicYearId))) await assertSessionOpen(tx, yearId, "bill");
+      await Promise.all(
+        rows.map((row) =>
+          tx
+            .update(feeLinePeriods)
+            .set({
+              ...(row.amount !== undefined ? { amount: row.amount, amountEdited: true } : {}),
+              ...(row.dueDate !== undefined ? { dueDate: row.dueDate, dueDateEdited: true } : {}),
+            })
+            .where(eq(feeLinePeriods.id, row.id)),
+        ),
+      );
+      return { updated: rows.length };
+    });
+  }
+
+  /**
+   * Puts one plan on other classes of its session: every fee, month, price and due
+   * date, those changed by hand too. All the classes or none (ADR-126), so no class
+   * is left with half a plan. Only classes without a plan; billing isn't started.
+   */
+  async copyFeeStructure(
+    scope: DataScope,
+    structureId: string,
+    targets: { classId: string; name: string }[],
+    actorId: string,
+  ): Promise<{ made: number }> {
+    const schoolId = requireSchoolId(scope);
+    return db.transaction(async (tx) => {
+      const [source] = await tx
+        .select({ academicYearId: feeStructures.academicYearId })
+        .from(feeStructures)
+        .where(and(eq(feeStructures.id, structureId), eq(feeStructures.schoolId, schoolId)));
+      if (!source) throw refuse("NOT_FOUND", "Fee structure not found in this school.");
+      await assertSessionOpen(tx, source.academicYearId, "bill");
+
+      const classIds = [...new Set(targets.map((t) => t.classId))].sort();
+      if (classIds.length !== targets.length) throw refuse("BAD_REQUEST", "A class is named twice.");
+      // Locked, so the same copy pressed twice sees the first one's plans.
+      const klasses = await tx
+        .select({ id: classes.id, name: classes.name })
+        .from(classes)
+        .where(and(inArray(classes.id, classIds), eq(classes.schoolId, schoolId)))
+        .orderBy(asc(classes.id))
+        .for("update");
+      if (klasses.length !== classIds.length) throw refuse("NOT_FOUND", "Class not found in this school.");
+      const [taken, lines] = await Promise.all([
+        tx
+          .select({ classId: feeStructures.classId })
+          .from(feeStructures)
+          .where(
+            and(
+              inArray(feeStructures.classId, classIds),
+              eq(feeStructures.academicYearId, source.academicYearId),
+              eq(feeStructures.isActive, true),
+            ),
+          ),
+        tx
+          .select({ line: feeStructureLines, head: feeHeads.name, headActive: feeHeads.isActive })
+          .from(feeStructureLines)
+          .innerJoin(feeHeads, eq(feeHeads.id, feeStructureLines.feeHeadId))
+          .where(eq(feeStructureLines.feeStructureId, structureId))
+          .orderBy(asc(feeStructureLines.createdAt), asc(feeStructureLines.id)),
+      ]);
+      const has = klasses.find((k) => taken.some((t) => t.classId === k.id));
+      if (has) throw refuse("CONFLICT", `${has.name} already has a fee plan this session.`);
+      const retired = lines.find((l) => !l.headActive);
+      if (retired) {
+        throw refuse("CONFLICT", `${retired.head} has been retired, so it can't go on another plan.`);
+      }
+      const periods =
+        lines.length === 0
+          ? []
+          : await tx
+              .select()
+              .from(feeLinePeriods)
+              .where(inArray(feeLinePeriods.feeStructureLineId, lines.map((l) => l.line.id)));
+
+      const tenant = { organizationId: scope.organizationId, schoolId };
+      const plans = await tx
+        .insert(feeStructures)
+        .values(
+          targets.map((t) => ({
+            ...tenant,
+            academicYearId: source.academicYearId,
+            classId: t.classId,
+            name: t.name,
+            createdBy: actorId,
+          })),
+        )
+        .returning({ id: feeStructures.id });
+      if (lines.length === 0) return { made: plans.length };
+      const madeLines = await tx
+        .insert(feeStructureLines)
+        .values(
+          plans.flatMap((plan) =>
+            lines.map(({ line }) => ({
+              ...tenant,
+              feeStructureId: plan.id,
+              feeHeadId: line.feeHeadId,
+              frequency: line.frequency,
+              amount: line.amount,
+              whoPays: line.whoPays,
+            })),
+          ),
+        )
+        .returning({ id: feeStructureLines.id, feeHeadId: feeStructureLines.feeHeadId });
+      const lineOfHead = new Map(lines.map(({ line }) => [line.feeHeadId, line.id]));
+      const rows = madeLines.flatMap((made) =>
+        periods
+          .filter((p) => p.feeStructureLineId === lineOfHead.get(made.feeHeadId))
+          .map((p) => ({
+            ...tenant,
+            feeStructureLineId: made.id,
+            periodKey: p.periodKey,
+            label: p.label,
+            startDate: p.startDate,
+            endDate: p.endDate,
+            dueDate: p.dueDate,
+            amount: p.amount,
+            termId: p.termId,
+            amountEdited: p.amountEdited,
+            dueDateEdited: p.dueDateEdited,
+          })),
+      );
+      // Several classes of a school with monthly fees pass Postgres's limit of
+      // 65,535 values a statement if they go as one.
+      for (let i = 0; i < rows.length; i += 1000) {
+        await tx.insert(feeLinePeriods).values(rows.slice(i, i + 1000));
+      }
+      return { made: plans.length };
+    });
   }
 
   /** Which sections a structure covers. A section can only be on one. */
