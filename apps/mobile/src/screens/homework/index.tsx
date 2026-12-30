@@ -10,6 +10,7 @@ import { EmptyState } from "../../components/empty-state";
 import { Card } from "../../components/card";
 import { ErrorCard } from "../../components/error-card";
 import { SectionLabel } from "../../components/section-label";
+import { SegmentBar } from "../../components/segment-bar";
 import { Skeleton } from "../../components/skeleton";
 import { useTabBarSpace } from "../../components/tab-bar";
 import { ThemedText } from "../../components/themed-text";
@@ -30,6 +31,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 
 type Job = { key: string; badge: string; warm: boolean; title: string; meta: string; action: string; go: () => void };
+type View_ = "mine" | "all";
 
 const open = (pathname: string, params: Record<string, string>) =>
   router.push({ pathname, params } as unknown as Href);
@@ -44,6 +46,9 @@ function addDays(iso: string, n: number): string {
  * The Homework tab's Home (v3, owner-approved 2026-11-09): what needs me now,
  * this week, my classes. One read (`homework.home`) plus the caller's classes
  * (`homework.pairs`); no long feed of cards.
+ *
+ * Anyone who teaches opens to their own classes. A class teacher can switch to
+ * their class, and a principal or admin to the whole school (ADR-129).
  */
 export function HomeworkScreen() {
   const { organizationId, schoolId, academicYear, currentYear, yearPending } = useActiveContext();
@@ -54,11 +59,19 @@ export function HomeworkScreen() {
   const toast = useGivenToast();
   const scope = { organizationId: organizationId ?? "", schoolId: schoolId ?? "" };
 
-  const home = trpc.homework.home.useQuery(scope, { enabled: Boolean(organizationId), staleTime: 30_000 });
+  // Unset until they switch: the server opens a teacher to their own work.
+  const [asked, setAsked] = useState<View_ | null>(null);
+  const home = trpc.homework.home.useQuery(
+    { ...scope, ...(asked ? { view: asked } : {}) },
+    { enabled: Boolean(organizationId), staleTime: 30_000, placeholderData: (before) => before },
+  );
+  const view: View_ = asked ?? home.data?.view ?? "mine";
+  const canSwitch = Boolean(home.data?.teaches && home.data.wide !== "none");
+  const wholeSchool = view === "all" && home.data?.wide === "school";
   // "My classes" follow the viewed session (ADR-066); the day strip and to-dos stay date-based.
   const pairs = trpc.homework.pairs.useQuery(
-    { ...scope, ...(academicYear ? { academicYearId: academicYear.id } : {}) },
-    { enabled: Boolean(organizationId), staleTime: 60_000 },
+    { ...scope, for: "read", view, ...(academicYear ? { academicYearId: academicYear.id } : {}) },
+    { enabled: Boolean(organizationId && home.data), staleTime: 60_000 },
   );
   const data = home.data;
 
@@ -79,6 +92,8 @@ export function HomeworkScreen() {
     setPicked(null);
   };
   const [showDrafts, setShowDrafts] = useState(false);
+  const [showJobs, setShowJobs] = useState(false);
+  const [openClass, setOpenClass] = useState<string | null>(null);
   // "Out" means due after the moment the screen opened (the tab remounts often enough).
   const [openedAt] = useState(() => Date.now());
   const day =
@@ -91,7 +106,7 @@ export function HomeworkScreen() {
           : (weekDays[0] ?? today);
   const fromHome = Boolean(data && weekOffset === 0 && day === data.day);
   const strip = trpc.homework.week.useQuery(
-    { ...scope, from: shownWeek ?? "2000-01-03", day },
+    { ...scope, view, from: shownWeek ?? "2000-01-03", day },
     { enabled: Boolean(organizationId && shownWeek && !fromHome), staleTime: 60_000 },
   );
   const dayCounts = useMemo(() => {
@@ -101,7 +116,18 @@ export function HomeworkScreen() {
 
   const jobs: Job[] = useMemo(() => {
     if (!data) return [];
-    const out: Job[] = data.toCheck.map((t) => {
+    const out: Job[] = data.questions.map((q) => ({
+      key: `questions:${q.homework.id}`,
+      badge: q.homework.sections.length
+        ? sectionLabel(q.homework.sections[0]!.className, q.homework.sections[0]!.sectionName)
+        : "",
+      warm: true,
+      title: q.homework.title,
+      meta: text.questionMeta(q.homework.subjectName, q.count),
+      action: text.answer,
+      go: () => open("/homework/comments", { id: q.homework.id }),
+    }));
+    const checks: Job[] = data.toCheck.map((t) => {
       const sent = t.homework.comesBack === "sent";
       return {
         key: `${t.homework.id}:${t.sectionId}`,
@@ -120,6 +146,7 @@ export function HomeworkScreen() {
           }),
       };
     });
+    out.push(...checks);
     for (const q of data.quizzes) {
       if (q.answersToMark <= 0) continue;
       const sec = q.sections.find((s) => s.submitted > 0) ?? q.sections[0];
@@ -170,6 +197,8 @@ export function HomeworkScreen() {
         }
         return {
           key: `${subject.subjectId}:${sec.sectionId}`,
+          back,
+          total,
           subjectId: subject.subjectId,
           sectionId: sec.sectionId,
           label: sectionLabel(sec.className, sec.sectionName),
@@ -182,6 +211,19 @@ export function HomeworkScreen() {
       }),
     );
   }, [pairs.data, data, openedAt]);
+
+  // A whole school is far too many cards: one line per class, opened for its subjects.
+  const byClass = useMemo(() => {
+    const groups = new Map<string, { sectionId: string; label: string; out: number; toCheck: number; subjects: typeof classes }>();
+    for (const c of classes) {
+      const g = groups.get(c.sectionId) ?? { sectionId: c.sectionId, label: c.label, out: 0, toCheck: 0, subjects: [] };
+      g.out += c.out;
+      g.toCheck += c.toCheck + c.toMark;
+      g.subjects.push(c);
+      groups.set(c.sectionId, g);
+    }
+    return [...groups.values()].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+  }, [classes]);
 
   const dayList: HomeworkSummary[] = (fromHome ? data?.dayItems : strip.data?.dayItems) ?? [];
   const weekLabel =
@@ -212,7 +254,7 @@ export function HomeworkScreen() {
           </ThemedText>
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.push("/homework/all" as Href)}
+            onPress={() => open("/homework/all", { view })}
             hitSlop={8}
             style={styles.link}
             testID="homework-all"
@@ -223,6 +265,24 @@ export function HomeworkScreen() {
             <AppIcon name="chevronRight" size={16} color={colors.accentDeep} />
           </Pressable>
         </View>
+
+        {canSwitch ? (
+          <View style={styles.switch}>
+            <SegmentBar<View_>
+              label={text.viewLabel}
+              value={view}
+              options={[
+                { value: "mine", label: text.viewMine, testID: "homework-view-mine" },
+                { value: "all", label: home.data?.wide === "school" ? text.viewSchool : text.viewClass, testID: "homework-view-all" },
+              ]}
+              onChange={(v) => {
+                setAsked(v);
+                setShowJobs(false);
+                setOpenClass(null);
+              }}
+            />
+          </View>
+        ) : null}
 
         {!academicYear && !yearPending ? (
           <EmptyState icon="calendarOff" title={copy.homework.home.noYearTitle} message={copy.homework.home.noYearBody} />
@@ -250,7 +310,7 @@ export function HomeworkScreen() {
               <View style={styles.now} testID="homework-now">
                 <View style={styles.nowTop}>
                   <ThemedText variant="sectionLabel" color="rgba(255,255,255,0.7)">
-                    {text.needsYou}
+                    {wholeSchool ? text.waitingSchool : text.needsYou}
                   </ThemedText>
                   <View style={styles.nowCount}>
                     <ThemedText variant="bodyStrong" color={colors.onAccent}>
@@ -258,7 +318,7 @@ export function HomeworkScreen() {
                     </ThemedText>
                   </View>
                 </View>
-                {jobs.slice(0, 3).map((j) => (
+                {(showJobs ? jobs : jobs.slice(0, 3)).map((j) => (
                   <Pressable
                     key={j.key}
                     accessibilityRole="button"
@@ -287,9 +347,18 @@ export function HomeworkScreen() {
                   </Pressable>
                 ))}
                 {jobs.length > 3 ? (
-                  <ThemedText variant="caption" color="rgba(255,255,255,0.55)" style={styles.nowMore}>
-                    {text.more(jobs.length - 3, `${jobs[3]!.badge} ${jobs[3]!.title}`)}
-                  </ThemedText>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: showJobs }}
+                    onPress={() => setShowJobs((v) => !v)}
+                    style={styles.nowMore}
+                    testID="homework-jobs-more"
+                  >
+                    <ThemedText variant="caption" color="rgba(255,255,255,0.7)" numberOfLines={1} style={styles.grow}>
+                      {showJobs ? text.fewer : text.more(jobs.length - 3, `${jobs[3]!.badge} ${jobs[3]!.title}`)}
+                    </ThemedText>
+                    <AppIcon name={showJobs ? "chevronUp" : "chevronDown"} size={16} color="rgba(255,255,255,0.7)" />
+                  </Pressable>
                 ) : null}
               </View>
             ) : (
@@ -302,12 +371,14 @@ export function HomeworkScreen() {
                     {text.calmTitle}
                   </ThemedText>
                   <ThemedText variant="meta">
-                    {nextBack
+                    {nextBack && !wholeSchool
                       ? text.calmNext(
                           `${nextBack.sections.map((s) => sectionLabel(s.className, s.sectionName)).join(", ")} ${nextBack.title}`,
                           dueLine(nextBack.dueAt).replace(/^Due /, "").toLowerCase(),
                         )
-                      : text.calmNone}
+                      : wholeSchool
+                        ? text.calmSchool
+                        : text.calmNone}
                   </ThemedText>
                 </View>
               </View>
@@ -389,11 +460,62 @@ export function HomeworkScreen() {
             </>
             )}
 
-            <SectionLabel style={styles.label}>{text.myClasses}</SectionLabel>
+            <SectionLabel style={styles.label}>
+              {view === "mine" ? text.myClasses : data.wide === "class" ? text.viewClass : text.classes}
+            </SectionLabel>
             {pairs.isPending ? (
               <Skeleton height={90} />
             ) : classes.length === 0 ? (
               <ThemedText variant="meta">{text.noClassesBody}</ThemedText>
+            ) : wholeSchool ? (
+              <View style={styles.list}>
+                {byClass.map((g, i) => {
+                  const on = openClass === g.sectionId;
+                  return (
+                    <View key={g.sectionId} style={i > 0 ? styles.divider : null}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: on }}
+                        onPress={() => setOpenClass(on ? null : g.sectionId)}
+                        style={({ pressed }) => [styles.schoolRow, pressed ? styles.pressed : null]}
+                        testID={`homework-school-${g.sectionId}`}
+                      >
+                        <ThemedText variant="bodyStrong" style={styles.schoolLabel}>
+                          {g.label}
+                        </ThemedText>
+                        <ThemedText variant="meta" numberOfLines={1} style={styles.grow}>
+                          {text.classOut(g.out)}
+                        </ThemedText>
+                        {g.toCheck ? (
+                          <ThemedText variant="meta" color={colors.tone.caution.fg}>
+                            {text.classToCheck(g.toCheck)}
+                          </ThemedText>
+                        ) : null}
+                        <AppIcon name={on ? "chevronUp" : "chevronDown"} size={18} color={colors.chevron} />
+                      </Pressable>
+                      {on
+                        ? g.subjects.map((c) => (
+                            <Pressable
+                              key={c.key}
+                              accessibilityRole="button"
+                              onPress={() => open("/homework/class", { sectionId: c.sectionId, subjectId: c.subjectId })}
+                              style={({ pressed }) => [styles.schoolSubject, pressed ? styles.pressed : null]}
+                              testID={`homework-class-${c.key}`}
+                            >
+                              <ThemedText variant="body" numberOfLines={1} style={styles.grow}>
+                                {c.subject}
+                              </ThemedText>
+                              <ThemedText variant="meta" color={c.toCheck ? colors.tone.caution.fg : colors.muted}>
+                                {c.toCheck ? text.classToCheck(c.toCheck) : text.classOut(c.out)}
+                              </ThemedText>
+                              <AppIcon name="chevronRight" size={16} color={colors.chevron} />
+                            </Pressable>
+                          ))
+                        : null}
+                    </View>
+                  );
+                })}
+              </View>
             ) : (
               <View style={styles.grid}>
                 {classes.map((c) => (
@@ -550,6 +672,19 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: "row", alignItems: "center", marginBottom: spacing.md },
   link: { flexDirection: "row", alignItems: "center", gap: spacing.xxs, minHeight: 44 },
   stack: { gap: spacing.md },
+  switch: { marginBottom: spacing.md },
+  schoolRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 56, paddingHorizontal: spacing.lg },
+  schoolLabel: { minWidth: 48 },
+  schoolSubject: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    minHeight: 48,
+    paddingLeft: spacing.xl + spacing.lg,
+    paddingRight: spacing.lg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.hairline,
+  },
   now: {
     backgroundColor: colors.ink,
     borderRadius: radius.xl,
@@ -594,6 +729,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   nowMore: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 44,
     paddingTop: spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: "rgba(255,255,255,0.15)",

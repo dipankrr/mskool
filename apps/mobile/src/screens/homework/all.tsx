@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import type { Href } from "expo-router";
 import { useInfiniteQuery } from "@tanstack/react-query";
 
@@ -11,6 +11,7 @@ import { EmptyState } from "../../components/empty-state";
 import { ErrorCard } from "../../components/error-card";
 import { ScreenFrame } from "../../components/screen-frame";
 import { SectionLabel } from "../../components/section-label";
+import { SegmentBar } from "../../components/segment-bar";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
@@ -40,6 +41,15 @@ const STATUS: Partial<Record<HomeworkSummary["status"], { label: string; tone: T
 export function AllHomeworkScreen() {
   const { organizationId, schoolId, academicYear, yearPending } = useActiveContext();
   const utils = trpc.useUtils();
+  // The view Home was showing, which can be switched here too.
+  const { view: from } = useLocalSearchParams<{ view?: string }>();
+  const [picked, setPicked] = useState<"mine" | "all" | null>(from === "mine" || from === "all" ? from : null);
+  const home = trpc.homework.home.useQuery(
+    { organizationId: organizationId ?? "", schoolId: schoolId ?? "", ...(picked ? { view: picked } : {}) },
+    { enabled: Boolean(organizationId), staleTime: 60_000, placeholderData: (before) => before },
+  );
+  const view = picked ?? home.data?.view ?? "all";
+  const canSwitch = Boolean(home.data?.teaches && home.data.wide !== "none");
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<Kind | null>(null);
   const term = search.trim();
@@ -49,13 +59,14 @@ export function AllHomeworkScreen() {
   const noYear = !yearId && !yearPending;
 
   const query = useInfiniteQuery({
-    queryKey: ["homework-all", organizationId, schoolId, yearId, kind, term],
+    queryKey: ["homework-all", organizationId, schoolId, yearId, view, kind, term],
     enabled: Boolean(organizationId && schoolId && yearId),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       utils.client.homework.list.query({
         schoolId: schoolId ?? "",
         organizationId: organizationId ?? "",
+        view,
         // The viewed session only (ADR-066).
         academicYearId: yearId ?? "",
         ...(kind ? { kind } : {}),
@@ -103,6 +114,21 @@ export function AllHomeworkScreen() {
               testID="hw-all-search"
             />
           </View>
+          {canSwitch ? (
+            <SegmentBar<"mine" | "all">
+              label={copy.homework.home3.viewLabel}
+              value={view}
+              options={[
+                { value: "mine", label: copy.homework.home3.viewMine, testID: "hw-all-mine" },
+                {
+                  value: "all",
+                  label: home.data?.wide === "school" ? copy.homework.home3.viewSchool : copy.homework.home3.viewClass,
+                  testID: "hw-all-school",
+                },
+              ]}
+              onChange={setPicked}
+            />
+          ) : null}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
             <Filter label={text.filterAll} on={kind === null} onPress={() => setKind(null)} />
             {KINDS.map((k) => (

@@ -22,6 +22,8 @@ const NOT_LISTED: Record<string, string> = {
   "/homework/check": "one homework's",
   "/homework/class": "one class's",
   "/homework/comments": "one homework's",
+  "/homework/edit": "one homework's",
+  "/homework/thread": "one homework's",
   "/homework/quiz": "one homework's",
   "/homework/review": "one homework's",
   "/homework/ticks": "one homework's",

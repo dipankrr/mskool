@@ -314,6 +314,13 @@ export const homeworkDetailSchema = homeworkSummarySchema.extend({
   files: z.array(imageRefSchema),
   studentEnrollmentIds: z.array(z.uuid()),
   questionCount: z.number().int(),
+  /** When students see a quiz's score and answers. Null when it isn't a quiz. */
+  quizSettings: z
+    .object({
+      showScore: z.enum(["never", "after_submit", "after_close"]),
+      showAnswers: z.enum(["never", "after_submit", "after_close"]),
+    })
+    .nullable(),
   commentCount: z.number().int(),
   /** Family messages no teacher of the class has opened yet. */
   newCommentCount: z.number().int(),
@@ -353,6 +360,8 @@ export const homeworkHomeSchema = z.object({
       toCheck: z.number().int(),
     }),
   ),
+  /** Homework with messages from families nobody has opened yet. */
+  questions: z.array(z.object({ homework: homeworkSummarySchema, count: z.number().int() })),
   /** Quizzes still open, or closed with written answers to mark. */
   quizzes: z.array(homeworkSummarySchema.extend({ answersToMark: z.number().int() })),
   /** Given and not yet due. */

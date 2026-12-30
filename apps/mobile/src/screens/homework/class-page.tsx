@@ -10,7 +10,6 @@ import { SectionLabel } from "../../components/section-label";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
-import { usePermissions } from "../../hooks/use-permissions";
 import { copy } from "../../lib/copy";
 import { sectionLabel } from "../../lib/homework";
 import { trpc } from "../../lib/trpc";
@@ -27,8 +26,13 @@ const text = copy.homework.classPage;
  */
 export function ClassPageScreen() {
   const { sectionId, subjectId } = useLocalSearchParams<{ sectionId: string; subjectId: string }>();
-  const { organizationId, schoolId } = useActiveContext();
-  const { has } = usePermissions();
+  const { organizationId, schoolId, academicYear } = useActiveContext();
+  // Give is offered only where the server would take it.
+  const givable = trpc.homework.pairs.useQuery(
+    { organizationId: organizationId ?? "", schoolId: schoolId ?? "", ...(academicYear ? { academicYearId: academicYear.id } : {}) },
+    { enabled: Boolean(organizationId), staleTime: 60_000 },
+  );
+  const canGive = givable.data?.some((p) => p.subjectId === subjectId && p.sections.some((s) => s.sectionId === sectionId));
   const view = trpc.homework.classView.useQuery(
     { schoolId: schoolId ?? "", organizationId: organizationId ?? "", forSectionId: sectionId, subjectId },
     { enabled: Boolean(organizationId && sectionId && subjectId) },
@@ -49,7 +53,7 @@ export function ClassPageScreen() {
       onRefresh={() => void view.refetch()}
       refreshing={view.isRefetching}
       footer={
-        v && has("homework:create") ? (
+        v && canGive ? (
           <CapsuleButton
             title={text.giveTo(label)}
             icon="add"

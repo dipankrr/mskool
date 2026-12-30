@@ -161,6 +161,13 @@ describe("private questions", () => {
       ["asha Das", 1, "Is question 3 needed?", false],
     ]);
 
+    // Home names it for whoever gave or teaches it, and for nobody looking in from above.
+    const waiting = async (who: keyof HomeworkSchool["as"], view?: string) =>
+      (await s.as[who]("homework.home", { ...at(), ...(view ? { view } : {}) })).questions.map((q: any) => [q.homework.id, q.count]);
+    expect(await waiting("maths")).toEqual([[shared, 3]]);
+    expect(await waiting("head")).toEqual([]);
+    expect(await waiting("classT", "all")).toEqual([]);
+
     // Looking in from above does not clear the teacher's "new".
     const asha = (await s.row(shared, "asha"))!.id;
     await s.as.head("homework.comments.list", { ...by(shared), studentAssignmentId: asha });
@@ -311,6 +318,17 @@ describe("children who join and leave", () => {
 });
 
 describe("drafts", () => {
+  it("a quiz's score and answer rules come back for the edit screen", async () => {
+    const quiz = await s.give("maths", "Quiz", ["6A"], { kind: "quiz", comesBack: undefined, gradingMode: undefined, give: false });
+    expect((await s.as.maths("homework.byId", by(quiz.id))).quizSettings).toBeNull();
+    await s.as.maths("homework.questions.set", {
+      ...by(quiz.id), ...s.pair("6A"),
+      questions: [{ position: 1, questionType: "true_false", body: "2 is even", marks: "1", correctAnswer: { value: true } }],
+      settings: { showScore: "after_close", showAnswers: "never" },
+    });
+    expect((await s.as.maths("homework.byId", by(quiz.id))).quizSettings).toEqual({ showScore: "after_close", showAnswers: "never" });
+  });
+
   it("stay editable after their due time, and are given once the date is right", async () => {
     const draft = await s.give("maths", "Old draft", ["6A"], { give: false });
     await db.update(assignments).set({ dueAt: new Date(Date.now() - 3600_000), closeAt: new Date(Date.now() - 3600_000) }).where(eq(assignments.id, draft.id));

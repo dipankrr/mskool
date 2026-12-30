@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
+import type { Href } from "expo-router";
+import { usePreventRemove } from "expo-router/react-navigation";
 import type { CheckStatus, Remark } from "@repo/contracts";
 
 import { AppIcon } from "../../components/app-icon";
@@ -204,6 +206,8 @@ function ReviewOne({
   const [note, setNote] = useState<string | undefined>(undefined);
   const [redoOpen, setRedoOpen] = useState(false);
   const [redoNote, setRedoNote] = useState("");
+  // The phone's own back button returns to the class, like the one on screen.
+  usePreventRemove(true, onBack);
 
   const cur = {
     status: status === undefined ? (c?.checkStatus ?? "done") : status,
@@ -240,6 +244,21 @@ function ReviewOne({
       title={c?.name ?? title}
       meta={queue.length > 1 ? text.of(index + 1, queue.length) : title}
       backAccessibilityLabel={copy.common.back}
+      onBack={onBack}
+      action={
+        c
+          ? {
+              label: copy.homework.comments.message,
+              icon: "comments",
+              onPress: () =>
+                router.push({
+                  pathname: "/homework/thread",
+                  params: { id: c.homeworkId, studentAssignmentId: saId, name: c.name, sectionId: pair.sectionId },
+                } as unknown as Href),
+              testID: "review-message",
+            }
+          : undefined
+      }
       footer={
         <View style={styles.footer}>
           {save.isError ? <Notice tone="critical" message={toFriendlyError(save.error).message} /> : null}

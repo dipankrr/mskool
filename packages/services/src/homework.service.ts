@@ -24,6 +24,7 @@ import {
   academicYears,
   assignmentComments,
   assignmentFiles,
+  assignmentQuestionSettings,
   assignmentQuestions,
   assignmentTargets,
   assignments,
@@ -1298,7 +1299,7 @@ export class HomeworkService {
     // Each part of Home is its own bounded read, so a busy school cannot push
     // one part's homework out of another's (one shared cap of 300 used to).
     const live: Assignment["status"][] = ["published", "closed"];
-    const [checkIds, quizGivenIds, outIds, todayIds, draftIds, week] = await Promise.all([
+    const [checkIds, quizGivenIds, outIds, todayIds, draftIds, unread, week] = await Promise.all([
       this.visibleIds(access, {
         statuses: live,
         comesBack: ["brought", "sent"],
@@ -1312,9 +1313,14 @@ export class HomeworkService {
       this.visibleIds(access, { statuses: ["published"], notKind: "quiz", dueFrom: now, earliestDueFirst: true, limit: 200 }),
       this.visibleIds(access, { statuses: live, publishedFrom: todayStart, limit: 100 }),
       this.visibleIds(access, { statuses: ["draft", "scheduled"], mine: true, limit: 100 }),
+      this.unreadQuestions(access, monthAgo),
       this.weekStrip(access, weekStart, shownDay),
     ]);
-    const all = await this.summaries([...new Set([...checkIds, ...quizGivenIds, ...outIds, ...todayIds, ...draftIds])]);
+    const read = await this.summaries([
+      ...new Set([...checkIds, ...quizGivenIds, ...outIds, ...todayIds, ...draftIds, ...unread.keys()]),
+    ]);
+    const shown = new Set([...checkIds, ...quizGivenIds, ...outIds, ...todayIds, ...draftIds]);
+    const all = read.filter((s) => shown.has(s.id));
 
     const answersToMark = new Map<string, number>();
     const quizIds = all.filter((s) => s.kind === "quiz").map((s) => s.id);
@@ -1359,6 +1365,9 @@ export class HomeworkService {
       teaches: access.pairs.length > 0,
       wide: wideLevel(access),
       toCheck,
+      questions: read
+        .filter((s) => unread.has(s.id))
+        .map((s) => ({ homework: s, count: unread.get(s.id)! })),
       quizzes: given
         .filter((s) => s.kind === "quiz")
         .map((s) => ({ ...s, answersToMark: answersToMark.get(s.id) ?? 0 }))
@@ -1372,6 +1381,47 @@ export class HomeworkService {
       // Sunday, the week ahead), with a count per day and the shown day's homework.
       ...week,
     };
+  }
+
+  /**
+   * Messages from families nobody has opened, per homework: only for work the
+   * caller gave or teaches, whatever view Home shows. Someone looking in from
+   * above is not who the child asked.
+   */
+  private async unreadQuestions(access: HomeworkAccess, since: Date): Promise<Map<string, number>> {
+    const own: HomeworkAccess = { ...access, view: "mine" };
+    const rows = await db
+      .select({
+        id: assignments.id,
+        subjectId: assignments.subjectId,
+        createdBy: assignments.createdBy,
+        sectionId: studentAssignments.sectionId,
+        n: count(),
+      })
+      .from(assignmentComments)
+      .innerJoin(assignments, eq(assignmentComments.assignmentId, assignments.id))
+      .leftJoin(studentAssignments, eq(assignmentComments.studentAssignmentId, studentAssignments.id))
+      .where(
+        and(
+          scopeWhere(atSchoolLevel(access.school), ASSIGNMENT_COLS),
+          inArray(assignments.status, ["published", "closed"]),
+          eq(assignmentComments.isDeleted, false),
+          eq(assignmentComments.fromStaff, false),
+          isNull(assignmentComments.staffSeenAt),
+          gte(assignmentComments.createdAt, since),
+          visibleTo(own),
+        ),
+      )
+      .groupBy(assignments.id, studentAssignments.sectionId);
+    const out = new Map<string, number>();
+    for (const r of rows) {
+      const theirs =
+        r.sectionId === null ||
+        r.createdBy === access.userId ||
+        own.pairs.some((p) => p.sectionId === r.sectionId && p.subjectId === r.subjectId);
+      if (theirs) out.set(r.id, (out.get(r.id) ?? 0) + r.n);
+    }
+    return out;
   }
 
   /**
@@ -1748,7 +1798,7 @@ export class HomeworkService {
   async detail(access: HomeworkAccess, acts: HomeworkActs, id: string) {
     const a = await this.loadVisible(access, id);
     // Everything else depends only on the row above, so it is read together.
-    const [[s], refs, [q], comments, [author], only] = await Promise.all([
+    const [[s], refs, [q], comments, [author], only, [settings]] = await Promise.all([
       this.summaries([id]),
       db
         .select({ objectId: assignmentFiles.objectId })
@@ -1772,6 +1822,10 @@ export class HomeworkService {
         .groupBy(studentAssignments.sectionId),
       db.select({ name: user.name }).from(user).where(eq(user.id, a.createdBy)),
       this.studentTargetsOf(db, id),
+      db
+        .select({ showScore: assignmentQuestionSettings.showScore, showAnswers: assignmentQuestionSettings.showAnswers })
+        .from(assignmentQuestionSettings)
+        .where(eq(assignmentQuestionSettings.assignmentId, id)),
     ]);
     const mine = a.createdBy === access.userId;
     const may = (act: HomeworkAccess, sec: SectionPlace) => reaches(act, sec, a.subjectId);
@@ -1818,6 +1872,7 @@ export class HomeworkService {
       files: refs,
       studentEnrollmentIds: only ?? [],
       questionCount: q?.n ?? 0,
+      quizSettings: settings ?? null,
       commentCount: readable.reduce((n, c) => n + c.total, 0),
       newCommentCount: readable.reduce((n, c) => n + c.fresh, 0),
       createdByName: author?.name ?? "",

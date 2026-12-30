@@ -15,29 +15,29 @@ import { SectionLabel } from "../../components/section-label";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
 import { useActiveContext } from "../../hooks/use-active-context";
-import { usePermissions } from "../../hooks/use-permissions";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
 import { formatDue, sectionLabel, timeLeft } from "../../lib/homework";
 import { trpc } from "../../lib/trpc";
 import { colors, type Tone } from "../../theme/brand-admin";
 import { radius, spacing } from "../../theme/tokens";
-import { EditSheet, GiveAgainSheet, MoveDueSheet } from "./detail-sheets";
+import { GiveAgainSheet, MoveDueSheet } from "./detail-sheets";
+import { NewTag } from "./messages";
 import { InfoChip, KindTile, PhotoStrip, ProgressBar } from "./ui";
 
 const text = copy.homework.detail;
 
-type Sheet = null | "edit" | "move" | "again" | "close" | "cancel" | "delete";
+type Sheet = null | "move" | "again" | "close" | "cancel" | "delete";
 
 /**
  * One homework (frame 25): what was asked, each class's progress with the
  * way in to check it, students' questions, and the few real actions. Edits
- * that work has made impossible say why instead of failing.
+ * that work has made impossible say why instead of failing. Which actions show
+ * is the server's own answer (`can`), so no button leads to a refusal.
  */
 export function HomeworkDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { organizationId } = useActiveContext();
-  const { has } = usePermissions();
   const utils = trpc.useUtils();
   const [sheet, setSheet] = useState<Sheet>(null);
 
@@ -46,8 +46,12 @@ export function HomeworkDetailScreen() {
     { enabled: Boolean(organizationId && id) },
   );
   const hw = query.data;
-  const pair = hw ? { sectionId: hw.sections[0]?.sectionId ?? "", subjectId: hw.subjectId } : null;
-  const base = { organizationId: organizationId ?? "", id, ...(pair ?? { sectionId: "", subjectId: "" }) };
+  const base = {
+    organizationId: organizationId ?? "",
+    id,
+    sectionId: hw?.can.updateSectionId ?? "",
+    subjectId: hw?.subjectId ?? "",
+  };
 
   const refresh = () => {
     void utils.homework.byId.invalidate();
@@ -85,11 +89,15 @@ export function HomeworkDetailScreen() {
   }
 
   const isDraft = hw.status === "draft" || hw.status === "scheduled";
-  const live = hw.status === "published";
-  const canEdit = has("homework:update") && (isDraft || live);
+  const can = hw.can;
+  // A draft whose due time has gone can't be given until it has a new one.
+  const duePassed = isDraft && new Date(hw.dueAt) <= new Date();
+  const edit = () => router.push({ pathname: "/homework/edit", params: { id: hw.id } } as unknown as Href);
   const classes = hw.sections.map((s) => sectionLabel(s.className, s.sectionName)).join(", ");
   const banner: { tone: Tone; text: string } | null =
-    hw.status === "draft"
+    duePassed
+      ? { tone: "caution", text: text.draftLate }
+      : hw.status === "draft"
       ? { tone: "neutral", text: text.draftBanner }
       : hw.status === "scheduled" && hw.publishAt
         ? { tone: "neutral", text: text.scheduledBanner(formatDue(hw.publishAt)) }
@@ -112,13 +120,13 @@ export function HomeworkDetailScreen() {
       onRefresh={() => void query.refetch()}
       refreshing={query.isRefetching}
       footer={
-        isDraft && has("homework:update") ? (
+        can.give ? (
           <View style={styles.footer}>
             {give.isError ? <Notice tone="critical" message={toFriendlyError(give.error).message} /> : null}
             <CapsuleButton
-              title={text.giveNow}
-              icon="check"
-              onPress={() => pair && give.mutate({ ...base })}
+              title={duePassed ? text.newDate : text.giveNow}
+              icon={duePassed ? "calendar" : "check"}
+              onPress={() => (duePassed ? edit() : give.mutate(base))}
               loading={give.isPending}
               disabled={give.isPending}
               testID="hw-give-now"
@@ -185,7 +193,7 @@ export function HomeworkDetailScreen() {
                     </View>
                     <ProgressBar value={progress.value} total={s.total} warn={progress.warn} />
                   </View>
-                  {route && hw.status !== "cancelled" ? (
+                  {route && s.canCheck && hw.status !== "cancelled" ? (
                     <CapsuleButton
                       title={route.label}
                       size="compact"
@@ -209,38 +217,45 @@ export function HomeworkDetailScreen() {
             icon="comments"
             label={text.questions}
             meta={text.questionsCount(hw.commentCount)}
+            tag={hw.newCommentCount ? text.newQuestions(hw.newCommentCount) : undefined}
             onPress={() => router.push({ pathname: "/homework/comments", params: { id: hw.id } } as unknown as Href)}
             testID="hw-comments"
           />
         </>
       ) : null}
 
-      {canEdit || (has("homework:create") && !isDraft && hw.status !== "cancelled") ? (
+      {can.edit || can.moveDue || can.reopen || can.giveAgain || can.close || can.cancel || can.deleteDraft ? (
         <>
           <SectionLabel style={styles.label}>{text.actions}</SectionLabel>
           <Card padless>
-            {canEdit ? <ActionRow icon="edit" label={text.edit} onPress={() => setSheet("edit")} testID="hw-edit" inCard /> : null}
-            {live && has("homework:update") ? (
-              <ActionRow icon="calendar" label={text.moveDue} onPress={() => setSheet("move")} testID="hw-move" inCard divider />
+            {can.edit ? <ActionRow icon="edit" label={text.edit} onPress={edit} testID="hw-edit" inCard /> : null}
+            {can.moveDue || can.reopen ? (
+              <ActionRow
+                icon="calendar"
+                label={can.reopen ? text.reopen : text.moveDue}
+                onPress={() => setSheet("move")}
+                testID="hw-move"
+                inCard
+                divider
+              />
             ) : null}
-            {!isDraft && hw.status !== "cancelled" && has("homework:create") ? (
+            {can.giveAgain ? (
               <ActionRow icon="add" label={text.giveAgain} onPress={() => setSheet("again")} testID="hw-again" inCard divider />
             ) : null}
-            {live && hw.comesBack !== "none" && has("homework:update") ? (
+            {can.close ? (
               <ActionRow icon="lock" label={text.close} onPress={() => setSheet("close")} testID="hw-close" inCard divider />
             ) : null}
-            {(live || hw.status === "closed") && has("homework:update") ? (
+            {can.cancel ? (
               <ActionRow icon="closeCircle" label={text.cancel} tone="critical" onPress={() => setSheet("cancel")} testID="hw-cancel" inCard divider />
             ) : null}
-            {isDraft && has("homework:delete") ? (
+            {can.deleteDraft ? (
               <ActionRow icon="closeCircle" label={text.deleteDraft} tone="critical" onPress={() => setSheet("delete")} testID="hw-delete" inCard divider />
             ) : null}
           </Card>
-          {hw.isLocked && canEdit ? <ThemedText variant="caption" style={styles.lockNote}>{text.lockedNote}</ThemedText> : null}
+          {hw.isLocked && can.edit ? <ThemedText variant="caption" style={styles.lockNote}>{text.lockedNote}</ThemedText> : null}
         </>
       ) : null}
 
-      {sheet === "edit" ? <EditSheet hw={hw} onClose={() => setSheet(null)} onSaved={onDone} /> : null}
       {sheet === "move" ? <MoveDueSheet hw={hw} onClose={() => setSheet(null)} onSaved={onDone} /> : null}
       {sheet === "again" ? <GiveAgainSheet hw={hw} onClose={() => setSheet(null)} onSaved={onDone} /> : null}
       {sheet === "close" ? (
@@ -334,6 +349,7 @@ function ActionRow({
   icon,
   label,
   meta,
+  tag,
   tone,
   onPress,
   testID,
@@ -343,6 +359,8 @@ function ActionRow({
   icon: AppIconName;
   label: string;
   meta?: string;
+  /** Takes the count's place when something there is new. */
+  tag?: string;
   tone?: Tone;
   onPress: () => void;
   testID?: string;
@@ -368,7 +386,7 @@ function ActionRow({
       <ThemedText variant="body" color={fg} style={styles.grow}>
         {label}
       </ThemedText>
-      {meta ? <ThemedText variant="meta">{meta}</ThemedText> : null}
+      {tag ? <NewTag label={tag} /> : meta ? <ThemedText variant="meta">{meta}</ThemedText> : null}
       <AppIcon name="chevronRight" size={18} color={colors.chevron} />
     </Pressable>
   );

@@ -68,7 +68,7 @@ export function useHomeData({ allBranches }: { allBranches: boolean }) {
     { enabled: branchReady && hasPairs, staleTime: 60_000 },
   );
 
-  // The homework home answers for the caller's own teaching; only a teacher asks.
+  // The homework home answers for the caller's own teaching (its default view); only a teacher asks.
   const homework = trpc.homework.home.useQuery(
     { organizationId: orgId, schoolId: branch },
     { enabled: branchReady && can.readHomework && teaches, staleTime: 60_000 },

@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
+import type { Href } from "expo-router";
+import { usePreventRemove } from "expo-router/react-navigation";
 
 import { AppIcon } from "../../components/app-icon";
 import { Avatar } from "../../components/avatar";
@@ -175,6 +177,8 @@ function QuizChild({
     },
   });
   const [marking, setMarking] = useState<string | null>(null);
+  // The phone's own back button returns to the class, like the one on screen.
+  usePreventRemove(true, onBack);
 
   const attempt = attempts.data?.[0] ?? null;
   const byId = new Map((questions.data ?? []).map((q) => [q.id, q]));
@@ -185,6 +189,17 @@ function QuizChild({
       title={row.name}
       meta={attempt ? `${Number(attempt.totalScore)} / ${Number(attempt.maxScore || max)}` : undefined}
       backAccessibilityLabel={copy.common.back}
+      onBack={onBack}
+      action={{
+        label: copy.homework.comments.message,
+        icon: "comments",
+        onPress: () =>
+          router.push({
+            pathname: "/homework/thread",
+            params: { id: homeworkId, studentAssignmentId: row.studentAssignmentId, name: row.name, sectionId: pair.sectionId },
+          } as unknown as Href),
+        testID: "quiz-message",
+      }}
     >
       {attempts.isPending || questions.isPending ? (
         <View style={styles.stack}>

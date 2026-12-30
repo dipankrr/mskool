@@ -5,6 +5,7 @@ import { useActiveContext } from "../../hooks/use-active-context";
 import { copy } from "../../lib/copy";
 import { prepareImage, putToUploadLink } from "../../lib/image-upload";
 import { trpc } from "../../lib/trpc";
+import type { ImageRef } from "@repo/contracts";
 
 export const MAX_PHOTOS = 10;
 
@@ -22,12 +23,22 @@ export type PhotoUpload = {
  * The teacher's photos for a homework (ADR-063): each picked image is shrunk on
  * the phone, given an upload link and PUT straight to the bucket the moment it
  * is picked, so Give never waits on a slow upload it could have started
- * earlier. The save names the uploaded ids; the server links them.
+ * earlier. The save names the uploaded ids; the server links them. `saved` are
+ * the photos a homework already has, when it is being edited.
  */
-export function usePhotoUploads(pair: { sectionId: string; subjectId: string } | null) {
+export function usePhotoUploads(pair: { sectionId: string; subjectId: string } | null, saved: readonly ImageRef[] = []) {
   const { organizationId } = useActiveContext();
   const link = trpc.homework.fileUpload.useMutation();
-  const [photos, setPhotos] = useState<PhotoUpload[]>([]);
+  const [photos, setPhotos] = useState<PhotoUpload[]>(() =>
+    saved.map((f) => ({
+      key: `saved-${f.id}`,
+      uri: f.thumbUrl ?? f.url,
+      width: f.width ?? 0,
+      height: f.height ?? 0,
+      status: "ready",
+      objectId: f.id,
+    })),
+  );
   const counter = useRef(0);
 
   const update = (key: string, patch: Partial<PhotoUpload>) =>
