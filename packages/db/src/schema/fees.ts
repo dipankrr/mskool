@@ -690,6 +690,21 @@ export interface FeePlanSpan {
   skipHeads: string[];
 }
 
+/** One move to another plan, on a fee record. */
+export interface FeePlanMove {
+  fromStructureId: string;
+  toStructureId: string;
+  startsOn: string | null;
+  at: string;
+  by: string | null;
+  /**
+   * Dues in its reach left at the old price for the money (or waiver) on them.
+   * One leaves the list once that is undone and it has the new plan's price.
+   * Missing on moves made before 31 December 2026.
+   */
+  kept?: string[];
+}
+
 /**
  * THE RESOLVED FEE RECORD: one student's billing for one year. It names the
  * structure and the date billing starts from. A school revising a structure in
@@ -746,7 +761,7 @@ export const studentFeeAssignments = pgTable(
     plans: jsonb().$type<FeePlanSpan[]>().notNull().default(sql`'[]'::jsonb`),
     // Each move, for the record: who changed the plan, when, and from which day.
     planMoves: jsonb()
-      .$type<{ fromStructureId: string; toStructureId: string; startsOn: string | null; at: string; by: string | null }[]>()
+      .$type<FeePlanMove[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
 

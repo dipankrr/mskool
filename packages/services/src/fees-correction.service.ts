@@ -622,6 +622,11 @@ export class FeesCorrectionService {
       new Map(staying.map((d) => [keyOf(d), planned.get(keyOf(d))?.amountCents ?? 0n])),
     );
     for (const change of repriced) if (!change.left) await this.savePrice(tx, change, actorId);
+    const atOldPrice = repriced.filter((change) => change.left).map((change) => change.due.id);
+    await tx
+      .update(studentFeeAssignments)
+      .set({ planMoves: record2.planMoves.map((m, i, all) => (i === all.length - 1 ? { ...m, kept: atOldPrice } : m)) })
+      .where(eq(studentFeeAssignments.id, record2.id));
     // Owed again: this record left them behind once, or the old plan asked them
     // only of new students and this one asks everybody.
     const back = staying.filter((d) => d.cancelReason === "moved" || d.cancelReason === "not_new").map((d) => d.id);

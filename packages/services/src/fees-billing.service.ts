@@ -838,22 +838,12 @@ async function serviceStoppedBefore(exec: Executor, due: typeof feeInstallments.
 }
 
 /**
- * A due that was paid or waived when the student changed plan kept its old
- * price. With that money gone, or the waiver undone, it is asked for again, and what they owe is the new plan's
- * price, as if it had been unpaid all along. A closed session is left as it was.
+ * For a move made before moves listed the dues they kept: was this one paid or
+ * waived by the day of the move, and not priced since? Only as good as the day.
  */
-async function priceOfPlanMovedTo(exec: Executor, due: typeof feeInstallments.$inferSelect) {
-  if (toCents(due.paidAmount) !== 0n || toCents(due.discountAmount) !== 0n || !due.studentFeeAssignmentId) return;
-  const [record] = await exec
-    .select({ assignment: studentFeeAssignments, session: academicYears.status })
-    .from(studentFeeAssignments)
-    .innerJoin(academicYears, eq(academicYears.id, studentFeeAssignments.academicYearId))
-    .where(eq(studentFeeAssignments.id, due.studentFeeAssignmentId));
-  const move = record?.assignment.planMoves.at(-1);
-  if (!record || !move || record.session === "closed") return;
-  // Priced since the move already, or first settled after it: that price stands.
-  if (due.priceHistory.some((h) => h.at >= move.at)) return;
-  const movedOn = istDateOf(new Date(move.at));
+async function settledByDayOfMove(exec: Executor, due: typeof feeInstallments.$inferSelect, movedAt: string): Promise<boolean> {
+  if (due.priceHistory.some((h) => h.at >= movedAt)) return false;
+  const movedOn = istDateOf(new Date(movedAt));
   const [paidBefore] = await exec
     .select({ id: feePayments.id })
     .from(paymentAllocations)
@@ -873,7 +863,33 @@ async function priceOfPlanMovedTo(exec: Executor, due: typeof feeInstallments.$i
           ),
         )
         .limit(1);
-  if (!paidBefore && !waivedBefore) return;
+  return Boolean(paidBefore ?? waivedBefore);
+}
+
+/**
+ * A due that was paid or waived when the student changed plan kept its old
+ * price. With that money gone, or the waiver undone, it is asked for again, and what they owe is the new plan's
+ * price, as if it had been unpaid all along. A closed session is left as it was.
+ */
+async function priceOfPlanMovedTo(exec: Executor, due: typeof feeInstallments.$inferSelect) {
+  if (toCents(due.paidAmount) !== 0n || toCents(due.discountAmount) !== 0n || !due.studentFeeAssignmentId) return;
+  const [record] = await exec
+    .select({ assignment: studentFeeAssignments, session: academicYears.status })
+    .from(studentFeeAssignments)
+    .innerJoin(academicYears, eq(academicYears.id, studentFeeAssignments.academicYearId))
+    .where(eq(studentFeeAssignments.id, due.studentFeeAssignmentId));
+  if (!record || record.session === "closed") return;
+  const moves = record.assignment.planMoves;
+  const move = moves.filter((m) => m.kept?.includes(due.id)).at(-1) ?? moves.at(-1);
+  if (!move) return;
+  if (move.kept) {
+    // Unpaid at the move, or unpaid again since: the price it has stands.
+    if (!move.kept.includes(due.id)) return;
+    await exec
+      .update(studentFeeAssignments)
+      .set({ planMoves: moves.map((m) => (m.kept ? { ...m, kept: m.kept.filter((id) => id !== due.id) } : m)) })
+      .where(eq(studentFeeAssignments.id, record.assignment.id));
+  } else if (!(await settledByDayOfMove(exec, due, move.at))) return;
   const planned = (await feesBillingService.plansFor(exec, [record.assignment], { ignoreAway: true }))
     .get(record.assignment.id)
     ?.find((d) => d.feeHeadId === due.feeHeadId && d.periodKey === due.periodKey);
@@ -962,6 +978,8 @@ export async function cancelReopenedForTimeAway(
     }
     const paidCents = toCents(due.paidAmount);
     if (paidCents === 0n) {
+      // First, so it is at the right price if they come back.
+      await priceOfPlanMovedTo(exec, due);
       await exec
         .update(feeInstallments)
         .set({ paymentStatus: "cancelled", cancelReason: reason, cancelledAt: new Date() })

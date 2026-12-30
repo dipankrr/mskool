@@ -327,6 +327,54 @@ describe("moving a student to another plan", () => {
     await clean(k.id);
   });
 
+  const undo = async (studentId: string, key: string, amount = "2000.00") => {
+    const p = await pay(studentId, key, amount);
+    await feesCollectionService.reversePayment(w.scope, { paymentId: p.id, reason: "undo" }, w.adminId);
+  };
+
+  it("a payment made and undone after the move leaves the price alone, whatever the plan costs by then", async () => {
+    on("2026-07-05");
+    const t = await two("MU1", [{}], [{ amount: "2000.00" }]);
+    const k = await enrol("SameDay", t.c, t.s1);
+    await bill(k);
+    await move(k.id, t.p2, null);
+    await price(t.p2, "2500.00");
+    await undo(k.id, "2026-04"); // on the day of the move
+    expect((await show(k.id))[0]).toBe("2026-04 2000/0 unpaid");
+    await clean(k.id);
+  });
+
+  it("a month paid at the move takes the new price once, when that payment is undone, and keeps it", async () => {
+    on("2026-07-05");
+    const t = await two("MU2", [{}], [{ amount: "2000.00" }]);
+    const k = await enrol("Bounced", t.c, t.s1);
+    await bill(k);
+    const p = await pay(k.id, "2026-04", "1000.00");
+    await move(k.id, t.p2, null);
+    expect((await show(k.id))[0]).toBe("2026-04 1000/1000 paid");
+    on("2026-07-20");
+    await feesCollectionService.reversePayment(w.scope, { paymentId: p.id, reason: "undo" }, w.adminId);
+    expect((await show(k.id))[0]).toBe("2026-04 2000/0 unpaid");
+    await price(t.p2, "2500.00");
+    await undo(k.id, "2026-04");
+    expect((await show(k.id))[0]).toBe("2026-04 2000/0 unpaid");
+    await clean(k.id);
+  });
+
+  it("paid and undone before the move, at a price both plans share: undoing a later payment doesn't change it", async () => {
+    on("2026-07-05");
+    const t = await two("MU3", [{ amount: "2000.00" }], [{ amount: "2000.00" }]);
+    const k = await enrol("Before", t.c, t.s1);
+    await bill(k);
+    await undo(k.id, "2026-04");
+    await move(k.id, t.p2, null);
+    await price(t.p2, "2500.00");
+    on("2026-08-20");
+    await undo(k.id, "2026-04");
+    expect((await show(k.id))[0]).toBe("2026-04 2000/0 unpaid");
+    await clean(k.id);
+  });
+
   it("a fee the new plan doesn't have stops; one it adds starts; moving back brings the first one back once", async () => {
     on("2026-07-01");
     const lab = await head("Lab");

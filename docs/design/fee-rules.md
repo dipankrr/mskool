@@ -546,7 +546,10 @@ adds back-dated payments and one month's price or date changed by hand. It found
 - **Service stopped with part of a later month paid**: the rest was still asked for. It is written off,
   and owed again if the service is started again.
 - **Paid or waived, moved to another plan, then the cheque bounced (or it was refunded, or the waiver
-  undone)**: it came back at the old plan's price. It is the new plan's, as for any unpaid month.
+  undone)**: it came back at the old plan's price. It is the new plan's, as for any unpaid month. That
+  happens once: the move lists the dues it left at the old price (`kept`), and one leaves the list when it
+  takes the new price. Before 2026-12-31 this went by the day of the payment, so a payment made and undone
+  after the move could bring in a price the plan was given since (random schools 1230033 and 1260023).
 
 It also showed that a percentage on "All fees" did not reach a fee added to the plan later. The owner
 decided it should (R6).
