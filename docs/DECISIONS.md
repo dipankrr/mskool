@@ -5456,7 +5456,7 @@ Messages were sent one per homework at any hour, and a homework due at 8 am told
 **Consequences.** Migrations 0103 and 0104. A message is always a save's last step, alone: a failed send
 rolls back to its savepoint, and would undo anything sent beside it.
 
-## ADR-130 - Students, classes and setup hold up under misuse
+## ADR-131 - Students, classes and setup hold up under misuse
 
 **Status:** accepted on this branch; awaiting the owner's merge
 

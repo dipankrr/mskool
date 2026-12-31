@@ -1,6 +1,6 @@
 /**
  * STUDENTS, CLASSES, SESSIONS, TEACHERS AND PARENTS: every way of breaking them
- * found on 2027-01-01 (ADR-130), through the real router as the school's owner,
+ * found on 2027-01-01 (ADR-131), through the real router as the school's owner,
  * in a throwaway organisation.
  */
 import { DEFAULT_ROLE_PERMISSIONS, insertScopeNode, ROLE_TYPES } from "@repo/authz";
