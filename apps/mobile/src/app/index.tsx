@@ -5,8 +5,9 @@ import { Redirect } from "expo-router";
 import { Alert } from "../lib/alert";
 import { discardDeadSession, logout } from "../lib/auth";
 import { copy } from "../lib/copy";
-import { thrownMessage, toFriendlyError } from "../lib/errors";
+import { lostMessage, thrownMessage, toFriendlyError } from "../lib/errors";
 import { useMe } from "../hooks/use-me";
+import { useConnection } from "../lib/connection";
 import { BootScreen } from "../screens/shell/boot-screen";
 
 /**
@@ -29,6 +30,7 @@ export default function Index() {
     error,
     refetch,
   } = useMe();
+  const connectionNow = useConnection();
 
   // A stored session the server no longer accepts (expired, revoked, account
   // removed) is not a connection problem: Retry can never succeed. Drop it
@@ -39,7 +41,7 @@ export default function Index() {
   }, [deadSession]);
 
   if (sessionPending || (session && !isFetched)) {
-    return null; // splash gate in _layout covers this
+    return null; // the waiting screen in _layout covers this, and says when nobody answers
   }
   if (!session) {
     return <Redirect href="/login" />;
@@ -51,8 +53,9 @@ export default function Index() {
     return null;
   }
   if (isError && !me) {
+    const lost = toFriendlyError(error).kind === "network";
     return (
-      <BootScreen error={thrownMessage(error)} retrying={isFetching} onRetry={() => void refetch()} />
+      <BootScreen error={lost ? lostMessage(connectionNow) : thrownMessage(error)} retrying={isFetching} onRetry={() => void refetch()} />
     );
   }
   if (mustChangePassword) {

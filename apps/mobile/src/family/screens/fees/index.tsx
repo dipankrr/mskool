@@ -1,6 +1,7 @@
 import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
+import { useConnection } from "../../../lib/connection";
 import { todayIso } from "../../../lib/format";
 import { trpc } from "../../../lib/trpc";
 import { childClass, useFamilyChild } from "../../child-context";
@@ -32,6 +33,7 @@ function ChildFees({ child, family, onChild }: { child: FamilyChild; family: Fam
   const { studentId } = child;
   const today = todayIso();
 
+  const connected = useConnection() === "ok";
   const summary = trpc.portalFees.summary.useQuery({ studentId });
   const data = summary.data;
   const others = family.filter((c) => c.studentId !== studentId);
@@ -65,7 +67,7 @@ function ChildFees({ child, family, onChild }: { child: FamilyChild; family: Fam
         print: (paymentId) => void receipt.print({ kind: "receipt", studentId, paymentId }),
       }}
       notice={
-        summary.isError ? (
+        !connected || summary.isError ? (
           <FText variant="skyNoteStrong" tint={sky.white} align="center" style={styles.offline}>
             {tc("offline")}
           </FText>

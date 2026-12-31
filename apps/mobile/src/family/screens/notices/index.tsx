@@ -6,6 +6,7 @@ import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useReducedMotion } from "react-native-reanimated";
 
+import { useConnection } from "../../../lib/connection";
 import { trpc } from "../../../lib/trpc";
 import { useFamilyChild } from "../../child-context";
 import { useFormat } from "../../i18n/format";
@@ -49,6 +50,7 @@ function NoticeBoard({ studentId, who, childError }: { studentId: string; who: W
   const [tag, setTag] = useState<NoticeTag | null>(null);
   const [pulled, setPulled] = useState(false);
 
+  const connected = useConnection() === "ok";
   const list = useInfiniteQuery({
     queryKey: [...NOTICES_KEY, studentId, tag],
     initialPageParam: 1,
@@ -120,7 +122,7 @@ function NoticeBoard({ studentId, who, childError }: { studentId: string; who: W
         top={
           <View style={styles.top}>
             <FSkyHead testID="notices-back" title={t("title")} onBack={() => backTo("/family/home")} end={who ? <WhoseNotices who={who} /> : null} />
-            {list.isRefetchError ? <Offline /> : null}
+            {!connected || list.isRefetchError ? <Offline /> : null}
             {tags.length > 1 ? <TagChoice tags={tags} tag={tag} onTag={setTag} /> : null}
           </View>
         }

@@ -20,6 +20,13 @@ const common = {
 export const copy = {
   common,
   /** The waiting screen at launch, before we know who is signed in. */
+  /** The strip along the bottom of the app while mskool can't be reached. */
+  connection: {
+    offline: "No internet",
+    server: "Can't reach mskool. Trying again…",
+    back: "Back online",
+    tryNow: "Try now",
+  },
   boot: {
     connecting: "Connecting to your school…",
     slow: "This is taking longer than usual.",
@@ -39,7 +46,12 @@ export const copy = {
     notFound: "This record is no longer available. It may have been closed or moved.",
     invalid: "Some details need fixing. Check the highlighted fields and try again.",
     conflict: "That conflicts with something already saved. Check the details and try again.",
-    network: "Couldn't reach the server. Check your connection and try again.",
+    network: "Couldn't reach mskool. Try again in a moment.",
+    offline: "You're offline. Connect to the internet and try again.",
+    serverDown: "mskool isn't answering right now. Your internet is fine. Try again in a few minutes.",
+    /** On a screen with nothing to show: it loads by itself once we're back. */
+    offlineLoad: "You're offline. This will open by itself when you're back online.",
+    serverDownLoad: "mskool isn't answering right now. This will open by itself when it's back.",
     server: "Something went wrong on our side. Please try again.",
     tooMany: "Too many attempts. Wait a moment and try again.",
     unknown: "Something went wrong. Please try again.",
@@ -72,7 +84,7 @@ export const copy = {
     passwordChangedTitle: "Password changed",
     passwordChangedBody: "Use your new password the next time you sign in.",
     signOutAction: "Sign out",
-    signOutFailed: "Couldn't sign out. Check your connection and try again.",
+    signOutFailed: "Couldn't sign out. Try again.",
   },
   session: {
     loading: "Checking your session…",

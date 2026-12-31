@@ -11,6 +11,9 @@ import { wireQueryLifecycle } from "../lib/query";
 import { ActiveContextProvider, useActiveContext } from "../hooks/use-active-context";
 import { useSessionBoundary } from "../hooks/use-session-boundary";
 import { useMe } from "../hooks/use-me";
+import { ConnectionFrame } from "../components/connection-strip";
+import { connection, useConnection } from "../lib/connection";
+import { lostMessage } from "../lib/errors";
 import { usePush } from "../hooks/use-push";
 import { colors } from "../theme/brand-admin";
 import { BootScreen } from "../screens/shell/boot-screen";
@@ -52,6 +55,7 @@ function Shell() {
   const {
     session,
     sessionPending,
+    sessionUnknown,
     isFetched,
     isStaff,
     isFamily,
@@ -60,6 +64,7 @@ function Shell() {
     refetchSession,
   } = useMe();
   const pathname = usePathname();
+  const connectionNow = useConnection();
   const utils = trpc.useUtils();
 
   useSessionBoundary(clear);
@@ -71,6 +76,15 @@ function Shell() {
   });
 
   useEffect(() => wireQueryLifecycle(), []);
+
+  // Everything else reads itself again on reconnect; the session is not a query.
+  useEffect(() => {
+    if (!sessionUnknown) return;
+    connection.noteLost();
+    return connection.subscribe(() => {
+      if (connection.get() === "ok") void refetchSession();
+    });
+  }, [sessionUnknown, refetchSession]);
 
   // Crash reports carry the account id (never name or phone), cleared on sign-out.
   const userId = session?.user.id ?? null;
@@ -119,14 +133,20 @@ function Shell() {
       {/* The design is light-only this slice; dark content on the light canvas
           (no UIUserInterfaceStyle flip until dark mode is designed). */}
       <StatusBar style="dark" />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: colors.canvas },
-        }}
-      />
-      {opened ? null : (
-        <BootScreen onRetry={() => void (session ? refetch() : refetchSession())} />
+      {/* The waiting screen says it itself. */}
+      <ConnectionFrame quiet={!opened || pathname === "/"}>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: colors.canvas },
+          }}
+        />
+      </ConnectionFrame>
+      {opened && !(sessionUnknown && pathname === "/") ? null : (
+        <BootScreen
+          error={sessionUnknown ? lostMessage(connectionNow) : undefined}
+          onRetry={() => void (session ? refetch() : refetchSession())}
+        />
       )}
     </>
   );

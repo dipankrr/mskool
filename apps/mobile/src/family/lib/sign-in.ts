@@ -1,4 +1,5 @@
 import { env } from "../../env";
+import { isApiReply, watched } from "../../lib/connection";
 import { withTimeout } from "../../lib/with-timeout";
 
 /**
@@ -35,12 +36,14 @@ export const MIN_PASSWORD = 8;
 export type JoinFailure = "mismatch" | "tooMany" | "network" | "password";
 
 async function post(path: string, body: unknown, signal: AbortSignal) {
-  return fetch(`${env.EXPO_PUBLIC_API_URL}/api${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    signal,
-  });
+  return watched(
+    fetch(`${env.EXPO_PUBLIC_API_URL}/api${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  );
 }
 
 /**
@@ -51,6 +54,7 @@ export async function accountStatus(phone: string): Promise<SecondStep | "tooMan
   try {
     const res = await withTimeout((signal) => post("/portal/account-status", { phone }, signal));
     if (res.status === 429) return "tooMany";
+    if (!isApiReply(res) || res.status >= 500) return "network";
     const body = (await res.json().catch(() => ({}))) as { state?: string };
     return body.state === "password" ? "password" : "code";
   } catch {
@@ -68,6 +72,7 @@ export async function join(input: {
     const res = await withTimeout((signal) => post("/portal/join", input, signal));
     if (res.ok) return { ok: true };
     if (res.status === 429) return { ok: false, reason: "tooMany" };
+    if (!isApiReply(res) || res.status >= 500) return { ok: false, reason: "network" };
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     // The server's only other refusal is the password length rule.
     if (body.error && /characters/.test(body.error)) return { ok: false, reason: "password" };

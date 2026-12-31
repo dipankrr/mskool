@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 
+import { useConnection } from "../../../lib/connection";
 import { ALONE, trpc } from "../../../lib/trpc";
 import { monthKeyOf, shiftMonth } from "../../lib/attendance";
 import { addDays, isoOf } from "../../lib/home";
@@ -26,6 +27,7 @@ export function useHome(studentId: string) {
   // The next school day can be in next month (the 30th, a Sunday, a holiday).
   const crossesMonth = monthKeyOf(addDays(today, 10)) !== month;
 
+  const connected = useConnection() === "ok";
   const homework = trpc.portalHomework.list.useQuery({ studentId, filter: "all" }, { enabled });
   const session = trpc.portalAttendance.session.useQuery({ studentId }, { enabled });
   const following = trpc.portalAttendance.month.useQuery({ studentId, month: shiftMonth(month, 1) }, { enabled: enabled && crossesMonth, retry: false });
@@ -82,7 +84,7 @@ export function useHome(studentId: string) {
       !(examNext && sheetB.isPending),
     failed: homework.isError && homework.data === undefined,
     error: homework.error,
-    offline: reads.some((q) => q.isError && q.data !== undefined),
+    offline: !connected || reads.some((q) => q.isError && q.data !== undefined),
     /** Only after a pull: opening on the kept Home updates it quietly. */
     refreshing: pulled,
     refetch: () => {

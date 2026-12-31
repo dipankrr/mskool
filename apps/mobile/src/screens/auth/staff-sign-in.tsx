@@ -17,6 +17,7 @@ import { ThemedText } from "../../components/themed-text";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, radius, spacing } from "../../theme/tokens";
 import { formatPhone, phoneDigits } from "../../family/lib/sign-in";
+import { notAsked } from "../../lib/auth";
 import {
   joinWithCode,
   STAFF_MIN_PASSWORD,
@@ -56,7 +57,7 @@ const COPY = {
   badCode:
     "That code doesn't match this phone number, or it has expired. Ask your school office for a new code.",
   tooMany: "Too many tries. Wait a while, then try again.",
-  network: "Couldn't reach the school. Check your connection and try again.",
+  network: "Couldn't reach mskool. Try again in a moment.",
   passwordRule: `Use at least ${STAFF_MIN_PASSWORD} characters.`,
 } as const;
 
@@ -129,7 +130,7 @@ export function StaffSignIn({
     try {
       const result = await staffLogin(digits, password);
       if (result.error) {
-        setError(COPY.wrongPassword);
+        setError(notAsked(result.error) ? COPY.network : result.error.status === 429 ? COPY.tooMany : COPY.wrongPassword);
         return;
       }
       await onSignedIn(false);

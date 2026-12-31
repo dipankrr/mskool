@@ -20,11 +20,16 @@ export function useMe() {
   const {
     data: session,
     isPending,
+    error: sessionError,
     refetch: refetchSession,
   } = authClient.useSession();
   // A phone holding no sign-in has nothing to ask the server about, so it goes
   // to the sign-in screen without waiting for the answer.
-  const sessionPending = isPending && mayHaveSession();
+  const mayBeIn = mayHaveSession();
+  // The question failed (no internet, server down): that is not "signed out".
+  // Only the server's own answer sends anyone to the sign-in screen.
+  const sessionUnknown = !session && !isPending && mayBeIn && Boolean(sessionError) && sessionError?.status !== 401;
+  const sessionPending = (isPending && mayBeIn) || sessionUnknown;
   const query = trpc.me.get.useQuery(undefined, {
     staleTime: 60_000,
     enabled: !!session,
@@ -36,6 +41,8 @@ export function useMe() {
     ...query,
     session,
     sessionPending,
+    /** Nobody could say who is signed in. Asked again when the connection is back. */
+    sessionUnknown,
     /**
      * Force a server-truth session refresh. The sign-in cookie hook only
      * *notifies* the session atom (an async background refetch), so callers

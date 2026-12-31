@@ -2,6 +2,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
+import { useConnection } from "../../../lib/connection";
 import { todayIso } from "../../../lib/format";
 import { trpc } from "../../../lib/trpc";
 import { useFamilyChild } from "../../child-context";
@@ -39,6 +40,7 @@ export function Exams({ examId, onBack, space = 0 }: { examId?: string; onBack?:
   const studentId = child?.studentId ?? "";
   const enabled = studentId.length > 0;
 
+  const connected = useConnection() === "ok";
   const list = trpc.portalExam.schedule.list.useQuery({ studentId }, { enabled });
   const results = trpc.portalExam.results.session.useQuery({ studentId }, { enabled });
   const { seen, ready, markSeen } = useSeenResults(studentId);
@@ -108,7 +110,7 @@ export function Exams({ examId, onBack, space = 0 }: { examId?: string; onBack?:
 
   const { student, academicYear } = loaded.session;
   const keep = (next: Partial<Picked>) => setPicked({ studentId, key: entry.key, tab, ...next });
-  const offline = failed || (sheet.isError && sheet.data !== undefined);
+  const offline = !connected || failed || (sheet.isError && sheet.data !== undefined);
 
   return (
     <ExamsView

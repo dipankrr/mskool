@@ -12,6 +12,8 @@ import {
   toFriendlyError,
 } from "./errors";
 
+import { connection } from "./connection";
+
 type FakeErrorInit = {
   message?: string;
   data?: { code: string };
@@ -212,9 +214,9 @@ describe("thrownMessage", () => {
 
   it("maps technical and non-Error throws to the network copy", () => {
     expect(thrownMessage(new Error("Network request failed"))).toContain(
-      "Couldn't reach the server",
+      "Couldn't reach mskool",
     );
-    expect(thrownMessage(undefined)).toContain("Couldn't reach the server");
+    expect(thrownMessage(undefined)).toContain("Couldn't reach mskool");
   });
 });
 
@@ -227,5 +229,32 @@ describe("isLostReply", () => {
     expect(isLostReply(TRPCClientError.from(new TypeError("Network request failed")))).toBe(true);
     expect(isLostReply(refused)).toBe(false);
     expect(isConflict(refused)).toBe(true);
+  });
+});
+
+describe("a lost connection", () => {
+  const lost = (status?: number, message = "Network request failed") =>
+    Object.assign(trpcError({ message }) as object, { meta: status ? { response: { status } } : undefined });
+
+  it("knows a dead host's error page at once, and never shows its text", () => {
+    const page = lost(503, "JSON Parse error: Unexpected character: <");
+    expect(toFriendlyError(page)).toMatchObject({ kind: "network", retryable: true });
+    expect(toFriendlyError(page).message).toMatch(/isn't answering/);
+    expect(thrownMessage(page)).toMatch(/isn't answering/);
+  });
+
+  it("passes the rate limiter on as too many tries, not a lost connection", () => {
+    expect(toFriendlyError(lost(429)).message).toMatch(/Too many/);
+  });
+
+  it("says whose side it is on once that is known", async () => {
+    expect(toFriendlyError(lost()).message).toMatch(/Couldn't reach/);
+    connection.setProbe(async () => false);
+    connection.setLink(false, false);
+    connection.noteLost();
+    expect(toFriendlyError(lost()).message).toMatch(/You're offline/);
+    connection.setLink(true, true);
+    connection.noteReply();
+    expect(toFriendlyError(lost()).message).toMatch(/Couldn't reach/);
   });
 });

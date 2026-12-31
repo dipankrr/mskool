@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
 
+import { useConnection } from "../../../lib/connection";
 import { trpc } from "../../../lib/trpc";
 import { useFamilyChild } from "../../child-context";
 import { nextOpen, sendsNothing, withReady } from "../../lib/homework";
@@ -31,6 +32,7 @@ export function FamilyHomeworkDetail() {
   // Opening it clears its "new" mark on the list.
   const viewed = trpc.portalHomework.markViewed.useMutation({ onSuccess: () => void utils.portalHomework.list.invalidate() });
   const seen = useRef<string | null>(null);
+  const connected = useConnection() === "ok";
   const { data } = detail;
 
   useEffect(() => {
@@ -72,7 +74,7 @@ export function FamilyHomeworkDetail() {
       key={data.studentAssignmentId}
       data={data}
       input={input}
-      stale={detail.isError}
+      stale={detail.isError || !connected}
       onRefresh={() => void detail.refetch()}
       refreshing={detail.isRefetching}
     />

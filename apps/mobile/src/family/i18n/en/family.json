@@ -58,7 +58,7 @@
     "codeLabel": "6-digit code",
     "invalid": "The code is 6 digits.",
     "mismatch": "That code is wrong or has expired. The school can give a new one.",
-    "network": "Couldn't reach the school. Check the connection and try again.",
+    "network": "Couldn't reach mskool. Try again in a moment.",
     "action": "Add child",
     "doneTitle": "Added",
     "added_one": "{{count}} child is in the app now.",

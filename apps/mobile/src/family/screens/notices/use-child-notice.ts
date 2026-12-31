@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 
+import { useConnection } from "../../../lib/connection";
 import { toFriendlyError } from "../../../lib/errors";
 import { trpc } from "../../../lib/trpc";
 import { useFamilyChild } from "../../child-context";
@@ -15,6 +16,7 @@ export function useChildNotice(noticeId: string) {
   const { child, children, select, query } = useFamilyChild();
   const studentId = child?.studentId ?? "";
   // Fresh on every open: it may have been changed, answered or taken back.
+  const connected = useConnection() === "ok";
   const own = trpc.portalNotice.get.useQuery({ studentId, noticeId }, { enabled: studentId.length > 0 && noticeId.length > 0, staleTime: 0 });
   const missing = isGone(own.error);
   // Seen for this child a moment ago: it was taken back, and is nobody else's.
@@ -35,7 +37,7 @@ export function useChildNotice(noticeId: string) {
     gone: missing && !looking,
     /** Nothing to show and nothing more to wait for. */
     failed: !own.data && !missing && own.isError ? own.error : !child && query.isError ? query.error : null,
-    stale: Boolean(own.data) && own.isError,
+    stale: Boolean(own.data) && (own.isError || !connected),
     refreshing: own.isRefetching,
     refetch: () => void (child ? own.refetch() : query.refetch()),
   };

@@ -7,10 +7,12 @@
   "done": "Done",
   "loading": "Loading…",
   "empty": "Nothing here yet",
-  "offline": "You're offline. Showing your last update.",
+  "offline": "Showing your last update.",
   "error": {
     "title": "Couldn't load this",
-    "body": "Check your connection and try again."
+    "body": "Check your connection and try again.",
+    "offline": "You're offline. It opens by itself when you're back online.",
+    "server": "mskool isn't answering right now. It opens by itself when it's back."
   },
   "gone": {
     "title": "This isn't here any more",

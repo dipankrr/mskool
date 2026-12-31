@@ -7,9 +7,9 @@ import { Card } from "../../components/card";
 import { ScreenFrame } from "../../components/screen-frame";
 import { ThemedText } from "../../components/themed-text";
 import { Alert } from "../../lib/alert";
-import { authClient, changePassword } from "../../lib/auth";
+import { authClient, changePassword, notAsked } from "../../lib/auth";
 import { copy } from "../../lib/copy";
-import { looksTechnical } from "../../lib/errors";
+import { looksTechnical, lostMessage } from "../../lib/errors";
 import { trpc } from "../../lib/trpc";
 import { useMe } from "../../hooks/use-me";
 import { colors } from "../../theme/brand-admin";
@@ -81,8 +81,9 @@ export default function ChangePasswordScreen() {
     try {
       const result = await changePassword(currentPassword, newPassword);
       if (result.error) {
-        const message =
-          result.error.message && WRONG_CURRENT.test(result.error.message)
+        const message = notAsked(result.error)
+          ? lostMessage()
+          : result.error.message && WRONG_CURRENT.test(result.error.message)
             ? copy.auth.currentPasswordMismatch
             : result.error.message && !looksTechnical(result.error.message)
               ? result.error.message

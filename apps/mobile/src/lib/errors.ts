@@ -1,6 +1,8 @@
 import { isTRPCClientError } from "@trpc/client";
 import type { AppRouter } from "@repo/trpc";
 
+import { connection } from "./connection";
+import type { ConnectionStatus } from "./connection";
 import { copy } from "./copy";
 
 /**
@@ -47,6 +49,35 @@ export function isConflict(cause: unknown): boolean {
  */
 export function isLostReply(cause: unknown): boolean {
   return isTRPCClientError<AppRouter>(cause) && !cause.data;
+}
+
+/**
+ * Why no answer came, as far as we know now. A host whose app is down sends
+ * its own error page, so that one is known at once.
+ */
+function lostWhy(cause: { meta?: { response?: unknown } | null }): ConnectionStatus {
+  const now = connection.get();
+  if (now !== "ok") return now;
+  return statusOf(cause) >= 500 ? "server" : "ok";
+}
+
+function statusOf(cause: { meta?: { response?: unknown } | null }): number {
+  return (cause.meta?.response as { status?: number } | undefined)?.status ?? 0;
+}
+
+const LOST_WORDS = {
+  ok: copy.errors.network,
+  offline: copy.errors.offline,
+  server: copy.errors.serverDown,
+} as const;
+
+/**
+ * For a request outside tRPC (sign-in, the session) that got no answer. While
+ * drawing, pass `useConnection()`: the compiler keeps the result of a call
+ * whose arguments don't change.
+ */
+export function lostMessage(status: ConnectionStatus = connection.get()): string {
+  return LOST_WORDS[status];
 }
 
 export function looksTechnical(message: string): boolean {
@@ -109,9 +140,13 @@ export function toFriendlyError(cause: unknown): FriendlyError {
   }
 
   if (!cause.data) {
+    // The rate limiter answers before tRPC does, in its own shape.
+    if (statusOf(cause) === 429) {
+      return { kind: "invalid", message: copy.errors.tooMany, retryable: true, requiresSignIn: false };
+    }
     return {
       kind: "network",
-      message: copy.errors.network,
+      message: LOST_WORDS[lostWhy(cause)],
       retryable: true,
       requiresSignIn: false,
     };
@@ -193,10 +228,13 @@ export function errorMessage(cause: unknown): string {
  * Message for a thrown (not tRPC-shaped) error — the auth transport path
  * (sign-in / sign-out). A human Error message passes through (the rule the
  * login screen used inline); anything else becomes the network copy, the
- * dominant cause of a thrown auth call on native (2026-10-17 walk).
+ * dominant cause of a thrown auth call on native (2026-10-17 walk). A tRPC
+ * error goes through the mapper: a dead host's error page reaches us as
+ * "JSON Parse error", which is nobody's business.
  */
 export function thrownMessage(cause: unknown): string {
+  if (isTRPCClientError<AppRouter>(cause)) return errorMessage(cause);
   return cause instanceof Error && !looksTechnical(cause.message)
     ? cause.message
-    : copy.errors.network;
+    : lostMessage();
 }

@@ -117,7 +117,7 @@ export const timetableCopy = {
   undo: "Undo",
   undoChange: "Undo this change",
   saving: "Saving",
-  offline: "No internet. Your changes are kept here and saved when it's back.",
+  offline: "No connection. Your changes are kept here and saved when it's back.",
   conflict: "Someone else changed the timetable. Yours stopped saving.",
   refused: "That change couldn't be saved.",
   reload: "Load the latest",

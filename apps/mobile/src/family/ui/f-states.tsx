@@ -3,12 +3,20 @@ import type { StyleProp, ViewStyle } from "react-native";
 import { useTranslation } from "react-i18next";
 
 import { AppIcon } from "../../components/app-icon";
+import { useConnection } from "../../lib/connection";
 import { toFriendlyError } from "../../lib/errors";
 import { Enter } from "../motion";
 import { useFamilyTheme } from "../theme";
 import { FButton } from "./f-button";
 import { FMascot } from "./f-mascot";
 import { FText } from "./f-text";
+
+/** What to say under a failed load: a lost connection comes back by itself, so it says that. */
+export function useFailedBody(): string {
+  const { t } = useTranslation();
+  const status = useConnection();
+  return status === "ok" ? t("error.body") : t(status === "offline" ? "error.offline" : "error.server");
+}
 
 /** Nothing to show yet: Bookie, a title, a friendly line, maybe an action. */
 export function FEmptyState({
@@ -75,6 +83,7 @@ export function FErrorState({
   const { t } = useTranslation();
   const { components } = useFamilyTheme();
   const k = components.state;
+  const failedBody = useFailedBody();
   if (cause !== undefined && toFriendlyError(cause).kind === "notFound") {
     return (
       <FEmptyState
@@ -95,7 +104,7 @@ export function FErrorState({
           {title ?? t("error.title")}
         </FText>
         <FText variant="body" color="muted" align="center">
-          {body ?? t("error.body")}
+          {body ?? failedBody}
         </FText>
         {onRetry ? (
           <FButton label={t("retry")} onPress={onRetry} variant="primary" size="md" style={styles.action} />

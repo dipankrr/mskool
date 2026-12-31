@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { router } from "expo-router";
 import { useTranslation } from "react-i18next";
 
+import { useConnection } from "../../../lib/connection";
 import { trpc } from "../../../lib/trpc";
 import { useFamilyChild } from "../../child-context";
 import { withReady } from "../../lib/homework";
@@ -22,6 +23,7 @@ export function FamilyHomework() {
   const { child, children } = useFamilyChild();
   const studentId = child?.studentId ?? "";
   const enabled = studentId.length > 0;
+  const connected = useConnection() === "ok";
   const list = trpc.portalHomework.list.useQuery({ studentId, filter: "all" }, { enabled });
   // Only for naming holidays; the page never waits for it. The Attendance tab shares the read.
   const calendar = trpc.portalAttendance.session.useQuery({ studentId }, { enabled });
@@ -65,7 +67,7 @@ export function FamilyHomework() {
       now={now}
       closed={closed}
       label={children.length > 1 ? (child?.firstName ?? null) : null}
-      notice={list.isError ? <Offline /> : null}
+      notice={!connected || list.isError ? <Offline /> : null}
       onOpen={(item) => router.push({ pathname: "/family/homework/[id]", params: { id: item.studentAssignmentId } })}
       onRefresh={() => void list.refetch()}
       refreshing={list.isRefetching}

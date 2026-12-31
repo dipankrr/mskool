@@ -11,6 +11,7 @@ import type { HTTPBatchLinkOptions } from "@trpc/client";
 import type { AppRouter } from "@repo/trpc";
 
 import { authClient, isWeb } from "./auth";
+import { watched } from "./connection";
 import { queryClient } from "./query";
 import { withDeadline, API_MUTATION_TIMEOUT_MS } from "./with-timeout";
 import { env } from "../env";
@@ -50,9 +51,11 @@ const transport = {
       options?.signal,
       options?.method === "POST" ? API_MUTATION_TIMEOUT_MS : undefined,
     );
-    return fetch(url, { ...options, credentials: isWeb ? "include" : "omit", signal }).finally(
-      release,
-    );
+    // A request the screen itself gave up on says nothing about the connection.
+    return watched(
+      fetch(url, { ...options, credentials: isWeb ? "include" : "omit", signal }),
+      () => options?.signal?.aborted === true,
+    ).finally(release);
   },
 } satisfies HTTPBatchLinkOptions<AppRouter["_def"]["_config"]["$types"]>;
 

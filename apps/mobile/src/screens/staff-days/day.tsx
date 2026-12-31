@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
-import { onlineManager } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 
 import { AppIcon } from "../../components/app-icon";
 import { EmptyState } from "../../components/empty-state";
 import { ErrorCard } from "../../components/error-card";
+import { useConnection } from "../../lib/connection";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
@@ -103,6 +103,7 @@ function DayBody({ data, info, frame, go, say }: { data: Day; info: ReadyInfo; f
   const saveDay = trpc.staffAttendance.saveDay.useMutation();
   const approve = trpc.staffAttendance.checkIns.approve.useMutation();
   const { pending, error, setError, save, refresh } = useSave();
+  const connectionNow = useConnection();
   const { edits, setEdits, loaded } = useKeptEdits(scope.schoolId, data.date);
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
@@ -195,7 +196,7 @@ function DayBody({ data, info, frame, go, say }: { data: Day; info: ReadyInfo; f
   const toCheck = (list: readonly DayPerson[]) => (
     <ToCheck people={list} dayOffChoice={info.settings.dayOffChoice} approving={pending} onApprove={(ids) => void approveAll(ids)} onRefuse={setRefusing} />
   );
-  const offline = error !== null && !onlineManager.isOnline();
+  const offline = error !== null && connectionNow !== "ok";
   const problem = offline ? <Strip tone="caution" icon="offline" title={t.kept} text={t.keptSub} /> : <Refusal text={error} />;
 
   /** People who came in on their day off, and what they get for it (A7). */

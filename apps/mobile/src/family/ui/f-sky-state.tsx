@@ -6,6 +6,7 @@ import { useFamilyTheme } from "../theme";
 import { FBox } from "./f-box";
 import { FMascot } from "./f-mascot";
 import { FSkyButton } from "./f-sky-button";
+import { useFailedBody } from "./f-states";
 import { FText } from "./f-text";
 
 /** A card with nothing in it yet: Bookie, a short title, one plain line, maybe a button. */
@@ -44,10 +45,11 @@ export function FSkyEmpty({
 /** A load failed with nothing saved: Try again, or a calm line when the thing is gone. */
 export function FSkyError({ cause, onRetry, testID }: { cause?: unknown; onRetry: () => void; testID?: string }) {
   const { t } = useTranslation();
+  const failedBody = useFailedBody();
   if (cause !== undefined && toFriendlyError(cause).kind === "notFound") {
     return <FSkyEmpty testID={testID} title={t("gone.title")} body={t("gone.body")} />;
   }
-  return <FSkyEmpty testID={testID} title={t("error.title")} body={t("error.body")} action={t("retry")} onAction={onRetry} />;
+  return <FSkyEmpty testID={testID} title={t("error.title")} body={failedBody} action={t("retry")} onAction={onRetry} />;
 }
 
 const styles = StyleSheet.create({

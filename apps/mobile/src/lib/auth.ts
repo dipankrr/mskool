@@ -114,6 +114,11 @@ export function mayHaveSession(): boolean {
   }
 }
 
+/** A sign-in the server never judged: its host answered with an error page, or nobody did. */
+export function notAsked(error: { status?: number }): boolean {
+  return !error.status || error.status >= 500;
+}
+
 /** Staff sign-in: email + password (better-auth's emailAndPassword core). */
 export async function login(email: string, password: string) {
   const result = await withTimeout((signal) =>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 
+import { useConnection } from "../../../lib/connection";
 import { trpc } from "../../../lib/trpc";
 import { childClass, useFamilyChild } from "../../child-context";
 import { useFamilyTheme } from "../../theme";
@@ -28,6 +29,7 @@ export function FamilyAttendance() {
   // The family’s own pick belongs to one child; another child starts at today.
   const [picked, setPicked] = useState<{ studentId: string; choice: Choice } | null>(null);
 
+  const connected = useConnection() === "ok";
   const session = trpc.portalAttendance.session.useQuery({ studentId }, { enabled });
   const data = session.data;
   const choice = data ? (picked?.studentId === studentId ? picked.choice : firstChoice(data)) : null;
@@ -69,7 +71,7 @@ export function FamilyAttendance() {
     );
   }
 
-  const offline = session.isError || (ranking.isError && ranking.data !== undefined);
+  const offline = !connected || session.isError || (ranking.isError && ranking.data !== undefined);
   const refresh = () => {
     void session.refetch();
     void ranking.refetch();

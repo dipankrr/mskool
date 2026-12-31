@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { BackHandler } from "react-native";
 import { useTranslation } from "react-i18next";
 
-import { loginByPhone } from "../../../lib/auth";
+import { loginByPhone, notAsked } from "../../../lib/auth";
 import { trpc } from "../../../lib/trpc";
 import { Envelope } from "../../art/home";
 import { LockArt, PhoneArt } from "../../art/profile";
@@ -83,7 +83,7 @@ function Flow({ onSignedIn, onBack }: { onSignedIn: () => Promise<void>; onBack:
   async function signIn(secret: string) {
     try {
       const result = await loginByPhone(digits, secret);
-      if (result.error) return setError(result.error.status === 429 ? t("tooMany") : t("wrongPassword"));
+      if (result.error) return setError(notAsked(result.error) ? t("network") : result.error.status === 429 ? t("tooMany") : t("wrongPassword"));
       // Home needs these two first; ask while the session settles.
       void utils.me.get.prefetch();
       void utils.portal.children.list.prefetch();
