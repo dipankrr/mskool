@@ -10,7 +10,21 @@ import type {
 import { db } from "@repo/db";
 import { academicYears, classSubjectMappings, subjects } from "@repo/db/schema";
 import { and, asc, countDistinct, eq, ne } from "drizzle-orm";
+import { assertNamesFree, lockNames, nameKey } from "./same-name";
 import { refuse } from "./service-error";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** The branch's subjects, retired ones too: a name stays with its subject. */
+async function subjectsOf(tx: Tx, schoolId: string) {
+  await lockNames(tx, "subject", schoolId);
+  return tx
+    .select({ id: subjects.id, name: subjects.name, isActive: subjects.isActive })
+    .from(subjects)
+    .where(eq(subjects.schoolId, schoolId));
+}
+
+const takenSubject = (name: string) => `${name} is already a subject at this branch. Pick a different name.`;
 
 /**
  * SUBJECTS — the school's subject catalogue. Phase 2 slice 1.
@@ -42,26 +56,29 @@ const SUBJECT_SCOPE_COLUMNS: ScopeColumns = {
 
 export class SubjectService {
   /**
-   * Creates a subject. No scope node (see the file comment), so no transaction
-   * and no parent re-read: there is no parent FK to smuggle across tenants —
-   * both tenancy columns come from the caller's own scope, not the input.
+   * Creates a subject. No scope node (see the file comment) and no parent
+   * re-read: there is no parent FK to smuggle across tenants — both tenancy
+   * columns come from the caller's own scope, not the input.
    *
-   * A duplicate name within the school is refused by the
-   * `subjects_school_name_uq` unique index, not pre-checked here (ADR-022):
-   * a check between our SELECT and our INSERT would still race, the constraint
-   * holds by construction, and `translateErrors` on the builders words it.
+   * A name the branch already uses is refused however it is typed. When only a
+   * retired subject holds it, that subject comes back instead: its old results
+   * still point at it, and the name could not be used again otherwise.
    */
   async createSubject(scope: DataScope, input: CreateSubjectInput) {
     const schoolId = requireSchoolId(scope);
 
-    const [subject] = await db
-      .insert(subjects)
-      .values({
-        ...input,
-        organizationId: scope.organizationId,
-        schoolId,
-      })
-      .returning();
+    const [subject] = await db.transaction(async (tx) => {
+      const held = await subjectsOf(tx, schoolId);
+      assertNamesFree(held.filter((s) => s.isActive), [input.name], takenSubject);
+      const retired = held.find((s) => nameKey(s.name) === nameKey(input.name));
+      if (retired) {
+        return tx.update(subjects).set({ ...input, isActive: true }).where(eq(subjects.id, retired.id)).returning();
+      }
+      return tx
+        .insert(subjects)
+        .values({ ...input, organizationId: scope.organizationId, schoolId })
+        .returning();
+    });
 
     if (!subject) {
       throw new Error("Failed to create subject.");
@@ -123,18 +140,17 @@ export class SubjectService {
     subjectId: string,
     input: UpdateSubjectInput,
   ) {
-    const [subject] = await db
-      .update(subjects)
-      .set(input)
-      .where(
-        and(
-          eq(subjects.id, subjectId),
-          scopeWhere(atSchoolLevel(scope), SUBJECT_SCOPE_COLUMNS),
-        ),
-      )
-      .returning();
-
-    return subject ?? null;
+    return db.transaction(async (tx) => {
+      const where = and(eq(subjects.id, subjectId), scopeWhere(atSchoolLevel(scope), SUBJECT_SCOPE_COLUMNS));
+      const [before] = await tx.select({ name: subjects.name, schoolId: subjects.schoolId }).from(subjects).where(where);
+      if (!before) return null;
+      if (input.name !== undefined && nameKey(input.name) !== nameKey(before.name)) {
+        const held = await subjectsOf(tx, before.schoolId);
+        assertNamesFree(held.filter((s) => s.id !== subjectId), [input.name], takenSubject);
+      }
+      const [subject] = await tx.update(subjects).set(input).where(where).returning();
+      return subject ?? null;
+    });
   }
 
   /** Never a DELETE (hard rule 2) — results and fee structures point at it. */

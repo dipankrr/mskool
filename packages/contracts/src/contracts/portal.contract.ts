@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isoDate } from "./fields";
 import { imageRefSchema } from "./storage.contract";
 
 /**
@@ -11,7 +12,6 @@ import { imageRefSchema } from "./storage.contract";
  * get exactly the same shapes.
  */
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date: YYYY-MM-DD.");
 const monthKey = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use a month: YYYY-MM.");
 /** Two decimals, as the percentage is shown everywhere ("92.50"). */
 const percent = z.string();

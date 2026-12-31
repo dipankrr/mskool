@@ -78,6 +78,9 @@ function sayWhy(error: unknown): string {
   return "Couldn't save this row. Try again.";
 }
 
+/** X100 and x100 are one admission number. */
+const numberKey = (values: DraftValues) => (values.admissionNumber ?? "").trim().toLowerCase();
+
 function admitItemOf(key: string, read: ReadRow, sectionId: string): AdmitItem {
   return {
     key,
@@ -160,12 +163,16 @@ function studentPatchOf(v: DraftValues): UpdateStudentInput {
     if (raw && !p) bad("Emergency phone isn't 10 digits.");
     patch.emergencyContactPhone = p;
   }
+  if (has("aadhaarNumber")) {
+    const digits = text("aadhaarNumber").replace(/\s/g, "");
+    if (digits && !/^\d{12}$/.test(digits)) bad("Aadhaar isn't 12 digits.");
+    patch.aadhaarNumber = digits || null;
+  }
   const plain: [DraftFieldKey, keyof UpdateStudentInput][] = [
     ["address", "addressLine1"],
     ["religion", "religion"],
     ["category", "category"],
     ["motherTongue", "motherTongue"],
-    ["aadhaarNumber", "aadhaarNumber"],
     ["email", "email"],
     ["city", "city"],
     ["state", "state"],
@@ -430,7 +437,7 @@ export class StudentDraftService {
     // Admission numbers: twice in the school's drafts, or already taken.
     const numbers = views
       .filter((v) => !v.row.missingLine)
-      .map((v) => ((v.row.values as DraftValues).admissionNumber ?? "").trim())
+      .map((v) => numberKey(v.row.values as DraftValues))
       .filter(Boolean);
     if (numbers.length > 0) {
       const taken = await db
@@ -440,27 +447,27 @@ export class StudentDraftService {
           and(
             eq(students.organizationId, scope.organizationId),
             eq(students.schoolId, schoolId),
-            inArray(students.admissionNumber, numbers),
+            inArray(sql`lower(trim(${students.admissionNumber}))`, numbers),
           ),
         );
-      const takenBy = new Map(taken.map((t) => [t.n, `${t.first} ${t.last}`]));
+      const takenBy = new Map(taken.map((t) => [t.n.trim().toLowerCase(), `${t.first} ${t.last}`]));
       const inDrafts = await db
         .select({
           id: studentDraftRows.id,
-          n: sql<string>`trim(${studentDraftRows.values}->>'admissionNumber')`,
+          n: sql<string>`lower(trim(${studentDraftRows.values}->>'admissionNumber'))`,
         })
         .from(studentDraftRows)
         .where(
           and(
             eq(studentDraftRows.schoolId, schoolId),
             eq(studentDraftRows.academicYearId, academicYearId),
-            inArray(sql<string>`trim(${studentDraftRows.values}->>'admissionNumber')`, numbers),
+            inArray(sql<string>`lower(trim(${studentDraftRows.values}->>'admissionNumber'))`, numbers),
           ),
         );
       for (const v of views) {
         const n = ((v.row.values as DraftValues).admissionNumber ?? "").trim();
         if (!n || v.row.missingLine) continue;
-        const owner = takenBy.get(n);
+        const owner = takenBy.get(n.toLowerCase());
         if (owner) {
           v.problems.push({
             kind: "number_taken",
@@ -468,7 +475,7 @@ export class StudentDraftService {
             message: `Adm. no ${n} is ${owner}'s`,
             blocks: true,
           });
-        } else if (inDrafts.filter((d) => d.n === n).length > 1) {
+        } else if (inDrafts.filter((d) => d.n === n.toLowerCase()).length > 1) {
           v.problems.push({
             kind: "number_twice",
             field: "admissionNumber",

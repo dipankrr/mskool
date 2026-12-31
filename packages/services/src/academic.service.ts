@@ -20,6 +20,8 @@ import {
   academicYears,
   classSubjectMappings,
   classes,
+  exams,
+  examSubjectSchedules,
   scopeNodes,
   sections,
   studentEnrollments,
@@ -33,9 +35,11 @@ import {
   subjects,
   terms,
 } from "@repo/db/schema";
-import { and, asc, count, eq, gt, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, gte, inArray, lt, lte, ne, or, sql } from "drizzle-orm";
 import { ENROLLED_STATUSES, todayInIst } from "./enrollment-status";
 import { togetherOrOne } from "./in-halves";
+import { assertPapersGone } from "./exam-papers-open";
+import { assertNamesFree, lockNames, nameKey } from "./same-name";
 import { refuse } from "./service-error";
 
 /**
@@ -76,6 +80,76 @@ export async function assertFirstDayFree(exec: Pick<typeof db, "select">, academ
   if (billed) {
     throw refuse("CONFLICT", "Billing has already started from your first day on mskool, so that day can't change now.");
   }
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+const SHORTEST_SESSION_DAYS = 28;
+const LONGEST_SESSION_DAYS = 731;
+
+/** A mistyped year shows up as a session of a few days or of many years. */
+function assertSessionLength(startDate: string, endDate: string) {
+  const days = (Date.parse(endDate) - Date.parse(startDate)) / 86_400_000 + 1;
+  if (days >= 1 && days < SHORTEST_SESSION_DAYS) {
+    throw refuse("BAD_REQUEST", "This session is only a few days long. Check the start and end dates.");
+  }
+  if (days > LONGEST_SESSION_DAYS) {
+    throw refuse("BAD_REQUEST", "This session is longer than two years. Check the start and end dates.");
+  }
+}
+
+/** Two running classes of one branch can't share a name, however it is typed. */
+async function assertClassNamesFree(tx: Tx, schoolId: string, names: string[], exceptId?: string) {
+  await lockNames(tx, "class", schoolId);
+  const held = await tx
+    .select({ name: classes.name })
+    .from(classes)
+    .where(
+      and(
+        eq(classes.schoolId, schoolId),
+        eq(classes.isActive, true),
+        exceptId ? ne(classes.id, exceptId) : undefined,
+      ),
+    );
+  assertNamesFree(held, names, (name) => `${name} already exists at this branch. Pick a different name.`);
+}
+
+async function assertSectionNamesFree(
+  tx: Tx,
+  at: { classId: string; academicYearId: string },
+  names: string[],
+  exceptId?: string,
+) {
+  await lockNames(tx, "section", at.classId);
+  const held = await tx
+    .select({ name: sections.name })
+    .from(sections)
+    .where(
+      and(
+        eq(sections.classId, at.classId),
+        eq(sections.academicYearId, at.academicYearId),
+        eq(sections.status, "active"),
+        exceptId ? ne(sections.id, exceptId) : undefined,
+      ),
+    );
+  assertNamesFree(
+    held,
+    names,
+    (name) => `This class already has a Section ${name} this session. Pick a different name.`,
+  );
+}
+
+async function assertSessionNameFree(tx: Tx, schoolId: string, name: string, exceptId?: string) {
+  await lockNames(tx, "session", schoolId);
+  const held = await tx
+    .select({ name: academicYears.name })
+    .from(academicYears)
+    .where(and(eq(academicYears.schoolId, schoolId), exceptId ? ne(academicYears.id, exceptId) : undefined));
+  assertNamesFree(
+    held,
+    [name],
+    (taken) => `This branch already has a session named ${taken}. Pick a different name.`,
+  );
 }
 
 const children = (n: number) => (n === 1 ? "1 child" : `${n} children`);
@@ -281,21 +355,25 @@ export class AcademicService {
       isCurrent = !running;
     }
 
-    const [academicYear] = await db
-      .insert(academicYears)
-      .values({
-        ...input,
-        organizationId: scope.organizationId,
-        schoolId,
-        isCurrent,
-        // A session that starts running here is active from its first day.
-        // Any other new session waits as upcoming (the column default).
-        ...(isCurrent ? { status: runningStatus(input.startDate) } : {}),
-        // Frozen at creation, never accepted from input and never updated. If
-        // the year is later extended, `endDate` moves and this stays put.
-        originalEndDate: input.endDate,
-      })
-      .returning();
+    assertSessionLength(input.startDate, input.endDate);
+    const [academicYear] = await db.transaction(async (tx) => {
+      await assertSessionNameFree(tx, schoolId, input.name);
+      return tx
+        .insert(academicYears)
+        .values({
+          ...input,
+          organizationId: scope.organizationId,
+          schoolId,
+          isCurrent,
+          // A session that starts running here is active from its first day.
+          // Any other new session waits as upcoming (the column default).
+          ...(isCurrent ? { status: runningStatus(input.startDate) } : {}),
+          // Frozen at creation, never accepted from input and never updated. If
+          // the year is later extended, `endDate` moves and this stays put.
+          originalEndDate: input.endDate,
+        })
+        .returning();
+    });
 
     if (!academicYear) {
       throw new Error("Failed to create academic year.");
@@ -426,6 +504,8 @@ export class AcademicService {
       // term writes lock the same row).
       const [before] = await tx
         .select({
+          name: academicYears.name,
+          schoolId: academicYears.schoolId,
           startDate: academicYears.startDate,
           endDate: academicYears.endDate,
           onMskoolFrom: academicYears.onMskoolFrom,
@@ -449,7 +529,11 @@ export class AcademicService {
         );
       }
       if (onMskoolFrom !== before.onMskoolFrom) await assertFirstDayFree(tx, academicYearId);
+      if (input.name !== undefined && nameKey(input.name) !== nameKey(before.name)) {
+        await assertSessionNameFree(tx, before.schoolId, input.name, academicYearId);
+      }
       if (startDate !== before.startDate || endDate !== before.endDate) {
+        assertSessionLength(startDate, endDate);
         const outside = await tx
           .select({ name: terms.name })
           .from(terms)
@@ -465,6 +549,26 @@ export class AcademicService {
           throw refuse(
             "CONFLICT",
             `${names} would fall outside the session with these dates. Change the term dates first, or keep the session around them.`,
+          );
+        }
+        const [paper] = await tx
+          .select({ exam: exams.name, examDate: examSubjectSchedules.examDate })
+          .from(examSubjectSchedules)
+          .innerJoin(exams, eq(exams.id, examSubjectSchedules.examId))
+          .where(
+            and(
+              eq(exams.academicYearId, academicYearId),
+              // Only what this change would push out, not a date that was already outside.
+              gte(examSubjectSchedules.examDate, before.startDate),
+              lte(examSubjectSchedules.examDate, before.endDate),
+              or(lt(examSubjectSchedules.examDate, startDate), gt(examSubjectSchedules.examDate, endDate)),
+            ),
+          )
+          .limit(1);
+        if (paper) {
+          throw refuse(
+            "CONFLICT",
+            `${paper.exam} has a paper on ${paper.examDate}, which would fall outside the session with these dates. Move that paper first, or keep the session around it.`,
           );
         }
       }
@@ -692,6 +796,7 @@ export class AcademicService {
     const schoolId = requireSchoolId(scope);
 
     return db.transaction(async (tx) => {
+      await assertClassNamesFree(tx, schoolId, [input.name]);
       const [cls] = await tx
         .insert(classes)
         .values({ ...input, organizationId: scope.organizationId, schoolId })
@@ -723,6 +828,7 @@ export class AcademicService {
       50,
       (group) =>
         db.transaction(async (tx) => {
+          await assertClassNamesFree(tx, own.schoolId, group.map((input) => input.name));
           const made = await tx
             .insert(classes)
             .values(group.map((input) => ({ ...input, ...own })))
@@ -774,18 +880,19 @@ export class AcademicService {
     classId: string,
     input: UpdateClassInput,
   ) {
-    const [cls] = await db
-      .update(classes)
-      .set(input)
-      .where(
-        and(
-          eq(classes.id, classId),
-          scopeWhere(atClassLevel(scope), CLASS_SCOPE_COLUMNS),
-        ),
-      )
-      .returning();
-
-    return cls ?? null;
+    return db.transaction(async (tx) => {
+      const where = and(eq(classes.id, classId), scopeWhere(atClassLevel(scope), CLASS_SCOPE_COLUMNS));
+      const [before] = await tx
+        .select({ name: classes.name, schoolId: classes.schoolId, isActive: classes.isActive })
+        .from(classes)
+        .where(where);
+      if (!before) return null;
+      if (before.isActive && input.name !== undefined && nameKey(input.name) !== nameKey(before.name)) {
+        await assertClassNamesFree(tx, before.schoolId, [input.name], classId);
+      }
+      const [cls] = await tx.update(classes).set(input).where(where).returning();
+      return cls ?? null;
+    });
   }
 
   /**
@@ -819,13 +926,15 @@ export class AcademicService {
           and(
             eq(sections.classId, classId),
             eq(sections.status, "active"),
-            eq(academicYears.isCurrent, true),
+            // This session, or one still to come.
+            or(eq(academicYears.isCurrent, true), gte(academicYears.endDate, todayInIst())),
           ),
         )
         .limit(1);
       if (openSection) {
         throw refuse("CONFLICT", "This class still has sections this session. Retire its sections first.");
       }
+      await assertPapersGone(tx, { classId }, "class");
 
       const [cls] = await tx
         .update(classes)
@@ -861,18 +970,18 @@ export class AcademicService {
    * since; the partial unique indexes refuse that and `translateErrors` words it.
    */
   async reactivateClass(scope: DataScope, classId: string) {
-    const [cls] = await db
-      .update(classes)
-      .set({ isActive: true })
-      .where(
-        and(
-          eq(classes.id, classId),
-          eq(classes.isActive, false),
-          scopeWhere(atClassLevel(scope), CLASS_SCOPE_COLUMNS),
-        ),
-      )
-      .returning();
-    return cls ?? null;
+    return db.transaction(async (tx) => {
+      const where = and(
+        eq(classes.id, classId),
+        eq(classes.isActive, false),
+        scopeWhere(atClassLevel(scope), CLASS_SCOPE_COLUMNS),
+      );
+      const [own] = await tx.select({ name: classes.name, schoolId: classes.schoolId }).from(classes).where(where);
+      if (!own) return null;
+      await assertClassNamesFree(tx, own.schoolId, [own.name], classId);
+      const [cls] = await tx.update(classes).set({ isActive: true }).where(where).returning();
+      return cls ?? null;
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -961,6 +1070,7 @@ export class AcademicService {
         );
       }
 
+      await assertSectionNamesFree(tx, input, inputs.map((i) => i.name));
       const made = await tx
         .insert(sections)
         .values(inputs.map((i) => ({ ...i, organizationId: scope.organizationId, schoolId })))
@@ -1075,18 +1185,24 @@ export class AcademicService {
     sectionId: string,
     input: UpdateSectionInput,
   ) {
-    const [section] = await db
-      .update(sections)
-      .set(input)
-      .where(
-        and(
-          eq(sections.id, sectionId),
-          scopeWhere(scope, SECTION_SCOPE_COLUMNS),
-        ),
-      )
-      .returning();
-
-    return section ?? null;
+    return db.transaction(async (tx) => {
+      const where = and(eq(sections.id, sectionId), scopeWhere(scope, SECTION_SCOPE_COLUMNS));
+      const [before] = await tx
+        .select({
+          name: sections.name,
+          status: sections.status,
+          classId: sections.classId,
+          academicYearId: sections.academicYearId,
+        })
+        .from(sections)
+        .where(where);
+      if (!before) return null;
+      if (before.status === "active" && input.name !== undefined && nameKey(input.name) !== nameKey(before.name)) {
+        await assertSectionNamesFree(tx, before, [input.name], sectionId);
+      }
+      const [section] = await tx.update(sections).set(input).where(where).returning();
+      return section ?? null;
+    });
   }
 
   /** Never a DELETE (hard rule 2) — a year's attendance and results hang off it. */
@@ -1108,6 +1224,7 @@ export class AcademicService {
           `${children(studying)} still study in this section. Move them to another section first.`,
         );
       }
+      await assertPapersGone(tx, { sectionId }, "section");
 
       const [section] = await tx
         .update(sections)
@@ -1176,7 +1293,7 @@ export class AcademicService {
         scopeWhere(scope, SECTION_SCOPE_COLUMNS),
       );
       const [own] = await tx
-        .select({ classId: sections.classId })
+        .select({ classId: sections.classId, academicYearId: sections.academicYearId, name: sections.name })
         .from(sections)
         .where(where);
       if (!own) return null;
@@ -1191,6 +1308,7 @@ export class AcademicService {
           "This section's class is retired. Bring the class back first, then this section.",
         );
       }
+      await assertSectionNamesFree(tx, own, [own.name], sectionId);
       const [section] = await tx
         .update(sections)
         .set({ status: "active" })

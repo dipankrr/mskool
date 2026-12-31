@@ -7,6 +7,7 @@ import {
 } from "@repo/db/schema";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
+import { isoDate, requiredText } from "./fields";
 
 /**
  * ATTENDANCE — Phase 3. This file grows with the phase: C2 owns the calendar,
@@ -20,16 +21,6 @@ import { z } from "zod";
  * via drizzle-zod, so a column change surfaces as a validation-type error
  * rather than drifting silently (the type chain in AGENTS.md).
  */
-
-/**
- * Drizzle's `date()` yields a `string`, not a `Date` — a calendar date has no
- * time or zone to preserve. Validated as ISO `YYYY-MM-DD`, which is what
- * Postgres accepts and what the client sends. (Shared with term.contract.ts,
- * which owns the rationale.)
- */
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date: YYYY-MM-DD.");
 
 /**
  * Drizzle's `time()` also yields a string. Accepted as `HH:MM` or `HH:MM:SS`
@@ -249,7 +240,7 @@ export type Period = z.infer<typeof periodSelectSchema>;
  * belong to.
  */
 export const createPeriodSchema = createInsertSchema(periods, {
-  name: z.string().min(1).max(50),
+  name: requiredText(50),
   // Every section restarts at Period 1; uniqueness with (section, year) is
   // the database's (`periods_section_year_sequence_uq`), not pre-checked
   // here — a check between our SELECT and our INSERT would still race.
@@ -283,7 +274,7 @@ export type CreatePeriodInput = z.infer<typeof createPeriodSchema>;
  * section is deleted-and-recreated while it is childless.
  */
 export const updatePeriodSchema = createInsertSchema(periods, {
-  name: z.string().min(1).max(50),
+  name: requiredText(50),
   sequenceNumber: z.number().int().min(1).max(30),
   startTime: timeOfDay.nullish(),
   endTime: timeOfDay.nullish(),

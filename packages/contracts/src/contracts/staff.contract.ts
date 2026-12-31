@@ -1,6 +1,7 @@
 import { staff } from "@repo/db/schema";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
+import { isoDate } from "./fields";
 import { imageRefSchema } from "./storage.contract";
 
 /**
@@ -13,15 +14,6 @@ import { imageRefSchema } from "./storage.contract";
  * table via drizzle-zod, so a column change surfaces as a validation-type
  * error rather than drifting silently (the type chain in AGENTS.md).
  */
-
-/**
- * Drizzle's `date()` yields a `string`, not a `Date` — a calendar date has no
- * time or zone to preserve. Validated as ISO `YYYY-MM-DD`. (Shared with
- * academic.contract.ts, which owns the rationale.)
- */
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date: YYYY-MM-DD.");
 
 export const staffSelectSchema = createSelectSchema(staff);
 export type Staff = z.infer<typeof staffSelectSchema>;

@@ -5,6 +5,7 @@ import { imageRefSchema } from "./storage.contract";
 import { students } from "@repo/db/schema";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
+import { aadhaarField, isoDate, requiredText } from "./fields";
 
 /**
  * STUDENTS — the identity registry. Written once at admission, read through
@@ -16,15 +17,6 @@ import { z } from "zod";
  * error rather than drifting silently (the type chain in AGENTS.md).
  */
 
-/**
- * Drizzle's `date()` yields a `string`, not a `Date` — a calendar date has no
- * time or zone to preserve. Validated as ISO `YYYY-MM-DD`. (Shared with
- * academic.contract.ts, which owns the rationale.)
- */
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date: YYYY-MM-DD.");
-
 export const studentSelectSchema = createSelectSchema(students);
 export type Student = z.infer<typeof studentSelectSchema>;
 
@@ -32,13 +24,14 @@ export const createStudentSchema = createInsertSchema(students, {
   // School-issued, permanent, never reused — and unique per school
   // (`students_school_admission_number_uq`, refused by the database per
   // ADR-022, not pre-checked here).
-  admissionNumber: z.string().min(1).max(50),
-  firstName: z.string().min(1).max(100),
-  lastName: z.string().min(1).max(100),
+  admissionNumber: requiredText(50),
+  firstName: requiredText(100),
+  lastName: requiredText(100),
   dateOfBirth: isoDate,
   admissionDate: isoDate.optional(),
   // Contact shape is real: z.email() validates only when the school records one.
   email: z.email().nullish(),
+  aadhaarNumber: aadhaarField,
 })
   .omit({
     id: true,
@@ -246,11 +239,12 @@ export type StudentRosterSummary = z.infer<typeof studentRosterSummaryOutput>;
  * field edit (hard rule 2).
  */
 export const updateStudentSchema = createInsertSchema(students, {
-  firstName: z.string().min(1).max(100),
-  lastName: z.string().min(1).max(100),
+  firstName: requiredText(100),
+  lastName: requiredText(100),
   dateOfBirth: isoDate,
   admissionDate: isoDate,
   email: z.email().nullish(),
+  aadhaarNumber: aadhaarField,
 })
   .omit({
     id: true,
@@ -371,11 +365,12 @@ export const admissionNumberSettingsOutput = z.object({
   next: z.string().nullable(),
 });
 
-/** Active students with the same name and birth date: a caution, never a block. */
+/** Active students with the same name and birth date, or the same Aadhaar number: a caution, never a block. */
 export const possibleDuplicatesInput = z.object({
   firstName: z.string().trim().min(1).max(100),
   lastName: z.string().trim().min(1).max(100),
   dateOfBirth: isoDate,
+  aadhaarNumber: aadhaarField.optional(),
 });
 export const possibleDuplicatesOutput = z.array(
   z.object({
@@ -385,6 +380,7 @@ export const possibleDuplicatesOutput = z.array(
     lastName: z.string(),
     admissionNumber: z.string(),
     dateOfBirth: z.string(),
+    sameAadhaar: z.boolean(),
   }),
 );
 export type PossibleDuplicate = z.infer<typeof possibleDuplicatesOutput>[number];

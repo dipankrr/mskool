@@ -9,7 +9,7 @@ import { feesBillingService } from "./fees-billing.service";
 import { guardianService } from "./guardian.service";
 import { inHalves } from "./in-halves";
 import { refuse } from "./service-error";
-import { assertStudentDates, studentService } from "./student.service";
+import { assertAdmissionNumbersFree, assertStudentDates, studentService } from "./student.service";
 import { invalidateUserAuthCache, type DataScope } from "@repo/authz";
 import type {
   AdmissionNumberSettings,
@@ -19,7 +19,7 @@ import type {
 } from "@repo/contracts";
 import { db } from "@repo/db";
 import { academicYears, schools, students } from "@repo/db/schema";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Tx;
@@ -123,7 +123,7 @@ async function nextFreeAdmissionNumber(
         and(
           eq(students.organizationId, scope.organizationId),
           eq(students.schoolId, schoolId),
-          eq(students.admissionNumber, candidate),
+          sql`lower(trim(${students.admissionNumber})) = ${candidate.toLowerCase()}`,
         ),
       )
       .limit(1);
@@ -212,9 +212,12 @@ export class AdmissionService {
    */
   async possibleDuplicates(
     scope: DataScope,
-    input: { firstName: string; lastName: string; dateOfBirth: string },
+    input: { firstName: string; lastName: string; dateOfBirth: string; aadhaarNumber?: string | null },
   ): Promise<PossibleDuplicate[]> {
     const schoolId = requireSchoolId(scope);
+    const sameAadhaar = input.aadhaarNumber
+      ? sql<boolean>`coalesce(${students.aadhaarNumber} = ${input.aadhaarNumber}, false)`
+      : sql<boolean>`false`;
     return db
       .select({
         id: students.id,
@@ -223,6 +226,7 @@ export class AdmissionService {
         lastName: students.lastName,
         admissionNumber: students.admissionNumber,
         dateOfBirth: students.dateOfBirth,
+        sameAadhaar,
       })
       .from(students)
       .where(
@@ -230,9 +234,14 @@ export class AdmissionService {
           eq(students.organizationId, scope.organizationId),
           eq(students.schoolId, schoolId),
           eq(students.status, "active"),
-          eq(students.dateOfBirth, input.dateOfBirth),
-          sql`lower(trim(${students.firstName})) = lower(${input.firstName.trim()})`,
-          sql`lower(trim(${students.lastName})) = lower(${input.lastName.trim()})`,
+          or(
+            sameAadhaar,
+            and(
+              eq(students.dateOfBirth, input.dateOfBirth),
+              sql`lower(trim(${students.firstName})) = lower(${input.firstName.trim()})`,
+              sql`lower(trim(${students.lastName})) = lower(${input.lastName.trim()})`,
+            ),
+          ),
         ),
       )
       .orderBy(students.admissionNumber)
@@ -270,13 +279,13 @@ export class AdmissionService {
           and(
             eq(students.organizationId, scope.organizationId),
             eq(students.schoolId, schoolId),
-            inArray(students.admissionNumber, stretch),
+            inArray(sql`lower(trim(${students.admissionNumber}))`, stretch.map((n) => n.toLowerCase())),
           ),
         );
-      const used = new Set(taken.map((t) => t.n));
+      const used = new Set(taken.map((t) => t.n.trim().toLowerCase()));
       for (const n of stretch) {
         if (out.length >= count) break;
-        if (!used.has(n) && !avoid.has(n)) out.push(n);
+        if (!used.has(n.toLowerCase()) && !avoid.has(n.toLowerCase())) out.push(n);
       }
       candidate = incrementAdmissionNumber(stretch[stretch.length - 1]!);
     }
@@ -400,7 +409,7 @@ export class AdmissionService {
     const failed: { key: string; error: unknown }[] = [];
     const gone: string[] = [];
     // A blank number must not take one typed further down the same sheet.
-    const typed = new Set(items.map((i) => i.student.admissionNumber?.trim() ?? "").filter(Boolean));
+    const typed = new Set(items.map((i) => i.student.admissionNumber?.trim().toLowerCase() ?? "").filter(Boolean));
     const enrolled: string[] = [];
 
     await inHalves(
@@ -436,6 +445,12 @@ export class AdmissionService {
     if (items.length === 0) return { saved: [], gone, enrollmentIds: [], logins: [] };
     for (const item of items) assertStudentDates(item.student);
 
+    await assertAdmissionNumbersFree(
+      tx,
+      scope,
+      schoolId,
+      items.map((i) => i.student.admissionNumber?.trim() ?? "").filter(Boolean),
+    );
     const blank = items.filter((i) => !i.student.admissionNumber?.trim());
     const numbers = blank.length > 0 ? await this.nextNumbers(tx, scope, schoolId, blank.length, typed) : [];
     if (!numbers) {

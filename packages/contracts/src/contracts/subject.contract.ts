@@ -1,6 +1,7 @@
 import { subjects } from "@repo/db/schema";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
+import { requiredText } from "./fields";
 
 // ---------------------------------------------------------------------------
 // Subjects
@@ -13,7 +14,7 @@ export const createSubjectSchema = createInsertSchema(subjects, {
   // "Mathematics", "हिन्दी". The uniqueness rule (one name per school) is the
   // database's `subjects_school_name_uq` index (ADR-022) — restating it here
   // would pre-check and still race; the constraint holds under concurrency.
-  name: z.string().min(1).max(150),
+  name: requiredText(150),
   shortName: z.string().max(20).optional(),
   code: z.string().max(20).optional(),
 }).omit({

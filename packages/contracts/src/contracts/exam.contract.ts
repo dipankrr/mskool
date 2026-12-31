@@ -15,6 +15,7 @@ import {
 } from "@repo/db/schema";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
+import { isoDate, requiredText } from "./fields";
 
 /**
  * EXAMS — Phase 5 (ADR-032).
@@ -28,11 +29,6 @@ import { z } from "zod";
  * ADR-013 trigger are the authority on bounds; these schemas carry the
  * field-level messages.
  */
-
-/** Shared with academic/term contracts — a calendar date is `YYYY-MM-DD`. */
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date: YYYY-MM-DD.");
 
 /**
  * A mark or a weight: decimal string, up to 2 places, negatives allowed
@@ -86,7 +82,7 @@ export const subjectTypeSelectSchema = createSelectSchema(subjectTypes);
 export type SubjectType = z.infer<typeof subjectTypeSelectSchema>;
 
 export const createSubjectTypeSchema = createInsertSchema(subjectTypes, {
-  name: z.string().min(1).max(100),
+  name: requiredText(100),
   // Optional: the DB defaults them (sequence 0, mode exam) — a minimal
   // payload must validate; the columns' own schemas still apply when sent.
   sequence: z.number().int().min(0).max(999).optional(),
@@ -96,7 +92,7 @@ export const createSubjectTypeSchema = createInsertSchema(subjectTypes, {
 export type CreateSubjectTypeInput = z.infer<typeof createSubjectTypeSchema>;
 
 export const updateSubjectTypeSchema = createInsertSchema(subjectTypes, {
-  name: z.string().min(1).max(100),
+  name: requiredText(100),
   sequence: z.number().int().min(0).max(999),
 })
   .omit({ ...omitTenant, isDefault: true })
@@ -134,7 +130,7 @@ export type GradingScaleBandInput = z.infer<typeof gradingScaleBandInput>;
  * contiguity 0-100 and refuses `percentile_rank` in v1.
  */
 export const createGradingScaleSchema = z.object({
-  name: z.string().min(1).max(100),
+  name: requiredText(100),
   description: z.string().max(255).optional(),
   isDefault: z.boolean().optional().default(false),
   bands: z.array(gradingScaleBandInput).min(1, "A scale needs at least one band."),
@@ -206,7 +202,7 @@ export const examStatusValues = [
 ] as const;
 
 export const createExamSchema = createInsertSchema(exams, {
-  name: z.string().min(1).max(150),
+  name: requiredText(150),
   // Optional: the DB defaults the weight to 100 — a minimal payload
   // (name + term + type) must validate; the dialog sends it explicitly
   // for counting exams.
@@ -225,7 +221,7 @@ export const createExamSchema = createInsertSchema(exams, {
 export type CreateExamInput = z.infer<typeof createExamSchema>;
 
 export const updateExamSchema = createInsertSchema(exams, {
-  name: z.string().min(1).max(150),
+  name: requiredText(150),
   weightageInTerm: weightPct,
 })
   .omit({
@@ -304,7 +300,7 @@ export const examComponentSelectSchema = createSelectSchema(examComponents);
 export type ExamComponent = z.infer<typeof examComponentSelectSchema>;
 
 export const examComponentInput = createInsertSchema(examComponents, {
-  name: z.string().min(1).max(100),
+  name: requiredText(100),
   maxMarks: marksString,
   passMarks: marksString,
   weightagePercentage: weightPct,
@@ -719,13 +715,12 @@ export const reportCardTemplateSelectSchema = createSelectSchema(
 export type ReportCardTemplate = z.infer<typeof reportCardTemplateSelectSchema>;
 
 export const reportCardTemplateInput = createInsertSchema(reportCardTemplates, {
-  name: z.string().min(1).max(100),
+  name: requiredText(100),
   layoutConfig: z.record(z.string(), z.unknown()),
 })
   .omit({ id: true, organizationId: true, schoolId: true, createdBy: true, createdAt: true, updatedAt: true })
   .partial();
 export type ReportCardTemplateInput = z.infer<typeof reportCardTemplateInput>;
-
 
 // ---------------------------------------------------------------------------
 // Results v2 (ADR-079): one class's exam, term or final result, worked out

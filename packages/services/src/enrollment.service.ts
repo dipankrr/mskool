@@ -31,6 +31,7 @@ import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { giveOpenHomework } from "./homework-joiners";
 import { notificationService } from "./notify/notification.service";
 import { portalAccessService } from "./portal-access.service";
+import { rollKey, rollKeySql } from "./same-name";
 import { refuse, ServiceRefusal } from "./service-error";
 
 /**
@@ -203,7 +204,7 @@ export async function assertRollNumberFree(
       and(
         eq(studentEnrollments.sectionId, input.sectionId),
         inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
-        sql`lower(trim(${studentEnrollments.rollNumber})) = lower(${roll})`,
+        eq(rollKeySql(studentEnrollments.rollNumber), rollKey(roll)),
         input.exceptEnrollmentId ? ne(studentEnrollments.id, input.exceptEnrollmentId) : undefined,
       ),
     )
@@ -220,7 +221,7 @@ export async function assertRollNumberFree(
  * Read again after the row is written. Writing it makes a retirement of the
  * class or section wait; if one got in first, this sees it and undoes the save.
  */
-async function assertStillOpen(tx: Tx, placed: { classId: string; sectionId: string | null }) {
+export async function assertStillOpen(tx: Tx, placed: { classId: string; sectionId: string | null }) {
   const [cls] = await tx.select({ isActive: classes.isActive }).from(classes).where(eq(classes.id, placed.classId));
   if (!cls?.isActive) throw refuse("CONFLICT", "That class has just been retired. Choose another class.");
   if (!placed.sectionId) return;
@@ -233,7 +234,7 @@ async function assertStillOpen(tx: Tx, placed: { classId: string; sectionId: str
  * Two of them wanting the same number are refused too.
  */
 async function assertRollNumbersFree(tx: Tx, sectionId: string, wanted: (string | null | undefined)[]) {
-  const rolls = wanted.map((r) => r?.trim().toLowerCase()).filter((r): r is string => Boolean(r));
+  const rolls = wanted.map(rollKey).filter(Boolean);
   if (rolls.length === 0) return;
   if (new Set(rolls).size < rolls.length) {
     throw refuse("CONFLICT", "Two of these students have the same roll number.");
@@ -251,7 +252,7 @@ async function assertRollNumbersFree(tx: Tx, sectionId: string, wanted: (string 
       and(
         eq(studentEnrollments.sectionId, sectionId),
         inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
-        inArray(sql`lower(trim(${studentEnrollments.rollNumber}))`, rolls),
+        inArray(rollKeySql(studentEnrollments.rollNumber), rolls),
       ),
     )
     .limit(1);
@@ -269,7 +270,7 @@ async function assertRollNumbersFree(tx: Tx, sectionId: string, wanted: (string 
  * in this session's exams) or carded. Subject choices don't block: the move
  * clears them (`clearSubjectChoices`), since they belong to the old class.
  */
-async function classCorrectionBlocker(
+export async function classCorrectionBlocker(
   tx: Tx,
   enrollment: { id: string; studentId: string; academicYearId: string },
   feesMove: boolean,
@@ -319,7 +320,7 @@ async function classCorrectionBlocker(
  * it: they name the old class's subjects. Each one is switched off and the
  * clearing recorded, the same history the subject-choice screen writes.
  */
-async function clearSubjectChoices(
+export async function clearSubjectChoices(
   tx: Tx,
   enrollment: { organizationId: string; schoolId: string; studentId: string; academicYearId: string },
   actorUserId: string | null,
@@ -567,6 +568,7 @@ export class EnrollmentService {
         .insert(studentEnrollments)
         .values({
           ...input,
+          rollNumber: input.rollNumber?.trim() || null,
           enrollmentDate,
           organizationId,
           schoolId,
@@ -762,15 +764,19 @@ export class EnrollmentService {
         eq(studentEnrollments.id, enrollmentId),
         scopeWhere(scope, ENROLLMENT_SCOPE_COLUMNS),
       );
-      if (input.rollNumber?.trim()) {
+      const set =
+        input.rollNumber === undefined ? input : { ...input, rollNumber: input.rollNumber?.trim() || null };
+      let sectionId: string | null = null;
+      if (set.rollNumber) {
         const [current] = await tx
           .select({ sectionId: studentEnrollments.sectionId })
           .from(studentEnrollments)
           .where(where);
         if (!current) return null;
-        if (current.sectionId) {
+        sectionId = current.sectionId;
+        if (sectionId) {
           await assertRollNumberFree(tx, {
-            sectionId: current.sectionId,
+            sectionId,
             rollNumber: input.rollNumber,
             exceptEnrollmentId: enrollmentId,
           });
@@ -778,9 +784,13 @@ export class EnrollmentService {
       }
       const [enrollment] = await tx
         .update(studentEnrollments)
-        .set(input)
-        .where(where)
+        .set(set)
+        // The roll was checked in this section; a move since then needs a new check.
+        .where(and(where, sectionId ? eq(studentEnrollments.sectionId, sectionId) : undefined))
         .returning();
+      if (!enrollment && sectionId) {
+        throw refuse("CONFLICT", "This student changed a moment ago. Refresh and try again.");
+      }
 
       return enrollment ?? null;
     });
@@ -812,7 +822,6 @@ export class EnrollmentService {
         .from(studentEnrollments)
         .innerJoin(students, eq(students.id, studentEnrollments.studentId))
         .where(and(eq(studentEnrollments.sectionId, sectionId), scopeWhere(scope, ENROLLMENT_SCOPE_COLUMNS)));
-      const key = (roll: string | null) => roll?.trim().toLowerCase() ?? "";
       const wanted = new Map(rows.map((r) => [r.enrollmentId, r.rollNumber?.trim() || null]));
       const here = new Set(inSection.map((e) => e.id));
       for (const id of wanted.keys()) if (!here.has(id)) refused.set(id, "Not in this section any more.");
@@ -827,7 +836,7 @@ export class EnrollmentService {
         // Those who keep their number come first: it is theirs.
         for (const e of [...enrolled].sort((x, y) => Number(changing(x.id)) - Number(changing(y.id)))) {
           const roll = changing(e.id) ? wanted.get(e.id)! : e.roll;
-          const k = key(roll);
+          const k = rollKey(roll);
           if (!k) continue;
           const holder = holders.get(k);
           if (!holder) {
@@ -936,9 +945,11 @@ export class EnrollmentService {
           "The section belongs to a different class than the enrollment. Assign a section of the class the student is enrolled under.",
         );
       }
+      // A roll typed before the section was chosen is checked now too.
+      const rollNumber = (input.rollNumber ?? enrollment.rollNumber)?.trim() || null;
       await assertRollNumberFree(tx, {
         sectionId: section.id,
-        rollNumber: input.rollNumber,
+        rollNumber,
         exceptEnrollmentId: enrollmentId,
       });
 
@@ -946,7 +957,7 @@ export class EnrollmentService {
         .update(studentEnrollments)
         .set({
           sectionId: input.sectionId,
-          ...(input.rollNumber !== undefined ? { rollNumber: input.rollNumber } : {}),
+          rollNumber,
           enrollmentStatus: "studying",
         })
         .where(

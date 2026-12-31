@@ -1,6 +1,7 @@
 import { studentEnrollments } from "@repo/db/schema";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
+import { isoDate } from "./fields";
 
 /**
  * STUDENT ENROLLMENTS — the year anchor (one row per student per year).
@@ -9,15 +10,6 @@ import { z } from "zod";
  * table via drizzle-zod, so a column change surfaces as a validation-type
  * error rather than drifting silently (the type chain in AGENTS.md).
  */
-
-/**
- * Drizzle's `date()` yields a `string`, not a `Date` — a calendar date has no
- * time or zone to preserve. Validated as ISO `YYYY-MM-DD`. (Shared with
- * academic.contract.ts, which owns the rationale.)
- */
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date: YYYY-MM-DD.");
 
 export const enrollmentSelectSchema = createSelectSchema(studentEnrollments);
 export type StudentEnrollment = z.infer<typeof enrollmentSelectSchema>;

@@ -96,7 +96,8 @@ export async function ensureTermGradeEntries(tx: Tx, organizationId: string, sch
     .select({ classId: classSubjectMappings.classId, subjectId: classSubjectMappings.subjectId, mappingId: classSubjectMappings.id, isGradedOnly: subjectTypes.isGradedOnly })
     .from(classSubjectMappings)
     .innerJoin(subjectTypes, eq(subjectTypes.id, classSubjectMappings.subjectTypeId))
-    .where(and(eq(classSubjectMappings.schoolId, schoolId), eq(classSubjectMappings.academicYearId, exam.academicYearId), inArray(classSubjectMappings.classId, classIds), eq(subjectTypes.assessmentMode, "term_grade")));
+    .where(and(eq(classSubjectMappings.schoolId, schoolId), eq(classSubjectMappings.academicYearId, exam.academicYearId), inArray(classSubjectMappings.classId, classIds), eq(subjectTypes.assessmentMode, "term_grade")))
+    .for("share", { of: classSubjectMappings });
   const have = new Set(papers.filter((p) => p.isTermGrade).map((p) => `${p.classId}|${p.subjectId}`));
   const missing = mappings.filter((m) => !have.has(`${m.classId}|${m.subjectId}`));
   if (missing.length === 0) return { created: 0 };

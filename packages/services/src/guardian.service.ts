@@ -18,7 +18,7 @@ import {
   students,
   user,
 } from "@repo/db/schema";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 
 /**
  * `z.input`, not `z.infer`: the boolean flags carry contract defaults, so
@@ -71,6 +71,11 @@ type LiveRelation = {
 };
 
 export class GuardianService {
+  /** A child's parents change one save at a time. */
+  private async lockParents(tx: Tx, studentId: string) {
+    await tx.select({ id: students.id }).from(students).where(eq(students.id, studentId)).for("update");
+  }
+
   /** Live (unended) guardian relations of one student, with phones. */
   private async liveRelations(studentId: string): Promise<LiveRelation[]> {
     const rows = await db
@@ -208,8 +213,10 @@ export class GuardianService {
     scope: DataScope,
     actorUserId: string,
     input: AddGuardianData,
-    ex: Executor = db,
-  ) {
+    ex?: Tx,
+  ): Promise<GuardianViewRow | null> {
+    // One save, whole or not at all.
+    if (!ex) return db.transaction((tx) => this.addGuardian(scope, actorUserId, input, tx));
     const schoolId = requireSchoolId(scope);
     const [student] = await ex
       .select({ id: students.id, firstName: students.firstName, lastName: students.lastName })
@@ -220,7 +227,10 @@ export class GuardianService {
           eq(students.schoolId, schoolId),
           eq(students.status, "active"),
         ),
-      );
+      )
+      // The child's parents change one save at a time: a double press can't
+      // link someone twice, and there is never a second main parent.
+      .for("update");
     if (!student) return null;
 
     let guardian = await this.findSamePerson(scope.organizationId, input, ex);
@@ -596,9 +606,6 @@ export class GuardianService {
       );
       if (whatsappPhone !== guardian.whatsappPhone) patch.whatsappPhone = whatsappPhone;
     }
-    if (Object.keys(patch).length > 0) {
-      await db.update(guardians).set(patch).where(eq(guardians.id, guardian.id));
-    }
 
     const relationPatch: Partial<typeof studentGuardians.$inferInsert> = {};
     if (input.relation !== undefined) relationPatch.relation = input.relation;
@@ -608,21 +615,27 @@ export class GuardianService {
     if (input.canAccessPortal !== undefined) {
       relationPatch.canAccessPortal = input.canAccessPortal;
     }
-    if (input.isPrimary !== undefined) {
+    if (input.isPrimary !== undefined) relationPatch.isPrimary = input.isPrimary;
+    await db.transaction(async (tx) => {
+      await this.lockParents(tx, input.studentId);
       if (input.isPrimary) {
-        await db
+        const [open] = await tx
+          .select({ id: studentGuardians.id })
+          .from(studentGuardians)
+          .where(and(eq(studentGuardians.id, relation.id), isNull(studentGuardians.endedOn)));
+        if (!open) throw refuse("CONFLICT", "They were taken off this child, so they can't be the main parent. Add them again first.");
+        await tx
           .update(studentGuardians)
           .set({ isPrimary: false })
           .where(eq(studentGuardians.studentId, input.studentId));
       }
-      relationPatch.isPrimary = input.isPrimary;
-    }
-    if (Object.keys(relationPatch).length > 0) {
-      await db
-        .update(studentGuardians)
-        .set(relationPatch)
-        .where(eq(studentGuardians.id, relation.id));
-    }
+      if (Object.keys(patch).length > 0) {
+        await tx.update(guardians).set(patch).where(eq(guardians.id, guardian.id));
+      }
+      if (Object.keys(relationPatch).length > 0) {
+        await tx.update(studentGuardians).set(relationPatch).where(eq(studentGuardians.id, relation.id));
+      }
+    });
 
     const newPhone = input.phone ?? oldPhone;
     const portalOn = input.canAccessPortal ?? relation.canAccessPortal;
@@ -705,10 +718,25 @@ export class GuardianService {
       .where(eq(guardians.id, input.guardianId))
       .limit(1);
 
-    await db
-      .update(studentGuardians)
-      .set({ endedOn: todayIst(), canAccessPortal: false })
-      .where(eq(studentGuardians.id, relation.id));
+    await db.transaction(async (tx) => {
+      await this.lockParents(tx, input.studentId);
+      const [ended] = await tx
+        .update(studentGuardians)
+        .set({ endedOn: todayIst(), canAccessPortal: false, isPrimary: false })
+        // Already taken off: the day it happened stays as it was.
+        .where(and(eq(studentGuardians.id, relation.id), isNull(studentGuardians.endedOn)))
+        .returning({ id: studentGuardians.id });
+      if (!ended) return;
+      const left = await tx
+        .select({ id: studentGuardians.id, isPrimary: studentGuardians.isPrimary })
+        .from(studentGuardians)
+        .where(and(eq(studentGuardians.studentId, input.studentId), isNull(studentGuardians.endedOn)))
+        .orderBy(asc(studentGuardians.createdAt), asc(studentGuardians.id));
+      // The main parent left: the one linked longest takes their place.
+      if (relation.isPrimary && left[0] && !left.some((l) => l.isPrimary)) {
+        await tx.update(studentGuardians).set({ isPrimary: true }).where(eq(studentGuardians.id, left[0].id));
+      }
+    });
 
     if (guardian) {
       const [login] = await db

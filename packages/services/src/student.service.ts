@@ -10,7 +10,13 @@ import {
 } from "./academic.service";
 import { ENROLLED_STATUSES, LEFT_STATUSES, todayInIst } from "./enrollment-status";
 import { refuse } from "./service-error";
-import { enrollmentService } from "./enrollment.service";
+import {
+  assertStillOpen,
+  classCorrectionBlocker,
+  clearSubjectChoices,
+  enrollmentService,
+} from "./enrollment.service";
+import { rollKey, rollKeySql } from "./same-name";
 import { giveOpenHomework } from "./homework-joiners";
 import { portalAccessService } from "./portal-access.service";
 import {
@@ -54,6 +60,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  ne,
   or,
   sql,
   type SQL,
@@ -111,6 +118,66 @@ export function assertStudentDates(input: {
   }
   if (input.admissionDate && input.admissionDate > today) {
     throw refuse("BAD_REQUEST", "The admission date can't be in the future.");
+  }
+  if (input.dateOfBirth && input.dateOfBirth < OLDEST_BIRTH_DATE) {
+    throw refuse("BAD_REQUEST", "The date of birth is too long ago. Check the year.");
+  }
+  if (input.dateOfBirth && input.admissionDate && input.admissionDate <= input.dateOfBirth) {
+    throw refuse("BAD_REQUEST", "The admission date is before the student was born. Check both dates.");
+  }
+}
+
+const OLDEST_BIRTH_DATE = "1950-01-01";
+
+/**
+ * The same checks for a correction. Only a date that is being changed is
+ * judged, with the other one as it stands, so an old record with a wrong date
+ * can still have its phone number corrected.
+ */
+function assertChangedDates(
+  before: { dateOfBirth: string; admissionDate: string | null },
+  patch: UpdateStudentInput,
+) {
+  const dateOfBirth = patch.dateOfBirth ?? before.dateOfBirth;
+  const admissionDate = patch.admissionDate ?? before.admissionDate;
+  if (dateOfBirth === before.dateOfBirth && admissionDate === before.admissionDate) return;
+  assertStudentDates({ dateOfBirth, admissionDate });
+}
+
+/**
+ * Admission numbers that are free at this branch, however they are typed: X100
+ * and x100 are one number on paper. The unique index stops exact repeats; saves
+ * that type a number share the lock the automatic ones take.
+ */
+export async function assertAdmissionNumbersFree(
+  tx: Tx,
+  scope: DataScope,
+  schoolId: string,
+  numbers: string[],
+  exceptStudentId?: string,
+) {
+  if (numbers.length === 0) return;
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('admission-number'), hashtext(${schoolId}))`);
+  const keys = numbers.map((n) => n.trim().toLowerCase());
+  const [taken] = await tx
+    .select({ n: students.admissionNumber })
+    .from(students)
+    .where(
+      and(
+        eq(students.organizationId, scope.organizationId),
+        eq(students.schoolId, schoolId),
+        inArray(sql`lower(trim(${students.admissionNumber}))`, keys),
+        exceptStudentId ? ne(students.id, exceptStudentId) : undefined,
+      ),
+    )
+    .limit(1);
+  const repeated = keys.find((k, i) => keys.indexOf(k) !== i);
+  const number = taken?.n ?? numbers.find((n) => n.trim().toLowerCase() === repeated)?.trim();
+  if (number) {
+    throw refuse(
+      "CONFLICT",
+      `Admission number ${number} is already used at this branch. Admission numbers are never reused — check the record, or issue the next number.`,
+    );
   }
 }
 
@@ -400,24 +467,84 @@ function rosterQueryParts(
   return { classId, sectionId, rollNumber, where, orderBy: orderBy[input.sort] };
 }
 
+/** Where a child who left this session comes back to, and with which roll number. */
+async function rejoinPlace(
+  tx: Tx,
+  schoolId: string,
+  row: typeof studentEnrollments.$inferSelect,
+  chosen: { classId?: string; sectionId?: string },
+): Promise<{ classId: string; sectionId: string | null; rollNumber: string | null }> {
+  const classId = chosen.classId ?? row.classId;
+  const [cls] = await tx
+    .select({ isActive: classes.isActive })
+    .from(classes)
+    .where(and(eq(classes.id, classId), eq(classes.schoolId, schoolId)));
+  if (!cls?.isActive) {
+    throw refuse(
+      "CONFLICT",
+      chosen.classId
+        ? "That class has been retired. Choose a class the school still runs."
+        : "Their old class has been retired. Choose the class they are joining.",
+    );
+  }
+  if (classId !== row.classId) {
+    const blocker = await classCorrectionBlocker(tx, row, false);
+    if (blocker) {
+      throw refuse("CONFLICT", `${blocker} Bring them back into their old class first, then move them from their record.`);
+    }
+  }
+
+  // Their old section only fits their old class, and only while it is open.
+  const wanted = chosen.sectionId ?? (classId === row.classId ? row.sectionId : null);
+  if (!wanted) return { classId, sectionId: null, rollNumber: null };
+  // Locked, so nobody takes the roll number between the check and the save.
+  const [section] = await tx
+    .select({ status: sections.status, classId: sections.classId, academicYearId: sections.academicYearId })
+    .from(sections)
+    .where(and(eq(sections.id, wanted), eq(sections.schoolId, schoolId)))
+    .for("update");
+  const fits =
+    section?.status === "active" && section.classId === classId && section.academicYearId === row.academicYearId;
+  if (!fits) {
+    if (chosen.sectionId) throw refuse("CONFLICT", "That section isn't open for this class. Choose another section.");
+    return { classId, sectionId: null, rollNumber: null };
+  }
+  const roll = wanted === row.sectionId ? row.rollNumber : null;
+  if (!roll) return { classId, sectionId: wanted, rollNumber: null };
+  const [holder] = await tx
+    .select({ id: studentEnrollments.id })
+    .from(studentEnrollments)
+    .where(
+      and(
+        eq(studentEnrollments.sectionId, wanted),
+        ne(studentEnrollments.id, row.id),
+        inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
+        eq(rollKeySql(studentEnrollments.rollNumber), rollKey(roll)),
+      ),
+    )
+    .limit(1);
+  return { classId, sectionId: wanted, rollNumber: holder ? null : roll };
+}
+
 export class StudentService {
   /**
    * Admits a student into the registry. No parent FKs and no scope node, so
-   * no transaction and no parent re-read: both tenancy columns come from the
-   * caller's scope, not the input. A duplicate admission number within the
-   * school is refused by `students_school_admission_number_uq`, not
-   * pre-checked (ADR-022); `translateErrors` words it.
+   * no parent re-read: both tenancy columns come from the caller's scope, not
+   * the input. The admission number must be free at the branch.
    */
   async createStudent(
     scope: DataScope,
     input: CreateStudentInput,
     /** The admission's transaction, when this is part of one save. */
     tx?: Tx,
-  ) {
+  ): Promise<typeof students.$inferSelect> {
     const schoolId = requireSchoolId(scope);
     assertStudentDates(input);
 
-    const [student] = await (tx ?? db)
+    if (!tx) return db.transaction((own) => this.createStudent(scope, input, own));
+    await assertAdmissionNumbersFree(tx, scope, schoolId, [input.admissionNumber]);
+
+    const [student] = await tx
       .insert(students)
       .values({
         ...input,
@@ -543,25 +670,33 @@ export class StudentService {
     studentId: string,
     input: UpdateStudentInput,
   ) {
-    assertStudentDates(input);
-    const [student] = await db
-      .update(students)
-      .set(input)
-      .where(
-        and(
-          eq(students.id, studentId),
-          scopeWhere(atSchoolLevel(scope), STUDENT_SCOPE_COLUMNS),
-        ),
-      )
-      .returning();
+    const where = and(eq(students.id, studentId), scopeWhere(atSchoolLevel(scope), STUDENT_SCOPE_COLUMNS));
+    const [before] = await db
+      .select({ dateOfBirth: students.dateOfBirth, admissionDate: students.admissionDate })
+      .from(students)
+      .where(where);
+    if (!before) return null;
+    assertChangedDates(before, input);
+    const [student] = await db.update(students).set(input).where(where).returning();
 
     return student ?? null;
   }
 
   /** `updateStudent` for several students in one save (ADR-125): all of them or none. */
   async updateStudents(scope: DataScope, rows: { studentId: string; patch: UpdateStudentInput }[]) {
-    for (const row of rows) assertStudentDates(row.patch);
     await db.transaction(async (tx) => {
+      const dated = rows.filter((row) => row.patch.dateOfBirth || row.patch.admissionDate);
+      const before = dated.length
+        ? await tx
+            .select({ id: students.id, dateOfBirth: students.dateOfBirth, admissionDate: students.admissionDate })
+            .from(students)
+            .where(inArray(students.id, dated.map((row) => row.studentId)))
+        : [];
+      const beforeOf = new Map(before.map((b) => [b.id, b]));
+      for (const row of dated) {
+        const was = beforeOf.get(row.studentId);
+        if (was) assertChangedDates(was, row.patch);
+      }
       const done = await Promise.all(
         rows.map((row) =>
           tx
@@ -595,17 +730,19 @@ export class StudentService {
         );
       if (!found) return null;
 
-      const [latest] = await tx
-        .select({
-          id: studentEnrollments.id,
-          enrollmentStatus: studentEnrollments.enrollmentStatus,
-        })
+      // Every open one: a child already placed in the next session has two.
+      const open = await tx
+        .select({ id: studentEnrollments.id })
         .from(studentEnrollments)
         .innerJoin(academicYears, eq(academicYears.id, studentEnrollments.academicYearId))
-        .where(eq(studentEnrollments.studentId, studentId))
-        .orderBy(desc(academicYears.startDate))
-        .limit(1);
-      if (latest && (ENROLLED_STATUSES as readonly string[]).includes(latest.enrollmentStatus)) {
+        .where(
+          and(
+            eq(studentEnrollments.studentId, studentId),
+            inArray(studentEnrollments.enrollmentStatus, [...ENROLLED_STATUSES]),
+          ),
+        )
+        .orderBy(asc(academicYears.startDate));
+      for (const enrollment of open) {
         await tx
           .update(studentEnrollments)
           .set({
@@ -614,9 +751,9 @@ export class StudentService {
             leavingReason: "Student record was deactivated",
             leftBy: actorUserId,
           })
-          .where(eq(studentEnrollments.id, latest.id));
+          .where(eq(studentEnrollments.id, enrollment.id));
         // The same as marking them left: months after today stop being owed.
-        await feesBillingService.cancelDuesAfterLeaving(tx, latest.id, todayInIst());
+        await feesBillingService.cancelDuesAfterLeaving(tx, enrollment.id, todayInIst());
       }
 
       const [student] = await tx
@@ -667,6 +804,7 @@ export class StudentService {
       if (found.admissionNumber === admissionNumber) {
         throw refuse("BAD_REQUEST", "That is already their admission number.");
       }
+      await assertAdmissionNumbersFree(tx, scope, requireSchoolId(scope), [admissionNumber], studentId);
       const [student] = await tx
         .update(students)
         .set({ admissionNumber })
@@ -691,7 +829,10 @@ export class StudentService {
    * Left during the school's current session (or the school has none): their
    * row reopens and the departure is filed in its history; the database moves
    * the student back to `active`. If their section has been closed since, they
-   * come back without one (admitted), to be placed again.
+   * come back without one (admitted), to be placed again. If their roll number
+   * was given to someone else, they come back without a number. A `classId`
+   * other than their old class puts them there instead, unless fees or marks
+   * tie this session to the old class; a retired old class asks for one.
    *
    * Left in an earlier session: they join the CURRENT session as a new row, in
    * their old class if the school still runs it, or in `classId` when given.
@@ -771,20 +912,13 @@ export class StudentService {
         newEnrollmentId = enrollment.id;
       } else if (latest) {
         const row = latest.enrollment;
-        // A section closed while they were away can't take them back.
-        let sectionId = row.sectionId;
-        if (sectionId) {
-          const [section] = await tx
-            .select({ status: sections.status })
-            .from(sections)
-            .where(eq(sections.id, sectionId));
-          if (section?.status !== "active") sectionId = null;
-        }
+        const place = await rejoinPlace(tx, schoolId, row, placement);
+        if (place.classId !== row.classId) await clearSubjectChoices(tx, row, actorUserId);
         await tx
           .update(studentEnrollments)
           .set({
-            enrollmentStatus: sectionId ? "studying" : "admitted",
-            ...(sectionId === row.sectionId ? {} : { sectionId: null, rollNumber: null }),
+            enrollmentStatus: place.sectionId ? "studying" : "admitted",
+            ...place,
             leftOn: null,
             leavingReason: null,
             leftBy: null,
@@ -800,7 +934,8 @@ export class StudentService {
             ],
           })
           .where(eq(studentEnrollments.id, row.id));
-        if (sectionId) await giveOpenHomework(tx, [{ id: row.id, sectionId }]);
+        await assertStillOpen(tx, place);
+        if (place.sectionId) await giveOpenHomework(tx, [{ id: row.id, sectionId: place.sectionId }]);
         reopenedId = row.id;
       }
 

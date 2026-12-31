@@ -1,15 +1,9 @@
 import { checkInStateEnum, checkInWayEnum, dayOffChoiceEnum, leaveHalfEnum, leaveTypeKindEnum, staffGroupEnum } from "@repo/db/schema";
 import { z } from "zod";
+import { isoDate } from "./fields";
 
 /** STAFF ATTENDANCE (ADR-089): marking, the register, leave and the staff calendar. */
 
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use an ISO date: YYYY-MM-DD.")
-  .refine((value) => {
-    const parsed = new Date(`${value}T00:00:00Z`);
-    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-  }, "That date does not exist.");
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use a month: YYYY-MM.");
 const halves = (max: number) => z.number().min(0).max(max).multipleOf(0.5, "Use whole or half days.");
 const week = z.array(z.boolean()).length(7);

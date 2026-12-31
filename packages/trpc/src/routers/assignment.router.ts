@@ -235,7 +235,7 @@ const subjectMappingRouter = router({
     .input(z.object({ id: z.uuid() }))
     .output(classSubjectMappingSelectSchema.nullable())
     .mutation(async ({ ctx, input }) => {
-      const mapping = await assignmentService.endClassSubjectMapping(ctx.scope, input.id);
+      const mapping = await assignmentService.endClassSubjectMapping(ctx.scope, input.id, ctx.userId);
       if (!mapping) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Subject mapping not found." });
       }
