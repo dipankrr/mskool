@@ -188,7 +188,7 @@ export function AdmitCardsPage() {
           list={
             <TickTable
               loading={list.isLoading}
-              empty={c.empty}
+              empty={list.isLoadingError ? errorMessage(list.error) : c.empty}
               selected={ticked}
               onToggle={(id) => {
                 setTicked((s) => toggleIn(s, id));

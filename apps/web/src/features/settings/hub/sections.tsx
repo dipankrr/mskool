@@ -53,6 +53,7 @@ import { trpc } from "@/lib/trpc/client";
 import { hubCopy as t } from "./copy";
 import { LogoDialog } from "./logo-dialog";
 import { ChoiceDialog, DayDialog, Group, NumberDialog, PanelDialog, Row, type Hue } from "./ui";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 
 export type SectionId = "school" | "sessions" | "students" | "attendance" | "fees" | "exams" | "print" | "staff" | "payroll" | "notif" | "me";
 
@@ -259,6 +260,8 @@ function AttendanceSection() {
   const upsert = trpc.attendance.policy.upsert.useMutation();
   if (!has("attendance:read")) return null;
   if (policy.isPending) return <Loading />;
+  // The rows save the whole policy, so never from guessed values.
+  if (!policy.isSuccess) return <LoadFailed of={[policy]} />;
   const p = policy.data;
   const cur = {
     markingMode: p?.markingMode ?? "daily",
@@ -560,6 +563,7 @@ function PayrollSection() {
   const save = trpc.payroll.updateSettings.useMutation();
   if (!has("payroll:read")) return null;
   if (info.isPending) return <Loading />;
+  if (readFailed(info)) return <LoadFailed of={[info]} />;
   const s = info.data?.settings;
   const manage = has("payroll:manage");
   if (!s) {

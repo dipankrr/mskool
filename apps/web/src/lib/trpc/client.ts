@@ -7,6 +7,7 @@ import { httpBatchStreamLink } from "@trpc/client";
 // TypeScript erases this import entirely at build time.
 import type { AppRouter } from "@repo/trpc";
 import { env } from "@/env";
+import { watched } from "@/lib/connection";
 
 export const trpc = createTRPCReact<AppRouter>();
 
@@ -23,7 +24,8 @@ export function getTrpcClientConfig() {
       httpBatchStreamLink({
         url: `${apiUrl}/trpc`,
         fetch(url, init) {
-          return fetch(url, { ...init, credentials: "include" }); // send better-auth cookie
+          // Cookies: better-auth's. A call the page itself gave up on says nothing about the connection.
+          return watched(fetch(url, { ...init, credentials: "include" }), () => init?.signal?.aborted === true);
         },
       }),
     ],

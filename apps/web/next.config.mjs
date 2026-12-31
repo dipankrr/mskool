@@ -62,6 +62,8 @@ const nextConfig = {
         source: "/trpc/:path*",
         destination: `${apiUrl}/trpc/:path*`,
       },
+      // Asked only while the API can't be reached (lib/connection.ts).
+      { source: "/health", destination: `${apiUrl}/health` },
     ];
     return { beforeFiles: schoolRewrites(), afterFiles: api, fallback: [] };
   },

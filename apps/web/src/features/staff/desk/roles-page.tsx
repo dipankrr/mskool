@@ -3,6 +3,7 @@
 import type { RoleType } from "@repo/contracts";
 import { LockIcon, RotateCcwIcon, ShieldAlertIcon } from "lucide-react";
 import Link from "@/components/link";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -185,6 +186,8 @@ export function RolesPage({ roleType }: { roleType?: string }) {
               <span className="text-xs font-semibold text-muted-foreground">{c.roles.who}</span>
               {holders.isLoading ? (
                 <Skeleton className="mt-2 h-7 w-48" />
+              ) : readFailed(holders) ? (
+                <LoadFailed of={[holders]} className="px-0 py-1 text-[13px]" />
               ) : people.length === 0 ? (
                 <p className="mt-1 text-[13px] text-muted-foreground">
                   {c.roles.noHolders} {TEACHING_ROLES.includes(open as never) ? c.roles.teacherNote : c.roles.giveFromStaff}
@@ -210,6 +213,8 @@ export function RolesPage({ roleType }: { roleType?: string }) {
 
           {matrix.isLoading || defaults.isLoading ? (
             <Skeleton className="h-80 w-full rounded-[14px]" />
+          ) : readFailed(matrix, defaults) ? (
+            <Card><LoadFailed of={[matrix, defaults]} /></Card>
           ) : (
             catalog.map((group) => {
               const perms = group.resources.flatMap((r) => orderedActions(r.resource, r.actions));

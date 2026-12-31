@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { WhatsAppIcon } from "@/components/whatsapp";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 
 import { ConfirmDialog } from "@/features/academics/desk/classes/dialogs";
 import { useActiveContext } from "@/features/session/active-context";
@@ -696,6 +697,8 @@ export function LeaveDialog({ person, onClose, onDone }: { person: Person; onClo
         </div>
         {overview.isLoading ? (
           <div className="h-16 animate-pulse rounded-[10px] bg-neutral-tint" />
+        ) : readFailed(overview) ? (
+          <LoadFailed of={[overview]} className="rounded-[10px] bg-sunk px-3 py-2.5 text-[13px]" />
         ) : slots.length === 0 ? (
           <p className="rounded-[10px] bg-sunk px-3 py-2.5 text-[13px] text-muted-foreground">{c.leave.nothing}</p>
         ) : (

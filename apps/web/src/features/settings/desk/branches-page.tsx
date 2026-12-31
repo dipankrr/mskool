@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { ConfirmDialog } from "@/features/academics/desk/classes/dialogs";
 import { Card, DeskDialog, Field, NoAccess, PageHead, RowMenu, Skeleton, Tag, btn, inputClass } from "@/features/academics/desk/ui";
 import { SchoolLogo } from "@/components/school-logo";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 import { useActiveContext } from "@/features/session/active-context";
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
@@ -74,6 +75,8 @@ export function BranchesPage() {
           <Skeleton className="h-48 rounded-[14px]" />
           <Skeleton className="h-48 rounded-[14px]" />
         </div>
+      ) : readFailed(list) ? (
+        <Card><LoadFailed of={[list]} /></Card>
       ) : rows.length === 0 ? (
         <Card className="px-6 py-12 text-center text-muted-foreground">{c.empty}</Card>
       ) : (

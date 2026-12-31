@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { WhatsAppButton, WhatsAppIcon, WhatsAppQueue, useParentContacts, useParentMessages } from "@/components/whatsapp";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
@@ -854,6 +855,8 @@ function NoteDialogs({
     >
       {entries.isLoading ? (
         <Skeleton className="h-24" />
+      ) : readFailed(entries) ? (
+        <LoadFailed of={[entries]} className="px-0" />
       ) : list.length === 0 ? (
         <p className="text-[13.5px] text-muted-foreground">{c.result.noPublishedMarks}</p>
       ) : (

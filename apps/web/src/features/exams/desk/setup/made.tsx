@@ -80,6 +80,8 @@ export function MadeSection() {
         <Skeleton className="h-[420px] rounded-[14px]" />
       ) : setup.isError ? (
         <Note tone="cri">{errorMessage(setup.error)}</Note>
+      ) : classId && school.isLoadingError ? (
+        <Note tone="cri">{errorMessage(school.error)}</Note>
       ) : (
         <SetupForm
           key={`${current.kind}:${current.termId}:${classId}:${setup.dataUpdatedAt}:${classId ? school.dataUpdatedAt : ""}`}

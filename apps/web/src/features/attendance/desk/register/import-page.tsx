@@ -18,6 +18,7 @@ import { toast } from "sonner";
 
 import { ChatbotButtons } from "@/components/chatbot-buttons";
 import { Spinner } from "@/components/ui/spinner";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 import { Note } from "@/features/exams/desk/ui";
 import { Card, Seg, Skeleton, btn } from "@/features/fees/desk/ui";
 import { useActiveContext } from "@/features/session/active-context";
@@ -281,6 +282,8 @@ export function RegisterImportPage() {
 
           {loading ? (
             <Card className="grid gap-3 p-6"><Skeleton className="h-6 w-60" /><Skeleton className="h-40 w-full" /></Card>
+          ) : readFailed(rosterQuery, calendar, history) ? (
+            <Card><LoadFailed of={[rosterQuery, calendar, history]} /></Card>
           ) : schoolDays.length === 0 ? (
             <Note tone="info">{t.noSchoolDays}</Note>
           ) : (

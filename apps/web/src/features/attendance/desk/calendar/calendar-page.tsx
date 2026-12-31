@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 
 import { attendanceCopy } from "../copy";
 import { addDaysIso, dayShort, dayWeekShort, escapeHtml } from "../shared";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 
 const t = attendanceCopy.calendar;
 type Kind = "working" | "half_day" | "exam_day" | "holiday" | "weekend";
@@ -158,6 +159,7 @@ ul{columns:3;padding-left:14px;margin-top:12px}</style></head><body><h1>${t.titl
 
   if (!has("attendance:read")) return <p className="p-8 text-muted-foreground">{attendanceCopy.noAccess}</p>;
   if (overview.isLoading || list.isLoading) return <Card className="mt-6 p-6"><Skeleton className="h-80 w-full" /></Card>;
+  if (readFailed(overview, list)) return <Card className="mt-6"><LoadFailed of={[overview, list]} /></Card>;
   if (overview.data && overview.data.entries === 0) return <Setup canWrite={canWrite} onDone={refresh} />;
   const o = overview.data;
 

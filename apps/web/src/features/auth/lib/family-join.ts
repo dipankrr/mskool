@@ -1,4 +1,5 @@
 import type { JoinFailure, StaffSecondStep } from "./staff-join";
+import { isApiReply, watched } from "@/lib/connection";
 
 /**
  * Family sign-in on the web (ADR-097), the same two public routes the phone
@@ -9,11 +10,13 @@ import type { JoinFailure, StaffSecondStep } from "./staff-join";
  */
 
 function post(path: string, body: unknown) {
-  return fetch(`/api${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  return watched(
+    fetch(`/api${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 /** Which second step this phone gets; fails closed to `code`. */
@@ -21,6 +24,7 @@ export async function familyAccountState(digits: string): Promise<StaffSecondSte
   try {
     const res = await post("/portal/account-status", { phone: digits });
     if (res.status === 429) return "tooMany";
+    if (!isApiReply(res) || res.status >= 500) return "network";
     const body = (await res.json().catch(() => ({}))) as { state?: string };
     return body.state === "password" ? "password" : "code";
   } catch {
@@ -41,6 +45,7 @@ export async function familyJoinWithCode(input: {
       return { ok: true, firstJoin: body.firstJoin === true };
     }
     if (res.status === 429) return { ok: false, reason: "tooMany" };
+    if (!isApiReply(res) || res.status >= 500) return { ok: false, reason: "network" };
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     if (body.error && /characters/.test(body.error)) return { ok: false, reason: "password" };
     return { ok: false, reason: "mismatch" };

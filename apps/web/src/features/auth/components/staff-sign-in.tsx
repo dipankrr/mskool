@@ -12,6 +12,7 @@ import {
   staffAccountState,
   staffUsername,
 } from "@/features/auth/lib/staff-join";
+import { notAsked } from "@/lib/errors";
 import { familyAccountState, familyJoinWithCode } from "@/features/auth/lib/family-join";
 
 import {
@@ -148,7 +149,11 @@ function PhoneSignIn({
   async function signIn(secret: string): Promise<boolean> {
     try {
       const result = await loginByPhone(k.username(digits), secret);
-      if (result.error) return false;
+      if (result.error) {
+        if (!notAsked(result.error) && result.error.status !== 429) return false;
+        setError({ text: result.error.status === 429 ? t.tooMany : t.network });
+        return true;
+      }
       await onSignedIn();
       return true;
     } catch {

@@ -520,7 +520,8 @@ export function ActiveContextProvider({ children }: { children: ReactNode }) {
       sessions: branchSessions,
       activeSession,
       currentSession,
-      sessionsLoading: sessionsQuery.isPending,
+      // A failed read is not "no sessions": the pages would ask for a new one.
+      sessionsLoading: !sessionsQuery.data,
       needsBranchChoice: schools.length > 1 && !schoolId,
       canSeeHistory: permissions.has("academic_year:read_history"),
       has: (permission: Permission) => permissions.has(permission),
@@ -539,9 +540,9 @@ export function ActiveContextProvider({ children }: { children: ReactNode }) {
     schoolId,
     schools,
     branchSessions,
+    sessionsQuery.data,
     activeSession,
     currentSession,
-    sessionsQuery.isPending,
     permissions,
     selectOrganization,
     selectSchool,
@@ -564,7 +565,8 @@ export function ActiveContextProvider({ children }: { children: ReactNode }) {
       return { status: "loading" };
     }
 
-    if (me.error) {
+    // Only when there is nobody to show the app to: a failed refresh keeps the page.
+    if (me.error && !value) {
       return {
         status: "error",
         message: errorMessage(me.error),

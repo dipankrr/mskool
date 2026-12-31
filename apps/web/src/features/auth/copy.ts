@@ -67,7 +67,7 @@ const authCopyEn = {
   badCode:
     "That code doesn't match this phone number, or it has expired. Ask your school office for a new code.",
   tooMany: "Too many tries. Wait a while, then try again.",
-  network: "Couldn't reach the school. Check your connection and try again.",
+  network: "Couldn't reach mskool. Try again in a moment.",
   passwordRule: (n: number) => `Use at least ${n} characters.`,
 
   // The family door.

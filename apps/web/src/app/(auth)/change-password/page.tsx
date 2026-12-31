@@ -20,6 +20,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/features/auth/hooks/use-auth";
 import { copy } from "@/lib/copy";
+import { lostMessage, notAsked } from "@/lib/errors";
 
 /**
  * THE FORCED FIRST-LOGIN CHANGE (ADR-007). Staff set a temporary password
@@ -51,7 +52,7 @@ export default function ChangePasswordPage() {
     const result = await changePassword(current, next);
     setPending(false);
     if (result.error) {
-      setError(result.error.message ?? copy.errors.unknown);
+      setError(notAsked(result.error) ? lostMessage() : (result.error.message ?? copy.errors.unknown));
       return;
     }
     router.replace("/portal/results");

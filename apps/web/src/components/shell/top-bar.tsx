@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NotificationBell } from "@/features/notifications/bell";
+import { ConnectionChip } from "@/components/connection-chip";
 import { LanguageSwitch } from "./language-switch";
 import { useActiveContextState } from "@/features/session/active-context";
 import { formatIsoDateRange } from "@/lib/format";
@@ -99,6 +100,7 @@ export function TopBar({
       </nav>
 
       <div className="ml-auto flex items-center gap-2">
+        <ConnectionChip />
         <SessionChip />
         <LanguageSwitch />
         <NotificationBell />

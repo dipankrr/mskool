@@ -11,6 +11,7 @@ import Link from "@/components/link";
 import { usePathname } from "next/navigation";
 import { useState, type ComponentType, type ReactNode } from "react";
 
+import { ConnectionChip } from "@/components/connection-chip";
 import { ModeToggle } from "@/components/theme-toggle";
 import { SignOutButton } from "@/components/sign-out-button";
 import { Button } from "@/components/ui/button";
@@ -102,6 +103,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
             {copy.portal.title}
           </Link>
           <div className="ml-auto flex items-center gap-2">
+            <ConnectionChip />
             {userName ? (
               <span className="text-muted-foreground hidden text-sm sm:block">
                 {copy.nav.signedInAs} {userName}

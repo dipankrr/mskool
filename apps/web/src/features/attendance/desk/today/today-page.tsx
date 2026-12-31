@@ -7,6 +7,7 @@ import { createContext, useContext, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 import { Card, CardHead, Skeleton, Tag, btn } from "@/features/fees/desk/ui";
 import { printHtml } from "@/features/fees/desk/format";
 import { DeskPopover } from "@/features/students/desk-list/desk-popover";
@@ -448,6 +449,8 @@ export function TodayPage() {
             <NoticeContext.Provider value={noticeMap}>
             {selectedSection ? (
               <SectionPanel s={selectedSection} people={people.filter((p) => p.sectionId === selectedSection.sectionId)} date={date} onClose={() => setSelected(null)} />
+            ) : readFailed(away) ? (
+              <LoadFailed of={[away]} />
             ) : (
               <FollowUp people={people} unmarked={unmarked} tab={tab} setTab={setTab} date={date} loading={away.isLoading} />
             )}
@@ -478,7 +481,7 @@ function DayOff({ what, date, trend, onPick }: { what: string; date: string; tre
       <div className="mt-5 flex flex-wrap gap-x-14 gap-y-4 border-t pt-4">
         <div>
           <div className="text-[12.5px] font-medium text-muted-foreground">{t.dayOff.next}</div>
-          {calendar.isLoading ? <Skeleton className="mt-1.5 h-5 w-40" /> : <div className="mt-0.5 text-[15px] font-semibold">{next ? dayLong(next) : t.dayOff.nextUnknown}</div>}
+          {!calendar.data && calendar.isEnabled ? <Skeleton className="mt-1.5 h-5 w-40" /> : <div className="mt-0.5 text-[15px] font-semibold">{next ? dayLong(next) : t.dayOff.nextUnknown}</div>}
         </div>
         {last ? (
           <div>

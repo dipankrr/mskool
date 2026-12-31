@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { isLowAttendance } from "@repo/contracts/parent-messages";
 
 import { WhatsAppButton, useParentMessages } from "@/components/whatsapp";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 import { useActiveContext } from "@/features/session/active-context";
 import { intlLocale, monthStyle } from "@/lib/i18n";
 import { todayIso } from "@/lib/format";
@@ -114,6 +115,8 @@ function Body({ s }: { s: SheetStudent }) {
 
       {summary.isLoading || roster.isLoading ? (
         <Skeleton className="mt-5 h-24 w-full" />
+      ) : readFailed(summary, roster) ? (
+        <LoadFailed of={[summary, roster]} className="mt-5 rounded-xl bg-sunk" />
       ) : (
         <div className="mt-5 grid grid-cols-[auto_1fr] items-center gap-5 rounded-xl bg-sunk p-4">
           <div>

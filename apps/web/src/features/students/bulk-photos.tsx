@@ -29,6 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 import { useClasses } from "@/features/classes/use-classes";
 import { useSections } from "@/features/sections/use-sections";
 import { useActiveContext } from "@/features/session/active-context";
@@ -875,6 +876,8 @@ export function BulkPhotos() {
           {mode === "section" ? (
             !sectionId || roster.isLoading ? (
               roster.isLoading ? <Spinner className="m-2" /> : null
+            ) : readFailed(roster) ? (
+              <LoadFailed of={[roster]} className="px-0" />
             ) : (
               <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {slots.map((slot) => {

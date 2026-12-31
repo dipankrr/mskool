@@ -12,6 +12,7 @@ import { examsCopy as c } from "../copy";
 import { useExamBase, type Names } from "../data";
 import { plain } from "../lib";
 import { Card, CardHead, DeskDialog, Field, Skeleton, Tag, btn, inputClass, td, th } from "../ui";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 
 type Pair = { student: { id: string; firstName: string; lastName: string; admissionNumber: string }; enrollment: { classId: string; sectionId: string | null; rollNumber: string | null } };
 
@@ -70,6 +71,8 @@ export function EligibilityTab({ examId, classIds, names, status }: { examId: st
         <div className="p-[18px]">
           <Skeleton className="h-24" />
         </div>
+      ) : readFailed(list) ? (
+        <LoadFailed of={[list]} />
       ) : (list.data ?? []).length === 0 ? (
         <p className="px-[18px] py-8 text-[13.5px] text-muted-foreground">{c.elig.notRun}</p>
       ) : rows.length === 0 ? (

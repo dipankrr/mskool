@@ -59,6 +59,7 @@ export function TemplatePage() {
   // The branches to copy from decide the first choice on the page, so wait for them too.
   if (status.isPending || (mayCopy && sources.isPending)) body = <Loading />;
   else if (status.isError || !status.data) body = <SetupLoadError onRetry={() => void status.refetch()} message={status.error ? errorMessage(status.error) : null} />;
+  else if (mayCopy && sources.isLoadingError) body = <SetupLoadError onRetry={() => void sources.refetch()} message={errorMessage(sources.error)} />;
   else if (!status.data.session) body = <SetupNoSession />;
   else return <Flow key={status.data.session.id} status={status.data} session={status.data.session} branches={sources.data ?? []} />;
 

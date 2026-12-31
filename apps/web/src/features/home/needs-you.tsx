@@ -13,7 +13,7 @@ import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 
-import { AreaIcon, Blank, Head, type Hue, type Icon } from "./bits";
+import { AreaIcon, Blank, Failed, Head, type Hue, type Icon } from "./bits";
 import { homeCopy } from "./copy";
 import { shortSection, useAttendance, useBase, useExams, useFees, useNow, useTimetableDay } from "./data";
 import { uncovered } from "./logic";
@@ -40,7 +40,7 @@ type Task = {
 /** The first few names, and how many more. */
 const some = (names: readonly string[], n: number) => (names.length > n ? t.andMore(names.slice(0, n).join(", "), names.length - n) : names.join(", "));
 
-function useTasks(): { tasks: Task[]; loading: boolean } {
+function useTasks(): { tasks: Task[]; loading: boolean; failed: boolean; retry: () => void } {
   const { args, has, ready, today, organizationId, schoolId } = useBase();
   const now = useNow();
   const attendance = useAttendance();
@@ -142,12 +142,18 @@ function useTasks(): { tasks: Task[]; loading: boolean } {
 
   return {
     tasks: tasks.sort((a, b) => a.rank - b.rank),
+    // "Nothing needs you" is only true when every part answered.
+    failed: attendance.failed || fees.failed || exams.isError || photos.isError || timetable.isError || progress.some((p) => p.isError),
+    retry: () => {
+      attendance.retry();
+      void Promise.all([fees.failed ? fees.retry() : null, ...[exams, photos, timetable, ...progress].map((q) => (q.isError ? q.refetch() : null))]);
+    },
     loading: attendance.loading || (fees.enabled && fees.loading) || exams.isLoading || photos.isLoading || timetable.loading || progress.some((p) => p.isLoading),
   };
 }
 
 export function NeedsYou() {
-  const { tasks, loading } = useTasks();
+  const { tasks, loading, failed, retry } = useTasks();
   const [all, setAll] = useState(false);
   const shown = all ? tasks : tasks.slice(0, SHOWN);
   return (
@@ -161,7 +167,9 @@ export function NeedsYou() {
           </span>
         }
       />
-      {tasks.length === 0 && !loading ? (
+      {tasks.length === 0 && !loading && failed ? (
+        <div className="grid flex-1 place-items-center"><Failed retry={retry} /></div>
+      ) : tasks.length === 0 && !loading ? (
         <div className="grid flex-1 place-items-center">
           <div className="flex flex-col items-center">
             <CheckCircle2Icon className="mt-6 size-7 text-present" aria-hidden />

@@ -97,7 +97,8 @@ export default function HomePage() {
    * situation it exists for: a branch with no session yet. `isLoading` is
    * `isPending && isFetching`, so it is false for a query that is not going to run.
    */
-  const loading = sessionsLoading || classes.isLoading || sections.isLoading;
+  // A list that failed to load is not an empty school.
+  const loading = sessionsLoading || classes.isLoading || sections.isLoading || classes.isLoadingError || sections.isLoadingError;
 
   // With a session running the day can start loading; what is missing, if anything, shows once it is known.
   if (loading && currentSession) return <Home />;

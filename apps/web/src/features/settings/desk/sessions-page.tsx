@@ -6,6 +6,7 @@ import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import { CalendarRangeIcon, PlusIcon } from "lucide-react";
 import Link from "@/components/link";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -143,7 +144,7 @@ export function SessionsPage() {
                 ))}
           </tbody>
         </table>
-        {!list.isLoading && rows.length === 0 ? <p className="px-6 py-12 text-center text-muted-foreground">{c.empty}</p> : null}
+        {readFailed(list) ? <LoadFailed of={[list]} /> : !list.isLoading && rows.length === 0 ? <p className="px-6 py-12 text-center text-muted-foreground">{c.empty}</p> : null}
       </Card>
       <p className="mt-3 text-[13px] text-muted-foreground">
         {c.termsHint}{" "}

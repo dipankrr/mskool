@@ -10,6 +10,7 @@ import { printHtml, toCsv } from "@/features/fees/desk/format";
 import { isLowAttendance } from "@repo/contracts/parent-messages";
 
 import { WhatsAppButton, WhatsAppIcon, WhatsAppQueue, useParentMessages } from "@/components/whatsapp";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 import { useActiveContext } from "@/features/session/active-context";
 import { intlLocale, monthStyle } from "@/lib/i18n";
 import { todayIso } from "@/lib/format";
@@ -121,6 +122,8 @@ function LowTab() {
           <tbody>
             {list.isLoading ? (
               <tr><td className={td} colSpan={5}><Skeleton className="h-6 w-full" /></td></tr>
+            ) : readFailed(list) ? (
+              <tr><td className={td} colSpan={5}><LoadFailed of={[list]} className="px-0 py-1" /></td></tr>
             ) : rows.length === 0 ? (
               <tr><td className={cn(td, "py-10 text-center text-muted-foreground")} colSpan={5}>{t.noneLow(pct)}</td></tr>
             ) : (
@@ -164,7 +167,7 @@ function LowTab() {
           </tbody>
         </table>
         <div className="flex items-center gap-2.5 border-t px-4 py-[11px] text-[13px] text-muted-foreground">
-          <span>{t.lowCount(rows.length, pct)}</span>
+          <span>{list.data ? t.lowCount(rows.length, pct) : null}</span>
           <span className="ml-auto text-faint">{t.lowNote}</span>
         </div>
       </Card>

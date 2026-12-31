@@ -2,6 +2,7 @@
 
 import { AlertTriangleIcon, CalendarCheckIcon, ClockIcon, PhoneIcon } from "lucide-react";
 import Link from "@/components/link";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 
 import { STATUSES, attendedPct, Avatar, countsList, dayLong, dayShort, dayWeekShort, sectionLabel, statusLabel, timeOf } from "@/features/attendance/desk/shared";
 import { Card, Skeleton, btn } from "@/features/fees/desk/ui";
@@ -104,6 +105,8 @@ function Runs({ date, days }: { date: string; days: string[] }) {
         <div className="px-[18px] pb-4">
           <Skeleton className="h-10 w-full" />
         </div>
+      ) : readFailed(away) ? (
+        <LoadFailed of={[away]} className="pt-0 pb-4 text-[13px]" />
       ) : rows.length === 0 ? (
         <p className="px-[18px] pb-4 text-[13px] text-muted-foreground">{t.noRuns}</p>
       ) : (

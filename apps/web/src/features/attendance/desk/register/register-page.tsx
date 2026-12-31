@@ -2,6 +2,7 @@
 
 import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, PlusIcon, PrinterIcon, ScanTextIcon } from "lucide-react";
 import Link from "@/components/link";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -280,6 +281,8 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #D0D5DD;padding
           <div className="max-h-[calc(100vh-250px)] overflow-auto">
             {rosterQuery.isLoading || history.isLoading ? (
               <div className="grid gap-2 p-4">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-8 w-full" />)}</div>
+            ) : readFailed(rosterQuery, history) ? (
+              <LoadFailed of={[rosterQuery, history]} />
             ) : rows.length === 0 ? (
               <p className="p-10 text-center text-muted-foreground">{t.noStudents}</p>
             ) : (

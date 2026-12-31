@@ -2,6 +2,7 @@
 
 import { CalendarIcon, CheckIcon, ChevronRightIcon, MonitorIcon, PlusIcon, ShieldIcon, SmartphoneIcon } from "lucide-react";
 import Link from "@/components/link";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -142,6 +143,9 @@ export function SettingsPage() {
         <Card>
           {policy.isLoading ? (
             <div className="p-5"><Skeleton className="h-60 w-full" /></div>
+          ) : readFailed(policy) ? (
+            // Saving writes the whole policy, so never from guessed values.
+            <LoadFailed of={[policy]} />
           ) : (
             <>
               <section className="px-[18px] pt-3.5 pb-[18px]">
@@ -261,6 +265,8 @@ function Periods({ disabled, dim }: { disabled: boolean; dim: boolean }) {
           <tbody>
             {list.isLoading ? (
               <tr><td colSpan={5} className={td}><Skeleton className="h-6 w-full" /></td></tr>
+            ) : readFailed(list) ? (
+              <tr><td colSpan={5} className={td}><LoadFailed of={[list]} className="px-0 py-1" /></td></tr>
             ) : (
               rows.map((r, i) => (
                 <tr key={r.id ?? `new-${i}`}>
@@ -275,7 +281,7 @@ function Periods({ disabled, dim }: { disabled: boolean; dim: boolean }) {
                 </tr>
               ))
             )}
-            {!list.isLoading && rows.length === 0 ? <tr><td colSpan={5} className={cn(td, "text-muted-foreground")}>{t.noPeriods}</td></tr> : null}
+            {!list.isLoading && !readFailed(list) && rows.length === 0 ? <tr><td colSpan={5} className={cn(td, "text-muted-foreground")}>{t.noPeriods}</td></tr> : null}
             {!disabled ? (
               <tr>
                 <td colSpan={5} className="px-3.5 pt-2">

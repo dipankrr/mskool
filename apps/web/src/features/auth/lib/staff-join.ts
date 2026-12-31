@@ -9,6 +9,8 @@
  * The routes reach the API through the `/api/*` rewrite in next.config.
  */
 
+import { isApiReply, watched } from "@/lib/connection";
+
 export type StaffSecondStep = "password" | "code";
 export type StaffState = StaffSecondStep | "paused" | "tooMany" | "network";
 export type JoinFailure = "mismatch" | "tooMany" | "network" | "password";
@@ -20,11 +22,13 @@ export function staffUsername(digits: string): string {
 }
 
 function post(path: string, body: unknown) {
-  return fetch(`/api${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  return watched(
+    fetch(`/api${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
 }
 
 /** Which second step this phone gets; fails closed to `code`. */
@@ -32,6 +36,7 @@ export async function staffAccountState(digits: string): Promise<StaffState> {
   try {
     const res = await post("/staff/account-status", { phone: digits });
     if (res.status === 429) return "tooMany";
+    if (!isApiReply(res) || res.status >= 500) return "network";
     const body = (await res.json().catch(() => ({}))) as { state?: string };
     if (body.state === "paused") return "paused";
     return body.state === "password" ? "password" : "code";
@@ -53,6 +58,7 @@ export async function joinWithCode(input: {
       return { ok: true, firstJoin: body.firstJoin === true };
     }
     if (res.status === 429) return { ok: false, reason: "tooMany" };
+    if (!isApiReply(res) || res.status >= 500) return { ok: false, reason: "network" };
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     if (body.error && /characters/.test(body.error)) return { ok: false, reason: "password" };
     return { ok: false, reason: "mismatch" };

@@ -8,7 +8,7 @@ import { modeLabel, rupees } from "@/features/fees/desk/format";
 import { Card, Skeleton } from "@/features/fees/desk/ui";
 import { trpc } from "@/lib/trpc/client";
 
-import { Blank, Head } from "./bits";
+import { Blank, Failed, Head } from "./bits";
 import { homeCopy } from "./copy";
 import { useAttendance, useBase, useSchool } from "./data";
 
@@ -45,6 +45,7 @@ export function FeedCard() {
   ]
     .sort((x, y) => Date.parse(y.at) - Date.parse(x.at))
     .slice(0, SHOWN);
+  const failed = receipts.isError || attendance.failed || school.isError;
   const loading = receipts.isLoading || attendance.loading || school.isLoading;
 
   return (
@@ -52,6 +53,8 @@ export function FeedCard() {
       <Head title={t.title} />
       {loading ? (
         <div className="flex flex-col gap-3.5 p-[18px]">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-4 w-full" />)}</div>
+      ) : items.length === 0 && failed ? (
+        <div className="grid flex-1 place-items-center"><Failed retry={() => { attendance.retry(); void Promise.all([receipts, school].map((q) => (q.isError ? q.refetch() : null))); }} /></div>
       ) : items.length === 0 ? (
         <div className="grid flex-1 place-items-center"><Blank title={t.none} body={t.noneBody} /></div>
       ) : (

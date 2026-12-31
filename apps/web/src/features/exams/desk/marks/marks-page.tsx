@@ -446,6 +446,8 @@ export function MarksPage() {
         <LoadingSheet only />
       ) : grid.isError ? (
         <Empty title={errorMessage(grid.error)} action={<button className={btn.sec} onClick={() => void grid.refetch()}>{c.retry}</button>} />
+      ) : classWide && enrol.isLoadingError ? (
+        <Empty title={errorMessage(enrol.error)} action={<button className={btn.sec} onClick={() => void enrol.refetch()}>{c.retry}</button>} />
       ) : roster.length === 0 ? (
         <Empty title={c.entry.noStudents} />
       ) : (

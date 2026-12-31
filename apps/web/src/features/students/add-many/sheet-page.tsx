@@ -832,7 +832,7 @@ function SameDialog({
                     <td className="px-3 py-1.5">{a || <span className="text-faint">—</span>}</td>
                     {otherHead ? (
                       <td className={cn("px-3 py-1.5", b && a && b !== a && "font-semibold text-caution")}>
-                        {notKept ? <span className="text-xs text-faint">{c.ui.onProfile}</span> : savedQ.isLoading && !otherRow ? <span className="inline-block h-3 w-20 animate-pulse rounded bg-neutral-tint" /> : b || <span className="text-faint">—</span>}
+                        {notKept ? <span className="text-xs text-faint">{c.ui.onProfile}</span> : !s && saved?.studentId && !otherRow ? <span className="inline-block h-3 w-20 animate-pulse rounded bg-neutral-tint" /> : b || <span className="text-faint">—</span>}
                       </td>
                     ) : null}
                   </tr>

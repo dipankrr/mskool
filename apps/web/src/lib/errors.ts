@@ -1,6 +1,7 @@
 import { isTRPCClientError } from "@trpc/client";
 import type { AppRouter } from "@repo/trpc";
 
+import { connection, type ConnectionStatus } from "@/lib/connection";
 import { copy } from "@/lib/copy";
 import { locale } from "@/lib/i18n";
 import { translateServerMessage } from "@/lib/server-messages.bn";
@@ -57,6 +58,44 @@ type FriendlyError = {
  */
 export function isConflict(cause: unknown): boolean {
   return isTRPCClientError<AppRouter>(cause) && cause.data?.code === "CONFLICT";
+}
+
+/** No answer came back, so a write may or may not have happened. */
+export function isLostReply(cause: unknown): boolean {
+  return isTRPCClientError<AppRouter>(cause) && !cause.data;
+}
+
+type WithMeta = { meta?: { response?: unknown } | null };
+
+function statusOf(cause: WithMeta): number {
+  return (cause.meta?.response as { status?: number } | undefined)?.status ?? 0;
+}
+
+/** Why no answer came, as far as we know now. A dead host's own error page tells at once. */
+function lostWhy(cause: WithMeta): ConnectionStatus {
+  const now = connection.get();
+  if (now !== "ok") return now;
+  return statusOf(cause) >= 500 ? "server" : "ok";
+}
+
+const LOST_WORDS = {
+  ok: copy.errors.network,
+  offline: copy.errors.offline,
+  server: copy.errors.serverDown,
+} as const;
+
+/**
+ * For a request outside tRPC (sign-in, the session) that got no answer. While
+ * drawing, pass `useConnection()`: the compiler keeps the result of a call
+ * whose arguments don't change.
+ */
+export function lostMessage(status: ConnectionStatus = connection.get()): string {
+  return LOST_WORDS[status];
+}
+
+/** A sign-in the server never judged: its host answered with an error page, or nobody did. */
+export function notAsked(error: { status?: number }): boolean {
+  return !error.status || error.status >= 500;
 }
 
 /**
@@ -145,9 +184,13 @@ export function toFriendlyError(cause: unknown): FriendlyError {
    * that most needs a Retry rather than an explanation.
    */
   if (!cause.data) {
+    // The rate limiter answers before tRPC does, in its own shape.
+    if (statusOf(cause) === 429) {
+      return { kind: "invalid", message: copy.errors.tooMany, retryable: true, requiresSignIn: false };
+    }
     return {
       kind: "network",
-      message: copy.errors.network,
+      message: LOST_WORDS[lostWhy(cause)],
       retryable: true,
       requiresSignIn: false,
     };

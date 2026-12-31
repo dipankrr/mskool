@@ -2,6 +2,7 @@
 
 import { DownloadIcon, PlusIcon, SearchIcon, StarIcon } from "lucide-react";
 import Link from "@/components/link";
+import { LoadFailed, readFailed } from "@/components/load-failed";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -143,6 +144,8 @@ export function StaffListPage() {
             <span className="text-[12.5px] font-medium text-muted-foreground">{c.list.figures.ending}</span>
             {ending.isLoading ? (
               <Skeleton className="mt-2 h-5 w-24" />
+            ) : readFailed(ending) ? (
+              <LoadFailed of={[ending]} className="mt-1 px-0 py-0 text-[13px]" />
             ) : soon.length ? (
               <ul className="mt-1 grid gap-0.5">
                 {soon.slice(0, 2).map((r) => (

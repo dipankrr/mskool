@@ -179,7 +179,7 @@ export function IdCardsPage() {
             ) : (
             <TickTable
               loading={roster.isLoading}
-              empty={c.empty}
+              empty={roster.isLoadingError ? errorMessage(roster.error) : c.empty}
               selected={ticked}
               onToggle={(id) => setTicked((s) => toggleIn(s, id))}
               onAll={(on) => setTicked(on ? new Set(shown.map((r) => r.id)) : new Set())}
