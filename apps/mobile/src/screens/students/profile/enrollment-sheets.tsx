@@ -17,6 +17,7 @@ import { trpc } from "../../../lib/trpc";
 import { spacing } from "../../../theme/tokens";
 import { useMovedFeesRefresh } from "../../fees/use-move-plan";
 import type { LeavingStatus } from "../people-logic";
+import { SeatsNote } from "../seats-note";
 import { EnrollmentFeesStep, useEnrollmentFees } from "./enrollment-fees";
 
 /*
@@ -337,6 +338,9 @@ export function EnrollmentSheet({
           }
           testID="enrollment-sheet-section"
         />
+      ) : null}
+      {mode !== "roll" ? (
+        <SeatsNote sectionId={sectionId} currentSectionId={existing?.sectionId ?? null} />
       ) : null}
       {mode === "move" || mode === "assign" ? (
         <EnrollmentFeesStep fees={fees} className={className} />

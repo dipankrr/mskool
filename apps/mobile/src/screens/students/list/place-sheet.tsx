@@ -25,6 +25,7 @@ import { colors } from "../../../theme/brand-admin";
 import { radius, spacing, touch } from "../../../theme/tokens";
 import { useMovedFeesRefresh } from "../../fees/use-move-plan";
 import { EnrollmentFeesStep, useEnrollmentFees } from "../profile/enrollment-fees";
+import { SeatsNote } from "../seats-note";
 import { sectionChoices } from "./sheet-logic";
 import { SheetPerson, sheetButton } from "./student-sheet";
 
@@ -230,6 +231,7 @@ export function PlaceSheet({
                 <EnrollmentFeesStep fees={fees} className={shown?.className ?? null} />
               </View>
             </BottomSheetScrollView>
+            <SeatsNote sectionId={chosen?.id ?? null} />
             {saveError ? (
               <Notice
                 tone="critical"

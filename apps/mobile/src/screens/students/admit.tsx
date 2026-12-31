@@ -378,6 +378,7 @@ function AdmitFlow({
           firstName: form.firstName.trim(),
           lastName: form.lastName.trim(),
           dateOfBirth: form.dateOfBirth,
+          ...(form.aadhaarNumber.trim() ? { aadhaarNumber: form.aadhaarNumber.trim() } : {}),
         })
         .catch(() => []);
       const warn = duplicatesToWarn(form, matches);
@@ -609,7 +610,9 @@ function AdmitFlow({
         </>
       }
     >
-      <ThemedText variant="body">{copy.admit.duplicate.body(duplicates.length)}</ThemedText>
+      <ThemedText variant="body">{duplicates.some((match) => match.sameAadhaar)
+          ? copy.admit.duplicate.bodyAadhaar
+          : copy.admit.duplicate.body(duplicates.length)}</ThemedText>
       <Card padless style={styles.next}>
         {duplicates.map((match, index) => (
           <LinkRow

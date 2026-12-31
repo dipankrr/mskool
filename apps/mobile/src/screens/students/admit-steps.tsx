@@ -35,6 +35,7 @@ import {
   type RegisterRow,
 } from "./admit-logic";
 import { GUARDIAN_RELATIONS, guardianRelationLabel } from "./people-logic";
+import { SeatsNote } from "./seats-note";
 import type { StudentForm, StudentFormField } from "./student-form";
 import { PhotoSourceSheet, StudentPhotoView, type PickedImage } from "./student-photo";
 
@@ -368,6 +369,7 @@ export function ClassStep({
               {copy.admit.class.noSections}
             </ThemedText>
           )}
+          <SeatsNote sectionId={sectionId} />
         </Card>
       ) : null}
       {classId && onNewAdmission ? (

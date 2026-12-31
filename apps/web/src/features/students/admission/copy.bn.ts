@@ -27,6 +27,8 @@ export const admissionCopyBn: Translation<AdmissionCopyEn> = {
     section: "সেকশন",
     sectionLater: "পরে ঠিক করব",
     strength: (n: number) => `${n} জন স্টুডেন্ট`,
+    full: (section: string, students: number, seats: number) =>
+      `সেকশন ${section} ভর্তি হয়ে গেছে: ${students} জন স্টুডেন্ট, ${seats} টা সিট। তাও স্টুডেন্ট অ্যাড করা যাবে।`,
     parent: "অভিভাবক",
     parentWho: { father: "বাবা", mother: "মা" },
     parentName: "নাম",
@@ -116,6 +118,8 @@ export const admissionCopyBn: Translation<AdmissionCopyEn> = {
   duplicate: {
     title: "এই নাম আর জন্ম তারিখে একজন আগেই রেজিস্টারে আছে",
     body: "যমজ বা একই নামের বাচ্চা হতেই পারে। আবার ভর্তি করার আগে দেখে নিন।",
+    titleAadhaar: "এই আধার নম্বরের একজন স্টুডেন্ট আগেই রেজিস্টারে আছে",
+    bodyAadhaar: "নম্বরটা দেখে নিন, বা স্টুডেন্টকে খুলে দেখুন একই বাচ্চা কি না।",
     row: (adm: string, dob: string) => `ভর্তি নং ${adm} · জন্ম ${dob}`,
     open: "খুলুন",
     anyway: "তবুও ভর্তি",

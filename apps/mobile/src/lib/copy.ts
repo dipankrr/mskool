@@ -1124,6 +1124,8 @@ export const copy = {
         count === 1
           ? "A student with the same name and birth date is already at this school. Admit only if this is a different child."
           : `${count} students with the same name and birth date are already at this school. Admit only if this is a different child.`,
+      bodyAadhaar:
+        "A student with this Aadhaar number is already at this school. Check the number, or open them to see if it's the same child.",
       row: (number: string) => `Adm ${number}`,
       rowHint: "Opens this student's record. What you typed stays.",
       open: "Open them",
@@ -1155,6 +1157,9 @@ export const copy = {
   },
   /** Step 2 chunk A — edit a student. */
   studentForm: {
+    sameAadhaarTitle: "Same Aadhaar number",
+    sameAadhaar: (name: string) =>
+      `Saved. ${name} has the same Aadhaar number, so check which one is right.`,
     editTitle: "Edit student",
     save: "Save student",
     loading: "Loading student…",

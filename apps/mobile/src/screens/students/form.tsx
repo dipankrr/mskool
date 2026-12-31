@@ -286,9 +286,36 @@ function StudentFormBody({
         utils.student.list.invalidate(),
         utils.student.byId.invalidate({ id: student.id }),
       ]);
+      const aadhaarNumber = form.aadhaarNumber.trim();
+      if (aadhaarNumber && aadhaarNumber !== initial.aadhaarNumber) void warnSameAadhaar(aadhaarNumber);
       setSaved(true);
     } catch (error) {
       setSaveError(error);
+    }
+  };
+
+  // Two children can't share an Aadhaar number, but which one is wrong is the
+  // office's to say: the save stands and this only points at it.
+  const warnSameAadhaar = async (aadhaarNumber: string) => {
+    const matches = await utils.student.possibleDuplicates
+      .fetch(
+        {
+          organizationId,
+          schoolId: student.schoolId,
+          firstName: form.firstName.trim(),
+          lastName: form.lastName.trim(),
+          dateOfBirth: form.dateOfBirth ?? student.dateOfBirth,
+          aadhaarNumber,
+        },
+        { staleTime: 0 },
+      )
+      .catch(() => []);
+    const other = matches.find((match) => match.sameAadhaar && match.id !== student.id);
+    if (other) {
+      Alert.alert(
+        copy.studentForm.sameAadhaarTitle,
+        copy.studentForm.sameAadhaar(`${other.firstName} ${other.lastName}`),
+      );
     }
   };
 
