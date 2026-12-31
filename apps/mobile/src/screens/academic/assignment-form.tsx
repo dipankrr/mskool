@@ -345,7 +345,7 @@ function AssignmentFormBody({
             testID="assignment-subject"
           />
         ) : null}
-        {!editing && (directory.data ?? []).length === 0 && !directory.isPending ? (
+        {!editing && directory.data?.length === 0 ? (
           <Notice
             tone="caution"
             title={copy.academic.assignments.noTeachersTitle}

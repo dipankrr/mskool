@@ -28,7 +28,7 @@ type AssignmentRow = inferRouterOutputs<
  */
 export function TeacherAssignmentsScreen() {
   const { sectionId } = useLocalSearchParams<{ sectionId?: string }>();
-  const { organizationId, schoolId, academicYear, ready } = useActiveContext();
+  const { organizationId, schoolId, academicYear, yearPending, ready } = useActiveContext();
   const branchName = useBranchMeta();
   const { has } = usePermissions();
 
@@ -99,7 +99,7 @@ export function TeacherAssignmentsScreen() {
       academicYear={Boolean(academicYear)}
       ready={ready}
       hasOrg={Boolean(organizationId)}
-      pending={hasSection && list.isPending}
+      pending={yearPending || (hasSection && list.isPending)}
       error={hasSection ? (list.error ?? null) : null}
       onRetry={() => void list.refetch()}
       onRefresh={() => void list.refetch()}

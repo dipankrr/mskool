@@ -1008,6 +1008,7 @@ export function ExamSetupScreen({ embedded }: { embedded?: EmbeddedExam } = {}) 
         <CopySheet
           sources={copySources}
           loading={list.isPending || (Boolean(lastYear) && lastYearList.isPending)}
+          failed={list.isError ? list : lastYearList.isError ? lastYearList : null}
           busy={copyBusy}
           error={copyError}
           onCopy={(sourceId, first) => void copyFrom(sourceId, first)}

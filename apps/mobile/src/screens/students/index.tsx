@@ -115,7 +115,7 @@ const NOTICE_MS = 3000;
  * Photos in rows are a deliberate exception to the initials-only rule (ADR-057).
  */
 export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "tab" }) {
-  const { organizationId, schoolId, academicYear, ready } = useActiveContext();
+  const { organizationId, schoolId, academicYear, yearPending, ready } = useActiveContext();
   const branchName = useBranchMeta();
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
@@ -451,6 +451,7 @@ export function StudentsScreen({ variant = "pushed" }: { variant?: "pushed" | "t
       />,
     );
   }
+  if (yearPending) return fullState(<LoadingRows height={rowHeight} />);
   if (!academicYear) {
     return fullState(
       <EmptyState

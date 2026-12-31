@@ -159,7 +159,7 @@ export function ExamFormScreen() {
     if (!editing && !termId) return setProblem(copy.exams.form.needTerm);
     if (needsLinked && !editing) {
       if (linkedOptions.length === 0) {
-        return setProblem(copy.exams.form.linkedNone);
+        return setProblem(linked.known ? copy.exams.form.linkedNone : copy.exams.form.needLinked);
       }
       if (!linkedExamId) return setProblem(copy.exams.form.needLinked);
     }
@@ -294,7 +294,7 @@ export function ExamFormScreen() {
           onSelect={setLinkedExamId}
           disabled={linkedOptions.length === 0}
           help={
-            linkedOptions.length === 0
+            linked.known && linkedOptions.length === 0
               ? copy.exams.form.linkedNone
               : copy.exams.form.linkedHelp
           }

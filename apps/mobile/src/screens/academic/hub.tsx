@@ -25,7 +25,7 @@ import { gutter, spacing } from "../../theme/tokens";
  * picker). There is no dead end here.
  */
 export function AcademicSetupScreen() {
-  const { organizationId, schoolId, academicYear, ready } = useActiveContext();
+  const { organizationId, schoolId, academicYear, yearPending, ready } = useActiveContext();
   const meta = useBranchMeta();
   const { has } = usePermissions();
   const tabSpace = useTabBarSpace();
@@ -38,6 +38,7 @@ export function AcademicSetupScreen() {
     academicYearId: academicYear?.id ?? "",
   };
   const hasYear = Boolean(academicYear?.id);
+  const noYear = !hasYear && !yearPending;
 
   const classes = trpc.academic.class.list.useQuery(orgArgs, {
     enabled: orgReady && has("class:read"),
@@ -110,7 +111,7 @@ export function AcademicSetupScreen() {
     {
       key: "terms",
       title: rowsCopy.terms,
-      detail: !hasYear
+      detail: noYear
         ? rowsCopy.needsSession
         : terms.data
           ? rowsCopy.termsFact(terms.data.length)
@@ -118,17 +119,17 @@ export function AcademicSetupScreen() {
       icon: "calendar",
       can: has("academic_year:read"),
       route: "/terms",
-      locked: !hasYear,
+      locked: noYear,
       testID: "academic-terms",
     },
     {
       key: "assignments",
       title: rowsCopy.assignments,
-      detail: hasYear ? rowsCopy.assignmentsDetail : rowsCopy.needsSession,
+      detail: noYear ? rowsCopy.needsSession : rowsCopy.assignmentsDetail,
       icon: "person",
       can: has("teacher_assignment:read"),
       route: "/teaching",
-      locked: !hasYear,
+      locked: noYear,
       testID: "academic-assignments",
     },
   ];

@@ -6,6 +6,7 @@ import { CapsuleButton } from "../../components/capsule-button";
 import { FormSheet } from "../../components/form-sheet";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
+import { ErrorCard } from "../../components/error-card";
 import { trpc } from "../../lib/trpc";
 import { colors } from "../../theme/brand-admin";
 import { fontFamily, fontSize, radius, spacing } from "../../theme/tokens";
@@ -109,6 +110,8 @@ export function TeacherPickerSheet({
           <Skeleton height={56} />
           <Skeleton height={56} />
         </View>
+      ) : directory.isError ? (
+        <ErrorCard flat cause={directory.error} onRetry={() => void directory.refetch()} testID="teacher-picker-error" />
       ) : (
         <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">
           {ordered.groups.map((group) =>

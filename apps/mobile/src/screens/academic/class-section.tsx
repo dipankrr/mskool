@@ -77,7 +77,7 @@ const chipEntering = FadeIn.duration(motion.base);
  * to names and counts, and each card can also fold itself.
  */
 export function ClassSectionScreen() {
-  const { organizationId, schoolId, academicYear, ready } = useActiveContext();
+  const { organizationId, schoolId, academicYear, yearPending, ready } = useActiveContext();
   const meta = useBranchMeta();
   const { has } = usePermissions();
 
@@ -294,7 +294,7 @@ export function ClassSectionScreen() {
         <Notice tone="positive" message={saved} testID="class-section-saved" />
       ) : null}
 
-      {!academicYear ? (
+      {!academicYear && !yearPending ? (
         <Notice
           tone="neutral"
           icon="sessions"

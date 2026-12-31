@@ -16,7 +16,7 @@ type TermRow = inferRouterOutputs<AppRouter>["academic"]["term"]["list"][number]
 /** The running session's terms (Step 2 chunk B) — no delete: a childless term
  * is removed on the web, terms with children never leave. */
 export function TermsScreen() {
-  const { organizationId, schoolId, academicYear, ready } = useActiveContext();
+  const { organizationId, schoolId, academicYear, yearPending, ready } = useActiveContext();
   const branchName = useBranchMeta();
   const { has } = usePermissions();
 
@@ -43,7 +43,7 @@ export function TermsScreen() {
       academicYear={Boolean(academicYear)}
       ready={ready}
       hasOrg={Boolean(organizationId)}
-      pending={list.isPending}
+      pending={yearPending || (Boolean(academicYear) && list.isPending)}
       error={list.error ?? null}
       onRetry={() => void list.refetch()}
       onRefresh={() => void list.refetch()}

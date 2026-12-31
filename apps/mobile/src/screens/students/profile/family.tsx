@@ -9,6 +9,7 @@ import { CapsuleButton } from "../../../components/capsule-button";
 import { initials } from "../../../components/avatar";
 import { Skeleton } from "../../../components/skeleton";
 import { ThemedText } from "../../../components/themed-text";
+import { ErrorCard } from "../../../components/error-card";
 import { copy } from "../../../lib/copy";
 import { profileCopy } from "../../../lib/profile-copy";
 import { colors } from "../../../theme/brand-admin";
@@ -28,6 +29,7 @@ export const guardianName = (g: Guardian) => [g.firstName, g.lastName].filter(Bo
 export function FamilyCard({
   guardians,
   loading,
+  failed,
   portal,
   onCall,
   onWhatsapp,
@@ -37,6 +39,8 @@ export function FamilyCard({
 }: {
   guardians: Guardian[];
   loading: boolean;
+  /** The list didn't load: that is not a child without parents. */
+  failed: { error: unknown; refetch: () => unknown } | null;
   portal: Block<PortalLink[]>;
   onCall: (phone: string) => void;
   /** Opens this parent's WhatsApp with a message ready (ADR-096). */
@@ -71,6 +75,8 @@ export function FamilyCard({
           <View style={styles.loading}>
             <Skeleton height={20} width="45%" />
           </View>
+        ) : failed ? (
+          <ErrorCard flat cause={failed.error} onRetry={() => void failed.refetch()} testID="student-family-error" />
         ) : guardians.length === 0 ? (
           <View style={styles.empty} testID="student-family-empty">
             <View style={styles.emptyIcon}>

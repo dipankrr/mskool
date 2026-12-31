@@ -13,6 +13,7 @@ import { SectionLabel } from "../../components/section-label";
 import { SelectField } from "../../components/select-field";
 import { SwitchRow } from "../../components/switch-row";
 import { Skeleton } from "../../components/skeleton";
+import { ErrorCard } from "../../components/error-card";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { useUnsavedChanges } from "../../hooks/use-unsaved-changes";
@@ -94,6 +95,13 @@ export function GuardianFormScreen() {
     );
   }
   if (editing && guardiansQuery.isPending) return gated;
+  if (editing && guardiansQuery.isError) {
+    return (
+      <ScreenFrame title={title} backAccessibilityLabel={copy.common.back} backTestID="guardian-form-back">
+        <ErrorCard cause={guardiansQuery.error} onRetry={() => void guardiansQuery.refetch()} testID="guardian-form-error" />
+      </ScreenFrame>
+    );
+  }
   if (editing && !row) {
     return (
       <ScreenFrame

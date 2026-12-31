@@ -208,6 +208,8 @@ function QuizChild({
         </View>
       ) : attempts.isError ? (
         <ErrorCard cause={attempts.error} onRetry={() => void attempts.refetch()} />
+      ) : questions.isError ? (
+        <ErrorCard cause={questions.error} onRetry={() => void questions.refetch()} />
       ) : !attempt ? (
         <ThemedText variant="meta" style={styles.stack}>
           {text.notStartedBody}

@@ -228,6 +228,8 @@ export function StaffProfileScreen({ id }: { id: string }) {
           <View style={styles.pad}>
             <Skeleton height={44} />
           </View>
+        ) : overview.isError ? (
+          <ErrorCard flat cause={overview.error} onRetry={() => void overview.refetch()} testID="staff-teaching-error" />
         ) : teaching.length === 0 ? (
           <View style={styles.emptyRow}>
             <ThemedText variant="meta">

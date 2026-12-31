@@ -76,7 +76,7 @@ export function useLinkedExamOptions(excludeExamId: string | null) {
   const rows = (list.data ?? []).filter(
     (row) => row.id !== excludeExamId && row.countsTowardTermResult,
   );
-  return { rows, pending: list.isPending };
+  return { rows, known: list.isSuccess };
 }
 
 export function useExamFormActions(examId: string | null) {

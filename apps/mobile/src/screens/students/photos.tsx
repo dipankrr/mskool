@@ -19,7 +19,7 @@ import { PhotoWorkbenchScreen } from "./photo-workbench";
  */
 export function StudentPhotosScreen({ day = false }: { day?: boolean }) {
   const { sectionId, mode } = useLocalSearchParams<{ sectionId?: string; mode?: string }>();
-  const { ready, organizationId, academicYear } = useActiveContext();
+  const { ready, organizationId, academicYear, yearPending } = useActiveContext();
   const { has } = usePermissions();
 
   const gate = (body: React.ReactNode) => (
@@ -33,7 +33,7 @@ export function StudentPhotosScreen({ day = false }: { day?: boolean }) {
       <EmptyState icon="shield" title={copy.photos.deniedTitle} message={copy.photos.deniedBody} testID="photos-denied" />,
     );
   }
-  if (!ready || !organizationId) return gate(<Skeleton height={220} />);
+  if (!ready || !organizationId || yearPending) return gate(<Skeleton height={220} />);
   if (!academicYear) {
     return gate(
       <EmptyState

@@ -9,6 +9,7 @@ import { Card } from "../../../components/card";
 import { DateField } from "../../../components/date-field";
 import { ErrorCard } from "../../../components/error-card";
 import { ScreenFrame } from "../../../components/screen-frame";
+import { Skeleton } from "../../../components/skeleton";
 import { ThemedText } from "../../../components/themed-text";
 import { useActiveContext } from "../../../hooks/use-active-context";
 import { usePermissions } from "../../../hooks/use-permissions";
@@ -41,7 +42,7 @@ const TRI: readonly PatternDay[] = ["working", "half_day", "weekend"];
  */
 export function CalendarSetup() {
   const { has } = usePermissions();
-  const { organizationId, schoolId, academicYear } = useActiveContext();
+  const { organizationId, schoolId, academicYear, yearPending } = useActiveContext();
   const utils = trpc.useUtils();
   const words = copy.attendance.manage.cal;
 
@@ -108,7 +109,7 @@ export function CalendarSetup() {
         padForTabBar
       >
         <Card>
-          <ThemedText variant="bodyStrong">{copy.session.noYearTitle}</ThemedText>
+          {yearPending ? <Skeleton height={48} /> : <ThemedText variant="bodyStrong">{copy.session.noYearTitle}</ThemedText>}
         </Card>
       </ScreenFrame>
     );

@@ -211,7 +211,8 @@ export function ActiveContextProvider({ children }: { children: ReactNode }) {
     return chosen ?? currentYear;
   }, [years, chosenYearId, currentYear]);
 
-  const yearPending = Boolean(organizationId && schoolId) && yearQuery.isPending;
+  // Not known yet, a failed read included: only an answer may say "no session".
+  const yearPending = Boolean(organizationId && schoolId) && !yearQuery.data;
   const yearError = yearQuery.isError;
   const { refetch: refetchYears } = yearQuery;
   const retryYears = useCallback(() => {

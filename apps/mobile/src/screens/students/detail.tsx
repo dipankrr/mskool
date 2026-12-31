@@ -261,7 +261,7 @@ export function StudentDetailScreen() {
   const today = todayIso();
   const name = [student.firstName, student.middleName, student.lastName].filter(Boolean).join(" ");
   const guardians: Guardian[] = guardiansQuery.data ?? [];
-  const guardiansLoaded = !guardiansQuery.isPending;
+  const guardiansLoaded = guardiansQuery.isSuccess;
   const firstContact = guardians.find((g) => g.isPrimary) ?? guardians[0];
   const whatsappTextFor = (parent: string) =>
     messages.m?.hello({
@@ -1177,6 +1177,7 @@ export function StudentDetailScreen() {
           <FamilyCard
             guardians={guardians}
             loading={guardiansQuery.isPending}
+            failed={guardiansQuery.isError ? guardiansQuery : null}
             portal={data.portal}
             onCall={callNumber}
             onWhatsapp={(guardian, digits) => openWhatsapp(digits, whatsappTextFor(guardianName(guardian)))}

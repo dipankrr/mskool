@@ -9,6 +9,7 @@ import { DateField } from "../../components/date-field";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
+import { ErrorCard } from "../../components/error-card";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { thrownMessage } from "../../lib/errors";
 import { todayIso } from "../../lib/format";
@@ -161,6 +162,8 @@ export function StaffLeaveScreen({ id }: { id: string }) {
       </View>
       {overview.isPending ? (
         <Skeleton height={120} />
+      ) : overview.isError ? (
+        <ErrorCard cause={overview.error} onRetry={() => void overview.refetch()} testID="staff-leave-teaching-error" />
       ) : slots.length === 0 ? (
         <View style={styles.card}>
           <ThemedText variant="meta" style={styles.pad}>

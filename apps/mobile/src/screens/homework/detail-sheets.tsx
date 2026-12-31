@@ -7,6 +7,7 @@ import { CapsuleButton } from "../../components/capsule-button";
 import { FormSheet } from "../../components/form-sheet";
 import { Notice } from "../../components/notice";
 import { ThemedText } from "../../components/themed-text";
+import { ErrorCard } from "../../components/error-card";
 import { useActiveContext } from "../../hooks/use-active-context";
 import { copy } from "../../lib/copy";
 import { toFriendlyError } from "../../lib/errors";
@@ -173,6 +174,7 @@ export function GiveAgainSheet({ hw, onClose, onSaved }: { hw: Detail; onClose: 
     >
       <View style={styles.body}>
         <ThemedText variant="meta">{text.againBody}</ThemedText>
+        {pairs.isError ? <ErrorCard flat cause={pairs.error} onRetry={() => void pairs.refetch()} testID="hw-again-error" /> : null}
         {pairs.isSuccess && options.length === 0 ? <Notice tone="neutral" message={text.againNone} /> : null}
         <View style={styles.chips}>
           {options.map((s) => {

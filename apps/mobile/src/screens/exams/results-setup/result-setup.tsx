@@ -240,6 +240,7 @@ function SetupEditor({
 
   if (saved.isPending || (classId && school.isPending)) return <Skeleton height={260} />;
   if (saved.isError) return <ErrorCard cause={saved.error} onRetry={() => void saved.refetch()} testID="result-setup-read-error" />;
+  if (classId && school.isError) return <ErrorCard cause={school.error} onRetry={() => void school.refetch()} testID="result-setup-school-error" />;
   const inherited = saved.data || !classId ? null : ((school.data as SavedSetup | null) ?? null);
   const inUse = (saved.data as SavedSetup | null) ?? inherited;
   const shown = form ?? formOf(inUse, defaultId ? [defaultId] : []);

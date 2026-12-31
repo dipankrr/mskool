@@ -8,6 +8,7 @@ import { FormSheet } from "../../components/form-sheet";
 import { SwitchRow } from "../../components/switch-row";
 import { ThemedText } from "../../components/themed-text";
 import { TimeField } from "../../components/time-field";
+import { ErrorCard } from "../../components/error-card";
 import { examCopy } from "../../lib/exam-copy";
 import { MARKING_PRESETS, layDates } from "../../lib/exam-setup";
 import type { DateRhythm, MarkingPreset } from "../../lib/exam-setup";
@@ -173,6 +174,7 @@ export type CopySource = { id: string; name: string; meta: string; papers: numbe
 export function CopySheet({
   sources,
   loading,
+  failed,
   busy,
   error,
   onCopy,
@@ -180,6 +182,8 @@ export function CopySheet({
 }: {
   sources: CopySource[];
   loading: boolean;
+  /** A list of exams that didn't load. */
+  failed: { error: unknown; refetch: () => unknown } | null;
   busy: boolean;
   error: string | null;
   onCopy: (sourceId: string, firstDate: string | null) => void;
@@ -211,6 +215,8 @@ export function CopySheet({
         <ThemedText variant="meta" color={colors.muted}>
           {c.copyLoading}
         </ThemedText>
+      ) : failed ? (
+        <ErrorCard flat cause={failed.error} onRetry={() => void failed.refetch()} testID="copy-sheet-error" />
       ) : sources.length === 0 ? (
         <ThemedText variant="meta" color={colors.muted} testID="copy-sheet-none">
           {c.copyNone}

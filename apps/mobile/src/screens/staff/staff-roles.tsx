@@ -8,6 +8,7 @@ import { FormSheet } from "../../components/form-sheet";
 import { SegmentBar } from "../../components/segment-bar";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
+import { ErrorCard } from "../../components/error-card";
 import { useActiveBranchName, useActiveContext } from "../../hooks/use-active-context";
 import { usePermissions } from "../../hooks/use-permissions";
 import { thrownMessage } from "../../lib/errors";
@@ -73,6 +74,8 @@ export function StaffRolesCard({
           <View style={styles.pad}>
             <Skeleton height={44} />
           </View>
+        ) : roles.isError ? (
+          <ErrorCard flat cause={roles.error} onRetry={() => void roles.refetch()} testID="staff-roles-error" />
         ) : list.length === 0 ? (
           <View style={styles.empty}>
             <AppIcon name="shield" size={18} color={colors.muted} />

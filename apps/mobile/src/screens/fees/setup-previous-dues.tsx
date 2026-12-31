@@ -160,7 +160,10 @@ export function PreviousDuesScreen() {
             onRetry={() => void students.refetch()}
             testID="fee-previous-error"
           />
-        ) : students.isPending ? (
+        ) : existing.isError ? (
+          // Without what is already entered, the same dues could go in twice.
+          <ErrorCard cause={existing.error} onRetry={() => void existing.refetch()} testID="fee-previous-dues-error" />
+        ) : students.isPending || existing.isPending ? (
           <Skeleton height={200} />
         ) : (students.data?.length ?? 0) === 0 ? (
           <EmptyState icon="students" title={words.empty} testID="fee-previous-empty" />

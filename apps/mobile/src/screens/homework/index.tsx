@@ -465,6 +465,8 @@ export function HomeworkScreen() {
             </SectionLabel>
             {pairs.isPending ? (
               <Skeleton height={90} />
+            ) : pairs.isError ? (
+              <ErrorCard cause={pairs.error} onRetry={() => void pairs.refetch()} testID="homework-classes-error" />
             ) : classes.length === 0 ? (
               <ThemedText variant="meta">{text.noClassesBody}</ThemedText>
             ) : wholeSchool ? (

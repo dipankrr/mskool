@@ -104,6 +104,8 @@ export function PeriodEditor() {
           <Skeleton height={76} style={styles.skeletonField} />
           <Skeleton height={76} style={styles.skeletonField} />
         </View>
+      ) : periodId === null && listQuery.isError ? (
+        <ErrorCard cause={listQuery.error} onRetry={() => void listQuery.refetch()} testID="period-list-error" />
       ) : (
         <PeriodBody
           key={periodId ?? "new"}
