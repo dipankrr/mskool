@@ -21,6 +21,7 @@ What is still open, one line each. Last checked against git and the code on 2026
 
 ### To decide or build
 
+- **No internet and server down (ADR-130)**: built on the phone app and the web desk. Not walked: a real phone, iOS, switching between Wi-Fi and mobile data, the strip with the keyboard open, the web family pages.
 - **Web app as static files (ADR-120)**: built and walked on a local production build (students list and panel, admit, fees in Bangla, sign-in redirects, family page, a school's site and its 404). Open: a check on Vercel itself, publishing from the editor, signing in and out by typing, the enquiry form, Cloudflare. Still heavy: Bangla copy and the database schema in the browser code.
 - **School website (ADR-101)**: `/site` rebuilt (eight templates; the premium one is Skyline, look `grand`; Copybook, look `paper`, added 2026-12-28, typing on the page, autosave, undo, extra pages, publish check), admission enquiries at `/site/enquiries`, `{slug}.mskool.in` routing. Open: the owner's DNS records (`docs/DEPLOYMENT.md`), then a check on a real address; the bell opening an enquiry end to end; a school's own domain name; enquiries on the phone app; a real phone. Demo Trust's site is a sample, offline, with one closed test enquiry.
 - **Settings (ADR-098)**: web `/settings` built (home with what needs a look and search, ten sections, dialogs that save through each area's own calls; the School settings group is one Settings row at the sidebar foot; every old settings page kept). Mockups `docs/design/web/prototype/settings-v2.html`, `docs/design/mobile/prototype/settings.html`. Phone built 2026-12-22 (home, ten sections + My account, search, sheets incl. the mockup late fee sheet; Settings line at the drawer foot and a Settings chip after School on More; walked in the phone web build: due day, late after, a switch, search landing, both entries). 2026-12-23: a What goes out page (a switch per message) and a branch switch on the Settings home; every sheet's save walked and put back in the phone web build. Phone not walked: Android/iOS device, teacher login, uploading a UPI QR. One school logo per branch (ADR-099): set in Settings on web and phone, shown in both apps and the family app, printed on receipts, slips, admit cards, report cards and ID cards; the school website keeps its own. Walked on web and the phone web build; admit cards and slips not re-printed, printer not tried. Still to build: editing your own name and phone, which branch the app opens on, the nicer late fee / receipt / check-in editors from the mockup (the fee ones open Fee setup's own editors for now). Walked in the browser in Bangla: home, every section, a number save, switches, the late fee editor. Not walked: a teacher login, English, every dialog save.
@@ -88,6 +89,14 @@ What is still open, one line each. Last checked against git and the code on 2026
 ---
 
 ## Done log (newest first)
+
+### 2027-01-01 — No internet and server down, on the phone app and the web desk
+
+ADR-130. A connection watch per app (`lib/connection.ts`) tells "no internet" from "mskool isn't answering", with a strip on the phone and a chip on the web. Loaded content stays, screens fill themselves when mskool is back, sign-in never blames the password for a dead server, and nobody is signed out by one.
+
+Then every screen that checked "loading" but not "failed": about 15 on the phone and 30 on the web said "nothing here" after a failed load. The serious ones: web attendance settings could save guessed values over the real ones, previous dues could be entered twice, the register import could not see marks already there, and a failed session list showed as "no session".
+
+Walked in the phone web build with a proxy that answers, refuses, sends 503 or hangs: cold start, mid-use, staff and parent sign-in, a form save, all family tabs, recovery. A hanging server shows after 14 s (was 23). Web desk: reports, attendance settings, English and Bangla, recovery. Types and lint clean; 1,233 phone and 352 web tests pass. The other changed screens were not each opened with the server down.
 
 ### 2026-12-31 — Homework: audit fixes, roles, messages, quizzes
 

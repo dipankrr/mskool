@@ -379,7 +379,7 @@ picker, file downloads and the blurred tab bar have not been checked on the web.
 ## Web
 
 `apps/web` is not part of this deploy. It assumes the API is on the same origin
-(`window.location.origin`) and `next.config.mjs` rewrites `/trpc` and `/api` to
+(`window.location.origin`) and `next.config.mjs` rewrites `/trpc`, `/api` and `/health` (the connection check, ADR-130) to
 `http://localhost:4000`. Serving web against `api.mskool.in` requires changing both the
 rewrite destination and the client URL, plus cross-site cookie handling. Do that as its own
 change; do not put web and the API in one Hostinger Node app.

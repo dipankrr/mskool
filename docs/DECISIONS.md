@@ -5455,3 +5455,36 @@ Messages were sent one per homework at any hour, and a homework due at 8 am told
 
 **Consequences.** Migrations 0103 and 0104. A message is always a save's last step, alone: a failed send
 rolls back to its savepoint, and would undo anything sent beside it.
+
+---
+
+## ADR-130 - No internet, and mskool not answering
+
+**Status:** accepted on this branch; awaiting the owner's merge
+
+**Context.** A dead network and a dead server looked the same ("check your connection"), and both looked
+like other things: a wrong password, a sign-out, an empty class, "no session set". A server that hung was
+noticed only after two full deadlines.
+
+**Decision: one watch per app** (`lib/connection.ts`, the web one is a port; change both).
+
+- **Three states**: `ok`, `offline` (this device), `server` (internet works, mskool doesn't answer). One lost
+  request proves nothing: it starts a check of `/health`, and the check decides.
+- **Only the API's own JSON counts as an answer.** A host's error page and a Wi-Fi login page do not.
+- **A request older than 6 seconds starts the same check**, so a hanging server shows in about 14 seconds.
+- **The check repeats only while something is wrong and the app is open**, 3 to 30 seconds apart with some
+  chance in it, so phones don't all return at once. Nothing is asked while all is well.
+- **TanStack Query's "online" means mskool answers.** Coming back refetches what is on screen.
+
+**Decision: what people see.**
+
+- A strip under the phone app, a chip in the web desk's top bar, and "Back online" for two seconds.
+- **What was loaded stays.** A refresh that was lost is not an error; it is old data (`keepShown`).
+- **A failed read never says "nothing here".** Draw `ErrorCard` (phone) or `LoadFailed` (web), and take "none"
+  only from an answer. A form that saves a whole record never opens on guessed values.
+- **Only the server's own answer signs anyone out** or calls a password wrong.
+- **Nothing is saved later by itself.** A failed save keeps what was typed and the person presses again. A
+  lost save may have reached the server, so repeating it unasked could take a fee twice.
+
+**Consequences.** Every host in front of the API must pass `/health` through (the web desk's rewrite is in
+`next.config.mjs`). Working fully offline is not part of this.
