@@ -5,6 +5,7 @@ import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Switch } from "@/features/academics/desk/ui";
+import { btn } from "@/features/fees/desk/ui";
 import { setupCopy } from "@/features/exams/desk/setup/copy";
 import { cn } from "@/lib/utils";
 
@@ -16,9 +17,12 @@ import {
   addGrade,
   addTerm,
   addType,
+  countTerm,
   countingSubjects,
+  finishedTerms,
   freshTypeName,
   gradeRange,
+  leaveOutTerm,
   removeGrade,
   removeTerm,
   removeType,
@@ -137,38 +141,54 @@ export function TermsTab({
 // ------------------------------------------------------- results and grading
 
 /** How much each term counts in the final result. A result question, so it sits here and not with the terms' dates. */
-function FinalResult({ draft, termOneLater, termOneNever, onChange }: { draft: TemplateDraft; termOneLater: boolean; termOneNever: boolean; onChange: Change }) {
+function FinalResult({ draft, firstDay, onChange }: { draft: TemplateDraft; firstDay: string | null; onChange: Change }) {
   const problems = termProblems(draft);
   const one = draft.terms.length < 2;
+  const over = finishedTerms(draft, firstDay);
+  const counted = draft.terms.filter((term) => term.weightage > 0).length;
+  const waiting = draft.terms.filter((term, i) => over[i] && term.weightage > 0).map((term) => term.name);
   return (
-    <Box title={D.finalResult} note={termOneNever || one ? undefined : D.finalNote}>
-      {termOneNever || one ? (
-        <p className="text-[13px]">{one ? D.oneTerm : D.termOneNever}</p>
+    <Box title={D.finalResult} note={one ? undefined : D.finalNote}>
+      {one ? (
+        <p className="text-[13px]">{D.oneTerm}</p>
       ) : (
         <ul className="space-y-1.5 text-[13px]">
           {draft.terms.map((term, i) => (
-            <li key={i}>
-              <label className="flex items-center justify-between gap-3">
-                <span className="min-w-0 truncate">{term.name}</span>
-                <span className="whitespace-nowrap">
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    max={100}
-                    value={term.weightage}
-                    onChange={(e) => onChange(updateTerm(draft, i, { weightage: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) }))}
-                    className={cn(inputCls, "w-16 text-right tabular-nums")}
-                  />
-                  <span className="ml-1 text-muted-foreground">%</span>
-                </span>
-              </label>
+            <li key={i} className="flex items-center justify-between gap-3">
+              <span className="min-w-0 flex-1">
+                <span className={cn("block truncate", over[i] && term.weightage === 0 && "text-muted-foreground")}>{term.name}</span>
+                {!over[i] ? null : term.weightage === 0 ? (
+                  <span className="text-[12.5px] text-muted-foreground">
+                    {D.leftOut} ·{" "}
+                    <button type="button" className={btn.link} onClick={() => onChange(countTerm(draft, i))}>
+                      {D.countIt}
+                    </button>
+                  </span>
+                ) : counted > 1 ? (
+                  <button type="button" className={cn(btn.link, "text-[12.5px]")} aria-label={D.leaveOutLabel(term.name)} onClick={() => onChange(leaveOutTerm(draft, i))}>
+                    {D.leaveOut}
+                  </button>
+                ) : null}
+              </span>
+              <span className="whitespace-nowrap">
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  aria-label={`${term.name} %`}
+                  min={0}
+                  max={100}
+                  value={term.weightage}
+                  onChange={(e) => onChange(updateTerm(draft, i, { weightage: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) }))}
+                  className={cn(inputCls, "w-16 text-right tabular-nums")}
+                />
+                <span className="ml-1 text-muted-foreground">%</span>
+              </span>
             </li>
           ))}
         </ul>
       )}
-      {problems.weightOff && !termOneNever ? <Info>{D.weightSum(problems.sum)}</Info> : null}
-      {termOneLater ? <Info calm>{D.termOneLater}</Info> : null}
+      {problems.weightOff ? <Info>{D.weightSum(problems.sum)}</Info> : null}
+      {!one && waiting.length > 0 ? <Info calm>{D.finishedTerms(waiting.join(", "))}</Info> : null}
     </Box>
   );
 }
@@ -182,16 +202,15 @@ export function GradingTab({
   haveTerms,
   haveScale,
   haveRule,
-  termOneLater,
-  termOneNever,
+  firstDay,
   onChange,
 }: {
   draft: TemplateDraft;
   haveTerms: boolean;
   haveScale: boolean;
   haveRule: boolean;
-  termOneLater: boolean;
-  termOneNever: boolean;
+  /** The school's first day on mskool, when it joined partway. */
+  firstDay: string | null;
   onChange: Change;
 }) {
   const g = draft.grading;
@@ -320,7 +339,7 @@ export function GradingTab({
             <Have text={D.haveFinal} href="/exams/setup?tab=made" link={D.openFinal} />
           </Box>
         ) : (
-          <FinalResult draft={draft} termOneLater={termOneLater} termOneNever={termOneNever} onChange={onChange} />
+          <FinalResult draft={draft} firstDay={firstDay} onChange={onChange} />
         )}
       </div>
 

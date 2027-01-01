@@ -211,6 +211,31 @@ describe("a school that started on its own", () => {
     expect(new Set(amounts.map((a) => a.amount))).toEqual(new Set(["700.00"]));
   });
 
+  it("a finished term left out of the final result: what counts is saved, and its marks aren't asked for", async () => {
+    const final = async (weights: number[], code: string) => {
+      const { scope, yearId } = await emptySchool(`Left out ${code}`, code);
+      await setupService.saveAnswers(scope, w.adminId, { answers: { oldDues: "no", examHeld: "yes" }, onMskoolFrom: "2027-01-10" });
+      const answers = { ...DEFAULT_TEMPLATE_ANSWERS, from: 1, to: 1, sectionsPerClass: 1, ...(weights.length === 3 ? { exams: "three_terms" as const } : {}) };
+      const draft = buildTemplateDraft(answers, session);
+      await setupTemplateService.applyTemplate(scope, w.adminId, { ...draft, terms: draft.terms.map((t, i) => ({ ...t, weightage: weights[i]! })) });
+      const made = await db.select({ id: terms.id }).from(terms).where(eq(terms.academicYearId, yearId)).orderBy(terms.sequenceNumber);
+      const setup = await resultSetupService.getSetup(scope, { academicYearId: yearId, forClassId: null, kind: "final", termId: null, examId: null });
+      const step = (await setupService.getStatus(scope)).steps.find((x) => x.key === "before.termOneMarks");
+      return {
+        choice: setup?.choice,
+        lines: setup?.lines.map((l) => [made.findIndex((m) => "termId" in l.sources[0]! && m.id === l.sources[0].termId), l.weight === null ? null : Number(l.weight)]),
+        step: [step?.state, step?.fact],
+      };
+    };
+    const [two, last, three, both] = [await final([0, 100], "LO1"), await final([100, 0], "LO2"), await final([0, 40, 60], "LO3"), await final([40, 60], "LO4")];
+    expect(two).toEqual({ choice: "one_only", lines: [[1, null]], step: ["def", "Left out of the final result: Term 1"] });
+    // The term that counts isn't the last one: it must still be the one that counts.
+    expect(last).toMatchObject({ choice: "one_only", lines: [[0, null]], step: ["wait", expect.any(String)] });
+    // Terms 1 and 2 are both over by 10 January and only the first is left out: Term 2 still needs its marks.
+    expect(three).toMatchObject({ choice: "weighted", lines: [[1, 40], [2, 60]], step: ["wait", expect.any(String)] });
+    expect(both).toMatchObject({ choice: "weighted", lines: [[0, 40], [1, 60]], step: ["wait", expect.any(String)] });
+  }, 60_000);
+
   it("a Create that stopped halfway is finished by creating again", async () => {
     const { scope, yearId } = await emptySchool("Halfway", "HLF");
     const draft = buildTemplateDraft({ ...DEFAULT_TEMPLATE_ANSWERS, from: 1, to: 1, sectionsPerClass: 1 }, session);

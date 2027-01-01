@@ -39,6 +39,7 @@ const empty: SetupFacts = {
   familiesJoined: 0,
   oldExams: 0,
   oldExamsMarked: 0,
+  pastTermsLeftOut: [],
   subjectTypeCount: 0,
   gradingScaleCount: 0,
   passRuleCount: 0,
@@ -189,6 +190,12 @@ describe("setup steps: next-release steps settled by an answer", () => {
     const s = byKey(mid)["before.termOneMarks"]!;
     expect(s.state).toBe("def");
     expect(s.later).toBe(false);
+  });
+
+  it("old exams need no marks when every finished term is left out, unless one was made", () => {
+    const mid = { ...empty, studentCount: 9, session: { ...session, onMskoolFrom: "2026-12-15" }, answers: { examHeld: "yes" as const }, pastTermsLeftOut: ["Half-yearly"] };
+    expect(byKey(mid)["before.termOneMarks"]).toMatchObject({ state: "def", fact: "Left out of the final result: Half-yearly" });
+    expect(byKey({ ...mid, oldExams: 1 })["before.termOneMarks"]).toMatchObject({ state: "todo", fact: "1 exam still waiting for marks" });
   });
 
   it("Term 1 marks are done once every old exam has its marks", () => {

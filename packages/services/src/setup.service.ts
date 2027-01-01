@@ -7,6 +7,7 @@ import {
   classes,
   classSubjectMappings,
   dailyAttendanceStatus,
+  exams,
   examSubjectSchedules,
   studentOptionalFeeSubscriptions,
   feeHeads,
@@ -22,6 +23,9 @@ import {
   payrollWays,
   receiptNumberSequences,
   reportCardTemplates,
+  resultSetupLines,
+  resultSetupLineSources,
+  resultSetups,
   roleAssignments,
   schools,
   schoolSetup,
@@ -42,7 +46,7 @@ import {
   subjectTypes,
   terms,
 } from "@repo/db/schema";
-import { and, count, countDistinct, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, notExists, sql, type SQLWrapper } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, notExists, or, sql, type SQLWrapper } from "drizzle-orm";
 import { assertFirstDayFree, requireSchoolId, setFeesStartFor } from "./academic.service";
 import { assignmentIsCurrent } from "./assignment-access.service";
 import { ENROLLED_STATUSES } from "./enrollment-status";
@@ -223,6 +227,7 @@ async function loadFacts(schoolId: string) {
     familiesJoined: 0,
     oldExams: 0,
     oldExamsMarked: 0,
+    pastTermsLeftOut: [],
     subjectTypeCount: totals.subjectTypes,
     gradingScaleCount: totals.gradingScales,
     passRuleCount: totals.passRules,
@@ -237,7 +242,8 @@ async function loadFacts(schoolId: string) {
     const inYear = <T extends { schoolId: unknown; academicYearId: unknown }>(t: T) =>
       and(eq(t.schoolId as never, schoolId), eq(t.academicYearId as never, y));
 
-    const [sectionRows, mapped, enrolled, classTeacherSections, plans, feeSettings, before, addingOld, oldExams, sums] = await Promise.all([
+    const schoolFinal = and(inYear(resultSetups), eq(resultSetups.kind, "final"), isNull(resultSetups.classId));
+    const [sectionRows, mapped, enrolled, classTeacherSections, plans, feeSettings, before, addingOld, oldExams, pastTerms, sums] = await Promise.all([
       db
         .select({ id: sections.id, classId: sections.classId })
         .from(sections)
@@ -298,6 +304,27 @@ async function loadFacts(schoolId: string) {
               ),
             )
             .groupBy(examSubjectSchedules.examId)
+        : Promise.resolve([]),
+      // Terms over before the first day, and whether the school's final result was set up without them.
+      session.onMskoolFrom
+        ? db
+            .select({
+              name: terms.name,
+              leftOut: sql<boolean>`${exists(
+                db.select({ one: sql`1` }).from(resultSetups).where(schoolFinal),
+              )} and ${notExists(
+                db
+                  .select({ one: sql`1` })
+                  .from(resultSetups)
+                  .innerJoin(resultSetupLines, eq(resultSetupLines.setupId, resultSetups.id))
+                  .innerJoin(resultSetupLineSources, eq(resultSetupLineSources.lineId, resultSetupLines.id))
+                  .leftJoin(exams, eq(exams.id, resultSetupLineSources.examId))
+                  .where(and(schoolFinal, or(eq(resultSetupLineSources.termId, terms.id), eq(exams.termId, terms.id)))),
+              )}`,
+            })
+            .from(terms)
+            .where(and(inYear(terms), lt(terms.endDate, session.onMskoolFrom)))
+            .orderBy(terms.sequenceNumber)
         : Promise.resolve([]),
       numbers({
         terms: db.select({ total: count() }).from(terms).where(inYear(terms)),
@@ -377,6 +404,7 @@ async function loadFacts(schoolId: string) {
     facts.familiesJoined = sums.joined;
     facts.oldExams = oldExams.length;
     facts.oldExamsMarked = oldExams.filter((e) => e.complete).length;
+    facts.pastTermsLeftOut = pastTerms.every((x) => x.leftOut) ? pastTerms.map((x) => x.name) : [];
     const peopled = new Set(enrolled.map((r) => r.classId));
     facts.teachingPairs = sums.pairs;
     facts.teachingPairsNoTeacher = Math.max(0, sums.pairs - sums.pairsTaught);

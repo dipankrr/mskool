@@ -60,8 +60,7 @@ export function DraftStep({
   branch,
   sectionsPerClass,
   already,
-  termOneLater,
-  termOneNever,
+  firstDay,
   tab,
   onTab: setTab,
   onChange,
@@ -76,8 +75,8 @@ export function DraftStep({
   branch: string | null;
   sectionsPerClass: number;
   already: Already;
-  termOneLater: boolean;
-  termOneNever: boolean;
+  /** The school's first day on mskool, when it joined partway. */
+  firstDay: string | null;
   onChange: (draft: TemplateDraft, third?: string | null) => void;
   tab: DraftTab;
   onTab: (tab: DraftTab) => void;
@@ -100,7 +99,7 @@ export function DraftStep({
   const mayFees = has("fee_structure:create");
   const [busy, setBusy] = useState(false);
 
-  const problem = draftProblem(draft, { terms: already.terms, weights: termOneNever, grading: already.scale, calendar: already.calendar, rule: already.rule }, session);
+  const problem = draftProblem(draft, { terms: already.terms, grading: already.scale, calendar: already.calendar, rule: already.rule }, session);
 
   /** The classes first, then the fee plans that hang off them. */
   const onCreate = async () => {
@@ -184,8 +183,7 @@ export function DraftStep({
             haveTerms={already.terms}
             haveScale={already.scale}
             haveRule={already.rule}
-            termOneLater={termOneLater}
-            termOneNever={termOneNever}
+            firstDay={firstDay}
             onChange={onChange}
           />
         ) : tab === "fees" ? (

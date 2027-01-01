@@ -35,7 +35,7 @@ const STEPS_EN: Record<string, StepCopy> = {
   "before.feesTaken": { title: "Fees taken before mskool", cta: "Pick fees", act: () => "/fees/setup?step=taken", href: "/fees/setup?step=taken", time: "2 min", why: "So families aren't billed twice." },
   "before.oldPayments": { title: "Fees already paid", cta: "Open the sheets", act: () => "/fees/old", href: "/fees/old", time: "About 10 min a class", why: "So families are only asked for what is really due." },
   "before.attendance": { title: "Attendance before your first day", cta: "Bring it in", act: (s) => (s.attendance === "import" ? "/attendance/register/import" : s.attendance === "totals" ? "/attendance/register/totals" : "/setup/start"), href: "/setup/start", time: "5 min a section", why: "So attendance percentages include the months before mskool." },
-  "before.termOneMarks": { title: "Term 1 marks", cta: "Open exams", act: () => "/exams", href: "/exams", time: "About 1 min a paper", why: "So final results count both terms." },
+  "before.termOneMarks": { title: "Marks from exams already held", cta: "Open exams", act: () => "/exams", href: "/exams", time: "About 1 min a paper", why: "So final results count them too." },
   "fees.settings": { title: "Months and due day", cta: "Review", act: () => "/fees/setup?step=months", href: "/fees/setup?step=months" },
   "fees.heads": { title: "Fee types", cta: "Add a fee type", act: () => "/fees/setup?step=types&create=1", href: "/fees/setup?step=types", time: "5 min", why: "Fee plans are made of fee types." },
   "fees.plans": { title: "Fee plans", cta: "Make a plan", act: () => "/fees/setup?step=plans&find=missing&create=1", href: "/fees/setup?step=plans", time: "About 20 min", why: "A class without a plan can't be billed." },

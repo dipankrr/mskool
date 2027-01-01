@@ -54,6 +54,8 @@ export type SetupFacts = {
   /** Exams held before the first day on mskool, and those with marks in every paper. */
   oldExams: number;
   oldExamsMarked: number;
+  /** Every term that ended before the first day, when the school left all of them out of its final result. Else empty. */
+  pastTermsLeftOut: string[];
   subjectTypeCount: number;
   gradingScaleCount: number;
   passRuleCount: number;
@@ -429,18 +431,21 @@ export const SETUP_STEPS: StepDef[] = [
   {
     key: "before.termOneMarks",
     module: "before",
-    title: "Term 1 marks",
+    title: "Marks from exams already held",
     midYear: true,
     needs: ["people.students"],
     show: (f) => isMidYear(f) && f.answers.examHeld === "yes",
     base: (f) =>
+      // An old answer, no longer offered: a term is left out on the draft screen now.
       f.answers.termOneMarks === "never"
-        ? { state: "def", fact: "Final results use Term 2 alone" }
+        ? { state: "def", fact: "You left these marks out" }
         : f.oldExams > 0 && f.oldExamsMarked === f.oldExams
           ? { state: "done", fact: `Marks are in for ${n(f.oldExamsMarked, "exam")} held before your first day` }
           : f.oldExams > 0
             ? { state: "todo", fact: `${n(f.oldExams - f.oldExamsMarked, "exam")} still waiting for marks` }
-            : { state: "todo", fact: "Make the exam with its old dates, then enter each paper's marks" },
+            : f.pastTermsLeftOut.length > 0
+              ? { state: "def", fact: `Left out of the final result: ${f.pastTermsLeftOut.join(", ")}` }
+              : { state: "todo", fact: "Make the exam with its old dates, then enter each paper's marks" },
   },
 
   // Staff attendance and payroll: a school can run without either, so "not now"

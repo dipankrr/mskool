@@ -10,7 +10,6 @@ import { startCopy as t } from "./copy";
 export type YesNo = "yes" | "no";
 /** "mark" is an old answer, no longer offered: it reads as "later". */
 export type AttendanceBefore = "import" | "totals" | "leave" | "later";
-export type TermOneMarks = "now" | "later" | "never";
 
 export type StartAnswers = {
   /** Last session's dues only: this session's months are on the fee sheet. */
@@ -20,7 +19,6 @@ export type StartAnswers = {
   /** Undefined = not picked yet; the default follows the gap. */
   attendanceBefore?: AttendanceBefore | "mark";
   examHeld?: YesNo;
-  termOneMarks?: TermOneMarks;
 };
 
 const DAY = new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: monthStyle, timeZone: "UTC" });
@@ -129,10 +127,7 @@ export function viewOf(a: StartAnswers, sessionStart: string, firstDay: string):
   let left = 0;
   if (!a.oldDues) left += 1;
   if (!gap && !a.feesCollected) left += 1;
-  if (gap) {
-    if (!a.examHeld) left += 1;
-    if (a.examHeld === "yes" && !a.termOneMarks) left += 1;
-  }
+  if (gap && !a.examHeld) left += 1;
 
   return { gap, gapDays, attendance, savedFirstDay, countFrom: savedFirstDay ?? sessionStart, left };
 }
@@ -144,7 +139,6 @@ export function answersToSave(a: StartAnswers, v: StartView) {
     feesCollected: v.gap ? undefined : a.feesCollected,
     attendanceBefore: v.gap ? v.attendance : undefined,
     examHeld: v.gap ? a.examHeld : undefined,
-    termOneMarks: v.gap && a.examHeld === "yes" ? a.termOneMarks : undefined,
   };
 }
 
@@ -170,11 +164,7 @@ export function liveList(a: StartAnswers, v: StartView, sessionStart: string, fi
     else if (v.attendance === "totals") add("totals", L.totals(start), L.totalsHint);
     else if (v.attendance === "later") add("attLater", L.attLater, L.attLaterHint);
     else add("leftOut", L.leftOut(day), L.leftOutHint, false);
-    if (a.examHeld === "yes") {
-      if (a.termOneMarks === "now") add("marksNow", L.marksNow, L.marksNowHint);
-      else if (a.termOneMarks === "later") add("marksLater", L.marksLater, L.marksLaterHint);
-      else if (a.termOneMarks === "never") add("marksNever", L.marksNever, L.marksNeverHint, false);
-    }
+    if (a.examHeld === "yes") add("marks", L.marks, L.marksHint);
   }
 
   if (sheet) add("billing", L.billingSheet, L.billingSheetHint);

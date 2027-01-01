@@ -33,6 +33,12 @@ run once at the end of the walk, not after every change: **still to run**.
 - [x] **13. Yes and Not sure yet did the same thing** (owner). Now only Yes and No, with "Not sure? Choose Yes." A saved
       "Not sure yet" reads as Yes.
 
+- [x] **18. "Exams already held: Term 1 / None" guessed at terms nobody had set up** (owner). Wrong for half-yearly and
+      three-term schools. Now "Have any exams been held this session?", Yes or No. Now, later and never are gone.
+- [x] **19. The setup list said "Term 1 marks".** Now "Marks from exams already held".
+- [x] **20. "Never" promised "Term 2 alone" whatever the terms were.** Now a term that ended before the first day has
+      "Leave out" under Final result on the draft screen, and the setup list then says it was left out.
+
 ## Fees already paid (`/fees/old`)
 
 - [x] **14. "Bring in fees from when?" was asked even when a school joined in the session's first month.** Now the session

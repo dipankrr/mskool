@@ -45,7 +45,6 @@ import {
   yearFrom,
   type AttendanceBefore,
   type StartAnswers,
-  type TermOneMarks,
   type YesNo,
 } from "./logic";
 
@@ -106,7 +105,6 @@ function Questions({ status, session: running }: { status: Status; session: Sess
     feesCollected: stored.feesCollected,
     attendanceBefore: stored.attendanceBefore,
     examHeld: stored.examHeld,
-    termOneMarks: stored.termOneMarks,
   });
   const [firstDay, setFirstDay] = useState(() =>
     kept?.firstDay ??
@@ -295,31 +293,9 @@ function Questions({ status, session: running }: { status: Status; session: Sess
               <Note>
                 {v.attendance === "import" ? t.gap.importNote : v.attendance === "totals" ? t.gap.totalsNote : v.attendance === "leave" ? t.gap.leaveNote(day) : t.gap.laterNote}
               </Note>
-              <Q title={t.gap.exams}>
-                <Seg<YesNo>
-                  label={t.gap.exams}
-                  value={a.examHeld}
-                  onChange={set("examHeld")}
-                  options={[
-                    { value: "yes", label: t.gap.examOptions.yes },
-                    { value: "no", label: t.gap.examOptions.no },
-                  ]}
-                />
+              <Q title={t.gap.exams} hint={t.gap.examsHint}>
+                <Seg<YesNo> label={t.gap.exams} value={a.examHeld} onChange={set("examHeld")} options={yesNo} />
               </Q>
-              {a.examHeld === "yes" ? (
-                <Q sub title={t.gap.marks} hint={t.gap.marksHint}>
-                  <Seg<TermOneMarks>
-                    label={t.gap.marks}
-                    value={a.termOneMarks}
-                    onChange={set("termOneMarks")}
-                    options={[
-                      { value: "now", label: t.gap.marksOptions.now },
-                      { value: "later", label: t.gap.marksOptions.later },
-                      { value: "never", label: t.gap.marksOptions.never },
-                    ]}
-                  />
-                </Q>
-              ) : null}
             </Sec>
           ) : null}
         </fieldset>
@@ -376,8 +352,7 @@ const liveLooks: Record<string, { icon: LucideIcon; tone: string } | undefined> 
   import: { icon: CalendarCheckIcon, tone: daysTone },
   totals: { icon: CalendarCheckIcon, tone: daysTone },
   attLater: { icon: CalendarCheckIcon, tone: daysTone },
-  marksNow: marksLook,
-  marksLater: marksLook,
+  marks: marksLook,
 };
 
 const yesNo = [

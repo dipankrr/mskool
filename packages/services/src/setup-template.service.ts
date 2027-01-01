@@ -83,9 +83,9 @@ function evenShare(index: number, n: number): string {
 }
 
 /**
- * The final result as the draft shows it: each term by its weight. Not for one
- * term, nor for a school that will never bring in Term 1 marks: there the
- * default (the last term alone) is the answer it was promised.
+ * The final result as the draft shows it: each term by its weight, without the
+ * ones left out (0%). One term left counting is the result alone. Nothing to
+ * save for a school with a single term.
  */
 async function saveFinalWeights(scope: DataScope, userId: string, yearId: string, made: { id: string; weight: number }[]) {
   const [chosen] = await db
@@ -95,17 +95,16 @@ async function saveFinalWeights(scope: DataScope, userId: string, yearId: string
     .limit(1);
   if (chosen) return;
   const used = made.filter((t) => t.weight > 0);
-  if (used.length < 2 || used.reduce((a, t) => a + t.weight, 0) !== 100) return;
-  const [row] = await db.select({ answers: schoolSetup.answers }).from(schoolSetup).where(eq(schoolSetup.schoolId, requireSchoolId(scope)));
-  if (row?.answers.examHeld === "yes" && row.answers.termOneMarks === "never") return;
+  if (made.length < 2 || used.reduce((a, t) => a + t.weight, 0) !== 100) return;
+  const alone = used.length === 1;
   await resultSetupService.saveSetup(scope, userId, {
     academicYearId: yearId,
     forClassId: null,
     kind: "final",
     termId: null,
     examId: null,
-    choice: "weighted",
-    lines: used.map((t) => ({ sources: [{ termId: t.id }], best: null, partNames: null, subjectIds: null, weight: String(t.weight), mustPass: false })),
+    choice: alone ? "one_only" : "weighted",
+    lines: used.map((t) => ({ sources: [{ termId: t.id }], best: null, partNames: null, subjectIds: null, weight: alone ? null : String(t.weight), mustPass: false })),
     display: "full_marks",
     rankBy: "percent",
     rankTies: "competition",

@@ -148,8 +148,7 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
             branch={draft.from.startsWith("copy:") ? (branch?.name ?? null) : null}
             sectionsPerClass={answers.sectionsPerClass}
             already={already}
-            termOneLater={status.answers.examHeld === "yes" && status.answers.termOneMarks === "later"}
-            termOneNever={status.answers.examHeld === "yes" && status.answers.termOneMarks === "never"}
+            firstDay={session.onMskoolFrom}
             onChange={(next, third) => setDraft((d) => (d ? { ...d, touched: true, draft: next, third: third === undefined ? d.third : third } : d))}
             tab={tab}
             onTab={setTab}

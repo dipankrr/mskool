@@ -24,7 +24,10 @@ import {
   toggleSubject,
   updatePassRule,
   updateWeekChange,
+  countTerm,
   draftProblem,
+  finishedTerms,
+  leaveOutTerm,
   gradeRange,
   removeGrade,
   removeTerm,
@@ -161,7 +164,7 @@ describe("the template draft", () => {
   });
 
   it("edits the grading scale and says what's wrong with it, and where", () => {
-    const none = { terms: false, weights: false, grading: false, calendar: false };
+    const none = { terms: false, grading: false, calendar: false };
     expect(gradeRange(draft, 0)).toBe("91–100");
     expect(gradeRange(draft, 7)).toBe("0–32");
     expect(gradeRange(updateGrade(draft, 0, { minMarks: 90 }), 1)).toBe("81–89");
@@ -184,6 +187,25 @@ describe("the template draft", () => {
     expect(renameType(named, "Activities", "main subjects")).toHaveProperty("error");
   });
 
+  it("leaves a finished term out of the final result, and counts it again", () => {
+    const weights = (d: typeof draft) => d.terms.map((x) => x.weightage);
+    expect(finishedTerms(draft, null)).toEqual([false, false]);
+    expect(finishedTerms(draft, "2026-09-30")).toEqual([false, false]); // its last day isn't over
+    expect(finishedTerms(draft, "2026-12-01")).toEqual([true, false]);
+    const out = leaveOutTerm(draft, 0);
+    expect(weights(out)).toEqual([0, 100]);
+    expect(termProblems(out).weightOff).toBe(false);
+    expect(leaveOutTerm(out, 1)).toBe(out); // the only one that counts stays
+    expect(weights(countTerm(out, 0))).toEqual([50, 50]);
+    // Three terms, 30/30/40: the rest keep their proportions and still make 100.
+    const three = { ...draft, terms: [30, 30, 40].map((weightage, i) => ({ ...draft.terms[0]!, name: `T${i}`, weightage })) };
+    expect(weights(leaveOutTerm(three, 0))).toEqual([0, 42, 58]);
+    expect(weights(countTerm(leaveOutTerm(three, 0), 0))).toEqual([33, 28, 39]);
+    // A term added or removed later doesn't bring it back in.
+    expect(weights(addTerm(out))).toEqual([0, 50, 50]);
+    expect(weights(removeTerm(addTerm(out), 2))).toEqual([0, 100]);
+  });
+
   it("flags weights that don't add up to 100", () => {
     expect(termProblems(draft).weightOff).toBe(false);
     expect(termProblems(updateTerm(draft, 0, { weightage: 50 }))).toMatchObject({ weightOff: true, sum: 110 });
@@ -197,13 +219,13 @@ describe("the template draft", () => {
   });
 
   it("sends a wrong final result to the results tab, not to terms", () => {
-    const none = { terms: false, weights: false, grading: false, calendar: false };
+    const none = { terms: false, grading: false, calendar: false };
     expect(draftProblem(draft, none, session)).toBeNull();
     expect(draftProblem(updateTerm(draft, 0, { weightage: 50 }), none, session)?.tab).toBe("grading");
   });
 
   it("edits the calendar and counts the school days", () => {
-    const none = { terms: false, weights: false, grading: false, calendar: false };
+    const none = { terms: false, grading: false, calendar: false };
     expect(draft.calendar.days.map((d) => d.from)).toEqual(["2026-08-15", "2026-10-02", "2027-01-26"]);
     const before = schoolDays(draft, session);
     const added = addDay(draft, session);
@@ -264,7 +286,7 @@ describe("the template draft", () => {
   });
 
   it("stops at grace marks, a late fee or a week change that can't be saved", () => {
-    const none = { terms: false, weights: false, grading: false, calendar: false };
+    const none = { terms: false, grading: false, calendar: false };
     expect(draftProblem(updatePassRule(draft, { grace: { perSubject: 5, total: 3 } }), none, session)?.tab).toBe("grading");
     const late = { calculationType: "flat" as const, value: 0, gracePeriodDays: 5, maxLateFee: null, applyPer: "month" as const };
     expect(draftProblem({ ...draft, fees: { ...draft.fees, lateFee: late } }, none, session)?.tab).toBe("fees");
@@ -355,6 +377,9 @@ describe("the first questions", () => {
     // Partway: old dues and exams held.
     expect(at("2027-05-10").left).toBe(2);
     expect(at("2027-05-10", { oldDues: "no", examHeld: "no" }).left).toBe(0);
+    // Yes asks nothing more: the marks wait on the setup list.
+    expect(at("2027-05-10", { oldDues: "no", examHeld: "yes" }).left).toBe(0);
+    expect(liveList({ examHeld: "yes" }, at("2027-05-10"), "2027-01-01", "2027-05-10").map((x) => x.key)).toContain("marks");
   });
 
   it("always lists the fees already paid sheet for a school joining partway", () => {
