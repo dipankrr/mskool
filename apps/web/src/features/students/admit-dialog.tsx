@@ -790,7 +790,7 @@ function DonePanel({
         </Link>
         {canCollectFees && enrolled ? (
           <Link
-            href={`/fees/collect?studentId=${admitted.id}`}
+            href={`/fees/collect?student=${admitted.id}`}
             onClick={onDone}
             className={cn(buttonVariants({ variant: "outline" }))}
           >

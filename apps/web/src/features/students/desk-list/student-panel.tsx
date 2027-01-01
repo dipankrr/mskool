@@ -480,7 +480,7 @@ export function StudentPanel({ row, onClose }: { row: RosterRow; onClose: () => 
   // actions show greyed out rather than leading to a refusal.
   const { has } = useActiveContext();
   const can = { collect: has("fee_payment:create"), move: has("enrollment:update") };
-  const collectHref = can.collect ? `/fees/collect?studentId=${row.id}` : null;
+  const collectHref = can.collect ? `/fees/collect?student=${row.id}` : null;
   const phone = row.guardian?.phone?.replace(/\s+/g, "") ?? null;
   const waText = useWhatsappText(row);
   const notYet = whyNotAsk(row);
