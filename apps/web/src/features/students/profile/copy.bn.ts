@@ -139,6 +139,7 @@ export const profileCopyBn: Translation<ProfileCopyEn> = {
       copy: "মেসেজ কপি",
       copied: "কপি হয়েছে",
       whatsapp: "হোয়াটসঅ্যাপে পাঠান",
+      printRoll: (mm) => `প্রিন্ট, ${mm}mm রোল`,
       noWhatsapp: "এই অভিভাবকের হোয়াটসঅ্যাপ নম্বর নেই। মেসেজ কপি করে অন্যভাবে পাঠান।",
       fail: "কোড তৈরি হল না",
       done: "হয়ে গেছে",

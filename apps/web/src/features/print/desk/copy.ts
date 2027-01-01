@@ -192,6 +192,8 @@ export const printCopyEn = {
     preview: "How a sheet will look",
     language: "Slip language",
     perSheet: "Slips on an A4",
+    roll: (mm: number) => `${mm}mm roll`,
+    willRoll: (n: number) => (n ? `${plural(n, "slip", "slips")} on the roll` : "Nobody ticked"),
     ink: "Ink",
     bw: "Black & white",
     colour: "Colour",

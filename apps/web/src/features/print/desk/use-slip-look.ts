@@ -19,6 +19,7 @@ export function useSlipLook() {
         colour: saved.colour ?? now.colour,
         features: saved.features ?? now.features,
         list: saved.list ?? now.list,
+        paper: saved.paper === "thermal_58" || saved.paper === "thermal_80" ? saved.paper : undefined,
       }));
     } catch {
       // Unreadable or blocked storage: the defaults stand.

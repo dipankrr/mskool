@@ -147,6 +147,7 @@ const profileCopyEn = {
       copy: "Copy message",
       copied: "Copied",
       whatsapp: "Send on WhatsApp",
+      printRoll: (mm: number) => `Print, ${mm}mm roll`,
       noWhatsapp: "No WhatsApp number for this parent. Copy the message and send it another way.",
       fail: "Couldn't make a code",
       done: "Done",

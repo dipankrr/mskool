@@ -185,6 +185,8 @@ export const printCopyBn: Translation<PrintCopyEn> = {
     preview: "শিট যেমন দেখাবে",
     language: "স্লিপের ভাষা",
     perSheet: "একটা A4-এ স্লিপ",
+    roll: (mm) => `${mm}mm রোল`,
+    willRoll: (n) => (n ? `রোলে ${n} টি স্লিপ` : "কাউকে টিক দেওয়া নেই"),
     ink: "কালি",
     bw: "সাদা-কালো",
     colour: "রঙিন",

@@ -165,6 +165,7 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
       notice: "বাকির নোটিশ",
       noticeSub: (a) => `${a}, UPI QR সহ`,
       noticeNone: "এখন কিছু বাকি নেই",
+      noticeRoll: (mm) => `${mm}mm রোল`,
       noDues: "নো-ডিউজ সার্টিফিকেট",
       noDuesSub: "কিছু বাকি নেই বলে লেখা থাকে",
       noDuesBlocked: (a) => `এখনও ${a} বাকি`,

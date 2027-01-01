@@ -1,6 +1,7 @@
 "use client";
 
 import { WhatsAppButton, useParentMessages } from "@/components/whatsapp";
+import type { ThermalPaper } from "@repo/contracts";
 import { whatsappDigits } from "@repo/contracts/whatsapp";
 import {
   AlertTriangleIcon,
@@ -874,7 +875,7 @@ function Side({ data, fees, studentId, onDialog }: { data: Summary; fees: Fees; 
   const owes = hasMoney(dueNow);
   const later = hasMoney(data.totals.later);
 
-  const print = async (which: "statement" | "notice" | "noDues") => {
+  const print = async (which: "statement" | "notice" | "noDues", paper?: ThermalPaper) => {
     setPrinting(which);
     try {
       const doc =
@@ -882,7 +883,7 @@ function Side({ data, fees, studentId, onDialog }: { data: Summary; fees: Fees; 
           ? await utils.fees.document.statement.fetch({ ...scopeArgs(), academicYearId: fees.yearId, studentId })
           : which === "noDues"
             ? await utils.fees.document.noDues.fetch({ ...scopeArgs(), academicYearId: fees.yearId, studentId })
-            : await utils.fees.document.notices.fetch({ ...scopeArgs(), data: { academicYearId: fees.yearId, studentIds: [studentId], perPage: 1 } });
+            : await utils.fees.document.notices.fetch({ ...scopeArgs(), data: { academicYearId: fees.yearId, studentIds: [studentId], perPage: 1, paper } });
       printHtml(doc.html, () => toast.error(feesCopy.common.popupBlocked));
     } catch (error) {
       toast.error(errorMessage(error));
@@ -1023,6 +1024,15 @@ function Side({ data, fees, studentId, onDialog }: { data: Summary; fees: Fees; 
             busy={printing === "notice"}
             onClick={() => void print("notice")}
           />
+          {owes ? (
+            <div className="flex flex-wrap gap-1.5 pb-1.5 pl-[52px]">
+              {(["thermal_58", "thermal_80"] as const).map((paper) => (
+                <button key={paper} type="button" className={btn.secSm} disabled={printing !== null} onClick={() => void print("notice", paper)}>
+                  {t.print.noticeRoll(paper === "thermal_58" ? 58 : 80)}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <DocButton
             icon={<CheckIcon />}
             title={t.print.noDues}
