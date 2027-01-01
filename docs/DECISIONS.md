@@ -5488,3 +5488,26 @@ noticed only after two full deadlines.
 
 **Consequences.** Every host in front of the API must pass `/health` through (the web desk's rewrite is in
 `next.config.mjs`). Working fully offline is not part of this.
+
+## ADR-132 - What prints on a receipt roll, and how
+
+**Status:** accepted on this branch; awaiting the owner's merge. Adds to ADR-059 and ADR-083.
+
+**Context.** Only the fee receipt had 58mm and 80mm sizes. Its words ran past what the printer's head reaches
+(48mm of a 58mm roll, 72mm of an 80mm one), and its greys would have printed as scattered dots.
+
+**Decision.**
+
+- **One set of thermal rules** (`fee-documents/thermal.ts`): words stay inside the head's width, everything is
+  solid black, a CANCELLED stamp sits above the receipt instead of across it, and the page height is a
+  generous guess from the text, because the roll has no page height but a PDF needs one.
+- **The admission slip** has a parent's copy for the roll. Left out: photo, gender, blood group, address,
+  occupations, the other parents, the office copy, and the parent's and principal's signatures.
+- **The day book** on a roll is the day's totals only. The list of payments stays on A4.
+- **The web desk remembers the slip's paper on that computer** (a desk has one printer); the phone already did.
+
+**Consequences.** Printing still goes through the system's print screen, so a Bluetooth or Wi-Fi roll printer
+needs its driver on a computer or a print app on Android. In a batch of slips every page is as long as the
+longest one, since a PDF has one page size. No roll printer has been tried yet.
+
+**Deferred.** Printing straight from the app over Bluetooth or Wi-Fi; due notices and joining codes on a roll.
