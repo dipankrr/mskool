@@ -310,6 +310,7 @@ export const feesCopyBn: Translation<FeesCopyEn> = {
     lists: {
       defaulters: "বাকিদারদের লিস্ট",
       dayBook: "আজকের ডে বুক",
+      dayRoll: (mm) => `শুধু আজকের মোট, ${mm}mm রোল`,
       cheques: "ক্লিয়ারের অপেক্ষায় থাকা চেক",
     },
     collect: "ফি জমা নিন",

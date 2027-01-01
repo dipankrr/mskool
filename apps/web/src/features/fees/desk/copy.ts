@@ -312,6 +312,7 @@ export const feesCopyEn = {
     lists: {
       defaulters: "Defaulters list",
       dayBook: "Today's day book",
+      dayRoll: (mm: number) => `Today's totals only, ${mm}mm roll`,
       cheques: "Cheques waiting to clear",
     },
     collect: "Collect fee",

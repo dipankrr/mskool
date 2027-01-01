@@ -142,6 +142,8 @@ export const printCopyBn: Translation<PrintCopyEn> = {
     twoMeta: "অভিভাবক + অফিস, প্রতিটা অর্ধেক A4",
     one: "পুরো পেজ",
     oneMeta: "একটা A4, পুরো প্ল্যান ধরে যায়",
+    roll: (mm) => `থার্মাল, ${mm}mm`,
+    rollMeta: "রসিদের রোলে অভিভাবকের ছোট কপি",
     fees: "স্লিপে ফি",
     feesOptions: {
       admission: ["ভর্তির সময়ের ফি", "আজকের ফি লাইন ধরে, সেশনের বাকিটা একসাথে"],

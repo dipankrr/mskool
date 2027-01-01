@@ -51,6 +51,7 @@ export const profileCopyBn: Translation<ProfileCopyEn> = {
     print: "আইডি কার্ড",
     printMenu: "প্রিন্ট",
     slip: "ভর্তির স্লিপ",
+    slipRoll: (mm) => `ভর্তির স্লিপ, ${mm}mm রোল`,
     statement: "ফি স্টেটমেন্ট",
     leaving: "স্কুল ছাড়ছে",
     rejoin: "আবার ভর্তি",

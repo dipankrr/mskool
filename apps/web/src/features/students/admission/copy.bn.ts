@@ -138,6 +138,8 @@ export const admissionCopyBn: Translation<AdmissionCopyEn> = {
     dueTodayMeta: "আগে ফি জমা নিলে স্লিপে রসিদও থাকবে।",
     collect: "ফি জমা নিন",
     print: "স্লিপ প্রিন্ট",
+    paper: "কাগজ",
+    papers: { a4: "A4", thermal_58: "58mm রোল", thermal_80: "80mm রোল" },
     printAnyway: "ফি না নিয়ে প্রিন্ট",
     printing: "তৈরি হচ্ছে…",
     printFailed: "স্লিপ তৈরি হয়নি। আবার চেষ্টা করুন।",

@@ -58,6 +58,7 @@ const profileCopyEn = {
     print: "ID card",
     printMenu: "Print",
     slip: "Admission slip",
+    slipRoll: (mm: number) => `Admission slip, ${mm}mm roll`,
     statement: "Fee statement",
     leaving: "Student is leaving",
     rejoin: "Rejoin",

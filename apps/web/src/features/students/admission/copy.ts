@@ -141,6 +141,8 @@ const admissionCopyEn = {
     dueTodayMeta: "Collect first and the slip carries the receipt.",
     collect: "Collect fee",
     print: "Print slip",
+    paper: "Paper",
+    papers: { a4: "A4", thermal_58: "58mm roll", thermal_80: "80mm roll" },
     printAnyway: "Print without collecting",
     printing: "Preparing…",
     printFailed: "Couldn't prepare the slip. Try again.",

@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { WhatsAppButton, useParentContacts, useParentMessages } from "@/components/whatsapp";
+import { SLIP_PAPERS, useSlipPaper, type SlipPaper } from "@/features/print/desk/slip-paper";
 import { useActiveContext } from "@/features/session/active-context";
 import { formatIsoDate } from "@/lib/format";
 import { compareMoney, formatMoney } from "@/lib/money";
@@ -44,6 +45,7 @@ export function AdmissionDone({ admitted, onAnother }: { admitted: Admitted; onA
   // The joining code on the slip: a second print, with the receipt say, keeps it.
   const [made, setMade] = useState<MadeFamilyCode[]>([]);
   const withCode = has("portal_access:activate");
+  const [paper, setPaper] = useSlipPaper();
 
   const fees = summary.data?.fees ?? null;
   const collectFirst =
@@ -62,7 +64,7 @@ export function AdmissionDone({ admitted, onAnother }: { admitted: Admitted; onA
         ...scopeArgs(),
         studentIds: [admitted.id],
         fees: withFees,
-        layout: fees && !fees.fitsHalf.admission ? "one" : "two",
+        layout: paper !== "a4" ? paper : fees && !fees.fitsHalf.admission ? "one" : "two",
         code: withCode ? "new" : "none",
         made,
       });
@@ -125,6 +127,18 @@ export function AdmissionDone({ admitted, onAnother }: { admitted: Admitted; onA
               {printError ? t.done.printFailed : collectFirst ? t.done.dueTodayMeta : withCode && admitted.familyCount > 0 ? t.done.slipMetaCode : t.done.slipMeta}
             </span>
           </div>
+          <select
+            aria-label={t.done.paper}
+            value={paper}
+            onChange={(e) => setPaper(e.target.value as SlipPaper)}
+            className="h-9 flex-none rounded-[10px] border border-white/25 bg-transparent px-2 text-[13px] text-white [&>option]:text-foreground"
+          >
+            {SLIP_PAPERS.map((one) => (
+              <option key={one} value={one}>
+                {t.done.papers[one]}
+              </option>
+            ))}
+          </select>
           {collectFirst ? (
             <div className="flex flex-none items-center gap-3">
               <button

@@ -148,6 +148,8 @@ export const printCopyEn = {
     twoMeta: "Parent + office, half an A4 each",
     one: "Full page",
     oneMeta: "One A4, room for the whole plan",
+    roll: (mm: number) => `Thermal, ${mm}mm`,
+    rollMeta: "A short parent's copy on a receipt roll",
     fees: "Fees on the slip",
     feesOptions: {
       admission: ["Fees at admission", "Today's fees line by line, the rest of the session grouped"],

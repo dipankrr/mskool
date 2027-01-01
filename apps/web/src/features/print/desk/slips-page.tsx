@@ -10,6 +10,7 @@ import { errorMessage } from "@/lib/errors";
 import { trpc } from "@/lib/trpc/client";
 
 import { printCopy } from "./copy";
+import { paperOf, useSlipPaper } from "./slip-paper";
 import { NoAccess, Options, PageHead, PanelGroup, Pick, PrintLayout, PrintPanel, Tag, Thumb, TickTable, fmtDate, inputClass, openPrint, todayIst, toggleIn, useClassList } from "./ui";
 
 const c = printCopy.slips;
@@ -29,7 +30,13 @@ export function SlipsPage() {
   const [to, setTo] = useState(today);
   const [classId, setClassId] = useState<string>(ALL);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
-  const [layout, setLayout] = useState<AdmissionSlipLayout>("two");
+  const [paper, setPaper] = useSlipPaper();
+  const [a4, setA4] = useState<"two" | "one">("two");
+  const layout: AdmissionSlipLayout = paper === "a4" ? a4 : paper;
+  const setLayout = (next: AdmissionSlipLayout) => {
+    setPaper(paperOf(next));
+    if (next === "two" || next === "one") setA4(next);
+  };
   const [fees, setFees] = useState<AdmissionSlipFees>("admission");
   const canCode = has("portal_access:activate");
   const [code, setCode] = useState<AdmissionSlipCode>("new");
@@ -139,6 +146,8 @@ export function SlipsPage() {
                 options={[
                   { value: "two", label: c.two, meta: c.twoMeta },
                   { value: "one", label: c.one, meta: c.oneMeta },
+                  { value: "thermal_58", label: c.roll(58), meta: c.rollMeta },
+                  { value: "thermal_80", label: c.roll(80), meta: c.rollMeta },
                 ]}
               />
             </PanelGroup>

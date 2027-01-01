@@ -1,6 +1,6 @@
 "use client";
 
-import type { MadeFamilyCode } from "@repo/contracts";
+import type { AdmissionSlipLayout, MadeFamilyCode } from "@repo/contracts";
 import { WhatsAppButton, useParentMessages } from "@/components/whatsapp";
 import { whatsappDigits } from "@repo/contracts/whatsapp";
 import { intlLocale } from "@/lib/i18n";
@@ -240,14 +240,14 @@ function Profile({ record, data }: { record: StudentRecord; data: ProfileData })
   const feeMutations = useFeeProfileMutations();
   const refresh = useRefresh();
 
-  async function print(kind: "slip" | "statement") {
+  async function print(kind: "slip" | "statement", layout: AdmissionSlipLayout = "one") {
     setPrinting(kind);
     try {
       if (kind === "slip") {
         const doc = await utils.client.student.admissionSlip.document.mutate({
           ...scopeArgs(),
           studentIds: [studentId],
-          layout: "one",
+          layout,
           fees: can.statement ? "admission" : "none",
           code: can.portal ? "new" : "none",
           made: madeCodes,
@@ -419,7 +419,7 @@ function Header({
   can: Record<string, boolean>;
   printing: null | "slip" | "statement";
   onDialog: (d: DialogName) => void;
-  onPrint: (k: "slip" | "statement") => void;
+  onPrint: (k: "slip" | "statement", layout?: AdmissionSlipLayout) => void;
   collectHref: string;
 }) {
   const { organizationId } = useActiveContext();
@@ -553,10 +553,18 @@ function Header({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             {can.slip ? (
-              <DropdownMenuItem onClick={() => onPrint("slip")}>
-                <FileTextIcon data-icon="inline-start" />
-                {c.actions.slip}
-              </DropdownMenuItem>
+              <>
+                <DropdownMenuItem onClick={() => onPrint("slip")}>
+                  <FileTextIcon data-icon="inline-start" />
+                  {c.actions.slip}
+                </DropdownMenuItem>
+                {(["thermal_58", "thermal_80"] as const).map((roll) => (
+                  <DropdownMenuItem key={roll} onClick={() => onPrint("slip", roll)}>
+                    <ReceiptIcon data-icon="inline-start" />
+                    {c.actions.slipRoll(roll === "thermal_58" ? 58 : 80)}
+                  </DropdownMenuItem>
+                ))}
+              </>
             ) : null}
             {can.statement && data.yearId && enrollment ? (
               <DropdownMenuItem onClick={() => onPrint("statement")}>
