@@ -367,7 +367,7 @@ describe("who may do what", () => {
 
   it("only the org admin starts with salaries", () => {
     for (const role of ROLE_TYPES) {
-      expect(DEFAULT_ROLE_PERMISSIONS[role].some((p) => p.startsWith("payroll:")), role).toBe(role === "org_admin");
+      expect(DEFAULT_ROLE_PERMISSIONS[role].some((p) => p.startsWith("payroll:")), role).toBe(role === "org_admin" || role === "school_admin");
     }
   });
 

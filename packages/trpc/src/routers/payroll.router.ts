@@ -77,7 +77,7 @@ function actorOf(ctx: { userId: string; organizationId: string; authCache: UserA
   return {
     userId: ctx.userId,
     isOrgAdmin: ctx.authCache.assignments.some(
-      (a) => a.organizationId === ctx.organizationId && a.roleType === "org_admin" && !isAssignmentExpired(a, now),
+      (a) => a.organizationId === ctx.organizationId && a.roleType === "org_admin" && a.scopeType === "org" && !isAssignmentExpired(a, now),
     ),
   };
 }

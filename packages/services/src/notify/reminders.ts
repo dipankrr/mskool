@@ -208,6 +208,8 @@ async function absentRun(today: string): Promise<EmitInput[]> {
 
 const ROLE_NAMES: Record<string, string> = {
   org_admin: "admin",
+  school_admin: "school admin",
+  front_desk: "front desk",
   principal: "principal",
   class_teacher: "class teacher",
   subject_teacher: "teacher",

@@ -124,7 +124,7 @@ async function loadFacts(schoolId: string) {
   const notRunningIt = sql`NOT EXISTS (
     SELECT 1 FROM ${roleAssignments} r
      WHERE r.user_id = ${staff.userId} AND r.organization_id = ${staff.organizationId}
-       AND r.role_type IN ('org_admin', 'principal') AND r.revoked_at IS NULL
+       AND r.role_type IN ('org_admin', 'school_admin', 'principal') AND r.revoked_at IS NULL
   )`;
   const working = and(bySchool(staff), inArray(staff.status, ["active", "on_leave"]), notRunningIt);
 

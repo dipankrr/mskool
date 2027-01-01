@@ -41,6 +41,7 @@ const STARTER_DESIGNATIONS = [
   "Vice Principal",
   "Coordinator",
   "Accountant",
+  "Front Desk",
   "Librarian",
   "Lab Assistant",
   "Office Staff",
@@ -544,6 +545,15 @@ export class StaffService {
    * adapter. Authorization-neutral by design: this answers "who owns it",
    * never "may you see it".
    */
+  /** Their login and the phone it uses, for the check on an admin's sign-in (ADR-136). */
+  async signInOf(organizationId: string, staffId: string) {
+    const [row] = await db
+      .select({ userId: staff.userId, phone: staff.phone })
+      .from(staff)
+      .where(and(eq(staff.id, staffId), eq(staff.organizationId, organizationId)));
+    return row ?? null;
+  }
+
   async getStaffOwnerId(
     organizationId: string,
     staffId: string,

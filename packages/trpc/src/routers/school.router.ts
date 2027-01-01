@@ -82,7 +82,7 @@ export const schoolRouter = router({
       return school;
     }),
 
-  create: staffProcedure("school:create")
+  create: staffProcedure("school:create", { orgWide: true })
     .meta({
       openapi: {
         method: "POST",

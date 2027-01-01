@@ -1,8 +1,11 @@
 import {
+  ADMIN_ROLES,
+  BRANCH_ONLY_ROLES,
   DEFAULT_ROLE_PERMISSIONS,
   invalidateOrgAuthCache,
   invalidateUserAuthCache,
   isPermission,
+  ORG_ONLY_PERMISSIONS,
   RESOURCE_ACTIONS,
   RESOURCE_CATEGORIES,
   SENSITIVE_PERMISSIONS,
@@ -134,6 +137,55 @@ export class RoleService {
     }
   }
 
+  /** A branch-only role is given at a branch: not the organisation, not a class (ADR-136). */
+  private assertRoleFitsScope(roleType: RoleType, scopeType: string) {
+    if (BRANCH_ONLY_ROLES.includes(roleType) && scopeType !== "school") {
+      throw new ServiceRefusal("BAD_REQUEST", "This role is given for one branch. Pick a branch.");
+    }
+  }
+
+  /**
+   * Is this staff member an org admin or a school admin, now or once they join?
+   * Their sign-in is the key to that access, so touching it needs the same
+   * standing as giving the role (ADR-136).
+   */
+  async holdsAdminRole(organizationId: string, staffId: string): Promise<boolean> {
+    const now = new Date();
+    const admin = [...ADMIN_ROLES];
+    const [live, waiting] = await Promise.all([
+      db
+        .select({ id: roleAssignments.id })
+        .from(roleAssignments)
+        .innerJoin(staff, eq(staff.userId, roleAssignments.userId))
+        .where(
+          and(
+            eq(staff.id, staffId),
+            eq(staff.organizationId, organizationId),
+            eq(roleAssignments.organizationId, organizationId),
+            inArray(roleAssignments.roleType, admin),
+            isNull(roleAssignments.revokedAt),
+            or(isNull(roleAssignments.expiresAt), gt(roleAssignments.expiresAt, now)),
+          ),
+        )
+        .limit(1),
+      db
+        .select({ id: staffPendingRoles.id })
+        .from(staffPendingRoles)
+        .where(
+          and(
+            eq(staffPendingRoles.staffId, staffId),
+            eq(staffPendingRoles.organizationId, organizationId),
+            inArray(staffPendingRoles.roleType, admin),
+            isNull(staffPendingRoles.appliedAt),
+            isNull(staffPendingRoles.cancelledAt),
+            or(isNull(staffPendingRoles.expiresAt), gt(staffPendingRoles.expiresAt, now)),
+          ),
+        )
+        .limit(1),
+    ]);
+    return live.length > 0 || waiting.length > 0;
+  }
+
   /**
    * Grants `roleType` at the node named by `scopeId`. The builder has
    * already confirmed the CALLER covers that node (the request is
@@ -154,6 +206,7 @@ export class RoleService {
         "Teachers get their access from what they teach. Give them classes in Teaching instead.",
       );
     }
+    this.assertRoleFitsScope(input.roleType, input.scopeType);
     if (input.scopeType === "org") {
       if (input.scopeId !== organizationId) {
         throw new Error(
@@ -341,9 +394,9 @@ export class RoleService {
   async getAssignmentOwnerId(
     organizationId: string,
     assignmentId: string,
-  ): Promise<{ scopeType: string; scopeId: string } | null> {
+  ): Promise<{ scopeType: string; scopeId: string; roleType: RoleType } | null> {
     const [row] = await db
-      .select({ scopeType: roleAssignments.scopeType, scopeId: roleAssignments.scopeId })
+      .select({ scopeType: roleAssignments.scopeType, scopeId: roleAssignments.scopeId, roleType: roleAssignments.roleType })
       .from(roleAssignments)
       .where(
         and(
@@ -424,6 +477,7 @@ export class RoleService {
     catalog: PermissionCategory[];
     defaults: { roleType: RoleType; permission: string }[];
     sensitive: string[];
+    orgOnly: string[];
   } {
     const byCategory = new Map<string, PermissionCategory["resources"]>();
     for (const [category, resources] of Object.entries(RESOURCE_CATEGORIES)) {
@@ -448,7 +502,7 @@ export class RoleService {
         })),
     );
 
-    return { catalog, defaults, sensitive: [...SENSITIVE_PERMISSIONS] };
+    return { catalog, defaults, sensitive: [...SENSITIVE_PERMISSIONS], orgOnly: [...ORG_ONLY_PERMISSIONS] };
   }
 
   /**
@@ -487,6 +541,15 @@ export class RoleService {
     const invalid = [...input.add, ...input.remove].find((p) => !isPermission(p));
     if (invalid) {
       throw new Error(`"${invalid}" is not a permission this system knows.`);
+    }
+    if (BRANCH_ONLY_ROLES.includes(input.roleType)) {
+      const tooWide = input.add.find((p) => (ORG_ONLY_PERMISSIONS as ReadonlySet<string>).has(p));
+      if (tooWide) {
+        throw new ServiceRefusal(
+          "BAD_REQUEST",
+          "This role is for one branch, so it can't be given something that changes every branch.",
+        );
+      }
     }
     const overlap = input.add.find((p) => input.remove.includes(p));
     if (overlap) {
@@ -759,6 +822,7 @@ export class RoleService {
         "Teachers get their access from what they teach. Give them classes in Teaching instead.",
       );
     }
+    this.assertRoleFitsScope(input.roleType, input.scopeType);
     await this.assertScope(organizationId, input.scopeType, input.scopeId);
     const [dupe] = await db
       .select({ id: staffPendingRoles.id })
@@ -792,7 +856,7 @@ export class RoleService {
   /** The waiting role's owning scope, for the builder's gate on cancel. */
   async getPendingOwner(organizationId: string, id: string) {
     const [row] = await db
-      .select({ scopeType: staffPendingRoles.scopeType, scopeId: staffPendingRoles.scopeId })
+      .select({ scopeType: staffPendingRoles.scopeType, scopeId: staffPendingRoles.scopeId, roleType: staffPendingRoles.roleType })
       .from(staffPendingRoles)
       .where(
         and(

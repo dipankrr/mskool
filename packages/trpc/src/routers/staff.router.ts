@@ -29,7 +29,7 @@ import {
 } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { router, staffListProcedure, staffProcedure } from "../trpc";
+import { holdsOrgWide, router, staffListProcedure, staffProcedure } from "../trpc";
 
 /**
  * STAFF — the employment register and its login provisioning (ADR-008,
@@ -57,6 +57,28 @@ const resolveStaffOwner = async (organizationId: string, id: string) => {
 
   return { type: "school", id: schoolId };
 };
+
+/**
+ * An Org admin's or School admin's sign-in opens everything they can do, so
+ * `staff:update` at their branch is not enough to issue a code for it, move it
+ * to another phone, or switch it off (ADR-136). Their own is theirs.
+ */
+async function assertMayTouchSignIn(
+  ctx: Parameters<typeof holdsOrgWide>[0] & { userId: string },
+  staffId: string,
+  /** The phone an edit sends: the same number again changes nothing. */
+  nextPhone?: string | null,
+) {
+  if (holdsOrgWide(ctx, "role_assignment:assign")) return;
+  if (!(await roleService.holdsAdminRole(ctx.organizationId, staffId))) return;
+  const now = await staffService.signInOf(ctx.organizationId, staffId);
+  if (now?.userId === ctx.userId) return;
+  if (nextPhone !== undefined && nextPhone === now?.phone) return;
+  throw new TRPCError({
+    code: "FORBIDDEN",
+    message: "They are an Org admin or School admin. Only an Org admin can change this.",
+  });
+}
 
 export const staffRouter = router({
   // Permissive list (ADR-017): an HR coordinator does not COVER the org node
@@ -171,6 +193,8 @@ export const staffRouter = router({
     .input(z.object({ id: z.uuid(), data: updateStaffSchema }))
     .output(staffSelectSchema)
     .mutation(async ({ ctx, input }) => {
+      // The phone is the sign-in (ADR-068).
+      if (input.data.phone !== undefined) await assertMayTouchSignIn(ctx, input.id, input.data.phone);
       const row = await staffService.updateStaff(ctx.scope, input.id, input.data, ctx.userId);
 
       if (!row) {
@@ -201,6 +225,7 @@ export const staffRouter = router({
     .input(z.object({ id: z.uuid(), data: deactivateStaffSchema }))
     .output(staffSelectSchema)
     .mutation(async ({ ctx, input }) => {
+      await assertMayTouchSignIn(ctx, input.id);
       const row = await staffService.deactivateStaff(ctx.scope, input.id, input.data, ctx.userId);
 
       if (!row) {
@@ -232,6 +257,7 @@ export const staffRouter = router({
     .input(z.object({ id: z.uuid(), data: reactivateStaffSchema.optional() }))
     .output(staffSelectSchema)
     .mutation(async ({ ctx, input }) => {
+      await assertMayTouchSignIn(ctx, input.id);
       const row = await staffService.reactivateStaff(ctx.scope, input.id, ctx.userId, input.data);
 
       if (!row) {
@@ -304,6 +330,7 @@ export const staffRouter = router({
           message: "You can't add staff to that branch.",
         });
       }
+      await assertMayTouchSignIn(ctx, input.id);
       const row = await staffService.moveStaff(
         ctx.organizationId,
         input.id,
@@ -411,6 +438,7 @@ export const staffRouter = router({
     .input(createStaffLoginInput.extend({ id: z.uuid() }))
     .output(staffSelectSchema)
     .mutation(async ({ ctx, input }) => {
+      await assertMayTouchSignIn(ctx, input.id);
       const row = await staffService.createLogin(ctx.scope, ctx.userId, input.id, input.password);
 
       if (!row) {
@@ -440,6 +468,7 @@ export const staffRouter = router({
     .input(resetStaffLoginInput.extend({ id: z.uuid() }))
     .output(staffSelectSchema)
     .mutation(async ({ ctx, input }) => {
+      await assertMayTouchSignIn(ctx, input.id);
       const row = await staffService.resetLogin(ctx.scope, ctx.userId, input.id, input.password);
 
       if (!row) {
@@ -493,9 +522,10 @@ export const staffRouter = router({
   })
     .input(z.object({ id: z.uuid() }))
     .output(staffInviteSchema)
-    .mutation(({ ctx, input }) =>
-      staffLoginService.invite(ctx.scope.organizationId, input.id, ctx.userId),
-    ),
+    .mutation(async ({ ctx, input }) => {
+      await assertMayTouchSignIn(ctx, input.id);
+      return staffLoginService.invite(ctx.scope.organizationId, input.id, ctx.userId);
+    }),
 
   /** The add/edit form's live phone check: free, used here (named) or elsewhere. */
   checkPhone: staffProcedure("staff:read")

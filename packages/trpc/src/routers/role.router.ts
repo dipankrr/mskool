@@ -18,8 +18,8 @@ import {
 import { roleService } from "@repo/services";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { can } from "@repo/authz";
-import { orgListProcedure, router, staffProcedure } from "../trpc";
+import { ADMIN_ROLES, type RoleType } from "@repo/authz";
+import { holdsOrgWide, orgListProcedure, router, staffProcedure } from "../trpc";
 
 /**
  * ROLES — granting, revoking, and reading `role_assignments` (ADR-005,
@@ -45,33 +45,28 @@ import { orgListProcedure, router, staffProcedure } from "../trpc";
  * invalidation — a matrix change touches every holder of the role.
  */
 /**
- * Org admin may be given at any scope, including one branch (a branch-level
- * admin), but only by someone who may grant roles for the whole organisation.
- * Without this, a principal holding `role_assignment:assign` at their branch
- * could make themselves org admin there (audit AZ-03).
+ * Org admin and School admin are given, changed and taken away only by someone
+ * who manages roles for the whole organisation. Without this, a principal
+ * holding `role_assignment:assign` at their branch could make themselves one
+ * there, or take the role off the person above them (audit AZ-03, ADR-136).
  */
-function assertMayGrant(
-  ctx: { organizationId: string; authCache: Parameters<typeof can>[0] },
-  roleType: string,
-) {
-  if (roleType !== "org_admin") return;
-  const orgWide = can(ctx.authCache, "role_assignment:assign", {
-    organizationId: ctx.organizationId,
-    nodeId: ctx.organizationId,
-    node: {
-      id: ctx.organizationId,
-      type: "org",
-      organizationId: ctx.organizationId,
-      schoolId: null,
-      classId: null,
-    },
-  });
-  if (!orgWide) {
+function assertMayGrant(ctx: Parameters<typeof holdsOrgWide>[0], roleType: RoleType) {
+  if (!ADMIN_ROLES.includes(roleType)) return;
+  if (!holdsOrgWide(ctx, "role_assignment:assign")) {
     throw new TRPCError({
       code: "FORBIDDEN",
-      message: "Only someone who manages roles for the whole organisation can give the organisation admin role.",
+      message: "Only an Org admin can give, change or take away this role.",
     });
   }
+}
+
+/** The same check for a grant that already exists, live or waiting. */
+async function assertMayChange(
+  ctx: Parameters<typeof holdsOrgWide>[0],
+  grant: Promise<{ roleType: RoleType } | null>,
+) {
+  const row = await grant;
+  if (row) assertMayGrant(ctx, row.roleType);
 }
 
 const resolveAssignmentOwner = async (organizationId: string, id: string) => {
@@ -146,6 +141,7 @@ export const roleRouter = router({
     .input(revokeRoleSchema.extend({ id: z.uuid() }))
     .output(roleAssignmentSelectSchema.nullable())
     .mutation(async ({ ctx, input }) => {
+      await assertMayChange(ctx, roleService.getAssignmentOwnerId(ctx.organizationId, input.id));
       const row = await roleService.revoke(
         ctx.organizationId,
         ctx.userId,
@@ -219,7 +215,7 @@ export const roleRouter = router({
    * its holder's edit, it simply isn't held). `role_permission:update` is
    * SENSITIVE, so the gate itself read fresh.
    */
-  permissionUpdate: staffProcedure("role_permission:update")
+  permissionUpdate: staffProcedure("role_permission:update", { orgWide: true })
     .meta({
       openapi: {
         method: "POST",
@@ -249,7 +245,7 @@ export const roleRouter = router({
     }),
 
   // The safety hatch: restore one role to the shipped defaults, diff-only.
-  permissionReset: staffProcedure("role_permission:update")
+  permissionReset: staffProcedure("role_permission:update", { orgWide: true })
     .meta({
       openapi: {
         method: "POST",
@@ -316,6 +312,7 @@ export const roleRouter = router({
     .input(z.object({ id: z.uuid() }))
     .output(z.object({ id: z.uuid() }))
     .mutation(async ({ ctx, input }) => {
+      await assertMayChange(ctx, roleService.getPendingOwner(ctx.organizationId, input.id));
       const row = await roleService.cancelPending(ctx.organizationId, ctx.userId, input.id);
       if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "Role not found." });
       return row;
@@ -327,6 +324,7 @@ export const roleRouter = router({
     .input(extendRoleSchema.extend({ id: z.uuid() }))
     .output(roleAssignmentSelectSchema)
     .mutation(async ({ ctx, input }) => {
+      await assertMayChange(ctx, roleService.getAssignmentOwnerId(ctx.organizationId, input.id));
       const row = await roleService.extend(ctx.organizationId, ctx.userId, input.id, input.expiresAt);
       if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "Role assignment not found." });
       return row;

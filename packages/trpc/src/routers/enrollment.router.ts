@@ -320,7 +320,7 @@ export const enrollmentRouter = router({
    * A student leaving (ADR-057). A named operation, not a PATCH of the status:
    * it records the date and reason, and the database moves the student too.
    */
-  leave: staffProcedure("enrollment:update", {
+  leave: staffProcedure("enrollment:delete", {
     resolveOwner: resolveEnrollmentOwner,
   })
     .meta({

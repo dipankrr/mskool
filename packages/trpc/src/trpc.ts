@@ -130,6 +130,19 @@ async function resolveNode(organizationId: string, nodeId: string) {
   return node;
 }
 
+/** Does the caller hold this for the whole organisation, not just a branch? */
+export function holdsOrgWide(
+  ctx: { organizationId: string; authCache: UserAuthCache },
+  permission: Permission,
+): boolean {
+  const { organizationId } = ctx;
+  return can(ctx.authCache, permission, {
+    organizationId,
+    nodeId: organizationId,
+    node: orgScopeNode(organizationId),
+  });
+}
+
 /** Most specific wins: a section id implies its class and school. */
 function addressedNodeId(input: z.infer<typeof staffScopeInput>) {
   return input.sectionId ?? input.classId ?? input.schoolId ?? input.organizationId;
@@ -444,6 +457,12 @@ export function staffProcedure(
      * check:builders.
      */
     subjectGate?: boolean;
+    /**
+     * ADR-136: the act changes the whole organisation (the role matrix, a new
+     * branch), so the grant must cover it, whichever branch the caller names.
+     * Without this a branch grant passes by naming its own branch.
+     */
+    orgWide?: boolean;
   } = {},
 ) {
   const addressedById = opts.addressedBy === "id" || Boolean(opts.resolveOwner);
@@ -482,7 +501,9 @@ export function staffProcedure(
       // its owning node comes from the resolver, and a null means no such row
       // exists in this org.
       let resolvedNodeId: string;
-      if ("id" in input && typeof input.id === "string") {
+      if (opts.orgWide) {
+        resolvedNodeId = organizationId;
+      } else if ("id" in input && typeof input.id === "string") {
         if (opts.resolveOwner) {
           const owner = await opts.resolveOwner(organizationId, input.id);
           if (!owner) {
