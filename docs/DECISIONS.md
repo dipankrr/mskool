@@ -5460,7 +5460,7 @@ rolls back to its savepoint, and would undo anything sent beside it.
 
 ## ADR-130 - No internet, and mskool not answering
 
-**Status:** accepted on this branch; awaiting the owner's merge
+**Status:** accepted, merged 2027-01-01
 
 **Context.** A dead network and a dead server looked the same ("check your connection"), and both looked
 like other things: a wrong password, a sign-out, an empty class, "no session set". A server that hung was
@@ -5491,7 +5491,7 @@ noticed only after two full deadlines.
 
 ## ADR-132 - What prints on a receipt roll, and how
 
-**Status:** accepted on this branch; awaiting the owner's merge. Adds to ADR-059 and ADR-083.
+**Status:** accepted, merged 2027-01-01. Adds to ADR-059 and ADR-083.
 
 **Context.** Only the fee receipt had 58mm and 80mm sizes. Its words ran past what the printer's head reaches
 (48mm of a 58mm roll, 72mm of an 80mm one), and its greys would have printed as scattered dots.
@@ -5521,7 +5521,7 @@ roll (the server can, no screen offers it).
 
 ## ADR-133 - A fee's breakup is for paper only
 
-**Status:** accepted on this branch; awaiting the owner's merge. Adds to ADR-059 and ADR-083.
+**Status:** accepted, merged 2027-01-01. Adds to ADR-059 and ADR-083.
 
 **Context.** Many schools print an admission fee as a long list (registration, library, sports, a development
 fund). Making each one a fee would fill the plan, the dues, the ledger and every report with rows nobody
