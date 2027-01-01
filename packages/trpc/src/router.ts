@@ -18,6 +18,7 @@ import { deskReminderRouter, notificationRouter, notificationTextRouter, portalN
 import { parentMessageRouter } from "./routers/parent-message.router";
 import { payrollRouter } from "./routers/payroll.router";
 import { staffAttendanceRouter } from "./routers/staff-attendance.router";
+import { platformRouter } from "./routers/platform.router";
 import { portalAccessRouter } from "./routers/portal-access.router";
 import { portalAttendanceRouter } from "./routers/portal-attendance.router";
 import { portalFeesRouter } from "./routers/portal-fees.router";
@@ -136,6 +137,8 @@ export const appRouter = router({
   // the family door (ownership only).
   notice: noticeRouter,
   portalNotice: portalNoticeRouter,
+  // Every school on mskool, for its owner (ADR-135). platformProcedure only.
+  platform: platformRouter,
 });
 
 
