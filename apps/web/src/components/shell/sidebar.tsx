@@ -1,5 +1,6 @@
 "use client";
 
+import { branchPlace, branchTitle } from "@repo/contracts/branch-name";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -411,6 +412,7 @@ export function SchoolButton({ compact = false }: { compact?: boolean }) {
   const school = schools.find((s) => s.id === schoolId);
   const title = school?.name ?? membership.organization.name;
   const subtitle = schools.length > 1 ? `${membership.organization.name} · ${t.branchCount(schools.length)}` : membership.organization.name;
+  const place = branchPlace(schools, schoolId);
   const canSwitch = schools.length > 1 || memberships.length > 1;
 
   const crest = <SchoolLogo url={school?.logo?.url} className="size-8 rounded-[9px]" fallback={<span className="ds-crest">{initials(title)}</span>} />;
@@ -423,7 +425,7 @@ export function SchoolButton({ compact = false }: { compact?: boolean }) {
         <b className="line-clamp-2 block text-[13.5px] leading-tight font-semibold text-[var(--ds-t1)]">{title}</b>
         <small className="mt-0.5 flex items-center gap-1.5 text-xs text-[var(--ds-t3)]">
           <span className="ds-branch-dot" aria-hidden />
-          <span className="truncate">{subtitle}</span>
+          <span className="truncate">{place ? `${place} · ${membership.organization.name}` : subtitle}</span>
         </small>
       </span>
       {canSwitch ? <ChevronsUpDownIcon className="size-[15px] shrink-0 text-[var(--ds-t4)]" aria-hidden /> : null}
@@ -436,7 +438,7 @@ export function SchoolButton({ compact = false }: { compact?: boolean }) {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className={compact ? "rounded-[10px]" : "ds-menu-btn py-1.5"} aria-label={t.switchBranch} title={compact ? title : undefined}>
+      <DropdownMenuTrigger className={compact ? "rounded-[10px]" : "ds-menu-btn py-1.5"} aria-label={t.switchBranch} title={compact ? branchTitle(schools, schoolId) || title : undefined}>
         {body}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side={compact ? "right" : "bottom"} className="w-64">
@@ -447,7 +449,10 @@ export function SchoolButton({ compact = false }: { compact?: boolean }) {
               {schools.map((s) => (
                 <DropdownMenuRadioItem key={s.id} value={s.id}>
                   <SchoolLogo url={s.logo?.url} className="size-5 rounded-[5px] p-px" fallback={null} />
-                  {s.name}
+                  <span className="min-w-0">
+                    <span className="block">{s.name}</span>
+                    {branchPlace(schools, s.id) ? <span className="block text-xs font-normal text-muted-foreground">{branchPlace(schools, s.id)}</span> : null}
+                  </span>
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>

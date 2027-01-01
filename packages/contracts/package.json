@@ -4,6 +4,7 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
+    "./branch-name": "./src/branch-name.ts",
     "./admit-plan": "./src/admit-plan.ts",
     "./report-card-render": "./src/report-card-render.ts",
     "./report-card-starters": "./src/report-card-starters.ts",

@@ -1,5 +1,6 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import {
   AwardIcon,
   BanknoteIcon,
@@ -136,7 +137,7 @@ const Loading = () => <Skeleton className="h-[260px] w-full rounded-2xl" />;
 /** Saves with the shared toast: "Saved", or "Saved for <branch>" for a branch's own setting. */
 function useSaved() {
   const { schools, schoolId } = useActiveContext();
-  const branch = schools.find((s) => s.id === schoolId)?.name ?? "";
+  const branch = branchTitle(schools, schoolId);
   return {
     branch,
     run: async <T,>(p: Promise<T>, forBranch = false): Promise<T> => {

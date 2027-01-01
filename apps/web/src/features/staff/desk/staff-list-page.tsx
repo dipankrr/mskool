@@ -1,5 +1,6 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import { DownloadIcon, PlusIcon, SearchIcon, StarIcon } from "lucide-react";
 import Link from "@/components/link";
 import { LoadFailed, readFailed } from "@/components/load-failed";
@@ -100,7 +101,7 @@ export function StaffListPage() {
 
   if (!has("staff:read")) return <NoAccess />;
 
-  const branch = schools.find((s) => s.id === schoolId)?.name ?? "";
+  const branch = branchTitle(schools, schoolId);
   const today = todayIst();
   const onLeaveToday = rows.filter((r) => r.status === "on_leave").length;
   const soon = (ending.data ?? []).filter((r) => r.expiresAt >= new Date().toISOString());

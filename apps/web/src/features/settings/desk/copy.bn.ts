@@ -30,6 +30,7 @@ export const settingsCopyBn: Translation<SettingsCopyEn> = {
     email: "ইমেল",
     address: "ঠিকানা",
     established: "প্রতিষ্ঠা",
+    sameName: (name: string) => `${name} নামে আপনার একটা ব্রাঞ্চ আগেই আছে। এলাকার নাম জুড়ে দিন, যেমন “${name}, Salt Lake”। রসিদে রেজিস্টার্ড নামই ছাপা হবে।`,
     logoHint: "রসিদ, রিপোর্ট কার্ড আর আইডি কার্ডে ছাপা হয়। বাছলেই সেভ হয়ে যায়।",
     sections: { logo: "স্কুলের লোগো", basics: "মূল তথ্য", contact: "যোগাযোগ", records: "রেকর্ড" },
     fields: {

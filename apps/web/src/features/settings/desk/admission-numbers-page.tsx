@@ -1,5 +1,6 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import type { AdmissionNumberSettings } from "@repo/contracts";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -59,7 +60,7 @@ export function AdmissionNumbersPage() {
   }, [q.data, draft]);
 
   if (!has("school_settings:update")) return <NoAccess />;
-  const branch = schools.find((s) => s.id === schoolId)?.name ?? "";
+  const branch = branchTitle(schools, schoolId);
 
   if (!draft || !q.data) {
     return (

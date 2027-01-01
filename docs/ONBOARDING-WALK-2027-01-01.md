@@ -82,6 +82,13 @@ run once at the end of the walk, not after every change: **still to run**.
       logo box there and can be skipped. The School details form has the logo at the top as well.
 - [ ] **36. "What works already" names things that are done.** "Collecting fees" still says it needs fee plans after they
       are made, and "Marking attendance" asks for working days that are set. Name only what's missing.
+- [x] **37. Two branches with the same name looked the same everywhere** (owner). Same names stay allowed. Where staff pick
+      or see a branch, one that shares its name also shows its city, or its code when the city is missing or shared
+      (`@repo/contracts/branch-name`, web and phone). The form suggests adding the area and keeps it out of the
+      registered name. What parents read and what prints keep the plain name.
+- [ ] **38. Pictures can't be uploaded from the walk's address.** The development file storage only accepts
+      `localhost:3000`. Before going live: the live server's `CORS_ORIGIN` must list `https://web.mskool.in` and
+      `https://app.mskool.in`, then run `pnpm storage:cors` once with the live settings.
 
 ## Fees already paid (`/fees/old`)
 

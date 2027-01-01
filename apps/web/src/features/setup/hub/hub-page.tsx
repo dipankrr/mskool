@@ -1,5 +1,6 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import { intlLocale, monthStyle } from "@/lib/i18n";
 import {
   ArrowRightIcon,
@@ -94,7 +95,7 @@ export function SetupHubPage() {
   const router = useRouter();
   const { activeSession, schools, schoolId, has, sessions, sessionsLoading, selectSession } = useActiveContext();
   const { data, isLoading, isError, error, refetch, allowed } = useSetupStatus();
-  const school = schools.find((s) => s.id === schoolId)?.name ?? "";
+  const school = branchTitle(schools, schoolId);
 
   // A new branch opens on its first questions, however it was reached.
   const begin =

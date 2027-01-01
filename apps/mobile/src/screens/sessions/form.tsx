@@ -1,3 +1,4 @@
+import { branchTitle } from "@repo/contracts/branch-name";
 import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
@@ -217,7 +218,7 @@ export function SessionFormScreen() {
   );
   const branchName =
     branches.length > 1
-      ? (branches.find((branch) => branch.id === targetSchoolId)?.name ?? null)
+      ? (branchTitle(branches, targetSchoolId) || null)
       : null;
 
   return (

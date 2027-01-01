@@ -1,3 +1,4 @@
+import { branchTitle } from "@repo/contracts/branch-name";
 import { useEffect, useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import * as Haptics from "expo-haptics";
@@ -45,7 +46,7 @@ export function BranchSheet({ visible, onDismiss, onPicked }: { visible: boolean
                 key={branch.id}
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
-                accessibilityLabel={branch.name}
+                accessibilityLabel={branchTitle(branches, branch.id)}
                 onPress={() => {
                   void Haptics.selectionAsync();
                   if (organizationId && !selected) select(organizationId, branch.id);

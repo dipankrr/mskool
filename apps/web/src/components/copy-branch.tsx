@@ -1,5 +1,7 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
+import { useActiveContext } from "@/features/session/active-context";
 import { CopyIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -11,6 +13,7 @@ import { DeskDialog, Field, btn, inputClass } from "@/features/academics/desk/ui
  * at all when no other branch has anything to copy.
  */
 export function CopyBranch({ branches, body, pending, onCopy }: { branches: readonly { id: string; name: string }[] | undefined; body: string; pending: boolean; onCopy: (fromSchoolId: string) => Promise<boolean> }) {
+  const { schools } = useActiveContext();
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState("");
   if (!branches?.length) return null;
@@ -27,7 +30,7 @@ export function CopyBranch({ branches, body, pending, onCopy }: { branches: read
             <select autoFocus className={inputClass} value={from} onChange={(e) => setPicked(e.target.value)}>
               {branches.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.name}
+                  {branchTitle(schools, b.id) || b.name}
                 </option>
               ))}
             </select>

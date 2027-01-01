@@ -1,5 +1,6 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import {
   BOARDS,
   CLASS_LADDER,
@@ -142,7 +143,7 @@ function Flow({ status, session, branches }: { status: Status; session: Session;
         <div className="grid w-full max-w-[1320px] grid-cols-[minmax(0,1fr)] items-start gap-5 lg:min-h-[460px] lg:flex-1 lg:grid-cols-[210px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)] xl:gap-7">
           <SetupSteps
             current={3}
-            note={draft.from.startsWith("copy:") && branch ? t.draft.leadCopy(branch.name) : t.draft.lead(draft.draft.board)}
+            note={draft.from.startsWith("copy:") && branch ? t.draft.leadCopy(branchTitle(schools, branch.id) || branch.name) : t.draft.lead(draft.draft.board)}
             after={
               <>
                 {t.draft.after[tab]}
@@ -305,6 +306,7 @@ function CopyQuestions({
   /** What this branch has that can't come across. */
   left: string[];
 }) {
+  const { schools } = useActiveContext();
   return (
     <>
       <Row label={S.branch} top>
@@ -319,7 +321,7 @@ function CopyQuestions({
             >
               <input type="radio" name="copy-branch" checked={b.id === branch?.id} onChange={() => onBranch(b.id)} className="size-4 accent-[var(--primary)]" />
               <span className="min-w-0">
-                <b className="block truncate text-[13.5px] font-semibold">{b.name}</b>
+                <b className="block truncate text-[13.5px] font-semibold">{branchTitle(schools, b.id) || b.name}</b>
                 <small className="text-[12.5px] text-muted-foreground">{S.branchHas(b.classes, b.subjects)}</small>
               </span>
             </label>

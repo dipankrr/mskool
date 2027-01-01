@@ -1,5 +1,6 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import { CheckIcon, CopyIcon, StarIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -158,7 +159,7 @@ export function StaffFormDialog({
   const canAssign = has("role_assignment:assign");
   const orgWide = membership.orgWidePermissions.includes("role_assignment:assign");
   const roleOptions = row ? [] : givableRoles({ canAssign, canAssignOrgWide: orgWide });
-  const branchName = schools.find((s) => s.id === schoolId)?.name ?? "";
+  const branchName = branchTitle(schools, schoolId);
 
   function validate(): boolean {
     const e: typeof errors = {};
@@ -801,7 +802,7 @@ export function MoveDialog({ person, onClose }: { person: Person; onClose: () =>
         try {
           await move.mutateAsync({ organizationId, schoolId: schoolId ?? undefined, id: person.id, data: { toSchoolId: to } });
           void refresh();
-          toast.success(c.move.done(others.find((s) => s.id === to)?.name ?? ""));
+          toast.success(c.move.done(branchTitle(schools, to)));
           onClose();
         } catch (e) {
           toast.error(errorMessage(e));
@@ -815,7 +816,7 @@ export function MoveDialog({ person, onClose }: { person: Person; onClose: () =>
           <select className={inputClass} value={to} onChange={(e) => setTo(e.target.value)}>
             {others.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name}
+                {branchTitle(schools, s.id)}
               </option>
             ))}
           </select>
@@ -837,7 +838,7 @@ export function GiveRoleDialog({ person, held, onClose }: { person: Person; held
   const [where, setWhere] = useState<"school" | "org">("school");
   const [until, setUntil] = useState("");
   const [busy, setBusy] = useState(false);
-  const branch = schools.find((s) => s.id === (schoolId ?? person.schoolId))?.name ?? "";
+  const branch = branchTitle(schools, schoolId ?? person.schoolId);
   const scope = pick && isOrgOnly(pick) ? "org" : where;
 
   return (

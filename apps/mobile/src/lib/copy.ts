@@ -571,6 +571,7 @@ export const copy = {
   /** Chunk B — the trust's branches (`school.*`). */
   branches: {
     title: "Branches",
+    sameName: (name: string) => `You already have a branch called ${name}. Add the area, like “${name}, Salt Lake”. Receipts still print the registered name.`,
     add: "Add branch",
     addTitle: "Add a branch",
     editTitle: "Edit branch",

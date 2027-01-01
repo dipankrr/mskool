@@ -1,5 +1,6 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import { ImageIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -26,7 +27,7 @@ export function LogoDialog({ onClose }: { onClose: () => void }) {
   if (!school) return null;
   return (
     <PanelDialog title={t.rows.logo} onClose={() => (!busy ? onClose() : undefined)}>
-      <p className="mb-4 text-muted-foreground">{c.body(school.name)}</p>
+      <p className="mb-4 text-muted-foreground">{c.body(branchTitle(schools, school.id))}</p>
       <LogoPicker schoolId={school.id} busy={busy} setBusy={setBusy} />
       <p className="mt-4 text-[13px] text-muted-foreground">{c.hint}</p>
     </PanelDialog>
@@ -49,7 +50,7 @@ export function LogoPicker({ schoolId, busy, setBusy, small }: { schoolId: strin
     try {
       await setLogo.mutateAsync({ ...scope, objectId: await work() });
       await Promise.all([utils.me.invalidate(), utils.fees.printing.invalidate(), utils.exam.reportCards.invalidate(), utils.setup.status.invalidate()]);
-      toast.success(t.savedFor(school.name));
+      toast.success(t.savedFor(branchTitle(schools, school.id)));
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {

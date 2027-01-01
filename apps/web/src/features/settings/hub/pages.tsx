@@ -1,5 +1,6 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import { ChevronRightIcon, ImageIcon, SearchIcon, TriangleAlertIcon, UserIcon, XIcon } from "lucide-react";
 import Link from "@/components/link";
 import { useSearchParams } from "next/navigation";
@@ -64,7 +65,7 @@ export function SettingsHomePage() {
   const [q, setQ] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const school = schools.find((s) => s.id === schoolId);
-  const branch = school?.name ?? "";
+  const branch = branchTitle(schools, schoolId);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -7,7 +7,7 @@ import { ErrorCard } from "../../components/error-card";
 import { ScreenFrame } from "../../components/screen-frame";
 import { Skeleton } from "../../components/skeleton";
 import { ThemedText } from "../../components/themed-text";
-import { useActiveBranchName } from "../../hooks/use-active-context";
+import { useActiveSchoolName } from "../../hooks/use-active-context";
 import { errorMessage } from "../../lib/errors";
 import { shareDocument } from "../../lib/fee-print";
 import { trpc } from "../../lib/trpc";
@@ -43,7 +43,7 @@ export function StaffMonthScreen() {
 
 function Month({ info }: { info: ReadyInfo }) {
   const { scope } = useAttScope();
-  const branch = useActiveBranchName();
+  const branch = useActiveSchoolName();
   const [month, setMonth] = useState(info.today.slice(0, 7));
   const [show, setShow] = useState<"all" | "unmarked" | "absent">("all");
   const [sharing, setSharing] = useState<string | boolean>(false);

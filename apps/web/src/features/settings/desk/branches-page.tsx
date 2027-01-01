@@ -1,5 +1,6 @@
 "use client";
 
+import { branchNamed, registeredNameFor } from "@repo/contracts/branch-name";
 import { intlLocale, monthStyle } from "@/lib/i18n";
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
@@ -151,8 +152,8 @@ export function BranchesPage() {
         </div>
       )}
 
-      {dialog?.kind === "add" ? <BranchDialog row={null} onClose={() => setDialog(null)} onMade={has("academic_year:create") ? openSetup : undefined} /> : null}
-      {dialog?.kind === "edit" ? <BranchDialog row={dialog.row} contact={dialog.contact} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "add" ? <BranchDialog row={null} all={rows} onClose={() => setDialog(null)} onMade={has("academic_year:create") ? openSetup : undefined} /> : null}
+      {dialog?.kind === "edit" ? <BranchDialog row={dialog.row} all={rows} contact={dialog.contact} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "close" ? (
         <ConfirmDialog
           title={c.closeTitle(dialog.row.name)}
@@ -236,7 +237,7 @@ function validate(f: Form): Partial<Record<keyof Form, string>> {
   return e;
 }
 
-function BranchDialog({ row, contact, onClose, onMade }: { row: Branch | null; contact?: boolean; onClose: () => void; onMade?: (id: string) => Promise<void> }) {
+function BranchDialog({ row, all, contact, onClose, onMade }: { row: Branch | null; /** Every branch of the trust, to notice a repeated name. */ all: readonly Branch[]; contact?: boolean; onClose: () => void; onMade?: (id: string) => Promise<void> }) {
   const { organizationId, schoolId } = useActiveContext();
   const utils = trpc.useUtils();
   const create = trpc.school.create.useMutation();
@@ -254,7 +255,7 @@ function BranchDialog({ row, contact, onClose, onMade }: { row: Branch | null; c
     setF((p) => ({
       ...p,
       name,
-      ...(!row && p.legalName === p.name ? { legalName: name } : {}),
+      ...(!row && p.legalName === registeredNameFor(all, p.name) ? { legalName: registeredNameFor(all, name) } : {}),
       ...(!row && p.code === codeFrom(p.name) ? { code: codeFrom(name) } : {}),
     }));
 
@@ -301,9 +302,10 @@ function BranchDialog({ row, contact, onClose, onMade }: { row: Branch | null; c
   }
 
   const fl = c.fields;
+  const twin = branchNamed(all, f.name, row?.id);
   const basicsPart = (
     <Section title={c.sections.basics}>
-      <Field label={fl.name} hint={fl.nameHint} error={errors.name}>
+      <Field label={fl.name} hint={twin ? <span className="text-caution">{c.sameName(twin.name)}</span> : fl.nameHint} error={errors.name}>
         <input autoFocus={!contact} className={inputClass} value={f.name} onChange={(e) => setName(e.target.value)} maxLength={255} />
       </Field>
       <Field label={fl.legalName} hint={fl.legalNameHint} error={errors.legalName}>

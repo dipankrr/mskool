@@ -1,5 +1,6 @@
 "use client";
 
+import { branchTitle } from "@repo/contracts/branch-name";
 import { ArrowRightIcon, CheckIcon, MessageSquareIcon } from "lucide-react";
 import Link from "@/components/link";
 import type { ReactNode } from "react";
@@ -48,7 +49,7 @@ function Brand({ className }: { className: string }) {
       <span className="grid size-[34px] shrink-0 place-items-center rounded-[10px] bg-primary font-heading text-[15px] font-semibold tracking-[.02em] text-white">
         {initials(school)}
       </span>
-      <b className="min-w-0 truncate font-semibold">{school}</b>
+      <b className="min-w-0 truncate font-semibold">{branchTitle(schools, schoolId)}</b>
       <span className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3.5">
         <a className={cn(btn.ghostSm, "max-sm:hidden")} href={t.messageUsHref}>
           <MessageSquareIcon aria-hidden />
