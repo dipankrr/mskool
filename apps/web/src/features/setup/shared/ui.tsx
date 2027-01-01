@@ -4,6 +4,7 @@ import { ArrowRightIcon, CheckIcon, MessageSquareIcon } from "lucide-react";
 import Link from "@/components/link";
 import type { ReactNode } from "react";
 
+import { LanguageSwitch } from "@/components/shell/language-switch";
 import { Card, btn } from "@/features/fees/desk/ui";
 import { useActiveContext } from "@/features/session/active-context";
 import { copy } from "@/lib/copy";
@@ -53,6 +54,8 @@ function Brand({ className }: { className: string }) {
           {me.user.name}
           {role ? ` · ${role}` : ""}
         </span>
+        {/* This layer covers the top bar, which is where the switch normally is. */}
+        <LanguageSwitch />
         <Link href="/setup" className={btn.secSm} onClick={() => finishLater(schoolId)}>
           {t.leave}
         </Link>

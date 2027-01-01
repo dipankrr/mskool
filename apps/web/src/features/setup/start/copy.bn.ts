@@ -15,7 +15,8 @@ export const startCopyBn: Translation<StartCopyEn> = {
   session: {
     heading: "আপনার সেশন",
     which: "কোন সেশনের জন্য সেট করছেন?",
-    whichHint: "এখন যেটা চলছে, না এপ্রিল থেকে যেটা শুরু হবে।",
+    whichHint: "mskool-এ যে সেশনটা আগে চালাবেন সেটা বাছুন। তারিখ পরে বদলানো যাবে।",
+    span: (from: string, to: string) => `${from} থেকে ${to}`,
     name: "সেশন",
     nameHint: "রিপোর্ট কার্ড আর রসিদে যেমন দেখাবে।",
     running: "সেশন",
@@ -32,11 +33,10 @@ export const startCopyBn: Translation<StartCopyEn> = {
     heading: "mskool-এর আগের টাকা",
     owe: "mskool-এর আগের কোনো টাকা কি কোনো পরিবারের বাকি আছে?",
     oweHint: (day: string) => `গত সেশনের বাকি, বা এই সেশনের ${day}-এর আগের`,
+    oweHintStart: "গত সেশনের যে টাকা এখনও বাকি",
     oweOptions: { yes: "হ্যাঁ", no: "না", unsure: "এখনও জানি না" },
     collected: (session: string) => `${session}-এর কোনো ফি কি আগেই নেওয়া হয়ে গেছে?`,
-    collectedHint: "অনেক স্কুল মার্চেই ভর্তি আর বার্ষিক ফি নিয়ে নেয়",
-    ahead: (day: string) => `কোনো পরিবার কি ${day}-এর পরের টাকাও আগাম দিয়েছে?`,
-    aheadHint: "একসাথে তিন মাস বা পুরো বছরের",
+    collectedHint: (month: string) => `অনেক স্কুল সেশন শুরুর আগে, ${month} মাসেই ভর্তি আর বার্ষিক ফি নিয়ে নেয়`,
   },
 
   gap: {
@@ -78,8 +78,6 @@ export const startCopyBn: Translation<StartCopyEn> = {
     oldDuesLaterHint: "আপনার সেটআপ লিস্টে থাকবে",
     feesPaid: "আগেই জমা হওয়া ফি",
     feesPaidHint: "প্রতি ক্লাসে একটা শিট: কোন পরিবার কী জমা দিয়েছে টিক দিন, সেটা আর চাওয়া হবে না",
-    paidAhead: "আগাম জমা হওয়া ফি",
-    paidAheadHint: "শিটে পরের মাসগুলোও অ্যাড করে টিক দিন",
     workingDays: (day: string) => `${day} থেকে স্কুল খোলার দিন`,
     workingDaysHint: "আগের দিনগুলো ধরা হবে না",
     imported: (start: string) => `${start} থেকে কাগজের রেজিস্টার`,

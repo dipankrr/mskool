@@ -18,7 +18,8 @@ const startCopyEn = {
   session: {
     heading: "Your session",
     which: "Which session are you setting up?",
-    whichHint: "The one running now, or the next one that starts in April.",
+    whichHint: "Pick the one you'll run on mskool first. You can change its dates after.",
+    span: (from: string, to: string) => `${from} to ${to}`,
     name: "Session",
     nameHint: "How it shows on report cards and receipts.",
     running: "Session",
@@ -35,11 +36,10 @@ const startCopyEn = {
     heading: "Money from before mskool",
     owe: "Do any families owe money from before mskool?",
     oweHint: (day: string) => `Last session's dues, or this session's before ${day}`,
+    oweHintStart: "Last session's dues that are still unpaid",
     oweOptions: { yes: "Yes", no: "No", unsure: "Not sure yet" },
     collected: (session: string) => `Have you already collected any fees for ${session}?`,
-    collectedHint: "Many schools take admission and annual fees in March",
-    ahead: (day: string) => `Did some families pay ahead, past ${day}?`,
-    aheadHint: "A quarter or the whole year at once",
+    collectedHint: (month: string) => `Many schools take admission and annual fees in ${month}, before the session starts`,
   },
 
   gap: {
@@ -81,8 +81,6 @@ const startCopyEn = {
     oldDuesLaterHint: "Stays on your setup list",
     feesPaid: "Fees already paid",
     feesPaidHint: "One sheet per class: tick what each family has paid, and they aren't asked for it again",
-    paidAhead: "Fees paid ahead",
-    paidAheadHint: "Add the later months to the sheet and tick them too",
     workingDays: (day: string) => `Working days from ${day}`,
     workingDaysHint: "Earlier days don't count",
     imported: (start: string) => `Paper register from ${start}`,

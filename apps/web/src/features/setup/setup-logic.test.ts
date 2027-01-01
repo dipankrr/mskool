@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { isUntouched, nextAfter } from "./guide/logic";
 import { STEPS } from "./hub/copy";
 import { withRights, type SetupStepRow } from "./hub/rights";
-import { firstSessions, sessionName, yearFrom } from "./start/logic";
+import { firstSessions, liveList, monthBefore, sessionName, viewOf, yearFrom } from "./start/logic";
 import {
   addClass,
   addGrade,
@@ -333,12 +333,39 @@ describe("the template draft", () => {
 });
 
 describe("a new school's first session", () => {
-  it("is the one running, and asks only from January to March", () => {
-    expect(firstSessions("2026-12-28")).toEqual({ now: { startDate: "2026-04-01", endDate: "2027-03-31" }, other: null });
-    expect(firstSessions("2027-04-05").now.startDate).toBe("2027-04-01");
-    expect(firstSessions("2027-03-25")).toEqual({
-      now: { startDate: "2026-04-01", endDate: "2027-03-31" },
-      other: { startDate: "2027-04-01", endDate: "2028-03-31" },
-    });
+  const april = (y: number) => ({ startDate: `${y}-04-01`, endDate: `${y + 1}-03-31` });
+  const january = (y: number) => ({ startDate: `${y}-01-01`, endDate: `${y}-12-31` });
+
+  it("offers April and January sessions, and picks none from January to March", () => {
+    expect(firstSessions("2027-04-05")).toEqual({ usual: april(2027), sure: true, choices: [january(2027), april(2027)] });
+    expect(firstSessions("2027-03-25")).toEqual({ usual: april(2026), sure: false, choices: [april(2026), january(2027), april(2027)] });
+  });
+
+  it("offers a January school its next session from October", () => {
+    expect(firstSessions("2026-12-28")).toEqual({ usual: april(2026), sure: true, choices: [january(2026), april(2026), january(2027)] });
+  });
+});
+
+describe("the first questions", () => {
+  const at = (firstDay: string, a = {}) => viewOf(a, "2027-01-01", firstDay);
+
+  it("asks about fees already collected only when they start with the session", () => {
+    expect(at("2027-01-01").left).toBe(2);
+    expect(at("2027-01-01", { oldDues: "no", feesCollected: "yes" }).left).toBe(0);
+    // Partway: old dues and exams held.
+    expect(at("2027-05-10").left).toBe(2);
+    expect(at("2027-05-10", { oldDues: "no", examHeld: "no" }).left).toBe(0);
+  });
+
+  it("always lists the fees already paid sheet for a school joining partway", () => {
+    const keys = (firstDay: string, a = {}) => liveList(a, at(firstDay, a), "2027-01-01", firstDay).map((x) => x.key);
+    expect(keys("2027-05-10")).toContain("feesPaid");
+    expect(keys("2027-01-01", { feesCollected: "no" })).not.toContain("feesPaid");
+    expect(keys("2027-01-01", { feesCollected: "yes" })).toContain("feesPaid");
+  });
+
+  it("names the month before the session starts", () => {
+    expect(monthBefore("2027-01-01")).toBe("December");
+    expect(monthBefore("2027-04-01")).toBe("March");
   });
 });

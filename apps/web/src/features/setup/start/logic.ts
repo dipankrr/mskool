@@ -15,8 +15,8 @@ export type TermOneMarks = "now" | "later" | "never";
 
 export type StartAnswers = {
   oldDues?: Owe;
+  /** Asked only when the first day is the session's first: joining partway always gets the sheet. */
   feesCollected?: YesNo;
-  paidAhead?: YesNo;
   /** Undefined = not picked yet; the default follows the gap. */
   attendanceBefore?: AttendanceBefore | "mark";
   examHeld?: YesNo;
@@ -43,6 +43,12 @@ export function dayLabel(iso: string, withYear = false): string {
 export function monthName(iso: string): string {
   const { y, m } = parts(iso);
   return MONTH_LONG.format(new Date(Date.UTC(y, m - 1, 1)));
+}
+
+/** The month before `2027-01-01` → `December`: when next session's fees are often taken. */
+export function monthBefore(iso: string): string {
+  const { y, m } = parts(iso);
+  return MONTH_LONG.format(new Date(Date.UTC(y, m - 2, 1)));
 }
 
 /**
@@ -84,16 +90,21 @@ export function yearFrom(start: string): string {
   return new Date(Date.UTC(y + 1, m - 1, d - 1)).toISOString().slice(0, 10);
 }
 
+export type SessionDates = { startDate: string; endDate: string };
+
 /**
- * A new school's first session, April to March around today. From January on, a
- * school may be joining for the session that is ending or for the next one, and only
- * it knows which: `other` is then the next one, and the page asks.
+ * The sessions a new school may be setting up, earliest first. Schools run April to
+ * March or January to December, so both are offered. `usual` is the April one running
+ * today. From January to March it may be ending or the next one may be meant, so
+ * nothing is picked for them (`sure` is false).
  */
-export function firstSessions(today: string): { now: { startDate: string; endDate: string }; other: { startDate: string; endDate: string } | null } {
+export function firstSessions(today: string): { usual: SessionDates; sure: boolean; choices: SessionDates[] } {
   const { y, m } = parts(today);
-  const year = m >= 4 ? y : y - 1;
-  const from = (start: number) => ({ startDate: `${start}-04-01`, endDate: `${start + 1}-03-31` });
-  return { now: from(year), other: m <= 3 ? from(year + 1) : null };
+  const april = (year: number): SessionDates => ({ startDate: `${year}-04-01`, endDate: `${year + 1}-03-31` });
+  const january = (year: number): SessionDates => ({ startDate: `${year}-01-01`, endDate: `${year}-12-31` });
+  if (m <= 3) return { usual: april(y - 1), sure: false, choices: [april(y - 1), january(y), april(y)] };
+  // By October a January school is getting its next session ready.
+  return { usual: april(y), sure: true, choices: [january(y), april(y), ...(m >= 10 ? [january(y + 1)] : [])] };
 }
 
 export type StartView = {
@@ -117,8 +128,7 @@ export function viewOf(a: StartAnswers, sessionStart: string, firstDay: string):
 
   let left = 0;
   if (!a.oldDues) left += 1;
-  if (!a.feesCollected) left += 1;
-  if (a.feesCollected === "yes" && !a.paidAhead) left += 1;
+  if (!gap && !a.feesCollected) left += 1;
   if (gap) {
     if (!a.examHeld) left += 1;
     if (a.examHeld === "yes" && !a.termOneMarks) left += 1;
@@ -131,8 +141,7 @@ export function viewOf(a: StartAnswers, sessionStart: string, firstDay: string):
 export function answersToSave(a: StartAnswers, v: StartView) {
   return {
     oldDues: a.oldDues,
-    feesCollected: a.feesCollected,
-    paidAhead: a.feesCollected === "yes" ? a.paidAhead : undefined,
+    feesCollected: v.gap ? undefined : a.feesCollected,
     attendanceBefore: v.gap ? v.attendance : undefined,
     examHeld: v.gap ? a.examHeld : undefined,
     termOneMarks: v.gap && a.examHeld === "yes" ? a.termOneMarks : undefined,
@@ -154,8 +163,7 @@ export function liveList(a: StartAnswers, v: StartView, sessionStart: string, fi
   const sheet = v.gap || a.feesCollected === "yes";
   if (a.oldDues === "yes") add("oldDues", L.oldDues, sheet ? L.oldDuesOnSheet : L.oldDuesHint);
   if (a.oldDues === "unsure") add("oldDuesLater", L.oldDuesLater, L.oldDuesLaterHint);
-  if (a.feesCollected === "yes") add("feesPaid", L.feesPaid, L.feesPaidHint);
-  if (a.feesCollected === "yes" && a.paidAhead === "yes") add("paidAhead", L.paidAhead, L.paidAheadHint);
+  if (sheet) add("feesPaid", L.feesPaid, L.feesPaidHint);
 
   if (v.gap) {
     add("workingDays", L.workingDays(day), L.workingDaysHint);

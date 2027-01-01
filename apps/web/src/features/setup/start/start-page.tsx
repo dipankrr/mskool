@@ -2,10 +2,23 @@
 
 import type { AppRouter } from "@repo/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
-import { ArrowRightIcon, CalendarIcon, InfoIcon, MinusIcon, PlusIcon } from "lucide-react";
+import {
+  ArrowRightIcon,
+  CalendarCheckIcon,
+  CalendarIcon,
+  CheckIcon,
+  ClipboardListIcon,
+  HistoryIcon,
+  InfoIcon,
+  LayersIcon,
+  MinusIcon,
+  ReceiptIndianRupeeIcon,
+  SquareCheckBigIcon,
+  type LucideIcon,
+} from "lucide-react";
 import Link from "@/components/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { Card, Skeleton, btn } from "@/features/fees/desk/ui";
@@ -18,12 +31,15 @@ import { cn } from "@/lib/utils";
 import { SetupLayer, SetupLoadError, SetupNoSession, SetupSteps, Seg } from "../shared/ui";
 
 import { startCopy as t } from "./copy";
+import { forgetKept, keep, loadKept } from "./kept-answers";
 import {
   answersToSave,
   clampIso,
   dayLabel,
   firstSessions,
   liveList,
+  monthBefore,
+  monthName,
   sessionName,
   viewOf,
   yearFrom,
@@ -63,34 +79,37 @@ type Session = NonNullable<Status["session"]>;
 
 /** A new school's first session, until the admin changes it. */
 function firstSession(): Pick<Session, "name" | "startDate" | "endDate" | "onMskoolFrom"> {
-  const { now } = firstSessions(todayIso());
-  return { ...now, name: sessionName(now.startDate, now.endDate), onMskoolFrom: null };
+  const { usual } = firstSessions(todayIso());
+  return { ...usual, name: sessionName(usual.startDate, usual.endDate), onMskoolFrom: null };
 }
 
 function Questions({ status, session: running }: { status: Status; session: Session | null }) {
   const router = useRouter();
   const utils = trpc.useUtils();
-  const { scopeArgs, has } = useActiveContext();
+  const { scopeArgs, has, schoolId } = useActiveContext();
+  const sessionId = running?.id ?? null;
+  // Typed before a reload (the language switch), not saved yet.
+  const [kept] = useState(() => loadKept(schoolId, sessionId));
   // A new school has no session yet: it is made here, with the answers.
   const fresh = running === null;
-  const [draft, setDraft] = useState(firstSession);
+  const [draft, setDraft] = useState(() => ({ ...firstSession(), ...kept?.draft }));
   const session = running ?? draft;
-  const either = fresh ? firstSessions(todayIso()) : null;
+  const offered = fresh ? firstSessions(todayIso()) : null;
   // January to March: nothing is assumed until they say which session this is.
-  const [picked, setPicked] = useState(!either?.other);
+  const [picked, setPicked] = useState(kept?.picked ?? offered?.sure ?? true);
   const badDates = fresh && session.endDate <= session.startDate;
   const canWrite = has("school_settings:update") && (!fresh || has("academic_year:create"));
 
   const stored = status.answers;
-  const [a, setA] = useState<StartAnswers>(() => ({
+  const [a, setA] = useState<StartAnswers>(() => kept?.answers ?? {
     oldDues: stored.oldDues,
     feesCollected: stored.feesCollected,
-    paidAhead: stored.paidAhead,
     attendanceBefore: stored.attendanceBefore,
     examHeld: stored.examHeld,
     termOneMarks: stored.termOneMarks,
-  }));
+  });
   const [firstDay, setFirstDay] = useState(() =>
+    kept?.firstDay ??
     // A school already marking or billing isn't starting today: `answered` covers it.
     clampIso(session.onMskoolFrom ?? (status.answered ? session.startDate : todayIso()), session.startDate, session.endDate),
   );
@@ -102,13 +121,24 @@ function Questions({ status, session: running }: { status: Status; session: Sess
     // Another session: its first day here is today again, or its own start.
     if (dates.endDate > dates.startDate) setFirstDay((x) => clampIso(next.startDate && x > todayIso() ? todayIso() : x, dates.startDate, dates.endDate));
   };
+  const now = JSON.stringify({ answers: a, draft: { startDate: draft.startDate, endDate: draft.endDate, name: draft.name }, picked, firstDay });
+  // What the page opened with isn't kept: only what somebody changed.
+  const [opened] = useState(now);
+  useEffect(() => {
+    if (now !== opened) keep(schoolId, sessionId, JSON.parse(now));
+    else if (!kept) forgetKept(schoolId, sessionId);
+  }, [now, opened, kept, schoolId, sessionId]);
   const set = <K extends keyof StartAnswers>(key: K) => (value: NonNullable<StartAnswers[K]>) => setA((prev) => ({ ...prev, [key]: value }));
 
   const v = useMemo(() => {
     const view = viewOf(a, session.startDate, firstDay);
-    return picked ? view : { ...view, left: view.left + 1 };
+    return picked ? view : { ...view, left: 1 };
   }, [a, session.startDate, firstDay, picked]);
-  const live = useMemo(() => liveList(a, v, session.startDate, firstDay), [a, v, session.startDate, firstDay]);
+  // Until a session is picked, only what every school gets is certain.
+  const live = useMemo(() => {
+    const list = liveList(a, v, session.startDate, firstDay);
+    return picked ? list : list.filter((item) => item.key === "basics");
+  }, [a, v, session.startDate, firstDay, picked]);
   const day = dayLabel(firstDay);
   // No classes yet: saving goes on to "What your school looks like" (the template).
   const noClasses = status.steps.find((step) => step.key === "session.classes")?.state !== "done";
@@ -117,6 +147,7 @@ function Questions({ status, session: running }: { status: Status; session: Sess
   const made = useRef(false);
   const save = trpc.setup.saveAnswers.useMutation({
     onSuccess: async () => {
+      forgetKept(schoolId, sessionId);
       if (made.current) await Promise.all([utils.academic.year.invalidate(), utils.me.invalidate()]);
       await utils.setup.invalidate();
       router.push(noClasses ? "/setup/template" : "/setup");
@@ -160,17 +191,37 @@ function Questions({ status, session: running }: { status: Status; session: Sess
 
         <fieldset disabled={!canWrite || busy} className="contents">
           <Sec n={1} title={t.session.heading} first>
-            {either?.other ? (
-              <Q title={t.session.which} hint={t.session.whichHint}>
-                <Seg<string>
-                  label={t.session.which}
-                  value={picked ? draft.startDate : undefined}
-                  onChange={(startDate) => moveSession({ startDate })}
-                  options={[either.now, either.other].map((s) => ({ value: s.startDate, label: sessionName(s.startDate, s.endDate) }))}
-                />
+            {offered ? (
+              <Q stack title={t.session.which} hint={t.session.whichHint}>
+                <div role="radiogroup" aria-label={t.session.which} className="grid w-full gap-2 sm:grid-cols-3">
+                  {offered.choices.map((s) => {
+                    const on = picked && draft.startDate === s.startDate && draft.endDate === s.endDate;
+                    return (
+                      <button
+                        key={s.startDate}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        onClick={() => moveSession({ startDate: s.startDate })}
+                        className={cn(
+                          "flex items-start justify-between gap-2 rounded-xl px-3.5 py-3 text-left",
+                          on ? "bg-primary-tint shadow-[inset_0_0_0_1.5px_var(--primary)]" : "shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-sunk",
+                        )}
+                      >
+                        <span className="min-w-0">
+                          <b className="block text-[15px] font-semibold tabular-nums">{sessionName(s.startDate, s.endDate)}</b>
+                          <small className="block text-[12.5px] text-muted-foreground">{t.session.span(monthName(s.startDate), monthName(s.endDate))}</small>
+                        </span>
+                        <span className={cn("mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full", on ? "bg-primary text-white" : "shadow-[inset_0_0_0_1.5px_var(--line-strong)]")} aria-hidden>
+                          {on ? <CheckIcon className="size-3" strokeWidth={3} /> : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </Q>
             ) : null}
-            {fresh ? (
+            {!picked ? null : fresh ? (
               <div className="grid gap-3.5 sm:grid-cols-2 sm:pl-8">
                 <Field label={t.session.starts}>
                   <DayPicker label={t.session.starts} value={session.startDate} onChange={(startDate) => moveSession({ startDate })} />
@@ -211,8 +262,10 @@ function Questions({ status, session: running }: { status: Status; session: Sess
             )}
           </Sec>
 
+          {/* These follow from the session and the first day, so they wait for it. */}
+          {picked ? (
           <Sec n={2} title={t.money.heading}>
-            <Q title={t.money.owe} hint={t.money.oweHint(day)}>
+            <Q title={t.money.owe} hint={v.gap ? t.money.oweHint(day) : t.money.oweHintStart}>
               <Seg<Owe>
                 label={t.money.owe}
                 value={a.oldDues}
@@ -224,17 +277,16 @@ function Questions({ status, session: running }: { status: Status; session: Sess
                 ]}
               />
             </Q>
-            <Q title={t.money.collected(session.name)} hint={t.money.collectedHint}>
-              <Seg<YesNo> label={t.money.collected(session.name)} value={a.feesCollected} onChange={set("feesCollected")} options={yesNo} />
-            </Q>
-            {a.feesCollected === "yes" ? (
-              <Q sub title={t.money.ahead(day)} hint={t.money.aheadHint}>
-                <Seg<YesNo> label={t.money.ahead(day)} value={a.paidAhead} onChange={set("paidAhead")} options={yesNo} />
+            {/* Joined partway: the fees already paid sheet is on their list whatever they'd say. */}
+            {v.gap ? null : (
+              <Q title={t.money.collected(session.name)} hint={t.money.collectedHint(monthBefore(session.startDate))}>
+                <Seg<YesNo> label={t.money.collected(session.name)} value={a.feesCollected} onChange={set("feesCollected")} options={yesNo} />
               </Q>
-            ) : null}
+            )}
           </Sec>
+          ) : null}
 
-          {v.gap ? (
+          {picked && v.gap ? (
             <Sec n={3} title={t.gap.heading(day)} meta={t.gap.days(v.gapDays)}>
               <Q stack title={t.gap.attendance} hint={t.gap.attendanceHint}>
                 <Seg<AttendanceBefore>
@@ -286,7 +338,7 @@ function Questions({ status, session: running }: { status: Status; session: Sess
             {!canWrite ? t.readOnly : badDates ? t.session.endsEarly : v.left > 0 ? t.left(v.left) : t.foot}
           </span>
           {canWrite ? (
-            <button type="button" className={cn(btn.pri, "h-[42px] rounded-[11px] px-[18px] text-sm")} disabled={v.left > 0 || busy || badDates || session.name.trim().length < 4} onClick={() => void onSave()}>
+            <button type="button" className={cn(btn.pri, "h-[42px] rounded-[11px] px-[18px] text-sm disabled:bg-foreground/[0.07] disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none")} disabled={v.left > 0 || busy || badDates || session.name.trim().length < 4} onClick={() => void onSave()}>
               {busy ? t.saving : noClasses ? t.saveNext : t.save}
               <ArrowRightIcon aria-hidden />
             </button>
@@ -297,29 +349,46 @@ function Questions({ status, session: running }: { status: Status; session: Sess
       <Card className="px-[18px] pt-[18px] pb-3.5 lg:col-start-2 xl:sticky xl:top-6 xl:col-start-auto">
         <h4 className="mb-3 text-xs font-semibold tracking-[.05em] text-muted-foreground uppercase">{t.live.heading}</h4>
         <ul className="flex flex-col gap-[11px]" aria-live="polite">
-          {live.map((item) => (
+          {live.map((item) => {
+            const look = item.adds ? liveLooks[item.key] : undefined;
+            const Icon = look?.icon ?? MinusIcon;
+            return (
             <li key={item.key} className="flex animate-in items-start gap-2.5 text-[13px] fade-in slide-in-from-bottom-1 duration-250">
-              <span
-                className={cn(
-                  "mt-px grid size-5 shrink-0 place-items-center rounded-full",
-                  item.adds ? "bg-primary-tint text-primary-strong" : "bg-neutral-tint text-muted-foreground",
-                )}
-                aria-hidden
-              >
-                {item.adds ? <PlusIcon className="size-[13px]" strokeWidth={2.4} /> : <MinusIcon className="size-[13px]" strokeWidth={2.4} />}
+              <span className={cn("mt-px grid size-7 shrink-0 place-items-center rounded-lg", look?.tone ?? "bg-neutral-tint text-muted-foreground")} aria-hidden>
+                <Icon className="size-[15px]" strokeWidth={2} />
               </span>
               <span>
                 <b className={cn("block", item.adds ? "font-semibold" : "font-medium text-ink-2")}>{item.title}</b>
                 <small className="block text-xs text-muted-foreground">{item.hint}</small>
               </span>
             </li>
-          ))}
+            );
+          })}
         </ul>
         <div className="mt-3.5 border-t pt-3 text-xs text-faint">{t.live.foot}</div>
       </Card>
     </div>
   );
 }
+
+/** The colour and icon each area has everywhere else on the desk. */
+const classesLook = { icon: LayersIcon, tone: "bg-area-classes-tint text-area-classes" };
+const feesTone = "bg-area-fees-tint text-area-fees";
+const daysTone = "bg-primary-tint text-primary-strong";
+const marksLook = { icon: ClipboardListIcon, tone: "bg-area-exams-tint text-area-exams" };
+const liveLooks: Record<string, { icon: LucideIcon; tone: string } | undefined> = {
+  basics: classesLook,
+  oldDues: { icon: HistoryIcon, tone: feesTone },
+  oldDuesLater: { icon: HistoryIcon, tone: feesTone },
+  feesPaid: { icon: SquareCheckBigIcon, tone: feesTone },
+  billing: { icon: ReceiptIndianRupeeIcon, tone: feesTone },
+  workingDays: { icon: CalendarCheckIcon, tone: daysTone },
+  import: { icon: CalendarCheckIcon, tone: daysTone },
+  totals: { icon: CalendarCheckIcon, tone: daysTone },
+  attLater: { icon: CalendarCheckIcon, tone: daysTone },
+  marksNow: marksLook,
+  marksLater: marksLook,
+};
 
 const yesNo = [
   { value: "yes", label: t.yes },
