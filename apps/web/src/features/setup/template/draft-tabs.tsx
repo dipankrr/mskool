@@ -35,6 +35,8 @@ import {
   termProblems,
   toggleMustPass,
   toggleNoPassFail,
+  mustPassInUse,
+  setMinSubjects,
   typeOfSubject,
   updateGrade,
   updatePassRule,
@@ -398,12 +400,11 @@ function Passing({ draft, onChange }: { draft: TemplateDraft; onChange: Change }
   const maybe: (string | null)[] = [
     p.name.trim() ? R.name : null,
     p.overallPercent !== null ? R.overallMin : null,
-    p.mustPass.length ? R.mustPass : null,
     p.grace ? R.grace : null,
-    p.absentFailsPaper !== PLAIN_PASS_RULE.absentFailsPaper ? R.absentFails : null,
     p.exemptLeavesFullMarks !== PLAIN_PASS_RULE.exemptLeavesFullMarks ? R.exemptLeaves : null,
   ];
   const used = maybe.filter((x): x is string => x !== null);
+  const mustPassFrom = p.minSubjects === null ? mustPassInUse(draft) : countingSubjects(draft);
   return (
     <div className="text-[13px]">
       <div className="flex flex-wrap gap-x-12 gap-y-4">
@@ -416,7 +417,7 @@ function Passing({ draft, onChange }: { draft: TemplateDraft; onChange: Change }
             <Seg<"all" | "some">
               label={D.mustPassHow}
               value={p.minSubjects === null ? "all" : "some"}
-              onChange={(v) => set({ minSubjects: v === "all" ? null : (p.minSubjects ?? Math.min(5, Math.max(1, countingSubjects(draft).length - 1))) })}
+              onChange={(v) => onChange(setMinSubjects(draft, v === "all" ? null : (p.minSubjects ?? Math.min(5, Math.max(1, countingSubjects(draft).length - 1)))))}
               options={[
                 { value: "all", label: D.everySubject },
                 { value: "some", label: D.atLeast },
@@ -430,6 +431,11 @@ function Passing({ draft, onChange }: { draft: TemplateDraft; onChange: Change }
             ) : null}
           </div>
         </RuleField>
+        {mustPassFrom.length ? (
+          <RuleField label={R.mustPass} hint={D.mustPassHint}>
+            <Chips names={mustPassFrom} on={(s) => p.mustPass.includes(s)} onTap={(s) => onChange(toggleMustPass(draft, s))} />
+          </RuleField>
+        ) : null}
       </div>
 
       <div className="mt-4">
@@ -447,7 +453,7 @@ function Passing({ draft, onChange }: { draft: TemplateDraft; onChange: Change }
         {open ? (
           <div className="mt-3 space-y-5">
             <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-              <RuleField label={R.name}>
+              <RuleField label={R.name} hint={D.ruleNameHint(passRuleName({ ...p, name: "" }))}>
                 <input
                   aria-label={`${D.passing}: ${R.name}`}
                   value={p.name}
@@ -457,14 +463,10 @@ function Passing({ draft, onChange }: { draft: TemplateDraft; onChange: Change }
                   className={cn(inputCls, "w-full placeholder:font-normal placeholder:text-faint")}
                 />
               </RuleField>
-              <RuleField label={R.overallMin} hint={D.blankNone}>
+              <RuleField label={R.overallMin} hint={D.overallHint}>
                 <NumberBox label={R.overallMin} value={p.overallPercent} max={100} onChange={(overallPercent) => set({ overallPercent })} className="w-20" />
               </RuleField>
             </div>
-
-            <RuleField label={R.mustPass} hint={D.mustPassHint}>
-              <Chips names={countingSubjects(draft)} on={(s) => p.mustPass.includes(s)} onTap={(s) => onChange(toggleMustPass(draft, s))} />
-            </RuleField>
 
             <div className="max-w-[520px] space-y-3">
               <Toggle label={R.grace} on={p.grace !== null} onChange={(on) => set({ grace: on ? { perSubject: 5, total: 10 } : null })} />
@@ -480,8 +482,7 @@ function Passing({ draft, onChange }: { draft: TemplateDraft; onChange: Change }
                   </label>
                 </div>
               ) : null}
-              <Toggle label={R.absentFails} on={p.absentFailsPaper} onChange={(absentFailsPaper) => set({ absentFailsPaper })} />
-              <Toggle label={R.exemptLeaves} on={p.exemptLeavesFullMarks} onChange={(exemptLeavesFullMarks) => set({ exemptLeavesFullMarks })} />
+              <Toggle label={R.exemptLeaves} hint={D.exemptHint} on={p.exemptLeavesFullMarks} onChange={(exemptLeavesFullMarks) => set({ exemptLeavesFullMarks })} />
             </div>
           </div>
         ) : null}
@@ -521,10 +522,13 @@ function RuleField({ label, hint, children }: { label: string; hint?: string; ch
   );
 }
 
-function Toggle({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+function Toggle({ label, hint, on, onChange }: { label: string; hint?: string; on: boolean; onChange: (on: boolean) => void }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <span className="font-medium">{label}</span>
+      <span className="min-w-0">
+        <span className="font-medium">{label}</span>
+        {hint ? <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span> : null}
+      </span>
       <Switch label={label} on={on} onChange={onChange} />
     </div>
   );

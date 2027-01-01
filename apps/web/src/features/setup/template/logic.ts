@@ -368,6 +368,23 @@ export function toggleMustPass(draft: TemplateDraft, subject: string): TemplateD
   return updatePassRule(draft, { mustPass: mustPass.includes(subject) ? mustPass.filter((s) => s !== subject) : [...mustPass, subject] });
 }
 
+/**
+ * The must-pass subjects that change anything. With "every subject" the ones that
+ * count are must-pass already; a grade-only one (SUPW) isn't among them, so it stays.
+ */
+export function mustPassInUse(draft: TemplateDraft): string[] {
+  const { mustPass, minSubjects } = draft.passRule;
+  if (minSubjects !== null) return mustPass;
+  const counts = new Set(draft.subjectTypes.filter((x) => x.counts).map((x) => x.name));
+  return mustPass.filter((s) => !counts.has(typeOfSubject(draft, s)));
+}
+
+/** null = every subject. Going back to that drops the ticks it makes pointless. */
+export function setMinSubjects(draft: TemplateDraft, minSubjects: number | null): TemplateDraft {
+  const next = updatePassRule(draft, { minSubjects });
+  return updatePassRule(next, { mustPass: mustPassInUse(next) });
+}
+
 /** A class where nobody passes or fails. */
 export const toggleNoPassFail = (draft: TemplateDraft, className: string): TemplateDraft => mapClass(draft, className, (c) => ({ ...c, noPassFail: !c.noPassFail }));
 
@@ -552,7 +569,7 @@ export function forCreate(draft: TemplateDraft, have: { terms: boolean; calendar
     terms: have.terms && bad({ terms: false }) ? [] : draft.terms,
     calendar: have.calendar && bad({ calendar: false }) ? { week: [...DEFAULT_WEEK], weekChanges: [], days: [] } : draft.calendar,
     grading: have.scale && bad({ grading: false }) ? gradingPreset("five") : draft.grading,
-    passRule: have.rule && bad({ rule: false }) ? { ...PLAIN_PASS_RULE } : draft.passRule,
+    passRule: have.rule && bad({ rule: false }) ? { ...PLAIN_PASS_RULE } : { ...draft.passRule, mustPass: mustPassInUse(draft) },
   };
 }
 

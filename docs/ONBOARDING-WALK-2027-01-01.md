@@ -59,6 +59,13 @@ run once at the end of the walk, not after every change: **still to run**.
       never for a single exam. Now the school taps the classes under Passing, and it covers every exam, term and the
       final. Also in Exam setup's "Defaults by class", on web and phone (ADR-134, migration 0107).
 
+- [x] **28. "Every subject" and ticked must-pass subjects together made no sense** (owner). The ticks now show beside
+      "At least" only, and going back to "Every subject" drops them. A grade-only subject that must be passed stays.
+- [x] **29. The rest of Passing was hard to follow** (owner). "Minimum total %" and "Don't count what a student is excused
+      from" each have an example, the name says it's optional, and "Absent fails the paper" is gone from here: an absent
+      child gets 0 anyway. Exam setup uses the same words.
+- [x] **30. The bottom bar looked like part of the form** (owner). Now pale green.
+
 ## Fees already paid (`/fees/old`)
 
 - [x] **14. "Bring in fees from when?" was asked even when a school joined in the session's first month.** Now the session

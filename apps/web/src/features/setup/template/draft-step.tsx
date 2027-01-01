@@ -204,7 +204,7 @@ export function DraftStep({
 
       <div
         ref={foot}
-        className="sticky bottom-0 z-[6] -mx-5 mt-5 -mb-7 flex shrink-0 flex-wrap items-center justify-end gap-3 rounded-b-[14px] border-t bg-card px-5 py-3 sm:-mx-6 sm:px-6 lg:relative lg:mt-0 lg:mb-0"
+        className="sticky bottom-0 z-[6] -mx-5 mt-5 -mb-7 flex shrink-0 flex-wrap items-center justify-end gap-3 rounded-b-[14px] border-t border-primary/25 bg-primary-tint px-5 py-3 sm:-mx-6 sm:px-6 lg:relative lg:mt-0 lg:mb-0"
       >
         <MoreBelow key={tab} foot={foot} end={end} />
         <span className={cn("min-w-0 flex-1 basis-64 text-[13px] text-ink-2", canWrite && !problem && "max-sm:hidden")} aria-live="polite">

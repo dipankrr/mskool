@@ -22,6 +22,8 @@ import {
   removeSubject,
   toggleMustPass,
   toggleNoPassFail,
+  mustPassInUse,
+  setMinSubjects,
   toggleSubject,
   updatePassRule,
   updateWeekChange,
@@ -298,6 +300,10 @@ describe("the template draft", () => {
     const none = toggleNoPassFail(draft, name);
     expect(none.classes.filter((c) => c.noPassFail).map((c) => c.name)).toEqual([name]);
     expect(toggleNoPassFail(none, name).classes.some((c) => c.noPassFail)).toBe(false);
+    // "Every subject" already holds the ones that count; a grade-only one isn't among them.
+    const some = toggleMustPass(toggleMustPass(setMinSubjects(draft, 3), "Mathematics"), "Art");
+    expect(mustPassInUse(some)).toEqual(["Mathematics", "Art"]);
+    expect(setMinSubjects(some, null).passRule.mustPass).toEqual(["Art"]);
     const must = toggleMustPass(draft, "Mathematics");
     expect(ok(renameSubject(must, "Mathematics", "Maths")).passRule.mustPass).toEqual(["Maths"]);
     expect(removeSubject(must, "Mathematics").passRule.mustPass).toEqual([]);
